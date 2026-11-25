@@ -484,9 +484,53 @@ namespace {
         check_identity(hidden, body);
     }
 
+    void resize_grab_does_not_resume_a_settling_carry() {
+        IntactTransport model{IntactTransportKind::CrewCarry, 1307};
+        for (int k = 0; k < 150; ++k) model.step(input(START, true));
+        CHECK(model.face().lift > 2.3);
+        for (int k = 0; k < 8; ++k) model.step(input(START, false));
+        const double before = model.face().lift;
+        auto resize_grab = input(START, true, 0);
+        resize_grab.resize_held = true;
+        model.step(resize_grab);
+        CHECK(model.face().lift <= before);
+    }
+
+    void payout_clearance_does_not_snap_the_sheave() {
+        IntactTransport model{IntactTransportKind::Crane, 1307};
+        int payout_ticks = 0;
+        bool paying = false;
+        for (int k = 0; k < 1200; ++k) {
+            model.step(input(START, true));
+            if (!model.crane() || model.crane()->wire_count != 2) {
+                continue;
+            }
+            if (!paying) {
+                paying = true;
+                continue;
+            }
+            if (++payout_ticks < 17) continue;
+            const auto previous = model.crane()->sheave;
+            const Box lifted{START.x, START.y - 120, START.w, START.h};
+            model.step(input(lifted, true, .083));
+            CHECK(model.crane().has_value());
+            if (model.crane()) {
+                CHECK(model.crane()->wire_count == 2 && model.crane()->wires[0].attached);
+                CHECK(distance(
+                    {model.crane()->sheave.x, model.crane()->sheave.y, 0},
+                    {previous.x, previous.y, 0}) < 20);
+            }
+            return;
+        }
+        CHECK(false);
+    }
+
+
 }  // namespace
 
 int main() {
+    payout_clearance_does_not_snap_the_sheave();
+    resize_grab_does_not_resume_a_settling_carry();
     worker_scale_and_hidden_simulation();
     for (double hz : {60., 120., 144.}) crew_gathers_lifts_plants_and_disperses(hz);
     crew_regrab_preserves_pose_and_seed_varies_the_cast();

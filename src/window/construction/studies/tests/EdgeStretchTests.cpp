@@ -409,6 +409,7 @@ namespace {
         CHECK(!hidden.active());
     }
 
+
 }  // namespace
 
 int main() {

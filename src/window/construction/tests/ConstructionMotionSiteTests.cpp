@@ -480,9 +480,33 @@ void worker_multiplier_keeps_every_motion_variant_running() {
     }
 }
 
+
+void zero_measurement_does_not_become_a_velocity_sample() {
+    const Box moved{HOME.x + 30, HOME.y - 4, HOME.w, HOME.h};
+    auto acquisition = first(HOME, moved);
+    acquisition.elapsed = .5;
+    acquisition.motion->sample_seconds = 0;
+    MotionSite unknown{42};
+    const auto unknown_frame = unknown.advance(acquisition);
+
+    acquisition.motion->sample_seconds = .5;
+    MotionSite measured{42};
+    const auto measured_frame = measured.advance(acquisition);
+    CHECK(unknown_frame.running && measured_frame.running);
+    bool different_pose = false;
+    for (std::size_t i = 0; i < std::min(unknown.batch().count, measured.batch().count); ++i) {
+        const auto &a = unknown.batch().quads[i], &b = measured.batch().quads[i];
+        if (a.surface == ConstructionSurface::Client && b.surface == ConstructionSurface::Client) {
+            different_pose |= a.origin != b.origin || a.u != b.u || a.v != b.v;
+        }
+    }
+    CHECK(different_pose);
+}
+
 }  // namespace
 
 int main() {
+    zero_measurement_does_not_become_a_velocity_sample();
     worker_multiplier_keeps_every_motion_variant_running();
     carry_holds_settles_and_can_restart_on_new_geometry();
     resize_seeds_the_previous_edges_and_never_deforms_the_face();
@@ -494,4 +518,5 @@ int main() {
     crane_declines_a_blocked_route_and_does_not_switch_after_acquisition();
     piece_relocation_declines_cross_output_coverage_before_painting();
     piece_relocation_retargets_and_seats_the_current_image();
+    return g_failures == 0 ? 0 : 1;
 }

@@ -407,9 +407,20 @@ void enlarged_and_hidden_crew_keep_source_and_damage_bounds() {
     }
 }
 
+void same_face_sliver_is_not_snapped_to_zero_width() {
+    constexpr Box body{20, 20, 4080, 800}, capture{0, 0, 4120, 840};
+    const ConstructionQuad face{
+        {4096, 100, 0}, {1.F / 1024, 0, 0}, {0, 100, 0},
+        {4096, 100, 1.F / 1024, 100}, {255, 255, 255, 255}, ConstructionSurface::Client};
+    CloseSite site;
+    CHECK(site.start(body, capture, std::span{&face, 1}, 47, DURATION));
+}
+
+
 }  // namespace
 
 int main() {
+    same_face_sliver_is_not_snapped_to_zero_width();
     enlarged_and_hidden_crew_keep_source_and_damage_bounds();
     complete_capture_animates_with_local_cue_and_contact_dust();
     partial_opening_starts_on_the_actual_print_and_preserves_its_pose();
