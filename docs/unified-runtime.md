@@ -21,7 +21,7 @@ flowchart LR
 * **Resize and retirement.** Keeping the same resolved resource extents preserves the instance. A storage-changing resize or context replacement uses a fresh instance; release destroys the store without a guest callback. Workspace and wallpaper still use the existing target-specific authorization and capture policies. No package can opt into more resources based on its installation path.
 * **GL lifetime.** GPU objects remain owned and retired on the active GLES context as before. Typed uploads reuse portable field storage; generated vertex/instance buffers use a restored generic GLES buffer binding. Guest callbacks cannot issue arbitrary GL commands. No normal-path readback, filesystem read, or shader/module compilation occurs during a tick.
 
-See [WASM authoring](wasm-effects.md) for the manifest and ABI and [depth-tested geometry](shaders.md#depth-tested-geometry) for package-owned private depth. Remaining gaps in the matrix include runtime geometry counts/topology, richer depth/layering, compositor-authorized scene/capture views, environment publication, and worker-style simulation. Address these across workloads rather than copying native animation APIs.
+See [WASM authoring](wasm-effects.md) for the manifest, ABI and parameter-controlled draw counts, and [depth-tested geometry](shaders.md#depth-tested-geometry) for package-owned private depth. Remaining gaps in the matrix include mutable index topology, richer depth/layering, compositor-authorized scene/capture views, environment publication, and worker-style simulation. Address these across workloads rather than copying native animation APIs.
 
 ## References and retirement gates
 
@@ -82,3 +82,22 @@ occluded the other. [Captured frames](/tmp/hyprimate-unified-vimZxv/final-depth-
 and [observations](/tmp/hyprimate-unified-vimZxv/final-depth-window/observations.json)
 record the result. This qualifies the new primitive, not the native Paper, Burn,
 or Planet Hop visual behavior.
+
+## Dynamic draw counts milestone
+
+Manifest v2 can bind integer parameters to the active vertex/index and
+instance prefixes of a mesh. The validator budgets the full declared draw
+capacity; WASM can update the counts and upload vertex or instance data with
+the existing ABI. A zero count issues no draw, and advancing a pending tick
+does not change the counts seen by a read-only replay. This does not add
+mutable indices or variable-size buffer allocation.
+
+The [WASM mesh example](../examples/shaders/wasm-mesh/effect.json) passed the
+indexed prefix, instancing, capture replay, and zero-draw target preservation
+checks on NVIDIA GLES 3.2 and exact Mesa GLES 3.0. The Wasmtime-enabled plugin
+passed its import check and the seven focused package/GLES/WASM cases passed.
+A private NVIDIA Hyprland session showed
+[one](/tmp/hyprimate-unified-vimZxv/qualified-wasm-mesh-window/one.png),
+[two](/tmp/hyprimate-unified-vimZxv/qualified-wasm-mesh-window/two.png), and
+[three](/tmp/hyprimate-unified-vimZxv/qualified-wasm-mesh-window/three.png)
+instances at the authored phases with no compute dispatch.

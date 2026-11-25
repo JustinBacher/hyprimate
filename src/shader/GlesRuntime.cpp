@@ -332,26 +332,27 @@ namespace hyprimate::shader {
         else ++compute_stats.slibs_dispatches;
         return true;
     }
-    void Instance::Impl::submit_mesh(const Pass &pass) {
-            const auto *mesh = pass_mesh(owner->package, pass);
-            if (!mesh) {
-                glDrawArrays(GL_TRIANGLES, 0, 3);
-                return;
-            }
-            const auto primitive = draw_primitive(mesh->primitive);
-            if (!mesh->indices.empty()) {
-                if (mesh->instances == 1) {
-                    glDrawElements(primitive, static_cast<GLsizei>(mesh->indices.size()), GL_UNSIGNED_INT, nullptr);
-                } else {
-                    glDrawElementsInstanced(primitive, static_cast<GLsizei>(mesh->indices.size()),
-                        GL_UNSIGNED_INT, nullptr, mesh->instances);
-                }
-            } else if (mesh->instances == 1) {
-                glDrawArrays(primitive, 0, mesh->count);
-            } else {
-                glDrawArraysInstanced(primitive, 0, mesh->count, mesh->instances);
-            }
+    void Instance::Impl::submit_mesh(
+        const Mesh *mesh, unsigned count, unsigned instances, bool instanced) {
+        if (!mesh) {
+            glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(count));
+            return;
         }
+        const auto primitive = draw_primitive(mesh->primitive);
+        if (!mesh->indices.empty()) {
+            if (instanced) {
+                glDrawElementsInstanced(primitive, static_cast<GLsizei>(count),
+                    GL_UNSIGNED_INT, nullptr, static_cast<GLsizei>(instances));
+            } else {
+                glDrawElements(primitive, static_cast<GLsizei>(count), GL_UNSIGNED_INT, nullptr);
+            }
+        } else if (instanced) {
+            glDrawArraysInstanced(primitive, 0, static_cast<GLsizei>(count),
+                static_cast<GLsizei>(instances));
+        } else {
+            glDrawArrays(primitive, 0, static_cast<GLsizei>(count));
+        }
+    }
     bool Instance::Impl::draw(std::size_t index, unsigned iteration, const Timing &time, const Source &source,
             const Target &target, unsigned &active_blocks, bool &clear_final, std::string &error) {
             constexpr std::array<float, 4> FULL_DOMAIN{0, 0, 1, 1};
@@ -388,6 +389,29 @@ namespace hyprimate::shader {
                     }
                 }
             }
+            const Mesh *mesh = pass_mesh(owner->package, pass);
+            unsigned draw_count = mesh ? static_cast<unsigned>(
+                mesh->indices.empty() ? mesh->count : mesh->indices.size()) : 3U;
+            unsigned draw_instances = mesh ? mesh->instances : 1U;
+            bool instanced = mesh && mesh->instances != 1;
+#ifdef HYPRIMATE_ENABLE_WASM
+            const auto &draw_values = cpu ? cpu->values : owner->values;
+#else
+            const auto &draw_values = owner->values;
+#endif
+            if (mesh && (mesh->drawCountParameter >= 0 || mesh->drawInstancesParameter >= 0)) {
+                if (mesh->drawCountParameter >= 0)
+                    draw_count = static_cast<unsigned>(std::clamp(
+                        draw_values[static_cast<std::size_t>(mesh->drawCountParameter)].integer,
+                        0, static_cast<int>(draw_count)));
+                if (mesh->drawInstancesParameter >= 0) {
+                    draw_instances = static_cast<unsigned>(std::clamp(
+                        draw_values[static_cast<std::size_t>(mesh->drawInstancesParameter)].integer,
+                        0, static_cast<int>(mesh->instances)));
+                    instanced = true;
+                }
+            }
+            const bool has_draw = draw_count != 0 && draw_instances != 0;
             glUseProgram(gpu.program);
 #ifdef HYPRIMATE_ENABLE_WASM
             for (const auto &[location, parameter] : gpu.cpu_parameters)
@@ -445,30 +469,34 @@ namespace hyprimate::shader {
                 glUniform4fv(gpu.interactions, gpu.interaction_vectors, packed.data());
                 stats.upload_bytes += static_cast<std::size_t>(gpu.interaction_vectors) * 4 * sizeof(float);
             }
+            std::uint64_t submitted_draws = 0;
             if (pass.transform_feedback) {
-                const auto &mesh = owner->package.meshes[static_cast<unsigned>(pass.mesh)];
+                const auto &feedback_mesh = *mesh;
                 glBindBuffer(GL_ARRAY_BUFFER, 0);
                 glEnable(GL_RASTERIZER_DISCARD);
                 glBindTransformFeedback(GL_TRANSFORM_FEEDBACK, feedback);
                 glBindBufferBase(GL_TRANSFORM_FEEDBACK_BUFFER, 0, buffer(pass.feedback));
-                glBeginTransformFeedback(draw_primitive(mesh.primitive));
-                submit_mesh(pass);
+                glBeginTransformFeedback(draw_primitive(feedback_mesh.primitive));
+                submit_mesh(mesh, draw_count, draw_instances, instanced);
+                submitted_draws = 1;
                 glEndTransformFeedback();
                 // End does not detach the destination. Subsequent VAO and UBO
                 // consumers must see sequential, not simultaneous, bindings.
                 glBindBufferBase(GL_TRANSFORM_FEEDBACK_BUFFER, 0, 0);
                 glDisable(GL_RASTERIZER_DISCARD);
-            } else {
+            } else if (has_draw) {
                 if (final && target.composite) {
                     if (!gl_ok(error, "preparing direct shader submission")) return false;
                     for (const auto &clip : target.clips) {
                         owner->color.scissor_box(clip.x, clip.y, clip.width, clip.height);
                         if (target.submitted) *target.submitted = true;
-                        submit_mesh(pass);
+                        submit_mesh(mesh, draw_count, draw_instances, instanced);
+                        ++submitted_draws;
                         if (!gl_ok(error, "executing direct shader submission")) return false;
                     }
                 } else {
-                    submit_mesh(pass);
+                    submit_mesh(mesh, draw_count, draw_instances, instanced);
+                    submitted_draws = 1;
                 }
             }
             if (!gl_ok(error, "executing native shader pass")) {
@@ -482,7 +510,7 @@ namespace hyprimate::shader {
                     textures[output.index].read ^= 1U;
                 }
             }
-            stats.draws += final && target.composite ? target.clips.size() : 1;
+            stats.draws += submitted_draws;
             switch (pass.phase) {
                 case Phase::Initialize: ++stats.initialize_passes; break;
                 case Phase::Update: ++stats.update_passes; break;

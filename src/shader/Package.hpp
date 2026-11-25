@@ -86,6 +86,7 @@ namespace hyprimate::shader {
         std::string name;
         Primitive primitive = Primitive::Triangles;
         unsigned count = 3, instances = 1;
+        int drawCountParameter = -1, drawInstancesParameter = -1;
         std::vector<Attribute> attributes;
         std::vector<std::uint32_t> indices;
         bool operator==(const Mesh &) const = default;

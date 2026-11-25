@@ -11,6 +11,7 @@
 #include <limits>
 #include <stdexcept>
 #include <unordered_set>
+#include <utility>
 
 #include <cerrno>
 #include <fcntl.h>
@@ -284,9 +285,19 @@ void meshes(Package &package, const Json &root) {
     if (!root.contains("meshes")) return;
     const auto &meshes = root.at("meshes"); require(meshes.is_object() && meshes.size() <= MAX_MESHES, "invalid meshes");
     for (const auto &[name,json] : meshes.items()) {
-        fields(json,{"primitive","count","instances","attributes","indices"});
+        fields(json,{"primitive","count","instances","attributes","indices","draw_count","draw_instances"});
         Mesh mesh; mesh.name=name; mesh.count=natural(json.at("count"),1,MaxInvocations);
         if (json.contains("instances")) mesh.instances=natural(json.at("instances"),1,MaxInvocations);
+        for (const auto &[key, destination] : {std::pair{"draw_count", &Mesh::drawCountParameter},
+                 {"draw_instances", &Mesh::drawInstancesParameter}}) {
+            if (!json.contains(key)) continue;
+            require(package.version == 2, "dynamic mesh counts require manifest version 2");
+            const auto parameter = text(json.at(key));
+            const auto found = std::find_if(package.parameters.begin(), package.parameters.end(),
+                [&](const Parameter &item) { return item.name == parameter; });
+            require(found != package.parameters.end(), "unknown mesh count parameter: " + parameter);
+            mesh.*destination = static_cast<int>(found - package.parameters.begin());
+        }
         if (json.contains("primitive")) mesh.primitive=choice<Primitive>(json.at("primitive"),{{"points",Primitive::Points},{"lines",Primitive::Lines},{"triangles",Primitive::Triangles},{"triangle_strip",Primitive::TriangleStrip}});
         if (json.contains("indices")) {
             array(json.at("indices"),MaxInvocations);

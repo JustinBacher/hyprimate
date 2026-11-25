@@ -549,6 +549,17 @@ namespace hyprimate::shader::package_detail {
             const auto count = mesh.indices.empty() ? mesh.count : mesh.indices.size();
             require(count * static_cast<std::uint64_t>(mesh.instances) <= MaxInvocations,
                 "vertex invocation budget exceeded");
+            const auto validate_draw_parameter = [&](int index, std::size_t capacity) {
+                require(index >= -1 && (index < 0 || static_cast<std::size_t>(index) < p.parameters.size()),
+                    "invalid mesh count parameter");
+                if (index < 0) return;
+                const auto &parameter = p.parameters[static_cast<std::size_t>(index)];
+                require(p.version == 2 && parameter.initial.type == ValueType::Int &&
+                            parameter.minimum >= 0 && parameter.maximum <= static_cast<double>(capacity),
+                    "mesh count parameter must be an int with range within capacity");
+            };
+            validate_draw_parameter(mesh.drawCountParameter, count);
+            validate_draw_parameter(mesh.drawInstancesParameter, mesh.instances);
             unsigned maximum = mesh.count - 1;
             if (!mesh.indices.empty()) {
                 maximum = *std::max_element(mesh.indices.begin(), mesh.indices.end());
@@ -715,6 +726,8 @@ namespace hyprimate::shader::package_detail {
                 require(pass.mesh >= 0, "transform feedback requires a named mesh");
                 if (pass.mesh >= 0) {
                     const auto &mesh = p.meshes[pass.mesh];
+                    require(mesh.drawCountParameter < 0 && mesh.drawInstancesParameter < 0,
+                        "transform feedback mesh cannot use dynamic counts");
                     require(mesh.indices.empty() && mesh.primitive != Primitive::TriangleStrip,
                         "transform feedback requires a non-indexed points, lines, or triangles "
                         "mesh");
