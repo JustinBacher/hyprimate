@@ -1,0 +1,602 @@
+#include "WasmRuntime.hpp"
+
+#include <wasmtime.h>
+#include <dlfcn.h>
+#include <link.h>
+
+#include <array>
+#include <limits>
+#include <mutex>
+#include <string>
+#include <exception>
+#include <utility>
+#include <vector>
+
+namespace hyprimate::wasm {
+    namespace {
+        constexpr std::size_t MaxModules = 16;
+        constexpr std::size_t MaxInstances = 16;
+        constexpr std::size_t StackBytes = std::size_t{512} * 1024;
+        constexpr std::size_t MaxTableElements = 4096;
+        constexpr std::size_t MaxCodeBodies = 4096;
+        constexpr std::size_t MaxFunctionBodyBytes = 128 * 1024;
+        constexpr std::size_t MaxLocalsPerFunction = 4096;
+        constexpr std::size_t MaxLocalsPerModule = 65536;
+        constexpr std::size_t PageBytes = 65536;
+        constexpr std::string_view ImportModule = "hyprimate_v1";
+
+        struct Reservations {
+            std::mutex mutex;
+            std::size_t modules{};
+            std::size_t instances{};
+        };
+
+        Reservations& reservations() {
+            static Reservations value;
+            return value;
+        }
+
+        class Reservation {
+          public:
+            Reservation() = default;
+            explicit Reservation(bool module) : module_(module) {
+                auto& r = reservations();
+                std::lock_guard lock(r.mutex);
+                auto& count = module_ ? r.modules : r.instances;
+                const auto limit = module_ ? MaxModules : MaxInstances;
+                if (count < limit) {
+                    ++count;
+                    held_ = true;
+                }
+            }
+            ~Reservation() { release(); }
+            Reservation(const Reservation&) = delete;
+            Reservation& operator=(const Reservation&) = delete;
+            Reservation(Reservation&& other) noexcept : module_(other.module_), held_(std::exchange(other.held_, false)) {}
+            Reservation& operator=(Reservation&& other) noexcept {
+                if (this != &other) {
+                    release();
+                    module_ = other.module_;
+                    held_ = std::exchange(other.held_, false);
+                }
+                return *this;
+            }
+            [[nodiscard]] explicit operator bool() const noexcept { return held_; }
+          private:
+            void release() noexcept {
+                if (!held_) return;
+                auto& r = reservations();
+                std::lock_guard lock(r.mutex);
+                --(module_ ? r.modules : r.instances);
+                held_ = false;
+            }
+            bool module_{};
+            bool held_{};
+        };
+        // The process-global trap handler has no C teardown; RTLD_NODELETE keeps it mapped after engine and store RAII destruction.
+        bool pin_wasmtime_library(std::string& error) {
+            Dl_info info{};
+            const auto* symbol = reinterpret_cast<const void*>(&wasm_engine_new_with_config);
+            if (dladdr(symbol, &info) == 0 || !info.dli_fname) {
+                error = "Unable to locate the Wasmtime shared library";
+                return false;
+            }
+            void* handle = dlopen(info.dli_fname, RTLD_NOLOAD | RTLD_NOW | RTLD_NODELETE);
+            if (!handle) {
+                const char* detail = dlerror();
+                error = detail ? detail : "Unable to pin the Wasmtime shared library";
+                return false;
+            }
+            if (dlclose(handle) != 0) {
+                const char* detail = dlerror();
+                error = detail ? detail : "Unable to release the Wasmtime loader reference";
+                return false;
+            }
+            return true;
+        }
+
+        struct Engine {
+            wasm_engine_t* value{};
+            std::string error;
+            Engine() {
+                if (!pin_wasmtime_library(error)) return;
+                wasm_config_t* config = wasm_config_new();
+                if (!config) { error = "Wasmtime configuration allocation failed"; return; }
+                wasmtime_config_consume_fuel_set(config, true);
+                wasmtime_config_max_wasm_stack_set(config, StackBytes);
+                wasmtime_config_wasm_simd_set(config, true);
+                wasmtime_config_wasm_memory64_set(config, false);
+                wasmtime_config_wasm_multi_memory_set(config, false);
+                wasmtime_config_memory_reservation_set(config, static_cast<std::uint64_t>(MemoryBytes));
+#ifdef WASMTIME_FEATURE_THREADS
+                wasmtime_config_wasm_threads_set(config, false);
+#endif
+                wasmtime_config_shared_memory_set(config, false);
+                wasmtime_config_gc_support_set(config, false);
+#ifdef WASMTIME_FEATURE_GC
+                wasmtime_config_wasm_gc_set(config, false);
+#endif
+#ifdef WASMTIME_FEATURE_COMPONENT_MODEL_ASYNC
+                wasmtime_config_wasm_component_model_async_set(config, false);
+#endif
+#ifdef WASMTIME_FEATURE_COMPONENT_MODEL
+                wasmtime_config_wasm_component_model_set(config, false);
+#endif
+#ifdef WASMTIME_FEATURE_PARALLEL_COMPILATION
+                wasmtime_config_parallel_compilation_set(config, false);
+#endif
+                value = wasm_engine_new_with_config(config);
+                if (!value) error = "Wasmtime engine creation failed";
+            }
+            ~Engine() { if (value) wasm_engine_delete(value); }
+        };
+
+        Engine& engine() {
+            static Engine value;
+            return value;
+        }
+
+        std::mutex& compiler_mutex() {
+            static std::mutex value;
+            return value;
+        }
+
+        struct WasmErrorDelete { void operator()(wasmtime_error_t* p) const noexcept { if (p) wasmtime_error_delete(p); } };
+        struct TrapDelete { void operator()(wasm_trap_t* p) const noexcept { if (p) wasm_trap_delete(p); } };
+        struct WasmNameGuard {
+            wasm_name_t* value;
+            ~WasmNameGuard() { wasm_name_delete(value); }
+        };
+
+        std::string error_message(wasmtime_error_t* error) {
+            std::unique_ptr<wasmtime_error_t, WasmErrorDelete> owned(error);
+            wasm_name_t message;
+            wasm_name_new_empty(&message);
+            wasmtime_error_message(error, &message);
+            WasmNameGuard message_guard{&message};
+            std::string result;
+            if (message.size != 0) result.assign(reinterpret_cast<const char*>(message.data), message.size);
+            return result.empty() ? "Wasmtime operation failed" : result;
+        }
+
+        std::string trap_message(wasm_trap_t* trap) {
+            std::unique_ptr<wasm_trap_t, TrapDelete> owned(trap);
+            wasm_name_t message;
+            wasm_name_new_empty(&message);
+            wasm_trap_message(trap, &message);
+            WasmNameGuard message_guard{&message};
+            std::string result;
+            if (message.size != 0) result.assign(reinterpret_cast<const char*>(message.data), message.size);
+            return result.empty() ? "WebAssembly execution trapped" : result;
+        }
+
+        bool read_u32(std::span<const std::byte> bytes, std::size_t& pos, std::uint32_t& value) noexcept {
+            value = 0;
+            for (unsigned i = 0; i < 5; ++i) {
+                if (pos >= bytes.size()) return false;
+                const auto byte = std::to_integer<std::uint8_t>(bytes[pos++]);
+                if (i == 4 && (byte & 0xf0U) != 0) return false;
+                value |= static_cast<std::uint32_t>(byte & 0x7fU) << (i * 7U);
+                if ((byte & 0x80U) == 0) return true;
+            }
+            return false;
+        }
+
+        std::string_view scan_code_section(std::span<const std::byte> section,
+                                           std::size_t& bodies_total,
+                                           std::size_t& locals_total) noexcept {
+            std::size_t pos{};
+            std::uint32_t body_count{};
+            if (!read_u32(section, pos, body_count)) return "Malformed WebAssembly code section";
+            if (body_count > MaxCodeBodies - bodies_total) return "WebAssembly code section exceeds 4096 function bodies";
+            bodies_total += body_count;
+            for (std::uint32_t body_index = 0; body_index < body_count; ++body_index) {
+                std::uint32_t body_size{};
+                if (!read_u32(section, pos, body_size) || body_size > section.size() - pos)
+                    return "Malformed WebAssembly function body framing";
+                if (body_size > MaxFunctionBodyBytes) return "WebAssembly function body exceeds 128 KiB";
+                const auto body = section.subspan(pos, body_size);
+                pos += body_size;
+                std::size_t body_pos{};
+                std::uint32_t declaration_count{};
+                if (!read_u32(body, body_pos, declaration_count))
+                    return "Malformed WebAssembly local declarations";
+                std::size_t function_locals{};
+                for (std::uint32_t declaration = 0; declaration < declaration_count; ++declaration) {
+                    std::uint32_t count{};
+                    if (!read_u32(body, body_pos, count) || body_pos >= body.size())
+                        return "Malformed WebAssembly local declarations";
+                    const auto type = std::to_integer<std::uint8_t>(body[body_pos++]);
+                    if (type != 0x7f && type != 0x7e && type != 0x7d && type != 0x7c &&
+                        type != 0x7b && type != 0x70 && type != 0x6f)
+                        return "WebAssembly locals use an unsupported value type encoding";
+                    if (count > MaxLocalsPerFunction - function_locals)
+                        return "WebAssembly function exceeds 4096 expanded locals";
+                    if (count > MaxLocalsPerModule - locals_total)
+                        return "WebAssembly module exceeds 65536 expanded locals";
+                    function_locals += count;
+                    locals_total += count;
+                }
+            }
+            return pos == section.size() ? std::string_view{} : "Malformed WebAssembly code section";
+        }
+
+        std::string_view scan_module(std::span<const std::byte> bytes) noexcept {
+            constexpr std::array<std::uint8_t, 8> header{0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00};
+            if (bytes.size() < header.size()) return "Invalid WebAssembly header";
+            for (std::size_t i = 0; i < header.size(); ++i)
+                if (std::to_integer<std::uint8_t>(bytes[i]) != header[i]) return "Invalid WebAssembly header";
+            std::size_t pos = header.size();
+            std::size_t bodies_total{};
+            std::size_t locals_total{};
+            while (pos < bytes.size()) {
+                const auto id = std::to_integer<std::uint8_t>(bytes[pos++]);
+                std::uint32_t size{};
+                if (!read_u32(bytes, pos, size) || size > bytes.size() - pos)
+                    return "Malformed WebAssembly section framing";
+                if (id == 8) return "WebAssembly start sections are not permitted";
+                if (id == 10) {
+                    const auto error = scan_code_section(bytes.subspan(pos, size), bodies_total, locals_total);
+                    if (!error.empty()) return error;
+                }
+                pos += size;
+            }
+            return {};
+        }
+
+        std::string_view wasm_name(const wasm_name_t& name) noexcept {
+            if (!name.data || name.size == 0) return {};
+            return {reinterpret_cast<const char*>(name.data), name.size};
+        }
+
+        struct ValTypeDelete {
+            void operator()(wasm_valtype_t* value) const noexcept { if (value) wasm_valtype_delete(value); }
+        };
+
+        bool i32_signature(const wasm_functype_t* type, std::size_t expected_params) noexcept {
+            if (!type) return false;
+            std::unique_ptr<wasm_valtype_t, ValTypeDelete> i32(wasm_valtype_new(WASM_I32));
+            if (!i32) return false;
+            const auto* params = wasm_functype_params(type);
+            const auto* results = wasm_functype_results(type);
+            if (params->size != expected_params || results->size != 1 ||
+                !wasmtime_wasm_valtype_equal(results->data[0], i32.get())) return false;
+            for (std::size_t i = 0; i < params->size; ++i)
+                if (!wasmtime_wasm_valtype_equal(params->data[i], i32.get())) return false;
+            return true;
+        }
+
+        std::size_t import_arity(std::string_view name) noexcept {
+            if (name == "frame") return 1;
+            if (name == "parameter" || name == "set_parameter" || name == "output_info") return 2;
+            if (name == "upload") return 3;
+            return std::numeric_limits<std::size_t>::max();
+        }
+
+        std::expected<void, std::string> validate_module(const wasmtime_module_t* module, std::span<const std::string_view> required) {
+            wasm_importtype_vec_t imports;
+            wasm_exporttype_vec_t exports;
+            wasm_importtype_vec_new_empty(&imports);
+            wasm_exporttype_vec_new_empty(&exports);
+            wasmtime_module_imports(module, &imports);
+            wasmtime_module_exports(module, &exports);
+
+            for (std::size_t i = 0; i < imports.size; ++i) {
+                const auto* import = imports.data[i];
+                const auto module_name = wasm_name(*wasm_importtype_module(import));
+                const auto import_name = wasm_name(*wasm_importtype_name(import));
+                const auto* type = wasm_importtype_type(import);
+                const auto arity = import_arity(import_name);
+                if (module_name != ImportModule || arity == std::numeric_limits<std::size_t>::max() ||
+                    wasm_externtype_kind(type) != WASM_EXTERN_FUNC ||
+                    !i32_signature(wasm_externtype_as_functype_const(type), arity)) {
+                    wasm_importtype_vec_delete(&imports);
+                    wasm_exporttype_vec_delete(&exports);
+                    return std::unexpected("Module has an unsupported or incorrectly typed import");
+                }
+            }
+
+            std::size_t memories{};
+            for (std::size_t i = 0; i < exports.size; ++i) {
+                const auto* item = exports.data[i];
+                const auto name = wasm_name(*wasm_exporttype_name(item));
+                const auto* type = wasm_exporttype_type(item);
+                if (wasm_externtype_kind(type) == WASM_EXTERN_MEMORY) {
+                    ++memories;
+                    const auto* memory_type = wasm_externtype_as_memorytype_const(type);
+                    const auto minimum = wasmtime_memorytype_minimum(memory_type);
+                    if (name != "memory" || wasmtime_memorytype_is64(memory_type) ||
+                        wasmtime_memorytype_isshared(memory_type) || minimum > MemoryBytes / PageBytes) {
+                        wasm_importtype_vec_delete(&imports);
+                        wasm_exporttype_vec_delete(&exports);
+                        return std::unexpected("Module memory must be one exported wasm32 memory within the configured limit");
+                    }
+                }
+            }
+            if (memories != 1) {
+                wasm_importtype_vec_delete(&imports);
+                wasm_exporttype_vec_delete(&exports);
+                return std::unexpected("Module must export exactly one linear memory named memory");
+            }
+
+            for (std::size_t i = 0; i < required.size(); ++i) {
+                const wasm_exporttype_t* found{};
+                for (std::size_t j = 0; j < exports.size; ++j) {
+                    if (wasm_name(*wasm_exporttype_name(exports.data[j])) == required[i]) {
+                        found = exports.data[j];
+                        break;
+                    }
+                }
+                if (!found || wasm_externtype_kind(wasm_exporttype_type(found)) != WASM_EXTERN_FUNC ||
+                    !i32_signature(wasm_externtype_as_functype_const(wasm_exporttype_type(found)), 0)) {
+                    wasm_importtype_vec_delete(&imports);
+                    wasm_exporttype_vec_delete(&exports);
+                    return std::unexpected("Required export is missing or does not have signature () -> i32");
+                }
+            }
+            wasm_importtype_vec_delete(&imports);
+            wasm_exporttype_vec_delete(&exports);
+            return {};
+        }
+
+        struct CallbackBinding;
+        struct InstanceState {
+            wasmtime_store_t* store{};
+            wasmtime_context_t* context{};
+            wasmtime_memory_t memory{};
+            wasmtime_instance_t instance{};
+            std::vector<wasmtime_func_t> functions;
+            Host host{};
+            void* host_context{};
+            std::size_t calls{};
+            std::size_t transferred{};
+            bool tick_active{};
+        };
+
+        struct CallbackBinding { InstanceState* state{}; Operation operation{}; };
+
+        wasm_trap_t* callback_trap(std::string_view message) noexcept {
+            return wasmtime_trap_new(message.data(), message.size());
+        }
+
+        wasm_trap_t* host_callback(void* environment, wasmtime_caller_t* caller, const wasmtime_val_t* args,
+                                   std::size_t nargs, wasmtime_val_t* results, std::size_t nresults) noexcept {
+            auto* binding = static_cast<CallbackBinding*>(environment);
+            auto* state = binding ? binding->state : nullptr;
+            if (!state || !state->host || !state->tick_active || !args || !results || nresults != 1)
+                return callback_trap("Invalid host callback state");
+            const auto operation = binding->operation;
+            const std::size_t required_args = operation == Operation::Frame ? 1 : operation == Operation::Upload ? 3 : 2;
+            if (nargs != required_args) return callback_trap("Invalid host callback arguments");
+            if (state->calls >= HostCallsPerTick) return callback_trap("Host call budget exceeded");
+            ++state->calls;
+
+            auto* context = wasmtime_caller_context(caller);
+            auto* base = wasmtime_memory_data(context, &state->memory);
+            const auto memory_size = wasmtime_memory_data_size(context, &state->memory);
+
+            const auto ptr = static_cast<std::uint32_t>(args[operation == Operation::Frame ? 0 : 1].of.i32);
+            std::uint32_t slot{};
+            std::uint32_t length{};
+            if (operation == Operation::Frame) {
+                slot = 0;
+                length = static_cast<std::uint32_t>(FrameBytes);
+            } else {
+                slot = static_cast<std::uint32_t>(args[0].of.i32);
+                length = operation == Operation::Upload ? static_cast<std::uint32_t>(args[2].of.i32) :
+                         static_cast<std::uint32_t>(operation == Operation::OutputInfo ? OutputInfoBytes : ParameterBytes);
+            }
+            if ((ptr & 3U) != 0 || (operation == Operation::Upload && (length & 3U) != 0) ||
+                static_cast<std::size_t>(ptr) > memory_size || static_cast<std::size_t>(length) > memory_size - ptr ||
+                (length != 0 && base == nullptr))
+                return callback_trap("Host callback memory range is invalid");
+            if (state->transferred > TransferBytesPerTick || length > TransferBytesPerTick - state->transferred)
+                return callback_trap("Host transfer budget exceeded");
+            state->transferred += length;
+
+            try {
+                auto* data = length == 0 ? base : base + ptr;
+                const auto result = state->host(state->host_context, operation, slot,
+                    std::span<std::byte>(reinterpret_cast<std::byte*>(data), length));
+                if (result != 0) return callback_trap("Host operation failed");
+            } catch (...) {
+                return callback_trap("Host callback threw an exception");
+            }
+            results[0].kind = WASMTIME_I32;
+            results[0].of.i32 = 0;
+            return nullptr;
+        }
+
+        wasm_functype_t* make_host_type(std::size_t count) {
+            std::array<wasm_valtype_t*, 3> values{};
+            for (std::size_t i = 0; i < count; ++i) {
+                values[i] = wasm_valtype_new(WASM_I32);
+                if (!values[i]) {
+                    for (std::size_t j = 0; j < i; ++j) wasm_valtype_delete(values[j]);
+                    return nullptr;
+                }
+            }
+            auto* result = wasm_valtype_new(WASM_I32);
+            if (!result) {
+                for (std::size_t i = 0; i < count; ++i) wasm_valtype_delete(values[i]);
+                return nullptr;
+            }
+            wasm_valtype_vec_t params;
+            wasm_valtype_vec_t results;
+            wasm_valtype_vec_new(&params, count, values.data());
+            wasm_valtype_vec_new(&results, 1, &result);
+            return wasm_functype_new(&params, &results);
+        }
+
+        struct LinkerDelete { void operator()(wasmtime_linker_t* p) const noexcept { if (p) wasmtime_linker_delete(p); } };
+    }
+
+    struct Module::Impl {
+        wasmtime_module_t* module{};
+        std::vector<std::string> exports;
+        Reservation reservation;
+        ~Impl() { if (module) wasmtime_module_delete(module); }
+    };
+
+    struct Instance::Impl {
+        InstanceState state;
+        Reservation reservation;
+        std::array<CallbackBinding, 5> bindings{};
+        bool initialized{};
+        Impl() {
+            bindings = {{{&state, Operation::Frame}, {&state, Operation::Parameter}, {&state, Operation::SetParameter},
+                         {&state, Operation::OutputInfo}, {&state, Operation::Upload}}};
+        }
+        ~Impl() { if (state.store) wasmtime_store_delete(state.store); }
+    };
+
+    Module::Module() : impl_(std::make_unique<Impl>()) {}
+    Module::~Module() = default;
+
+    std::expected<void, std::string> Module::prepare(std::span<const std::byte> bytes, std::span<const std::string_view> exports) {
+        if (!impl_) return std::unexpected("Module state is unavailable");
+        if (bytes.empty() || bytes.size() > MaxModuleBytes) return std::unexpected("Module size must be between 1 byte and 512 KiB");
+        if (exports.empty()) return std::unexpected("At least one entry-point export is required");
+        const auto scan_error = scan_module(bytes);
+        if (!scan_error.empty()) return std::unexpected(std::string(scan_error));
+        if (impl_->module) return std::unexpected("Module is already prepared");
+        Reservation reservation(true);
+        if (!reservation) return std::unexpected("Live module limit (16) reached");
+        auto& runtime = engine();
+        if (!runtime.value) return std::unexpected(runtime.error);
+        struct ModuleDelete { void operator()(wasmtime_module_t* p) const noexcept { if (p) wasmtime_module_delete(p); } };
+        try {
+            wasmtime_module_t* raw{};
+            wasmtime_error_t* error{};
+            {
+                std::lock_guard lock(compiler_mutex());
+                error = wasmtime_module_new(runtime.value, reinterpret_cast<const std::uint8_t*>(bytes.data()), bytes.size(), &raw);
+            }
+            if (error) return std::unexpected(error_message(error));
+            std::unique_ptr<wasmtime_module_t, ModuleDelete> compiled(raw);
+            auto validation = validate_module(compiled.get(), exports);
+            if (!validation) return validation;
+            std::vector<std::string> saved;
+            saved.reserve(exports.size());
+            for (const auto name : exports) saved.emplace_back(name);
+            impl_->exports = std::move(saved);
+            impl_->module = compiled.release();
+            impl_->reservation = std::move(reservation);
+            return {};
+        } catch (const std::exception& error) {
+            return std::unexpected(error.what());
+        } catch (...) {
+            return std::unexpected("Module preparation failed");
+        }
+    }
+
+    Instance::Instance() : impl_(std::make_unique<Impl>()) {}
+    Instance::~Instance() = default;
+
+    std::expected<void, std::string> Instance::initialize(const Module& module) {
+        if (!impl_ || impl_->initialized) return std::unexpected("Instance is unavailable or already initialized");
+        if (!module.impl_ || !module.impl_->module) return std::unexpected("Module is not prepared");
+        Reservation reservation(false);
+        if (!reservation) return std::unexpected("Live instance limit (16) reached");
+        auto& runtime = engine();
+        if (!runtime.value) return std::unexpected(runtime.error);
+        struct StoreDelete { void operator()(wasmtime_store_t* p) const noexcept { if (p) wasmtime_store_delete(p); } };
+        try {
+            std::unique_ptr<wasmtime_store_t, StoreDelete> store(wasmtime_store_new(runtime.value, nullptr, nullptr));
+            if (!store) return std::unexpected("Wasmtime store allocation failed");
+            wasmtime_store_limiter(store.get(), static_cast<std::int64_t>(MemoryBytes), MaxTableElements, 1, 1, 1);
+            auto* context = wasmtime_store_context(store.get());
+            wasmtime_linker_t* linker_raw = wasmtime_linker_new(runtime.value);
+            if (!linker_raw) return std::unexpected("Wasmtime linker allocation failed");
+            std::unique_ptr<wasmtime_linker_t, LinkerDelete> linker(linker_raw);
+
+            constexpr std::array<std::string_view, 5> names{"frame", "parameter", "set_parameter", "output_info", "upload"};
+            constexpr std::array<std::size_t, 5> arities{1, 2, 2, 2, 3};
+            for (std::size_t i = 0; i < names.size(); ++i) {
+                wasm_functype_t* type = make_host_type(arities[i]);
+                if (!type) return std::unexpected("Host function type allocation failed");
+                wasmtime_error_t* error = wasmtime_linker_define_func(linker.get(), ImportModule.data(), ImportModule.size(), names[i].data(), names[i].size(), type,
+                    host_callback, &impl_->bindings[i], nullptr);
+                wasm_functype_delete(type);
+                if (error) return std::unexpected(error_message(error));
+            }
+
+            wasmtime_instance_t instance{};
+            wasm_trap_t* trap{};
+            wasmtime_error_t* error = wasmtime_linker_instantiate(linker.get(), context, module.impl_->module, &instance, &trap);
+            if (error) return std::unexpected(error_message(error));
+            if (trap) return std::unexpected(trap_message(trap));
+            wasmtime_extern_t memory_export{};
+            if (!wasmtime_instance_export_get(context, &instance, "memory", 6, &memory_export))
+                return std::unexpected("Instantiated module did not provide its required memory export");
+            if (memory_export.kind != WASMTIME_EXTERN_MEMORY) {
+                wasmtime_extern_delete(&memory_export);
+                return std::unexpected("Instantiated module memory export has an invalid kind");
+            }
+            impl_->state.memory = memory_export.of.memory;
+            wasmtime_extern_delete(&memory_export);
+
+            std::vector<wasmtime_func_t> functions;
+            functions.reserve(module.impl_->exports.size());
+            for (const auto& name : module.impl_->exports) {
+                wasmtime_extern_t item{};
+                if (!wasmtime_instance_export_get(context, &instance, name.data(), name.size(), &item))
+                    return std::unexpected("Required entry-point export could not be resolved");
+                if (item.kind != WASMTIME_EXTERN_FUNC) {
+                    wasmtime_extern_delete(&item);
+                    return std::unexpected("Required entry-point export has an invalid kind");
+                }
+                functions.push_back(item.of.func);
+                wasmtime_extern_delete(&item);
+            }
+            impl_->state.store = store.release();
+            impl_->state.context = context;
+            impl_->state.instance = instance;
+            impl_->state.functions = std::move(functions);
+            impl_->reservation = std::move(reservation);
+            impl_->initialized = true;
+            return {};
+        } catch (const std::exception& error) {
+            return std::unexpected(error.what());
+        } catch (...) {
+            return std::unexpected("Instance initialization failed");
+        }
+    }
+
+    std::expected<void, std::string> Instance::begin_tick() {
+        if (!impl_ || !impl_->initialized) return std::unexpected("Instance is not initialized");
+        wasmtime_error_t* error = wasmtime_context_set_fuel(impl_->state.context, FuelPerTick);
+        if (error) return std::unexpected(error_message(error));
+        impl_->state.calls = 0;
+        impl_->state.transferred = 0;
+        impl_->state.host = nullptr;
+        impl_->state.host_context = nullptr;
+        impl_->state.tick_active = true;
+        return {};
+    }
+
+    std::expected<void, std::string> Instance::run(std::size_t export_index, Host host, void* context) {
+        if (!impl_ || !impl_->initialized) return std::unexpected("Instance is not initialized");
+        if (!impl_->state.tick_active) return std::unexpected("begin_tick must be called before running an export");
+        if (!host) return std::unexpected("Host callback must not be null");
+        if (export_index >= impl_->state.functions.size()) return std::unexpected("Export index is out of range");
+        impl_->state.host = host;
+        impl_->state.host_context = context;
+        struct ClearHost {
+            InstanceState& state;
+            ~ClearHost() {
+                state.host = nullptr;
+                state.host_context = nullptr;
+            }
+        } clear_host{impl_->state};
+        wasmtime_val_t result{};
+        wasm_trap_t* trap{};
+        wasmtime_error_t* error = wasmtime_func_call(impl_->state.context, &impl_->state.functions[export_index], nullptr, 0, &result, 1, &trap);
+        if (error) return std::unexpected(error_message(error));
+        if (trap) return std::unexpected(trap_message(trap));
+        const bool success = result.kind == WASMTIME_I32 && result.of.i32 == 0;
+        wasmtime_val_unroot(&result);
+        if (!success) return std::unexpected("WebAssembly entry point returned a nonzero status");
+        return {};
+    }
+}
