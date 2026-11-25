@@ -797,6 +797,31 @@ namespace {
         }
     }
 
+    void test_low_speed_drive_does_not_sleep() {
+        LiquidMesh mesh;
+        constexpr Vec2 VELOCITY{.x = 10.0, .y = 0.0};
+        for (int frame = 0; frame < 120; ++frame) {
+            drive_frame(mesh, VELOCITY, 60.0, WINDOW, STRENGTH);
+            CHECK(!mesh.settled());
+        }
+    }
+
+    void test_render_sampler_preserves_triangle_area_floor() {
+        for (const std::uint64_t SEED : {0ULL, 1ULL, 7ULL, 42ULL}) {
+            LiquidParams params{};
+            params.variation = 1.0;
+            LiquidMesh mesh{params, SEED};
+            for (int frame = 0; frame < 15; ++frame) {
+                drive_frame(mesh, Vec2{.x = 5000.0, .y = 0.0}, 60.0, WINDOW, STRENGTH);
+                CHECK(render_valid(mesh, WINDOW));
+            }
+            for (int frame = 0; frame < 15; ++frame) {
+                drive_frame(mesh, Vec2{.x = -5000.0, .y = 0.0}, 60.0, WINDOW, STRENGTH);
+                CHECK(render_valid(mesh, WINDOW));
+            }
+        }
+    }
+
     // Variation 0: the seed has no effect, so every window moves exactly alike.
     void test_variation_zero_ignores_seed() {
         const LiquidSnapshots FIRST = run_liquid_schedule(60.0, LiquidParams{}, 1);
@@ -917,6 +942,8 @@ int main() {
     test_liquid_drag_lag();
     test_liquid_trailing_taper_curvature();
     test_liquid_slow_drag_is_subtle();
+    test_low_speed_drive_does_not_sleep();
+    test_render_sampler_preserves_triangle_area_floor();
     test_liquid_stop_overshoot_and_settle();
     test_liquid_stop_landing_bulge_and_surge();
     test_liquid_irregular_cadence_steady_drag();

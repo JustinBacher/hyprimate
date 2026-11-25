@@ -9,11 +9,14 @@
 #include <optional>
 #include <span>
 #include <string_view>
+#include <thread>
 #include <vector>
 
 #include "Check.hpp"
 #include "shared/Core.hpp"
 #include "window/cloth/ClothFlutter.hpp"
+#include "window/cloth/ClothPrivate.hpp"
+#include "window/cloth/ClothSimulation.hpp"
 #include "window/shared/SheetFrame.hpp"
 
 namespace {
@@ -608,6 +611,87 @@ namespace {
         if (!CLOSE_READY) return;
         const auto AFTER = pose(cloth);
         CHECK(delta(BEFORE.p, AFTER.p) < 2e-6);
+    }
+
+    // Seed an unread slot at the unsigned counter boundary, then exercise the actual publisher.
+    // The non-power-of-two ring must not alias that slot when HEAD wraps to zero.
+    void movement_output_counter_rollover() {
+        using Run = ClothFlutter::Run;
+        auto run = std::make_unique<Run>();
+        run->window = WINDOW;
+        run->start = cloth_detail::rest_grid();
+        constexpr unsigned HEAD = std::numeric_limits<unsigned>::max();
+        const unsigned TAIL = HEAD - HEAD % Run::OUTPUT_CAPACITY;
+        run->output_head.store(HEAD);
+        run->output_tail.store(TAIL);
+        run->snapshots.at(TAIL % Run::OUTPUT_CAPACITY).time = 42;
+        std::thread worker([&] { cloth_detail::simulate_movement(*run, 0); });
+        const auto DEADLINE = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+        while (run->recorded.load(std::memory_order_acquire) < 2 &&
+               std::chrono::steady_clock::now() < DEADLINE) {
+            std::this_thread::yield();
+        }
+        run->stop.request_stop();
+        worker.join();
+        CHECK(run->recorded.load() == 2);
+        CHECK(run->snapshots.at(TAIL % Run::OUTPUT_CAPACITY).time == 42);
+    }
+
+    // Live runs never complete a recording. Once their first snapshots are published, this wait
+    // must reject immediately instead of sleeping for its timeout.
+    void live_recording_wait_rejects_movement() {
+        ClothFlutter cloth;
+        cloth.begin_movement({}, 7, WINDOW);
+        CHECK(cloth.wait_for_snapshots(2));
+        const auto START = std::chrono::steady_clock::now();
+        CHECK(!cloth.wait_for_recording(.3));
+        CHECK(std::chrono::steady_clock::now() - START < std::chrono::milliseconds(150));
+    }
+
+    // Removing sleeve springiness must switch the pinned rod back to the direct rest target.
+    void movement_springiness_returns_to_zero() {
+        ClothFlutter cloth;
+        ClothMovementParams material{.variation = 0, .springiness = 1};
+        cloth.begin_movement(material, 7, WINDOW);
+        CHECK(cloth.wait_for_snapshots(2));
+        Box box = WINDOW;
+        double time = 0;
+        for (int i = 0; i < 12; ++i) {
+            box.x += 5;
+            movement_step(cloth, box, 1.0 / 120, time);
+        }
+        material.springiness = 0;
+        cloth.set_movement_params(material);
+        for (int i = 0; i < 12; ++i) {
+            box.x += 5;
+            movement_step(cloth, box, 1.0 / 120, time);
+        }
+        const auto MOVED = pose(cloth);
+        int column = 0;
+        for (const auto &vertex : std::span(MOVED.p).first(GRID)) {
+            CHECK(std::abs(vertex.x - (static_cast<double>(column++) / SHEET_CELLS - .5)) < 1e-5);
+        }
+    }
+
+    // A vertical exit has no authored x travel, so only inherited drag velocity can move this rod.
+    void vertical_close_inherits_horizontal_drag() {
+        ClothFlutter cloth;
+        cloth.begin_movement({.variation = 0}, 7, WINDOW);
+        CHECK(cloth.wait_for_snapshots(2));
+        Box box = WINDOW;
+        double time = 0;
+        for (int i = 0; i < 12; ++i) {
+            box.x += 5;
+            movement_step(cloth, box, 1.0 / 120, time);
+        }
+        const auto BEFORE = pose(cloth);
+        CHECK(BEFORE.v.front().x > .1);
+        cloth.begin(Transition::Close, params(), 7, box, {},
+            ClothCloseGeometry{.edge = Edge::Bottom, .screen = SCREEN});
+        CHECK(cloth.wait_for_recording());
+        advance(cloth, .02);
+        const auto AFTER = pose(cloth);
+        CHECK(AFTER.p.front().x > BEFORE.p.front().x + .001);
     }
 
     // A curtain's rod is its entire top edge, irrespective of where it travels or where a drag
@@ -1356,6 +1440,10 @@ int main(int argc, char **argv) {
         downward_drag_lifts_hem();
         movement_gravity_control();
         movement_retuning();
+        movement_output_counter_rollover();
+        live_recording_wait_rejects_movement();
+        movement_springiness_returns_to_zero();
+        vertical_close_inherits_horizontal_drag();
     }
     // Shutdown must join a currently paused worker even with a model reference retained.
     ClothFlutter survivor;

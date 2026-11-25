@@ -179,6 +179,19 @@ namespace {
         CHECK(pick(BODY, Edge::Bottom, false, OVERLAPPING) == Edge::Bottom);
     }
 
+    void test_fractional_contact_only_selects_opposite_edge() {
+        using hyprimate::Edge;
+        const hyprimate::Box body{.x = 500, .y = 300, .w = 200, .h = 200};
+        const std::array<hyprimate::Box, 1> neighbours{
+            {{.x = 699.5, .y = 500, .w = 100, .h = 100}},
+        };
+        const auto sides = hyprimate::resolve_edge_sides(body, DEFAULT_SCREEN, neighbours);
+        CHECK(sides.has(Edge::Top));
+        CHECK(!sides.has(Edge::Left));
+        CHECK(!sides.has(Edge::Right));
+        CHECK(!sides.has(Edge::Bottom));
+    }
+
     // Both materials call this close policy, including an in-place cloth opening's logical origin.
     void test_shared_close_direction_policy() {
         using hyprimate::Box;
@@ -643,6 +656,45 @@ namespace {
         CHECK(transition.closed());
     }
 
+    void test_interrupted_open_preserves_bead_with_different_strength() {
+        EdgeTransition transition;
+        transition.begin(Transition::Open, QUARTER, TransitionParams{}, 0.65);
+        const Vec2 before_half = transition.bead_half(CAPTURE);
+        const Vec2 before_point = transition.map({.x = CAPTURE.x / 2, .y = 0}, CAPTURE);
+        transition.begin(Transition::Close, QUARTER, TransitionParams{}, 0.2);
+        const Vec2 after_half = transition.bead_half(CAPTURE);
+        const Vec2 after_point = transition.map({.x = CAPTURE.x / 2, .y = 0}, CAPTURE);
+        CHECK(std::abs(before_half.x - after_half.x) < 1e-9);
+        CHECK(std::abs(before_half.y - after_half.y) < 1e-9);
+        CHECK(std::abs(before_point.x - after_point.x) < 1e-9);
+        CHECK(std::abs(before_point.y - after_point.y) < 1e-9);
+    }
+
+    void test_asymmetric_capture_travel_tracks_both_centre_axes() {
+        EdgeFrame frame = QUARTER;
+        frame.body_t0 += 40.0;
+        frame.body_t1 += 40.0;
+        EdgeTransition transition;
+        transition.begin(Transition::Open, frame, TransitionParams{}, STRENGTH);
+        Vec2 previous = transition.bead_centre();
+        bool moved_tangentially = false;
+        bool travel_matches = true;
+        for (int i = 0; i < 240 && transition.active(); ++i) {
+            transition.advance(STEP);
+            if (!transition.active()) {
+                break;
+            }
+            const Vec2 centre = transition.bead_centre();
+            const Vec2 travel = transition.take_travel();
+            moved_tangentially |= std::abs(centre.x - previous.x) > 1e-8;
+            travel_matches &= std::abs(travel.x - (centre.x - previous.x)) < 1e-9 &&
+                              std::abs(travel.y - (centre.y - previous.y)) < 1e-9;
+            previous = centre;
+        }
+        CHECK(moved_tangentially);
+        CHECK(travel_matches);
+    }
+
     // A close from rest shows no liquid until the drain (0.46 s at default elasticity = substep
     // 111).
     void test_close_from_rest_has_no_liquid_before_drain() {
@@ -1086,6 +1138,7 @@ int main() try {
     test_scrolling_columns_emerge_away_from_neighbours();
     test_invalid_contact_candidate_falls_back_to_nearest();
     test_only_touching_neighbours_count();
+    test_fractional_contact_only_selects_opposite_edge();
     test_shared_close_direction_policy();
     test_close_monitor_and_work_area_bounds();
     test_open_starts_hidden_and_settles_exactly();
@@ -1100,6 +1153,8 @@ int main() try {
     test_close_from_rest_drains_into_the_edge();
     test_close_keeps_moving_through_the_shrink();
     test_close_continues_an_interrupted_open();
+    test_interrupted_open_preserves_bead_with_different_strength();
+    test_asymmetric_capture_travel_tracks_both_centre_axes();
     test_close_from_rest_has_no_liquid_before_drain();
     test_close_momentum_changes_dive();
     test_displacement_gain_guard();
