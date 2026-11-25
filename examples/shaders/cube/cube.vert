@@ -51,8 +51,8 @@ float sideLight(int i, vec2 yaw) {
     vec2 edge = ARC[(i - i / 5) % 16];
     vec2 key = unitAngle(hypr_progress * PI * 0.5 - PI / 16.0 - 0.55);
     vec2 glint = unitAngle(hypr_progress * PI * 0.5 - PI / 16.0 - 0.26);
-    float k = max(0.0, dot(edge, key.yx));
-    float g = max(0.0, dot(edge, glint.yx));
+    float k = max(0.0, dot(edge, key));
+    float g = max(0.0, dot(edge, glint));
     float g2 = g * g; float g4 = g2 * g2; float g8 = g4 * g4;
     return 0.15 + 0.19 * k + 0.32 * g8 * g4 * g2;
 }
@@ -149,12 +149,26 @@ void main() {
     } else {
         point = ROOM_CORNERS[3 - corner];
     }
+    // Independently clipped adjacent faces can round the shared edge in
+    // opposite directions. Give each room plane a subpixel guard band in
+    // its own tangent directions, without moving the room planes or UV chart.
+    // Exact endpoints keep their original full-screen texel mapping.
+    float guard = reveal * 0.125 / min(hypr_target_size.x, hypr_target_size.y);
+    if (surface < 4) {
+        vec2 middle = (ROOM_CORNERS[a] + ROOM_CORNERS[b]) * 0.5;
+        point += (point - middle) * guard;
+        height += height * guard;
+    } else {
+        point += point * guard;
+    }
     float across = point.x - eye.x, toward = point.y - eye.y;
     float depth = yaw.x * across - yaw.y * toward;
     vec3 camera = vec3(yaw.y * across + yaw.x * toward,
         pitch.y * height - pitch.x * depth, pitch.y * depth + pitch.x * height);
     gl_Position = projectPoint(camera, ROOM_FOCAL, h);
-    hypr_uv = FACE_UV[local]; if (backward) hypr_uv.x = 1.0 - hypr_uv.x;
+    hypr_uv = FACE_UV[local];
+    if (backward) hypr_uv.x = 1.0 - hypr_uv.x;
+    hypr_uv += (hypr_uv - 0.5) * guard;
     if (surface == 0) { tint = vec3(1.0); face = 0; }
     else if (surface == 1) { tint = vec3(1.0); face = 1; }
     else if (surface == 2) {

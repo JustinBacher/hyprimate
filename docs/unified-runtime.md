@@ -1,6 +1,6 @@
 # Unified effect runtime: CPU stage milestone
 
-The [native capability and migration matrix](unified-native-matrix.md) lists the references to preserve. This milestone adds a CPU stage to the existing package runtime. It does **not** change style selection, migrate any native renderer, or qualify a native effect for retirement.
+The [native capability and migration matrix](unified-native-matrix.md) lists the references to preserve. The package runtime now supports a WASM CPU stage, private depth, and bounded dynamic draw counts. Cube has a separately tested package candidate. The public style selection and native renderers are unchanged; no native effect is qualified for retirement yet.
 
 ```mermaid
 flowchart LR
@@ -101,3 +101,51 @@ A private NVIDIA Hyprland session showed
 [two](/tmp/hyprimate-unified-vimZxv/qualified-wasm-mesh-window/two.png), and
 [three](/tmp/hyprimate-unified-vimZxv/qualified-wasm-mesh-window/three.png)
 instances at the authored phases with no compute dispatch.
+
+## Cube package candidate
+
+Both Cube variants are [an ordinary GLSL-only workspace package](../examples/shaders/cube/effect.json).
+One GLES 3.0 draw generates the exterior bevels or six interior room faces
+from the vertex ID. The interior uses a subpixel guard band to close cracks
+at independently clipped face edges. It does not alter the full-resolution
+captures, endpoint mapping, mesh density, or sample filtering.
+
+The native material and the real loader/runtime matched on 936 RGBA8 frame
+pairs per context on NVIDIA GLES 3.2 and exact Mesa GLES 3.0. This covers
+13 phases, three aspect ratios, both directions, both variants and tilt/zoom
+extrema. Endpoints matched exactly; interior room-edge differences are
+accepted only within one pixel and when the candidate matches the nearby
+native face. Uncovered candidate pixels and alpha differences fail the test.
+Read-only replay retained the prior pose with a newer tick pending.
+[Matched native/package frames](/tmp/hyprimate-unified-vimZxv/cube-matched-pairs/matched-contact-sheet.png).
+
+In four private 1280×960 NVIDIA RTX 5070 Ti sessions, both routes visibly
+turned and returned to the original workspace when interrupted. The package
+presented 144 frames in each variant. Native and candidate frames are in
+[the private session captures](/tmp/hyprimate-unified-vimZxv/cube-private-evidence/).
+These nested screenshots are not phase-locked; use the offscreen pairs for
+pixel comparisons.
+
+| Variant / route | Draw scope wall p50 / p95 / p99 (µs) | Draw interval p50 / p95 / p99 (ms) |
+| --- | ---: | ---: |
+| Solid / native | 33.0 / 76.1 / 97.5 | 16.680 / 16.997 / 17.394 |
+| Solid / package | 66.9 / 108.0 / 144.0 | 16.670 / 16.967 / 17.391 |
+| Inside-out / native | 42.3 / 71.1 / 115.2 | 16.680 / 16.963 / 17.083 |
+| Inside-out / package | 44.9 / 86.0 / 101.9 | 16.694 / 16.950 / 17.291 |
+
+These are diagnostic scopes from the visual runs, not a performance acceptance
+test: the native route refreshes captures and has separate draw scopes; the
+existing external workspace route can reuse frozen captures. The two routes
+have different profiler scope boundaries and no timestamped display
+presentation intervals in this nested setup. Full capture/timing parity,
+HDR, gesture/queued turns, and controlled performance are still unqualified.
+The native Cube remains selectable and is not replaced by the candidate.
+
+```sh
+cmake --build build --target cube-package-tests
+ctest --test-dir build -R '^cube-package(-es30)?-tests$'
+EGL_PLATFORM=surfaceless build/cube-package-tests examples/shaders/cube/effect.json /tmp/cube-pairs
+/usr/bin/python tests/nested/cube_package_evidence.py /tmp/cube-private \
+  --plugin build/hyprimate.so --render-node /dev/dri/renderD128 \
+  --package examples/shaders/cube/effect.json
+```
