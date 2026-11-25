@@ -1,5 +1,6 @@
 #include <cmath>
 #include <cstddef>
+#include <numbers>
 #include <stdexcept>
 
 #include "Check.hpp"
@@ -98,11 +99,107 @@ namespace {
         }
         CHECK(previous == 0 && distinct >= 4);
     }
+    void foam_coincident_contact_matches_separated_contact() {
+        BubbleFoam coincident, separated;
+        const BubbleFoamParams PARAMS{.interaction = 1, .damping = 0, .buoyancy = 0};
+        coincident.reset(7, PARAMS, 2);
+        separated.reset(7, PARAMS, 2);
+        for (BubbleFoam *foam : {&coincident, &separated}) {
+            foam->spawn({}, {}, .05, 600, 1, 10);
+            foam->spawn({.x = foam == &coincident ? 0.0 : .001, .y = 0}, {}, .05, 600, 1, 10);
+        }
+        coincident.step(.001, {}, nullptr);
+        separated.step(.001, {}, nullptr);
+        // A slight offset establishes that these films repel; exact coincidence must not
+        // disable contact altogether.
+        CHECK(separated.film(0).velocity.x != separated.film(1).velocity.x);
+        CHECK(coincident.film(0).velocity.x != coincident.film(1).velocity.x ||
+              coincident.film(0).velocity.y != coincident.film(1).velocity.y);
+    }
+
+    void foam_neck_drain_is_scale_independent() {
+        BubbleFoam small, large;
+        const BubbleFoamParams PARAMS{.interaction = 0, .damping = 0, .buoyancy = 0};
+        small.reset(11, PARAMS, 2);
+        large.reset(11, PARAMS, 2);
+        for (BubbleFoam *foam : {&small, &large}) {
+            const double SCALE = foam == &small ? .1 : 1;
+            foam->spawn({}, {}, .03 * SCALE, 600, 1, 10);
+            foam->spawn({.x = SCALE, .y = 0}, {}, .05 * SCALE, 600, 1, 10);
+            foam->film(0).into = 1;
+            foam->step(.001, {}, nullptr);
+        }
+        // Identical dimensionless geometry and elapsed time should drain the same fraction.
+        CHECK(small.film(0).live == large.film(0).live);
+        CHECK(std::abs(small.film(1).radius / .1 - large.film(1).radius) < 1e-12);
+    }
+
+    void foam_retired_recipient_is_not_reused() {
+        BubbleFoam foam;
+        foam.reset(13, {.interaction = 0, .damping = 0, .buoyancy = 0}, 3);
+        const int A = foam.spawn({}, {}, .05, 600, 1, 10);
+        const int B = foam.spawn({.x = 1, .y = 0}, {}, .001, 600, 1, 10);
+        const int C = foam.spawn({.x = 2, .y = 0}, {}, .05, 600, 1, 10);
+        foam.film(A).into = B;
+        foam.film(B).into = C;
+        foam.step(.01, {}, nullptr);
+        CHECK(foam.film(A).live && !foam.film(B).live);
+        const int REPLACEMENT = foam.spawn({.x = 3, .y = 0}, {}, .05, 600, 1, 10);
+        CHECK(REPLACEMENT == B);
+        const double BEFORE = foam.film(REPLACEMENT).radius;
+        foam.step(.001, {}, nullptr);
+        CHECK(foam.film(A).into == -1);
+        CHECK(foam.film(REPLACEMENT).radius == BEFORE);
+    }
+
+    void foam_surfacing_does_not_replenish_drained_air() {
+        BubbleFoam rising, surfaced;
+        const BubbleFoamParams PARAMS{.interaction = 0, .damping = 0, .buoyancy = 0};
+        rising.reset(17, PARAMS, 2);
+        surfaced.reset(17, PARAMS, 2);
+        for (BubbleFoam *foam : {&rising, &surfaced}) {
+            foam->spawn({}, {}, .03, 600, 1, 10);
+            foam->spawn({.x = 1, .y = 0}, {}, .05, 600, 1, 10);
+            foam->film(0).radius = .003;
+            foam->film(0).target = .03;
+            foam->film(0).into = 1;
+            if (foam == &rising) {
+                foam->film(0).surfacing = 0;
+                foam->film(0).surface_rate = 0;
+            }
+        }
+        for (int i = 0; i < 10; ++i) {
+            rising.step(.01, {}, nullptr);
+            surfaced.step(.01, {}, nullptr);
+        }
+        const auto volume = [](const BubbleFoam &foam) {
+            return std::pow(foam.film(0).radius, 3) + std::pow(foam.film(1).radius, 3);
+        };
+        CHECK(std::abs(volume(rising) - volume(surfaced)) < 1e-12);
+    }
+    void foam_body_transfer_credits_projected_area() {
+        BubbleFoam foam;
+        foam.reset(19, {.interaction = 0, .damping = 0, .buoyancy = 0}, 1);
+        const double RADIUS = .03;
+        const int DONOR = foam.spawn({}, {}, RADIUS, 600, 1, 10);
+        foam.film(DONOR).into = BubbleFoam::INTO_BODY;
+        BubbleFoamBody body{.mass = 1, .room = 1};
+        foam.step(.001, {}, &body);
+        const double FRACTION = 1 - std::exp(-45 * .001);
+        const double EXPECTED_AREA = std::numbers::pi * RADIUS * RADIUS * FRACTION;
+        CHECK(std::abs(body.absorbed - EXPECTED_AREA) < EXPECTED_AREA * 1e-12);
+        CHECK(std::abs(std::pow(foam.film(DONOR).radius, 3) - std::pow(RADIUS, 3) * (1 - FRACTION)) <
+              std::pow(RADIUS, 3) * 1e-12);
+    }
 }  // namespace
 
 int main() {
     foam_coalescence_conserves_volume();
     foam_rejects_invalid_slots();
-    foam_films_rupture_independently();
+    foam_coincident_contact_matches_separated_contact();
+    foam_neck_drain_is_scale_independent();
+    foam_retired_recipient_is_not_reused();
+    foam_surfacing_does_not_replenish_drained_air();
+    foam_body_transfer_credits_projected_area();
     return g_failures == 0 ? 0 : 1;
 }

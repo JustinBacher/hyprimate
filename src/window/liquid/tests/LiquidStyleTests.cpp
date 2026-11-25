@@ -98,10 +98,63 @@ namespace {
             animations.end_all();
         }
     }
+    void closing_compensates_the_decorated_capture_scale() {
+        SLiquidResources resources;
+        SLiquidModule::Settings settings{};
+        settings.open.duration = -1.0F;
+        settings.close.duration = -1.0F;
+        settings.open.strength = 0.65F;
+        settings.close.strength = 0.2F;
+        resources.update(settings, SLiquidModule::prepare_settings);
+        constexpr Box SCREEN{.x = 0, .y = 0, .w = 800, .h = 600};
+        Place place{.body = {.x = 300, .y = 300, .w = 10, .h = 10},
+            .capture = {.x = 295, .y = 295, .w = 20, .h = 20},
+            .goal_body = {.x = 250, .y = 250, .w = 100, .h = 100},
+            .rest_capture = {.x = 245, .y = 245, .w = 110, .h = 110},
+            .screen = SCREEN,
+            .work_area = SCREEN,
+            .near = {},
+            .opening_edge = std::nullopt};
+        auto state = SLiquidModule::start(resources, 42);
+        Effects effects;
+        CHECK(SLiquidModule::open(state, place, resources, effects));
+        CHECK(SLiquidModule::close(state, place, resources) == CloseStart::Owned);
+        CHECK(std::abs(state.compensation.x - (place.rest_capture.w / place.capture.w)) < 1e-9);
+        CHECK(std::abs(state.compensation.y - (place.rest_capture.h / place.capture.h)) < 1e-9);
+    }
+
+    void native_close_fallback_restores_unit_compensation() {
+        SLiquidResources resources;
+        SLiquidModule::Settings settings{};
+        settings.open.duration = -1.0F;
+        settings.close.duration = -1.0F;
+        settings.open.strength = 0.65F;
+        settings.close.strength = 0.0F;
+        resources.update(settings, SLiquidModule::prepare_settings);
+        constexpr Box SCREEN{.x = 0, .y = 0, .w = 800, .h = 600};
+        constexpr Box BODY{.x = 300, .y = 200, .w = 200, .h = 160};
+        const Place place{.body = BODY,
+            .capture = BODY,
+            .goal_body = BODY,
+            .rest_capture = BODY,
+            .screen = SCREEN,
+            .work_area = SCREEN,
+            .near = {},
+            .opening_edge = std::nullopt};
+        auto state = SLiquidModule::start(resources, 7);
+        Effects effects;
+        CHECK(SLiquidModule::open(state, place, resources, effects));
+        state.compensation = {.x = 2.0, .y = 2.0};
+        state.mesh.record_translation({.x = 40.0, .y = 0.0}, {200.0, 160.0}, 0.65);
+        CHECK(SLiquidModule::close(state, place, resources) == CloseStart::Native);
+        CHECK(state.compensation.x == 1.0 && state.compensation.y == 1.0);
+    }
 }  // namespace
 
 int main() {
     opening_emerges_and_returns_to_layout_goal();
+    closing_compensates_the_decorated_capture_scale();
+    native_close_fallback_restores_unit_compensation();
     workspace_switch_preserves_native_geometry_and_liquid_timeline();
     SLiquidResources resources;
     SLiquidModule::Settings settings{};
