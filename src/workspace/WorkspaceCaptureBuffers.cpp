@@ -123,6 +123,10 @@ namespace workspace_animation_detail {
             !hyprimate::gl::native_current(target)) {
             return false;
         }
+        const bool CHECK_COPY = ownership == CopySource::VerifiedBorrowedNative;
+        if (CHECK_COPY && glGetError() != GL_NO_ERROR) {
+            return false;
+        }
         auto *src = dynamic_cast<Render::GL::CGLFramebuffer *>(source.get());
         auto *dst = dynamic_cast<Render::GL::CGLFramebuffer *>(target.get());
         if (src == nullptr || dst == nullptr) {
@@ -154,6 +158,9 @@ namespace workspace_animation_detail {
             HEIGHT,
             GL_COLOR_BUFFER_BIT,
             downsample ? GL_LINEAR : GL_NEAREST);
+        if (CHECK_COPY && glGetError() != GL_NO_ERROR) {
+            return false;
+        }
         if (coverage != Coverage::Preserve) {
             if (coverage == Coverage::ResetSource) {
                 glBindFramebuffer(GL_DRAW_FRAMEBUFFER, SOURCE_ID);
@@ -163,7 +170,7 @@ namespace workspace_animation_detail {
             glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_TRUE);
             glClearBufferfv(GL_COLOR, 0, CLEAR.data());
         }
-        return true;
+        return !CHECK_COPY || glGetError() == GL_NO_ERROR;
     }
 
     bool copy_opaque(const SP<Render::IFramebuffer> &source,
@@ -222,19 +229,22 @@ SP<Render::IFramebuffer> CWorkspaceAnimation::Impl::allocate_capture(
     return framebuffer;
 }
 
+bool CWorkspaceAnimation::Impl::capture_signature_matches(
+    const MonitorState &entry, const PHLMONITOR &monitor) {
+    return entry.source && monitor && entry.monitor.lock() == monitor &&
+        entry.logical_size == monitor->m_size && entry.scale == monitor->m_scale &&
+        entry.transform == monitor->m_transform && entry.output_format == monitor->m_drmFormat &&
+        entry.source->m_drmFormat == capture_format(monitor) &&
+        entry.source->imageDescription() == monitor->workBufferImageDescription();
+}
+
 hyprimate::workspace::CaptureBufferFacts CWorkspaceAnimation::Impl::buffer_facts(
     const MonitorState &entry, const PHLMONITOR &monitor) {
     hyprimate::workspace::CaptureBufferFacts facts;
     facts.native_ready = monitor->m_activeWorkspace != nullptr &&
                          g_pHyprRenderer->type() == Render::IHyprRenderer::RT_GL &&
                          g_pHyprRenderer->glBackend() != nullptr;
-    facts.compatible =
-        entry.source == nullptr ||
-        (entry.logical_size == monitor->m_size && entry.scale == monitor->m_scale &&
-            entry.transform == monitor->m_transform &&
-            entry.output_format == monitor->m_drmFormat &&
-            entry.source->m_drmFormat == capture_format(monitor) &&
-            entry.source->imageDescription() == monitor->workBufferImageDescription());
+    facts.compatible = !entry.source || capture_signature_matches(entry, monitor);
     facts.scene_safe = TurnPort::scene_safe();
     facts.hud_safe = entry.port.hud_safe();
     const auto *const ACTIVE_TURN = turn(monitor);

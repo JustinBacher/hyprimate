@@ -1,17 +1,13 @@
 #pragma once
 
 #include <optional>
-#include <string>
 #include <string_view>
 
-#include <hyprland/src/animation/AnimationManager.hpp>
-#include <hyprland/src/config/ConfigValue.hpp>
-#include <hyprland/src/config/shared/animation/AnimationTree.hpp>
 #include <hyprland/src/render/Context.hpp>
 
 #include "config_settings_generated.hpp"
 #include "workspace/WorkspaceFrame.hpp"
-#include "workspace/WorkspaceSpring.hpp"
+#include "workspace/WorkspaceNativeTiming.hpp"
 #include "workspace/lava/LavaRenderer.hpp"
 
 namespace hyprimate::workspace {
@@ -31,16 +27,7 @@ namespace hyprimate::workspace {
             std::optional<lava::Material> last;
             Timing prepared;
         };
-        struct NativeCurves {
-            SP<Hyprutils::Animation::SSpringCurve> spring;
-            SP<Hyprutils::Animation::CBezierCurve> bezier;
-            double spring_duration = 0;
-            Transition::Curve response;
-            [[nodiscard]] const Transition::Curve &resolve(
-                const std::string & /*name*/, double /*seconds*/) const {
-                return response;
-            }
-        };
+        using NativeCurves = WorkspaceNativeTiming;
         struct Resources {
             lava::Renderer renderer;
             Settings settings;
@@ -139,36 +126,9 @@ namespace hyprimate::workspace {
         }
 
         static bool refresh_timing(Resources &resources) {
-            static const auto ENABLED = CConfigValue<Config::INTEGER>("animations:enabled");
-            auto &timing = resources.settings.prepared;
-            const auto &TREE = Config::animationTree();
-            const auto NODE = TREE ? TREE->getAnimationPropertyConfig("workspacesIn") : nullptr;
-            // Capture curve identity too: hl.curve can replace a curve under the same name.
-            const auto VALUES = NODE ? NODE->pValues.lock() : nullptr;
-            const std::string &name = VALUES ? VALUES->internalBezier : timing.curve;
-            constexpr std::string_view PREFIX = "spring:";
-            auto &curves = resources.curves;
-            const bool IS_SPRING = name.starts_with(PREFIX);
-            const auto SPRING = IS_SPRING && Animation::mgr()
-                                    ? Animation::mgr()->getSpring(name.substr(PREFIX.size()))
-                                    : nullptr;
-            const auto BEZIER =
-                !IS_SPRING && Animation::mgr() ? Animation::mgr()->getBezier(name) : nullptr;
-            const bool REPLACED = curves.spring != SPRING || curves.bezier != BEZIER;
-            if (curves.spring != SPRING) {
-                curves.spring_duration = SPRING ? spring_travel_seconds(*SPRING) : 0;
-                curves.response =
-                    SPRING ? spring_curve(*SPRING, curves.spring_duration) : Transition::Curve{};
-            }
-            curves.spring = SPRING;
-            curves.bezier = BEZIER;
-            double seconds = 0;
-            if (*ENABLED != 0 && VALUES && VALUES->internalEnabled > 0) {
-                seconds = SPRING ? curves.spring_duration : VALUES->internalSpeed * .1;
-            }
-            const bool CHANGED = timing.duration != seconds || timing.curve != name || REPLACED;
-            timing.duration = seconds;
-            timing.curve = name;
+            const bool CHANGED = resources.curves.update();
+            resources.settings.prepared.duration = resources.curves.duration;
+            resources.settings.prepared.curve = resources.curves.curve;
             return CHANGED;
         }
     };

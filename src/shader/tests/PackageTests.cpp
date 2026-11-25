@@ -366,6 +366,52 @@ void cpu_stages() {
     bad["buffers"]["geometry"]["bytes"] = 47;
     check(!f.load(bad), "CPU uploads require whole aligned buffers");
 }
+void workspace_capture_contract() {
+    Fixture f;
+    f.file("views.frag", "layout(location=0) out vec4 color; void main(){color=texture(beforeView,hypr_uv);}\n");
+    Json j = {{"version", 2}, {"events", {"workspace"}},
+        {"workspace_capture", {{"profile", "window_coverage"}}},
+        {"passes", Json::array({{{"name", "show"}, {"phase", "render"}, {"fragment", "views.frag"},
+            {"inputs", {{"beforeView", "workspace.source.before_windows"}}}, {"outputs", {"output"}}}})}};
+    auto loaded = f.load(j);
+    check(bool(loaded), "workspace capture manifest");
+    check(loaded->workspace_capture.timing == WorkspaceCaptureTiming::Configured, "workspace timing default");
+    auto bad = j; bad["workspace_capture"]["live_boundary"] = 1; check(!f.load(bad), "unknown boundary rejected");
+    bad = j; bad["workspace_capture"]["extra"] = true; check(!f.load(bad), "unknown capture field");
+    bad = j; bad["version"] = 1; check(!f.load(bad), "capture requires v2");
+    bad = j; bad["events"] = {"workspace", "open"}; check(!f.load(bad), "capture requires workspace only");
+    bad = j; bad["bounds"] = {0, 0, 0, 0}; check(!f.load(bad), "explicit legacy bounds forbidden");
+    bad = j; bad["blur_mask"] = false; check(!f.load(bad), "explicit legacy mask forbidden");
+    bad = j; bad["environment"] = Json::object(); check(!f.load(bad), "explicit environment forbidden");
+    bad = j; bad["passes"][0]["inputs"]["beforeView"] = "workspace.source.composite"; check(!f.load(bad), "profile mismatch");
+    bad = j; bad["passes"][0]["inputs"]["beforeView"] = "source"; check(!f.load(bad), "legacy source forbidden");
+    bad = j; bad["passes"][0]["inputs"] = Json::object(); check(!f.load(bad), "capture must declare view");
+    bad = j; bad["passes"][0]["phase"] = "update"; check(!f.load(bad), "view cannot be used in update");
+    auto p = *loaded;
+    p.passes[0].inputs[0].resource.index = WORKSPACE_VIEW_COUNT;
+    check(!validate_package(p), "programmatic out-of-range view rejected");
+    p = *loaded; p.passes[0].outputs[0] = {ResourceKind::WorkspaceView, 1, Side::Single};
+    check(!validate_package(p), "view cannot be an output");
+    p = *loaded; p.passes[0].fragment += "\nvec4 illegal() { return texture(hypr_destination, vec2(0)); }\n";
+    check(!validate_package(p), "legacy sampler forbidden in programmatic shaders");
+    p = *loaded; p.passes[0].fragment =
+        "uniform lowp sampler2D beforeView; layout(location=0) out vec4 color; void main(){color=texture(beforeView,hypr_uv);}";
+    check(!validate_package(p), "workspace view uniform cannot be redeclared");
+    p = *loaded; p.workspace_capture.profile = WorkspaceCaptureProfile::Legacy;
+    check(!validate_package(p), "legacy profile cannot access workspace views");
+    bad = j; bad["workspace_capture"] = {{"profile", "composite"}, {"timing", "native"}};
+    bad["passes"][0]["inputs"]["beforeView"] = "workspace.destination.composite";
+    check(bool(f.load(bad)), "composite and native timing accepted");
+    bad["textures"]["workspace.source.composite"] = Json::object();
+    check(!f.load(bad), "opted-in workspace view namespace cannot shadow resources");
+    auto legacy = j;
+    legacy.erase("workspace_capture");
+    legacy["textures"]["workspace.source.composite"] = Json::object();
+    legacy["passes"][0]["inputs"]["beforeView"] = "workspace.source.composite";
+    auto legacy_loaded = f.load(legacy);
+    check(legacy_loaded && legacy_loaded->passes[0].inputs[0].resource.kind == ResourceKind::Texture,
+        "legacy package still resolves a dotted resource name");
+}
 } // namespace
 int main() {
     try {
@@ -374,6 +420,7 @@ int main() {
         environment_contracts();
         compute_fields_and_kernels();
         cpu_stages();
+        workspace_capture_contract();
         std::cout << "PackageTests passed\n";return 0;
     } catch(const std::exception &error) {std::cerr << "PackageTests: " << error.what() << '\n';return 1;}
 }

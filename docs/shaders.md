@@ -48,13 +48,13 @@ or closing ends that instance. Shader opening leaves Hyprland's native fade
 active; its alpha is already in the borrowed raster.
 
 `workspace.effect`, `workspace.effect_parameters` and `workspace.effect_duration`
-select a transition when `workspace.enabled` is true. The selected native style
-supplies its curve and capture/HUD policy and remains the fallback. The two
-authorized endpoint images are captured once per pair. Reversal reuses them
-and reverses progress instead of swapping sampler bindings. These are snapshots,
-not live feeds; changes on the desktop appear at the next pair or on native
-handoff. Endpoints use capture-local blur; a native-cache capture cannot be
-borrowed by a shader. Native fallback restores the style's normal capture policy.
+select a transition when `workspace.enabled` is true. Without
+`workspace_capture`, the selected native style supplies its curve, capture/HUD
+policy, and fallback. Authorized endpoint images are captured once per pair.
+Reversal reuses them and reverses progress instead of swapping sampler bindings.
+These are snapshots, not live feeds. Endpoints use capture-local blur; a
+capture from the monitor's native blur cache cannot be borrowed by a shader.
+For fresh captures, use the version 2 workspace view contract below.
 
 `wallpaper.effect` and `wallpaper.effect_parameters` select one independently
 initialized instance per output. `wallpaper.effect_duration = 0` runs
@@ -65,6 +65,59 @@ The window/endpoint samplers are still transparent black on wallpaper; the
 explicit environment resources below are separate. Authorized workspace
 captures can replay procedural wallpapers without advancing them. No Niri
 integration is included.
+
+## Authored workspace captures
+
+Manifest v2 packages with `events: ["workspace"]` may opt into
+`"workspace_capture": {"profile": "composite", "timing": "configured"}`.
+An authored transition follows the workspace turn's capture cadence and uses
+capture-local blur, without borrowing the selected native style's materials,
+capture layout, or HUD. It renders into a private presentation target. Your
+package must provide a complete frame; it does not draw over a live workspace
+or replay a second renderer on failure.
+
+Declare only the views each raster render pass needs in `inputs`. For example:
+
+```json
+"inputs": {
+  "sourceImage": "workspace.source.composite",
+  "destinationImage": "workspace.destination.composite"
+}
+```
+
+The runtime declares each bound view as a `highp sampler2D` under its binding
+name. Use the name directly in GLSL; do not redeclare the uniform. Replace
+`source` with `destination` for the same plane of the other endpoint.
+
+| Profile | Plane | Stored data |
+| --- | --- | --- |
+| `composite` | `composite` | Complete scene RGB, with alpha forced to 1 |
+| `window_coverage` | `before_windows` | Scene accumulated through background and bottom surfaces; alpha is not window coverage |
+| `window_coverage` | `after_windows` | Scene RGB after windows; alpha records the window pass's coverage |
+| `window_coverage` | `after_shell` | Complete scene RGB; alpha records the surfaces above the window pass |
+
+These are accumulated colors in the current output's scene encoding, not
+separate straight-alpha layers. Views cover the full transformed output,
+use top-first normalized coordinates and level-zero linear/clamp sampling.
+Do not assume scene RGB is bounded by 1. The capture pair and direction stay
+pinned across reversal; a new leg takes a new pair. Neither implicit
+`hypr_source`/`hypr_destination` sampling nor CPU, compute or output bindings
+can access these leases. Bounds, blur masks and wallpaper environment access
+are not part of this profile.
+
+`timing` defaults to `configured`: `workspace.effect_duration` is the duration
+and the existing curve selection applies. `native` uses `workspacesIn`
+enablement, duration, curve/spring, and native direction for any package.
+A positive `effect_duration` still admits the package, but is not its
+duration in native timing mode.
+
+The compositor can decline a pair if capture authority, layout or color
+compatibility is lost. Coverage views are not allowed during incompatible
+special-workspace effects. Protected content, lock, and capture/snapshot
+restrictions still apply. Nothing in the manifest grants access to other
+outputs, individual windows, stale scene resources, or readback. See
+[Cube](../examples/shaders/cube/effect.json) and
+[Lava](../examples/shaders/lava/README.md) for real package uses.
 
 ## Optional portable compute
 

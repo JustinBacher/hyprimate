@@ -121,6 +121,9 @@ namespace hyprimate::compute {
         [[nodiscard]] Result<void> copy(const Field&, Field&);
         // Immediate same-context draw only. Do not retain the name across writes, swaps or release.
         [[nodiscard]] Result<SampledField> sample(const Field&);
+        // Same owner/context as sample(); includes pooled and deferred field
+        // textures. Membership does not bind, synchronize, or retire storage.
+        [[nodiscard]] bool owns_texture(unsigned name) const noexcept;
         [[nodiscard]] Result<void> release();
         void abandon() noexcept;
     private:

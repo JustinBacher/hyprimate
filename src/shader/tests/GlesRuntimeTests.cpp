@@ -225,6 +225,118 @@ void main() { color = hypr_sample_source(hypr_window_uv()); }
         return package;
     }
 
+    void workspace_views_are_borrowed_and_validated_before_ticks() {
+        const Pixel red{200, 0, 0, 255}, green{0, 180, 0, 255};
+        const GLuint red_name = texture(1, 1, &red), green_name = texture(1, 1, &green);
+        Layers layers(1, 1);
+        std::array<GLuint, WORKSPACE_VIEW_COUNT> views{};
+        const auto before = workspace_view_index(false, WorkspaceView::BeforeWindows);
+        const auto after = workspace_view_index(true, WorkspaceView::AfterWindows);
+        views[before] = red_name;
+        views[after] = green_name;
+        Source source{.width = 1, .height = 1, .workspace_views = views};
+        auto package = simple(R"(
+layout(location=0) out vec4 color;
+void main() {
+    float inputScale = hypr_progress >= 1.0 ? 1.0 / 16.0 : 1.0;
+    color = vec4(texture(beforeView, hypr_uv).r * inputScale, texture(afterView, hypr_uv).g, hypr_progress, 1.0);
+}
+)");
+        package.version = 2;
+        package.events = {Event::Workspace};
+        package.workspace_capture.profile = WorkspaceCaptureProfile::WindowCoverage;
+        package.passes[0].inputs = {
+            {"beforeView", {ResourceKind::WorkspaceView, static_cast<std::uint16_t>(before)}},
+            {"afterView", {ResourceKind::WorkspaceView, static_cast<std::uint16_t>(after)}}};
+        Program program;
+        Instance instance;
+        std::string error;
+        auto unused = package;
+        unused.passes[0].fragment = "layout(location=0) out vec4 color; void main(){color=vec4(1);}";
+        Program unused_program;
+        CHECK(!unused_program.initialize(std::move(unused), {}, error, eglGetProcAddress));
+        if (checked(program.initialize(package, {}, error, eglGetProcAddress), error) &&
+            checked(instance.initialize(program, 1, 1, error), error)) {
+            CHECK(!program.can_composite_direct());
+            Frame frame;
+            frame.tick = 1;
+            frame.event = Event::Open;
+            instance.advance(frame);
+            CHECK(!instance.render(source, layers.target, true, error));
+            CHECK(instance.statistics().draws == 0);
+            frame.tick = 2;
+            frame.event = Event::Workspace;
+            frame.progress = 0.25F;
+            instance.advance(frame);
+            views[after] = 0;
+            CHECK(!instance.render(source, layers.target, true, error));
+            CHECK(instance.statistics().draws == 0);
+            views[after] = red_name;
+            CHECK(!instance.render(source, layers.target, true, error));
+            GLuint cube = 0;
+            glGenTextures(1, &cube);
+            glBindTexture(GL_TEXTURE_CUBE_MAP, cube);
+            views[after] = cube;
+            glActiveTexture(GL_TEXTURE1);
+            const auto active_before = integer(GL_ACTIVE_TEXTURE);
+            const auto binding_before = integer(GL_TEXTURE_BINDING_2D);
+            const auto framebuffer_before = integer(GL_DRAW_FRAMEBUFFER_BINDING);
+            CHECK(!instance.render(source, layers.target, true, error));
+            CHECK(integer(GL_ACTIVE_TEXTURE) == active_before);
+            CHECK(integer(GL_TEXTURE_BINDING_2D) == binding_before);
+            CHECK(integer(GL_DRAW_FRAMEBUFFER_BINDING) == framebuffer_before);
+            CHECK(instance.statistics().draws == 0);
+            glDeleteTextures(1, &cube);
+            glActiveTexture(GL_TEXTURE0);
+            views[after] = green_name;
+            CHECK(checked(instance.render(source, layers.target, true, error), error));
+            CHECK(near(pixel(layers.target, 0, 0), {200, 180, 64, 255}));
+            frame.tick = 3;
+            frame.event = Event::Open;
+            instance.advance(frame);
+            CHECK(checked(instance.render(source, layers.target, false, error), error));
+            CHECK(!instance.render(source, layers.target, true, error));
+            CHECK(near(pixel(layers.target, 0, 0), {200, 180, 64, 255}));
+
+            frame.tick = 4;
+            frame.event = Event::Workspace;
+            frame.progress = 0.75F;
+            instance.advance(frame);
+            glBindFramebuffer(GL_DRAW_FRAMEBUFFER, layers.target.framebuffer);
+            glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT1, GL_TEXTURE_2D, red_name, 0);
+            const auto draws_before_alias = instance.statistics().draws;
+            CHECK(!instance.render(source, layers.target, true, error));
+            CHECK(instance.statistics().draws == draws_before_alias);
+            glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT1, GL_TEXTURE_2D, 0, 0);
+            CHECK(checked(instance.render(source, layers.target, false, error), error));
+            CHECK(near(pixel(layers.target, 0, 0), {200, 180, 64, 255}));
+
+            const GLuint depth = texture(1, 1, nullptr, GL_DEPTH_COMPONENT24);
+            glBindFramebuffer(GL_DRAW_FRAMEBUFFER, layers.target.framebuffer);
+            glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, depth, 0);
+            views[before] = depth;
+            CHECK(!instance.render(source, layers.target, true, error));
+            glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, 0, 0);
+            views[before] = red_name;
+            glDeleteTextures(1, &depth);
+            CHECK(checked(instance.render(source, layers.target, true, error), error));
+            CHECK(near(pixel(layers.target, 0, 0), {200, 180, 191, 255}));
+            const auto hdr = texture(1, 1, nullptr, GL_RGBA16F);
+            const std::array<float, 4> highlight{12.F, .5F, 0.F, 1.F};
+            glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 1, 1, GL_RGBA, GL_FLOAT, highlight.data());
+            views[before] = hdr;
+            frame.tick = 5;
+            frame.progress = 1.F;
+            instance.advance(frame);
+            CHECK(checked(instance.render(source, layers.target, true, error), error));
+            CHECK(near(pixel(layers.target, 0, 0), {191, 180, 255, 255}));
+            glDeleteTextures(1, &hdr);
+        }
+        glDeleteTextures(1, &red_name);
+        glDeleteTextures(1, &green_name);
+        CHECK(glGetError() == GL_NO_ERROR);
+    }
+
     void environment_borrows_only_nonaliased_images_and_clears_old_batches() {
         auto package = simple(R"(
 layout(location=0) out vec4 color;
@@ -1498,6 +1610,7 @@ int main(int argc, char **argv) {
         return 77;
     }
     source_subrect_orientation_and_aliases();
+    workspace_views_are_borrowed_and_validated_before_ticks();
     environment_borrows_only_nonaliased_images_and_clears_old_batches();
     borrowed_target_origin_clips_draw_and_clear();
     in_place_presentation_blends_only_damaged_pixels();

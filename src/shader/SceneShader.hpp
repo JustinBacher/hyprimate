@@ -14,6 +14,7 @@ namespace hyprimate::shader {
         Event event, const std::string &path, const std::string &parameters, std::string &error);
 
     const Environment &scene_environment(const SceneProgram &program) noexcept;
+    const WorkspaceCaptureOptions &scene_workspace_capture(const SceneProgram &program) noexcept;
     // The caller owns and revalidates the provenance of both endpoint leases.
     // A wallpaper has no endpoint leases; it receives only transparent black.
     class SceneShader {
@@ -33,6 +34,10 @@ namespace hyprimate::shader {
             std::string &error,
             bool authoritative = true,
             const EnvironmentInputs &environment = {});
+        // Leases are synchronous and come from the current workspace turn's
+        // capture slots. The caller owns capture provenance and final display.
+        bool render_workspace(Render::CRenderContext &ctx, std::span<const GLuint> views,
+            const SP<Render::IFramebuffer> &presentation, std::string &error);
 
       private:
         struct Impl;

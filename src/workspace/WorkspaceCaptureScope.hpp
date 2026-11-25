@@ -32,11 +32,13 @@ class WorkspaceCaptureScope {
         return m_context == &ctx && ctx.active() && ctx.m_mode == Render::RENDER_MODE_FULL_FAKE &&
                ctx.m_data.outFB.get() == m_output && ctx.sceneResources().get() == m_resources;
     }
+    static const WorkspaceCaptureScope *current_session(const Render::CRenderContext &ctx) {
+        return current(ctx);
+    }
     static WorkspaceCaptureScope *for_context(const Render::CRenderContext &ctx) {
         auto *capture = current(ctx);
-        return capture && hyprimate::workspace::blocks_surface_feedback(capture->m_kind)
-                   ? capture
-                   : nullptr;
+        return capture && hyprimate::workspace::uses_isolated_scene(capture->m_kind)
+                   ? capture : nullptr;
     }
     static bool is_destination_live(const Render::CRenderContext &ctx) {
         const auto *capture = current(ctx);

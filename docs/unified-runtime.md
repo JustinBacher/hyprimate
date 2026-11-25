@@ -1,6 +1,6 @@
 # Unified effect runtime: CPU stage milestone
 
-The [native capability and migration matrix](unified-native-matrix.md) lists the references to preserve. The package runtime now supports a WASM CPU stage, private depth, and bounded dynamic draw counts. Cube has a separately tested package candidate. The public style selection and native renderers are unchanged; no native effect is qualified for retirement yet.
+The [native capability and migration matrix](unified-native-matrix.md) lists the references to preserve. The package runtime now supports a WASM CPU stage, private depth, bounded dynamic draw counts, and authorized workspace views. Cube and Lava have ordinary package candidates. The public style selection and native renderers are unchanged; no native effect is qualified for retirement yet.
 
 ```mermaid
 flowchart LR
@@ -106,9 +106,9 @@ instances at the authored phases with no compute dispatch.
 
 Both Cube variants are [an ordinary GLSL-only workspace package](../examples/shaders/cube/effect.json).
 One GLES 3.0 draw generates the exterior bevels or six interior room faces
-from the vertex ID. The interior uses a subpixel guard band to close cracks
-at independently clipped face edges. It does not alter the full-resolution
-captures, endpoint mapping, mesh density, or sample filtering.
+from the vertex ID, sampling the two named `composite` views. The interior
+uses a subpixel guard band to close cracks at independently clipped face edges.
+It does not alter capture resolution, endpoint mapping, mesh density, or filtering.
 
 The native material and the real loader/runtime matched on 936 RGBA8 frame
 pairs per context on NVIDIA GLES 3.2 and exact Mesa GLES 3.0. This covers
@@ -119,26 +119,25 @@ native face. Uncovered candidate pixels and alpha differences fail the test.
 Read-only replay retained the prior pose with a newer tick pending.
 [Matched native/package frames](/tmp/hyprimate-unified-vimZxv/cube-matched-pairs/matched-contact-sheet.png).
 
-In four private 1280×960 NVIDIA RTX 5070 Ti sessions, both routes visibly
-turned and returned to the original workspace when interrupted. The package
-presented 144 frames in each variant. Native and candidate frames are in
-[the private session captures](/tmp/hyprimate-unified-vimZxv/cube-private-evidence/).
+In four private 1280×960 NVIDIA RTX 5070 Ti sessions, both paths visibly
+turned and returned to the original workspace when interrupted. The authored
+Cube path presented 140 solid frames and 141 inside-out frames.
+[Private workspace captures and raw scope reports](/tmp/hyprimate-unified-vimZxv/cube-authored-live/).
 These nested screenshots are not phase-locked; use the offscreen pairs for
 pixel comparisons.
 
 | Variant / route | Draw scope wall p50 / p95 / p99 (µs) | Draw interval p50 / p95 / p99 (ms) |
 | --- | ---: | ---: |
-| Solid / native | 33.0 / 76.1 / 97.5 | 16.680 / 16.997 / 17.394 |
-| Solid / package | 66.9 / 108.0 / 144.0 | 16.670 / 16.967 / 17.391 |
-| Inside-out / native | 42.3 / 71.1 / 115.2 | 16.680 / 16.963 / 17.083 |
-| Inside-out / package | 44.9 / 86.0 / 101.9 | 16.694 / 16.950 / 17.291 |
+| Solid / native | 36.1 / 70.3 / 86.6 | 16.678 / 16.945 / 17.114 |
+| Solid / package | 82.6 / 117.3 / 143.1 | 16.681 / 17.004 / 17.380 |
+| Inside-out / native | 29.7 / 73.6 / 90.7 | 16.691 / 16.893 / 17.169 |
+| Inside-out / package | 80.8 / 107.6 / 131.3 | 16.678 / 16.921 / 17.291 |
 
-These are diagnostic scopes from the visual runs, not a performance acceptance
-test: the native route refreshes captures and has separate draw scopes; the
-existing external workspace route can reuse frozen captures. The two routes
-have different profiler scope boundaries and no timestamped display
-presentation intervals in this nested setup. Full capture/timing parity,
-HDR, gesture/queued turns, and controlled performance are still unqualified.
+These diagnostic scopes are not a performance acceptance test. Both paths
+refresh workspace scenes, but the native path reports its material and final
+display as separate samples. The fixture has no timestamped display
+presentation. HDR, gesture/queued turns, and controlled performance are still
+unqualified.
 The native Cube remains selectable and is not replaced by the candidate.
 
 ```sh
@@ -148,4 +147,54 @@ EGL_PLATFORM=surfaceless build/cube-package-tests examples/shaders/cube/effect.j
 /usr/bin/python tests/nested/cube_package_evidence.py /tmp/cube-private \
   --plugin build/hyprimate.so --render-node /dev/dri/renderD128 \
   --package examples/shaders/cube/effect.json
+```
+
+## Authored workspace views and Lava
+
+The two fresh [workspace capture profiles](shaders.md#authored-workspace-captures)
+lease only named, full-output inputs from the current turn. The legacy snapshot
+contract still works without the manifest opt-in. Raw view bindings are
+render-only, have no exported handle, and are validated before simulation or
+presentation. Coverage refers to aggregate pass coverage, not an individual
+window or layer. A new profile does not grant another workspace or output.
+
+The [Lava packages](../examples/shaders/lava/README.md) retain four materials,
+with `melt.json` sampling opaque composites and `burn-up.json` sampling the
+before-window, after-window, and full-shell views. Both request native timing.
+The native and package renderers matched on 96 controlled RGBA8 pairs across
+both modes, all four materials, both directions and six phases on NVIDIA
+GLES 3.2. Endpoints were exact; interior differences were at most two RGB
+levels. Both packages also rendered exact endpoints on genuine Mesa GLES 3.0.
+The native burn fixture needs GLES 3.1 texture-level queries, so it was not
+used as the comparator on 3.0. A separate GLES test verified that a named
+view preserved RGB above 1 in an FP16 input on both contexts.
+
+In the final private 1280×960 NVIDIA run, the packages presented 118 melt and
+119 burn-up frames across a turn and reversal, with **Rotation** as the
+configured native style. The queued tests presented 171/172 frames and
+verified `A → B` followed by `B → C` in the completed log. Both packages
+declined a subsequent turn with protected content (zero package frames).
+[Final captures, protection and queue receipts](/tmp/hyprimate-unified-vimZxv/lava-authored-qualified/).
+
+The following earlier, matched-fixture profiles are from
+[the visual comparison run](/tmp/hyprimate-unified-vimZxv/lava-package-live/comparison-contact-sheet.png).
+
+| Mode / route | Draw scope wall p50 / p95 / p99 (µs) | Draw interval p50 / p95 / p99 (ms) |
+| --- | ---: | ---: |
+| Melt / native | 31.5 / 77.4 / 103.6 | 16.672 / 16.910 / 17.197 |
+| Melt / package | 80.5 / 110.9 / 127.8 | 16.676 / 16.842 / 16.974 |
+| Burn-up / native | 32.2 / 80.6 / 92.0 | 16.671 / 16.956 / 17.228 |
+| Burn-up / package | 70.7 / 88.4 / 102.5 | 16.675 / 16.886 / 17.093 |
+
+Like Cube, this is scope-level evidence coupled to a visual test, not proof
+of the steady-state performance margin. Output scale/transform, live callbacks,
+reload, context replacement, gestures, and boundary revocation need more coverage
+before a production cutover or native retirement.
+
+```sh
+cmake --build build --target lava-package-tests
+ctest --test-dir build -R '^lava-package(-es30)?-tests$'
+/usr/bin/python tests/nested/lava_package_evidence.py /tmp/lava-private \
+  --plugin build/hyprimate.so --render-node /dev/dri/renderD128 \
+  --packages examples/shaders/lava
 ```

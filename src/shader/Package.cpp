@@ -171,6 +171,19 @@ Ref reference(const Package &package, const Json &json) {
     auto name = text(json);
     if (name == "source") return {ResourceKind::Source, 0, Side::Single};
     if (name == "output") return {ResourceKind::Output, 0, Side::Single};
+    if (package.workspace_capture.profile != WorkspaceCaptureProfile::Legacy) {
+        constexpr std::array<std::string_view, 4> views{"composite", "before_windows", "after_windows", "after_shell"};
+        for (bool destination : {false, true}) {
+            const std::string_view prefix = destination ? "workspace.destination." : "workspace.source.";
+            if (!std::string_view(name).starts_with(prefix)) continue;
+            const auto plane = std::string_view(name).substr(prefix.size());
+            for (std::size_t i = 0; i < views.size(); ++i)
+                if (plane == views[i])
+                    return {ResourceKind::WorkspaceView,
+                        static_cast<std::uint16_t>(workspace_view_index(destination, static_cast<WorkspaceView>(i))),
+                        Side::Single};
+        }
+    }
     Side side = Side::Single;
     if (name.ends_with(".read")) { side = Side::Read; name.resize(name.size() - 5); }
     else if (name.ends_with(".write")) { side = Side::Write; name.resize(name.size() - 6); }
@@ -418,7 +431,7 @@ std::expected<Package,std::string> load_package(const std::string &path) {
     try {
         Package package; const auto file=std::filesystem::absolute(expand(path)).lexically_normal();package.path=file.string();
         const auto root=parse(read_file(file,65536));
-        fields(root, {"version","events","bounds","blur_mask","helpers","parameters","textures","fields","buffers","meshes","fragment","passes","environment","wasm"});
+        fields(root, {"version","events","bounds","blur_mask","helpers","parameters","textures","fields","buffers","meshes","fragment","passes","environment","wasm","workspace_capture"});
         package.version = natural(root.at("version"),SPEC_VERSION,2);
         if (root.contains("wasm")) {
             const auto &wasm = root.at("wasm");
@@ -431,6 +444,17 @@ std::expected<Package,std::string> load_package(const std::string &path) {
         if(root.contains("events")) {
             array(root.at("events"),6);package.events.clear();
             for(const auto &e:root.at("events"))package.events.push_back(choice<Event>(e,{{"open",Event::Open},{"close",Event::Close},{"move",Event::Move},{"resize",Event::Resize},{"workspace",Event::Workspace},{"wallpaper",Event::Wallpaper}}));
+        }
+        if (root.contains("workspace_capture")) {
+            const auto &capture = root.at("workspace_capture");
+            fields(capture, {"profile", "timing"});
+            require(!root.contains("bounds") && !root.contains("blur_mask") && !root.contains("environment"),
+                "workspace capture cannot specify bounds, blur mask or environment");
+            package.workspace_capture.profile = choice<WorkspaceCaptureProfile>(capture.at("profile"),
+                {{"composite", WorkspaceCaptureProfile::Composite}, {"window_coverage", WorkspaceCaptureProfile::WindowCoverage}});
+            if (capture.contains("timing"))
+                package.workspace_capture.timing = choice<WorkspaceCaptureTiming>(capture.at("timing"),
+                    {{"configured", WorkspaceCaptureTiming::Configured}, {"native", WorkspaceCaptureTiming::Native}});
         }
         if(root.contains("bounds")) {array(root.at("bounds"),4);require(root.at("bounds").size()==4,"bounds requires four fractions");for(unsigned i=0;i<4;++i)package.bounds[i]=number(root.at("bounds")[i]);}
         if (root.contains("blur_mask")) package.blur_mask = root.at("blur_mask").get<bool>();

@@ -102,7 +102,8 @@ namespace hyprimate::shader::gles_detail {
 
     inline bool linear_host_image(ResourceKind kind) noexcept {
         return kind == ResourceKind::Source || kind == ResourceKind::Destination ||
-               kind == ResourceKind::Original || kind == ResourceKind::Processed;
+               kind == ResourceKind::Original || kind == ResourceKind::Processed ||
+               kind == ResourceKind::WorkspaceView;
     }
 
     inline GLuint environmental_texture(
@@ -278,6 +279,7 @@ namespace hyprimate::shader {
 #endif
         GLuint source_sampler = 0;
         unsigned sampler_count = 0, block_count = 0, max_outputs = 1;
+        unsigned workspace_view_mask = 0;
         bool has_feedback = false, samples_borrowed_target = false, blends_final = false,
              armed = true;
         unsigned final_draws = 0;

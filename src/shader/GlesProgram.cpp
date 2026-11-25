@@ -107,9 +107,15 @@ namespace hyprimate::shader {
             }
         }
 
-        std::string field_helpers(const Package &package, const Pass &pass) {
+        std::string binding_declarations(const Package &package, const Pass &pass) {
             std::string helpers;
             for (const auto &input : pass.inputs) {
+                if (input.resource.kind == ResourceKind::WorkspaceView) {
+                    helpers += "uniform highp sampler2D ";
+                    helpers += input.name;
+                    helpers += ";\n";
+                    continue;
+                }
                 if (input.resource.kind != ResourceKind::Field) {
                     continue;
                 }
@@ -154,7 +160,7 @@ namespace hyprimate::shader {
         }
 
         bool link(const Package &package, const Pass &pass, CompiledPass &gpu, std::string &error) {
-            const auto helpers = field_helpers(package, pass);
+            const auto helpers = binding_declarations(package, pass);
             const auto vertex =
                 gl::compile_shader(GL_VERTEX_SHADER, shader_source(package, pass.vertex, true, helpers), error);
             if (vertex == 0) {
@@ -371,9 +377,9 @@ namespace hyprimate::shader {
                 const auto input = std::ranges::find(pass.inputs, uniform, &Binding::name);
                 const auto &environment = package.environment;
                 std::optional<Ref> sampler;
-                if (uniform == "hypr_source")
+                if (uniform == "hypr_source" && package.workspace_capture.profile == WorkspaceCaptureProfile::Legacy)
                     sampler = Ref{};
-                else if (uniform == "hypr_destination")
+                else if (uniform == "hypr_destination" && package.workspace_capture.profile == WorkspaceCaptureProfile::Legacy)
                     sampler = Ref{ResourceKind::Destination};
                 else if (uniform == "hypr_wallpaper_original" && environment.original)
                     sampler = Ref{ResourceKind::Original};
@@ -682,7 +688,8 @@ namespace hyprimate::shader {
         };
     }  // namespace
     bool Program::Impl::direct() const noexcept {
-        return final_draws > 0 && final_is_last && final_source_over && !uses_frag_coord;
+        return package.workspace_capture.profile == WorkspaceCaptureProfile::Legacy &&
+               final_draws > 0 && final_is_last && final_source_over && !uses_frag_coord;
     }
     Program::Impl::Impl(Package spec, const Values &resolved_values, std::shared_ptr<void> owner)
         : package(std::move(spec)), values(resolved_values), compute_owner(std::move(owner)) {}
@@ -816,6 +823,9 @@ namespace hyprimate::shader {
             block_count = std::max(block_count, gpu.block_count);
             max_outputs = std::max(max_outputs, static_cast<unsigned>(pass.outputs.size()));
             has_feedback |= pass.transform_feedback;
+            for (unsigned unit = 0; unit < gpu.sampler_count; ++unit)
+                if (gpu.samplers[unit].kind == ResourceKind::WorkspaceView)
+                    workspace_view_mask |= 1U << gpu.samplers[unit].index;
             uses_destination |=
                 std::ranges::any_of(std::views::counted(gpu.samplers.begin(), gpu.sampler_count),
                     [](Ref ref) { return ref.kind == ResourceKind::Destination; });
@@ -847,6 +857,8 @@ namespace hyprimate::shader {
             // Feedback executes with the already validated borrowed FBO bound.
             samples_borrowed_target |= pass.transform_feedback && gpu.sampler_count != 0;
         }
+        if (spec.workspace_capture.profile != WorkspaceCaptureProfile::Legacy && workspace_view_mask == 0)
+            return fail(error, "workspace capture requires an active view sampler");
         if (!preflight_formats(error)) {
             return false;
         }

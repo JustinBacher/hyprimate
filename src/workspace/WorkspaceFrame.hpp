@@ -43,6 +43,9 @@ namespace hyprimate::workspace {
         bool layered = false;
         // Only composites rendered with a capture-local blur cache may be shader inputs.
         bool shader_readable = false;
+        // Changes whenever the physical capture slots are repopulated. Zero
+        // means no approved named scene views for this endpoint.
+        std::uint64_t shader_receipt = 0;
         std::shared_ptr<const WorkspaceCapture> previous;
         // At most one immutable prior generation; never a linked history.
         double live_mix = 1.0;
