@@ -1,4 +1,5 @@
 #include "wasm/WasmRuntime.hpp"
+#include "hyprimate_wasm_v1.h"
 
 #include <cstring>
 #include <array>
@@ -16,8 +17,9 @@
 using namespace hyprimate::wasm;
 
 namespace {
-    constexpr std::array<std::string_view, 8> GuestExports{
-        "counter", "bad_range", "bad_alignment", "trap", "fuel", "grow_memory", "call_budget", "healthy",
+    constexpr std::array<std::string_view, 9> GuestExports{
+        "counter", "bad_range", "bad_alignment", "trap", "fuel", "grow_memory",
+        "call_budget", "healthy", "transfer_budget",
     };
 
     struct HostState {
@@ -30,9 +32,10 @@ namespace {
         auto &state = *static_cast<HostState *>(opaque);
         ++state.calls;
         if (operation == Operation::SetParameter) {
+            if (data.size() != sizeof(HyprimateParameterV1)) return -1;
             ++state.set_parameter_calls;
-            if (data.size() >= sizeof(std::uint32_t))
-                std::memcpy(&state.last_word, data.data(), sizeof(state.last_word));
+            std::memcpy(&state.last_word, data.data() + offsetof(HyprimateParameterV1, words),
+                sizeof(state.last_word));
         }
         return 0;
     }
@@ -74,12 +77,37 @@ namespace {
 
         Module corrupt;
         std::vector<std::byte> damaged(bytes.begin(), bytes.end());
-        if (!damaged.empty()) damaged.front() = std::byte{0};
-        expect(!corrupt.prepare(damaged, {}), "preparation rejects corrupt module");
+        if (damaged.size() > 1) damaged[1] = std::byte{0};
+        expect(!corrupt.prepare(damaged, absent), "preparation rejects corrupt module");
 
         Module signature;
         constexpr std::array<std::string_view, 1> mismatch{"wrong_signature"};
         expect(!signature.prepare(bytes, mismatch), "preparation rejects mismatched export signature");
+
+        Module simd;
+        constexpr std::array<std::string_view, 1> simd_result{"simd_signature"};
+        expect(!simd.prepare(bytes, simd_result), "preparation rejects v128 entry-point signature");
+    }
+
+    void expanded_locals_are_bounded() {
+        // Both variants declare one () -> i32 entry point and exported memory.
+        // The sole local group declares 4,097 i32s in the rejected variant.
+        auto bytes = std::to_array<std::uint8_t>({
+            0, 97, 115, 109, 1, 0, 0, 0,       // module header
+            1, 5, 1, 0x60, 0, 1, 0x7f,       // type
+            3, 2, 1, 0,                      // function
+            5, 3, 1, 0, 1,                   // memory
+            7, 16, 2, 3, 'r', 'u', 'n', 0, 0, 6, 'm', 'e', 'm', 'o', 'r', 'y', 2, 0,
+            10, 9, 1, 7, 1, 0x81, 0x20, 0x7f, 0x41, 0, 0x0b, // code
+        });
+        constexpr std::array<std::string_view, 1> exports{"run"};
+        Module over_budget;
+        expect(!over_budget.prepare(std::as_bytes(std::span(bytes)), exports),
+            "preflight rejects expanded locals over the per-function limit");
+        bytes[bytes.size() - 6] = 0x80;
+        Module at_budget;
+        expect(at_budget.prepare(std::as_bytes(std::span(bytes)), exports).has_value(),
+            "valid module at the expanded local limit prepares");
     }
 
     void per_instance_state_and_callback_bounds(const Module &module) {
@@ -120,6 +148,12 @@ namespace {
         expect(!run(limited, 6, host, "host-call budget exhaustion"), "unchecked host calls exceeding budget reject export");
         expect(host.calls - callbacks_before == HostCallsPerTick, "host callback stops at the configured call budget");
 
+        begin_tick(limited, "host transfer budget");
+        const auto transfers_before = host.calls;
+        expect(!run(limited, 8, host, "host transfer budget exhaustion"),
+               "cumulative bytes beyond the transfer budget reject the export");
+        expect(host.calls - transfers_before == 1, "only the in-budget transfer reaches the host");
+
         Instance healthy;
         expect(healthy.initialize(module).has_value(), "healthy instance initializes independently");
         HostState healthy_host;
@@ -144,6 +178,7 @@ int main(int argc, char **argv) {
     }
 
     preparation_rejects_bad_modules(bytes);
+    expanded_locals_are_bounded();
     Module module;
     const auto prepared = module.prepare(bytes, GuestExports);
     expect(prepared.has_value(), "valid guest module prepares");

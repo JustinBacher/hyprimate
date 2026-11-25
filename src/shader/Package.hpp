@@ -124,7 +124,7 @@ namespace hyprimate::shader {
     };
     struct Package {
         unsigned version = SPEC_VERSION;
-        std::vector<std::byte> wasm;
+        std::string wasm;
         std::string path;
         std::vector<Event> events{Event::Open, Event::Close};
         // Fractions of the capture size, added left/top/right/bottom.

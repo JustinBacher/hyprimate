@@ -115,6 +115,9 @@ namespace hyprimate::shader {
         // reserves the shared instance budget for retained host-owned targets.
         bool initialize(Program &program, unsigned width, unsigned height, std::string &error,
             std::size_t ancillary_bytes = 0);
+        // Admission for host targets, including private instance storage
+        // and any reserved CPU or shared asset capacity.
+        bool fits_ancillary(std::uint64_t retained, std::uint64_t additional = 0) const noexcept;
         // CPU timing only. Older/repeated tick IDs are ignored; pending delta accumulates.
         void advance(const Frame &frame) noexcept;
         // Initializes/updates only on an authorized live execution. Read-only

@@ -15,6 +15,21 @@
 #include "GlHarness.hpp"
 
 namespace {
+    bool fail_next_field_upload = false;
+}
+
+extern "C" void GL_APIENTRY __real_glTexSubImage2D(GLenum target, GLint level, GLint x,
+    GLint y, GLsizei width, GLsizei height, GLenum format, GLenum type, const void *data);
+extern "C" void GL_APIENTRY __wrap_glTexSubImage2D(GLenum target, GLint level, GLint x,
+    GLint y, GLsizei width, GLsizei height, GLenum format, GLenum type, const void *data) {
+    if (fail_next_field_upload && (format == GL_RED_INTEGER || format == GL_RGBA_INTEGER)) {
+        fail_next_field_upload = false;
+        width = -1;
+    }
+    __real_glTexSubImage2D(target, level, x, y, width, height, format, type, data);
+}
+
+namespace {
     using namespace hyprimate::shader;
     using Pixel = std::array<std::uint8_t, 4>;
 
@@ -104,15 +119,17 @@ bool run_package(const std::string &package_dir, hyprimate::compute::Backend bac
     CHECK(first_images.valid && sibling_images.valid);
     if (!first_images.valid || !sibling_images.valid) return false;
     Instance first, sibling;
+    CHECK(!first.initialize(program, 32, 32, error, MAX_INSTANCE_BYTES - 31 * 1024 * 1024));
+    CHECK(error.find("storage budget") != std::string::npos);
     CHECK(first.initialize(program, 32, 32, error));
     CHECK(sibling.initialize(program, 32, 32, error));
     if (g_failures) return false;
 
     CHECK(!render(first, first_images, false, error));
     CHECK(render(first, first_images, true, error));
-    CHECK(pixel_is(first_images.center(), {68, 128, 0, 255}, "first initialization"));
+    CHECK(pixel_is(first_images.center(), {72, 128, 8, 255}, "first initialization"));
     CHECK(render(sibling, sibling_images, true, error));
-    CHECK(pixel_is(sibling_images.center(), {68, 64, 0, 255}, "independent sibling initialization"));
+    CHECK(pixel_is(sibling_images.center(), {72, 64, 8, 255}, "independent sibling initialization"));
 
     const auto primed = first.compute_statistics();
     const bool native = backend == hyprimate::compute::Backend::Native;
@@ -127,33 +144,72 @@ bool run_package(const std::string &package_dir, hyprimate::compute::Backend bac
     tick.delta = 0.9F;
     first.advance(tick);  // Duplicate IDs are ignored rather than consuming another update.
     CHECK(render(first, first_images, false, error));
-    CHECK(pixel_is(first_images.center(), {68, 128, 0, 255}, "read-only capture"));
+    CHECK(pixel_is(first_images.center(), {72, 128, 8, 255}, "read-only capture"));
     CHECK(first.compute_statistics().native_dispatches == primed.native_dispatches);
     CHECK(first.compute_statistics().slibs_dispatches == primed.slibs_dispatches);
 
     CHECK(render(first, first_images, true, error));
-    CHECK(pixel_is(first_images.center(), {131, 128, 64, 255}, "single committed update"));
+    CHECK(pixel_is(first_images.center(), {143, 128, 88, 255}, "single committed update"));
     CHECK(first.compute_statistics().native_dispatches == (native ? 2u : 0u));
     CHECK(first.compute_statistics().slibs_dispatches == (native ? 0u : 2u));
-    CHECK(pixel_is(sibling_images.center(), {68, 64, 0, 255}, "sibling remains isolated"));
+    CHECK(render(sibling, sibling_images, false, error));
+    CHECK(pixel_is(sibling_images.center(), {72, 64, 8, 255}, "sibling redraw uses its own parameters"));
 
     tick.tick = 2;
     tick.delta = 0.1F;
     first.advance(tick);
     CHECK(render(first, first_images, false, error));
-    CHECK(pixel_is(first_images.center(), {131, 128, 64, 255}, "capture leaves later update pending"));
+    CHECK(pixel_is(first_images.center(), {143, 128, 88, 255}, "capture leaves later update pending"));
     CHECK(render(first, first_images, true, error));
-    CHECK(pixel_is(first_images.center(), {203, 128, 128, 255}, "post-replay advancement"));
+    CHECK(pixel_is(first_images.center(), {223, 128, 167, 255}, "post-replay advancement"));
 
     tick.tick = 1;
     tick.delta = 0.1F;
     sibling.advance(tick);
     CHECK(render(sibling, sibling_images, true, error));
-    CHECK(pixel_is(sibling_images.center(), {131, 64, 64, 255}, "sibling owns independent WASM and GPU state"));
+    CHECK(pixel_is(sibling_images.center(), {143, 64, 88, 255}, "sibling owns independent WASM and GPU state"));
 
     const auto stats = first.compute_statistics();
     CHECK(stats.native_dispatches == (native ? 3u : 0u));
     CHECK(stats.slibs_dispatches == (native ? 0u : 3u));
+
+    // Author a deliberately narrower parameter grant. The first update fits;
+    // the next does not. A failed live pass must not present or be replayed.
+    Package limited = program.package();
+    limited.parameters.front().maximum = 0.2;
+    Program fault_program;
+    if (!fault_program.initialize(std::move(limited), *values, error, eglGetProcAddress,
+            compute_resolver, backend)) {
+        std::fprintf(stderr, "prepare fault program: %s\n", error.c_str());
+        return false;
+    }
+    Instance fault, survivor;
+    CHECK(fault.initialize(fault_program, 32, 32, error));
+    CHECK(survivor.initialize(fault_program, 32, 32, error));
+    tick.tick = 1;
+    fault.advance(tick);
+    CHECK(render(fault, first_images, true, error));
+    tick.tick = 2;
+    fault.advance(tick);
+    CHECK(!render(fault, first_images, true, error));
+    CHECK(error.find("invalid typed parameter") != std::string::npos);
+    CHECK(pixel_is(first_images.center(), {143, 128, 88, 255}, "fault leaves target untouched"));
+    CHECK(!render(fault, first_images, false, error));
+    CHECK(render(survivor, sibling_images, true, error));
+    CHECK(pixel_is(sibling_images.center(), {72, 64, 8, 255}, "healthy sibling after fault"));
+
+    // An error inside the portable uploader must stop the current live
+    // transaction before either dispatch or final presentation.
+    tick.tick = 3;
+    first.advance(tick);
+    fail_next_field_upload = true;
+    CHECK(!render(first, first_images, true, error));
+    CHECK(!fail_next_field_upload);
+    CHECK(error.find("uploading WASM field") != std::string::npos);
+    CHECK(pixel_is(first_images.center(), {143, 128, 88, 255}, "GL fault leaves target untouched"));
+    CHECK(!render(first, first_images, false, error));
+    CHECK(render(sibling, sibling_images, false, error));
+    CHECK(pixel_is(sibling_images.center(), {143, 64, 88, 255}, "GL fault does not corrupt sibling"));
     CHECK(glGetError() == GL_NO_ERROR);
     return g_failures == 0;
 }

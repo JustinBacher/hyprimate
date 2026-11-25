@@ -20,6 +20,14 @@ namespace {
     using QueryResult = void (*)(GLuint, GLenum, GLuint64 *);
     constexpr GLenum TIME_ELAPSED = 0x88BF, GPU_DISJOINT = 0x8FBB;
 
+    hyprimate::compute::GlResolver::Proc resolve_compute(const char *name, void *) noexcept {
+        return reinterpret_cast<hyprimate::compute::GlResolver::Proc>(eglGetProcAddress(name));
+    }
+
+    bool compute_context_current(void *context) noexcept {
+        return eglGetCurrentContext() == *static_cast<const EGLContext *>(context);
+    }
+
     bool run(const std::filesystem::path &path, unsigned width, unsigned height,
         std::string_view workload = "window", unsigned active_count = 0) {
         const auto parse_start = Clock::now();
@@ -32,10 +40,12 @@ namespace {
         auto values = hyprimate::shader::parameter_values(package);
         if (!values) return false;
         const auto compile_start = Clock::now();
+        EGLContext context = eglGetCurrentContext();
         hyprimate::shader::Program program;
         hyprimate::shader::Instance instance;
         std::string error;
-        const bool prepared = program.initialize(std::move(package), *values, error, eglGetProcAddress);
+        const hyprimate::compute::GlResolver compute{resolve_compute, compute_context_current, &context};
+        const bool prepared = program.initialize(std::move(package), *values, error, eglGetProcAddress, compute);
         const auto allocation_start = Clock::now();
         if (!prepared || !instance.initialize(program, width, height, error)) {
             std::fprintf(stderr, "%s: %s\n", path.c_str(), error.c_str());
@@ -118,6 +128,8 @@ namespace {
         GLuint query = 0;
         if (timer) { glGenQueries(1, &query); begin(TIME_ELAPSED, query); }
         constexpr unsigned FRAMES = 120;
+        const bool custom = workload == "custom";
+        std::array<Clock::duration, FRAMES> submit_samples;
         const auto start = Clock::now();
         for (unsigned i = 0; success && i < FRAMES; ++i) {
             ++frame.tick;
@@ -125,7 +137,9 @@ namespace {
             frame.progress = settled ? 1.F : std::min(frame.elapsed / frame.duration, 0.95F);
             set_batch(active_count, i + 8);
             if (!settled) instance.advance(frame);
+            const auto frame_start = custom ? Clock::now() : Clock::time_point{};
             success = instance.render(source, target, !settled, error);
+            if (custom) submit_samples[i] = Clock::now() - frame_start;
         }
         const auto submitted = Clock::now();
         if (timer) end(TIME_ELAPSED);
@@ -143,12 +157,21 @@ namespace {
         const double completed_us = std::chrono::duration<double, std::micro>(complete - start).count() / FRAMES;
         std::printf("{\"effect\":\"%s\",\"width\":%u,\"height\":%u,\"frames\":%u,"
                     "\"submit_us_per_frame\":%.3f,\"completed_us_per_frame\":%.3f,",
-            path.parent_path().filename().c_str(), width, height, FRAMES, submit_us, completed_us);
+            custom ? "custom" : path.parent_path().filename().c_str(), width, height, FRAMES,
+            submit_us, completed_us);
         if (timer && !disjoint) std::printf("\"gpu_us_per_frame\":%.3f,", static_cast<double>(gpu_ns) / (1000 * FRAMES));
         else std::printf("\"gpu_us_per_frame\":null,");
         std::printf("\"workload\":\"%.*s\",\"interactions\":%u,", static_cast<int>(workload.size()),
             workload.data(), active_count);
         auto us = [](Clock::duration duration) { return std::chrono::duration<double, std::micro>(duration).count(); };
+        if (custom && success) {
+            std::ranges::sort(submit_samples);
+            const auto percentile = [&](unsigned p) {
+                return us(submit_samples[(FRAMES * p + 99) / 100 - 1]);
+            };
+            std::printf("\"submit_p50_us\":%.3f,\"submit_p95_us\":%.3f,\"submit_p99_us\":%.3f,",
+                percentile(50), percentile(95), percentile(99));
+        }
         std::printf("\"parse_us\":%.3f,\"prepare_us\":%.3f,\"allocate_us\":%.3f,\"first_submit_us\":%.3f,",
             us(compile_start - parse_start), us(allocation_start - compile_start),
             us(allocated - allocation_start), us(first_submit));
@@ -171,12 +194,18 @@ namespace {
 }
 
 int main(int argc, char **argv) {
-    const bool environment = argc == 2 && std::string_view(argv[1]) == "--environment";
-    if (argc > 1 && !environment) return EXIT_FAILURE;
+    const auto option = argc > 1 ? std::string_view(argv[1]) : std::string_view{};
+    const bool environment = argc == 2 && option == "--environment";
+    const bool custom = argc == 3 && option == "--package";
+    if (argc > 1 && !environment && !custom) {
+        std::fprintf(stderr, "usage: %s [--environment | --package effect.json]\n", argv[0]);
+        return EXIT_FAILURE;
+    }
     gl_harness::CContext context;
     if (!context.valid()) return 77;
     std::fprintf(stderr, "GL_VENDOR=%s\nGL_RENDERER=%s\nGL_VERSION=%s\n",
         glGetString(GL_VENDOR), glGetString(GL_RENDERER), glGetString(GL_VERSION));
+    if (custom) return run(argv[2], 1920, 1080, "custom") ? EXIT_SUCCESS : EXIT_FAILURE;
     bool success = true;
     for (const auto &[width, height] : {std::pair{1280U, 720U}, std::pair{1920U, 1080U},
              std::pair{2560U, 1440U}, std::pair{3840U, 2160U}}) {

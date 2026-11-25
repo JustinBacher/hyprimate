@@ -1,5 +1,6 @@
 #include "Package.hpp"
 #include "PackageValidationPrivate.hpp"
+#include "wasm/WasmRuntime.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -10,6 +11,11 @@
 #include <limits>
 #include <stdexcept>
 #include <unordered_set>
+
+#include <cerrno>
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
 #include <nlohmann/json.hpp>
 #include <png.h>
@@ -103,21 +109,46 @@ std::string read_file(const std::filesystem::path &path, std::size_t maximum) {
     require(stream.eof(), "cannot read: " + path.string());
     return result;
 }
-std::filesystem::path package_asset(const std::filesystem::path &base, const std::string &name) {
+std::string read_wasm_asset(const std::filesystem::path &base, const std::string &name) {
     const std::filesystem::path relative(name);
     require(!relative.empty() && !relative.is_absolute() && !relative.has_root_name() &&
                 !relative.has_root_directory(),
         "WASM path must be package-relative");
     for (const auto &part : relative)
         require(part != "..", "WASM path cannot traverse outside the package");
-    const auto root = std::filesystem::canonical(base);
-    const auto asset = std::filesystem::canonical(root / relative);
-    auto root_part = root.begin(), asset_part = asset.begin();
-    for (; root_part != root.end() && asset_part != asset.end() && *root_part == *asset_part;
-         ++root_part, ++asset_part) {}
-    require(root_part == root.end(), "WASM path escapes the package directory");
-    require(std::filesystem::is_regular_file(asset), "WASM asset is not a regular file");
-    return asset;
+
+    struct File {
+        int fd;
+        ~File() { if (fd >= 0) ::close(fd); }
+    } file{::open(base.c_str(), O_RDONLY | O_CLOEXEC | O_DIRECTORY)};
+    require(file.fd >= 0, "cannot open WASM package directory");
+    for (auto part = relative.begin(); part != relative.end();) {
+        auto next = part;
+        ++next;
+        const int flags = O_RDONLY | O_CLOEXEC | O_NOFOLLOW |
+            (next == relative.end() ? O_NONBLOCK : O_DIRECTORY);
+        const int child = ::openat(file.fd, part->c_str(), flags);
+        if (child < 0) fail("cannot open package-relative WASM file: " + name);
+        ::close(file.fd);
+        file.fd = child;
+        part = next;
+    }
+    struct stat info{};
+    require(::fstat(file.fd, &info) == 0 && S_ISREG(info.st_mode), "WASM asset is not a regular file");
+    require(info.st_size >= 0 && static_cast<std::uint64_t>(info.st_size) <= wasm::MaxModuleBytes,
+        "WASM module exceeds 512 KiB");
+    std::string result;
+    result.reserve(static_cast<std::size_t>(info.st_size));
+    std::array<char, 8192> chunk;
+    while (true) {
+        const auto count = ::read(file.fd, chunk.data(), chunk.size());
+        if (count < 0 && errno == EINTR) continue;
+        if (count < 0) fail("cannot read WASM module: " + name);
+        if (count == 0) return result;
+        require(static_cast<std::size_t>(count) <= wasm::MaxModuleBytes - result.size(),
+            "WASM module exceeds 512 KiB");
+        result.append(chunk.data(), static_cast<std::size_t>(count));
+    }
 }
 Value value(const Json &json, ValueType type) {
     Value result; result.type = type;
@@ -378,9 +409,7 @@ std::expected<Package,std::string> load_package(const std::string &path) {
             fields(wasm, {"path","abi"});
             require(package.version == 2, "WASM requires manifest version 2");
             require(natural(wasm.at("abi"),1,1) == 1, "unsupported WASM ABI");
-            const auto module_path = package_asset(file.parent_path(), text(wasm.at("path")));
-            const auto module = read_file(module_path, 512 * 1024);
-            package.wasm.assign(module.begin(), module.end());
+            package.wasm = read_wasm_asset(file.parent_path(), text(wasm.at("path")));
             require(!package.wasm.empty(), "WASM module is empty");
         }
         if(root.contains("events")) {

@@ -58,7 +58,7 @@ void shorthand_and_abi() {
 }
 void strict_schema() {
     Fixture f;
-    for(auto j : {Json{{"fragment","simple.frag"}}, Json{{"version",2},{"fragment","simple.frag"}}, Json{{"version",1.0},{"fragment","simple.frag"}},Json{{"version",1},{"fragment","simple.frag"},{"unsupported",true}}})check(!f.load(j),"reject invalid root");
+    for(auto j : {Json{{"fragment","simple.frag"}}, Json{{"version",3},{"fragment","simple.frag"}}, Json{{"version",1.0},{"fragment","simple.frag"}},Json{{"version",1},{"fragment","simple.frag"},{"unsupported",true}}})check(!f.load(j),"reject invalid root");
     check(!f.raw("{\"version\":1,\"version\":1,\"fragment\":\"simple.frag\"}"),"duplicate keys");
     check(!f.raw(std::string(65537,' ')),"manifest size bound");
     auto j=minimal();j["passes"]=Json::array();check(!f.load(j),"exclusive shorthand");
@@ -320,6 +320,52 @@ void compute_fields_and_kernels() {
     programmatic.fields[0].type = {compute::Element::Float, 5};
     check(!validate_package(programmatic), "programmatic field type validation");
 }
+void cpu_stages() {
+    Fixture f;
+    f.file("simulation.wasm", std::string("\0asm\1\0\0\0", 8));
+    auto simple = minimal();
+    simple["version"] = 2;
+    check(bool(f.load(simple)), "v2 retains GLSL-only shorthand");
+    simple["wasm"] = {{"path", "simulation.wasm"}, {"abi", 1}};
+    check(!f.load(simple), "module requires CPU consumer");
+    auto manifest = simple;
+    manifest.erase("fragment");
+    manifest["buffers"]["geometry"] = {{"bytes", 48}, {"ping_pong", true}};
+    manifest["parameters"]["gain"] = {{"type", "float"}, {"default", 0.0}};
+    manifest["passes"] = Json::array({
+        {{"name", "update"}, {"phase", "update"}, {"cpu", "step"},
+            {"parameters", Json::array({"gain"})}, {"outputs", Json::array({"geometry.write"})}},
+        raster("show", "render", "output"),
+    });
+    check(bool(f.load(manifest)), "ordered CPU producer with declared uploads");
+    auto bad = manifest;
+    bad["version"] = 1;
+    check(!f.load(bad), "v1 rejects module stages");
+    bad = manifest;
+    bad["wasm"]["abi"] = 2;
+    check(!f.load(bad), "unknown CPU ABI rejected");
+    bad = manifest;
+    bad["wasm"]["path"] = "../simulation.wasm";
+    check(!f.load(bad), "WASM cannot escape package root");
+    std::filesystem::create_symlink("simulation.wasm", f.directory / "link.wasm");
+    bad["wasm"]["path"] = "link.wasm";
+    check(!f.load(bad), "WASM paths may not contain symlinks");
+    bad = manifest;
+    bad["passes"][0]["phase"] = "render";
+    check(!f.load(bad), "render stages cannot advance CPU state");
+    bad = manifest;
+    bad["passes"][0]["outputs"] = Json::array({"geometry.read"});
+    check(!f.load(bad), "CPU cannot write ping-pong read side");
+    bad = manifest;
+    bad["passes"][0]["parameters"] = Json::array({"gain", "gain"});
+    check(!f.load(bad), "CPU parameter grants may not be duplicated");
+    bad = manifest;
+    bad["passes"][0]["fragment"] = "simple.frag";
+    check(!f.load(bad), "CPU cannot combine stage types inside a pass");
+    bad = manifest;
+    bad["buffers"]["geometry"]["bytes"] = 47;
+    check(!f.load(bad), "CPU uploads require whole aligned buffers");
+}
 } // namespace
 int main() {
     try {
@@ -327,6 +373,7 @@ int main() {
         precision_and_transient_initialization();
         environment_contracts();
         compute_fields_and_kernels();
+        cpu_stages();
         std::cout << "PackageTests passed\n";return 0;
     } catch(const std::exception &error) {std::cerr << "PackageTests: " << error.what() << '\n';return 1;}
 }

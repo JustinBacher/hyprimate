@@ -10,6 +10,7 @@
 #include <unordered_set>
 
 #include "PackageValidationPrivate.hpp"
+#include "wasm/WasmRuntime.hpp"
 
 namespace hyprimate::shader::package_detail {
     [[noreturn]] void fail(const std::string &message) {
@@ -411,7 +412,7 @@ namespace hyprimate::shader::package_detail {
         for (float bound : p.bounds)
             require(std::isfinite(bound) && bound >= 0 && bound <= 2, "bounds must be in [0,2]");
         require(p.version == SPEC_VERSION || p.version == 2, "unsupported package version");
-        require(p.wasm.size() <= 512 * 1024, "WASM module exceeds 512 KiB");
+        require(p.wasm.size() <= wasm::MaxModuleBytes, "WASM module exceeds 512 KiB");
         if (!p.wasm.empty()) require(p.version == 2, "WASM requires manifest version 2");
         const bool has_cpu = std::ranges::any_of(p.passes, [](const Pass &pass) {
             return !pass.cpu.empty();
@@ -654,6 +655,7 @@ namespace hyprimate::shader::package_detail {
                 validate_stage(p, pass.vertex);
                 validate_stage(p, pass.fragment);
             }
+            require(source_bytes <= MaxSource, "assembled shader source exceeds 4 MiB");
             std::vector<Ref> reads, writes = pass.outputs;
             std::set<std::string> bindings;
             for (const auto &binding : pass.inputs) {
