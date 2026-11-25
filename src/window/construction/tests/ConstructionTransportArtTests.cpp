@@ -6,6 +6,7 @@
 #include "Check.hpp"
 #include "window/construction/ConstructionArt.hpp"
 #include "window/construction/ConstructionMotionArt.hpp"
+#include "window/construction/ConstructionCrew.hpp"
 #include "window/construction/studies/IntactTransport.hpp"
 #include "window/construction/studies/PieceRelocation.hpp"
 
@@ -279,9 +280,48 @@ void stale_geometry_clears_both_batches() {
     CHECK(!is_usable(emit_piece_batch(batch, moved, {}, pieces)));
     CHECK(batch.count == 0 && !batch.overflow);
 }
+
+void opening_crew_contacts_survive_scale_and_job_switch() {
+    const auto painted_anchor = [](const ConstructionBatch &batch, Part part, Vec2 texel) {
+        for (const auto &quad : quads(batch)) {
+            if (is_part(quad, part)) return anchor(quad, texel);
+        }
+        CHECK(false);
+        return Vec3{};
+    };
+    CrewCues cues{.floor = {300, 400, 0}, .job = CrewJob::Guide, .facing = 1,
+        .approach = 10, .arrival = .05, .work = .4, .departure = 0, .scale = 2};
+    ConstructionBatch first{}, second{};
+    draw_crew(first, cues);
+    cues.arrival = .15;
+    draw_crew(second, cues);
+    CHECK(near(painted_anchor(first, FAR_BOOT, FAR_BOOT.tip),
+        painted_anchor(second, FAR_BOOT, FAR_BOOT.tip)));
+
+    cues = {.floor = {300, 400, 0}, .near_contact = {310, 360, 0},
+        .job = CrewJob::Guide, .facing = 1, .approach = 0, .arrival = 1,
+        .work = PANEL_SEAT, .departure = 0,
+        .ladder = {{300, 400, 0}, {310, 350, 0}}};
+    first.count = second.count = 0;
+    draw_crew(first, cues);
+    cues.job = CrewJob::Fasten;
+    draw_crew(second, cues);
+    CHECK(near(painted_anchor(first, NEAR_FOREARM, NEAR_FOREARM.tip),
+        painted_anchor(second, NEAR_FOREARM, NEAR_FOREARM.tip)));
+
+    cues = {.floor = {300, 400, 9}, .near_contact = {302, 396, 5},
+        .job = CrewJob::Fasten, .facing = 1, .approach = 0, .arrival = 1,
+        .work = FASTENER_STRIKE, .departure = 0, .scale = .125};
+    first.count = 0;
+    draw_crew(first, cues);
+    CHECK(near(painted_anchor(first, HAMMER, HAMMER.tip), cues.near_contact));
+}
+
+
 }  // namespace
 
 int main() {
+    opening_crew_contacts_survive_scale_and_job_switch();
     crane_tracks_live_corners_and_renders_through_exit(false, false);
     crane_tracks_live_corners_and_renders_through_exit(true, true);
     pieces_are_the_only_client_geometry_and_gloves_meet_the_print();

@@ -430,6 +430,16 @@ namespace {
         }
     }
 
+    void stall_boundary_matches_motion_site() {
+        PieceRelocation model;
+        model.reset(PREVIEW, 40);
+        const Box moved{PREVIEW.x + 10, PREVIEW.y, PREVIEW.w, PREVIEW.h};
+        model.step(moved, 0, true);
+        CHECK(model.active());
+        model.step(moved, STALL_SECONDS, true);
+        CHECK(model.active());
+    }
+
     void be12_opposite_sign_extreme_retarget_preserves_last_pose() {
         for (double sign : {-1., 1.}) {
             const Box source{sign * 1e308, 0, PREVIEW.w, PREVIEW.h};
@@ -450,6 +460,7 @@ namespace {
 
 int main() {
     be12_opposite_sign_extreme_retarget_preserves_last_pose();
+    stall_boundary_matches_motion_site();
     worker_scale_preserves_contacts_and_hidden_transport();
     deterministic_mixed_tiling();
     overlapping_trips_retarget_without_jumps();

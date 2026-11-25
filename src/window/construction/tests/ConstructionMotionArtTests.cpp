@@ -328,9 +328,26 @@ void resize_retains_current_identity_and_grips() {
     CHECK(!is_usable(emit_motion_batch(batch, body, capture, nullptr, &stretch)));
     CHECK(batch.count == 0);
 }
+
+void fractional_shared_capture_edges_stay_renderable() {
+    constexpr Box body{0.43333333333333335, 20.25, 638.3333333333334, 364.5};
+    constexpr Box capture{0.1, 12, body.x + body.w - 0.1, body.y + body.h - 12};
+    IntactTransport carry{IntactTransportKind::CrewCarry, 1307};
+    auto first = sample(body, true, 0);
+    first.motion = animation::Motion{.from_body = {body.x - 20, body.y, body.w, body.h},
+        .from_capture = capture, .body = body, .capture = capture, .translated = true,
+        .sample_seconds = DT};
+    carry.step(first);
+    ConstructionBatch batch;
+    CHECK(carry.active());
+    CHECK(is_usable(emit_motion_batch(batch, body, capture, &carry, nullptr)));
+    CHECK(batch.count > 0);
+}
+
 }  // namespace
 
 int main() {
+    fractional_shared_capture_edges_stay_renderable();
     native_acquisition_and_decline();
     carried_face_trims_and_backdrop();
     resize_retains_current_identity_and_grips();
