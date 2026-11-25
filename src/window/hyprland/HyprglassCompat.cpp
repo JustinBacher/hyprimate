@@ -170,12 +170,13 @@ void CHyprglassCompat::Impl::refresh() {
     m_render = reinterpret_cast<RenderFn>(dlsym(m_plugin, RENDER_SYMBOL));
     m_apply = reinterpret_cast<ApplyFn>(dlsym(m_plugin, APPLY_SYMBOL));
     m_get_owner = reinterpret_cast<OwnerFn>(dlsym(m_plugin, OWNER_SYMBOL));
-    if (SLOTS[0] == nullptr || SLOTS[1] == nullptr ||
-        m_render == nullptr || m_apply == nullptr || m_get_owner == nullptr) {
+    if (SLOTS[0] == nullptr || SLOTS[1] == nullptr || m_render == nullptr || m_apply == nullptr ||
+        m_get_owner == nullptr) {
         m_render = nullptr;
         HyprlandAPI::addNotification(m_owner,
             "[hyprimate] Hyprglass alignment unavailable: unsupported window-glass imports",
-            CHyprColor(1.F, 0.6F, 0.2F, 1.F), 5000.F);
+            CHyprColor(1.F, 0.6F, 0.2F, 1.F),
+            5000.F);
         return;
     }
     link_map *map = nullptr;
@@ -232,9 +233,11 @@ void CHyprglassCompat::Impl::apply(Render::CRenderContext &ctx, Image sample, Im
     }
     // Layer/item glass has its own mask and does not belong to a window animation.
     if (!mask && self.route_underlay(ctx, sample, target, raw, transformed, alpha, radii,
-            rounding, padding, resolve, light, frost)) return;
+            rounding, padding, resolve, light, frost))
+        return;
     self.m_apply(ctx, sample, target, raw, transformed, alpha, radii, rounding,
         padding, resolve, mask, light, frost);
+
 }
 
 bool CHyprglassCompat::Impl::route_underlay(Render::CRenderContext &ctx, const Image &sample,
