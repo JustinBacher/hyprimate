@@ -103,6 +103,22 @@ std::string read_file(const std::filesystem::path &path, std::size_t maximum) {
     require(stream.eof(), "cannot read: " + path.string());
     return result;
 }
+std::filesystem::path package_asset(const std::filesystem::path &base, const std::string &name) {
+    const std::filesystem::path relative(name);
+    require(!relative.empty() && !relative.is_absolute() && !relative.has_root_name() &&
+                !relative.has_root_directory(),
+        "WASM path must be package-relative");
+    for (const auto &part : relative)
+        require(part != "..", "WASM path cannot traverse outside the package");
+    const auto root = std::filesystem::canonical(base);
+    const auto asset = std::filesystem::canonical(root / relative);
+    auto root_part = root.begin(), asset_part = asset.begin();
+    for (; root_part != root.end() && asset_part != asset.end() && *root_part == *asset_part;
+         ++root_part, ++asset_part) {}
+    require(root_part == root.end(), "WASM path escapes the package directory");
+    require(std::filesystem::is_regular_file(asset), "WASM asset is not a regular file");
+    return asset;
+}
 Value value(const Json &json, ValueType type) {
     Value result; result.type = type;
     if (type == ValueType::Int) {
@@ -285,7 +301,7 @@ void passes(Package &package, const Json &root, const std::filesystem::path &bas
     }
     array(root.at("passes"),MAX_PASSES);
     for (const auto &json : root.at("passes")) {
-        fields(json, {"name","phase","vertex","fragment","kernel","inputs","blocks","outputs","mesh","feedback","iterations","blend","clear"});
+        fields(json, {"name","phase","vertex","fragment","kernel","cpu","parameters","inputs","blocks","outputs","mesh","feedback","iterations","blend","clear"});
         Pass pass; pass.name=text(json.at("name"));
         if (json.contains("phase")) pass.phase=choice<Phase>(json.at("phase"),{{"initialize",Phase::Initialize},{"update",Phase::Update},{"render",Phase::Render}});
         const bool compute_pass = json.contains("kernel");
@@ -294,11 +310,19 @@ void passes(Package &package, const Json &root, const std::filesystem::path &bas
                     !json.contains("blend") && !json.contains("clear")),
             "compute pass cannot declare raster stages or state");
         pass.compute = compute_pass;
+        const bool cpu_pass = json.contains("cpu");
+        require(!cpu_pass || (!compute_pass && !json.contains("vertex") &&
+                    !json.contains("fragment") && !json.contains("mesh") &&
+                    !json.contains("feedback") && !json.contains("blend") &&
+                    !json.contains("clear")),
+            "CPU pass cannot declare raster or compute state");
         if (compute_pass) pass.clear = false;
         if (compute_pass) pass.kernel = read_file(base / expand(text(json.at("kernel"))), MiB);
-        if (!compute_pass && json.contains("vertex")) pass.vertex = stage(json.at("vertex"), base, helpers);
-        else if (!compute_pass) pass.vertex = helpers + "\n" + std::string(default_vertex());
-        if (!compute_pass && json.contains("fragment")) pass.fragment = stage(json.at("fragment"), base, helpers);
+        pass.cpu = cpu_pass ? text(json.at("cpu")) : std::string{};
+        if (cpu_pass) pass.clear = false;
+        if (!compute_pass && !cpu_pass && json.contains("vertex")) pass.vertex = stage(json.at("vertex"), base, helpers);
+        else if (!compute_pass && !cpu_pass) pass.vertex = helpers + "\n" + std::string(default_vertex());
+        if (!compute_pass && !cpu_pass && json.contains("fragment")) pass.fragment = stage(json.at("fragment"), base, helpers);
         if (json.contains("iterations")) pass.iterations=natural(json.at("iterations"),1,MAX_ITERATIONS);
         if (json.contains("blend")) pass.blend=choice<bool>(json.at("blend"),{{"none",false},{"premultiplied",true}});
         if (json.contains("clear")) pass.clear=boolean(json.at("clear"));
@@ -314,6 +338,18 @@ void passes(Package &package, const Json &root, const std::filesystem::path &bas
         };
         bindings("inputs",pass.inputs); bindings("blocks",pass.blocks);
         if (json.contains("outputs")) { array(json.at("outputs"),MAX_TEXTURES); for (const auto &ref : json.at("outputs")) pass.outputs.push_back(reference(package,ref)); }
+        if (json.contains("parameters")) {
+            array(json.at("parameters"), MAX_PARAMETERS);
+            std::unordered_set<std::string> selected;
+            for (const auto &parameter : json.at("parameters")) {
+                const auto name = text(parameter);
+                require(selected.insert(name).second, "duplicate CPU parameter");
+                const auto found = std::find_if(package.parameters.begin(), package.parameters.end(),
+                    [&](const Parameter &item) { return item.name == name; });
+                require(found != package.parameters.end(), "unknown CPU parameter: " + name);
+                pass.cpu_parameters.push_back(static_cast<unsigned>(found - package.parameters.begin()));
+            }
+        }
         if (json.contains("feedback")) {
             const auto &feedback=json.at("feedback"); fields(feedback,{"buffer","varyings"});
             pass.transform_feedback=true; pass.feedback=reference(package,feedback.at("buffer"));
@@ -335,8 +371,18 @@ std::expected<Package,std::string> load_package(const std::string &path) {
     try {
         Package package; const auto file=std::filesystem::absolute(expand(path)).lexically_normal();package.path=file.string();
         const auto root=parse(read_file(file,65536));
-        fields(root, {"version","events","bounds","blur_mask","helpers","parameters","textures","fields","buffers","meshes","fragment","passes","environment"});
-        require(natural(root.at("version"),SPEC_VERSION,SPEC_VERSION)==SPEC_VERSION,"unsupported version");
+        fields(root, {"version","events","bounds","blur_mask","helpers","parameters","textures","fields","buffers","meshes","fragment","passes","environment","wasm"});
+        package.version = natural(root.at("version"),SPEC_VERSION,2);
+        if (root.contains("wasm")) {
+            const auto &wasm = root.at("wasm");
+            fields(wasm, {"path","abi"});
+            require(package.version == 2, "WASM requires manifest version 2");
+            require(natural(wasm.at("abi"),1,1) == 1, "unsupported WASM ABI");
+            const auto module_path = package_asset(file.parent_path(), text(wasm.at("path")));
+            const auto module = read_file(module_path, 512 * 1024);
+            package.wasm.assign(module.begin(), module.end());
+            require(!package.wasm.empty(), "WASM module is empty");
+        }
         if(root.contains("events")) {
             array(root.at("events"),6);package.events.clear();
             for(const auto &e:root.at("events"))package.events.push_back(choice<Event>(e,{{"open",Event::Open},{"close",Event::Close},{"move",Event::Move},{"resize",Event::Resize},{"workspace",Event::Workspace},{"wallpaper",Event::Wallpaper}}));
