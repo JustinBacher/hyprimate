@@ -98,6 +98,8 @@ namespace hyprimate::shader {
         std::string name;
         Phase phase = Phase::Render;
         std::string vertex, fragment, kernel;
+        std::string cpu;
+        std::vector<unsigned> cpu_parameters;
         bool compute = false;
         std::vector<Binding> inputs, blocks;
         std::vector<Ref> outputs;
@@ -121,6 +123,8 @@ namespace hyprimate::shader {
         }
     };
     struct Package {
+        unsigned version = SPEC_VERSION;
+        std::vector<std::byte> wasm;
         std::string path;
         std::vector<Event> events{Event::Open, Event::Close};
         // Fractions of the capture size, added left/top/right/bottom.

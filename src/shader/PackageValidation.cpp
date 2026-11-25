@@ -410,6 +410,13 @@ namespace hyprimate::shader::package_detail {
         }
         for (float bound : p.bounds)
             require(std::isfinite(bound) && bound >= 0 && bound <= 2, "bounds must be in [0,2]");
+        require(p.version == SPEC_VERSION || p.version == 2, "unsupported package version");
+        require(p.wasm.size() <= 512 * 1024, "WASM module exceeds 512 KiB");
+        if (!p.wasm.empty()) require(p.version == 2, "WASM requires manifest version 2");
+        const bool has_cpu = std::ranges::any_of(p.passes, [](const Pass &pass) {
+            return !pass.cpu.empty();
+        });
+        require(p.wasm.empty() || has_cpu, "WASM module requires a CPU pass");
         require(p.parameters.size() <= MAX_PARAMETERS && p.textures.size() <= MAX_TEXTURES &&
                     p.fields.size() + p.textures.size() <= MAX_TEXTURES &&
                     p.buffers.size() <= MAX_BUFFERS && p.meshes.size() <= MAX_MESHES &&
@@ -576,6 +583,7 @@ namespace hyprimate::shader::package_detail {
                 produced.clear();
                 phase = pass.phase;
             }
+            const bool cpu_pass = !pass.cpu.empty();
             const bool compute_pass = pass.compute;
             require(pass.iterations >= 1 && pass.iterations <= MAX_ITERATIONS,
                 "invalid pass iterations");
@@ -584,8 +592,23 @@ namespace hyprimate::shader::package_detail {
                 "invalid pass mesh");
             require(pass.inputs.size() <= 32 && pass.blocks.size() <= 32, "too many pass bindings");
             source_bytes += pass.kernel.size();
+            if (cpu_pass) {
+                label(pass.cpu);
+                require(p.version == 2 && !p.wasm.empty() && pass.phase != Phase::Render &&
+                            !pass.compute && pass.kernel.empty() && pass.vertex.empty() &&
+                            pass.fragment.empty() && pass.inputs.empty() && pass.blocks.empty() &&
+                            pass.mesh < 0 && !pass.transform_feedback && !pass.blend &&
+                            !pass.clear && pass.varyings.empty(),
+                    "CPU pass requires WASM and initialize/update phase without GPU state");
+                std::set<unsigned> writable_parameters;
+                for (const auto index : pass.cpu_parameters)
+                    require(index < p.parameters.size() &&
+                                writable_parameters.insert(index).second,
+                        "invalid or duplicate CPU writable parameter");
+            } else
+                require(pass.cpu_parameters.empty(), "CPU parameters require a CPU pass");
             std::string field_helpers;
-            if (!compute_pass) {
+            if (!compute_pass && !cpu_pass) {
                 for (const auto &binding : pass.inputs) {
                     if (binding.resource.kind != ResourceKind::Field) continue;
                     require(binding.resource.index < p.fields.size(), "invalid render field ref");
@@ -595,7 +618,18 @@ namespace hyprimate::shader::package_detail {
                     field_helpers += *helper;
                 }
             }
-            if (compute_pass) {
+            if (cpu_pass) {
+                require(std::ranges::all_of(pass.outputs, [&](Ref ref) {
+                            return (ref.kind == ResourceKind::Buffer &&
+                                       ref.index < p.buffers.size() &&
+                                       p.buffers[ref.index].lifetime == Lifetime::Persistent &&
+                                       p.buffers[ref.index].bytes % 4 == 0) ||
+                                   (ref.kind == ResourceKind::Field &&
+                                       ref.index < p.fields.size() &&
+                                       p.fields[ref.index].lifetime == Lifetime::Persistent);
+                        }),
+                    "CPU outputs must be persistent buffers or fields");
+            } else if (compute_pass) {
                 require(pass.phase != Phase::Render && !pass.kernel.empty() && pass.vertex.empty() &&
                             pass.fragment.empty() && pass.blocks.empty() && pass.mesh < 0 &&
                             !pass.transform_feedback && !pass.blend && !pass.clear &&
@@ -620,7 +654,6 @@ namespace hyprimate::shader::package_detail {
                 validate_stage(p, pass.vertex);
                 validate_stage(p, pass.fragment);
             }
-            require(source_bytes <= MaxSource, "assembled shader source exceeds 4 MiB");
             std::vector<Ref> reads, writes = pass.outputs;
             std::set<std::string> bindings;
             for (const auto &binding : pass.inputs) {
@@ -679,7 +712,7 @@ namespace hyprimate::shader::package_detail {
                     named(v);
                     require(varyings.insert(v).second, "duplicate feedback varying");
                 }
-            } else if (!compute_pass) {
+            } else if (!compute_pass && !cpu_pass) {
                 require(!pass.fragment.empty() && !writes.empty() && pass.varyings.empty(),
                     "raster pass requires fragment and outputs");
             }
@@ -718,7 +751,7 @@ namespace hyprimate::shader::package_detail {
                 if (compute_pass) {
                     require(write.kind == ResourceKind::Field,
                         "compute outputs must be fields");
-                } else if (!pass.transform_feedback) {
+                } else if (!pass.transform_feedback && !cpu_pass) {
                     require(write.kind == ResourceKind::Output || write.kind == ResourceKind::Texture,
                         "raster outputs require textures");
                     if (write.kind == ResourceKind::Texture) {
