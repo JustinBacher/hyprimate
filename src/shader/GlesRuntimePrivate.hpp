@@ -215,10 +215,16 @@ namespace hyprimate::shader::gles_detail {
         unsigned read = 0;
     };
 
+    struct DepthAttachment {
+        GLuint name = 0;
+        Extent size;
+    };
+
     struct DrawFramebuffer {
         GLuint name = 0;
         Extent size;
         std::array<GLuint, MAX_TEXTURES> attached{};
+        unsigned depth_index = MAX_PASSES;
     };
 
     struct VertexArray {
@@ -314,6 +320,8 @@ namespace hyprimate::shader {
         std::array<gles_detail::TexturePair, MAX_TEXTURES> textures;
         std::array<gles_detail::BufferPair, MAX_BUFFERS> buffers;
         std::array<gles_detail::DrawFramebuffer, MAX_PASSES> framebuffers;
+        std::array<gles_detail::DepthAttachment, MAX_PASSES> depth_attachments;
+        unsigned depth_count = 0;
         std::array<gles_detail::VertexArray, MAX_MESHES> vaos;
         std::vector<GLenum> saved_draw_buffers;
         GLuint empty_vao = 0, feedback = 0;

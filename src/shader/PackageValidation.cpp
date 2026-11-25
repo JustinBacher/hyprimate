@@ -586,6 +586,18 @@ namespace hyprimate::shader::package_detail {
             }
             const bool cpu_pass = !pass.cpu.empty();
             const bool compute_pass = pass.compute;
+            require(pass.depth_test == DepthTest::Disabled || pass.depth_test == DepthTest::Less ||
+                        pass.depth_test == DepthTest::LessEqual,
+                "invalid depth test");
+            if (pass.depth_test != DepthTest::Disabled) {
+                require(p.version == 2 && !compute_pass && !cpu_pass && !pass.transform_feedback &&
+                            !pass.outputs.empty() &&
+                            std::ranges::all_of(pass.outputs, [&](Ref ref) {
+                                return ref.kind == ResourceKind::Texture && ref.index < p.textures.size() &&
+                                       p.textures[ref.index].image.empty();
+                            }),
+                    "depth test requires a version 2 raster pass with private texture outputs");
+            }
             require(pass.iterations >= 1 && pass.iterations <= MAX_ITERATIONS,
                 "invalid pass iterations");
             require(pass.mesh >= -1 &&

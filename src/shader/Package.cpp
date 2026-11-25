@@ -332,7 +332,7 @@ void passes(Package &package, const Json &root, const std::filesystem::path &bas
     }
     array(root.at("passes"),MAX_PASSES);
     for (const auto &json : root.at("passes")) {
-        fields(json, {"name","phase","vertex","fragment","kernel","cpu","parameters","inputs","blocks","outputs","mesh","feedback","iterations","blend","clear"});
+        fields(json, {"name","phase","vertex","fragment","kernel","cpu","parameters","inputs","blocks","outputs","mesh","feedback","iterations","blend","clear","depth_test"});
         Pass pass; pass.name=text(json.at("name"));
         if (json.contains("phase")) pass.phase=choice<Phase>(json.at("phase"),{{"initialize",Phase::Initialize},{"update",Phase::Update},{"render",Phase::Render}});
         const bool compute_pass = json.contains("kernel");
@@ -357,6 +357,11 @@ void passes(Package &package, const Json &root, const std::filesystem::path &bas
         if (json.contains("iterations")) pass.iterations=natural(json.at("iterations"),1,MAX_ITERATIONS);
         if (json.contains("blend")) pass.blend=choice<bool>(json.at("blend"),{{"none",false},{"premultiplied",true}});
         if (json.contains("clear")) pass.clear=boolean(json.at("clear"));
+        if (json.contains("depth_test")) {
+            require(package.version == 2, "depth_test requires manifest version 2");
+            pass.depth_test = choice<DepthTest>(json.at("depth_test"),
+                {{"less", DepthTest::Less}, {"less_equal", DepthTest::LessEqual}});
+        }
         if (json.contains("mesh")) {
             const auto name=text(json.at("mesh"));
             for (std::size_t i=0;i<package.meshes.size();++i) if (package.meshes[i].name==name) pass.mesh=static_cast<int>(i);

@@ -65,6 +65,37 @@ namespace hyprimate::shader {
                 (integer(mode) == exclusive && integer(count) == 0);
         }
 
+        bool validate_depth_state(const Limits &limits, std::string &error) {
+            constexpr GLenum origin = 0x935C, mode = 0x935D; // EXT_clip_control
+            constexpr GLint lower_left = 0x8CA1, negative_one_to_one = 0x935E;
+            constexpr GLenum clamp = 0x864F; // EXT_depth_clamp / NV_depth_clamp
+            if (limits.clip_control &&
+                (integer(origin) != lower_left || integer(mode) != negative_one_to_one))
+                return fail(error, "depth package requires default EXT_clip_control state");
+            if (limits.depth_clamp && glIsEnabled(clamp))
+                return fail(error, "depth package cannot run with active depth clamp");
+            return true;
+        }
+
+        // DrawState disables depth testing and later restores the caller's enable.
+        // Unwind to that disabled state between authored passes.
+        struct DepthState {
+            GLboolean mask = GL_TRUE;
+            GLint function = integer(GL_DEPTH_FUNC);
+
+            explicit DepthState(DepthTest test) {
+                glGetBooleanv(GL_DEPTH_WRITEMASK, &mask);
+                glEnable(GL_DEPTH_TEST);
+                glDepthMask(GL_TRUE);
+                glDepthFunc(test == DepthTest::Less ? GL_LESS : GL_LEQUAL);
+            }
+            ~DepthState() {
+                glDepthFunc(function);
+                glDepthMask(mask);
+                glDisable(GL_DEPTH_TEST);
+            }
+        };
+
         bool compute_asset_bytes(const Package &package, std::uint64_t &bytes) {
             bytes = 0;
             for (const auto &texture : package.textures) {
@@ -330,6 +361,8 @@ namespace hyprimate::shader {
             const bool final = fbo.name == 0 && !pass.transform_feedback;
             const auto size = final ? Extent{target.width, target.height} :
                 pass.transform_feedback ? capture : fbo.size;
+            std::optional<DepthState> depth;
+            if (pass.depth_test != DepthTest::Disabled) depth.emplace(pass.depth_test);
             if (final || pass.transform_feedback) {
                 glBindFramebuffer(GL_DRAW_FRAMEBUFFER, target.framebuffer);
             } else {
@@ -341,6 +374,10 @@ namespace hyprimate::shader {
                 owner->color.viewport(x, y, size.width, size.height);
                 owner->color.scissor_test(final);
                 if (final) owner->color.scissor_box(x, y, size.width, size.height);
+                if (depth) {
+                    constexpr GLfloat far_depth = 1.0F;
+                    glClearBufferfv(GL_DEPTH, 0, &far_depth);
+                }
                 const bool composite = final && target.composite;
                 owner->color.blend(static_cast<unsigned>(pass.outputs.size()), composite || pass.blend);
                 const bool clear = !composite && (pass.clear || (final && clear_final));
@@ -525,9 +562,15 @@ namespace hyprimate::shader {
             return fail(error, "no prepared GLES shader program");
         }
         const auto &prepared = *program.m_impl;
-        if (prepared.compute_device && !window_rectangles_allow_compute(prepared.limits)) {
-            return fail(error, "compute package cannot run with active EXT_window_rectangles state");
+        const bool has_depth = std::ranges::any_of(prepared.package.passes, [](const Pass &pass) {
+            return pass.depth_test != DepthTest::Disabled;
+        });
+        if ((prepared.compute_device || has_depth) && !window_rectangles_allow_compute(prepared.limits)) {
+            return fail(error, prepared.compute_device ?
+                "compute package cannot run with active EXT_window_rectangles state" :
+                "depth package cannot run with active EXT_window_rectangles state");
         }
+        if (has_depth && !validate_depth_state(prepared.limits, error)) return false;
         std::uint64_t asset_budget_bytes = 0;
         if ((prepared.compute_device || !prepared.package.wasm.empty()) &&
             !compute_asset_bytes(prepared.package, asset_budget_bytes)) {
@@ -652,9 +695,13 @@ namespace hyprimate::shader {
         }
         auto &instance = *m_impl;
         const auto &program = *instance.owner;
-        if (program.compute_device && !window_rectangles_allow_compute(program.limits)) {
-            return fail(error, "compute package cannot run with active EXT_window_rectangles state");
+        if ((program.compute_device || instance.depth_count != 0) &&
+            !window_rectangles_allow_compute(program.limits)) {
+            return fail(error, program.compute_device ?
+                "compute package cannot run with active EXT_window_rectangles state" :
+                "depth package cannot run with active EXT_window_rectangles state");
         }
+        if (instance.depth_count != 0 && !validate_depth_state(program.limits, error)) return false;
         if (!advance_simulation && !instance.primed) {
             return fail(error, "read-only shader draw requires a live initialization");
         }

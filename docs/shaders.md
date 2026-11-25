@@ -4,8 +4,8 @@ Hyprimate loads declarative effect packages written for **OpenGL ES 3.0 and GLSL
 
 There is no Burn My Windows compatibility layer, JavaScript runtime, shader translation, Vulkan backend, or private EGL context. Ported effects must adapt their source, helper functions, parameters, assets, and setup to this specification. No third-party effects are bundled.
 
-The original manifest is version 1. Version 2 extends it with optional
-[WASM CPU passes](wasm-effects.md); shader-only packages do not need a module.
+The original manifest is version 1. Version 2 adds optional [WASM CPU passes](wasm-effects.md)
+and [private depth testing](#depth-tested-geometry). Neither is required for a simple shader.
 The native style and effect selectors below are unchanged.
 
 ## Select effects independently
@@ -81,6 +81,24 @@ open/close effect or a wallpaper, and
 [`compute-particles`](../examples/shaders/compute-particles/effect.json) as an
 open/close effect. See [Portable GPU compute](compute.md) for the manifest
 syntax, run commands, GLSL ABI, and standalone C++ example.
+
+## Depth-tested geometry
+
+A version 2 **raster** pass can set `depth_test` to `"less"` or `"less_equal"`.
+The pass must write private texture color outputs, not `output`; composite its
+color in an ordinary later pass. Attachments use normal vertex clip-space Z
+and support `gl_FragDepth`. Each depth-tested pass iteration clears scratch
+depth to `1`, then writes depth for passing fragments. Depth cannot be sampled,
+carried between passes, or attached to the borrowed compositor framebuffer.
+Packages without this key render without depth testing.
+Depth passes decline execution when the context has active window rectangles,
+nondefault clip control, or depth clamping; Hyprimate does not change those
+compositor controls.
+
+The scratch storage is charged to the instance budget at four bytes per texel.
+The [`depth` example](../examples/shaders/depth/effect.json) crosses two quads
+through one another, then composites the private color result over the source.
+It runs without WASM or portable compute.
 
 ## Original and reactive wallpaper
 
@@ -314,6 +332,7 @@ Each pass declares:
 - `mesh`: optional named mesh; absent means a fullscreen triangle.
 - `iterations`: bounded repeat count, default one. Use `hypr_delta / float(hypr_iterations)` when each iteration is a physical time substep.
 - `clear`: clear attachments before drawing, default true.
+- `depth_test`: optional version 2 [private depth test](#depth-tested-geometry); does not change color clearing.
 - `blend`: `none` (default) or `premultiplied` (`ONE`, `ONE_MINUS_SRC_ALPHA`).
 
 Every raster output needs an unconditional, explicit `layout(location=N) out float/vec2/vec3/vec4 name;` declaration matching its attachment. Integer outputs and missing locations are rejected. Helpers may use ordinary single-line math macros; preprocessing cannot generate, rename, or conditionally declare raster outputs. This keeps output validation deterministic without implementing another GLSL compiler.
