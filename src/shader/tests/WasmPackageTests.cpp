@@ -1,0 +1,220 @@
+// Render-proof test for examples/shaders/wasm-compute. The package directory is argv[1].
+#include "shader/GlesRuntime.hpp"
+
+#include <EGL/egl.h>
+#include <GLES3/gl3.h>
+
+#include <array>
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <string>
+#include <string_view>
+
+#include "Check.hpp"
+#include "GlHarness.hpp"
+
+namespace {
+    using namespace hyprimate::shader;
+    using Pixel = std::array<std::uint8_t, 4>;
+
+    hyprimate::compute::GlResolver::Proc resolve_compute(const char *name, void *) noexcept {
+        return reinterpret_cast<hyprimate::compute::GlResolver::Proc>(eglGetProcAddress(name));
+    }
+    bool compute_context_current(void *owner) noexcept {
+        return owner && eglGetCurrentContext() == *static_cast<EGLContext *>(owner);
+    }
+
+    struct Images {
+        Source source{};
+        Target target{};
+        bool valid = false;
+
+        explicit Images(Pixel source_color) {
+            glGenTextures(1, &source.texture);
+            glBindTexture(GL_TEXTURE_2D, source.texture);
+            glTexStorage2D(GL_TEXTURE_2D, 1, GL_RGBA8, 1, 1);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+            glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE,
+                source_color.data());
+            source.width = source.height = 1;
+
+            glGenTextures(1, &target.texture);
+            glBindTexture(GL_TEXTURE_2D, target.texture);
+            glTexStorage2D(GL_TEXTURE_2D, 1, GL_RGBA8, 32, 32);
+            glGenFramebuffers(1, &target.framebuffer);
+            glBindFramebuffer(GL_FRAMEBUFFER, target.framebuffer);
+            glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D,
+                target.texture, 0);
+            target.width = target.height = 32;
+            valid = glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+        }
+        ~Images() {
+            glDeleteFramebuffers(1, &target.framebuffer);
+            glDeleteTextures(1, &target.texture);
+            glDeleteTextures(1, &source.texture);
+        }
+        Pixel center() const {
+            glBindFramebuffer(GL_READ_FRAMEBUFFER, target.framebuffer);
+            Pixel result{};
+            glReadPixels(16, 16, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, result.data());
+            return result;
+        }
+    };
+
+    bool pixel_is(Pixel actual, Pixel expected, const char *what) {
+        for (std::size_t i = 0; i < actual.size(); ++i) {
+            if (std::abs(static_cast<int>(actual[i]) - static_cast<int>(expected[i])) > 2) {
+                std::fprintf(stderr, "%s pixel was (%u,%u,%u,%u), expected (%u,%u,%u,%u)\n",
+                    what, unsigned(actual[0]), unsigned(actual[1]), unsigned(actual[2]), unsigned(actual[3]),
+                    unsigned(expected[0]), unsigned(expected[1]), unsigned(expected[2]), unsigned(expected[3]));
+                return false;
+            }
+        }
+        return true;
+    }
+
+    bool render(Instance &instance, Images &images, bool live, std::string &error) {
+        return instance.render(images.source, images.target, live, error);
+    }
+
+bool run_package(const std::string &package_dir, hyprimate::compute::Backend backend,
+    GLint major, GLint minor, const hyprimate::compute::GlResolver &compute_resolver) {
+    auto loaded = load_package(package_dir + "/effect.json");
+    CHECK(loaded.has_value());
+    if (!loaded) {
+        std::fprintf(stderr, "%s\n", loaded.error().c_str());
+        return false;
+    }
+    auto values = parameter_values(*loaded);
+    CHECK(values.has_value());
+    if (!values) return false;
+
+    Program program;
+    std::string error;
+    if (!program.initialize(std::move(*loaded), *values, error, eglGetProcAddress,
+            compute_resolver, backend)) {
+        std::fprintf(stderr, "prepare: %s\n", error.c_str());
+        CHECK(false);
+        return false;
+    }
+    Images first_images({20, 128, 30, 255});
+    Images sibling_images({220, 64, 10, 255});
+    CHECK(first_images.valid && sibling_images.valid);
+    if (!first_images.valid || !sibling_images.valid) return false;
+    Instance first, sibling;
+    CHECK(first.initialize(program, 32, 32, error));
+    CHECK(sibling.initialize(program, 32, 32, error));
+    if (g_failures) return false;
+
+    CHECK(!render(first, first_images, false, error));
+    CHECK(render(first, first_images, true, error));
+    CHECK(pixel_is(first_images.center(), {68, 128, 0, 255}, "first initialization"));
+    CHECK(render(sibling, sibling_images, true, error));
+    CHECK(pixel_is(sibling_images.center(), {68, 64, 0, 255}, "independent sibling initialization"));
+
+    const auto primed = first.compute_statistics();
+    const bool native = backend == hyprimate::compute::Backend::Native;
+    CHECK(primed.native_dispatches == (native ? 1u : 0u));
+    CHECK(primed.slibs_dispatches == (native ? 0u : 1u));
+    if (major == 3 && minor == 0) CHECK(primed.slibs_dispatches == 1);
+
+    Frame tick{};
+    tick.tick = 1;
+    tick.delta = 0.1F;
+    first.advance(tick);
+    tick.delta = 0.9F;
+    first.advance(tick);  // Duplicate IDs are ignored rather than consuming another update.
+    CHECK(render(first, first_images, false, error));
+    CHECK(pixel_is(first_images.center(), {68, 128, 0, 255}, "read-only capture"));
+    CHECK(first.compute_statistics().native_dispatches == primed.native_dispatches);
+    CHECK(first.compute_statistics().slibs_dispatches == primed.slibs_dispatches);
+
+    CHECK(render(first, first_images, true, error));
+    CHECK(pixel_is(first_images.center(), {131, 128, 64, 255}, "single committed update"));
+    CHECK(first.compute_statistics().native_dispatches == (native ? 2u : 0u));
+    CHECK(first.compute_statistics().slibs_dispatches == (native ? 0u : 2u));
+    CHECK(pixel_is(sibling_images.center(), {68, 64, 0, 255}, "sibling remains isolated"));
+
+    tick.tick = 2;
+    tick.delta = 0.1F;
+    first.advance(tick);
+    CHECK(render(first, first_images, false, error));
+    CHECK(pixel_is(first_images.center(), {131, 128, 64, 255}, "capture leaves later update pending"));
+    CHECK(render(first, first_images, true, error));
+    CHECK(pixel_is(first_images.center(), {203, 128, 128, 255}, "post-replay advancement"));
+
+    tick.tick = 1;
+    tick.delta = 0.1F;
+    sibling.advance(tick);
+    CHECK(render(sibling, sibling_images, true, error));
+    CHECK(pixel_is(sibling_images.center(), {131, 64, 64, 255}, "sibling owns independent WASM and GPU state"));
+
+    const auto stats = first.compute_statistics();
+    CHECK(stats.native_dispatches == (native ? 3u : 0u));
+    CHECK(stats.slibs_dispatches == (native ? 0u : 3u));
+    CHECK(glGetError() == GL_NO_ERROR);
+    return g_failures == 0;
+}
+}
+
+int main(int argc, char **argv) {
+    if (argc < 2 || argc > 3) {
+        std::fprintf(stderr, "usage: %s <package-directory> [--require-es30]\n", argv[0]);
+        return 2;
+    }
+    const std::string package_dir = argv[1];
+    bool require_es30 = false;
+    if (argc == 3) {
+        if (std::string_view(argv[2]) != "--require-es30") {
+            std::fprintf(stderr, "usage: %s <package-directory> [--require-es30]\n", argv[0]);
+            return 2;
+        }
+        require_es30 = true;
+    }
+
+    gl_harness::CContext context(32, 32);
+    if (!context.valid()) {
+        std::fprintf(stderr, "SKIP: no GLES context\n");
+        return 77;
+    }
+    GLint major = 0, minor = 0;
+    glGetIntegerv(GL_MAJOR_VERSION, &major);
+    glGetIntegerv(GL_MINOR_VERSION, &minor);
+    if (require_es30 && (major != 3 || minor != 0)) {
+        std::fprintf(stderr, "SKIP: test requires an actual GLES 3.0 context\n");
+        return 77;
+    }
+    std::fprintf(stderr, "%s | %s\n", glGetString(GL_VERSION), glGetString(GL_RENDERER));
+
+    EGLContext owner = eglGetCurrentContext();
+    const hyprimate::compute::GlResolver compute_resolver{
+        resolve_compute, compute_context_current, &owner};
+    hyprimate::compute::Device probe;
+    auto ready = probe.initialize(compute_resolver);
+    if (!ready) {
+        std::fprintf(stderr, "SKIP: compute unavailable: %s\n", ready.error().c_str());
+        return 77;
+    }
+    const auto caps = probe.capabilities();
+    (void)probe.release();
+
+    bool ran = false;
+    bool passed = true;
+    for (const auto backend : {hyprimate::compute::Backend::Native,
+             hyprimate::compute::Backend::Slibs}) {
+        const auto &limits = backend == hyprimate::compute::Backend::Native ? caps.native : caps.slibs;
+        if (!limits.available) {
+            std::fprintf(stderr, "SKIP %s: %s\n",
+                backend == hyprimate::compute::Backend::Native ? "native" : "SLIBS",
+                limits.reason.c_str());
+            continue;
+        }
+        ran = true;
+        std::fprintf(stderr, "Checking WASM pipeline on %s\n",
+            backend == hyprimate::compute::Backend::Native ? "native" : "SLIBS");
+        passed &= run_package(package_dir, backend, major, minor, compute_resolver);
+    }
+    return !ran ? 77 : passed && g_failures == 0 ? 0 : 1;
+}
