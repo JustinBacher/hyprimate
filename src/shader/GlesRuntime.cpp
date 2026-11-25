@@ -238,20 +238,23 @@ namespace hyprimate::shader {
                 return owner->package.environment.used() &&
                     (name == env.original || name == env.processed || name == env.state || name == env.disturbances);
             };
-            if ((target.texture != 0 && target.texture != color) || color == source.texture ||
+            const auto aliases_workspace = [&](GLuint name) {
+                return name != 0 && std::ranges::find(source.workspace_views, name) != source.workspace_views.end();
+            };
+            if ((target.texture != 0 && target.texture != color) || (color && color == source.texture) ||
                 (color && color == source.destination_texture) ||
-                (color != 0 && (owns_texture(color) || aliases_environment(color)))) {
+                (color != 0 && (owns_texture(color) || aliases_environment(color) || aliases_workspace(color)))) {
                 return fail(error, "borrowed framebuffer color attachment aliases an input or disagrees with its texture");
             }
             // Even a disabled draw slot can form a GLES texture/framebuffer feedback loop.
-            if (owner->samples_borrowed_target) {
+            if (owner->samples_borrowed_target || owner->workspace_view_mask != 0) {
                 const auto aliases = [&](GLenum point) {
                     if (attachment(point, GL_FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE) != GL_TEXTURE) {
                         return false;
                     }
                     const auto name = static_cast<GLuint>(attachment(point, GL_FRAMEBUFFER_ATTACHMENT_OBJECT_NAME));
                     return name == source.texture || name == source.destination_texture ||
-                        owns_texture(name) || aliases_environment(name);
+                        owns_texture(name) || aliases_environment(name) || aliases_workspace(name);
                 };
                 for (GLint i = 1; i < owner->limits.color_attachments; ++i) {
                     if (aliases(GL_COLOR_ATTACHMENT0 + i)) {
@@ -723,6 +726,31 @@ namespace hyprimate::shader {
         }
         auto &instance = *m_impl;
         const auto &program = *instance.owner;
+        const bool workspace = program.package.workspace_capture.profile != WorkspaceCaptureProfile::Legacy;
+        if (!workspace && !source.workspace_views.empty())
+            return fail(error, "legacy packages cannot borrow workspace views");
+        if (workspace) {
+            if (source.workspace_views.size() != WORKSPACE_VIEW_COUNT)
+                return fail(error, "workspace capture requires all view slots");
+            const auto &active = advance_simulation && (!instance.primed || instance.pending)
+                ? instance.pending_frame : instance.committed_frame;
+            if (active.frame.event != Event::Workspace)
+                return fail(error, "workspace views require an active workspace event");
+            for (std::size_t i = 0; i < WORKSPACE_VIEW_COUNT; ++i) {
+                const auto name = source.workspace_views[i];
+                if (!name) {
+                    if (program.workspace_view_mask & (1U << i))
+                        return fail(error, "required workspace view is missing");
+                    continue;
+                }
+                if (name == target.texture || instance.owns_texture(name) ||
+                    (program.compute_device && program.compute_device->owns_texture(name)) || !glIsTexture(name))
+                    return fail(error, "invalid or aliased workspace view");
+                for (std::size_t j = 0; j < i; ++j)
+                    if (source.workspace_views[j] == name)
+                        return fail(error, "workspace views must not alias");
+            }
+        }
         if ((program.compute_device || instance.depth_count != 0) &&
             !window_rectangles_allow_compute(program.limits)) {
             return fail(error, program.compute_device ?
@@ -753,12 +781,16 @@ namespace hyprimate::shader {
                 }))) {
             return fail(error, "incompatible in-place shader presentation");
         }
-        if (source.texture == 0 || source.width == 0 || source.height == 0 ||
+        if (workspace && (target.framebuffer == 0 || target.blur_mask))
+            return fail(error, "workspace capture requires a private framebuffer without a blur mask");
+        if ((!workspace && (source.texture == 0 || source.texture == target.texture ||
+                instance.owns_texture(source.texture) || !valid_source_uv(source.uv) ||
+                !glIsTexture(source.texture))) ||
+            source.width == 0 || source.height == 0 ||
             source.width > static_cast<unsigned>(program.limits.texture) ||
             source.height > static_cast<unsigned>(program.limits.texture) ||
-            source.texture == target.texture || instance.owns_texture(source.texture) ||
-            (target.framebuffer == 0 && target.texture != 0) || !valid_source_uv(source.uv) ||
-            !glIsTexture(source.texture) || (target.framebuffer != 0 && !glIsFramebuffer(target.framebuffer))) {
+            (target.framebuffer == 0 && target.texture != 0) ||
+            (target.framebuffer != 0 && !glIsFramebuffer(target.framebuffer))) {
             return fail(error, "invalid or aliased borrowed shader texture/framebuffer");
         }
         if (program.uses_destination &&
@@ -807,7 +839,11 @@ namespace hyprimate::shader {
             }
             if (program.source_sampler != 0 || (program.package.environment.used() && program.sampler_count)) {
                 // A non-2D texture can pass glIsTexture; catch that before simulation.
-                glBindTexture(GL_TEXTURE_2D, source.texture);
+                if (!workspace) glBindTexture(GL_TEXTURE_2D, source.texture);
+                if (workspace) {
+                    for (const auto name : source.workspace_views)
+                        if (name) glBindTexture(GL_TEXTURE_2D, name);
+                }
                 if (program.uses_destination) glBindTexture(GL_TEXTURE_2D, source.destination_texture);
                 if (program.package.environment.used()) {
                     for (auto texture : {source.environment.original, source.environment.processed,

@@ -53,6 +53,34 @@ All rows below are the `workspace` event, not wallpaper events. [`WorkspaceTurn.
 * Generic v1 packages provide typed private persistent/transient fields, ping-pong and initialize/update kernels; rendering samples fields. Native GLES compute and the GLES 3.0 SLIBS raster route share the portable kernel ABI, with no host readback required for presentation. Kernels lack scatter writes, atomics, shared memory and barriers; resource budgets and context ownership apply ([compute guide](compute.md)). These constraints are material for neighbourhood contact, variable topology, choreography, cross-window/screen state and compositor-owned captures. A built-in can remain CPU/stateful or use existing raster feedback where that is the better fit; benchmark instead of assuming GPU wins.
 * Proposed qualification: inventory and retain the reference, specify per-event inputs/outputs and authorized resources, prototype only representable passes, then compare seeded intermediate frames, geometry, alpha/blur, layer ordering, endpoint and native handoff under normal and interrupted timelines. Exercise reverse/cancel/third destination, multiple outputs/scales, protection/lock, resize, reload, stalls and unload. Measure cold setup separately from warm CPU submission, GPU completion, capture, memory and presentation cadence; record resolution, GPU/driver, workload, sample counts, percentiles, uncertainty and failed controls. No current qualification result is implied.
 
+### Geometry migration constraints
+
+| Native workload | Actual index behavior | Package requirement |
+|---|---|---|
+| Cloth | Grid connectivity is fixed, but `project_sheet` reorders 6,272 triangles by depth. The indexed path streams 37,632 index bytes every draw. | Preserve the order. Expanded vertices work but increase the window payload from 89,616 to 301,056 bytes before the shade pass. Measure the compact path with validated mutable indices rather than assuming expansion is equivalent. |
+| Construction close | Floor culling and crop clipping rebuild and compact the emitted triangles. Up to 66,912 bytes of 16-bit indices are submitted per mesh. | Preserve compact ordered uploads and the active index prefix. Open/move already fit instanced quads. |
+| Paper | Open/close can split or collapse simulation faces; the material expands four draw triangles per published face and submits no indices. | CPU connectivity belongs in guest simulation state. Rendering can use the same expanded mesh and draw prefix, or immutable repeated local indices. |
+| Burn | Flat/curl topology is fixed; debris changes the active draw/instance counts, not index values. | Use fixed geometry and dynamic draw counts. Environment and independent debris lifetime remain separate gaps. |
+
+### Window lifecycle is a separate migration gate
+
+* **Liquid** can render with the existing indexed mesh and a 0-or-576-vertex
+  meniscus prefix. It cannot yet reproduce native visual ownership: the
+  240 Hz solver drives the real opening window before layout/damage, carries
+  the current pose into close, relocates the presentation over an authorized
+  fadeout and settles on physical state rather than a mandatory fixed timer.
+  Host-side placement must remain separately authorized from sampling.
+* **Swarm** also needs continuous agents and RNG state across an interrupted
+  open-to-close transition, and exact docking after translation. Its
+  source-over tiles, additive material and destination-alpha sprite passes
+  need a rendering contract as well as bounded instancing.
+* **Smoke** already maps to ordered raster MRT and ping-pong passes in
+  principle. Its persistent field survives resize in a fixed initial
+  aspect-dependent allocation, uses 3D noise, and distinguishes its
+  capture-only pose from mutations of the live simulation. These are
+  qualification requirements, not reasons to change particle density,
+  iteration count or settling behavior.
+
 ## Evidence and reproducible entry points
 
 These are existing commands/artifacts, **not commands run for this inventory**. They require matching built artifacts, drivers and the dependencies described in their source documentation; use fresh private output directories and inspect their provenance and failed cases. Do not infer current parity from an older or synthetic result.

@@ -25,7 +25,20 @@ namespace hyprimate::shader {
     enum class Primitive { Points, Lines, Triangles, TriangleStrip };
     enum class DepthTest { Disabled, Less, LessEqual };
     enum class Side { Single, Read, Write };
-    enum class ResourceKind { Source, Output, Texture, Buffer, Field, Destination, Original, Processed, EnvironmentState, Disturbances };
+    enum class WorkspaceCaptureProfile { Legacy, Composite, WindowCoverage };
+    enum class WorkspaceCaptureTiming { Configured, Native };
+    struct WorkspaceCaptureOptions {
+        WorkspaceCaptureProfile profile = WorkspaceCaptureProfile::Legacy;
+        WorkspaceCaptureTiming timing = WorkspaceCaptureTiming::Configured;
+        bool operator==(const WorkspaceCaptureOptions &) const = default;
+    };
+    enum class WorkspaceView { Composite, BeforeWindows, AfterWindows, AfterShell, Count };
+    inline constexpr std::size_t WORKSPACE_VIEW_COUNT = 2 * static_cast<std::size_t>(WorkspaceView::Count);
+    constexpr std::size_t workspace_view_index(bool destination, WorkspaceView view) noexcept {
+        return (destination ? static_cast<std::size_t>(WorkspaceView::Count) : 0) +
+               static_cast<std::size_t>(view);
+    }
+    enum class ResourceKind { Source, Output, Texture, Buffer, Field, Destination, Original, Processed, EnvironmentState, Disturbances, WorkspaceView };
     struct Ref {
         ResourceKind kind = ResourceKind::Source;
         std::uint16_t index = 0;
@@ -140,6 +153,7 @@ namespace hyprimate::shader {
         std::vector<Buffer> buffers;
         std::vector<Mesh> meshes;
         std::vector<Pass> passes;
+        WorkspaceCaptureOptions workspace_capture;
         bool operator==(const Package &) const = default;
         bool supports(Event event) const noexcept;
     };

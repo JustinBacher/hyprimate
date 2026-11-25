@@ -58,6 +58,10 @@ namespace hyprimate::shader {
         return program.prepared->program.package().environment;
     }
 
+    const WorkspaceCaptureOptions &scene_workspace_capture(const SceneProgram &program) noexcept {
+        return program.prepared->program.package().workspace_capture;
+    }
+
     std::shared_ptr<SceneProgram> prepare_scene_program(Event event, const std::string &path,
         const std::string &parameters, std::string &error) {
         if (event != Event::Workspace && event != Event::Wallpaper) {
@@ -132,6 +136,38 @@ namespace hyprimate::shader {
 
     const Image &SceneShader::published_wallpaper() const noexcept {
         return m_impl->publication;
+    }
+
+    bool SceneShader::render_workspace(Render::CRenderContext &ctx, std::span<const GLuint> views,
+        const Image &presentation, std::string &error) {
+        auto &state = *m_impl;
+        auto &prepared = *state.program->prepared;
+        const auto monitor = ctx.m_data.pMonitor.lock();
+        if (state.program->event != Event::Workspace ||
+            scene_workspace_capture(*state.program).profile == WorkspaceCaptureProfile::Legacy ||
+            !monitor || !ctx.active() || ctx.m_mode != Render::RENDER_MODE_NORMAL ||
+            ctx.readOnlyEffects() || ctx.m_renderingCapture || ctx.m_renderingSnapshot ||
+            !ctx.shouldRenderContent(false) || !prepared.owner->ensure_current() ||
+            !g_pHyprRenderer || !presentation || presentation == ctx.m_data.currentFB ||
+            presentation == ctx.m_data.outFB || !gl::native_current(presentation)) {
+            return fail(error, "unavailable private workspace shader target");
+        }
+        const auto size = extent(monitor->m_transformedSize.x, monitor->m_transformedSize.y);
+        if (!size) return fail(error, "invalid workspace target extent");
+        const auto bytes = scene_bytes(size->width, size->height, presentation->m_drmFormat);
+        constexpr std::array<float, 4> FULL{0, 0, 1, 1};
+        const auto target = private_target(presentation, *size, FULL);
+        if (!target) return fail(error, "invalid private workspace render target");
+
+        const Render::GL::CFramebufferBindingGuard bindings{g_pHyprRenderer->glBackend()};
+        if (size != state.initialized_size) {
+            if (!state.instance.initialize(prepared.program, size->width, size->height, error, bytes))
+                return false;
+            state.initialized_size = size;
+        }
+        state.instance.advance(state.frame);
+        const Source source{.width = size->width, .height = size->height, .workspace_views = views};
+        return state.instance.render(source, *target, true, error);
     }
 
     bool SceneShader::draw(Render::CRenderContext &ctx, const Image &source, const Image &destination,

@@ -74,8 +74,11 @@ namespace {
                     .progress = static_cast<float>(progress), .width = static_cast<float>(size.width),
                     .height = static_cast<float>(size.height), .direction = reverse ? -1.F : 1.F});
             }
-            const shader::Source source{.texture = frame.capture(reverse), .width = size.width,
-                .height = size.height, .destination_texture = frame.capture(!reverse)};
+            std::array<GLuint, shader::WORKSPACE_VIEW_COUNT> views{};
+            views[shader::workspace_view_index(false, shader::WorkspaceView::Composite)] = frame.capture(reverse);
+            views[shader::workspace_view_index(true, shader::WorkspaceView::Composite)] = frame.capture(!reverse);
+            const shader::Source source{.width = size.width,
+                .height = size.height, .workspace_views = views};
             return instance.render(source, target, live, error);
         }
 

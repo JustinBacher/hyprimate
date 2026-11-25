@@ -10,6 +10,7 @@
 #include <hyprland/src/render/gl/GLFramebuffer.hpp>
 
 #include "gl/NativeResource.hpp"
+#include "workspace/WorkspaceCaptureViews.hpp"
 #include "workspace/WorkspaceFrame.hpp"
 #include "workspace/lava/LavaRenderer.hpp"
 
@@ -37,16 +38,6 @@ namespace hyprimate::workspace::lava {
             return TEXTURE->m_texID;
         }
 
-        bool aggregate_capture(const WorkspaceCapture &capture) {
-            return capture.layered && capture.live_mix == 1.0 &&
-                   (!capture.floating || capture.floating->empty()) &&
-                   capture.composite == capture.top.accumulated &&
-                   capture.windows.backdrop == capture.bottom.accumulated &&
-                   capture.top.backdrop == capture.windows.accumulated &&
-                   capture.bottom.accumulated != capture.windows.accumulated &&
-                   capture.composite != capture.windows.accumulated &&
-                   capture.composite != capture.bottom.accumulated;
-        }
     }  // namespace
     bool Renderer::draw(const WorkspaceFrame &frame,
         double progress,
@@ -68,8 +59,8 @@ namespace hyprimate::workspace::lava {
         if (material.burn_up) {
             const auto *const FORMAT =
                 Hyprgraphics::Egl::getPixelFormatFromDRM(output->m_drmFormat);
-            if (frame.native_hud || !aggregate_capture(frame.source) ||
-                !aggregate_capture(frame.destination) || FORMAT == nullptr || !FORMAT->withAlpha ||
+            if (frame.native_hud || !aggregate_endpoint_layout(frame.source) ||
+                !aggregate_endpoint_layout(frame.destination) || FORMAT == nullptr || !FORMAT->withAlpha ||
                 source->m_drmFormat != output->m_drmFormat ||
                 destination->m_drmFormat != output->m_drmFormat) {
                 return false;

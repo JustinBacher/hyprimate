@@ -19,7 +19,6 @@ void main() {
         std::string source = R"(#version 300 es
 precision highp float;
 precision highp int;
-uniform sampler2D hypr_source, hypr_destination;
 uniform float hypr_progress, hypr_elapsed, hypr_delta, hypr_duration, hypr_scale, hypr_direction;
 uniform vec2 hypr_size, hypr_target_size, hypr_pointer;
 uniform vec4 hypr_seed, hypr_source_uv, hypr_domain, hypr_destination_uv;
@@ -28,6 +27,13 @@ uniform int hypr_event, hypr_iteration, hypr_iterations;
 uniform bool hypr_pointer_valid, hypr_fullscreen, hypr_held, hypr_settling, hypr_blur_mask;
 vec4 hypr_premultiply(vec4 c) { return vec4(c.rgb * c.a, c.a); }
 vec4 hypr_unpremultiply(vec4 c) { return vec4(c.a > 0.0 ? c.rgb / c.a : vec3(0.0), c.a); }
+)";
+        if (package.workspace_capture.profile != WorkspaceCaptureProfile::Legacy)
+            source += "precision highp sampler2D;\n";
+        if (package.workspace_capture.profile == WorkspaceCaptureProfile::Legacy) {
+            source += R"(uniform sampler2D hypr_source, hypr_destination;
+)";
+            source += R"(
 vec4 hypr_sample_source(vec2 uv) {
     if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) return vec4(0.0);
     vec2 half_texel = 0.5 / vec2(textureSize(hypr_source, 0));
@@ -44,6 +50,9 @@ vec4 hypr_sample_source(vec2 uv) {
     return textureLod(hypr_destination, hypr_destination_uv.xy + uv * hypr_destination_uv.zw, 0.0);
 }
 )";
+        } else if (!vertex) {
+            source += "in vec2 hypr_uv;\nvec2 hypr_window_uv() { return hypr_domain.xy + hypr_uv * hypr_domain.zw; }\n";
+        }
         const auto &env = package.environment;
         if (env.used())
             source += R"(

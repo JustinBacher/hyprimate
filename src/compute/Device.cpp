@@ -307,6 +307,9 @@ namespace hyprimate::compute {
         return state_ ? state_->caps : empty;
     }
     Statistics Device::statistics() const noexcept { return state_ ? state_->stats : Statistics{}; }
+    bool Device::owns_texture(unsigned name) const noexcept {
+        return state_ && state_->names.contains(name);
+    }
     Result<void> Device::release() {
         if (!state_) return {};
         if (!state_->current()) return std::unexpected("release requires the owner context and thread; abandon on context loss");

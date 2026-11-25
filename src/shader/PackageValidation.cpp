@@ -362,6 +362,10 @@ namespace hyprimate::shader::package_detail {
         void validate_stage(const Package &package, std::string_view source) {
             require(source.find('\0') == source.npos, "NUL in shader source");
             const auto clean = uncomment(source);
+            if (package.workspace_capture.profile != WorkspaceCaptureProfile::Legacy) {
+                static const std::regex legacy(R"(\b(hypr_source|hypr_destination|hypr_sample_source|hypr_sample_destination)\b)");
+                require(!std::regex_search(clean, legacy), "workspace capture cannot use legacy source samplers");
+            }
             static const std::regex version(R"((^|\n)\s*#\s*version\b)");
             require(!std::regex_search(clean, version), "shader bodies must omit #version");
             static const std::regex extension(R"((^|\n)\s*#\s*extension\b)");
@@ -388,6 +392,19 @@ namespace hyprimate::shader::package_detail {
             require(e >= Event::Open && e <= Event::Wallpaper && events.insert(e).second,
                 "invalid or duplicate event");
         const auto &env = p.environment;
+        const auto &capture = p.workspace_capture;
+        require(capture.profile >= WorkspaceCaptureProfile::Legacy && capture.profile <= WorkspaceCaptureProfile::WindowCoverage &&
+                    capture.timing >= WorkspaceCaptureTiming::Configured && capture.timing <= WorkspaceCaptureTiming::Native,
+            "invalid workspace capture options");
+        if (capture.profile != WorkspaceCaptureProfile::Legacy) {
+            require(p.version == 2 && events.size() == 1 && events.contains(Event::Workspace) &&
+                        !env.used() && env.channel.empty() && env.settle_ms == 0 && !p.blur_mask &&
+                        std::ranges::all_of(p.bounds, [](float b) { return b == 0; }),
+                "workspace capture requires a workspace-only v2 package without legacy capture options");
+        } else {
+            require(capture.timing == WorkspaceCaptureTiming::Configured,
+                "workspace capture options require a profile");
+        }
         const bool wallpaper = events.contains(Event::Wallpaper);
         if (env.used() || !env.channel.empty() || env.settle_ms) {
             require(!events.contains(Event::Workspace) && (!wallpaper || events.size() == 1),
@@ -449,6 +466,8 @@ namespace hyprimate::shader::package_detail {
         }
         for (const auto &t : p.textures) {
             resource_name(t.name);
+            require(capture.profile == WorkspaceCaptureProfile::Legacy ||
+                    !t.name.starts_with("workspace."), "reserved workspace view namespace");
             require(names.insert(t.name).second, "duplicate resource name");
             require(t.lifetime == Lifetime::Persistent || t.lifetime == Lifetime::Transient,
                 "invalid texture lifetime");
@@ -477,6 +496,8 @@ namespace hyprimate::shader::package_detail {
         require(decoded <= 64 * MiB, "decoded PNG assets exceed 64 MiB");
         for (const auto &b : p.buffers) {
             resource_name(b.name);
+            require(capture.profile == WorkspaceCaptureProfile::Legacy ||
+                    !b.name.starts_with("workspace."), "reserved workspace view namespace");
             require(names.insert(b.name).second, "duplicate resource name");
             require(b.lifetime == Lifetime::Persistent || b.lifetime == Lifetime::Transient,
                 "invalid buffer lifetime");
@@ -529,6 +550,14 @@ namespace hyprimate::shader::package_detail {
                 case ResourceKind::Output:
                     require(ref.index == 0, "invalid host ref");
                     break;
+                case ResourceKind::WorkspaceView: {
+                    require(ref.index < WORKSPACE_VIEW_COUNT && capture.profile != WorkspaceCaptureProfile::Legacy,
+                        "invalid workspace view");
+                    const auto view = ref.index % static_cast<unsigned>(WorkspaceView::Count);
+                    require((capture.profile == WorkspaceCaptureProfile::Composite) == (view == 0),
+                        "workspace view does not match capture profile");
+                    break;
+                }
                 default:
                     fail("invalid resource kind");
             }
@@ -584,6 +613,7 @@ namespace hyprimate::shader::package_detail {
         }
         Phase phase = Phase::Initialize;
         bool presentation = false;
+        bool workspace_view_used = false;
         std::set<std::pair<ResourceKind, unsigned>> produced;
         for (const auto &pass : p.passes) {
             label(pass.name);
@@ -690,8 +720,27 @@ namespace hyprimate::shader::package_detail {
                     "duplicate/colliding sampler binding");
                 require(binding.resource.kind == ResourceKind::Source ||
                             binding.resource.kind == ResourceKind::Texture ||
-                            binding.resource.kind == ResourceKind::Field,
+                            binding.resource.kind == ResourceKind::Field ||
+                            binding.resource.kind == ResourceKind::WorkspaceView,
                     "sampler requires a texture or field");
+                if (binding.resource.kind == ResourceKind::WorkspaceView) {
+                    require(pass.phase == Phase::Render && !compute_pass && !cpu_pass && !pass.transform_feedback,
+                        "workspace views require raster render inputs");
+                    workspace_view_used = true;
+                    const std::regex declaration(R"(\buniform\b[^;{]*;)");
+                    const std::regex name("\\b" + binding.name + "\\b");
+                    for (const auto *stage : {&pass.vertex, &pass.fragment}) {
+                        const auto clean = uncomment(*stage);
+                        for (auto it = std::sregex_iterator(clean.begin(), clean.end(), declaration);
+                             it != std::sregex_iterator(); ++it) {
+                            require(!std::regex_search(it->str(), name),
+                                "workspace view uniforms are declared by the runtime");
+                        }
+                    }
+                }
+                require(capture.profile == WorkspaceCaptureProfile::Legacy ||
+                            binding.resource.kind != ResourceKind::Source,
+                    "workspace capture cannot use legacy source inputs");
                 require(compute_pass ? binding.resource.kind == ResourceKind::Field
                                      : binding.resource.kind != ResourceKind::Field ||
                                            pass.phase == Phase::Render,
@@ -801,6 +850,8 @@ namespace hyprimate::shader::package_detail {
             produced.insert(outputs.begin(), outputs.end());
         }
         require(presentation, "package requires a render pass writing output");
+        require(capture.profile == WorkspaceCaptureProfile::Legacy || workspace_view_used,
+            "workspace capture requires a declared view input");
     }
 }  // namespace hyprimate::shader::package_detail
 namespace hyprimate::shader {

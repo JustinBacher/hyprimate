@@ -2,6 +2,9 @@
 
 #include "workspace/WorkspaceAnimationImpl.hpp"
 
+using hyprimate::shader::WorkspaceCaptureProfile;
+using hyprimate::shader::WorkspaceCaptureTiming;
+
 CWorkspaceAnimation::Impl::Impl(HANDLE handle) : m_handle(handle) {
     m_styles.for_each([this]<class Style>(auto &resources) {
         const auto CHANGED = [this] {
@@ -28,6 +31,13 @@ bool CWorkspaceAnimation::Impl::request_enabled() {
         // Native animation settings can change without a plugin config callback.
         // Refresh once at request admission, never in the output-frame loop.
         const auto KEEP_ALIVE = shared_from_this();
+        if (m_package_native_timing) {
+            if (m_package_timing.update()) {
+                m_settings_changed = true;
+                configure(*m_last_settings, false);
+            }
+            return Impl::s_active == this && m_turns.enabled();
+        }
         m_styles.for_each([&]<class Style>(auto &resources) {
             if constexpr (requires { Style::refresh_timing(resources); }) {
                 if (Style::KIND == m_style_kind && Style::refresh_timing(resources)) {
@@ -98,7 +108,15 @@ void CWorkspaceAnimation::Impl::configure(
             LOG(Log::WARN, "[hyprimate] workspace shader unavailable: {}", error);
         }
     }
-    m_settings_changed = m_settings_changed || native_changed || force;
+    const auto *capture = m_effect_program
+        ? &hyprimate::shader::scene_workspace_capture(*m_effect_program) : nullptr;
+    const auto profile = capture ? capture->profile : WorkspaceCaptureProfile::Legacy;
+    const bool CAPTURE_POLICY_CHANGED = profile != m_capture_profile;
+    m_capture_profile = profile;
+    const bool AUTHORED = profile != WorkspaceCaptureProfile::Legacy;
+    m_package_native_timing = AUTHORED && capture->timing == WorkspaceCaptureTiming::Native;
+    if (m_package_native_timing) m_package_timing.update();
+    m_settings_changed = m_settings_changed || native_changed || force || CAPTURE_POLICY_CHANGED;
     m_last_settings = settings;
     m_styles.for_each([&]<class Style>(auto &resources) {
         if (settings.style != Style::KIND) {
@@ -112,14 +130,16 @@ void CWorkspaceAnimation::Impl::configure(
         if (m_lifecycle != lifecycle) {
             return;
         }
-        const bool ENABLED = hyprimate::workspace::configured_transition_available(settings.enabled,
-            m_effect_program != nullptr && m_effect_duration > 0.0,
-            resources.settings.prepared.duration);
+        const bool ENABLED = AUTHORED
+            ? settings.enabled && (!m_package_native_timing || m_package_timing.duration > 0.0)
+            : hyprimate::workspace::configured_transition_available(settings.enabled,
+                m_effect_program != nullptr && m_effect_duration > 0.0,
+                resources.settings.prepared.duration);
         const bool PRESERVE_LATCHED_SHADER =
             settings.enabled && !ENABLED &&
-            (!Style::needs_individual_windows(resources) || m_window_hook) &&
-            (!Style::uses_native_hud(resources) || m_layer_hook) && has_latched_shader_turn();
-        if (PREVIOUS != resources.settings.last || m_style_kind != Style::KIND ||
+            (AUTHORED || ((!Style::needs_individual_windows(resources) || m_window_hook) &&
+                (!Style::uses_native_hud(resources) || m_layer_hook))) && has_latched_shader_turn();
+        if (CAPTURE_POLICY_CHANGED || PREVIOUS != resources.settings.last || m_style_kind != Style::KIND ||
             !settings.enabled || (m_turns.enabled() && !ENABLED && !PRESERVE_LATCHED_SHADER)) {
             clear();
             if (m_lifecycle != lifecycle + 1) {
@@ -131,14 +151,14 @@ void CWorkspaceAnimation::Impl::configure(
             // no longer complete under the native configuration and must fall back.
             expire_unlatched_turns();
         }
-        m_travel = Style::travel(resources);
+        m_travel = AUTHORED ? nullptr : Style::travel(resources);
         m_max_frame_gap = hyprimate::STALL_SECONDS;
         if constexpr (requires { Style::max_frame_gap(resources); }) {
-            m_max_frame_gap = std::max(m_max_frame_gap, Style::max_frame_gap(resources));
+            if (!AUTHORED) m_max_frame_gap = std::max(m_max_frame_gap, Style::max_frame_gap(resources));
         }
-        m_individual_windows = Style::needs_individual_windows(resources);
-        m_native_hud = Style::uses_native_hud(resources);
-        m_uses_previews = settings.enabled && Style::uses_workspace_previews(resources);
+        m_individual_windows = !AUTHORED && Style::needs_individual_windows(resources);
+        m_native_hud = !AUTHORED && Style::uses_native_hud(resources);
+        m_uses_previews = !AUTHORED && settings.enabled && Style::uses_workspace_previews(resources);
         if (!m_uses_previews) {
             m_observed.clear();
         }
@@ -160,7 +180,7 @@ void CWorkspaceAnimation::Impl::configure(
         if (m_lifecycle != lifecycle) {
             return;
         }
-        m_style_warm_pending = m_admit_turns && m_turns.enabled() && !resources.ready;
+        m_style_warm_pending = !AUTHORED && m_admit_turns && m_turns.enabled() && !resources.ready;
     });
     if (m_lifecycle == lifecycle && m_admit_turns && m_turns.enabled()) {
         prime_outputs();
@@ -174,16 +194,27 @@ void CWorkspaceAnimation::Impl::configure_style(bool enabled, Style::Resources &
         m_invalid_curve.reset();
     }
     m_style_kind = Style::KIND;
-    const bool WINDOW_PLANES = hyprimate::workspace::needs_window_planes<Style>(resources);
-    m_layered = Style::LAYERED || WINDOW_PLANES;
+    const bool AUTHORED = m_capture_profile != WorkspaceCaptureProfile::Legacy;
+    const bool WINDOW_PLANES = AUTHORED ? m_capture_profile == WorkspaceCaptureProfile::WindowCoverage
+        : hyprimate::workspace::needs_window_planes<Style>(resources);
+    m_layered = WINDOW_PLANES || (!AUTHORED && Style::LAYERED);
     m_window_planes = WINDOW_PLANES;
-    m_uses_wallpaper = Style::USES_WALLPAPER || WINDOW_PLANES;
-    m_native_direction = false;
+    m_uses_wallpaper = WINDOW_PLANES || (!AUTHORED && Style::USES_WALLPAPER);
+    m_native_direction = m_package_native_timing;
     if constexpr (requires { Style::USES_NATIVE_DIRECTION; }) {
-        m_native_direction = Style::USES_NATIVE_DIRECTION;
+        if (!AUTHORED) m_native_direction = Style::USES_NATIVE_DIRECTION;
     }
     const auto RESOLVE =
         [&](std::string_view requested_curve) -> hyprimate::workspace::Transition::Curve {
+        if (m_package_native_timing) {
+            if (m_package_timing.response) return m_package_timing.response;
+            if (const auto bezier = m_package_timing.bezier) {
+                return [bezier](double progress) {
+                    return static_cast<double>(bezier->getYForPoint(static_cast<float>(progress)));
+                };
+            }
+            return {};
+        }
         auto &manager = Animation::mgr();
         if (!manager) {
             return {};
@@ -252,7 +283,7 @@ void CWorkspaceAnimation::Impl::configure_style(bool enabled, Style::Resources &
             return static_cast<double>(CURVE->getYForPoint(static_cast<float>(progress)));
         };
     };
-    const double duration =
+    const double duration = m_package_native_timing ? m_package_timing.duration :
         m_effect_program ? m_effect_duration : resources.settings.prepared.duration;
     const double registry_duration = std::isfinite(duration) && duration > 0.0
                                          ? duration
@@ -260,7 +291,7 @@ void CWorkspaceAnimation::Impl::configure_style(bool enabled, Style::Resources &
     m_turns.configure(enabled,
         static_cast<std::uint64_t>(Style::KIND),
         registry_duration,
-        resources.settings.prepared.curve,
+        m_package_native_timing ? m_package_timing.curve : resources.settings.prepared.curve,
         m_settings_changed,
         RESOLVE);
     if (m_lifecycle != lifecycle) {
@@ -273,6 +304,7 @@ bool CWorkspaceAnimation::Impl::initialize_selected_style() {
     if (!g_pHyprRenderer || g_pHyprRenderer->type() != Render::IHyprRenderer::RT_GL) {
         return false;
     }
+    if (m_capture_profile != WorkspaceCaptureProfile::Legacy) return true;
     bool ready = false;
     m_styles.for_each([&]<class Style>(auto &resources) {
         if (Style::KIND != m_style_kind) {
@@ -331,6 +363,7 @@ CWorkspaceAnimation::Impl::TurnPort::next_pair(const hyprimate::workspace::Journ
 }
 
 double CWorkspaceAnimation::Impl::TurnPort::live_boundary() const {
+    if (owner->m_capture_profile != WorkspaceCaptureProfile::Legacy) return 1.0;
     double boundary = 1.0;
     owner->m_styles.for_each([&]<class Style>(auto &resources) {
         if (Style::KIND == owner->m_style_kind) {

@@ -152,6 +152,9 @@ namespace {
         CHECK(!blocks_surface_feedback(CaptureKind::DestinationLive));
         CHECK(blocks_surface_feedback(CaptureKind::DestinationIsolated));
         CHECK(blocks_surface_feedback(CaptureKind::DestinationTurnIsolated));
+        CHECK(!blocks_surface_feedback(CaptureKind::AuthoritativeRefreshIsolated));
+        CHECK(uses_isolated_scene(CaptureKind::AuthoritativeRefreshIsolated));
+        CHECK(!uses_isolated_scene(CaptureKind::DestinationLive));
         CHECK(is_workspace_switch_capture(CaptureKind::SourceIsolated));
         CHECK(is_workspace_switch_capture(CaptureKind::DestinationLive));
         CHECK(is_workspace_switch_capture(CaptureKind::DestinationTurnIsolated));

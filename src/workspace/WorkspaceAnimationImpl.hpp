@@ -76,6 +76,7 @@
 #include "workspace/WorkspaceFrame.hpp"
 #include "workspace/WorkspaceHookLifetime.hpp"
 #include "workspace/WorkspaceIdentity.hpp"
+#include "workspace/WorkspaceNativeTiming.hpp"
 #include "workspace/WorkspaceProfiling.hpp"
 #include "workspace/WorkspaceStyleList.hpp"
 #include "workspace/WorkspaceTurn.hpp"
@@ -119,7 +120,7 @@ namespace workspace_animation_detail {
     std::optional<std::uint32_t> numbered(const PHLWORKSPACE &workspace);
     bool safe_scene();
     enum class Coverage { Preserve, OpaqueTarget, ResetSource };
-    enum class CopySource { Retained, BorrowedNative };
+    enum class CopySource { Retained, BorrowedNative, VerifiedBorrowedNative };
     std::uint32_t capture_format(const PHLMONITOR &monitor);
     std::uint64_t framebuffer_bytes(const SP<Render::IFramebuffer> &framebuffer);
     bool copy_capture(const SP<Render::IFramebuffer> &source,
@@ -252,6 +253,8 @@ class CWorkspaceAnimation::Impl : public std::enable_shared_from_this<Impl> {
         hyprimate::workspace::WorkspaceCapture *capturing_frame = nullptr;
         hyprimate::workspace::CaptureSession capture_policy;
         bool capture_failed = false;
+        std::uint64_t capture_serial = 0;
+        bool output_feedback = false;
         std::size_t floating_used = 0;
         struct CaptureBlend {
             std::shared_ptr<hyprimate::workspace::WorkspaceCapture> stale;
@@ -342,7 +345,8 @@ class CWorkspaceAnimation::Impl : public std::enable_shared_from_this<Impl> {
         return {.wallpaper = m_uses_wallpaper,
             .layered = m_layered,
             .individual = m_individual_windows,
-            .native_hud = m_native_hud};
+            .native_hud = m_native_hud,
+            .strict_boundaries = m_capture_profile == hyprimate::shader::WorkspaceCaptureProfile::WindowCoverage};
     }
 
     using Composition = hyprimate::workspace::TurnComposition<PHLWORKSPACEREF>;
@@ -476,6 +480,7 @@ class CWorkspaceAnimation::Impl : public std::enable_shared_from_this<Impl> {
     }
     std::shared_ptr<MonitorState> ensure_state(const PHLMONITOR &monitor);
     bool ensure_buffers(MonitorState &entry, const PHLMONITOR &monitor);
+    static bool capture_signature_matches(const MonitorState &entry, const PHLMONITOR &monitor);
     hyprimate::workspace::CaptureBufferFacts buffer_facts(
         const MonitorState &entry, const PHLMONITOR &monitor);
     static void release_floating_tail(
@@ -557,10 +562,15 @@ class CWorkspaceAnimation::Impl : public std::enable_shared_from_this<Impl> {
     bool m_settings_changed = true;
     std::optional<hyprimate::config::SWorkspaceSettings> m_last_settings;
     std::shared_ptr<hyprimate::shader::SceneProgram> m_effect_program;
+    hyprimate::shader::WorkspaceCaptureProfile m_capture_profile =
+        hyprimate::shader::WorkspaceCaptureProfile::Legacy;
+    hyprimate::workspace::WorkspaceNativeTiming m_package_timing;
+    bool m_package_native_timing = false;
     double m_effect_duration = 0.0;
     std::pair<std::string, std::string> m_effect_request;
     bool m_admit_turns = false;
     std::optional<std::string> m_invalid_curve;
+    CHyprSignalListener m_lock_listener;
     CHyprSignalListener m_wallpaper_listener;
     MonitorState *m_capturing = nullptr;
     SP<Render::IFramebuffer> m_capture_wallpaper;

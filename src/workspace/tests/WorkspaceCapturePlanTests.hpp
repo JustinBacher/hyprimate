@@ -423,6 +423,21 @@ namespace hyprimate::workspace::test::capture_plan_tests {
         CHECK(inactive.port.capture_scene.native_window_draws == 1);
     }
 
+
+    inline void view_receipts_require_ordered_complete_boundaries() {
+        constexpr auto WALL = CaptureBoundary::Wallpaper;
+        constexpr auto PRE = CaptureBoundary::BeforeWindows;
+        constexpr auto POST = CaptureBoundary::AfterWindows;
+        constexpr CaptureCompletionFacts COMPLETE{.native_captured = true, .wallpaper_captured = true};
+        for (const auto &sequence : {std::array{WALL, PRE, POST}, std::array{WALL, POST, PRE},
+                 std::array{WALL, PRE, PRE}, std::array{PRE, WALL, POST}}) {
+            CaptureSession session({.wallpaper = true, .layered = true, .strict_boundaries = true});
+            for (const auto boundary : sequence)
+                session.boundary(boundary);
+            CHECK(session.complete(COMPLETE) == (sequence == std::array{WALL, PRE, POST}));
+        }
+    }
+
     inline void run() {
         compact_planes_and_overlap();
         popup_selection_and_hud();
@@ -431,6 +446,7 @@ namespace hyprimate::workspace::test::capture_plan_tests {
         invalid_boundaries_keep_native_drawing();
         privacy_and_frozen_buffers();
         burn_window_planes_reject_special_effects();
+        view_receipts_require_ordered_complete_boundaries();
         native_failures_and_inactive_capture();
     }
 

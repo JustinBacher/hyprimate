@@ -16,6 +16,7 @@ namespace hyprimate::workspace {
         bool layered = false;
         bool individual = false;
         bool native_hud = false;
+        bool strict_boundaries = false;
     };
 
     struct CaptureSafetyFacts {
@@ -229,6 +230,12 @@ namespace hyprimate::workspace {
             return !m_features.individual || !selected_window_fadeout;
         }
         CaptureBoundaryPlan boundary(CaptureBoundary boundary) {
+            // A view receipt may authorize separate coverage channels. Do not
+            // treat a duplicated or out-of-order native boundary as complete.
+            if (m_features.strict_boundaries && bad_view_boundary(boundary)) {
+                m_failed = true;
+                return {};
+            }
             CaptureBoundaryPlan result;
             const auto ADD = [&](CapturePlane plane) { result.planes[result.count++] = plane; };
             if (boundary == CaptureBoundary::Wallpaper) {
@@ -300,6 +307,17 @@ namespace hyprimate::workspace {
         }
 
       private:
+        [[nodiscard]] bool bad_view_boundary(CaptureBoundary boundary) const {
+            switch (boundary) {
+                case CaptureBoundary::Wallpaper:
+                    return m_wallpaper_seen || m_pre_windows_seen || m_post_windows_seen;
+                case CaptureBoundary::BeforeWindows:
+                    return !m_wallpaper_seen || m_pre_windows_seen || m_post_windows_seen;
+                case CaptureBoundary::AfterWindows:
+                    return !m_pre_windows_seen || m_post_windows_seen;
+            }
+            return true;
+        }
         bool m_failed = false;
         CaptureFeatures m_features;
         bool m_wallpaper_seen = false;

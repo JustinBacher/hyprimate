@@ -40,6 +40,8 @@ namespace hyprimate::shader {
         GLuint destination_texture = 0;
         std::array<float, 4> destination_uv{0, 0, 1, 1};
         EnvironmentInputs environment{};
+        // Borrowed only for the duration of render; never retained by the runtime.
+        std::span<const GLuint> workspace_views{};
     };
     struct Clip {
         GLint x, y;
