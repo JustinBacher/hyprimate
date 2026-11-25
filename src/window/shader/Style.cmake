@@ -170,28 +170,38 @@ if(BUILD_TESTING)
             "${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders" "${CMAKE_CURRENT_SOURCE_DIR}/tests")
         add_test(NAME shader-wasm-runtime-tests COMMAND shader-wasm-runtime-tests "${wasm_test_guest}")
 
-        set(wasm_compute_source "${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders/wasm-compute")
-        set(wasm_compute_example "${CMAKE_CURRENT_BINARY_DIR}/wasm-compute")
-        file(MAKE_DIRECTORY "${wasm_compute_example}")
-        foreach(asset effect.json signal.glsl compose.vert compose.frag)
-            configure_file("${wasm_compute_source}/${asset}" "${wasm_compute_example}/${asset}" COPYONLY)
-        endforeach()
-        compile_wasm_guest("${wasm_compute_example}/simulation.wasm" "${wasm_compute_source}/simulation.c")
-        add_custom_target(shader-wasm-compute-example DEPENDS "${wasm_compute_example}/simulation.wasm")
+        function(stage_wasm_example name)
+            set(source "${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders/${name}")
+            set(staged "${CMAKE_CURRENT_BINARY_DIR}/${name}")
+            file(MAKE_DIRECTORY "${staged}")
+            foreach(asset effect.json ${ARGN})
+                configure_file("${source}/${asset}" "${staged}/${asset}" COPYONLY)
+            endforeach()
+            compile_wasm_guest("${staged}/simulation.wasm" "${source}/simulation.c")
+            add_custom_target("shader-${name}-example" DEPENDS "${staged}/simulation.wasm")
+        endfunction()
+        stage_wasm_example(wasm-compute signal.glsl compose.vert compose.frag)
+        stage_wasm_example(wasm-mesh cards.vert cards.frag source.frag)
         add_executable(shader-wasm-package-tests src/shader/tests/WasmPackageTests.cpp)
-        add_dependencies(shader-wasm-package-tests shader-wasm-compute-example)
+        add_dependencies(shader-wasm-package-tests shader-wasm-compute-example shader-wasm-mesh-example)
         target_link_libraries(shader-wasm-package-tests PRIVATE shader-gles PkgConfig::TEST_EGL)
         target_link_options(shader-wasm-package-tests PRIVATE "LINKER:--wrap=glTexSubImage2D")
         target_include_directories(shader-wasm-package-tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/tests")
+        set(wasm_compute_example "${CMAKE_CURRENT_BINARY_DIR}/wasm-compute")
+        set(wasm_mesh_example "${CMAKE_CURRENT_BINARY_DIR}/wasm-mesh")
         add_test(NAME shader-wasm-package-tests COMMAND shader-wasm-package-tests "${wasm_compute_example}")
         add_test(NAME shader-wasm-package-es30-tests COMMAND shader-wasm-package-tests
             "${wasm_compute_example}" --require-es30)
-        set_tests_properties(shader-wasm-package-tests shader-wasm-package-es30-tests PROPERTIES
+        add_test(NAME shader-wasm-mesh-tests COMMAND shader-wasm-package-tests --mesh "${wasm_mesh_example}")
+        add_test(NAME shader-wasm-mesh-es30-tests COMMAND shader-wasm-package-tests
+            --mesh "${wasm_mesh_example}" --require-es30)
+        set_tests_properties(shader-wasm-package-tests shader-wasm-package-es30-tests
+            shader-wasm-mesh-tests shader-wasm-mesh-es30-tests PROPERTIES
             ENVIRONMENT "EGL_PLATFORM=surfaceless" SKIP_RETURN_CODE 77)
-        set_property(TEST shader-wasm-package-es30-tests APPEND PROPERTY ENVIRONMENT
+        set_property(TEST shader-wasm-package-es30-tests shader-wasm-mesh-es30-tests APPEND PROPERTY ENVIRONMENT
             "MESA_GLES_VERSION_OVERRIDE=3.0" "LIBGL_ALWAYS_SOFTWARE=true")
         if(SHADER_MESA_EGL_VENDOR_JSON)
-            set_property(TEST shader-wasm-package-es30-tests APPEND PROPERTY ENVIRONMENT
+            set_property(TEST shader-wasm-package-es30-tests shader-wasm-mesh-es30-tests APPEND PROPERTY ENVIRONMENT
                 "__EGL_VENDOR_LIBRARY_FILENAMES=${SHADER_MESA_EGL_VENDOR_JSON}")
         endif()
     endif()

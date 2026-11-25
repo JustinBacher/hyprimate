@@ -367,6 +367,16 @@ See [the diffusion example](../examples/shaders/diffusion/effect.json): initiali
 
 `meshes` declares `primitive` (`points`, `lines`, `triangles`, `triangle_strip`), `count`, optional `instances` (default one), optional uint32 `indices`, and `attributes`. Each attribute declares `location`, `buffer`, `components` (1–4 float32 values), optional byte `stride`/`offset`, and optional `divisor`. Nonzero divisors advance attribute data per instance. Actual attribute limits and fetched buffer ranges are checked before execution. Custom shaders can also use `gl_VertexID` and `gl_InstanceID` without attribute buffers.
 
+Version 2 meshes can bind `draw_count` and `draw_instances` to names of
+declared `int` parameters. Keep `count`, `indices` and `instances` as static
+capacities. `draw_count` selects a vertex prefix, or an index prefix when
+`indices` is present; `draw_instances` selects how many instances to submit.
+Each parameter must have explicit nonnegative bounds within its capacity.
+Zero skips the draw, not the pass's clear or phase ordering. Transform
+feedback always uses fixed counts. A [WASM CPU pass](wasm-effects.md) may
+update these parameters to vary geometry at runtime; a replay uses the
+last committed counts rather than invoking the guest.
+
 A transform-feedback pass declares `vertex`, a named mesh, and:
 
 ```json

@@ -1,4 +1,4 @@
-// Render-proof test for examples/shaders/wasm-compute. The package directory is argv[1].
+// Render-proof tests for the staged wasm-compute and wasm-mesh packages.
 #include "shader/GlesRuntime.hpp"
 
 #include <EGL/egl.h>
@@ -70,12 +70,13 @@ namespace {
             glDeleteTextures(1, &target.texture);
             glDeleteTextures(1, &source.texture);
         }
-        Pixel center() const {
+        Pixel pixel(GLint x, GLint y) const {
             glBindFramebuffer(GL_READ_FRAMEBUFFER, target.framebuffer);
             Pixel result{};
-            glReadPixels(16, 16, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, result.data());
+            glReadPixels(x, y, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, result.data());
             return result;
         }
+        Pixel center() const { return pixel(16, 16); }
     };
 
     bool pixel_is(Pixel actual, Pixel expected, const char *what) {
@@ -213,22 +214,105 @@ bool run_package(const std::string &package_dir, hyprimate::compute::Backend bac
     CHECK(glGetError() == GL_NO_ERROR);
     return g_failures == 0;
 }
+
+    bool run_mesh(const std::string &package_dir) {
+        const auto loaded = load_package(package_dir + "/effect.json");
+        if (!loaded) {
+            std::fprintf(stderr, "load mesh package: %s\n", loaded.error().c_str());
+            return false;
+        }
+        const auto values = parameter_values(*loaded);
+        if (!values) return false;
+        auto invalid = *loaded;
+        invalid.meshes.front().instances = 2; // The declared parameter can still select three.
+        CHECK(!validate_package(invalid));
+        invalid = *loaded;
+        invalid.meshes.front().indices.resize(3); // Six is outside the index prefix.
+        CHECK(!validate_package(invalid));
+        invalid = *loaded;
+        invalid.parameters.front().initial.type = ValueType::Float;
+        CHECK(!validate_package(invalid));
+
+        Program program;
+        Instance instance;
+        std::string error;
+        if (!program.initialize(*loaded, *values, error, eglGetProcAddress) ||
+            !instance.initialize(program, 32, 32, error)) {
+            std::fprintf(stderr, "prepare mesh package: %s\n", error.c_str());
+            return false;
+        }
+        CHECK(program.compute_capabilities() == nullptr);
+        constexpr Pixel BASE{35, 54, 73, 255};
+        Images images(BASE);
+        if (!images.valid) return false;
+        const auto draw = [&](bool live) {
+            const bool ok = render(instance, images, live, error);
+            if (!ok) std::fprintf(stderr, "draw mesh package: %s\n", error.c_str());
+            CHECK(ok);
+        };
+        draw(true);
+        CHECK(pixel_is(images.pixel(6, 16), BASE, "zero instances leave source unmodified"));
+        CHECK(instance.statistics().draws == 1); // Only the source was submitted.
+
+        Frame frame{.tick = 1, .progress = 0.25F};
+        instance.advance(frame);
+        draw(true);
+        CHECK(pixel_is(images.pixel(6, 16), {255, 0, 0, 255}, "one visible indexed instance"));
+        CHECK(pixel_is(images.center(), BASE, "second instance is hidden"));
+
+        frame.tick = 2;
+        frame.progress = 0.55F;
+        instance.advance(frame);
+        draw(false);
+        CHECK(pixel_is(images.center(), BASE, "replay retains the committed instance count"));
+        draw(true);
+        CHECK(pixel_is(images.center(), {0, 255, 0, 255}, "second instance after live update"));
+        CHECK(pixel_is(images.pixel(25, 16), BASE, "third instance is hidden"));
+
+        frame.tick = 3;
+        frame.progress = 0.85F;
+        instance.advance(frame);
+        draw(true);
+        CHECK(pixel_is(images.pixel(24, 14), {0, 0, 255, 255}, "third instance uses first triangle"));
+        CHECK(pixel_is(images.pixel(27, 18), BASE, "second triangle is outside the index prefix"));
+
+        auto direct = *loaded;
+        std::erase_if(direct.passes, [](const Pass &pass) { return pass.name == "source"; });
+        const auto zero_indices = parameter_values(direct,
+            R"({"visibleIndices":0,"visibleInstances":3})");
+        Program direct_program;
+        Instance direct_instance;
+        if (!zero_indices || !direct_program.initialize(std::move(direct), *zero_indices, error, eglGetProcAddress) ||
+            !direct_instance.initialize(direct_program, 32, 32, error)) {
+            std::fprintf(stderr, "prepare direct mesh package: %s\n", error.c_str());
+            return false;
+        }
+        CHECK(direct_program.can_composite_direct());
+        const std::array clips{Clip{0, 0, 32, 32}};
+        bool submitted = false;
+        Target target = images.target;
+        target.composite = true;
+        target.clips = clips;
+        target.submitted = &submitted;
+        CHECK(direct_instance.render(images.source, target, true, error));
+        CHECK(!submitted);
+        CHECK(direct_instance.statistics().draws == 0);
+        CHECK(pixel_is(images.pixel(24, 14), {0, 0, 255, 255}, "empty direct draw preserves existing target"));
+        CHECK(glGetError() == GL_NO_ERROR);
+        return g_failures == 0;
+    }
 }
 
 int main(int argc, char **argv) {
-    if (argc < 2 || argc > 3) {
-        std::fprintf(stderr, "usage: %s <package-directory> [--require-es30]\n", argv[0]);
+    const bool mesh_only = argc > 1 && std::string_view(argv[1]) == "--mesh";
+    const int path_index = mesh_only ? 2 : 1;
+    const bool require_es30 = argc == path_index + 2 &&
+        std::string_view(argv[path_index + 1]) == "--require-es30";
+    if (argc != path_index + 1 && !require_es30) {
+        std::fprintf(stderr, "usage: %s [--mesh] <package-directory> [--require-es30]\n", argv[0]);
         return 2;
     }
-    const std::string package_dir = argv[1];
-    bool require_es30 = false;
-    if (argc == 3) {
-        if (std::string_view(argv[2]) != "--require-es30") {
-            std::fprintf(stderr, "usage: %s <package-directory> [--require-es30]\n", argv[0]);
-            return 2;
-        }
-        require_es30 = true;
-    }
+    const std::string package_dir = argv[path_index];
 
     gl_harness::CContext context(32, 32);
     if (!context.valid()) {
@@ -243,6 +327,7 @@ int main(int argc, char **argv) {
         return 77;
     }
     std::fprintf(stderr, "%s | %s\n", glGetString(GL_VERSION), glGetString(GL_RENDERER));
+    if (mesh_only) return run_mesh(package_dir) ? 0 : 1;
 
     EGLContext owner = eglGetCurrentContext();
     const hyprimate::compute::GlResolver compute_resolver{

@@ -343,7 +343,7 @@ namespace hyprimate::shader {
         bool allocate(std::string &error);
         bool owns_texture(GLuint name) const;
         bool validate_target(const Source &source, const Target &target, std::string &error) const;
-        void submit_mesh(const Pass &pass);
+        static void submit_mesh(const Mesh *mesh, unsigned count, unsigned instances, bool instanced);
         bool draw(std::size_t index,
             unsigned iteration,
             const gles_detail::Timing &time,
