@@ -128,6 +128,8 @@ if(BUILD_TESTING)
     add_executable(shader-gles-tests src/shader/tests/GlesRuntimeTests.cpp)
     target_link_libraries(shader-gles-tests PRIVATE shader-gles PkgConfig::TEST_EGL)
     target_include_directories(shader-gles-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+    target_compile_definitions(shader-gles-tests PRIVATE
+        HYPRIMATE_SHADER_EXAMPLES="${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders")
     add_test(NAME shader-gles-tests COMMAND shader-gles-tests)
     set_tests_properties(shader-gles-tests PROPERTIES
         ENVIRONMENT "EGL_PLATFORM=surfaceless" SKIP_RETURN_CODE 77)

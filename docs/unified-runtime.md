@@ -21,12 +21,13 @@ flowchart LR
 * **Resize and retirement.** Keeping the same resolved resource extents preserves the instance. A storage-changing resize or context replacement uses a fresh instance; release destroys the store without a guest callback. Workspace and wallpaper still use the existing target-specific authorization and capture policies. No package can opt into more resources based on its installation path.
 * **GL lifetime.** GPU objects remain owned and retired on the active GLES context as before. Typed uploads reuse portable field storage; generated vertex/instance buffers use a restored generic GLES buffer binding. Guest callbacks cannot issue arbitrary GL commands. No normal-path readback, filesystem read, or shader/module compilation occurs during a tick.
 
-See [WASM authoring](wasm-effects.md) for the implemented manifest and ABI. The remaining generic capabilities called out by the matrix include runtime geometry counts/topology, render depth, compositor-authorized scene/capture views, environment publication and worker-style simulation. They must be designed around multiple workloads, not copies of native animation APIs.
+See [WASM authoring](wasm-effects.md) for the manifest and ABI and [depth-tested geometry](shaders.md#depth-tested-geometry) for package-owned private depth. Remaining gaps in the matrix include runtime geometry counts/topology, richer depth/layering, compositor-authorized scene/capture views, environment publication, and worker-style simulation. Address these across workloads rather than copying native animation APIs.
 
 ## References and retirement gates
 
 * Historical native windows/workspaces: the local `.benchmarks/animation-memory-2026-11-23-QRhrS5/` snapshot has native plugin hashes and a methodology receipt, scene images, frame samples and summaries. It predates this change and is useful as a scene/coverage reference only. Build the exact native and candidate inputs in private build trees and recapture matched controls for retirement. See the [matrix](unified-native-matrix.md#evidence-and-reproducible-entry-points) for the individual harnesses.
 * Captured a fresh **standalone Lava native reference**: 101 phases at 640×360 for each of four variants and both window modes. [Contact sheet](/tmp/hyprimate-unified-vimZxv/lava-native/native-contact-sheet.png); [raw renderer profile](/tmp/hyprimate-unified-vimZxv/lava-native/profile.csv). The profile is 120 completed draws per case at 1920×1080 on NVIDIA RTX 5060 Ti / GLES 3.2 (`615.78.08`); p95 ranged from 0.2735 to 0.3847 ms. Renderer SHA-256: `db306e21ec320ab385200f857d1cd4c4ad8f17591456305971d3ca639bc5dc58`. No compositor capture, present, or migrated comparison is included.
+* Captured a fresh **native Burn window** on a private 1280×960 NVIDIA RTX 5070 Ti output: [opening](/tmp/hyprimate-unified-vimZxv/burn-configured-reference/opening.png), [curl closing](/tmp/hyprimate-unified-vimZxv/burn-configured-reference/closing.png), [provenance](/tmp/hyprimate-unified-vimZxv/burn-configured-reference/reference.json). The generic Burn harness initially timed out waiting for its first frame; the explicit-mode private harness succeeded. This is a visual reference for one window and close variant, not a comparative timing or coverage of all variants.
 * The prior Cloth experiment used **Wasmtime 51 / Cranelift**, WASM SIMD and fuel, with an independently compiled WASI reactor. Its 57×57 settled-hang solver-only result was bit-identical over 600 ticks (`08263a405a5a43ea`); the improved WASM build recorded 5.59 ms p50 / 7.12 ms p99, versus 4.222 ms / 4.707 ms for the re-timed native SIMD build. Source/benchmark artifacts were local (`/tmp/cloth-port`, `/tmp/cloth-simd-fix`); these were not matched compositor workloads. The numbers are not evidence for the 3% retirement gate, and production guest packages do not get WASI.
 * [Portable compute evidence](compute-benchmarks.md) distinguishes a true GLES 3.0 offscreen proof from nested compatibility and records the accepted standalone measurements. It cannot substitute for qualification of different effects or for an unchanged GLSL-only A/B.
 
@@ -59,3 +60,25 @@ One standalone `shader-runtime-bench --package` sample per route used the combin
 Raw samples: [NVIDIA](/tmp/hyprimate-unified-vimZxv/bench-native.json), [Mesa GLES 3.0](/tmp/hyprimate-unified-vimZxv/bench-es30.json). Each sample reported 16 upload bytes per measured frame and no runtime-counted GL allocations or copies in those frames. Do not use these different devices to compare backends, infer memory totals from GL-only counters, or apply the native-effect retirement gate. Cold preparation on configuration change and first use can still be noticeable.
 
 Eight alternating, matched offscreen runs of the GLSL-only fade compared the same source with WASM compiled out and enabled. Paired median differences (enabled minus disabled) were −0.015 µs at p50, −0.061 µs at p95 and +0.140 µs at p99 for submission; mean completion differed by +0.020 µs. The p99 paired range was −3.339 to +1.080 µs. [Raw pairs](/tmp/hyprimate-unified-vimZxv/glsl-opt-in-pairs.json). This did not show a material steady-state cost in the offscreen fixture. It does not establish equivalence in Hyprland or qualify a native workload.
+
+## Private-depth rendering milestone
+
+Manifest v2 now supports depth-tested raster geometry in private intermediates.
+The runtime reuses scratch renderbuffers by extent, charges their storage in
+the instance budget, and clears depth each iteration. The caller's depth buffer
+is never attached to an authored pass. The [shader-only depth example](../examples/shaders/depth/effect.json)
+needs neither WASM nor compute.
+
+The package validator and GLES tests passed with WASM disabled on NVIDIA GLES 3.2
+and exact Mesa GLES 3.0. The GLES checks cover occlusion for `less` and
+`less_equal`, replay with a newer frame pending, budget rejection, and restoration
+of caller state on successful and failed draws. Both contexts also verified
+rejection of nondefault clip control and active depth clamping, without changing
+the caller's controls. The Wasmtime-enabled plugin passed the import check and
+both mixed-package regressions.
+
+In a private NVIDIA Hyprland session, the example visibly changed which quad
+occluded the other. [Captured frames](/tmp/hyprimate-unified-vimZxv/final-depth-window/contact-sheet.png)
+and [observations](/tmp/hyprimate-unified-vimZxv/final-depth-window/observations.json)
+record the result. This qualifies the new primitive, not the native Paper, Burn,
+or Planet Hop visual behavior.

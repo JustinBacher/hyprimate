@@ -23,6 +23,7 @@ namespace hyprimate::shader {
     enum class Format { R8, RG8, RGBA8, R16F, RG16F, RGBA16F, R32F, RG32F, RGBA32F };
     enum class ValueType { Float, Int, Bool, Vec2, Vec3, Vec4 };
     enum class Primitive { Points, Lines, Triangles, TriangleStrip };
+    enum class DepthTest { Disabled, Less, LessEqual };
     enum class Side { Single, Read, Write };
     enum class ResourceKind { Source, Output, Texture, Buffer, Field, Destination, Original, Processed, EnvironmentState, Disturbances };
     struct Ref {
@@ -107,6 +108,7 @@ namespace hyprimate::shader {
         Ref feedback;
         int mesh = -1;
         unsigned iterations = 1;
+        DepthTest depth_test = DepthTest::Disabled;
         bool transform_feedback = false, clear = true, blend = false;
         bool operator==(const Pass &) const = default;
     };

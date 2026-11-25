@@ -1348,6 +1348,140 @@ void main() { shade(color); }
         glBlendFunc(GL_ONE, GL_ZERO);
         CHECK(glGetError() == GL_NO_ERROR);
     }
+
+    void private_depth_occludes_geometry_without_touching_caller_depth() {
+        const auto manifest = std::filesystem::path{HYPRIMATE_SHADER_EXAMPLES} / "depth/effect.json";
+        const auto loaded = load_package(manifest.string());
+        if (!loaded) {
+            (void)checked(false, loaded.error());
+            return;
+        }
+        auto bad = *loaded;
+        bad.version = 1;
+        CHECK(!validate_package(bad));
+        bad = *loaded;
+        bad.passes.back().depth_test = DepthTest::Less;
+        CHECK(!validate_package(bad));
+
+        constexpr unsigned WIDTH = 16, HEIGHT = 16;
+        Layers layers{WIDTH, HEIGHT};
+        GLint original_renderbuffer = integer(GL_RENDERBUFFER_BINDING);
+        GLint original_depth_func = integer(GL_DEPTH_FUNC);
+        const auto original_depth_mask = integer(GL_DEPTH_WRITEMASK);
+        const bool original_depth_test = glIsEnabled(GL_DEPTH_TEST);
+        GLuint caller_depth = 0;
+        glGenRenderbuffers(1, &caller_depth);
+        glBindRenderbuffer(GL_RENDERBUFFER, caller_depth);
+        glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, WIDTH, HEIGHT);
+        glFramebufferRenderbuffer(GL_DRAW_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, caller_depth);
+        constexpr GLfloat CALLER_NEAR = 0;
+        glDepthMask(GL_TRUE);
+        glClearBufferfv(GL_DEPTH, 0, &CALLER_NEAR);
+        glDepthMask(GL_FALSE);
+        glDepthFunc(GL_GREATER);
+        glDisable(GL_DEPTH_TEST);
+
+        const auto untouched = [&](bool enabled) {
+            GLint attached = 0;
+            glGetFramebufferAttachmentParameteriv(GL_DRAW_FRAMEBUFFER, GL_DEPTH_ATTACHMENT,
+                GL_FRAMEBUFFER_ATTACHMENT_OBJECT_NAME, &attached);
+            CHECK(attached == static_cast<GLint>(caller_depth));
+            CHECK(integer(GL_RENDERBUFFER_BINDING) == static_cast<GLint>(caller_depth));
+            CHECK(integer(GL_DEPTH_FUNC) == GL_GREATER);
+            CHECK(integer(GL_DEPTH_WRITEMASK) == GL_FALSE);
+            CHECK(bool(glIsEnabled(GL_DEPTH_TEST)) == enabled);
+        };
+        {
+            Program program;
+            Instance instance;
+            std::string error;
+            if (checked(program.initialize(*loaded, {}, error, eglGetProcAddress), error) &&
+                    checked(instance.initialize(program, WIDTH, HEIGHT, error), error)) {
+                untouched(false);
+                // Exactly enough for the color intermediate, not for its depth scratch.
+                CHECK(!instance.initialize(program, WIDTH, HEIGHT, error,
+                    MAX_INSTANCE_BYTES - WIDTH * HEIGHT * 4));
+                CHECK(error.find("storage budget") != std::string::npos);
+
+                Frame frame{.tick = 1, .progress = 0.25F};
+                instance.advance(frame);
+                CHECK(checked(instance.render(layers.source, layers.target, true, error), error));
+                CHECK(near(pixel(layers.target, 8, 8), {242, 153, 140, 255}));
+                untouched(false);
+
+                const auto has_extension = [](std::string_view name) {
+                    const auto count = integer(GL_NUM_EXTENSIONS);
+                    for (GLint i = 0; i < count; ++i) {
+                        const auto *value = glGetStringi(GL_EXTENSIONS, static_cast<GLuint>(i));
+                        if (value && name == reinterpret_cast<const char *>(value)) return true;
+                    }
+                    return false;
+                };
+                if (has_extension("GL_EXT_clip_control")) {
+                    using ClipControl = void (GL_APIENTRYP)(GLenum, GLenum);
+                    auto clip_control = driver_probe::resolve<ClipControl>("glClipControlEXT");
+                    constexpr GLenum ORIGIN = 0x935C, MODE = 0x935D;
+                    constexpr GLenum LOWER_LEFT = 0x8CA1, NEGATIVE_ONE_TO_ONE = 0x935E, ZERO_TO_ONE = 0x935F;
+                    clip_control(LOWER_LEFT, ZERO_TO_ONE);
+                    CHECK(!instance.initialize(program, WIDTH, HEIGHT, error));
+                    CHECK(!instance.render(layers.source, layers.target, false, error));
+                    CHECK(error.find("clip_control") != std::string::npos);
+                    CHECK(integer(ORIGIN) == LOWER_LEFT && integer(MODE) == ZERO_TO_ONE);
+                    CHECK(near(pixel(layers.target, 8, 8), {242, 153, 140, 255}));
+                    clip_control(LOWER_LEFT, NEGATIVE_ONE_TO_ONE);
+                    std::fprintf(stderr, "Private depth: checked nondefault clip control\n");
+                }
+                if (has_extension("GL_EXT_depth_clamp") || has_extension("GL_NV_depth_clamp")) {
+                    constexpr GLenum CLAMP = 0x864F;
+                    glEnable(CLAMP);
+                    CHECK(!instance.render(layers.source, layers.target, false, error));
+                    CHECK(error.find("depth clamp") != std::string::npos);
+                    CHECK(glIsEnabled(CLAMP));
+                    CHECK(near(pixel(layers.target, 8, 8), {242, 153, 140, 255}));
+                    glDisable(CLAMP);
+                    std::fprintf(stderr, "Private depth: checked active depth clamp\n");
+                }
+
+                glEnable(GL_DEPTH_TEST);
+                frame.tick = 2;
+                frame.progress = 0.75F;
+                instance.advance(frame);
+                CHECK(checked(instance.render(layers.source, layers.target, false, error), error));
+                CHECK(near(pixel(layers.target, 8, 8), {242, 153, 140, 255}));
+                CHECK(checked(instance.render(layers.source, layers.target, true, error), error));
+                CHECK(near(pixel(layers.target, 8, 8), {140, 179, 242, 255}));
+                untouched(true);
+
+                frame.tick = 3;
+                frame.progress = 0.5F;
+                instance.advance(frame);
+                CHECK(checked(instance.render(layers.source, layers.target, true, error), error));
+                CHECK(near(pixel(layers.target, 8, 8), {230, 51, 26, 255}));
+
+                driver_probe::fail_draw = true;
+                CHECK(!instance.render(layers.source, layers.target, false, error));
+                untouched(true);
+                CHECK(near(pixel(layers.target, 8, 8), {230, 51, 26, 255}));
+
+                auto equal = *loaded;
+                equal.passes.front().depth_test = DepthTest::LessEqual;
+                if (checked(program.initialize(std::move(equal), {}, error, eglGetProcAddress), error) &&
+                        checked(instance.initialize(program, WIDTH, HEIGHT, error), error)) {
+                    instance.advance(frame);
+                    CHECK(checked(instance.render(layers.source, layers.target, true, error), error));
+                    CHECK(near(pixel(layers.target, 8, 8), {26, 102, 230, 255}));
+                    untouched(true);
+                }
+            }
+        }
+        if (original_depth_test) glEnable(GL_DEPTH_TEST);
+        else glDisable(GL_DEPTH_TEST);
+        glDepthFunc(static_cast<GLenum>(original_depth_func));
+        glDepthMask(static_cast<GLboolean>(original_depth_mask));
+        glBindRenderbuffer(GL_RENDERBUFFER, static_cast<GLuint>(original_renderbuffer));
+        glDeleteRenderbuffers(1, &caller_depth);
+        CHECK(glGetError() == GL_NO_ERROR);
+    }
 }  // namespace
 
 int main(int argc, char **argv) {
@@ -1380,5 +1514,6 @@ int main(int argc, char **argv) {
     unsupported_combinations_stop_before_full_storage_and_asset_upload();
     raster_outputs_must_match_the_manifest_locations_and_types();
     indexed_color_state_is_preserved_during_prepare_and_mrt_draws();
+    private_depth_occludes_geometry_without_touching_caller_depth();
     return g_failures == 0 ? 0 : 1;
 }
