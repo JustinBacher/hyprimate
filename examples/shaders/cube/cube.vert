@@ -1,6 +1,3 @@
-uniform int variant;
-uniform float tiltDegrees;
-uniform float zoom;
 
 out vec2 hypr_uv;
 out vec3 tint;
@@ -102,7 +99,7 @@ void main() {
             vec2 a = solidStop(side, 0.012 * envelope), b = solidStop(next, 0.012 * envelope);
             vec3 eyePlan = vec3(yaw.x * pitch.y * eye, -pitch.x * eye, yaw.y * pitch.y * eye);
             vec2 edgeVector = b - a;
-            if (dot(vec2(edgeVector.y, -edgeVector.x), eyePlan.xz - a) <= 0.0) { emitDegenerate(); return; }
+            if (dot(vec2(-edgeVector.y, edgeVector.x), eyePlan.xz - a) <= 0.0) { emitDegenerate(); return; }
             vec2 point = c == 0 || c == 3 ? a : b;
             float height = c < 2 ? h : -h;
             gl_Position = projectPoint(solidView(point, height, yaw, pitch, eye), SOLID_FOCAL, h);
