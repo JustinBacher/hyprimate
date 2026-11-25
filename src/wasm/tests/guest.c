@@ -1,4 +1,4 @@
-#include "../../../examples/shaders/hyprimate_wasm_v1.h"
+#include "hyprimate_wasm_v1.h"
 
 static uint32_t instance_counter;
 
@@ -51,5 +51,20 @@ int32_t healthy(void) {
 
 HYPRIMATE_ENTRY("wrong_signature")
 int64_t wrong_signature(void) {
+    return 0;
+}
+
+typedef uint32_t SimdBits __attribute__((vector_size(16)));
+HYPRIMATE_ENTRY("simd_signature")
+SimdBits simd_signature(void) {
+    return (SimdBits){1, 2, 3, 4};
+}
+
+HYPRIMATE_ENTRY("transfer_budget")
+int32_t transfer_budget(void) {
+    if (__builtin_wasm_memory_grow(0, 128) == (uint32_t)-1) return -1;
+    const void *data = (const void *)(uintptr_t)65536;
+    hyprimate_upload(0, data, 8 * 1024 * 1024);
+    hyprimate_upload(0, data, 4);
     return 0;
 }

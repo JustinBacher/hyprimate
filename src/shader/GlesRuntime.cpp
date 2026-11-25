@@ -84,7 +84,7 @@ namespace hyprimate::shader {
         }
 
         bool instance_budget_fits(std::uint64_t owned, std::uint64_t shared_assets,
-            std::size_t ancillary) {
+            std::uint64_t ancillary) {
             if (owned > MAX_INSTANCE_BYTES || shared_assets > MAX_INSTANCE_BYTES - owned) return false;
             return ancillary <= MAX_INSTANCE_BYTES - owned - shared_assets;
         }
@@ -266,8 +266,13 @@ namespace hyprimate::shader {
         for (std::size_t i = 0; i < pass.inputs.size(); ++i) inputs[i] = &field(pass.inputs[i].resource);
         std::array<compute::ParameterValue, MAX_PARAMETERS + 6> parameters{};
         std::size_t count = 0;
+#ifdef HYPRIMATE_ENABLE_WASM
+        const auto &values = cpu ? cpu->values : owner->values;
+#else
+        const auto &values = owner->values;
+#endif
         for (std::size_t i = 0; i < owner->package.parameters.size(); ++i)
-            parameters[count++] = parameter_value(owner->package.parameters[i], owner->values[i]);
+            parameters[count++] = parameter_value(owner->package.parameters[i], values[i]);
         const auto push_float = [&](float value) {
             compute::ParameterValue v; v.data = std::array<float, 4>{value, 0, 0, 0}; parameters[count++] = v;
         };
@@ -347,6 +352,10 @@ namespace hyprimate::shader {
                 }
             }
             glUseProgram(gpu.program);
+#ifdef HYPRIMATE_ENABLE_WASM
+            for (const auto &[location, parameter] : gpu.cpu_parameters)
+                set_value(location, cpu->values[parameter]);
+#endif
             if (pass.mesh >= 0) {
                 configure_mesh(static_cast<unsigned>(pass.mesh), false);
             } else {
@@ -449,6 +458,20 @@ namespace hyprimate::shader {
             const auto &passes = owner->package.passes;
             for (std::size_t i = 0; i < passes.size();) {
                 if (passes[i].phase != phase) { ++i; continue; }
+#ifdef HYPRIMATE_ENABLE_WASM
+                if (!passes[i].cpu.empty()) {
+                    for (unsigned iteration = 0; iteration < passes[i].iterations; ++iteration) {
+                        if (!run_cpu(i, iteration, frame, error)) {
+                            faulted = true;
+                            return false;
+                        }
+                        if (phase == Phase::Initialize) ++stats.initialize_passes;
+                        else ++stats.update_passes;
+                    }
+                    ++i;
+                    continue;
+                }
+#endif
                 if (!passes[i].kernel.empty()) {
                     std::size_t end = i + 1;
                     while (end < passes.size() && passes[end].phase == phase && !passes[end].kernel.empty()) ++end;
@@ -506,10 +529,20 @@ namespace hyprimate::shader {
             return fail(error, "compute package cannot run with active EXT_window_rectangles state");
         }
         std::uint64_t asset_budget_bytes = 0;
-        if (prepared.compute_device &&
+        if ((prepared.compute_device || !prepared.package.wasm.empty()) &&
             !compute_asset_bytes(prepared.package, asset_budget_bytes)) {
             return fail(error, "shader instance exceeds its 128 MiB storage budget");
         }
+#ifdef HYPRIMATE_ENABLE_WASM
+        if (prepared.cpu_module) {
+            asset_budget_bytes += wasm::MemoryBytes;
+            // The shared portable field uploader may pad vec2/vec3 through a
+            // reusable 1 MiB staging buffer. Reserve that capacity, not bytes/frame.
+            if (prepared.compute_device) asset_budget_bytes += 1024 * 1024;
+            for (const auto &mesh : prepared.package.meshes)
+                asset_budget_bytes += mesh.indices.size() * sizeof(std::uint32_t);
+        }
+#endif
         const Extent capture{width, height};
         if (m_impl && m_impl->owner == program.m_impl && m_impl->capture == capture && !m_impl->faulted) {
             if (!instance_budget_fits(m_impl->stats.allocated_bytes, asset_budget_bytes, ancillary_bytes)) {
@@ -561,6 +594,9 @@ namespace hyprimate::shader {
         instance->ancillary_bytes = ancillary_bytes;
         instance->asset_budget_bytes = asset_budget_bytes;
         instance->capture = capture;
+#ifdef HYPRIMATE_ENABLE_WASM
+        if (prepared.cpu_module && !instance->initialize_cpu(error)) return false;
+#endif
         if (!instance->allocate(error)) {
             discard_errors();
             return false;
@@ -579,6 +615,12 @@ namespace hyprimate::shader {
 #endif
         m_impl = std::move(instance);
         return true;
+    }
+
+    bool Instance::fits_ancillary(std::uint64_t retained, std::uint64_t additional) const noexcept {
+        if (retained > MAX_INSTANCE_BYTES || additional > MAX_INSTANCE_BYTES - retained) return false;
+        return !m_impl || instance_budget_fits(m_impl->stats.allocated_bytes,
+            m_impl->asset_budget_bytes, retained + additional);
     }
 
     void Instance::advance(const Frame &frame) noexcept {
@@ -717,7 +759,19 @@ namespace hyprimate::shader {
 
         unsigned active_blocks = 0;
         bool clear_final = target.clear_before_render;
+#ifdef HYPRIMATE_ENABLE_WASM
+        const bool live_cpu_update = instance.cpu && advance_simulation &&
+            (!instance.primed || instance.pending);
+#endif
         if (advance_simulation) {
+#ifdef HYPRIMATE_ENABLE_WASM
+            if (live_cpu_update) {
+                if (auto started = instance.cpu->instance.begin_tick(); !started) {
+                    instance.faulted = true;
+                    return fail(error, "WASM tick: " + started.error());
+                }
+            }
+#endif
             if (!instance.primed &&
                 !instance.phase(Phase::Initialize, instance.pending_frame, source, target,
                     active_blocks, clear_final, error)) {
@@ -751,8 +805,14 @@ namespace hyprimate::shader {
             scoped_target.emplace(target, instance.saved_draw_buffers);
             scoped_target->select();
         }
-        return instance.phase(Phase::Render, instance.committed_frame, source, target,
+        const bool drawn = instance.phase(Phase::Render, instance.committed_frame, source, target,
             active_blocks, clear_final, error);
+#ifdef HYPRIMATE_ENABLE_WASM
+        // There is no second copy of guest or GPU state; never replay a tick
+        // whose simulation advanced but whose render failed.
+        if (!drawn && live_cpu_update) instance.faulted = true;
+#endif
+        return drawn;
     }
 
     void Instance::release() noexcept { m_impl.reset(); }

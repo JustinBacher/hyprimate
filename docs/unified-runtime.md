@@ -1,0 +1,61 @@
+# Unified effect runtime: CPU stage milestone
+
+The [native capability and migration matrix](unified-native-matrix.md) lists the references to preserve. This milestone adds a CPU stage to the existing package runtime. It does **not** change style selection, migrate any native renderer, or qualify a native effect for retirement.
+
+```mermaid
+flowchart LR
+    A[effect.json and assets] --> B[Package validation and program preparation]
+    B --> C[Independent instance]
+    C --> D[Live tick: initialize once, then update]
+    D --> E[Ordered WASM, compute and raster passes]
+    E --> F[Render from committed simulation state]
+    C -->|Read-only capture| F
+    E -->|Fault| G[Retire instance; adapter applies safe fallback]
+```
+
+## Contract and ownership
+
+* **One schedule.** The version 2 CPU stage extends the existing phase order. It publishes typed parameters, complete buffers and complete compute fields. Rendering uses the existing GLES meshes and raster stages. Portable dispatch, hazards, backend selection and field sampling stay in the compute library; WASM sees no GL object names and cannot request readback. Version 1 and GLSL-only content do not instantiate WASM.
+* **One owner per instance.** The prepared GLES program generation holds the immutable compiled module. Each instance owns its store, parameters, declared mutable GPU resources and current phase state. CPU output bytes are borrowed only for the synchronous host call. Ping-pong swaps occur after a producing invocation succeeds. There is no host-side mirror or guest-memory snapshot.
+* **Live versus replay.** Initialization and update consume only a live authorization. Duplicate or older ticks are ignored; replay skips the entire simulation schedule and uses committed frame uniforms, parameters and resources. A fault after a write is **not** rolled back by copying buffers or guest memory; the whole effect instance becomes unusable. A new successful allocation may replace it. Existing compositor adapters remain responsible for source authorization, protected content, fallback and keeping an already-submitted host target from being drawn over on failure.
+* **Resize and retirement.** Keeping the same resolved resource extents preserves the instance. A storage-changing resize or context replacement uses a fresh instance; release destroys the store without a guest callback. Workspace and wallpaper still use the existing target-specific authorization and capture policies. No package can opt into more resources based on its installation path.
+* **GL lifetime.** GPU objects remain owned and retired on the active GLES context as before. Typed uploads reuse portable field storage; generated vertex/instance buffers use a restored generic GLES buffer binding. Guest callbacks cannot issue arbitrary GL commands. No normal-path readback, filesystem read, or shader/module compilation occurs during a tick.
+
+See [WASM authoring](wasm-effects.md) for the implemented manifest and ABI. The remaining generic capabilities called out by the matrix include runtime geometry counts/topology, render depth, compositor-authorized scene/capture views, environment publication and worker-style simulation. They must be designed around multiple workloads, not copies of native animation APIs.
+
+## References and retirement gates
+
+* Historical native windows/workspaces: the local `.benchmarks/animation-memory-2026-11-23-QRhrS5/` snapshot has native plugin hashes and a methodology receipt, scene images, frame samples and summaries. It predates this change and is useful as a scene/coverage reference only. Build the exact native and candidate inputs in private build trees and recapture matched controls for retirement. See the [matrix](unified-native-matrix.md#evidence-and-reproducible-entry-points) for the individual harnesses.
+* Captured a fresh **standalone Lava native reference**: 101 phases at 640×360 for each of four variants and both window modes. [Contact sheet](/tmp/hyprimate-unified-vimZxv/lava-native/native-contact-sheet.png); [raw renderer profile](/tmp/hyprimate-unified-vimZxv/lava-native/profile.csv). The profile is 120 completed draws per case at 1920×1080 on NVIDIA RTX 5060 Ti / GLES 3.2 (`615.78.08`); p95 ranged from 0.2735 to 0.3847 ms. Renderer SHA-256: `db306e21ec320ab385200f857d1cd4c4ad8f17591456305971d3ca639bc5dc58`. No compositor capture, present, or migrated comparison is included.
+* The prior Cloth experiment used **Wasmtime 51 / Cranelift**, WASM SIMD and fuel, with an independently compiled WASI reactor. Its 57×57 settled-hang solver-only result was bit-identical over 600 ticks (`08263a405a5a43ea`); the improved WASM build recorded 5.59 ms p50 / 7.12 ms p99, versus 4.222 ms / 4.707 ms for the re-timed native SIMD build. Source/benchmark artifacts were local (`/tmp/cloth-port`, `/tmp/cloth-simd-fix`); these were not matched compositor workloads. The numbers are not evidence for the 3% retirement gate, and production guest packages do not get WASI.
+* [Portable compute evidence](compute-benchmarks.md) distinguishes a true GLES 3.0 offscreen proof from nested compatibility and records the accepted standalone measurements. It cannot substitute for qualification of different effects or for an unchanged GLSL-only A/B.
+
+Collect reference and replacement imagery/motion with the same seed, source, capture policy, size, scale, event, phase and parameters. Include reversals, interruptions, concurrent instances and output changes. For Cloth retain identical tessellation, fixed-step cadence, lighting and contact constraints before comparing settled and dragged front views. Do not use single mid-frame images as evidence of temporal behavior.
+
+Compare private native/candidate builds in alternating runs only in a reserved quiet lane. Gate on a provisional 3% steady-state margin for meaningful end-to-end metrics: the upper bound of a predeclared confidence interval for the paired effect must fit the margin, with absolute timing reported so negligible microsecond changes are not overinterpreted. Record p50/p95/p99 submission and frame/presentation intervals separately; report startup/compilation, CPU simulation, host calls and uploads, GPU timer availability, missed-refresh counts, peak memory and single/concurrent workloads. Insufficient confidence, drift, altered visible workload or a missed-frame/tail regression blocks retirement. Preserve the native style and hold the public configuration cutover while any required migration is unqualified.
+
+## Observed verification for this milestone
+
+The Wasmtime-enabled plugin passed the link/import check. Three focused CTest cases passed: the standalone WASM sandbox, the combined package on NVIDIA GLES 3.2 (native and SLIBS), and the combined package on exact Mesa GLES 3.0 (SLIBS). The render tests cover CPU field and vertex uploads, typed parameters reaching kernels and raster stages, independent instances, duplicate ticks, replay, target preservation on parameter and real GL upload faults, and per-instance budget rejection. The WASM-only tests cover invalid signatures (including `v128` in an ABI entry point), expanded-local limits, out-of-range pointers, memory growth, traps, fuel, and host-call/byte budgets. The WASM-disabled build passed the targeted manifest, GLSL and compute example cases; the symlink admission check passed there as well.
+
+The mixed package also passed two private nested Hyprland sessions on NVIDIA
+GLES 3.2, one forced native and one forced SLIBS. Both captured the authored
+geometry shift, the normal client restored after unload with an active
+instance, and the shift after a second plugin load in the same compositor.
+Hyprimate's DSO unmapped after unload; only the Wasmtime dependency remained
+mapped. The compute receipts recorded 36 dispatches on each requested route
+and no field readbacks. [Visual sequence](/tmp/hyprimate-unified-vimZxv/accepted-nested-native/lifecycle-contact-sheet.png);
+[native observations](/tmp/hyprimate-unified-vimZxv/accepted-nested-native/observations.json),
+[SLIBS observations](/tmp/hyprimate-unified-vimZxv/accepted-nested-slibs/observations.json).
+This does not constitute nested GLES 3.0, protected-content or first-party visual parity qualification.
+
+One standalone `shader-runtime-bench --package` sample per route used the combined example, 1920×1080, eight warm-up and 120 measured frames. Values are microseconds. A submission sample includes WASM, uploads, dispatch and raster submission; neither submission nor completion is a display-present interval. `Prepare` includes module and GPU program preparation; no stage-specific attribution is implied.
+
+| Context / route | Prepare | Instance creation | First submit | Warm submission p50 / p95 / p99 | Mean completed |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| NVIDIA RTX 5060 Ti, GLES 3.2, native | 60,713 | 1,651 | 232 | 20.44 / 25.91 / 33.73 | 44.53 |
+| Mesa llvmpipe, GLES 3.0, SLIBS | 6,805 | 216 | 31,639 | 2,371 / 2,651 / 2,750 | 2,353 |
+
+Raw samples: [NVIDIA](/tmp/hyprimate-unified-vimZxv/bench-native.json), [Mesa GLES 3.0](/tmp/hyprimate-unified-vimZxv/bench-es30.json). Each sample reported 16 upload bytes per measured frame and no runtime-counted GL allocations or copies in those frames. Do not use these different devices to compare backends, infer memory totals from GL-only counters, or apply the native-effect retirement gate. Cold preparation on configuration change and first use can still be noticeable.
+
+Eight alternating, matched offscreen runs of the GLSL-only fade compared the same source with WASM compiled out and enabled. Paired median differences (enabled minus disabled) were −0.015 µs at p50, −0.061 µs at p95 and +0.140 µs at p99 for submission; mean completion differed by +0.020 µs. The p99 paired range was −3.339 to +1.080 µs. [Raw pairs](/tmp/hyprimate-unified-vimZxv/glsl-opt-in-pairs.json). This did not show a material steady-state cost in the offscreen fixture. It does not establish equivalence in Hyprland or qualify a native workload.

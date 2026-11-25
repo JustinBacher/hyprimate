@@ -12,6 +12,10 @@
 #include "../compute/Compute.hpp"
 #include "GlesState.hpp"
 
+
+#ifdef HYPRIMATE_ENABLE_WASM
+#include "wasm/WasmRuntime.hpp"
+#endif
 #ifdef HYPRIMATE_COMPUTE_BENCH_ADAPTER
 #include "compute/tests/NestedCpuAdapter.hpp"
 #endif
@@ -163,6 +167,17 @@ namespace hyprimate::shader::gles_detail {
         GLsizeiptr bytes;
     };
 
+    inline void set_value(GLint location, const Value &value) {
+        switch (value.type) {
+            case ValueType::Float: glUniform1f(location, value.numbers[0]); break;
+            case ValueType::Int:
+            case ValueType::Bool: glUniform1i(location, value.integer); break;
+            case ValueType::Vec2: glUniform2fv(location, 1, value.numbers.data()); break;
+            case ValueType::Vec3: glUniform3fv(location, 1, value.numbers.data()); break;
+            case ValueType::Vec4: glUniform4fv(location, 1, value.numbers.data()); break;
+        }
+    }
+
     struct CompiledKernel {
         compute::Kernel kernel;
         std::size_t batch_offset;
@@ -174,6 +189,10 @@ namespace hyprimate::shader::gles_detail {
         std::array<Ref, MAX_SHADER_SAMPLERS> samplers{};
         std::unique_ptr<std::array<GLint, MAX_SHADER_SAMPLERS>> field_sizes;
         std::unique_ptr<CompiledKernel> kernel;
+#ifdef HYPRIMATE_ENABLE_WASM
+        std::vector<std::pair<GLint, unsigned>> cpu_parameters;
+        unsigned cpu_function = 0;
+#endif
         GLint interactions = -1;
         GLint interaction_vectors = 0;
         bool uses_environment = false;
@@ -245,6 +264,9 @@ namespace hyprimate::shader {
         std::shared_ptr<void> compute_owner;
         std::vector<std::reference_wrapper<const compute::Kernel>> compute_kernels;
         bool compute_only_simulation = false;
+#ifdef HYPRIMATE_ENABLE_WASM
+        std::unique_ptr<wasm::Module> cpu_module;
+#endif
 #ifdef HYPRIMATE_COMPUTE_BENCH_ADAPTER
         std::optional<compute::fixture::Workload> benchmark_workload;
 #endif
@@ -265,6 +287,12 @@ namespace hyprimate::shader {
         bool upload(std::string &error);
     };
 
+#ifdef HYPRIMATE_ENABLE_WASM
+    struct CpuState {
+        wasm::Instance instance;
+        Values values;
+    };
+#endif
 
     struct Instance::Impl {
         std::shared_ptr<Program::Impl> owner;
@@ -274,6 +302,12 @@ namespace hyprimate::shader {
         std::uint64_t asset_budget_bytes = 0;
         compute::Statistics compute_stats;
         std::vector<gles_detail::FieldPairStorage> fields;
+#ifdef HYPRIMATE_ENABLE_WASM
+        std::unique_ptr<CpuState> cpu;
+        bool initialize_cpu(std::string &error);
+        bool run_cpu(std::size_t index, unsigned iteration,
+            const gles_detail::Timing &time, std::string &error);
+#endif
 #ifdef HYPRIMATE_COMPUTE_BENCH_ADAPTER
         std::unique_ptr<compute::fixture::NestedCpuAdapter> benchmark_cpu;
 #endif

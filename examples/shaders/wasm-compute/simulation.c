@@ -1,9 +1,9 @@
-#include "../hyprimate_wasm_v1.h"
+#include "hyprimate_wasm_v1.h"
 
 #include <stddef.h>
 #include <stdint.h>
 
-static uint32_t state;
+static float state;
 
 static float from_bits(uint32_t bits) {
     union { uint32_t bits; float value; } convert = {bits};
@@ -63,13 +63,16 @@ HYPRIMATE_ENTRY("update") int32_t update(void) {
         vertices.bytes != 3 * sizeof(float) || effective_gain(&gain) != 0)
         return -1;
 
+    const float step = frame.delta > 0.0F ? frame.delta * 10.0F : 0.0F;
+    const float next_gain = gain + step * 0.125F;
     parameter.type = HYPRIMATE_FLOAT;
-    parameter.words[0] = to_bits(gain + 0.125F);
+    parameter.words[0] = to_bits(next_gain < 1.0F ? next_gain : 1.0F);
     if (hyprimate_set_parameter(0, &parameter) != 0)
         return -1;
-    ++state;
-    if (upload_float(0, (float)state + gain) != 0 ||
-        upload_vertices(1, 0.125F * (float)(state - 1)) != 0)
+    state += step;
+    if (state > 3.5F) state = 3.5F;
+    if (upload_float(0, state + gain) != 0 ||
+        upload_vertices(1, 0.125F * (state - 1.0F)) != 0)
         return -1;
     return 0;
 }

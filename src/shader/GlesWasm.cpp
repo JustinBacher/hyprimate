@@ -1,0 +1,220 @@
+#include "GlesRuntimePrivate.hpp"
+
+#include <bit>
+#include <cmath>
+#include <cstring>
+
+#include "../../examples/shaders/hyprimate_wasm_v1.h"
+
+namespace hyprimate::shader {
+    using namespace gles_detail;
+
+    namespace {
+        static_assert(std::endian::native == std::endian::little);
+        static_assert(sizeof(HyprimateFrameV1) == wasm::FrameBytes);
+        static_assert(sizeof(HyprimateParameterV1) == wasm::ParameterBytes);
+        static_assert(sizeof(HyprimateOutputV1) == wasm::OutputInfoBytes);
+        static_assert(MAX_TEXTURES < 32);
+
+        std::uint32_t event_code(Event event) {
+            switch (event) {
+                case Event::Open: return HYPRIMATE_OPEN;
+                case Event::Close: return HYPRIMATE_CLOSE;
+                case Event::Move: return HYPRIMATE_MOVE;
+                case Event::Resize: return HYPRIMATE_RESIZE;
+                case Event::Workspace: return HYPRIMATE_WORKSPACE;
+                case Event::Wallpaper: return HYPRIMATE_WALLPAPER;
+            }
+            std::unreachable();
+        }
+
+        std::uint32_t type_code(ValueType type) {
+            switch (type) {
+                case ValueType::Float: return HYPRIMATE_FLOAT;
+                case ValueType::Int: return HYPRIMATE_INT;
+                case ValueType::Bool: return HYPRIMATE_BOOL;
+                case ValueType::Vec2: return HYPRIMATE_VEC2;
+                case ValueType::Vec3: return HYPRIMATE_VEC3;
+                case ValueType::Vec4: return HYPRIMATE_VEC4;
+            }
+            std::unreachable();
+        }
+
+        std::uint32_t scalar_code(compute::Element type) {
+            switch (type) {
+                case compute::Element::Float: return HYPRIMATE_F32;
+                case compute::Element::Int: return HYPRIMATE_I32;
+                case compute::Element::Uint: return HYPRIMATE_U32;
+            }
+            std::unreachable();
+        }
+
+        unsigned lanes(ValueType type) {
+            switch (type) {
+                case ValueType::Vec2: return 2;
+                case ValueType::Vec3: return 3;
+                case ValueType::Vec4: return 4;
+                default: return 1;
+            }
+        }
+
+        HyprimateParameterV1 encode(const Value &value) {
+            HyprimateParameterV1 wire{.type = type_code(value.type), .reserved = 0, .words = {}};
+            if (value.type == ValueType::Int || value.type == ValueType::Bool)
+                wire.words[0] = std::bit_cast<std::uint32_t>(value.integer);
+            else
+                for (unsigned i = 0; i < lanes(value.type); ++i)
+                    wire.words[i] = std::bit_cast<std::uint32_t>(value.numbers[i]);
+            return wire;
+        }
+
+        bool decode(const HyprimateParameterV1 &wire, const Parameter &parameter, Value &value) {
+            const auto type = parameter.initial.type;
+            if (wire.type != type_code(type) || wire.reserved != 0) return false;
+            const auto n = lanes(type);
+            for (unsigned i = n; i < 4; ++i)
+                if (wire.words[i] != 0) return false;
+            const auto in_range = [&](double x) {
+                return std::isfinite(x) && x >= parameter.minimum && x <= parameter.maximum;
+            };
+            Value result{.type = type};
+            if (type == ValueType::Int || type == ValueType::Bool) {
+                result.integer = std::bit_cast<std::int32_t>(wire.words[0]);
+                if (type == ValueType::Bool ? (result.integer != 0 && result.integer != 1) :
+                        !in_range(result.integer)) return false;
+            } else {
+                for (unsigned i = 0; i < n; ++i) {
+                    result.numbers[i] = std::bit_cast<float>(wire.words[i]);
+                    if (!in_range(result.numbers[i])) return false;
+                }
+            }
+            value = result;
+            return true;
+        }
+    } // namespace
+
+    bool Instance::Impl::initialize_cpu(std::string &error) {
+        auto prepared = std::make_unique<CpuState>();
+        if (auto ready = prepared->instance.initialize(*owner->cpu_module); !ready)
+            return fail(error, "WASM instance: " + ready.error());
+        prepared->values = owner->values;
+        cpu = std::move(prepared);
+        return true;
+    }
+
+    bool Instance::Impl::run_cpu(std::size_t index, unsigned iteration, const Timing &time,
+        std::string &error) {
+        const auto &pass = owner->package.passes[index];
+        struct Call {
+            Impl &self;
+            const Pass &pass;
+            const Frame &frame;
+            unsigned iteration;
+            std::string &error;
+            std::uint32_t uploaded = 0;
+        } call{*this, pass, time.frame, iteration, error};
+        const auto callback = [](void *opaque, wasm::Operation op, std::uint32_t slot,
+                                  std::span<std::byte> data) -> std::int32_t {
+            auto &call = *static_cast<Call *>(opaque);
+            auto &self = call.self;
+            const auto reject = [&](const char *message) {
+                call.error = message;
+                return -1;
+            };
+            switch (op) {
+                case wasm::Operation::Frame: {
+                    const auto &f = call.frame;
+                    std::uint32_t flags = 0;
+                    if (f.pointer_valid) flags |= HYPRIMATE_POINTER_VALID;
+                    if (f.fullscreen) flags |= HYPRIMATE_FULLSCREEN;
+                    if (f.held) flags |= HYPRIMATE_HELD;
+                    if (f.settling) flags |= HYPRIMATE_SETTLING;
+                    HyprimateFrameV1 wire{f.tick, f.seed, event_code(f.event), flags,
+                        call.pass.phase == Phase::Initialize ? HYPRIMATE_INITIALIZE : HYPRIMATE_UPDATE,
+                        call.iteration, call.pass.iterations,
+                        f.progress, f.elapsed, f.delta, f.duration, f.width, f.height, f.scale,
+                        f.direction, f.pointer_x, f.pointer_y, {}, {}, {}, 0};
+                    std::ranges::copy(f.geometry, wire.geometry);
+                    std::ranges::copy(f.previous_geometry, wire.previous_geometry);
+                    std::ranges::copy(f.velocity, wire.velocity);
+                    std::memcpy(data.data(), &wire, sizeof wire);
+                    return 0;
+                }
+                case wasm::Operation::Parameter: {
+                    if (slot >= self.cpu->values.size()) return reject("parameter index out of range");
+                    const auto wire = encode(self.cpu->values[slot]);
+                    std::memcpy(data.data(), &wire, sizeof wire);
+                    return 0;
+                }
+                case wasm::Operation::SetParameter: {
+                    if (slot >= call.pass.cpu_parameters.size()) return reject("undeclared parameter write");
+                    HyprimateParameterV1 wire{};
+                    std::memcpy(&wire, data.data(), sizeof wire);
+                    const auto i = call.pass.cpu_parameters[slot];
+                    if (!decode(wire, self.owner->package.parameters[i], self.cpu->values[i]))
+                        return reject("invalid typed parameter value");
+                    return 0;
+                }
+                case wasm::Operation::OutputInfo:
+                case wasm::Operation::Upload: break;
+            }
+            if (slot >= call.pass.outputs.size()) return reject("undeclared output slot");
+            const auto ref = call.pass.outputs[slot];
+            const bool is_field = ref.kind == ResourceKind::Field;
+            const auto field_bytes = [&] { return self.field(ref).layout().logical_bytes; };
+            const auto bytes = is_field ? field_bytes() : self.owner->package.buffers[ref.index].bytes;
+            if (op == wasm::Operation::OutputInfo) {
+                HyprimateOutputV1 wire{is_field ? HYPRIMATE_FIELD : HYPRIMATE_BUFFER,
+                    static_cast<std::uint32_t>(bytes), 0, 0, 0, 0};
+                if (is_field) {
+                    const auto desc = self.field(ref).descriptor();
+                    wire.x = desc.domain.x;
+                    wire.y = desc.domain.y;
+                    wire.z = desc.domain.z;
+                    wire.type = scalar_code(desc.type.scalar) | (desc.type.lanes << 8);
+                }
+                std::memcpy(data.data(), &wire, sizeof wire);
+                return 0;
+            }
+            const auto mask = std::uint32_t{1} << slot;
+            if (data.size() != bytes || (call.uploaded & mask) != 0)
+                return reject("output must be uploaded in full exactly once");
+            if (is_field) {
+                auto &device = *self.owner->compute_device;
+                const auto before = device.statistics();
+                const auto result = device.upload(self.field(ref), data);
+                if (!result) {
+                    call.error = result.error();
+                    return -1;
+                }
+                if (!gl_ok(call.error, "uploading WASM field")) return -1;
+                const auto after = device.statistics();
+                self.compute_stats.upload_bytes += after.upload_bytes - before.upload_bytes;
+                self.compute_stats.update_barriers += after.update_barriers - before.update_barriers;
+                self.compute_stats.barriers += after.barriers - before.barriers;
+            } else {
+                const auto previous = static_cast<GLuint>(integer(GL_COPY_WRITE_BUFFER_BINDING));
+                glBindBuffer(GL_COPY_WRITE_BUFFER, self.buffer(ref));
+                glBufferSubData(GL_COPY_WRITE_BUFFER, 0, static_cast<GLsizeiptr>(bytes), data.data());
+                glBindBuffer(GL_COPY_WRITE_BUFFER, previous);
+                if (!gl_ok(call.error, "uploading WASM buffer")) return -1;
+            }
+            self.stats.upload_bytes += bytes;
+            call.uploaded |= mask;
+            return 0;
+        };
+        if (auto executed = cpu->instance.run(owner->passes[index].cpu_function, callback, &call);
+            !executed) {
+            error = pass.name + ": " + (error.empty() ? executed.error() : error);
+            return false;
+        }
+        if (call.uploaded != (std::uint32_t{1} << pass.outputs.size()) - 1)
+            return fail(error, pass.name + ": missing WASM output upload");
+        for (const auto ref : pass.outputs) {
+            if (ref.side != Side::Write) continue;
+            if (ref.kind == ResourceKind::Field) fields[ref.index].read ^= 1U;
+            else buffers[ref.index].read ^= 1U;
+        }
+        return true;
+    }
+} // namespace hyprimate::shader

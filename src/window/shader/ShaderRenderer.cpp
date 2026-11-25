@@ -54,10 +54,6 @@ namespace hyprimate::shader {
             error = message;
             return false;
         }
-        bool fits_budget(std::uint64_t instance, std::uint64_t ancillary, std::uint64_t additional = 0) {
-            return instance <= MAX_INSTANCE_BYTES && ancillary <= MAX_INSTANCE_BYTES - instance &&
-                additional <= MAX_INSTANCE_BYTES - instance - ancillary;
-        }
 
         std::uint64_t image_bytes(unsigned width, unsigned height, unsigned bytes_per_pixel) {
             return std::uint64_t{width} * height * bytes_per_pixel;
@@ -222,7 +218,7 @@ namespace hyprimate::shader {
             if (!cropped || !(right > left && bottom > top))
                 return fail(error, "close crop exceeds native shader limits");
             const auto copy_storage_bytes = image_bytes(cropped->width, cropped->height, fp16 ? 8U : 4U);
-            if (!fits_budget(m_impl->instance.statistics().allocated_bytes,
+            if (!m_impl->instance.fits_ancillary(
                     m_impl->close_copy_bytes + m_impl->close_matte_bytes, copy_storage_bytes))
                 return fail(error, "close crop exceeds native shader storage budget");
 
@@ -342,7 +338,7 @@ namespace hyprimate::shader {
                 const auto mask_state = ctx.saveDrawState();
                 if (!shape && closing) {
                     const auto matte_bytes = image_bytes(source.width, source.height, 4);
-                    if (!fits_budget(m_impl->instance.statistics().allocated_bytes,
+                    if (!m_impl->instance.fits_ancillary(
                             m_impl->close_copy_bytes + m_impl->close_matte_bytes, matte_bytes)) {
                         return fail(error, "closing source and blur geometry exceed shader storage budget");
                     }
@@ -356,7 +352,7 @@ namespace hyprimate::shader {
                 } else if (!closing) {
                     const auto mapped_bytes = image_bytes(source.width, source.height,
                         input->m_drmFormat == DRM_FORMAT_ABGR16161616F ? 8U : 4U);
-                    if (!fits_budget(m_impl->instance.statistics().allocated_bytes,
+                    if (!m_impl->instance.fits_ancillary(
                             m_impl->close_copy_bytes + m_impl->close_matte_bytes, mapped_bytes))
                         return fail(error, "window blur work buffer and simulation exceed the storage budget");
                     shape = gl::get_work_buffer(ctx, image->m_size);
@@ -427,6 +423,12 @@ namespace hyprimate::shader {
                 return true;
             }
         }
+        const auto bytes_per_pixel = input->m_drmFormat == DRM_FORMAT_ABGR16161616F ? 8U : 4U;
+        const auto mapped_bytes = mapped_shape ? image_bytes(source.width, source.height, bytes_per_pixel) : 0U;
+        const auto target_bytes = image_bytes(output_size->width, output_size->height, bytes_per_pixel);
+        if (!m_impl->instance.fits_ancillary(
+                m_impl->close_copy_bytes + m_impl->close_matte_bytes + mapped_bytes, target_bytes))
+            return fail(error, "window output and simulation exceed the shader storage budget");
         const Vector2D size{static_cast<double>(output_size->width), static_cast<double>(output_size->height)};
         Image layer;
         if (closing) {

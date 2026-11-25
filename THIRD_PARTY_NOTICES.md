@@ -134,6 +134,12 @@ libpng, OpenGL ES/EGL, Lua, and the other shared libraries supplied by the host
 or package manager are not bundled in `hyprimate.so`. See their own packages
 for license notices.
 
+The optional WASM CPU runtime links the [Wasmtime C API](https://github.com/bytecodealliance/wasmtime/tree/v51.0.0/crates/c-api).
+Wasmtime 51 is distributed under the [Apache 2.0 license with the LLVM exception](https://github.com/bytecodealliance/wasmtime/blob/v51.0.0/LICENSE).
+If distributing a build with the Wasmtime library, carry its SDK license and
+the notices for the exact distribution you ship. No Wasmtime source or binary
+is bundled in this repository.
+
 Older builds of Cloth statically linked [Jolt Physics 5.6.0](https://github.com/jrouwe/JoltPhysics/tree/v5.6.0).
 Jolt is not in current builds. Distributions of those older binaries should
 include [Jolt's original MIT notice](https://github.com/jrouwe/JoltPhysics/blob/v5.6.0/LICENSE).

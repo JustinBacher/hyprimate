@@ -1,0 +1,90 @@
+# WASM effects — manifest v2, CPU ABI v1
+
+Use [GLSL](shaders.md) for ordinary rendering and [portable compute](compute.md) for GPU-resident parallel data. WASM is optional: use it for stateful logic or geometry that needs CPU computation. The same package can combine all three. WASM does not give access to the compositor or to OpenGL.
+
+## Enable the runtime and build the example
+
+Provide the Wasmtime **51** C API SDK (headers and library) with Cranelift, for example from the [official v51.0.0 releases](https://github.com/bytecodealliance/wasmtime/releases/tag/v51.0.0). Make its shared library available to the dynamic loader when loading the plugin. The build is opt-in during this milestone; without the SDK, leave the option off. Ordinary GLSL and compute packages still work.
+
+```sh
+cmake -S . -B build-wasm -G Ninja \
+  -DHYPRIMATE_ENABLE_WASM=ON -DWASMTIME_ROOT=/path/to/wasmtime-c-api \
+  -DBUILD_TESTING=ON
+cmake --build build-wasm --target hyprimate shader-wasm-package-tests shader-wasm-runtime-tests -j2
+ctest --test-dir build-wasm -R '^shader-wasm-' --output-on-failure
+```
+
+The combined example is staged at `build-wasm/wasm-compute/effect.json`. Copy that package directory to any location, and select it using the existing [effect path configuration](shaders.md#select-effects-independently). This milestone does not change the config selectors or bundle first-party replacements.
+
+For a standalone 1920×1080 submission sample, build `shader-runtime-bench`
+and pass `--package build-wasm/wasm-compute/effect.json`. This does not measure
+compositor or display latency. Use existing project harnesses for end-to-end
+workloads. On Linux, the nested evidence runner can also exercise real rendering
+and active plugin unload:
+
+```sh
+python tests/nested/wasm_evidence.py /tmp/wasm-evidence \
+  --plugin build-wasm/hyprimate.so \
+  --package build-wasm/wasm-compute/effect.json --render-node /dev/dri/renderD128
+```
+
+Choose the render node expected by the private compute harness. Use `--backend slibs`
+to request the raster backend in that same hardware compositor.
+
+To build the same module without CMake, copy the [example package](../examples/shaders/wasm-compute/) into an authoring directory and use Clang with its `wasm32` target plus LLD:
+
+```sh
+clang --target=wasm32 -O2 -ffreestanding -I /path/to/hyprimate/examples/shaders \
+  -c simulation.c -o simulation.o
+wasm-ld --no-entry --export-memory simulation.o -o simulation.wasm
+```
+
+Distribute the manifest, `.wasm`, shaders and assets. Only the producer needs Clang. The C header is a convenience: any toolchain producing core `wasm32` with the same wire records, imports, and exported function signatures can author a package. A language runtime that requires WASI or imports libc functions from the host will not load; use a self-contained freestanding build. The production runtime does not load precompiled native code or engine-specific serialized modules from a package.
+
+## Manifest additions
+
+Version `1` is unchanged; version `2` supports the same graphics/compute syntax and adds optional CPU stages:
+
+```json
+{
+  "version": 2,
+  "events": ["open", "close"],
+  "wasm": {"path": "simulation.wasm", "abi": 1},
+  "passes": [
+    {"name": "start", "phase": "initialize", "cpu": "start"},
+    {"name": "simulate", "phase": "update", "cpu": "step"},
+    {"name": "draw", "fragment": "render.frag", "outputs": ["output"]}
+  ]
+}
+```
+
+* `wasm` declares exactly one package-relative regular file (maximum 512 KiB). The asset path cannot traverse parents or use symlinks. A module with no CPU pass is rejected. Without CPU passes use the ordinary GLSL fragment form, or declare graphics/compute passes as before.
+* A CPU pass accepts `name`, `phase`, `cpu`, optional `iterations` (default 1), `parameters` (array of writable parameter names), and `outputs` (ordered declared persistent buffers or fields). It cannot specify shaders, GPU inputs/blocks, a mesh, blend, clear, or feedback. Each invocation must upload every output once and in full. Single resources are named directly; ping-pong producers must use `name.write`, with consumers using `name.read`. Each iteration publishes successful writes before the next pass or iteration.
+* A named mesh may read WASM-populated vertex or instance buffers; its topology, index list and draw capacities are still statically declared. A compute kernel may consume the CPU's typed field on either backend, and vertex/fragment shaders can sample the result without a readback.
+* Initialization runs once for a newly allocated instance. Update runs at most once per live tick (with the pass iteration count inside it); render uses the last committed simulation state. Captures never execute a CPU pass. Changes to the resource extents replace state; release/cancellation does not call guest code.
+
+## ABI v1
+
+Declare exports as `() -> i32` and export one unshared `wasm32` linear memory named `memory`. A nonzero result or trap faults the instance. There is no module start function; use an explicit `initialize` pass. Guest linear memory and globals survive between passes for that instance and are not shared across instances. Seed a guest PRNG from the deterministic instance seed; the engine provides no ambient clock or random source.
+
+The module name for these five imports is `hyprimate_v1`. Each returns `i32` (zero means success); invalid invocations fault, not an optional status the guest can ignore. All arguments are WebAssembly `i32` interpreted as unsigned offsets, counts, or slots. Pointers must be 4-byte aligned, sizes must fit within the current memory, and no borrowed address survives the import. C producers should use the type's natural alignment. Structures below use little-endian 32/64-bit integers and IEEE-754 binary32, no host pointers or C++ layout. [The C header](../examples/shaders/hyprimate_wasm_v1.h) is the field-order and enum reference.
+
+| Import | Meaning |
+|---|---|
+| `frame(ptr)` | Writes a 128-byte `HyprimateFrameV1` with event, phase, iteration, tick, seed, progress, elapsed/delta/duration (seconds), logical geometry/scale, pointer and direction/held/settling flags as supplied by the current event. Geometry/flags not provided by that event retain host defaults. |
+| `parameter(index, ptr)` | Writes the current 24-byte `HyprimateParameterV1`. Global indices are by ascending manifest parameter name, regardless of JSON order. Values start at resolved config overrides/defaults and persist when changed by a previous stage. |
+| `set_parameter(slot, ptr)` | Reads a 24-byte parameter record. The slot is zero-based within this pass's `parameters`. Type, range, all used floating values, and bool `0` or `1` are checked. |
+| `output_info(slot, ptr)` | Writes a 24-byte `HyprimateOutputV1` for the corresponding pass output. Field domain is `x,y,z`; `type` packs scalar kind in the low byte and lanes in the next byte, with remaining bits zero. A buffer reports byte size and zero dimensions/type. |
+| `upload(slot, ptr, bytes)` | Synchronously uploads the entire declared resource. Buffer length is a multiple of four. Fields use x-fastest logical indexing and contiguous 32-bit lanes without physical GPU padding. No readback is provided. |
+
+The parameter record's first word specifies the declared type, the second is reserved zero, and four payload words contain either signed `i32`/bool in the first word or scalar/vector float bits in order. Unused words must be zero. JavaScript-style serialized objects, native pointers, and GL object names are never part of the ABI.
+
+## Budgets and failure handling
+
+* Per store: 32 MiB of guest linear memory, 512 KiB of Wasmtime execution stack, at most one store instance, one memory and one table (up to 4,096 elements). A package's own linker reserve for the guest C stack is inside linear memory, not the execution-stack limit. At most 16 admitted stores and 16 prepared modules. Compilation is serialized; preflight caps functions, body bytes and expanded local declarations. Compilation is not hard-deadline scheduled.
+* Per live tick including first initialization: 32 million fuel units, 64 imports, 8 MiB transferred through imports. These are admission/work limits, not a frame-time guarantee. A failed stage retires the affected runtime state rather than replaying partial output or rolling back guest memory. Active installations remain subject to the existing renderer's eligibility and fallback policy.
+* No guest filesystem, network, clock, device, process, WASI, native function pointers or thread capabilities. WASM packages are still **trusted GPU programs**: driver compilation, draws, and even bounded uploads can stall. WASM fuel neither meters GL nor guarantees a deadline. Guest work is synchronous in this milestone; no worker API or cross-instance simulation scheduling is provided.
+* Wasmtime's shared library stays mapped for the life of the compositor once used: Wasmtime installs process-wide trap handlers and has no C API to remove them safely. Keeping only the dependency mapped preserves its bounds-check mitigations. Unloading Hyprimate still releases its engine, modules, instances and GPU resources; restart the compositor to replace the Wasmtime library.
+* The GLES instance's 128 MiB admission includes mutable storage, a guest memory reserve, ancillary buffers supplied by adapters, and reserved shared assets for WASM packages. The portable compute device keeps its existing pool limits. This is not yet a global budget for all resources across all packages or outputs.
+
+When debugging, first get the package working as GLSL-only or with constant GPU input, then check buffer/field layouts and lifecycle independently. Read the failing pass name from the diagnostic. Profile the whole animation, not just the module: include preparation, host calls, bytes transferred, actual draw and present. Choose a runtime stage only if it fits the workload; persistent GPU work should usually stay on the GPU.

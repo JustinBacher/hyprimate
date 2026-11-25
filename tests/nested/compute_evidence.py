@@ -78,15 +78,21 @@ def check_receipts(out, requested_route, *, benchmark=False, cpu=False):
         raise RuntimeError(('OpenGL errors in private compute session', gl_errors))
     prepare = re.findall(r'\[hyprimate\] compute generation prepare ([^\n]+)', text)
     generation_retire = re.findall(r'\[hyprimate\] compute generation retire ([^\n]+)', text)
-    instances = re.findall(r'\[hyprimate\] compute instance retire ([^\n]+)', text)
-    if not prepare or not generation_retire or not instances:
+    instance_pattern = re.compile(r'\[hyprimate\] compute instance retire ([^\n]+)')
+    instance_epochs = [instance_pattern.findall(epoch) for epoch in PLUGIN_UNLOADED.split(text)]
+    instance_count = sum(map(len, instance_epochs))
+    if not prepare or not generation_retire or not instance_count:
         raise RuntimeError(('missing compute lifecycle receipts', len(prepare),
-                            len(generation_retire), len(instances)))
+                            len(generation_retire), instance_count))
     def parse(row):
         return dict(re.findall(r'([a-z_]+)=([^ ]+)', row))
     preparations = [parse(row) for row in prepare]
     retirements = [parse(row) for row in generation_retire]
-    instance_rows = [parse(row) for row in instances]
+    instance_rows = [
+        dict(parse(row), plugin_epoch=epoch)
+        for epoch, group in enumerate(instance_epochs, start=1)
+        for row in group
+    ]
     if len(preparations) != len(retirements):
         raise RuntimeError(('generation prepare/retire receipt count mismatch',
                             len(preparations), len(retirements)))
@@ -108,9 +114,9 @@ def check_receipts(out, requested_route, *, benchmark=False, cpu=False):
                 raise RuntimeError(('strict backend receipt does not match requested route', requested_route, totals))
         if requested_route == 'auto' and totals['native'] + totals['slibs'] == 0:
             raise RuntimeError(('auto route did not dispatch any compute kernels', totals))
-    ids = [row.get('instance_id') for row in instance_rows]
-    if any(not value or not value.isdigit() for value in ids) or len(set(ids)) != len(ids):
-        raise RuntimeError(('instance receipts need unique monotonic IDs', ids))
+    ids = [(row['plugin_epoch'], row.get('instance_id')) for row in instance_rows]
+    if any(not value or not value.isdigit() for _, value in ids) or len(set(ids)) != len(ids):
+        raise RuntimeError(('instance receipts need unique IDs within each plugin lifetime', ids))
     required = ('kind', 'compiles', 'allocations', 'native', 'slibs', 'samples',
                 'barriers', 'upload_bytes', 'copy_bytes', 'readback_bytes',
                 'live_bytes', 'idle_bytes')

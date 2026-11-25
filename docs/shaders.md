@@ -1,8 +1,12 @@
-# Native shader effects — specification 1
+# Shader effect packages
 
 Hyprimate loads declarative effect packages written for **OpenGL ES 3.0 and GLSL ES 3.00**. Packages are trusted executable GPU workloads, not sandboxed content. Install only packages you trust. Allocation budgets and pass limits do not bound shader execution time.
 
 There is no Burn My Windows compatibility layer, JavaScript runtime, shader translation, Vulkan backend, or private EGL context. Ported effects must adapt their source, helper functions, parameters, assets, and setup to this specification. No third-party effects are bundled.
+
+The original manifest is version 1. Version 2 extends it with optional
+[WASM CPU passes](wasm-effects.md); shader-only packages do not need a module.
+The native style and effect selectors below are unchanged.
 
 ## Select effects independently
 
@@ -68,9 +72,9 @@ Version 1 packages can declare private typed `fields` and `kernel` passes in
 `initialize` or `update`. Kernels have the same logical ABI on GLES 3.0 and
 3.1+: Hyprimate uses the current compositor context and can execute the same
 source as native compute or as a typed fragment draw. An ordinary `render` pass
-may sample a field directly in its vertex or fragment shader, but only a kernel
-can write fields. Packages without fields retain the existing texture and
-render-pass ABI.
+may sample a field directly in its vertex or fragment shader. In v1 only
+kernels can write fields; v2 also permits declared WASM uploads. Packages
+without fields retain the existing texture and render-pass ABI.
 
 Try [`compute-stencil`](../examples/shaders/compute-stencil/effect.json) as an
 open/close effect or a wallpaper, and

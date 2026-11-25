@@ -21,6 +21,7 @@
 #include "gl/CompositorContext.hpp"
 #include "gl/NativeFramebuffer.hpp"
 #include "gl/NativeResource.hpp"
+#include "shader/hyprland/DisturbanceAtlas.hpp"
 #include "shader/hyprland/HyprShaderProgram.hpp"
 #include "shader/hyprland/HyprShaderTarget.hpp"
 
@@ -44,11 +45,6 @@ namespace hyprimate::shader {
         std::uint64_t scene_bytes(unsigned width, unsigned height, DRMFormat format) {
             return std::uint64_t{width} * height *
                 (format == DRM_FORMAT_ABGR16161616F ? 8U : 4U);
-        }
-
-        bool fits_budget(std::uint64_t instance, std::uint64_t ancillary, std::uint64_t additional = 0) {
-            return instance <= MAX_INSTANCE_BYTES && ancillary <= MAX_INSTANCE_BYTES - instance &&
-                additional <= MAX_INSTANCE_BYTES - instance - ancillary;
         }
     }
 
@@ -162,12 +158,15 @@ namespace hyprimate::shader {
                 tex->m_size == monitor->m_transformedSize ? tex->m_texID : 0;
         };
         const Render::GL::CFramebufferBindingGuard bindings{g_pHyprRenderer->glBackend()};
+        const auto &request = scene_environment(*state.program);
+        const auto atlas_bytes = request.interactions && !request.channel.empty()
+            ? DisturbanceAtlas::storage_capacity : 0U;
         if (!workspace && !state.black && live) {
             const auto publication_bytes = state.publication
                 ? scene_bytes(static_cast<unsigned>(state.publication->m_size.x),
                     static_cast<unsigned>(state.publication->m_size.y), state.publication->m_drmFormat)
                 : 0U;
-            if (!fits_budget(state.instance.statistics().allocated_bytes, publication_bytes, 4U))
+            if (!state.instance.fits_ancillary(publication_bytes + atlas_bytes, 4U))
                 return fail(error, "wallpaper source and simulation exceed the instance budget");
             auto black = g_pHyprRenderer->createFB("hyprimate empty wallpaper input");
             if (!black || !gl::allocate_framebuffer(*black, 1, 1, DRM_FORMAT_ABGR8888)) {
@@ -184,6 +183,7 @@ namespace hyprimate::shader {
             state.black = std::move(black);
         }
         const auto black = state.black ? state.black->getTexture()->m_texID : 0;
+        const auto scene_ancillary = atlas_bytes + (state.black ? 4U : 0U);
         const auto src = workspace ? lease(source) : black;
         const auto dst = workspace ? lease(destination) : black;
         if (!src || !dst) return fail(error, "invalid scene shader source lease");
@@ -194,7 +194,7 @@ namespace hyprimate::shader {
                 ? scene_bytes(static_cast<unsigned>(state.publication->m_size.x),
                     static_cast<unsigned>(state.publication->m_size.y), state.publication->m_drmFormat)
                 : 0U;
-            const auto ancillary_bytes = (state.black ? 4U : 0U) + publication_bytes;
+            const auto ancillary_bytes = scene_ancillary + publication_bytes;
             if (!live || !state.instance.initialize(state.program->prepared->program,
                     size->width, size->height, error, ancillary_bytes)) return false;
             state.initialized_size = size;
@@ -203,7 +203,7 @@ namespace hyprimate::shader {
         const Box box{0, 0, double(size->width), double(size->height)};
         constexpr std::array<float, 4> FULL{0, 0, 1, 1};
         const auto &input_encoding = workspace ? source : encoding;
-        const bool publish = scene_environment(*state.program).publish;
+        const bool publish = request.publish;
         const auto report = [&](bool direct) {
             if (!live || state.last_direct == direct) return;
             state.last_direct = direct;
@@ -233,8 +233,7 @@ namespace hyprimate::shader {
             if (!state.publication && live) {
                 const auto bytes = std::uint64_t(size->width) * size->height *
                     (format == DRM_FORMAT_ABGR16161616F ? 8 : 4);
-                const auto ancillary = state.black ? 4U : 0U;
-                if (!fits_budget(state.instance.statistics().allocated_bytes, ancillary, bytes))
+                if (!state.instance.fits_ancillary(scene_ancillary, bytes))
                     return fail(error, "published wallpaper and simulation exceed the instance budget");
                 const gl::FramebufferAllocationState allocation;
                 auto publication = g_pHyprRenderer->createFB("hyprimate published wallpaper");
@@ -252,8 +251,7 @@ namespace hyprimate::shader {
             }
             const auto format = alpha_format(input_encoding->m_drmFormat);
             const auto bytes = scene_bytes(size->width, size->height, format);
-            const auto ancillary = state.black ? 4U : 0U;
-            if (!fits_budget(state.instance.statistics().allocated_bytes, ancillary, bytes))
+            if (!state.instance.fits_ancillary(scene_ancillary, bytes))
                 return fail(error, "scene work buffer and simulation exceed the instance budget");
             const gl::FramebufferAllocationState allocation;
             layer = monitor->resources()->getUnusedWorkBuffer(format,

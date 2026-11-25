@@ -26,6 +26,29 @@ foreach(target compute-source compute-gles shader-package shader-gles)
     target_compile_options(${target} PRIVATE -frtti $<$<CXX_COMPILER_ID:GNU>:-fno-gnu-unique>)
 endforeach()
 
+option(HYPRIMATE_ENABLE_WASM "Enable ABI v1 WASM CPU stages with Wasmtime 51" OFF)
+if(HYPRIMATE_ENABLE_WASM)
+    set(WASMTIME_ROOT "" CACHE PATH "Path to the Wasmtime 51 C API SDK")
+    find_path(WASMTIME_INCLUDE_DIR wasmtime.h HINTS "${WASMTIME_ROOT}" PATH_SUFFIXES include REQUIRED)
+    find_library(WASMTIME_LIBRARY NAMES wasmtime HINTS "${WASMTIME_ROOT}" PATH_SUFFIXES lib REQUIRED)
+    if(NOT WASMTIME_LIBRARY MATCHES "\\.so(\\.[0-9]+)*$")
+        message(FATAL_ERROR "Hyprimate requires the shared Wasmtime library to preserve trap handler lifetime")
+    endif()
+    file(STRINGS "${WASMTIME_INCLUDE_DIR}/wasmtime.h" WASMTIME_VERSION
+        REGEX "^#define WASMTIME_VERSION_MAJOR[ \t]+51$")
+    if(NOT WASMTIME_VERSION)
+        message(FATAL_ERROR "Hyprimate requires the Wasmtime 51 C API SDK")
+    endif()
+    add_library(shader-wasm STATIC src/wasm/WasmRuntime.cpp)
+    target_include_directories(shader-wasm PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
+    target_include_directories(shader-wasm SYSTEM PRIVATE "${WASMTIME_INCLUDE_DIR}")
+    target_link_libraries(shader-wasm PRIVATE "${WASMTIME_LIBRARY}" ${CMAKE_DL_LIBS})
+    target_compile_options(shader-wasm PRIVATE $<$<CXX_COMPILER_ID:GNU>:-fno-gnu-unique>)
+    target_sources(shader-gles PRIVATE src/shader/GlesWasm.cpp)
+    target_compile_definitions(shader-gles PRIVATE HYPRIMATE_ENABLE_WASM)
+    target_link_libraries(shader-gles PRIVATE shader-wasm)
+endif()
+
 option(HYPRIMATE_COMPUTE_BENCH_ADAPTER "Build the nested CPU comparator into a test-only plugin" OFF)
 if(HYPRIMATE_COMPUTE_BENCH_ADAPTER)
     if(NOT BUILD_TESTING)
@@ -119,6 +142,56 @@ if(BUILD_TESTING)
         set_property(TEST shader-gles-es30-tests compute-es30-tests compute-es31-tests
             compute-es30-no-float-tests APPEND PROPERTY ENVIRONMENT
             "__EGL_VENDOR_LIBRARY_FILENAMES=${SHADER_MESA_EGL_VENDOR_JSON}")
+    endif()
+
+    if(HYPRIMATE_ENABLE_WASM)
+        find_program(WASM_CLANG NAMES clang REQUIRED)
+        find_program(WASM_LD NAMES wasm-ld REQUIRED)
+        function(compile_wasm_guest output source)
+            set(abi_header "${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders/hyprimate_wasm_v1.h")
+            add_custom_command(OUTPUT "${output}"
+                BYPRODUCTS "${output}.o"
+                COMMAND "${WASM_CLANG}" --target=wasm32 -O2 -ffreestanding ${ARGN} -I "${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders"
+                    -c "${source}" -o "${output}.o"
+                COMMAND "${WASM_LD}" --no-entry --export-memory "${output}.o" -o "${output}"
+                DEPENDS "${source}" "${abi_header}"
+                VERBATIM)
+        endfunction()
+
+        set(wasm_test_guest "${CMAKE_CURRENT_BINARY_DIR}/shader-guest.wasm")
+        compile_wasm_guest("${wasm_test_guest}" "${CMAKE_CURRENT_SOURCE_DIR}/src/wasm/tests/guest.c" -msimd128)
+        add_custom_target(shader-wasm-test-guest DEPENDS "${wasm_test_guest}")
+        add_executable(shader-wasm-runtime-tests src/wasm/tests/RuntimeTests.cpp)
+        add_dependencies(shader-wasm-runtime-tests shader-wasm-test-guest)
+        target_link_libraries(shader-wasm-runtime-tests PRIVATE shader-wasm)
+        target_include_directories(shader-wasm-runtime-tests PRIVATE
+            "${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders" "${CMAKE_CURRENT_SOURCE_DIR}/tests")
+        add_test(NAME shader-wasm-runtime-tests COMMAND shader-wasm-runtime-tests "${wasm_test_guest}")
+
+        set(wasm_compute_source "${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders/wasm-compute")
+        set(wasm_compute_example "${CMAKE_CURRENT_BINARY_DIR}/wasm-compute")
+        file(MAKE_DIRECTORY "${wasm_compute_example}")
+        foreach(asset effect.json signal.glsl compose.vert compose.frag)
+            configure_file("${wasm_compute_source}/${asset}" "${wasm_compute_example}/${asset}" COPYONLY)
+        endforeach()
+        compile_wasm_guest("${wasm_compute_example}/simulation.wasm" "${wasm_compute_source}/simulation.c")
+        add_custom_target(shader-wasm-compute-example DEPENDS "${wasm_compute_example}/simulation.wasm")
+        add_executable(shader-wasm-package-tests src/shader/tests/WasmPackageTests.cpp)
+        add_dependencies(shader-wasm-package-tests shader-wasm-compute-example)
+        target_link_libraries(shader-wasm-package-tests PRIVATE shader-gles PkgConfig::TEST_EGL)
+        target_link_options(shader-wasm-package-tests PRIVATE "LINKER:--wrap=glTexSubImage2D")
+        target_include_directories(shader-wasm-package-tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/tests")
+        add_test(NAME shader-wasm-package-tests COMMAND shader-wasm-package-tests "${wasm_compute_example}")
+        add_test(NAME shader-wasm-package-es30-tests COMMAND shader-wasm-package-tests
+            "${wasm_compute_example}" --require-es30)
+        set_tests_properties(shader-wasm-package-tests shader-wasm-package-es30-tests PROPERTIES
+            ENVIRONMENT "EGL_PLATFORM=surfaceless" SKIP_RETURN_CODE 77)
+        set_property(TEST shader-wasm-package-es30-tests APPEND PROPERTY ENVIRONMENT
+            "MESA_GLES_VERSION_OVERRIDE=3.0" "LIBGL_ALWAYS_SOFTWARE=true")
+        if(SHADER_MESA_EGL_VENDOR_JSON)
+            set_property(TEST shader-wasm-package-es30-tests APPEND PROPERTY ENVIRONMENT
+                "__EGL_VENDOR_LIBRARY_FILENAMES=${SHADER_MESA_EGL_VENDOR_JSON}")
+        endif()
     endif()
 
     add_executable(shader-runtime-bench src/shader/tests/RuntimeBench.cpp)

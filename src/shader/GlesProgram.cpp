@@ -107,27 +107,6 @@ namespace hyprimate::shader {
             }
         }
 
-        void set_value(GLint location, const Value &value) {
-            switch (value.type) {
-                case ValueType::Float:
-                    glUniform1f(location, value.numbers[0]);
-                    break;
-                case ValueType::Int:
-                case ValueType::Bool:
-                    glUniform1i(location, value.integer);
-                    break;
-                case ValueType::Vec2:
-                    glUniform2fv(location, 1, value.numbers.data());
-                    break;
-                case ValueType::Vec3:
-                    glUniform3fv(location, 1, value.numbers.data());
-                    break;
-                case ValueType::Vec4:
-                    glUniform4fv(location, 1, value.numbers.data());
-                    break;
-            }
-        }
-
         std::string field_helpers(const Package &package, const Pass &pass) {
             std::string helpers;
             for (const auto &input : pass.inputs) {
@@ -358,8 +337,15 @@ namespace hyprimate::shader {
                     std::ranges::find(package.parameters, uniform, &Parameter::name);
                 if (parameter != package.parameters.end() && elements == 1 &&
                     type == VALUE_TYPES[static_cast<unsigned>(parameter->initial.type)]) {
-                    set_value(location,
-                        values[static_cast<std::size_t>(parameter - package.parameters.begin())]);
+                    const auto index = static_cast<unsigned>(parameter - package.parameters.begin());
+#ifdef HYPRIMATE_ENABLE_WASM
+                    if (!package.wasm.empty() && std::ranges::any_of(package.passes, [&](const Pass &p) {
+                            return std::ranges::find(p.cpu_parameters, index) != p.cpu_parameters.end();
+                        })) {
+                        gpu.cpu_parameters.emplace_back(location, index);
+                    } else
+#endif
+                        set_value(location, values[index]);
                     continue;
                 }
                 if (const auto sampled = field_sampler(package, pass, uniform)) {
@@ -729,6 +715,23 @@ namespace hyprimate::shader {
             }
         }
         const auto &spec = package;
+        if (!spec.wasm.empty()) {
+#ifdef HYPRIMATE_ENABLE_WASM
+            cpu_module = std::make_unique<wasm::Module>();
+            std::array<std::string_view, MAX_PASSES> exports{};
+            unsigned count = 0;
+            for (std::size_t i = 0; i < spec.passes.size(); ++i) {
+                if (spec.passes[i].cpu.empty()) continue;
+                passes[i].cpu_function = count;
+                exports[count++] = spec.passes[i].cpu;
+            }
+            if (auto ready = cpu_module->prepare(std::as_bytes(std::span(spec.wasm)),
+                    {exports.data(), count}); !ready)
+                return fail(error, "WASM module: " + ready.error());
+#else
+            return fail(error, "this build does not enable the WASM effect runtime");
+#endif
+        }
         for (const auto &texture : spec.textures) {
             if (texture.linear && pixel_format(texture.format).type == GL_FLOAT &&
                 !limits.float_linear) {
@@ -770,6 +773,7 @@ namespace hyprimate::shader {
         for (std::size_t i = 0; i < spec.passes.size(); ++i) {
             const auto &pass = spec.passes[i];
             auto &gpu = passes[i];
+            if (!pass.cpu.empty()) continue;
             const auto *mesh = pass_mesh(spec, pass);
             if (!pass.kernel.empty()) {
                 if (!compute_device) {
