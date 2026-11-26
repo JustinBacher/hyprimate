@@ -711,19 +711,32 @@ namespace hyprimate::shader::package_detail {
                                !p.buffers[ref.index].ping_pong;
                     }),
                 "window_lifecycle project outputs must be persistent single-side buffers");
+            const auto raster = [](const Pass &pass) {
+                return pass.cpu.empty() && !pass.compute && !pass.transform_feedback &&
+                       !pass.depth_attachment && pass.depth_test == DepthTest::Disabled &&
+                       pass.blocks.empty() &&
+                       std::ranges::all_of(pass.inputs, [](const Binding &binding) {
+                           return binding.resource.kind == ResourceKind::Texture ||
+                                  binding.resource.kind == ResourceKind::Source;
+                       });
+            };
+            bool presented = false;
             for (std::size_t i = 3; i < p.passes.size(); ++i) {
-                const auto &render = p.passes[i];
-                require(render.phase == Phase::Render && render.cpu.empty() && !render.compute &&
-                            !render.transform_feedback && !render.depth_attachment &&
-                            render.depth_test == DepthTest::Disabled && render.blocks.empty() &&
-                            render.outputs.size() == 1 &&
-                            render.outputs.front() == Ref{ResourceKind::Output, 0, Side::Single} &&
-                            render.clear == (i == 3) &&
-                            std::ranges::all_of(render.inputs, [](const Binding &binding) {
-                                return binding.resource.kind == ResourceKind::Texture ||
-                                       binding.resource.kind == ResourceKind::Source;
-                            }),
+                const auto &pass = p.passes[i];
+                if (pass.phase == Phase::Update) {
+                    require(!presented && raster(pass) && pass.mesh == -1 &&
+                                !pass.outputs.empty() &&
+                                std::ranges::all_of(pass.outputs, [](Ref ref) {
+                                    return ref.kind == ResourceKind::Texture;
+                                }),
+                        "window_lifecycle updates require fullscreen raster writing private textures");
+                    continue;
+                }
+                require(pass.phase == Phase::Render && raster(pass) && pass.outputs.size() == 1 &&
+                            pass.outputs.front() == Ref{ResourceKind::Output, 0, Side::Single} &&
+                            pass.clear == !presented,
                     "window_lifecycle render passes must be ordered private-output raster passes");
+                presented = true;
             }
         }
         Phase phase = Phase::Initialize;

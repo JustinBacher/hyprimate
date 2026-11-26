@@ -106,16 +106,20 @@ to observe or act on geometry before the compositor plans the frame.
 It is available to ordinary v2 packages declaring `open`, `move`, `resize`,
 or `close`. It is not required for WASM or for window shaders in general.
 
-The ordered schedule has one CPU `initialize` pass, then two CPU `update`
-passes, and ordinary final raster passes. In order, the CPU exports are
-initialize, observe, and project. Only project may stage geometry or update
-declared parameters; the three CPU passes each run once per invocation,
-not once per draw. The first raster pass clears its private target; later
-ones preserve it. This profile currently stages persistent, single-side
-vertex/instance buffers and fixed indexed topology. It does not admit
-compute, texture feedback, depth or native blur-matte sampling in the same
-profile. The ordinary ordered WASM/compute/raster scheduler remains available
-for effects that do not need pre-paint placement.
+The schedule begins with one CPU `initialize` pass followed by two CPU
+`update` passes. Their exports are initialize, observe, and project in
+that order. Only project stages geometry and updates declared parameters.
+A profile can follow these with fullscreen raster `update` passes that
+read the authorized source or package textures and write only private
+textures. The same pass, iteration, and ping-pong limits apply. The first
+final `render` pass clears the private presentation target; later ones
+preserve it.
+
+This profile can stage persistent single-side vertex/instance buffers and
+fixed indexed topology. It does not admit portable compute, depth, or
+native blur-matte sampling in the same profile. The ordinary ordered
+WASM/compute/raster scheduler remains available for effects that do not
+need pre-paint placement.
 
 The optional `drive_body` field permits a bounded **open** placement action.
 `motion_trigger` is `selected` or `translation` (raw translation is required
@@ -147,11 +151,13 @@ authorized owner draw. Each new guest invocation invalidates the previous
 leases. An immutable index list is either fully active or inactive; dynamic
 nonindexed triangle counts use whole-triangle prefixes.
 
-A missed owner draw leaves the previous committed pose intact until a new
-stage is submitted. Capture and replay use only committed parameters,
-geometry and clip; they do not call the guest or promote an observation.
-Failure retires the affected store and returns presentation to the host.
-The compositor must independently authorize mapped and retained sources.
+A missed owner draw leaves the previous committed pose and raster feedback
+unchanged. Only a new authorized owner draw uploads staged data and runs
+the raster updates before rendering. Capture, replay, and a repeated
+owner draw of the committed pose only render; they do not call the guest,
+promote an observation, or advance texture feedback. A failed update
+retires the instance without writing the presentation target. The
+compositor must independently authorize mapped and retained sources.
 On Hyprland v0.57.2 a native snapshot can include overlays and popups and
 does not expose a finalized paint extent. A recentered close is therefore
 denied unless its entire bilinear footprint fits inside the authorized

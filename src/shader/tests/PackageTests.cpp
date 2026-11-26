@@ -665,6 +665,25 @@ void window_lifecycle_manifest() {
     invalid = manifest;
     invalid["environment"] = Json::object();
     check(!f.load(invalid), "profile rejects explicit environment");
+
+    manifest["textures"]["state"] = {{"ping_pong", true}};
+    manifest["passes"].insert(manifest["passes"].begin() + 3, Json{
+        {"name", "state_step"}, {"phase", "update"}, {"fragment", "lifecycle.frag"},
+        {"inputs", {{"previousState", "state.read"}}}, {"outputs", {"state.write"}},
+        {"iterations", 22}, {"clear", false}});
+    manifest["passes"][4]["inputs"] = {{"simulationState", "state.read"}};
+    loaded = f.load(manifest);
+    check(loaded && loaded->passes[3].phase == Phase::Update && loaded->passes[3].iterations == 22,
+        "window lifecycle admits bounded raster feedback after Project");
+    invalid = manifest;
+    invalid["passes"][3]["outputs"] = {"output"};
+    check(!f.load(invalid), "post-project update cannot write the presentation target");
+    invalid = manifest;
+    std::swap(invalid["passes"][3], invalid["passes"][4]);
+    check(!f.load(invalid), "post-project updates cannot run after presentation");
+    invalid = manifest;
+    invalid["passes"][4]["clear"] = false;
+    check(!f.load(invalid), "first presentation must clear even after a raster update");
 }
 void window_lifecycle_programmatic_validation() {
     Fixture f;
