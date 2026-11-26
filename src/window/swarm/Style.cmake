@@ -18,6 +18,7 @@ target_sources(hyprimate-core PRIVATE
     src/window/swarm/Swarm.cpp
     src/window/swarm/SwarmStep.cpp
     src/window/swarm/SwarmSprite.cpp
+    src/window/swarm/SwarmSpriteProjection.cpp
 )
 
 target_sources(hyprimate PRIVATE

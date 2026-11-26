@@ -1,0 +1,48 @@
+# Swarm Open ordinary-package candidate
+
+This is an Open-only qualification candidate, not a full replacement claim for native Swarm. It uses the committed `Swarm` model and `SwarmGeometry::fill`, the native spider sheet/measurement rules, a finite F32 per-mesh prefix, public edge-set/acquisition data, and the ordered GLES mask/cut/field/filter/creature/source/piece stages. Default tunings match `SwarmParams` (250 agents, 1400 px/s, 0.6 s stagger, and 0.5 for cohesion, separation, responsiveness, settling, wander, and variation). The manifest includes `lone_window_sides` in Top, Bottom, Left, Right bit order.
+
+## Reproducible build and staging
+
+With a WASI SDK, C++23 host compiler, Cairo, libpng, and `pkg-config` available:
+
+```sh
+WASI_SDK_PATH=/opt/wasi-sdk bash examples/shaders/wasm-swarm/build.sh \
+  [output-directory] [path/to/native-four-column-two-row-creature.png]
+```
+
+The default sprite is `src/window/swarm/sprites/spider.png`; pass an explicit sheet to substitute it. The command generates the premultiplied eight-frame atlas and measured frame table in a temporary build directory, compiles `Swarm.cpp` and `SwarmStep.cpp` to `simulation.wasm`, and stages only `effect.json`, shaders, `simulation.wasm`, and `atlas.png` in the output directory. The build defines libc++'s verbose-abort customization to trap instead of using diagnostics. Inspect the resulting module imports before loading; any WASI I/O import is unsupported and must be reported rather than accepted.
+
+## Qualification boundary
+
+The host exposes the authorized Open edge mask and lifecycle acquisition/event facts. Close, Move, Resize, and interruption handoffs are not declared or qualified here. Native Swarm continues an opening through an interrupt and then routes to its own close/movement path; this candidate does not implement those routes.
+
+A remaining source-interface boundary prevents claiming universal pixel parity. Native Swarm rounds the source layer outward and can sample guard texels, while the ordinary shader helper is constrained to the authorized `draw.source` lease and transparent black outside its normalized domain. Fractional outward edges therefore cannot be sampled as native does without an expanded, positively authorized source viewport contract; this package does not bypass `hypr_sample_source` or infer access to extra pixels. The native raster source also has workspace/floating placement offsets that are not present in the lifecycle observation. Accordingly this candidate is only a scoped witness for an independently authenticated integral-origin/integral-extent acquisition with those offsets absent. The guest's local arithmetic is not proof of that host condition; the parent must establish the attested route before loading it. No fractional-edge or general placement parity is claimed.
+
+Capture-affine layer storage uses scale `[2,1]` and padding `[2,1]`; its active dimensions remain exactly `2 * rounded_capture_width + 2` by `rounded_capture_height`. The one extra backing row is reserved capacity only: vertex and filter shaders map/read the native active height and explicitly clear the inactive row. The standing analytic field is `[1,1]` without padding. This mapping preserves the geometry's active pixel coordinates instead of stretching them to rounded backing dimensions.
+
+## Reproduce the nested open comparison
+
+From the repository root, with Hyprimate built with WASM and a private
+render node available:
+
+```sh
+python tests/nested/swarm_open_evidence.py /tmp/swarm-open-evidence \
+  --plugin build/hyprimate.so --render-node /dev/dri/renderD128 \
+  --package /tmp/wasm-swarm-package/effect.json
+```
+
+The harness captures a flat client, native Swarm and this package with
+the same image and integral 440×300 geometry at scale 1. It requires
+owning draws, off-source creature pixels during assembly, no fallback,
+and an exact flat endpoint. The opening seeds are intentionally not
+matched; intermediate frames and load times are qualification evidence,
+not timing or pixel-equivalence claims.
+
+On private RTX 5070 Ti GLES 3.2, the [paired frames and receipts](/var/tmp/hyprimate-swarm-integral.x6IF7A/positive-pose/)
+recorded 77 native and 85 package owning draws with zero denials. Both
+settled endpoints matched the flat client exactly. The [contact sheet](/var/tmp/hyprimate-swarm-integral.x6IF7A/positive-pose/comparison.png)
+shows visible assembly in both routes, but seed differences preclude a
+matched intermediate image comparison. Complete workload timing, actual
+GLES 3.0 presentation of Swarm, and fractional/workspace placement
+are not qualified.
