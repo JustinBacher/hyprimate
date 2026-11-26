@@ -323,7 +323,8 @@ namespace hyprimate::animation {
         release_drive(*window);
         window->handle.reset();
         m_port.forget_window_reference(window_id);
-        std::erase_if(m_tracked, [window_id](const auto &item) { return item.id == window_id; });
+        if (std::erase_if(m_tracked, [window_id](const auto &item) { return item.id == window_id; }))
+            ++m_tracked_revision;
         if (INITIALIZE_CLOSE) {
             if (!entry->current.running) {
                 // An intentionally empty close still owns this fadeout; native must not flash.

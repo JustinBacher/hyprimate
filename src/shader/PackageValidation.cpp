@@ -498,7 +498,7 @@ namespace hyprimate::shader::package_detail {
             require(profile.close_placement == WindowClosePlacement::Fixed ||
                         profile.close_placement == WindowClosePlacement::Recenter,
                 "invalid window close placement");
-            require((!profile.drive_body || events.contains(Event::Open)) &&
+            require((!(profile.drive_body || profile.settle_open_fade) || events.contains(Event::Open)) &&
                         (profile.close_placement == WindowClosePlacement::Fixed || events.contains(Event::Close)) &&
                         (!profile.open_edge || events.contains(Event::Open)) &&
                         (!profile.close_edge || events.contains(Event::Close)),

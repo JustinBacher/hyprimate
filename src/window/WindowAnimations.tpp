@@ -116,6 +116,7 @@ namespace hyprimate::animation {
             .previous = std::nullopt,
             .handle = std::nullopt,
             .opening_edge = std::nullopt});
+        ++m_tracked_revision;
     }
     template <class Port, class... Styles>
     std::optional<Handle> CWindowAnimations<Port, StyleList<Styles...>>::acquire(
@@ -371,11 +372,13 @@ namespace hyprimate::animation {
                 end(entry->handle, End::Interrupted);
             }
         }
-        if (window->handle) {
+        const auto *remaining = tracked(window_id);
+        if (remaining == nullptr || remaining->handle) {
             return;
         }
         m_port.forget_window_reference(window_id);
-        std::erase_if(m_tracked, [window_id](const auto &item) { return item.id == window_id; });
+        if (std::erase_if(m_tracked, [window_id](const auto &item) { return item.id == window_id; }))
+            ++m_tracked_revision;
     }
     template <class Port, class... Styles>
     void CWindowAnimations<Port, StyleList<Styles...>>::destroyed(WindowId window_id) {
@@ -539,21 +542,28 @@ namespace hyprimate::animation {
     template <class Port, class... Styles>
     void CWindowAnimations<Port, StyleList<Styles...>>::frame(const FrameStamp &stamp) {
         tick_screens(stamp);
-        for (auto &window : m_tracked) {
-            frame_mapped(window, stamp);
+        const auto TRACKED_REVISION = m_tracked_revision;
+        for (std::size_t i = 0; i < m_tracked.size(); ++i) {
+            frame_mapped(m_tracked[i], stamp);
+            // A compositor animation callback can map, close or replace a window.
+            // Resume on the next output frame; do not walk a changed window set.
+            if (m_tracked_revision != TRACKED_REVISION) {
+                if (m_port.monitor_facts(stamp.monitor)) m_port.schedule(stamp.monitor);
+                break;
+            }
         }
         // Releases erase records: retain the reverse traversal and never reuse a released
         // reference.
         for (std::size_t index = m_entries.size(); index > 0; --index) {
             frame_dying(m_entries[index - 1], stamp);
         }
-        std::erase_if(m_tracked, [&](const auto &window) {
+        if (std::erase_if(m_tracked, [&](const auto &window) {
             if (!window.expired || window.handle) {
                 return false;
             }
             m_port.forget_window_reference(window.id);
             return true;
-        });
+        })) ++m_tracked_revision;
     }
 
     template <class Port, class... Styles>

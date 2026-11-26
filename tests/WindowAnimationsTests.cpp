@@ -42,6 +42,7 @@ namespace {
         bool allow_source_bind = true;
         double pinned_speed = 1;
         bool blur_safe = false;
+        bool lifecycle_open_entry = false;
     };
     struct Log {
         int opens = 0, closes = 0, ends = 0, prepares = 0;
@@ -429,7 +430,8 @@ namespace {
         Box project_bounds{.x = 10, .y = 12, .w = 40, .h = 30};
         mutable std::size_t starts = 0;
         bool release_body = false;
-        bool fail_observe = false, fail_project = false;
+        bool fail_observe = false, fail_project = false, settle_alpha = false;
+        std::vector<int> *events = nullptr;
         bool require_translation = true, allow_handoff = true, running = true;
     };
     struct LifecycleStyle : TestStyle<config::Style::Shader> {
@@ -438,6 +440,13 @@ namespace {
             LifecycleProbe lifecycle;
         };
 
+        static bool open(State &state, const Place &place, Resources &resources, Effects &effects) {
+            state.lifecycle_open_entry = true;
+            return Base::open(state, place, resources, effects);
+        }
+        static bool settles_open_alpha(const State &state, const Resources &resources) noexcept {
+            return state.lifecycle_open_entry && resources.lifecycle.settle_alpha;
+        }
         static State start(const Resources &resources, std::uint64_t seed) {
             ++resources.lifecycle.starts;
             return Base::start(resources, seed);
@@ -471,17 +480,20 @@ namespace {
                 .real_pass = draw.real_pass});
             return Base::draw(state, draw, resources);
         }
-        static Frame advance(State &, const Step &step, Resources &resources, Effects &effects) {
+        static Frame advance(State &state, const Step &step, Resources &resources, Effects &effects) {
             auto &probe = resources.lifecycle;
+            if (probe.events) probe.events->push_back(1);
             probe.observed.push_back(step);
             effects.drive_body = probe.drive_body;
             effects.release_body = probe.release_body;
+            state.lifecycle_open_entry = false;
             return {.running = probe.running,
                 .bounds = probe.advance_bounds,
                 .interrupted = probe.fail_observe};
         }
         static Frame project_mapped(State &, const Step &step, Resources &resources) {
             auto &probe = resources.lifecycle;
+            if (probe.events) probe.events->push_back(3);
             probe.projected.push_back(step);
             return {.running = probe.running,
                 .bounds = probe.project_bounds,
@@ -490,12 +502,24 @@ namespace {
     };
     struct LifecyclePort : FakeWindowPort {
         std::vector<Box> warped_bodies;
+        std::vector<int> ordered_events;
         std::function<void(WindowRef)> after_warp;
 
         void warp_body(WindowRef window, const Box &box) {
+            ordered_events.push_back(2);
             warped_bodies.push_back(box);
             FakeWindowPort::warp_body(window, box);
             if (after_warp) after_warp(window);
+        }
+        void settle_open_alpha(WindowRef window) {
+            ordered_events.push_back(4);
+            FakeWindowPort::settle_open_alpha(window);
+            if (after_settle) after_settle(window);
+        }
+        std::function<void(WindowRef)> after_settle;
+        void ensure_transformer(WindowRef window, Handle handle) {
+            ordered_events.push_back(5);
+            FakeWindowPort::ensure_transformer(window, handle);
         }
     };
     using LifecycleModule = CWindowAnimations<LifecyclePort, StyleList<LifecycleStyle>>;
@@ -3619,6 +3643,94 @@ namespace {
             CHECK(detail::same_box(fixture.probe().projected.back().capture, actual.capture));
         }
     }
+    void mapped_lifecycle_settles_open_alpha_after_project_once() {
+        LifecycleFixture fixture;
+        fixture.window();
+        fixture.port.after_warp = [&fixture](WindowId window) {
+            fixture.port.windows.at(window).animating_in = false;
+        };
+        fixture.probe().settle_alpha = true;
+        fixture.probe().events = &fixture.port.ordered_events;
+        fixture.probe().drive_body = Box{.x = 120, .y = 110, .w = 120, .h = 90};
+        fixture.frame();
+        const auto handle = fixture.handle();
+        CHECK((fixture.port.ordered_events == std::vector<int>{1, 2, 3, 4, 5}));
+        CHECK(fixture.port.alpha_settled == std::vector<WindowId>{1});
+        CHECK(fixture.probe().projected.size() == 1);
+
+        fixture.frame();
+        FakeCanvas canvas;
+        FakeCanvas::Image image{.id = 75};
+        const auto source = detail::source_device(fixture.port.windows.at(1));
+        CHECK(fixture.module.draw(handle, {.canvas = &canvas,
+            .image = &image,
+            .source = source,
+            .real_pass = false,
+            .monitor = 1,
+            .window = 1}));
+        CHECK(fixture.port.alpha_settled == std::vector<WindowId>{1});
+    }
+
+    void mapped_lifecycle_alpha_rechecks_after_reentrant_settlement() {
+        LifecycleFixture fixture;
+        fixture.window();
+        fixture.probe().settle_alpha = true;
+        fixture.probe().events = &fixture.port.ordered_events;
+        fixture.port.after_settle = [&fixture](WindowId) {
+            for (WindowId window = 2; window <= 64; ++window) fixture.window(window);
+        };
+        fixture.frame();
+
+        CHECK(fixture.port.alpha_settled == std::vector<WindowId>{1});
+        CHECK(fixture.module.active(fixture.handle()));
+        CHECK((fixture.port.ordered_events == std::vector<int>{1, 3, 4, 5}));
+    }
+
+    void mapped_lifecycle_alpha_is_not_settled_on_denial_or_bypass() {
+        {
+            LifecycleFixture fixture;
+            fixture.window();
+            fixture.probe().settle_alpha = true;
+            fixture.probe().fail_project = true;
+            fixture.frame();
+            CHECK(fixture.port.alpha_settled.empty());
+        }
+        {
+            LifecycleFixture fixture;
+            fixture.window();
+            fixture.probe().settle_alpha = true;
+            fixture.port.workspace_switches.insert(1);
+            fixture.frame();
+            CHECK(fixture.port.alpha_settled.empty());
+            CHECK(fixture.probe().projected.empty());
+        }
+        {
+            LifecycleFixture fixture;
+            fixture.window();
+            fixture.port.windows.at(1).no_screen_share = true;
+            fixture.probe().settle_alpha = true;
+            fixture.frame();
+            CHECK(fixture.port.alpha_settled.empty());
+            CHECK(!fixture.port.transformers.contains(1));
+        }
+        {
+            LifecycleFixture fixture;
+            fixture.window();
+            fixture.probe().settle_alpha = true;
+            fixture.probe().fail_observe = true;
+            fixture.frame();
+            CHECK(fixture.port.alpha_settled.empty());
+        }
+        {
+            LifecycleFixture fixture;
+            fixture.window();
+            fixture.port.unlocked = false;
+            fixture.probe().settle_alpha = true;
+            fixture.frame();
+            CHECK(fixture.port.alpha_settled.empty());
+            CHECK(!fixture.port.transformers.contains(1));
+        }
+    }
 
     void mapped_lifecycle_bad_observe_restores_without_damaging_unapplied_warp() {
         LifecycleFixture fixture;
@@ -4021,6 +4133,9 @@ int main() try {
     mapped_lifecycle_motion_requires_raw_translation();
     mapped_lifecycle_open_handoff_waits_for_drive_release();
     mapped_lifecycle_projects_the_reread_decorated_capture();
+    mapped_lifecycle_settles_open_alpha_after_project_once();
+    mapped_lifecycle_alpha_rechecks_after_reentrant_settlement();
+    mapped_lifecycle_alpha_is_not_settled_on_denial_or_bypass();
     mapped_lifecycle_bad_observe_restores_without_damaging_unapplied_warp();
     mapped_lifecycle_bad_project_restores_and_damages_all_footprints();
     mapped_lifecycle_workspace_bypass_releases_without_projecting();

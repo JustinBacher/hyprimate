@@ -159,6 +159,11 @@ namespace hyprimate::shader {
         return m_impl->program->program.package().window_lifecycle.has_value();
     }
 
+    bool WindowRenderer::settles_open_alpha() const noexcept {
+        const auto &profile = m_impl->program->program.package().window_lifecycle;
+        return profile && profile->settle_open_fade;
+    }
+
     bool WindowRenderer::accepts_mapped_capture(const Box &capture, double scale) noexcept {
         return is_usable(capture) && std::isfinite(scale) && scale > 0 &&
             extent(std::ceil(capture.w * scale), std::ceil(capture.h * scale)).has_value();

@@ -23,6 +23,7 @@ namespace hyprimate::shader {
         Box bounds(const Box &capture) const noexcept;
         bool supports_blur() const noexcept;
         bool uses_window_lifecycle() const noexcept;
+        bool settles_open_alpha() const noexcept;
         static bool accepts_mapped_capture(const Box &capture, double scale) noexcept;
         bool validate_window_capture(const Box &capture, double scale, std::string &error) const;
         bool observe_window(const HyprimateWindowObservationV1 &observation, const Values &values,

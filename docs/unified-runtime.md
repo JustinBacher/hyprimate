@@ -592,3 +592,21 @@ package must leave those closes native rather than assume transparent
 pixels outside the authorized crop. Keep native Liquid until live
 behavior, visual comparison and matched end-to-end performance qualify
 the package. Offscreen draw counts and upload volume are not timings.
+
+## Host opening fade admission
+
+The window profile can request finishing the native opening fade
+channel, without supplying an alpha value. The model tests verify the
+ordering Observe → placement → Project → settle → attach, no action
+after denial or on replay, and tracked-window growth during the host
+callback.
+
+Two otherwise identical ordinary packages ran against a private
+two-second linear Hyprland fade. At 0.54 seconds, the distance from
+background in the sampled client patch was 22.5% of its settled value
+with the native fade preserved, and 100% with settlement requested.
+Both routes drew 33 package frames before sampling and reached the same
+endpoint image. These are opacity observations, not timing qualification.
+[Preserved fade](/tmp/hyprimate-unified-vimZxv/window-open-fade-verified/preserve-early.png),
+[settled fade](/tmp/hyprimate-unified-vimZxv/window-open-fade-verified/settle-early.png),
+and [measurements](/tmp/hyprimate-unified-vimZxv/window-open-fade-verified/observations.json).

@@ -129,6 +129,16 @@ or `recenter`. Optional `edge_frame.open` and `edge_frame.close` select
 (`auto`, `nearest`, `origin`, or one of the four edges). The host resolves
 these policies; the guest never receives a window inventory.
 
+An opening may opt into `"settle_open_fade": true` independently of
+body placement. On the first eligible mapped opening, after a valid
+Project and before attaching the transformer, Hyprimate finishes the
+host's opening fade channel to its own goal. The guest supplies neither
+an alpha value nor any control over other opacity channels. Denial,
+workspace bypass, failed projection, and replay do not apply this
+action. A compositor callback can invalidate that presentation after
+settling the host fade; the package still falls back safely, but the
+finished host fade cannot be undone.
+
 The [window ABI header](../examples/shaders/hyprimate_window_v1.h) specifies
 the little-endian wire layout, import names, offsets, and flag values.
 The same store and acquisition seed span compatible selected events; the

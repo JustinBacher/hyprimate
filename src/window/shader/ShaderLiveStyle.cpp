@@ -249,6 +249,11 @@ bool SShaderModule::uses_window_lifecycle(const State &state) noexcept {
     return state.renderer && state.renderer->uses_window_lifecycle();
 }
 
+bool SShaderModule::settles_open_alpha(const State &state, const Resources &) noexcept {
+    return state.renderer && state.event == shader::Event::Open && state.event_entry &&
+        !state.retained_entry && state.renderer->settles_open_alpha();
+}
+
 bool SShaderModule::accepts_mapped_capture(const Box &capture, double scale) noexcept {
     return shader::WindowRenderer::accepts_mapped_capture(capture, scale);
 }
