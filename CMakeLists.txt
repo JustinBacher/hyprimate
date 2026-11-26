@@ -318,5 +318,10 @@ if(BUILD_TESTING)
     set_target_properties(workspace-revocation-probe PROPERTIES PREFIX "")
     target_link_libraries(workspace-revocation-probe PRIVATE PkgConfig::HYPRLAND
         PkgConfig::PLANET_LUA PkgConfig::TEST_EGL)
+    add_library(post-windows-target-probe SHARED EXCLUDE_FROM_ALL tests/nested/PostWindowsTargetProbe.cpp)
+    set_target_properties(post-windows-target-probe PROPERTIES PREFIX "")
+    target_include_directories(post-windows-target-probe PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+    target_link_libraries(post-windows-target-probe PRIVATE PkgConfig::HYPRLAND
+        PkgConfig::PLANET_LUA PkgConfig::TEST_EGL)
 
 endif()

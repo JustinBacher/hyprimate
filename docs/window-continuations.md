@@ -22,10 +22,48 @@ Use separate screen revisions. An authoritative output tick consumes its bounded
 | Placement | Actual native need |
 | --- | --- |
 | After wallpaper, before Bottom shell | Burn ground and its ordered debris. The compositor stage is `RENDER_POST_WALLPAPER`, not the later `RENDER_PRE_WINDOWS`. |
-| Under a matching owner; otherwise after windows | Bubble wake. The pinned renderer routes owner-local `RENDER_PRE_WINDOW` under-content into the transformer's nested source. A global draw at that point has different overlap and deformation, and is not a substitute. Match the body composition group and the current output; ignore popup-only events. |
+| Under a matching owner; otherwise after windows | Bubble wake. Native queues into the outer pass at `RENDER_PRE_WINDOW`. The callback runs before body/pop-up selection and before transformer redirection on the pinned Hyprland; it is not a nested-source or body-only receipt. Any stronger owner-local placement needs an explicit body-group check on the actual output. Ignore popup-only events. |
 | After windows, before Top and Overlay | Bubble landed deposits precede the fallback wakes. Preserve the placement relative to retained tails and ordinary, special, and pinned window bodies. |
 
 Use the existing `PluginRuntime` and `WindowAnimations` stage hooks with a physical output/context/target identity, checked again at deferred display. Direct scanout can bypass pre-render hooks; when a screen revision or final erase is pending, the existing precheck route must inhibit scanout. A changed output size, scale, transform, context, or generation invalidates pending and committed references.
+
+An admission decision needs positive target identity, not just a logical
+`MonitorId`: confirm the backing output incarnation, physical extent and
+transform, current GLES context and pass target at deferred execution.
+The native `preWindowRender` transformer hook is a precedent for checking
+the nested body group, not for granting an effect desktop pixels or
+moving the existing outer wake into a package-readable window source.
+
+For the first normal post-windows route, the proof starts at the pinned
+Hyprland's `RENDER_BEGIN` for an acquired normal output buffer. Collect at
+`RENDER_POST_WINDOWS` into its primary pass and revalidate the same
+submission, monitor/output/workspace incarnations, GLES context, scene
+framebuffer and draw binding when the queued element executes. The
+intermediate scene framebuffer is `mainFB`, not the distinct swapchain
+`outFB`. A workspace `DestinationLive` capture is not a normal output
+even when it borrows those scene resources. A missing or culled element
+does not commit a revision. `RENDER_POST` precedes output commit and does
+not prove presentation. Keep the route disabled until the first export
+or mirror frame is known not to leak stale continuation pixels.
+
+The [private Hyprland 0.57.2 probe](/var/tmp/hyprimate-post-windows-target.0sTE4s/host-ordering-top-first/observations.json)
+verified the normal scene path on an RTX 5070 Ti at scale 1 with a normal
+output transform. Three same-submission pixels showed the synthetic
+rectangle above the ordinary client, below an overlapping Top-layer
+strip, and visible beyond the client. A deliberately wrong GL draw
+binding declined the rectangle and preserved all three scene pixels.
+The first requested export after the accepted one-shot draw contained
+zero marker pixels. That export may have used a new full-damage render;
+it does not qualify a retained continuation, a pending/same-submission
+export, mirror reuse, or display presentation. The broker stays disabled.
+The three-pixel synchronous check runs only in the test plugin.
+
+```sh
+cmake --build build --target post-windows-target-probe
+python tests/nested/post_windows_target_evidence.py /tmp/post-windows-proof \
+  --plugin build/hyprimate.so --probe build/post-windows-target-probe.so \
+  --render-node /dev/dri/renderD128
+```
 
 First qualify **source-free** material output. The GLES instance can render
 an eligible ordinary package to a private alpha-bearing texture without a

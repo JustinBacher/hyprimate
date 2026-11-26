@@ -1,0 +1,357 @@
+#!/usr/bin/env python3
+"""Prove the post-windows probe paints only its verified normal draw target."""
+import argparse
+import json
+from pathlib import Path
+import re
+import sys
+import time
+
+from PIL import ImageStat
+
+import compute_evidence as evidence
+import workspace_revocation_evidence as revocation
+
+TARGET_ID = 'post-windows-target-marker'
+TARGET_TITLE = 'PaperEvidence-' + TARGET_ID
+LAYER_NAMESPACE = 'post-windows-target-evidence-top'
+PROBE_BOX = (120, 80, 300, 170)
+BODY_BOX = (100, 60, 280, 310)
+TOP_BOX = (220, 115, 300, 165)
+BODY_SAMPLE = (160, 100)
+TOP_SAMPLE = (250, 140)
+RIGHT_SAMPLE = (290, 100)
+PROBE_RGB = (242, 31, 191)
+TOP_RGBA = (0.10, 0.90, 0.26, 1.0)
+TOP_RGB = tuple(round(channel * 255) for channel in TOP_RGBA[:3])
+RECEIPT_RE = re.compile(
+    r'post-windows-target-probe event=(\S+) serial=(\d+) reason=(\S+)')
+SAMPLES_RE = re.compile(
+    r'post-windows-target-probe samples serial=(\d+) pixels='
+    r'(\d+,\d+,\d+);(\d+,\d+,\d+);(\d+,\d+,\d+)')
+
+
+def require(condition, message):
+    if not condition:
+        raise RuntimeError(message)
+
+
+def paint_top_strip():
+    """A Top layer-surface using the established GtkLayerShell fixture pattern."""
+    import gi
+    gi.require_version('Gtk', '3.0')
+    gi.require_version('GtkLayerShell', '0.1')
+    from gi.repository import Gtk, GtkLayerShell as Layer
+
+    window = Gtk.Window()
+    window.set_decorated(False)
+    window.set_visual(window.get_screen().get_rgba_visual())
+    window.set_app_paintable(True)
+    Layer.init_for_window(window)
+    Layer.set_namespace(window, LAYER_NAMESPACE)
+    Layer.set_layer(window, Layer.Layer.TOP)
+    for edge in (Layer.Edge.TOP, Layer.Edge.LEFT):
+        Layer.set_anchor(window, edge, True)
+    Layer.set_margin(window, Layer.Edge.TOP, TOP_BOX[1])
+    Layer.set_margin(window, Layer.Edge.LEFT, TOP_BOX[0])
+    size = (TOP_BOX[2] - TOP_BOX[0], TOP_BOX[3] - TOP_BOX[1])
+    window.set_default_size(*size)
+    window.set_size_request(*size)
+
+    def draw(_widget, context):
+        context.set_source_rgba(*TOP_RGBA)
+        context.paint()
+        return True
+
+    window.connect('draw', draw)
+    window.show_all()
+    print(json.dumps({'ready': True, 'namespace': LAYER_NAMESPACE,
+                      'box': TOP_BOX}), flush=True)
+    Gtk.main()
+
+
+def read_layer_state(session):
+    return json.loads(session.hc('-j', 'layers'))
+
+
+def layer_entries(state):
+    for output, record in state.items():
+        for level, entries in record.get('levels', {}).items():
+            for entry in entries:
+                yield output, str(level), entry
+
+
+def wait_for_top_layout(session):
+    expected_box = (TOP_BOX[0], TOP_BOX[1], TOP_BOX[2] - TOP_BOX[0],
+                    TOP_BOX[3] - TOP_BOX[1])
+    deadline = time.monotonic() + 30
+    state = {}
+    matches = []
+    while time.monotonic() < deadline and session.hypr.poll() is None:
+        try:
+            state = read_layer_state(session)
+        except (json.JSONDecodeError, OSError):
+            state = {}
+        matches = [(output, level, entry) for output, level, entry in layer_entries(state)
+                   if entry.get('namespace') == LAYER_NAMESPACE]
+        if len(matches) == 1:
+            output, level, entry = matches[0]
+            try:
+                geometry = tuple(int(entry[key]) for key in ('x', 'y', 'w', 'h'))
+                top_level = int(level.split()[0]) == 2
+            except (KeyError, TypeError, ValueError):
+                geometry, top_level = (), False
+            if (output == session.output and top_level and
+                    geometry == expected_box):
+                return dict(output=output, level=level, namespace=LAYER_NAMESPACE,
+                            box=list(geometry))
+        time.sleep(.05)
+    raise RuntimeError(
+        'missing layer layout: expected exactly one Top layer surface '
+        f'{LAYER_NAMESPACE!r} on {session.output} at {TOP_BOX} '
+        f'(level 2, size {TOP_BOX[2] - TOP_BOX[0]}x{TOP_BOX[3] - TOP_BOX[1]}); '
+        f'actual matches={matches!r}, layer tree={state!r}; '
+        f'fixture log={session.out / "top-layer.log"}')
+
+
+def patch_mean(image, point, radius=5):
+    x, y = point
+    return tuple(round(value) for value in ImageStat.Stat(
+        image.crop((x - radius, y - radius, x + radius + 1, y + radius + 1))).mean[:3])
+
+
+def close_color(actual, expected, tolerance):
+    return max(abs(a - b) for a, b in zip(actual, expected)) <= tolerance
+
+
+def is_probe_color(rgb):
+    red, green, blue = rgb
+    return red >= 210 and green <= 75 and blue >= 150
+
+
+def color_count(image, box):
+    crop = image.crop(box).convert('RGB')
+    return sum(1 for rgb in crop.getdata() if is_probe_color(rgb))
+
+
+def receipt_events(session):
+    text = (session.out / 'hyprland.log').read_text(errors='replace')
+    events = []
+    for line in text.splitlines():
+        match = RECEIPT_RE.search(line)
+        if match:
+            events.append(dict(event=match[1], serial=int(match[2]), reason=match[3], line=line))
+    return events
+
+def sample_receipts(session):
+    text = (session.out / 'hyprland.log').read_text(errors='replace')
+    receipts = []
+    for line in text.splitlines():
+        match = SAMPLES_RE.search(line)
+        if match:
+            pixels = tuple(tuple(map(int, value.split(','))) for value in match.groups()[1:])
+            receipts.append(dict(serial=int(match[1]), pixels=pixels, line=line))
+    return receipts
+
+
+def wait_for_sample_receipt(session, serial):
+    def ready():
+        rows = [row for row in sample_receipts(session) if row['serial'] == serial]
+        return rows if rows else None
+    try:
+        rows = evidence.until(ready, session.hypr)
+    except RuntimeError as error:
+        raise RuntimeError(('missing same-frame probe sample receipt', serial,
+                            sample_receipts(session))) from error
+    require(len(rows) == 1, ('duplicate same-frame probe sample receipts', serial, rows))
+    return rows[0]
+
+
+def wait_for_terminal_receipt(session, expected_event):
+    def ready():
+        events = receipt_events(session)
+        if any(row['event'] in ('draw', 'physical-denied') for row in events):
+            return events
+        return None
+    try:
+        return evidence.until(ready, session.hypr)
+    except RuntimeError as error:
+        raise RuntimeError(('missing probe terminal receipt', expected_event, receipt_events(session))) from error
+
+
+def require_trace(events, expected_event, expected_reason):
+    event_names = [row['event'] for row in events]
+    terminal = [row for row in events if row['event'] in ('draw', 'physical-denied')]
+    require(len(terminal) == 1 and terminal[0]['event'] == expected_event and
+            terminal[0]['reason'] == expected_reason,
+            ('probe terminal receipt mismatch', expected_event, expected_reason, events))
+    terminal_serial = terminal[0]['serial']
+    require(terminal_serial > 0, ('probe did not report a physical serial', terminal[0]))
+    for name in ('anchor', 'collection', 'sealed'):
+        rows = [row for row in events if row['event'] == name]
+        require(len(rows) == 1 and rows[0]['serial'] == terminal_serial,
+                ('probe receipt chain did not identify one post-windows frame', name,
+                 terminal_serial, rows, events))
+    require('armed' in event_names, ('probe arm receipt missing', events))
+    forbidden = {'collection-denied', 'anchor-denied'}
+    if expected_event == 'draw':
+        forbidden.add('physical-denied')
+    else:
+        forbidden.add('draw')
+    require(not any(row['event'] in forbidden for row in events),
+            ('unexpected receipt in one-shot probe trace', forbidden, events))
+    return terminal_serial
+
+
+def prepare_scene(session):
+    monitor = session.monitor()
+    revocation.require((monitor['width'], monitor['height'], monitor['scale']) == (1280, 960, 1),
+                       ('post-windows target coordinates require 1280x960 scale 1', monitor))
+    session.hc('eval', 'hl.animation({leaf="windowsIn",enabled=false}); '
+               'hl.animation({leaf="windowsMove",enabled=false}); '
+               'hl.animation({leaf="workspacesIn",enabled=false}); '
+               'hl.animation({leaf="fade",enabled=false})')
+    layer_log = session.out / 'top-layer.log'
+    session.layers = session.start(layer_log,
+                                   [sys.executable, str(Path(__file__).resolve()), '--layers'])
+    evidence.until(lambda: layer_log.exists() and '"ready": true' in
+                   layer_log.read_text(errors='replace'), session.layers)
+    layer_layout = wait_for_top_layout(session)
+
+    session.send('open', TARGET_ID, width=BODY_BOX[2] - BODY_BOX[0],
+                 height=BODY_BOX[3] - BODY_BOX[1], construction='light')
+    marker = evidence.until(lambda: session.lookup(TARGET_ID), session.scene)
+    session.move(marker, BODY_BOX[0], BODY_BOX[1])
+    marker = evidence.until(
+        lambda: (item := session.lookup(TARGET_ID)) and
+        item['at'] == [BODY_BOX[0], BODY_BOX[1]] and
+        item['size'] == [BODY_BOX[2] - BODY_BOX[0], BODY_BOX[3] - BODY_BOX[1]] and item,
+        session.hypr)
+    require(marker['title'] == TARGET_TITLE, ('wrong probe marker title', marker))
+    protection = session.hc('getprop', 'address:' + marker['address'], 'no_screen_share')
+    require(protection == 'false', ('marker must be an ordinary unprotected body', protection))
+    return marker, layer_layout
+
+
+def verify(session, probe, wrong_binding):
+    probe_loaded = False
+    try:
+        session.hc('plugin', 'load', str(probe))
+        probe_loaded = True
+        marker, layer_layout = prepare_scene(session)
+        baseline = session.snap('baseline')
+        body_rgb = patch_mean(baseline, BODY_SAMPLE)
+        top_rgb = patch_mean(baseline, TOP_SAMPLE)
+        outside_rgb = patch_mean(baseline, (330, 100))
+        baseline_samples = dict(body=baseline.getpixel(BODY_SAMPLE),
+                                top=baseline.getpixel(TOP_SAMPLE),
+                                right=baseline.getpixel(RIGHT_SAMPLE))
+        require(not color_count(baseline, PROBE_BOX),
+                ('one-shot probe color existed before arming',
+                 color_count(baseline, PROBE_BOX)))
+        require(sum(abs(a - b) for a, b in zip(body_rgb, outside_rgb)) > 30,
+                ('ordinary marker body is not visible at the body-only witness',
+                 body_rgb, outside_rgb, marker))
+        require(close_color(top_rgb, TOP_RGB, 25),
+                ('Top layer strip is not visibly covering the body at its witness',
+                 top_rgb, TOP_RGB, layer_layout))
+
+        arm_call = ('assert(hl.plugin.post_windows_target_test.arm(' +
+                    ('true' if wrong_binding else 'false') + '))')
+        session.hc('eval', arm_call)
+        expected_event = 'physical-denied' if wrong_binding else 'draw'
+        initial_events = wait_for_terminal_receipt(session, expected_event)
+        serial = require_trace(initial_events, expected_event,
+                               'fixture-wrong-draw-binding' if wrong_binding else
+                               'native-rect-dispatched')
+        samples = wait_for_sample_receipt(session, serial)
+
+        # The same-normal-frame sentinel proves the one-shot pixels before
+        # requesting grim's exported framebuffer, which may be a later frame.
+        first_export = session.snap('first-export')
+        events = receipt_events(session)
+        sample_pixels = dict(zip(('body', 'top', 'right'), samples['pixels']))
+        export_probe_pixels = color_count(first_export, PROBE_BOX)
+        require(export_probe_pixels == 0,
+                ('first requested grim export unexpectedly contains probe color',
+                 export_probe_pixels, serial, samples, events))
+        receipt_path = session.out / 'probe-receipt.json'
+        evidence.save(receipt_path, dict(serial=serial, expected=expected_event,
+                                         events=events, initial_events=initial_events,
+                                         same_frame_samples=samples,
+                                         export_probe_color_pixels=export_probe_pixels))
+        if wrong_binding:
+            positive_probe = {name: rgb for name, rgb in sample_pixels.items()
+                              if is_probe_color(rgb)}
+            require(not positive_probe,
+                    ('wrong draw binding produced a positive probe-color sample',
+                     positive_probe, samples, events))
+            require(close_color(sample_pixels['body'], baseline_samples['body'], 12) and
+                    close_color(sample_pixels['top'], baseline_samples['top'], 12) and
+                    close_color(sample_pixels['right'], baseline_samples['right'], 12),
+                    ('wrong draw binding failed to preserve the ordinary body, Top strip, '
+                     'or exposed scene sample', baseline_samples, sample_pixels, events))
+            visual = dict(same_frame_samples=sample_pixels,
+                          baseline_samples=baseline_samples,
+                          export_probe_color_pixels=export_probe_pixels)
+        else:
+            require(close_color(sample_pixels['body'], PROBE_RGB, 24),
+                    ('accepted same-frame probe did not paint above the ordinary body',
+                     sample_pixels, PROBE_RGB, BODY_SAMPLE, events))
+            require(close_color(sample_pixels['right'], PROBE_RGB, 24),
+                    ('accepted same-frame probe did not paint the exposed right witness',
+                     sample_pixels, PROBE_RGB, RIGHT_SAMPLE, events))
+            require(close_color(sample_pixels['top'], baseline_samples['top'], 12) and
+                    close_color(sample_pixels['top'], TOP_RGB, 25) and
+                    not is_probe_color(sample_pixels['top']),
+                    ('accepted same-frame probe violated the Top-layer overlap invariant',
+                     sample_pixels, baseline_samples, TOP_RGB, layer_layout, events))
+            visual = dict(same_frame_samples=sample_pixels,
+                          baseline_samples=baseline_samples,
+                          export_probe_color_pixels=export_probe_pixels)
+        return dict(marker=marker, monitor=(1280, 960, 1), layer_layout=layer_layout,
+                    wrong_binding=wrong_binding, receipt=receipt_path.name,
+                    expected_serial=serial, visual=visual,
+                    screenshots=['baseline.png', 'first-export.png'])
+    finally:
+        if probe_loaded and session.hypr.poll() is None:
+            session.hc('plugin', 'unload', str(probe))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('output', nargs='?', type=Path)
+    parser.add_argument('--plugin', type=lambda path: Path(path).resolve(strict=True))
+    parser.add_argument('--probe', type=lambda path: Path(path).resolve(strict=True))
+    parser.add_argument('--render-node', type=lambda path: Path(path).resolve(strict=True))
+    parser.add_argument('--layers', action='store_true')
+    args = parser.parse_args()
+    if args.layers:
+        paint_top_strip()
+        return
+    if not all((args.output, args.plugin, args.probe, args.render_node)):
+        parser.error('output, --plugin, --probe and --render-node are required')
+    output = args.output.resolve()
+    if not args.render_node.is_char_device():
+        parser.error('render-node must be a DRM character device')
+    if output.exists():
+        parser.error(f'evidence directory already exists: {output}')
+    output.parent.mkdir(parents=True, exist_ok=True)
+
+    accepted = evidence.session_run(
+        output / 'accepted', args.plugin, args.render_node, 'native',
+        lambda session: verify(session, args.probe, False), compute=False)
+    wrong_binding = evidence.session_run(
+        output / 'wrong-binding', args.plugin, args.render_node, 'native',
+        lambda session: verify(session, args.probe, True), compute=False)
+    result = dict(accepted=accepted, wrong_binding=wrong_binding,
+                  plugin_sha256=evidence.construction.digest(args.plugin),
+                  probe_sha256=evidence.construction.digest(args.probe),
+                  expected_probe_box=PROBE_BOX, ordinary_body_box=BODY_BOX,
+                  top_layer_box=TOP_BOX)
+    evidence.save(output / 'observations.json', result)
+    print(f'Post-windows target evidence written to {output}', flush=True)
+
+
+if __name__ == '__main__':
+    main()
