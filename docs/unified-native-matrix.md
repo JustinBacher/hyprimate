@@ -36,9 +36,27 @@ Each row describes the normal built-in path, not a universal guarantee for every
 The [ordinary Liquid candidate](unified-runtime.md#pre-paint-window-lifecycle-and-liquid)
 now uses the shared CPU solver through WASM and passed numeric placement
 and geometry comparisons plus private compositor open and movement draws.
-Recentered close cannot yet be authorized on the pinned compositor, the
-native blur path has not been ported, and complete matched workloads have
-not been timed. The native implementation remains selected by name.
+An offscreen asymmetric-source raster comparison covered 80 opening and
+49 translated-movement frames on NVIDIA GLES and Mesa GLES 3.0. On common
+covered pixels the maximum RGB difference was 1/255 and alpha matched;
+Mesa had one coverage-edge difference in each sequence. This comparison
+does not cover native blur or compositor capture. Recentered close cannot
+yet be authorized on the pinned compositor, and the native implementation
+remains selected by name.
+
+The [Cloth worker candidate](../examples/shaders/wasm-cloth/) covers
+integral, scale-1 translated Move with fixed capture dimensions. Its
+seeded replay compared 63 published poses against the native stepper on
+NVIDIA GLES and Mesa GLES 3.0, with exact position, quantized shade,
+bounds and alpha values. An asymmetric-source raster comparison at the
+same poses, with shading enabled and disabled, differed by at most 2/255
+per common-pixel channel and at most two coverage-edge pixels per frame.
+Completion reached the package one worker publication after the native
+reference. A private NVIDIA compositor run
+exercised held translation, reversal, release and flat handoff; those
+live screenshots are not phase-matched pixel parity. Canvas clipping,
+Open, Close, fractional/scaled placement, interruption and cadence remain
+unqualified. Native Cloth remains available and selected by name.
 
 The [Paper worker candidate](../examples/shaders/wasm-paper-worker/)
 verified fixed-size Flutter movement, exact native positions and

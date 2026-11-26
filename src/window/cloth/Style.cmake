@@ -50,5 +50,14 @@ if(BUILD_TESTING)
     add_test(NAME cloth-solver-tests COMMAND cloth-solver-tests)
 
     add_executable(cloth-replay EXCLUDE_FROM_ALL src/window/cloth/tests/ClothReplay.cpp)
+    if(HYPRIMATE_ENABLE_WASM)
+        add_executable(shader-cloth-package-replay EXCLUDE_FROM_ALL
+            src/window/cloth/tests/ClothPackageReplay.cpp)
+        cmake_language(DEFER CALL target_link_libraries shader-cloth-package-replay PRIVATE
+            shader-gles hyprimate-core PkgConfig::TEST_EGL nlohmann_json::nlohmann_json)
+        target_link_options(shader-cloth-package-replay PRIVATE "LINKER:--wrap=glBufferSubData")
+        target_include_directories(shader-cloth-package-replay PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+    endif()
     target_link_libraries(cloth-replay PRIVATE hyprimate-core)
 endif()

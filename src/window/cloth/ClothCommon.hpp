@@ -39,7 +39,7 @@ namespace hyprimate::cloth_detail {
     }
     inline SheetGrid rest_grid() noexcept {
         SheetGrid out{};
-        auto *vertex = out.begin();
+        auto *vertex = out.data();
         for (int j = 0; j < GRID; ++j) {
             for (int i = 0; i < GRID; ++i) {
                 *vertex = {
