@@ -707,7 +707,7 @@ namespace hyprimate::shader {
                 const auto &desc = m_impl->owner->package.fields[i];
                 auto domain = desc.domain.value_or(compute::Domain{});
                 if (desc.scale) {
-                    const auto resolved = texture_extent(Size{.scale = *desc.scale}, capture);
+                    const auto resolved = texture_extent(Size{.scale = {*desc.scale, *desc.scale}}, capture);
                     domain = {resolved.width, resolved.height, 1};
                 }
                 same_storage &= m_impl->fields[i].descriptor == compute::FieldDesc{desc.type, domain};

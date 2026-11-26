@@ -871,7 +871,7 @@ void main() { color = vec4(0.25, 0.25, 0.25, 1.0); }
     Package diffusion() {
         Package package;
         package.textures = {
-            {.name = "state", .size = {.scale = 0.5F}, .ping_pong = true},
+            {.name = "state", .size = {.scale = {0.5F, 0.5F}}, .ping_pong = true},
             {.name = "scratchA", .lifetime = Lifetime::Transient},
             {.name = "scratchB", .lifetime = Lifetime::Transient},
             {.name = "art", .image_width = 1, .image_height = 1, .image = {76, 0, 0, 255}},
@@ -974,6 +974,41 @@ void main() {
         CHECK(glGetError() == GL_NO_ERROR);
     }
 
+    void mutable_texture_capacity_reads_last_texel() {
+        Layers layers(4, 2);
+        Package package;
+        package.version = 2;
+        package.textures = {
+            {.name = "capacity", .size = {.scale = {2, 1}, .padding = {2, 0}}}};
+        constexpr Ref CAPACITY{ResourceKind::Texture, 0};
+        auto initialize = raster("initialize", R"(
+layout(location=0) out vec4 color;
+void main() { color = vec4(gl_FragCoord.x / 10.0, gl_FragCoord.y / 2.0, 0.0, 1.0); }
+)", {CAPACITY});
+        initialize.phase = Phase::Initialize;
+        auto draw = raster("read_last", R"(
+uniform highp sampler2D capacity;
+layout(location=0) out vec4 color;
+void main() { color = texelFetch(capacity, textureSize(capacity, 0) - ivec2(1), 0); }
+)");
+        draw.inputs.push_back({"capacity", CAPACITY});
+        package.passes = {std::move(initialize), std::move(draw)};
+        Program program;
+        Instance instance;
+        std::string error;
+        if (!checked(program.initialize(std::move(package), {}, error, eglGetProcAddress), error))
+            return;
+        const auto prior_textures = driver_probe::texture_calls;
+        CHECK(!instance.initialize(program, 4096, 4, error));
+        CHECK(driver_probe::texture_calls == prior_textures);
+        CHECK(error.find("texture dimensions exceed") != std::string::npos);
+        if (!checked(instance.initialize(program, 4, 2, error), error) ||
+            !checked(instance.render(layers.source, layers.target, true, error), error)) {
+            return;
+        }
+        CHECK(near(pixel(layers.target, 0, 0), {242, 191, 0, 255}));
+        CHECK(glGetError() == GL_NO_ERROR);
+    }
     void fixed_simulation_storage_survives_source_resize() {
         Layers layers(4, 4);
         auto package = diffusion();
@@ -1959,7 +1994,7 @@ void main() { color = vec4(0.25, 0.0, 0.0, 1.0); }
         auto mismatched = *loaded;
         Texture small;
         small.name = "small_scene";
-        small.size = {16, 16, 1};
+        small.size = {16, 16};
         small.lifetime = Lifetime::Transient;
         mismatched.textures.push_back(std::move(small));
         auto mismatched_pass = mismatched.passes.front();
@@ -2098,6 +2133,7 @@ int main(int argc, char **argv) {
     in_place_presentation_blends_only_damaged_pixels();
     owned_texture_custom_blends_and_restore_state();
     multipass_ticks_resize_and_independent_instances();
+    mutable_texture_capacity_reads_last_texel();
     fixed_simulation_storage_survives_source_resize();
     mrt_dimensions_are_checked_after_capture_size_resolution();
     render_only_failure_preserves_committed_and_pending_simulation();

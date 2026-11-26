@@ -208,6 +208,46 @@ void dependencies() {
     bad=j;bad["textures"]["small"]={{"scale",0.5}};bad["passes"][0]["outputs"]={"state.write","small"};check(bool(f.load(bad)),"MRT dimensions are resolved against the actual capture");
     bad=j;bad["buffers"]={{"state",{{"bytes",16}}}};check(!f.load(bad),"resource namespace shared");
 }
+void mutable_texture_extents() {
+    Fixture f;
+    auto package = minimal();
+    package["version"] = 2;
+    package["textures"] = {{"large", {{"scale", {2.0, 1.0}}, {"padding", {2, 0}}}}};
+    auto parsed = f.load(package);
+    check(bool(parsed), "v2 accepts per-axis texture scale and padding");
+    check(parsed->textures[0].size.scale == std::array<float, 2>{2, 1} &&
+              parsed->textures[0].size.padding == std::array<unsigned, 2>{2, 0},
+        "v2 mutable texture sizing is stored per axis");
+    auto padded = package;
+    padded["textures"]["large"] = {{"padding", {64, 0}}};
+    auto padded_parsed = f.load(padded);
+    check(padded_parsed && padded_parsed->textures[0].size.scale ==
+                                std::array<float, 2>{1, 1} &&
+              padded_parsed->textures[0].size.padding == std::array<unsigned, 2>{64, 0},
+        "padding permits implicit unit scale and the inclusive maximum");
+    for (const auto &invalid : {
+             Json{{"scale", {2.01, 1.0}}},
+             Json{{"scale", {0.0, 1.0}}},
+             Json{{"scale", {1.0}}},
+             Json{{"padding", {65, 0}}},
+             Json{{"padding", {1.5, 0}}},
+             Json{{"padding", {-1, 0}}},
+             Json{{"width", 4}, {"height", 2}, {"padding", {1, 0}}}}) {
+        auto bad = package;
+        bad["textures"]["large"] = invalid;
+        check(!f.load(bad), "reject invalid v2 mutable texture sizing");
+    }
+    auto bad = package;
+    bad["version"] = 1;
+    check(!f.load(bad), "v1 rejects two-axis texture sizing");
+    bad["textures"]["large"] = {{"scale", 1.1}};
+    check(!f.load(bad), "scalar texture scale remains at most one");
+    bad["textures"]["large"] = {{"padding", {1, 0}}};
+    check(!f.load(bad), "v1 rejects texture padding");
+    bad = package;
+    bad["textures"]["large"] = {{"scale", 1.5}};
+    check(!f.load(bad), "scalar scale above one remains invalid in v2");
+}
 void blend_modes() {
     Fixture f;
     constexpr std::array custom{"additive", "destination_in", "source_in", "destination_over"};
@@ -1239,7 +1279,7 @@ void workspace_capture_contract() {
 } // namespace
 int main() {
     try {
-        shorthand_and_abi();strict_schema();depth_attachment_contract();parameters();dependencies();blend_modes();assets_and_buffers();volume_assets();raw_half_texture_assets();meshes_and_feedback();
+        shorthand_and_abi();strict_schema();depth_attachment_contract();parameters();dependencies();mutable_texture_extents();blend_modes();assets_and_buffers();volume_assets();raw_half_texture_assets();meshes_and_feedback();
         mesh_index_assets();
         precision_and_transient_initialization();
         environment_contracts();

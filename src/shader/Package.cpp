@@ -286,13 +286,13 @@ void resources(Package &package, const Json &root, const std::filesystem::path &
         const auto &textures = root.at("textures"); require(textures.is_object() && textures.size() <= MAX_TEXTURES, "invalid textures");
         std::size_t decoded = 0;
         for (const auto &[name, json] : textures.items()) {
-            fields(json, {"path","volume","raw","format","scale","width","height","ping_pong","lifetime","filter","wrap","extent"});
+            fields(json, {"path","volume","raw","format","scale","padding","width","height","ping_pong","lifetime","filter","wrap","extent"});
             Texture t; t.name = name;
             const bool has_raw = json.contains("raw");
             if (json.contains("extent")) {
                 require(text(json.at("extent")) == "first_owner", "unsupported texture extent");
                 require(!json.contains("path") && !json.contains("volume") && !has_raw &&
-                            !json.contains("scale") && !json.contains("width") && !json.contains("height"),
+                            !json.contains("scale") && !json.contains("padding") && !json.contains("width") && !json.contains("height"),
                     "first_owner extent is exclusive with assets and other dimensions");
                 t.first_owner_extent = true;
             }
@@ -301,7 +301,7 @@ void resources(Package &package, const Json &root, const std::filesystem::path &
             if (has_raw) {
                 fields(json.at("raw"), {"width","height","format"});
                 require(json.contains("path"), "raw texture asset requires a path");
-                require(!has_volume && !json.contains("format") && !json.contains("scale") &&
+                require(!has_volume && !json.contains("format") && !json.contains("scale") && !json.contains("padding") &&
                             !json.contains("width") && !json.contains("height") &&
                             !json.contains("ping_pong") && !json.contains("lifetime") &&
                             !json.contains("extent"),
@@ -314,7 +314,7 @@ void resources(Package &package, const Json &root, const std::filesystem::path &
                 require(package.version == 2, "volume assets require manifest version 2");
                 fields(json.at("volume"), {"width","height","depth"});
                 require(json.contains("path"), "volume asset requires a path");
-                require(!json.contains("format") && !json.contains("scale") &&
+                require(!json.contains("format") && !json.contains("scale") && !json.contains("padding") &&
                             !json.contains("width") && !json.contains("height") &&
                             !json.contains("ping_pong") && !json.contains("lifetime"),
                     "volume asset cannot declare mutable storage properties");
@@ -324,8 +324,27 @@ void resources(Package &package, const Json &root, const std::filesystem::path &
                 t.format = Format::R8;
             } else if (json.contains("format"))
                 t.format = choice<Format>(json.at("format"), {{"r8",Format::R8},{"rg8",Format::RG8},{"rgba8",Format::RGBA8},{"r16f",Format::R16F},{"rg16f",Format::RG16F},{"rgba16f",Format::RGBA16F},{"r32f",Format::R32F},{"rg32f",Format::RG32F},{"rgba32f",Format::RGBA32F}});
-            if (json.contains("scale")) t.size.scale = number(json.at("scale"));
-            require(!json.contains("scale") || (!json.contains("width") && !json.contains("height")), "scale and explicit dimensions are exclusive");
+            if (json.contains("scale")) {
+                const auto &scale = json.at("scale");
+                if (scale.is_array()) {
+                    require(package.version == 2 && scale.size() == 2, "two-axis texture scale requires version 2 and two values");
+                    t.size.scale = {number(scale.at(0)), number(scale.at(1))};
+                } else {
+                    const auto value = number(scale);
+                    require(value > 0 && value <= 1, "invalid scalar texture scale");
+                    t.size.scale = {value, value};
+                }
+            }
+            if (json.contains("padding")) {
+                const auto &padding = json.at("padding");
+                require(package.version == 2 && padding.is_array() && padding.size() == 2,
+                    "texture padding requires version 2 and two values");
+                t.size.padding = {static_cast<unsigned>(natural(padding.at(0), 0, 64)),
+                    static_cast<unsigned>(natural(padding.at(1), 0, 64))};
+            }
+            require((!json.contains("scale") && !json.contains("padding")) ||
+                        (!json.contains("width") && !json.contains("height")),
+                "scale and padding are exclusive with explicit dimensions");
             require(json.contains("width") == json.contains("height"), "width and height required together");
             if (json.contains("width")) { t.size.width = natural(json.at("width"),1,4096); t.size.height = natural(json.at("height"),1,4096); }
             if (json.contains("ping_pong")) t.ping_pong = boolean(json.at("ping_pong"));
@@ -347,7 +366,7 @@ void resources(Package &package, const Json &root, const std::filesystem::path &
                     t.image = read_raw_texture_asset(base, text(json.at("path")), expected,
                         "R8 volume asset has incorrect byte length");
                 } else {
-                    require(!json.contains("scale") && !json.contains("width") && !json.contains("height") && !json.contains("ping_pong") && !json.contains("lifetime") && !json.contains("format"), "PNG asset cannot declare mutable storage properties");
+                    require(!json.contains("scale") && !json.contains("padding") && !json.contains("width") && !json.contains("height") && !json.contains("ping_pong") && !json.contains("lifetime") && !json.contains("format"), "PNG asset cannot declare mutable storage properties");
                     image(t, read_file(base / expand(text(json.at("path"))), 16 * MiB), 64 * MiB - decoded);
                 }
                 decoded += t.image.size();

@@ -105,7 +105,8 @@ namespace hyprimate::shader {
     };
     struct Size {
         unsigned width = 0, height = 0;
-        float scale = 1;
+        std::array<float, 2> scale{1, 1};
+        std::array<unsigned, 2> padding{};
         bool operator==(const Size &) const = default;
     };
     struct Texture {
