@@ -6,6 +6,8 @@
 
 namespace hyprimate::shader {
     using namespace gles_detail;
+    static_assert(MAX_WORKER_FUEL_PER_QUANTUM == wasm::MaxWorkerFuelPerQuantum,
+        "package and runtime must agree on the worker fuel cap");
     namespace {
         bool box(const double (&v)[4], bool positive = false) {
             return std::ranges::all_of(v, [](double x) { return std::isfinite(x); }) &&
@@ -424,7 +426,8 @@ namespace hyprimate::shader {
                 }
             }
             auto lease = pool.admit(self.owner->cpu_module, {parameters.data(), w.bank.size()},
-                {specs.data(), outputs.size()});
+                {specs.data(), outputs.size()},
+                profile.worker_fuel_per_quantum.value_or(wasm::FuelPerTick));
             if (!lease) {
                 self.faulted = true; return fail(error, "worker admission: " + std::string(lease.error()));
             }

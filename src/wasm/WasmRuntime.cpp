@@ -923,7 +923,7 @@ namespace hyprimate::wasm {
     std::expected<WorkerStatus, std::string> Instance::run_worker(
         const HyprimateWindowWorkerJobV1& job, std::span<const HyprimateParameterV1> parameters,
         std::span<const WorkerOutputSpec> output_specs, WorkerPacket& packet,
-        std::span<std::byte> storage, ExecutionStatistics* profile) {
+        std::span<std::byte> storage, ExecutionStatistics* profile, std::uint64_t fuel_per_quantum) {
         packet = {};
         if (!impl_ || !impl_->initialized || impl_->state.import_profile != ImportProfile::WindowWorkerV1)
             return std::unexpected("Worker instance is not initialized");
@@ -936,6 +936,8 @@ namespace hyprimate::wasm {
             state.readable = false;
             return std::unexpected(std::move(message));
         };
+        if (fuel_per_quantum == 0 || fuel_per_quantum > MaxWorkerFuelPerQuantum)
+            return fault("Invalid worker fuel quantum");
         if (job.reserved || !job.serial || job.serial <= state.worker_serial || !std::isfinite(job.advance_s) ||
             job.advance_s < 0 || job.advance_s > 0.05 || !worker_observation_ok(job.observation) ||
             (!state.worker_started ? (job.op != HYPRIMATE_WINDOW_WORKER_BEGIN || job.advance_s != 0) :
@@ -956,7 +958,7 @@ namespace hyprimate::wasm {
             for (unsigned i = lanes; i < 4; ++i)
                 if (parameter.words[i]) return fault("Invalid worker parameter padding");
         }
-        if (auto* error = wasmtime_context_set_fuel(state.context, FuelPerTick))
+        if (auto* error = wasmtime_context_set_fuel(state.context, fuel_per_quantum))
             return fault(error_message(error));
         state.calls = 0;
         state.transferred = 0;

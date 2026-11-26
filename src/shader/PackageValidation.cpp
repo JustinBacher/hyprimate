@@ -549,6 +549,13 @@ namespace hyprimate::shader::package_detail {
                             !profile.open_edge && !profile.close_edge && !profile.edge_sides &&
                             !profile.gpu_update && p.fields.empty(),
                     "worker lifecycle supports only move without fields or legacy features");
+                require(!profile.worker_fuel_per_quantum ||
+                            (*profile.worker_fuel_per_quantum >= 1 &&
+                             *profile.worker_fuel_per_quantum <= MAX_WORKER_FUEL_PER_QUANTUM),
+                    "worker fuel_per_quantum must be between 1 and 128000000");
+            } else {
+                require(!profile.worker_fuel_per_quantum,
+                    "worker fuel_per_quantum requires a worker lifecycle");
             }
             require(p.passes.size() >= (profile.worker_version ? 2U : 4U),
                 "window_lifecycle requires project and render passes");

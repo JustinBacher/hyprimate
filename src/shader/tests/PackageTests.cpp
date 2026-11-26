@@ -979,9 +979,20 @@ void window_worker_contract() {
     };
     auto loaded = f.load(worker);
     check(bool(loaded) && loaded->window_lifecycle->worker_version == 1 &&
+              !loaded->window_lifecycle->worker_fuel_per_quantum &&
               loaded->window_lifecycle->project_pass() == 0 &&
               loaded->window_lifecycle->raster_begin() == 1,
-        "Paper-shaped worker package and pass helpers accepted");
+        "Paper-shaped worker package and pass helpers accepted with default fuel");
+    auto declared = worker;
+    declared["window_lifecycle"]["worker"]["fuel_per_quantum"] = 64'000'000;
+    loaded = f.load(declared);
+    check(bool(loaded) && loaded->window_lifecycle->worker_fuel_per_quantum == 64'000'000,
+        "worker fuel quantum parses");
+    for (const Json value : {Json(0), Json(128'000'001), Json("64000000"), Json(1.5)}) {
+        auto invalid_fuel = worker;
+        invalid_fuel["window_lifecycle"]["worker"]["fuel_per_quantum"] = value;
+        check(!f.load(invalid_fuel), "invalid worker fuel quantum rejected");
+    }
     auto invalid = worker;
     invalid["window_lifecycle"]["worker"] = {{"version", 2}};
     check(!f.load(invalid), "unsupported worker version rejected");
