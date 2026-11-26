@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Capture native Smoke's open, travel, resize and interrupted close privately.
+"""Capture native window open, travel, resize and interrupted close privately.
 
 This records motion and profiles for one 1280x960 scene; it does not measure
-package parity or hardware presentation latency.
+package parity or hardware presentation latency. Smoke remains the default.
 """
 import argparse
 import json
@@ -13,11 +13,23 @@ import compute_evidence as evidence
 from cube_package_evidence import configure, difference
 
 
-def verify(session):
-    configure(session, 'workspace={enabled=false},window={enabled=true,style="smoke",'
-              'options={smoke={variation=0}},movement={enabled=true},'
-              'open={enabled=true,options={smoke={duration=1400,direction="inside"}}},'
-              'close={enabled=true,options={smoke={duration=1600,direction="bottom"}}}}')
+def verify(session, style='smoke'):
+    settings = {
+        'smoke': 'options={smoke={variation=0}},movement={enabled=true},'
+                 'open={enabled=true,options={smoke={duration=1400,direction="inside"}}},'
+                 'close={enabled=true,options={smoke={duration=1600,direction="bottom"}}}',
+        'bubble': 'movement={enabled=true,options={bubble={strength=0.65}}},'
+                  'open={enabled=true,options={bubble={duration=1400}}},'
+                  'close={enabled=true,options={bubble={duration=1600}}}',
+        'swarm': 'options={swarm={count=250,speed=1400,stagger=0.6}},movement={enabled=true},'
+                 'open={enabled=true,options={swarm={duration=1400}}},'
+                 'close={enabled=true,options={swarm={duration=1600}}}',
+        'cloth': 'movement={enabled=true,options={cloth={strength=0.65,variation=0}}},'
+                 'open={enabled=true,options={cloth={duration=1400,variation=0}}},'
+                 'close={enabled=true,options={cloth={duration=1600,variation=0}}}',
+    }
+    configure(session, 'workspace={enabled=false},window={enabled=true,style="' + style + '",'
+              + settings[style] + '}')
     session.hc('eval', 'hl.animation({leaf="windowsMove",enabled=false})')
     # Output metadata can converge before the fixture's wallpaper has resized.
     # The settled fixture is non-gray at all four corners; the startup matte
@@ -38,7 +50,7 @@ def verify(session):
     background = evidence.until(settled_background, session.hypr)
     stages = {}
 
-    def profile(name, action, offsets, settle, operation='shared'):
+    def profile(name, action, offsets, settle, operation='shared', require_animation=True):
         session.hc('hyprimate:profile', 'start')
         started = time.monotonic()
         action()
@@ -52,22 +64,29 @@ def verify(session):
         report = json.loads(session.hc('hyprimate:profile', 'stop'))
         evidence.save(session.out / f'{name}-profile.json', report)
         draws = sum(row['drawn_frames'] for row in report['styles']
-                    if row['domain'] == 'window' and row['style'] == 'smoke'
+                    if row['domain'] == 'window' and row['style'] == style
                     and row['operation'] == operation)
         distance = [difference(frame, terminal) for frame in frames]
-        if draws < 4 or max(distance) < .5:
-            raise RuntimeError(('native Smoke did not visibly animate', name, draws, distance))
+        if require_animation and (draws < 4 or max(distance) < .5):
+            raise RuntimeError((f'native {style} did not visibly animate', name, draws, distance))
         stages[name] = {'draws': draws, 'request_at_s': times, 'difference_from_last': distance}
         return terminal
 
-    ident = 'smoke-native-reference'
+    ident = f'{style}-native-reference'
     window = None
 
     def open_window():
         nonlocal window
         window = session.open(ident)
 
-    opened = profile('open', open_window, (.28, .57, .89, 1.18), 1.9)
+    opening_offsets = (.28, .57, .89, 1.18)
+    opening_settle = 1.9
+    if style == 'cloth':
+        # Transition playback waits for its asynchronous recording; retain later
+        # samples as well as the early ones without assuming worker startup time.
+        opening_offsets = (.28, .57, .89, 1.18, 1.7, 2.4, 3.4, 4.6)
+        opening_settle = 6.0
+    opened = profile('open', open_window, opening_offsets, opening_settle)
     if difference(opened, background) < 4:
         raise RuntimeError('settled window not visible')
     base = tuple(window['at']) + tuple(window['size'])
@@ -85,15 +104,54 @@ def verify(session):
     moved = (135, 305, *base[2:])
     resized = (135, 305, 690, 385)
     profile('move', lambda: sweep(base, moved), (.36, .65, 1.02), 2.8)
-    profile('resize', lambda: sweep(moved, resized), (.37, .68, 1.03), 2.8)
-    if tuple(session.lookup(ident)['size']) != resized[2:]:
-        raise RuntimeError('reference client did not resize to the requested extent')
+    if style == 'smoke':
+        profile('resize', lambda: sweep(moved, resized), (.37, .68, 1.03), 2.8)
+        if tuple(session.lookup(ident)['size']) != resized[2:]:
+            raise RuntimeError('reference client did not resize to the requested extent')
+    else:
+        # A size change is not a documented movement trigger for these styles.
+        # Compare two pre-resize frames after the movement's settling interval.
+        before_resize = session.snap('resize-before')
+        time.sleep(.5)
+        stable_resize = session.snap('resize-before-stable')
+        if difference(before_resize, stable_resize) > .05:
+            raise RuntimeError('movement had not settled before the resize')
+
+        def resize():
+            session.hc('eval', f'assert(hl.dispatch(hl.dsp.window.resize({{x={resized[2]},'
+                       f'y={resized[3]},relative=false,{selector}}})).ok)')
+
+        profile('resize', resize, (.37, .68, 1.03), 2.8, require_animation=False)
+        client = session.lookup(ident)
+        actual = tuple(client['size']) if client else None
+        stages['resize'].update(kind='geometry acceptance; shared draws are not resize attribution',
+                                requested_size=list(resized[2:]), observed_size=actual,
+                                pre_resize_difference=difference(before_resize, stable_resize))
+        evidence.save(session.out / 'resize-observation.json', stages['resize'])
+        if actual != resized[2:]:
+            raise RuntimeError(('reference client did not resize to the requested extent', actual))
 
     def interrupt():
         sweep(resized, (425, 480, *resized[2:]), 6)
+        if style != 'smoke':
+            # Shared mapped draws prove this close actually interrupts a native
+            # translation, not merely a move request or a previous phase.
+            session.snap('move-to-close-before-close')
+            report = json.loads(session.hc('hyprimate:profile', 'report'))
+            evidence.save(session.out / 'move-to-close-before-close-profile.json', report)
+            draws = sum(row['drawn_frames'] for row in report['styles']
+                        if row['domain'] == 'window' and row['style'] == style
+                        and row['operation'] == 'shared')
+            if draws < 1:
+                raise RuntimeError(('no native movement draw before close', style, draws))
         session.close(ident)
 
-    final = profile('move-to-close', interrupt, (.46, .77, 1.12, 1.48), 3.4, 'close')
+    close_offsets = (.46, .77, 1.12, 1.48)
+    close_settle = 3.4
+    if style == 'cloth':
+        close_offsets = (.46, .77, 1.12, 1.48, 2.0, 2.8, 3.8, 5.0)
+        close_settle = 6.5
+    final = profile('move-to-close', interrupt, close_offsets, close_settle, 'close')
     if session.lookup(ident) or difference(final, background) > .5:
         raise RuntimeError('retained close did not return to the unchanged background')
     return stages
@@ -104,16 +162,18 @@ def main():
     parser.add_argument('output', type=Path)
     parser.add_argument('--plugin', required=True, type=Path)
     parser.add_argument('--render-node', required=True, type=Path)
+    parser.add_argument('--style', choices=('smoke', 'bubble', 'swarm', 'cloth'), default='smoke')
     args = parser.parse_args()
     plugin = args.plugin.resolve(strict=True)
     node = args.render_node.resolve(strict=True)
     if not node.is_char_device():
         parser.error('expected a DRM render character device')
     out = args.output.resolve()
-    result = evidence.session_run(out, plugin, node, 'native', verify, compute=False)
+    result = evidence.session_run(out, plugin, node, 'native',
+                                  lambda session: verify(session, args.style), compute=False)
     result['plugin_sha256'] = evidence.construction.digest(plugin)
     evidence.save(out / 'observations.json', result)
-    print(f'Native Smoke evidence written to {out}')
+    print(f'Native {args.style.capitalize()} evidence written to {out}')
 
 
 if __name__ == '__main__':
