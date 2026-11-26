@@ -725,3 +725,46 @@ EGL_PLATFORM=surfaceless build/smoke-package-replay --package /tmp/smoke-package
 
 The native renderer remains active by name pending scaled and concurrent
 workloads, workspace capture comparison, and matched end-to-end performance.
+
+### Paired Smoke timing
+
+Eight independent private 1280×960, 60 Hz sessions on an RTX 5070 Ti
+used the same plugin and a 440×300 client, zero variation, one warm-up
+and interleaved native/native controls and native/package observations
+with alternating order. The measured scopes were inside Open and
+fixed Bottom Close, with no screenshots during profiling. All trials
+used the intended route. Each profile retained 141–142 Open GPU
+samples or 131–132 Close GPU samples.
+
+The table reports medians of per-profile quantiles across the eight
+pairs. Times are native → package, in milliseconds.
+
+| Workload and scope | p50 | p95 | p99 |
+| --- | ---: | ---: | ---: |
+| Open GPU query | 0.130 → 0.134 | 0.137 → 0.146 | 0.138 → 0.149 |
+| Bottom Close GPU query | 0.159 → 0.170 | 0.170 → 0.809 | 0.171 → 0.897 |
+| Open CPU draw wall | 0.186 → 0.237 | 0.312 → 0.356 | 0.375 → 0.483 |
+| Bottom Close CPU draw wall | 0.186 → 0.268 | 0.251 → 0.719 | 0.330 → 0.777 |
+
+Bottom Close exceeded the 3% margin at all three GPU quantiles. The
+paired p95 ratio was 4.76× (interval 4.46×–5.57×), about 0.64 ms of
+absolute difference in the profiled scope. Close CPU p50 was also outside
+the margin; its tails and the Open CPU figures failed the same-route
+noise gate. Open GPU equivalence is inconclusive, not a pass. Draw and
+presentation callback cadence were within 3% in this nested workload
+(Close draw p99: 17.03 → 17.25 ms), but there were no timestamped
+presentation intervals. These are style scopes, not physical scanout or
+a whole-compositor latency result; in particular they do not attribute
+the Close delta to the WASM solver or to individual GPU passes. Keep
+the native implementation. The measured tail needs attribution and
+optimization before qualification can continue.
+
+[Provenance and paired samples](/var/tmp/hyprimate-smoke-benchmark.ofcKtH/report/)
+include masks for noise and sample gates, absolute CPU/GPU scope values,
+and per-run fallback checks. Reproduce with:
+
+```sh
+/usr/bin/python tests/nested/smoke_package_bench.py \
+  --plugin build/hyprimate.so --manifest /tmp/smoke-package/effect.json \
+  --render-node /dev/dri/renderD128 --out /tmp/smoke-paired --pairs 8
+```
