@@ -80,7 +80,7 @@ namespace hyprimate::wasm {
         WindowWorkerPool& operator=(WindowWorkerPool&&) = delete;
 
         [[nodiscard]] std::expected<Lease, std::string_view> admit(std::shared_ptr<const Module> module,
-            std::span<const HyprimateParameterV1> parameters, std::span<const std::uint32_t> output_capacities);
+            std::span<const HyprimateParameterV1> parameters, std::span<const WorkerOutputSpec> output_specs);
         void stop() noexcept; // Shutdown only; revokes all runs and joins the lanes.
 
       private:

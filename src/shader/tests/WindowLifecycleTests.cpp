@@ -26,6 +26,7 @@
 namespace upload_probe {
     unsigned calls = 0;
     unsigned armed_calls = 0;
+    std::uint64_t bytes = 0;
     bool fail_second = false;
 }
 
@@ -40,11 +41,14 @@ extern "C" void GL_APIENTRY __wrap_glBufferSubData(GLenum target, GLintptr offse
         __real_glBufferSubData(target, offset, GLsizeiptr{-1}, data);
         return;
     }
+    if (size > 0) upload_probe::bytes += static_cast<std::uint64_t>(size);
     __real_glBufferSubData(target, offset, size, data);
 }
 
 namespace draw_probe {
     bool fail_next = false;
+    bool fail_next_elements = false;
+    unsigned indexed_calls = 0;
 }
 
 extern "C" void GL_APIENTRY __real_glDrawArrays(GLenum mode, GLint first, GLsizei count);
@@ -55,6 +59,18 @@ extern "C" void GL_APIENTRY __wrap_glDrawArrays(GLenum mode, GLint first, GLsize
         return;
     }
     __real_glDrawArrays(mode, first, count);
+}
+extern "C" void GL_APIENTRY __real_glDrawElements(GLenum mode, GLsizei count, GLenum type,
+    const void *indices);
+extern "C" void GL_APIENTRY __wrap_glDrawElements(GLenum mode, GLsizei count, GLenum type,
+    const void *indices) {
+    ++draw_probe::indexed_calls;
+    if (std::exchange(draw_probe::fail_next_elements, false)) {
+        // Reject the first indexed raster submission through the real GLES driver.
+        __real_glDrawElements(mode, -1, type, indices);
+        return;
+    }
+    __real_glDrawElements(mode, count, type, indices);
 }
 
 namespace texture_probe {
@@ -105,6 +121,8 @@ namespace {
     constexpr Pixel OLD_PIXEL{31, 63, 95, 255};
     constexpr std::uint64_t ACQUISITION_SEED = 0x123456789abcdef0ULL;
     constexpr std::uint64_t EVENT_SEED = 0x0fedcba987654321ULL;
+    constexpr std::uint64_t INDEXED_U16_SEED = 0x6a09e667f3bcc909ULL;
+    constexpr std::uint64_t INDEXED_U32_SEED = 0xbb67ae8584caa73bULL;
 
     bool pixel_is(Pixel actual, Pixel expected, const char *what) {
         for (std::size_t i = 0; i < actual.size(); ++i) {
@@ -332,9 +350,48 @@ namespace {
         package.passes = {std::move(project), std::move(render)};
         return package;
     }
+    Package make_indexed_worker_package(std::string wasm) {
+        auto package = make_worker_package(std::move(wasm));
+        package.parameters[0].initial = tint(1.F, 1.F, 1.F);
+        package.meshes[0].index_stream = IndexStream{IndexFormat::U16, 6};
+        package.passes.back().blend = BlendMode::None;
+        package.passes[0].outputs.push_back(
+            Ref{ResourceKind::MeshIndices, 0, Side::Single});
+        return package;
+    }
 
-    HyprimateWindowObservationV1 worker_observation(std::uint64_t tick) {
-        auto value = observation(tick, Event::Move);
+    Package make_u32_worker_package(std::string wasm) {
+        auto package = make_worker_package(std::move(wasm));
+        package.buffers.clear();
+        package.parameters[0].initial = tint(1.F, 1.F, 1.F);
+        auto &mesh = package.meshes[0];
+        mesh.count = 65539;
+        mesh.attributes.clear();
+        mesh.index_stream = IndexStream{IndexFormat::U32, 3};
+        package.passes[0].outputs = {
+            Ref{ResourceKind::MeshIndices, 0, Side::Single},
+        };
+        package.passes.back().vertex = R"(
+            out highp vec2 hypr_uv;
+            void main() {
+                vec2 position;
+                if (gl_VertexID == 65536) position = vec2(-0.75, -0.75);
+                else if (gl_VertexID == 65537) position = vec2(0.75, -0.75);
+                else position = vec2(0.0, 0.75);
+                gl_Position = vec4(position, 0.0, 1.0);
+                hypr_uv = position * 0.5 + 0.5;
+            }
+        )";
+        package.passes.back().fragment = R"(
+            layout(location = 0) out highp vec4 color;
+            void main() { color = tint * phase; }
+        )";
+        return package;
+    }
+
+    HyprimateWindowObservationV1 worker_observation(std::uint64_t tick,
+        std::uint64_t acquisition_seed = ACQUISITION_SEED) {
+        auto value = observation(tick, Event::Move, acquisition_seed);
         value.flags |= HYPRIMATE_WINDOW_MOVEMENT_ENABLED;
         value.delta_s = 1.0 / 60.0;
         value.sample_s = 1.0 / 60.0;
@@ -379,6 +436,31 @@ namespace {
             std::fprintf(stderr, "worker project tick %llu: %s\n",
                 static_cast<unsigned long long>(input.tick), error.c_str());
         return status;
+    }
+    bool wait_for_worker_frame(Instance &instance, const Values &values, std::string &error,
+        std::uint64_t seed, std::uint64_t &tick, std::uint64_t expected_frame_tick) {
+        // Advance real observations until the worker cutoff exposes this exact
+        // receipt frame; readiness is observed from the staged frame, not inferred
+        // from a sleep duration or the compositor tick that selected it.
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds{200};
+        do {
+            ++tick;
+            const auto status = project_worker(instance, worker_observation(tick, seed), values, error);
+            if (status == WindowProjectStatus::Error || status == WindowProjectStatus::Complete) {
+                CHECK(false);
+                return false;
+            }
+            if (status == WindowProjectStatus::Staged) {
+                const auto staged = instance.window_pose(WindowPoseSelection::Staged);
+                CHECK(staged && staged->tick == tick);
+                if (staged && staged->frame.tick == expected_frame_tick) return true;
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds{1});
+        } while (std::chrono::steady_clock::now() < deadline);
+        std::fprintf(stderr, "worker did not expose receipt frame %llu\n",
+            static_cast<unsigned long long>(expected_frame_tick));
+        CHECK(false);
+        return false;
     }
 
     bool observe_project(Instance &instance, HyprimateWindowObservationV1 input,
@@ -434,6 +516,23 @@ namespace {
             error.c_str());
         return result;
     }
+    bool start_indexed_worker(Instance &instance, Program &program, const Values &values,
+        hyprimate::wasm::WindowWorkerPool &pool, SourceImage &source, TargetImage &target,
+        std::uint64_t seed, std::uint64_t &tick, std::string &error) {
+        CHECK(instance.initialize(program, 32, 32, error));
+        if (g_failures) return false;
+        tick = 1;
+        CHECK(project_worker(instance, worker_observation(tick, seed), values, error) ==
+            WindowProjectStatus::Awaiting);
+        CHECK(instance.authorize_worker_window(tick, pool, error));
+        if (!wait_for_worker_frame(instance, values, error, seed, tick, 1)) return false;
+        CHECK(instance.authorize_worker_window(tick, pool, error));
+        CHECK(render(instance, source, target, WindowDrawMode::Owner, tick, error));
+        const auto committed = instance.window_pose(WindowPoseSelection::Committed);
+        CHECK(committed && committed->tick == tick && committed->frame.tick == 1);
+        return committed != nullptr;
+    }
+
 
     void lifecycle_block_destination_over(const std::string &wasm) {
         auto package = make_package(wasm);
@@ -1658,6 +1757,193 @@ namespace {
         return g_failures == 0;
     }
 
+    bool worker_indexed_streams(const std::string &wasm) {
+        auto package = make_indexed_worker_package(wasm);
+        const auto values = parameter_values(package);
+        CHECK(values.has_value());
+        if (!values) return false;
+        std::string error;
+        Program program;
+        const bool prepared = program.initialize_window(std::move(package), *values, error, eglGetProcAddress);
+        if (!prepared) std::fprintf(stderr, "U16 worker preparation: %s\n", error.c_str());
+        CHECK(prepared);
+        if (g_failures) return false;
+
+        SourceImage source;
+        TargetImage target(32, 32);
+        CHECK(target.valid);
+        if (!target.valid) return false;
+        auto pool = make_window_worker_pool();
+        CHECK(pool != nullptr);
+        if (!pool) return false;
+
+        // Two coincident triangles: the first packet ends opaque, while the next
+        // packet ends with a transparent green fragment. With replacement
+        // semantics the second packet must replace both RGB and alpha.
+        Instance instance;
+        CHECK(instance.initialize(program, 32, 32, error));
+        if (g_failures) return false;
+        std::uint64_t tick = 1;
+        CHECK(project_worker(instance, worker_observation(tick, INDEXED_U16_SEED),
+            *values, error) == WindowProjectStatus::Awaiting);
+        CHECK(instance.authorize_worker_window(tick, *pool, error));
+        CHECK(wait_for_worker_frame(instance, *values, error, INDEXED_U16_SEED, tick, 1));
+        const auto first_stage = instance.window_pose(WindowPoseSelection::Staged);
+        CHECK(first_stage && first_stage->tick == tick && first_stage->frame.tick == 1);
+        const auto before_denied_owner = upload_probe::calls;
+        CHECK(!render(instance, source, target, WindowDrawMode::Owner, tick, error));
+        CHECK(upload_probe::calls == before_denied_owner);
+        CHECK(instance.window_pose(WindowPoseSelection::Committed) == nullptr);
+        CHECK(instance.authorize_worker_window(tick, *pool, error));
+        const auto before_first_commit = upload_probe::calls;
+        const auto before_first_bytes = upload_probe::bytes;
+        CHECK(render(instance, source, target, WindowDrawMode::Owner, tick, error));
+        CHECK(upload_probe::calls == before_first_commit + 3);
+        CHECK(upload_probe::bytes == before_first_bytes + 156);
+        CHECK(pixel_is(target.pixel(16, 16), {255, 0, 0, 255},
+            "U16 reversed triangles leave the opaque triangle last"));
+        auto committed = instance.window_pose(WindowPoseSelection::Committed);
+        CHECK(committed && committed->frame.tick == 1);
+        const auto committed_tick = tick;
+
+        // The next authorized packet is distinct and pending while replay still
+        // uses the previous count, vertices, and pixels without any upload.
+        CHECK(wait_for_worker_frame(instance, *values, error, INDEXED_U16_SEED, tick,
+            committed_tick));
+        const auto pending = instance.window_pose(WindowPoseSelection::Staged);
+        CHECK(pending && pending->tick == tick && pending->frame.tick == committed_tick);
+        const auto before_pending_owner = upload_probe::calls;
+        CHECK(!render(instance, source, target, WindowDrawMode::Owner, tick, error));
+        CHECK(upload_probe::calls == before_pending_owner);
+        CHECK(pixel_is(target.pixel(16, 16), {255, 0, 0, 255},
+            "denied newer owner preserves the committed frame"));
+        const auto before_pending_replay = upload_probe::calls;
+        CHECK(render(instance, source, target, WindowDrawMode::Replay, committed_tick, error));
+        CHECK(upload_probe::calls == before_pending_replay);
+        CHECK(pixel_is(target.pixel(16, 16), {255, 0, 0, 255},
+            "replay during a newer pending U16 packet is unchanged"));
+        CHECK(instance.authorize_worker_window(tick, *pool, error));
+        const auto before_transparent_commit = upload_probe::calls;
+        const auto before_transparent_bytes = upload_probe::bytes;
+        CHECK(render(instance, source, target, WindowDrawMode::Owner, tick, error));
+        CHECK(upload_probe::calls == before_transparent_commit + 3);
+        CHECK(upload_probe::bytes == before_transparent_bytes + 156);
+        CHECK(pixel_is(target.pixel(16, 16), {0, 255, 0, 0},
+            "transparent last triangle replaces RGB and alpha"));
+        committed = instance.window_pose(WindowPoseSelection::Committed);
+        CHECK(committed && committed->frame.tick == committed_tick);
+        const auto transparent_tick = tick;
+
+        // Only vertices 0..2 are now referenced. The F32 upload prefixes and the
+        // active index count shrink together; stale tail indices would draw the
+        // old transparent triangle over this blue result.
+        CHECK(wait_for_worker_frame(instance, *values, error, INDEXED_U16_SEED, tick,
+            transparent_tick));
+        const auto short_stage = instance.window_pose(WindowPoseSelection::Staged);
+        CHECK(short_stage && short_stage->frame.tick == transparent_tick);
+        CHECK(instance.authorize_worker_window(tick, *pool, error));
+        const auto before_short_commit = upload_probe::calls;
+        const auto before_short_bytes = upload_probe::bytes;
+        CHECK(render(instance, source, target, WindowDrawMode::Owner, tick, error));
+        CHECK(upload_probe::calls == before_short_commit + 3);
+        CHECK(upload_probe::bytes == before_short_bytes + 78);
+        CHECK(pixel_is(target.pixel(16, 16), {0, 0, 255, 255},
+            "short U16 prefix fetches only three F32 vertices and three indices"));
+        const auto short_tick = tick;
+
+        // An empty staged EBO and empty F32 prefixes must publish a zero draw
+        // count, not replay any old index or vertex tail.
+        CHECK(wait_for_worker_frame(instance, *values, error, INDEXED_U16_SEED, tick,
+            short_tick));
+        const auto empty_stage = instance.window_pose(WindowPoseSelection::Staged);
+        CHECK(empty_stage && empty_stage->frame.tick == short_tick);
+        CHECK(instance.authorize_worker_window(tick, *pool, error));
+        const auto before_empty_commit = upload_probe::calls;
+        const auto before_empty_bytes = upload_probe::bytes;
+        CHECK(render(instance, source, target, WindowDrawMode::Owner, tick, error));
+        CHECK(upload_probe::calls == before_empty_commit);
+        CHECK(upload_probe::bytes == before_empty_bytes);
+        CHECK(pixel_is(target.pixel(16, 16), {0, 0, 0, 0},
+            "empty U16 worker output commits a zero-count draw"));
+
+        // A genuine U32 draw reaches gl_VertexID 65536 with only a 12-byte EBO:
+        // no oversized vertex buffer is needed because the shader uses no attrs.
+        auto wide_package = make_u32_worker_package(wasm);
+        const auto wide_values = parameter_values(wide_package);
+        CHECK(wide_values.has_value());
+        if (!wide_values) return false;
+        Program wide_program;
+        const bool wide_prepared = wide_program.initialize_window(std::move(wide_package), *wide_values,
+            error, eglGetProcAddress);
+        if (!wide_prepared) std::fprintf(stderr, "U32 worker preparation: %s\n", error.c_str());
+        CHECK(wide_prepared);
+        if (g_failures) return false;
+        TargetImage wide_target(32, 32);
+        CHECK(wide_target.valid);
+        Instance wide;
+        std::uint64_t wide_tick = 0;
+        const auto before_wide_uploads = upload_probe::calls;
+        const auto before_wide_bytes = upload_probe::bytes;
+        const auto before_wide_draws = draw_probe::indexed_calls;
+        CHECK(start_indexed_worker(wide, wide_program, *wide_values, *pool, source,
+            wide_target, INDEXED_U32_SEED, wide_tick, error));
+        CHECK(upload_probe::calls == before_wide_uploads + 1);
+        CHECK(upload_probe::bytes == before_wide_bytes + 12);
+        CHECK(draw_probe::indexed_calls == before_wide_draws + 1);
+        CHECK(pixel_is(wide_target.pixel(16, 16), {255, 255, 255, 255},
+            "U32 vertex_id 65536 renders without a large vertex buffer"));
+
+        // After one valid indexed commit, a second-upload failure must retire the
+        // owner and make its old receipt unavailable for replay.
+        const auto fault_proof = [&](bool fail_draw) {
+            TargetImage fault_target(32, 32);
+            CHECK(fault_target.valid);
+            Instance fault;
+            std::uint64_t fault_tick = 0;
+            CHECK(start_indexed_worker(fault, program, *values, *pool, source,
+                fault_target, INDEXED_U16_SEED, fault_tick, error));
+            const auto old_commit_tick = fault_tick;
+            CHECK(wait_for_worker_frame(fault, *values, error, INDEXED_U16_SEED,
+                fault_tick, old_commit_tick));
+            CHECK(fault.authorize_worker_window(fault_tick, *pool, error));
+            fault_target.fill(OLD_PIXEL);
+            const auto before_uploads = upload_probe::calls;
+            const auto before_bytes = upload_probe::bytes;
+            const auto before_draws = draw_probe::indexed_calls;
+            if (fail_draw) {
+                draw_probe::fail_next_elements = true;
+            } else {
+                upload_probe::armed_calls = 0;
+                upload_probe::fail_second = true;
+            }
+            CHECK(!render(fault, source, fault_target, WindowDrawMode::Owner, fault_tick, error));
+            CHECK(fault.window_pose(WindowPoseSelection::Committed) == nullptr);
+            if (fail_draw) {
+                CHECK(!draw_probe::fail_next_elements);
+                CHECK(draw_probe::indexed_calls == before_draws + 1);
+                CHECK(upload_probe::calls == before_uploads + 3);
+                CHECK(upload_probe::bytes == before_bytes + 156);
+            } else {
+                CHECK(!upload_probe::fail_second);
+                CHECK(upload_probe::armed_calls == 2);
+                CHECK(upload_probe::calls == before_uploads + 2);
+                CHECK(upload_probe::bytes == before_bytes + 48);
+                CHECK(draw_probe::indexed_calls == before_draws);
+            }
+            const auto failed_pixel = fault_target.pixel(16, 16);
+            const auto before_failed_replay = upload_probe::calls;
+            CHECK(!render(fault, source, fault_target, WindowDrawMode::Replay,
+                old_commit_tick, error));
+            CHECK(upload_probe::calls == before_failed_replay);
+            CHECK(pixel_is(fault_target.pixel(16, 16), failed_pixel,
+                fail_draw ? "failed indexed draw cannot replay stale output" :
+                    "failed second upload cannot replay stale output"));
+        };
+        fault_proof(false);
+        fault_proof(true);
+        return g_failures == 0;
+    }
+
     bool run(const std::string &guest_path, const std::string &worker_guest_path,
         hyprimate::compute::Backend backend) {
         std::ifstream guest(guest_path, std::ios::binary);
@@ -1887,6 +2173,7 @@ namespace {
         owned_field_feedback(wasm, source, healthy_target, backend);
         first_owner_extent(wasm);
         worker_lifecycle(worker_wasm, backend);
+        worker_indexed_streams(worker_wasm);
         return g_failures == 0;
     }
 }  // namespace

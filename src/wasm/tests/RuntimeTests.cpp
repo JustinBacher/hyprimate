@@ -441,6 +441,7 @@ namespace {
         for (const auto field : {"parameter", "output_info", "set_parameter"})
             admission({"hyprimate_v1", field, 2}, field != std::string_view("set_parameter"));
         admission({"hyprimate_v1", "upload", 3}, false);
+        admission({"hyprimate_v1", "upload_indices", 3}, false);
         admission({"wasi_snapshot_preview1", "proc_exit", 1}, false);
 
         constexpr std::array imports{
@@ -501,7 +502,7 @@ namespace {
             expect(!reservation, "worker takes reservation");
             WorkerPacket packet{};
             std::array<std::byte, 8> storage{};
-            constexpr std::array<std::uint32_t, 1> capacities{4};
+            constexpr std::array capacities{WorkerOutputSpec{WorkerOutputFormat::F32, 4, 0}};
             auto input = job;
             if (mode == 14) input.reserved = 1;
             if (mode == 15) input.op = HYPRIMATE_WINDOW_WORKER_ADVANCE;
@@ -510,8 +511,8 @@ namespace {
             if (accepted && result) {
                 expect(*result == status, "worker result status");
                 if (status == WorkerStatus::Pose) {
-                    expect(packet.output_count == 1 && packet.outputs[0].offset == 0 &&
-                           packet.outputs[0].size == (mode == 11 ? 0u : 4u), "worker copied declared output");
+                    expect(packet.output_count == 1 && packet.outputs[0].end == (mode == 11 ? 0u : 4u) &&
+                           packet.outputs[0].max_index == 0, "worker copied declared output");
                     if (mode == 0) {
                         float copied{};
                         std::memcpy(&copied, storage.data(), sizeof copied);
@@ -534,6 +535,122 @@ namespace {
         run_case(2, true, WorkerStatus::Complete);
         run_case(11, true);
         for (int mode : {3, 4, 5, 6, 7, 8, 9, 10, 12, 13, 14, 15}) run_case(mode, false);
+
+        // Descriptors come from the declared specs; sealing reads final guest bytes.
+        constexpr std::array typed_imports{
+            FixtureImport{"hyprimate_window_worker_v1", "job", 1},
+            FixtureImport{"hyprimate_window_worker_v1", "result", 1},
+            FixtureImport{"hyprimate_window_v1", "pose_result", 1},
+            FixtureImport{"hyprimate_window_v1", "stage_output", 3},
+            FixtureImport{"hyprimate_v1", "output_info", 2},
+        };
+        for (int mode = 0; mode <= 22; ++mode) {
+            Bytes body;
+            call(body, 0, {8});
+            const auto check_word = [&](int address, int expected) {
+                literal(body, address);
+                body.insert(body.end(), {0x28, 2, 0}); // i32.load
+                literal(body, expected);
+                body.insert(body.end(), {0x47, 0x04, 0x40, 0x00, 0x0b}); // ne; if unreachable
+            };
+            for (int slot = 0; slot < 3; ++slot) {
+                call(body, 4, {slot, 900});
+                check_word(900, slot == 1 ? HYPRIMATE_BUFFER : HYPRIMATE_INDEX_STREAM);
+                check_word(904, slot == 0 ? 6 : 4);
+                check_word(908, slot == 0 ? 3 : slot == 2 ? 65537 : 0);
+                check_word(912, slot == 0 ? 3 : slot == 2 ? 1 : 0);
+                check_word(916, 0);
+                check_word(920, slot == 0 ? 2 : slot == 2 ? 4 : 0);
+            }
+            store(body, 620, 0x3ff00000); store(body, 628, 0x3ff00000);
+            call(body, 2, {600});
+            store(body, 800, 0x00010000); store(body, 804, 2);
+            store(body, 808, 0x3f800000); store(body, 812, 65536);
+            call(body, 3, {1, 808, mode == 20 ? 2 : 4}); // calls need not follow declaration order
+            if (mode != 12) call(body, 3, {2, 812, mode == 21 ? 2 : 4});
+            if (mode == 1) call(body, 3, {0, 0, 0});
+            else if (mode == 2) call(body, 3, {0, 800, 5});
+            else if (mode == 3) call(body, 3, {0, 802, 6});
+            else if (mode == 4) call(body, 3, {0, 800, 8});
+            else if (mode == 5) call(body, 3, {0, 800, 0});
+            else if (mode == 6) call(body, 3, {-1, 800, 6});
+            else if (mode == 22) call(body, 3, {3, 800, 6});
+            else if (mode == 7) call(body, 3, {0, -4, 6});
+            else if (mode == 8) call(body, 3, {0, 800, -2});
+            else if (mode == 9) call(body, 3, {0, 65532, 6});
+            else call(body, 3, {0, 800, 6});
+            if (mode == 10) call(body, 3, {0, 800, 6});
+            if (mode == 11) store(body, 804, 3); // exactly vertex count
+            if (mode == 13) store(body, 804, 65535);
+            if (mode == 14) store(body, 812, 65537);
+            if (mode == 15) store(body, 812, -1);
+            if (mode == 16) store(body, 808, 0x7f800000);
+            if (mode == 17) store(body, 804, 1); // valid mutation after staging
+            store(body, 704, mode == 18 ? HYPRIMATE_WINDOW_WORKER_COMPLETE : HYPRIMATE_WINDOW_WORKER_POSE);
+            call(body, 1, {704});
+            success(body);
+            const std::array functions{body};
+            const auto bytes = fixture(typed_imports, functions);
+            Module module;
+            if (!module.prepare(std::as_bytes(std::span(bytes)), exports, ImportProfile::WindowWorkerV1)) {
+                expect(false, "typed worker fixture prepares"); continue;
+            }
+            auto reservation = StoreReservation::try_acquire();
+            Instance instance;
+            if (!instance.initialize_worker(module, std::move(reservation))) {
+                expect(false, "typed worker fixture initializes"); continue;
+            }
+            std::array specs{
+                WorkerOutputSpec{WorkerOutputFormat::U16, 6, 3},
+                WorkerOutputSpec{WorkerOutputFormat::F32, 4, 0},
+                WorkerOutputSpec{WorkerOutputFormat::U32, 4, 65537},
+            };
+            if (mode == 19) specs[0].vertices = 0;
+            WorkerPacket packet{};
+            std::array<std::byte, 14> storage{};
+            ExecutionStatistics stats{};
+            const auto result = instance.run_worker(job, {}, specs, packet, storage, &stats);
+            const bool accepted = mode == 0 || mode == 1 || mode == 17;
+            expect(result.has_value() == accepted, "typed worker validates final outputs");
+            if (result) {
+                if (mode == 0)
+                    expect(stats.host_calls == 9 && stats.transfer_bytes ==
+                           sizeof(HyprimateWindowWorkerJobV1) + sizeof(HyprimateWindowPoseResultV1) +
+                           sizeof(HyprimateWindowWorkerResultV1) + 3 * OutputInfoBytes + 14,
+                           "typed staging retains host-call and transfer accounting");
+                const auto first_end = mode == 1 ? 0u : 6u;
+                expect(packet.outputs[0].end == first_end && packet.outputs[1].end == first_end + 4 &&
+                       packet.outputs[2].end == first_end + 8, "typed outputs pack without padding");
+                expect(packet.outputs[0].max_index == (mode == 1 ? 0u : mode == 17 ? 1u : 2u) &&
+                       packet.outputs[2].max_index == 65536, "typed maxima reflect final bytes");
+                float copied{};
+                std::memcpy(&copied, storage.data() + first_end, sizeof copied);
+                expect(copied == 1.0f, "packed F32 output is copied");
+            } else {
+                expect(packet.output_count == 0, "rejected typed pose remains unsealed");
+            }
+        }
+        {
+            constexpr auto cap = static_cast<std::uint32_t>(WorkerMaxPayloadBytes);
+            const std::array exact{WorkerOutputSpec{WorkerOutputFormat::F32, cap, 0}};
+            const std::array over{WorkerOutputSpec{WorkerOutputFormat::F32, cap, 0},
+                                  WorkerOutputSpec{WorkerOutputFormat::U16, 2, 1}};
+            expect(valid_worker_output_specs(exact), "exact typed packet budget accepted");
+            expect(!valid_worker_output_specs(over), "aggregate typed packet budget rejected");
+            for (const auto spec : {
+                     WorkerOutputSpec{WorkerOutputFormat::F32, 0, 0},
+                     WorkerOutputSpec{WorkerOutputFormat::F32, 4, 1},
+                     WorkerOutputSpec{WorkerOutputFormat::F32, 2, 0},
+                     WorkerOutputSpec{WorkerOutputFormat::U16, 3, 3},
+                     WorkerOutputSpec{WorkerOutputFormat::U16, 2, 65537},
+                     WorkerOutputSpec{WorkerOutputFormat::U32, 4, 0},
+                     WorkerOutputSpec{WorkerOutputFormat::U32, 2, 1},
+                     WorkerOutputSpec{static_cast<WorkerOutputFormat>(-1), 4, 1}}) {
+                expect(!valid_worker_output_specs(std::span(&spec, 1)), "malformed typed spec rejected");
+            }
+            std::array<WorkerOutputSpec, WorkerMaxOutputs + 1> too_many{};
+            expect(!valid_worker_output_specs(too_many), "too many typed specs rejected");
+        }
 
         const auto legacy_bytes = fixture({}, noop);
         Module legacy;

@@ -37,8 +37,8 @@ constexpr double AdvanceSeconds = 1.0 / 60.0;
 constexpr double PositionTolerance = 2.0e-5;
 constexpr double MaterialTolerance = 2.0e-6;
 constexpr double BoundsTolerance = 2.0e-4;
-constexpr std::array<std::uint32_t, 2> OutputCapacities{
-    static_cast<std::uint32_t>(VertexBytes), static_cast<std::uint32_t>(MaterialBytes)};
+constexpr std::array OutputSpecs{
+    WorkerOutputSpec{.bytes = VertexBytes}, WorkerOutputSpec{.bytes = MaterialBytes}};
 constexpr std::array<std::string_view, 1> Exports{"simulate"};
 int failures = 0;
 void require(bool condition, const char *message) {
@@ -195,18 +195,17 @@ void compare_pose(const WorkerPacket &packet, std::span<const std::byte> storage
                   double &maximum_abs_z) {
     require(packet.output_count == 2, "POSE publishes vertices and material outputs");
     if (packet.output_count != 2) return;
-    const auto vertices = packet.outputs[0], material = packet.outputs[1];
-    const auto valid_output = [&](const auto &output, std::size_t bytes) {
-        return output.size == bytes && output.offset <= storage.size() &&
-            output.size <= storage.size() - output.offset;
-    };
-    require(valid_output(vertices, VertexBytes), "POSE output is 625 indexed xyz/normal vertices");
-    require(valid_output(material, MaterialBytes), "POSE material output is six std140 vec4s");
-    if (!valid_output(vertices, VertexBytes) || !valid_output(material, MaterialBytes)) return;
+    const auto vertices_end = packet.outputs[0].end;
+    const auto material_end = packet.outputs[1].end;
+    require(vertices_end == VertexBytes, "POSE output is 625 indexed xyz/normal vertices");
+    require(material_end == VertexBytes + MaterialBytes && material_end <= storage.size(),
+        "POSE material output is six std140 vec4s");
+    if (vertices_end != VertexBytes || material_end != VertexBytes + MaterialBytes ||
+        material_end > storage.size()) return;
     std::array<float, PointCount * 6> actual_vertices{};
     std::array<float, 24> actual_material{};
-    std::memcpy(actual_vertices.data(), storage.data() + vertices.offset, VertexBytes);
-    std::memcpy(actual_material.data(), storage.data() + material.offset, MaterialBytes);
+    std::memcpy(actual_vertices.data(), storage.data(), VertexBytes);
+    std::memcpy(actual_material.data(), storage.data() + vertices_end, MaterialBytes);
     require(std::all_of(actual_vertices.begin(), actual_vertices.end(),
                     [](float value) { return std::isfinite(value); }),
         "worker indexed xyz/normals are finite");
@@ -282,7 +281,7 @@ bool execute_and_compare(Instance &instance, PaperInteraction &interaction, Pape
     } else {
         native_active = interaction.advance(surface, params, native_step(job.observation, job.advance_s));
     }
-    const auto result = instance.run_worker(job, worker_parameters, OutputCapacities, packet, storage);
+    const auto result = instance.run_worker(job, worker_parameters, OutputSpecs, packet, storage);
     require(result.has_value(), "worker accepts canonical ordered trace packet");
     if (!result) return native_active;
     require(*result == (native_active ? WorkerStatus::Pose : WorkerStatus::Complete),
@@ -374,13 +373,13 @@ int run(const char *module_path) {
         std::array<std::byte, VertexBytes + MaterialBytes> invalid_storage{};
         auto begin_job = make_job(trace[0], capture, true);
         const auto begin_result = invalid_instance.run_worker(begin_job, worker_parameters,
-            OutputCapacities, invalid_packet, invalid_storage);
+            OutputSpecs, invalid_packet, invalid_storage);
         require(begin_result.has_value() && *begin_result == WorkerStatus::Pose,
                 "invalid-case worker produces initial pose");
         auto resized = make_job(trace[1], capture, false);
         resized.observation.capture[2] += 1.0;
         const auto invalid_result = invalid_instance.run_worker(resized, worker_parameters,
-            OutputCapacities, invalid_packet, invalid_storage);
+            OutputSpecs, invalid_packet, invalid_storage);
         require(!invalid_result && invalid_packet.output_count == 0,
                 "capture resize is rejected and clears the would-be stale packet");
     }

@@ -275,9 +275,10 @@ For sustained CPU work on a fixed-size mapped translation, use
 `"window_lifecycle": {"version": 1, "worker": {"version": 1}}` and
 `"events": ["move"]`. The schedule starts with exactly one CPU `update`
 pass (one iteration, no parameter writes) and continues with ordinary
-pre-paint Render passes. Its declared outputs are persistent, single-side
-F32 buffers; fixed indices can still be declared in a mesh. This profile
-does not support driving the window body, resize, edge or workspace
+pre-paint Render passes. The CPU pass may declare persistent single-side
+F32 buffers and typed `mesh.<name>.indices` streams together. Meshes may
+still use immutable indices instead.
+The profile does not support driving the window body, resize, edge or workspace
 handoffs, retained sources, GPU Update, fields, or environmental access.
 Use the synchronous profile when the effect needs any of its supported
 pre-paint capabilities other than fixed-size movement.
@@ -299,19 +300,31 @@ motion sample interval, not the integration interval.
 Reply once with the 8-byte result through
 `hyprimate_window_worker_v1.result(ptr)`. For `POSE`, call
 `hyprimate_window_v1.pose_result(ptr)` and submit one
-`hyprimate_window_v1.stage_output(slot, ptr, bytes)` for each output in
-pass declaration order, including empty prefixes. Keep the 4-byte-aligned
-F32 ranges stable through export return. The worker validates and copies
-the finite values into a bounded mailbox; the compositor borrows the
-private packet only while staging its owning draw. `COMPLETE` is terminal
-and carries no pose or buffers. `hyprimate_v1.parameter` reads the
-immutable acquisition parameter bank and `hyprimate_v1.output_info`
-reports declared capacity. These are the only worker imports. No native
+`hyprimate_window_v1.stage_output(slot, ptr, bytes)` for each declared
+output; slot IDs are in pass declaration order. Use `{ptr=0, bytes=0}`
+for an empty prefix. Keep nonempty pointers four-byte aligned and all
+staged ranges stable through export return.
+
+F32 prefixes contain finite little-endian floats and must cover active
+attributes and uniform block ranges exactly. Streamed indices use the
+mesh's declared little-endian `u16` or `u32` format. `bytes` is a multiple
+of the element width; it selects the active index prefix. Every index
+must be below the declared vertex count. An empty index stream draws
+nothing. Preserve the intended triangle order in the guest: the runtime
+neither sorts nor rewrites it. `output_info` reports an index stream's
+byte capacity, vertex count (`x`), index capacity (`y`), and element width
+(`type`). This is staged data, not the direct `upload_indices` import.
+
+The worker validates and copies the final ranges into a bounded mailbox.
+The compositor borrows the private packet only while staging its owning
+draw. `COMPLETE` is terminal and carries no pose or outputs.
+`hyprimate_v1.parameter` reads the immutable acquisition parameter bank.
+These are the only worker imports. No native
 objects, graphics calls, files or host-created guest threads are exposed.
 
 Each admitted run has one independent store and one ordered lane in a
 pool of at most four host workers. The limits include 32 queued jobs,
-50 ms of queued **integration** work, 16 declared output buffers and a
+50 ms of queued **integration** work, 16 declared outputs and a
 256 KiB packet budget including metadata. The GLES instance reserves
 1.125 MiB for the mailbox and adapter in addition to guest memory.
 Reservation and ownership limits apply across worker runs. Fuel and
@@ -323,8 +336,9 @@ guaranteed for a guest's individual quantum.
 The owning compositor frame samples the latest ready serial before
 offering work. Until a pose is available the window is presented by the
 compositor; after that, only a successful owning draw commits a pose
-and its uploads. A replay uses the committed buffers without submitting
-work or selecting a new result. Moving to an incompatible capture,
+and its uploads, including the active index counts. A replay uses the
+committed geometry without submitting work, uploading indices, or
+selecting a new result. Moving to an incompatible capture,
 losing source authorization, cancellation or unload revokes the lease.
 See the [Paper movement example](../examples/shaders/wasm-paper-worker/)
 for a freestanding C++ guest and fixed indexed geometry.

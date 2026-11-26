@@ -452,6 +452,10 @@ namespace hyprimate::shader {
             unsigned draw_count = mesh ? (mesh->index_stream ?
                 vaos[static_cast<unsigned>(pass.mesh)].index_count : static_cast<unsigned>(
                     mesh->indices.empty() ? mesh->count : mesh->indices.size())) : 3U;
+#ifdef HYPRIMATE_ENABLE_WASM
+            if (mesh && mesh->index_stream && time.staged_index_counts)
+                draw_count = (*time.staged_index_counts)[static_cast<unsigned>(pass.mesh)];
+#endif
             unsigned draw_instances = mesh ? mesh->instances : 1U;
             bool instanced = mesh && mesh->instances != 1;
 #ifdef HYPRIMATE_ENABLE_WASM
@@ -1234,6 +1238,7 @@ namespace hyprimate::shader {
             w.render_values = promote ? &w.staged_values : &w.committed_values;
             const auto &pose = promote ? w.staged : w.committed;
             Timing timing{pose.frame, seed_values(pose.frame.seed)};
+            if (promote && w.worker) timing.staged_index_counts = &w.staged_index_counts;
             const auto raster_begin = program.package.window_lifecycle->raster_begin();
             if (step_window_update && !instance.phase(Phase::Update, timing, source, target,
                     active_blocks, clear_final, error, raster_begin)) {
@@ -1255,6 +1260,11 @@ namespace hyprimate::shader {
                 return false;
             }
             if (promote) {
+                if (w.worker) {
+                    for (std::size_t i = 0; i < program.package.meshes.size(); ++i)
+                        if (program.package.meshes[i].index_stream)
+                            instance.vaos[i].index_count = w.staged_index_counts[i];
+                }
                 w.committed = w.staged;
                 w.committed_values = w.staged_values;
                 w.has_commit = true;
