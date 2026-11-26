@@ -761,10 +761,8 @@ noise gate. Open GPU equivalence is inconclusive, not a pass. Draw and
 presentation callback cadence were within 3% in this nested workload
 (Close draw p99: 17.03 → 17.25 ms), but there were no timestamped
 presentation intervals. These are style scopes, not physical scanout or
-a whole-compositor latency result; in particular they do not attribute
-the Close delta to the WASM solver or to individual GPU passes. Keep
-the native implementation. The measured tail needs attribution and
-optimization before qualification can continue.
+a whole-compositor latency result. Keep the native implementation. The
+attribution and the Close canvas change below followed this measurement.
 
 The close timing scope starts after retained source admission. The
 isolating snapshot copy is outside it; the solver, material draw,
@@ -789,6 +787,67 @@ route reused at least one backing per timed package instance, but did not
 exercise the cropped path in the [deterministic image comparison](/var/tmp/hyprimate-close-backing-visual.JngEdg/paired-scale-1/).
 Those equal images do not qualify cropping. The trial was not retained;
 the benchmark can select `--phase close` and records the creation logs.
+
+#### Close tail attribution and stable canvas
+
+A trace of every Close pass in a private session showed the cause. The
+guest publishes constant-size bounds of 1202.8×1062.8 px that slide
+across the 1280×960 output (from (−285, −285) to (−422, 574)), with
+brief size changes while the head moves (up to 1209×1094). The native Close
+uses the unclipped box and requests one extent. The ordinary Close clipped
+that box to the output, so the work-buffer extent changed on nearly every
+frame: 58 distinct sizes across two Closes, 166–169 sized-workbuffer
+creations per compositor. The pinned pool keeps at most eight buffers and
+matches exact extents, so each new size resized an idle buffer in place.
+Holding the backing extent fixed removes the tail: a temporary constant
+1280×960 backing (not retained; exact viewport, no compositing change)
+cut package GPU p95 from 0.889 to 0.338 ms. That run also raised p50 to
+0.296 ms, so it was an attribution probe, not a candidate.
+
+The retained change gives an ordinary, unblurred Close an output-contained
+canvas that covers the visible part of the box and whose extent depends
+only on the box size, rounded up to 64 px classes
+(`stable_canvas`, [geometry](../src/window/WindowAnimationGeometry.cpp)).
+It reuses one buffer through the recorded slide and the size changes, and
+it needs no texture cropping, because the canvas is the texture. A blurred
+Close keeps the exactly snapped visible box. A shader that follows the
+documented contract (`hypr_window_uv()`, not `gl_FragCoord`) renders the
+same visible pixels: a fixture that encodes window-relative pixels and
+asymmetric source marks produced bit-identical 1280×960 frames from the
+exact-canvas and stable-canvas plugins at three client placements,
+including one whose bounds cross the right and bottom output edges. A
+same-plugin control at that placement was identical only after the window
+geometry settled for three seconds; with 350 ms, two sessions of the same
+plugin differed by one pixel.
+
+The padded canvas exposed an existing bug. A Close pose clip was placed
+from the bottom row (`height − bottom`), but target row zero is the top for
+every window package target. With an exact canvas the fixture's clips were
+offset +2 px and 0 px in y against −2 px in x, which its 2 px tolerance
+hid. A larger canvas moved the clip down by the added height (43 px and
+27 px). Clips now use the top row, and the offsets are the same (−2, −2) in
+both phases and axes. This changes Close clip placement for any package
+that publishes an asymmetric clip, toward the documented orientation.
+
+Eight fresh paired sessions of the final plugin (native → package, ms):
+
+| Bottom Close scope | p50 | p95 | p99 |
+| --- | ---: | ---: | ---: |
+| GPU query | 0.159 → 0.165 | 0.171 → 0.183 | 0.172 → 0.185 |
+| Paired ratio | 1.037× (1.025–1.071) | 1.071× (1.038–1.080) | 1.075× (1.038–1.210) |
+
+The tail ratio fell from 5.17× at p95 and 5.96× at p99 in the traced
+baseline session (4.76× at p95 in the first untraced run). Package p95 and
+p99 remain outside the 3% margin by about 12–13 µs absolute; p50 is
+inconclusive against it. Draw interval and presentation callback
+percentiles were within 3% in all three quantiles, and sized-workbuffer
+creations fell from 166–169 to 57–62 per compositor, the same floor as the
+constant-backing probe. As before there were no timestamped presentation
+intervals, so no display-latency claim follows. These runs are about the
+Close scope only; Smoke Open, Move and Resize were not re-timed. Move
+and Resize use a different, host-planned canvas and may share the pool
+behavior, which this change does not address. The native Smoke remains
+the default and is not retired.
 
 [Provenance and paired samples](/var/tmp/hyprimate-smoke-benchmark.ofcKtH/report/)
 include masks for noise and sample gates, absolute CPU/GPU scope values,

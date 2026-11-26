@@ -2,6 +2,7 @@
 #include <cmath>
 #include <limits>
 #include <optional>
+#include <utility>
 
 #include "WindowAnimationGeometry.hpp"
 
@@ -98,6 +99,26 @@ namespace hyprimate::animation::detail {
         }
         const double x = std::max(0.0, box.x), y = std::max(0.0, box.y);
         return {x, y, std::min(extent.x, box.x + box.w) - x, std::min(extent.y, box.y + box.h) - y};
+    }
+
+    Box stable_canvas(const Box &box, Vec2 extent) noexcept {
+        if (!is_usable(clip_output_bounds(box, extent)) || !std::isfinite(extent.x) ||
+            !std::isfinite(extent.y) || extent.x < 1 || extent.y < 1) {
+            return {};
+        }
+        // The span covers the box plus one pixel for the fractional phase of its
+        // origin, rounded up to a 64 px class so small growth keeps one extent.
+        // The origin is clamped so the canvas stays inside the output while still
+        // covering the visible part.
+        constexpr double CLASS = 64.0;
+        const auto axis = [](double low, double size, double limit) {
+            const double whole = std::floor(limit);
+            const double span = std::min(std::ceil((std::ceil(size) + 1.0) / CLASS) * CLASS, whole);
+            return std::pair{std::clamp(std::floor(low), 0.0, whole - span), span};
+        };
+        const auto [x, w] = axis(box.x, box.w, extent.x);
+        const auto [y, h] = axis(box.y, box.h, extent.y);
+        return {x, y, w, h};
     }
 
     bool raster_safe(const Box &box, double scale) noexcept {

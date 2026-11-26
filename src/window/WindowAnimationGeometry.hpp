@@ -13,6 +13,12 @@ namespace hyprimate::animation::detail {
         bool public_owned, MonitorId monitor, double elapsed);
     Box dying_footprint(const Box &bounds, const Box &screen, double captured_scale);
     Box clip_output_bounds(const Box &bounds, Vec2 extent) noexcept;
+    // Output-contained canvas that covers the visible part of `bounds`. Its size
+    // depends only on bounds.w/h rounded up to a 64 px class, never on how the
+    // box is clipped, so a box sliding across an output edge or growing slightly
+    // keeps one pool-reusable work-buffer extent. Empty when the bounds or
+    // extent are unusable.
+    Box stable_canvas(const Box &bounds, Vec2 extent) noexcept;
     // Before compositor Pixman/GL conversions, require safe coordinates,
     // extents and endpoints in both logical and physical pixels.
     bool raster_safe(const Box &box, double scale) noexcept;

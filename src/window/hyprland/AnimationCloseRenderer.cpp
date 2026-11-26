@@ -371,6 +371,15 @@ void CAnimationCloseRenderer::draw_item(
                 item.fadeout->effects() : Desktop::SFadeoutRenderEffects{};
             const auto BLUR = FOUND->public_close_only && RECORD != m_records.end() ?
                 RECORD->blur : std::optional<Desktop::SFadeoutPreBlur>{};
+            // Package output follows the visible part of the effect. A fixed-size
+            // canvas keeps one work-buffer extent while the box slides across an
+            // output edge; a blurred pass keeps the exactly snapped visible box.
+            const hyprimate::Box SNAPPED{.x = std::floor(bounds.x), .y = std::floor(bounds.y),
+                .w = std::ceil(bounds.x + bounds.w) - std::floor(bounds.x),
+                .h = std::ceil(bounds.y + bounds.h) - std::floor(bounds.y)};
+            const hyprimate::Box STABLE = FOUND->public_close_only && !BLUR ?
+                detail::stable_canvas(draw_bounds, FOUND->image_size) : hyprimate::Box{};
+            const hyprimate::Box CANVAS = hyprimate::is_usable(STABLE) ? STABLE : SNAPPED;
             const bool QUEUED = submit_close([&] { return guard.valid(ctx); }, [&] {
                 return makeUnique<CWindowAnimationPass>(CWindowAnimationPass::SData{
                     .resources = &m_port.canvas_resources(),
@@ -380,9 +389,7 @@ void CAnimationCloseRenderer::draw_item(
                     .image_owner = m_port.visual_cache(FOUND->handle).fadeout_owner,
                     .source = guard.pose ? guard.pose->presentation : FOUND->render_box,
                     .output = bounds,
-                    .canvas_box = {.x = std::floor(bounds.x), .y = std::floor(bounds.y),
-                        .w = std::ceil(bounds.x + bounds.w) - std::floor(bounds.x),
-                        .h = std::ceil(bounds.y + bounds.h) - std::floor(bounds.y)},
+                    .canvas_box = CANVAS,
                     .image_origin = {},
                     .image_size = FOUND->image_size,
                     .scale = FOUND->scale,

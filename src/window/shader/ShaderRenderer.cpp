@@ -671,9 +671,9 @@ namespace hyprimate::shader {
                     top, double(target->height));
                 if (!viewport && !(right > left && bottom > top))
                     return fail(error, "window pose clip misses target");
-                target->private_clip = Clip{static_cast<GLint>(left),
-                    static_cast<GLint>(viewport ? top : target->height - bottom), static_cast<GLsizei>(right - left),
-                    static_cast<GLsizei>(bottom - top)};
+                // Target row zero is the top for mapped and closing output alike.
+                target->private_clip = Clip{static_cast<GLint>(left), static_cast<GLint>(top),
+                    static_cast<GLsizei>(right - left), static_cast<GLsizei>(bottom - top)};
             }
             if (!m_impl->instance.render_window(source, *target, mode, pose->tick, error)) return false;
         } else if (!m_impl->instance.render(source, *target, live, error)) return false;
