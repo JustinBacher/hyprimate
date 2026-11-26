@@ -371,26 +371,30 @@ class Session(construction.Session):
                 ',relative=false,window="address:' + item['address'] + '"})).ok)')
 
 
-def drm_devices(node):
-    """Render GPU card for `node`, then the vkms card, in the order Aquamarine takes them."""
+def vkms_device():
+    """The vkms DRM card, the only device the private compositor may open."""
     drm = Path('/sys/class/drm')
-    cards = sorted(p.name for p in (drm / Path(node).name / 'device' / 'drm').glob('card*')
-                   if re.fullmatch(r'card\d+', p.name))
     vkms = sorted(p.name for p in drm.glob('card*')
                   if re.fullmatch(r'card\d+', p.name) and '/vkms' in str((p / 'device').resolve()))
-    if not cards or not vkms:
-        raise RuntimeError(('no render card or vkms device; run `sudo modprobe vkms`', node, cards, vkms))
-    return f'/dev/dri/{cards[0]}:/dev/dri/{vkms[0]}'
+    if not vkms:
+        raise RuntimeError(('no vkms device; run `sudo modprobe vkms`',))
+    return f'/dev/dri/{vkms[0]}'
 
 
 class DrmSession(Session):
-    """The same private scene on Hyprland's DRM backend.
+    """The same private scene on Hyprland's DRM backend, scanning out to vkms.
 
-    Hardware GLES renders on `node`'s GPU and scans out to a vkms virtual output, so
-    output presentation events carry kernel page-flip timestamps, which the nested
-    Wayland backend never reports. The compositor gets a private no-op libseat seat and
-    cannot see /dev/input, so it cannot read the user's keyboard or mouse. Only one
-    such session can hold the vkms output at a time.
+    Output presentation events carry kernel page-flip timestamps, which the nested
+    Wayland backend never reports. The compositor opens only the vkms card, so it renders
+    with Mesa's software GLES 3.0 (llvmpipe), the same constrained renderer as the `es30`
+    nested sessions; session_run forces that. Hardware GLES on a GPU render node does not
+    work here: Aquamarine renders on the primary GPU and copies to a dumb buffer for a
+    KMS-only device, but vkms advertises only LINEAR scanout, which NVIDIA cannot use as a
+    render target, so Hyprland never obtains a renderbuffer for the output.
+
+    The compositor gets a private no-op libseat seat and cannot see /dev/input, so it
+    cannot read the user's keyboard or mouse. Only one process can hold vkms at a time, so
+    the desktop compositor must not have opened it.
     """
     OUTPUT_PREFIX = 'Virtual-'
     REQUIRE_NODE_LINE = False
@@ -404,12 +408,9 @@ class DrmSession(Session):
         return argv
 
     def start_hyprland(self, config):
-        shim = self.runtime / 'libvkms_as_evdi.so'
-        sp.run(['cc', '-shared', '-fPIC', '-O2', '-o', shim, Path(__file__).resolve().parent / 'vkms_as_evdi.c',
-                '-I/usr/include/libdrm', '-ldrm', '-ldl'], check=True, timeout=60)
         return self.start(self.out / 'hyprland.log', ['Hyprland', '-c', config],
                           extra={'LIBSEAT_BACKEND': 'noop', 'AQ_BACKENDS': 'drm',
-                                 'AQ_DRM_DEVICES': drm_devices(self.node), 'LD_PRELOAD': str(shim)})
+                                 'AQ_DRM_DEVICES': vkms_device()})
 
     def owns_instance(self, pid):
         # bwrap supervises the compositor, so match any descendant of the launched process.
@@ -429,12 +430,13 @@ def session_run(out, plugin, node, route, fn, *, cpu=False, es30=False, compute=
         backend = os.environ.get('HYPRIMATE_EVIDENCE_BACKEND', 'nested-wayland')
         if backend not in ('nested-wayland', 'drm-vkms'):
             raise RuntimeError(('unknown HYPRIMATE_EVIDENCE_BACKEND', backend))
+        software = es30 or backend == 'drm-vkms'
         session = (DrmSession if backend == 'drm-vkms' else Session)(
-            Path(temp), out, plugin, node, route, cpu=cpu, es30=es30, cpu_affinity=cpu_affinity)
+            Path(temp), out, plugin, node, route, cpu=cpu, es30=software, cpu_affinity=cpu_affinity)
         session.expect_compute = compute
         try:
             session.boot()
-            device = session.verify_device(hardware=not es30)
+            device = session.verify_device(hardware=not software)
             result = fn(session)
             result['device'] = device
             result['evidence_backend'] = backend
