@@ -1,6 +1,6 @@
 # Unified effect runtime: qualification milestones
 
-The [native capability and migration matrix](unified-native-matrix.md) lists the references to preserve. The package runtime now supports a WASM CPU stage, private depth, bounded dynamic draws, streamed index topology, and authorized workspace views with bounded refresh history. Cube, Lava and no-HUD Rotation have ordinary package candidates. The public style selection and native renderers are unchanged; no native effect is qualified for retirement yet.
+The [native capability and migration matrix](unified-native-matrix.md) lists the references to preserve. The package runtime supports a WASM CPU stage, portable compute, private depth, dynamic geometry and authorized workspace capture. Cube, Lava, no-HUD Rotation and focused Planet Hop have ordinary package candidates. Public style selection and the native renderers are unchanged; no native effect is qualified for retirement yet.
 
 ```mermaid
 flowchart LR
@@ -425,4 +425,41 @@ loaded indices from disk and drew the
 [selected rectangle](/tmp/hyprimate-unified-vimZxv/packed-index-wallpaper/file-index-draw.png)
 without drawing the unused vertices' triangle. This tests the asset route,
 not parity of a migrated geometry-heavy style.
+
+## Focused Planet Hop package
+
+The [GLSL-only candidate](../examples/shaders/planet-hop/effect.json)
+combines authorized current/previous scene stacks, a 4×1 camera pass,
+opaque relief and material, and a shared read-only foreground depth test.
+It implements focused layout with surface windows and fading shells.
+It preserves the 64×64 double-hemisphere triangle topology, not the
+native renderer's indexed vertex reuse.
+
+The native renderer and real package matched 108 RGBA8 pairs per context
+on NVIDIA GLES 3.2 and exact Mesa GLES 3.0. Both directions, descending
+progress without reassigning roles, three history weights and nine
+phases were compared, with exact endpoints and separate replay checks.
+The comparator requires mean RGB error at most 0.5 and at most 0.2% of
+pixels over 24 levels in an interior frame.
+[Phase-locked examples](/tmp/hyprimate-unified-vimZxv/planet-native-material-pairs/visual-pairs.png).
+
+A matched private Hyprland scene with overlapping windows and translucent
+bottom/top shells completed outward and reversed legs with 70 native
+and 69 package draws. No native effect substituted for the package;
+both routes returned pixel-exactly to the starting workspace.
+[Captured pairs](/tmp/hyprimate-unified-vimZxv/planet-focused-matched-nested/visual-pairs.png)
+and [observations](/tmp/hyprimate-unified-vimZxv/planet-focused-matched-nested/observations.json).
+These live images are request-timed, not phase-locked.
+
+The tested GLES 3.0 driver supports the private RGBA32F and RGBA16F formats;
+GLES 3.0 alone does not guarantee them. Wider layouts, live HUD, floating
+windows, previews, minimum-hardware equivalence and controlled end-to-end
+performance are not qualified. Retain native Planet Hop.
+
+```sh
+cmake --build build --target planet-package-tests
+ctest --test-dir build -R '^planet-package(-es30)?-tests$'
+HYPRIMATE_PLANET_FRAME_DIR=/tmp/planet-pairs EGL_PLATFORM=surfaceless \
+  build/planet-package-tests examples/shaders/planet-hop/effect.json
+```
 
