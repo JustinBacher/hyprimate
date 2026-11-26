@@ -27,7 +27,23 @@ Use separate screen revisions. An authoritative output tick consumes its bounded
 
 Use the existing `PluginRuntime` and `WindowAnimations` stage hooks with a physical output/context/target identity, checked again at deferred display. Direct scanout can bypass pre-render hooks; when a screen revision or final erase is pending, the existing precheck route must inhibit scanout. A changed output size, scale, transform, context, or generation invalidates pending and committed references.
 
-First qualify **source-free** material output. The current legacy runtime requires a borrowed `$source` even when it does not sample it; add a validated source-free route instead of substituting a compositor texture. Burn ground flakes require a separate, positively authorized lease of the post-wallpaper image at that stage; original or processed wallpaper is not proof of equivalence to all native background roots and fadeouts. Bubble refraction needs a different lower-scene lease cropped at the owner's z-position, with validated UV/provenance and protection. It is not an input to the detached simulation. Neither lease follows from a screenshot of the live monitor or a GLSL UV clamp.
+First qualify **source-free** material output. The GLES instance can render
+an eligible ordinary package to a private alpha-bearing texture without a
+borrowed `$source` or any compositor image. Packages declaring borrowed
+inputs, wallpaper environment, blur, workspace capture, or window lifecycle
+are excluded from this entry point. Replay uses committed timing and never
+consumes a pending update. A failed live draw that might have mutated
+simulation invalidates the instance instead of publishing it. This is a
+standalone render capability, not an enabled output broker or a new scene
+capture path.
+
+Burn ground flakes require a separate, positively authorized lease of the
+post-wallpaper image at that stage; original or processed wallpaper is not
+proof of equivalence to all native background roots and fadeouts. Bubble
+refraction needs a different lower-scene lease cropped at the owner's
+z-position, with validated UV/provenance and protection. It is not an input
+to the detached simulation. Neither lease follows from a screenshot of the
+live monitor or a GLSL UV clamp.
 
 ## Safety and evidence gates
 

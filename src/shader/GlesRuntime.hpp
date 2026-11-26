@@ -151,6 +151,9 @@ namespace hyprimate::shader {
         // Capture uses the last committed frame's uniforms and simulation state.
         bool render(const Source &source, const Target &target, bool advance_simulation,
             std::string &error);
+        // Explicit private rendering without any borrowed source images. Only
+        // eligible prepared packages can use this route.
+        bool render_source_free(const Target &target, bool advance_simulation, std::string &error);
         bool observe_window(const HyprimateWindowObservationV1 &input, const Values &event_values,
             HyprimateWindowStepResultV1 &result, std::string &error, std::uint32_t edge_sides = 0);
         bool project_window(const HyprimateWindowObservationV1 &input, const Frame &frame,
@@ -176,6 +179,7 @@ namespace hyprimate::shader {
         struct Impl;
         std::unique_ptr<Impl> m_impl;
         bool render_impl(const Source &source, const Target &target, bool advance_simulation,
-            std::string &error, bool window, WindowDrawMode mode, std::uint64_t expected_tick);
+            std::string &error, bool window, WindowDrawMode mode, std::uint64_t expected_tick,
+            bool source_free = false);
     };
 }  // namespace hyprimate::shader

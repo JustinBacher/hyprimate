@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "GlesRuntimePrivate.hpp"
+#include "PackageValidationPrivate.hpp"
 #include "gl/ShaderCompile.hpp"
 
 namespace hyprimate::shader {
@@ -964,7 +965,27 @@ namespace hyprimate::shader {
         if (!preflight_formats(error)) {
             return false;
         }
-        return upload(error);
+        if (!upload(error)) return false;
+        const auto internal = [](ResourceKind kind) {
+            return kind == ResourceKind::Texture || kind == ResourceKind::Buffer ||
+                   kind == ResourceKind::Field || kind == ResourceKind::MeshIndices;
+        };
+        source_free = !spec.window_lifecycle &&
+            spec.workspace_capture.profile == WorkspaceCaptureProfile::Legacy &&
+            !spec.blur_mask && !spec.environment.used() && spec.environment.channel.empty() &&
+            spec.environment.settle_ms == 0 &&
+            std::ranges::all_of(spec.passes, [&](const Pass &pass) {
+                return !package_detail::shader_pass_uses_borrowed_images(pass) &&
+                    std::ranges::all_of(pass.inputs, [&](const Binding &binding) {
+                        return internal(binding.resource.kind);
+                    });
+            }) &&
+            std::ranges::all_of(passes, [&](const CompiledPass &pass) {
+                return std::ranges::all_of(
+                    std::views::counted(pass.samplers.begin(), pass.sampler_count),
+                    [&](Ref ref) { return internal(ref.kind); });
+            });
+        return true;
     }
     bool Program::Impl::preflight_formats(std::string &error) {
         if (!std::ranges::any_of(package.passes, [](const Pass &pass) {

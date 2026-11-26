@@ -23,6 +23,7 @@
 // used to trigger a deterministic render-phase error on the driver.
 namespace driver_probe {
     bool fail_draw = false, fail_format_probe = false, observe_feedback = false;
+    unsigned draws_until_failure = 0;
     unsigned texture_calls = 0, large_textures = 0, buffer_calls = 0, binding_violations = 0;
     bool observe_3d = false;
     unsigned touches_3d = 0;
@@ -71,7 +72,9 @@ extern "C" void GL_APIENTRY glBindTexture(GLenum target, GLuint texture) {
 
 extern "C" void GL_APIENTRY glDrawArrays(GLenum mode, GLint first, GLsizei count) {
     static const auto draw = driver_probe::resolve<decltype(&glDrawArrays)>("glDrawArrays");
-    draw(std::exchange(driver_probe::fail_draw, false) ? GLenum{GL_TEXTURE_2D} : mode, first, count);
+    const bool scheduled_failure = driver_probe::draws_until_failure && !--driver_probe::draws_until_failure;
+    draw((std::exchange(driver_probe::fail_draw, false) || scheduled_failure) ? GLenum{GL_TEXTURE_2D} : mode,
+        first, count);
 }
 
 extern "C" void GL_APIENTRY glTexStorage2D(GLenum target, GLsizei levels, GLenum format,
@@ -1024,6 +1027,106 @@ void main() { color = texelFetch(capacity, textureSize(capacity, 0) - ivec2(1), 
         CHECK(checked(instance.initialize(program, 6, 8, error), error));
         CHECK(checked(instance.render(layers.source, layers.target, false, error), error));
         CHECK(near(pixel(layers.target, 2, 2), {59, 76, 40, 255}));
+    }
+    void source_free_transient_render_and_committed_replay() {
+        GLuint output_texture = 0, framebuffer = 0;
+        glGenTextures(1, &output_texture);
+        glBindTexture(GL_TEXTURE_2D, output_texture);
+        glTexStorage2D(GL_TEXTURE_2D, 1, GL_RGBA8, 4, 4);
+        glGenFramebuffers(1, &framebuffer);
+        glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D,
+            output_texture, 0);
+        CHECK(glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE);
+        Target target{.framebuffer = framebuffer, .texture = output_texture, .width = 4, .height = 4};
+
+        Package package;
+        package.textures = {{.name = "state", .size = {}, .image = {}},
+            {.name = "frame", .size = {}, .lifetime = Lifetime::Transient, .image = {}}};
+        auto update = raster("update", R"(
+layout(location=0) out vec4 color;
+void main() { color = vec4(hypr_delta, hypr_elapsed, 0.5, 1.0); }
+)", {{ResourceKind::Texture, 0}});
+        update.phase = Phase::Update;
+        auto material = raster("material", R"(
+uniform highp sampler2D state;
+layout(location=0) out vec4 color;
+// This comment is not a hypr_sample_source call.
+void main() { color = texelFetch(state, ivec2(0), 0); }
+)", {{ResourceKind::Texture, 1}});
+        material.inputs = {{"state", {ResourceKind::Texture, 0}}};
+        auto draw = raster("draw", R"(
+uniform highp sampler2D frame;
+layout(location=0) out vec4 color;
+void main() { color = texelFetch(frame, ivec2(0), 0); }
+)");
+        draw.inputs = {{"frame", {ResourceKind::Texture, 1}}};
+        package.passes = {std::move(update), std::move(material), std::move(draw)};
+
+        Program program;
+        Instance instance;
+        std::string error;
+        if (checked(program.initialize(package, {}, error, eglGetProcAddress), error) &&
+            checked(instance.initialize(program, 4, 4, error), error)) {
+            auto public_target = target;
+            public_target.framebuffer = 0;
+            public_target.texture = 0;
+            CHECK(!instance.render_source_free(public_target, true, error));
+            auto composite_target = target;
+            composite_target.composite = true;
+            CHECK(!instance.render_source_free(composite_target, true, error));
+            auto blur_target = target;
+            blur_target.blur_mask = true;
+            CHECK(!instance.render_source_free(blur_target, true, error));
+            instance.advance({.tick = 1, .elapsed = 0.25F, .delta = 0.25F});
+            CHECK(checked(instance.render_source_free(target, true, error), error));
+            const Pixel first{64, 64, 128, 255};
+            CHECK(near(pixel(target, 0, 0), first));
+            CHECK(near(pixel(target, 3, 3), first));
+
+            instance.advance({.tick = 2, .elapsed = 0.75F, .delta = 0.5F});
+            CHECK(checked(instance.render_source_free(target, false, error), error));
+            CHECK(near(pixel(target, 0, 0), first));
+            CHECK(near(pixel(target, 3, 3), first));
+            CHECK(checked(instance.render_source_free(target, true, error), error));
+            const Pixel second{128, 191, 128, 255};
+            CHECK(near(pixel(target, 0, 0), second));
+            CHECK(near(pixel(target, 3, 3), second));
+
+            instance.advance({.tick = 3, .elapsed = 0.9F, .delta = 0.15F});
+            const auto before_failure = instance.statistics().draws;
+            driver_probe::draws_until_failure = 3;
+            CHECK(!instance.render_source_free(target, true, error));
+            CHECK(instance.statistics().draws == before_failure + 2);
+            CHECK(near(pixel(target, 0, 0), {0, 0, 0, 0}));
+            // A persistent texture already changed. No replay can use the
+            // failed candidate or reinterpret it as the old committed frame.
+            CHECK(!instance.render_source_free(target, false, error));
+        }
+
+        auto declared_source = package;
+        declared_source.passes.back().inputs.push_back({"unused", {ResourceKind::Source}});
+        Program source_program;
+        Instance source_instance;
+        if (checked(source_program.initialize(std::move(declared_source), {}, error,
+                eglGetProcAddress), error) &&
+            checked(source_instance.initialize(source_program, 4, 4, error), error)) {
+            CHECK(!source_instance.render_source_free(target, true, error));
+        }
+        auto implicit_source = package;
+        implicit_source.passes.back().fragment += R"(
+vec4 unused_source() { return hypr_sample_source(vec2(0.5)); }
+)";
+        Program implicit_program;
+        Instance implicit_instance;
+        if (checked(implicit_program.initialize(std::move(implicit_source), {}, error,
+                eglGetProcAddress), error) &&
+            checked(implicit_instance.initialize(implicit_program, 4, 4, error), error)) {
+            CHECK(!implicit_instance.render_source_free(target, true, error));
+        }
+        glDeleteFramebuffers(1, &framebuffer);
+        glDeleteTextures(1, &output_texture);
+        CHECK(glGetError() == GL_NO_ERROR);
     }
 
     void mrt_dimensions_are_checked_after_capture_size_resolution() {
@@ -2136,6 +2239,7 @@ int main(int argc, char **argv) {
     mutable_texture_capacity_reads_last_texel();
     fixed_simulation_storage_survives_source_resize();
     mrt_dimensions_are_checked_after_capture_size_resolution();
+    source_free_transient_render_and_committed_replay();
     render_only_failure_preserves_committed_and_pending_simulation();
     compute_instances_keep_authorized_state_and_generation();
     feedback_instancing_uniform_blocks_and_host_state();
