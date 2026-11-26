@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Capture native window open, travel, resize and interrupted close privately.
+"""Capture window open, travel, resize and interrupted close privately.
 
-This records motion and profiles for one 1280x960 scene; it does not measure
-package parity or hardware presentation latency. Smoke remains the default.
+The default is native Smoke. An ordinary Smoke manifest can replay the
+same input requests; screenshot times are not phase-locked.
 """
 import argparse
 import json
@@ -13,7 +13,7 @@ import compute_evidence as evidence
 from cube_package_evidence import configure, difference
 
 
-def verify(session, style='smoke'):
+def verify(session, style='smoke', manifest=None):
     settings = {
         'smoke': 'options={smoke={variation=0}},movement={enabled=true},'
                  'open={enabled=true,options={smoke={duration=1400,direction="inside"}}},'
@@ -28,6 +28,14 @@ def verify(session, style='smoke'):
                  'open={enabled=true,options={cloth={duration=1400,variation=0}}},'
                  'close={enabled=true,options={cloth={duration=1600,variation=0}}}',
     }
+    route = 'shader' if manifest else style
+    if manifest:
+        parameters = json.dumps(json.dumps({'cfg_variation': 0}))
+        selection = 'effect=' + json.dumps(str(manifest)) + ',effect_parameters=' + parameters
+        settings['smoke'] = ('movement={enabled=true},'
+                             'open={enabled=true,effect_duration=1400,' + selection + '},'
+                             'close={enabled=true,effect_duration=1600,' + selection + '},'
+                             'move={' + selection + '},resize={' + selection + '}')
     configure(session, 'workspace={enabled=false},window={enabled=true,style="' + style + '",'
               + settings[style] + '}')
     session.hc('eval', 'hl.animation({leaf="windowsMove",enabled=false})')
@@ -64,11 +72,14 @@ def verify(session, style='smoke'):
         report = json.loads(session.hc('hyprimate:profile', 'stop'))
         evidence.save(session.out / f'{name}-profile.json', report)
         draws = sum(row['drawn_frames'] for row in report['styles']
-                    if row['domain'] == 'window' and row['style'] == style
+                    if row['domain'] == 'window' and row['style'] == route
                     and row['operation'] == operation)
         distance = [difference(frame, terminal) for frame in frames]
         if require_animation and (draws < 4 or max(distance) < .5):
-            raise RuntimeError((f'native {style} did not visibly animate', name, draws, distance))
+            raise RuntimeError((f'{route} did not visibly animate', name, draws, distance))
+        if manifest and any(row['domain'] == 'window' and row['style'] != route and
+                            row['drawn_frames'] > 0 for row in report['styles']):
+            raise RuntimeError(('ordinary Smoke fell through to a native renderer', name, report))
         stages[name] = {'draws': draws, 'request_at_s': times, 'difference_from_last': distance}
         return terminal
 
@@ -163,17 +174,25 @@ def main():
     parser.add_argument('--plugin', required=True, type=Path)
     parser.add_argument('--render-node', required=True, type=Path)
     parser.add_argument('--style', choices=('smoke', 'bubble', 'swarm', 'cloth'), default='smoke')
+    parser.add_argument('--package', type=Path, help='staged ordinary Smoke manifest')
     args = parser.parse_args()
+    if args.package and args.style != 'smoke':
+        parser.error('--package is supported only for Smoke')
+    manifest = args.package.resolve(strict=True) if args.package else None
     plugin = args.plugin.resolve(strict=True)
     node = args.render_node.resolve(strict=True)
     if not node.is_char_device():
         parser.error('expected a DRM render character device')
     out = args.output.resolve()
     result = evidence.session_run(out, plugin, node, 'native',
-                                  lambda session: verify(session, args.style), compute=False)
+                                  lambda session: verify(session, args.style, manifest), compute=False)
     result['plugin_sha256'] = evidence.construction.digest(plugin)
+    if manifest:
+        result['package_artifacts'] = {
+            path.name: evidence.construction.digest(path)
+            for path in sorted(manifest.parent.iterdir()) if path.is_file()}
     evidence.save(out / 'observations.json', result)
-    print(f'Native {args.style.capitalize()} evidence written to {out}')
+    print(f'{"Ordinary" if manifest else "Native"} {args.style.capitalize()} evidence written to {out}')
 
 
 if __name__ == '__main__':

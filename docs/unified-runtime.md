@@ -629,3 +629,40 @@ Left → Right, and Top → Inside. Every configured selection appeared in
 the actual rendered frame and all three outcomes returned to the
 unchanged baseline on close.
 [Edge samples and counts](/tmp/hyprimate-unified-vimZxv/window-edge-preference-final/observations.json).
+
+## Smoke package candidate
+
+The [ordinary Smoke example](../examples/shaders/wasm-smoke/) compiles the
+original CPU model as WASM, stages the native GLSL, and uses the original
+noise volume, seven logical solver textures, format, extent, and 27
+raster steps per positive simulation frame. Capture replay does not
+advance the package. This effect uses MRT raster feedback rather than
+portable compute; it requires a GLES driver with renderable half-float
+attachments, as native Smoke does. The exact staged program compiled on
+NVIDIA GLES 3.2 and Mesa GLES 3.0.
+
+In one private 1280×960 native/package comparison, the same fixture ran
+Inside Open, a translation sweep, Resize, and a translation interrupted
+by Bottom Close. Native/package presented 118/118, 172/172, 173/171,
+and 131/132 frames in those phases, without a native effect draw in
+the package route. The package returned to the unchanged background.
+These comparisons used matched request times, not matched animation
+ticks. The sampled full-output mean RGB-channel difference was 0.01–2.03
+out of 255, including unchanged background; this is not an
+active-region threshold or proof of timing parity.
+[Visual pairs](/var/tmp/hyprimate-smoke-pair.K544MX/visual-pairs.png),
+[native observations](/var/tmp/hyprimate-smoke-pair.K544MX/native/observations.json)
+and [package observations](/var/tmp/hyprimate-smoke-pair.K544MX/package/observations.json).
+
+```sh
+WASI_SDK_PATH=/opt/wasi-sdk bash examples/shaders/wasm-smoke/build.sh /tmp/smoke-package
+/usr/bin/python tests/nested/smoke_native_evidence.py /tmp/smoke-native \
+  --plugin build/hyprimate.so --render-node /dev/dri/renderD128
+/usr/bin/python tests/nested/smoke_native_evidence.py /tmp/smoke-ordinary \
+  --plugin build/hyprimate.so --render-node /dev/dri/renderD128 \
+  --package /tmp/smoke-package/effect.json
+```
+
+The native renderer remains active by name pending deterministic material
+parity, scaled and concurrent workloads, workspace capture comparison,
+and matched end-to-end performance.
