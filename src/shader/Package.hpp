@@ -24,7 +24,7 @@ namespace hyprimate::shader {
     enum class ValueType { Float, Int, Bool, Vec2, Vec3, Vec4 };
     enum class Primitive { Points, Lines, Triangles, TriangleStrip };
     enum class DepthTest { Disabled, Less, LessEqual };
-    enum class BlendMode { None, Premultiplied, Additive, DestinationIn, SourceIn, DestinationOver };
+    enum class BlendMode { None, Premultiplied, Additive, Maximum, DestinationIn, SourceIn, DestinationOver };
     enum class Side { Single, Read, Write };
     enum class WorkspaceCaptureProfile { Legacy, Composite, WindowCoverage, SceneStack };
     enum class WorkspaceCaptureTiming { Configured, Native };

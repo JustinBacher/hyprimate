@@ -477,6 +477,7 @@ even when Hyprimate renders it through an intermediate target.
 | `blend` | Shader result `S` and current attachment `D` | Typical use |
 | --- | --- | --- |
 | `additive` | `S + D` | Accumulate particles or a density field. |
+| `maximum` | `max(S, D)` per component | Accumulate overlapping coverage without double-darkening. |
 | `destination_in` | `D × S.a` | Clip a layer using the shader's alpha. |
 | `source_in` | `S × D.a` | Paint only where the layer already has coverage. |
 | `destination_over` | `S × (1 − D.a) + D` | Draw behind the existing layer. |
@@ -485,7 +486,7 @@ The factors apply to RGBA and follow the attachment's GLES format and
 blend precision. The alpha-dependent modes require RGBA attachments and
 `vec4` shader outputs. When a pass of this kind preserves an attachment
 with `clear: false`, all raster writers to that texture must also output
-`vec4`. `additive` also works with single- and dual-channel formats.
+`vec4`. `additive` and `maximum` also work with single- and dual-channel formats.
 Blending into a 32-bit float attachment requires `GL_EXT_float_blend`.
 Later passes must set `clear: false` to blend into an earlier result
 rather than transparent black. The

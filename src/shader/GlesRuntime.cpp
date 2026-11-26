@@ -558,9 +558,15 @@ namespace hyprimate::shader {
                 } else {
                     const auto attachments = static_cast<unsigned>(pass.outputs.size());
                     const bool private_blend = pass.blend >= BlendMode::Additive;
-                    if (private_blend) owner->color.blend_factors(attachments, pass.blend);
+                    const bool maximum = pass.blend == BlendMode::Maximum;
+                    if (maximum)
+                        owner->color.blend_equations(attachments, GL_MAX);
+                    else if (private_blend)
+                        owner->color.blend_factors(attachments, pass.blend);
                     submit_mesh(mesh, draw_count, draw_instances, instanced);
-                    if (private_blend)
+                    if (maximum)
+                        owner->color.blend_equations(attachments, GL_FUNC_ADD);
+                    else if (private_blend)
                         owner->color.blend_factors(attachments, BlendMode::Premultiplied);
                     submitted_draws = 1;
                 }

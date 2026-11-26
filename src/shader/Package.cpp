@@ -543,8 +543,9 @@ void passes(Package &package, const Json &root, const std::filesystem::path &bas
         if (json.contains("blend")) {
             pass.blend = choice<BlendMode>(json.at("blend"),
                 {{"none", BlendMode::None}, {"premultiplied", BlendMode::Premultiplied},
-                    {"additive", BlendMode::Additive}, {"destination_in", BlendMode::DestinationIn},
-                    {"source_in", BlendMode::SourceIn}, {"destination_over", BlendMode::DestinationOver}});
+                    {"additive", BlendMode::Additive}, {"maximum", BlendMode::Maximum},
+                    {"destination_in", BlendMode::DestinationIn}, {"source_in", BlendMode::SourceIn},
+                    {"destination_over", BlendMode::DestinationOver}});
             require(package.version == 2 || pass.blend == BlendMode::None ||
                         pass.blend == BlendMode::Premultiplied,
                 "custom blend modes require manifest version 2");
