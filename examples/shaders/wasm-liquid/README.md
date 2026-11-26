@@ -36,4 +36,4 @@ EGL_PLATFORM=surfaceless MESA_GLES_VERSION_OVERRIDE=3.0 LIBGL_ALWAYS_SOFTWARE=tr
   "$PWD/build/shader-liquid-package-replay" "$PWD/wasm-liquid-package/effect.json" --require-es30
 ```
 
-The replay compares native and guest lifecycle geometry and timing, checks colored source output, and verifies that repeating a committed render neither re-uploads state nor replays guest host calls. This target does not compile a WASI guest; stage the package separately as described above.
+The replay compares native and guest geometry, terminal ticks, and asymmetric-source RGBA for natural Open, retimed Open, an interrupted Open followed by Close, and translated Move. The Close fixture supplies a synthetic retained image; it does not establish authorization or pixel parity for a real recentered Hyprland fadeout. Repeating a committed render must neither re-upload state nor replay guest host calls. This target does not compile a WASI guest; stage the package separately as shown above.

@@ -559,6 +559,14 @@ and [Mesa GLES 3.0](/tmp/hyprimate-unified-vimZxv/liquid-package-replay-evidence
 The existing native close-compensation assertions still fail on both the
 unchanged control and shared-solver build; the assertions were not loosened.
 
+The same-driver unblurred RGBA replay uses an asymmetric synthetic source.
+It covers 80 natural Open frames, 58 retimed Open frames, 18 interrupted
+Open frames, 53 ensuing Close frames, and 49 translated Move frames.
+NVIDIA GLES 3.2 and Mesa GLES 3.0 matched alpha and differed by at most
+1/255 in RGB on common covered pixels. Coverage matched exactly on
+NVIDIA; Mesa had at most two coverage differences over any one sequence.
+The synthetic Close result does not change the live admission limit below.
+
 A private 1280×960 RTX 5070 Ti compositor rendered 57 authored opening
 and 53 authored movement draws, against 62 and 56 for the native route.
 Both reached the same settled visual endpoint. The production recentered

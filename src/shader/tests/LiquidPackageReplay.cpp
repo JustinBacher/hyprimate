@@ -269,8 +269,8 @@ int main(int argc, char **argv) try {
     s::Program program;
     std::string error;
     require(program.initialize_window(std::move(*package), *defaults, error, eglGetProcAddress), error);
-    // The native and package defaults both use the configured 0xff000000 opening liquid.
-    constexpr animation::Rgba native_open_color{.r = 0, .g = 0, .b = 0, .a = 1};
+    // The native and package defaults use opaque black for both menisci.
+    constexpr animation::Rgba native_meniscus_color{.r = 0, .g = 0, .b = 0, .a = 1};
     NativeLiquidRaster native_raster;
     GLuint textures[3]{}, fbo = 0, native_fbo = 0;
     glGenTextures(3, textures);
@@ -308,8 +308,8 @@ int main(int argc, char **argv) try {
         const bool retime = trial == 1;
         const bool interrupt = trial == 2;
         const bool move = trial == 3;
-        const bool oracle_trial = trial == 0 || move;
         OutputOracle oracle;
+        OutputOracle close_oracle;
         s::Instance runtime;
         require(runtime.initialize(program, 440, 300, error), error);
         runtime.profile_wasm(true);
@@ -398,7 +398,7 @@ int main(int argc, char **argv) try {
             if (auto visible = liquid_visible_box(pose, local)) bounds = intersect_boxes(bounds, *visible);
             std::span<const LiquidVertex> native_surface_span;
             std::span<const LiquidVertex> native_meniscus_span;
-            if (oracle_trial) {
+            {
                 // Build the reference from the native mesh's source UVs, triangle order,
                 // orientation and meniscus placement; only the destination viewport is offscreen.
                 const auto geometry = liquid_mesh_geometry(pose, local);
@@ -441,15 +441,17 @@ int main(int argc, char **argv) try {
             require(runtime.wasm_statistics().host_calls == committed_wasm.host_calls &&
                 committed_wasm.host_calls >= before_wasm.host_calls,
                 "repeat render replayed guest host calls");
-            if (oracle_trial) {
+            {
                 glBindFramebuffer(GL_FRAMEBUFFER, fbo);
                 glReadPixels(0, 0, 96, 64, GL_RGBA, GL_UNSIGNED_BYTE, package_pixels.data());
                 native_raster.render(native_fbo, textures[0], 96, 64, native_surface_span,
-                    native_meniscus_span, native_open_color);
+                    native_meniscus_span, native_meniscus_color);
                 glBindFramebuffer(GL_FRAMEBUFFER, native_fbo);
                 glReadPixels(0, 0, 96, 64, GL_RGBA, GL_UNSIGNED_BYTE, native_pixels.data());
-                compare_rgba(native_pixels, package_pixels, tick, move ? "translated movement" : "opening",
-                    oracle);
+                const bool closing = event == s::Event::Close;
+                compare_rgba(native_pixels, package_pixels, tick,
+                    closing ? "synthetic retained close" : move ? "translated movement" : "opening",
+                    closing ? close_oracle : oracle);
             }
             ++phase_frames;
             if (tick % 5 == 0) {
@@ -460,10 +462,11 @@ int main(int argc, char **argv) try {
             }
         }
         require(phase_frames > 10 && ever_ink && finished, "Liquid did not visibly finish");
-        if (oracle_trial) {
-            require(oracle.frames > 0 && oracle.native_coverage > 0 && oracle.common_coverage > 0,
-                "native Liquid raster oracle had no covered samples");
-        }
+        require(oracle.frames > 0 && oracle.native_coverage > 0 && oracle.common_coverage > 0,
+            "native Liquid raster oracle had no covered samples");
+        if (interrupt)
+            require(close_oracle.frames > 0 && close_oracle.native_coverage > 0 &&
+                close_oracle.common_coverage > 0, "native Liquid close raster oracle had no covered samples");
         const auto wasm = runtime.wasm_statistics();
         std::printf("mode=%u projected=%u terminal=%u visible_center_samples=%u oracle_frames=%u "
                     "oracle_native_coverage=%zu oracle_package_coverage=%zu "
@@ -475,6 +478,11 @@ int main(int argc, char **argv) try {
             oracle.max_rgb_error, oracle.max_alpha_error,
             static_cast<unsigned long long>(wasm.host_calls),
             static_cast<unsigned long long>(runtime.statistics().upload_bytes));
+        if (interrupt)
+            std::printf("synthetic_close_frames=%u coverage_mismatches=%zu max_rgb_error=%u "
+                        "max_alpha_error=%u\n",
+                close_oracle.frames, close_oracle.coverage_mismatches, close_oracle.max_rgb_error,
+                close_oracle.max_alpha_error);
     }
     glDeleteFramebuffers(1, &native_fbo);
     glDeleteFramebuffers(1, &fbo);

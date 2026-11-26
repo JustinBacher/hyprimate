@@ -39,9 +39,11 @@ and geometry comparisons plus private compositor open and movement draws.
 An offscreen asymmetric-source raster comparison covered 80 opening and
 49 translated-movement frames on NVIDIA GLES and Mesa GLES 3.0. On common
 covered pixels the maximum RGB difference was 1/255 and alpha matched;
-Mesa had one coverage-edge difference in each sequence. This comparison
-does not cover native blur or compositor capture. Recentered close cannot
-yet be authorized on the pinned compositor, and the native implementation
+Mesa had one coverage-edge difference in each sequence. Retimed Open and
+interrupted Open followed by Close matched within the same channel
+envelope using a synthetic retained source. These comparisons do not
+cover native blur or compositor capture. Recentered close cannot yet be
+authorized on the pinned compositor, and the native implementation
 remains selected by name.
 
 The [Cloth worker candidate](../examples/shaders/wasm-cloth/) covers
