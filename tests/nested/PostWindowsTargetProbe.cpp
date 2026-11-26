@@ -21,6 +21,7 @@
 #include <hyprland/src/desktop/view/LayerSurface.hpp>
 #include <hyprland/src/managers/SessionLockManager.hpp>
 #include <hyprland/src/output/Monitor.hpp>
+#include <hyprland/src/output/OutputCommitCoordinator.hpp>
 #include <hyprland/src/output/MonitorResources.hpp>
 #include <hyprland/src/plugins/PluginAPI.hpp>
 #include <hyprland/src/render/Context.hpp>
@@ -44,6 +45,9 @@ namespace {
         GLint y;
     };
     constexpr std::array<SamplePoint, 3> SAMPLE_POINTS{{{160, 100}, {250, 140}, {290, 100}}};
+    // Outside the ordinary body and Top strip, strictly inside the rectangle.
+    constexpr int PATCH_X = 288, PATCH_Y = 98, PATCH_SIZE = 5;
+    constexpr int DAMAGE_X = 600, DAMAGE_Y = 400, DAMAGE_SIZE = 8;
 
     enum class Phase { empty, collecting, issued, sealed, consumed, invalid };
 
@@ -69,10 +73,12 @@ namespace {
         float scale = 0;
         wl_output_transform transform = WL_OUTPUT_TRANSFORM_NORMAL;
         Phase phase = Phase::empty;
+        bool patch_damaged = false;
     };
 
     struct Probe {
         CHyprSignalListener stage;
+        CHyprSignalListener output_commit;
         PHLWINDOWREF target;
         PHLMONITORREF target_monitor;
         Witness witness;
@@ -80,6 +86,10 @@ namespace {
         std::uint64_t next_serial = 0;
         bool armed = false;
         bool wrong_target = false;
+        bool retained = false, seed_step = false, observed = false, seed_candidate = false;
+        std::vector<Witness> seeds;
+        Witness pending_witness;
+        bool pending_seed = false, pending_observed = false;
     } state;
 
     void receipt(const char *event, std::uint64_t serial, const char *reason) {
@@ -356,12 +366,90 @@ namespace {
         w.scale = monitor->m_scale;
         w.transform = monitor->m_transform;
         w.phase = Phase::collecting;
+        if (state.retained && w.scale == 1.F && w.transform == WL_OUTPUT_TRANSFORM_NORMAL) {
+            CRegion remaining{PATCH_X, PATCH_Y, PATCH_SIZE, PATCH_SIZE};
+            remaining.subtract(ctx.m_data.damage);
+            w.patch_damaged = remaining.empty();
+        }
         if (const auto reason = identity(ctx, w)) {
             deny(reason);
             return;
         }
         state.witness = std::move(w);
         receipt("anchor", state.witness.serial, "normal-scene");
+    }
+    // Called only at RENDER_BEGIN, before any pass can repaint the acquired output.
+    void observe_retained(Render::CRenderContext &ctx) {
+        auto &w = state.witness;
+        if (w.phase != Phase::collecting || w.scale != 1.F ||
+            w.transform != WL_OUTPUT_TRANSFORM_NORMAL || w.scene_size != w.output_size)
+            return;
+        const auto buffer = w.buffer.lock();
+        const auto seed = std::find_if(state.seeds.begin(), state.seeds.end(),
+            [&buffer, &w](const Witness &entry) {
+                return entry.buffer.lock() == buffer && entry.swapchain.lock() == w.swapchain.lock() &&
+                    entry.renderbuffer.lock() == w.renderbuffer.lock() &&
+                    entry.out.lock() == w.out.lock() && entry.out_name == w.out_name;
+            });
+        if (!buffer || seed == state.seeds.end()) return;
+
+        CRegion patch{PATCH_X, PATCH_Y, PATCH_SIZE, PATCH_SIZE};
+        auto damaged_patch = patch.copy().intersect(ctx.m_data.damage);
+        auto final_patch = patch.copy().intersect(ctx.m_data.finalDamage);
+        CRegion requested{DAMAGE_X, DAMAGE_Y, DAMAGE_SIZE, DAMAGE_SIZE};
+        requested.subtract(ctx.m_data.damage);
+        const auto extent = ctx.m_data.damage.copy().getExtents();
+        if (!damaged_patch.empty() || !final_patch.empty() || !requested.empty() ||
+            ctx.m_data.damage.empty() || extent.w > 128 || extent.h > 128) return;
+
+        GLint read = 0, pack_buffer = 0, read_buffer = 0;
+        glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &read);
+        glGetIntegerv(GL_PIXEL_PACK_BUFFER_BINDING, &pack_buffer);
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, w.out_name);
+        glGetIntegerv(GL_READ_BUFFER, &read_buffer);
+        const bool complete = glCheckFramebufferStatus(GL_READ_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+        constexpr std::array<GLenum, 4> PACK_STATES{
+            GL_PACK_ALIGNMENT, GL_PACK_ROW_LENGTH, GL_PACK_SKIP_ROWS, GL_PACK_SKIP_PIXELS};
+        std::array<GLint, PACK_STATES.size()> pack{};
+        std::array<GLubyte, PATCH_SIZE * PATCH_SIZE * 4> pixels{};
+        if (complete) {
+            glReadBuffer(GL_COLOR_ATTACHMENT0);
+            glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+            for (std::size_t i = 0; i < PACK_STATES.size(); ++i) {
+                glGetIntegerv(PACK_STATES[i], &pack[i]);
+                glPixelStorei(PACK_STATES[i], i == 0 ? 1 : 0);
+            }
+            glReadPixels(PATCH_X, PATCH_Y, PATCH_SIZE, PATCH_SIZE,
+                         GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+            for (std::size_t i = 0; i < PACK_STATES.size(); ++i)
+                glPixelStorei(PACK_STATES[i], pack[i]);
+            glBindBuffer(GL_PIXEL_PACK_BUFFER, static_cast<GLuint>(pack_buffer));
+            glReadBuffer(static_cast<GLenum>(read_buffer));
+        }
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, static_cast<GLuint>(read));
+        if (!complete) {
+            receipt("retained-denied", w.serial, "output-read-framebuffer-incomplete");
+            return;
+        }
+        int matching = 0;
+        for (std::size_t i = 0; i < pixels.size(); i += 4)
+            if (pixels[i] >= 210 && pixels[i + 1] <= 75 && pixels[i + 2] >= 150) ++matching;
+        if (!matching) return;
+
+        std::fprintf(stderr, "post-windows-target-probe retained serial=%llu seed=%llu buffer=%p "
+            "out=%u main=%u patch=%d,%d,%d,%d matching=%d\n",
+            static_cast<unsigned long long>(w.serial), static_cast<unsigned long long>(seed->serial),
+            static_cast<void *>(buffer.get()), w.out_name, w.main_name,
+            PATCH_X, PATCH_Y, PATCH_SIZE, PATCH_SIZE, matching);
+        for (const auto &box : ctx.m_data.damage.getRects())
+            std::fprintf(stderr, "post-windows-target-probe retained-damage serial=%llu rect=%d,%d,%d,%d\n",
+                static_cast<unsigned long long>(w.serial), box.x1, box.y1, box.x2, box.y2);
+        for (const auto &box : ctx.m_data.finalDamage.getRects())
+            std::fprintf(stderr, "post-windows-target-probe retained-final-damage serial=%llu rect=%d,%d,%d,%d\n",
+                static_cast<unsigned long long>(w.serial), box.x1, box.y1, box.x2, box.y2);
+        std::fflush(stderr);
+        state.observed = true;
+        receipt("retained-observed", w.serial, "acquired-output-before-paint");
     }
 
     class CTargetPass final : public IPassElement {
@@ -500,6 +588,15 @@ namespace {
                 std::abs(static_cast<int>(pixels[0][0]) - expected_byte(expected.r)) <= 8 &&
                 std::abs(static_cast<int>(pixels[0][1]) - expected_byte(expected.g)) <= 8 &&
                 std::abs(static_cast<int>(pixels[0][2]) - expected_byte(expected.b)) <= 8;
+            if (state.retained && !m_wrong_target && w.patch_damaged) {
+                CRegion missing{PATCH_X, PATCH_Y, PATCH_SIZE, PATCH_SIZE};
+                missing.subtract(ctx.m_data.finalDamage);
+                const bool right_visible =
+                    std::abs(static_cast<int>(pixels[2][0]) - expected_byte(expected.r)) <= 8 &&
+                    std::abs(static_cast<int>(pixels[2][1]) - expected_byte(expected.g)) <= 8 &&
+                    std::abs(static_cast<int>(pixels[2][2]) - expected_byte(expected.b)) <= 8;
+                state.seed_candidate = missing.empty() && right_visible;
+            }
             const char *sample_result = m_wrong_target
                 ? (body_visible ? "wrong-target-body-color-collision" : "wrong-target-scene-sampled")
                 : (body_visible ? "rect-body-sentinel-visible" : "rect-child-not-visible-at-body");
@@ -521,10 +618,13 @@ namespace {
 
 
     int arm(lua_State *L) {
-        if (lua_gettop(L) != 1 || !lua_isboolean(L, 1))
-            return luaL_error(L, "arm expects one boolean: wrong_draw_target");
-        if (state.armed || state.witness.phase == Phase::issued || state.witness.phase == Phase::sealed)
-            return luaL_error(L, "probe already armed or queued");
+        const int argc = lua_gettop(L);
+        if ((argc != 1 && argc != 3) || !lua_isboolean(L, 1) ||
+            (argc == 3 && (!lua_isboolean(L, 2) || !lua_isboolean(L, 3))))
+            return luaL_error(L, "arm expects wrong_draw_target, optionally retained and seed_step booleans");
+        if (state.armed || state.pending_witness.serial ||
+            state.witness.phase == Phase::issued || state.witness.phase == Phase::sealed)
+            return luaL_error(L, "probe already armed, queued or awaiting output commit");
         if (!Desktop::windowState()) return luaL_error(L, "window state unavailable");
         PHLWINDOW target;
         for (const auto &window : Desktop::windowState()->windows()) {
@@ -536,13 +636,60 @@ namespace {
         const auto monitor = target->m_monitor.lock();
         if (!monitor || !monitor->m_enabled || !monitor->m_output)
             return luaL_error(L, "marker has no enabled output");
+        const bool retained = argc == 3 && lua_toboolean(L, 2);
+        const bool seed_step = retained && lua_toboolean(L, 3);
+        if (retained && lua_toboolean(L, 1))
+            return luaL_error(L, "retained mode does not use the wrong-target fixture");
+        if (retained && !seed_step &&
+            (state.target_monitor.lock() != monitor || state.target_output.lock() != monitor->m_output))
+            return luaL_error(L, "retained output changed or seed step missing");
+        if (seed_step) {
+            state.seeds.clear();
+            state.output_commit.reset();
+            state.output_commit = monitor->m_output->events.commit.listen([] {
+                const auto output = state.target_output.lock();
+                const auto monitor = state.target_monitor.lock();
+                // Async commit events announce queueing, not successful submission.
+                // Their result IDs cannot be tied to this buffer by this fixture.
+                if (!monitor || !monitor->m_commitCoordinator ||
+                    monitor->m_commitCoordinator->hasPendingCommit()) return;
+                const auto buffer = state.pending_witness.buffer.lock();
+                if (!state.pending_witness.serial || !output || !buffer) return;
+                const auto &pending = output->state->state();
+                if (!(pending.committed & Aquamarine::COutputState::AQ_OUTPUT_STATE_BUFFER) ||
+                    pending.buffer != buffer) return;
+                const auto serial = state.pending_witness.serial;
+                if (state.pending_seed) {
+                    auto entry = std::find_if(state.seeds.begin(), state.seeds.end(),
+                        [&buffer](const Witness &item) { return item.buffer.lock() == buffer; });
+                    if (entry == state.seeds.end()) state.seeds.push_back(state.pending_witness);
+                    else *entry = state.pending_witness;
+                }
+                std::fprintf(stderr, "post-windows-target-probe retained-commit serial=%llu buffer=%p out=%u kind=%s\n",
+                    static_cast<unsigned long long>(serial), static_cast<void *>(buffer.get()),
+                    state.pending_witness.out_name,
+                    state.pending_observed ? "observed" : state.pending_seed ? "seed" : "step");
+                std::fflush(stderr);
+                receipt("retained-commit", serial,
+                    state.pending_observed ? "observed" : state.pending_seed ? "seed" : "step");
+                state.pending_witness = {};
+            });
+        }
         state.target = target;
         state.target_monitor = monitor;
         state.target_output = monitor->m_output;
         state.wrong_target = lua_toboolean(L, 1);
+        state.retained = retained;
+        state.seed_step = seed_step;
+        state.observed = false;
+        state.seed_candidate = false;
         state.armed = true;
-        receipt("armed", 0, state.wrong_target ? "wrong-draw-target" : "normal");
-        monitor->addDamage(CBox{0, 0, monitor->m_transformedSize.x, monitor->m_transformedSize.y});
+        receipt("armed", 0, retained ? (seed_step ? "retained-seed" : "retained-step") :
+            state.wrong_target ? "wrong-draw-target" : "normal");
+        if (!retained || seed_step)
+            monitor->addDamage(CBox{0, 0, monitor->m_transformedSize.x, monitor->m_transformedSize.y});
+        else
+            monitor->addDamage(CBox{DAMAGE_X, DAMAGE_Y, DAMAGE_SIZE, DAMAGE_SIZE});
         monitor->scheduleFrame();
         lua_pushboolean(L, true);
         return 1;
@@ -555,6 +702,7 @@ namespace {
                 state.witness = {};
             } else if (event.monitor == state.target_monitor.lock()) {
                 anchor(event.context->get(), event.monitor);
+                if (state.retained && !state.seed_step) observe_retained(event.context->get());
             }
             return;
         }
@@ -569,6 +717,10 @@ namespace {
                 return;
             }
             if (!state.armed || event.monitor != state.target_monitor.lock()) return;
+            if (state.retained && state.observed) {
+                state.armed = false;
+                return;
+            }
             const auto target = state.target.lock();
             if (!target || !target->mapped() || target->m_monitor.lock() != event.monitor) {
                 state.armed = false;
@@ -603,7 +755,14 @@ namespace {
             receipt("sealed", w.serial, "last-moment-after-top-shell");
             return;
         }
-        if (event.stage == RENDER_POST && event.monitor == w.monitor.lock()) w = {};
+        if (event.stage == RENDER_POST && event.monitor == w.monitor.lock()) {
+            if (state.retained && w.serial && w.buffer.lock()) {
+                state.pending_witness = w;
+                state.pending_seed = state.seed_candidate;
+                state.pending_observed = state.observed;
+            }
+            w = {};
+        }
     }
 } // namespace
 
@@ -620,6 +779,7 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
 
 APICALL EXPORT void PLUGIN_EXIT() {
     state.stage.reset();
+    state.output_commit.reset();
     state.armed = false;
     state.witness.phase = Phase::invalid;
     if (g_pHyprRenderer) {

@@ -29,6 +29,13 @@ RECEIPT_RE = re.compile(
 SAMPLES_RE = re.compile(
     r'post-windows-target-probe samples serial=(\d+) pixels='
     r'(\d+,\d+,\d+);(\d+,\d+,\d+);(\d+,\d+,\d+)')
+RETAINED_RE = re.compile(
+    r'post-windows-target-probe retained serial=(\d+) seed=(\d+) buffer=(0x[0-9a-f]+) '
+    r'out=(\d+) main=(\d+) patch=(\d+),(\d+),(\d+),(\d+) matching=(\d+)')
+RETAINED_COMMIT_RE = re.compile(
+    r'post-windows-target-probe retained-commit serial=(\d+) buffer=(0x[0-9a-f]+) out=(\d+) kind=(\S+)')
+RETAINED_DAMAGE_RE = re.compile(
+    r'post-windows-target-probe retained-(final-)?damage serial=(\d+) rect=(-?\d+),(-?\d+),(-?\d+),(-?\d+)')
 
 
 def require(condition, message):
@@ -321,12 +328,112 @@ def verify(session, probe, wrong_binding):
             session.hc('plugin', 'unload', str(probe))
 
 
+def verify_retained(session, probe):
+    """Observe old pixels in a committed, re-acquired output; do not test revocation."""
+    probe_loaded = False
+    try:
+        session.hc('plugin', 'load', str(probe))
+        probe_loaded = True
+        marker, layer_layout = prepare_scene(session)
+        baseline = session.snap('retained-baseline')
+        require(not color_count(baseline, PROBE_BOX),
+                'marker color already exists before the retained seed')
+
+        def commits():
+            text = (session.out / 'hyprland.log').read_text(errors='replace')
+            return [dict(serial=int(m[1]), buffer=m[2], out=int(m[3]), kind=m[4])
+                    for m in RETAINED_COMMIT_RE.finditer(text)]
+
+        # Wait for a buffer-matched backend commit before each next step.
+        # No screenshot/export is requested after seeding.
+        for step in range(65):
+            before = commits()
+            session.hc('eval', 'assert(hl.plugin.post_windows_target_test.arm(false,true,' +
+                       ('true' if step == 0 else 'false') + '))')
+
+            def next_commit():
+                current = commits()
+                return current if len(current) > len(before) else None
+
+            try:
+                rows = evidence.until(next_commit, session.hypr)
+            except RuntimeError as error:
+                raise RuntimeError(('missing buffer-matched output commit; an async backend may not '
+                                    'expose its committed buffer at this event',
+                                    step, receipt_events(session))) from error
+            require(len(rows) == len(before) + 1,
+                    ('unexpected retained commit count', before, rows))
+            if step == 0:
+                require(rows[-1]['kind'] == 'seed',
+                        ('full-damage seed was not drawn, sampled and submitted', rows))
+            if rows[-1]['kind'] == 'observed':
+                break
+        else:
+            raise RuntimeError(('no seeded output was re-acquired with small disjoint actual damage',
+                                commits(), receipt_events(session)))
+
+        text = (session.out / 'hyprland.log').read_text(errors='replace')
+        matches = list(RETAINED_RE.finditer(text))
+        require(len(matches) == 1, ('expected one retained observation', len(matches)))
+        match = matches[0]
+        serial, seed = int(match[1]), int(match[2])
+        buffer, out, main = match[3], int(match[4]), int(match[5])
+        patch = tuple(map(int, match.groups()[5:9]))
+        matching = int(match[10])
+        require(serial == rows[-1]['serial'] and buffer == rows[-1]['buffer'] and
+                out == rows[-1]['out'] and out != 0 and main != 0 and out != main and
+                patch == (288, 98, 5, 5) and matching > 0,
+                ('invalid acquired-output witness', match.group(), rows))
+        seed_receipts = [row for row in rows if row['serial'] == seed]
+        require(len(seed_receipts) == 1 and seed_receipts[0]['kind'] == 'seed' and
+                seed_receipts[0]['buffer'] == buffer and seed_receipts[0]['out'] == out and seed < serial,
+                ('observed output was not the earlier submitted seed', seed, buffer, rows))
+        events = receipt_events(session)
+        for event, expected_serial in (('draw', seed), ('sampled', seed),
+                                       ('retained-observed', serial)):
+            require(any(row['event'] == event and row['serial'] == expected_serial for row in events),
+                    ('missing retained receipt', event, expected_serial, events))
+
+        damages = {'damage': [], 'final_damage': []}
+        for item in RETAINED_DAMAGE_RE.finditer(text):
+            if int(item[2]) == serial:
+                damages['final_damage' if item[1] else 'damage'].append(
+                    tuple(map(int, item.groups()[2:])))
+        px, py, pw, ph = patch
+        for name, boxes in damages.items():
+            if name == 'damage':
+                require(boxes, ('empty actual damage', damages))
+            require(all(x2 <= px or x1 >= px + pw or y2 <= py or y1 >= py + ph
+                        for x1, y1, x2, y2 in boxes),
+                    ('captured damage intersects marker patch', name, boxes, patch))
+        boxes = damages['damage']
+        require(max(x2 for _, _, x2, _ in boxes) - min(x1 for x1, _, _, _ in boxes) <= 128 and
+                max(y2 for _, _, _, y2 in boxes) - min(y1 for _, y1, _, _ in boxes) <= 128,
+                ('actual damage is not small', boxes))
+        result = dict(marker=marker, layer_layout=layer_layout,
+                      observation=dict(serial=serial, seed_serial=seed, buffer=buffer,
+                                       out_framebuffer=out, main_framebuffer=main,
+                                       patch=patch, matching_pixels=matching, **damages),
+                      commits=rows, events=events,
+                      scope='Observation only; no revocation, export, mirror or presentation proof.',
+                      hyprland_version=json.loads(session.hc('-j', 'version')),
+                      screenshots=['retained-baseline.png'])
+        evidence.save(session.out / 'retained-receipt.json', result)
+        return result
+    finally:
+        if probe_loaded and session.hypr.poll() is None:
+            session.hc('plugin', 'unload', str(probe))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('output', nargs='?', type=Path)
     parser.add_argument('--plugin', type=lambda path: Path(path).resolve(strict=True))
     parser.add_argument('--probe', type=lambda path: Path(path).resolve(strict=True))
     parser.add_argument('--render-node', type=lambda path: Path(path).resolve(strict=True))
+    parser.add_argument('--retained-footprint', action='store_true',
+                        help='also observe a seeded, re-acquired output outside actual damage '
+                             '(not a revocation or export test)')
     parser.add_argument('--layers', action='store_true')
     args = parser.parse_args()
     if args.layers:
@@ -352,6 +459,10 @@ def main():
                   probe_sha256=evidence.construction.digest(args.probe),
                   expected_probe_box=PROBE_BOX, ordinary_body_box=BODY_BOX,
                   top_layer_box=TOP_BOX)
+    if args.retained_footprint:
+        result['retained_footprint'] = evidence.session_run(
+            output / 'retained-footprint', args.plugin, args.render_node, 'native',
+            lambda session: verify_retained(session, args.probe), compute=False)
     evidence.save(output / 'observations.json', result)
     print(f'Post-windows target evidence written to {output}', flush=True)
 
