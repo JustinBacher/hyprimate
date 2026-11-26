@@ -4,6 +4,11 @@
   "wasm": {"path": "simulation.wasm", "abi": 1},
   "helpers": ["paper-common.glsl"],
   "parameters": {
+    "glide_corner_lift": {"type": "float", "default": 0.25, "min": 0.0, "max": 1.0},
+    "glide_edge_curl": {"type": "float", "default": 0.3, "min": 0.0, "max": 1.0},
+    "glide_friction": {"type": "float", "default": 0.6, "min": 0.0, "max": 1.0},
+    "glide_shadow_separation": {"type": "float", "default": 0.2, "min": 0.0, "max": 1.0},
+    "move_style": {"type": "int", "default": 0, "min": 0, "max": 1},
     "shading": {"type": "float", "default": 0.7, "min": 0.0, "max": 1.0}
   },
   "window_lifecycle": {

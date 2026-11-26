@@ -2,8 +2,8 @@
 // CMake integration: link `shader-wasm` and `hyprimate-core` (native
 // PaperInteraction oracle), with `src` and `examples/shaders` include paths;
 // pass staged `simulation.wasm` as the test executable's sole argument.
-// This proves only the fixed-sized mapping mesh (625 xyz vertices), not paper
-// lighting, material/shadow parity, or nested frames.
+// This compares the fixed-sized mapping mesh and material block, not rendered
+// lighting or nested compositor frames.
 #include "wasm/WasmRuntime.hpp"
 #include "window/paper/PaperBounds.hpp"
 #include "window/paper/PaperInteraction.hpp"
@@ -78,6 +78,8 @@ HyprimateWindowWorkerJobV1 make_job(const TraceSample &sample, Box capture, bool
     job.advance_s = begin ? 0.0 : AdvanceSeconds;
     auto &observation = job.observation;
     observation.tick = sample.serial;
+    observation.acquisition_seed = 37;
+    observation.event_seed = 41;
     observation.event = HYPRIMATE_MOVE;
     observation.previous_event = HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT;
     observation.phase = HYPRIMATE_WINDOW_PROJECT;
@@ -309,13 +311,20 @@ int run(const char *module_path) {
         std::cerr << "admission: " << prepared.error() << '\n';
         return 1;
     }
-    auto reservation = StoreReservation::try_acquire();
-    require(static_cast<bool>(reservation), "worker store reservation is available");
-    if (!reservation) return 1;
-    Instance instance;
-    const auto initialized = instance.initialize_worker(module, std::move(reservation));
-    require(initialized.has_value(), "worker instance initializes");
-    if (!initialized) return 1;
+    struct Scenario {
+        const char *name;
+        float corner, edge, friction, shadow;
+        std::uint32_t style;
+    };
+    constexpr std::array scenarios{
+        Scenario{"flutter-default", .25F, .3F, .6F, .2F, 0},
+        Scenario{"glide-default", .25F, .3F, .6F, .2F, 1},
+        Scenario{"glide-corner", 0.F, .3F, .6F, .2F, 1},
+        Scenario{"glide-edge", .25F, 0.F, .6F, .2F, 1},
+        Scenario{"glide-friction", .25F, .3F, 0.F, .2F, 1},
+        Scenario{"glide-shadow", .25F, .3F, .6F, 0.F, 1},
+        Scenario{"glide-custom", .8F, .75F, .15F, .9F, 1},
+    };
 
     constexpr Box capture{0, 0, 800, 600};
     constexpr std::array trace{
@@ -327,42 +336,96 @@ int run(const char *module_path) {
         TraceSample{6, {134, 112, 800, 600}, {114, 103, 800, 600}, true},
         TraceSample{7, {114, 103, 800, 600}, {114, 103, 800, 600}, false},
     };
-    const std::array worker_parameters{
-        HyprimateParameterV1{HYPRIMATE_FLOAT, 0, {std::bit_cast<std::uint32_t>(0.7F), 0, 0, 0}}};
-    PaperInteraction interaction;
-    PaperSurface surface;
-    const PaperInteractionParams params{};
-    std::array<std::byte, VertexBytes + MaterialBytes> storage{};
-    WorkerPacket packet{};
-    double maximum_position_error = 0;
-    double maximum_normal_error = 0;
-    double maximum_material_error = 0;
-    double maximum_bounds_error = 0;
-    double maximum_abs_z = 0;
-    std::size_t pose_steps = 0;
-    for (std::size_t i = 0; i < trace.size(); ++i) {
-        const bool active = execute_and_compare(instance, interaction, surface, params,
-            worker_parameters, trace[i], capture, i == 0, storage, packet, i,
-            maximum_position_error, maximum_normal_error, maximum_material_error,
-            maximum_bounds_error, maximum_abs_z);
-        if (active) ++pose_steps;
+    const auto floating = [](float value) {
+        return HyprimateParameterV1{HYPRIMATE_FLOAT, 0, {std::bit_cast<std::uint32_t>(value), 0, 0, 0}};
+    };
+    Projection default_glide{};
+    for (const auto &scenario : scenarios) {
+        auto reservation = StoreReservation::try_acquire();
+        require(static_cast<bool>(reservation), "worker store reservation is available");
+        if (!reservation) return 1;
+        Instance instance;
+        const auto initialized = instance.initialize_worker(module, std::move(reservation));
+        require(initialized.has_value(), "worker instance initializes");
+        if (!initialized) return 1;
+        const std::array worker_parameters{
+            floating(scenario.corner), floating(scenario.edge), floating(scenario.friction),
+            floating(scenario.shadow), HyprimateParameterV1{HYPRIMATE_INT, 0, {scenario.style, 0, 0, 0}},
+            floating(.7F)};
+        PaperInteraction interaction;
+        PaperSurface surface, initial;
+        PaperInteractionParams params{};
+        params.stiffness = .75F;
+        params.inertia = .45F;
+        params.settle_damping = .8F;
+        params.flutter = {.air_resistance = .65F, .intensity = .5F,
+            .frequency = 1.2F, .lift = .3F, .torsion = .4F};
+        params.style = scenario.style ? PaperMoveStyle::Glide : PaperMoveStyle::Flutter;
+        params.glide = {.friction = scenario.friction, .corner_lift = scenario.corner,
+            .edge_curl = scenario.edge, .shadow_separation = scenario.shadow};
+        std::array<std::byte, VertexBytes + MaterialBytes> storage{};
+        WorkerPacket packet{};
+        double maximum_position_error = 0;
+        double maximum_normal_error = 0;
+        double maximum_material_error = 0;
+        double maximum_bounds_error = 0;
+        double maximum_abs_z = 0;
+        std::size_t pose_steps = 0;
+        for (std::size_t i = 0; i < trace.size(); ++i) {
+            const bool active = execute_and_compare(instance, interaction, surface, params,
+                worker_parameters, trace[i], capture, i == 0, storage, packet, i,
+                maximum_position_error, maximum_normal_error, maximum_material_error,
+                maximum_bounds_error, maximum_abs_z);
+            if (i == 0) initial = surface;
+            if (i == 4 && scenario.style) {
+                const auto sample = project_native(surface, capture);
+                if (&scenario == &scenarios[1]) {
+                    default_glide = sample;
+                    require(sample.material[19] > 0, "default Glide exercises desktop shadow");
+                } else if (&scenario == &scenarios[5]) {
+                    require(sample.material[19] != default_glide.material[19],
+                        "Glide shadow separation changes the material shadow");
+                } else if (&scenario != &scenarios[6]) {
+                    require(sample.vertices != default_glide.vertices,
+                        "Glide tuning changes the translated mesh");
+                }
+            }
+            if (active) ++pose_steps;
+        }
+        // Idle quanta drive the native solver to its real COMPLETE boundary.
+        bool completed = false;
+        for (std::uint64_t serial = 8; serial < 1000 && !completed; ++serial) {
+            const TraceSample idle{serial, {114, 103, 800, 600}, {114, 103, 800, 600}, false};
+            completed = !execute_and_compare(instance, interaction, surface, params, worker_parameters,
+                idle, capture, false, storage, packet, static_cast<std::size_t>(serial - 1),
+                maximum_position_error, maximum_normal_error, maximum_material_error,
+                maximum_bounds_error, maximum_abs_z);
+            if (!completed) ++pose_steps;
+        }
+        require(maximum_abs_z > PositionTolerance, "trace exercises a non-flat paper mapping");
+        require(completed, "released paper settles and returns to native completion");
+        require(surface.shadow_strength == 0 && surface.points.size() == initial.points.size(),
+            "settled paper has no desktop shadow and retains its seed mesh");
+        if (surface.points.size() == initial.points.size()) {
+            for (std::size_t i = 0; i < surface.points.size(); ++i) {
+                const auto &a = surface.points[i].position;
+                const auto &b = initial.points[i].position;
+                require(a.x == b.x && a.y == b.y && a.z == b.z,
+                    "settled paper exactly matches the seed mesh");
+            }
+        }
+        std::cout << scenario.name << ": poses=" << pose_steps
+                  << " vertices-per-pose=" << PointCount
+                  << " max_xyz_error=" << maximum_position_error
+                  << " max_normal_error=" << maximum_normal_error
+                  << " max_material_error=" << maximum_material_error
+                  << " max_bounds_error=" << maximum_bounds_error
+                  << " max_abs_z=" << maximum_abs_z
+                  << " bounds_tolerance=" << BoundsTolerance
+                  << " completion=" << (completed ? "native" : "not-reached") << '\n';
     }
-    // The published trace ends at the release sample; deterministic idle quanta
-    // drive the native solver to its real COMPLETE boundary (return to native).
-    bool completed = false;
-    for (std::uint64_t serial = 8; serial < 1000 && !completed; ++serial) {
-        const TraceSample idle{serial, {114, 103, 800, 600}, {114, 103, 800, 600}, false};
-        completed = !execute_and_compare(instance, interaction, surface, params, worker_parameters,
-            idle, capture, false, storage, packet, static_cast<std::size_t>(serial - 1),
-            maximum_position_error, maximum_normal_error, maximum_material_error,
-            maximum_bounds_error, maximum_abs_z);
-        if (!completed) ++pose_steps;
-    }
-    require(maximum_abs_z > PositionTolerance, "trace exercises a non-flat paper mapping");
-    require(completed, "released paper settles and returns to native completion");
 
-    // A wrong capture size must be rejected terminally, with no previous mesh
-    // packet exposed as a stale result. Use a fresh worker because faults are final.
+    // A wrong capture size must be rejected terminally without a stale packet.
     auto invalid_reservation = StoreReservation::try_acquire();
     require(static_cast<bool>(invalid_reservation), "invalid-case worker reservation is available");
     if (invalid_reservation) {
@@ -371,6 +434,8 @@ int run(const char *module_path) {
                 "invalid-case worker initializes");
         WorkerPacket invalid_packet{};
         std::array<std::byte, VertexBytes + MaterialBytes> invalid_storage{};
+        const std::array worker_parameters{floating(.25F), floating(.3F), floating(.6F),
+            floating(.2F), HyprimateParameterV1{HYPRIMATE_INT, 0, {1, 0, 0, 0}}, floating(.7F)};
         auto begin_job = make_job(trace[0], capture, true);
         const auto begin_result = invalid_instance.run_worker(begin_job, worker_parameters,
             OutputSpecs, invalid_packet, invalid_storage);
@@ -384,15 +449,6 @@ int run(const char *module_path) {
                 "capture resize is rejected and clears the would-be stale packet");
     }
 
-    std::cout << "paper-worker comparison: poses=" << pose_steps
-              << " vertices-per-pose=" << PointCount
-              << " max_xyz_error=" << maximum_position_error
-              << " max_normal_error=" << maximum_normal_error
-              << " max_material_error=" << maximum_material_error
-              << " max_bounds_error=" << maximum_bounds_error
-              << " max_abs_z=" << maximum_abs_z
-              << " bounds_tolerance=" << BoundsTolerance
-              << " completion=" << (completed ? "native" : "not-reached") << '\n';
     return failures == 0 ? 0 : 1;
 }
 } // namespace

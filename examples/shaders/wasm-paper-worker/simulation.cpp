@@ -28,7 +28,7 @@ struct State {
     PaperSurface surface;
     PaperInteractionParams params;
     double width = 0, height = 0;
-    float shading = 0.7F;
+    std::array<std::uint32_t, 6> parameter_words{};
     std::uint64_t serial = 0;
 };
 alignas(State) std::byte storage[sizeof(State)];
@@ -41,12 +41,39 @@ Material material{};
 
 Box box(const double (&values)[4]) { return {values[0], values[1], values[2], values[3]}; }
 
-bool shading_parameter(float &value) {
-    HyprimateParameterV1 parameter{};
-    if (hyprimate_parameter(0, &parameter) != 0 || parameter.type != HYPRIMATE_FLOAT)
-        return false;
-    value = std::bit_cast<float>(parameter.words[0]);
-    return std::isfinite(value) && value >= 0 && value <= 1;
+// The manifest's parameter bank is ordered by name.
+bool parameters(std::array<std::uint32_t, 6> &words) {
+    for (std::uint32_t index = 0; index < words.size(); ++index) {
+        HyprimateParameterV1 parameter{};
+        const auto type = index == 4 ? HYPRIMATE_INT : HYPRIMATE_FLOAT;
+        if (hyprimate_parameter(index, &parameter) != 0 || parameter.type != type)
+            return false;
+        words[index] = parameter.words[0];
+        if (index == 4) {
+            if (words[index] > 1) return false;
+        } else {
+            const float value = std::bit_cast<float>(words[index]);
+            if (!std::isfinite(value) || value < 0 || value > 1) return false;
+        }
+    }
+    return true;
+}
+
+void configure(State &value, const std::array<std::uint32_t, 6> &words) {
+    value.parameter_words = words;
+    // Native configuration stores these values as floats before preparing
+    // the double-precision interaction parameters.
+    value.params.stiffness = .75F;
+    value.params.inertia = .45F;
+    value.params.settle_damping = .8F;
+    value.params.flutter = {.air_resistance = .65F, .intensity = .5F,
+        .frequency = 1.2F, .lift = .3F, .torsion = .4F};
+    value.params.glide.corner_lift = std::bit_cast<float>(words[0]);
+    value.params.glide.edge_curl = std::bit_cast<float>(words[1]);
+    value.params.glide.friction = std::bit_cast<float>(words[2]);
+    value.params.glide.shadow_separation = std::bit_cast<float>(words[3]);
+    value.params.style = words[4] == 0 ? PaperMoveStyle::Flutter : PaperMoveStyle::Glide;
+    value.surface.shading = std::bit_cast<float>(words[5]);
 }
 
 bool project(const HyprimateWindowObservationV1 &observation) {
@@ -106,7 +133,7 @@ bool project(const HyprimateWindowObservationV1 &observation) {
         static_cast<float>(low.z - pad), static_cast<float>(high.z + pad),
         std::max(.0001F, state->surface.thickness),
         static_cast<float>(std::clamp(state->surface.shadow_strength, 0.0, 1.0)) * .18F,
-        std::clamp(state->shading, 0.F, 1.F),
+        std::clamp(state->surface.shading, 0.F, 1.F),
         std::clamp(state->surface.opacity, 0.F, 1.F),
         static_cast<float>(shape), static_cast<float>(1 / shape)};
     material.words = block;
@@ -152,23 +179,23 @@ extern "C" HYPRIMATE_ENTRY("simulate") std::int32_t simulate() {
     }
     const auto &observation = job.observation;
     if (job.op == HYPRIMATE_WINDOW_WORKER_BEGIN) {
-        float shading = 0;
+        std::array<std::uint32_t, 6> words{};
         if (state || job.advance_s != 0 || !is_usable(box(observation.capture)) ||
-            !shading_parameter(shading)) return -1;
+            !parameters(words)) return -1;
         state = new (storage) State{};
         state->width = observation.capture[2];
         state->height = observation.capture[3];
-        state->shading = shading;
+        configure(*state, words);
         state->serial = job.serial;
         auto initial = step(observation, 0);
         initial.motion.reset();
         state->interaction.advance(state->surface, state->params, initial);
     } else if (job.op == HYPRIMATE_WINDOW_WORKER_ADVANCE) {
-        float shading = 0;
+        std::array<std::uint32_t, 6> words{};
         if (!state || job.serial <= state->serial || job.advance_s < 0 ||
             observation.capture[2] != state->width || observation.capture[3] != state->height ||
             (observation.motion_flags & HYPRIMATE_WINDOW_RESIZED) ||
-            !shading_parameter(shading) || shading != state->shading) return -1;
+            !parameters(words) || words != state->parameter_words) return -1;
         state->serial = job.serial;
         if (!state->interaction.advance(
                 state->surface, state->params, step(observation, job.advance_s))) {
