@@ -468,9 +468,9 @@ A transient raster attachment's first writer in a phase must clear it. Later pas
 ### Private raster blend modes
 
 Version 2 lets a raster pass accumulate or mask data in mutable textures
-declared by that package. `output` is not eligible for these modes, even
-when Hyprimate renders it through an intermediate target. The same mode
-applies to all the pass's color attachments.
+declared by that package. The same mode applies to all the pass's
+color attachments. An ordinary final `output` cannot use these modes,
+even when Hyprimate renders it through an intermediate target.
 
 | `blend` | Shader result `S` and current attachment `D` | Typical use |
 | --- | --- | --- |
@@ -490,6 +490,13 @@ rather than transparent black. The
 [private blending example](../examples/shaders/private-blend/effect.json)
 accumulates two soft masks, clips and colors them, adds a backdrop, and
 presents the result over the ordinary window source.
+
+A preserving [pre-paint window lifecycle](wasm-effects.md#window-pre-paint-profile-v1)
+Render pass can use `destination_over` on its isolated, alpha-bearing
+`output` after the first clearing Render pass. All writers to that
+output must emit `vec4`; the target is validated before owner work.
+This does not allow blending into the compositor framebuffer or using
+other private blend modes on final outputs.
 
 ## Texture resources and ping-pong state
 

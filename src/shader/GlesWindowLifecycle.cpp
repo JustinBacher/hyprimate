@@ -239,43 +239,50 @@ namespace hyprimate::shader {
         std::array<std::uint64_t, MAX_BUFFERS> required{};
         for (std::size_t i = 3; i < package.passes.size(); ++i) {
             const auto &pass = package.passes[i];
-            if (pass.mesh < 0) continue;
-            const auto mi = static_cast<std::size_t>(pass.mesh);
-            const auto &mesh = package.meshes[mi];
-            const auto capacity = mesh.indices.empty() ? mesh.count : static_cast<unsigned>(mesh.indices.size());
-            const auto count = mesh.drawCountParameter < 0 ? capacity :
-                static_cast<unsigned>(self.cpu->values[mesh.drawCountParameter].integer);
-            const auto instances = mesh.drawInstancesParameter < 0 ? mesh.instances :
-                static_cast<unsigned>(self.cpu->values[mesh.drawInstancesParameter].integer);
-            if (count > capacity || instances > mesh.instances ||
-                (mesh.drawCountParameter >= 0 && count &&
-                    (mesh.indices.empty() ? mesh.primitive != Primitive::Triangles || count % 3 != 0 : count != capacity))) {
-                self.faulted = true; return fail(error, "invalid window mesh draw count");
-            }
-            if (!count || !instances) continue;
-            for (const auto &attr : mesh.attributes) {
-                if (!(self.owner->passes[i].active_attributes & (std::uint32_t{1} << attr.location))) continue;
-                for (std::size_t slot = 0; slot < outputs.size(); ++slot) {
-                    if (outputs[slot] != attr.buffer) continue;
+            if (pass.phase != Phase::Render) continue;
+            const auto &compiled = self.owner->passes[i];
+            if (const auto *mesh = pass_mesh(package, pass)) {
+                const auto capacity = mesh->indices.empty() ? mesh->count : static_cast<unsigned>(mesh->indices.size());
+                const auto count = mesh->drawCountParameter < 0 ? capacity :
+                    static_cast<unsigned>(self.cpu->values[mesh->drawCountParameter].integer);
+                const auto instances = mesh->drawInstancesParameter < 0 ? mesh->instances :
+                    static_cast<unsigned>(self.cpu->values[mesh->drawInstancesParameter].integer);
+                if (count > capacity || instances > mesh->instances ||
+                    (mesh->drawCountParameter >= 0 && count &&
+                        (mesh->indices.empty() ? mesh->primitive != Primitive::Triangles || count % 3 != 0 :
+                            count != capacity))) {
+                    self.faulted = true; return fail(error, "invalid window mesh draw count");
+                }
+                if (!count || !instances) continue; // No vertex or uniform-block reads.
+                for (const auto &attr : mesh->attributes) {
+                    if (!(compiled.active_attributes & (std::uint32_t{1} << attr.location))) continue;
                     const auto last = attr.divisor ? (instances - 1) / attr.divisor :
-                        mesh.indices.empty() ? count - 1 : self.owner->max_indices[mi];
+                        mesh->indices.empty() ? count - 1 : self.owner->max_indices[pass.mesh];
                     const auto end = std::uint64_t{attr.offset} + std::uint64_t{last} * attr.stride +
                         std::uint64_t{attr.components} * sizeof(float);
-                    required[slot] = std::max(required[slot], end);
+                    auto &bytes = required[attr.buffer.index];
+                    bytes = std::max(bytes, end);
                 }
+            }
+            // Reflected std140 block sizes include padding, all of which must be
+            // staged as finite float lanes before this render can read the buffer.
+            for (unsigned j = 0; j < compiled.block_count; ++j) {
+                const auto &block = compiled.blocks[j];
+                auto &bytes = required[block.buffer.index];
+                bytes = std::max(bytes, static_cast<std::uint64_t>(block.bytes));
             }
         }
         const auto finite = [](void *, std::span<const std::byte> bytes) -> std::expected<void, std::string> {
             for (std::size_t at = 0; at < bytes.size(); at += sizeof(float)) {
                 float value; std::memcpy(&value, bytes.data() + at, sizeof value);
-                if (!std::isfinite(value)) return std::unexpected("nonfinite staged geometry");
+                if (!std::isfinite(value)) return std::unexpected("nonfinite staged float data");
             }
             return {};
         };
         for (std::size_t slot = 0; slot < outputs.size(); ++slot) {
             const auto range = w.ranges[slot];
-            if (required[slot] != range.bytes || (!range.bytes && range.offset)) {
-                self.faulted = true; return fail(error, "staged output does not match active mesh prefix");
+            if (required[outputs[slot].index] != range.bytes || (!range.bytes && range.offset)) {
+                self.faulted = true; return fail(error, "staged output does not match active mesh and block coverage");
             }
             if (auto checked = self.cpu->instance.with_read_range(range.offset, range.bytes, finite, nullptr); !checked) {
                 self.faulted = true; return fail(error, "invalid staged output: " + checked.error());
@@ -297,7 +304,7 @@ namespace hyprimate::shader {
             glBindBuffer(GL_COPY_WRITE_BUFFER, c.self.buffer(c.ref));
             glBufferSubData(GL_COPY_WRITE_BUFFER, 0, static_cast<GLsizeiptr>(bytes.size()), bytes.data());
             glBindBuffer(GL_COPY_WRITE_BUFFER, previous);
-            if (!gl_ok(c.error, "uploading staged window geometry")) return std::unexpected(c.error);
+            if (!gl_ok(c.error, "uploading staged window buffer")) return std::unexpected(c.error);
             c.self.stats.upload_bytes += bytes.size(); return {};
         };
         for (std::size_t slot = 0; slot < outputs.size(); ++slot) {
@@ -305,7 +312,7 @@ namespace hyprimate::shader {
             if (!range.bytes) continue;
             Upload call{*this, outputs[slot], error};
             if (auto done = cpu->instance.with_read_range(range.offset, range.bytes, upload, &call); !done)
-                return fail(error, "window geometry upload: " + done.error());
+                return fail(error, "window buffer upload: " + done.error());
         }
         return true;
     }

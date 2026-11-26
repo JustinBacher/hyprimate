@@ -108,18 +108,18 @@ or `close`. It is not required for WASM or for window shaders in general.
 
 The schedule begins with one CPU `initialize` pass followed by two CPU
 `update` passes. Their exports are initialize, observe, and project in
-that order. Only project stages geometry and updates declared parameters.
+that order. Only project stages buffers and updates declared parameters.
 A profile can follow these with fullscreen raster `update` passes that
 read the authorized source or package textures and write only private
 textures. The same pass, iteration, and ping-pong limits apply. The first
 final `render` pass clears the private presentation target; later ones
 preserve it.
 
-This profile can stage persistent single-side vertex/instance buffers and
-fixed indexed topology. It does not admit portable compute, depth, or
-native blur-matte sampling in the same profile. The ordinary ordered
-WASM/compute/raster scheduler remains available for effects that do not
-need pre-paint placement.
+This profile can stage persistent single-side vertex, instance, and
+render uniform buffers, and use fixed indexed topology. It does not
+admit portable compute, depth, or native blur-matte sampling. The
+ordinary ordered WASM/compute/raster scheduler remains available for
+effects that do not need pre-paint placement.
 
 The optional `drive_body` field permits a bounded **open** placement action.
 `motion_trigger` is `selected` or `translation` (raw translation is required
@@ -162,7 +162,7 @@ new event supplies a separate seed and parameter bank. The profile keeps
 | `last_promoted_tick(ptr)` | Optional eight-byte read. Returns zero before the first successful owner publication, otherwise that instance's most recently promoted tick. It is not replay permission or a display timestamp. |
 | `step_result(ptr)` | 48 bytes, once in observe. Decline, draw, native presentation, or completion; a permitted open may drive or release the body. Invalid or unbounded requests do not change the compositor window. |
 | `pose_result(ptr)` | 72 bytes, once in project. Capture-local logical bounds, optional finite clip inside them, and progress. To stage an intentionally invisible pose, use a positive admitted damage box and zero draw counts. |
-| `stage_output(slot, ptr, bytes)` | Once per declared output in project. A four-byte-aligned contiguous finite `f32` prefix exactly covering the active mesh attributes. `{0,0}` is the inactive output. |
+| `stage_output(slot, ptr, bytes)` | Once per declared Project output. A four-byte-aligned finite `f32` prefix exactly covering the active mesh and uniform block consumers. `{0,0}` is the inactive output. |
 
 Records are eight-byte aligned. Keep staged bytes in stable guest-owned
 storage through project return (for example a static array in that store).
@@ -171,6 +171,17 @@ those ranges only after a successful export, and uploads them only on an
 authorized owner draw. Each new guest invocation invalidates the previous
 leases. An immutable index list is either fully active or inactive; dynamic
 nonindexed triangle counts use whole-triangle prefixes.
+
+For a render uniform block, bind the Project buffer by the block name
+with `blocks`, and declare it directly as `layout(std140) uniform Name { … }`.
+Shaders in a pass using these blocks cannot contain preprocessor directives
+or line splices. The active fields must be float scalars, vectors, or
+matrices. All staged lanes, including `std140` padding, must be finite.
+For one buffer used by multiple nonempty draws, stage a single prefix:
+the maximum of the linked block byte sizes and the active vertex data
+range. The ordered render passes read that buffer; the GPU Update tail
+cannot bind these Project blocks. Replay uses the uploaded committed
+buffer, not the latest guest bytes.
 
 A missed owner draw leaves the previous committed pose and raster feedback
 unchanged. Only a new authorized owner draw uploads staged data and runs

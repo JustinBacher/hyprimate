@@ -37,8 +37,7 @@ int32_t observe(void) {
     return hyprimate_window_step_result(&result);
 }
 
-HYPRIMATE_ENTRY("project")
-int32_t project(void) {
+static int32_t project_buffers(uint32_t material_only) {
     HyprimateWindowObservationV1 observation = {0};
     if (hyprimate_window_observation(&observation) != 0 ||
         observation.phase != HYPRIMATE_WINDOW_PROJECT || step_count == 0 ||
@@ -73,8 +72,14 @@ int32_t project(void) {
     positions[9] = 0.6f;
     positions[10] = -0.4f + x_offset;
     positions[11] = 0.6f;
-    if (hyprimate_window_stage_output(0, positions, sizeof positions) != 0 ||
-        hyprimate_window_stage_output(1, colors, sizeof colors) != 0) return 1;
+    if (hyprimate_window_stage_output(0, positions, sizeof positions) != 0) return 1;
+    if (material_only) {
+        static float material[4] = {1, 1, 1, 1};
+        material[0] = step_count == 1u ? 1.0f : 0.5f;
+        if (hyprimate_window_stage_output(1, material, sizeof material) != 0) return 1;
+    } else if (hyprimate_window_stage_output(1, colors, sizeof colors) != 0) {
+        return 1;
+    }
 
     HyprimateWindowPoseResultV1 pose = {0};
     /* Encode the test receipt without moving the origin or excluding the clip. */
@@ -90,6 +95,13 @@ int32_t project(void) {
     pose.progress = (float)(random_state >> 24) / 255.0f;
     return hyprimate_window_pose_result(&pose);
 }
+
+HYPRIMATE_ENTRY("project")
+int32_t project(void) { return project_buffers(0); }
+
+HYPRIMATE_ENTRY("project_material")
+int32_t project_material(void) { return project_buffers(1); }
+
 static uint32_t extent_step_count;
 static uint64_t extent_last_promoted_tick;
 

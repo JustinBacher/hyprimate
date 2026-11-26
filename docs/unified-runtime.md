@@ -643,6 +643,24 @@ the actual rendered frame and all three outcomes returned to the
 unchanged baseline on close.
 [Edge samples and counts](/tmp/hyprimate-unified-vimZxv/window-edge-preference-final/observations.json).
 
+## Projected material tables and private compositing
+
+Pre-paint Render can bind a Project buffer as a float `std140` uniform
+block. Reflection validates the active type and required byte prefix.
+Replay preserves the uploaded packet until a new authorized owner draw.
+The lifecycle's isolated alpha-bearing output can also put a companion
+pass behind the accumulated layer with `destination_over`.
+
+Raw tests on NVIDIA GLES 3.2 and genuine Mesa GLES 3.0 verified exact
+packet replacement, replay of the previous packet, rejection of a
+`packed` block, and no upload or promotion when the private framebuffer
+lacked alpha. The same staged material in a private Hyprland fixture
+produced RGB `(78,157,32)` for source-over and `(141,94,32)` for
+destination-over; both were within one channel value of the predicted
+composite over the sampled background. This qualifies the reusable
+mechanisms, not Bubble's full material or backdrop.
+[Private sample receipts](/tmp/hyprimate-unified-vimZxv/window-material-final/observations.json).
+
 ## Smoke package candidate
 
 The [ordinary Smoke example](../examples/shaders/wasm-smoke/) compiles the

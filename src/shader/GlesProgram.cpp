@@ -327,15 +327,19 @@ namespace hyprimate::shader {
             for (GLuint i = 0; i < static_cast<GLuint>(count); ++i) {
                 GLint block = -1;
                 glGetActiveUniformsiv(gpu.program, 1, &i, GL_UNIFORM_BLOCK_INDEX, &block);
-                if (block >= 0) {
-                    continue;
-                }
+                if (block >= 0 && !package.window_lifecycle) continue;
                 GLsizei length = 0;
                 GLint elements = 0;
                 GLenum type = 0;
                 glGetActiveUniform(
                     gpu.program, i, max_name, &length, &elements, &type, name.data());
                 const std::string_view uniform(name.data(), length);
+                if (block >= 0) {
+                    if (float_columns(type) == 0)
+                        return fail(error, "window lifecycle uniform block member must be float data: " +
+                            std::string(uniform));
+                    continue;
+                }
                 const auto location = glGetUniformLocation(gpu.program, name.data());
                 gpu.uses_environment |= package.environment.used();
                 if (uniform == "hypr_interactions[0]" && package.environment.interactions &&
@@ -473,6 +477,9 @@ namespace hyprimate::shader {
                     return fail(
                         error, "uniform block exceeds its GLES/buffer size: " + std::string(block));
                 }
+                if (package.window_lifecycle && bytes % sizeof(float) != 0)
+                    return fail(error, "window lifecycle uniform block size must contain whole float lanes: " +
+                        std::string(block));
                 gpu.blocks[gpu.block_count++] = {binding->resource, bytes};
                 glUniformBlockBinding(gpu.program, i, i);
             }
@@ -533,8 +540,31 @@ namespace hyprimate::shader {
             }
         };
 
+        // Projected buffers are a host ABI, so implementation-defined block
+        // layouts and preprocessor-dependent declarations are not portable.
+        bool portable_window_blocks(std::string_view source, std::string &error) {
+            constexpr std::string_view BAD_LAYOUT =
+                "window lifecycle blocks require unconditional layout(std140) uniform declarations "
+                "without preprocessor directives or packed/shared qualifiers";
+            if (source.find('\\') != source.npos) return fail(error, BAD_LAYOUT);
+            ShaderTokens lex{source};
+            std::array<std::string_view, 6> previous{};
+            for (auto token = lex.next(); !token.empty(); token = lex.next()) {
+                if (token == "#" || token == "packed" || token == "shared")
+                    return fail(error, BAD_LAYOUT);
+                if (token == "{" && previous[4] == "uniform" &&
+                    (previous[0] != "layout" || previous[1] != "(" || previous[2] != "std140" ||
+                        previous[3] != ")" || !identifier(previous[5])))
+                    return fail(error, BAD_LAYOUT);
+                std::shift_left(previous.begin(), previous.end(), 1);
+                previous.back() = token;
+            }
+            return lex.valid || fail(error, BAD_LAYOUT);
+        }
+
         bool reflect_outputs(const Pass &pass, GLuint program,
-            const std::array<bool, MAX_TEXTURES> &requires_alpha, std::string &error) {
+            const std::array<bool, MAX_TEXTURES> &requires_alpha, bool requires_final_alpha,
+            std::string &error) {
             if (pass.transform_feedback) {
                 return true;
             }
@@ -616,9 +646,10 @@ namespace hyprimate::shader {
                         }
                         const auto output = pass.outputs[slot];
                         const bool alpha_required = pass.blend >= BlendMode::DestinationIn ||
-                            (output.kind == ResourceKind::Texture && requires_alpha[output.index]);
+                            (output.kind == ResourceKind::Output ? requires_final_alpha :
+                                requires_alpha[output.index]);
                         if (alpha_required && type != "vec4")
-                            return fail(error, "textures used by alpha-dependent blend modes require vec4 fragment outputs");
+                            return fail(error, "attachments used by alpha-dependent blend modes require vec4 fragment outputs");
                         names[slot] = name;
                         token = ";";
                     }
@@ -754,8 +785,12 @@ namespace hyprimate::shader {
         std::array<bool, MAX_TEXTURES> requires_alpha{};
         for (const auto &pass : spec.passes) {
             if (pass.blend < BlendMode::DestinationIn || pass.clear) continue;
-            for (const auto output : pass.outputs)
-                requires_alpha[output.index] = true; // Validation admits only owned texture outputs.
+            for (const auto output : pass.outputs) {
+                // Validation permits only the preserving lifecycle DestinationOver exception
+                // on $output. Its earlier writers must also supply defined alpha.
+                if (output.kind == ResourceKind::Output) requires_final_alpha = true;
+                else requires_alpha[output.index] = true;
+            }
         }
         if (!spec.wasm.empty()) {
 #ifdef HYPRIMATE_ENABLE_WASM
@@ -860,7 +895,14 @@ namespace hyprimate::shader {
                 })) {
                 return fail(error, "GLES 32-bit float target cannot blend: " + pass.name);
             }
-            if (!link(spec, pass, gpu, error) || !reflect_outputs(pass, gpu.program, requires_alpha, error) ||
+            if (spec.window_lifecycle && !pass.blocks.empty() &&
+                (!portable_window_blocks(pass.vertex, error) ||
+                    !portable_window_blocks(pass.fragment, error))) {
+                error = pass.name + ": " + error;
+                return false;
+            }
+            if (!link(spec, pass, gpu, error) ||
+                !reflect_outputs(pass, gpu.program, requires_alpha, requires_final_alpha, error) ||
                 !reflect_attributes(mesh, gpu.program, gpu, error) ||
                 !reflect_feedback(spec, pass, mesh, gpu.program, limits, error) ||
                 !reflect_uniforms(spec, pass, values, limits, gpu, error) ||
