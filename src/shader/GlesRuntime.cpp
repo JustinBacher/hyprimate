@@ -385,7 +385,8 @@ namespace hyprimate::shader {
                     glClearBufferfv(GL_DEPTH, 0, &far_depth);
                 }
                 const bool composite = final && target.composite;
-                owner->color.blend(static_cast<unsigned>(pass.outputs.size()), composite || pass.blend);
+                owner->color.blend(static_cast<unsigned>(pass.outputs.size()),
+                    composite || pass.blend != BlendMode::None);
                 const bool clear = !composite && (pass.clear || (final && clear_final));
                 if (final) clear_final = false;
                 if (clear) {
@@ -501,7 +502,12 @@ namespace hyprimate::shader {
                         if (!gl_ok(error, "executing direct shader submission")) return false;
                     }
                 } else {
+                    const auto attachments = static_cast<unsigned>(pass.outputs.size());
+                    const bool private_blend = pass.blend >= BlendMode::Additive;
+                    if (private_blend) owner->color.blend_factors(attachments, pass.blend);
                     submit_mesh(mesh, draw_count, draw_instances, instanced);
+                    if (private_blend)
+                        owner->color.blend_factors(attachments, BlendMode::Premultiplied);
                     submitted_draws = 1;
                 }
             }
@@ -599,7 +605,11 @@ namespace hyprimate::shader {
         const bool has_depth = std::ranges::any_of(prepared.package.passes, [](const Pass &pass) {
             return pass.depth_test != DepthTest::Disabled;
         });
-        if ((prepared.compute_device || has_depth) && !window_rectangles_allow_compute(prepared.limits)) {
+        if ((prepared.compute_device || has_depth || prepared.has_custom_blend) &&
+            !window_rectangles_allow_compute(prepared.limits)) {
+            if (prepared.has_custom_blend)
+                return fail(error,
+                    "custom blend package cannot run with active EXT_window_rectangles state");
             return fail(error, prepared.compute_device ?
                 "compute package cannot run with active EXT_window_rectangles state" :
                 "depth package cannot run with active EXT_window_rectangles state");
@@ -754,8 +764,11 @@ namespace hyprimate::shader {
                         return fail(error, "workspace views must not alias");
             }
         }
-        if ((program.compute_device || instance.depth_count != 0) &&
+        if ((program.compute_device || instance.depth_count != 0 || program.has_custom_blend) &&
             !window_rectangles_allow_compute(program.limits)) {
+            if (program.has_custom_blend)
+                return fail(error,
+                    "custom blend package cannot run with active EXT_window_rectangles state");
             return fail(error, program.compute_device ?
                 "compute package cannot run with active EXT_window_rectangles state" :
                 "depth package cannot run with active EXT_window_rectangles state");

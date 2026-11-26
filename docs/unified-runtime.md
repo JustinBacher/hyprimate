@@ -29,6 +29,7 @@ See [WASM authoring](wasm-effects.md) for the manifest, ABI and dynamic topology
 * Captured a fresh **standalone Lava native reference**: 101 phases at 640×360 for each of four variants and both window modes. [Contact sheet](/tmp/hyprimate-unified-vimZxv/lava-native/native-contact-sheet.png); [raw renderer profile](/tmp/hyprimate-unified-vimZxv/lava-native/profile.csv). The profile is 120 completed draws per case at 1920×1080 on NVIDIA RTX 5060 Ti / GLES 3.2 (`615.78.08`); p95 ranged from 0.2735 to 0.3847 ms. Renderer SHA-256: `db306e21ec320ab385200f857d1cd4c4ad8f17591456305971d3ca639bc5dc58`. No compositor capture, present, or migrated comparison is included.
 * Captured a fresh **native Burn window** on a private 1280×960 NVIDIA RTX 5070 Ti output: [opening](/tmp/hyprimate-unified-vimZxv/burn-configured-reference/opening.png), [curl closing](/tmp/hyprimate-unified-vimZxv/burn-configured-reference/closing.png), [provenance](/tmp/hyprimate-unified-vimZxv/burn-configured-reference/reference.json). The generic Burn harness initially timed out waiting for its first frame; the explicit-mode private harness succeeded. This is a visual reference for one window and close variant, not a comparative timing or coverage of all variants.
 * Captured a fresh **native Liquid window** on a private 1280×960 NVIDIA RTX 5070 Ti output: [timestamped samples and plugin hash](/tmp/hyprimate-unified-vimZxv/liquid-native-settled-reference/observations.json), [movement](/tmp/hyprimate-unified-vimZxv/liquid-native-settled-reference/move-04.png). The configured opening, move and origin-edge close used one window and yielded 181 sampled native Liquid draws before the scene returned to the settled background. This is not a controlled performance or cross-variant baseline.
+* Captured a fresh **native Planet Hop** reference on a private 1280×960 NVIDIA RTX 5070 Ti output with overlapping windows, translucent bottom and top shells, and three real workspaces. The [focused/surface/fade](/tmp/hyprimate-unified-vimZxv/planet-native-modes-settled/focused-early.png) and [monitor/floating/HUD](/tmp/hyprimate-unified-vimZxv/planet-native-modes-settled/wide-outbound.png) configurations recorded 132 and 133 draws across outbound and reversed legs, with both returned endpoints matching their settled source. [Timed samples and provenance](/tmp/hyprimate-unified-vimZxv/planet-native-modes-settled/observations.json). This did not compare a migrated effect or multi-output performance.
 * The prior Cloth experiment used **Wasmtime 51 / Cranelift**, WASM SIMD and fuel, with an independently compiled WASI reactor. Its 57×57 settled-hang solver-only result was bit-identical over 600 ticks (`08263a405a5a43ea`); the improved WASM build recorded 5.59 ms p50 / 7.12 ms p99, versus 4.222 ms / 4.707 ms for the re-timed native SIMD build. Source/benchmark artifacts were local (`/tmp/cloth-port`, `/tmp/cloth-simd-fix`); these were not matched compositor workloads. The numbers are not evidence for the 3% retirement gate, and production guest packages do not get WASI.
 * [Portable compute evidence](compute-benchmarks.md) distinguishes a true GLES 3.0 offscreen proof from nested compatibility and records the accepted standalone measurements. It cannot substitute for qualification of different effects or for an unchanged GLSL-only A/B.
 
@@ -215,3 +216,15 @@ cover both widths, topology changes at constant index count, an empty
 upload, replay, out-of-range values, independent instances and transfer
 accounting. A private nested NVIDIA Hyprland run observed the same
 left/right/empty sequence in [presented frames](/tmp/hyprimate-unified-vimZxv/wasm-indexed-qualified/).
+
+## Private raster blending
+
+Version 2 [private blend modes](shaders.md#private-raster-blend-modes)
+cover Swarm's additive accumulation and mask operations, and Bubble's
+behind-parent compositing. These modes affect only authored textures;
+the final compositor target retains the existing blend contract.
+Pixel and caller-state checks passed on NVIDIA GLES 3.2 and exact Mesa
+GLES 3.0. A [private Hyprland run](/tmp/hyprimate-unified-vimZxv/private-blend-live/)
+showed the overlap brighter than either contribution, clipped pixels
+retaining the underlay, and the other window pixels composited normally.
+This qualifies the operations, not either native style replacement.

@@ -261,6 +261,21 @@ namespace hyprimate::shader::gles_detail {
                 glBlendFuncSeparate(src, dst, src_a, dst_a);
             }
         }
+        void blend_factors(unsigned count, BlendMode mode) const {
+            // Calls select custom factors only for one private draw, then
+            // return the affected slots to the guard's source-over baseline.
+            GLenum src = GL_ONE, dst = GL_ONE_MINUS_SRC_ALPHA;
+            switch (mode) {
+                case BlendMode::Additive: src = GL_ONE; dst = GL_ONE; break;
+                case BlendMode::DestinationIn: src = GL_ZERO; dst = GL_SRC_ALPHA; break;
+                case BlendMode::SourceIn: src = GL_DST_ALPHA; dst = GL_ZERO; break;
+                case BlendMode::DestinationOver: src = GL_ONE_MINUS_DST_ALPHA; dst = GL_ONE; break;
+                case BlendMode::None:
+                case BlendMode::Premultiplied: break;
+            }
+            const auto active = indexed() ? count : 1U;
+            for (unsigned i = 0; i < active; ++i) factors(i, src, dst, src, dst);
+        }
 
         void blend(unsigned count, bool enabled) const {
             if (indexed()) {

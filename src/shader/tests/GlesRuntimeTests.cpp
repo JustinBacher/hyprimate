@@ -448,7 +448,7 @@ void main() {
     c = vec4(0, hypr_target_size.x/8.0, 0, 0.5);
 }
 )");
-        region.passes[0].blend = true;
+        region.passes[0].blend = BlendMode::Premultiplied;
         Program program;
         Instance instance;
         std::string error;
@@ -495,7 +495,7 @@ void main() {
 }
 )");
         overlay.clear = false;
-        overlay.blend = true;
+        overlay.blend = BlendMode::Premultiplied;
         layered.passes.push_back(std::move(overlay));
         CHECK(checked(program.initialize(std::move(layered), {}, error, eglGetProcAddress), error));
         CHECK(checked(instance.initialize(program, 2, 2, error), error));
@@ -535,7 +535,7 @@ void main() {
     color = vec4(0.0, 0.0, .25, .5);
 }
 )");
-        overlay.blend = true;
+        overlay.blend = BlendMode::Premultiplied;
         overlay.clear = false;
         package.passes.push_back(std::move(overlay));
         const Pixel green{0, 128, 0, 255};
@@ -553,6 +553,133 @@ void main() {
         }
         glDeleteTextures(1, &layers.source.destination_texture);
     }
+    void owned_texture_custom_blends_and_restore_state() {
+        constexpr Ref scratch{ResourceKind::Texture, 0};
+        struct Case {
+            BlendMode mode;
+            Pixel expected;
+        };
+        constexpr std::array cases{
+            Case{BlendMode::Additive, {191, 127, 45, 255}},
+            Case{BlendMode::DestinationIn, {84, 40, 10, 160}},
+            Case{BlendMode::SourceIn, {114, 25, 12, 160}},
+            Case{BlendMode::DestinationOver, {154, 105, 32, 224}},
+        };
+        Layers layers(1, 1);
+        for (const auto &test : cases) {
+            Package package;
+            package.version = 2;
+            package.textures = {{.name = "scratch", .lifetime = Lifetime::Transient}};
+            auto seed = raster("seed", R"(
+layout(location=0) out vec4 color;
+void main() { color = vec4(80.0,160.0,40.0,128.0)/255.0; }
+)", {scratch});
+            seed.clear = true;
+            auto custom = raster("custom", R"(
+layout(location=0) out vec4 color;
+void main() { color = vec4(200.0,100.0,50.0,128.0)/255.0; }
+)", {scratch});
+            custom.clear = false;
+            custom.blend = test.mode;
+            auto following = raster("following", R"(
+layout(location=0) out vec4 color;
+void main() { color = vec4(64.0,0.0,0.0,128.0)/255.0; }
+)", {scratch});
+            following.clear = false;
+            following.blend = BlendMode::Premultiplied;
+            auto present = raster("present", R"(
+uniform highp sampler2D accumulated;
+layout(location=0) out vec4 color;
+void main() { color = texture(accumulated, hypr_uv); }
+)");
+            present.inputs = {{"accumulated", scratch}};
+            package.passes = {std::move(seed), std::move(custom), std::move(following),
+                std::move(present)};
+
+            Program program;
+            Instance instance;
+            std::string error;
+            if (!checked(program.initialize(std::move(package), {}, error, eglGetProcAddress), error) ||
+                    !checked(instance.initialize(program, 1, 1, error), error)) {
+                continue;
+            }
+            glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA,
+                GL_DST_ALPHA, GL_ONE_MINUS_DST_ALPHA);
+            glBlendEquationSeparate(GL_FUNC_SUBTRACT, GL_FUNC_REVERSE_SUBTRACT);
+            glEnable(GL_BLEND);
+            const std::array<GLint, 5> before{
+                integer(GL_BLEND_SRC_RGB), integer(GL_BLEND_DST_RGB),
+                integer(GL_BLEND_SRC_ALPHA), integer(GL_BLEND_DST_ALPHA),
+                integer(GL_BLEND_EQUATION_RGB)};
+            const auto before_alpha_equation = integer(GL_BLEND_EQUATION_ALPHA);
+            CHECK(checked(instance.render(layers.source, layers.target, true, error), error));
+            CHECK(glIsEnabled(GL_BLEND));
+            CHECK(integer(GL_BLEND_SRC_RGB) == before[0] && integer(GL_BLEND_DST_RGB) == before[1]);
+            CHECK(integer(GL_BLEND_SRC_ALPHA) == before[2] && integer(GL_BLEND_DST_ALPHA) == before[3]);
+            CHECK(integer(GL_BLEND_EQUATION_RGB) == before[4]);
+            CHECK(integer(GL_BLEND_EQUATION_ALPHA) == before_alpha_equation);
+            CHECK(near(pixel(layers.target, 0, 0), test.expected));
+            glDisable(GL_BLEND);
+            glBlendFunc(GL_ONE, GL_ZERO);
+            glBlendEquation(GL_FUNC_ADD);
+        }
+        constexpr std::array alpha_modes{BlendMode::DestinationIn, BlendMode::SourceIn,
+            BlendMode::DestinationOver};
+        for (const auto mode : alpha_modes) {
+            Package package;
+            package.version = 2;
+            package.textures = {{.name = "scratch", .lifetime = Lifetime::Transient}};
+            auto narrow_output = raster("narrow", R"(
+layout(location=0) out vec3 color;
+void main() { color = vec3(0.25); }
+)", {scratch});
+            narrow_output.blend = mode;
+            auto present = raster("present", R"(
+uniform highp sampler2D sampleTexture;
+layout(location=0) out vec4 color;
+void main() { color = texture(sampleTexture, hypr_uv); }
+)");
+            present.inputs = {{"sampleTexture", scratch}};
+            package.passes = {std::move(narrow_output), std::move(present)};
+            Program program;
+            std::string error;
+            CHECK(!program.initialize(std::move(package), {}, error, eglGetProcAddress));
+        }
+        Package additive;
+        additive.version = 2;
+        additive.textures = {{.name = "scratch", .lifetime = Lifetime::Transient}};
+        auto narrow_output = raster("narrow", R"(
+layout(location=0) out vec3 color;
+void main() { color = vec3(0.25); }
+)", {scratch});
+        narrow_output.blend = BlendMode::Additive;
+        auto present = raster("present", R"(
+uniform highp sampler2D sampleTexture;
+layout(location=0) out vec4 color;
+void main() { color = texture(sampleTexture, hypr_uv); }
+)");
+        present.inputs = {{"sampleTexture", scratch}};
+        additive.passes = {std::move(narrow_output), std::move(present)};
+        auto uninitialized_alpha = additive;
+        auto alpha_consumer = raster("paint_mask", R"(
+layout(location=0) out vec4 color;
+void main() { color = vec4(0.25, 0.25, 0.25, 1.0); }
+)", {scratch});
+        alpha_consumer.blend = BlendMode::SourceIn;
+        alpha_consumer.clear = false;
+        uninitialized_alpha.passes.insert(uninitialized_alpha.passes.begin() + 1,
+            std::move(alpha_consumer));
+        Program masked;
+        std::string alpha_error;
+        CHECK(!masked.initialize(std::move(uninitialized_alpha), {}, alpha_error, eglGetProcAddress));
+        CHECK(alpha_error.find("require vec4 fragment outputs") != std::string::npos);
+        Program additive_program;
+        std::string additive_error;
+        CHECK(checked(additive_program.initialize(std::move(additive), {}, additive_error,
+            eglGetProcAddress), additive_error));
+        CHECK(glGetError() == GL_NO_ERROR);
+    }
+
 
     Package diffusion() {
         Package package;
@@ -1614,6 +1741,7 @@ int main(int argc, char **argv) {
     environment_borrows_only_nonaliased_images_and_clears_old_batches();
     borrowed_target_origin_clips_draw_and_clear();
     in_place_presentation_blends_only_damaged_pixels();
+    owned_texture_custom_blends_and_restore_state();
     multipass_ticks_resize_and_independent_instances();
     fixed_simulation_storage_survives_source_resize();
     mrt_dimensions_are_checked_after_capture_size_resolution();

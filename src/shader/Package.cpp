@@ -401,7 +401,15 @@ void passes(Package &package, const Json &root, const std::filesystem::path &bas
         else if (!compute_pass && !cpu_pass) pass.vertex = helpers + "\n" + std::string(default_vertex());
         if (!compute_pass && !cpu_pass && json.contains("fragment")) pass.fragment = stage(json.at("fragment"), base, helpers);
         if (json.contains("iterations")) pass.iterations=natural(json.at("iterations"),1,MAX_ITERATIONS);
-        if (json.contains("blend")) pass.blend=choice<bool>(json.at("blend"),{{"none",false},{"premultiplied",true}});
+        if (json.contains("blend")) {
+            pass.blend = choice<BlendMode>(json.at("blend"),
+                {{"none", BlendMode::None}, {"premultiplied", BlendMode::Premultiplied},
+                    {"additive", BlendMode::Additive}, {"destination_in", BlendMode::DestinationIn},
+                    {"source_in", BlendMode::SourceIn}, {"destination_over", BlendMode::DestinationOver}});
+            require(package.version == 2 || pass.blend == BlendMode::None ||
+                        pass.blend == BlendMode::Premultiplied,
+                "custom blend modes require manifest version 2");
+        }
         if (json.contains("clear")) pass.clear=boolean(json.at("clear"));
         if (json.contains("depth_test")) {
             require(package.version == 2, "depth_test requires manifest version 2");
