@@ -240,6 +240,53 @@ void main() { color = hypr_sample_source(hypr_window_uv()); }
         return package;
     }
 
+    void immutable_half_float_sampling() {
+        Layers layers(1, 1);
+        constexpr Ref table{ResourceKind::Texture, 0};
+        // Distinguish sub-RGBA8 steps and make their average exactly representable in binary16.
+        constexpr std::array<std::uint16_t, 16> texels{
+            0x3400, 0, 0, 0x3c00, 0x3401, 0, 0, 0x3c00,
+            0x3403, 0, 0, 0x3c00, 0x3404, 0, 0, 0x3c00};
+        for (const bool linear : {false, true}) {
+            Package package;
+            package.version = 2;
+            Texture image{.name = "table", .size = {}, .format = Format::RGBA16F, .linear = linear,
+                .image_width = 2, .image_height = 2, .image = {}};
+            image.image.resize(sizeof(texels));
+            std::memcpy(image.image.data(), texels.data(), sizeof(texels));
+            package.textures.push_back(std::move(image));
+            auto draw = raster("sample", linear ? R"(
+uniform highp sampler2D tableSampler;
+layout(location=0) out vec4 color;
+void main() {
+    highp float value = (texture(tableSampler, vec2(0.5)).r - 0.25) * 1024.0;
+    color = vec4(value, value, value, 1.0);
+}
+)" : R"(
+uniform highp sampler2D tableSampler;
+layout(location=0) out vec4 color;
+void main() {
+    color = (vec4(texture(tableSampler, vec2(0.25, 0.25)).r,
+                  texture(tableSampler, vec2(0.75, 0.25)).r,
+                  texture(tableSampler, vec2(0.25, 0.75)).r,
+                  texture(tableSampler, vec2(0.75, 0.75)).r) - 0.25) * 1024.0;
+}
+)");
+            draw.inputs = {{"tableSampler", table}};
+            package.passes.push_back(std::move(draw));
+            Program program;
+            Instance instance;
+            std::string error;
+            if (checked(program.initialize(std::move(package), {}, error, eglGetProcAddress), error) &&
+                checked(instance.initialize(program, 1, 1, error), error) &&
+                checked(instance.render(layers.source, layers.target, true, error), error)) {
+                CHECK(near(pixel(layers.target, 0, 0),
+                    linear ? Pixel{128, 128, 128, 255} : Pixel{0, 64, 191, 255}));
+            }
+        }
+        CHECK(glGetError() == GL_NO_ERROR);
+    }
+
     void immutable_volume_sampling_and_host_state() {
         Layers layers(1, 1);
         constexpr Ref volume{ResourceKind::Texture, 0};
@@ -2018,6 +2065,7 @@ int main(int argc, char **argv) {
         return 77;
     }
     immutable_volume_sampling_and_host_state();
+    immutable_half_float_sampling();
     source_subrect_orientation_and_aliases();
     workspace_views_are_borrowed_and_validated_before_ticks();
     environment_borrows_only_nonaliased_images_and_clears_old_batches();

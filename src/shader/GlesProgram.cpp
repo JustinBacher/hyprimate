@@ -980,8 +980,9 @@ namespace hyprimate::shader {
                     desc.image_depth, GL_RED, GL_UNSIGNED_BYTE, desc.image.data());
             } else {
                 texture_storage(assets[i], desc, size);
-                glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, size.width, size.height, GL_RGBA,
-                    GL_UNSIGNED_BYTE, desc.image.data());
+                const auto pixel = pixel_format(desc.format);
+                glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, size.width, size.height, pixel.layout,
+                    pixel.type, desc.image.data());
             }
             count_storage(stats, desc.image.size());
             stats.upload_bytes += desc.image.size();

@@ -337,6 +337,75 @@ void volume_assets() {
     invalid.version = 1;
     check(!validate_package(invalid), "programmatic volume validation requires version 2");
 }
+
+void raw_half_texture_assets() {
+    Fixture f;
+    std::string lut(32, '\0');
+    lut[0] = '\0';
+    lut[1] = '\x3c'; // little-endian binary16 1.0
+    f.file("table.rgba16fle", lut);
+    auto j = minimal();
+    j["version"] = 2;
+    j["textures"] = {{"table", {{"path", "table.rgba16fle"},
+        {"raw", {{"width", 2}, {"height", 2}, {"format", "rgba16f"}}},
+        {"filter", "linear"}, {"wrap", "repeat"}}}};
+    auto loaded = f.load(j);
+    check(bool(loaded), "load raw RGBA16F texture");
+    const auto &texture = loaded->textures.front();
+    check(texture.image_width == 2 && texture.image_height == 2 && texture.image_depth == 0 &&
+              texture.format == Format::RGBA16F && texture.image.size() == 32 &&
+              texture.image[0] == 0 && texture.image[1] == 0x3c &&
+              texture.linear && texture.repeat,
+        "raw texture dimensions, exact bytes, format and sampler options");
+    check(bool(validate_package(*loaded)), "validate raw RGBA16F texture");
+
+    for (const auto &conflict : {
+             Json{{"volume", {{"width", 2}, {"height", 2}, {"depth", 1}}},
+                 {"path", "table.rgba16fle"}},
+             Json{{"format", "rgba16f"}},
+             Json{{"scale", 0.5}},
+             Json{{"width", 2}, {"height", 2}},
+             Json{{"ping_pong", true}},
+             Json{{"lifetime", "transient"}},
+             Json{{"extent", "first_owner"}}}) {
+        auto bad = j;
+        for (auto it = conflict.begin(); it != conflict.end(); ++it)
+            bad["textures"]["table"][it.key()] = it.value();
+        check(!f.load(bad), "reject conflicting raw texture storage property");
+    }
+    auto bad = j;
+    bad["textures"]["table"]["raw"]["width"] = 0;
+    check(!f.load(bad), "raw texture dimensions are bounded");
+    bad = j;
+    bad["textures"]["table"]["raw"].erase("format");
+    check(!f.load(bad), "raw texture format is required");
+
+    f.file("table.rgba16fle", lut.substr(0, lut.size() - 1));
+    check(!f.load(j), "reject truncated raw texture");
+    f.file("table.rgba16fle", lut + "x");
+    check(!f.load(j), "reject raw texture trailing byte");
+    lut[1] = '\x7c'; // positive infinity
+    f.file("table.rgba16fle", lut);
+    check(!f.load(j), "reject nonfinite raw texture component");
+    lut[1] = '\x3c';
+    f.file("table.rgba16fle", lut);
+
+    bad = j;
+    bad.erase("fragment");
+    bad["passes"] = Json::array({raster("write-table", "update", "table"),
+        raster("draw", "render", "output")});
+    check(!f.load(bad), "raw texture cannot be a write target");
+
+    auto invalid = *loaded;
+    invalid.textures.front().image.pop_back();
+    check(!validate_package(invalid), "programmatic raw validation enforces exact byte count");
+    invalid = *loaded;
+    invalid.textures.front().image[1] = 0x7c;
+    check(!validate_package(invalid), "programmatic raw validation rejects nonfinite components");
+    invalid = *loaded;
+    invalid.textures.front().format = Format::RGBA8;
+    check(!validate_package(invalid), "programmatic raw validation enforces format");
+}
 void meshes_and_feedback() {
     Fixture f;Json j={{"version",1},{"buffers",{{"particles",{{"bytes",64},{"ping_pong",true}}}}},
         {"meshes",{{"points",{{"primitive","points"},{"count",4},{"attributes",Json::array({{{"location",0},{"buffer","particles.read"},{"components",4}}})}}}}},
@@ -1005,7 +1074,7 @@ void workspace_capture_contract() {
 } // namespace
 int main() {
     try {
-        shorthand_and_abi();strict_schema();depth_attachment_contract();parameters();dependencies();blend_modes();assets_and_buffers();volume_assets();meshes_and_feedback();
+        shorthand_and_abi();strict_schema();depth_attachment_contract();parameters();dependencies();blend_modes();assets_and_buffers();volume_assets();raw_half_texture_assets();meshes_and_feedback();
         mesh_index_assets();
         precision_and_transient_initialization();
         environment_contracts();
