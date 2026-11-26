@@ -666,27 +666,56 @@ mechanisms, not Bubble's full material or backdrop.
 The [ordinary Smoke example](../examples/shaders/wasm-smoke/) compiles the
 original CPU model as WASM, stages the native GLSL, and uses the original
 noise volume, seven logical solver textures, format, extent, and 27
-raster steps per positive simulation frame. Capture replay does not
-advance the package. This effect uses MRT raster feedback rather than
-portable compute; it requires a GLES driver with renderable half-float
-attachments, as native Smoke does. The exact staged program compiled on
-NVIDIA GLES 3.2 and Mesa GLES 3.0.
+raster steps per positive simulation frame. The staged shaders preserve
+the native `sampler2D` precision explicitly; inheriting the lifecycle
+preamble's `highp` default changed the resulting fluid on the same
+driver. This is raster feedback, not portable compute. It requires
+renderable half-float attachments, as native Smoke does.
+
+Phase-locked native/package replay passed on NVIDIA GLES 3.2 and genuine
+Mesa GLES 3.0. Move → missed Project/replay → retained Resize → Bottom
+Close used the same 320×297 grid and **4,347 solver draws** per route,
+27 for each of 161 positive owners. Prime and zero-delta close entry
+ran none; replay matched the prior image exactly and ran no updates.
+Both routes completed on tick 165, 2.2 seconds into the host close
+interval. The native fixed-step model closed within that interval at
+2.191667 seconds. The worst active-region mean RGBA-channel error was
+0.002/0.003 out of 255 on NVIDIA/Mesa, with maximum channel errors of
+3/2, respectively. [NVIDIA raw proof](/var/tmp/hyprimate-smoke-raw.Aw9Rcu/nvidia-final.log)
+and [Mesa raw proof](/var/tmp/hyprimate-smoke-raw.Aw9Rcu/mesa-final.log).
 
 In one private 1280×960 native/package comparison, the same fixture ran
 Inside Open, a translation sweep, Resize, and a translation interrupted
-by Bottom Close. Native/package presented 118/118, 172/172, 173/171,
-and 131/132 frames in those phases, without a native effect draw in
-the package route. The package returned to the unchanged background.
-These comparisons used matched request times, not matched animation
-ticks. The sampled full-output mean RGB-channel difference was 0.01–2.03
+by Bottom Close. Native/package drew 119/118, 173/172, 172/171,
+and 132/132 frames in those phases, without native effect draws in
+the package route. The retained close returned to the background.
+The comparisons used matched request times, not matched animation
+ticks. The sampled full-output mean RGB-channel difference was 0.03–2.37
 out of 255, including unchanged background; this is not an
-active-region threshold or proof of timing parity.
-[Visual pairs](/var/tmp/hyprimate-smoke-pair.K544MX/visual-pairs.png),
-[native observations](/var/tmp/hyprimate-smoke-pair.K544MX/native/observations.json)
-and [package observations](/var/tmp/hyprimate-smoke-pair.K544MX/package/observations.json).
+active-region threshold.
+[Visual pairs](/var/tmp/hyprimate-smoke-pair.I855t5/visual-pairs.png),
+[native observations](/var/tmp/hyprimate-smoke-pair.I855t5/native/observations.json)
+and [package observations](/var/tmp/hyprimate-smoke-pair.I855t5/package/observations.json).
+
+The same screen-capture runs recorded these scope timings in microseconds
+(native → package). Screenshots were taken during profiling; one run per
+route and no physical presentation timestamps are insufficient for a
+performance verdict.
+
+| Workload | CPU update p50 | CPU draw p50 | GPU scope p95 |
+| --- | ---: | ---: | ---: |
+| Open | 3.8 → 18.2 | 182 → 214 | 150 → 134 |
+| Move | 3.2 → 17.7 | 189 → 224 | 666 → 1097 |
+| Resize | 3.3 → 20.1 | 180 → 227 | 194 → 449 |
+| Interrupted Close, close scope | 4.6 → 31.2 | 183 → 225 | 219 → 781 |
+
+The observed GPU tails justify repeated matched measurements, not a
+retirement decision or a claim that the runtime's overhead is negligible.
 
 ```sh
 WASI_SDK_PATH=/opt/wasi-sdk bash examples/shaders/wasm-smoke/build.sh /tmp/smoke-package
+cmake --build build --target smoke-package-replay
+EGL_PLATFORM=surfaceless build/smoke-package-replay --package /tmp/smoke-package/effect.json
 /usr/bin/python tests/nested/smoke_native_evidence.py /tmp/smoke-native \
   --plugin build/hyprimate.so --render-node /dev/dri/renderD128
 /usr/bin/python tests/nested/smoke_native_evidence.py /tmp/smoke-ordinary \
@@ -694,6 +723,5 @@ WASI_SDK_PATH=/opt/wasi-sdk bash examples/shaders/wasm-smoke/build.sh /tmp/smoke
   --package /tmp/smoke-package/effect.json
 ```
 
-The native renderer remains active by name pending deterministic material
-parity, scaled and concurrent workloads, workspace capture comparison,
-and matched end-to-end performance.
+The native renderer remains active by name pending scaled and concurrent
+workloads, workspace capture comparison, and matched end-to-end performance.

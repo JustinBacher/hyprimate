@@ -33,6 +33,8 @@ for name in ('velocity', 'divergence', 'pressure', 'project', 'advect', 'dye', '
     # The host declares parameters; preserve native sampler declarations and shader code.
     text = re.sub(r'^uniform\s+(?:float|vec[234])\s+[^;]+;[^\n]*', '', text, flags=re.M)
     text = re.sub(r'^(uniform sampler2D [^;\n]*)\bu_window,\s*', r'\1', text, flags=re.M)
+    # Match the native shader's default lowp sampler2D even in a highp lifecycle preamble.
+    text = text.replace('uniform sampler2D ', 'uniform lowp sampler2D ')
     text = re.sub(r'^out vec4 frag;', 'layout(location = 0) out vec4 frag;', text, flags=re.M)
     if name == 'dye':
         old = 'return texture(u_window, (u_source + clamp(luv, 0.0, 1.0) * u_size - u_tex_origin) / u_tex_size);'
