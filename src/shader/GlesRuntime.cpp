@@ -393,6 +393,9 @@ namespace hyprimate::shader {
             const bool final = fbo.name == 0 && !pass.transform_feedback;
             const auto size = final ? Extent{target.width, target.height} :
                 pass.transform_feedback ? capture : fbo.size;
+            const auto *viewport = final && target.final_viewport ? &*target.final_viewport : nullptr;
+            const auto raster = viewport ? Extent{static_cast<unsigned>(viewport->width),
+                static_cast<unsigned>(viewport->height)} : size;
             const bool depth_clear = pass.depth_test != DepthTest::Disabled &&
                 (!pass.depth_attachment || pass.depth_attachment->clear);
             std::optional<DepthState> depth;
@@ -407,7 +410,8 @@ namespace hyprimate::shader {
             if (!pass.transform_feedback) {
                 const auto x = final ? target.origin_x : 0;
                 const auto y = final ? target.origin_y : 0;
-                owner->color.viewport(x, y, size.width, size.height);
+                owner->color.viewport(viewport ? viewport->x : x, viewport ? viewport->y : y,
+                    raster.width, raster.height);
                 owner->color.scissor_test(final);
                 if (final) owner->color.scissor_box(x, y, size.width, size.height);
                 if (depth_clear) {
@@ -425,7 +429,21 @@ namespace hyprimate::shader {
                         glClearBufferfv(GL_COLOR, static_cast<GLint>(i), TRANSPARENT.data());
                     }
                 }
-                if (final && target.private_clip) {
+                if (viewport) {
+                    // A GL viewport does not explicitly bound raster coverage
+                    // from wide points or lines. Restrict it after clearing.
+                    GLint left = x, bottom = y, right = x + static_cast<GLint>(size.width),
+                        top = y + static_cast<GLint>(size.height);
+                    const auto intersect = [&](const Clip &clip) {
+                        left = std::clamp(clip.x, left, right);
+                        bottom = std::clamp(clip.y, bottom, top);
+                        right = std::clamp(clip.x + clip.width, left, right);
+                        top = std::clamp(clip.y + clip.height, bottom, top);
+                    };
+                    intersect(*viewport);
+                    if (target.private_clip) intersect(*target.private_clip);
+                    owner->color.scissor_box(left, bottom, right - left, top - bottom);
+                } else if (final && target.private_clip) {
                     const auto &clip = *target.private_clip;
                     owner->color.scissor_box(clip.x, clip.y, clip.width, clip.height);
                 }
@@ -496,7 +514,7 @@ namespace hyprimate::shader {
                 glBindBufferBase(GL_UNIFORM_BUFFER, i, 0);
             }
             active_blocks = gpu.block_count;
-            frame_uniforms(gpu, time, source, size, final ? target.domain : FULL_DOMAIN, iteration,
+            frame_uniforms(gpu, time, source, raster, final ? target.domain : FULL_DOMAIN, iteration,
                 pass.iterations, target.blur_mask);
             if (gpu.interactions >= 0) {
                 const auto vectors = std::min(gpu.interaction_vectors,
@@ -676,6 +694,8 @@ namespace hyprimate::shader {
 #ifdef HYPRIMATE_ENABLE_WASM
         if (prepared.cpu_module) {
             asset_budget_bytes += wasm::MemoryBytes;
+            if (prepared.package.window_lifecycle && prepared.package.window_lifecycle->worker_version)
+                asset_budget_bytes += window_worker_staging_bytes();
             // The shared portable field uploader may pad vec2/vec3 through a
             // reusable 1 MiB staging buffer. Reserve that capacity, not bytes/frame.
             if (prepared.compute_device) asset_budget_bytes += 1024 * 1024;
@@ -800,6 +820,9 @@ namespace hyprimate::shader {
         if (!m_impl || !m_impl->owner->armed || m_impl->faulted || !m_impl->cpu || !m_impl->cpu->window)
             return nullptr;
         const auto &w = *m_impl->cpu->window;
+        if (const auto &worker = w.worker;
+            worker && (worker->completed || !worker->lease.live() || worker->lease.failed()))
+            return nullptr;
         if (selection == WindowPoseSelection::Staged) return w.has_stage ? &w.staged : nullptr;
         if (selection == WindowPoseSelection::Committed) return w.has_commit ? &w.committed : nullptr;
 #else
@@ -813,12 +836,37 @@ namespace hyprimate::shader {
         return render_impl(source, target, false, error, true, mode, expected_tick);
     }
 
+    void Instance::revoke_window_worker() noexcept {
+#ifdef HYPRIMATE_ENABLE_WASM
+        if (m_impl && m_impl->cpu && m_impl->cpu->window && m_impl->cpu->window->worker) {
+            m_impl->faulted = true;
+            m_impl->cancel_window_worker();
+        }
+#endif
+    }
+
+    std::shared_ptr<wasm::WindowWorkerPool> make_window_worker_pool() {
+#ifdef HYPRIMATE_ENABLE_WASM
+        return std::make_shared<wasm::WindowWorkerPool>();
+#else
+        return {};
+#endif
+    }
+
 #ifndef HYPRIMATE_ENABLE_WASM
     bool Instance::observe_window(const HyprimateWindowObservationV1 &, const Values &,
         HyprimateWindowStepResultV1 &, std::string &error, std::uint32_t) {
         return fail(error, "this build does not enable the WASM effect runtime");
     }
     bool Instance::project_window(const HyprimateWindowObservationV1 &, const Frame &, std::string &error) {
+        return fail(error, "this build does not enable the WASM effect runtime");
+    }
+    WindowProjectStatus Instance::project_worker_window(const HyprimateWindowObservationV1 &, const Frame &,
+        std::string &error) {
+        error = "this build does not enable the WASM effect runtime";
+        return WindowProjectStatus::Error;
+    }
+    bool Instance::authorize_worker_window(std::uint64_t, wasm::WindowWorkerPool &, std::string &error) {
         return fail(error, "this build does not enable the WASM effect runtime");
     }
 #endif
@@ -846,8 +894,13 @@ namespace hyprimate::shader {
         if (window) {
             if (!window_state || !expected_tick || (mode != WindowDrawMode::Owner && mode != WindowDrawMode::Replay))
                 return fail(error, "invalid window draw mode or receipt");
+            if (const auto &worker = window_state->worker;
+                worker && (worker->completed || !worker->lease.live() || worker->lease.failed()))
+                return fail(error, "worker window render lease is no longer live");
             if (mode == WindowDrawMode::Owner && window_state->has_stage &&
                 window_state->staged.tick == expected_tick) {
+                if (!instance.window_worker_owner_authorized(expected_tick))
+                    return fail(error, "worker window owner receipt has not been authorized");
                 promote = true;
             } else if (!window_state->has_commit || window_state->committed.tick != expected_tick ||
                 (mode == WindowDrawMode::Owner && window_state->has_stage)) {
@@ -858,9 +911,10 @@ namespace hyprimate::shader {
                 ((receipt.pose.flags & HYPRIMATE_WINDOW_CLIP_PRESENT) != 0))
                 return fail(error, "window target clip does not match its receipt");
             if (promote) {
-                const auto &gpu = program.package.window_lifecycle->gpu_update;
-                step_window_update = !gpu || !gpu->run_parameter ||
-                    window_state->staged_values[*gpu->run_parameter].integer != 0;
+                const auto &profile = *program.package.window_lifecycle;
+                const auto &gpu = profile.gpu_update;
+                step_window_update = !profile.worker_version &&
+                    (!gpu || !gpu->run_parameter || window_state->staged_values[*gpu->run_parameter].integer != 0);
             }
         }
         const bool step_window_compute = step_window_update && !program.compute_kernels.empty();
@@ -946,10 +1000,18 @@ namespace hyprimate::shader {
             target.domain[2] <= 0 || target.domain[3] <= 0) {
             return fail(error, "invalid borrowed shader target dimensions or domain");
         }
+        if (const auto &view = target.final_viewport; view &&
+                (!window || view->width <= 0 || view->height <= 0 ||
+                    !Extent{static_cast<unsigned>(view->width), static_cast<unsigned>(view->height)}.bounded() ||
+                    !program.limits.viewport_fits(view->width, view->height) ||
+                    std::int64_t{view->x} + view->width > MAX_COORDINATE ||
+                    std::int64_t{view->y} + view->height > MAX_COORDINATE))
+            return fail(error, "invalid window receipt viewport");
         if (window && (!target.framebuffer || !target.texture || target.composite || target.blur_mask ||
                 !target.clips.empty() || (target.private_clip &&
                     (target.private_clip->x < target.origin_x || target.private_clip->y < target.origin_y ||
-                     target.private_clip->width <= 0 || target.private_clip->height <= 0 ||
+                     target.private_clip->width < (target.final_viewport ? 0 : 1) ||
+                     target.private_clip->height < (target.final_viewport ? 0 : 1) ||
                      std::int64_t{target.private_clip->x} + target.private_clip->width >
                          std::int64_t{target.origin_x} + extent.width ||
                      std::int64_t{target.private_clip->y} + target.private_clip->height >
@@ -1160,24 +1222,30 @@ namespace hyprimate::shader {
             if ((step_window_compute && !gl_ok(error, "preparing window compute update")) ||
                 (promote && !instance.upload_window(error))) {
                 instance.faulted = true;
+                instance.cancel_window_worker();
                 return false;
             }
             w.render_values = promote ? &w.staged_values : &w.committed_values;
             const auto &pose = promote ? w.staged : w.committed;
             Timing timing{pose.frame, seed_values(pose.frame.seed)};
+            const auto raster_begin = program.package.window_lifecycle->raster_begin();
             if (step_window_update && !instance.phase(Phase::Update, timing, source, target,
-                    active_blocks, clear_final, error, 3)) {
+                    active_blocks, clear_final, error, raster_begin)) {
                 w.render_values = nullptr;
                 instance.faulted = true;
+                instance.cancel_window_worker();
                 return false;
             }
             const bool drawn = instance.phase(Phase::Render, timing, source, target,
-                active_blocks, clear_final, error);
+                active_blocks, clear_final, error, raster_begin);
             w.render_values = nullptr;
             scoped_target.reset();
             guard.reset();
             if (!drawn || !gl_ok(error, "restoring caller state after window draw")) {
-                if (mode == WindowDrawMode::Owner) instance.faulted = true;
+                if (mode == WindowDrawMode::Owner) {
+                    instance.faulted = true;
+                    instance.cancel_window_worker();
+                }
                 return false;
             }
             if (promote) {
@@ -1185,6 +1253,7 @@ namespace hyprimate::shader {
                 w.committed_values = w.staged_values;
                 w.has_commit = true;
                 w.has_stage = false;
+                instance.commit_window_worker();
             }
             return true;
         }

@@ -35,6 +35,7 @@ struct SShaderStyle {
     std::optional<hyprimate::Edge> opening_edge{};
     hyprimate::animation::MonitorId monitor = 0;
     double scale = 1;
+    hyprimate::animation::WorkspaceId workspace = 0;
     double window_elapsed = 0;
     std::uint64_t event_seed = 0;
     std::uint32_t previous_event = HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT;
@@ -56,6 +57,7 @@ struct SShaderModule {
     struct Resources : hyprimate::animation::ResourcesBase<State, Settings, Prepared> {
         Resources() = default;
         explicit Resources(SSharedStyleResources & /*shared*/) {}
+        std::shared_ptr<hyprimate::wasm::WindowWorkerPool> workers;
         AnimationPool animations;
         std::array<std::optional<Request>, EVENT_COUNT> requested;
     };
@@ -120,6 +122,8 @@ struct SShaderModule {
         Resources &resources, hyprimate::animation::Effects &effects);
     static hyprimate::animation::Frame project_mapped(State &state,
         const hyprimate::animation::Step &actual, Resources &resources);
+    static void revoke_mapped_worker(State &state, Resources &resources) noexcept;
+    static bool authorize_projected_mapped(State &state, Resources &resources);
     static bool draw(State &state, const hyprimate::animation::Draw<CHyprAnimationCanvas> &draw,
         Resources &resources);
     static void end(State &state, Resources &resources, hyprimate::animation::End why) noexcept;

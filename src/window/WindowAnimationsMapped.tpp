@@ -686,13 +686,18 @@ namespace hyprimate::animation {
                     projected.motion_geometry->current = detail::presented_body(*actual);
                 }
                 bool projected_ok = false;
+                bool completed = false;
                 visit(CURRENT_HANDLE, [&]<class Style>(auto &slot, auto &resources) {
                     if constexpr (requires { Style::project_mapped(slot.state, projected, resources); }) {
                         entry->current = Style::project_mapped(slot.state, projected, resources);
-                        projected_ok = entry->current.running && !entry->current.interrupted &&
-                            !entry->current.native_presentation;
+                        projected_ok = entry->current.running && !entry->current.interrupted;
+                        completed = !entry->current.running && !entry->current.interrupted;
                     }
                 });
+                if (completed) {
+                    present_mapped(window, *entry, *actual);
+                    return;
+                }
                 const auto bounds = entry->current.bounds;
                 // Admit a canvas near the actual capture even if native bypass is disabled.
                 Box domain = bounds;
@@ -714,7 +719,18 @@ namespace hyprimate::animation {
                     retire(ATTEMPTED);
                     return;
                 }
-                PROJECTED = true;
+                if (entry->current.publish_projected_work) {
+                    bool authorized = false;
+                    visit(CURRENT_HANDLE, [&]<class Style>(auto &slot, auto &resources) {
+                        if constexpr (requires { Style::authorize_projected_mapped(slot.state, resources); })
+                            authorized = Style::authorize_projected_mapped(slot.state, resources);
+                    });
+                    if (!authorized) {
+                        retire(ATTEMPTED);
+                        return;
+                    }
+                }
+                PROJECTED = !entry->current.native_presentation;
             } else if (WORKSPACE_BYPASS && entry->current.running) {
                 entry->current.native_presentation = true;
             }

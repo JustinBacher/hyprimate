@@ -1,0 +1,328 @@
+#include "wasm/WindowWorker.hpp"
+
+#include <wasmtime.h>
+
+#include <array>
+#include <chrono>
+#include <cstring>
+#include <iostream>
+#include <memory>
+#include <optional>
+#include <string_view>
+#include <thread>
+
+using namespace hyprimate::wasm;
+using namespace std::chrono_literals;
+
+namespace {
+    int failures = 0;
+    void expect(bool value, const char* message) {
+        if (!value) { std::cerr << "FAIL: " << message << '\n'; ++failures; }
+    }
+
+    template<class Predicate> bool await(Predicate predicate) {
+        const auto end = std::chrono::steady_clock::now() + 5s;
+        while (std::chrono::steady_clock::now() < end) {
+            if (predicate()) return true;
+            std::this_thread::sleep_for(1ms);
+        }
+        return predicate();
+    }
+
+    std::shared_ptr<Module> module() {
+        constexpr std::string_view wat = R"wat(
+            (module
+              (import "hyprimate_window_worker_v1" "job" (func $job (param i32) (result i32)))
+              (import "hyprimate_window_worker_v1" "result" (func $result (param i32) (result i32)))
+              (import "hyprimate_window_v1" "pose_result" (func $pose (param i32) (result i32)))
+              (import "hyprimate_window_v1" "stage_output" (func $stage (param i32 i32 i32) (result i32)))
+              (memory (export "memory") 1)
+              (func (export "run") (result i32)
+                (drop (call $job (i32.const 8)))
+                (if (i64.eq (i64.load (i32.const 16)) (i64.const 8)) (then unreachable))
+                ;; Serial 90 checks the original sample interval after a long idle.
+                (if (i64.eq (i64.load (i32.const 16)) (i64.const 90))
+                  (then (if (f64.ne (f64.load (i32.const 104)) (f64.const 1.25)) (then unreachable))))
+                (if (i64.eq (i64.load (i32.const 16)) (i64.const 7))
+                  (then (i32.store (i32.const 704) (i32.const 2)))
+                  (else
+                    (i32.store (i32.const 620) (i32.const 1072693248))
+                    (i32.store (i32.const 628) (i32.const 1072693248))
+                    (drop (call $pose (i32.const 600)))
+                    (i32.store (i32.const 712) (i32.wrap_i64 (i64.load (i32.const 16))))
+                    (drop (call $stage (i32.const 0) (i32.const 712) (i32.const 4)))
+                    (i32.store (i32.const 704) (i32.const 1))))
+                (drop (call $result (i32.const 704)))
+                (i32.const 0)))
+        )wat";
+        wasm_byte_vec_t binary{};
+        auto* error = wasmtime_wat2wasm(wat.data(), wat.size(), &binary);
+        if (error) { wasmtime_error_delete(error); expect(false, "compile worker WAT"); return {}; }
+        auto result = std::make_shared<Module>();
+        constexpr std::array<std::string_view, 1> exports{"run"};
+        const auto prepared = result->prepare(std::as_bytes(std::span(binary.data, binary.size)), exports,
+                                              ImportProfile::WindowWorkerV1);
+        if (!prepared) std::cerr << "worker fixture: " << prepared.error() << '\n';
+        wasm_byte_vec_delete(&binary);
+        expect(prepared.has_value(), "prepare worker fixture");
+        return prepared ? result : nullptr;
+    }
+
+    HyprimateWindowWorkerJobV1 job(std::uint64_t serial, bool begin = false) {
+        HyprimateWindowWorkerJobV1 value{};
+        value.op = begin ? HYPRIMATE_WINDOW_WORKER_BEGIN : HYPRIMATE_WINDOW_WORKER_ADVANCE;
+        value.serial = serial;
+        auto& obs = value.observation;
+        obs.tick = serial;
+        obs.event = HYPRIMATE_MOVE;
+        obs.previous_event = HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT;
+        obs.phase = HYPRIMATE_WINDOW_PROJECT;
+        obs.scale = 1;
+        for (auto* box : {obs.body, obs.capture, obs.goal_body, obs.rest_capture, obs.screen, obs.work_area}) {
+            box[2] = 100; box[3] = 100;
+        }
+        return value;
+    }
+    constexpr std::array<std::uint32_t, 1> capacities{4};
+
+    void coherent_credit_and_frame_budget(const std::shared_ptr<Module>& program) {
+        WindowWorkerPool pool(1);
+        auto admitted = pool.admit(program, {}, capacities);
+        expect(bool(admitted), "admit credit test run");
+        if (!admitted) return;
+        auto run = std::move(*admitted);
+        expect(run.offer(job(1, true)) == WindowWorkerPool::Offer::Accepted, "credit test begin");
+        for (std::uint64_t serial = 2; serial <= 4; ++serial)
+            expect(run.offer(job(serial)) == WindowWorkerPool::Offer::Accepted, "fill packet slots");
+        expect(await([&] { return run.sample_ready() >= 4 || run.failed(); }), "packet slots saturated");
+        if (run.failed() || run.sample_ready() < 4) {
+            expect(false, "credit test remains healthy");
+            return;
+        }
+        auto frame = [](std::uint64_t serial) {
+            auto value = job(serial);
+            value.advance_s = value.observation.sample_s = 1.0 / 60.0;
+            return value;
+        };
+        for (std::uint64_t serial = 5; serial <= 7; ++serial)
+            expect(run.offer(frame(serial)) == WindowWorkerPool::Offer::Accepted,
+                   "three nominal 60 Hz frames fit 50 ms");
+        expect(run.offer(frame(8)) == WindowWorkerPool::Offer::AdvanceLimit,
+               "fourth nominal 60 Hz frame exceeds 50 ms");
+        for (std::uint64_t serial = 8; serial <= 36; ++serial)
+            expect(run.offer(job(serial)) == WindowWorkerPool::Offer::Accepted, "fill input ring");
+        expect(run.offer(job(37)) == WindowWorkerPool::Offer::Full, "full input ring rejects before retirement");
+
+        auto latest = run.select(run.sample_ready());
+        expect(bool(latest) && latest.serial() == 4, "selection releases old packet slots");
+        expect(await([&] { return run.sample_ready() >= 5 || run.failed(); }), "first charged frame published");
+        expect(!run.failed(), "charged frame stays healthy");
+        expect(run.offer(frame(37)) == WindowWorkerPool::Offer::Accepted,
+               "visible result retires both queue occupancy and integration credit");
+    }
+
+    void original_sample_after_idle(const std::shared_ptr<Module>& program) {
+        WindowWorkerPool pool(1);
+        auto run = pool.admit(program, {}, capacities);
+        expect(bool(run), "admit idle sample test run");
+        if (!run) return;
+        expect(run->offer(job(1, true)) == WindowWorkerPool::Offer::Accepted, "idle sample begin");
+        expect(await([&] { return run->sample_ready() || run->failed(); }), "idle sample begin completes");
+        auto advance = job(90);
+        advance.advance_s = 0.01;
+        advance.observation.sample_s = 1.25;
+        expect(run->offer(advance) == WindowWorkerPool::Offer::Accepted, "long original sample is not integration backlog");
+        expect(await([&] { return run->sample_ready() >= 2 || run->failed(); }), "long sample advance completes");
+        expect(!run->failed(), "guest receives unchanged long original sample");
+        auto pin = run->select(run->sample_ready());
+        expect(bool(pin) && pin.serial() == 90, "long sample produces its own pose");
+    }
+
+    void cutoff_pins_and_saturation(const std::shared_ptr<Module>& program) {
+        WindowWorkerPool pool(1);
+        auto admitted = pool.admit(program, {}, capacities);
+        expect(admitted.has_value(), "admit first run");
+        if (!admitted) return;
+        auto run = std::move(*admitted);
+        const auto before = run.sample_ready();
+        expect(run.offer(job(1, true)) == WindowWorkerPool::Offer::Accepted, "offer begin");
+        expect(await([&] { return run.sample_ready() >= 1 || run.failed(); }), "begin completes");
+        expect(!run.failed(), "begin is healthy");
+        expect(!run.select(before), "publication after cutoff is ineligible");
+        auto first = run.select(run.sample_ready());
+        expect(bool(first) && first.serial() == 1 && first.status() == WorkerStatus::Pose, "first pose selected");
+        std::uint32_t first_word{};
+        if (first && first.output(0).size() == sizeof(first_word))
+            std::memcpy(&first_word, first.output(0).data(), sizeof first_word);
+        expect(first_word == 1, "first payload copied from guest");
+        auto reuse = run.select(run.sample_ready());
+        expect(bool(reuse) && reuse.serial() == 1, "same packet reselected without invocation");
+        expect(!run.select(run.sample_ready()), "only two pins allowed");
+        reuse = {};
+        const auto cutoff = run.sample_ready();
+        expect(run.offer(job(2)) == WindowWorkerPool::Offer::Accepted, "queue first advance separately");
+        expect(await([&] { return run.sample_ready() >= 2 || run.failed(); }), "first advance completes");
+        auto old_cutoff = run.select(cutoff);
+        expect(bool(old_cutoff) && old_cutoff.serial() == 1, "after-cutoff result cannot replace earlier pose");
+        old_cutoff = {};
+        const auto batch_start = std::chrono::steady_clock::now();
+        for (std::uint64_t serial = 3; serial <= 4; ++serial)
+            expect(run.offer(job(serial)) == WindowWorkerPool::Offer::Accepted, "queue ordered advance");
+        expect(await([&] { return run.sample_ready() >= 4 || run.failed(); }), "all four packet slots filled");
+        expect(std::chrono::steady_clock::now() - batch_start >= 2ms,
+               "two quantum starts are spaced, with no banked burst");
+        expect(!run.failed(), "saturation fixture healthy");
+        auto charged = job(10);
+        charged.advance_s = charged.observation.sample_s = 0.03;
+        expect(run.offer(charged) == WindowWorkerPool::Offer::Accepted, "reserve advance backlog");
+        charged = job(11);
+        charged.advance_s = charged.observation.sample_s = 0.021;
+        expect(run.offer(charged) == WindowWorkerPool::Offer::AdvanceLimit, "integration backlog exceeds 50 ms");
+        for (std::uint64_t serial = 11; serial < 42; ++serial)
+            expect(run.offer(job(serial)) == WindowWorkerPool::Offer::Accepted, "32 records fit without spill");
+        expect(run.offer(job(42)) == WindowWorkerPool::Offer::Full, "33rd record backpressured");
+        auto peer = pool.admit(program, {}, capacities);
+        expect(bool(peer), "admit another run on saturated lane");
+        if (peer) {
+            expect(peer->offer(job(50, true)) == WindowWorkerPool::Offer::Accepted, "offer peer begin");
+            expect(await([&] { return peer->sample_ready() || peer->failed(); }),
+                   "a full run does not starve another runnable run");
+            expect(!peer->failed(), "peer run stays healthy");
+        }
+        auto latest = run.select(run.sample_ready());
+        expect(bool(latest) && latest.serial() == 4, "select newest eligible pose");
+        expect(await([&] { return run.sample_ready() >= 5 || run.failed(); }), "reclaimed slots wake worker");
+        expect(!run.failed(), "queued input survives backpressure");
+        latest = {};
+        auto ordered = run.select(5);
+        expect(bool(ordered) && ordered.serial() == 10, "first queued input survives saturation in FIFO order");
+        expect(bool(first) && first.serial() == 1 && first_word == 1, "old pinned packet remains stable");
+        run.cancel();
+        expect(bool(first) && first.serial() == 1 && first.output(0).size() == 4, "pin remains valid after cancellation");
+        ordered = {};
+        first = {};
+    }
+
+    void terminal_and_fault(const std::shared_ptr<Module>& program) {
+        WindowWorkerPool pool(1);
+        auto complete = pool.admit(program, {}, capacities);
+        expect(bool(complete), "admit complete run");
+        if (!complete) return;
+        expect(complete->offer(job(7, true)) == WindowWorkerPool::Offer::Accepted, "queue complete begin");
+        expect(await([&] { return complete->sample_ready() || complete->failed(); }), "complete result ready");
+        auto pin = complete->select(complete->sample_ready());
+        expect(bool(pin) && pin.status() == WorkerStatus::Complete && pin.serial() == 7,
+               "COMPLETE is an ordered selectable packet");
+        expect(complete->live() && !complete->failed(),
+               "COMPLETE does not conflate lease authority with fault");
+        expect(complete->offer(job(9)) == WindowWorkerPool::Offer::Retired, "complete stops further offers");
+        complete->cancel();
+        auto fault = pool.admit(program, {}, capacities);
+        expect(bool(fault), "admit independent fault run");
+        if (!fault) return;
+        expect(fault->offer(job(8, true)) == WindowWorkerPool::Offer::Accepted, "queue trapping begin");
+        expect(await([&] { return fault->failed(); }), "trap poisons instance");
+        expect(!fault->select(fault->sample_ready()), "trap publishes no packet");
+        for (std::uint64_t serial = 9; serial < 41; ++serial)
+            expect(fault->offer(job(serial)) == WindowWorkerPool::Offer::Retired,
+                   "observed fault immediately closes every offer");
+    }
+
+    void limits_and_replacement(const std::shared_ptr<Module>& program) {
+        WindowWorkerPool pool(4);
+        std::array<WindowWorkerPool::Lease, 16> leases;
+        for (auto& lease : leases) {
+            auto admitted = pool.admit(program, {}, capacities);
+            expect(bool(admitted), "reserve each of sixteen store and staging credits");
+            if (admitted) lease = std::move(*admitted);
+        }
+        expect(!pool.admit(program, {}, capacities), "seventeenth admission rejected");
+        auto begin = job(1, true);
+        expect(leases[0].offer(begin) == WindowWorkerPool::Offer::Accepted, "limits begin");
+        auto advance = job(2);
+        advance.advance_s = 0.051;
+        expect(leases[0].offer(advance) == WindowWorkerPool::Offer::Invalid, "oversized quantum rejected");
+        advance.advance_s = 0;
+        advance.observation.sample_s = 0.051;
+        expect(leases[0].offer(advance) == WindowWorkerPool::Offer::Accepted, "long measured sample accepted");
+        expect(await([&] { return leases[0].sample_ready() || leases[0].failed(); }), "pinned run completes");
+        auto pinned = leases[0].select(leases[0].sample_ready());
+        expect(bool(pinned), "pin mailbox before cancellation");
+        leases[0].cancel();
+        expect(!pool.admit(program, {}, capacities), "outliving pin retains staging reservation");
+        pinned = {};
+        std::optional<WindowWorkerPool::Lease> replacement;
+        expect(await([&] {
+            auto next = pool.admit(program, {}, capacities);
+            if (!next) return false;
+            replacement.emplace(std::move(*next));
+            return true;
+        }), "cancelled lane releases credits for new run");
+        if (replacement) {
+            expect(replacement->offer(job(1, true)) == WindowWorkerPool::Offer::Accepted, "replacement gets fresh run");
+            expect(await([&] { return replacement->sample_ready() || replacement->failed(); }), "replacement completes");
+            auto pin = replacement->select(replacement->sample_ready());
+            expect(bool(pin) && pin.serial() == 1, "replacement cannot consume old output");
+        }
+    }
+
+    void pinned_shutdown_retains_staging(const std::shared_ptr<Module>& program) {
+        WindowWorkerPool::Pin pinned;
+        {
+            WindowWorkerPool old_pool(1);
+            std::array<WindowWorkerPool::Lease, 16> leases;
+            for (auto& lease : leases) {
+                auto admitted = old_pool.admit(program, {}, capacities);
+                expect(bool(admitted), "reserve old pool staging");
+                if (admitted) lease = std::move(*admitted);
+            }
+            expect(leases[0].offer(job(1, true)) == WindowWorkerPool::Offer::Accepted, "old pool begin");
+            expect(await([&] { return leases[0].sample_ready() || leases[0].failed(); }), "old pool pose ready");
+            pinned = leases[0].select(leases[0].sample_ready());
+            expect(leases[0].live(), "lease is authoritative before pool shutdown");
+            expect(bool(pinned), "hold packet across pool shutdown");
+            expect(leases[1].offer(job(2, true)) == WindowWorkerPool::Offer::Accepted,
+                   "queue another job before shutdown");
+            old_pool.stop();
+            expect(!leases[0].live(), "pool shutdown revokes retained lease authority");
+            for (auto& lease : leases) lease.cancel();
+        }
+        std::uint32_t word{};
+        if (pinned && pinned.output(0).size() == sizeof(word))
+            std::memcpy(&word, pinned.output(0).data(), sizeof word);
+        expect(word == 1, "pinned payload remains valid after pool destruction");
+
+        WindowWorkerPool new_pool(1);
+        std::array<WindowWorkerPool::Lease, 15> leases;
+        for (auto& lease : leases) {
+            auto admitted = new_pool.admit(program, {}, capacities);
+            expect(bool(admitted), "reserve remaining staging after old shutdown");
+            if (admitted) lease = std::move(*admitted);
+        }
+        auto blocked = new_pool.admit(program, {}, capacities);
+        expect(!blocked && blocked.error() == "worker staging limit reached or contended",
+               "old pin prevents replacement after pool shutdown");
+        pinned = {};
+        auto replacement = new_pool.admit(program, {}, capacities);
+        expect(bool(replacement), "replacement admitted after old storage is freed");
+        if (replacement) {
+            expect(replacement->offer(job(1, true)) == WindowWorkerPool::Offer::Accepted, "new pool replacement begins");
+            expect(await([&] { return replacement->sample_ready() || replacement->failed(); }), "new pool replacement completes");
+            auto pin = replacement->select(replacement->sample_ready());
+            expect(bool(pin) && pin.serial() == 1, "new pool replacement has its own output");
+        }
+    }
+}
+
+int main() {
+    auto program = module();
+    if (program) {
+        coherent_credit_and_frame_budget(program);
+        original_sample_after_idle(program);
+        cutoff_pins_and_saturation(program);
+        terminal_and_fault(program);
+        limits_and_replacement(program);
+        pinned_shutdown_retains_staging(program);
+    }
+    return failures ? 1 : 0;
+}

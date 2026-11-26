@@ -109,12 +109,20 @@ namespace hyprimate::animation {
                 (!entry->allows_mapped_blur && m_port.mapped_blur_required(window->window))) {
                 return false;
             }
+            // A read-only replay may not use a worker pose from another owner,
+            // but it also must not revoke the live lease.
+            if (entry->window_lifecycle && entry->current.publish_projected_work &&
+                (observation->monitor != entry->monitor || !window->previous ||
+                    observation->workspace != window->previous->workspace)) {
+                return false;
+            }
             const bool PROFILE_OWNER = entry->window_lifecycle && REAL_PASS &&
                 !draw_info.canvas->captures_pixels() && draw_info.monitor != 0 &&
                 draw_info.monitor == entry->monitor;
             return !PROFILE_OWNER ||
                 (observation->monitor == entry->monitor && observation->scale == entry->captured_scale &&
-                    window->previous && detail::same_box(draw_info.source, detail::source_device(*observation)) &&
+                    window->previous &&
+                    detail::same_box(draw_info.source, detail::source_device(*observation)) &&
                     detail::same_box(draw_info.source, detail::source_device(*window->previous)));
         };
         if (PUBLIC_MAPPED && !mapped_source_allowed()) {
@@ -266,6 +274,13 @@ namespace hyprimate::animation {
         entry->mapped_failed = true;
         const auto ORIGIN = entry->origin;
         const auto FOOTPRINT = entry->footprint;
+        // Revoke CPU work now, including when the transformer rejected the
+        // source before entering draw(). Destruction stays on the next tick.
+        visit(handle, []<class Style>(auto &slot, auto &resources) {
+            if constexpr (requires { Style::revoke_mapped_worker(slot.state, resources); }) {
+                Style::revoke_mapped_worker(slot.state, resources);
+            }
+        });
         Box native{};
         if (const auto *window = tracked(ORIGIN); window && window->previous) {
             // Source denial may mean even the capture's current location changed.

@@ -93,6 +93,9 @@ namespace hyprimate::animation {
             false;  // terminal failure: an owned native fade must be released, not tombstoned
         // Mapped identity interval: keep the timeline running, but present native surfaces directly.
         bool native_presentation = false;
+        // Post-apply validation must succeed before an asynchronous style can
+        // hand the projected observation to its CPU worker.
+        bool publish_projected_work = false;
     };
     enum class CloseStart : std::uint8_t { Owned, Native, Declined };
     enum class PassKind : std::uint8_t { Live, WorkspaceSource, Inert };

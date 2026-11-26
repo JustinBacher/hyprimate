@@ -84,6 +84,37 @@ namespace hyprimate::shader {
                 std::ranges::all_of(f.geometry, finite) &&
                 std::ranges::all_of(f.previous_geometry, finite) && std::ranges::all_of(f.velocity, finite);
         }
+        bool same_extent(const double (&a)[4], const double (&b)[4]) {
+            return a[2] == b[2] && a[3] == b[3];
+        }
+        bool same_box(const double (&a)[4], const double (&b)[4]) {
+            return std::equal(std::begin(a), std::end(a), std::begin(b));
+        }
+        bool worker_key_ok(const HyprimateWindowObservationV1 &input,
+            const HyprimateWindowObservationV1 &original) {
+            if (input.event != HYPRIMATE_MOVE || input.sample_s < 0 ||
+                !(input.flags & HYPRIMATE_WINDOW_MOVEMENT_ENABLED) ||
+                (input.flags & (HYPRIMATE_WINDOW_RETAINED_EVENT_ENTRY | HYPRIMATE_WINDOW_DYING |
+                    HYPRIMATE_WINDOW_WORKSPACE_BYPASS | HYPRIMATE_WINDOW_WORKSPACE_MOVING |
+                    HYPRIMATE_WINDOW_RESIZE_HELD)) ||
+                (input.motion_flags & (HYPRIMATE_WINDOW_RESIZED | HYPRIMATE_WINDOW_WORKSPACE_SHIFTED)) ||
+                input.acquisition_seed != original.acquisition_seed || input.event_seed != original.event_seed ||
+                input.scale != original.scale || !same_extent(input.body, original.body) ||
+                !same_extent(input.capture, original.capture) ||
+                !same_extent(input.goal_body, original.goal_body) ||
+                !same_extent(input.rest_capture, original.rest_capture) ||
+                !same_box(input.screen, original.screen) || !same_box(input.work_area, original.work_area))
+                return false;
+            if (input.motion_flags & HYPRIMATE_WINDOW_MOTION_SAMPLE) {
+                return box(input.motion_from_body, true) && box(input.motion_from_capture, true) &&
+                    box(input.motion_body, true) && box(input.motion_capture, true) &&
+                    same_extent(input.motion_from_body, original.body) &&
+                    same_extent(input.motion_body, original.body) &&
+                    same_extent(input.motion_from_capture, original.capture) &&
+                    same_extent(input.motion_capture, original.capture);
+            }
+            return true;
+        }
     }
 
     bool Instance::Impl::run_window_cpu(std::size_t index, const HyprimateWindowObservationV1 &observation,
@@ -171,6 +202,28 @@ namespace hyprimate::shader {
             return fail(error, "no usable window lifecycle instance");
         auto &self = *m_impl;
         auto &w = *self.cpu->window;
+        if (self.owner->package.window_lifecycle->worker_version) {
+            if (input.tick <= w.accepted_tick)
+                return fail(error, "duplicate or older worker window observation");
+            const bool valid = observation_ok(input, HYPRIMATE_WINDOW_OBSERVE) &&
+                !edge_sides && bank_ok(self.owner->package, values) &&
+                (!w.have_bank || w.bank == values) &&
+                worker_key_ok(input, w.accepted_tick ? w.observation : input);
+            if (!valid || w.worker->completed) {
+                self.faulted = true; self.cancel_window_worker();
+                return fail(error, "invalid or incompatible worker window observation");
+            }
+            if (!w.have_bank) {
+                w.bank = values; self.cpu->values = values; w.have_bank = true;
+            }
+            w.worker->pending_authorization = false;
+            w.worker->authorized_tick = 0;
+            w.has_stage = false; w.projected = false;
+            w.accepted_tick = input.tick; w.observation = input;
+            w.step = {}; w.step.status = HYPRIMATE_WINDOW_DRAW;
+            result = w.step;
+            return true;
+        }
         if (!observation_ok(input, HYPRIMATE_WINDOW_OBSERVE) ||
             std::ranges::find(self.owner->package.events, static_cast<Event>(input.event)) == self.owner->package.events.end() ||
             input.tick <= w.accepted_tick) return fail(error, "invalid or duplicate window observation");
@@ -225,6 +278,8 @@ namespace hyprimate::shader {
             return fail(error, "no usable window lifecycle instance");
         auto &self = *m_impl;
         auto &w = *self.cpu->window;
+        if (self.owner->package.window_lifecycle->worker_version)
+            return fail(error, "worker profile requires worker projection");
         if (!observation_ok(input, HYPRIMATE_WINDOW_PROJECT) || input.delta_s != 0 ||
             input.tick != w.accepted_tick || input.event != w.observation.event ||
             input.acquisition_seed != w.observation.acquisition_seed || input.event_seed != w.observation.event_seed ||
@@ -251,10 +306,191 @@ namespace hyprimate::shader {
         if (!self.run_window_cpu(2, input, nullptr, &pose, error, required_parameter_writes) || !pose_ok(pose)) {
             self.faulted = true; if (error.empty()) error = "invalid window pose result"; return false;
         }
-        const auto &package = self.owner->package;
-        const auto &outputs = package.passes[2].outputs;
+        return self.stage_window_pose(input, frame, pose, error);
+    }
+
+    WindowProjectStatus Instance::project_worker_window(const HyprimateWindowObservationV1 &input,
+        const Frame &frame, std::string &error) {
+        error.clear();
+        if (!m_impl || !m_impl->owner->armed || m_impl->faulted || !m_impl->cpu ||
+            !m_impl->cpu->window || !m_impl->owner->package.window_lifecycle->worker_version) {
+            fail(error, "no usable worker window lifecycle instance");
+            return WindowProjectStatus::Error;
+        }
+        auto &self = *m_impl;
+        auto &w = *self.cpu->window;
+        auto &worker = *w.worker;
+        const auto reject = [&](const char *message) {
+            self.faulted = true; self.cancel_window_worker(); fail(error, message);
+            return WindowProjectStatus::Error;
+        };
+        if (input.tick < w.accepted_tick || (w.projected && input.tick == w.accepted_tick)) {
+            fail(error, "duplicate or older worker window projection");
+            return WindowProjectStatus::Error;
+        }
+        auto observed = w.observation;
+        observed.phase = HYPRIMATE_WINDOW_PROJECT;
+        observed.delta_s = 0;
+        std::copy(std::begin(input.body), std::end(input.body), std::begin(observed.body));
+        std::copy(std::begin(input.capture), std::end(input.capture), std::begin(observed.capture));
+        std::copy(std::begin(input.goal_body), std::end(input.goal_body), std::begin(observed.goal_body));
+        std::copy(std::begin(input.rest_capture), std::end(input.rest_capture), std::begin(observed.rest_capture));
+        std::copy(std::begin(input.screen), std::end(input.screen), std::begin(observed.screen));
+        std::copy(std::begin(input.work_area), std::end(input.work_area), std::begin(observed.work_area));
+        std::copy(std::begin(input.presented_body), std::end(input.presented_body), std::begin(observed.presented_body));
+        std::copy(std::begin(input.previous_presented_body), std::end(input.previous_presented_body),
+            std::begin(observed.previous_presented_body));
+        if (!observation_ok(input, HYPRIMATE_WINDOW_PROJECT) || input.delta_s != 0 ||
+            !w.accepted_tick || w.projected || std::memcmp(&input, &observed, sizeof input) != 0 ||
+            !worker_key_ok(input, w.observation) || frame.tick != input.tick ||
+            frame.event != Event::Move || !frame_ok(frame) ||
+            frame.width != static_cast<float>(input.capture[2]) ||
+            frame.height != static_cast<float>(input.capture[3]) || frame.scale != static_cast<float>(input.scale))
+            return reject("invalid or incompatible worker window projection");
+        w.projected = true; w.has_stage = false;
+        worker.pending = input; worker.frame = frame; worker.pending_authorization = true;
+        if (worker.lease && (!worker.lease.live() || worker.lease.failed()))
+            return reject("worker window lease was revoked or execution failed");
+        const auto cutoff = worker.lease ? worker.lease.sample_ready() : 0;
+        auto selected = worker.lease ? worker.lease.select(cutoff) : wasm::WindowWorkerPool::Pin{};
+        if (selected) {
+            const auto serial = selected.serial();
+            const auto &receipt = worker.receipts[serial % worker.receipts.size()];
+            if (receipt.serial != serial) return reject("worker result has no authorized frame");
+            if (serial > worker.seen_serial) {
+                worker.seen_serial = serial;
+                worker.progress = std::chrono::steady_clock::now();
+            }
+            if (selected.status() == wasm::WorkerStatus::Complete) {
+                worker.completed = true; worker.pending_authorization = false;
+                w.has_commit = false;
+                worker.pin = {}; worker.lease.cancel();
+                return WindowProjectStatus::Complete;
+            }
+            if (serial != worker.committed_serial) {
+                worker.pin = std::move(selected);
+                if (!self.stage_window_pose(input, receipt.frame, worker.pin.packet().pose, error)) {
+                    self.cancel_window_worker(); return WindowProjectStatus::Error;
+                }
+                return WindowProjectStatus::Staged;
+            }
+        }
+        // Pose bounds, clip, and vertex streams share the same capture-local
+        // coordinates. The independently authorized current source places them.
+        if (w.has_commit) return WindowProjectStatus::Committed;
+        return WindowProjectStatus::Awaiting;
+    }
+
+    bool Instance::authorize_worker_window(std::uint64_t expected_tick, wasm::WindowWorkerPool &pool,
+        std::string &error) {
+        error.clear();
+        if (!m_impl || !m_impl->owner->armed || m_impl->faulted || !m_impl->cpu || !m_impl->cpu->window ||
+            !m_impl->owner->package.window_lifecycle->worker_version)
+            return fail(error, "no usable worker window lifecycle instance");
+        auto &self = *m_impl;
+        auto &w = *self.cpu->window;
+        auto &worker = *w.worker;
+        const auto reject = [&](const char *message) {
+            self.faulted = true; self.cancel_window_worker(); return fail(error, message);
+        };
+        if (expected_tick && worker.authorized_tick == expected_tick)
+            return fail(error, "worker tick already authorized");
+        if (!worker.pending_authorization || expected_tick != w.accepted_tick ||
+            expected_tick != worker.pending.tick || worker.completed)
+            return reject("stale worker authorization");
+        if (worker.lease && !worker.lease.live())
+            return reject("worker lease revoked");
+        worker.pending_authorization = false;
+        const auto now = std::chrono::steady_clock::now();
+        if (worker.lease && (worker.lease.failed() || now - worker.progress > std::chrono::milliseconds(250)))
+            return reject("worker window made no progress or failed");
+        const auto &profile = *self.owner->package.window_lifecycle;
+        if (!worker.lease) {
+            std::array<HyprimateParameterV1, wasm::WindowWorkerMaxParameters> parameters{};
+            if (w.bank.size() > parameters.size()) return reject("worker parameter bank exceeds limit");
+            for (std::size_t i = 0; i < w.bank.size(); ++i) parameters[i] = encode_window_parameter(w.bank[i]);
+            const auto &outputs = self.owner->package.passes[profile.project_pass()].outputs;
+            std::array<std::uint32_t, wasm::WorkerMaxOutputs> capacities{};
+            for (std::size_t i = 0; i < outputs.size(); ++i)
+                capacities[i] = static_cast<std::uint32_t>(self.owner->package.buffers[outputs[i].index].bytes);
+            auto lease = pool.admit(self.owner->cpu_module, {parameters.data(), w.bank.size()},
+                {capacities.data(), outputs.size()});
+            if (!lease) {
+                self.faulted = true; return fail(error, "worker admission: " + std::string(lease.error()));
+            }
+            worker.lease = std::move(*lease);
+            worker.progress = now;
+            HyprimateWindowWorkerJobV1 begin{};
+            begin.op = HYPRIMATE_WINDOW_WORKER_BEGIN; begin.serial = ++worker.serial;
+            begin.observation = worker.pending;
+            if (begin.observation.motion_flags & HYPRIMATE_WINDOW_MOTION_SAMPLE) {
+                std::copy(std::begin(begin.observation.motion_from_body), std::end(begin.observation.motion_from_body),
+                    std::begin(begin.observation.body));
+                std::copy(std::begin(begin.observation.motion_from_capture), std::end(begin.observation.motion_from_capture),
+                    std::begin(begin.observation.capture));
+            }
+            const auto offered = worker.lease.offer(begin);
+            if (offered != wasm::WindowWorkerPool::Offer::Accepted)
+                return reject("worker BEGIN offer failed");
+            worker.receipts[begin.serial % worker.receipts.size()] =
+                {begin.serial, worker.frame};
+        }
+        HyprimateWindowWorkerJobV1 advance{};
+        advance.op = HYPRIMATE_WINDOW_WORKER_ADVANCE; advance.serial = worker.serial + 1;
+        advance.advance_s = std::min(w.observation.delta_s, 0.05);
+        advance.observation = worker.pending;
+        const auto offered = worker.lease.offer(advance);
+        if (offered == wasm::WindowWorkerPool::Offer::Retired && !worker.lease.failed()) {
+            worker.authorized_tick = expected_tick;
+            return true; // COMPLETE may have crossed the sampled presentation cutoff.
+        }
+        if (offered != wasm::WindowWorkerPool::Offer::Accepted)
+            return reject("worker ADVANCE offer failed or exceeded queued motion limit");
+        worker.serial = advance.serial;
+        worker.receipts[advance.serial % worker.receipts.size()] =
+            {advance.serial, worker.frame};
+        worker.authorized_tick = expected_tick;
+        return true;
+    }
+
+    bool Instance::Impl::window_worker_owner_authorized(std::uint64_t expected_tick) const noexcept {
+        if (!owner->package.window_lifecycle->worker_version) return true;
+        const auto &w = *cpu->window;
+        return w.worker && w.worker->authorized_tick == expected_tick &&
+               w.accepted_tick == expected_tick && w.worker->lease.live() &&
+               !w.worker->lease.failed();
+    }
+
+    void Instance::Impl::commit_window_worker() noexcept {
+        if (!owner->package.window_lifecycle->worker_version) return;
+        auto &worker = *cpu->window->worker;
+        if (!worker.pin) return;
+        worker.committed_serial = worker.pin.serial();
+        worker.pin = {};
+    }
+
+    void Instance::Impl::cancel_window_worker() noexcept {
+        if (!cpu || !cpu->window || !owner->package.window_lifecycle->worker_version) return;
+        auto &worker = *cpu->window->worker;
+        worker.pending_authorization = false;
+        worker.authorized_tick = 0;
+        worker.pin = {};
+        worker.lease.cancel();
+    }
+
+    bool Instance::Impl::stage_window_pose(const HyprimateWindowObservationV1 &input, const Frame &frame,
+        const HyprimateWindowPoseResultV1 &pose, std::string &error) {
+        auto &self = *this;
+        auto &w = *cpu->window;
+        const auto &package = owner->package;
+        const auto &profile = *package.window_lifecycle;
+        const auto &outputs = package.passes[profile.project_pass()].outputs;
+        const bool worker = profile.worker_version.has_value();
+        if (!pose_ok(pose) || (worker && (!w.worker->pin || w.worker->pin.packet().output_count != outputs.size()))) {
+            self.faulted = true; return fail(error, "invalid window pose result");
+        }
         std::array<std::uint64_t, MAX_BUFFERS> required{};
-        for (std::size_t i = 3; i < package.passes.size(); ++i) {
+        for (std::size_t i = profile.raster_begin(); i < package.passes.size(); ++i) {
             const auto &pass = package.passes[i];
             if (pass.phase != Phase::Render) continue;
             const auto &compiled = self.owner->passes[i];
@@ -298,11 +534,16 @@ namespace hyprimate::shader {
         };
         for (std::size_t slot = 0; slot < outputs.size(); ++slot) {
             const auto range = w.ranges[slot];
-            if (required[outputs[slot].index] != range.bytes || (!range.bytes && range.offset)) {
+            const auto bytes = worker ? w.worker->pin.output(slot) : std::span<const std::byte>{};
+            const auto size = worker ? bytes.size() : range.bytes;
+            if (required[outputs[slot].index] != size || (!worker && !range.bytes && range.offset)) {
                 self.faulted = true; return fail(error, "staged output does not match active mesh and block coverage");
             }
-            if (auto checked = self.cpu->instance.with_read_range(range.offset, range.bytes, finite, nullptr); !checked) {
-                self.faulted = true; return fail(error, "invalid staged output: " + checked.error());
+            if (!worker) {
+                if (const auto checked = self.cpu->instance.with_read_range(range.offset, range.bytes, finite, nullptr);
+                    !checked) {
+                    self.faulted = true; return fail(error, "invalid staged output: " + checked.error());
+                }
             }
         }
         w.staged = {input.tick, pose, frame};
@@ -313,7 +554,8 @@ namespace hyprimate::shader {
 
     bool Instance::Impl::upload_window(std::string &error) {
         auto &w = *cpu->window;
-        const auto &outputs = owner->package.passes[2].outputs;
+        const auto &profile = *owner->package.window_lifecycle;
+        const auto &outputs = owner->package.passes[profile.project_pass()].outputs;
         struct Upload { Impl &self; Ref ref; std::string &error; };
         const auto upload = [](void *opaque, std::span<const std::byte> bytes) -> std::expected<void, std::string> {
             auto &c = *static_cast<Upload *>(opaque);
@@ -325,11 +567,19 @@ namespace hyprimate::shader {
             c.self.stats.upload_bytes += bytes.size(); return {};
         };
         for (std::size_t slot = 0; slot < outputs.size(); ++slot) {
-            const auto range = w.ranges[slot];
-            if (!range.bytes) continue;
             Upload call{*this, outputs[slot], error};
-            if (auto done = cpu->instance.with_read_range(range.offset, range.bytes, upload, &call); !done)
-                return fail(error, "window buffer upload: " + done.error());
+            if (profile.worker_version) {
+                const auto bytes = w.worker->pin.output(slot);
+                if (!bytes.empty()) {
+                    if (auto done = upload(&call, bytes); !done)
+                        return fail(error, "window buffer upload: " + done.error());
+                }
+            } else {
+                const auto range = w.ranges[slot];
+                if (!range.bytes) continue;
+                if (auto done = cpu->instance.with_read_range(range.offset, range.bytes, upload, &call); !done)
+                    return fail(error, "window buffer upload: " + done.error());
+            }
         }
         return true;
     }

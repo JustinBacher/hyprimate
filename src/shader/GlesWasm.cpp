@@ -100,11 +100,15 @@ namespace hyprimate::shader {
 
     bool Instance::Impl::initialize_cpu(std::string &error) {
         auto prepared = std::make_unique<CpuState>();
-        if (auto ready = prepared->instance.initialize(*owner->cpu_module); !ready)
-            return fail(error, "WASM instance: " + ready.error());
+        const bool worker = owner->package.window_lifecycle && owner->package.window_lifecycle->worker_version;
+        if (!worker) {
+            if (auto ready = prepared->instance.initialize(*owner->cpu_module); !ready)
+                return fail(error, "WASM instance: " + ready.error());
+        }
         prepared->values = owner->values;
         if (owner->package.window_lifecycle) {
             prepared->window = std::make_unique<WindowState>();
+            if (worker) prepared->window->worker = std::make_unique<WorkerWindowState>();
             prepared->window->bank = owner->values;
             prepared->window->staged_values = owner->values;
             prepared->window->committed_values = owner->values;
