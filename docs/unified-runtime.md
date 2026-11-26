@@ -405,3 +405,18 @@ red gradient in a [private wallpaper draw](/tmp/hyprimate-unified-vimZxv/volume-
 This qualifies the asset capability, not Smoke simulation or window
 lifecycle parity.
 
+## File-backed static index topology
+
+Manifest v2 can load a package-relative little-endian `uint32` index asset.
+This lets dense static topology fit under the manifest size limit without
+expanding indexed geometry into per-triangle vertices or running a guest
+to construct an immutable mesh. It uses the same range checks, index
+buffer and prepared-generation lifetime as inline indices.
+
+Seven focused package, GLES, WASM and compute tests passed on NVIDIA
+GLES 3.2 and exact Mesa GLES 3.0. A private Hyprland wallpaper package
+loaded indices from disk and drew the
+[selected rectangle](/tmp/hyprimate-unified-vimZxv/packed-index-wallpaper/file-index-draw.png)
+without drawing the unused vertices' triangle. This tests the asset route,
+not parity of a migrated geometry-heavy style.
+

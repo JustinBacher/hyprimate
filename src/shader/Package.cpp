@@ -3,12 +3,14 @@
 #include "wasm/WasmRuntime.hpp"
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <limits>
+#include <span>
 #include <stdexcept>
 #include <unordered_set>
 #include <utility>
@@ -234,31 +236,51 @@ void image(Texture &texture, const std::string &encoded, std::size_t remaining) 
     require(png_image_finish_read(&png, nullptr, texture.image.data(), 0, nullptr) != 0, "cannot decode PNG asset");
     // Auxiliary assets may contain numeric data; preserve straight RGBA channels.
 }
+void read_asset_contents(int fd, std::span<std::byte> bytes, std::string_view length_error,
+    const std::string &name) {
+    while (!bytes.empty()) {
+        const auto count = ::read(fd, bytes.data(), bytes.size());
+        if (count < 0 && errno == EINTR) continue;
+        if (count < 0) fail("cannot read package asset: " + name);
+        if (count == 0) fail(std::string(length_error));
+        bytes = bytes.subspan(static_cast<std::size_t>(count));
+    }
+    std::byte extra;
+    ssize_t count;
+    do {
+        count = ::read(fd, &extra, sizeof extra);
+    } while (count < 0 && errno == EINTR);
+    if (count < 0) fail("cannot read package asset: " + name);
+    if (count != 0) fail(std::string(length_error));
+}
+
 std::vector<std::uint8_t> read_volume_asset(const std::filesystem::path &base,
     const std::string &name, std::size_t expected) {
     return with_open_asset(base, name, "texture", [&](int fd, auto size) {
         constexpr auto LENGTH_ERROR = "R8 volume asset has incorrect byte length";
         require(size >= 0 && static_cast<std::uint64_t>(size) == expected, LENGTH_ERROR);
         std::vector<std::uint8_t> voxels(expected);
-        std::size_t offset = 0;
-        while (offset < expected) {
-            const auto count = ::read(fd, voxels.data() + offset, expected - offset);
-            if (count < 0 && errno == EINTR) continue;
-            if (count < 0) fail("cannot read texture asset: " + name);
-            require(count > 0, LENGTH_ERROR);
-            offset += static_cast<std::size_t>(count);
-        }
-        // Detect growth since fstat without allocating another image buffer.
-        std::uint8_t extra;
-        ssize_t count;
-        do {
-            count = ::read(fd, &extra, sizeof extra);
-        } while (count < 0 && errno == EINTR);
-        if (count < 0) fail("cannot read texture asset: " + name);
-        require(count == 0, LENGTH_ERROR);
+        read_asset_contents(fd, std::as_writable_bytes(std::span{voxels}), LENGTH_ERROR, name);
         return voxels;
     });
 }
+
+std::vector<std::uint32_t> read_mesh_indices(const std::filesystem::path &base,
+    const std::string &name, std::size_t maximum) {
+    return with_open_asset(base, name, "mesh index", [&](int fd, auto size) {
+        constexpr auto WORD = sizeof(std::uint32_t);
+        constexpr auto LENGTH_ERROR = "invalid little-endian uint32 index asset length";
+        require(size > 0 && static_cast<std::uint64_t>(size) % WORD == 0 &&
+                    static_cast<std::uint64_t>(size) / WORD <= maximum,
+            LENGTH_ERROR);
+        std::vector<std::uint32_t> indices(static_cast<std::size_t>(size) / WORD);
+        read_asset_contents(fd, std::as_writable_bytes(std::span{indices}), LENGTH_ERROR, name);
+        if constexpr (std::endian::native == std::endian::big)
+            for (auto &word : indices) word = std::byteswap(word);
+        return indices;
+    });
+}
+
 void resources(Package &package, const Json &root, const std::filesystem::path &base) {
     std::size_t storage = 0;
     if (root.contains("textures")) {
@@ -365,9 +387,10 @@ void resources(Package &package, const Json &root, const std::filesystem::path &
         }
     }
 }
-void meshes(Package &package, const Json &root) {
+void meshes(Package &package, const Json &root, const std::filesystem::path &base) {
     if (!root.contains("meshes")) return;
     const auto &meshes = root.at("meshes"); require(meshes.is_object() && meshes.size() <= MAX_MESHES, "invalid meshes");
+    auto remaining_indices = MaxInvocations;
     for (const auto &[name,json] : meshes.items()) {
         fields(json,{"primitive","count","instances","attributes","indices","index_stream","draw_count","draw_instances"});
         Mesh mesh; mesh.name=name; mesh.count=natural(json.at("count"),1,MaxInvocations);
@@ -384,9 +407,19 @@ void meshes(Package &package, const Json &root) {
         }
         if (json.contains("primitive")) mesh.primitive=choice<Primitive>(json.at("primitive"),{{"points",Primitive::Points},{"lines",Primitive::Lines},{"triangles",Primitive::Triangles},{"triangle_strip",Primitive::TriangleStrip}});
         if (json.contains("indices")) {
-            array(json.at("indices"),MaxInvocations);
-            require(!json.at("indices").empty(),"empty mesh indices");
-            for (const auto &index : json.at("indices")) mesh.indices.push_back(natural(index,0,mesh.count-1));
+            const auto &indices = json.at("indices");
+            const auto limit = std::min(remaining_indices, MaxInvocations / mesh.instances);
+            if (indices.is_object()) {
+                require(package.version == 2, "mesh index assets require manifest version 2");
+                fields(indices, {"path"});
+                mesh.indices = read_mesh_indices(base, text(indices.at("path")), limit);
+            } else {
+                array(indices, limit);
+                require(!indices.empty(), "empty mesh indices");
+                mesh.indices.reserve(indices.size());
+                for (const auto &index : indices) mesh.indices.push_back(natural(index, 0, mesh.count - 1));
+            }
+            remaining_indices -= mesh.indices.size();
         }
         if (json.contains("index_stream")) {
             require(package.version == 2, "index_stream requires manifest version 2");
@@ -577,7 +610,9 @@ std::expected<Package,std::string> load_package(const std::string &path) {
                 package.parameters.push_back(std::move(parameter));
             }
         }
-        resources(package,root,file.parent_path());meshes(package,root);passes(package,root,file.parent_path());
+        resources(package, root, file.parent_path());
+        meshes(package, root, file.parent_path());
+        passes(package, root, file.parent_path());
         if (root.contains("environment")) {
             const auto &e = root.at("environment");
             fields(e,{"original","processed","interactions","publish","settle_ms","channel","state","sample_state","emit"});

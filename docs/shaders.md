@@ -526,6 +526,16 @@ See [the diffusion example](../examples/shaders/diffusion/effect.json): initiali
 
 `meshes` declares `primitive` (`points`, `lines`, `triangles`, `triangle_strip`), `count`, optional `instances` (default one), optional uint32 `indices`, and `attributes`. Each attribute declares `location`, `buffer`, `components` (1–4 float32 values), optional byte `stride`/`offset`, and optional `divisor`. Nonzero divisors advance attribute data per instance. Actual attribute limits and fetched buffer ranges are checked before execution. Custom shaders can also use `gl_VertexID` and `gl_InstanceID` without attribute buffers.
 
+For larger static meshes, manifest v2 accepts
+`"indices": {"path": "mesh.u32le"}` in place of the inline array.
+The file contains only little-endian uint32 vertex indices in draw order,
+with no header or padding. Paths must stay within the package directory
+and cannot traverse symlinks. `count` still declares the vertex capacity;
+the file length supplies the index count. The loader checks every index,
+the draw's instanced invocation limit, and a 16 MiB aggregate limit on
+static mesh indices. These indices upload once per prepared program
+generation and are shared by its instances, never streamed each frame.
+
 Version 2 meshes can bind `draw_count` and `draw_instances` to names of
 declared `int` parameters. Keep `count`, `indices` and `instances` as static
 capacities. `draw_count` selects a vertex prefix, or an index prefix when
@@ -585,8 +595,8 @@ scene and never clears it; disjoint damage scissors preserve untouched tiles.
 
 Packages are bounded to 32 passes, 32 iterations per pass, 16 textures,
 16 buffers, 16 meshes and 64 parameters. The 128 MiB instance admission
-budget includes mutable storage, both ping-pong sides, declared immutable
-texture bytes and applicable ancillary reservations. Immutable textures
+budget includes mutable storage, both ping-pong sides, immutable image and
+static index bytes, and applicable ancillary reservations. Immutable assets
 are allocated once per prepared generation, not once per instance.
 A buffer is limited to 32 MiB; a pass is limited to 4,194,304 vertex
 invocations. Target images are limited to 8192 per dimension and 16,777,216

@@ -618,15 +618,13 @@ namespace hyprimate::shader {
                 "depth package cannot run with active EXT_window_rectangles state");
         }
         if (has_depth && !validate_depth_state(prepared.limits, error)) return false;
-        auto asset_budget_bytes = prepared.immutable_texture_bytes;
+        auto asset_budget_bytes = prepared.immutable_asset_bytes;
 #ifdef HYPRIMATE_ENABLE_WASM
         if (prepared.cpu_module) {
             asset_budget_bytes += wasm::MemoryBytes;
             // The shared portable field uploader may pad vec2/vec3 through a
             // reusable 1 MiB staging buffer. Reserve that capacity, not bytes/frame.
             if (prepared.compute_device) asset_budget_bytes += 1024 * 1024;
-            for (const auto &mesh : prepared.package.meshes)
-                asset_budget_bytes += mesh.indices.size() * sizeof(std::uint32_t);
         }
 #endif
         const Extent capture{width, height};

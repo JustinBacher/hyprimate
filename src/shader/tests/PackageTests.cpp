@@ -356,6 +356,37 @@ void meshes_and_feedback() {
     j["meshes"]["points"].erase("indices");j["meshes"]["points"]["count"]=100;j["meshes"]["points"]["instances"]=4;j["meshes"]["points"]["attributes"][0]["divisor"]=1;check(bool(f.load(j)),"instanced fetch uses divisor rather than vertex count");
 }
 
+void mesh_index_assets() {
+    Fixture f;
+    const std::string valid{"\x02\0\0\0\x00\0\0\0\x01\0\0\0", 12};
+    f.file("grid.u32le", valid);
+    auto j = minimal();
+    j["version"] = 2;
+    j.erase("fragment");
+    j["meshes"] = {{"grid", {{"count", 4}, {"indices", {{"path", "grid.u32le"}}}}}};
+    j["passes"] = Json::array({raster("draw-topology", "render", "output")});
+    j["passes"][0]["mesh"] = "grid";
+    const auto loaded = f.load(j);
+    check(loaded && loaded->meshes[0].indices == std::vector<std::uint32_t>{2, 0, 1},
+        "asset indices decode to the original uint32 order");
+
+    auto invalid = j;
+    invalid["version"] = 1;
+    check(!f.load(invalid), "index assets require manifest version 2");
+    invalid = j;
+    invalid["meshes"]["grid"]["indices"]["path"] = "../grid.u32le";
+    check(!f.load(invalid), "index assets cannot escape package directory");
+    invalid = j;
+    invalid["meshes"]["grid"]["instances"] = 1'500'000;
+    check(!f.load(invalid), "index asset invocation budget includes instancing");
+    f.file("grid.u32le", valid.substr(0, 11));
+    check(!f.load(j), "index assets require aligned byte count");
+    auto out_of_range = valid;
+    out_of_range[3] = '\x01';
+    f.file("grid.u32le", out_of_range);
+    check(!f.load(j), "index assets reject any vertex index outside the mesh");
+}
+
 void environment_contracts() {
     Fixture f;
     f.file("simple.frag", "layout(location=0) out vec4 color; void main(){color=vec4(0.0);}");
@@ -587,6 +618,7 @@ void workspace_capture_contract() {
 int main() {
     try {
         shorthand_and_abi();strict_schema();depth_attachment_contract();parameters();dependencies();blend_modes();assets_and_buffers();volume_assets();meshes_and_feedback();
+        mesh_index_assets();
         precision_and_transient_initialization();
         environment_contracts();
         compute_fields_and_kernels();
