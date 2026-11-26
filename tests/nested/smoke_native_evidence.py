@@ -13,11 +13,29 @@ import compute_evidence as evidence
 from cube_package_evidence import configure, difference
 
 
+def smoke_settings(manifest=None, direction=None):
+    if not manifest:
+        return ('options={smoke={variation=0}},movement={enabled=true},'
+                'open={enabled=true,effect="",effect_duration=0,effect_parameters="",'
+                'options={smoke={duration=1400,direction="inside"}}},'
+                'close={enabled=true,effect="",effect_duration=0,effect_parameters="",'
+                'options={smoke={duration=1600,direction="bottom"}}},'
+                'move={effect="",effect_duration=0,effect_parameters=""},'
+                'resize={effect="",effect_duration=0,effect_parameters=""}')
+    values = {'cfg_variation': 0}
+    if direction is not None:
+        values['direction'] = direction
+    parameters = json.dumps(json.dumps(values))
+    selection = 'effect=' + json.dumps(str(manifest)) + ',effect_parameters=' + parameters
+    return ('movement={enabled=true},'
+            'open={enabled=true,effect_duration=1400,' + selection + '},'
+            'close={enabled=true,effect_duration=1600,' + selection + '},'
+            'move={' + selection + '},resize={' + selection + '}')
+
+
 def verify(session, style='smoke', manifest=None):
     settings = {
-        'smoke': 'options={smoke={variation=0}},movement={enabled=true},'
-                 'open={enabled=true,options={smoke={duration=1400,direction="inside"}}},'
-                 'close={enabled=true,options={smoke={duration=1600,direction="bottom"}}}',
+        'smoke': smoke_settings(manifest),
         'bubble': 'movement={enabled=true,options={bubble={strength=0.65}}},'
                   'open={enabled=true,options={bubble={duration=1400}}},'
                   'close={enabled=true,options={bubble={duration=1600}}}',
@@ -29,13 +47,6 @@ def verify(session, style='smoke', manifest=None):
                  'close={enabled=true,options={cloth={duration=1600,variation=0}}}',
     }
     route = 'shader' if manifest else style
-    if manifest:
-        parameters = json.dumps(json.dumps({'cfg_variation': 0}))
-        selection = 'effect=' + json.dumps(str(manifest)) + ',effect_parameters=' + parameters
-        settings['smoke'] = ('movement={enabled=true},'
-                             'open={enabled=true,effect_duration=1400,' + selection + '},'
-                             'close={enabled=true,effect_duration=1600,' + selection + '},'
-                             'move={' + selection + '},resize={' + selection + '}')
     configure(session, 'workspace={enabled=false},window={enabled=true,style="' + style + '",'
               + settings[style] + '}')
     session.hc('eval', 'hl.animation({leaf="windowsMove",enabled=false})')
