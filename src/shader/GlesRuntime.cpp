@@ -549,9 +549,9 @@ namespace hyprimate::shader {
             return true;
         }
     bool Instance::Impl::phase(Phase phase, const Timing &frame, const Source &source, const Target &target,
-            unsigned &active_blocks, bool &clear_final, std::string &error) {
+            unsigned &active_blocks, bool &clear_final, std::string &error, std::size_t start_index) {
             const auto &passes = owner->package.passes;
-            for (std::size_t i = 0; i < passes.size();) {
+            for (std::size_t i = start_index; i < passes.size();) {
                 if (passes[i].phase != phase) { ++i; continue; }
 #ifdef HYPRIMATE_ENABLE_WASM
                 if (!passes[i].cpu.empty()) {
@@ -1067,6 +1067,12 @@ namespace hyprimate::shader {
             w.render_values = promote ? &w.staged_values : &w.committed_values;
             const auto &pose = promote ? w.staged : w.committed;
             Timing timing{pose.frame, seed_values(pose.frame.seed)};
+            if (promote && !instance.phase(Phase::Update, timing, source, target,
+                    active_blocks, clear_final, error, 3)) {
+                w.render_values = nullptr;
+                instance.faulted = true;
+                return false;
+            }
             const bool drawn = instance.phase(Phase::Render, timing, source, target,
                 active_blocks, clear_final, error);
             w.render_values = nullptr;
