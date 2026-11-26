@@ -14,6 +14,7 @@ then the known repo-local .project-manager/tools/usr/bin/wf-recorder fallback.
 """
 import argparse
 import hashlib
+from contextlib import contextmanager
 import json
 import os
 from pathlib import Path
@@ -27,6 +28,22 @@ from paper_cadence import analyze
 
 ROOT = Path(__file__).resolve().parents[2]
 
+COMMAND_TIMEOUT = 8
+
+
+@contextmanager
+def stage_timeout(stage, seconds):
+    """Bound helpers that invoke subprocesses internally as well as pipe writes."""
+    def expired(signum, frame):
+        raise TimeoutError(f'{stage} timed out after {seconds}s')
+
+    previous = signal.signal(signal.SIGALRM, expired)
+    signal.setitimer(signal.ITIMER_REAL, seconds)
+    try:
+        yield
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, previous)
 
 def _replay_seed(text):
     if not text or not text.isascii() or not text.isdigit():
@@ -83,7 +100,8 @@ def main():
                XDG_CONFIG_HOME=str(home / 'config'), XDG_DATA_HOME=str(home / 'data'),
                XDG_CACHE_HOME=str(home / 'cache'), XDG_STATE_HOME=str(home / 'state'),
                QT_QPA_PLATFORM='wayland', GDK_BACKEND='wayland', NO_AT_BRIDGE='1',
-               GTK_A11Y='none', XDG_SESSION_TYPE='wayland')
+               GTK_A11Y='none', XDG_SESSION_TYPE='wayland',
+               HYPRLAND_NO_SD_VARS='1', HYPRLAND_NO_SD_NOTIFY='1')
     for key in ('DISPLAY', 'WAYLAND_DISPLAY', 'HYPRLAND_INSTANCE_SIGNATURE', 'WAYLAND_SOCKET',
                 'SESSION_MANAGER', 'DBUS_SESSION_BUS_ADDRESS', 'DBUS_SESSION_BUS_PID',
                 'DBUS_STARTER_ADDRESS', 'HYPRIMATE_PAPER_REPLAY_SEED'):
@@ -117,53 +135,71 @@ def main():
         procs.append(p)
         return p
 
-    def until(fn, process):
+    def until(fn, process, stage):
         deadline = time.monotonic() + 25
         while time.monotonic() < deadline:
             if process.poll() is not None:
-                raise RuntimeError(f'process {process.pid} exited {process.returncode}; see logs')
+                raise RuntimeError(f'{stage}: process {process.pid} exited {process.returncode}; see {out}')
             value = fn()
             if value:
                 return value
             time.sleep(.1)
-        raise TimeoutError('nested session readiness timeout')
+        raise TimeoutError(f'{stage}: nested session readiness timed out; see {out}')
+
+    def run_command(stage, args, **kwargs):
+        timeout = min(kwargs.pop('timeout', COMMAND_TIMEOUT), COMMAND_TIMEOUT)
+        event('command-start', stage=stage, command=[str(arg) for arg in args], timeout=timeout)
+        try:
+            result = sp.run(args, timeout=timeout, **kwargs)
+        except sp.TimeoutExpired as exc:
+            event('command-timeout', stage=stage, seconds=timeout)
+            raise TimeoutError(f'{stage}: command timed out after {timeout}s: {args}; see {out}') from exc
+        event('command-end', stage=stage, returncode=result.returncode)
+        return result
 
     try:
-        parent = start('kwin', ['kwin_wayland', '--virtual', '--width', '1280', '--height', '960',
-            '--no-global-shortcuts', '--socket', 'paper-parent'])
-        until(lambda: (run / 'paper-parent').is_socket(), parent)
+        parent = start('kwin', ['dbus-run-session', '--', 'kwin_wayland', '--virtual', '--width', '1280', '--height', '960',
+            '--no-lockscreen', '--no-global-shortcuts', '--socket', 'paper-parent'])
+        until(lambda: (run / 'paper-parent').is_socket(), parent, 'parent socket')
         env.update(WAYLAND_DISPLAY='paper-parent', AQ_BACKENDS='wayland')
+        # A published socket can precede the parent's usable wl_output.
+        # Complete a registry round trip before Hyprland negotiates a swapchain.
+        until(lambda: 'wl_output' in run_command('parent Wayland registry', ['wayland-info'],
+              env=env, text=True, capture_output=True, timeout=5).stdout, parent, 'parent output registry')
         config = out / 'hyprland.lua'
         shutil.copy2(ROOT / 'tests/nested/hyprland.lua', config)
         compositor = start('hyprland', ['Hyprland', '-c', config])
 
         def identify():
-            reply = sp.run(['hyprctl', 'instances', '-j'], env=env, capture_output=True, text=True).stdout.strip()
+            reply = run_command('Hyprland instance discovery', ['hyprctl', 'instances', '-j'], env=env, capture_output=True, text=True).stdout.strip()
             if not reply.startswith('['):
                 return None
             return next((x for x in json.loads(reply) if x['pid'] == compositor.pid and
                 (run / x['wl_socket']).is_socket() and
                 (run / 'hypr' / x['instance'] / '.socket.sock').is_socket()), None)
 
-        inst = until(identify, compositor)
+        inst = until(identify, compositor, 'Hyprland instance')
         env.update(HYPRLAND_INSTANCE_SIGNATURE=inst['instance'], WAYLAND_DISPLAY=inst['wl_socket'])
         assert ('XDG_RUNTIME_DIR=' + str(run)).encode() in Path(f'/proc/{compositor.pid}/environ').read_bytes().split(b'\0')
 
-        def hc(*command):
-            result = sp.check_output(['hyprctl', '-i', inst['instance'], *command], env=env, text=True).strip()
-            event('hyprctl', command=command, response=result)
-            if command[0] in ('eval', 'plugin', 'dispatch') and result != 'ok':
-                raise RuntimeError((command, result))
+        def hc(*cmd):
+            result = run_command('hyprctl ' + ' '.join(cmd), ['hyprctl', '-i', inst['instance'], *cmd],
+                                 env=env, text=True, capture_output=True, check=True).stdout.strip()
+            event('hyprctl', command=cmd, response=result)
+            if cmd[0] in ('eval', 'plugin', 'dispatch') and result != 'ok':
+                raise RuntimeError((cmd, result))
             return result
 
         def monitor_ready():
             monitors = json.loads(hc('-j', 'monitors'))
-            return monitors if monitors and all(m['width'] > 0 and m['height'] > 0 for m in monitors) else None
+            return [m for m in monitors if m['name'].startswith('WAYLAND-') and m['width'] > 0 and m['height'] > 0]
 
-        monitors = until(monitor_ready, compositor)
+        monitors = until(monitor_ready, compositor, 'nested output')
         manifest['capture_dimensions'] = [dict(name=m['name'], width=m['width'], height=m['height'], scale=m['scale']) for m in monitors]
         (out / 'manifest.json').write_text(json.dumps(manifest, indent=2))
         event('output-coverage', monitors=monitors, skipped=['fractional scale/HiDPI', 'multi-output', 'host desktop input'])
+        output = monitors[0]['name']
+        run_command('first native frame', ['grim', '-o', output, out / 'first-native-frame.png'], env=env, check=True)
         hc('plugin', 'load', str(plugin))
         hc('eval', 'hl.config({cursor={invisible=true},general={border_size=0},decoration={rounding=0,shadow={enabled=false},blur={enabled=false}}})')
         hc('eval', 'hl.window_rule({name="paper-evidence",match={title="^PaperEvidence-.*$"},float=true,move="40 40"})')
@@ -205,21 +241,25 @@ def main():
 
         def send(command):
             event('scene', command=command)
-            scene.stdin.write((json.dumps(command) + '\n').encode())
-            scene.stdin.flush()
+            with stage_timeout('scene ' + command['op'], COMMAND_TIMEOUT):
+                scene.stdin.write((json.dumps(command) + '\n').encode())
+                scene.stdin.flush()
 
         # Keep compositor-provided PTS unchanged; do not force an encoder frame rate.
         # -D requests frames even without damage, avoiding recorder shutdown deadlock.
         # Avoid one lossless encoder thread per logical CPU competing with the
         # solver on busy hosts during the matched opening measurement.
         encoder_threads = ['-p', 'threads=2'] if args.unfolding else []
-        capture = start('capture', [recorder, '-y', '-D', '-o', 'WAYLAND-1', '-c', 'libx264rgb',
+        # Select the nested compositor output explicitly; an unspecified output
+        # makes wf-recorder enter interactive region-selection mode.
+        capture = start('capture', [recorder, '-y', '-D', '-o', output, '-c', 'libx264rgb',
             '-p', 'crf=0', '-p', 'preset=ultrafast', *encoder_threads, '-f', out / 'capture.mkv'])
         event('capture-start')
         time.sleep(.8)
         if args.interactions:
             from paper_interactions import exercise
-            exercise(hc, send, event, env, out)
+            with stage_timeout('interaction scenarios', 120):
+                exercise(hc, send, event, env, out)
             options()
         index = 0
         cases = [('concurrent-dense', 560, 280, False, 4, ''),
@@ -275,7 +315,7 @@ def main():
             nominal_hold = opening_duration + .05
             time.sleep(nominal_hold)
             if count == 1:
-                sp.run(['grim', str(out / (name + '-nominal-end.png'))], env=env, check=True)
+                run_command(name + ' nominal-end frame', ['grim', str(out / (name + '-nominal-end.png'))], env=env, check=True)
             event('nominal-opening-hold', name=name, seconds=nominal_hold)
             time.sleep(max(0, args.settle - nominal_hold))
             clients = json.loads(hc('-j', 'clients'))
@@ -285,10 +325,10 @@ def main():
             if count == 1 and shutil.which('grim'):
                 actual = out / (name + '-settled.png')
                 native = out / (name + '-native.png')
-                sp.run(['grim', str(actual)], env=env, check=True)
+                run_command(name + ' settled frame', ['grim', str(actual)], env=env, check=True)
                 hc('eval', 'hl.config({plugin={hyprimate={window={enabled=false}}}})')
                 time.sleep(.15)
-                sp.run(['grim', str(native)], env=env, check=True)
+                run_command(name + ' native frame', ['grim', str(native)], env=env, check=True)
                 from PIL import Image, ImageChops, ImageStat
                 nominal = Image.open(out / (name + '-nominal-end.png')).convert('RGB')
                 native_rgb = Image.open(native).convert('RGB')
@@ -335,7 +375,7 @@ def main():
             for cycle in range(3):
                 ident = index + cycle
                 send(dict(op='open', id=ident, width=1100, height=620, image=True))
-                until(lambda: len(json.loads(hc('-j', 'clients'))) == 1, compositor)
+                until(lambda: len(json.loads(hc('-j', 'clients'))) == 1, compositor, 'active animation client')
                 time.sleep(.01)
                 event('active-animation-unload', cycle=cycle,
                       limitation='Unload requested during nominal opening; unfinished worker task is not directly instrumented.')
@@ -350,12 +390,17 @@ def main():
                     raise RuntimeError('reload cycle left mapped native client')
                 event('active-animation-reload-end', cycle=cycle)
         capture.send_signal(signal.SIGINT)
-        if capture.wait(20) != 0:
-            raise RuntimeError('recorder failed')
+        try:
+            recorder_status = capture.wait(20)
+        except sp.TimeoutExpired as exc:
+            raise TimeoutError(f'recorder shutdown timed out; see {out / "capture.log"}') from exc
+        if recorder_status != 0:
+            raise RuntimeError(f'recorder exited {recorder_status}; see {out / "capture.log"}')
         event('capture-stop')
         print(f'RECORDING_STOPPED {out}', flush=True)
-        frames = json.loads(sp.check_output(['ffprobe', '-v', 'error', '-select_streams', 'v:0',
-            '-show_frames', '-show_entries', 'frame=best_effort_timestamp_time,pkt_duration_time', '-of', 'json', out / 'capture.mkv']))
+        frames = json.loads(run_command('frame timestamps', ['ffprobe', '-v', 'error', '-select_streams', 'v:0',
+            '-show_frames', '-show_entries', 'frame=best_effort_timestamp_time,pkt_duration_time', '-of', 'json', out / 'capture.mkv'],
+            capture_output=True, check=True).stdout)
         (out / 'frames.json').write_text(json.dumps(frames, indent=2))
         pts = [float(f['best_effort_timestamp_time']) for f in frames['frames']]
         gaps = sorted(b - a for a, b in zip(pts, pts[1:]))
@@ -381,7 +426,8 @@ def main():
                 p95_ms=intervals[int((len(intervals) - 1) * .95)] if intervals else None,
                 max_ms=max(intervals) if intervals else None))
         summary['animation_cadence'] = animation_cadence
-        changed_cadence = analyze(out)
+        with stage_timeout('decoded frame cadence', 30):
+            changed_cadence = analyze(out)
         summary['presentation_stalls_over_100ms'] = changed_cadence['presentation_stalls_over_100ms']
         summary['automated_check_scope'] = 'Native endpoint and lifecycle checks only; cadence warnings and shading require separate review.'
         (out / 'cadence.json').write_text(json.dumps(summary, indent=2))
@@ -393,21 +439,35 @@ def main():
                                        for phase in (.15, .5, .9))
         for second in sorted(stage_times):
             if second < pts[-1]:
-                sp.run(['ffmpeg', '-v', 'error', '-ss', str(second), '-i', out / 'capture.mkv',
+                run_command(f'video frame {second:.3f}', ['ffmpeg', '-v', 'error', '-ss', str(second), '-i', out / 'capture.mkv',
                     '-frames:v', '1', '-y', out / f'stage-{second:.3f}.png'], check=True)
         event('complete', passed=not failures, failures=failures, summary=summary)
         print(json.dumps(dict(output=str(out), passed=not failures, failures=failures, **summary), indent=2), flush=True)
         if failures:
             raise RuntimeError(('paper acceptance checks failed; all capture evidence retained', failures))
     finally:
+        # Signal every private process group, even if its leader has exited.
         for process in reversed(procs):
-            if process.poll() is None:
+            try:
                 os.killpg(process.pid, signal.SIGTERM)
-                try:
-                    process.wait(5)
-                except sp.TimeoutExpired:
-                    os.killpg(process.pid, signal.SIGKILL)
-                    process.wait()
+            except ProcessLookupError:
+                pass
+        deadline = time.monotonic() + 5
+        for process in reversed(procs):
+            try:
+                process.wait(max(0, deadline - time.monotonic()))
+            except sp.TimeoutExpired:
+                pass
+        for process in reversed(procs):
+            try:
+                os.killpg(process.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+        for process in reversed(procs):
+            try:
+                process.wait(1)
+            except sp.TimeoutExpired:
+                print(f'private process {process.pid} did not exit after SIGKILL', flush=True)
         # Preserve compositor-private diagnostics before disposing its runtime.
         for diagnostic in work.rglob('*'):
             if diagnostic.is_file() and (diagnostic.suffix == '.log' or 'CrashReport' in diagnostic.name):
