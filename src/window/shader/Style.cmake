@@ -2,6 +2,44 @@ find_package(PNG REQUIRED)
 find_package(nlohmann_json 3.11 REQUIRED)
 pkg_check_modules(SHADER_GLES REQUIRED IMPORTED_TARGET glesv2)
 
+include(GNUInstallDirs)
+set(HYPRIMATE_BUNDLED_SHADER_DIR "${CMAKE_INSTALL_FULL_DATADIR}/hyprimate/shaders")
+set(HYPRIMATE_STAGED_SHADER_DIR "" CACHE PATH
+    "Directory containing explicitly staged first-party WASM shader packages")
+
+# Checked-in packages contain their complete runtime assets. Generated guests are
+# installed only from an explicitly supplied staging directory.
+set(bundled_shader_packages
+    compute-particles compute-stencil cube depth diffusion environment-emitter
+    fade lava motion particles planet-hop private-blend reactive-burn
+    reactive-water refraction rotation wallpaper workspace workspace-stack)
+foreach(package IN LISTS bundled_shader_packages)
+    install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders/${package}"
+        DESTINATION "${CMAKE_INSTALL_DATADIR}/hyprimate/shaders"
+        FILES_MATCHING PATTERN "*.json" PATTERN "*.frag" PATTERN "*.vert"
+        PATTERN "*.glsl" PATTERN "*.u32le" PATTERN "*.png")
+endforeach()
+if(HYPRIMATE_STAGED_SHADER_DIR)
+    if(NOT HYPRIMATE_ENABLE_WASM)
+        message(FATAL_ERROR "HYPRIMATE_STAGED_SHADER_DIR requires HYPRIMATE_ENABLE_WASM=ON")
+    endif()
+    set(staged_shader_count 0)
+    foreach(package wasm-cloth wasm-liquid wasm-paper-worker wasm-smoke wasm-swarm)
+        set(staged "${HYPRIMATE_STAGED_SHADER_DIR}/${package}")
+        if(EXISTS "${staged}")
+            if(NOT EXISTS "${staged}/effect.json" OR NOT EXISTS "${staged}/simulation.wasm")
+                message(FATAL_ERROR "Incomplete staged shader package: ${staged}")
+            endif()
+            install(DIRECTORY "${staged}" DESTINATION "${CMAKE_INSTALL_DATADIR}/hyprimate/shaders")
+            math(EXPR staged_shader_count "${staged_shader_count} + 1")
+        endif()
+    endforeach()
+    if(staged_shader_count EQUAL 0)
+        message(FATAL_ERROR "No first-party shader packages in ${HYPRIMATE_STAGED_SHADER_DIR}")
+    endif()
+endif()
+
+
 # Package semantics and GLES execution have no Hyprland or EGL dependency.
 add_library(compute-source STATIC src/compute/KernelSource.cpp)
 target_include_directories(compute-source PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
@@ -12,8 +50,9 @@ add_library(compute-gles STATIC
     src/compute/SlibsBackend.cpp)
 target_link_libraries(compute-gles PUBLIC compute-source PkgConfig::SHADER_GLES)
 
-add_library(shader-package STATIC src/shader/Package.cpp src/shader/ShaderSource.cpp src/shader/PackageValidation.cpp)
+add_library(shader-package STATIC src/shader/Package.cpp src/shader/PackageSelection.cpp src/shader/ShaderSource.cpp src/shader/PackageValidation.cpp)
 target_include_directories(shader-package PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
+target_compile_definitions(shader-package PRIVATE HYPRIMATE_BUNDLED_SHADER_DIR="${HYPRIMATE_BUNDLED_SHADER_DIR}")
 target_link_libraries(shader-package PRIVATE PNG::PNG nlohmann_json::nlohmann_json compute-source)
 add_library(shader-gles STATIC
     src/shader/GlesRuntime.cpp
@@ -126,6 +165,16 @@ if(BUILD_TESTING)
     target_link_libraries(shader-package-tests PRIVATE shader-package)
     target_include_directories(shader-package-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
     add_test(NAME shader-package-tests COMMAND shader-package-tests)
+
+    add_executable(shader-package-selection-tests src/shader/tests/PackageSelectionTests.cpp)
+    target_link_libraries(shader-package-selection-tests PRIVATE shader-package)
+    add_test(NAME shader-package-installation-tests COMMAND ${CMAKE_COMMAND}
+        "-Dbuild_dir=${CMAKE_CURRENT_BINARY_DIR}"
+        "-Dstaging=${CMAKE_CURRENT_BINARY_DIR}/shader-install-test"
+        "-Dshader_dir=${HYPRIMATE_BUNDLED_SHADER_DIR}"
+        "-Dtest_executable=$<TARGET_FILE:shader-package-selection-tests>"
+        "-Dconfig=$<CONFIG>"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/src/shader/tests/PackageInstallationTest.cmake")
 
     add_executable(shader-gles-tests src/shader/tests/GlesRuntimeTests.cpp)
     target_link_libraries(shader-gles-tests PRIVATE shader-gles PkgConfig::TEST_EGL)
