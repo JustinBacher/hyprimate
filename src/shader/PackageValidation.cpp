@@ -814,7 +814,7 @@ namespace hyprimate::shader::package_detail {
                 "window_lifecycle project outputs must be persistent single-side buffers");
             const auto raster = [](const Pass &pass, bool render) {
                 return pass.cpu.empty() && !pass.compute && !pass.transform_feedback &&
-                       !pass.depth_attachment && pass.depth_test == DepthTest::Disabled &&
+                       (render || (!pass.depth_attachment && pass.depth_test == DepthTest::Disabled)) &&
                        std::ranges::all_of(pass.inputs, [render](const Binding &binding) {
                            return binding.resource.kind == ResourceKind::Texture ||
                                   binding.resource.kind == ResourceKind::Source ||
@@ -839,16 +839,29 @@ namespace hyprimate::shader::package_detail {
                         "window_lifecycle updates require fullscreen raster writing private textures");
                     continue;
                 }
-                require(pass.phase == Phase::Render && raster(pass, true) && pass.outputs.size() == 1 &&
-                            pass.outputs.front() == Ref{ResourceKind::Output, 0, Side::Single} &&
-                            pass.clear == !presented,
-                    "window_lifecycle render passes must be ordered private-output raster passes");
+                require(pass.phase == Phase::Render && raster(pass, true) && !pass.outputs.empty(),
+                    "window_lifecycle render requires raster passes");
+                const bool final = pass.outputs.size() == 1 &&
+                    pass.outputs.front() == Ref{ResourceKind::Output, 0, Side::Single};
+                if (final) {
+                    require(!pass.depth_attachment && pass.depth_test == DepthTest::Disabled &&
+                                pass.clear == !presented,
+                        "window_lifecycle final passes must clear first, preserve later and have no depth");
+                    presented = true;
+                } else {
+                    require(!presented &&
+                                std::ranges::all_of(pass.outputs, [&](Ref ref) {
+                                    return ref.kind == ResourceKind::Texture && ref.index < p.textures.size() &&
+                                           ref.side == Side::Single && !p.textures[ref.index].ping_pong &&
+                                           p.textures[ref.index].lifetime == Lifetime::Transient;
+                                }),
+                        "window_lifecycle intermediates require transient single-side textures before output");
+                }
                 require(std::ranges::all_of(pass.blocks, [&](const Binding &binding) {
                             return std::ranges::find(project.outputs, binding.resource) !=
                                    project.outputs.end();
                         }),
                     "window_lifecycle render blocks require declared project buffer outputs");
-                presented = true;
             }
             require(p.fields.empty() || kernel_update,
                 "window_lifecycle fields require a portable Update kernel");
@@ -1172,12 +1185,10 @@ namespace hyprimate::shader::package_detail {
                     if (write.kind == ResourceKind::Texture) {
                         const auto &t = p.textures[write.index];
                         require(t.image.empty() && !t.image_depth, "texture asset is read-only");
-                        if (life == Lifetime::Transient) {
-                            require(pass.clear || (!t.ping_pong &&
-                                                      produced.contains({write.kind, write.index})),
+                        if (life == Lifetime::Transient)
+                            require(pass.clear || (!t.ping_pong && produced.contains({write.kind, write.index})),
                                 "transient attachment must be cleared before preserving its "
                                 "contents");
-                        }
                     }
                 }
                 for (auto read : reads)

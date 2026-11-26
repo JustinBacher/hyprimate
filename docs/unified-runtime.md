@@ -810,3 +810,26 @@ WASI_SDK_PATH=/opt/wasi-sdk bash examples/shaders/wasm-window-compute/build.sh /
   --manifest /tmp/aperture/effect.json --render-node /dev/dri/renderD128 \
   --out /tmp/aperture-native --backend native
 ```
+
+### Private Render intermediates
+
+The pre-paint profile can now render into declared transient color
+attachments before its first `output` pass. This reuses the ordinary
+pass validator and existing depth storage/budgets. First writes clear,
+shared private depth is explicit, and Render cannot change a persistent
+texture, field, or ping-pong side. The final presentation target cannot
+borrow depth.
+
+The same tests passed on native GLES and actual GLES 3.0. A near
+Project-driven mesh occluded a later farther mesh that loaded named
+depth; a later pose changed coverage. A fullscreen consumer made
+uncleared old pixels observable, and replay recovered the committed
+mesh/material instead of the staged pose. Invalid order, an uncleared
+first write, and a ping-pong intermediate were rejected.
+
+An ordinary [Aperture variant](/var/tmp/hyprimate-transient-render.MFENN7/package/effect.json)
+draws the typed field into an intermediate coverage texture, then
+uses it to modulate the window raster. Isolated compositor runs
+displayed the reveal with [native compute](/var/tmp/hyprimate-transient-render.MFENN7/native/)
+and [forced SLIBS](/var/tmp/hyprimate-transient-render.MFENN7/slibs/),
+with no host field transfers or backdrop residue at retirement.
