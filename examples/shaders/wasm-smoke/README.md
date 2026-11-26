@@ -44,7 +44,7 @@ through the package. These comparisons are not phase-locked. See the
 [qualification notes](../../../docs/unified-runtime.md#smoke-package-candidate)
 for the current evidence and remaining gates.
 
-For the phase-locked Move, Resize, replay, and Bottom Close comparison:
+For phase-matched Inside and Bottom Open, Move, Resize, replay, and Bottom Close:
 
 ```sh
 cmake --build build --target smoke-package-replay

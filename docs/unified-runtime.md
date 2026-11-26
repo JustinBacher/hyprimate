@@ -731,6 +731,14 @@ interval. The native fixed-step model closed within that interval at
 3/2, respectively. [NVIDIA raw proof](/var/tmp/hyprimate-smoke-raw.Aw9Rcu/nvidia-final.log)
 and [Mesa raw proof](/var/tmp/hyprimate-smoke-raw.Aw9Rcu/mesa-final.log).
 
+Inside Open and configured Bottom Open each compared the prime plus 83
+phase-matched positive frames, with 27 solver draws per positive frame
+on both routes. The maximum RGBA channel difference was 1/255 on NVIDIA
+and 2/255 on Mesa GLES 3.0. This checks the unblurred offscreen material,
+not the compositor opening fade channel or live Bottom Open placement.
+[NVIDIA Open replay](/var/tmp/hyprimate-smoke-open.q80DJQ/nvidia.log)
+and [Mesa Open replay](/var/tmp/hyprimate-smoke-open.q80DJQ/gles30.log).
+
 In one private 1280×960 native/package comparison, the same fixture ran
 Inside Open, a translation sweep, Resize, and a translation interrupted
 by Bottom Close. Native/package drew 119/118, 173/172, 172/171,
