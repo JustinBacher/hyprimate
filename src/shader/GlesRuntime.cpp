@@ -790,6 +790,11 @@ namespace hyprimate::shader {
         return render_impl(source, target, advance_simulation, error, false, WindowDrawMode::Replay, 0);
     }
 
+    bool Instance::render_source_free(const Target &target, bool advance_simulation,
+        std::string &error) {
+        return render_impl({}, target, advance_simulation, error, false, WindowDrawMode::Replay, 0, true);
+    }
+
     const WindowPose *Instance::window_pose(WindowPoseSelection selection) const noexcept {
 #ifdef HYPRIMATE_ENABLE_WASM
         if (!m_impl || !m_impl->owner->armed || m_impl->faulted || !m_impl->cpu || !m_impl->cpu->window)
@@ -819,7 +824,8 @@ namespace hyprimate::shader {
 #endif
 
     bool Instance::render_impl(const Source &source, const Target &target, bool advance_simulation,
-        std::string &error, bool window, WindowDrawMode mode, std::uint64_t expected_tick) {
+        std::string &error, bool window, WindowDrawMode mode, std::uint64_t expected_tick,
+        bool source_free) {
         error.clear();
         if (!m_impl || !m_impl->owner->armed || m_impl->faulted) {
             return fail(error, "no usable shader instance");
@@ -828,6 +834,9 @@ namespace hyprimate::shader {
         const auto &program = *instance.owner;
         if (program.package.window_lifecycle.has_value() != window)
             return fail(error, "incompatible shader render route");
+        if (source_free && (!program.source_free || !target.framebuffer || !target.texture ||
+                target.composite || target.blur_mask || !target.clips.empty()))
+            return fail(error, "source-free rendering requires an eligible package and private color target");
         if (!window && target.private_clip)
             return fail(error, "private clip requires window lifecycle rendering");
 #ifdef HYPRIMATE_ENABLE_WASM
@@ -908,10 +917,12 @@ namespace hyprimate::shader {
                 }
             }
         }
-        if ((window || program.compute_device || instance.depth_count != 0 || program.has_custom_blend) &&
+        if ((window || source_free || program.compute_device || instance.depth_count != 0 || program.has_custom_blend) &&
             !window_rectangles_allow_compute(program.limits)) {
             if (window)
                 return fail(error, "window lifecycle cannot run with active EXT_window_rectangles state");
+            if (source_free)
+                return fail(error, "source-free rendering cannot run with active EXT_window_rectangles state");
             if (program.has_custom_blend)
                 return fail(error,
                     "custom blend package cannot run with active EXT_window_rectangles state");
@@ -971,12 +982,12 @@ namespace hyprimate::shader {
         }
         if (workspace && (target.framebuffer == 0 || target.blur_mask))
             return fail(error, "workspace capture requires a private framebuffer without a blur mask");
-        if ((!workspace && (source.texture == 0 || source.texture == target.texture ||
-                instance.owns_texture(source.texture) || !valid_source_uv(source.uv) ||
-                !glIsTexture(source.texture))) ||
-            source.width == 0 || source.height == 0 ||
-            source.width > static_cast<unsigned>(program.limits.texture) ||
-            source.height > static_cast<unsigned>(program.limits.texture) ||
+        if ((!source_free && ((!workspace && (source.texture == 0 || source.texture == target.texture ||
+                 instance.owns_texture(source.texture) || !valid_source_uv(source.uv) ||
+                 !glIsTexture(source.texture))) ||
+                 source.width == 0 || source.height == 0 ||
+                 source.width > static_cast<unsigned>(program.limits.texture) ||
+                 source.height > static_cast<unsigned>(program.limits.texture))) ||
             (target.framebuffer == 0 && target.texture != 0) ||
             (target.framebuffer != 0 && !glIsFramebuffer(target.framebuffer))) {
             return fail(error, "invalid or aliased borrowed shader texture/framebuffer");
@@ -1037,6 +1048,8 @@ namespace hyprimate::shader {
             if (!instance.validate_target(source, target, error)) {
                 return false;
             }
+            if (source_free && attachment(GL_COLOR_ATTACHMENT0, GL_FRAMEBUFFER_ATTACHMENT_ALPHA_SIZE) <= 0)
+                return fail(error, "source-free rendering requires a color attachment with alpha");
             if (program.source_sampler != 0 || (program.package.environment.used() && program.sampler_count)) {
                 // A non-2D texture can pass glIsTexture; catch that before simulation.
                 if (!workspace) glBindTexture(GL_TEXTURE_2D, source.texture);
@@ -1088,10 +1101,16 @@ namespace hyprimate::shader {
         }
 
         unsigned active_blocks = 0;
-        bool clear_final = window || target.clear_before_render;
+        bool clear_final = window || source_free || target.clear_before_render;
+        const bool advance_pending = advance_simulation && (!instance.primed || instance.pending);
+        const bool pending_source_free = source_free && advance_pending;
+        const auto commit_frame = [&] {
+            instance.committed_frame = instance.pending_frame;
+            instance.pending = false;
+            instance.primed = true;
+        };
 #ifdef HYPRIMATE_ENABLE_WASM
-        const bool live_cpu_update = instance.cpu && advance_simulation &&
-            (!instance.primed || instance.pending);
+        const bool live_cpu_update = instance.cpu && advance_pending;
 #endif
         if (advance_simulation) {
 #ifdef HYPRIMATE_ENABLE_WASM
@@ -1105,14 +1124,16 @@ namespace hyprimate::shader {
             if (!instance.primed &&
                 !instance.phase(Phase::Initialize, instance.pending_frame, source, target,
                     active_blocks, clear_final, error)) {
+                if (pending_source_free) instance.faulted = true;
                 return false;
             }
             if (instance.pending &&
                 !instance.phase(Phase::Update, instance.pending_frame, source, target,
                     active_blocks, clear_final, error)) {
+                if (pending_source_free) instance.faulted = true;
                 return false;
             }
-            if (instance.pending || !instance.primed) {
+            if (advance_pending) {
 #ifdef HYPRIMATE_COMPUTE_BENCH_ADAPTER
                 if (instance.benchmark_cpu) {
                     const auto before = program.compute_device->statistics().upload_bytes;
@@ -1124,9 +1145,7 @@ namespace hyprimate::shader {
                     instance.compute_stats.upload_bytes += program.compute_device->statistics().upload_bytes - before;
                 }
 #endif
-                instance.committed_frame = instance.pending_frame;
-                instance.pending = false;
-                instance.primed = true;
+                if (!source_free) commit_frame();
             }
         }
         if (!guard) {
@@ -1170,8 +1189,19 @@ namespace hyprimate::shader {
             return true;
         }
 #endif
-        const bool drawn = instance.phase(Phase::Render, instance.committed_frame, source, target,
-            active_blocks, clear_final, error);
+        const auto &timing = pending_source_free ? instance.pending_frame : instance.committed_frame;
+        const bool drawn = instance.phase(Phase::Render, timing, source, target, active_blocks, clear_final, error);
+        if (source_free) {
+            scoped_target.reset();
+            guard.reset();
+            if (!drawn || !gl_ok(error, "restoring caller state after source-free draw")) {
+                // A failed live draw has no rollback for guest or GPU writes.
+                if (pending_source_free) instance.faulted = true;
+                return false;
+            }
+            if (pending_source_free) commit_frame();
+            return true;
+        }
 #ifdef HYPRIMATE_ENABLE_WASM
         // There is no second copy of guest or GPU state; never replay a tick
         // whose simulation advanced but whose render failed.

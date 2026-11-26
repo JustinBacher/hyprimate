@@ -17,4 +17,6 @@ namespace hyprimate::shader::package_detail {
     void range(const Parameter &parameter, const Value &value);
     unsigned pixel_bytes(Format format);
     void validate(const Package &package);
+    // Includes implicit legacy image helpers even if the linker eliminates them.
+    bool shader_pass_uses_borrowed_images(const Pass &pass);
 }  // namespace hyprimate::shader::package_detail

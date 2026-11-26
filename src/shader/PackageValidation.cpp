@@ -359,13 +359,15 @@ namespace hyprimate::shader::package_detail {
             }
             return result;
         }
+        bool contains_legacy_image_tokens(const std::string &clean) {
+            static const std::regex legacy(R"(\b(hypr_source|hypr_destination|hypr_sample_source|hypr_sample_destination)\b)");
+            return std::regex_search(clean, legacy);
+        }
         void validate_stage(const Package &package, std::string_view source) {
             require(source.find('\0') == source.npos, "NUL in shader source");
             const auto clean = uncomment(source);
-            if (package.workspace_capture.profile != WorkspaceCaptureProfile::Legacy) {
-                static const std::regex legacy(R"(\b(hypr_source|hypr_destination|hypr_sample_source|hypr_sample_destination)\b)");
-                require(!std::regex_search(clean, legacy), "workspace capture cannot use legacy source samplers");
-            }
+            if (package.workspace_capture.profile != WorkspaceCaptureProfile::Legacy)
+                require(!contains_legacy_image_tokens(clean), "workspace capture cannot use legacy source samplers");
             static const std::regex version(R"((^|\n)\s*#\s*version\b)");
             require(!std::regex_search(clean, version), "shader bodies must omit #version");
             static const std::regex extension(R"((^|\n)\s*#\s*extension\b)");
@@ -385,6 +387,16 @@ namespace hyprimate::shader::package_detail {
             }
         }
     }  // namespace
+    bool shader_pass_uses_borrowed_images(const Pass &pass) {
+        const auto image_tokens = [](const std::string &stage) {
+            if (stage.empty()) return false;
+            const auto clean = uncomment(stage);
+            // A pasted token cannot be classified before shader preprocessing.
+            return clean.contains("##") || contains_legacy_image_tokens(clean);
+        };
+        return image_tokens(pass.vertex) || image_tokens(pass.fragment);
+    }
+
     void validate(const Package &p) {
         require(!p.events.empty() && p.events.size() <= 6, "invalid events");
         std::set<Event> events;
