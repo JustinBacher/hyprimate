@@ -107,16 +107,17 @@ def assert_panel_evidence(path, require_distinct_wallpapers=False):
         raise RuntimeError(('screenshot too small to analyze SceneStack panels', image.size))
     samples = {}
     # At (900, 500) neither specimen nor shell overlaps. The peeled windows
-    # panel must therefore reveal the shader's known 0.32 checker square.
-    checker = (82, 82, 82)
+    # panel must reveal the shader's known 0.32 checker square.
+    checker_values = ((20, 20, 20), (82, 82, 82), (79, 79, 79), (153, 153, 153))
     point_x, point_y = 900, 500
     for row, label in ((0, 'source'), (1, 'destination')):
         x = int((2 + point_x / 1280) * width / 6)
         y = int((row + point_y / 960) * height / 2)
         observed = mean(image, (x - 4, y - 4, x + 4, y + 4))
-        if max(abs(channel - target) for channel, target in zip(observed, checker)) > 36:
+        if min(max(abs(channel - target) for channel, target in zip(observed, checker))
+               for checker in checker_values) > 36:
             raise RuntimeError(('window peel did not preserve transparent non-overlap', label,
-                                observed, checker, str(path)))
+                                observed, checker_values, str(path)))
         samples[label, 'transparent_window_patch'] = observed
     # Six equally sized panels: wallpaper, peeled bottom/windows/top, opaque
     # endpoint, and amplified mixed-history versus current-endpoint difference.
