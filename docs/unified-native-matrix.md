@@ -113,11 +113,11 @@ qualify geometry only.
     does not supply this behavior.
 * **Smoke** has an ordinary candidate using ordered raster MRT and
   ping-pong passes, 3D noise, and a fixed first-owner allocation through
-  resize. [Private comparisons](unified-runtime.md#smoke-package-candidate)
-  cover one opening, movement, resize, and interrupted close workload
-  without changing the solver. Independent workspace capture behavior,
-  phase-locked material comparison, and end-to-end cost still gate
-  retirement.
+  resize. [Independent same-driver replay tests](unified-runtime.md#smoke-package-candidate)
+  retain all 27 solver draws and compare Move, Resize, replay, and Bottom
+  Close on both GLES contexts. Private references also include Open.
+  Workspace capture behavior, scaled and concurrent workloads, and
+  end-to-end cost still gate retirement.
 
 ## Evidence and reproducible entry points
 

@@ -59,6 +59,41 @@ namespace {
         std::vector<TrackedName> textures;
         std::vector<TrackedName> framebuffers;
     };
+    struct DrawTrace;
+    thread_local DrawTrace *active_draw_trace = nullptr;
+
+    struct DrawTrace {
+        DrawTrace(GLint output_width, GLint output_height)
+            : previous(active_draw_trace), output_width(output_width), output_height(output_height) {
+            active_draw_trace = this;
+        }
+        ~DrawTrace() { active_draw_trace = previous; }
+        DrawTrace(const DrawTrace &) = delete;
+        DrawTrace &operator=(const DrawTrace &) = delete;
+
+        void record() {
+            ++draws;
+            GLint viewport[4]{};
+            glGetIntegerv(GL_VIEWPORT, viewport);
+            if (viewport[2] == output_width && viewport[3] == output_height) {
+                ++output_draws;
+                return;
+            }
+            ++internal_draws;
+            if (internal_width == 0 && internal_height == 0) {
+                internal_width = viewport[2];
+                internal_height = viewport[3];
+            } else if (internal_width != viewport[2] || internal_height != viewport[3]) {
+                mixed_internal_viewports = true;
+            }
+        }
+
+        DrawTrace *previous;
+        GLint output_width, output_height;
+        unsigned draws = 0, output_draws = 0, internal_draws = 0;
+        GLint internal_width = 0, internal_height = 0;
+        bool mixed_internal_viewports = false;
+    };
 }  // namespace
 
 extern "C" {
@@ -96,6 +131,11 @@ void __wrap_glFramebufferTexture2D(
     }
     __real_glFramebufferTexture2D(target, attachment, textarget, texture, level);
 }
+void __real_glDrawArrays(GLenum, GLint, GLsizei);
+void __wrap_glDrawArrays(GLenum mode, GLint first, GLsizei count) {
+    if (active_draw_trace != nullptr) active_draw_trace->record();
+    __real_glDrawArrays(mode, first, count);
+}
 }  // extern "C"
 
 namespace {
@@ -111,6 +151,20 @@ namespace {
     constexpr int W = 512, H = 256, TW = 160, TH = 120;
     using Pixel = std::array<unsigned char, 4>;
     using Image = std::vector<Pixel>;
+
+    Image source_image(int width, int height) {
+        Image pixels(static_cast<std::size_t>(width) * height);
+        for (int y = 0; y < height; ++y) {
+            for (int x = 0; x < width; ++x) {
+                pixels[static_cast<std::size_t>(y * width + x)] = {
+                    static_cast<unsigned char>(30 + x),
+                    static_cast<unsigned char>(20 + y),
+                    static_cast<unsigned char>(x < width / 2 ? 180 : 35),
+                    255};
+            }
+        }
+        return pixels;
+    }
 
     void require(bool passed) {
         CHECK(passed);
@@ -188,6 +242,15 @@ namespace {
             }
         }
     };
+
+    void create_source_texture(Harness &harness, GLenum filter) {
+        glGenTextures(1, &harness.texture);
+        glBindTexture(GL_TEXTURE_2D, harness.texture);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filter);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filter);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    }
 
     Pixel at(const Image &image, int x, int y) {
         return image[static_cast<std::size_t>(y * W + x)];
@@ -825,27 +888,31 @@ namespace {
 
 }  // namespace
 
+#ifdef HYPRIMATE_SMOKE_PACKAGE_REPLAY
+#include "SmokePackageReplay.inc"
+#endif
 int main(int argc, char **argv) {
+#ifdef HYPRIMATE_SMOKE_PACKAGE_REPLAY
+    const bool package_mode = argc > 1 && std::strcmp(argv[1], "--package") == 0;
+#else
+    constexpr bool package_mode = false;
+#endif
     const char *capture = std::getenv("SMOKE_CAPTURE_DIR");
     for (int i = 1; i + 1 < argc; ++i) {
         if (std::strcmp(argv[i], "--capture-dir") == 0) {
             capture = argv[++i];
         }
     }
-    const gl_harness::CContext CONTEXT;
+    const gl_harness::CContext CONTEXT(package_mode ? 1024 : 1920, package_mode ? 512 : 1080);
     if (!CONTEXT.valid()) {
+        if (package_mode) {
+            std::fprintf(stderr, "SKIP: no GLES context\n");
+            return 77;
+        }
         return 1;
     }
     {
-        Image pixels(static_cast<std::size_t>(TW) * TH);
-        for (int y = 0; y < TH; ++y) {
-            for (int x = 0; x < TW; ++x) {
-                pixels[static_cast<std::size_t>(y * TW + x)] = {static_cast<unsigned char>(30 + x),
-                    static_cast<unsigned char>(20 + y),
-                    static_cast<unsigned char>(x < 80 ? 180 : 35),
-                    255};
-            }
-        }
+        Image pixels = source_image(TW, TH);
         Harness h;
         SSmokePrograms programs;
         const std::array<const char *, SSmokePrograms::ProgramCount> SOURCES{
@@ -860,14 +927,21 @@ int main(int argc, char **argv) {
             programs.ids[i] = gl_harness::build_program(smoke_shader::VERTEX.data(), SOURCES[i]);
             require(programs.ids[i] != 0);
         }
+#ifdef HYPRIMATE_SMOKE_PACKAGE_REPLAY
+        if (package_mode) {
+            require(h.material.initialize(programs));
+            create_source_texture(h, GL_LINEAR);
+            h.upload(pixels);
+            const int result = run_smoke_package_replay(argc, argv, h, programs);
+            h.material.release();
+            for (const GLuint PROGRAM : programs.ids) glDeleteProgram(PROGRAM);
+            glDeleteTextures(1, &h.texture);
+            return result;
+        }
+#endif
         test_initialization_failures(h.material, programs);
         require(h.material.initialize(programs));
-        glGenTextures(1, &h.texture);
-        glBindTexture(GL_TEXTURE_2D, h.texture);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        create_source_texture(h, GL_NEAREST);
         test_smoke_tint(h);
         h.upload(pixels);
         h.frame.size = {TW, TH};
