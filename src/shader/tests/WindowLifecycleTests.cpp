@@ -38,6 +38,20 @@ extern "C" void GL_APIENTRY __wrap_glBufferSubData(GLenum target, GLintptr offse
     __real_glBufferSubData(target, offset, size, data);
 }
 
+namespace draw_probe {
+    bool fail_next = false;
+}
+
+extern "C" void GL_APIENTRY __real_glDrawArrays(GLenum mode, GLint first, GLsizei count);
+extern "C" void GL_APIENTRY __wrap_glDrawArrays(GLenum mode, GLint first, GLsizei count) {
+    if (std::exchange(draw_probe::fail_next, false)) {
+        // Ask the real driver to reject the first private raster submission.
+        __real_glDrawArrays(mode, first, -1);
+        return;
+    }
+    __real_glDrawArrays(mode, first, count);
+}
+
 namespace {
     using namespace hyprimate::shader;
     using Pixel = std::array<std::uint8_t, 4>;
@@ -330,9 +344,10 @@ namespace {
         update.clear = false;
         package.passes.insert(package.passes.begin() + 3, std::move(update));
         package.passes.back().fragment = R"(
+            in highp vec4 vertex_tint;
             uniform highp sampler2D history;
             layout(location = 0) out highp vec4 color;
-            void main() { color = texture(history, hypr_uv); }
+            void main() { color = vertex_tint * texture(history, hypr_uv); }
         )";
         package.passes.back().inputs = {
             Binding{"history", Ref{ResourceKind::Texture, 0, Side::Read}},
@@ -355,7 +370,7 @@ namespace {
         target.fill(OLD_PIXEL);
         CHECK(render(instance, source, target, WindowDrawMode::Owner, 1, error));
         CHECK(instance.statistics().update_passes == after_project + 1);
-        CHECK(pixel_is(target.pixel(8, 16), {100, 20, 10, 128}, "owner runs source-fed update before render"));
+        CHECK(pixel_is(target.pixel(12, 16), {100, 20, 10, 128}, "owner runs source-fed update before render"));
 
         auto tick2 = observation(2, Event::Move);
         CHECK(observe_project(instance, tick2, *values, error));
@@ -364,7 +379,7 @@ namespace {
         target.fill(OLD_PIXEL);
         CHECK(render(instance, source, target, WindowDrawMode::Replay, 1, error));
         CHECK(instance.statistics().update_passes == after_second_project);
-        CHECK(pixel_is(target.pixel(8, 16), {100, 20, 10, 128}, "replay does not consume staged update"));
+        CHECK(pixel_is(target.pixel(12, 16), {100, 20, 10, 128}, "replay does not consume staged update"));
 
         target.fill(OLD_PIXEL);
         CHECK(!render(instance, source, target, WindowDrawMode::Owner, 1, error));
@@ -372,21 +387,33 @@ namespace {
         CHECK(pixel_is(target.pixel(8, 16), OLD_PIXEL, "stale owner leaves final target untouched"));
         CHECK(render(instance, source, target, WindowDrawMode::Owner, 2, error));
         CHECK(instance.statistics().update_passes == after_second_project + 1);
-        CHECK(pixel_is(target.pixel(8, 16), {60, 110, 35, 192}, "new owner commits next ping-pong color"));
+        CHECK(pixel_is(target.pixel(12, 16), {60, 110, 35, 192}, "new owner commits next ping-pong color"));
 
         auto tick3 = observation(3, Event::Move);
         CHECK(render(instance, source, target, WindowDrawMode::Owner, 2, error));
         CHECK(instance.statistics().update_passes == after_second_project + 1);
-        CHECK(pixel_is(target.pixel(8, 16), {60, 110, 35, 192}, "duplicate owner redraws without advancing feedback"));
+        CHECK(pixel_is(target.pixel(12, 16), {60, 110, 35, 192}, "duplicate owner redraws without advancing feedback"));
         CHECK(observe_project(instance, tick3, *values, error));
         const auto after_third_project = instance.statistics().update_passes;
         const auto valid_source_texture = source.source.texture;
         source.source.texture = target.target.texture;
+        target.target.private_clip = Clip{0, 0, 16, 32};
         target.fill(OLD_PIXEL);
         CHECK(!render(instance, source, target, WindowDrawMode::Owner, 3, error));
+        CHECK(error == "invalid or aliased borrowed shader texture/framebuffer");
         CHECK(instance.statistics().update_passes == after_third_project);
         CHECK(pixel_is(target.pixel(8, 16), OLD_PIXEL, "invalid borrowed source leaves target untouched"));
         source.source.texture = valid_source_texture;
+
+        draw_probe::fail_next = true;
+        CHECK(!render(instance, source, target, WindowDrawMode::Owner, 3, error));
+        CHECK(!std::exchange(draw_probe::fail_next, false));
+        CHECK(error.starts_with("executing native shader pass"));
+        CHECK(instance.statistics().update_passes == after_third_project);
+        CHECK(pixel_is(target.pixel(12, 16), OLD_PIXEL, "failed feedback leaves final target untouched"));
+        CHECK(instance.window_pose(WindowPoseSelection::Committed) == nullptr);
+        target.target.private_clip.reset();
+        CHECK(!render(instance, source, target, WindowDrawMode::Replay, 2, error));
     }
 
 
