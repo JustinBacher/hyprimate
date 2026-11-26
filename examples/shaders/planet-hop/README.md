@@ -17,6 +17,11 @@ hl.config({plugin={hyprimate={workspace={
 
 This candidate is only for the focused layout, `surface` windows and `fade` shell overlays. It retains the native 64×64 double-hemisphere triangle workload, focused camera equations, square-to-disk chart, procedural relief, world-space star layers, shell/window scene-stack recovery, read-only D24 foreground depth and exact captured endpoint output. The package derives camera motion from progress and direction; `scene_parameters` stores the view-projection columns once per frame in a 4×1 RGBA32F texture. Current and previous layers are independently peeled against their own backdrop before interpolation with `hypr_workspace_live_mix`.
 
+The opaque pass uses both indexed charts; the foreground pass uses only the
+front chart because its shader discards every back-hemisphere fragment. Keep
+both `.u32le` assets next to the manifest when installing the package.
+Regenerate the checked-in topology with `python3 generate-indices.py`.
+
 The frame texture requires RGBA32F color-renderability. The scene texture uses RGBA16F and premultiplied blending; a driver may require float color-buffer/blend support (including `GL_EXT_color_buffer_float` and/or `GL_EXT_float_blend`) for those operations. GLES 3.0 shader-language support alone does not guarantee these formats or blending; the runtime's format/capability checks may decline the package even when its GLSL links on GLES 3.0.
 
 The package does not implement floating individual windows, native HUD
