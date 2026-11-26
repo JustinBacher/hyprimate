@@ -1,0 +1,40 @@
+# Design: detached window-effect presentation
+
+This is a design for Bubble and Burn, not a supported manifest feature. Their native renderers remain the references. It does not authorize an effect to sample any part of the compositor at the point where it draws.
+
+## One ordinary package, separate ownership
+
+A package may need an independent screen simulation after a window finishes its animation. The screen runtime should own a separate instance of the same prepared package generation, keyed by output incarnation and declared continuation. Do not move the window WASM store, borrowed source, private texture state, or fadeout identity into the screen runtime. Packages implement the simulation, materials, and within-layer ordering. The compositor owns scope, timing, clipping, damage, and retirement.
+
+One shared output instance is necessary where several windows contribute to a single effect. Burn combines visible heat/damage fields by maximum before drawing; separately alpha-composited per-window fields do not produce the same image. Keep regular workspace, special workspace, and output-wide contributions distinguishable. Hidden Burn fields must age without displaying; pinned contributions are output-wide. Bubble deposits stay at the logical coordinates of the output that received them.
+
+## Ingress and two publication points
+
+A declared bounded record layout specifies finite typed values, maximum count and byte size, and ingress point. Copy the accepted payload once. The host, not the guest, stamps the output incarnation, generation, scope, producer identity, and revision. No texture names, compositor IDs, borrowed linear-memory addresses, or native pointers cross this boundary. Record notices carry physical progress, completion, interruption, and revocation as values, not as retained window references.
+
+* **Accepted owner draw.** Bubble submits impacts, wakes, and film on the first accepted live revision. Stage them during Project. Publish only after the mapped transformer result or retained close composite is accepted and revalidated. A successful private GLES render alone is not enough. A repeated owner receipt, matte, or replay never enqueues a record. Accept records after the collecting traversal so drawing later in the same traversal cannot see a mixture of old and new screen state.
+* **Approved pre-paint observation.** Burn can publish source-free stamps while its real window retains native presentation. Validate after the final post-apply checks, including retained close geometry and ownership where relevant. An explicitly permitted native-presentation result is not the same as fallback after denial. A declined or protected observation must not publish. The compositor, not the guest, can route an authorized footprint that intersects another ready output.
+
+Use separate screen revisions. An authoritative output tick consumes its bounded records once, advances the screen simulator, stages a damage footprint, and attempts presentation. Promote only after accepted presentation. If a mutating update fails without rollback, retire rather than present partially updated state. Any permitted replay renders an authorized committed revision only, without intake, clock advance, guest invocation, or resource swap. Deny capture by default when the scene identity or permitted destination is unknown. The `DestinationLive` workspace capture route is a capture, not authoritative output rendering.
+
+## Placement does not grant sampling
+
+| Placement | Actual native need |
+| --- | --- |
+| After wallpaper, before Bottom shell | Burn ground and its ordered debris. The compositor stage is `RENDER_POST_WALLPAPER`, not the later `RENDER_PRE_WINDOWS`. |
+| Under a matching owner; otherwise after windows | Bubble wake. The pinned renderer routes owner-local `RENDER_PRE_WINDOW` under-content into the transformer's nested source. A global draw at that point has different overlap and deformation, and is not a substitute. Match the body composition group and the current output; ignore popup-only events. |
+| After windows, before Top and Overlay | Bubble landed deposits precede the fallback wakes. Preserve the placement relative to retained tails and ordinary, special, and pinned window bodies. |
+
+Use the existing `PluginRuntime` and `WindowAnimations` stage hooks with a physical output/context/target identity, checked again at deferred display. Direct scanout can bypass pre-render hooks; when a screen revision or final erase is pending, the existing precheck route must inhibit scanout. A changed output size, scale, transform, context, or generation invalidates pending and committed references.
+
+First qualify **source-free** material output. The current legacy runtime requires a borrowed `$source` even when it does not sample it; add a validated source-free route instead of substituting a compositor texture. Burn ground flakes require a separate, positively authorized lease of the post-wallpaper image at that stage; original or processed wallpaper is not proof of equivalence to all native background roots and fadeouts. Bubble refraction needs a different lower-scene lease cropped at the owner's z-position, with validated UV/provenance and protection. It is not an input to the detached simulation. Neither lease follows from a screenshot of the live monitor or a GLSL UV clamp.
+
+## Safety and evidence gates
+
+Apply protection, session lock, output export/mirror, scope, and output retirement checks at both admission and deferred paint. Even source-free records can contain sensitive derived geometry; a shared guest store is appropriate only for mutually public records. If revoked data has already been mixed inseparably, invalidate the shared continuation instead of claiming selective erasure. Keep the current capture restrictions until explicit alternate transfers are proven safe.
+
+Limit records and bytes at packet and output-tick granularity. Bound pending, committed, and in-flight state, including preparation/generation retention. Charge the store, geometry, staging, textures, and private targets to existing budgets and adapter-owned queues to a bounded runtime reservation. Reject admission instead of silently evicting active paint. Damage the union of old and new clipped footprints, including expiry, layer change, and denial. Schedule the final erase without another drag. Lock, disable, output replacement, reload, or unload must clear stale work without migrating it to a new generation.
+
+1. Qualify manifest and source-free GLES behavior, render bounds, record validation, duplicate receipts, failures, and replay using both compute-capable GLES and actual GLES 3.0.
+2. Qualify the broker against the fake-Port [`WindowAnimations` test harness](../tests/WindowAnimationsTests.cpp): post-apply approval, output and workspace scope, popup deduplication, owner cancellation, generation invalidation, bounded admission, and final erase.
+3. Compare a deterministic Bubble drag followed by owner removal using the native wake solver/material. A stationary sibling crosses the trail and a Top-layer strip anchors the order. Verify source-free under-owner and orphan placement, fallback order, independent lifetime, and final erase using accepted revision receipts and real frames. This does not qualify refraction or Burn's sampled wallpaper.
