@@ -79,11 +79,24 @@ within 2/255 per RGB channel. Scene-pass and final damage both covered
 the footprint on the repaired submission. This is a synthetic disable,
 not a protected-content revocation or an export/mirror receipt.
 
-Pinned Hyprland's normal first screencopy request and initial mirror
-setup can force full damage and hide a missed erase. A private
-first-consumption test must still prove that an export or mirror cannot
-consume stale pixels after a late transition. Queuing next-frame damage
-alone is insufficient. The broker stays disabled.
+The [first native mirror comparison](/var/tmp/hyprimate-first-mirror.D6E3MQ/evidence/)
+also passed on installed Hyprland 0.57.0 with two private NVIDIA Wayland
+outputs. An authorized ext-image-copy-capture client captured the real
+client glyph, destroyed each frame, and kept its session parked. A later
+ordinary client repaint cleaned the source output while the identical
+native mirror backing still contained the old glyph. After the next
+source damage snapshot, the probe enabled the real destination mirror.
+Sequential native frame calls correlated the source copy and the first
+destination draw with their buffer-matched synchronous backend commits.
+The control consumed the stale glyph; the repair consumed the clean
+glyph. Both consumed all 64 changed pixels of a separate in-damage
+sentinel, excluding an untouched or newly blank mirror source.
+
+This proves a first **mirror** consumption after a prior authorized
+capture, not first-ever export, protected-content revocation, an actual
+continuation broker, asynchronous commits, or display presentation.
+The broker stays disabled. Normal first screencopy and initial mirror
+setup can force full damage, so a later screenshot alone is not this proof.
 
 ```sh
 cmake --build build --target post-windows-target-probe
@@ -91,6 +104,22 @@ python tests/nested/post_windows_target_evidence.py /tmp/post-windows-proof \
   --plugin build/hyprimate.so --probe build/post-windows-target-probe.so \
   --render-node /dev/dri/renderD128 --retained-footprint --retained-erase
 ```
+
+The first-mirror test uses a separate opt-in capture client:
+
+```sh
+cmake -S . -B build -DBUILD_TESTING=ON -DHYPRIMATE_CAPTURE_HOLD_CLIENT=ON
+cmake --build build --target post-windows-target-probe capture-hold-client
+python tests/nested/first_mirror_evidence.py /tmp/first-mirror-proof \
+  --plugin build/hyprimate.so --probe build/post-windows-target-probe.so \
+  --client build/capture-hold-client --render-node /dev/dri/renderD128
+```
+
+Both control and repair use fresh private sessions and ordinary client
+updates. The probe never writes the sampled backing or bypasses capture
+permissions. It rejects missing native-copy, buffer identity, damage,
+generation and first-destination receipts. The parked client fails on
+denial or unsupported formats; the harness rejects placeholder pixels.
 
 First qualify **source-free** material output. The GLES instance can render
 an eligible ordinary package to a private alpha-bearing texture without a

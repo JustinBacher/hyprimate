@@ -1,6 +1,6 @@
 # Unified effect runtime: qualification milestones
 
-The [native capability and migration matrix](unified-native-matrix.md) lists the references to preserve. The package runtime supports WASM CPU stages, portable compute, private depth, dynamic geometry and authorized workspace capture. Cube, Lava, no-HUD Rotation, focused Planet Hop, scoped Liquid and Smoke, integral Swarm Open and translated Move, and worker-backed Paper movement have ordinary package candidates. Public style selection and the native renderers are unchanged; no native effect is qualified for retirement yet.
+The [native capability and migration matrix](unified-native-matrix.md) lists the references to preserve. The package runtime supports WASM CPU stages, portable compute, private depth, dynamic geometry and authorized workspace capture. Cube, Lava, no-HUD Rotation, focused Planet Hop, scoped Liquid and Smoke, integral Swarm Open and translated Move, and worker-backed Cloth and Paper movement have ordinary package candidates. Public style selection and the native renderers are unchanged; no native effect is qualified for retirement yet.
 
 ```mermaid
 flowchart LR
@@ -45,7 +45,22 @@ Compare private native/candidate builds in alternating runs only in a reserved q
 
 **Current scope:** Native renderers remain selectable. Migration candidates are checked
 for parity and exercised in private compositor sessions; retirement and further paired
-timing benchmarks are deferred.
+timing benchmarks are deferred. Broader migration, additional production capabilities,
+bundled installation and configuration cutover are outside this parity-only pass.
+
+The latest checks add phase-matched Cloth Move and Swarm Open/Move
+material comparisons to the Liquid and Smoke replay oracles. All passed
+on NVIDIA GLES 3.2 and software Mesa with actual GLES 3.0. The matrix and
+package notes state the captured sizes, events and material limits;
+these are not universal parity claims. Private NVIDIA Open/Move handoffs
+passed for the current Swarm package. Software Mesa nested initialization
+failed before plugin load, so it is not a live GLES 3.0 result.
+
+The [continuation test report](window-continuations.md) now includes
+acquired-buffer retention, same-submission erasure and the first native
+mirror consumption with known stale native backing. Production
+continuations remain disabled; first-ever export, real protected-content
+revocation and other unimplemented host contracts remain unqualified.
 
 ### Display-timestamped evidence on a vkms output
 
