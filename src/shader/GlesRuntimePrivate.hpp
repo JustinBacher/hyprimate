@@ -326,6 +326,7 @@ namespace hyprimate::shader {
         HyprimateWindowObservationV1 observation{};
         HyprimateWindowStepResultV1 step{};
         std::uint64_t accepted_tick = 0;
+        std::uint32_t edge_sides = 0;
         bool initialized = false, projected = false, has_stage = false, has_commit = false;
         bool have_bank = false;
     };

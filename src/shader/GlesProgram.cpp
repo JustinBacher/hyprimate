@@ -802,9 +802,11 @@ namespace hyprimate::shader {
                 passes[i].cpu_function = count;
                 exports[count++] = spec.passes[i].cpu;
             }
+            const auto import_profile = spec.window_lifecycle ?
+                (spec.window_lifecycle->edge_sides ? wasm::ImportProfile::WindowLifecycleEdgeSidesV1 :
+                    wasm::ImportProfile::WindowLifecycleV1) : wasm::ImportProfile::Legacy;
             if (auto ready = cpu_module->prepare(std::as_bytes(std::span(spec.wasm)),
-                    {exports.data(), count}, spec.window_lifecycle ? wasm::ImportProfile::WindowLifecycleV1 :
-                        wasm::ImportProfile::Legacy); !ready)
+                    {exports.data(), count}, import_profile); !ready)
                 return fail(error, "WASM module: " + ready.error());
 #else
             return fail(error, "this build does not enable the WASM effect runtime");

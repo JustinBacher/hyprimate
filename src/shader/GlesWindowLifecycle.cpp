@@ -109,6 +109,8 @@ namespace hyprimate::shader {
             switch (op) {
                 case wasm::Operation::WindowLastPromotedTick:
                     std::memcpy(data.data(), &cpu.window->committed.tick, sizeof cpu.window->committed.tick); return 0;
+                case wasm::Operation::WindowEdgeSides:
+                    return static_cast<std::int32_t>(cpu.window->edge_sides);
                 case wasm::Operation::WindowObservation:
                     std::memcpy(data.data(), &c.observation, sizeof c.observation); return 0;
                 case wasm::Operation::WindowStepResult:
@@ -163,7 +165,7 @@ namespace hyprimate::shader {
     }
 
     bool Instance::observe_window(const HyprimateWindowObservationV1 &input, const Values &values,
-        HyprimateWindowStepResultV1 &result, std::string &error) {
+        HyprimateWindowStepResultV1 &result, std::string &error, std::uint32_t edge_sides) {
         error.clear();
         if (!m_impl || !m_impl->owner->armed || m_impl->faulted || !m_impl->cpu || !m_impl->cpu->window)
             return fail(error, "no usable window lifecycle instance");
@@ -172,6 +174,21 @@ namespace hyprimate::shader {
         if (!observation_ok(input, HYPRIMATE_WINDOW_OBSERVE) ||
             std::ranges::find(self.owner->package.events, static_cast<Event>(input.event)) == self.owner->package.events.end() ||
             input.tick <= w.accepted_tick) return fail(error, "invalid or duplicate window observation");
+        constexpr std::uint32_t directions =
+            (1U << HYPRIMATE_WINDOW_EDGE_TOP) | (1U << HYPRIMATE_WINDOW_EDGE_BOTTOM) |
+            (1U << HYPRIMATE_WINDOW_EDGE_LEFT) | (1U << HYPRIMATE_WINDOW_EDGE_RIGHT);
+        constexpr std::uint32_t allowed = HYPRIMATE_WINDOW_EDGE_SIDES_AVAILABLE | directions |
+            HYPRIMATE_WINDOW_EDGE_SIDES_ALONE;
+        const auto &package = self.owner->package;
+        const bool open_close = input.event == HYPRIMATE_WINDOW_OPEN || input.event == HYPRIMATE_WINDOW_CLOSE;
+        const bool authorized = package.window_lifecycle->edge_sides && open_close &&
+            !(input.flags & HYPRIMATE_WINDOW_WORKSPACE_BYPASS);
+        const auto directional = edge_sides & directions;
+        if ((edge_sides & ~allowed) || (!authorized && edge_sides) ||
+            ((edge_sides & HYPRIMATE_WINDOW_EDGE_SIDES_AVAILABLE) == 0 && edge_sides) ||
+            ((edge_sides & HYPRIMATE_WINDOW_EDGE_SIDES_ALONE) && directional))
+            return fail(error, "invalid window edge-sides mask");
+        w.edge_sides = edge_sides;
         if ((!w.have_bank || w.bank != values) && !bank_ok(self.owner->package, values))
             return fail(error, "invalid window parameter bank");
         const bool event_changed = w.accepted_tick && input.event != w.observation.event;

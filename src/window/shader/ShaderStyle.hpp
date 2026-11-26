@@ -38,6 +38,7 @@ struct SShaderStyle {
     double window_elapsed = 0;
     std::uint64_t event_seed = 0;
     std::uint32_t previous_event = HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT;
+    std::uint32_t edge_sides = 0;
     bool event_entry = false, retained_entry = false;
 };
 

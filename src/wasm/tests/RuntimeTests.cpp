@@ -205,13 +205,19 @@ namespace {
     struct WindowTestHost {
         Instance* instance{};
         std::size_t calls{}, stages{};
-        std::uint32_t offset{}, slot{};
+        std::uint32_t offset{}, slot{}, edge_sides_value{};
+        std::size_t edge_sides_calls = 0;
         bool reentry_rejected = true;
     };
     std::int32_t window_host(void* opaque, Operation operation, std::uint32_t slot,
                              std::uint32_t offset, std::span<std::byte> bytes) {
         auto& host = *static_cast<WindowTestHost*>(opaque);
         ++host.calls;
+        if (operation == Operation::WindowEdgeSides) {
+            if (!bytes.empty()) return -1;
+            ++host.edge_sides_calls;
+            return static_cast<std::int32_t>(host.edge_sides_value);
+        }
         if ((operation == Operation::WindowObservation && bytes.size() != WindowObservationBytes) ||
             (operation == Operation::WindowStepResult && bytes.size() != WindowStepResultBytes) ||
             (operation == Operation::WindowPoseResult && bytes.size() != WindowPoseResultBytes) ||
@@ -261,6 +267,14 @@ namespace {
         admission("hyprimate_window_v1", "last_promoted_tick", 1, ImportProfile::Legacy,
                   false, "legacy profile rejects receipt import");
         admission("hyprimate_window_v1", "stage_output", 3, ImportProfile::Legacy, false, "legacy cannot stage");
+        admission("hyprimate_window_v1", "edge_sides", 0, ImportProfile::WindowLifecycleEdgeSidesV1,
+                  true, "edge sides import admitted for opted-in lifecycle");
+        admission("hyprimate_window_v1", "edge_sides", 1, ImportProfile::WindowLifecycleEdgeSidesV1,
+                  false, "edge sides rejects arguments");
+        admission("hyprimate_window_v1", "edge_sides", 0, ImportProfile::WindowLifecycleV1,
+                  false, "edge sides unavailable without opt-in");
+        admission("hyprimate_window_v1", "edge_sides", 0, ImportProfile::Legacy,
+                  false, "edge sides unavailable to legacy");
         for (const auto field : {"frame", "upload", "upload_indices"})
             admission("hyprimate_v1", field, field == std::string_view("frame") ? 1 : 3,
                       ImportProfile::WindowLifecycleV1, false, "legacy-only import rejected by window profile");
@@ -355,6 +369,30 @@ namespace {
         begin_tick(instance, "window fuel reset");
         expect(instance.run_window(4, window_host, &host).has_value(), "window guest recovers on a new tick");
     }
+    void edge_sides_import_returns_mask() {
+        constexpr std::array imports{FixtureImport{"hyprimate_window_v1", "edge_sides", 0}};
+        Bytes function;
+        function.push_back(0x10); uleb(function, 0); // call edge_sides with no arguments
+        literal(function, 0x21);
+        function.push_back(0x46); // i32.eq
+        function.push_back(0x45); // i32.eqz: expected mask produces successful status
+        const std::array functions{function};
+        const auto bytes = fixture(imports, functions);
+        constexpr std::array<std::string_view, 1> exports{"f0"};
+        Module module;
+        expect(module.prepare(std::as_bytes(std::span(bytes)), exports,
+            ImportProfile::WindowLifecycleEdgeSidesV1).has_value(), "edge sides dispatch fixture prepares");
+        Instance instance;
+        expect(instance.initialize(module).has_value(), "edge sides dispatch fixture initializes");
+        WindowTestHost host{.edge_sides_value = 0x21};
+        begin_tick(instance, "edge sides import");
+        ExecutionStatistics stats;
+        expect(instance.run_window(0, window_host, &host, &stats).has_value(),
+            "zero-argument edge sides import returns the configured nonnegative mask");
+        expect(host.edge_sides_calls == 1 && stats.host_calls == 1 && stats.transfer_bytes == 0,
+            "edge sides import is host-call metered without memory transfer");
+    }
+
     void receipt_import_is_bounded() {
         constexpr std::array imports{FixtureImport{"hyprimate_window_v1", "last_promoted_tick", 1}};
         std::array<Bytes, 3> functions;
@@ -516,6 +554,7 @@ int main(int argc, char **argv) {
     preparation_rejects_bad_modules(bytes);
     expanded_locals_are_bounded();
     window_profile_and_leases();
+    edge_sides_import_returns_mask();
     receipt_import_is_bounded();
     Module module;
     const auto prepared = module.prepare(bytes, GuestExports);

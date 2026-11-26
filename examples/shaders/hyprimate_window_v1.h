@@ -26,6 +26,14 @@ enum HyprimateWindowFlagsV1 {
     HYPRIMATE_WINDOW_PINNED = 1u << 10, HYPRIMATE_WINDOW_POINTER_VALID = 1u << 11,
     HYPRIMATE_WINDOW_WORKSPACE_BYPASS = 1u << 12
 };
+enum HyprimateWindowEdgeSidesV1 {
+    HYPRIMATE_WINDOW_EDGE_SIDES_AVAILABLE = 1u << 0,
+    HYPRIMATE_WINDOW_EDGE_SIDES_TOP = 1u << HYPRIMATE_WINDOW_EDGE_TOP,
+    HYPRIMATE_WINDOW_EDGE_SIDES_BOTTOM = 1u << HYPRIMATE_WINDOW_EDGE_BOTTOM,
+    HYPRIMATE_WINDOW_EDGE_SIDES_LEFT = 1u << HYPRIMATE_WINDOW_EDGE_LEFT,
+    HYPRIMATE_WINDOW_EDGE_SIDES_RIGHT = 1u << HYPRIMATE_WINDOW_EDGE_RIGHT,
+    HYPRIMATE_WINDOW_EDGE_SIDES_ALONE = 1u << 5
+};
 enum HyprimateWindowMotionFlagsV1 {
     HYPRIMATE_WINDOW_MOTION_SAMPLE = 1u << 0, HYPRIMATE_WINDOW_TRANSLATED = 1u << 1,
     HYPRIMATE_WINDOW_RESIZED = 1u << 2, HYPRIMATE_WINDOW_CAPTURE_CHANGED = 1u << 3,
@@ -97,6 +105,7 @@ int32_t hyprimate_window_step_result(const HyprimateWindowStepResultV1 *result) 
 int32_t hyprimate_window_pose_result(const HyprimateWindowPoseResultV1 *result) HYPRIMATE_WINDOW_IMPORT("pose_result");
 int32_t hyprimate_window_stage_output(uint32_t slot, const void *data, uint32_t bytes) HYPRIMATE_WINDOW_IMPORT("stage_output");
 int32_t hyprimate_window_last_promoted_tick(uint64_t *tick) HYPRIMATE_WINDOW_IMPORT("last_promoted_tick");
+int32_t hyprimate_window_edge_sides(void) HYPRIMATE_WINDOW_IMPORT("edge_sides");
 #undef HYPRIMATE_WINDOW_IMPORT
 #endif
 

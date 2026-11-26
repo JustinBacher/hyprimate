@@ -152,7 +152,7 @@ namespace hyprimate::shader {
         bool render(const Source &source, const Target &target, bool advance_simulation,
             std::string &error);
         bool observe_window(const HyprimateWindowObservationV1 &input, const Values &event_values,
-            HyprimateWindowStepResultV1 &result, std::string &error);
+            HyprimateWindowStepResultV1 &result, std::string &error, std::uint32_t edge_sides = 0);
         bool project_window(const HyprimateWindowObservationV1 &input, const Frame &frame,
             std::string &error);
         const WindowPose *window_pose(WindowPoseSelection selection) const noexcept;

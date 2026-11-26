@@ -27,7 +27,7 @@ namespace hyprimate::shader {
         static bool accepts_mapped_capture(const Box &capture, double scale) noexcept;
         bool validate_window_capture(const Box &capture, double scale, std::string &error) const;
         bool observe_window(const HyprimateWindowObservationV1 &observation, const Values &values,
-            HyprimateWindowStepResultV1 &result, std::string &error);
+            HyprimateWindowStepResultV1 &result, std::string &error, std::uint32_t edge_sides);
         bool project_window(const HyprimateWindowObservationV1 &observation, const Frame &frame,
             std::string &error);
         const WindowPose *window_pose(WindowPoseSelection selection) const noexcept;
