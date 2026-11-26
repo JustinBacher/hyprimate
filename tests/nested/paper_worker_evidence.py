@@ -33,6 +33,20 @@ def printed_pixels(image, geometry):
     return sum(red.histogram()[170:])
 
 
+def print_fiducial(image, geometry):
+    # The saturated green L is asymmetric and lies inside the client; a
+    # reversed or mirrored print can otherwise pass the coverage check.
+    x, y, width, height = geometry
+    mask = image.crop((x, y, x + width, y + height)).convert('HSV')
+    hue, saturation, value = mask.split()
+    mask = ImageChops.multiply(hue.point(lambda h: 255 if 100 <= h <= 125 else 0),
+                              saturation.point(lambda s: 255 if s >= 180 else 0))
+    box = ImageChops.multiply(mask, value.point(lambda v: 255 if v >= 190 else 0)).getbbox()
+    if box is None:
+        raise RuntimeError(('printed L fiducial is missing', geometry))
+    return ((box[0] + box[2]) / 2, (box[1] + box[3]) / 2)
+
+
 def configure(session, manifest=None):
     effect = json.dumps(str(manifest)) if manifest else '""'
     settings = (
@@ -160,6 +174,13 @@ def verify(session, manifest):
     ]
     if min(samples_visible) < .7:
         raise RuntimeError(('worker output did not retain the visible source specimen', samples_visible))
+    fiducials = []
+    for candidate, control, box in ((active, native_endpoint, END),
+                                    (reversed_frame, native_origin, BASE)):
+        actual, expected = print_fiducial(candidate, box), print_fiducial(control, box)
+        if max(abs(a - b) for a, b in zip(actual, expected)) > 35:
+            raise RuntimeError(('printed L is misplaced or mirrored', actual, expected))
+        fiducials.append({'active': actual, 'flat': expected})
     background_difference = difference(settled, background)
     if outward_difference < .1 or reverse_difference < .1:
         raise RuntimeError(('active and reverse captures do not differ from native flat endpoint',
@@ -174,6 +195,7 @@ def verify(session, manifest):
         'package_owned_draws': drawn, 'fallback_lines': fallback,
         'reverse_vs_native_origin_mean_rgb': reverse_difference,
         'visible_source_fraction_vs_flat': samples_visible,
+        'print_fiducials': fiducials,
         'settled_vs_native_origin_mean_rgb': final_difference,
         'settled_vs_wallpaper_mean_rgb': background_difference,
         'callback_metrics': report.get('presentation_callback_intervals'),

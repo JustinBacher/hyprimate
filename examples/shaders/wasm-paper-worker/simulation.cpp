@@ -1,58 +1,122 @@
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <new>
 
 #include "hyprimate_window_worker_v1.h"
+#include "hyprimate_wasm_v1.h"
 #include "window/paper/PaperBounds.hpp"
 #include "window/paper/PaperInteraction.hpp"
+#include "window/paper/PaperRenderMeshMath.hpp"
 
 namespace {
 using namespace hyprimate;
-constexpr std::size_t POINTS = std::size_t{25} * 25;
-struct Vertex { float x, y, z; };
-static_assert(sizeof(Vertex) * POINTS == 7500);
+constexpr std::size_t SIDE = 25;
+constexpr std::size_t POINTS = SIDE * SIDE;
+constexpr std::size_t FACES = 24 * 24 * 2;
+struct Vertex { float x, y, z, nx, ny, nz; };
+static_assert(sizeof(Vertex) * POINTS == 15000);
+struct Material { std::array<float, 24> words{}; };
+static_assert(sizeof(Material) == 96);
 
-// Construct on BEGIN: no C++ static constructors need to run in the reactor.
 struct State {
     PaperInteraction interaction;
     PaperSurface surface;
     PaperInteractionParams params;
     double width = 0, height = 0;
+    float shading = 0.7F;
     std::uint64_t serial = 0;
 };
 alignas(State) std::byte storage[sizeof(State)];
 State *state = nullptr;
 std::array<Vertex, POINTS> vertices{};
+std::array<Vec3, FACES> face_normals{};
+std::array<std::array<std::size_t, 6>, POINTS> adjacent{};
+std::array<std::size_t, POINTS> adjacent_count{};
+Material material{};
 
 Box box(const double (&values)[4]) { return {values[0], values[1], values[2], values[3]}; }
 
+bool shading_parameter(float &value) {
+    HyprimateParameterV1 parameter{};
+    if (hyprimate_parameter(0, &parameter) != 0 || parameter.type != HYPRIMATE_FLOAT)
+        return false;
+    value = std::bit_cast<float>(parameter.words[0]);
+    return std::isfinite(value) && value >= 0 && value <= 1;
+}
+
 bool project(const HyprimateWindowObservationV1 &observation) {
     const Box capture = box(observation.capture);
+    const Box body = box(observation.body);
+    const double target_width = capture.w + 64, target_height = capture.h + 64;
     if (!is_usable(capture) || capture.w != state->width || capture.h != state->height ||
-        state->surface.points.size() != POINTS) {
+        state->surface.points.size() != POINTS || state->surface.faces.size() != FACES ||
+        observation.scale != 1.0 || std::floor(capture.w) != capture.w ||
+        std::floor(capture.h) != capture.h || !is_usable(body) ||
+        std::floor(body.x) != body.x || std::floor(body.y) != body.y ||
+        std::floor(body.w) != body.w || std::floor(body.h) != body.h ||
+        target_width > 1024 || target_height > 1024) {
         return false;
     }
-    const double unit = std::sqrt(capture.w) * std::sqrt(capture.h);
+    for (auto &count : adjacent_count) count = 0;
+    for (std::size_t face = 0; face < FACES; ++face)
+        face_normals[face] = paper_render_mesh_math::face_normal(state->surface, face);
+    for (std::size_t face = FACES; face-- > 0;)
+        for (std::size_t corner = 3; corner-- > 0;) {
+            const auto vertex = state->surface.faces[face].vertex[corner];
+            if (vertex >= POINTS || adjacent_count[vertex] == adjacent[vertex].size())
+                return false;
+            adjacent[vertex][adjacent_count[vertex]++] = face * 3 + corner;
+        }
+    const Vec3 light = paper_render_mesh_math::normalized({-.32, -.42, 1});
+    const Vec3 right = paper_render_mesh_math::normalized({light.z, 0, -light.x});
+    const Vec3 up = paper_render_mesh_math::cross(light, right);
+    const double shape = std::sqrt(capture.w / capture.h) /
+        std::sqrt(state->surface.size.x / state->surface.size.y);
+    Vec3 low{std::numeric_limits<double>::infinity(), std::numeric_limits<double>::infinity(),
+        std::numeric_limits<double>::infinity()};
+    Vec3 high{-low.x, -low.y, -low.z};
     for (std::size_t i = 0; i < POINTS; ++i) {
         const auto position = state->surface.points[i].position;
-        const double perspective = 3.0 / std::max(0.25, 3.0 - position.z);
-        vertices[i] = {static_cast<float>(capture.w * 0.5 + (position.x * unit * perspective)),
-            static_cast<float>(capture.h * 0.5 + (position.y * unit * perspective)),
+        const Vec3 point{static_cast<float>(position.x), static_cast<float>(position.y),
             static_cast<float>(position.z)};
+        const Vec3 projected{paper_render_mesh_math::dot(right, {point.x * shape, point.y / shape, point.z}),
+            paper_render_mesh_math::dot(up, {point.x * shape, point.y / shape, point.z}),
+            paper_render_mesh_math::dot(light, {point.x * shape, point.y / shape, point.z})};
+        low.x = std::min(low.x, projected.x); low.y = std::min(low.y, projected.y);
+        low.z = std::min(low.z, projected.z); high.x = std::max(high.x, projected.x);
+        high.y = std::max(high.y, projected.y); high.z = std::max(high.z, projected.z);
+        const auto normal = paper_render_mesh_math::area_weighted_normal(
+            std::span<const std::size_t>(adjacent[i].data(), adjacent_count[i]), face_normals);
+        vertices[i] = {static_cast<float>(position.x), static_cast<float>(position.y),
+            static_cast<float>(position.z), static_cast<float>(normal.x),
+            static_cast<float>(normal.y), static_cast<float>(normal.z)};
     }
+    const double pad = std::max(.01, static_cast<double>(state->surface.thickness) * 4);
+    const std::array<float, 24> block{
+        static_cast<float>(right.x), static_cast<float>(right.y), static_cast<float>(right.z), 0,
+        static_cast<float>(up.x), static_cast<float>(up.y), static_cast<float>(up.z), 0,
+        static_cast<float>(light.x), static_cast<float>(light.y), static_cast<float>(light.z), 0,
+        static_cast<float>((low.x + high.x) * .5), static_cast<float>((low.y + high.y) * .5),
+        static_cast<float>((high.x - low.x) * .5 + pad), static_cast<float>((high.y - low.y) * .5 + pad),
+        static_cast<float>(low.z - pad), static_cast<float>(high.z + pad),
+        std::max(.0001F, state->surface.thickness),
+        static_cast<float>(std::clamp(state->surface.shadow_strength, 0.0, 1.0)) * .18F,
+        std::clamp(state->shading, 0.F, 1.F),
+        std::clamp(state->surface.opacity, 0.F, 1.F),
+        static_cast<float>(shape), static_cast<float>(1 / shape)};
+    material.words = block;
     const Box bounds = paper_bounds(state->surface, capture);
-    if (!is_usable(bounds)) {
-        return false;
-    }
+    if (!is_usable(bounds)) return false;
     HyprimateWindowPoseResultV1 pose{};
-    pose.bounds[0] = bounds.x;
-    pose.bounds[1] = bounds.y;
-    pose.bounds[2] = bounds.w;
-    pose.bounds[3] = bounds.h;
+    pose.bounds[0] = bounds.x; pose.bounds[1] = bounds.y;
+    pose.bounds[2] = bounds.w; pose.bounds[3] = bounds.h;
     return hyprimate_window_stage_output(0, vertices.data(), sizeof(vertices)) == 0 &&
+           hyprimate_window_stage_output(1, &material, sizeof(material)) == 0 &&
            hyprimate_window_pose_result(&pose) == 0;
 }
 
@@ -88,23 +152,23 @@ extern "C" HYPRIMATE_ENTRY("simulate") std::int32_t simulate() {
     }
     const auto &observation = job.observation;
     if (job.op == HYPRIMATE_WINDOW_WORKER_BEGIN) {
-        if (state || job.advance_s != 0 || !is_usable(box(observation.capture))) {
-            return -1;
-        }
+        float shading = 0;
+        if (state || job.advance_s != 0 || !is_usable(box(observation.capture)) ||
+            !shading_parameter(shading)) return -1;
         state = new (storage) State{};
         state->width = observation.capture[2];
         state->height = observation.capture[3];
+        state->shading = shading;
         state->serial = job.serial;
-        // Seed the grid without consuming the first motion sample or advancing time.
         auto initial = step(observation, 0);
         initial.motion.reset();
         state->interaction.advance(state->surface, state->params, initial);
     } else if (job.op == HYPRIMATE_WINDOW_WORKER_ADVANCE) {
+        float shading = 0;
         if (!state || job.serial <= state->serial || job.advance_s < 0 ||
             observation.capture[2] != state->width || observation.capture[3] != state->height ||
-            (observation.motion_flags & HYPRIMATE_WINDOW_RESIZED)) {
-            return -1;
-        }
+            (observation.motion_flags & HYPRIMATE_WINDOW_RESIZED) ||
+            !shading_parameter(shading) || shading != state->shading) return -1;
         state->serial = job.serial;
         if (!state->interaction.advance(
                 state->surface, state->params, step(observation, job.advance_s))) {
@@ -114,9 +178,7 @@ extern "C" HYPRIMATE_ENTRY("simulate") std::int32_t simulate() {
     } else {
         return -1;
     }
-    if (!project(observation)) {
-        return -1;
-    }
+    if (!project(observation)) return -1;
     const HyprimateWindowWorkerResultV1 result{HYPRIMATE_WINDOW_WORKER_POSE, 0};
     return hyprimate_worker_result(&result);
 }

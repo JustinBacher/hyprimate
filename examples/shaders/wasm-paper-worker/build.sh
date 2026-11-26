@@ -31,4 +31,7 @@ done
     -Wl,--no-entry -Wl,--export-memory -Wl,--strip-all -Wl,--gc-sections -Wl,--fatal-warnings \
     -o "$OUT/simulation.wasm"
 python3 "$PACKAGE/generate-indices.py" "$OUT/surface-indices.u32le"
-cp "$PACKAGE/effect.json" "$PACKAGE/paper.vert" "$PACKAGE/paper.frag" "$PACKAGE/present.frag" "$OUT/"
+cp "$PACKAGE/effect.json" "$PACKAGE/paper-common.glsl" \
+    "$PACKAGE/shadow-depth.vert" "$PACKAGE/shadow-depth.frag" \
+    "$PACKAGE/desktop-shadow.vert" "$PACKAGE/desktop-shadow.frag" \
+    "$PACKAGE/paper.vert" "$PACKAGE/paper.frag" "$PACKAGE/present.frag" "$OUT/"

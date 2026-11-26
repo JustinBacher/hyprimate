@@ -1,15 +1,31 @@
 layout(location = 0) in vec3 position;
-out vec2 source_uv;
-out vec2 hypr_uv;
+layout(location = 1) in vec3 normal;
+layout(std140) uniform PaperMaterial {
+    vec4 light_right;
+    vec4 light_up;
+    vec4 light_direction;
+    vec4 light_bounds;
+    vec4 surface_depths;
+    vec4 paper_values;
+};
+out vec2 material_uv;
+out vec3 surface_normal;
+out vec3 surface_position;
+out highp vec2 hypr_uv;
 
 void main() {
-    int column = gl_VertexID % 25;
-    int row = gl_VertexID / 25;
-    source_uv = vec2(float(column), float(row)) / 24.0;
-    // Keep one scratch texel per physical source pixel and reserve
-    // 32 pixels on each side for the fixed-size Flutter deformation.
-    vec2 target = (position.xy * hypr_scale + vec2(32.0)) / hypr_target_size;
-    hypr_uv = target;
-    // PaperInteraction z points toward the viewer; map it to nearer clip depth.
-    gl_Position = vec4(target * 2.0 - 1.0, -position.z * 0.1, 1.0);
+    vec2 shape_scale = paper_values.zw;
+    vec3 p = vec3(position.xy * shape_scale, position.z);
+    vec2 source_size = paper_source_size();
+    float w = 3.0 - p.z;
+    vec2 pixel = paper_center(source_size) * w + p.xy * (3.0 * paper_unit(source_size));
+    // Scratch row zero is the top; retain w for perspective-correct material interpolation.
+    vec2 clip = vec2(2.0 * pixel.x / hypr_target_size.x - w,
+        2.0 * pixel.y / hypr_target_size.y - w);
+    float z = (30.25 / 29.75) * w - (15.0 / 29.75);
+    gl_Position = vec4(clip, z, w);
+    hypr_uv = vec2(0.0);
+    material_uv = paper_material_uv(gl_VertexID);
+    surface_normal = vec3(normal.xy / shape_scale, normal.z);
+    surface_position = p;
 }

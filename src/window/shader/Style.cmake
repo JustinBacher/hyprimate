@@ -190,7 +190,9 @@ if(BUILD_TESTING)
         target_include_directories(shader-window-worker-tests SYSTEM PRIVATE "${WASMTIME_INCLUDE_DIR}")
         add_test(NAME shader-window-worker-tests COMMAND shader-window-worker-tests)
 
-        add_executable(shader-paper-worker-comparison EXCLUDE_FROM_ALL src/wasm/tests/PaperWorkerComparison.cpp)
+        add_executable(shader-paper-worker-comparison EXCLUDE_FROM_ALL
+            src/wasm/tests/PaperWorkerComparison.cpp
+            src/window/paper/PaperRenderMesh.cpp)
         target_link_libraries(shader-paper-worker-comparison PRIVATE shader-wasm hyprimate-core)
 
         function(stage_wasm_example name)
