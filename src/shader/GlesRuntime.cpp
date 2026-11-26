@@ -190,6 +190,14 @@ namespace hyprimate::shader {
             if (u[InteractionCount] >= 0) glUniform1i(u[InteractionCount], static_cast<GLint>(env.interactions.size()));
         }
 
+#ifdef HYPRIMATE_ENABLE_WASM
+        const Values &gpu_values(const CpuState *cpu, const Values &defaults) {
+            if (!cpu) return defaults;
+            if (cpu->window && cpu->window->render_values) return *cpu->window->render_values;
+            return cpu->values;
+        }
+#endif
+
         compute::ParameterValue parameter_value(const Parameter &parameter, const Value &value) {
             compute::ParameterValue result;
             result.lanes = parameter.initial.type == ValueType::Vec2 ? 2U :
@@ -223,7 +231,7 @@ namespace hyprimate::shader {
             return std::ranges::find(owner->assets, name) != owner->assets.end() ||
                    std::ranges::any_of(textures, [name](const TexturePair &pair) {
                        return pair.names[0] == name || pair.names[1] == name;
-                   });
+                   }) || (owner->compute_device && owner->compute_device->owns_texture(name));
         }
     bool Instance::Impl::validate_target(const Source &source, const Target &target, std::string &error) const {
             if (glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
@@ -253,15 +261,18 @@ namespace hyprimate::shader {
                 (color != 0 && (owns_texture(color) || aliases_environment(color) || aliases_workspace(color)))) {
                 return fail(error, "borrowed framebuffer color attachment aliases an input or disagrees with its texture");
             }
-            // Even a disabled draw slot can form a GLES texture/framebuffer feedback loop.
-            if (owner->samples_borrowed_target || owner->workspace_view_mask != 0) {
+            // Even disabled slots can alias sampled inputs or compute-owned storage.
+            const bool samples_attachments = owner->samples_borrowed_target || owner->workspace_view_mask != 0;
+            if (samples_attachments || owner->compute_device) {
                 const auto aliases = [&](GLenum point) {
                     if (attachment(point, GL_FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE) != GL_TEXTURE) {
                         return false;
                     }
                     const auto name = static_cast<GLuint>(attachment(point, GL_FRAMEBUFFER_ATTACHMENT_OBJECT_NAME));
-                    return name == source.texture || name == source.destination_texture ||
-                        owns_texture(name) || aliases_environment(name) || aliases_workspace(name);
+                    if (samples_attachments)
+                        return name == source.texture || name == source.destination_texture ||
+                            owns_texture(name) || aliases_environment(name) || aliases_workspace(name);
+                    return owner->compute_device->owns_texture(name);
                 };
                 for (GLint i = 1; i < owner->limits.color_attachments; ++i) {
                     if (aliases(GL_COLOR_ATTACHMENT0 + i)) {
@@ -315,7 +326,7 @@ namespace hyprimate::shader {
         std::array<compute::ParameterValue, MAX_PARAMETERS + 6> parameters{};
         std::size_t count = 0;
 #ifdef HYPRIMATE_ENABLE_WASM
-        const auto &values = cpu ? cpu->values : owner->values;
+        const auto &values = gpu_values(cpu.get(), owner->values);
 #else
         const auto &values = owner->values;
 #endif
@@ -344,6 +355,7 @@ namespace hyprimate::shader {
         compute_stats.image_barriers += after.image_barriers - before.image_barriers;
         compute_stats.uniform_updates += after.uniform_updates - before.uniform_updates;
         if (!result) return fail(error, result.error());
+        if (!gl_ok(error, "submitting shader compute pass")) return false;
         publish_outputs();
         if (gpu.kernel->kernel.backend() == compute::Backend::Native) ++compute_stats.native_dispatches;
         else ++compute_stats.slibs_dispatches;
@@ -425,8 +437,7 @@ namespace hyprimate::shader {
             unsigned draw_instances = mesh ? mesh->instances : 1U;
             bool instanced = mesh && mesh->instances != 1;
 #ifdef HYPRIMATE_ENABLE_WASM
-            const auto &draw_values = cpu && cpu->window && cpu->window->render_values ?
-                *cpu->window->render_values : cpu ? cpu->values : owner->values;
+            const auto &draw_values = gpu_values(cpu.get(), owner->values);
 #else
             const auto &draw_values = owner->values;
 #endif
@@ -582,6 +593,10 @@ namespace hyprimate::shader {
                     if (!benchmark_cpu)
 #endif
                     {
+                        if (!gl_ok(error, "preparing shader compute batch")) {
+                            faulted = phase != Phase::Render;
+                            return false;
+                        }
                         const auto offset = owner->passes[i].kernel->batch_offset;
                         auto begun = owner->compute_device->begin(std::span(owner->compute_kernels).subspan(offset, end - i));
                         if (!begun) {
@@ -589,10 +604,18 @@ namespace hyprimate::shader {
                             return fail(error, begun.error());
                         }
                         batch = std::move(*begun);
+                        if (!gl_ok(error, "entering shader compute batch")) {
+                            batch = {};
+                            discard_errors();
+                            faulted = phase != Phase::Render;
+                            return false;
+                        }
                     }
                     for (std::size_t pass_index = i; pass_index < end; ++pass_index) {
                         for (unsigned iteration = 0; iteration < passes[pass_index].iterations; ++iteration) {
                             if (!dispatch_compute(pass_index, iteration, frame, batch, error)) {
+                                batch = {};
+                                discard_errors();
                                 faulted = phase != Phase::Render;
                                 return false;
                             }
@@ -603,7 +626,16 @@ namespace hyprimate::shader {
                             }
                         }
                     }
-                    batch = {};
+#ifdef HYPRIMATE_COMPUTE_BENCH_ADAPTER
+                    if (!benchmark_cpu)
+#endif
+                    {
+                        batch = {};
+                        if (!gl_ok(error, "restoring caller state after shader compute batch")) {
+                            faulted = phase != Phase::Render;
+                            return false;
+                        }
+                    }
                     i = end;
                     continue;
                 }
@@ -960,9 +992,21 @@ namespace hyprimate::shader {
         }
         const bool use_feedback = program.has_feedback && advance_simulation &&
                                   (!instance.primed || instance.pending);
+        bool check_feedback_query = use_feedback;
+#ifdef HYPRIMATE_ENABLE_WASM
+        if (step_window_compute) {
+            // Device::begin also checks these, but must not discover a disallowed
+            // caller state after the owner has allocated or uploaded storage.
+            constexpr GLenum pipeline_binding = 0x825A; // GLES 3.1 GL_PROGRAM_PIPELINE_BINDING
+            const auto &caps = program.compute_device->capabilities();
+            if ((caps.major > 3 || (caps.major == 3 && caps.minor >= 1)) && integer(pipeline_binding))
+                return fail(error, "compute cannot borrow a context with a bound program pipeline");
+            check_feedback_query = true;
+        }
+#endif
         for (const GLenum type : {GL_ANY_SAMPLES_PASSED, GL_ANY_SAMPLES_PASSED_CONSERVATIVE,
                  GL_TRANSFORM_FEEDBACK_PRIMITIVES_WRITTEN}) {
-            if (type == GL_TRANSFORM_FEEDBACK_PRIMITIVES_WRITTEN && !use_feedback) {
+            if (type == GL_TRANSFORM_FEEDBACK_PRIMITIVES_WRITTEN && !check_feedback_query) {
                 continue;
             }
             GLint query = 0;
@@ -1010,6 +1054,11 @@ namespace hyprimate::shader {
             }
         }
 #ifdef HYPRIMATE_ENABLE_WASM
+        if ((step_window_compute || (promote && instance.first_owner.textures)) &&
+            !gl_ok(error, "restoring caller state after resource validation")) {
+            instance.faulted = true;
+            return false;
+        }
         if (promote && instance.first_owner.textures) {
             if (!gl_ok(error, "restoring caller state after resource validation")) {
                 instance.faulted = true;
@@ -1087,17 +1136,15 @@ namespace hyprimate::shader {
 #ifdef HYPRIMATE_ENABLE_WASM
         if (window) {
             auto &w = *window_state;
-            if (promote && !instance.upload_window(error)) {
+            if ((step_window_compute && !gl_ok(error, "preparing window compute update")) ||
+                (promote && !instance.upload_window(error))) {
                 instance.faulted = true;
                 return false;
             }
             w.render_values = promote ? &w.staged_values : &w.committed_values;
             const auto &pose = promote ? w.staged : w.committed;
             Timing timing{pose.frame, seed_values(pose.frame.seed)};
-            const auto &gpu = program.package.window_lifecycle->gpu_update;
-            const bool run_update = !promote || !gpu || !gpu->run_parameter ||
-                w.staged_values[*gpu->run_parameter].integer != 0;
-            if (promote && run_update && !instance.phase(Phase::Update, timing, source, target,
+            if (step_window_update && !instance.phase(Phase::Update, timing, source, target,
                     active_blocks, clear_final, error, 3)) {
                 w.render_values = nullptr;
                 instance.faulted = true;
@@ -1106,7 +1153,9 @@ namespace hyprimate::shader {
             const bool drawn = instance.phase(Phase::Render, timing, source, target,
                 active_blocks, clear_final, error);
             w.render_values = nullptr;
-            if (!drawn) {
+            scoped_target.reset();
+            guard.reset();
+            if (!drawn || !gl_ok(error, "restoring caller state after window draw")) {
                 if (mode == WindowDrawMode::Owner) instance.faulted = true;
                 return false;
             }

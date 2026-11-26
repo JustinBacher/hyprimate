@@ -525,8 +525,7 @@ namespace hyprimate::shader::package_detail {
             require(events.size() <= 4 && !events.contains(Event::Workspace) &&
                         !events.contains(Event::Wallpaper) && !env.used() && env.channel.empty() &&
                         env.settle_ms == 0 && capture.profile == WorkspaceCaptureProfile::Legacy &&
-                        !p.blur_mask && std::ranges::all_of(p.bounds, [](float b) { return b == 0; }) &&
-                        p.fields.empty(),
+                        !p.blur_mask && std::ranges::all_of(p.bounds, [](float b) { return b == 0; }),
                 "window_lifecycle cannot combine with workspace, environment or legacy bounds");
             require(p.passes.size() >= 4, "window_lifecycle requires initialize, observe, project and render passes");
             require(std::ranges::all_of(p.buffers, [](const Buffer &buffer) {
@@ -538,6 +537,10 @@ namespace hyprimate::shader::package_detail {
                                        (mesh.primitive != Primitive::Triangles || mesh.count % 3 != 0));
                         }),
                 "window_lifecycle requires persistent single-side buffers and immutable mesh indices");
+            require(std::ranges::all_of(p.fields, [](const Field &field) {
+                        return field.lifetime == Lifetime::Persistent;
+                    }),
+                "window_lifecycle requires persistent fields");
         }
         require(p.parameters.size() <= MAX_PARAMETERS && p.textures.size() <= MAX_TEXTURES &&
                     p.fields.size() + p.textures.size() <= MAX_TEXTURES &&
@@ -809,19 +812,26 @@ namespace hyprimate::shader::package_detail {
                                !p.buffers[ref.index].ping_pong;
                     }),
                 "window_lifecycle project outputs must be persistent single-side buffers");
-            const auto raster = [](const Pass &pass) {
+            const auto raster = [](const Pass &pass, bool render) {
                 return pass.cpu.empty() && !pass.compute && !pass.transform_feedback &&
                        !pass.depth_attachment && pass.depth_test == DepthTest::Disabled &&
-                       std::ranges::all_of(pass.inputs, [](const Binding &binding) {
+                       std::ranges::all_of(pass.inputs, [render](const Binding &binding) {
                            return binding.resource.kind == ResourceKind::Texture ||
-                                  binding.resource.kind == ResourceKind::Source;
+                                  binding.resource.kind == ResourceKind::Source ||
+                                  (render && binding.resource.kind == ResourceKind::Field);
                        });
             };
-            bool presented = false;
+            bool presented = false, kernel_update = false;
             for (std::size_t i = 3; i < p.passes.size(); ++i) {
                 const auto &pass = p.passes[i];
                 if (pass.phase == Phase::Update) {
-                    require(!presented && raster(pass) && pass.blocks.empty() && pass.mesh == -1 &&
+                    if (pass.compute) {
+                        require(pass.cpu.empty() && !presented,
+                            "window_lifecycle kernels must be portable Update passes before render");
+                        kernel_update = true;
+                        continue;
+                    }
+                    require(!presented && raster(pass, false) && pass.blocks.empty() && pass.mesh == -1 &&
                                 !pass.outputs.empty() &&
                                 std::ranges::all_of(pass.outputs, [](Ref ref) {
                                     return ref.kind == ResourceKind::Texture;
@@ -829,7 +839,7 @@ namespace hyprimate::shader::package_detail {
                         "window_lifecycle updates require fullscreen raster writing private textures");
                     continue;
                 }
-                require(pass.phase == Phase::Render && raster(pass) && pass.outputs.size() == 1 &&
+                require(pass.phase == Phase::Render && raster(pass, true) && pass.outputs.size() == 1 &&
                             pass.outputs.front() == Ref{ResourceKind::Output, 0, Side::Single} &&
                             pass.clear == !presented,
                     "window_lifecycle render passes must be ordered private-output raster passes");
@@ -840,10 +850,13 @@ namespace hyprimate::shader::package_detail {
                     "window_lifecycle render blocks require declared project buffer outputs");
                 presented = true;
             }
+            require(p.fields.empty() || kernel_update,
+                "window_lifecycle fields require a portable Update kernel");
             if (profile.gpu_update) {
                 bool update_tail = false;
                 bool group_written = false;
                 for (const auto &pass : p.passes) {
+                    if (pass.phase == Phase::Update && pass.compute) update_tail = true;
                     if (pass.phase == Phase::Update && pass.cpu.empty() && !pass.compute &&
                         !pass.transform_feedback && !pass.depth_attachment &&
                         pass.depth_test == DepthTest::Disabled && pass.mesh == -1 &&
@@ -867,7 +880,7 @@ namespace hyprimate::shader::package_detail {
                                 }),
                         "first_owner textures may only be written by dedicated Update passes");
                 }
-                require(update_tail, "gpu_update requires a private fullscreen texture Update pass");
+                require(update_tail, "gpu_update requires a portable kernel or private texture Update pass");
                 if (profile.gpu_update->extent_parameters)
                     require(group_written, "first_owner extent group requires an Update producer");
             }

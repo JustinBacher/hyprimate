@@ -1067,10 +1067,14 @@ void window_gpu_update_contract() {
     bad["parameters"]["grid_width"]["max"] = 8192;
     bad["parameters"]["grid_height"]["max"] = 8192;
     check(!f.load(bad), "worst-case first_owner reservation includes both ping-pong copies");
+    f.file("field_step.glsl",
+        "void kernel(ivec3 id, inout float value) { value += 1.0; }\n");
     auto gated = manifest;
     gated["window_lifecycle"]["gpu_update"] = {{"run_parameter", "advance"}};
-    gated["textures"]["state"] = {{"width", 16}, {"height", 16}, {"ping_pong", true}};
-    check(bool(f.load(gated)), "run-only GPU update admits a fixed-size private texture tail");
+    gated["textures"].erase("state");
+    gated["fields"] = {{"simulation", {
+        {"type", "float"}, {"domain", {8, 8}}, {"ping_pong", true},
+    }}};
     gated["passes"].erase(gated["passes"].begin() + 3);
     check(!f.load(gated), "run-only GPU update requires an admitted private texture tail");
 }

@@ -768,3 +768,45 @@ and per-run fallback checks. Reproduce with:
   --plugin build/hyprimate.so --manifest /tmp/smoke-package/effect.json \
   --render-node /dev/dri/renderD128 --out /tmp/smoke-paired --pairs 8
 ```
+
+## Portable compute in the pre-paint window profile
+
+Window Project may now stage parameters that a portable kernel consumes
+in the ordered GPU Update tail. The kernel reads and writes declared
+persistent fields; final GLSL passes sample the fields directly. Only
+a matching authorized owner draw can promote a stage. Replay and
+duplicate owner receipts render the committed field without advancing
+its kernel, submitting a host upload, or publishing a new pose. The
+Update gate also supports a kernel-only tail.
+
+The raw lifecycle test passed on NVIDIA GLES 3.2 with native compute and
+Mesa llvmpipe with **actual GLES 3.0** and SLIBS. It checked three
+iterations of `uvec2` feedback, gated zero/hold steps, staged-versus-
+committed replay, duplicate and stale receipts, independent fields,
+untouched caller GL bindings, and refusal during an active feedback
+query. An injected native dispatch error left the private presentation
+target untouched and retired the instance without a replayable receipt.
+The ordinary GLES test also verified that a legacy private computation
+can still draw into a framebuffer with an unused source at a disabled
+color attachment.
+
+The ordinary [Aperture package](../examples/shaders/wasm-window-compute/)
+uses WASM for placement and parameters, a 64×64 persistent typed field
+for the reveal edge, and GLSL for presentation. On an isolated RTX 5070
+Ti Hyprland session it dispatched 90 native kernels or 90 forced SLIBS
+kernels on the same GLES 3.2 context. Neither route recorded a field
+upload, copy, or readback. The first sampled frame revealed the left
+patch while leaving the right backdrop unchanged; both patches were
+fully revealed at the endpoint, and the final erase matched the backdrop
+exactly. [Native frames and receipts](/var/tmp/hyprimate-aperture.BoGQ3n/native/)
+and [SLIBS frames and receipts](/var/tmp/hyprimate-aperture.BoGQ3n/slibs/)
+are available. The forced Mesa nested session failed EGL display
+initialization on this machine, before plugin load; actual GLES 3.0
+qualification for this slice is the raw context, not that nested lane.
+
+```sh
+WASI_SDK_PATH=/opt/wasi-sdk bash examples/shaders/wasm-window-compute/build.sh /tmp/aperture
+/usr/bin/python tests/nested/window_compute_aperture.py --plugin build/hyprimate.so \
+  --manifest /tmp/aperture/effect.json --render-node /dev/dri/renderD128 \
+  --out /tmp/aperture-native --backend native
+```

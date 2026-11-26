@@ -1695,6 +1695,31 @@ void main() { shade(color); }
         CHECK(first.compute_statistics().slibs_dispatches == committed.slibs_dispatches);
         first.abandon();
         CHECK(checked(second.render(layers.source, layers.target, false, error), error));
+
+        // A private computation plus a constant draw does not sample the borrowed source.
+        // A disabled attachment holding that source is not a field alias.
+        auto constant = load_package(fixture.string());
+        if (!checked(bool(constant), "load constant-render compute fixture")) return;
+        constant->passes.back() = raster("constant", R"(
+layout(location=0) out vec4 color;
+void main() { color = vec4(0.25, 0.0, 0.0, 1.0); }
+)");
+        Program constant_program;
+        Instance constant_instance;
+        if (!checked(constant_program.initialize(std::move(*constant), *values, error,
+                eglGetProcAddress, compute_resolver), error) ||
+            !checked(constant_instance.initialize(constant_program, 8, 8, error), error)) return;
+        const auto prior_draw_fbo = integer(GL_DRAW_FRAMEBUFFER_BINDING);
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, layers.target.framebuffer);
+        glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT1, GL_TEXTURE_2D, layers.source.texture, 0);
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, static_cast<GLuint>(prior_draw_fbo));
+        CHECK(checked(constant_instance.render(layers.source, layers.target, true, error), error));
+        const auto statistics = constant_instance.compute_statistics();
+        CHECK(statistics.native_dispatches + statistics.slibs_dispatches > 0);
+        // GLES limits the framebuffer extent to the intersection of its attachments (source is 1x1).
+        CHECK(near(pixel(layers.target, 0, 0), {64, 0, 0, 255}));
+        CHECK((pixel(layers.target, 0, 0, GL_COLOR_ATTACHMENT1) == Pixel{255, 255, 255, 255}));
+        CHECK(glGetError() == GL_NO_ERROR);
     }
     void indexed_color_state_is_preserved_during_prepare_and_mrt_draws() {
         const char *suffix = integer(GL_MINOR_VERSION) >= 2 ? "" : nullptr;

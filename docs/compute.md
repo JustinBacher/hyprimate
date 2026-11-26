@@ -51,6 +51,13 @@ The stencil update uses this pass:
 
 Only `initialize` and `update` may run kernels. Only private fields may be kernel inputs and outputs. Raster sources, mesh, blocks, blend, clear and feedback declarations do not apply to kernels. Input aliases determine the available read helpers; ordered output references determine entry arguments. Outputs must have equal logical domains. Inputs may have different types and sizes. A kernel cannot read and write the same field side. Ordinary render passes may read fields but cannot write them, and fields cannot be used as environment state or emissions. A package must still render `output`; standalone compute does not require a presentation pass.
 
+The optional [window pre-paint profile](wasm-effects.md#window-pre-paint-profile-v1)
+admits kernels in the GPU `update` tail only, using persistent fields. In
+this profile, a new authorized owner draw executes those kernels after
+WASM Project; a capture or replay only samples the last committed fields.
+See [the opening reveal example](../examples/shaders/wasm-window-compute/)
+for a WASM-driven gate and a field consumed by GLSL without CPU readback.
+
 ## Kernel ABI
 
 Write GLSL ES 3.00-compatible arithmetic and helpers and one entry point. From [the stencil step](../examples/shaders/compute-stencil/step.glsl):
