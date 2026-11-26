@@ -90,3 +90,66 @@ int32_t project(void) {
     pose.progress = (float)(random_state >> 24) / 255.0f;
     return hyprimate_window_pose_result(&pose);
 }
+static uint32_t extent_step_count;
+static uint64_t extent_last_promoted_tick;
+
+static int32_t extent_set_int(uint32_t slot, int32_t number) {
+    HyprimateParameterV1 parameter = {0};
+    parameter.type = HYPRIMATE_INT;
+    parameter.words[0] = (uint32_t)number;
+    return hyprimate_set_parameter(slot, &parameter);
+}
+
+static int32_t extent_set_bool(uint32_t slot, int32_t enabled) {
+    HyprimateParameterV1 parameter = {0};
+    parameter.type = HYPRIMATE_BOOL;
+    parameter.words[0] = (uint32_t)(enabled != 0);
+    return hyprimate_set_parameter(slot, &parameter);
+}
+
+HYPRIMATE_ENTRY("extent_begin")
+int32_t extent_begin(void) {
+    HyprimateWindowObservationV1 observation = {0};
+    if (hyprimate_window_observation(&observation) != 0 ||
+        observation.phase != HYPRIMATE_WINDOW_INITIALIZE ||
+        hyprimate_window_last_promoted_tick(&extent_last_promoted_tick) != 0 ||
+        extent_last_promoted_tick != 0) return 1;
+    extent_step_count = 0;
+    return 0;
+}
+
+HYPRIMATE_ENTRY("extent_observe")
+int32_t extent_observe(void) {
+    HyprimateWindowObservationV1 observation = {0};
+    if (hyprimate_window_observation(&observation) != 0 ||
+        observation.phase != HYPRIMATE_WINDOW_OBSERVE ||
+        hyprimate_window_last_promoted_tick(&extent_last_promoted_tick) != 0) return 1;
+    ++extent_step_count;
+    HyprimateWindowStepResultV1 result = {0};
+    result.status = HYPRIMATE_WINDOW_DRAW;
+    return hyprimate_window_step_result(&result);
+}
+
+HYPRIMATE_ENTRY("extent_project")
+int32_t extent_project(void) {
+    HyprimateWindowObservationV1 observation = {0};
+    if (hyprimate_window_observation(&observation) != 0 ||
+        observation.phase != HYPRIMATE_WINDOW_PROJECT || extent_step_count == 0 ||
+        hyprimate_window_last_promoted_tick(&extent_last_promoted_tick) != 0) return 1;
+
+    int32_t width = 13, height = 8, run = 1;
+    switch (extent_step_count) {
+        case 1: width = 2; height = 3; break;
+        case 2: width = 9; height = 7; run = 0; break;
+        case 3: width = 4; height = 11; break;
+        default: break;
+    }
+    if (extent_set_int(0, width) != 0 || extent_set_int(1, height) != 0 ||
+        extent_set_bool(2, run) != 0) return 1;
+
+    HyprimateWindowPoseResultV1 pose = {0};
+    pose.bounds[2] = 32.0 + (double)extent_last_promoted_tick;
+    pose.bounds[3] = 32.0;
+    pose.progress = (float)extent_step_count / 10.0f;
+    return hyprimate_window_pose_result(&pose);
+}

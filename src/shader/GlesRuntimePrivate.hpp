@@ -215,6 +215,10 @@ namespace hyprimate::shader::gles_detail {
         Extent size;
         std::array<GLuint, 2> names{};
         unsigned read = 0;
+
+        GLuint name(Side side) const {
+            return names[read ^ static_cast<unsigned>(side == Side::Write)];
+        }
     };
 
     struct BufferPair {
@@ -338,6 +342,11 @@ namespace hyprimate::shader {
         Statistics stats;
         std::size_t ancillary_bytes = 0;
         std::uint64_t asset_budget_bytes = 0;
+        struct FirstOwnerStorage {
+            std::uint64_t reserved_bytes = 0;
+            std::uint32_t textures = 0, framebuffers = 0;
+            unsigned pixel_bytes = 0;
+        } first_owner;
         compute::Statistics compute_stats;
         std::vector<gles_detail::FieldPairStorage> fields;
         wasm::ExecutionStatistics wasm_stats;
@@ -349,7 +358,7 @@ namespace hyprimate::shader {
             const gles_detail::Timing &time, std::string &error);
         bool run_window_cpu(std::size_t index, const HyprimateWindowObservationV1 &observation,
             HyprimateWindowStepResultV1 *step, HyprimateWindowPoseResultV1 *pose,
-            std::string &error);
+            std::string &error, std::uint64_t required_parameters = 0);
         bool upload_window(std::string &error);
 #endif
 #ifdef HYPRIMATE_COMPUTE_BENCH_ADAPTER
@@ -373,13 +382,17 @@ namespace hyprimate::shader {
         compute::Field &field(Ref ref);
         GLuint buffer(Ref ref) const;
         void configure_mesh(unsigned index, bool create);
-        void attach_outputs(gles_detail::DrawFramebuffer &fbo, const Pass &pass);
-        bool clear_texture(gles_detail::PrepareState &saved,
-            GLuint name,
-            gles_detail::PixelFormat format,
-            gles_detail::Extent size,
-            std::string &error);
+        static void attach_outputs(gles_detail::DrawFramebuffer &fbo, const Pass &pass,
+            const std::array<gles_detail::TexturePair, MAX_TEXTURES> &storage);
+        bool prepare_framebuffer(gles_detail::DrawFramebuffer &fbo, const Pass &pass,
+            const std::array<gles_detail::TexturePair, MAX_TEXTURES> &storage, std::string &error);
+        bool clear_texture(gles_detail::PrepareState &saved, GLuint name,
+            gles_detail::PixelFormat format, gles_detail::Extent size, std::string &error);
         bool allocate(std::string &error);
+        bool allocate_first_owner(gles_detail::Extent extent, std::string &error);
+        std::uint64_t owned_budget_bytes() const noexcept {
+            return stats.allocated_bytes + first_owner.reserved_bytes;
+        }
         bool owns_texture(GLuint name) const;
         bool validate_target(const Source &source, const Target &target, std::string &error) const;
         static void submit_mesh(const Mesh *mesh, unsigned count, unsigned instances, bool instanced);

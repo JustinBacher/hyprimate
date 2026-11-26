@@ -443,6 +443,53 @@ namespace hyprimate::shader::package_detail {
         require(p.wasm.empty() || has_cpu, "WASM module requires a CPU pass");
         if (p.window_lifecycle) {
             const auto &profile = *p.window_lifecycle;
+            require(p.passes.size() >= 4, "window_lifecycle requires initialize, observe, project and render passes");
+            if (profile.gpu_update) {
+                const auto &options = *profile.gpu_update;
+                require(options.extent_parameters || options.run_parameter,
+                    "gpu_update requires extent_parameters or run_parameter");
+                if (options.extent_parameters) {
+                    const auto [width_index, height_index] = *options.extent_parameters;
+                    require(width_index < p.parameters.size() && height_index < p.parameters.size() &&
+                                width_index != height_index,
+                        "gpu_update extent parameters must be distinct declared parameters");
+                    for (const auto index : {width_index, height_index}) {
+                        const auto &parameter = p.parameters[index];
+                        require(parameter.initial.type == ValueType::Int &&
+                                    parameter.minimum >= 1 && parameter.maximum >= parameter.minimum &&
+                                    std::isfinite(parameter.maximum) &&
+                                    std::floor(parameter.minimum) == parameter.minimum &&
+                                    std::floor(parameter.maximum) == parameter.maximum &&
+                                    parameter.maximum <= compute::MAX_EXTENT,
+                            "gpu_update extent parameters require bounded positive integer ranges");
+                        require(std::ranges::find(p.passes[2].cpu_parameters, index) !=
+                                    p.passes[2].cpu_parameters.end(),
+                            "Project must write both gpu_update extent parameters");
+                    }
+                }
+                if (options.run_parameter) {
+                    require(*options.run_parameter < p.parameters.size() &&
+                                p.parameters[*options.run_parameter].initial.type == ValueType::Bool,
+                        "gpu_update run_parameter must be a declared bool");
+                    require(std::ranges::find(p.passes[2].cpu_parameters, *options.run_parameter) !=
+                                p.passes[2].cpu_parameters.end(),
+                        "Project must write gpu_update run_parameter");
+                }
+            }
+            const bool has_first_owner = std::ranges::any_of(p.textures, [](const Texture &texture) {
+                return texture.first_owner_extent;
+            });
+            require(has_first_owner == bool(profile.gpu_update && profile.gpu_update->extent_parameters),
+                "first_owner textures require exactly one gpu_update extent group");
+        }
+        require(!std::ranges::any_of(p.textures, [](const Texture &texture) {
+                    return texture.first_owner_extent;
+                }) ||
+                    (p.window_lifecycle && p.window_lifecycle->gpu_update &&
+                        p.window_lifecycle->gpu_update->extent_parameters),
+            "first_owner textures require gpu_update extent parameters");
+        if (p.window_lifecycle) {
+            const auto &profile = *p.window_lifecycle;
             require(p.version == 2 && profile.version == 1 && !p.wasm.empty(),
                 "window_lifecycle requires manifest v2, profile v1 and WASM");
             require(profile.motion_trigger == WindowMotionTrigger::Selected ||
@@ -548,9 +595,32 @@ namespace hyprimate::shader::package_detail {
                 decoded += size;
             } else
                 require(!t.image_width && !t.image_height, "missing PNG pixels");
+            if (t.first_owner_extent)
+                require(t.lifetime == Lifetime::Persistent && t.image.empty() &&
+                            !t.image_depth && !t.image_width && !t.image_height &&
+                            !t.size.width && !t.size.height && t.size.scale == 1,
+                    "first_owner textures must be persistent mutable 2D textures");
             bytes += size * (t.ping_pong ? 2 : 1);
         }
         require(decoded <= 64 * MiB, "decoded texture assets exceed 64 MiB");
+        if (p.window_lifecycle && p.window_lifecycle->gpu_update &&
+            p.window_lifecycle->gpu_update->extent_parameters) {
+            const auto [width_index, height_index] =
+                *p.window_lifecycle->gpu_update->extent_parameters;
+            const auto width = static_cast<std::uint64_t>(p.parameters[width_index].maximum);
+            const auto height = static_cast<std::uint64_t>(p.parameters[height_index].maximum);
+            const auto pixels = std::min<std::uint64_t>(width * height, compute::MAX_PIXELS);
+            std::size_t reservation = 0;
+            for (const auto &texture : p.textures) {
+                if (!texture.first_owner_extent) continue;
+                reservation += static_cast<std::size_t>(pixels) * pixel_bytes(texture.format) *
+                               (texture.ping_pong ? 2 : 1);
+            }
+            require(bytes <= MAX_INSTANCE_BYTES &&
+                        reservation <= MAX_INSTANCE_BYTES - bytes,
+                "first_owner texture reservation exceeds instance storage budget");
+            bytes += reservation;
+        }
         for (const auto &b : p.buffers) {
             resource_name(b.name);
             require(capture.profile == WorkspaceCaptureProfile::Legacy ||
@@ -694,6 +764,7 @@ namespace hyprimate::shader::package_detail {
             }
         }
         if (p.window_lifecycle) {
+            const auto &profile = *p.window_lifecycle;
             const auto &initialize = p.passes[0];
             const auto &observe = p.passes[1];
             const auto &project = p.passes[2];
@@ -739,6 +810,37 @@ namespace hyprimate::shader::package_detail {
                             pass.clear == !presented,
                     "window_lifecycle render passes must be ordered private-output raster passes");
                 presented = true;
+            }
+            if (profile.gpu_update) {
+                bool update_tail = false;
+                bool group_written = false;
+                for (const auto &pass : p.passes) {
+                    if (pass.phase == Phase::Update && pass.cpu.empty() && !pass.compute &&
+                        !pass.transform_feedback && !pass.depth_attachment &&
+                        pass.depth_test == DepthTest::Disabled && pass.mesh == -1 &&
+                        !pass.outputs.empty() &&
+                        std::ranges::all_of(pass.outputs, [](Ref output) {
+                            return output.kind == ResourceKind::Texture;
+                        })) update_tail = true;
+                    const bool writes_group = std::ranges::any_of(pass.outputs, [&](Ref output) {
+                        return output.kind == ResourceKind::Texture &&
+                               output.index < p.textures.size() &&
+                               p.textures[output.index].first_owner_extent;
+                    });
+                    if (!writes_group) continue;
+                    group_written = true;
+                    require(profile.gpu_update->extent_parameters &&
+                                pass.phase == Phase::Update &&
+                                std::ranges::all_of(pass.outputs, [&](Ref output) {
+                                    return output.kind == ResourceKind::Texture &&
+                                           output.index < p.textures.size() &&
+                                           p.textures[output.index].first_owner_extent;
+                                }),
+                        "first_owner textures may only be written by dedicated Update passes");
+                }
+                require(update_tail, "gpu_update requires a private fullscreen texture Update pass");
+                if (profile.gpu_update->extent_parameters)
+                    require(group_written, "first_owner extent group requires an Update producer");
             }
         }
         Phase phase = Phase::Initialize;

@@ -87,7 +87,8 @@ namespace hyprimate::shader {
     }
 
     bool Instance::Impl::run_window_cpu(std::size_t index, const HyprimateWindowObservationV1 &observation,
-        HyprimateWindowStepResultV1 *step, HyprimateWindowPoseResultV1 *pose, std::string &error) {
+        HyprimateWindowStepResultV1 *step, HyprimateWindowPoseResultV1 *pose, std::string &error,
+        std::uint64_t required_parameters) {
         const auto &pass = owner->package.passes[index];
         struct Call {
             Impl &self;
@@ -97,8 +98,9 @@ namespace hyprimate::shader {
             HyprimateWindowPoseResultV1 *pose;
             std::string &error;
             std::uint32_t outputs = 0;
+            std::uint64_t required, written = 0;
             bool result = false;
-        } call{*this, pass, observation, step, pose, error};
+        } call{*this, pass, observation, step, pose, error, 0, required_parameters};
         const auto callback = [](void *opaque, wasm::Operation op, std::uint32_t slot,
                                   std::uint32_t offset, std::span<std::byte> data) -> std::int32_t {
             auto &c = *static_cast<Call *>(opaque);
@@ -126,6 +128,7 @@ namespace hyprimate::shader {
                     const auto i = c.pass.cpu_parameters[slot];
                     if (!decode_window_parameter(wire, c.self.owner->package.parameters[i], cpu.values[i]))
                         return reject("invalid typed parameter value");
+                    if (c.required) c.written |= std::uint64_t{1} << i;
                     return 0;
                 }
                 case wasm::Operation::OutputInfo: {
@@ -154,6 +157,8 @@ namespace hyprimate::shader {
         if ((step || pose) && !call.result) return fail(error, pass.name + ": missing result");
         if (pose && call.outputs != (std::uint32_t{1} << pass.outputs.size()) - 1)
             return fail(error, pass.name + ": missing staged output");
+        if ((call.written & call.required) != call.required)
+            return fail(error, pass.name + ": missing required GPU update parameter write");
         return true;
     }
 
@@ -216,7 +221,17 @@ namespace hyprimate::shader {
             return fail(error, "invalid or duplicate window projection");
         w.has_stage = false; w.projected = true;
         HyprimateWindowPoseResultV1 pose{};
-        if (!self.run_window_cpu(2, input, nullptr, &pose, error) || !pose_ok(pose)) {
+        const auto &gpu = self.owner->package.window_lifecycle->gpu_update;
+        std::uint64_t required_parameter_writes = 0;
+        if (gpu) {
+            if (self.first_owner.textures && gpu->extent_parameters) {
+                for (const auto index : *gpu->extent_parameters)
+                    required_parameter_writes |= std::uint64_t{1} << index;
+            }
+            if (gpu->run_parameter)
+                required_parameter_writes |= std::uint64_t{1} << *gpu->run_parameter;
+        }
+        if (!self.run_window_cpu(2, input, nullptr, &pose, error, required_parameter_writes) || !pose_ok(pose)) {
             self.faulted = true; if (error.empty()) error = "invalid window pose result"; return false;
         }
         const auto &package = self.owner->package;
