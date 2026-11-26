@@ -70,12 +70,13 @@ The [Swarm candidate](../examples/shaders/wasm-swarm/)
 verified integral fixed capture and the exact settled endpoint. Seeded
 standalone replay additionally matched 95 published Open poses and, for a
 40-tick held translation followed by release, 139 Move poses with natural
-regrouping on the same tick, on NVIDIA GLES and actual Mesa GLES 3.0. A private
-held-pointer run recorded 178 native and 179 package owning draws with no
-fallback and a settled frame equal to the flat client. Those checks do not
-qualify native-material pixel parity, Close, Resize, fractional or scaled
-placement, workspace motion, or end-to-end timing.
-Neither candidate changes native style selection.
+regrouping on the same tick, on NVIDIA GLES and actual Mesa GLES 3.0.
+Eight phase-matched raster samples used the original spider atlas and a
+premultiplied asymmetric client. The worst channel deltas were 5/255 on
+NVIDIA and 1/255 on Mesa. Private Open and held-pointer Move runs exercised
+visible assembly/deformation and exact settled endpoints with no fallback.
+Close, Resize, fractional/scaled placement and workspace motion remain
+unqualified. These candidates do not change native style selection.
 
 ## Native workspace styles
 

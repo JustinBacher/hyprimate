@@ -23,6 +23,7 @@
 #include "window/swarm/Swarm.hpp"
 #include "window/swarm/SwarmGeometry.hpp"
 #include "window/swarm/SwarmSprite.hpp"
+#include "SwarmRasterParity.hpp"
 
 namespace upload_probe {
     struct UploadedPrefix {
@@ -76,11 +77,12 @@ namespace {
     constexpr std::array<std::string_view, 6> PROJECT_OUTPUT_NAMES{
         "mask_vertices", "cut_vertices", "creature_vertices", "content_vertices",
         "piece_vertices", "body_vertices"};
+    constexpr std::array<std::uint64_t, 3> OPEN_RASTER_TICKS{48, 84, 94};
+    constexpr std::array<std::uint64_t, 5> MOVE_RASTER_TICKS{10, 40, 41, 80, 120};
 
-    struct Vertex {
-        float x, y, u, v;
-    };
-    static_assert(sizeof(Vertex) == 4 * sizeof(float));
+    using Vertex = swarm_replay_test::Vertex;
+    using NativeRaster = swarm_replay_test::NativeRaster;
+    using RasterMeshes = swarm_replay_test::Meshes;
     static_assert(sizeof(hyprimate::SwarmSurfaceBody) == 5 * sizeof(float));
     static_assert(DURATION_SECONDS == FRAME_SECONDS * PUBLISHED_TICKS);
 
@@ -299,6 +301,63 @@ namespace {
             "tick " + std::to_string(tick) + " made an unaccounted window-buffer upload");
     }
 
+    std::vector<std::uint8_t> read_rgba(GLuint framebuffer, unsigned width, unsigned height) {
+        GLint previous_framebuffer = 0, previous_read_buffer = 0;
+        GLint previous_pack_alignment = 4, previous_pack_buffer = 0;
+        glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &previous_framebuffer);
+        glGetIntegerv(GL_READ_BUFFER, &previous_read_buffer);
+        glGetIntegerv(GL_PACK_ALIGNMENT, &previous_pack_alignment);
+        glGetIntegerv(GL_PIXEL_PACK_BUFFER_BINDING, &previous_pack_buffer);
+        glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, framebuffer);
+        glReadBuffer(GL_COLOR_ATTACHMENT0);
+        glPixelStorei(GL_PACK_ALIGNMENT, 1);
+        std::vector<std::uint8_t> pixels(static_cast<std::size_t>(width) * height * 4);
+        glReadPixels(0, 0, static_cast<GLsizei>(width), static_cast<GLsizei>(height),
+            GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+        const GLenum error = glGetError();
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, static_cast<GLuint>(previous_framebuffer));
+        glReadBuffer(static_cast<GLenum>(previous_read_buffer));
+        glBindBuffer(GL_PIXEL_PACK_BUFFER, static_cast<GLuint>(previous_pack_buffer));
+        glPixelStorei(GL_PACK_ALIGNMENT, previous_pack_alignment);
+        require(error == GL_NO_ERROR, "cannot read Swarm package RGBA output");
+        return pixels;
+    }
+
+    void compare_native_atlas(NativeRaster &native_raster, const s::Package &package) {
+        const auto atlas = std::ranges::find(package.textures, std::string_view{"atlas"},
+            &s::Texture::name);
+        require(atlas != package.textures.end() &&
+                atlas->image_width == native_raster.atlas_width() &&
+                atlas->image_height == native_raster.atlas_height(),
+            "staged Swarm atlas dimensions differ from the original native spider atlas");
+        const auto native_pixels = native_raster.atlas_pixels();
+        require(native_pixels.size() == atlas->image.size() &&
+                std::equal(native_pixels.begin(), native_pixels.end(), atlas->image.begin()),
+            "staged Swarm atlas pixels differ from the original native spider.png raster");
+    }
+
+    bool contains_sprite_art(const RasterMeshes &meshes) {
+        const auto frame_uv = [](const Vertex &vertex) { return vertex.u < 0.82F; };
+        return std::ranges::any_of(meshes.creatures, frame_uv) ||
+            std::ranges::any_of(meshes.mask, frame_uv);
+    }
+
+    void compare_raster_frame(NativeRaster &native_raster,
+        const RasterMeshes &meshes,
+        const s::Source &source,
+        const s::Target &target,
+        std::uint64_t tick,
+        const char *scenario) {
+        require(contains_sprite_art(meshes),
+            std::string(scenario) + " raster sample tick " + std::to_string(tick) +
+                " contains no native sprite artwork");
+        const auto native_pixels = native_raster.render(
+            source.texture, source.width, source.height, meshes);
+        const auto package_pixels = read_rgba(target.framebuffer, target.width, target.height);
+        swarm_replay_test::compare_rgba(native_pixels, package_pixels, tick, scenario);
+    }
+
     class ReplayTargets {
       public:
         ReplayTargets() {
@@ -307,12 +366,35 @@ namespace {
             configure_texture();
             glTexStorage2D(GL_TEXTURE_2D, 1, GL_RGBA8, CANVAS_WIDTH, CANVAS_HEIGHT);
             std::vector<std::uint8_t> pixels(static_cast<std::size_t>(CANVAS_WIDTH) * CANVAS_HEIGHT * 4);
-            for (std::size_t i = 0; i < pixels.size(); i += 4) {
-                pixels[i] = 223;
-                pixels[i + 1] = 117;
-                pixels[i + 2] = 37;
-                pixels[i + 3] = 255;
+            for (unsigned y = 0; y < CANVAS_HEIGHT; ++y) {
+                for (unsigned x = 0; x < CANVAS_WIDTH; ++x) {
+                    const bool transparent =
+                        (x < CANVAS_WIDTH / 4 && y < CANVAS_HEIGHT / 5) ||
+                        (x > 3 * CANVAS_WIDTH / 4 && y > 4 * CANVAS_HEIGHT / 5);
+                    const unsigned alpha = transparent ? 0U :
+                        ((x + 3 * y) % 7 == 0 ? 255U : 64U + ((17 * x + 29 * y) % 191));
+                    const unsigned red = 31U + ((13 * x + 7 * y) % 224);
+                    const unsigned green = 19U + ((5 * x + 23 * y) % 232);
+                    const unsigned blue = 37U + ((19 * x + 11 * y) % 218);
+                    const std::size_t pixel = (static_cast<std::size_t>(y) * CANVAS_WIDTH + x) * 4;
+                    pixels[pixel] = static_cast<std::uint8_t>((red * alpha + 127) / 255);
+                    pixels[pixel + 1] = static_cast<std::uint8_t>((green * alpha + 127) / 255);
+                    pixels[pixel + 2] = static_cast<std::uint8_t>((blue * alpha + 127) / 255);
+                    pixels[pixel + 3] = static_cast<std::uint8_t>(alpha);
+                }
             }
+            const auto alpha_at = [&](unsigned x, unsigned y) {
+                return pixels[(static_cast<std::size_t>(y) * CANVAS_WIDTH + x) * 4 + 3];
+            };
+            require(alpha_at(0, 0) == 0 && alpha_at(CANVAS_WIDTH - 1, 0) != 0 &&
+                    alpha_at(0, CANVAS_HEIGHT - 1) != 0 &&
+                    alpha_at(CANVAS_WIDTH - 1, CANVAS_HEIGHT - 1) == 0,
+                "Swarm replay client fixture lost its asymmetric transparent corners");
+            require(pixels[(static_cast<std::size_t>(CANVAS_HEIGHT / 3) * CANVAS_WIDTH +
+                               CANVAS_WIDTH / 5) * 4] !=
+                    pixels[(static_cast<std::size_t>(CANVAS_HEIGHT / 3) * CANVAS_WIDTH +
+                               4 * CANVAS_WIDTH / 5) * 4],
+                "Swarm replay client fixture lost its asymmetric color pattern");
             glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, CANVAS_WIDTH, CANVAS_HEIGHT,
                 GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
 
@@ -344,8 +426,8 @@ namespace {
 
       private:
         static void configure_texture() {
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
             glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
             glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
         }
@@ -391,7 +473,8 @@ namespace {
     }
 
     void replay_move(s::Program &program, const s::Values &values, const SwarmParams &native_params,
-        const NativeAtlas &atlas, const s::Source &source, const s::Target &target);
+        const NativeAtlas &atlas, NativeRaster &native_raster,
+        const s::Source &source, const s::Target &target);
 
     void run_replay(const std::string &effect_path, const std::string &metadata_path, bool require_es30) {
         gl_harness::CContext context(CANVAS_WIDTH, CANVAS_HEIGHT);
@@ -401,6 +484,7 @@ namespace {
         glGetIntegerv(GL_MINOR_VERSION, &minor);
         if (require_es30 && (major != 3 || minor != 0)) fail("SKIP: test requires an actual GLES 3.0 context");
         std::fprintf(stderr, "%s | %s\n", glGetString(GL_VERSION), glGetString(GL_RENDERER));
+        NativeRaster native_raster;
 
         const NativeAtlas atlas = load_native_atlas(metadata_path);
         auto loaded = s::load_package(effect_path);
@@ -409,6 +493,7 @@ namespace {
         require(static_cast<bool>(defaults), defaults ? "" : defaults.error());
         const auto native_params = matched_default_parameters(*loaded, *defaults);
         require_swarm_package(*loaded);
+        compare_native_atlas(native_raster, *loaded);
 
         s::Program program;
         std::string error;
@@ -501,6 +586,9 @@ namespace {
                     "owner render tick " + std::to_string(tick) + ": " + error);
             }
             compare_mesh_uploads(meshes, upload_buffers, tick);
+            if (std::ranges::find(OPEN_RASTER_TICKS, tick) != OPEN_RASTER_TICKS.end()) {
+                compare_raster_frame(native_raster, meshes, source, target, tick, "Open");
+            }
             ++projected_ticks;
             const auto committed_bytes = instance.statistics().upload_bytes;
             const auto committed = instance.window_pose(s::WindowPoseSelection::Committed);
@@ -528,7 +616,7 @@ namespace {
         require(completed_tick == PUBLISHED_TICKS && projected_ticks == PUBLISHED_TICKS - 1,
             "Swarm replay did not cover all Draw ticks and the exact terminal Complete tick");
         require(glGetError() == GL_NO_ERROR, "GLES error after Swarm package replay");
-        replay_move(program, *defaults, native_params, atlas, source, target);
+        replay_move(program, *defaults, native_params, atlas, native_raster, source, target);
         std::printf("published_ticks=%u projected=%u complete_tick=%u duration=%.17g max_bounds_error=%.9g\n",
             PUBLISHED_TICKS, projected_ticks, completed_tick, DURATION_SECONDS, max_bounds_error);
     }
@@ -569,7 +657,8 @@ namespace {
     // package, with one acquisition seed. Every published tick compares the Draw/Complete
     // status, the padded bounds, and all six mesh uploads against the shared geometry code.
     void replay_move(s::Program &program, const s::Values &values, const SwarmParams &native_params,
-        const NativeAtlas &atlas, const s::Source &source, const s::Target &target) {
+        const NativeAtlas &atlas, NativeRaster &native_raster,
+        const s::Source &source, const s::Target &target) {
         s::Instance instance;
         std::string error;
         require(instance.initialize(program, CANVAS_WIDTH, CANVAS_HEIGHT, error),
@@ -651,6 +740,9 @@ namespace {
                     "owner render Move tick " + std::to_string(tick) + ": " + error);
             }
             compare_mesh_uploads(meshes, upload_buffers, tick);
+            if (std::ranges::find(MOVE_RASTER_TICKS, tick) != MOVE_RASTER_TICKS.end()) {
+                compare_raster_frame(native_raster, meshes, source, target, tick, "translated Move");
+            }
             ++projected_ticks;
         }
         require(completed_tick > HELD_TICKS && projected_ticks + 1 == completed_tick,
