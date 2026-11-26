@@ -15,7 +15,17 @@ hl.config({plugin={hyprimate={workspace={
 }}}})
 ```
 
-This candidate is only for the focused layout, `surface` windows and `fade` shell overlays. It retains the native 64×64 double-hemisphere triangle workload, focused camera equations, square-to-disk chart, procedural relief, world-space star layers, shell/window scene-stack recovery, read-only D24 foreground depth and exact captured endpoint output. The package derives camera motion from progress and direction; `scene_parameters` stores the view-projection columns once per frame in a 4×1 RGBA32F texture. Current and previous layers are independently peeled against their own backdrop before interpolation with `hypr_workspace_live_mix`.
+This candidate is only for the focused layout. Its defaults are `surface`
+windows and `fade` shell overlays. Set `window_fade` or `overlay_world`
+to `true` in `workspace.effect_parameters` to select the corresponding
+native mode independently. The package retains the native 64×64
+double-hemisphere triangle workload, focused camera equations, square-to-disk
+chart, procedural relief, world-space star layers, shell/window scene-stack
+recovery, read-only D24 foreground depth and exact captured endpoint output.
+The package derives camera motion from progress and direction; `scene_parameters`
+stores the view-projection columns once per frame in a 4×1 RGBA32F texture.
+Current and previous layers are independently peeled against their own
+backdrop before interpolation with `hypr_workspace_live_mix`.
 
 The opaque pass uses both indexed charts; the foreground pass uses only the
 front chart because its shader discards every back-hemisphere fragment. Keep
@@ -31,8 +41,9 @@ queued authored turn does not authorize borrowing another capture or
 running another renderer over that target.
 
 The [qualification report](../../../docs/unified-runtime.md#focused-planet-hop-package)
-records comparison to the focused native defaults on two GLES contexts.
-This is not a native retirement or performance qualification.
+records phase-matched render comparisons for all four combinations on
+two GLES contexts, and forward/reverse handoff checks in a private
+NVIDIA compositor. This is not a native retirement or performance qualification.
 
 The shaders were adapted from Hyprimate's MIT-licensed native Planet Hop.
 The procedural hash is “Hash without Sine” by David Hoskins,

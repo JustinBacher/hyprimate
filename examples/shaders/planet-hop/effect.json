@@ -3,6 +3,10 @@
   "events": ["workspace"],
   "workspace_capture": {"profile": "scene_stack", "timing": "configured", "live_boundary": 0.22},
   "helpers": ["planet-geometry.glsl"],
+  "parameters": {
+    "overlay_world": {"type": "bool", "default": false},
+    "window_fade": {"type": "bool", "default": false}
+  },
   "textures": {
     "frame": {"format": "rgba32f", "width": 4, "height": 1, "lifetime": "transient", "filter": "nearest"},
     "scene": {"format": "rgba16f", "lifetime": "transient"}

@@ -31,6 +31,8 @@ void main(){
   else if(vLayer==1)c=recover(dc,db,dpc,dpb,vUV,live);
   else c=recover(dt,dc,dpt,dpc,vUV,live);
  }
- float opacity=vLayer==1?1.0:fade;
+ // World overlays and surface windows keep full opacity; their fade variants
+ // use the same geometry and ordered bottom/windows/top compositing.
+ float opacity=vLayer==1?(window_fade?fade:1.0):(overlay_world?1.0:fade);
  color=c*opacity;
 }
