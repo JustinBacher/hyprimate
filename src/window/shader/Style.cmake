@@ -137,12 +137,23 @@ if(BUILD_TESTING)
     set_tests_properties(shader-gles-es30-tests PROPERTIES
         ENVIRONMENT "EGL_PLATFORM=surfaceless;MESA_GLES_VERSION_OVERRIDE=3.0;LIBGL_ALWAYS_SOFTWARE=true"
         SKIP_RETURN_CODE 77)
+    add_executable(shader-workspace-stack-tests src/shader/tests/WorkspaceStackTests.cpp)
+    target_link_libraries(shader-workspace-stack-tests PRIVATE shader-gles PkgConfig::TEST_EGL)
+    target_include_directories(shader-workspace-stack-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+    add_test(NAME shader-workspace-stack-tests COMMAND shader-workspace-stack-tests)
+    set_tests_properties(shader-workspace-stack-tests PROPERTIES
+        ENVIRONMENT "EGL_PLATFORM=surfaceless" SKIP_RETURN_CODE 77)
+    add_test(NAME shader-workspace-stack-es30-tests COMMAND shader-workspace-stack-tests --require-es30)
+    set_tests_properties(shader-workspace-stack-es30-tests PROPERTIES
+        ENVIRONMENT "EGL_PLATFORM=surfaceless;MESA_GLES_VERSION_OVERRIDE=3.0;LIBGL_ALWAYS_SOFTWARE=true"
+        SKIP_RETURN_CODE 77)
+
     find_file(SHADER_MESA_EGL_VENDOR_JSON 50_mesa.json
         PATHS /usr/share/glvnd/egl_vendor.d /usr/local/share/glvnd/egl_vendor.d
         NO_DEFAULT_PATH)
     if(SHADER_MESA_EGL_VENDOR_JSON)
         set_property(TEST shader-gles-es30-tests compute-es30-tests compute-es31-tests
-            compute-es30-no-float-tests APPEND PROPERTY ENVIRONMENT
+            compute-es30-no-float-tests shader-workspace-stack-es30-tests APPEND PROPERTY ENVIRONMENT
             "__EGL_VENDOR_LIBRARY_FILENAMES=${SHADER_MESA_EGL_VENDOR_JSON}")
     endif()
 
