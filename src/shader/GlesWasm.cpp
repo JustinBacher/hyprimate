@@ -246,7 +246,8 @@ namespace hyprimate::shader {
             call.uploaded |= mask;
             return 0;
         };
-        if (auto executed = cpu->instance.run(owner->passes[index].cpu_function, callback, &call);
+        if (auto executed = cpu->instance.run(owner->passes[index].cpu_function, callback, &call,
+                wasm_profile ? &wasm_stats : nullptr);
             !executed) {
             error = pass.name + ": " + (error.empty() ? executed.error() : error);
             return false;

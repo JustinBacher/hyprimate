@@ -142,6 +142,45 @@ namespace {
         expect(invalid_host.calls == 0, "invalid pointers never invoke host callback");
     }
 
+    void execution_statistics_are_deterministic(const Module& module) {
+        Instance instance;
+        expect(instance.initialize(module).has_value(), "profiled instance initializes");
+        HostState host;
+        ExecutionStatistics profile;
+        expect(profile.entry_calls == 0 && profile.host_calls == 0 && profile.transfer_bytes == 0 &&
+                   profile.inclusive_ns == 0 && profile.host_ns == 0,
+            "execution statistics default to zero");
+
+        begin_tick(instance, "profiled counter");
+        const auto counter = instance.run(0, host_callback, &host, &profile);
+        expect(counter.has_value(), "profiled counter succeeds");
+        expect(profile.entry_calls == 1 && profile.host_calls == 1 && profile.transfer_bytes == ParameterBytes,
+            "profiled counter accounts for one parameter callback and its validated payload");
+        const auto counter_again = instance.run(0, host_callback, &host, &profile);
+        expect(counter_again.has_value(), "second profiled counter succeeds");
+        expect(profile.entry_calls == 2 && profile.host_calls == 2 &&
+                   profile.transfer_bytes == 2 * ParameterBytes,
+            "profile statistics accumulate deterministic event deltas across calls");
+
+        ExecutionStatistics trapped_profile;
+        const auto trap = instance.run(3, host_callback, &host, &trapped_profile);
+        expect(!trap, "profiled trap preserves trap behavior");
+        expect(trapped_profile.entry_calls == 1 && trapped_profile.host_calls == 0 &&
+                   trapped_profile.transfer_bytes == 0,
+            "profiled trap records entry call without nonexistent host work");
+
+        const auto counters_before_unprofiled = profile;
+        const auto healthy = instance.run(7, host_callback, &host);
+        expect(healthy.has_value(), "unprofiled call succeeds after profiled trap");
+        expect(profile.entry_calls == counters_before_unprofiled.entry_calls &&
+                   profile.host_calls == counters_before_unprofiled.host_calls &&
+                   profile.transfer_bytes == counters_before_unprofiled.transfer_bytes &&
+                   profile.inclusive_ns == counters_before_unprofiled.inclusive_ns &&
+                   profile.host_ns == counters_before_unprofiled.host_ns,
+            "unprofiled call does not update prior statistics");
+    }
+
+
     void compact_index_uploads_validate_memory(const Module &module) {
         Instance instance;
         if (!instance.initialize(module)) {
@@ -219,6 +258,7 @@ int main(int argc, char **argv) {
     if (prepared) {
         per_instance_state_and_callback_bounds(module);
         limits_traps_and_isolation(module);
+        execution_statistics_are_deterministic(module);
         compact_index_uploads_validate_memory(module);
     }
     return failures == 0 ? 0 : 1;

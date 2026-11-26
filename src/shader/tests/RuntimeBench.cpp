@@ -29,7 +29,7 @@ namespace {
     }
 
     bool run(const std::filesystem::path &path, unsigned width, unsigned height,
-        std::string_view workload = "window", unsigned active_count = 0) {
+        std::string_view workload = "window", unsigned active_count = 0, bool wasm_profile = false) {
         const auto parse_start = Clock::now();
         auto loaded = hyprimate::shader::load_package(path.string());
         if (!loaded) {
@@ -44,6 +44,13 @@ namespace {
         hyprimate::shader::Program program;
         hyprimate::shader::Instance instance;
         std::string error;
+        const bool has_wasm = std::ranges::any_of(package.passes,
+            [](const auto &pass) { return !pass.cpu.empty(); });
+        if (wasm_profile && !has_wasm) {
+            std::fprintf(stderr, "%s: --wasm-profile requires a package with a WASM CPU stage\n",
+                path.c_str());
+            return false;
+        }
         const hyprimate::compute::GlResolver compute{resolve_compute, compute_context_current, &context};
         const bool prepared = program.initialize(std::move(package), *values, error, eglGetProcAddress, compute);
         const auto allocation_start = Clock::now();
@@ -118,6 +125,7 @@ namespace {
         }
         // Only measurement boundaries synchronize; production execution must not.
         glFinish();
+        if (wasm_profile) instance.profile_wasm(true);
         const auto before = instance.statistics();
         auto begin = reinterpret_cast<BeginQuery>(eglGetProcAddress("glBeginQueryEXT"));
         auto end = reinterpret_cast<EndQuery>(eglGetProcAddress("glEndQueryEXT"));
@@ -172,6 +180,24 @@ namespace {
             std::printf("\"submit_p50_us\":%.3f,\"submit_p95_us\":%.3f,\"submit_p99_us\":%.3f,",
                 percentile(50), percentile(95), percentile(99));
         }
+        if (wasm_profile) {
+            const auto [entries, host_calls, transfer_bytes, inclusive_ns, host_ns] =
+                instance.wasm_statistics();
+            // Residual includes engine-boundary/runtime overhead and instrumentation;
+            // it is not pure guest execution time.
+            const auto guest_bridge_ns = inclusive_ns >= host_ns ? inclusive_ns - host_ns : 0;
+            const double divisor = static_cast<double>(entries);
+            std::printf("\"wasm_profile\":true,\"wasm_entry_calls\":%llu,"
+                        "\"wasm_host_calls\":%llu,\"wasm_transfer_bytes\":%llu,"
+                        "\"wasm_mean_inclusive_us_per_entry\":%.3f,"
+                        "\"wasm_mean_host_us_per_entry\":%.3f,"
+                        "\"wasm_mean_guest_plus_bridge_us_per_entry\":%.3f,",
+                static_cast<unsigned long long>(entries), static_cast<unsigned long long>(host_calls),
+                static_cast<unsigned long long>(transfer_bytes),
+                entries ? inclusive_ns / divisor / 1000.0 : 0.0,
+                entries ? host_ns / divisor / 1000.0 : 0.0,
+                entries ? guest_bridge_ns / divisor / 1000.0 : 0.0);
+        }
         std::printf("\"parse_us\":%.3f,\"prepare_us\":%.3f,\"allocate_us\":%.3f,\"first_submit_us\":%.3f,",
             us(compile_start - parse_start), us(allocation_start - compile_start),
             us(allocated - allocation_start), us(first_submit));
@@ -197,15 +223,19 @@ int main(int argc, char **argv) {
     const auto option = argc > 1 ? std::string_view(argv[1]) : std::string_view{};
     const bool environment = argc == 2 && option == "--environment";
     const bool custom = argc == 3 && option == "--package";
-    if (argc > 1 && !environment && !custom) {
-        std::fprintf(stderr, "usage: %s [--environment | --package effect.json]\n", argv[0]);
+    const bool wasm_profile = argc == 3 && option == "--wasm-profile";
+    if (argc > 1 && !environment && !custom && !wasm_profile) {
+        std::fprintf(stderr,
+            "usage: %s [--environment | --package effect.json | --wasm-profile effect.json]\n",
+            argv[0]);
         return EXIT_FAILURE;
     }
     gl_harness::CContext context;
     if (!context.valid()) return 77;
     std::fprintf(stderr, "GL_VENDOR=%s\nGL_RENDERER=%s\nGL_VERSION=%s\n",
         glGetString(GL_VENDOR), glGetString(GL_RENDERER), glGetString(GL_VERSION));
-    if (custom) return run(argv[2], 1920, 1080, "custom") ? EXIT_SUCCESS : EXIT_FAILURE;
+    if (custom || wasm_profile)
+        return run(argv[2], 1920, 1080, "custom", 0, wasm_profile) ? EXIT_SUCCESS : EXIT_FAILURE;
     bool success = true;
     for (const auto &[width, height] : {std::pair{1280U, 720U}, std::pair{1920U, 1080U},
              std::pair{2560U, 1440U}, std::pair{3840U, 2160U}}) {

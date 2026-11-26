@@ -4,6 +4,7 @@
 #include <dlfcn.h>
 #include <link.h>
 
+#include <chrono>
 #include <array>
 #include <limits>
 #include <mutex>
@@ -351,9 +352,29 @@ namespace hyprimate::wasm {
             std::size_t calls{};
             std::size_t transferred{};
             bool tick_active{};
+            std::uint64_t* host_ns{};
         };
 
         struct CallbackBinding { InstanceState* state{}; Operation operation{}; };
+
+        using SteadyClock = std::chrono::steady_clock;
+        std::uint64_t elapsed_ns(SteadyClock::time_point start, SteadyClock::time_point end) noexcept {
+            return static_cast<std::uint64_t>(
+                std::chrono::duration_cast<std::chrono::nanoseconds>(end - start).count());
+        }
+
+        class CallbackTimer {
+          public:
+            explicit CallbackTimer(std::uint64_t* total) noexcept : total_(total) {
+                if (total_) start_ = SteadyClock::now();
+            }
+            ~CallbackTimer() {
+                if (total_) *total_ += elapsed_ns(start_, SteadyClock::now());
+            }
+          private:
+            std::uint64_t* total_{};
+            SteadyClock::time_point start_{};
+        };
 
         wasm_trap_t* callback_trap(std::string_view message) noexcept {
             return wasmtime_trap_new(message.data(), message.size());
@@ -363,6 +384,7 @@ namespace hyprimate::wasm {
                                    std::size_t nargs, wasmtime_val_t* results, std::size_t nresults) noexcept {
             auto* binding = static_cast<CallbackBinding*>(environment);
             auto* state = binding ? binding->state : nullptr;
+            CallbackTimer timer(state ? state->host_ns : nullptr);
             if (!state || !state->host || !state->tick_active || !args || !results || nresults != 1)
                 return callback_trap("Invalid host callback state");
             const auto operation = binding->operation;
@@ -577,23 +599,36 @@ namespace hyprimate::wasm {
         return {};
     }
 
-    std::expected<void, std::string> Instance::run(std::size_t export_index, Host host, void* context) {
+    std::expected<void, std::string> Instance::run(std::size_t export_index, Host host, void* context,
+                                                   ExecutionStatistics* profile) {
         if (!impl_ || !impl_->initialized) return std::unexpected("Instance is not initialized");
         if (!impl_->state.tick_active) return std::unexpected("begin_tick must be called before running an export");
         if (!host) return std::unexpected("Host callback must not be null");
         if (export_index >= impl_->state.functions.size()) return std::unexpected("Export index is out of range");
-        impl_->state.host = host;
-        impl_->state.host_context = context;
-        struct ClearHost {
+        auto& state = impl_->state;
+        const auto calls_before = profile ? state.calls : 0;
+        const auto transferred_before = profile ? state.transferred : 0;
+        state.host = host;
+        state.host_context = context;
+        state.host_ns = profile ? &profile->host_ns : nullptr;
+        struct ClearRunState {
             InstanceState& state;
-            ~ClearHost() {
+            ~ClearRunState() {
                 state.host = nullptr;
                 state.host_context = nullptr;
+                state.host_ns = nullptr;
             }
-        } clear_host{impl_->state};
+        } clear_run_state{state};
         wasmtime_val_t result{};
         wasm_trap_t* trap{};
-        wasmtime_error_t* error = wasmtime_func_call(impl_->state.context, &impl_->state.functions[export_index], nullptr, 0, &result, 1, &trap);
+        const auto start = profile ? SteadyClock::now() : SteadyClock::time_point{};
+        wasmtime_error_t* error = wasmtime_func_call(state.context, &state.functions[export_index], nullptr, 0, &result, 1, &trap);
+        if (profile) {
+            profile->entry_calls += 1;
+            profile->host_calls += static_cast<std::uint64_t>(state.calls - calls_before);
+            profile->transfer_bytes += static_cast<std::uint64_t>(state.transferred - transferred_before);
+            profile->inclusive_ns += elapsed_ns(start, SteadyClock::now());
+        }
         if (error) return std::unexpected(error_message(error));
         if (trap) return std::unexpected(trap_message(trap));
         const bool success = result.kind == WASMTIME_I32 && result.of.i32 == 0;
