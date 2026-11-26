@@ -742,6 +742,15 @@ void window_lifecycle_manifest() {
     manifest = std::move(legacy_manifest);
     manifest["window_lifecycle"]["edge_frame"]["close"]["side"] = "origin";
 
+    loaded = f.load(manifest);
+    check(loaded && !loaded->window_lifecycle->edge_sides, "edge summary requires explicit opt-in");
+    auto edge_summary = manifest;
+    edge_summary["window_lifecycle"]["edge_sides"] = true;
+    loaded = f.load(edge_summary);
+    check(loaded && loaded->window_lifecycle->edge_sides, "edge summary profile opts in");
+    edge_summary["window_lifecycle"]["edge_sides"] = 1;
+    check(!f.load(edge_summary), "edge summary opt-in requires a boolean");
+
     for (auto bad : {
              Json::object(),
              Json{{"version", 2}},

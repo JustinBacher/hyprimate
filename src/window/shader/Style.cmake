@@ -231,6 +231,17 @@ if(BUILD_TESTING)
         add_test(NAME shader-window-lifecycle-tests COMMAND shader-window-lifecycle-tests "${window_lifecycle_guest}")
         add_test(NAME shader-window-lifecycle-es30-tests COMMAND shader-window-lifecycle-tests
             "${window_lifecycle_guest}" --require-es30)
+        set(window_edge_sides_guest "${CMAKE_CURRENT_BINARY_DIR}/shader-window-edge-sides.wasm")
+        compile_wasm_guest("${window_edge_sides_guest}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/src/shader/tests/WindowEdgeSidesGuest.c")
+        add_custom_target(shader-window-edge-sides-guest DEPENDS "${window_edge_sides_guest}")
+        add_executable(shader-window-edge-sides-tests src/shader/tests/WindowEdgeSidesTests.cpp)
+        add_dependencies(shader-window-edge-sides-tests shader-window-edge-sides-guest)
+        target_link_libraries(shader-window-edge-sides-tests PRIVATE shader-gles PkgConfig::TEST_EGL)
+        target_include_directories(shader-window-edge-sides-tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/tests")
+        add_test(NAME shader-window-edge-sides-tests COMMAND shader-window-edge-sides-tests "${window_edge_sides_guest}")
+        set_tests_properties(shader-window-edge-sides-tests PROPERTIES
+            ENVIRONMENT "EGL_PLATFORM=surfaceless" SKIP_RETURN_CODE 77)
         set_tests_properties(shader-wasm-package-tests shader-wasm-package-es30-tests
             shader-wasm-mesh-tests shader-wasm-mesh-es30-tests
             shader-wasm-index-tests shader-wasm-index-es30-tests

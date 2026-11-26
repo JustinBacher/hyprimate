@@ -180,7 +180,7 @@ namespace hyprimate::shader {
         constexpr std::uint32_t allowed = HYPRIMATE_WINDOW_EDGE_SIDES_AVAILABLE | directions |
             HYPRIMATE_WINDOW_EDGE_SIDES_ALONE;
         const auto &package = self.owner->package;
-        const bool open_close = input.event == HYPRIMATE_WINDOW_OPEN || input.event == HYPRIMATE_WINDOW_CLOSE;
+        const bool open_close = input.event == HYPRIMATE_OPEN || input.event == HYPRIMATE_CLOSE;
         const bool authorized = package.window_lifecycle->edge_sides && open_close &&
             !(input.flags & HYPRIMATE_WINDOW_WORKSPACE_BYPASS);
         const auto directional = edge_sides & directions;

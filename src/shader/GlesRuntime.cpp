@@ -778,7 +778,7 @@ namespace hyprimate::shader {
 
 #ifndef HYPRIMATE_ENABLE_WASM
     bool Instance::observe_window(const HyprimateWindowObservationV1 &, const Values &,
-        HyprimateWindowStepResultV1 &, std::string &error) {
+        HyprimateWindowStepResultV1 &, std::string &error, std::uint32_t) {
         return fail(error, "this build does not enable the WASM effect runtime");
     }
     bool Instance::project_window(const HyprimateWindowObservationV1 &, const Frame &, std::string &error) {
