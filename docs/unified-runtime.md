@@ -201,6 +201,38 @@ ctest --test-dir build -R '^lava-package(-es30)?-tests$'
   --packages examples/shaders/lava
 ```
 
+### Paired Lava melt cadence
+
+Eight native/package pairs and eight interleaved native/native controls
+ran serially on the same plugin and private 1280×960, 60 Hz output.
+Each observation warmed up two turns and measured two turns in a fresh
+compositor with the same clients and `crust_plates` material. Each timed
+observation drew 172–173 frames; no screenshots were taken in the timed
+interval. [Raw profiles and machine receipts](/tmp/hyprimate-unified-vimZxv/lava-paired-melt-observed/).
+
+| Draw interval | Native (ms) | Package (ms) | Exact paired package/native interval |
+| --- | ---: | ---: | ---: |
+| p50 | 16.667 | 16.671 | 0.9995–1.0007 |
+| p95 | 16.878 | 16.888 | 0.9909–1.0049 |
+| p99 | 17.151 | 17.213 | 0.9839–1.0168 |
+
+The table reports medians of the observation percentiles. Same-route
+control drift was below 0.08%, and the exact confidence bounds (at least
+95% coverage) were within the provisional 3% margin for draw intervals.
+Backend callback cadence also passed that margin, but every callback was
+untimestamped. No physical presentation, missed-refresh, or display
+latency conclusion follows. The native draw scope's p50/p95/p99 was
+35.6/70.4/86.6 µs and the package scope's was 82.4/114.7/136.3 µs;
+these scopes surround different work and are not a whole-frame
+CPU comparison. Burn-up and concurrent or larger-output workloads were
+not measured in this paired run. This does not pass the retirement gate.
+
+```sh
+/usr/bin/python tests/nested/workspace_package_bench.py --plugin build/hyprimate.so \
+  --render-node /dev/dri/renderD128 --output /tmp/lava-paired-melt \
+  --behavior melt_with_workspace --pairs 8 --legs 2
+```
+
 ## WASM-driven index topology
 
 A v2 mesh can reserve and publish a bounded `u16` or `u32` index prefix
