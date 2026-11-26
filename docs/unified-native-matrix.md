@@ -129,3 +129,22 @@ tests/nested/indexed_mesh_bench.sh --style cloth --rounds 3 --seconds 20 --windo
 * [Paper investigation](paper-crumpling-investigation.md) records historical native and prototype timings, memory, nested clips and limitations. For example an intermediate 1280×720 physically crumpled pose measured 0.142 ms CPU submission / 0.195 ms GPU query per draw for one window on RTX 2070 SUPER, excluding simulation, capture, final host composite and vsync; it is not a current end-to-end frame time. The investigation also records a 433 ms displayed hold missed by endpoint checks.
 * [Construction study](construction.md) identifies paired native recordings, scale, hashes, blur and privacy limitations; [Burn](burn.md) describes private PNG/video and `measurements.json` outputs. Root demo videos are visual examples, not controlled parity baselines.
 * [Portable compute benchmarks](compute-benchmarks.md) report a bounded offscreen stencil/particle microbenchmark with validated rows, not timings for native styles. Its nested one/four-instance comparison and matched unused-feature baseline failed noise/drift gates; no accepted native regression or physical-display latency result follows. [Shader benchmarks](shaders.md#architecture-and-performance) concern generic packages, not built-in migration. Other per-style comparative performance and parity remain unmeasured unless a specific cited report says otherwise.
+
+### Current Smoke material reference
+
+The native CPU solver test passed. The same deterministic material fixture
+passed on NVIDIA GLES and Mesa forced to GLES 3.0, saving 841 frames per
+backend. [Selected edge, interior, and resize frames](/var/tmp/hyprimate-native-smoke.wmSMRH/oracle/native-paired-material.png)
+and [pixel deltas](/var/tmp/hyprimate-native-smoke.wmSMRH/oracle/material-pixel-deltas.json)
+compare native against native. The 99th-percentile maximum RGB-channel
+delta across each of the four selected frames was 1–17 out of 255 over
+the union of non-backdrop pixels. This shows native floating-point
+differences across drivers, not tolerance for reducing solver or trail
+quality.
+
+The fixture's synchronized 1920×1080 material step plus composite averaged
+0.31 ms/frame on NVIDIA and 38.05 ms/frame on software Mesa over five
+samples. These are offscreen reference measurements, not compositor
+timings or a qualification threshold. Reproduce with
+`EGL_PLATFORM=surfaceless build/smoke-material-tests --capture-dir <existing-directory>`;
+use disk-backed storage for the full capture.
