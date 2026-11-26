@@ -36,6 +36,7 @@ See [WASM authoring](wasm-effects.md) for the manifest, ABI and dynamic topology
 * Rebuilt the current **native Cloth** deterministic replay and compared 1,874 displayed-state samples with the frozen fixture: [trace](/tmp/hyprimate-unified-vimZxv/cloth-native-deterministic/display-trace.csv), [comparison result](/tmp/hyprimate-unified-vimZxv/cloth-native-deterministic/comparison.txt). The [replay procedure and tolerances](../src/window/cloth/tests/ClothReplay.md) cover three opening durations, movement/reversal, resize and option changes, movement-to-close handoff, and clear/obstructed closes at each monitor edge. This establishes a fresh numerical reference, not live visual parity, worker p99 timing, or a migrated result.
 * Captured **native Bubble, Swarm and Cloth** via `tests/nested/smoke_native_evidence.py --style` on the private 1280×960 RTX 5070 Ti output. Open/translation/interrupted-close draw counts were 85/146/96 for [Bubble](/tmp/hyprimate-unified-vimZxv/bubble-native-settled/), 80/124/87 for [Swarm](/tmp/hyprimate-unified-vimZxv/swarm-native-settled/) and 88/56/58 for [Cloth](/tmp/hyprimate-unified-vimZxv/cloth-native-settled/). Each accepted the requested 690×385 resize and returned to the settled wallpaper after close. Resize-only captures verify client geometry, not an independent native resize effect. The samples cover one unpaired configuration each; draw counts are not presentation timings.
 * Captured **native Paper** with first-begin seed `8241` in a private 1280×720 RTX 5070 Ti session. The [lossless recording](/tmp/hyprimate-unified-vimZxv/paper-native-reference/seat-isolated-native/capture.mkv) includes the 620×620 printed-sheet opening and closing and a close during the second opening. The settled sheet matched native rendering pixel-exactly; the harness recorded 487 frames and no changed-frame stalls over 100 ms. [Events and endpoint comparison](/tmp/hyprimate-unified-vimZxv/paper-native-reference/seat-isolated-native/events.json), [cadence](/tmp/hyprimate-unified-vimZxv/paper-native-reference/seat-isolated-native/changed-cadence.json). Regenerate with `tests/nested/paper_evidence.py --quick --replay-seed 8241`. Recorder timestamps are not solver, GPU, or physical-display timing.
+* Captured **native Construction** with blur enabled in the private compositor. [Capture](/tmp/hyprimate-unified-vimZxv/construction-native-baseline/output.mkv) and [checks](/tmp/hyprimate-unified-vimZxv/construction-native-baseline/result.json) cover opening, worker carry, intact resize, regional close and tiled opening. The applicable settled frames matched the native presentation exactly, and the close returned to the tiled background with no changed pixels. This covers a particular blur workload, not every movement variant, privacy case, or compositor timing.
 * [Portable compute evidence](compute-benchmarks.md) distinguishes a true GLES 3.0 offscreen proof from nested compatibility and records the accepted standalone measurements. It cannot substitute for qualification of different effects or for an unchanged GLSL-only A/B.
 
 Collect reference and replacement imagery/motion with the same seed, source, capture policy, size, scale, event, phase and parameters. Include reversals, interruptions, concurrent instances and output changes. For Cloth retain identical tessellation, fixed-step cadence, lighting and contact constraints before comparing settled and dragged front views. Do not use single mid-frame images as evidence of temporal behavior.
@@ -437,8 +438,10 @@ The [GLSL-only candidate](../examples/shaders/planet-hop/effect.json)
 combines authorized current/previous scene stacks, a 4×1 camera pass,
 opaque relief and material, and a shared read-only foreground depth test.
 It implements focused layout with surface windows and fading shells.
-It preserves the 64×64 double-hemisphere triangle topology, not the
-native renderer's indexed vertex reuse.
+It preserves the 64×64 chart with 8,450 unique vertices across both
+hemispheres. The opaque pass uses 49,152 immutable indices; the
+foreground uses 24,576 front indices because back-hemisphere fragments
+are always discarded. The ordinary package loader owns both assets.
 
 The native renderer and real package matched 108 RGBA8 pairs per context
 on NVIDIA GLES 3.2 and exact Mesa GLES 3.0. Both directions, descending
@@ -446,14 +449,14 @@ progress without reassigning roles, three history weights and nine
 phases were compared, with exact endpoints and separate replay checks.
 The comparator requires mean RGB error at most 0.5 and at most 0.2% of
 pixels over 24 levels in an interior frame.
-[Phase-locked examples](/tmp/hyprimate-unified-vimZxv/planet-native-material-pairs/visual-pairs.png).
+[Indexed phase-locked frames](/tmp/hyprimate-unified-vimZxv/planet-indexed-pairs/).
 
 A matched private Hyprland scene with overlapping windows and translucent
-bottom/top shells completed outward and reversed legs with 70 native
-and 69 package draws. No native effect substituted for the package;
+bottom/top shells completed outward and reversed legs with 58 native
+and 59 indexed package draws. No native effect substituted for the package;
 both routes returned pixel-exactly to the starting workspace.
-[Captured pairs](/tmp/hyprimate-unified-vimZxv/planet-focused-matched-nested/visual-pairs.png)
-and [observations](/tmp/hyprimate-unified-vimZxv/planet-focused-matched-nested/observations.json).
+[Captured pairs](/tmp/hyprimate-unified-vimZxv/planet-indexed-matched-nested/visual-pairs.png)
+and [observations](/tmp/hyprimate-unified-vimZxv/planet-indexed-matched-nested/observations.json).
 These live images are request-timed, not phase-locked.
 
 The tested GLES 3.0 driver supports the private RGBA32F and RGBA16F formats;

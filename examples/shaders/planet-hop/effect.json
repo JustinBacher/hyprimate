@@ -8,8 +8,10 @@
     "scene": {"format": "rgba16f", "lifetime": "transient"}
   },
   "meshes": {
-    "worlds": {"primitive": "triangles", "count": 49152, "instances": 2},
-    "foreground": {"primitive": "triangles", "count": 49152, "instances": 6}
+    "worlds": {"primitive": "triangles", "count": 8450, "instances": 2,
+      "indices": {"path": "worlds-indices.u32le"}},
+    "foreground": {"primitive": "triangles", "count": 4225, "instances": 6,
+      "indices": {"path": "foreground-indices.u32le"}}
   },
   "passes": [
     {"name": "scene_parameters", "phase": "render", "fragment": "scene.frag", "outputs": ["frame"]},

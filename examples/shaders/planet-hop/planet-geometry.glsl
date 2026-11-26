@@ -17,10 +17,9 @@ float planet_noise3(vec3 p){
 float planet_quintic(float x){x=clamp(x,0.0,1.0);return x*x*x*(x*(x*6.0-15.0)+10.0);}
 PlanetVertex planet_geometry(int vertexID,int endpoint,int layer,highp sampler2D frame){
  PlanetVertex result;
- int hemisphere=vertexID/24576,localID=vertexID-hemisphere*24576;
- int cell=localID/6,tri=localID-cell*6,col=cell%64,row=cell/64;
- int x=hemisphere==0?((tri==2||tri==3||tri==5)?col+1:col):((tri==1||tri==3||tri==4)?col+1:col);
- int y=hemisphere==0?((tri==1||tri==4||tri==5)?row+1:row):((tri==2||tri==4||tri==5)?row+1:row);
+ const int side=65,vertexCount=side*side;
+ int hemisphere=vertexID/vertexCount,localID=vertexID-hemisphere*vertexCount;
+ int x=localID%side,y=localID/side;
  vec2 uv=vec2(float(x),float(y))/64.0;
  float p=clamp(hypr_progress,0.0,1.0),env=16.0*p*p*(1.0-p)*(1.0-p);
  float travel=p>=0.9?1.0:planet_quintic((p-0.1)/0.8),dir=hypr_direction<0.0?-1.0:1.0;
