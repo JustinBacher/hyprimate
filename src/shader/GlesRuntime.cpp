@@ -167,6 +167,16 @@ namespace hyprimate::shader {
                 glUniform2fv(u[WorkspaceLiveMix], 1, source.workspace_view_mix.data());
             if (u[WorkspaceSameWallpaper] >= 0)
                 glUniform1i(u[WorkspaceSameWallpaper], source.workspace_same_wallpaper);
+            if (source.snapshot_sampling) {
+                const auto &snapshot = *source.snapshot_sampling;
+                if (u[SnapshotBacking] >= 0) glUniform2iv(u[SnapshotBacking], 1, snapshot.backing_size.data());
+                if (u[SnapshotCropOrigin] >= 0) glUniform2iv(u[SnapshotCropOrigin], 1, snapshot.crop_origin.data());
+                if (u[SnapshotRect] >= 0) glUniform4fv(u[SnapshotRect], 1, snapshot.presentation.data());
+            } else {
+                if (u[SnapshotBacking] >= 0) glUniform2i(u[SnapshotBacking], 0, 0);
+                if (u[SnapshotCropOrigin] >= 0) glUniform2i(u[SnapshotCropOrigin], 0, 0);
+                if (u[SnapshotRect] >= 0) glUniform4f(u[SnapshotRect], 0, 0, 0, 0);
+            }
             if (!gpu.uses_environment) return;
             const auto &env = source.environment;
             if (u[OutputSize] >= 0) glUniform2fv(u[OutputSize], 1, env.output_size.data());
@@ -396,6 +406,10 @@ namespace hyprimate::shader {
                         glClearBufferfv(GL_COLOR, static_cast<GLint>(i), TRANSPARENT.data());
                     }
                 }
+                if (final && target.private_clip) {
+                    const auto &clip = *target.private_clip;
+                    owner->color.scissor_box(clip.x, clip.y, clip.width, clip.height);
+                }
             }
             const Mesh *mesh = pass_mesh(owner->package, pass);
             unsigned draw_count = mesh ? (mesh->index_stream ?
@@ -404,7 +418,8 @@ namespace hyprimate::shader {
             unsigned draw_instances = mesh ? mesh->instances : 1U;
             bool instanced = mesh && mesh->instances != 1;
 #ifdef HYPRIMATE_ENABLE_WASM
-            const auto &draw_values = cpu ? cpu->values : owner->values;
+            const auto &draw_values = cpu && cpu->window && cpu->window->render_values ?
+                *cpu->window->render_values : cpu ? cpu->values : owner->values;
 #else
             const auto &draw_values = owner->values;
 #endif
@@ -424,7 +439,7 @@ namespace hyprimate::shader {
             glUseProgram(gpu.program);
 #ifdef HYPRIMATE_ENABLE_WASM
             for (const auto &[location, parameter] : gpu.cpu_parameters)
-                set_value(location, cpu->values[parameter]);
+                set_value(location, draw_values[parameter]);
 #endif
             if (pass.mesh >= 0) {
                 configure_mesh(static_cast<unsigned>(pass.mesh), false);
@@ -636,6 +651,8 @@ namespace hyprimate::shader {
             m_impl->ancillary_bytes = ancillary_bytes;
             return true;
         }
+        if (m_impl && m_impl->owner == program.m_impl && prepared.package.window_lifecycle)
+            return fail(error, "window lifecycle storage cannot be resized");
         if (m_impl && m_impl->owner == program.m_impl && !m_impl->faulted && capture.bounded() &&
             m_impl->owner->limits.viewport_fits(width, height)) {
             const auto &textures = m_impl->owner->package.textures;
@@ -708,7 +725,8 @@ namespace hyprimate::shader {
     }
 
     void Instance::advance(const Frame &frame) noexcept {
-        if (!m_impl || (m_impl->have_tick && frame.tick <= m_impl->pending_frame.frame.tick)) {
+        if (!m_impl || m_impl->owner->package.window_lifecycle ||
+            (m_impl->have_tick && frame.tick <= m_impl->pending_frame.frame.tick)) {
             return;
         }
         auto &instance = *m_impl;
@@ -730,12 +748,71 @@ namespace hyprimate::shader {
 
     bool Instance::render(const Source &source, const Target &target, bool advance_simulation,
         std::string &error) {
+        return render_impl(source, target, advance_simulation, error, false, WindowDrawMode::Replay, 0);
+    }
+
+    const WindowPose *Instance::window_pose(WindowPoseSelection selection) const noexcept {
+#ifdef HYPRIMATE_ENABLE_WASM
+        if (!m_impl || !m_impl->owner->armed || m_impl->faulted || !m_impl->cpu || !m_impl->cpu->window)
+            return nullptr;
+        const auto &w = *m_impl->cpu->window;
+        if (selection == WindowPoseSelection::Staged) return w.has_stage ? &w.staged : nullptr;
+        if (selection == WindowPoseSelection::Committed) return w.has_commit ? &w.committed : nullptr;
+#else
+        (void)selection;
+#endif
+        return nullptr;
+    }
+
+    bool Instance::render_window(const Source &source, const Target &target, WindowDrawMode mode,
+        std::uint64_t expected_tick, std::string &error) {
+        return render_impl(source, target, false, error, true, mode, expected_tick);
+    }
+
+#ifndef HYPRIMATE_ENABLE_WASM
+    bool Instance::observe_window(const HyprimateWindowObservationV1 &, const Values &,
+        HyprimateWindowStepResultV1 &, std::string &error) {
+        return fail(error, "this build does not enable the WASM effect runtime");
+    }
+    bool Instance::project_window(const HyprimateWindowObservationV1 &, const Frame &, std::string &error) {
+        return fail(error, "this build does not enable the WASM effect runtime");
+    }
+#endif
+
+    bool Instance::render_impl(const Source &source, const Target &target, bool advance_simulation,
+        std::string &error, bool window, WindowDrawMode mode, std::uint64_t expected_tick) {
         error.clear();
         if (!m_impl || !m_impl->owner->armed || m_impl->faulted) {
             return fail(error, "no usable shader instance");
         }
         auto &instance = *m_impl;
         const auto &program = *instance.owner;
+        if (program.package.window_lifecycle.has_value() != window)
+            return fail(error, "incompatible shader render route");
+        if (!window && target.private_clip)
+            return fail(error, "private clip requires window lifecycle rendering");
+#ifdef HYPRIMATE_ENABLE_WASM
+        WindowState *window_state = window && instance.cpu ? instance.cpu->window.get() : nullptr;
+        bool promote = false;
+        if (window) {
+            if (!window_state || !expected_tick || (mode != WindowDrawMode::Owner && mode != WindowDrawMode::Replay))
+                return fail(error, "invalid window draw mode or receipt");
+            if (mode == WindowDrawMode::Owner && window_state->has_stage &&
+                window_state->staged.tick == expected_tick) {
+                promote = true;
+            } else if (!window_state->has_commit || window_state->committed.tick != expected_tick ||
+                (mode == WindowDrawMode::Owner && window_state->has_stage)) {
+                return fail(error, "window draw receipt is stale");
+            }
+            const auto &receipt = promote ? window_state->staged : window_state->committed;
+            if (target.private_clip.has_value() !=
+                ((receipt.pose.flags & HYPRIMATE_WINDOW_CLIP_PRESENT) != 0))
+                return fail(error, "window target clip does not match its receipt");
+        }
+#else
+        (void)mode;
+        (void)expected_tick;
+#endif
         const auto profile = program.package.workspace_capture.profile;
         const bool workspace = profile != WorkspaceCaptureProfile::Legacy;
         if (!workspace && !source.workspace_views.empty())
@@ -796,7 +873,7 @@ namespace hyprimate::shader {
                 "depth package cannot run with active EXT_window_rectangles state");
         }
         if (instance.depth_count != 0 && !validate_depth_state(program.limits, error)) return false;
-        if (!advance_simulation && !instance.primed) {
+        if (!window && !advance_simulation && !instance.primed) {
             return fail(error, "read-only shader draw requires a live initialization");
         }
         if (advance_simulation && !instance.primed && !instance.pending && instance.index_stream_needs_tick)
@@ -810,6 +887,30 @@ namespace hyprimate::shader {
             !std::ranges::all_of(target.domain, [](float f) { return std::isfinite(f); }) ||
             target.domain[2] <= 0 || target.domain[3] <= 0) {
             return fail(error, "invalid borrowed shader target dimensions or domain");
+        }
+        if (window && (!target.framebuffer || !target.texture || target.composite || target.blur_mask ||
+                !target.clips.empty() || (target.private_clip &&
+                    (target.private_clip->x < target.origin_x || target.private_clip->y < target.origin_y ||
+                     target.private_clip->width <= 0 || target.private_clip->height <= 0 ||
+                     std::int64_t{target.private_clip->x} + target.private_clip->width >
+                         std::int64_t{target.origin_x} + extent.width ||
+                     std::int64_t{target.private_clip->y} + target.private_clip->height >
+                         std::int64_t{target.origin_y} + extent.height))))
+            return fail(error, "window lifecycle requires a valid private target and clip");
+        if (source.snapshot_sampling) {
+            const auto &snapshot = *source.snapshot_sampling;
+            const auto &backing = snapshot.backing_size;
+            const auto &origin = snapshot.crop_origin;
+            const auto &rect = snapshot.presentation;
+            if (!window || backing[0] <= 0 || backing[1] <= 0 ||
+                backing[0] > program.limits.texture || backing[1] > program.limits.texture ||
+                origin[0] < 0 || origin[1] < 0 ||
+                std::int64_t{origin[0]} + source.width > backing[0] ||
+                std::int64_t{origin[1]} + source.height > backing[1] ||
+                !std::ranges::all_of(rect, [](float value) { return std::isfinite(value); }) ||
+                rect[2] <= 0 || rect[3] <= 0 ||
+                !std::isfinite(rect[0] + rect[2]) || !std::isfinite(rect[1] + rect[3]))
+                return fail(error, "invalid isolated snapshot sampling");
         }
         if (target.composite &&
             (!program.direct() || target.clear_before_render ||
@@ -909,7 +1010,7 @@ namespace hyprimate::shader {
         }
 
         unsigned active_blocks = 0;
-        bool clear_final = target.clear_before_render;
+        bool clear_final = window || target.clear_before_render;
 #ifdef HYPRIMATE_ENABLE_WASM
         const bool live_cpu_update = instance.cpu && advance_simulation &&
             (!instance.primed || instance.pending);
@@ -956,6 +1057,32 @@ namespace hyprimate::shader {
             scoped_target.emplace(target, instance.saved_draw_buffers);
             scoped_target->select();
         }
+#ifdef HYPRIMATE_ENABLE_WASM
+        if (window) {
+            auto &w = *window_state;
+            if (promote && !instance.upload_window(error)) {
+                instance.faulted = true;
+                return false;
+            }
+            w.render_values = promote ? &w.staged_values : &w.committed_values;
+            const auto &pose = promote ? w.staged : w.committed;
+            Timing timing{pose.frame, seed_values(pose.frame.seed)};
+            const bool drawn = instance.phase(Phase::Render, timing, source, target,
+                active_blocks, clear_final, error);
+            w.render_values = nullptr;
+            if (!drawn) {
+                if (mode == WindowDrawMode::Owner) instance.faulted = true;
+                return false;
+            }
+            if (promote) {
+                w.committed = w.staged;
+                w.committed_values = w.staged_values;
+                w.has_commit = true;
+                w.has_stage = false;
+            }
+            return true;
+        }
+#endif
         const bool drawn = instance.phase(Phase::Render, instance.committed_frame, source, target,
             active_blocks, clear_final, error);
 #ifdef HYPRIMATE_ENABLE_WASM

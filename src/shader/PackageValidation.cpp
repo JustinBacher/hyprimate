@@ -439,6 +439,47 @@ namespace hyprimate::shader::package_detail {
             return !pass.cpu.empty();
         });
         require(p.wasm.empty() || has_cpu, "WASM module requires a CPU pass");
+        if (p.window_lifecycle) {
+            const auto &profile = *p.window_lifecycle;
+            require(p.version == 2 && profile.version == 1 && !p.wasm.empty(),
+                "window_lifecycle requires manifest v2, profile v1 and WASM");
+            require(profile.motion_trigger == WindowMotionTrigger::Selected ||
+                        profile.motion_trigger == WindowMotionTrigger::Translation,
+                "invalid window motion trigger");
+            require(profile.close_placement == WindowClosePlacement::Fixed ||
+                        profile.close_placement == WindowClosePlacement::Recenter,
+                "invalid window close placement");
+            require((!profile.drive_body || events.contains(Event::Open)) &&
+                        (profile.close_placement == WindowClosePlacement::Fixed || events.contains(Event::Close)) &&
+                        (!profile.open_edge || events.contains(Event::Open)) &&
+                        (!profile.close_edge || events.contains(Event::Close)),
+                "window_lifecycle option requires its event");
+            const auto valid_edge = [](const WindowEdgeFrame &edge, bool close) {
+                return (edge.bounds == WindowEdgeBounds::Screen || edge.bounds == WindowEdgeBounds::WorkArea) &&
+                       edge.fallback >= WindowEdge::Top && edge.fallback <= WindowEdge::Right &&
+                       (close ? edge.side >= WindowCloseSide::Auto && edge.side <= WindowCloseSide::Right
+                              : edge.side == WindowCloseSide::Auto);
+            };
+            require((!profile.open_edge || valid_edge(*profile.open_edge, false)) &&
+                        (!profile.close_edge || valid_edge(*profile.close_edge, true)),
+                "invalid window edge frame");
+            require(events.size() <= 4 && !events.contains(Event::Workspace) &&
+                        !events.contains(Event::Wallpaper) && !env.used() && env.channel.empty() &&
+                        env.settle_ms == 0 && capture.profile == WorkspaceCaptureProfile::Legacy &&
+                        !p.blur_mask && std::ranges::all_of(p.bounds, [](float b) { return b == 0; }) &&
+                        p.fields.empty(),
+                "window_lifecycle cannot combine with workspace, environment or legacy bounds");
+            require(p.passes.size() >= 4, "window_lifecycle requires initialize, observe, project and render passes");
+            require(std::ranges::all_of(p.buffers, [](const Buffer &buffer) {
+                        return buffer.lifetime == Lifetime::Persistent && !buffer.ping_pong;
+                    }) &&
+                        std::ranges::none_of(p.meshes, [](const Mesh &mesh) {
+                            return mesh.index_stream.has_value() ||
+                                   (mesh.drawCountParameter >= 0 && mesh.indices.empty() &&
+                                       (mesh.primitive != Primitive::Triangles || mesh.count % 3 != 0));
+                        }),
+                "window_lifecycle requires persistent single-side buffers and immutable mesh indices");
+        }
         require(p.parameters.size() <= MAX_PARAMETERS && p.textures.size() <= MAX_TEXTURES &&
                     p.fields.size() + p.textures.size() <= MAX_TEXTURES &&
                     p.buffers.size() <= MAX_BUFFERS && p.meshes.size() <= MAX_MESHES &&
@@ -648,6 +689,41 @@ namespace hyprimate::shader::package_detail {
                 const auto end = static_cast<std::uint64_t>(a.offset) +
                                  static_cast<std::uint64_t>(last) * a.stride + a.components * 4;
                 require(end <= p.buffers[a.buffer.index].bytes, "attribute fetch exceeds buffer");
+            }
+        }
+        if (p.window_lifecycle) {
+            const auto &initialize = p.passes[0];
+            const auto &observe = p.passes[1];
+            const auto &project = p.passes[2];
+            require(initialize.phase == Phase::Initialize && !initialize.cpu.empty() &&
+                        initialize.iterations == 1 && initialize.outputs.empty() &&
+                        initialize.cpu_parameters.empty() &&
+                        observe.phase == Phase::Update && !observe.cpu.empty() &&
+                        observe.iterations == 1 && observe.outputs.empty() &&
+                        observe.cpu_parameters.empty() &&
+                        project.phase == Phase::Update && !project.cpu.empty() &&
+                        project.iterations == 1,
+                "window_lifecycle requires initialize, observe and project CPU passes in order");
+            require(std::ranges::all_of(project.outputs, [&](Ref ref) {
+                        return ref.kind == ResourceKind::Buffer && ref.side == Side::Single &&
+                               ref.index < p.buffers.size() &&
+                               p.buffers[ref.index].lifetime == Lifetime::Persistent &&
+                               !p.buffers[ref.index].ping_pong;
+                    }),
+                "window_lifecycle project outputs must be persistent single-side buffers");
+            for (std::size_t i = 3; i < p.passes.size(); ++i) {
+                const auto &render = p.passes[i];
+                require(render.phase == Phase::Render && render.cpu.empty() && !render.compute &&
+                            !render.transform_feedback && !render.depth_attachment &&
+                            render.depth_test == DepthTest::Disabled && render.blocks.empty() &&
+                            render.outputs.size() == 1 &&
+                            render.outputs.front() == Ref{ResourceKind::Output, 0, Side::Single} &&
+                            render.clear == (i == 3) &&
+                            std::ranges::all_of(render.inputs, [](const Binding &binding) {
+                                return binding.resource.kind == ResourceKind::Texture ||
+                                       binding.resource.kind == ResourceKind::Source;
+                            }),
+                    "window_lifecycle render passes must be ordered private-output raster passes");
             }
         }
         Phase phase = Phase::Initialize;

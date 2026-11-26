@@ -1,3 +1,6 @@
+#include <algorithm>
+#include <cmath>
+#include <limits>
 #include <optional>
 
 #include "WindowAnimationGeometry.hpp"
@@ -87,5 +90,25 @@ namespace hyprimate::animation::detail {
             screen.y + (bounds.y / captured_scale),
             bounds.w / captured_scale,
             bounds.h / captured_scale};
+    }
+
+    Box clip_output_bounds(const Box &box, Vec2 extent) noexcept {
+        if (!is_usable(box) || !std::isfinite(box.x + box.w) || !std::isfinite(box.y + box.h)) {
+            return {};
+        }
+        const double x = std::max(0.0, box.x), y = std::max(0.0, box.y);
+        return {x, y, std::min(extent.x, box.x + box.w) - x, std::min(extent.y, box.y + box.h) - y};
+    }
+
+    bool raster_safe(const Box &box, double scale) noexcept {
+        // Leave room for compositor translation, integer rounding and padding.
+        constexpr double limit = std::numeric_limits<int>::max() / 4.0;
+        const auto fits = [scale](double value) {
+            return std::isfinite(value) && std::abs(value) <= limit &&
+                std::abs(value * scale) <= limit;
+        };
+        return std::isfinite(scale) && scale > 0 && box.w > 0 && box.h > 0 &&
+            fits(box.x) && fits(box.y) && fits(box.w) && fits(box.h) &&
+            fits(box.x + box.w) && fits(box.y + box.h);
     }
 }  // namespace hyprimate::animation::detail

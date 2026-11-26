@@ -71,6 +71,12 @@ namespace hyprimate::animation {
         std::optional<PendingPublicClose> pending_public_close(Handle handle) const;
         void interrupt_public_close(Handle handle);
         void confirm_public_close_presented(Handle handle, Clock::time_point now, bool submitted);
+        // Fault a mapped owner without destroying the transformer executing the callback.
+        void fail_mapped_lifecycle(Handle handle, MonitorId owner_monitor);
+        bool confirm_lifecycle_close_presented(
+            Handle handle, std::uint64_t fadeout, std::uint64_t revision, Clock::time_point now);
+        bool lifecycle_close_receipt_valid(
+            Handle handle, std::uint64_t fadeout, const ClosePoseReceipt &pose, bool owner);
         std::span<const DyingView> dying_views() const;
         // Allocation-free value lookup for reentrant close-renderer collection.
         std::optional<DyingView> dying_view_for(std::uint64_t fadeout) const;
@@ -148,6 +154,13 @@ namespace hyprimate::animation {
             bool preserve_on_reload = false;
             bool allows_close_blur = false;
             bool allows_close_pre_blur = true;
+            bool window_lifecycle = false;
+            bool mapped_failed = false;
+            bool recenter_close = false;
+            bool close_interior_only = false;
+            std::optional<MotionKind> pending_lifecycle_motion{};
+            std::uint64_t close_revision = 0;
+            std::optional<ClosePoseReceipt> committed_close{};
             bool retained_no_screen_share = false;
             MonitorId profile_monitor = 0;
             std::uint64_t profile_generation = 0;
@@ -200,15 +213,15 @@ namespace hyprimate::animation {
         std::optional<Observation> sample_window(Tracked &window, const FrameStamp &stamp);
         std::optional<MotionKind> motion_kind(const Tracked &window, const Observation &observation,
             const std::optional<Motion> &motion) const;
-        // Returns whether a geometry change requires the host observation to be reread.
-        bool begin_mapped(
-            Tracked &window, const Observation &observation, const std::optional<Motion> &motion,
+        void begin_mapped(
+            Tracked &window, std::optional<Observation> &observation, const std::optional<Motion> &motion,
             std::optional<MotionKind> active_motion);
         void present_mapped(Tracked &window, Record &entry, const Observation &observation);
         void frame_mapped(Tracked &window, const FrameStamp &stamp);
         bool refresh_fadeout(Record &entry, const std::optional<FadeoutFacts> &fadeout);
         static bool close_blur_allowed(const Record &entry, const FadeoutFacts &fadeout);
-        void damage_dying(Record &entry);
+        bool lifecycle_close_geometry_allowed(const Record &entry, const DyingView &view) const;
+        void damage_dying(Record &entry, const DyingView &view);
         bool public_close_revoked(Record &entry);
         void frame_dying(Record &entry, const FrameStamp &stamp);
         Port &m_port;

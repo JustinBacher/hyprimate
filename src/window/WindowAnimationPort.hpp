@@ -1,6 +1,7 @@
 #pragma once
 
 #include <concepts>
+#include <limits>
 #include <optional>
 #include <span>
 #include <utility>
@@ -43,6 +44,42 @@ namespace hyprimate::animation {
         FrameId frame = 0;
         Clock::time_point now;
     };
+    // Certified by the stock snapshot adapter for the associated framebuffer.
+    // Both boxes use the original backing's device pixels, with top-left origin.
+    struct CloseSnapshotPaint {
+        Box source_device;
+        Box bounds_device;
+    };
+    // True only when every bilinear tap in the declared presentation rectangle
+    // addresses the copied crop; no assertion about pixels outside it is needed.
+    inline bool close_sampling_interior(const Box &source, const Box &presentation) noexcept {
+        if (!is_usable(source) || !is_usable(presentation) ||
+            !std::isfinite(source.x + source.w) || !std::isfinite(source.y + source.h) ||
+            !std::isfinite(presentation.x + presentation.w) ||
+            !std::isfinite(presentation.y + presentation.h)) {
+            return false;
+        }
+        const double LEFT = std::floor(source.x), TOP = std::floor(source.y);
+        const double RIGHT = std::ceil(source.x + source.w), BOTTOM = std::ceil(source.y + source.h);
+        const auto down = [](float value) {
+            return std::nextafter(value, -std::numeric_limits<float>::infinity());
+        };
+        const auto up = [](float value) {
+            return std::nextafter(value, std::numeric_limits<float>::infinity());
+        };
+        const float X = static_cast<float>(presentation.x), Y = static_cast<float>(presentation.y);
+        const float W = static_cast<float>(presentation.w), H = static_cast<float>(presentation.h);
+        if (!std::isfinite(X) || !std::isfinite(Y) || !std::isfinite(W) || !std::isfinite(H)) {
+            return false;
+        }
+        // The shader receives floats and computes x + uv*w - 0.5. Outward
+        // rounding at each operation also covers the endpoints and fused math.
+        const float MIN_X = down(down(X) - 0.5F), MIN_Y = down(down(Y) - 0.5F);
+        const float MAX_X = up(up(up(X) + up(W)) - 0.5F);
+        const float MAX_Y = up(up(up(Y) + up(H)) - 0.5F);
+        return std::floor(MIN_X) >= LEFT && std::floor(MIN_Y) >= TOP &&
+            std::floor(MAX_X) + 1 < RIGHT && std::floor(MAX_Y) + 1 < BOTTOM;
+    }
     struct FadeoutFacts {
         Clock::time_point now;
         std::uint64_t fadeout = 0;
@@ -56,11 +93,19 @@ namespace hyprimate::animation {
         bool alive = false, blurred = false, image_available = false;
         bool no_screen_share = false;
         bool pre_blur = false;
+        std::optional<CloseSnapshotPaint> snapshot_paint;
     };
     struct PendingPublicClose {
         Place place;
         Box source_device;
         double scale = 1;
+        bool window_lifecycle = false;
+        bool recenter_close = false;
+    };
+    struct ClosePoseReceipt {
+        std::uint64_t revision = 0;
+        Box presentation;
+        Box bounds_device;
     };
     struct DyingView {
         Handle handle;
@@ -74,6 +119,9 @@ namespace hyprimate::animation {
         float alpha = 1;
         bool workspace_bound = false, no_screen_share = false;
         bool public_close_only = false;
+        std::optional<ClosePoseReceipt> staged;
+        std::optional<ClosePoseReceipt> committed;
+        bool interior_only = false;
     };
     template <class P>
     concept WindowPort = requires(P &port,

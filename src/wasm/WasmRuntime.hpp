@@ -14,6 +14,9 @@ namespace hyprimate::wasm {
     inline constexpr std::size_t FrameBytes = 128;
     inline constexpr std::size_t ParameterBytes = 24;
     inline constexpr std::size_t OutputInfoBytes = 24;
+    inline constexpr std::size_t WindowObservationBytes = 544;
+    inline constexpr std::size_t WindowStepResultBytes = 48;
+    inline constexpr std::size_t WindowPoseResultBytes = 72;
     inline constexpr std::uint64_t FuelPerTick = 32'000'000;
     inline constexpr std::size_t HostCallsPerTick = 64;
     inline constexpr std::size_t TransferBytesPerTick = std::size_t{8} * 1024 * 1024;
@@ -31,8 +34,13 @@ namespace hyprimate::wasm {
         std::uint64_t host_ns{};
     };
 
-    enum class Operation { Frame, Parameter, SetParameter, OutputInfo, Upload, UploadIndices };
+    enum class Operation { Frame, Parameter, SetParameter, OutputInfo, Upload, UploadIndices,
+                           WindowObservation, WindowStepResult, WindowPoseResult, WindowStageOutput };
+    enum class ImportProfile { Legacy, WindowLifecycleV1 };
     using Host = std::int32_t (*)(void*, Operation, std::uint32_t slot, std::span<std::byte>);
+    using WindowHost = std::int32_t (*)(void*, Operation, std::uint32_t slot, std::uint32_t offset,
+                                        std::span<std::byte>);
+    using ReadRange = std::expected<void, std::string> (*)(void*, std::span<const std::byte>);
 
     class Module {
       public:
@@ -41,7 +49,8 @@ namespace hyprimate::wasm {
         Module(const Module&) = delete;
         Module& operator=(const Module&) = delete;
 
-        [[nodiscard]] std::expected<void, std::string> prepare(std::span<const std::byte> bytes, std::span<const std::string_view> exports);
+        [[nodiscard]] std::expected<void, std::string> prepare(std::span<const std::byte> bytes,
+            std::span<const std::string_view> exports, ImportProfile profile = ImportProfile::Legacy);
 
       private:
         struct Impl;
@@ -60,6 +69,13 @@ namespace hyprimate::wasm {
         [[nodiscard]] std::expected<void, std::string> begin_tick();
         [[nodiscard]] std::expected<void, std::string> run(std::size_t export_index, Host host, void* context,
                                                            ExecutionStatistics* profile = nullptr);
+        [[nodiscard]] std::expected<void, std::string> run_window(std::size_t export_index, WindowHost host, void* context,
+                                                                  ExecutionStatistics* profile = nullptr);
+        // Borrow a subrange staged by the last successful window export, against current memory.
+        // The callback is synchronous; Store operations and guest calls are rejected until it returns.
+        // Staged bytes were already metered. A subsequent invocation or begin_tick invalidates them.
+        [[nodiscard]] std::expected<void, std::string> with_read_range(std::uint32_t offset, std::uint32_t size,
+                                                                       ReadRange read, void* context);
 
       private:
         struct Impl;

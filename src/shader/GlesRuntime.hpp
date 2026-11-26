@@ -6,12 +6,14 @@
 #include <memory>
 #include <string>
 #include <span>
+#include <optional>
 
 #include <GLES3/gl3.h>
 
 #include "../compute/Compute.hpp"
 #include "../wasm/WasmRuntime.hpp"
 #include "Package.hpp"
+#include "WindowLifecycle.hpp"
 
 namespace hyprimate::shader {
     struct Frame {
@@ -25,12 +27,21 @@ namespace hyprimate::shader {
         float direction = 0;
         bool held = false, settling = false;
     };
+    struct WindowPose {
+        std::uint64_t tick = 0;
+        HyprimateWindowPoseResultV1 pose{};
+        Frame frame;
+    };
     using Interaction = std::array<std::array<float, 4>, 4>;
     struct EnvironmentInputs {
         GLuint original = 0, processed = 0, state = 0, disturbances = 0;
         std::array<float, 2> output_size{}, output_origin{};
         std::array<float, 4> output_rect{0, 0, 1, 1}, original_uv{0, 0, 1, 1};
         std::span<const Interaction> interactions{};
+    };
+    struct IsolatedSnapshotSampling {
+        std::array<GLint, 2> backing_size{}, crop_origin{};
+        std::array<float, 4> presentation{};
     };
     struct Source {
         GLuint texture = 0;
@@ -45,6 +56,7 @@ namespace hyprimate::shader {
         std::span<const GLuint> workspace_views{};
         std::array<float, 2> workspace_view_mix{1.F, 1.F};
         bool workspace_same_wallpaper = false;
+        std::optional<IsolatedSnapshotSampling> snapshot_sampling{};
     };
     struct Clip {
         GLint x, y;
@@ -66,6 +78,8 @@ namespace hyprimate::shader {
         std::span<const Clip> clips{};
         bool composite = false;
         bool blur_mask = false;
+        // Absolute framebuffer pixels, applied to submissions after the full clear.
+        std::optional<Clip> private_clip{};
         // Set before any host-visible submission. A false return afterward
         // must not cause replay over potentially modified compositor pixels.
         bool *submitted = nullptr;
@@ -94,6 +108,10 @@ namespace hyprimate::shader {
             GlResolver resolver = nullptr, compute::GlResolver compute_resolver = {},
             compute::Backend backend = compute::Backend::Auto,
             std::shared_ptr<void> compute_owner = {});
+        bool initialize_window(Package package, const Values &values, std::string &error,
+            GlResolver resolver = nullptr, compute::GlResolver compute_resolver = {},
+            compute::Backend backend = compute::Backend::Auto,
+            std::shared_ptr<void> compute_owner = {});
         void release() noexcept;
         void abandon() noexcept;
         const Package &package() const;
@@ -108,6 +126,9 @@ namespace hyprimate::shader {
         friend class Instance;
         struct Impl;
         std::shared_ptr<Impl> m_impl;
+        bool initialize_profile(Package package, const Values &values, std::string &error,
+            GlResolver resolver, compute::GlResolver compute_resolver, compute::Backend backend,
+            std::shared_ptr<void> compute_owner, bool window);
     };
     class Instance {
       public:
@@ -130,6 +151,13 @@ namespace hyprimate::shader {
         // Capture uses the last committed frame's uniforms and simulation state.
         bool render(const Source &source, const Target &target, bool advance_simulation,
             std::string &error);
+        bool observe_window(const HyprimateWindowObservationV1 &input, const Values &event_values,
+            HyprimateWindowStepResultV1 &result, std::string &error);
+        bool project_window(const HyprimateWindowObservationV1 &input, const Frame &frame,
+            std::string &error);
+        const WindowPose *window_pose(WindowPoseSelection selection) const noexcept;
+        bool render_window(const Source &source, const Target &target, WindowDrawMode mode,
+            std::uint64_t expected_tick, std::string &error);
         // Borrowed until this instance is advanced, resized, or destroyed.
         GLuint exported_texture(Ref resource) const noexcept;
         void release() noexcept;
@@ -147,5 +175,7 @@ namespace hyprimate::shader {
       private:
         struct Impl;
         std::unique_ptr<Impl> m_impl;
+        bool render_impl(const Source &source, const Target &target, bool advance_simulation,
+            std::string &error, bool window, WindowDrawMode mode, std::uint64_t expected_tick);
     };
 }  // namespace hyprimate::shader

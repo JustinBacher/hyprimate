@@ -53,7 +53,10 @@ namespace hyprimate::shader {
             {"hypr_disturbances_available", GL_BOOL},
             {"hypr_interaction_count", GL_INT},
             {"hypr_workspace_live_mix", GL_FLOAT_VEC2},
-            {"hypr_workspace_same_wallpaper", GL_BOOL}}};
+            {"hypr_workspace_same_wallpaper", GL_BOOL},
+            {"hypr_snapshot_backing", GL_INT_VEC2},
+            {"hypr_snapshot_crop_origin", GL_INT_VEC2},
+            {"hypr_snapshot_rect", GL_FLOAT_VEC4}}};
         constexpr std::array<GLenum, 6> VALUE_TYPES{
             GL_FLOAT, GL_INT, GL_BOOL, GL_FLOAT_VEC2, GL_FLOAT_VEC3, GL_FLOAT_VEC4};
         unsigned float_columns(GLenum type) {
@@ -211,7 +214,7 @@ namespace hyprimate::shader {
             return status == GL_TRUE || fail(error, "link: " + gl::shader_log(gpu.program, true));
         }
 
-        bool reflect_attributes(const Mesh *mesh, GLuint program, std::string &error) {
+        bool reflect_attributes(const Mesh *mesh, GLuint program, CompiledPass &gpu, std::string &error) {
             GLint count = 0, max_name = 0;
             glGetProgramiv(program, GL_ACTIVE_ATTRIBUTES, &count);
             glGetProgramiv(program, GL_ACTIVE_ATTRIBUTE_MAX_LENGTH, &max_name);
@@ -243,6 +246,7 @@ namespace hyprimate::shader {
                         })) {
                         return fail(error, "missing mesh location for: " + std::string(attribute));
                     }
+                    gpu.active_attributes |= std::uint32_t{1} << (static_cast<unsigned>(location) + column);
                 }
             }
             return true;
@@ -347,6 +351,8 @@ namespace hyprimate::shader {
                         (package.workspace_capture.profile != WorkspaceCaptureProfile::SceneStack ||
                          pass.phase != Phase::Render || pass.transform_feedback))
                         return fail(error, "workspace metadata requires a scene_stack raster render pass");
+                    if (builtin >= BUILTINS.begin() + SnapshotBacking && !package.window_lifecycle)
+                        return fail(error, "snapshot sampling uniforms require window lifecycle");
                     gpu.uniforms[static_cast<std::size_t>(builtin - BUILTINS.begin())] = location;
                     continue;
                 }
@@ -356,9 +362,10 @@ namespace hyprimate::shader {
                     type == VALUE_TYPES[static_cast<unsigned>(parameter->initial.type)]) {
                     const auto index = static_cast<unsigned>(parameter - package.parameters.begin());
 #ifdef HYPRIMATE_ENABLE_WASM
-                    if (!package.wasm.empty() && std::ranges::any_of(package.passes, [&](const Pass &p) {
+                    if (!package.wasm.empty() && (package.window_lifecycle ||
+                        std::ranges::any_of(package.passes, [&](const Pass &p) {
                             return std::ranges::find(p.cpu_parameters, index) != p.cpu_parameters.end();
-                        })) {
+                        }))) {
                         gpu.cpu_parameters.emplace_back(location, index);
                     } else
 #endif
@@ -710,7 +717,7 @@ namespace hyprimate::shader {
         };
     }  // namespace
     bool Program::Impl::direct() const noexcept {
-        return package.workspace_capture.profile == WorkspaceCaptureProfile::Legacy &&
+        return !package.window_lifecycle && package.workspace_capture.profile == WorkspaceCaptureProfile::Legacy &&
                final_draws > 0 && final_is_last && final_source_over && !uses_frag_coord;
     }
     Program::Impl::Impl(Package spec, const Values &resolved_values, std::shared_ptr<void> owner)
@@ -761,7 +768,8 @@ namespace hyprimate::shader {
                 exports[count++] = spec.passes[i].cpu;
             }
             if (auto ready = cpu_module->prepare(std::as_bytes(std::span(spec.wasm)),
-                    {exports.data(), count}); !ready)
+                    {exports.data(), count}, spec.window_lifecycle ? wasm::ImportProfile::WindowLifecycleV1 :
+                        wasm::ImportProfile::Legacy); !ready)
                 return fail(error, "WASM module: " + ready.error());
 #else
             return fail(error, "this build does not enable the WASM effect runtime");
@@ -786,7 +794,10 @@ namespace hyprimate::shader {
                 return fail(error, "asset exceeds GLES texture size: " + texture.name);
             }
         }
-        for (const auto &mesh : spec.meshes) {
+        for (std::size_t mesh_index = 0; mesh_index < spec.meshes.size(); ++mesh_index) {
+            const auto &mesh = spec.meshes[mesh_index];
+            if (!mesh.indices.empty())
+                max_indices[mesh_index] = *std::ranges::max_element(mesh.indices);
             if (std::ranges::any_of(mesh.attributes, [&](const Attribute &attr) {
                     return attr.location >= static_cast<unsigned>(limits.attributes);
                 })) {
@@ -850,7 +861,7 @@ namespace hyprimate::shader {
                 return fail(error, "GLES 32-bit float target cannot blend: " + pass.name);
             }
             if (!link(spec, pass, gpu, error) || !reflect_outputs(pass, gpu.program, requires_alpha, error) ||
-                !reflect_attributes(mesh, gpu.program, error) ||
+                !reflect_attributes(mesh, gpu.program, gpu, error) ||
                 !reflect_feedback(spec, pass, mesh, gpu.program, limits, error) ||
                 !reflect_uniforms(spec, pass, values, limits, gpu, error) ||
                 !reflect_blocks(spec, pass, limits, gpu, error) ||
@@ -996,6 +1007,23 @@ namespace hyprimate::shader {
     bool Program::initialize(Package package, const Values &values, std::string &error,
         GlResolver resolver, compute::GlResolver compute_resolver, compute::Backend backend,
         std::shared_ptr<void> compute_owner) {
+        return initialize_profile(std::move(package), values, error, resolver, compute_resolver,
+            backend, std::move(compute_owner), false);
+    }
+
+    bool Program::initialize_window(Package package, const Values &values, std::string &error,
+        GlResolver resolver, compute::GlResolver compute_resolver, compute::Backend backend,
+        std::shared_ptr<void> compute_owner) {
+        return initialize_profile(std::move(package), values, error, resolver, compute_resolver,
+            backend, std::move(compute_owner), true);
+    }
+
+    bool Program::initialize_profile(Package package, const Values &values, std::string &error,
+        GlResolver resolver, compute::GlResolver compute_resolver, compute::Backend backend,
+        std::shared_ptr<void> compute_owner, bool window) {
+        if (package.window_lifecycle.has_value() != window)
+            return fail(error, window ? "window lifecycle profile required" :
+                "window lifecycle profile requires initialize_window");
         if (const auto valid = validate_package(package); !valid) {
             return fail(error, valid.error());
         }

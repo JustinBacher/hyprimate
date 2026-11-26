@@ -104,13 +104,16 @@ namespace hyprimate::shader {
         Instance instance;
         const std::uint64_t receipt_id;
         std::optional<Extent> size;
+        double initial_scale = 0;
         // Only individual source identity is retained, never a second ownership
         // reference to the host's snapshot. Its lease is owned by the window port.
         const Render::IFramebuffer *close_image = nullptr;
         GLuint close_image_name = 0, close_copy = 0;
+        std::optional<Extent> close_backing_size;
         Box close_box{};
         Source close_source{};
         Image close_matte;
+        bool close_interior_only = false;
         std::uint64_t close_copy_bytes = 0, close_matte_bytes = 0;
         CBox close_matte_box{};
         bool direct_reported = false;
@@ -152,10 +155,64 @@ namespace hyprimate::shader {
         return window_program_supports_blur(m_impl->program);
     }
 
+    bool WindowRenderer::uses_window_lifecycle() const noexcept {
+        return m_impl->program->program.package().window_lifecycle.has_value();
+    }
+
+    bool WindowRenderer::accepts_mapped_capture(const Box &capture, double scale) noexcept {
+        return is_usable(capture) && std::isfinite(scale) && scale > 0 &&
+            extent(std::ceil(capture.w * scale), std::ceil(capture.h * scale)).has_value();
+    }
+
+    bool WindowRenderer::validate_window_capture(const Box &capture, double scale, std::string &error) const {
+        if (!m_impl->size || !accepts_mapped_capture(capture, scale) || scale != m_impl->initial_scale)
+            return fail(error, "window lifecycle capture or scale changed outside its limits");
+        const gl::ScopedCompositorContext context{*m_impl->program->owner};
+        if (!context) return fail(error, "compositor GLES context changed");
+        return true;
+    }
+
+    bool WindowRenderer::observe_window(const HyprimateWindowObservationV1 &observation,
+        const Values &values, HyprimateWindowStepResultV1 &result, std::string &error) {
+        return m_impl->size && m_impl->instance.observe_window(observation, values, result, error);
+    }
+
+    bool WindowRenderer::project_window(const HyprimateWindowObservationV1 &observation,
+        const Frame &frame, std::string &error) {
+        return m_impl->size && m_impl->instance.project_window(observation, frame, error);
+    }
+
+    const WindowPose *WindowRenderer::window_pose(WindowPoseSelection selection) const noexcept {
+        return m_impl->instance.window_pose(selection);
+    }
+
+    Box WindowRenderer::window_bounds() const noexcept {
+        const auto *staged = window_pose(WindowPoseSelection::Staged);
+        const auto *committed = window_pose(WindowPoseSelection::Committed);
+        const auto box = [](const WindowPose &pose) {
+            const auto &v = pose.pose.bounds;
+            return Box{v[0], v[1], v[2], v[3]};
+        };
+        if (!staged) return committed ? box(*committed) : Box{};
+        auto result = box(*staged);
+        if (committed) {
+            const auto old = box(*committed);
+            const auto left = std::min(result.x, old.x), top = std::min(result.y, old.y);
+            const auto right = std::max(result.x + result.w, old.x + old.w);
+            const auto bottom = std::max(result.y + result.h, old.y + old.h);
+            result = {left, top, right - left, bottom - top};
+        }
+        return result;
+    }
+
     bool WindowRenderer::resize(const Box &capture, double scale, std::string &error) {
         const auto size = extent(std::ceil(capture.w * scale), std::ceil(capture.h * scale));
         if (!size || !is_usable(capture) || !(scale > 0) || !std::isfinite(scale)) {
             return fail(error, "capture dimensions exceed native shader limits");
+        }
+        if (uses_window_lifecycle() && m_impl->size) {
+            if (scale != m_impl->initial_scale) return fail(error, "window lifecycle scale changed");
+            return true;
         }
         if (size == m_impl->size) return true;
         const gl::ScopedCompositorContext context{*m_impl->program->owner};
@@ -173,6 +230,7 @@ namespace hyprimate::shader {
                 micros(start), stats.allocations, stats.allocated_bytes);
         }
         m_impl->size = size;
+        m_impl->initial_scale = scale;
         return true;
     }
 
@@ -277,8 +335,55 @@ namespace hyprimate::shader {
         } catch (const std::bad_alloc &) {}
         m_impl->close_image = image.get();
         m_impl->close_image_name = texture->m_texID;
+        m_impl->close_backing_size = size;
         m_impl->close_box = source;
         m_impl->close_source = isolated;
+        return true;
+    }
+
+    bool WindowRenderer::bind_recentered_close_source(const Box &source, const Box &paint,
+        Vec2 backing_size, const Image &image, std::string &error) {
+        if (!uses_window_lifecycle() || !is_usable(source) || !is_usable(paint) ||
+            !std::isfinite(backing_size.x) || !std::isfinite(backing_size.y) ||
+            backing_size.x <= 0 || backing_size.y <= 0 ||
+            std::floor(backing_size.x) != backing_size.x || std::floor(backing_size.y) != backing_size.y ||
+            backing_size.x > MAX_EDGE || backing_size.y > MAX_EDGE)
+            return fail(error, "invalid isolated snapshot proof");
+        const Box backing{0, 0, backing_size.x, backing_size.y};
+        const double x = std::floor(source.x), y = std::floor(source.y);
+        const Box crop{x, y, std::ceil(source.x + source.w) - x, std::ceil(source.y + source.h) - y};
+        if (!encloses(backing, crop) || !encloses(crop, paint) || !image ||
+            image->m_size.x != backing_size.x || image->m_size.y != backing_size.y)
+            return fail(error, "snapshot paint is not proven inside isolated crop");
+        if (!bind_close_source(source, image, error)) return false;
+        m_impl->close_source.snapshot_sampling = IsolatedSnapshotSampling{
+            .backing_size = {static_cast<GLint>(backing_size.x), static_cast<GLint>(backing_size.y)},
+            .crop_origin = {static_cast<GLint>(x), static_cast<GLint>(y)},
+            .presentation = {static_cast<float>(source.x), static_cast<float>(source.y),
+                static_cast<float>(source.w), static_cast<float>(source.h)}};
+        return true;
+    }
+
+    bool WindowRenderer::bind_interior_close_source(const Box &source, Vec2 backing_size,
+        const Image &image, std::string &error) {
+        if (!uses_window_lifecycle() || !is_usable(source) ||
+            !std::isfinite(backing_size.x) || !std::isfinite(backing_size.y) ||
+            backing_size.x <= 0 || backing_size.y <= 0 ||
+            std::floor(backing_size.x) != backing_size.x || std::floor(backing_size.y) != backing_size.y ||
+            backing_size.x > MAX_EDGE || backing_size.y > MAX_EDGE || !image ||
+            image->m_size.x != backing_size.x || image->m_size.y != backing_size.y)
+            return fail(error, "invalid interior snapshot source");
+        const Box backing{0, 0, backing_size.x, backing_size.y};
+        const double x = std::floor(source.x), y = std::floor(source.y);
+        const Box crop{x, y, std::ceil(source.x + source.w) - x, std::ceil(source.y + source.h) - y};
+        if (!encloses(backing, crop)) return fail(error, "snapshot crop is outside backing");
+        if (!bind_close_source(source, image, error)) return false;
+        m_impl->close_source.snapshot_sampling = IsolatedSnapshotSampling{
+            .backing_size = {static_cast<GLint>(backing_size.x), static_cast<GLint>(backing_size.y)},
+            .crop_origin = {static_cast<GLint>(x), static_cast<GLint>(y)},
+            .presentation = {static_cast<float>(source.x), static_cast<float>(source.y),
+                static_cast<float>(source.w), static_cast<float>(source.h)}};
+        m_impl->close_interior_only = true;
         return true;
     }
 
@@ -307,16 +412,57 @@ namespace hyprimate::shader {
         if (!output_size) return fail(error, "shader output dimensions exceed limits");
         const bool matte = draw.canvas->blur_mask();
         if (matte && !supports_blur()) return fail(error, "package does not declare a blur mask");
+        const bool profile = uses_window_lifecycle();
+        const bool live = draw.real_pass && !draw.canvas->captures_pixels() && !matte;
+        const bool physical_owner = live && draw.canvas->pass() == animation::PassKind::Live;
+        const WindowPose *pose = nullptr;
+        bool staged = false;
+        WindowDrawMode mode = WindowDrawMode::Replay;
+        if (profile) {
+            if (matte || draw.includes_desktop_pixels)
+                return fail(error, "window lifecycle source is not isolated");
+            if (physical_owner && (!std::isfinite(draw.scale) || draw.scale != m_impl->initial_scale))
+                return fail(error, "window lifecycle owner scale changed");
+            if (physical_owner) {
+                pose = window_pose(WindowPoseSelection::Staged);
+                staged = pose != nullptr;
+                mode = WindowDrawMode::Owner;
+            }
+            if (!pose) pose = window_pose(WindowPoseSelection::Committed);
+            if (!pose) return fail(error, "no authorized window lifecycle pose");
+        }
         const Render::GL::CFramebufferBindingGuard bindings{g_pHyprRenderer->glBackend()};
         const auto state = ctx.saveDrawState();
 
         Source source;
         if (closing) {
             if (input.get() != m_impl->close_image || image->m_texID != m_impl->close_image_name ||
-                !same_box(draw.source, m_impl->close_box)) {
+                (profile && (!m_impl->close_backing_size ||
+                    image->m_size.x != m_impl->close_backing_size->width ||
+                    image->m_size.y != m_impl->close_backing_size->height || input->m_size != image->m_size)) ||
+                (!m_impl->close_source.snapshot_sampling && !same_box(draw.source, m_impl->close_box))) {
                 return fail(error, "native close snapshot identity or placement changed");
             }
             source = m_impl->close_source;
+            if (profile && source.snapshot_sampling) {
+                auto &sampling = *source.snapshot_sampling;
+                sampling.presentation = {static_cast<float>(draw.source.x), static_cast<float>(draw.source.y),
+                    static_cast<float>(draw.source.w), static_cast<float>(draw.source.h)};
+                if (m_impl->close_interior_only) {
+                    const auto inside = [&](unsigned axis, unsigned size) {
+                        const double first = sampling.presentation[axis];
+                        const double last = first + sampling.presentation[axis + 2];
+                        const double backing_end = sampling.backing_size[axis] - 1;
+                        const double low = std::floor(std::clamp(first - 0.5, 0.0, backing_end));
+                        const double high = std::min(backing_end,
+                            std::floor(std::clamp(last - 0.5, 0.0, backing_end)) + 1);
+                        return low >= sampling.crop_origin[axis] &&
+                            high < double(sampling.crop_origin[axis]) + size;
+                    };
+                    if (!inside(0, source.width) || !inside(1, source.height))
+                        return fail(error, "recentered snapshot would sample unproven exterior pixels");
+                }
+            }
         } else {
             // The mapped window transformer supplies Hyprland's clear + window-only
             // raster lease. Its rounded padding is transparent, not adjacent content.
@@ -387,8 +533,20 @@ namespace hyprimate::shader {
             source.texture = shape->getTexture()->m_texID;
         }
 
-        const auto domain = relative(draw.canvas_box, draw.source);
-        const bool live = draw.real_pass && !draw.canvas->captures_pixels() && !matte;
+        Box pose_source = draw.source;
+        if (profile && !closing && !staged) {
+            pose_source.w = pose->frame.width * draw.scale;
+            pose_source.h = pose->frame.height * draw.scale;
+            const Box backing{draw.image_origin.x, draw.image_origin.y, image->m_size.x, image->m_size.y};
+            if (!encloses(backing, pose_source))
+                return fail(error, "replay source does not contain committed capture");
+            source.uv = relative(pose_source, backing);
+        } else if (profile && !closing &&
+            (std::abs(draw.source.w - pose->frame.width * draw.scale) > 1.0 ||
+             std::abs(draw.source.h - pose->frame.height * draw.scale) > 1.0)) {
+            return fail(error, "window lifecycle capture changed after projection");
+        }
+        const auto domain = relative(draw.canvas_box, pose_source);
         const auto &request = m_impl->program->program.package().environment;
         if (request.used() && draw.canvas->captures_pixels()) {
             return fail(error, "environment-aware window presentation is not available in a workspace capture");
@@ -404,7 +562,7 @@ namespace hyprimate::shader {
                 emit_environment(ctx, request, draw.window, m_impl->instance.exported_texture(*request.emit));
             }
         };
-        if (closing && live && draw.alpha == 1.F && draw.canvas->direct_allowed() &&
+        if (!profile && closing && live && draw.alpha == 1.F && draw.canvas->direct_allowed() &&
             m_impl->program->program.can_composite_direct()) {
             ClipList clips;
             bool submitted = false;
@@ -441,7 +599,7 @@ namespace hyprimate::shader {
         } else {
             layer = gl::get_work_buffer(ctx, size);
         }
-        const auto target = private_target(layer, *output_size, domain, matte);
+        auto target = private_target(layer, *output_size, domain, matte);
         if (!target || layer == input || layer == ctx.m_data.currentFB) {
             return fail(error, "no independent compositor work framebuffer for shader output");
         }
@@ -449,7 +607,24 @@ namespace hyprimate::shader {
         if (current && current->m_texID == target->texture) {
             return fail(error, "shader work buffer aliases the scene attachment");
         }
-        if (!m_impl->instance.render(source, *target, live, error)) return false;
+        if (profile) {
+            if (pose->pose.flags & HYPRIMATE_WINDOW_CLIP_PRESENT) {
+                const auto &clip = pose->pose.clip;
+                const auto left = std::clamp(std::floor(pose_source.x + clip[0] * draw.scale - draw.canvas_box.x),
+                    0.0, double(target->width));
+                const auto top = std::clamp(std::floor(pose_source.y + clip[1] * draw.scale - draw.canvas_box.y),
+                    0.0, double(target->height));
+                const auto right = std::clamp(std::ceil(pose_source.x + (clip[0] + clip[2]) * draw.scale - draw.canvas_box.x),
+                    left, double(target->width));
+                const auto bottom = std::clamp(std::ceil(pose_source.y + (clip[1] + clip[3]) * draw.scale - draw.canvas_box.y),
+                    top, double(target->height));
+                if (!(right > left && bottom > top)) return fail(error, "window pose clip misses target");
+                target->private_clip = Clip{static_cast<GLint>(left),
+                    static_cast<GLint>(target->height - bottom), static_cast<GLsizei>(right - left),
+                    static_cast<GLsizei>(bottom - top)};
+            }
+            if (!m_impl->instance.render_window(source, *target, mode, pose->tick, error)) return false;
+        } else if (!m_impl->instance.render(source, *target, live, error)) return false;
         emit();
         draw.canvas->layer() = std::move(layer);
         return true;

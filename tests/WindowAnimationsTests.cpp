@@ -413,6 +413,165 @@ namespace {
         }
     };
 
+    struct LifecycleDraw {
+        Box source;
+        MonitorId monitor = 0;
+        WindowId window = 0;
+        bool real_pass = false;
+    };
+
+    struct LifecycleProbe {
+        std::vector<Step> observed, projected;
+        std::vector<MotionKind> motions_started;
+        std::vector<LifecycleDraw> draws;
+        std::optional<Box> drive_body;
+        Box advance_bounds{.x = 10, .y = 12, .w = 40, .h = 30};
+        Box project_bounds{.x = 10, .y = 12, .w = 40, .h = 30};
+        mutable std::size_t starts = 0;
+        bool release_body = false;
+        bool fail_observe = false, fail_project = false;
+        bool require_translation = true, allow_handoff = true, running = true;
+    };
+    struct LifecycleStyle : TestStyle<config::Style::Shader> {
+        using Base = TestStyle<config::Style::Shader>;
+        struct Resources : Base::Resources {
+            LifecycleProbe lifecycle;
+        };
+
+        static State start(const Resources &resources, std::uint64_t seed) {
+            ++resources.lifecycle.starts;
+            return Base::start(resources, seed);
+        }
+        static bool uses_window_lifecycle(const State &) noexcept {
+            return true;
+        }
+        static bool is_window_lifecycle_selection(const Resources &, MotionKind) noexcept {
+            return true;
+        }
+        static bool accepts_motion_sample(
+            const Resources &resources, MotionKind, const std::optional<Motion> &motion) noexcept {
+            return !resources.lifecycle.require_translation || (motion && motion->translated);
+        }
+        static bool can_handoff_motion(const State &, MotionKind, const std::optional<Motion> &,
+            const Resources &resources, bool) noexcept {
+            return resources.lifecycle.allow_handoff;
+        }
+        static bool begin_motion(State &, const Place &, Resources &resources, MotionKind kind) {
+            resources.lifecycle.motions_started.push_back(kind);
+            return true;
+        }
+        static bool accepts_mapped_capture(const Box &, double) noexcept {
+            return true;
+        }
+        static void invalidate_mapped_publication(State &, Resources &) noexcept = delete;
+        static bool draw(State &state, const Draw<FakeCanvas> &draw, Resources &resources) {
+            resources.lifecycle.draws.push_back({.source = draw.source,
+                .monitor = draw.monitor,
+                .window = draw.window,
+                .real_pass = draw.real_pass});
+            return Base::draw(state, draw, resources);
+        }
+        static Frame advance(State &, const Step &step, Resources &resources, Effects &effects) {
+            auto &probe = resources.lifecycle;
+            probe.observed.push_back(step);
+            effects.drive_body = probe.drive_body;
+            effects.release_body = probe.release_body;
+            return {.running = probe.running,
+                .bounds = probe.advance_bounds,
+                .interrupted = probe.fail_observe};
+        }
+        static Frame project_mapped(State &, const Step &step, Resources &resources) {
+            auto &probe = resources.lifecycle;
+            probe.projected.push_back(step);
+            return {.running = probe.running,
+                .bounds = probe.project_bounds,
+                .interrupted = probe.fail_project};
+        }
+    };
+    struct LifecyclePort : FakeWindowPort {
+        std::vector<Box> warped_bodies;
+        std::function<void(WindowRef)> after_warp;
+
+        void warp_body(WindowRef window, const Box &box) {
+            warped_bodies.push_back(box);
+            FakeWindowPort::warp_body(window, box);
+            if (after_warp) after_warp(window);
+        }
+    };
+    using LifecycleModule = CWindowAnimations<LifecyclePort, StyleList<LifecycleStyle>>;
+
+    struct LifecycleFixture {
+        LifecyclePort port;
+        LifecycleModule::Resources resources;
+        LifecycleModule module{port, resources};
+        Policy policy{.style = LifecycleStyle::KIND,
+            .open_style = LifecycleStyle::KIND,
+            .move_style = LifecycleStyle::KIND,
+            .resize_style = LifecycleStyle::KIND,
+            .enabled = true,
+            .opening = true,
+            .movement = true,
+            .workspace_movement = true};
+        FrameId frame_a = 0, frame_b = 0;
+
+        LifecycleFixture() {
+            port.monitors.emplace(1, ScreenFacts{.monitor = 1,
+                                        .screen = {.x = 0, .y = 0, .w = 800, .h = 600},
+                                        .work_area = {.x = 0, .y = 0, .w = 800, .h = 600}});
+            port.monitors.emplace(2, ScreenFacts{.monitor = 2,
+                                        .screen = {.x = 800, .y = 0, .w = 800, .h = 600},
+                                        .work_area = {.x = 800, .y = 0, .w = 800, .h = 600}});
+            port.overlapping = {1, 2};
+            module.configure(policy);
+            module.update_settings<LifecycleStyle>({1});
+        }
+        ~LifecycleFixture() {
+            module.end_all();
+        }
+        LifecycleFixture(const LifecycleFixture &) = delete;
+        LifecycleFixture &operator=(const LifecycleFixture &) = delete;
+        LifecycleProbe &probe() {
+            return resources.get<LifecycleStyle>().lifecycle;
+        }
+        void window(WindowId window_id = 1, MonitorId monitor = 1, bool opening = true) {
+            const auto &facts = port.monitors.at(monitor);
+            const double left = monitor == 1 ? 100 : 900;
+            Observation observation{.window = window_id,
+                .monitor = monitor,
+                .workspace = 1,
+                .body = {.x = left, .y = 100, .w = 100, .h = 80},
+                .capture = {.x = left - 5, .y = 95, .w = 110, .h = 90},
+                .goal_body = {.x = left, .y = 100, .w = 100, .h = 80},
+                .screen = facts.screen,
+                .work_area = facts.work_area,
+                .mapped = true,
+                .animating_in = opening};
+            port.windows.emplace(window_id, observation);
+            module.track(window_id);
+        }
+        void frame(MonitorId monitor = 1, double elapsed = 0.016) {
+            auto &number = monitor == 1 ? frame_a : frame_b;
+            module.frame({.monitor = monitor, .frame = ++number, .now = port.advance(elapsed)});
+        }
+        Handle handle(WindowId window_id = 1) {
+            return port.transformers.at(window_id);
+        }
+    };
+
+    bool damaged(const LifecycleFixture &fixture, const Box &box) {
+        return std::ranges::any_of(fixture.port.damage_log, [&box](const Box &damage) {
+            return detail::same_box(damage, box);
+        });
+    }
+
+    Box predicted_capture(const Observation &observation, const Box &drive) {
+        return {.x = observation.capture.x + drive.x - observation.body.x,
+            .y = observation.capture.y + drive.y - observation.body.y,
+            .w = observation.capture.w + drive.w - observation.body.w,
+            .h = observation.capture.h + drive.h - observation.body.h};
+    }
+
+
     void opening_override_pins_settings_and_yields_to_native_movement() {
         Fixture f;
         f.policy.open_style = Effect::KIND;
@@ -3357,6 +3516,427 @@ namespace {
         CHECK(VIEW &&
               VIEW->fadeout == 703);  // Copied data survives scratch rebuild and entry removal.
     }
+    void mapped_lifecycle_motion_requires_raw_translation() {
+        LifecycleFixture fixture;
+        fixture.policy.opening = false;
+        fixture.policy.open_style.reset();
+        fixture.module.configure(fixture.policy);
+        fixture.window(1, 1, false);
+        fixture.frame();
+
+        auto &window = fixture.port.windows.at(1);
+        window.body.w += 12;
+        window.capture.w += 12;
+        window.goal_body.w += 12;
+        fixture.frame();
+        CHECK(!fixture.port.transformers.contains(1));
+        CHECK(fixture.probe().observed.empty());
+
+        const auto before = window.body;
+        window.body.x += 7;
+        window.body.w += 5;
+        window.capture.x += 7;
+        window.capture.w += 5;
+        window.goal_body.x += 7;
+        window.goal_body.w += 5;
+        fixture.frame();
+        CHECK(fixture.port.transformers.contains(1));
+        CHECK(fixture.probe().motions_started.size() == 1);
+        CHECK(fixture.probe().motions_started.back() == MotionKind::Resize);
+        CHECK(fixture.probe().observed.size() == 1);
+        const auto &raw = fixture.probe().observed.back().motion;
+        CHECK(raw && raw->translated && raw->resized);
+        CHECK(raw && detail::same_box(raw->from_body, before));
+        CHECK(raw && detail::same_box(raw->body, window.body));
+        CHECK(fixture.probe().projected.size() == 1);
+    }
+
+    void mapped_lifecycle_open_handoff_waits_for_drive_release() {
+        LifecycleFixture fixture;
+        fixture.window();
+        fixture.frame();
+        const auto handle = fixture.handle();
+
+        const Box driven{.x = 120, .y = 110, .w = 120, .h = 90};
+        fixture.probe().drive_body = driven;
+        fixture.frame();
+        CHECK(detail::same_box(fixture.port.windows.at(1).body, driven));
+
+        auto &window = fixture.port.windows.at(1);
+        const auto raw_from = window.body;
+        window.held = true;
+        window.body.x += 8;
+        window.capture.x += 8;
+        const auto raw_to = window.body;
+        fixture.probe().drive_body.reset();
+        fixture.probe().release_body = true;
+        fixture.frame();
+        CHECK(fixture.module.active(handle));
+        const auto &raw = fixture.probe().observed.back().motion;
+        CHECK(raw && raw->translated &&
+            detail::same_box(raw->from_body, raw_from) && detail::same_box(raw->body, raw_to));
+        CHECK(detail::same_box(window.body, Box{.x = 100, .y = 100, .w = 100, .h = 80}));
+
+        fixture.probe().release_body = false;
+        const auto observations_before_handoff = fixture.probe().observed.size();
+        fixture.frame();
+        CHECK(fixture.module.active(handle));
+        CHECK(fixture.handle() == handle);
+        CHECK(fixture.probe().motions_started == std::vector<MotionKind>{MotionKind::Move});
+        CHECK(fixture.probe().observed.size() == observations_before_handoff + 1);
+        CHECK(!fixture.probe().observed.back().motion);
+    }
+
+    void mapped_lifecycle_projects_the_reread_decorated_capture() {
+        LifecycleFixture fixture;
+        fixture.window();
+        fixture.port.after_warp = [&fixture](WindowId window) {
+            auto &capture = fixture.port.windows.at(window).capture;
+            capture.x -= 1;
+            capture.y -= 2;
+            capture.w += 4;
+            capture.h += 6;
+        };
+        fixture.frame();
+        const auto handle = fixture.handle();
+        const auto observed_before = fixture.probe().observed.size();
+        const auto projected_before = fixture.probe().projected.size();
+        const Box driven{.x = 120, .y = 110, .w = 120, .h = 90};
+        fixture.probe().drive_body = driven;
+        fixture.frame();
+
+        const auto &actual = fixture.port.windows.at(1);
+        CHECK(fixture.module.active(handle));
+        CHECK(fixture.port.warped_bodies.size() == 1);
+        CHECK(detail::same_box(fixture.port.warped_bodies.back(), driven));
+        CHECK(detail::same_box(actual.body, driven));
+        CHECK(detail::same_box(actual.capture, Box{.x = 114, .y = 103, .w = 134, .h = 106}));
+        CHECK(fixture.probe().observed.size() == observed_before + 1);
+        CHECK(fixture.probe().projected.size() == projected_before + 1);
+        if (fixture.probe().projected.size() == projected_before + 1) {
+            CHECK(fixture.probe().projected.back().elapsed == 0);
+            CHECK(detail::same_box(fixture.probe().projected.back().body, actual.body));
+            CHECK(detail::same_box(fixture.probe().projected.back().capture, actual.capture));
+        }
+    }
+
+    void mapped_lifecycle_bad_observe_restores_without_damaging_unapplied_warp() {
+        LifecycleFixture fixture;
+        fixture.window();
+        fixture.frame();
+        const auto handle = fixture.handle();
+        const Box goal{.x = 100, .y = 100, .w = 100, .h = 80};
+        fixture.probe().drive_body = {.x = 120, .y = 110, .w = 120, .h = 90};
+        fixture.frame();
+        CHECK(fixture.module.active(handle));
+
+        const auto &before = fixture.port.windows.at(1);
+        const Box prior_effect{.x = before.capture.x + 10,
+            .y = before.capture.y + 12,
+            .w = 40,
+            .h = 30};
+        const Box attempted_drive{.x = 190, .y = 150, .w = 130, .h = 100};
+        const auto attempted = predicted_capture(before, attempted_drive);
+        const auto warps_before = fixture.port.warped_bodies.size();
+        const auto projected_before = fixture.probe().projected.size();
+        fixture.probe().drive_body = attempted_drive;
+        fixture.probe().fail_observe = true;
+        fixture.frame();
+
+        CHECK(!fixture.module.active(handle));
+        CHECK(!fixture.port.transformers.contains(1));
+        CHECK(detail::same_box(fixture.port.windows.at(1).body, goal));
+        CHECK(fixture.port.warped_bodies.size() == warps_before + 1);
+        CHECK(detail::same_box(fixture.port.warped_bodies.back(), goal));
+        CHECK(fixture.probe().projected.size() == projected_before);
+        CHECK(damaged(fixture, prior_effect));
+        CHECK(!damaged(fixture, attempted));
+        CHECK(damaged(fixture, fixture.port.windows.at(1).capture));
+
+        FakeCanvas canvas;
+        FakeCanvas::Image image{.id = 71};
+        CHECK(!fixture.module.draw(handle, {.canvas = &canvas, .image = &image, .real_pass = true}));
+        CHECK(canvas.draws.empty());
+        const auto observations_after_failure = fixture.probe().observed.size();
+        fixture.frame();
+        CHECK(fixture.probe().observed.size() == observations_after_failure);
+    }
+
+    void mapped_lifecycle_bad_project_restores_and_damages_all_footprints() {
+        LifecycleFixture fixture;
+        fixture.window();
+        fixture.frame();
+        const auto handle = fixture.handle();
+        const Box goal{.x = 100, .y = 100, .w = 100, .h = 80};
+        fixture.probe().drive_body = {.x = 120, .y = 110, .w = 120, .h = 90};
+        fixture.frame();
+        CHECK(fixture.module.active(handle));
+
+        const auto &before = fixture.port.windows.at(1);
+        const Box prior_effect{.x = before.capture.x + 10,
+            .y = before.capture.y + 12,
+            .w = 40,
+            .h = 30};
+        const Box attempted_drive{.x = 190, .y = 150, .w = 130, .h = 100};
+        const auto attempted = predicted_capture(before, attempted_drive);
+        const auto warps_before = fixture.port.warped_bodies.size();
+        const auto observations_before = fixture.probe().observed.size();
+        const auto projected_before = fixture.probe().projected.size();
+        fixture.probe().drive_body = attempted_drive;
+        fixture.probe().fail_project = true;
+        fixture.frame();
+
+        CHECK(!fixture.module.active(handle));
+        CHECK(!fixture.port.transformers.contains(1));
+        CHECK(detail::same_box(fixture.port.windows.at(1).body, goal));
+        CHECK(fixture.port.warped_bodies.size() == warps_before + 2);
+        CHECK(detail::same_box(fixture.port.warped_bodies[warps_before], attempted_drive));
+        CHECK(detail::same_box(fixture.port.warped_bodies.back(), goal));
+        CHECK(fixture.probe().observed.size() == observations_before + 1);
+        CHECK(fixture.probe().projected.size() == projected_before + 1);
+        CHECK(detail::same_box(fixture.probe().projected.back().capture, attempted));
+        CHECK(damaged(fixture, prior_effect));
+        CHECK(damaged(fixture, attempted));
+        CHECK(damaged(fixture, fixture.port.windows.at(1).capture));
+
+        FakeCanvas canvas;
+        FakeCanvas::Image image{.id = 72};
+        CHECK(!fixture.module.draw(handle, {.canvas = &canvas, .image = &image, .real_pass = true}));
+        CHECK(canvas.draws.empty());
+        const auto observations_after_failure = fixture.probe().observed.size();
+        fixture.frame();
+        CHECK(fixture.probe().observed.size() == observations_after_failure);
+    }
+
+    void mapped_lifecycle_workspace_bypass_releases_without_projecting() {
+        LifecycleFixture fixture;
+        fixture.window();
+        fixture.frame();
+        const auto handle = fixture.handle();
+        const Box driven{.x = 120, .y = 110, .w = 120, .h = 90};
+        fixture.probe().drive_body = driven;
+        fixture.frame();
+        CHECK(detail::same_box(fixture.port.windows.at(1).body, driven));
+        const auto projects_before = fixture.probe().projected.size();
+        const auto warps_before = fixture.port.warped_bodies.size();
+
+        fixture.port.workspace_switches.insert(1);
+        const Box bypass_drive{.x = 150, .y = 130, .w = 125, .h = 95};
+        fixture.probe().drive_body = bypass_drive;
+        fixture.frame(1, 0.05);
+        CHECK(fixture.module.active(handle));
+        CHECK(fixture.probe().observed.back().workspace_bypass);
+        CHECK(fixture.probe().observed.back().elapsed > 0.04);
+        CHECK(fixture.probe().projected.size() == projects_before);
+        CHECK(fixture.port.warped_bodies.size() == warps_before + 1);
+        CHECK(detail::same_box(fixture.port.warped_bodies.back(),
+            Box{.x = 100, .y = 100, .w = 100, .h = 80}));
+        CHECK(detail::same_box(fixture.port.windows.at(1).body,
+            Box{.x = 100, .y = 100, .w = 100, .h = 80}));
+
+        fixture.port.workspace_switches.erase(1);
+        fixture.frame(1, 0.05);
+        CHECK(fixture.module.active(handle));
+        CHECK(fixture.probe().projected.size() == projects_before + 1);
+        CHECK(detail::same_box(fixture.port.windows.at(1).body, bypass_drive));
+    }
+
+    void mapped_lifecycle_rehome_and_physical_failure_are_owner_scoped() {
+        {
+            LifecycleFixture fixture;
+            fixture.window();
+            fixture.frame();
+            const auto handle = fixture.handle();
+            fixture.probe().drive_body = {.x = 120, .y = 110, .w = 120, .h = 90};
+            fixture.frame();
+            const auto observations_before_rehome = fixture.probe().observed.size();
+            auto &window = fixture.port.windows.at(1);
+            window.monitor = 2;
+            window.screen = fixture.port.monitors.at(2).screen;
+            window.work_area = fixture.port.monitors.at(2).work_area;
+            fixture.frame(2);
+            CHECK(!fixture.module.active(handle));
+            CHECK(detail::same_box(window.body, Box{.x = 100, .y = 100, .w = 100, .h = 80}));
+            CHECK(fixture.probe().observed.size() == observations_before_rehome);
+        }
+        {
+            LifecycleFixture fixture;
+            fixture.window();
+            fixture.frame();
+            const auto handle = fixture.handle();
+            fixture.probe().drive_body = {.x = 120, .y = 110, .w = 120, .h = 90};
+            fixture.frame();
+            const auto observations_before_scale_change = fixture.probe().observed.size();
+            fixture.port.monitors.at(1).scale = 1.5;
+            fixture.port.windows.at(1).scale = 1.5;
+            fixture.frame();
+            CHECK(!fixture.module.active(handle));
+            CHECK(detail::same_box(fixture.port.windows.at(1).body,
+                Box{.x = 100, .y = 100, .w = 100, .h = 80}));
+            CHECK(fixture.probe().observed.size() == observations_before_scale_change);
+        }
+        {
+            LifecycleFixture fixture;
+            fixture.window();
+            fixture.frame();
+            const auto handle = fixture.handle();
+            const Box goal{.x = 100, .y = 100, .w = 100, .h = 80};
+            fixture.probe().drive_body = {.x = 120, .y = 110, .w = 120, .h = 90};
+            fixture.frame();
+
+            FakeCanvas canvas;
+            FakeCanvas::Image image{.id = 73};
+            fixture.port.scheduled.clear();
+            fixture.module.fail_mapped_lifecycle(handle, 2);
+            CHECK(fixture.module.active(handle));
+            CHECK(fixture.port.scheduled.empty());
+            CHECK(fixture.module.draw(handle, {.canvas = &canvas,
+                .image = &image,
+                .real_pass = false,
+                .monitor = 1}));
+            CHECK(fixture.module.draw(handle, {.canvas = &canvas,
+                .image = &image,
+                .real_pass = true,
+                .monitor = 2}));
+            CHECK(fixture.module.active(handle));
+
+            const auto observations_before_owner_tick = fixture.probe().observed.size();
+            fixture.frame();
+            CHECK(fixture.module.active(handle));
+            CHECK(fixture.probe().observed.size() == observations_before_owner_tick + 1);
+
+            fixture.port.scheduled.clear();
+            fixture.module.fail_mapped_lifecycle(handle, 1);
+            CHECK(fixture.module.active(handle));
+            CHECK(std::ranges::find(fixture.port.scheduled, 1) != fixture.port.scheduled.end());
+            const auto draws_before_failed_owner = canvas.draws.size();
+            CHECK(!fixture.module.draw(handle, {.canvas = &canvas,
+                .image = &image,
+                .real_pass = true,
+                .monitor = 1}));
+            CHECK(canvas.draws.size() == draws_before_failed_owner);
+
+            const auto observations_before_retire = fixture.probe().observed.size();
+            fixture.frame();
+            CHECK(!fixture.module.active(handle));
+            CHECK(detail::same_box(fixture.port.windows.at(1).body, goal));
+            CHECK(fixture.probe().observed.size() == observations_before_retire);
+
+        }
+    }
+
+    void mapped_lifecycle_draw_requires_exact_physical_source() {
+        LifecycleFixture fixture;
+        fixture.window();
+        fixture.frame();
+        const auto handle = fixture.handle();
+        fixture.probe().drive_body = {.x = 120, .y = 110, .w = 120, .h = 90};
+        fixture.frame();
+        const auto source = detail::source_device(fixture.port.windows.at(1));
+        CHECK(detail::same_box(source, fixture.port.windows.at(1).capture));
+
+        FakeCanvas canvas;
+        FakeCanvas::Image image{.id = 74};
+        Draw<FakeCanvas> owner{.canvas = &canvas,
+            .image = &image,
+            .source = source,
+            .real_pass = true,
+            .monitor = 1};
+        CHECK(fixture.module.draw(handle, owner));
+        CHECK(fixture.probe().draws.size() == 1);
+        if (!fixture.probe().draws.empty()) {
+            const auto &received = fixture.probe().draws.back();
+            CHECK(received.real_pass);
+            CHECK(received.monitor == 1 && received.window == 1);
+            CHECK(detail::same_box(received.source, source));
+        }
+
+        auto zero_monitor = owner;
+        zero_monitor.monitor = 0;
+        CHECK(fixture.module.draw(handle, zero_monitor));
+        CHECK(fixture.probe().draws.size() == 2);
+        if (fixture.probe().draws.size() >= 2) {
+            CHECK(!fixture.probe().draws.back().real_pass);
+        }
+
+        auto replay = owner;
+        replay.real_pass = false;
+        CHECK(fixture.module.draw(handle, replay));
+        CHECK(fixture.probe().draws.size() == 3);
+        if (fixture.probe().draws.size() >= 3) {
+            CHECK(!fixture.probe().draws.back().real_pass);
+        }
+        CHECK(fixture.module.active(handle));
+    }
+
+    void mapped_lifecycle_rejects_giant_drive_without_reacquiring_held_motion() {
+        LifecycleFixture fixture;
+        fixture.policy.opening = false;
+        fixture.policy.open_style.reset();
+        fixture.module.configure(fixture.policy);
+        fixture.probe().require_translation = false;
+        fixture.window(1, 1, false);
+        fixture.frame();
+
+        auto &window = fixture.port.windows.at(1);
+        window.held = true;
+        window.body.x += 5;
+        window.capture.x += 5;
+        fixture.frame();
+        const auto rejected_handle = fixture.handle();
+        const auto starts_before_rejection = fixture.probe().starts;
+        const auto body_before_rejection = window.body;
+        CHECK(fixture.module.active(rejected_handle));
+
+        fixture.probe().drive_body = Box{.x = 1e20, .y = 1e20, .w = 1e20, .h = 1e20};
+        fixture.frame();
+        CHECK(!fixture.module.active(rejected_handle));
+        CHECK(!fixture.port.transformers.contains(1));
+        CHECK(fixture.port.warped_bodies.empty());
+        CHECK(detail::same_box(window.body, body_before_rejection));
+        CHECK(fixture.probe().starts == starts_before_rejection);
+        CHECK(std::ranges::none_of(fixture.port.damage_log, [](const Box &box) {
+            return std::abs(box.x) > 1e6 || std::abs(box.y) > 1e6 ||
+                std::abs(box.w) > 1e6 || std::abs(box.h) > 1e6;
+        }));
+
+        const auto observations_after_rejection = fixture.probe().observed.size();
+        fixture.frame();
+        CHECK(!fixture.port.transformers.contains(1));
+        CHECK(fixture.probe().starts == starts_before_rejection);
+        CHECK(fixture.probe().observed.size() == observations_after_rejection);
+
+        window.held = false;
+        fixture.frame();
+        CHECK(fixture.probe().starts == starts_before_rejection);
+        fixture.probe().drive_body.reset();
+        window.held = true;
+        fixture.frame();
+        CHECK(fixture.port.transformers.contains(1));
+        CHECK(fixture.probe().starts == starts_before_rejection + 1);
+        CHECK(fixture.module.active(fixture.handle()));
+        CHECK(fixture.handle() != rejected_handle);
+    }
+
+    void mapped_lifecycle_rejects_giant_project_bounds_without_damage() {
+        LifecycleFixture fixture;
+        fixture.window();
+        fixture.frame();
+        const auto handle = fixture.handle();
+        const auto projected_before = fixture.probe().projected.size();
+        fixture.probe().project_bounds = {.x = 1e20, .y = 1e20, .w = 1e20, .h = 1e20};
+        fixture.frame();
+
+        CHECK(!fixture.module.active(handle));
+        CHECK(!fixture.port.transformers.contains(1));
+        CHECK(fixture.port.warped_bodies.empty());
+        CHECK(fixture.probe().projected.size() == projected_before + 1);
+        CHECK(std::ranges::none_of(fixture.port.damage_log, [](const Box &box) {
+            return std::abs(box.x) > 1e6 || std::abs(box.y) > 1e6 ||
+                std::abs(box.w) > 1e6 || std::abs(box.h) > 1e6;
+        }));
+    }
+
 }  // namespace
 int main() try {
     opening_override_pins_settings_and_yields_to_native_movement();
@@ -3438,6 +4018,17 @@ int main() try {
     close_submission_callback_contract();
     nested_close_draw_keeps_outer_state_and_visuals();
     close_submission_rechecks_model_suppression();
+    mapped_lifecycle_motion_requires_raw_translation();
+    mapped_lifecycle_open_handoff_waits_for_drive_release();
+    mapped_lifecycle_projects_the_reread_decorated_capture();
+    mapped_lifecycle_bad_observe_restores_without_damaging_unapplied_warp();
+    mapped_lifecycle_bad_project_restores_and_damages_all_footprints();
+    mapped_lifecycle_workspace_bypass_releases_without_projecting();
+    mapped_lifecycle_rehome_and_physical_failure_are_owner_scoped();
+    mapped_lifecycle_draw_requires_exact_physical_source();
+    mapped_lifecycle_rejects_giant_drive_without_reacquiring_held_motion();
+    mapped_lifecycle_rejects_giant_project_bounds_without_damage();
+
     return g_failures == 0 ? 0 : 1;
 } catch (const std::exception &error) {
     (void)std::fprintf(stderr, "unexpected test exception: %s\n", error.what());

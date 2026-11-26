@@ -28,14 +28,43 @@ uniform bool hypr_pointer_valid, hypr_fullscreen, hypr_held, hypr_settling, hypr
 vec4 hypr_premultiply(vec4 c) { return vec4(c.rgb * c.a, c.a); }
 vec4 hypr_unpremultiply(vec4 c) { return vec4(c.a > 0.0 ? c.rgb / c.a : vec3(0.0), c.a); }
 )";
-        if (package.workspace_capture.profile != WorkspaceCaptureProfile::Legacy)
+        if (package.window_lifecycle || package.workspace_capture.profile != WorkspaceCaptureProfile::Legacy)
             source += "precision highp sampler2D;\n";
         if (package.workspace_capture.profile == WorkspaceCaptureProfile::Legacy) {
             source += R"(uniform sampler2D hypr_source, hypr_destination;
 )";
+            if (package.window_lifecycle) {
+                source += R"(
+uniform ivec2 hypr_snapshot_backing, hypr_snapshot_crop_origin;
+uniform vec4 hypr_snapshot_rect;
+vec4 hypr_snapshot_texel(ivec2 pixel) {
+    ivec2 bounded = min(pixel, hypr_snapshot_backing - ivec2(1));
+    ivec2 local = bounded - hypr_snapshot_crop_origin;
+    if (any(lessThan(local, ivec2(0))) || any(greaterThanEqual(local, textureSize(hypr_source, 0))))
+        return vec4(0.0);
+    return texelFetch(hypr_source, local, 0);
+}
+vec4 hypr_sample_snapshot(vec2 uv) {
+    // Clamp in backing coordinates before looking up the authorized crop.
+    // Only a host-proven isolated crop may enable transparent exterior taps.
+    vec2 p = clamp(hypr_snapshot_rect.xy + uv * hypr_snapshot_rect.zw - vec2(0.5),
+        vec2(0.0), vec2(hypr_snapshot_backing - ivec2(1)));
+    ivec2 i = ivec2(p);
+    vec2 f = p - vec2(i);
+    return mix(mix(hypr_snapshot_texel(i), hypr_snapshot_texel(i + ivec2(1, 0)), f.x),
+        mix(hypr_snapshot_texel(i + ivec2(0, 1)),
+            hypr_snapshot_texel(i + ivec2(1, 1)), f.x), f.y);
+}
+)";
+            }
             source += R"(
 vec4 hypr_sample_source(vec2 uv) {
     if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) return vec4(0.0);
+)";
+            if (package.window_lifecycle) {
+                source += "    if (hypr_snapshot_backing.x > 0) return hypr_sample_snapshot(uv);\n";
+            }
+            source += R"(
     vec2 half_texel = 0.5 / vec2(textureSize(hypr_source, 0));
     vec2 lo = hypr_source_uv.xy + half_texel;
     vec2 hi = max(lo, hypr_source_uv.xy + hypr_source_uv.zw - half_texel);

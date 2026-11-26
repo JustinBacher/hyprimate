@@ -22,9 +22,22 @@ namespace hyprimate::shader {
 
         Box bounds(const Box &capture) const noexcept;
         bool supports_blur() const noexcept;
+        bool uses_window_lifecycle() const noexcept;
+        static bool accepts_mapped_capture(const Box &capture, double scale) noexcept;
+        bool validate_window_capture(const Box &capture, double scale, std::string &error) const;
+        bool observe_window(const HyprimateWindowObservationV1 &observation, const Values &values,
+            HyprimateWindowStepResultV1 &result, std::string &error);
+        bool project_window(const HyprimateWindowObservationV1 &observation, const Frame &frame,
+            std::string &error);
+        const WindowPose *window_pose(WindowPoseSelection selection) const noexcept;
+        Box window_bounds() const noexcept;
         bool resize(const Box &capture, double scale, std::string &error);
         bool bind_close_source(const Box &source, const CHyprAnimationCanvas::Image &image,
             std::string &error);
+        bool bind_recentered_close_source(const Box &source, const Box &paint, Vec2 backing_size,
+            const CHyprAnimationCanvas::Image &image, std::string &error);
+        bool bind_interior_close_source(const Box &source, Vec2 backing_size,
+            const CHyprAnimationCanvas::Image &image, std::string &error);
         void advance(const Frame &frame) noexcept;
         bool draw(const animation::Draw<CHyprAnimationCanvas> &draw, bool closing, std::string &error);
 

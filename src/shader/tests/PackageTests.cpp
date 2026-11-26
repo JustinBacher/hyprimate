@@ -568,6 +568,181 @@ void cpu_stages() {
     bad["buffers"]["geometry"]["bytes"] = 47;
     check(!f.load(bad), "CPU uploads require whole aligned buffers");
 }
+void window_lifecycle_manifest() {
+    Fixture f;
+    f.file("simulation.wasm", std::string("\0asm\1\0\0\0", 8));
+    f.file("lifecycle.frag",
+        "layout(location=0) out vec4 color; void main() { color=hypr_sample_source(hypr_uv); }\n");
+    auto manifest = Json{
+        {"version", 2},
+        {"events", {"open", "move", "resize", "close"}},
+        {"wasm", {{"path", "simulation.wasm"}, {"abi", 1}}},
+        {"buffers", {{"geometry", {{"bytes", 48}}}}},
+        {"window_lifecycle", {{"version", 1}}},
+        {"passes", Json::array({
+            {{"name", "first"}, {"phase", "initialize"}, {"cpu", "initialize"}},
+            {{"name", "second"}, {"phase", "update"}, {"cpu", "observe"}},
+            {{"name", "third"}, {"phase", "update"}, {"cpu", "project"},
+                {"outputs", Json::array({"geometry"})}},
+            {{"name", "draw"}, {"phase", "render"}, {"fragment", "lifecycle.frag"},
+                {"outputs", Json::array({"output"})}},
+        })},
+    };
+    auto loaded = f.load(manifest);
+    check(bool(loaded), "minimal window lifecycle manifest");
+    check(loaded->window_lifecycle.has_value(), "window lifecycle parsed");
+    check(loaded->window_lifecycle->version == 1 &&
+              !loaded->window_lifecycle->drive_body &&
+              loaded->window_lifecycle->motion_trigger == WindowMotionTrigger::Selected &&
+              loaded->window_lifecycle->close_placement == WindowClosePlacement::Fixed &&
+              !loaded->window_lifecycle->open_edge && !loaded->window_lifecycle->close_edge,
+        "window lifecycle defaults");
+
+    manifest["window_lifecycle"] = {
+        {"version", 1}, {"drive_body", true}, {"motion_trigger", "translation"},
+        {"close_placement", "recenter"},
+        {"edge_frame", {
+            {"open", {{"bounds", "work_area"}, {"fallback", "left"}}},
+            {"close", {{"bounds", "screen"}, {"fallback", "bottom"}, {"side", "origin"}}},
+        }},
+    };
+    loaded = f.load(manifest);
+    check(bool(loaded), "window lifecycle options parsed");
+    check(loaded->window_lifecycle->drive_body &&
+              loaded->window_lifecycle->motion_trigger == WindowMotionTrigger::Translation &&
+              loaded->window_lifecycle->close_placement == WindowClosePlacement::Recenter &&
+              loaded->window_lifecycle->open_edge->bounds == WindowEdgeBounds::WorkArea &&
+              loaded->window_lifecycle->open_edge->fallback == WindowEdge::Left &&
+              loaded->window_lifecycle->close_edge->side == WindowCloseSide::Origin,
+        "window lifecycle options retained");
+    manifest["window_lifecycle"]["edge_frame"]["close"].erase("side");
+    loaded = f.load(manifest);
+    check(loaded && loaded->window_lifecycle->close_edge->side == WindowCloseSide::Auto,
+        "close edge side defaults to auto");
+    manifest["window_lifecycle"]["edge_frame"]["close"]["side"] = "origin";
+
+    for (auto bad : {
+             Json::object(),
+             Json{{"version", 2}},
+             Json{{"version", 1}, {"extra", true}},
+             Json{{"version", 1}, {"motion_trigger", "raw"}},
+             Json{{"version", 1}, {"close_placement", "center"}},
+             Json{{"version", 1}, {"edge_frame", {{"open", {{"bounds", "desktop"}, {"fallback", "left"}}}}}},
+             Json{{"version", 1}, {"edge_frame", {{"close", {{"bounds", "screen"}, {"fallback", "diagonal"}}}}}},
+         }) {
+        auto invalid = manifest;
+        invalid["window_lifecycle"] = std::move(bad);
+        check(!f.load(invalid), "invalid window lifecycle schema rejected");
+    }
+    auto invalid = manifest;
+    invalid["version"] = 1;
+    check(!f.load(invalid), "window lifecycle requires manifest version two");
+    invalid = manifest;
+    invalid.erase("wasm");
+    check(!f.load(invalid), "window lifecycle requires a WASM module");
+    invalid = manifest;
+    invalid["blur_mask"] = false;
+    check(bool(f.load(invalid)), "false blur mask remains permitted");
+    invalid = manifest;
+    invalid["window_lifecycle"]["drive_body"] = true;
+    invalid["events"] = {"close"};
+    check(!f.load(invalid), "body driving requires open");
+    invalid = manifest;
+    invalid["window_lifecycle"]["close_placement"] = "recenter";
+    invalid["events"] = {"open"};
+    check(!f.load(invalid), "close placement requires close");
+    invalid = manifest;
+    invalid["window_lifecycle"]["edge_frame"] = {
+        {"close", {{"bounds", "screen"}, {"fallback", "right"}, {"side", "origin"}}}};
+    invalid["events"] = {"open"};
+    check(!f.load(invalid), "close edge frame requires close");
+    invalid = manifest;
+    invalid["blur_mask"] = true;
+    check(!f.load(invalid), "profile rejects blur mask");
+    invalid = manifest;
+    invalid["bounds"] = {0, 0, 0, 0};
+    check(!f.load(invalid), "profile rejects explicit bounds");
+    invalid = manifest;
+    invalid["environment"] = Json::object();
+    check(!f.load(invalid), "profile rejects explicit environment");
+}
+void window_lifecycle_programmatic_validation() {
+    Fixture f;
+    f.file("simulation.wasm", std::string("\0asm\1\0\0\0", 8));
+    f.file("lifecycle.frag",
+        "layout(location=0) out vec4 color; void main() { color=hypr_sample_source(hypr_uv); }\n");
+    Json manifest{
+        {"version", 2}, {"events", {"open", "close"}},
+        {"wasm", {{"path", "simulation.wasm"}, {"abi", 1}}},
+        {"buffers", {{"geometry", {{"bytes", 48}}}}},
+        {"window_lifecycle", {{"version", 1}}},
+        {"passes", Json::array({
+            {{"name", "first"}, {"phase", "initialize"}, {"cpu", "initialize"}},
+            {{"name", "second"}, {"phase", "update"}, {"cpu", "observe"}},
+            {{"name", "third"}, {"phase", "update"}, {"cpu", "project"},
+                {"outputs", Json::array({"geometry"})}},
+            {{"name", "draw"}, {"phase", "render"}, {"fragment", "lifecycle.frag"},
+                {"outputs", Json::array({"output"})}},
+        })},
+    };
+    auto loaded = f.load(manifest);
+    check(bool(loaded), "programmatic profile source");
+    auto package = *loaded;
+    check(bool(validate_package(package)), "programmatic profile accepted");
+    package.window_lifecycle->version = 2;
+    check(!validate_package(package), "programmatic unsupported profile version rejected");
+    package = *loaded;
+    package.window_lifecycle->motion_trigger = static_cast<WindowMotionTrigger>(99);
+    check(!validate_package(package), "programmatic invalid motion trigger rejected");
+    package = *loaded;
+    package.window_lifecycle->drive_body = true;
+    package.events = {Event::Close};
+    check(!validate_package(package), "programmatic body/event mismatch rejected");
+    package = *loaded;
+    package.window_lifecycle->close_edge = WindowEdgeFrame{};
+    package.events = {Event::Open};
+    check(!validate_package(package), "programmatic close edge/event mismatch rejected");
+    package = *loaded;
+    package.passes[1].phase = Phase::Initialize;
+    check(!validate_package(package), "programmatic CPU phase order rejected");
+    package = *loaded;
+    package.passes[0].outputs.push_back({ResourceKind::Buffer, 0, Side::Single});
+    check(!validate_package(package), "programmatic initialize mutation rejected");
+    package = *loaded;
+    package.passes[2].outputs[0].side = Side::Read;
+    check(!validate_package(package), "programmatic project output side rejected");
+    package = *loaded;
+    package.passes[3].clear = false;
+    check(!validate_package(package), "programmatic first render must clear");
+    package = *loaded;
+    package.bounds[0] = 0.1F;
+    check(!validate_package(package), "programmatic legacy bounds rejected");
+    package = *loaded;
+    package.passes[3].inputs.push_back(
+        {"window", {ResourceKind::Source, 0, Side::Single}});
+    check(bool(validate_package(package)), "programmatic profile render can read source");
+    package = *loaded;
+    Parameter count;
+    count.name = "draw_count";
+    count.initial.type = ValueType::Int;
+    count.initial.integer = 0;
+    count.minimum = 0;
+    count.maximum = 6;
+    package.parameters.push_back(count);
+    Mesh mesh;
+    mesh.name = "dynamic";
+    mesh.primitive = Primitive::Triangles;
+    mesh.count = 6;
+    mesh.drawCountParameter = 0;
+    package.meshes.push_back(mesh);
+    package.passes[3].mesh = 0;
+    check(bool(validate_package(package)), "profile permits triangle-prefix dynamic draw mesh");
+    package.meshes[0].primitive = Primitive::Lines;
+    package.meshes[0].indices = {0, 1, 2, 3, 4, 5};
+    check(bool(validate_package(package)), "profile permits immutable indexed zero-or-full draw mesh");
+    package.meshes[0].indices.clear();
+    check(!validate_package(package), "profile rejects dynamic non-triangle mesh");
+}
 void workspace_capture_contract() {
     Fixture f;
     f.file("views.frag", "layout(location=0) out vec4 color; void main(){color=texture(beforeView,hypr_uv);}\n");
@@ -623,6 +798,8 @@ int main() {
         environment_contracts();
         compute_fields_and_kernels();
         cpu_stages();
+        window_lifecycle_manifest();
+        window_lifecycle_programmatic_validation();
         workspace_capture_contract();
         std::cout << "PackageTests passed\n";return 0;
     } catch(const std::exception &error) {std::cerr << "PackageTests: " << error.what() << '\n';return 1;}

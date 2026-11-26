@@ -45,6 +45,7 @@ if(HYPRIMATE_ENABLE_WASM)
     target_link_libraries(shader-wasm PRIVATE "${WASMTIME_LIBRARY}" ${CMAKE_DL_LIBS})
     target_compile_options(shader-wasm PRIVATE $<$<CXX_COMPILER_ID:GNU>:-fno-gnu-unique>)
     target_sources(shader-gles PRIVATE src/shader/GlesWasm.cpp)
+    target_sources(shader-gles PRIVATE src/shader/GlesWindowLifecycle.cpp)
     target_compile_definitions(shader-gles PRIVATE HYPRIMATE_ENABLE_WASM)
     target_link_libraries(shader-gles PRIVATE shader-wasm)
 endif()
@@ -162,12 +163,13 @@ if(BUILD_TESTING)
         find_program(WASM_LD NAMES wasm-ld REQUIRED)
         function(compile_wasm_guest output source)
             set(abi_header "${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders/hyprimate_wasm_v1.h")
+            set(window_abi_header "${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders/hyprimate_window_v1.h")
             add_custom_command(OUTPUT "${output}"
                 BYPRODUCTS "${output}.o"
                 COMMAND "${WASM_CLANG}" --target=wasm32 -O2 -ffreestanding ${ARGN} -I "${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders"
                     -c "${source}" -o "${output}.o"
                 COMMAND "${WASM_LD}" --no-entry --export-memory "${output}.o" -o "${output}"
-                DEPENDS "${source}" "${abi_header}"
+                DEPENDS "${source}" "${abi_header}" "${window_abi_header}"
                 VERBATIM)
         endfunction()
 
@@ -216,19 +218,35 @@ if(BUILD_TESTING)
             --index "${wasm_index_example}")
         add_test(NAME shader-wasm-index-es30-tests COMMAND shader-wasm-package-tests
             --index "${wasm_index_example}" --require-es30)
+        set(window_lifecycle_guest "${CMAKE_CURRENT_BINARY_DIR}/shader-window-lifecycle.wasm")
+        compile_wasm_guest("${window_lifecycle_guest}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/src/shader/tests/WindowLifecycleGuest.c")
+        add_custom_target(shader-window-lifecycle-test-guest DEPENDS "${window_lifecycle_guest}")
+        add_executable(shader-window-lifecycle-tests src/shader/tests/WindowLifecycleTests.cpp)
+        add_dependencies(shader-window-lifecycle-tests shader-window-lifecycle-test-guest)
+        target_link_libraries(shader-window-lifecycle-tests PRIVATE shader-gles PkgConfig::TEST_EGL)
+        target_link_options(shader-window-lifecycle-tests PRIVATE "LINKER:--wrap=glBufferSubData")
+        target_include_directories(shader-window-lifecycle-tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/tests")
+        add_test(NAME shader-window-lifecycle-tests COMMAND shader-window-lifecycle-tests "${window_lifecycle_guest}")
+        add_test(NAME shader-window-lifecycle-es30-tests COMMAND shader-window-lifecycle-tests
+            "${window_lifecycle_guest}" --require-es30)
         set_tests_properties(shader-wasm-package-tests shader-wasm-package-es30-tests
             shader-wasm-mesh-tests shader-wasm-mesh-es30-tests
-            shader-wasm-index-tests shader-wasm-index-es30-tests PROPERTIES
+            shader-wasm-index-tests shader-wasm-index-es30-tests
+            shader-window-lifecycle-tests shader-window-lifecycle-es30-tests PROPERTIES
             ENVIRONMENT "EGL_PLATFORM=surfaceless" SKIP_RETURN_CODE 77)
         set_property(TEST shader-wasm-package-es30-tests shader-wasm-mesh-es30-tests
-            shader-wasm-index-es30-tests APPEND PROPERTY ENVIRONMENT
+            shader-wasm-index-es30-tests shader-window-lifecycle-es30-tests APPEND PROPERTY ENVIRONMENT
             "MESA_GLES_VERSION_OVERRIDE=3.0" "LIBGL_ALWAYS_SOFTWARE=true")
         if(SHADER_MESA_EGL_VENDOR_JSON)
             set_property(TEST shader-wasm-package-es30-tests shader-wasm-mesh-es30-tests
-                shader-wasm-index-es30-tests APPEND PROPERTY ENVIRONMENT
+                shader-wasm-index-es30-tests shader-window-lifecycle-es30-tests APPEND PROPERTY ENVIRONMENT
                 "__EGL_VENDOR_LIBRARY_FILENAMES=${SHADER_MESA_EGL_VENDOR_JSON}")
         endif()
     endif()
+        add_executable(shader-liquid-package-replay src/shader/tests/LiquidPackageReplay.cpp)
+        target_link_libraries(shader-liquid-package-replay PRIVATE shader-gles PkgConfig::TEST_EGL)
+        target_include_directories(shader-liquid-package-replay PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/tests")
 
     add_executable(shader-runtime-bench src/shader/tests/RuntimeBench.cpp)
     target_link_libraries(shader-runtime-bench PRIVATE shader-gles PkgConfig::TEST_EGL)

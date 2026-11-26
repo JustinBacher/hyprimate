@@ -82,7 +82,7 @@ namespace hyprimate::animation {
         Handle handle, const Draw<Canvas> &draw_info) {
         auto *entry = record(handle);
         if (draw_info.canvas == nullptr || !allows_draw(*draw_info.canvas) || entry == nullptr ||
-            !entry->current.running ||
+            !entry->current.running || entry->mapped_failed ||
             (entry->life == Life::Mapped && entry->current.native_presentation)) {
             return false;
         }
@@ -105,10 +105,23 @@ namespace hyprimate::animation {
         const auto mapped_source_allowed = [&] {
             const auto *window = tracked(entry->origin);
             const auto observation = window != nullptr ? m_port.observe(window->window) : std::nullopt;
-            return observation && public_mapped_source_allowed(*window, *observation) &&
-                (entry->allows_mapped_blur || !m_port.mapped_blur_required(window->window));
+            if (!observation || !public_mapped_source_allowed(*window, *observation) ||
+                (!entry->allows_mapped_blur && m_port.mapped_blur_required(window->window))) {
+                return false;
+            }
+            const bool PROFILE_OWNER = entry->window_lifecycle && REAL_PASS &&
+                !draw_info.canvas->captures_pixels() && draw_info.monitor != 0 &&
+                draw_info.monitor == entry->monitor;
+            return !PROFILE_OWNER ||
+                (observation->monitor == entry->monitor && observation->scale == entry->captured_scale &&
+                    window->previous && detail::same_box(draw_info.source, detail::source_device(*observation)) &&
+                    detail::same_box(draw_info.source, detail::source_device(*window->previous)));
         };
         if (PUBLIC_MAPPED && !mapped_source_allowed()) {
+            if (entry->window_lifecycle && REAL_PASS && !draw_info.canvas->captures_pixels() &&
+                draw_info.monitor != 0 && draw_info.monitor == entry->monitor) {
+                fail_mapped_lifecycle(handle, entry->monitor);
+            }
             return false;
         }
         const auto CALLBACK = callback_ticket();
@@ -120,9 +133,11 @@ namespace hyprimate::animation {
         if (isolated_draw.frame == 0) {
             isolated_draw.frame = entry->last_frame;
         }
-        const bool MAPPED_OWNER = entry->life == Life::Mapped && entry->tracks_mapped_publication &&
+        const bool MAPPED_OWNER = entry->life == Life::Mapped &&
+                                  (entry->window_lifecycle || entry->tracks_mapped_publication) &&
                                   REAL_PASS && !draw_info.canvas->captures_pixels() &&
-                                  isolated_draw.monitor == entry->monitor;
+                                  isolated_draw.monitor == entry->monitor &&
+                                  (!entry->window_lifecycle || draw_info.monitor != 0);
         isolated_draw.backdrop =
             entry->current.backdrop ? m_port.backdrop(handle, draw_info.canvas->pass()) : nullptr;
         if (entry->life == Life::Mapped && entry->current.tail && REAL_PASS &&
@@ -155,7 +170,8 @@ namespace hyprimate::animation {
             return true;
         }
         isolated_draw.real_pass = REAL_PASS && (!PUBLIC_MAPPED ||
-            (!draw_info.canvas->captures_pixels() && isolated_draw.monitor == entry->monitor));
+            (!draw_info.canvas->captures_pixels() && isolated_draw.monitor == entry->monitor)) &&
+            (!entry->window_lifecycle || entry->life != Life::Mapped || MAPPED_OWNER);
         bool drawn = false;
         InFlightDraw flight{*this, handle};
         visit(handle, [&]<class Style>(auto &slot, auto &resources) {
@@ -217,8 +233,15 @@ namespace hyprimate::animation {
         if (PUBLIC_MAPPED) {
             entry = current;
             if (!mapped_source_allowed()) {
+                if (MAPPED_OWNER && current->window_lifecycle) {
+                    fail_mapped_lifecycle(handle, isolated_draw.monitor);
+                }
                 return false;
             }
+        }
+        if (MAPPED_OWNER && current->window_lifecycle && !drawn) {
+            fail_mapped_lifecycle(handle, isolated_draw.monitor);
+            return false;
         }
         if (PUBLIC_OWNED) {
             const bool REVOKED = public_close_revoked(*current);
@@ -231,6 +254,27 @@ namespace hyprimate::animation {
             end(handle, End::Interrupted);
         }
         return drawn;
+    }
+    template <class Port, class... Styles>
+    void CWindowAnimations<Port, StyleList<Styles...>>::fail_mapped_lifecycle(
+        Handle handle, MonitorId owner_monitor) {
+        auto *entry = record(handle);
+        if (entry == nullptr || entry->life != Life::Mapped || !entry->window_lifecycle ||
+            entry->monitor != owner_monitor || entry->mapped_failed) {
+            return;
+        }
+        entry->mapped_failed = true;
+        const auto ORIGIN = entry->origin;
+        const auto FOOTPRINT = entry->footprint;
+        Box native{};
+        if (const auto *window = tracked(ORIGIN); window && window->previous) {
+            // Source denial may mean even the capture's current location changed.
+            // Damage the owning screen without asking the port for another observation.
+            native = window->previous->screen;
+        }
+        if (is_usable(FOOTPRINT)) detail::damage_box(m_port, FOOTPRINT, true);
+        if (is_usable(native)) detail::damage_box(m_port, native, true);
+        m_port.schedule(owner_monitor);
     }
     template <class Port, class... Styles>
     void CWindowAnimations<Port, StyleList<Styles...>>::profile_transformed(

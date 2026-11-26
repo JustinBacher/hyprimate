@@ -29,4 +29,12 @@ namespace hyprimate::shader {
 
     std::shared_ptr<WindowProgram> prepare_window_program(Event event, const std::string &path,
         const std::string &parameters, std::string &error);
+    // Window profiles share a structural generation, while each selection keeps
+    // its own immutable resolved parameter bank.
+    struct WindowSelection {
+        std::shared_ptr<WindowProgram> program;
+        Values values;
+    };
+    WindowSelection prepare_window_selection(Event event, const std::string &path,
+        const std::string &parameters, std::string &error);
 }  // namespace hyprimate::shader

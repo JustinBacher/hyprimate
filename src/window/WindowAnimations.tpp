@@ -186,7 +186,7 @@ namespace hyprimate::animation {
         const auto LIFE = entry->life;
         const bool PUBLIC_OWNED = entry->public_close_only && LIFE == Life::DyingOwned;
         if (is_usable(entry->footprint)) {
-            m_port.damage(entry->footprint);
+            detail::damage_box(m_port, entry->footprint, entry->window_lifecycle);
         }
         if (PUBLIC_OWNED && (why == End::Interrupted || !is_usable(entry->footprint))) {
             const auto &screen = entry->close_place.screen;
@@ -197,7 +197,7 @@ namespace hyprimate::animation {
                 source.w / SCALE,
                 source.h / SCALE};
             if (is_usable(NATIVE)) {
-                m_port.damage(NATIVE);
+                detail::damage_box(m_port, NATIVE, entry->window_lifecycle);
             }
         }
         if (auto *window = tracked(ORIGIN); window != nullptr && window->handle == handle) {
@@ -470,24 +470,38 @@ namespace hyprimate::animation {
     std::optional<Observation> CWindowAnimations<Port, StyleList<Styles...>>::sample_window(
         Tracked &window, const FrameStamp &stamp) {
         auto observation = m_port.observe(window.window);
+        auto *entry = window.handle ? record(*window.handle) : nullptr;
+        if (entry && entry->life == Life::Mapped && entry->window_lifecycle) {
+            if (!observation) {
+                if (entry->monitor == stamp.monitor) {
+                    if (entry->mapped_motion) window.rejected_motion = entry->mapped_motion;
+                    end(entry->handle, End::Interrupted);
+                    (void)usable_observation(window, observation);
+                }
+                return std::nullopt;
+            }
+            if (observation->monitor != stamp.monitor) {
+                return std::nullopt;
+            }
+        }
         if (!usable_observation(window, observation) || !observation) {
             return std::nullopt;
         }
         if (observation->monitor != stamp.monitor) {
             return std::nullopt;
         }
-        if (window.handle) {
-            auto *entry = record(*window.handle);
+        if (entry) {
             if (entry != nullptr && entry->life != Life::Mapped) {
                 return std::nullopt;
             }
-            if (entry != nullptr && entry->monitor != stamp.monitor) {
+            if (entry != nullptr && entry->monitor != stamp.monitor && !entry->window_lifecycle) {
                 entry->monitor = stamp.monitor;
                 entry->stepped = false;
                 entry->stall_count = 0;
                 window.previous = *observation;
             }
-            if (entry != nullptr && entry->stepped && entry->last_frame == stamp.frame) {
+            if (entry != nullptr && entry->monitor == stamp.monitor && entry->stepped &&
+                entry->last_frame == stamp.frame) {
                 return std::nullopt;
             }
         }

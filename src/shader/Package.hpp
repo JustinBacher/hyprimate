@@ -35,6 +35,25 @@ namespace hyprimate::shader {
         bool operator==(const WorkspaceCaptureOptions &) const = default;
     };
     enum class WorkspaceView { Composite, BeforeWindows, AfterWindows, AfterShell, Wallpaper, Count };
+    enum class WindowMotionTrigger { Selected, Translation };
+    enum class WindowClosePlacement { Fixed, Recenter };
+    enum class WindowEdge { Top, Bottom, Left, Right };
+    enum class WindowEdgeBounds { Screen, WorkArea };
+    enum class WindowCloseSide { Auto, Nearest, Origin, Top, Bottom, Left, Right };
+    struct WindowEdgeFrame {
+        WindowEdgeBounds bounds = WindowEdgeBounds::Screen;
+        WindowEdge fallback = WindowEdge::Bottom;
+        WindowCloseSide side = WindowCloseSide::Auto;
+        bool operator==(const WindowEdgeFrame &) const = default;
+    };
+    struct WindowLifecycle {
+        unsigned version = 1;
+        bool drive_body = false;
+        WindowMotionTrigger motion_trigger = WindowMotionTrigger::Selected;
+        WindowClosePlacement close_placement = WindowClosePlacement::Fixed;
+        std::optional<WindowEdgeFrame> open_edge, close_edge;
+        bool operator==(const WindowLifecycle &) const = default;
+    };
     inline constexpr std::size_t WORKSPACE_VIEW_PLANES = static_cast<std::size_t>(WorkspaceView::Count);
     inline constexpr std::size_t WORKSPACE_CURRENT_VIEW_COUNT = 2 * WORKSPACE_VIEW_PLANES;
     inline constexpr std::size_t WORKSPACE_VIEW_COUNT = 2 * WORKSPACE_CURRENT_VIEW_COUNT;
@@ -187,6 +206,7 @@ namespace hyprimate::shader {
         std::vector<Mesh> meshes;
         std::vector<Pass> passes;
         WorkspaceCaptureOptions workspace_capture;
+        std::optional<WindowLifecycle> window_lifecycle;
         bool operator==(const Package &) const = default;
         bool supports(Event event) const noexcept;
     };

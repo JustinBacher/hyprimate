@@ -2,6 +2,8 @@
 
 #include <hyprland/src/desktop/state/FadingOutState.hpp>
 #include <hyprland/src/render/Context.hpp>
+#include <hyprland/src/render/Framebuffer.hpp>
+#include <hyprland/src/render/Texture.hpp>
 #include <hyprland/src/render/scene/SceneSelection.hpp>
 
 #include "AnimationCloseRendererPrivate.hpp"
@@ -22,7 +24,14 @@ void CloseRenderGuard::physical_failure(Render::CRenderContext &ctx) const {
 
 void CloseRenderGuard::physical_presented(Render::CRenderContext &ctx, bool submitted) const {
     if (public_close_only && handle && renderer.valid() && model.valid() && physical_monitor(ctx, monitor)) {
-        animations->confirm_public_close_presented(*handle, Clock::now(), submitted);
+        if (pose) {
+            if (!submitted || !pose_is_owner || !valid(ctx) ||
+                !animations->confirm_lifecycle_close_presented(*handle, fadeout, pose->revision, Clock::now())) {
+                physical_failure(ctx);
+            }
+        } else {
+            animations->confirm_public_close_presented(*handle, Clock::now(), submitted);
+        }
     }
 }
 
@@ -52,6 +61,9 @@ bool CloseRenderGuard::valid(Render::CRenderContext &ctx, bool require_native) c
         if (public_close_only && (WORKSPACE != workspace || !supported_close_effects(native->effects()))) {
             return deny();
         }
+        if (pose && native->framebuffer(Render::eSceneMode::MONITOR) != snapshot) {
+            return deny();
+        }
     }
     const bool NATIVE_LIVE = native && !native->done() &&
         std::ranges::any_of(Desktop::fadingOutState()->fadeouts(),
@@ -65,11 +77,28 @@ bool CloseRenderGuard::valid(Render::CRenderContext &ctx, bool require_native) c
     const bool ALLOWED_ASSOCIATION = close_association_valid(
         *animations, *port, handle, fadeout, ID, NATIVE_LIVE,
         [&](const auto &view) {
-            return (view.ownership == CloseStart::Owned || NATIVE_LIVE) &&
-                view.monitor == port->monitor_identity(monitor) && ALLOWED(view.no_screen_share) &&
-                (!public_close_only || (view.public_close_only && monitor->m_scale == view.scale &&
-                    same_extent(monitor->m_transformedSize, view.image_size) &&
-                    view.workspace == port->workspace_identity(workspace)));
+            if ((view.ownership != CloseStart::Owned && !NATIVE_LIVE) ||
+                view.monitor != port->monitor_identity(monitor) || !ALLOWED(view.no_screen_share) ||
+                (public_close_only && (!view.public_close_only || monitor->m_scale != view.scale ||
+                    !same_extent(monitor->m_transformedSize, view.image_size) ||
+                    view.workspace != port->workspace_identity(workspace)))) {
+                return false;
+            }
+            if (pose) {
+                const auto &expected = pose_is_owner ? view.staged : view.committed;
+                return snapshot && snapshot_texture != 0 && snapshot->getTexture() &&
+                    snapshot->getTexture()->m_texID == snapshot_texture &&
+                    physical_monitor(ctx, monitor) == pose_is_owner &&
+                    port->fadeout_image(*handle) == snapshot &&
+                    static_cast<std::uint32_t>(monitor->m_transform) == monitor_transform &&
+                    same_box(view.source_device, snapshot_source) && expected &&
+                    expected->revision == pose->revision &&
+                    same_box(expected->presentation, pose->presentation) &&
+                    same_box(expected->bounds_device, pose->bounds_device) &&
+                    (!view.interior_only || close_sampling_interior(view.source_device, pose->presentation)) &&
+                    animations->lifecycle_close_receipt_valid(*handle, fadeout, *pose, pose_is_owner);
+            }
+            return !view.staged;
         });
     return ALLOWED_ASSOCIATION || deny();
 }
