@@ -390,6 +390,9 @@ namespace {
         }
     }
 
+    void replay_move(s::Program &program, const s::Values &values, const SwarmParams &native_params,
+        const NativeAtlas &atlas, const s::Source &source, const s::Target &target);
+
     void run_replay(const std::string &effect_path, const std::string &metadata_path, bool require_es30) {
         gl_harness::CContext context(CANVAS_WIDTH, CANVAS_HEIGHT);
         if (!context.valid()) fail("SKIP: no GLES context");
@@ -525,9 +528,138 @@ namespace {
         require(completed_tick == PUBLISHED_TICKS && projected_ticks == PUBLISHED_TICKS - 1,
             "Swarm replay did not cover all Draw ticks and the exact terminal Complete tick");
         require(glGetError() == GL_NO_ERROR, "GLES error after Swarm package replay");
+        replay_move(program, *defaults, native_params, atlas, source, target);
         std::printf("published_ticks=%u projected=%u complete_tick=%u duration=%.17g max_bounds_error=%.9g\n",
             PUBLISHED_TICKS, projected_ticks, completed_tick, DURATION_SECONDS, max_bounds_error);
     }
+    HyprimateWindowObservationV1 move_observation(std::uint64_t tick, const Box &capture,
+        const Box *from, bool held, const Box &screen) {
+        HyprimateWindowObservationV1 input{};
+        input.tick = tick;
+        input.acquisition_seed = ACQUISITION_SEED;
+        input.event_seed = EVENT_SEED;
+        input.event = HYPRIMATE_MOVE;
+        input.previous_event = HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT;
+        input.phase = HYPRIMATE_WINDOW_OBSERVE;
+        input.flags = HYPRIMATE_WINDOW_MOVEMENT_ENABLED | HYPRIMATE_WINDOW_WORKSPACE_VISIBLE;
+        if (tick == 1) input.flags |= HYPRIMATE_WINDOW_EVENT_ENTRY;
+        if (held) input.flags |= HYPRIMATE_WINDOW_MOVE_HELD;
+        input.delta_s = FRAME_SECONDS;
+        input.event_elapsed_s = static_cast<double>(tick) * FRAME_SECONDS;
+        input.requested_duration_s = DURATION_SECONDS;
+        input.scale = 1.0;
+        put_box(input.body, capture);
+        put_box(input.capture, capture);
+        put_box(input.goal_body, capture);
+        put_box(input.rest_capture, capture);
+        put_box(input.screen, screen);
+        put_box(input.work_area, screen);
+        if (from) {
+            input.motion_flags = HYPRIMATE_WINDOW_MOTION_SAMPLE | HYPRIMATE_WINDOW_TRANSLATED;
+            put_box(input.motion_from_body, *from);
+            put_box(input.motion_from_capture, *from);
+            put_box(input.motion_body, capture);
+            put_box(input.motion_capture, capture);
+            input.sample_s = FRAME_SECONDS;
+        }
+        return input;
+    }
+
+    // The same held translation, release and natural regrouping on the native model and the
+    // package, with one acquisition seed. Every published tick compares the Draw/Complete
+    // status, the padded bounds, and all six mesh uploads against the shared geometry code.
+    void replay_move(s::Program &program, const s::Values &values, const SwarmParams &native_params,
+        const NativeAtlas &atlas, const s::Source &source, const s::Target &target) {
+        s::Instance instance;
+        std::string error;
+        require(instance.initialize(program, CANVAS_WIDTH, CANVAS_HEIGHT, error),
+            "cannot initialize staged Swarm Move instance: " + error);
+        constexpr Box screen{0.0, 0.0, 1280.0, 960.0};
+        constexpr unsigned HELD_TICKS = 40;
+        constexpr unsigned MAX_TICKS = 1200;
+        Box capture{300.0, 210.0, static_cast<double>(CANVAS_WIDTH), static_cast<double>(CANVAS_HEIGHT)};
+        Swarm native;
+        std::array<GLuint, PROJECT_OUTPUT_NAMES.size()> upload_buffers{};
+        unsigned projected_ticks = 0, completed_tick = 0;
+        double max_bounds_error = 0;
+
+        for (std::uint64_t tick = 1; tick <= MAX_TICKS; ++tick) {
+            const bool held = tick <= HELD_TICKS;
+            const Box previous = capture;
+            if (held) {
+                capture.x += (tick % 3 == 0) ? 7.0 : 11.0;
+                capture.y += (tick % 4 == 0) ? -9.0 : 4.0;
+            }
+            auto wire = move_observation(tick, capture, held ? &previous : nullptr, held, screen);
+            if (tick == 1) {
+                native.begin_movement(native_params, ACQUISITION_SEED,
+                    SwarmPlacement{.capture = previous, .body = previous, .screen = screen});
+                require(native.moving() && native.active(), "native Swarm rejected the Move fixture");
+            }
+            if (held) {
+                native.update_movement(SwarmPlacement{.capture = capture, .body = capture, .screen = screen});
+            }
+            native.set_movement_params(native_params);
+            const bool native_active = native.advance(FRAME_SECONDS, held);
+
+            HyprimateWindowStepResultV1 result{};
+            require(instance.observe_window(wire, values, result, error),
+                "observe Move tick " + std::to_string(tick) + ": " + error);
+            require(result.status == (native_active ? HYPRIMATE_WINDOW_DRAW : HYPRIMATE_WINDOW_COMPLETE),
+                "Move Draw/Complete status differs at tick " + std::to_string(tick));
+            require(result.action == HYPRIMATE_WINDOW_ACTION_NONE,
+                "Move tick " + std::to_string(tick) + " unexpectedly drove or released the body");
+            if (!native_active) {
+                completed_tick = static_cast<unsigned>(tick);
+                break;
+            }
+
+            wire.phase = HYPRIMATE_WINDOW_PROJECT;
+            wire.delta_s = 0.0;
+            s::Frame frame{};
+            frame.tick = tick;
+            frame.seed = ACQUISITION_SEED;
+            frame.event = s::Event::Move;
+            frame.elapsed = static_cast<float>(wire.event_elapsed_s);
+            frame.delta = static_cast<float>(FRAME_SECONDS);
+            frame.duration = static_cast<float>(DURATION_SECONDS);
+            frame.width = static_cast<float>(CANVAS_WIDTH);
+            frame.height = static_cast<float>(CANVAS_HEIGHT);
+            frame.scale = 1.0F;
+            frame.geometry = {static_cast<float>(capture.x), static_cast<float>(capture.y),
+                static_cast<float>(capture.w), static_cast<float>(capture.h)};
+            frame.previous_geometry = {static_cast<float>(previous.x), static_cast<float>(previous.y),
+                static_cast<float>(previous.w), static_cast<float>(previous.h)};
+            require(instance.project_window(wire, frame, error),
+                "project Move tick " + std::to_string(tick) + ": " + error);
+            const auto *staged = instance.window_pose(s::WindowPoseSelection::Staged);
+            require(staged && staged->tick == tick,
+                "projected Swarm Move pose does not belong to tick " + std::to_string(tick));
+            max_bounds_error = std::max(max_bounds_error,
+                compare_box(staged->pose.bounds, padded_native_bounds(native), "padded native Move bounds", tick));
+
+            hyprimate::SwarmMeshes<Vertex> meshes;
+            const hyprimate::swarm_geometry::Box source_box{0.0, 0.0,
+                static_cast<double>(CANVAS_WIDTH), static_cast<double>(CANVAS_HEIGHT)};
+            hyprimate::swarm_geometry::fill(native, atlas.frames, -0.5 * std::numbers::pi, 1.0,
+                atlas.core_share, source_box, source_box, {0.0, 0.0},
+                {static_cast<double>(CANVAS_WIDTH), static_cast<double>(CANVAS_HEIGHT)}, meshes);
+            upload_probe::prefixes.clear();
+            {
+                CaptureUploads capture_uploads;
+                require(instance.render_window(source, target, s::WindowDrawMode::Owner, tick, error),
+                    "owner render Move tick " + std::to_string(tick) + ": " + error);
+            }
+            compare_mesh_uploads(meshes, upload_buffers, tick);
+            ++projected_ticks;
+        }
+        require(completed_tick > HELD_TICKS && projected_ticks + 1 == completed_tick,
+            "native Swarm Move never regrouped, or the package did not complete with it");
+        require(glGetError() == GL_NO_ERROR, "GLES error after Swarm Move replay");
+        std::printf("move_projected=%u move_complete_tick=%u held_ticks=%u move_max_bounds_error=%.9g\n",
+            projected_ticks, completed_tick, HELD_TICKS, max_bounds_error);
+    }
+
 }  // namespace
 
 int main(int argc, char **argv) try {

@@ -1,6 +1,6 @@
-# Swarm Open ordinary-package candidate
+# Swarm Open and Move ordinary-package candidate
 
-This is an Open-only qualification candidate, not a full replacement claim for native Swarm. It uses the committed `Swarm` model and `SwarmGeometry::fill`, the native spider sheet/measurement rules, a finite F32 per-mesh prefix, public edge-set/acquisition data, and the ordered GLES mask/cut/field/filter/creature/source/piece stages. Default tunings match `SwarmParams` (250 agents, 1400 px/s, 0.6 s stagger, and 0.5 for cohesion, separation, responsiveness, settling, wander, and variation). The manifest includes `lone_window_sides` in Top, Bottom, Left, Right bit order.
+This is an Open and translated-Move qualification candidate, not a full replacement claim for native Swarm. It uses the committed `Swarm` model and `SwarmGeometry::fill`, the native spider sheet/measurement rules, a finite F32 per-mesh prefix, public edge-set/acquisition data, and the ordered GLES mask/cut/field/filter/creature/source/piece stages. Default tunings match `SwarmParams` (250 agents, 1400 px/s, 0.6 s stagger, and 0.5 for cohesion, separation, responsiveness, settling, wander, and variation). The manifest includes `lone_window_sides` in Top, Bottom, Left, Right bit order. It declares `events: ["open", "move"]` and `window_lifecycle.motion_trigger: "translation"`, so Move starts only on a translated, same-size, integral, scale-1 mapped window; a resize, fractional placement or other scale leaves the move native.
 
 ## Reproducible build and staging
 
@@ -15,7 +15,7 @@ The default sprite is `src/window/swarm/sprites/spider.png`; pass an explicit sh
 
 ## Qualification boundary
 
-The host exposes the authorized Open edge mask and lifecycle acquisition/event facts. Close, Move, Resize, and interruption handoffs are not declared or qualified here. Native Swarm continues an opening through an interrupt and then routes to its own close/movement path; this candidate does not implement those routes.
+The host exposes the authorized Open edge mask and lifecycle acquisition/event facts. Close, Resize, and interruption handoffs are not declared or qualified here; Move is qualified only for translation (below). Native Swarm continues an opening through an interrupt and then routes to its own close/movement path; this candidate does not implement those routes.
 
 A remaining source-interface boundary prevents claiming universal pixel parity. Native Swarm rounds the source layer outward and can sample guard texels, while the ordinary shader helper is constrained to the authorized `draw.source` lease and transparent black outside its normalized domain. Fractional outward edges therefore cannot be sampled as native does without an expanded, positively authorized source viewport contract; this package does not bypass `hypr_sample_source` or infer access to extra pixels. The native raster source also has workspace/floating placement offsets that are not present in the lifecycle observation. Accordingly this candidate is only a scoped witness for an independently authenticated integral-origin/integral-extent acquisition with those offsets absent. The guest's local arithmetic is not proof of that host condition; the parent must establish the attested route before loading it. No fractional-edge or general placement parity is claimed.
 
@@ -71,3 +71,25 @@ but does not compare native and package material pixels.
 On the Mesa EGL vendor, repeat with `MESA_GLES_VERSION_OVERRIDE=3.0`,
 `LIBGL_ALWAYS_SOFTWARE=true`, and `--require-es30` as the final argument
 to assert that the context really is GLES 3.0.
+
+## Move: seed-matched replay and live handoff
+
+The same replay target also runs a Move case. Native and package get one acquisition seed, a
+40-tick held translation with a motion sample each tick, then release and natural regrouping.
+Every published tick compares the Draw/Complete status, the padded bounds and all six mesh
+uploads. On NVIDIA GLES 3.2 and actual Mesa GLES 3.0 it projected 139 poses and completed on
+tick 140 with a worst bounds difference of 1.1e-13 px. The case fails at tick 1 if the native
+model's held flag is changed for the first six ticks, so it does detect divergence.
+
+```sh
+python tests/nested/swarm_move_evidence.py /tmp/swarm-move \
+  --plugin build/hyprimate.so --render-node /dev/dri/renderD128 \
+  --manifest /tmp/wasm-swarm-package/effect.json
+```
+
+The live check drives a real held pointer on a private output: drag out, hold, reverse and
+release. It requires Swarm pixels outside the window while held and reversed, owning package
+draws only (178 native, 179 package, no fallback), the expected final geometry, no change after
+release, and a settled frame that equals the exact flat client. Live seeds and phases are not
+matched, so intermediate frames are ownership evidence, not pixel or timing equivalence.
+Resize, fractional or scaled placement, workspace motion and timing are not qualified.

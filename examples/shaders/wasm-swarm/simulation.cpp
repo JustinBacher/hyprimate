@@ -25,12 +25,22 @@ struct State {
     SwarmParams params{};
     SwarmMeshes<Vertex> meshes;
     std::uint32_t lone_sides = 15;
+    std::uint32_t event = HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT;
+    double move_width = 0, move_height = 0;
     bool begun = false;
 };
 alignas(State) std::byte state_storage[sizeof(State)];
 State *state;
 
 Box box(const double (&values)[4]) { return {values[0], values[1], values[2], values[3]}; }
+bool move_capture(const HyprimateWindowObservationV1 &observation, const double (&capture)[4]) {
+    const double x = capture[0] - observation.screen[0];
+    const double y = capture[1] - observation.screen[1];
+    return observation.scale == 1.0 && is_usable(box(capture)) &&
+        capture[2] == state->move_width && capture[3] == state->move_height &&
+        std::isfinite(x) && std::isfinite(y) && std::floor(x) == x && std::floor(y) == y &&
+        std::floor(capture[2]) == capture[2] && std::floor(capture[3]) == capture[3];
+}
 bool parameter(std::uint32_t index, std::uint32_t type, HyprimateParameterV1 &value) {
     return hyprimate_parameter(index, &value) == 0 && value.type == type;
 }
@@ -97,8 +107,25 @@ int stage(std::uint32_t slot, const std::vector<T> &data) {
 extern "C" HYPRIMATE_ENTRY("begin") std::int32_t begin() {
     state = new (state_storage) State{};
     HyprimateWindowObservationV1 observation{};
-    if (hyprimate_window_observation(&observation) != 0 || !read_params() ||
-        observation.event != HYPRIMATE_OPEN || !(observation.requested_duration_s > 0)) return -1;
+    if (hyprimate_window_observation(&observation) != 0 || !read_params()) return -1;
+    state->event = observation.event;
+    if (observation.event == HYPRIMATE_MOVE) {
+        state->move_width = observation.capture[2];
+        state->move_height = observation.capture[3];
+        constexpr auto translated = HYPRIMATE_WINDOW_MOTION_SAMPLE | HYPRIMATE_WINDOW_TRANSLATED;
+        if ((observation.motion_flags & translated) != translated ||
+            (observation.motion_flags & HYPRIMATE_WINDOW_RESIZED) ||
+            !move_capture(observation, observation.capture) ||
+            !move_capture(observation, observation.motion_from_capture) ||
+            !move_capture(observation, observation.motion_capture)) return -1;
+        state->swarm.begin_movement(state->params, observation.acquisition_seed,
+            {.capture = box(observation.motion_from_capture), .body = box(observation.motion_from_body),
+             .screen = box(observation.screen)});
+        if (!state->swarm.active()) return -1;
+        state->begun = true;
+        return 0;
+    }
+    if (observation.event != HYPRIMATE_OPEN || !(observation.requested_duration_s > 0)) return -1;
     const auto reported = static_cast<std::uint32_t>(hyprimate_window_edge_sides());
     if (!(reported & HYPRIMATE_WINDOW_EDGE_SIDES_AVAILABLE)) return -1;
     const auto sides = allowed_sides(reported, state->lone_sides);
@@ -114,11 +141,29 @@ extern "C" HYPRIMATE_ENTRY("begin") std::int32_t begin() {
 extern "C" HYPRIMATE_ENTRY("observe") std::int32_t observe() {
     HyprimateWindowObservationV1 observation{};
     if (!state || !state->begun || hyprimate_window_observation(&observation) != 0 ||
-        observation.event != HYPRIMATE_OPEN) return -1;
-    const bool active = state->swarm.advance(observation.delta_s);
+        observation.event != state->event) return -1;
+    if (observation.event == HYPRIMATE_MOVE) {
+        if (!(observation.flags & HYPRIMATE_WINDOW_MOVEMENT_ENABLED)) {
+            HyprimateWindowStepResultV1 result{};
+            result.status = HYPRIMATE_WINDOW_COMPLETE;
+            return hyprimate_window_step_result(&result);
+        }
+        if (!move_capture(observation, observation.capture)) return -1;
+        if (observation.motion_flags & HYPRIMATE_WINDOW_MOTION_SAMPLE) {
+            if ((observation.motion_flags & HYPRIMATE_WINDOW_RESIZED) ||
+                !move_capture(observation, observation.motion_from_capture) ||
+                !move_capture(observation, observation.motion_capture)) return -1;
+            state->swarm.update_movement(
+                {.capture = box(observation.motion_capture), .body = box(observation.motion_body),
+                 .screen = box(observation.screen)});
+        }
+        state->swarm.set_movement_params(state->params);
+    }
+    const bool active = state->swarm.advance(observation.delta_s,
+        observation.event == HYPRIMATE_MOVE && (observation.flags & HYPRIMATE_WINDOW_MOVE_HELD));
     HyprimateWindowStepResultV1 result{};
     result.status = active ? HYPRIMATE_WINDOW_DRAW : HYPRIMATE_WINDOW_COMPLETE;
-    if (active && (observation.flags & HYPRIMATE_WINDOW_EVENT_ENTRY)) {
+    if (active && observation.event == HYPRIMATE_OPEN && (observation.flags & HYPRIMATE_WINDOW_EVENT_ENTRY)) {
         result.action = HYPRIMATE_WINDOW_DRIVE;
         for (unsigned i = 0; i < 4; ++i) result.body[i] = observation.goal_body[i];
     }
@@ -128,12 +173,15 @@ extern "C" HYPRIMATE_ENTRY("observe") std::int32_t observe() {
 extern "C" HYPRIMATE_ENTRY("project") std::int32_t project() {
     HyprimateWindowObservationV1 observation{};
     if (!state || !state->begun || hyprimate_window_observation(&observation) != 0 ||
-        observation.event != HYPRIMATE_OPEN) return -1;
+        observation.event != state->event) return -1;
+    const auto &capture = observation.event == HYPRIMATE_MOVE
+        ? observation.capture : observation.rest_capture;
+    if (observation.event == HYPRIMATE_MOVE && !move_capture(observation, capture)) return -1;
     const double scale = observation.scale;
-    const double x = (observation.rest_capture[0] - observation.screen[0]) * scale;
-    const double y = (observation.rest_capture[1] - observation.screen[1]) * scale;
-    const double width = observation.rest_capture[2] * scale;
-    const double height = observation.rest_capture[3] * scale;
+    const double x = (capture[0] - observation.screen[0]) * scale;
+    const double y = (capture[1] - observation.screen[1]) * scale;
+    const double width = capture[2] * scale;
+    const double height = capture[3] * scale;
     // The authorized source lease does not expose native outward-rounded edge pixels.
     if (!(scale > 0) || !(width > 0) || !(height > 0) ||
         !std::isfinite(x) || !std::isfinite(y) || !std::isfinite(width) || !std::isfinite(height) ||

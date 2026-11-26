@@ -46,11 +46,15 @@ normals, and upright print during live movement and reversal.
 Phase-matched RGBA frames and both shadow passes were checked on
 NVIDIA GLES 3.2 and actual Mesa GLES 3.0 for this scope. Full performance,
 resize, other Paper modes and event transitions remain unqualified.
-The [Swarm Open candidate](../examples/shaders/wasm-swarm/)
+The [Swarm candidate](../examples/shaders/wasm-swarm/)
 verified integral fixed capture and the exact settled endpoint. Seeded
-standalone replay additionally matched 95 published poses on NVIDIA GLES
-and actual Mesa GLES 3.0. That replay does not qualify native-material
-pixel parity, other events, fractional placement, or end-to-end timing.
+standalone replay additionally matched 95 published Open poses and, for a
+40-tick held translation followed by release, 139 Move poses with natural
+regrouping on the same tick, on NVIDIA GLES and actual Mesa GLES 3.0. A private
+held-pointer run recorded 178 native and 179 package owning draws with no
+fallback and a settled frame equal to the flat client. Those checks do not
+qualify native-material pixel parity, Close, Resize, fractional or scaled
+placement, workspace motion, or end-to-end timing.
 Neither candidate changes native style selection.
 
 ## Native workspace styles
