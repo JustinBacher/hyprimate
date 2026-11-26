@@ -139,8 +139,8 @@ pixel comparisons.
 These diagnostic scopes are not a performance acceptance test. Both paths
 refresh workspace scenes, but the native path reports its material and final
 display as separate samples. The fixture has no timestamped display
-presentation. HDR, gesture/queued turns, and controlled performance are still
-unqualified.
+presentation. HDR, gestures, queued turns and the cost of full presentation
+remain unqualified.
 The native Cube remains selectable and is not replaced by the candidate.
 
 ```sh
@@ -150,6 +150,33 @@ EGL_PLATFORM=surfaceless build/cube-package-tests examples/shaders/cube/effect.j
 /usr/bin/python tests/nested/cube_package_evidence.py /tmp/cube-private \
   --plugin build/hyprimate.so --render-node /dev/dri/renderD128 \
   --package examples/shaders/cube/effect.json
+```
+
+### Paired Cube solid cadence
+
+Eight native/package and eight interleaved native/native pairs used
+the same plugin and a private 1280×960, 60 Hz NVIDIA RTX 5070 Ti output.
+Each observation warmed up two turns and measured two 1,400 ms linear
+turns at −20° tilt and 0.25 zoom. All observations recorded 172–173 draws.
+[Raw profiles, controls and machine receipts](/tmp/hyprimate-unified-vimZxv/cube-solid-timing-matched/).
+
+| Draw interval | Native median (ms) | Package median (ms) | Paired ratio interval (99.2% coverage) |
+| --- | ---: | ---: | ---: |
+| p50 | 16.670 | 16.668 | 0.9995–1.0003 |
+| p95 | 16.850 | 16.884 | 0.9936–1.0075 |
+| p99 | 17.140 | 17.075 | 0.9904–1.0054 |
+
+All cadence intervals fit the provisional ±3% margin. Callback arrivals also
+fit, but the callbacks carry no display timestamps. Draw-scope medians were
+34.3/69.8/82.4 µs native and 90.5/120.0/143.0 µs for the package
+(p50/p95/p99); these scopes cover different work. Total compositor time,
+observable startup, missed refreshes, concurrency, and the inside-out
+variant are not qualified by this run.
+
+```sh
+/usr/bin/python tests/nested/workspace_package_bench.py --plugin build/hyprimate.so \
+  --render-node /dev/dri/renderD128 --out /tmp/cube-timing \
+  --behavior cube_solid --pairs 8 --legs 2 --warmup 2
 ```
 
 ## Authored workspace views and Lava
