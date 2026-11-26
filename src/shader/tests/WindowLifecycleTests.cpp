@@ -464,6 +464,123 @@ namespace {
             "valid alternate Project packet becomes owner render"));
     }
 
+    void lifecycle_private_intermediates(const std::string &wasm) {
+        auto package = make_package(wasm);
+        Texture scene;
+        scene.name = "paper_scene";
+        scene.lifetime = Lifetime::Transient;
+        Texture mask;
+        mask.name = "swarm_mask";
+        mask.lifetime = Lifetime::Transient;
+        package.textures = {scene, mask};
+
+        Pass depth;
+        depth.name = "paper_depth";
+        depth.phase = Phase::Render;
+        depth.vertex = package.passes.back().vertex;
+        depth.fragment = R"(
+            in highp vec4 vertex_tint;
+            layout(location = 0) out highp vec4 color;
+            void main() {
+                gl_FragDepth = 0.25;
+                color = vertex_tint * tint * phase;
+            }
+        )";
+        depth.mesh = 0;
+        depth.outputs = {{ResourceKind::Texture, 0, Side::Single}};
+        depth.depth_test = DepthTest::LessEqual;
+        depth.depth_attachment = DepthAttachmentOptions{"paper_private_depth", true, true};
+        depth.clear = true;
+
+        Pass depth_load = depth;
+        depth_load.name = "paper_depth_load";
+        depth_load.depth_attachment = DepthAttachmentOptions{"paper_private_depth", false, false};
+        depth_load.clear = false;
+        depth_load.depth_test = DepthTest::Less;
+        depth_load.fragment = R"(
+            in highp vec4 vertex_tint;
+            layout(location = 0) out highp vec4 color;
+            void main() {
+                gl_FragDepth = 0.75;
+                color = vec4(0.0, 1.0, 1.0, 1.0);
+            }
+        )";
+
+        Pass mask_pass;
+        mask_pass.name = "swarm_mask";
+        mask_pass.phase = Phase::Render;
+        mask_pass.vertex = default_vertex();
+        mask_pass.fragment = R"(
+            uniform highp sampler2D paper;
+            layout(location = 0) out highp vec4 color;
+            void main() { color = texture(paper, hypr_uv); }
+        )";
+        mask_pass.inputs = {{"paper", {ResourceKind::Texture, 0, Side::Single}}};
+        mask_pass.outputs = {{ResourceKind::Texture, 1, Side::Single}};
+        mask_pass.clear = true;
+
+        auto &present = package.passes.back();
+        present.vertex = default_vertex();
+        present.mesh = -1;
+        present.fragment = R"(
+            uniform highp sampler2D mask;
+            layout(location = 0) out highp vec4 color;
+            void main() { color = texture(mask, hypr_uv); }
+        )";
+        present.inputs = {{"mask", {ResourceKind::Texture, 1, Side::Single}}};
+        package.passes.insert(package.passes.end() - 1, {depth, depth_load, mask_pass});
+        const auto values = parameter_values(package);
+        CHECK(values.has_value());
+        if (!values) return;
+        Program program;
+        Instance instance;
+        std::string error;
+        const bool prepared = program.initialize_window(std::move(package), *values, error,
+            eglGetProcAddress);
+        CHECK(prepared);
+        if (!prepared) return;
+        CHECK(instance.initialize(program, 32, 32, error));
+        SourceImage source;
+        TargetImage target(32, 32);
+        CHECK(target.valid);
+        if (!target.valid) return;
+
+        const auto red = bank(1.F, 0.F, 0.F);
+        const auto green = bank(0.F, 1.F, 0.F);
+        CHECK(observe_project(instance, observation(1, Event::Open), red, error));
+        target.fill(OLD_PIXEL);
+        CHECK(render(instance, source, target, WindowDrawMode::Owner, 1, error));
+        CHECK(pixel_is(target.pixel(8, 16), {128, 0, 0, 128},
+            "owner commits private depth and mask passes with staged Project geometry and tint"));
+
+        CHECK(observe_project(instance, observation(2, Event::Move), green, error));
+        target.fill(OLD_PIXEL);
+        CHECK(render(instance, source, target, WindowDrawMode::Owner, 2, error));
+        CHECK(pixel_is(target.pixel(16, 16), {0, 191, 0, 191},
+            "shifted owner recomputes private passes with staged Project geometry and tint"));
+        CHECK(pixel_is(target.pixel(8, 16), {0, 0, 0, 0},
+            "fullscreen consumer sees reused scratch cleared beyond shifted geometry"));
+
+        CHECK(observe_project(instance, observation(3, Event::Move), bank(0.F, 0.F, 1.F), error));
+        target.fill(OLD_PIXEL);
+        CHECK(render(instance, source, target, WindowDrawMode::Replay, 2, error));
+        CHECK(pixel_is(target.pixel(16, 16), {0, 191, 0, 191},
+            "stale-stage replay recomputes scratch from committed geometry and uniforms"));
+        CHECK(pixel_is(target.pixel(24, 16), {0, 0, 0, 0},
+            "replay first-clears reused scratch and ignores shifted pending coverage"));
+
+        Instance failing;
+        CHECK(failing.initialize(program, 32, 32, error));
+        CHECK(observe_project(failing, observation(1, Event::Open), red, error));
+        target.fill(OLD_PIXEL);
+        draw_probe::fail_next = true;
+        CHECK(!render(failing, source, target, WindowDrawMode::Owner, 1, error));
+        CHECK(!std::exchange(draw_probe::fail_next, false));
+        CHECK(failing.window_pose(WindowPoseSelection::Committed) == nullptr);
+        CHECK(pixel_is(target.pixel(8, 16), OLD_PIXEL,
+            "failed earlier private intermediate leaves borrowed output untouched"));
+    }
+
     std::uint32_t initial_rng(std::uint64_t acquisition_seed, std::uint64_t event_seed) {
         std::uint32_t state = static_cast<std::uint32_t>(acquisition_seed ^ event_seed ^ 0x9e3779b9u);
         return state == 0 ? 1u : state;
@@ -1366,6 +1483,7 @@ namespace {
         glDeleteTextures(1, &sentinel_texture);
         glActiveTexture(static_cast<GLenum>(prior_active_texture));
         CHECK(glGetError() == GL_NO_ERROR);
+        lifecycle_private_intermediates(wasm);
         lifecycle_block_destination_over(wasm);
         snapshot_affine(wasm, source, healthy_target);
         owned_update_tail(wasm, source, healthy_target);

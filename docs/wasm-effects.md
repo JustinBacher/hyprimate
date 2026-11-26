@@ -109,21 +109,27 @@ or `close`. It is not required for WASM or for window shaders in general.
 The schedule begins with one CPU `initialize` pass followed by two CPU
 `update` passes. Their exports are initialize, observe, and project in
 that order. Only project stages buffers and updates declared parameters.
-A profile can follow these with GPU `update` passes and then final
+A profile can follow these with GPU `update` passes and then
 `render` passes. Fullscreen raster updates may only read the authorized
 source or package textures and write private textures. Portable kernels
 can instead read and write declared persistent fields of fixed or
 capture-relative extent. The same pass, iteration, and ping-pong rules
-apply. Final render passes can sample the fields directly without a
-readback. The first render pass clears the private presentation target;
-later ones preserve it.
+apply. Render can sample those fields directly without a readback.
+
+Before writing `output`, Render may draw into declared transient
+single-side textures, including passes with private depth. Each
+temporary color attachment must be cleared on its first write in the
+phase and produced before it is sampled. No temporary outputs are
+allowed after presentation begins. The first `output` pass clears the
+private presentation target; later ones preserve it. `output` cannot
+borrow a depth attachment.
 
 This profile can stage persistent single-side vertex, instance, and
 render uniform buffers, and use fixed indexed topology. Project cannot
 upload to fields or dispatch kernels; kernels cannot run during
-`initialize` in this profile. It does not admit depth or native blur-matte
-sampling. The ordinary ordered WASM/compute/raster scheduler remains available for
-effects that do not need pre-paint placement.
+`initialize` in this profile. Native blur-matte sampling is not
+available. The ordinary ordered WASM/compute/raster scheduler remains
+available for effects that do not need pre-paint placement.
 
 The optional `drive_body` field permits a bounded **open** placement action.
 `motion_trigger` is `selected` or `translation` (raw translation is required
@@ -203,6 +209,9 @@ pose only render; they do not call the guest, promote an observation, or
 advance texture or field feedback. A failed update retires the instance
 without writing the presentation target. The
 compositor must independently authorize mapped and retained sources.
+Render recomputes its cleared temporary color and depth surfaces from
+the same committed inputs on replay; these surfaces are not persistent
+simulation state.
 An effect tracking GPU simulation history can keep one proposed history
 record with its Project tick. At the next Observe, adopt it only if
 `last_promoted_tick` matches; a missed owner draw does not advance it.

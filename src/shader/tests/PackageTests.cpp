@@ -821,6 +821,103 @@ void window_lifecycle_manifest() {
     invalid = manifest;
     invalid["passes"][4]["clear"] = false;
     check(!f.load(invalid), "first presentation must clear even after a raster update");
+    Json intermediates{
+        {"version", 2},
+        {"wasm", {{"path", "simulation.wasm"}, {"abi", 1}}},
+        {"window_lifecycle", {{"version", 1}}},
+        {"textures", {
+            {"depth_scene", {{"lifetime", "transient"}}},
+            {"swarm_mask", {{"lifetime", "transient"}}},
+        }},
+        {"passes", Json::array({
+            {{"name", "first"}, {"phase", "initialize"}, {"cpu", "initialize"}},
+            {{"name", "second"}, {"phase", "update"}, {"cpu", "observe"}},
+            {{"name", "third"}, {"phase", "update"}, {"cpu", "project"}},
+            {{"name", "paper_depth"}, {"phase", "render"}, {"fragment", "lifecycle.frag"},
+                {"outputs", {"depth_scene"}}, {"depth_test", "less_equal"},
+                {"depth_attachment", {{"name", "paper_depth"}}}},
+            {{"name", "swarm_mask"}, {"phase", "render"}, {"fragment", "lifecycle.frag"},
+                {"inputs", {{"paper", "depth_scene"}}}, {"outputs", {"swarm_mask"}}},
+            {{"name", "present"}, {"phase", "render"}, {"fragment", "lifecycle.frag"},
+                {"inputs", {{"mask", "swarm_mask"}}}, {"outputs", {"output"}}},
+        })},
+    };
+    loaded = f.load(intermediates);
+    check(loaded && loaded->passes[3].depth_attachment &&
+              loaded->passes[3].outputs[0].kind == ResourceKind::Texture,
+        "lifecycle admits ordered private depth and mask intermediates");
+    auto bad_intermediate = intermediates;
+    bad_intermediate["passes"][3]["clear"] = false;
+    check(!f.load(bad_intermediate), "first partial transient render writer must clear");
+    bad_intermediate = intermediates;
+    bad_intermediate["passes"][3]["inputs"] = {{"uninitialized", "swarm_mask"}};
+    check(!f.load(bad_intermediate), "render transient read needs an earlier same-render producer");
+    auto late_writer = intermediates["passes"][4];
+    late_writer["name"] = "late_private_writer";
+    late_writer["inputs"] = Json::object();
+    late_writer["clear"] = true;
+    auto after_output = intermediates;
+    after_output["passes"].push_back(late_writer);
+    check(!f.load(after_output), "private render writer after retained final output rejected");
+    bad_intermediate = intermediates;
+    bad_intermediate["textures"]["swarm_mask"]["lifetime"] = "persistent";
+    check(!f.load(bad_intermediate), "lifecycle render persistent intermediate rejected");
+    bad_intermediate = intermediates;
+    bad_intermediate["textures"]["swarm_mask"]["ping_pong"] = true;
+    bad_intermediate["passes"][4]["outputs"] = {"swarm_mask.write"};
+    bad_intermediate["passes"][5]["inputs"] = {{"mask", "swarm_mask.read"}};
+    check(!f.load(bad_intermediate), "lifecycle render ping-pong intermediate rejected");
+    bad_intermediate = intermediates;
+    bad_intermediate["passes"][5]["depth_test"] = "less";
+    bad_intermediate["passes"][5]["depth_attachment"] = {{"name", "final_depth"}};
+    check(!f.load(bad_intermediate), "lifecycle final output cannot use depth");
+    bad_intermediate = intermediates;
+    bad_intermediate["passes"][3]["outputs"] = {"output"};
+    check(!f.load(bad_intermediate), "private depth pass cannot become final output");
+    auto preserve_intermediate = intermediates;
+    auto preserving_write = preserve_intermediate["passes"][3];
+    preserving_write["name"] = "paper_depth_preserve";
+    preserving_write["clear"] = false;
+    preserving_write["blend"] = "premultiplied";
+    preserve_intermediate["passes"].insert(
+        preserve_intermediate["passes"].begin() + 4, preserving_write);
+    check(bool(f.load(preserve_intermediate)),
+        "subsequent private transient writer may preserve initialized pixels");
+    auto update_depth = intermediates;
+    update_depth["passes"][3]["phase"] = "update";
+    check(!f.load(update_depth), "lifecycle Update depth contract remains unchanged");
+
+    auto programmatic = f.load(intermediates);
+    check(bool(programmatic), "intermediate programmatic source loads");
+    check(programmatic && validate_package(*programmatic),
+        "programmatic ordered private intermediate package accepted");
+    if (programmatic && validate_package(*programmatic)) {
+        auto package = *programmatic;
+        package.passes[3].clear = false;
+        check(!validate_package(package), "programmatic first transient writer must clear");
+        package = *programmatic;
+        package.passes[4].inputs[0].resource = {ResourceKind::Texture, 1, Side::Single};
+        check(!validate_package(package), "programmatic transient read before producer rejected");
+        package = *programmatic;
+        Pass late_programmatic = package.passes[4];
+        late_programmatic.name = "late_private_writer";
+        late_programmatic.inputs.clear();
+        package.passes.push_back(std::move(late_programmatic));
+        check(!validate_package(package),
+            "programmatic private writer after retained final output rejected");
+        package = *programmatic;
+        package.textures[1].ping_pong = true;
+        package.passes[4].outputs[0].side = Side::Write;
+        package.passes[5].inputs[0].resource.side = Side::Read;
+        check(!validate_package(package), "programmatic ping-pong render intermediate rejected");
+        package = *programmatic;
+        package.passes[5].depth_test = DepthTest::Less;
+        package.passes[5].depth_attachment = DepthAttachmentOptions{"final_depth", true, true};
+        check(!validate_package(package), "programmatic lifecycle final depth rejected");
+        package = *programmatic;
+        package.passes[3].phase = Phase::Update;
+        check(!validate_package(package), "programmatic lifecycle Update depth remains forbidden");
+    }
 }
 void window_lifecycle_material_contract() {
     Fixture f;
