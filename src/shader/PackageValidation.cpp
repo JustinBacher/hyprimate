@@ -546,6 +546,10 @@ namespace hyprimate::shader::package_detail {
                     ping = p.buffers[ref.index].ping_pong;
                     life = p.buffers[ref.index].lifetime;
                     break;
+                case ResourceKind::MeshIndices:
+                    require(ref.index < p.meshes.size() && p.meshes[ref.index].index_stream,
+                        "invalid mesh index stream ref");
+                    break;
                 case ResourceKind::Source:
                 case ResourceKind::Output:
                     require(ref.index == 0, "invalid host ref");
@@ -575,7 +579,26 @@ namespace hyprimate::shader::package_detail {
             require(mesh.count && mesh.instances && mesh.count <= MaxInvocations &&
                         mesh.indices.size() <= MaxInvocations,
                 "invalid mesh count");
-            const auto count = mesh.indices.empty() ? mesh.count : mesh.indices.size();
+            if (mesh.index_stream) {
+                const auto &stream = *mesh.index_stream;
+                require(p.version == 2 && !p.wasm.empty(),
+                    "mesh index stream requires manifest version 2 and WASM");
+                require(mesh.indices.empty() && mesh.drawCountParameter == -1,
+                    "index_stream is exclusive of indices and draw_count");
+                require(stream.format == IndexFormat::U16 || stream.format == IndexFormat::U32,
+                    "invalid mesh index stream format");
+                require(stream.capacity > 0 && stream.capacity <= MaxInvocations &&
+                            stream.bytes() <= wasm::TransferBytesPerTick,
+                    "invalid mesh index stream capacity");
+                require(stream.format != IndexFormat::U16 || mesh.count <= 65'536,
+                    "u16 index stream cannot address mesh vertex count");
+                require(!names.contains("mesh." + mesh.name + ".indices"),
+                    "resource name collides with mesh index stream");
+                bytes += stream.bytes();
+                require(bytes <= MAX_INSTANCE_BYTES, "instance storage exceeds 128 MiB");
+            }
+            const auto count = mesh.index_stream ? mesh.index_stream->capacity :
+                mesh.indices.empty() ? mesh.count : mesh.indices.size();
             require(count * static_cast<std::uint64_t>(mesh.instances) <= MaxInvocations,
                 "vertex invocation budget exceeded");
             const auto validate_draw_parameter = [&](int index, std::size_t capacity) {
@@ -615,6 +638,7 @@ namespace hyprimate::shader::package_detail {
         bool presentation = false;
         bool workspace_view_used = false;
         std::set<std::pair<ResourceKind, unsigned>> produced;
+        std::array<bool, MAX_MESHES> index_producers{};
         for (const auto &pass : p.passes) {
             label(pass.name);
             require(pass_names.insert(pass.name).second, "duplicate pass name");
@@ -680,9 +704,11 @@ namespace hyprimate::shader::package_detail {
                                        p.buffers[ref.index].bytes % 4 == 0) ||
                                    (ref.kind == ResourceKind::Field &&
                                        ref.index < p.fields.size() &&
-                                       p.fields[ref.index].lifetime == Lifetime::Persistent);
+                                       p.fields[ref.index].lifetime == Lifetime::Persistent) ||
+                                   (ref.kind == ResourceKind::MeshIndices &&
+                                       ref.index < p.meshes.size() && p.meshes[ref.index].index_stream);
                         }),
-                    "CPU outputs must be persistent buffers or fields");
+                    "CPU outputs must be persistent buffers, fields or mesh index streams");
             } else if (compute_pass) {
                 require(pass.phase != Phase::Render && !pass.kernel.empty() && pass.vertex.empty() &&
                             pass.fragment.empty() && pass.blocks.empty() && pass.mesh < 0 &&
@@ -765,8 +791,16 @@ namespace hyprimate::shader::package_detail {
                 require(binding.resource.kind == ResourceKind::Buffer, "block requires buffer");
                 reads.push_back(binding.resource);
             }
-            if (pass.mesh >= 0)
-                for (const auto &a : p.meshes[pass.mesh].attributes) reads.push_back(a.buffer);
+            if (pass.mesh >= 0) {
+                const auto &mesh = p.meshes[pass.mesh];
+                if (mesh.index_stream) {
+                    require(pass.phase == Phase::Render && !compute_pass && !cpu_pass &&
+                                !pass.transform_feedback,
+                        "mesh index streams may only be consumed by raster render passes");
+                    require(index_producers[pass.mesh], "mesh index stream read before CPU producer");
+                }
+                for (const auto &a : mesh.attributes) reads.push_back(a.buffer);
+            }
             if (pass.transform_feedback) {
                 require(pass.phase != Phase::Render && pass.outputs.empty() &&
                             pass.fragment.empty() && !pass.varyings.empty() &&
@@ -845,10 +879,14 @@ namespace hyprimate::shader::package_detail {
                     if (read.kind == write.kind && read.index == write.index)
                         require(read.side == Side::Read && write.side == Side::Write,
                             "resource feedback requires opposite ping sides");
+                if (write.kind == ResourceKind::MeshIndices) index_producers[write.index] = true;
             }
             // A pass's own writes do not satisfy its first iteration's dependencies.
             produced.insert(outputs.begin(), outputs.end());
         }
+        for (std::size_t i = 0; i < p.meshes.size(); ++i)
+            require(!p.meshes[i].index_stream || index_producers[i],
+                "mesh index stream requires a CPU producer");
         require(presentation, "package requires a render pass writing output");
         require(capture.profile == WorkspaceCaptureProfile::Legacy || workspace_view_used,
             "workspace capture requires a declared view input");

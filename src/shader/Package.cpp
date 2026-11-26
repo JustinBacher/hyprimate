@@ -187,6 +187,19 @@ Ref reference(const Package &package, const Json &json) {
     Side side = Side::Single;
     if (name.ends_with(".read")) { side = Side::Read; name.resize(name.size() - 5); }
     else if (name.ends_with(".write")) { side = Side::Write; name.resize(name.size() - 6); }
+    constexpr std::string_view mesh_prefix = "mesh.", mesh_suffix = ".indices";
+    const std::string_view resource = name;
+    if (resource.size() > mesh_prefix.size() + mesh_suffix.size() &&
+        resource.starts_with(mesh_prefix) && resource.ends_with(mesh_suffix)) {
+        const auto mesh_name = resource.substr(mesh_prefix.size(),
+            resource.size() - mesh_prefix.size() - mesh_suffix.size());
+        for (std::size_t i = 0; i < package.meshes.size(); ++i) {
+            const auto &mesh = package.meshes[i];
+            if (!mesh.index_stream || mesh.name != mesh_name) continue;
+            require(side == Side::Single, "index streams do not have resource sides");
+            return {ResourceKind::MeshIndices, static_cast<std::uint16_t>(i), Side::Single};
+        }
+    }
     for (std::size_t i = 0; i < package.textures.size(); ++i) if (package.textures[i].name == name) return {ResourceKind::Texture, static_cast<std::uint16_t>(i), side};
     for (std::size_t i = 0; i < package.fields.size(); ++i) if (package.fields[i].name == name) return {ResourceKind::Field, static_cast<std::uint16_t>(i), side};
     for (std::size_t i = 0; i < package.buffers.size(); ++i) if (package.buffers[i].name == name) return {ResourceKind::Buffer, static_cast<std::uint16_t>(i), side};
@@ -298,7 +311,7 @@ void meshes(Package &package, const Json &root) {
     if (!root.contains("meshes")) return;
     const auto &meshes = root.at("meshes"); require(meshes.is_object() && meshes.size() <= MAX_MESHES, "invalid meshes");
     for (const auto &[name,json] : meshes.items()) {
-        fields(json,{"primitive","count","instances","attributes","indices","draw_count","draw_instances"});
+        fields(json,{"primitive","count","instances","attributes","indices","index_stream","draw_count","draw_instances"});
         Mesh mesh; mesh.name=name; mesh.count=natural(json.at("count"),1,MaxInvocations);
         if (json.contains("instances")) mesh.instances=natural(json.at("instances"),1,MaxInvocations);
         for (const auto &[key, destination] : {std::pair{"draw_count", &Mesh::drawCountParameter},
@@ -316,6 +329,15 @@ void meshes(Package &package, const Json &root) {
             array(json.at("indices"),MaxInvocations);
             require(!json.at("indices").empty(),"empty mesh indices");
             for (const auto &index : json.at("indices")) mesh.indices.push_back(natural(index,0,mesh.count-1));
+        }
+        if (json.contains("index_stream")) {
+            require(package.version == 2, "index_stream requires manifest version 2");
+            require(!json.contains("indices"), "indices and index_stream are exclusive");
+            const auto &stream = json.at("index_stream");
+            fields(stream, {"format", "capacity"});
+            mesh.index_stream = IndexStream{choice<IndexFormat>(stream.at("format"),
+                {{"u16", IndexFormat::U16}, {"u32", IndexFormat::U32}}),
+                static_cast<unsigned>(natural(stream.at("capacity"), 1, MaxInvocations))};
         }
         if (json.contains("attributes")) {
             array(json.at("attributes"),16);

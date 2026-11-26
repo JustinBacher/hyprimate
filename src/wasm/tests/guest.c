@@ -64,7 +64,34 @@ HYPRIMATE_ENTRY("transfer_budget")
 int32_t transfer_budget(void) {
     if (__builtin_wasm_memory_grow(0, 128) == (uint32_t)-1) return -1;
     const void *data = (const void *)(uintptr_t)65536;
-    hyprimate_upload(0, data, 8 * 1024 * 1024);
+    hyprimate_upload_indices(0, data, 8 * 1024 * 1024);
     hyprimate_upload(0, data, 4);
     return 0;
+}
+
+HYPRIMATE_ENTRY("index_upload")
+int32_t index_upload(void) {
+    _Alignas(4) const uint16_t indices[] = {9, 127, 65535};
+    if (hyprimate_upload_indices(2, indices, sizeof indices)) return 1;
+    return hyprimate_upload_indices(2, 0, 0);
+}
+
+HYPRIMATE_ENTRY("index_unaligned")
+int32_t index_unaligned(void) {
+    _Alignas(4) const uint16_t indices[] = {9, 127, 65535};
+    return hyprimate_upload_indices(2, indices + 1, 2);
+}
+
+HYPRIMATE_ENTRY("index_odd")
+int32_t index_odd(void) {
+    _Alignas(4) const uint16_t indices[] = {9, 127, 65535};
+    return hyprimate_upload_indices(2, indices, 5);
+}
+
+HYPRIMATE_ENTRY("wide_indices")
+int32_t wide_indices(void) {
+    HyprimateFrameV1 frame;
+    if (hyprimate_frame(&frame)) return 1;
+    const uint32_t indices[] = {0, 1, frame.progress < .5F ? 65536 : 65537};
+    return hyprimate_upload_indices(0, indices, sizeof indices);
 }

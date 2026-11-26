@@ -231,6 +231,8 @@ namespace hyprimate::shader::gles_detail {
     struct VertexArray {
         GLuint name = 0;
         std::array<GLuint, 16> attached{};
+        GLuint index_stream = 0;
+        unsigned index_count = 0;
     };
 
     inline std::array<float, 4> seed_values(std::uint64_t seed) {
@@ -329,6 +331,7 @@ namespace hyprimate::shader {
         GLuint empty_vao = 0, feedback = 0;
         gles_detail::Timing pending_frame, committed_frame;
         bool have_tick = false, pending = false, primed = false, faulted = false, armed = true;
+        bool index_stream_needs_tick = false;
 
         ~Impl();
         bool size_storage(std::string &error);

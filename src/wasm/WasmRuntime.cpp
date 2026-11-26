@@ -269,7 +269,7 @@ namespace hyprimate::wasm {
         std::size_t import_arity(std::string_view name) noexcept {
             if (name == "frame") return 1;
             if (name == "parameter" || name == "set_parameter" || name == "output_info") return 2;
-            if (name == "upload") return 3;
+            if (name == "upload" || name == "upload_indices") return 3;
             return std::numeric_limits<std::size_t>::max();
         }
 
@@ -366,7 +366,8 @@ namespace hyprimate::wasm {
             if (!state || !state->host || !state->tick_active || !args || !results || nresults != 1)
                 return callback_trap("Invalid host callback state");
             const auto operation = binding->operation;
-            const std::size_t required_args = operation == Operation::Frame ? 1 : operation == Operation::Upload ? 3 : 2;
+            const bool upload = operation == Operation::Upload || operation == Operation::UploadIndices;
+            const std::size_t required_args = operation == Operation::Frame ? 1 : upload ? 3 : 2;
             if (nargs != required_args) return callback_trap("Invalid host callback arguments");
             if (state->calls >= HostCallsPerTick) return callback_trap("Host call budget exceeded");
             ++state->calls;
@@ -383,10 +384,11 @@ namespace hyprimate::wasm {
                 length = static_cast<std::uint32_t>(FrameBytes);
             } else {
                 slot = static_cast<std::uint32_t>(args[0].of.i32);
-                length = operation == Operation::Upload ? static_cast<std::uint32_t>(args[2].of.i32) :
+                length = upload ? static_cast<std::uint32_t>(args[2].of.i32) :
                          static_cast<std::uint32_t>(operation == Operation::OutputInfo ? OutputInfoBytes : ParameterBytes);
             }
             if ((ptr & 3U) != 0 || (operation == Operation::Upload && (length & 3U) != 0) ||
+                (operation == Operation::UploadIndices && (length & 1U) != 0) ||
                 static_cast<std::size_t>(ptr) > memory_size || static_cast<std::size_t>(length) > memory_size - ptr ||
                 (length != 0 && base == nullptr))
                 return callback_trap("Host callback memory range is invalid");
@@ -441,11 +443,11 @@ namespace hyprimate::wasm {
     struct Instance::Impl {
         InstanceState state;
         Reservation reservation;
-        std::array<CallbackBinding, 5> bindings{};
+        std::array<CallbackBinding, 6> bindings{};
         bool initialized{};
         Impl() {
             bindings = {{{&state, Operation::Frame}, {&state, Operation::Parameter}, {&state, Operation::SetParameter},
-                         {&state, Operation::OutputInfo}, {&state, Operation::Upload}}};
+                         {&state, Operation::OutputInfo}, {&state, Operation::Upload}, {&state, Operation::UploadIndices}}};
         }
         ~Impl() { if (state.store) wasmtime_store_delete(state.store); }
     };
@@ -510,8 +512,8 @@ namespace hyprimate::wasm {
             if (!linker_raw) return std::unexpected("Wasmtime linker allocation failed");
             std::unique_ptr<wasmtime_linker_t, LinkerDelete> linker(linker_raw);
 
-            constexpr std::array<std::string_view, 5> names{"frame", "parameter", "set_parameter", "output_info", "upload"};
-            constexpr std::array<std::size_t, 5> arities{1, 2, 2, 2, 3};
+            constexpr std::array<std::string_view, 6> names{"frame", "parameter", "set_parameter", "output_info", "upload", "upload_indices"};
+            constexpr std::array<std::size_t, 6> arities{1, 2, 2, 2, 3, 3};
             for (std::size_t i = 0; i < names.size(); ++i) {
                 wasm_functype_t* type = make_host_type(arities[i]);
                 if (!type) return std::unexpected("Host function type allocation failed");

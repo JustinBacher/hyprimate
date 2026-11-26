@@ -17,18 +17,22 @@
 using namespace hyprimate::wasm;
 
 namespace {
-    constexpr std::array<std::string_view, 9> GuestExports{
+    constexpr std::array<std::string_view, 12> GuestExports{
         "counter", "bad_range", "bad_alignment", "trap", "fuel", "grow_memory",
         "call_budget", "healthy", "transfer_budget",
+        "index_upload", "index_unaligned", "index_odd",
     };
 
     struct HostState {
         std::size_t calls = 0;
         std::size_t set_parameter_calls = 0;
         std::uint32_t last_word = 0;
+        std::uint32_t index_slot = 0;
+        std::size_t index_payload_bytes = 0, empty_publications = 0;
+        std::array<std::uint16_t, 3> indices{};
     };
 
-    int32_t host_callback(void *opaque, Operation operation, std::uint32_t, std::span<std::byte> data) {
+    int32_t host_callback(void *opaque, Operation operation, std::uint32_t slot, std::span<std::byte> data) {
         auto &state = *static_cast<HostState *>(opaque);
         ++state.calls;
         if (operation == Operation::SetParameter) {
@@ -36,6 +40,16 @@ namespace {
             ++state.set_parameter_calls;
             std::memcpy(&state.last_word, data.data() + offsetof(HyprimateParameterV1, words),
                 sizeof(state.last_word));
+        }
+        if (operation == Operation::UploadIndices) {
+            state.index_slot = slot;
+            if (data.empty()) {
+                ++state.empty_publications;
+            } else {
+                state.index_payload_bytes = data.size();
+                if (data.size() == sizeof(state.indices))
+                    std::memcpy(state.indices.data(), data.data(), data.size());
+            }
         }
         return 0;
     }
@@ -128,6 +142,25 @@ namespace {
         expect(invalid_host.calls == 0, "invalid pointers never invoke host callback");
     }
 
+    void compact_index_uploads_validate_memory(const Module &module) {
+        Instance instance;
+        if (!instance.initialize(module)) {
+            expect(false, "index guest initializes");
+            return;
+        }
+        HostState host;
+        begin_tick(instance, "compact indices");
+        expect(run(instance, 9, host, "index span"), "six-byte index and empty spans accepted");
+        expect(host.indices == std::array<std::uint16_t, 3>{9, 127, 65535} &&
+                   host.index_slot == 2 && host.empty_publications == 1,
+            "host receives the requested unsigned index bytes and empty publication");
+        const auto calls = host.calls;
+        begin_tick(instance, "malformed indices");
+        expect(!run(instance, 10, host, "misaligned index range"), "unaligned index pointer is rejected");
+        expect(!run(instance, 11, host, "odd index range"), "odd index byte count is rejected");
+        expect(host.calls == calls, "invalid index memory cannot reach the host");
+    }
+
     void limits_traps_and_isolation(const Module &module) {
         Instance limited;
         expect(limited.initialize(module).has_value(), "limited instance initializes");
@@ -152,7 +185,8 @@ namespace {
         const auto transfers_before = host.calls;
         expect(!run(limited, 8, host, "host transfer budget exhaustion"),
                "cumulative bytes beyond the transfer budget reject the export");
-        expect(host.calls - transfers_before == 1, "only the in-budget transfer reaches the host");
+        expect(host.calls - transfers_before == 1 && host.index_payload_bytes == TransferBytesPerTick,
+            "index and ordinary uploads share the transfer budget");
 
         Instance healthy;
         expect(healthy.initialize(module).has_value(), "healthy instance initializes independently");
@@ -185,6 +219,7 @@ int main(int argc, char **argv) {
     if (prepared) {
         per_instance_state_and_callback_bounds(module);
         limits_traps_and_isolation(module);
+        compact_index_uploads_validate_memory(module);
     }
     return failures == 0 ? 0 : 1;
 }
