@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Collect private paired timing diagnostics for Smoke Open and Bottom Close.
+"""Collect private paired timing diagnostics for Smoke Open, Move and Bottom Close.
 
 Each independent pair uses one fresh compositor for interleaved native/native
 controls and native/package observations. Results are diagnostic, not a claim
@@ -20,7 +20,9 @@ from workspace_package_bench import MIN_PAIRS, MIN_SAMPLES, compare
 
 GROUPS = ('control_a', 'control_b', 'native', 'package')
 PHASES = {'open': ('shared', 1400, 'inside', 0),
-          'close': ('close', 1600, 'bottom', 2)}
+          'close': ('close', 1600, 'bottom', 2),
+          'move': ('shared', 1400, 'inside', 0)}
+MOVE_TARGET = (135, 305)
 GEOMETRY = {'size': [440, 300]}
 SETTLE_SECONDS = 2.35
 PROFILE_SECONDS = 2.35
@@ -55,6 +57,18 @@ def prepare_window(session, ident):
     return client
 
 
+def sweep(session, client, target, count=10):
+    # The same programmatic translation as smoke_native_evidence.py: window
+    # movement animation is disabled, so each request is one deterministic step.
+    selector = 'window="address:' + client['address'] + '"'
+    start = client['at']
+    for step in range(1, count + 1):
+        x, y = (round(a + (b - a) * step / count) for a, b in zip(start, target))
+        session.hc('eval', f'assert(hl.dispatch(hl.dsp.window.move({{x={x},y={y},'
+                           f'relative=false,{selector}}})).ok)')
+        time.sleep(.022)
+
+
 def measured_transition(session, manifest, phase, route, out):
     profile_path = out / 'profile.json'
     log_start = session.instance_log.stat().st_size
@@ -66,6 +80,14 @@ def measured_transition(session, manifest, phase, route, out):
         session.hc('hyprimate:profile', 'start')
         request_ns = time.monotonic_ns()
         session.send('open', ident, width=440, height=300, construction='light')
+    elif phase == 'move':
+        ident = 'smoke-bench-move'
+        prepare_window(session, ident)
+        time.sleep(SETTLE_SECONDS)
+        client = session.lookup(ident)
+        session.hc('hyprimate:profile', 'start')
+        request_ns = time.monotonic_ns()
+        sweep(session, client, MOVE_TARGET)
     else:
         ident = 'smoke-bench-close'
         prepare_window(session, ident)
@@ -81,8 +103,8 @@ def measured_transition(session, manifest, phase, route, out):
     evidence.save(profile_path, report)
     client = session.lookup(ident)
     measured_geometry = size(client)
-    if phase == 'open' and measured_geometry != GEOMETRY:
-        raise RuntimeError(('measured opening geometry mismatch', measured_geometry, GEOMETRY))
+    if phase in ('open', 'move') and measured_geometry != GEOMETRY:
+        raise RuntimeError(('measured geometry mismatch', phase, measured_geometry, GEOMETRY))
     if phase == 'close' and measured_geometry is not None:
         raise RuntimeError(('fixed Smoke close did not retire the client', measured_geometry))
 
