@@ -578,11 +578,20 @@ namespace hyprimate::shader::package_detail {
             require(names.insert(t.name).second, "duplicate resource name");
             require(t.lifetime == Lifetime::Persistent || t.lifetime == Lifetime::Transient,
                 "invalid texture lifetime");
-            require(std::isfinite(t.size.scale) && t.size.scale > 0 && t.size.scale <= 1 &&
-                        (t.size.width == 0) == (t.size.height == 0) && t.size.width <= 4096 &&
-                        t.size.height <= 4096,
+            require(std::ranges::all_of(t.size.scale, [&](float scale) {
+                        return std::isfinite(scale) && scale > 0 && scale <= 2 &&
+                            (p.version == 2 || scale <= 1);
+                    }) &&
+                        std::ranges::all_of(t.size.padding, [&](unsigned padding) {
+                            return padding <= 64 && (p.version == 2 || padding == 0);
+                        }) &&
+                        (t.size.width == 0) == (t.size.height == 0) &&
+                        t.size.width <= 4096 && t.size.height <= 4096,
                 "invalid texture size");
-            require(!t.size.width || t.size.scale == 1, "explicit size and scale are exclusive");
+            require((!t.size.width ||
+                        (t.size.scale == std::array<float, 2>{1, 1} &&
+                            t.size.padding == std::array<unsigned, 2>{0, 0})),
+                "explicit size and scale/padding are exclusive");
             std::size_t size =
                 static_cast<std::size_t>(t.size.width) * t.size.height * pixel_bytes(t.format);
             if (t.image_depth) {
@@ -591,7 +600,8 @@ namespace hyprimate::shader::package_detail {
                             t.image_depth <= 256 && t.image.size() ==
                                 static_cast<std::size_t>(t.image_width) * t.image_height * t.image_depth &&
                             !t.ping_pong && t.lifetime == Lifetime::Persistent &&
-                            !t.size.width && !t.size.height && t.size.scale == 1,
+                            !t.size.width && !t.size.height && t.size.scale == std::array<float, 2>{1, 1} &&
+                            t.size.padding == std::array<unsigned, 2>{0, 0},
                     "invalid R8 volume asset");
                 size = t.image.size();
                 decoded += size;
@@ -602,7 +612,8 @@ namespace hyprimate::shader::package_detail {
                                 static_cast<std::size_t>(t.image_width) * t.image_height * 8,
                     "invalid RGBA16F raw texture asset");
                 require(!t.ping_pong && t.lifetime == Lifetime::Persistent &&
-                            !t.size.width && !t.size.height && t.size.scale == 1,
+                            !t.size.width && !t.size.height && t.size.scale == std::array<float, 2>{1, 1} &&
+                            t.size.padding == std::array<unsigned, 2>{0, 0},
                     "raw texture asset storage properties are immutable");
                 constexpr std::size_t HIGH_BYTE = std::endian::native == std::endian::little ? 1 : 0;
                 for (std::size_t i = HIGH_BYTE; i < t.image.size(); i += 2)
@@ -617,7 +628,8 @@ namespace hyprimate::shader::package_detail {
                                 static_cast<std::size_t>(t.image_width) * t.image_height * 4,
                     "invalid decoded PNG");
                 require(!t.ping_pong && t.lifetime == Lifetime::Persistent &&
-                            t.format == Format::RGBA8 && !t.size.width && t.size.scale == 1,
+                            t.format == Format::RGBA8 && !t.size.width && t.size.scale == std::array<float, 2>{1, 1} &&
+                            t.size.padding == std::array<unsigned, 2>{0, 0},
                     "invalid PNG storage properties");
                 size = t.image.size();
                 decoded += size;
@@ -626,7 +638,8 @@ namespace hyprimate::shader::package_detail {
             if (t.first_owner_extent)
                 require(t.lifetime == Lifetime::Persistent && t.image.empty() &&
                             !t.image_depth && !t.image_width && !t.image_height &&
-                            !t.size.width && !t.size.height && t.size.scale == 1,
+                            !t.size.width && !t.size.height && t.size.scale == std::array<float, 2>{1, 1} &&
+                            t.size.padding == std::array<unsigned, 2>{0, 0},
                     "first_owner textures must be persistent mutable 2D textures");
             bytes += size * (t.ping_pong ? 2 : 1);
         }

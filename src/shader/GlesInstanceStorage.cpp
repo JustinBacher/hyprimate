@@ -101,7 +101,7 @@ namespace hyprimate::shader {
             const auto &desc = package.fields[i];
             auto domain = desc.domain.value_or(compute::Domain{});
             if (desc.scale) {
-                const auto size = texture_extent(Size{.scale = *desc.scale}, capture);
+                const auto size = texture_extent(Size{.scale = {*desc.scale, *desc.scale}}, capture);
                 domain = {size.width, size.height, 1};
             }
             auto &field = fields[i];

@@ -504,6 +504,13 @@ other private blend modes on final outputs.
 
 - `format`: `r8`, `rg8`, `rgba8`, `r16f`, `rg16f`, `rgba16f`, `r32f`, `rg32f`, or `rgba32f`.
 - `scale`: fraction of capture pixel dimensions, greater than zero and at most one; default one. This decouples simulation resolution from final output resolution.
+- Manifest v2 also accepts `scale: [sx, sy]` with each factor in `(0, 2]` and
+  optional `padding: [px, py]` with each integer in `[0, 64]`. Axes resolve
+  independently as `max(1, ceil(capturePixels * scale)) + padding`. Omitted
+  scale and padding use `[1, 1]` and `[0, 0]`. For example, a 640×480 capture
+  with `scale: [2, 1]` and `padding: [2, 0]` allocates 1282×480 pixels.
+  Padding cannot be combined with explicit dimensions, immutable assets, or
+  first-owner sizing. Resolved sizes still obey the device and instance limits.
 - Alternatively `width` and `height`: explicit positive dimensions.
 - `lifetime`: `persistent` (default) or `transient`.
 - `ping_pong`: allocate independent read/write storage, default false.
@@ -528,7 +535,7 @@ unsigned bytes with x changing fastest, then y, then z; no header, padding,
 or trailing bytes. Bind the resource in `inputs` and declare the corresponding
 `uniform highp sampler3D` in GLSL. Samples return normalized red in `[0,1]`.
 Filtering and wrapping apply to all three axes. Unlike mutable textures,
-volume assets do not accept `format`, top-level sizes, `scale`, `lifetime`
+volume assets do not accept `format`, top-level sizes, `scale`, `padding`, `lifetime`
 or `ping_pong`. They are ordinary sampled inputs, not render attachments,
 compute fields or environment publications.
 

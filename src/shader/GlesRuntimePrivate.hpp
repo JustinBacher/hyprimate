@@ -68,8 +68,13 @@ namespace hyprimate::shader::gles_detail {
         if (size.width != 0) {
             return {size.width, size.height};
         }
-        return {std::max(1U, static_cast<unsigned>(std::ceil(capture.width * double{size.scale}))),
-            std::max(1U, static_cast<unsigned>(std::ceil(capture.height * double{size.scale})))};
+        return {
+            std::max(1U, static_cast<unsigned>(
+                            std::ceil(capture.width * double{size.scale[0]}))) +
+                size.padding[0],
+            std::max(1U, static_cast<unsigned>(
+                            std::ceil(capture.height * double{size.scale[1]}))) +
+                size.padding[1]};
     }
 
     inline void texture_storage(GLuint &name, const Texture &texture, Extent extent) {
