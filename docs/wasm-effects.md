@@ -332,10 +332,19 @@ pool of at most four host workers. The limits include 32 queued jobs,
 256 KiB packet budget including metadata. The GLES instance reserves
 1.125 MiB for the mailbox and adapter in addition to guest memory.
 Reservation and ownership limits apply across worker runs. Fuel and
-host-call limits apply per worker quantum. Overload, invalid output,
+host-call limits apply per worker quantum. A worker quantum gets 32
+million fuel units unless the manifest declares
+`"worker": {"version": 1, "fuel_per_quantum": N}`, an integer from 1 to
+128 million (a host maximum; larger, zero, fractional or non-integer
+values reject the package). Declare what the step measurably needs plus
+headroom; an exhausted quantum traps and retires only that effect. The
+same budget applies to BEGIN and every ADVANCE. On the reference machine
+a trivial loop exhausted the 128 million maximum in about 7 ms, and
+SIMD-heavy solver code consumed about 8 million units per millisecond,
+so wall time per quantum depends on the instruction mix and is not
+guaranteed. Overload, invalid output,
 traps, or prolonged lack of progress retire the effect; they do not
-block the compositor or retry lost inputs. No wall-clock deadline is
-guaranteed for a guest's individual quantum.
+block the compositor or retry lost inputs.
 
 The owning compositor frame samples the latest ready serial before
 offering work. Until a pose is available the window is presented by the

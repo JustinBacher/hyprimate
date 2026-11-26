@@ -111,6 +111,7 @@ namespace hyprimate::wasm {
         std::atomic<Status> status{Status::Active};
         std::atomic<std::uint64_t> frontier{};
         std::uint64_t next_sequence{}; // Lane only.
+        std::uint64_t fuel_per_quantum = FuelPerTick;
         std::size_t selected{OutputCount}; // Consumer only.
         unsigned pin_count{}; // Consumer only.
     };
@@ -198,7 +199,8 @@ namespace hyprimate::wasm {
                                 const auto result = item->instance->run_worker(job,
                                     std::span(item->parameters.data(), item->parameter_count),
                                     std::span(item->specs.data(), item->output_count),
-                                    output->packet, item->storage->payloads[output - item->slots.data()]);
+                                    output->packet, item->storage->payloads[output - item->slots.data()],
+                                    nullptr, item->fuel_per_quantum);
                                 if (!result) {
                                     item->status.store(Run::Status::Fault, std::memory_order_release);
                                 } else if (!item->revoked.load(std::memory_order_acquire) &&
@@ -268,9 +270,10 @@ namespace hyprimate::wasm {
 
     std::expected<WindowWorkerPool::Lease, std::string_view> WindowWorkerPool::admit(
         std::shared_ptr<const Module> module, std::span<const HyprimateParameterV1> parameters,
-        std::span<const WorkerOutputSpec> output_specs) {
+        std::span<const WorkerOutputSpec> output_specs, std::uint64_t fuel_per_quantum) {
         if (!state_ || state_->stopped || !module || parameters.size() > WindowWorkerMaxParameters ||
-            !valid_worker_output_specs(output_specs))
+            !valid_worker_output_specs(output_specs) || fuel_per_quantum == 0 ||
+            fuel_per_quantum > MaxWorkerFuelPerQuantum)
             return std::unexpected("invalid worker admission");
         auto reservation = StoreReservation::try_acquire();
         if (!reservation) return std::unexpected("worker store limit reached or contended");
@@ -292,6 +295,7 @@ namespace hyprimate::wasm {
             std::copy(output_specs.begin(), output_specs.end(), run->specs.begin());
             run->parameter_count = parameters.size();
             run->output_count = output_specs.size();
+            run->fuel_per_quantum = fuel_per_quantum;
             auto& registration = lane.runs[empty];
             registration.owner = run;
             registration.ready.store(run.get(), std::memory_order_release);

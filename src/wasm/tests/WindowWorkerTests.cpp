@@ -399,10 +399,102 @@ namespace {
             expect(bool(pin) && pin.serial() == 1, "new pool replacement has its own output");
         }
     }
+
+    // A guest whose quantum cost is set by the job serial: serial 4 spins about 4 million
+    // iterations (more than the default 32M fuel, far below the 128M maximum), serial 99 never ends.
+    std::shared_ptr<Module> spin_module() {
+        constexpr std::string_view wat = R"wat(
+            (module
+              (import "hyprimate_window_worker_v1" "job" (func $job (param i32) (result i32)))
+              (import "hyprimate_window_worker_v1" "result" (func $result (param i32) (result i32)))
+              (import "hyprimate_window_v1" "pose_result" (func $pose (param i32) (result i32)))
+              (import "hyprimate_window_v1" "stage_output" (func $stage (param i32 i32 i32) (result i32)))
+              (memory (export "memory") 1)
+              (func (export "run") (result i32)
+                (local $i i64) (local $n i64)
+                (drop (call $job (i32.const 8)))
+                (local.set $n (i64.mul (i64.load (i32.const 16)) (i64.const 1000000)))
+                (if (i64.eq (i64.load (i32.const 16)) (i64.const 99))
+                  (then (local.set $n (i64.const 9223372036854775807))))
+                (block $done
+                  (loop $spin
+                    (br_if $done (i64.ge_u (local.get $i) (local.get $n)))
+                    (local.set $i (i64.add (local.get $i) (i64.const 1)))
+                    (br $spin)))
+                (i32.store (i32.const 620) (i32.const 1072693248))
+                (i32.store (i32.const 628) (i32.const 1072693248))
+                (drop (call $pose (i32.const 600)))
+                (i32.store (i32.const 712) (i32.wrap_i64 (i64.load (i32.const 16))))
+                (drop (call $stage (i32.const 0) (i32.const 712) (i32.const 4)))
+                (i32.store (i32.const 704) (i32.const 1))
+                (drop (call $result (i32.const 704)))
+                (i32.const 0)))
+        )wat";
+        wasm_byte_vec_t binary{};
+        if (auto* error = wasmtime_wat2wasm(wat.data(), wat.size(), &binary)) {
+            wasmtime_error_delete(error);
+            expect(false, "compile spin WAT");
+            return {};
+        }
+        auto result = std::make_shared<Module>();
+        constexpr std::array<std::string_view, 1> exports{"run"};
+        const auto prepared = result->prepare(std::as_bytes(std::span(binary.data, binary.size)), exports,
+                                              ImportProfile::WindowWorkerV1);
+        wasm_byte_vec_delete(&binary);
+        expect(prepared.has_value(), "prepare spin fixture");
+        return prepared ? result : nullptr;
+    }
+
+    void fuel_per_quantum() {
+        const auto program = spin_module();
+        if (!program) return;
+        WindowWorkerPool pool(2);
+        expect(!pool.admit(program, {}, capacities, 0), "zero fuel quantum is rejected");
+        expect(!pool.admit(program, {}, capacities, MaxWorkerFuelPerQuantum + 1),
+               "a quantum above the host maximum is rejected");
+
+        auto standard = pool.admit(program, {}, capacities);
+        expect(bool(standard), "admit with the default quantum");
+        if (!standard) return;
+        expect(standard->offer(job(4, true)) == WindowWorkerPool::Offer::Accepted, "queue costly begin");
+        expect(await([&] { return standard->failed() || standard->sample_ready(); }) && standard->failed(),
+               "the default 32M quantum cannot run a 40M-fuel step");
+        standard->cancel();
+
+        auto declared = pool.admit(program, {}, capacities, MaxWorkerFuelPerQuantum);
+        expect(bool(declared), "admit with the maximum declared quantum");
+        if (!declared) return;
+        expect(declared->offer(job(4, true)) == WindowWorkerPool::Offer::Accepted, "queue costly begin again");
+        expect(await([&] { return declared->failed() || declared->sample_ready(); }) && !declared->failed(),
+               "a declared quantum lets the same step finish");
+        auto pin = declared->select(declared->sample_ready());
+        expect(bool(pin) && pin.serial() == 4, "the declared-quantum result is selectable");
+        declared->cancel();
+
+        // Hostile: an unbounded loop traps at the maximum declared budget and retires only its own
+        // lease; a peer lane keeps producing.
+        auto peer = pool.admit(program, {}, capacities);
+        auto hostile = pool.admit(program, {}, capacities, MaxWorkerFuelPerQuantum);
+        expect(bool(peer) && bool(hostile), "admit peer and hostile runs");
+        if (!peer || !hostile) return;
+        const auto begin = std::chrono::steady_clock::now();
+        expect(hostile->offer(job(99, true)) == WindowWorkerPool::Offer::Accepted, "queue endless begin");
+        expect(peer->offer(job(1, true)) == WindowWorkerPool::Offer::Accepted, "queue peer begin");
+        expect(await([&] { return hostile->failed(); }), "an endless guest traps at the declared maximum");
+        const auto trapped = std::chrono::steady_clock::now() - begin;
+        expect(await([&] { return peer->sample_ready() || peer->failed(); }) && !peer->failed(),
+               "the peer lane is unaffected by the trapped run");
+        auto peer_pin = peer->select(peer->sample_ready());
+        expect(bool(peer_pin) && peer_pin.serial() == 1, "the peer's committed output is intact");
+        expect(hostile->offer(job(100)) == WindowWorkerPool::Offer::Retired, "the trapped run accepts no more work");
+        std::cout << "max-budget quantum trapped after "
+                  << std::chrono::duration_cast<std::chrono::milliseconds>(trapped).count() << " ms\n";
+    }
 }
 
 int main() {
     typed_outputs_and_admission();
+    fuel_per_quantum();
     auto program = module();
     if (program) {
         coherent_credit_and_frame_budget(program);

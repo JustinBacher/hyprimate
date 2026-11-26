@@ -22,6 +22,7 @@ namespace hyprimate::wasm {
     inline constexpr std::size_t WindowPoseResultBytes = 72;
     inline constexpr std::size_t WindowLastPromotedTickBytes = sizeof(std::uint64_t);
     inline constexpr std::uint64_t FuelPerTick = 32'000'000;
+    inline constexpr std::uint64_t MaxWorkerFuelPerQuantum = 128'000'000;
     inline constexpr std::size_t HostCallsPerTick = 64;
     inline constexpr std::size_t TransferBytesPerTick = std::size_t{8} * 1024 * 1024;
 
@@ -113,7 +114,8 @@ namespace hyprimate::wasm {
         [[nodiscard]] std::expected<WorkerStatus, std::string> run_worker(
             const HyprimateWindowWorkerJobV1& job, std::span<const HyprimateParameterV1> parameters,
             std::span<const WorkerOutputSpec> output_specs, WorkerPacket& packet,
-            std::span<std::byte> storage, ExecutionStatistics* profile = nullptr);
+            std::span<std::byte> storage, ExecutionStatistics* profile = nullptr,
+            std::uint64_t fuel_per_quantum = FuelPerTick);
         [[nodiscard]] std::expected<void, std::string> begin_tick();
         [[nodiscard]] std::expected<void, std::string> run(std::size_t export_index, Host host, void* context,
                                                            ExecutionStatistics* profile = nullptr);

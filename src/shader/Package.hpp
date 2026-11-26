@@ -53,6 +53,9 @@ namespace hyprimate::shader {
         std::optional<unsigned> run_parameter;
         bool operator==(const WindowGpuUpdate &) const = default;
     };
+    // Host maximum for a worker quantum's declared fuel. It must equal wasm::MaxWorkerFuelPerQuantum,
+    // which GlesWindowLifecycle.cpp asserts.
+    inline constexpr std::uint64_t MAX_WORKER_FUEL_PER_QUANTUM = 128'000'000;
     struct WindowLifecycle {
         unsigned version = 1;
         bool drive_body = false;
@@ -63,6 +66,7 @@ namespace hyprimate::shader {
         bool edge_sides = false;
         std::optional<WindowGpuUpdate> gpu_update;
         std::optional<unsigned> worker_version;
+        std::optional<std::uint64_t> worker_fuel_per_quantum;
         constexpr unsigned project_pass() const noexcept { return worker_version ? 0 : 2; }
         constexpr unsigned raster_begin() const noexcept { return project_pass() + 1; }
         bool operator==(const WindowLifecycle &) const = default;
