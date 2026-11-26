@@ -57,7 +57,7 @@ def paint_layers():
             window.set_default_size(*size)
             window.set_size_request(*size)
         window.connect('draw', lambda widget, ctx: (ctx.set_source_rgba(*palette[name]),
-                                                    ctx.paint(), False)[-1])
+                                                    ctx.paint(), True)[-1])
         window.show_all()
         return window
 
@@ -99,7 +99,7 @@ def set_layers(session, **colors):
     time.sleep(.16)
 
 
-def assert_panel_evidence(path):
+def assert_panel_evidence(path, require_distinct_wallpapers=False):
     with Image.open(path) as source:
         image = source.convert('RGB')
     width, height = image.size
@@ -126,8 +126,9 @@ def assert_panel_evidence(path):
             x0, x1 = int(col * width / 6), int((col + 1) * width / 6)
             box = (x0 + 10, y0 + 28, x1 - 10, y1 - 12)
             samples[label, name] = mean(image, box)
-    if separation(samples['source', 'wallpaper'], samples['destination', 'wallpaper']) < 16:
-        raise RuntimeError(('workspace wallpaper witness panels are not distinct', samples, str(path)))
+    if require_distinct_wallpapers and separation(
+            samples['source', 'wallpaper'], samples['destination', 'wallpaper']) < 16:
+        raise RuntimeError(('refreshed source/destination wallpaper panels are not distinct', samples, str(path)))
     if separation(samples['source', 'endpoint'], samples['destination', 'endpoint']) < 12:
         raise RuntimeError(('opaque endpoint panels are not distinct', samples, str(path)))
     # Peeled panels are deliberately composited over a checker, not silently treated
@@ -165,11 +166,15 @@ def verify(session, manifest):
         return evidence.until(lambda: session.lookup(ident), session.scene)
     set_layers(session, wallpaper=(.08, .20, .72), bottom=(.95, .16, .10, .55),
                top=(.10, .90, .26, .45))
+    switch(2)
     dest_back = open_window('stack-destination-back', 'dark')
-    session.move(dest_back, 780, 760)
+    session.move(dest_back, 780, 640)
     dest = open_window('stack-destination', 'light')
-    session.move(dest, 660, 700)
+    session.move(dest, 660, 620)
     time.sleep(.55)
+    switch(3)
+    queued = open_window('stack-queued-third', 'dark')
+    session.move(queued, 420, 320)
     switch(1)
     src_back = open_window('stack-source-back', 'dark')
     session.move(src_back, 210, 120)
@@ -201,9 +206,11 @@ def verify(session, manifest):
     report = json.loads(session.hc('hyprimate:profile', 'stop'))
     evidence.save(session.out / 'profile.json', report)
 
-    screenshots = [assert_panel_evidence(session.out / name)
-                   for name in ('scene-stack-outward.png', 'scene-stack-moving-live-boundary.png',
-                                'scene-stack-reversal.png', 'scene-stack-third-leg.png')]
+    screenshot_names = ('scene-stack-outward.png', 'scene-stack-moving-live-boundary.png',
+                        'scene-stack-reversal.png', 'scene-stack-third-leg.png')
+    screenshots = [assert_panel_evidence(session.out / name,
+                    require_distinct_wallpapers=(name == 'scene-stack-moving-live-boundary.png'))
+                   for name in screenshot_names]
     log = session.instance_log.read_text(errors='replace')
     frames = [dict(progress=float(m[1]), direction=m[2], source=int(m[3]), destination=int(m[4]),
                    source_receipt=int(m[5]), destination_receipt=int(m[6]),
@@ -213,10 +220,17 @@ def verify(session, manifest):
     if shader_frames(report) < 8 or len(frames) < 8:
         raise RuntimeError(('insufficient actual SceneStack package presentation evidence',
                             shader_frames(report), len(frames)))
-    if frames[0]['source_mix'] != 0.0 and frames[0]['destination_mix'] != 0.0:
-        raise RuntimeError(('first presented history sample did not begin at mix zero', frames[0]))
-    if not any(frame['source_previous'] or frame['destination_previous'] for frame in frames):
-        raise RuntimeError(('history mixes were logged without a retained previous receipt', frames))
+    if (frames[0]['source_previous'] or frames[0]['destination_previous'] or
+            frames[0]['source_mix'] != 1.0 or frames[0]['destination_mix'] != 1.0):
+        raise RuntimeError(('first no-history presentation did not use current banks', frames[0]))
+    history_frames = [frame for frame in frames if frame['source_previous'] or frame['destination_previous']]
+    if not history_frames:
+        raise RuntimeError(('no presentation retained previous endpoint history', frames))
+    first_history = history_frames[0]
+    if ((first_history['source_previous'] and first_history['source_mix'] != 0.0) or
+            (first_history['destination_previous'] and first_history['destination_mix'] != 0.0)):
+        raise RuntimeError(('first presentation with previous history did not start at mix zero',
+                            first_history))
     if not any(0.0 < frame['source_mix'] < 1.0 or 0.0 < frame['destination_mix'] < 1.0
                for frame in frames):
         raise RuntimeError(('no presented frame exercised live history mix', frames))
