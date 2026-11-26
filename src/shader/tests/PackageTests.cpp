@@ -1213,7 +1213,61 @@ void window_gpu_update_contract() {
         {"type", "float"}, {"domain", {8, 8}}, {"ping_pong", true},
     }}};
     gated["passes"].erase(gated["passes"].begin() + 3);
-    check(!f.load(gated), "run-only GPU update requires an admitted private texture tail");
+    gated["passes"].insert(gated["passes"].begin() + 3, Json{
+        {"name", "field_step"}, {"phase", "update"}, {"kernel", "field_step.glsl"},
+        {"inputs", {{"prior", "simulation.read"}}},
+        {"outputs", {"simulation.write"}},
+    });
+    gated["passes"][4]["inputs"] = {{"simulation", "simulation.read"}};
+    check(bool(f.load(gated)), "run-only GPU update admits a persistent field kernel and Render sampling");
+    auto invalid_fields = gated;
+    invalid_fields["fields"]["simulation"]["lifetime"] = "transient";
+    check(!f.load(invalid_fields), "window lifecycle fields must be persistent");
+    invalid_fields = gated;
+    invalid_fields["passes"][3]["phase"] = "initialize";
+    check(!f.load(invalid_fields), "window lifecycle kernels cannot initialize fields");
+    invalid_fields = gated;
+    invalid_fields["passes"][3]["phase"] = "render";
+    check(!f.load(invalid_fields), "window lifecycle kernels cannot run in Render");
+    invalid_fields = gated;
+    invalid_fields["passes"][3]["inputs"] = {{"prior", "simulation.write"}};
+    check(!f.load(invalid_fields), "kernel cannot read a write-side field");
+    invalid_fields = gated;
+    invalid_fields["passes"][2]["outputs"] = {"simulation"};
+    check(!f.load(invalid_fields), "Project cannot initialize persistent GPU fields");
+    invalid_fields = gated;
+    invalid_fields["passes"].erase(invalid_fields["passes"].begin() + 3);
+    check(!f.load(invalid_fields), "window lifecycle fields require an Update kernel");
+
+    auto gated_package = f.load(gated);
+    check(bool(gated_package), "kernel-only lifecycle package loads");
+    if (!gated_package)
+        return;
+    package = *gated_package;
+    check(bool(validate_package(package)), "programmatic persistent kernel field accepted");
+    package.fields[0].lifetime = Lifetime::Transient;
+    check(!validate_package(package), "programmatic lifecycle transient field rejected");
+    package = *gated_package;
+    package.passes[3].phase = Phase::Initialize;
+    check(!validate_package(package), "programmatic lifecycle initialization kernel rejected");
+    package = *gated_package;
+    package.textures.push_back(Texture{.name = "private", .size = {.width = 16, .height = 16}, .image = {}});
+    auto raster = package.passes.back();
+    raster.name = "raster";
+    raster.phase = Phase::Update;
+    raster.inputs.clear();
+    raster.outputs = {{ResourceKind::Texture, 0, Side::Single}};
+    package.passes.insert(package.passes.begin() + 4, std::move(raster));
+    check(bool(validate_package(package)), "programmatic mixed raster and compute updates accepted");
+    package.passes[4].inputs = {{"simulation", {ResourceKind::Field, 0, Side::Read}}};
+    check(!validate_package(package), "programmatic raster Update cannot read fields");
+
+    auto raster_gated = manifest;
+    raster_gated["window_lifecycle"]["gpu_update"] = {{"run_parameter", "advance"}};
+    raster_gated["textures"]["state"] = {{"width", 16}, {"height", 16}, {"ping_pong", true}};
+    check(bool(f.load(raster_gated)), "run-only GPU update admits a fixed-size private texture tail");
+    raster_gated["passes"].erase(raster_gated["passes"].begin() + 3);
+    check(!f.load(raster_gated), "run-only GPU update requires a private Update tail");
 }
 void workspace_capture_contract() {
     Fixture f;
