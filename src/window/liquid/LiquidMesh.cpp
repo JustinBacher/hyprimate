@@ -220,7 +220,7 @@ namespace hyprimate {
             const Field &velocities = fields.velocities.get();
             constexpr double MAX_DISPLACEMENT2 = QUIET_DISPLACEMENT * QUIET_DISPLACEMENT;
             constexpr double MAX_VELOCITY2 = QUIET_VELOCITY * QUIET_VELOCITY;
-            const auto *velocity_it = velocities.begin();
+            const auto *velocity_it = velocities.data();
             for (const Vec2 &displacement : displacements) {
                 const Vec2 &velocity = *velocity_it++;
                 if ((displacement.x * displacement.x) + (displacement.y * displacement.y) >=
@@ -793,8 +793,8 @@ namespace hyprimate {
                         triangle_corners({.x = cell_column, .y = cell_row}, triangle);
                     std::array<Vec2, 3> rest{};
                     std::array<Vec2, 3> deformed{};
-                    auto *rest_point = rest.begin();
-                    auto *deformed_point = deformed.begin();
+                    auto *rest_point = rest.data();
+                    auto *deformed_point = deformed.data();
                     for (const GridPoint &corner : CORNERS) {
                         *rest_point = rest_position(corner, size);
                         const Vec2 DISPLACEMENT = FIELD[corner.x, corner.y];

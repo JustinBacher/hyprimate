@@ -125,7 +125,7 @@ namespace hyprimate {
             if (!is_usable(adjacent)) {
                 continue;
             }
-            auto *amount = contact.begin();
+            auto *amount = contact.data();
             for (const Edge SIDE : K_EDGES) {
                 *amount += contact_length(body, SIDE, adjacent);
                 ++amount;
@@ -143,7 +143,7 @@ namespace hyprimate {
         };
 
         if (MOST > 0.0) {
-            const auto *amount = contact.cbegin();
+            const auto *amount = contact.data();
             for (const Edge SIDE : K_EDGES) {
                 if (*amount >= MOST - TIE_TOLERANCE && FREE(opposite(SIDE))) {
                     sides.add(opposite(SIDE));
@@ -159,14 +159,14 @@ namespace hyprimate {
         const bool ANY_FREE = std::ranges::any_of(K_EDGES, FREE);
         const auto ALLOWED = [&](Edge edge) { return !ANY_FREE || FREE(edge); };
         double best = std::numeric_limits<double>::infinity();
-        const auto *reach = REACH.cbegin();
+        const auto *reach = REACH.data();
         for (const Edge EDGE_OPTION : K_EDGES) {
             if (ALLOWED(EDGE_OPTION)) {
                 best = std::min(best, *reach);
             }
             ++reach;
         }
-        reach = REACH.cbegin();
+        reach = REACH.data();
         for (const Edge EDGE : K_EDGES) {
             if (ALLOWED(EDGE) && *reach <= best + TIE_TOLERANCE) {
                 sides.add(EDGE);
