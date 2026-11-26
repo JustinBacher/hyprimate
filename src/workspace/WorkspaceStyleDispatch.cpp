@@ -111,8 +111,11 @@ void CWorkspaceAnimation::Impl::configure(
     const auto *capture = m_effect_program
         ? &hyprimate::shader::scene_workspace_capture(*m_effect_program) : nullptr;
     const auto profile = capture ? capture->profile : WorkspaceCaptureProfile::Legacy;
-    const bool CAPTURE_POLICY_CHANGED = profile != m_capture_profile;
+    const bool LIVE_LAYERS = profile == WorkspaceCaptureProfile::SceneStack && capture->live_layers;
+    const bool CAPTURE_POLICY_CHANGED = profile != m_capture_profile ||
+                                        LIVE_LAYERS != m_package_live_layers;
     m_capture_profile = profile;
+    m_package_live_layers = LIVE_LAYERS;
     const bool AUTHORED = profile != WorkspaceCaptureProfile::Legacy;
     m_package_native_timing = AUTHORED && capture->timing == WorkspaceCaptureTiming::Native;
     if (m_package_native_timing) m_package_timing.update();
@@ -163,7 +166,7 @@ void CWorkspaceAnimation::Impl::configure(
             m_observed.clear();
         }
         const bool SUPPORTED =
-            (!m_individual_windows || m_window_hook) && (!m_native_hud || m_layer_hook);
+            (!m_individual_windows || m_window_hook) && (!replays_layers() || m_layer_hook);
         if (ENABLED && !SUPPORTED && m_settings_changed) {
             HyprlandAPI::addNotification(m_handle,
                 "[hyprimate] Selected workspace options require an unavailable native capture hook",

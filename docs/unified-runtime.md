@@ -357,15 +357,38 @@ were black. The test restored the marker's rule and the next native scene
 matched the sampled wallpaper baseline.
 [Late revocation receipt](/tmp/hyprimate-unified-vimZxv/workspace-late-revocation-finalized/observations.json).
 This checks the sole queued replacement, not a later native owner or another
-output. Client frame-callback cadence and procedural wallpaper comparability
-still need separate coverage. Native live HUD, individual window images and
-inactive preview inventory remain outside this profile.
+output. Client frame-callback cadence, procedural wallpaper comparability,
+individual window images and inactive preview inventory remain outside this
+verification.
 
 ```sh
 cmake --build build --target hyprimate shader-workspace-stack-tests
 ctest --test-dir build -R '^shader-workspace-stack(-es30)?-tests$'
 /usr/bin/python tests/nested/workspace_stack_evidence.py /tmp/stack-private \
   --plugin build/hyprimate.so --render-node /dev/dri/renderD128
+```
+
+### Live compositor layers
+
+An ordinary scene-stack package can opt in to native layer-shell
+presentation after its scene is drawn. It gets the same four capture
+planes with the live layers omitted, not a new compositor texture.
+The private Rotation fixture, with the native HUD setting disabled,
+observed a stationary translucent Bottom and Top repaint during the same
+moving package turn. No panel-colored duplicate appeared outside those
+rectangles. Late protected-content revocation yielded no package
+presentation and black at all six samples across the Bottom and Top
+footprints, with full damage. The next native draw recovered the
+original panel color exactly at the Bottom probe.
+[Moving repaint](/tmp/hyprimate-unified-vimZxv/workspace-live-layers-final/live-after-repaint.png)
+and [revocation measurements](/tmp/hyprimate-unified-vimZxv/workspace-live-layers-final/observations.json).
+The non-opted-in scene stack passed the same six-point revocation check.
+The fixture does not qualify animated blur, popups, or all native HUD styles.
+
+```sh
+/usr/bin/python tests/nested/workspace_live_layers_evidence.py /tmp/live-layers-private \
+  --plugin build/hyprimate.so --probe build/workspace-revocation-probe.so \
+  --render-node /dev/dri/renderD128
 ```
 
 ## Rotation package candidate

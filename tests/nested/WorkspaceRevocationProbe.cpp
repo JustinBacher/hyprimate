@@ -21,8 +21,9 @@
 
 namespace {
     constexpr const char *TARGET_TITLE = "PaperEvidence-workspace-revocation";
-    constexpr std::array<std::pair<int, int>, 5> SAMPLES{{
-        {900, 500}, {896, 500}, {904, 500}, {900, 496}, {900, 504}}};
+    // Preserve the five bottom-panel witnesses and add a top-panel point to this same readback.
+    constexpr std::array<std::pair<int, int>, 6> SAMPLES{{
+        {900, 500}, {896, 500}, {904, 500}, {900, 496}, {900, 504}, {1100, 900}}};
 
     struct ProbeState {
         CHyprSignalListener stage;
@@ -55,7 +56,7 @@ namespace {
 
             const int width = static_cast<int>(ctx.m_data.currentFB->m_size.x);
             const int height = static_cast<int>(ctx.m_data.currentFB->m_size.y);
-            if (width <= SAMPLES.front().first || height <= SAMPLES.front().second) {
+            if (width <= SAMPLES.back().first || height <= SAMPLES.back().second) {
                 diagnostic("pass-invalid", m_frame, "workbuffer=too-small");
                 return {};
             }
@@ -99,11 +100,11 @@ namespace {
                 return static_cast<unsigned>(pixels[pixel][component]);
             };
             const auto details = std::format(
-                "protected={} damage_full={} work={}x{} samples={},{},{};{},{},{};{},{},{};{},{},{};{},{},{}",
+                "protected={} damage_full={} work={}x{} samples={},{},{};{},{},{};{},{},{};{},{},{};{},{},{};{},{},{}",
                 protected_content ? "true" : "false", full_damage ? "true" : "false", width, height,
                 channel(0, 0), channel(0, 1), channel(0, 2), channel(1, 0), channel(1, 1), channel(1, 2),
                 channel(2, 0), channel(2, 1), channel(2, 2), channel(3, 0), channel(3, 1), channel(3, 2),
-                channel(4, 0), channel(4, 1), channel(4, 2));
+                channel(4, 0), channel(4, 1), channel(4, 2), channel(5, 0), channel(5, 1), channel(5, 2));
             diagnostic("pass", m_frame, details.c_str());
             return {};
         }
