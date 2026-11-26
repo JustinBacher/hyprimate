@@ -750,9 +750,19 @@ Inside Open and configured Bottom Open each compared the prime plus 83
 phase-matched positive frames, with 27 solver draws per positive frame
 on both routes. The maximum RGBA channel difference was 1/255 on NVIDIA
 and 2/255 on Mesa GLES 3.0. This checks the unblurred offscreen material,
-not the compositor opening fade channel or live Bottom Open placement.
+not the compositor opening fade channel.
 [NVIDIA Open replay](/var/tmp/hyprimate-smoke-open.q80DJQ/nvidia.log)
 and [Mesa Open replay](/var/tmp/hyprimate-smoke-open.q80DJQ/gles30.log).
+
+A private NVIDIA run of configured Bottom Open used a 440×300 client
+on a 1280×960 output. Native Smoke and the package both changed over
+14,000 pixels in the lower witness strip in each of the first three
+captures, and none in the upper control strip at those samples. Both
+owned the opening without fallback and returned pixel-exactly to their
+unanimated flat reference. This verifies edge ingress and handoff, not
+phase-matched live pixels, fade-channel behavior, or timing.
+[Native](/var/tmp/hyprimate-smoke-bottom-live.7ov3wg/native/observations.json)
+and [package](/var/tmp/hyprimate-smoke-bottom-live.7ov3wg/package/observations.json).
 
 In one private 1280×960 native/package comparison, the same fixture ran
 Inside Open, a translation sweep, Resize, and a translation interrupted
