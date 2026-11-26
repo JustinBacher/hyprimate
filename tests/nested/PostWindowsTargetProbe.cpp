@@ -14,6 +14,7 @@
 #include <GLES3/gl32.h>
 #include <lua.hpp>
 
+#include <hyprland/src/config/ConfigValue.hpp>
 #include <hyprland/src/desktop/state/FadingOutState.hpp>
 #include <hyprland/src/desktop/state/WindowState.hpp>
 #include <hyprland/src/desktop/state/LayerState.hpp>
@@ -21,6 +22,7 @@
 #include <hyprland/src/desktop/view/LayerSurface.hpp>
 #include <hyprland/src/managers/SessionLockManager.hpp>
 #include <hyprland/src/output/Monitor.hpp>
+#include <hyprland/src/output/MonitorFrameScheduler.hpp>
 #include <hyprland/src/output/OutputCommitCoordinator.hpp>
 #include <hyprland/src/output/MonitorResources.hpp>
 #include <hyprland/src/plugins/PluginAPI.hpp>
@@ -100,6 +102,45 @@ namespace {
         bool baseline_valid = false, pipeline_seen = false;
         std::uint64_t baseline_serial = 0;
     } state;
+
+    constexpr int MIRROR_X = 234, MIRROR_Y = 240, MIRROR_WIDTH = 35, MIRROR_HEIGHT = 33;
+    using MirrorGlyph = std::array<GLubyte, MIRROR_WIDTH * MIRROR_HEIGHT * 4>;
+    using MirrorSentinel = std::array<GLubyte, DAMAGE_SIZE * DAMAGE_SIZE * 4>;
+    enum class MirrorStep { idle, baseline, seed, clean, source, destination, done, failed };
+
+    struct MirrorFrame {
+        std::uint64_t serial = 0;
+        PHLMONITORREF monitor;
+        WP<Aquamarine::IOutput> output;
+        WP<Aquamarine::IBuffer> buffer;
+        WP<Render::IRenderbuffer> renderbuffer;
+        WP<Render::IFramebuffer> main, out;
+        Render::CRenderContext *context = nullptr;
+        GLuint main_name = 0, out_name = 0;
+    };
+
+    struct MirrorProbe {
+        MirrorStep step = MirrorStep::idle;
+        CHyprSignalListener source_commit, destination_commit;
+        PHLMONITORREF source, destination;
+        WP<Aquamarine::IOutput> source_output, destination_output;
+        WP<Aquamarine::CSwapchain> source_swapchain, destination_swapchain;
+        PHLWORKSPACEREF workspace;
+        Monitor::CMonitorResources *resources = nullptr, *destination_resources = nullptr;
+        WP<Render::IFramebuffer> backing;
+        WP<Render::ITexture> texture;
+        GLuint backing_name = 0, texture_name = 0;
+        Vector2D source_position, source_size, destination_size;
+        MirrorFrame frame, source_frame, destination_frame;
+        MirrorGlyph baseline{}, seed{}, source_glyph{}, destination_glyph{};
+        MirrorSentinel before_sentinel{}, source_sentinel{}, destination_sentinel{};
+        std::uint64_t next_serial = 0;
+        bool baseline_valid = false, seed_valid = false, clean_valid = false;
+        bool admitted = false, activated = false, repair = false, pass_seen = false;
+        bool source_read = false, source_committed = false;
+        bool destination_read = false, destination_committed = false;
+        bool retry = false, retry_committed = false, snapshot_pending = false;
+    } mirror;
 
     void receipt(const char *event, std::uint64_t serial, const char *reason) {
         // Flush to the private process stream so the harness can capture the
@@ -804,6 +845,650 @@ namespace {
     }
 
 
+    const char *mirror_phase(MirrorStep step) {
+        switch (step) {
+            case MirrorStep::baseline: return "baseline";
+            case MirrorStep::seed: return "seed";
+            case MirrorStep::clean: return "clean";
+            case MirrorStep::source: return "source";
+            case MirrorStep::destination: return "destination";
+            default: return "invalid";
+        }
+    }
+
+    void mirror_denied(std::uint64_t serial, const char *reason) {
+        std::fprintf(stderr, "post-windows-target-probe mirror-denied serial=%llu reason=%s\n",
+            static_cast<unsigned long long>(serial), reason);
+        std::fflush(stderr);
+        mirror.step = MirrorStep::failed;
+    }
+
+    bool mirror_monitors_valid() {
+        const auto source = mirror.source.lock(), destination = mirror.destination.lock();
+        if (!source || !destination || source == destination || !State::monitorState() ||
+            !source->m_enabled || !destination->m_enabled || !source->m_dpmsStatus ||
+            !destination->m_dpmsStatus || source->m_isUnsafeFallback || destination->m_isUnsafeFallback ||
+            !source->m_output || source->m_output != mirror.source_output.lock() ||
+            !destination->m_output || destination->m_output != mirror.destination_output.lock() ||
+            source->m_output->swapchain != mirror.source_swapchain.lock() ||
+            destination->m_output->swapchain != mirror.destination_swapchain.lock() ||
+            source->resources().get() != mirror.resources ||
+            destination->resources().get() != mirror.destination_resources || !mirror.workspace.lock() ||
+            source->m_activeWorkspace != mirror.workspace.lock() ||
+            mirror.workspace.lock()->m_monitor.lock() != source ||
+            source->m_position != mirror.source_position || source->m_transformedSize != mirror.source_size ||
+            source->m_pixelSize != mirror.source_size || destination->m_transformedSize != mirror.destination_size ||
+            destination->m_pixelSize != mirror.destination_size || mirror.source_size != mirror.destination_size ||
+            source->m_scale != 1.F || destination->m_scale != 1.F ||
+            source->m_transform != WL_OUTPUT_TRANSFORM_NORMAL ||
+            destination->m_transform != WL_OUTPUT_TRANSFORM_NORMAL ||
+            !g_pSessionLockManager || g_pSessionLockManager->isSessionLocked() ||
+            protected_content(source) || protected_content(destination)) return false;
+        const auto &all = State::monitorState()->allMonitors();
+        return std::find(all.begin(), all.end(), source) != all.end() &&
+            std::find(all.begin(), all.end(), destination) != all.end();
+    }
+
+    bool mirror_backing_valid() {
+        const auto source = mirror.source.lock();
+        if (!source || !source->resources() || source->resources().get() != mirror.resources ||
+            !source->resources()->hasMirrorFB() || !source->resources()->shouldKeepMirrorFB()) return false;
+        const auto fb = source->resources()->mirrorFB();
+        const auto texture = source->resources()->getMirrorTexture();
+        const auto gl = fb ? dynamic_cast<Render::GL::CGLFramebuffer *>(fb.get()) : nullptr;
+        return fb && fb == mirror.backing.lock() && texture && texture == mirror.texture.lock() &&
+            gl && gl->getFBID() == mirror.backing_name && mirror.backing_name &&
+            texture->m_texID == mirror.texture_name && mirror.texture_name && fb->m_size == mirror.source_size;
+    }
+
+    bool mirror_frame(Render::CRenderContext &ctx, const PHLMONITOR &monitor, MirrorFrame &frame) {
+        const auto main = ctx.m_data.mainFB, out = ctx.m_data.outFB;
+        const auto rb = ctx.m_currentRenderbuffer;
+        const auto main_gl = main ? dynamic_cast<Render::GL::CGLFramebuffer *>(main.get()) : nullptr;
+        const auto out_gl = out ? dynamic_cast<Render::GL::CGLFramebuffer *>(out.get()) : nullptr;
+        if (!g_pHyprRenderer || !Render::GL::g_pHyprOpenGL || &g_pHyprRenderer->context() != &ctx ||
+            !ctx.active() || ctx.m_mode != Render::RENDER_MODE_NORMAL || !ctx.m_swapchainAcquired ||
+            ctx.m_gl.fakeFrame || !ctx.m_gl.offloadedFramebuffer || ctx.m_renderingCapture ||
+            ctx.m_renderingSnapshot || ctx.readOnlyEffects() || WorkspaceCaptureScope::current_session(ctx) ||
+            ctx.m_data.pMonitor.lock() != monitor || ctx.m_data.currentFB != main ||
+            !monitor->resources() || !ctx.sceneResources() ||
+            ctx.sceneResources() != monitor->resources()->sceneResources() ||
+            &Render::IHyprRenderer::currentPass(ctx) != &ctx.m_pass ||
+            ctx.m_data.projectionType != Render::RPT_MONITOR ||
+            !ctx.m_data.renderModif.modifs.empty() || !ctx.m_data.clipBox.empty() ||
+            ctx.m_data.renderingTransformedSource || !ctx.m_backdropCaptures.empty() ||
+            !ctx.m_currentBuffer || !rb || rb->m_hlBuffer.lock() != ctx.m_currentBuffer ||
+            !rb->good() || !main || !out || main == out || rb->getFB() != out ||
+            !main_gl || !out_gl || !main->isAllocated() || !main_gl->getFBID() || !out_gl->getFBID() ||
+            main->m_size != monitor->m_transformedSize || out->m_size != monitor->m_pixelSize ||
+            out->m_size != ctx.m_currentBuffer->size || eglGetCurrentDisplay() != Render::GL::g_pHyprOpenGL->m_eglDisplay ||
+            eglGetCurrentContext() != Render::GL::g_pHyprOpenGL->m_eglContext ||
+            eglGetCurrentContext() == EGL_NO_CONTEXT) return false;
+        frame = {};
+        frame.serial = ++mirror.next_serial;
+        frame.monitor = monitor;
+        frame.output = monitor->m_output;
+        frame.buffer = ctx.m_currentBuffer;
+        frame.renderbuffer = rb;
+        frame.main = main;
+        frame.out = out;
+        frame.context = &ctx;
+        frame.main_name = main_gl->getFBID();
+        frame.out_name = out_gl->getFBID();
+        return true;
+    }
+    bool mirror_frame_identity(Render::CRenderContext &ctx, const MirrorFrame &frame) {
+        const auto monitor = frame.monitor.lock();
+        const auto main = frame.main.lock(), out = frame.out.lock();
+        const auto rb = frame.renderbuffer.lock();
+        const auto main_gl = main ? dynamic_cast<Render::GL::CGLFramebuffer *>(main.get()) : nullptr;
+        const auto out_gl = out ? dynamic_cast<Render::GL::CGLFramebuffer *>(out.get()) : nullptr;
+        return frame.serial && frame.context == &ctx && ctx.active() && monitor &&
+            monitor->m_output == frame.output.lock() && ctx.m_data.pMonitor.lock() == monitor &&
+            ctx.m_currentBuffer == frame.buffer.lock() && frame.buffer.lock() &&
+            rb && ctx.m_currentRenderbuffer == rb && rb->m_hlBuffer.lock() == frame.buffer.lock() &&
+            rb->getFB() == out && rb->good() && ctx.m_data.mainFB == main &&
+            ctx.m_data.currentFB == main && ctx.m_data.outFB == out && main_gl && out_gl &&
+            main_gl->getFBID() == frame.main_name && out_gl->getFBID() == frame.out_name &&
+            g_pHyprRenderer && &g_pHyprRenderer->context() == &ctx &&
+            Render::GL::g_pHyprOpenGL &&
+            eglGetCurrentDisplay() == Render::GL::g_pHyprOpenGL->m_eglDisplay &&
+            eglGetCurrentContext() == Render::GL::g_pHyprOpenGL->m_eglContext &&
+            eglGetCurrentContext() != EGL_NO_CONTEXT;
+    }
+
+
+    bool mirror_post_frame(const MirrorFrame &frame, const PHLMONITOR &monitor) {
+        const auto output = frame.output.lock();
+        const auto buffer = frame.buffer.lock();
+        const auto rb = frame.renderbuffer.lock();
+        const auto out = frame.out.lock();
+        const auto out_gl = out ? dynamic_cast<Render::GL::CGLFramebuffer *>(out.get()) : nullptr;
+        if (!mirror_monitors_valid() || !monitor || monitor != frame.monitor.lock() ||
+            !output || monitor->m_output != output || !buffer || !rb ||
+            rb->m_hlBuffer.lock() != buffer || !rb->good() || rb->getFB() != out ||
+            !out_gl || out_gl->getFBID() != frame.out_name || out->m_size != buffer->size ||
+            !g_pHyprRenderer || &g_pHyprRenderer->context() != frame.context || frame.context->active() ||
+            !Render::GL::g_pHyprOpenGL || eglGetCurrentDisplay() != Render::GL::g_pHyprOpenGL->m_eglDisplay ||
+            eglGetCurrentContext() != Render::GL::g_pHyprOpenGL->m_eglContext ||
+            eglGetCurrentContext() == EGL_NO_CONTEXT) return false;
+        const auto &pending = output->state->state();
+        return (pending.committed & Aquamarine::COutputState::AQ_OUTPUT_STATE_BUFFER) && pending.buffer == buffer;
+    }
+
+    template <std::size_t N>
+    bool mirror_read(GLuint fbo, int x, int y, int width, int height, std::array<GLubyte, N> &pixels) {
+        if (!fbo || glGetError() != GL_NO_ERROR) return false;
+        GLint read = 0, draw = 0, pack_buffer = 0, read_buffer = 0;
+        glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &read);
+        glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &draw);
+        glGetIntegerv(GL_PIXEL_PACK_BUFFER_BINDING, &pack_buffer);
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, fbo);
+        glGetIntegerv(GL_READ_BUFFER, &read_buffer);
+        const bool complete = glCheckFramebufferStatus(GL_READ_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+        constexpr std::array<GLenum, 4> states{GL_PACK_ALIGNMENT, GL_PACK_ROW_LENGTH, GL_PACK_SKIP_ROWS, GL_PACK_SKIP_PIXELS};
+        std::array<GLint, states.size()> saved{};
+        if (complete) {
+            glReadBuffer(GL_COLOR_ATTACHMENT0);
+            glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+            for (std::size_t i = 0; i < states.size(); ++i) {
+                glGetIntegerv(states[i], &saved[i]);
+                glPixelStorei(states[i], i == 0 ? 1 : 0);
+            }
+            glReadPixels(x, y, width, height, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+            for (std::size_t i = 0; i < states.size(); ++i) glPixelStorei(states[i], saved[i]);
+            glBindBuffer(GL_PIXEL_PACK_BUFFER, static_cast<GLuint>(pack_buffer));
+            glReadBuffer(static_cast<GLenum>(read_buffer));
+        }
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, static_cast<GLuint>(read));
+        GLint restored_read = 0, restored_draw = 0;
+        glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &restored_read);
+        glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &restored_draw);
+        return complete && restored_read == read && restored_draw == draw && glGetError() == GL_NO_ERROR;
+    }
+
+    template <std::size_t N>
+    bool mirror_equal(const std::array<GLubyte, N> &a, const std::array<GLubyte, N> &b) {
+        for (std::size_t i = 0; i < N; i += 4)
+            for (std::size_t channel = 0; channel < 3; ++channel)
+                if (std::abs(int(a[i + channel]) - int(b[i + channel])) > 3) return false;
+        return true;
+    }
+    int mirror_changed_pixels(const MirrorSentinel &a, const MirrorSentinel &b) {
+        int changed = 0;
+        for (std::size_t i = 0; i < a.size(); i += 4) {
+            bool different = false;
+            for (std::size_t channel = 0; channel < 3; ++channel)
+                different |= std::abs(int(a[i + channel]) - int(b[i + channel])) > 3;
+            changed += different;
+        }
+        return changed;
+    }
+
+
+    int mirror_marker(const MirrorGlyph &pixels, bool seed) {
+        int count = 0;
+        for (std::size_t i = 0; i < pixels.size(); i += 4)
+            if (seed ? pixels[i] >= 190 && pixels[i + 1] <= 85 && pixels[i + 2] >= 140
+                     : pixels[i] <= 85 && pixels[i + 1] >= 190 && pixels[i + 2] >= 120)
+                ++count;
+        return count;
+    }
+
+    bool mirror_covers(const CRegion &damage, int x, int y, int w, int h) {
+        CRegion missing{static_cast<double>(x), static_cast<double>(y),
+                        static_cast<double>(w), static_cast<double>(h)};
+        missing.subtract(damage);
+        return missing.empty();
+    }
+
+    void mirror_damage(const char *kind, std::uint64_t serial, CRegion damage) {
+        for (const auto &box : damage.getRects())
+            std::fprintf(stderr, "post-windows-target-probe mirror-%s serial=%llu rect=%d,%d,%d,%d\n",
+                kind, static_cast<unsigned long long>(serial), box.x1, box.y1, box.x2, box.y2);
+        std::fflush(stderr);
+    }
+
+    class CMirrorPass final : public IPassElement {
+      public:
+        explicit CMirrorPass(bool destination) : m_destination(destination) {}
+        bool needsLiveBlur(Render::CRenderContext &) override { return false; }
+        bool needsPrecomputeBlur(Render::CRenderContext &) override { return false; }
+        bool undiscardable(Render::CRenderContext &) override { return true; }
+        bool disableSimplification(Render::CRenderContext &) override { return true; }
+        bool requiresFullDamage(Render::CRenderContext &ctx) override {
+            return !m_destination && mirror.step == MirrorStep::source && mirror.activated &&
+                mirror.repair && mirror.frame.context == &ctx && mirror_monitors_valid() && mirror_backing_valid();
+        }
+        std::vector<UP<IPassElement>> draw(Render::CRenderContext &ctx) override {
+            const auto &frame = mirror.frame;
+            GLint draw = 0;
+            glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &draw);
+            if (!mirror_frame_identity(ctx, frame) || !mirror_monitors_valid() || !mirror_backing_valid() ||
+                draw <= 0 || static_cast<GLuint>(draw) != frame.main_name) {
+                mirror_denied(frame.serial, "pass-identity");
+                return {};
+            }
+            mirror_damage(m_destination ? "destination-damage" : "source-damage", frame.serial, ctx.m_data.damage.copy());
+            mirror_damage(m_destination ? "destination-final-damage" : "source-final-damage", frame.serial, ctx.m_data.finalDamage.copy());
+            if (m_destination) {
+                if (mirror.step != MirrorStep::destination ||
+                    !mirror_covers(ctx.m_data.damage, MIRROR_X, MIRROR_Y, MIRROR_WIDTH, MIRROR_HEIGHT) ||
+                    !mirror_covers(ctx.m_data.damage, DAMAGE_X, DAMAGE_Y, DAMAGE_SIZE, DAMAGE_SIZE) ||
+                    !mirror_covers(ctx.m_data.finalDamage, MIRROR_X, MIRROR_Y, MIRROR_WIDTH, MIRROR_HEIGHT) ||
+                    !mirror_covers(ctx.m_data.finalDamage, DAMAGE_X, DAMAGE_Y, DAMAGE_SIZE, DAMAGE_SIZE) ||
+                    !mirror_read(frame.main_name, MIRROR_X, MIRROR_Y, MIRROR_WIDTH, MIRROR_HEIGHT, mirror.destination_glyph) ||
+                    !mirror_read(frame.main_name, DAMAGE_X, DAMAGE_Y, DAMAGE_SIZE, DAMAGE_SIZE, mirror.destination_sentinel) ||
+                    !mirror_equal(mirror.destination_glyph, mirror.source_glyph) ||
+                    !mirror_equal(mirror.destination_sentinel, mirror.source_sentinel)) {
+                    mirror_denied(frame.serial, "destination-draw-damage-or-pixels");
+                    return {};
+                }
+            } else if (mirror.step != MirrorStep::source || !mirror.activated ||
+                       !mirror_covers(ctx.m_data.damage, DAMAGE_X, DAMAGE_Y, DAMAGE_SIZE, DAMAGE_SIZE) ||
+                       !mirror_covers(ctx.m_data.finalDamage, DAMAGE_X, DAMAGE_Y, DAMAGE_SIZE, DAMAGE_SIZE) ||
+                       (mirror.repair ?
+                        (!mirror_covers(ctx.m_data.finalDamage, MIRROR_X, MIRROR_Y, MIRROR_WIDTH, MIRROR_HEIGHT) ||
+                         !mirror_covers(ctx.m_data.damage, MIRROR_X, MIRROR_Y, MIRROR_WIDTH, MIRROR_HEIGHT)) :
+                        (!CRegion{MIRROR_X, MIRROR_Y, MIRROR_WIDTH, MIRROR_HEIGHT}.intersect(ctx.m_data.damage).empty() ||
+                         !CRegion{MIRROR_X, MIRROR_Y, MIRROR_WIDTH, MIRROR_HEIGHT}.intersect(ctx.m_data.finalDamage).empty()))) {
+                mirror_denied(frame.serial, "source-pass-damage");
+                return {};
+            }
+            mirror.pass_seen = true;
+            return {};
+        }
+        const char *passName() override { return "post-windows-mirror-receipt"; }
+        ePassElementType type() override { return EK_CUSTOM; }
+      private:
+        bool m_destination;
+    };
+
+    void mirror_commit(bool destination) {
+        const auto monitor = destination ? mirror.destination.lock() : mirror.source.lock();
+        const auto &frame = destination ? mirror.destination_frame : mirror.source_frame;
+        const auto output = frame.output.lock();
+        const auto buffer = frame.buffer.lock();
+        if (!frame.serial || !monitor || !output || !buffer || !monitor->m_commitCoordinator ||
+            monitor->m_commitCoordinator->hasPendingCommit()) return;
+        const auto &pending = output->state->state();
+        if (!(pending.committed & Aquamarine::COutputState::AQ_OUTPUT_STATE_BUFFER) ||
+            pending.buffer != buffer) return;
+        const auto phase = destination ? MirrorStep::destination : mirror.step;
+        if (destination ? (mirror.step != MirrorStep::destination || !mirror.destination_read) :
+            !(mirror.snapshot_pending || (mirror.step == MirrorStep::source && (mirror.source_read || mirror.retry)))) return;
+        std::fprintf(stderr, "post-windows-target-probe mirror-commit phase=%s serial=%llu output=%p buffer=%p\n",
+            mirror_phase(phase), static_cast<unsigned long long>(frame.serial),
+            static_cast<void *>(output.get()), static_cast<void *>(buffer.get()));
+        std::fflush(stderr);
+        if (destination) {
+            mirror.destination_committed = true;
+        } else if (mirror.snapshot_pending) {
+            if (mirror.step == MirrorStep::baseline) mirror.baseline_valid = true;
+            if (mirror.step == MirrorStep::seed) mirror.seed_valid = true;
+            if (mirror.step == MirrorStep::clean) mirror.clean_valid = true;
+            mirror.snapshot_pending = false;
+            mirror.step = MirrorStep::idle;
+        } else if (mirror.retry) {
+            mirror.retry_committed = true;
+        } else {
+            mirror.source_committed = true;
+        }
+    }
+
+    void mirror_snapshot_post(const PHLMONITOR &monitor) {
+        const auto &frame = mirror.frame;
+        if (!mirror_post_frame(frame, monitor) || !monitor->resources()->hasMirrorFB() ||
+            !monitor->resources()->shouldKeepMirrorFB()) {
+            mirror_denied(frame.serial, "snapshot-post-identity");
+            return;
+        }
+        const auto fb = monitor->resources()->mirrorFB();
+        const auto tex = monitor->resources()->getMirrorTexture();
+        const auto gl = fb ? dynamic_cast<Render::GL::CGLFramebuffer *>(fb.get()) : nullptr;
+        if (!fb || !tex || !gl || !gl->getFBID() || !tex->m_texID || fb->m_size != mirror.source_size) {
+            mirror_denied(frame.serial, "snapshot-backing");
+            return;
+        }
+        if (mirror.step == MirrorStep::baseline) {
+            mirror.backing = fb;
+            mirror.texture = tex;
+            mirror.backing_name = gl->getFBID();
+            mirror.texture_name = tex->m_texID;
+        } else if (!mirror_backing_valid()) {
+            mirror_denied(frame.serial, "snapshot-backing-replaced");
+            return;
+        }
+        MirrorGlyph backing{}, output{};
+        if (!mirror_read(mirror.backing_name, MIRROR_X, MIRROR_Y, MIRROR_WIDTH, MIRROR_HEIGHT, backing) ||
+            !mirror_read(frame.out_name, MIRROR_X, MIRROR_Y, MIRROR_WIDTH, MIRROR_HEIGHT, output)) {
+            mirror_denied(frame.serial, "snapshot-read");
+            return;
+        }
+        if (mirror.step == MirrorStep::baseline) {
+            if (mirror_marker(backing, false) < 100 || !mirror_equal(backing, output)) {
+                mirror_denied(frame.serial, "baseline-not-native-copy");
+                return;
+            }
+            mirror.baseline = backing;
+        } else if (mirror.step == MirrorStep::seed) {
+            if (mirror_marker(backing, true) < 100 || mirror_equal(backing, mirror.baseline) ||
+                !mirror_equal(backing, output)) {
+                mirror_denied(frame.serial, "seed-not-native-copy");
+                return;
+            }
+            mirror.seed = backing;
+        } else if (!mirror_equal(backing, mirror.seed) || !mirror_equal(output, mirror.baseline)) {
+            mirror_denied(frame.serial, "clean-output-or-retained-backing");
+            return;
+        }
+        mirror.source_frame = frame;
+        mirror.snapshot_pending = true;
+        constexpr std::size_t marker_pixel = ((245 - MIRROR_Y) * MIRROR_WIDTH + (240 - MIRROR_X)) * 4;
+        std::fprintf(stderr, "post-windows-target-probe mirror-snapshot phase=%s serial=%llu backing=%p texture=%u output=%p buffer=%p fbo=%u seed_marker=%d baseline_marker=%d marker_rgb=%u,%u,%u\n",
+            mirror_phase(mirror.step), static_cast<unsigned long long>(frame.serial),
+            static_cast<void *>(fb.get()), mirror.texture_name, static_cast<void *>(frame.output.lock().get()),
+            static_cast<void *>(frame.buffer.lock().get()), mirror.backing_name,
+            mirror_marker(backing, true), mirror_marker(backing, false),
+            unsigned(backing[marker_pixel]), unsigned(backing[marker_pixel + 1]), unsigned(backing[marker_pixel + 2]));
+        std::fflush(stderr);
+    }
+
+    void mirror_source_post(const PHLMONITOR &monitor) {
+        const auto &frame = mirror.frame;
+        if (!mirror.pass_seen || !mirror_post_frame(frame, monitor) || !mirror_backing_valid() ||
+            !mirror_read(mirror.backing_name, MIRROR_X, MIRROR_Y, MIRROR_WIDTH, MIRROR_HEIGHT, mirror.source_glyph) ||
+            !mirror_read(mirror.backing_name, DAMAGE_X, DAMAGE_Y, DAMAGE_SIZE, DAMAGE_SIZE, mirror.source_sentinel)) {
+            mirror_denied(frame.serial, "source-post-identity-or-read");
+            return;
+        }
+        const bool baseline = mirror_equal(mirror.source_glyph, mirror.baseline);
+        const bool seed = mirror_equal(mirror.source_glyph, mirror.seed);
+        const int changed_pixels = mirror_changed_pixels(mirror.source_sentinel, mirror.before_sentinel);
+        const bool changed = changed_pixels >= 16;
+        std::fprintf(stderr, "post-windows-target-probe mirror-source serial=%llu backing=%p texture=%u output=%p buffer=%p glyph=%s sentinel_changed=%d changed_pixels=%d sentinel_rgb=%u,%u,%u\n",
+            static_cast<unsigned long long>(frame.serial), static_cast<void *>(mirror.backing.lock().get()),
+            mirror.texture_name, static_cast<void *>(frame.output.lock().get()),
+            static_cast<void *>(frame.buffer.lock().get()), seed ? "seed" : baseline ? "baseline" : "other", changed, changed_pixels,
+            unsigned(mirror.source_sentinel[0]), unsigned(mirror.source_sentinel[1]), unsigned(mirror.source_sentinel[2]));
+        std::fflush(stderr);
+        if (!changed || (mirror.repair ? !baseline : !seed)) {
+            mirror_denied(frame.serial, "source-copy-pixels");
+            return;
+        }
+        mirror.source_frame = frame;
+        mirror.source_read = true;
+    }
+
+    void mirror_destination_post(const PHLMONITOR &monitor) {
+        const auto &frame = mirror.frame;
+        MirrorGlyph output_glyph{};
+        MirrorSentinel output_sentinel{};
+        if (!mirror.pass_seen || !mirror_post_frame(frame, monitor) || !mirror_backing_valid() ||
+            !mirror_read(frame.out_name, MIRROR_X, MIRROR_Y, MIRROR_WIDTH, MIRROR_HEIGHT, output_glyph) ||
+            !mirror_read(frame.out_name, DAMAGE_X, DAMAGE_Y, DAMAGE_SIZE, DAMAGE_SIZE, output_sentinel) ||
+            !mirror_equal(output_glyph, mirror.destination_glyph) ||
+            !mirror_equal(output_sentinel, mirror.destination_sentinel)) {
+            mirror_denied(frame.serial, "destination-post-output");
+            return;
+        }
+        const bool baseline = mirror_equal(output_glyph, mirror.baseline);
+        const bool seed = mirror_equal(output_glyph, mirror.seed);
+        const bool sentinel = mirror_equal(output_sentinel, mirror.source_sentinel);
+        std::fprintf(stderr, "post-windows-target-probe mirror-destination source=%llu serial=%llu backing=%p texture=%u output=%p buffer=%p glyph=%s sentinel_match=%d sentinel_rgb=%u,%u,%u\n",
+            static_cast<unsigned long long>(mirror.source_frame.serial), static_cast<unsigned long long>(frame.serial),
+            static_cast<void *>(mirror.backing.lock().get()), mirror.texture_name,
+            static_cast<void *>(frame.output.lock().get()), static_cast<void *>(frame.buffer.lock().get()),
+            seed ? "seed" : baseline ? "baseline" : "other", sentinel,
+            unsigned(output_sentinel[0]), unsigned(output_sentinel[1]), unsigned(output_sentinel[2]));
+        std::fflush(stderr);
+        if (!sentinel || (mirror.repair ? !baseline : !seed)) {
+            mirror_denied(frame.serial, "destination-copy-pixels");
+            return;
+        }
+        mirror.destination_frame = frame;
+        mirror.destination_read = true;
+    }
+
+    void mirror_stage(const Event::SRenderStageEvent &event) {
+        const auto source = mirror.source.lock(), destination = mirror.destination.lock();
+        const bool snapshot = mirror.step == MirrorStep::baseline || mirror.step == MirrorStep::seed ||
+            mirror.step == MirrorStep::clean;
+        if (event.stage == RENDER_BEGIN && event.context) {
+            if (event.monitor == source && (snapshot || mirror.step == MirrorStep::source)) {
+                auto &ctx = event.context->get();
+                mirror.frame = {};
+                mirror.admitted = false;
+                if (mirror.snapshot_pending) {
+                    mirror_denied(mirror.source_frame.serial, "snapshot-commit-missing");
+                    return;
+                }
+                if (!mirror_monitors_valid() || source->isMirror() || destination->isMirror()) {
+                    mirror_denied(0, "source-begin-identity");
+                    return;
+                }
+                if (snapshot) {
+                    const bool copying = source->needsACopyFB();
+                    if ((mirror.step == MirrorStep::clean ? copying : !copying) ||
+                        !mirror_covers(ctx.m_data.finalDamage, MIRROR_X, MIRROR_Y, MIRROR_WIDTH, MIRROR_HEIGHT))
+                        return;
+                    if (!mirror_frame(ctx, source, mirror.frame)) {
+                        mirror_denied(0, "snapshot-frame");
+                        return;
+                    }
+                    mirror.admitted = true;
+                    return;
+                }
+                if (!mirror_frame(ctx, source, mirror.frame) || !mirror_backing_valid() ||
+                    source->needsACopyFB()) {
+                    mirror_denied(mirror.frame.serial, "source-frame-or-backing");
+                    return;
+                }
+                MirrorGlyph before{};
+                if (!mirror_read(mirror.backing_name, MIRROR_X, MIRROR_Y, MIRROR_WIDTH, MIRROR_HEIGHT, before) ||
+                    !mirror_read(mirror.backing_name, DAMAGE_X, DAMAGE_Y, DAMAGE_SIZE, DAMAGE_SIZE, mirror.before_sentinel) ||
+                    !mirror_equal(before, mirror.seed) ||
+                    !mirror_covers(source->resources()->pendingMirrorFBDamage(), MIRROR_X, MIRROR_Y, MIRROR_WIDTH, MIRROR_HEIGHT)) {
+                    mirror_denied(mirror.frame.serial, "source-stale-backing");
+                    return;
+                }
+                CRegion glyph{MIRROR_X, MIRROR_Y, MIRROR_WIDTH, MIRROR_HEIGHT};
+                const bool disjoint = glyph.copy().intersect(ctx.m_data.damage).empty() &&
+                    glyph.copy().intersect(ctx.m_data.finalDamage).empty();
+                if (ctx.m_data.damage.empty() || ctx.m_data.finalDamage.empty() || !disjoint ||
+                    !mirror_covers(ctx.m_data.damage, DAMAGE_X, DAMAGE_Y, DAMAGE_SIZE, DAMAGE_SIZE) ||
+                    !mirror_covers(ctx.m_data.finalDamage, DAMAGE_X, DAMAGE_Y, DAMAGE_SIZE, DAMAGE_SIZE)) {
+                    mirror.retry = true;
+                    mirror_damage("candidate-damage", mirror.frame.serial, ctx.m_data.damage.copy());
+                    mirror_damage("candidate-final-damage", mirror.frame.serial, ctx.m_data.finalDamage.copy());
+                    return;
+                }
+                mirror_damage("candidate-damage", mirror.frame.serial, ctx.m_data.damage.copy());
+                mirror_damage("candidate-final-damage", mirror.frame.serial, ctx.m_data.finalDamage.copy());
+                mirror_damage("stale-damage", mirror.frame.serial, source->resources()->pendingMirrorFBDamage());
+                std::fprintf(stderr, "post-windows-target-probe mirror-before serial=%llu backing=%p texture=%u output=%p buffer=%p glyph=seed sentinel_rgb=%u,%u,%u\n",
+                    static_cast<unsigned long long>(mirror.frame.serial), static_cast<void *>(mirror.backing.lock().get()),
+                    mirror.texture_name, static_cast<void *>(mirror.frame.output.lock().get()),
+                    static_cast<void *>(mirror.frame.buffer.lock().get()), unsigned(mirror.before_sentinel[0]),
+                    unsigned(mirror.before_sentinel[1]), unsigned(mirror.before_sentinel[2]));
+                std::fflush(stderr);
+                mirror.admitted = true;
+                return;
+            }
+            if (event.monitor == destination && mirror.step == MirrorStep::destination) {
+                if (mirror.frame.serial || !mirror_monitors_valid() || !mirror_backing_valid() ||
+                    destination->m_mirrorOf.lock() != source ||
+                    !mirror_frame(event.context->get(), destination, mirror.frame)) {
+                    mirror_denied(mirror.frame.serial, "destination-first-frame");
+                    return;
+                }
+                return;
+            }
+            if (event.monitor == source && mirror.step == MirrorStep::destination)
+                mirror_denied(mirror.source_frame.serial, "intervening-source-frame");
+            return;
+        }
+        if (event.stage == RENDER_LAST_MOMENT && event.context && event.monitor == source &&
+            mirror.step == MirrorStep::source && mirror.admitted) {
+            auto &ctx = event.context->get();
+            if (!mirror_frame_identity(ctx, mirror.frame) ||
+                !mirror_monitors_valid() || !mirror_backing_valid() || source->needsACopyFB() ||
+                source->isMirror() || destination->isMirror()) {
+                mirror_denied(mirror.frame.serial, "activation-identity");
+                return;
+            }
+            destination->setMirror(source->m_name);
+            if (!mirror_monitors_valid() || !mirror_backing_valid() ||
+                destination->m_mirrorOf.lock() != source || !source->needsACopyFB()) {
+                mirror_denied(mirror.frame.serial, "activation-failed");
+                return;
+            }
+            mirror.activated = true;
+            std::fprintf(stderr, "post-windows-target-probe mirror-activate serial=%llu mode=%s backing=%p texture=%u\n",
+                static_cast<unsigned long long>(mirror.frame.serial), mirror.repair ? "repair" : "control",
+                static_cast<void *>(mirror.backing.lock().get()), mirror.texture_name);
+            std::fflush(stderr);
+            Render::IHyprRenderer::addPassElement(ctx, makeUnique<CMirrorPass>(false));
+            return;
+        }
+        if (event.stage == RENDER_POST_MIRROR && event.context && event.monitor == destination &&
+            mirror.step == MirrorStep::destination) {
+            auto &ctx = event.context->get();
+            if (!mirror_frame_identity(ctx, mirror.frame) || mirror.pass_seen ||
+                destination->m_mirrorOf.lock() != source || !mirror_monitors_valid() || !mirror_backing_valid()) {
+                mirror_denied(mirror.frame.serial, "destination-mirror-stage");
+                return;
+            }
+            Render::IHyprRenderer::addPassElement(ctx, makeUnique<CMirrorPass>(true));
+            return;
+        }
+        if (event.stage != RENDER_POST || !mirror.frame.serial || event.monitor != mirror.frame.monitor.lock()) return;
+        if (snapshot && mirror.admitted) mirror_snapshot_post(event.monitor);
+        else if (mirror.step == MirrorStep::source && mirror.retry) {
+            if (!mirror_post_frame(mirror.frame, event.monitor) || !mirror_backing_valid() ||
+                event.monitor->needsACopyFB()) {
+                mirror_denied(mirror.frame.serial, "retry-post-identity");
+                return;
+            }
+            mirror.source_frame = mirror.frame;
+        }
+        else if (mirror.step == MirrorStep::source && mirror.admitted && mirror.activated) mirror_source_post(event.monitor);
+        else if (mirror.step == MirrorStep::destination) mirror_destination_post(event.monitor);
+    }
+
+    int mirror_arm(lua_State *L) {
+        if (lua_gettop(L) != 3 || lua_type(L, 1) != LUA_TSTRING ||
+            lua_type(L, 2) != LUA_TSTRING || lua_type(L, 3) != LUA_TSTRING)
+            return luaL_error(L, "mirror_arm expects source, destination and phase strings");
+        if (state.armed || state.pending_witness.serial || mirror.step != MirrorStep::idle || mirror.snapshot_pending)
+            return luaL_error(L, "probe busy or mirror session already consumed");
+        const std::string phase = lua_tostring(L, 3);
+        const MirrorStep step = phase == "baseline" ? MirrorStep::baseline :
+            phase == "seed" ? MirrorStep::seed : phase == "clean" ? MirrorStep::clean : MirrorStep::failed;
+        if (step == MirrorStep::failed || (step == MirrorStep::seed && !mirror.baseline_valid) ||
+            (step == MirrorStep::clean && !mirror.seed_valid) ||
+            (step == MirrorStep::baseline && mirror.baseline_valid))
+            return luaL_error(L, "mirror phases must be baseline, seed, clean in order");
+        if (!State::monitorState()) return luaL_error(L, "monitor state unavailable");
+        PHLMONITOR source, destination;
+        const std::string source_name = lua_tostring(L, 1), destination_name = lua_tostring(L, 2);
+        for (const auto &monitor : State::monitorState()->allMonitors()) {
+            if (!monitor) continue;
+            if (monitor->m_name == source_name) {
+                if (source) return luaL_error(L, "ambiguous source output");
+                source = monitor;
+            }
+            if (monitor->m_name == destination_name) {
+                if (destination) return luaL_error(L, "ambiguous destination output");
+                destination = monitor;
+            }
+        }
+        if (!source || !destination || source == destination || !source->m_output || !destination->m_output ||
+            !source->m_output->swapchain || !destination->m_output->swapchain || !source->resources() || !destination->resources() ||
+            !source->m_activeWorkspace || source->isMirror() || destination->isMirror() || !source->m_mirrors.empty() ||
+            !source->m_commitCoordinator || !destination->m_commitCoordinator ||
+            source->m_commitCoordinator->asyncEnabled() || destination->m_commitCoordinator->asyncEnabled() ||
+            source->m_commitCoordinator->hasPendingCommit() || destination->m_commitCoordinator->hasPendingCommit())
+            return luaL_error(L, "mirror outputs or synchronous commit preconditions unavailable");
+        if (step == MirrorStep::baseline) {
+            mirror.source = source;
+            mirror.destination = destination;
+            mirror.source_output = source->m_output;
+            mirror.destination_output = destination->m_output;
+            mirror.source_swapchain = source->m_output->swapchain;
+            mirror.destination_swapchain = destination->m_output->swapchain;
+            mirror.workspace = source->m_activeWorkspace;
+            mirror.resources = source->resources().get();
+            mirror.destination_resources = destination->resources().get();
+            mirror.source_position = source->m_position;
+            mirror.source_size = source->m_transformedSize;
+            mirror.destination_size = destination->m_transformedSize;
+            mirror.source_commit = source->m_output->events.commit.listen([] { mirror_commit(false); });
+            mirror.destination_commit = destination->m_output->events.commit.listen([] { mirror_commit(true); });
+        } else if (source != mirror.source.lock() || destination != mirror.destination.lock()) {
+            return luaL_error(L, "mirror output changed");
+        }
+        if (!mirror_monitors_valid() || source->m_transformedSize.x < DAMAGE_X + DAMAGE_SIZE ||
+            source->m_transformedSize.y < DAMAGE_Y + DAMAGE_SIZE)
+            return luaL_error(L, "mirror geometry, workspace or content policy invalid");
+        mirror.frame = {};
+        mirror.source_frame = {};
+        mirror.step = step;
+        lua_pushboolean(L, true);
+        return 1;
+    }
+
+    int mirror_run(lua_State *L) {
+        if (lua_gettop(L) != 1 || !lua_isboolean(L, 1))
+            return luaL_error(L, "mirror_run expects a repair boolean");
+        const auto source = mirror.source.lock(), destination = mirror.destination.lock();
+        static CConfigValue<Config::INTEGER> staged{"render:new_render_scheduling"};
+        if (mirror.step != MirrorStep::idle || !mirror.baseline_valid || !mirror.seed_valid ||
+            !mirror.clean_valid || !source || !destination || !source->m_frameScheduler ||
+            !destination->m_frameScheduler || !source->m_commitCoordinator || !destination->m_commitCoordinator ||
+            !staged.good() || *staged || source->m_commitCoordinator->asyncEnabled() ||
+            destination->m_commitCoordinator->asyncEnabled() || source->m_commitCoordinator->hasPendingCommit() ||
+            destination->m_commitCoordinator->hasPendingCommit() || !mirror_monitors_valid() ||
+            !mirror_backing_valid() || source->isMirror() || destination->isMirror()) {
+            mirror_denied(0, "run-precondition");
+            lua_pushstring(L, "failed");
+            return 1;
+        }
+        mirror.repair = lua_toboolean(L, 1);
+        mirror.retry = mirror.retry_committed = mirror.activated = mirror.admitted = mirror.pass_seen = false;
+        mirror.source_read = mirror.source_committed = mirror.destination_read = mirror.destination_committed = false;
+        mirror.frame = {};
+        mirror.source_frame = {};
+        mirror.destination_frame = {};
+        mirror.step = MirrorStep::source;
+        source->m_frameScheduler->onFrame();
+        if (mirror.retry && mirror.retry_committed && !mirror.activated && mirror.step == MirrorStep::source) {
+            std::fprintf(stderr, "post-windows-target-probe mirror-retry serial=%llu reason=candidate-damage\n",
+                static_cast<unsigned long long>(mirror.frame.serial));
+            std::fflush(stderr);
+            mirror.step = MirrorStep::idle;
+            lua_pushstring(L, "retry");
+            return 1;
+        }
+        if (mirror.step != MirrorStep::source || !mirror.activated || !mirror.source_read || !mirror.source_committed) {
+            if (mirror.step != MirrorStep::failed) mirror_denied(mirror.frame.serial, "source-frame-or-commit-missing");
+            lua_pushstring(L, "failed");
+            return 1;
+        }
+        mirror.step = MirrorStep::destination;
+        mirror.frame = {};
+        mirror.pass_seen = false;
+        destination->m_frameScheduler->onFrame();
+        if (mirror.step != MirrorStep::destination || !mirror.destination_read || !mirror.destination_committed) {
+            if (mirror.step != MirrorStep::failed) mirror_denied(mirror.frame.serial, "destination-frame-or-commit-missing");
+            lua_pushstring(L, "failed");
+            return 1;
+        }
+        mirror.step = MirrorStep::done;
+        lua_pushstring(L, "complete");
+        return 1;
+    }
+
     int arm(lua_State *L) {
         const int argc = lua_gettop(L);
         if ((argc != 1 && argc != 3 && argc != 4) || !lua_isboolean(L, 1) ||
@@ -908,6 +1593,7 @@ namespace {
     }
 
     void on_stage(const Event::SRenderStageEvent &event) {
+        mirror_stage(event);
         if (event.stage == RENDER_BEGIN && event.context &&
             event.context->get().m_mode == Render::RENDER_MODE_NORMAL) {
             if (!state.armed) {
@@ -1003,6 +1689,9 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
         throw std::runtime_error("Hyprland/header version mismatch; rebuild against the running compositor");
     if (!HyprlandAPI::addLuaFunction(handle, "post_windows_target_test", "arm", &arm))
         throw std::runtime_error("Failed to register post-windows target probe Lua function");
+    if (!HyprlandAPI::addLuaFunction(handle, "post_windows_target_test", "mirror_arm", &mirror_arm) ||
+        !HyprlandAPI::addLuaFunction(handle, "post_windows_target_test", "mirror_run", &mirror_run))
+        throw std::runtime_error("Failed to register private mirror probe Lua functions");
     state.stage = Event::bus()->m_events.render.stage.listen(on_stage);
     return {PASS_NAME, "private post-windows physical target evidence", "Hyprimate test", "1"};
 }
@@ -1010,6 +1699,8 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
 APICALL EXPORT void PLUGIN_EXIT() {
     state.stage.reset();
     state.output_commit.reset();
+    mirror.source_commit.reset();
+    mirror.destination_commit.reset();
     state.armed = false;
     state.witness.phase = Phase::invalid;
     if (g_pHyprRenderer) {
@@ -1018,10 +1709,12 @@ APICALL EXPORT void PLUGIN_EXIT() {
         current.removeAllOfType(PASS_NAME);
         current.removeAllOfType(SAMPLE_PASS_NAME);
         current.removeAllOfType("post-windows-erase-receipt");
+        current.removeAllOfType("post-windows-mirror-receipt");
         if (&current != &ctx.m_pass) {
             ctx.m_pass.removeAllOfType(PASS_NAME);
             ctx.m_pass.removeAllOfType(SAMPLE_PASS_NAME);
             ctx.m_pass.removeAllOfType("post-windows-erase-receipt");
+            ctx.m_pass.removeAllOfType("post-windows-mirror-receipt");
         }
     }
     state.witness = {};

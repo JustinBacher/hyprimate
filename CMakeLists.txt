@@ -15,6 +15,7 @@ set(CMAKE_INTERPROCEDURAL_OPTIMIZATION OFF)
 
 option(BUILD_TESTING "Build Hyprimate's development tests" OFF)
 option(HYPRIMATE_DIAGNOSTICS "Enable indexed mesh comparisons and experimental GPU instrumentation" OFF)
+option(HYPRIMATE_CAPTURE_HOLD_CLIENT "Enable the private nested capture witness target" OFF)
 
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(HYPRLAND REQUIRED IMPORTED_TARGET hyprland)
@@ -179,6 +180,30 @@ foreach(style IN LISTS HYPRIMATE_WORKSPACE_STYLES)
     include(src/workspace/${style}/Style.cmake)
 endforeach()
 if(BUILD_TESTING)
+    # Private nested-compositor witness; only built when explicitly requested.
+    if(HYPRIMATE_CAPTURE_HOLD_CLIENT)
+        enable_language(C)
+        pkg_check_modules(CAPTURE_WAYLAND REQUIRED IMPORTED_TARGET wayland-client)
+        pkg_get_variable(WAYLAND_PROTOCOLS_DIR wayland-protocols pkgdatadir)
+        find_program(WAYLAND_SCANNER wayland-scanner REQUIRED)
+        set(CAPTURE_PROTOCOL_DIR ${CMAKE_CURRENT_BINARY_DIR}/capture-protocols)
+        file(MAKE_DIRECTORY ${CAPTURE_PROTOCOL_DIR})
+        set(CAPTURE_PROTOCOL_SOURCES)
+        foreach(protocol ext-foreign-toplevel-list ext-image-capture-source ext-image-copy-capture)
+            set(xml ${WAYLAND_PROTOCOLS_DIR}/staging/${protocol}/${protocol}-v1.xml)
+            set(header ${CAPTURE_PROTOCOL_DIR}/${protocol}-v1-client-protocol.h)
+            set(code ${CAPTURE_PROTOCOL_DIR}/${protocol}-v1-protocol.c)
+            add_custom_command(OUTPUT ${header} ${code}
+                COMMAND ${WAYLAND_SCANNER} client-header ${xml} ${header}
+                COMMAND ${WAYLAND_SCANNER} private-code ${xml} ${code}
+                DEPENDS ${xml} VERBATIM)
+            list(APPEND CAPTURE_PROTOCOL_SOURCES ${header} ${code})
+        endforeach()
+        add_executable(capture-hold-client EXCLUDE_FROM_ALL
+            tests/nested/ParkedCaptureClient.cpp ${CAPTURE_PROTOCOL_SOURCES})
+        target_include_directories(capture-hold-client PRIVATE ${CAPTURE_PROTOCOL_DIR})
+        target_link_libraries(capture-hold-client PRIVATE PkgConfig::CAPTURE_WAYLAND nlohmann_json::nlohmann_json)
+    endif()
     add_executable(live-profiler-probe tests/LiveProfilerProbe.cpp)
     target_link_libraries(live-profiler-probe PRIVATE hyprimate-core)
     add_test(NAME live-profiler-tests COMMAND ${Python3_EXECUTABLE}
