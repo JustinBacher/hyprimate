@@ -1,11 +1,13 @@
 #include "wasm/WasmRuntime.hpp"
 #include "hyprimate_wasm_v1.h"
+#include "hyprimate_window_v1.h"
 
 #include <cstring>
 #include <array>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <initializer_list>
 #include <fstream>
 #include <iostream>
 #include <iterator>
@@ -123,6 +125,229 @@ namespace {
         expect(at_budget.prepare(std::as_bytes(std::span(bytes)), exports).has_value(),
             "valid module at the expanded local limit prepares");
     }
+    using Bytes = std::vector<std::uint8_t>;
+    void uleb(Bytes& out, std::uint32_t value) {
+        do {
+            auto byte = static_cast<std::uint8_t>(value & 0x7fU);
+            value >>= 7;
+            out.push_back(static_cast<std::uint8_t>(byte | (value ? 0x80U : 0U)));
+        } while (value);
+    }
+    void literal(Bytes& out, std::int32_t value) {
+        out.push_back(0x41); // i32.const, signed LEB128
+        bool more;
+        do {
+            auto byte = static_cast<std::uint8_t>(value & 0x7f);
+            value >>= 7;
+            more = !((value == 0 && (byte & 0x40) == 0) || (value == -1 && (byte & 0x40) != 0));
+            out.push_back(static_cast<std::uint8_t>(byte | (more ? 0x80 : 0)));
+        } while (more);
+    }
+    void name(Bytes& out, std::string_view value) {
+        uleb(out, static_cast<std::uint32_t>(value.size()));
+        out.insert(out.end(), value.begin(), value.end());
+    }
+    void section(Bytes& out, std::uint8_t id, const Bytes& contents) {
+        out.push_back(id);
+        uleb(out, static_cast<std::uint32_t>(contents.size()));
+        out.insert(out.end(), contents.begin(), contents.end());
+    }
+    struct FixtureImport { std::string_view module, field; std::uint32_t arity; };
+    Bytes fixture(std::span<const FixtureImport> imports, std::span<const Bytes> functions) {
+        Bytes out{0, 97, 115, 109, 1, 0, 0, 0};
+        Bytes types;
+        uleb(types, 4);
+        for (std::uint32_t arity : {1U, 2U, 3U, 0U}) {
+            types.push_back(0x60);
+            uleb(types, arity);
+            for (std::uint32_t i = 0; i < arity; ++i) types.push_back(0x7f);
+            types.push_back(1); types.push_back(0x7f);
+        }
+        section(out, 1, types);
+        Bytes imported;
+        uleb(imported, static_cast<std::uint32_t>(imports.size()));
+        for (const auto& item : imports) {
+            name(imported, item.module); name(imported, item.field);
+            imported.push_back(0); uleb(imported, item.arity == 0 ? 3 : item.arity - 1);
+        }
+        section(out, 2, imported);
+        Bytes declarations;
+        uleb(declarations, static_cast<std::uint32_t>(functions.size()));
+        for (std::size_t i = 0; i < functions.size(); ++i) uleb(declarations, 3);
+        section(out, 3, declarations);
+        section(out, 5, Bytes{1, 0, 1}); // one initially one-page memory
+        Bytes exports;
+        uleb(exports, static_cast<std::uint32_t>(functions.size() + 1));
+        name(exports, "memory"); exports.push_back(2); exports.push_back(0);
+        for (std::size_t i = 0; i < functions.size(); ++i) {
+            name(exports, std::string("f") + std::to_string(i));
+            exports.push_back(0); uleb(exports, static_cast<std::uint32_t>(imports.size() + i));
+        }
+        section(out, 7, exports);
+        Bytes code;
+        uleb(code, static_cast<std::uint32_t>(functions.size()));
+        for (const auto& instructions : functions) {
+            Bytes body{0}; // no locals
+            body.insert(body.end(), instructions.begin(), instructions.end());
+            body.push_back(0x0b);
+            uleb(code, static_cast<std::uint32_t>(body.size()));
+            code.insert(code.end(), body.begin(), body.end());
+        }
+        section(out, 10, code);
+        return out;
+    }
+    void call(Bytes& body, std::uint32_t function, std::initializer_list<std::int32_t> arguments) {
+        for (auto value : arguments) literal(body, value);
+        body.push_back(0x10); uleb(body, function); body.push_back(0x1a); // call, drop
+    }
+    void success(Bytes& body) { literal(body, 0); }
+
+    struct WindowTestHost {
+        Instance* instance{};
+        std::size_t calls{}, stages{};
+        std::uint32_t offset{}, slot{};
+        bool reentry_rejected = true;
+    };
+    std::int32_t window_host(void* opaque, Operation operation, std::uint32_t slot,
+                             std::uint32_t offset, std::span<std::byte> bytes) {
+        auto& host = *static_cast<WindowTestHost*>(opaque);
+        ++host.calls;
+        if ((operation == Operation::WindowObservation && bytes.size() != WindowObservationBytes) ||
+            (operation == Operation::WindowStepResult && bytes.size() != WindowStepResultBytes) ||
+            (operation == Operation::WindowPoseResult && bytes.size() != WindowPoseResultBytes)) return -1;
+        if (operation == Operation::WindowStageOutput) {
+            ++host.stages; host.slot = slot; host.offset = offset;
+            if (host.instance)
+                host.reentry_rejected &= !host.instance->begin_tick().has_value() &&
+                    !host.instance->run_window(0, window_host, &host).has_value();
+        }
+        return 0;
+    }
+    struct ReadState { Instance* instance{}; std::uint8_t first{}; bool reentry_rejected{}; };
+    std::expected<void, std::string> read_window(void* opaque, std::span<const std::byte> bytes) {
+        auto& state = *static_cast<ReadState*>(opaque);
+        if (!bytes.empty()) state.first = std::to_integer<std::uint8_t>(bytes.front());
+        if (state.instance) {
+            WindowTestHost host;
+            state.reentry_rejected = !state.instance->begin_tick().has_value() &&
+                !state.instance->run_window(0, window_host, &host).has_value() &&
+                !state.instance->with_read_range(0, 0, read_window, opaque).has_value();
+        }
+        return {};
+    }
+
+    void window_profile_and_leases() {
+        constexpr std::array<std::string_view, 1> one_export{"f0"};
+        const std::array<Bytes, 1> noop{Bytes{0x41, 0}};
+        auto admission = [&](std::string_view module, std::string_view field, std::uint32_t arity,
+                             ImportProfile profile, bool accepted, std::string_view label) {
+            const std::array imports{FixtureImport{module, field, arity}};
+            const auto bytes = fixture(imports, noop);
+            Module candidate;
+            expect(candidate.prepare(std::as_bytes(std::span(bytes)), one_export, profile).has_value() == accepted, label);
+        };
+        for (const auto field : {"observation", "step_result", "pose_result"}) {
+            admission("hyprimate_window_v1", field, 1, ImportProfile::WindowLifecycleV1, true, "window record import admitted");
+            admission("hyprimate_window_v1", field, 1, ImportProfile::Legacy, false, "window record import rejected by legacy");
+            admission("hyprimate_window_v1", field, 2, ImportProfile::WindowLifecycleV1, false, "bad window signature rejected");
+        }
+        admission("hyprimate_window_v1", "stage_output", 3, ImportProfile::WindowLifecycleV1, true, "stage import admitted");
+        admission("hyprimate_window_v1", "stage_output", 2, ImportProfile::WindowLifecycleV1, false, "bad stage signature rejected");
+        admission("hyprimate_window_v1", "stage_output", 3, ImportProfile::Legacy, false, "legacy cannot stage");
+        for (const auto field : {"frame", "upload", "upload_indices"})
+            admission("hyprimate_v1", field, field == std::string_view("frame") ? 1 : 3,
+                      ImportProfile::WindowLifecycleV1, false, "legacy-only import rejected by window profile");
+        for (const auto field : {"parameter", "set_parameter", "output_info"})
+            admission("hyprimate_v1", field, 2, ImportProfile::WindowLifecycleV1, true, "shared import admitted");
+        admission("other", "observation", 1, ImportProfile::WindowLifecycleV1, false, "foreign import module rejected");
+
+        constexpr std::array imports{
+            FixtureImport{"hyprimate_window_v1", "observation", 1},
+            FixtureImport{"hyprimate_window_v1", "stage_output", 3},
+            FixtureImport{"hyprimate_window_v1", "step_result", 1},
+            FixtureImport{"hyprimate_window_v1", "pose_result", 1},
+        };
+        std::array<Bytes, 15> functions;
+        call(functions[0], 0, {8});
+        call(functions[0], 1, {7, 1024, 4});
+        literal(functions[0], 1); functions[0].insert(functions[0].end(), {0x40, 0, 0x1a}); // memory.grow
+        literal(functions[0], 1024); literal(functions[0], 42);
+        functions[0].insert(functions[0].end(), {0x3a, 0, 0}); // i32.store8
+        success(functions[0]);
+        call(functions[1], 0, {4}); success(functions[1]);
+        call(functions[2], 0, {131064}); success(functions[2]);
+        call(functions[3], 1, {0, 4, 0}); success(functions[3]);
+        call(functions[4], 1, {0, 0, 0}); success(functions[4]);
+        call(functions[5], 1, {0, 1024, 4}); functions[5].push_back(0x00); success(functions[5]);
+        call(functions[6], 1, {0, 1024, 4}); literal(functions[6], 1);
+        call(functions[7], 1, {1, 65536, 4}); success(functions[7]);
+        for (std::size_t i = 0; i < HostCallsPerTick; ++i) call(functions[8], 0, {8});
+        success(functions[8]);
+        literal(functions[9], 128); functions[9].insert(functions[9].end(), {0x40, 0, 0x1a});
+        call(functions[9], 1, {0, 0, 8388608}); success(functions[9]);
+        call(functions[10], 1, {0, 4, 4}); success(functions[10]);
+        call(functions[11], 2, {8}); call(functions[11], 3, {56}); success(functions[11]);
+        call(functions[12], 1, {0, 2, 4}); success(functions[12]);
+        functions[13] = {0x03, 0x40, 0x0c, 0x00, 0x0b}; success(functions[13]); // infinite loop
+        call(functions[14], 1, {0, -4, 8}); success(functions[14]);
+        const auto bytes = fixture(imports, functions);
+        constexpr std::array<std::string_view, 15> exports{
+            "f0", "f1", "f2", "f3", "f4", "f5", "f6", "f7", "f8", "f9", "f10", "f11", "f12", "f13", "f14"};
+        Module module;
+        if (!module.prepare(std::as_bytes(std::span(bytes)), exports, ImportProfile::WindowLifecycleV1)) {
+            expect(false, "window fixture prepares"); return;
+        }
+        Instance instance;
+        if (!instance.initialize(module)) { expect(false, "window fixture initializes"); return; }
+        WindowTestHost host{&instance};
+        ReadState read{&instance};
+        expect(!instance.with_read_range(1024, 4, read_window, &read), "borrow before successful invocation rejected");
+        begin_tick(instance, "window growth");
+        expect(!instance.run(0, host_callback, nullptr), "legacy invocation rejects window module");
+        ExecutionStatistics stats;
+        expect(instance.run_window(0, window_host, &host, &stats).has_value(), "window invocation and growth succeed");
+        expect(host.slot == 7 && host.offset == 1024 && host.reentry_rejected, "window host receives offset and rejects Store reentry");
+        expect(stats.host_calls == 2 && stats.transfer_bytes == WindowObservationBytes + 4, "window transfers counted once");
+        expect(instance.with_read_range(1024, 4, read_window, &read).has_value() && read.first == 42 && read.reentry_rejected,
+               "borrow resolves final grown memory and rejects reentry");
+        expect(instance.with_read_range(1024, 4, read_window, &read).has_value(), "reborrow succeeds without charging");
+        expect(!instance.with_read_range(1028, 4, read_window, &read), "unstaged range rejected");
+        expect(!instance.with_read_range(1025, 4, read_window, &read), "unaligned borrow rejected");
+        expect(!instance.with_read_range(0xfffffffcu, 8, read_window, &read), "overflowing borrow rejected");
+        const auto calls = host.calls;
+        expect(!instance.run_window(1, window_host, &host), "misaligned record rejected");
+        expect(!instance.run_window(2, window_host, &host), "out-of-bounds record rejected");
+        expect(!instance.run_window(3, window_host, &host), "noncanonical empty stage rejected");
+        expect(!instance.run_window(12, window_host, &host), "misaligned stage rejected");
+        expect(!instance.run_window(14, window_host, &host), "overflowing stage rejected");
+        expect(host.calls == calls, "invalid imports never reach host");
+        expect(!instance.with_read_range(1024, 4, read_window, &read), "failed invocation invalidates prior stage");
+        expect(instance.run_window(4, window_host, &host).has_value() &&
+               instance.with_read_range(0, 0, read_window, &read).has_value(), "canonical empty stage is borrowable");
+        expect(!instance.run_window(5, window_host, &host) &&
+               !instance.with_read_range(1024, 4, read_window, &read), "trap after staging cannot publish a lease");
+        expect(!instance.run_window(6, window_host, &host) &&
+               !instance.with_read_range(1024, 4, read_window, &read), "nonzero return cannot publish a lease");
+        expect(instance.run_window(7, window_host, &host).has_value() &&
+               instance.with_read_range(65536, 4, read_window, &read).has_value(), "grown memory may be staged in a later export");
+        expect(!instance.with_read_range(1024, 4, read_window, &read), "new export invalidates old staged range");
+        begin_tick(instance, "window budget");
+        expect(!instance.with_read_range(65536, 4, read_window, &read), "new tick invalidates old stage");
+        expect(instance.run_window(8, window_host, &host).has_value(), "window uses the full host-call budget");
+        expect(!instance.run_window(4, window_host, &host), "window phases share the host-call budget");
+        begin_tick(instance, "window record sizes");
+        expect(instance.run_window(11, window_host, &host).has_value(), "step and pose exact wire sizes reach host");
+        begin_tick(instance, "window transfer budget");
+        ExecutionStatistics transfer_stats;
+        expect(instance.run_window(9, window_host, &host, &transfer_stats).has_value(), "window stages full transfer budget");
+        expect(transfer_stats.transfer_bytes == TransferBytesPerTick, "stage charges its exact byte count");
+        expect(!instance.run_window(10, window_host, &host), "window phases share transfer budget");
+        begin_tick(instance, "window fuel budget");
+        expect(!instance.run_window(13, window_host, &host), "window guest fuel exhaustion traps");
+        expect(!instance.run_window(4, window_host, &host), "window phases share the fuel budget");
+        begin_tick(instance, "window fuel reset");
+        expect(instance.run_window(4, window_host, &host).has_value(), "window guest recovers on a new tick");
+    }
 
     void per_instance_state_and_callback_bounds(const Module &module) {
         Instance first, second;
@@ -131,6 +356,10 @@ namespace {
         HostState first_host, second_host;
         begin_tick(first, "first counter");
         begin_tick(second, "second counter");
+        WindowTestHost window;
+        expect(!first.run_window(0, window_host, &window), "window invocation rejects legacy module");
+        ReadState read;
+        expect(!first.with_read_range(0, 0, read_window, &read), "legacy module cannot lease guest memory");
         expect(run(first, 0, first_host, "first counter"), "first counter call succeeds");
         expect(run(second, 0, second_host, "second counter"), "second counter call succeeds");
         expect(first_host.last_word == 1 && second_host.last_word == 1, "instances maintain separate guest counters");
@@ -252,6 +481,7 @@ int main(int argc, char **argv) {
 
     preparation_rejects_bad_modules(bytes);
     expanded_locals_are_bounded();
+    window_profile_and_leases();
     Module module;
     const auto prepared = module.prepare(bytes, GuestExports);
     expect(prepared.has_value(), "valid guest module prepares");

@@ -1,0 +1,105 @@
+#ifndef HYPRIMATE_WINDOW_V1_H
+#define HYPRIMATE_WINDOW_V1_H
+
+#include <stddef.h>
+#include <stdint.h>
+#include "hyprimate_wasm_v1.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* All records are little-endian. Optional absent fields and reserved fields are zero. */
+enum HyprimateWindowPhaseV1 {
+    HYPRIMATE_WINDOW_INITIALIZE = 0, HYPRIMATE_WINDOW_OBSERVE = 1, HYPRIMATE_WINDOW_PROJECT = 2
+};
+enum HyprimateWindowEdgeV1 {
+    HYPRIMATE_WINDOW_EDGE_NONE = 0, HYPRIMATE_WINDOW_EDGE_TOP = 1,
+    HYPRIMATE_WINDOW_EDGE_BOTTOM = 2, HYPRIMATE_WINDOW_EDGE_LEFT = 3, HYPRIMATE_WINDOW_EDGE_RIGHT = 4
+};
+enum HyprimateWindowFlagsV1 {
+    HYPRIMATE_WINDOW_EVENT_ENTRY = 1u << 0, HYPRIMATE_WINDOW_RETAINED_EVENT_ENTRY = 1u << 1,
+    HYPRIMATE_WINDOW_DYING = 1u << 2, HYPRIMATE_WINDOW_STALLED = 1u << 3,
+    HYPRIMATE_WINDOW_MOVE_HELD = 1u << 4, HYPRIMATE_WINDOW_RESIZE_HELD = 1u << 5,
+    HYPRIMATE_WINDOW_MOVEMENT_ENABLED = 1u << 6, HYPRIMATE_WINDOW_OPEN_ENABLED = 1u << 7,
+    HYPRIMATE_WINDOW_WORKSPACE_VISIBLE = 1u << 8, HYPRIMATE_WINDOW_WORKSPACE_MOVING = 1u << 9,
+    HYPRIMATE_WINDOW_PINNED = 1u << 10, HYPRIMATE_WINDOW_POINTER_VALID = 1u << 11,
+    HYPRIMATE_WINDOW_WORKSPACE_BYPASS = 1u << 12
+};
+enum HyprimateWindowMotionFlagsV1 {
+    HYPRIMATE_WINDOW_MOTION_SAMPLE = 1u << 0, HYPRIMATE_WINDOW_TRANSLATED = 1u << 1,
+    HYPRIMATE_WINDOW_RESIZED = 1u << 2, HYPRIMATE_WINDOW_CAPTURE_CHANGED = 1u << 3,
+    HYPRIMATE_WINDOW_LAYOUT_ANIMATED = 1u << 4, HYPRIMATE_WINDOW_WORKSPACE_SHIFTED = 1u << 5,
+    HYPRIMATE_WINDOW_PRESENTED_GEOMETRY = 1u << 6, HYPRIMATE_WINDOW_SELECTED_MOTION_ACTIVE = 1u << 7
+};
+enum HyprimateWindowStatusV1 {
+    HYPRIMATE_WINDOW_DECLINE = 0, HYPRIMATE_WINDOW_DRAW = 1,
+    HYPRIMATE_WINDOW_NATIVE = 2, HYPRIMATE_WINDOW_COMPLETE = 3
+};
+enum HyprimateWindowActionV1 {
+    HYPRIMATE_WINDOW_ACTION_NONE = 0, HYPRIMATE_WINDOW_DRIVE = 1, HYPRIMATE_WINDOW_RELEASE = 2
+};
+enum HyprimateWindowPoseFlagsV1 { HYPRIMATE_WINDOW_CLIP_PRESENT = 1u << 0 };
+#define HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT UINT32_MAX
+
+typedef struct {
+    uint64_t tick, acquisition_seed, event_seed;
+    uint32_t event, previous_event, phase, flags, motion_flags, edge, opening_edge, reserved;
+    double delta_s, event_elapsed_s, sample_s, requested_duration_s, scale;
+    double body[4], capture[4], goal_body[4], rest_capture[4], screen[4], work_area[4];
+    double motion_from_body[4], motion_from_capture[4], motion_body[4], motion_capture[4];
+    double pointer[2];
+    /* edge_distance, capture_far, body_near, body_far, body_t0, body_t1 */
+    double edge_frame[6];
+    double presented_body[4], previous_presented_body[4];
+} HyprimateWindowObservationV1;
+
+typedef struct {
+    uint32_t status, action, reserved[2];
+    double body[4];
+} HyprimateWindowStepResultV1;
+
+typedef struct {
+    double bounds[4], clip[4];
+    float progress;
+    uint32_t flags;
+} HyprimateWindowPoseResultV1;
+
+#ifdef __cplusplus
+#define HYPRIMATE_WINDOW_ASSERT(c, m) static_assert(c, m)
+#define HYPRIMATE_WINDOW_ALIGNOF(t) alignof(t)
+#else
+#define HYPRIMATE_WINDOW_ASSERT(c, m) _Static_assert(c, m)
+#define HYPRIMATE_WINDOW_ALIGNOF(t) _Alignof(t)
+#endif
+HYPRIMATE_WINDOW_ASSERT(sizeof(HyprimateWindowObservationV1) == 544, "observation wire size");
+HYPRIMATE_WINDOW_ASSERT(HYPRIMATE_WINDOW_ALIGNOF(HyprimateWindowObservationV1) == 8, "observation alignment");
+HYPRIMATE_WINDOW_ASSERT(offsetof(HyprimateWindowObservationV1, event) == 24, "observation event offset");
+HYPRIMATE_WINDOW_ASSERT(offsetof(HyprimateWindowObservationV1, delta_s) == 56, "observation clock offset");
+HYPRIMATE_WINDOW_ASSERT(offsetof(HyprimateWindowObservationV1, body) == 96, "observation geometry offset");
+HYPRIMATE_WINDOW_ASSERT(offsetof(HyprimateWindowObservationV1, pointer) == 416, "observation pointer offset");
+HYPRIMATE_WINDOW_ASSERT(offsetof(HyprimateWindowObservationV1, edge_frame) == 432, "observation edge offset");
+HYPRIMATE_WINDOW_ASSERT(offsetof(HyprimateWindowObservationV1, presented_body) == 480, "observation presented offset");
+HYPRIMATE_WINDOW_ASSERT(sizeof(HyprimateWindowStepResultV1) == 48, "step wire size");
+HYPRIMATE_WINDOW_ASSERT(HYPRIMATE_WINDOW_ALIGNOF(HyprimateWindowStepResultV1) == 8, "step alignment");
+HYPRIMATE_WINDOW_ASSERT(offsetof(HyprimateWindowStepResultV1, body) == 16, "step body offset");
+HYPRIMATE_WINDOW_ASSERT(sizeof(HyprimateWindowPoseResultV1) == 72, "pose wire size");
+HYPRIMATE_WINDOW_ASSERT(HYPRIMATE_WINDOW_ALIGNOF(HyprimateWindowPoseResultV1) == 8, "pose alignment");
+HYPRIMATE_WINDOW_ASSERT(offsetof(HyprimateWindowPoseResultV1, progress) == 64, "pose progress offset");
+HYPRIMATE_WINDOW_ASSERT(offsetof(HyprimateWindowPoseResultV1, flags) == 68, "pose flags offset");
+#undef HYPRIMATE_WINDOW_ASSERT
+#undef HYPRIMATE_WINDOW_ALIGNOF
+
+#if defined(__wasm32__)
+#define HYPRIMATE_WINDOW_IMPORT(name) __attribute__((import_module("hyprimate_window_v1"), import_name(name)))
+int32_t hyprimate_window_observation(HyprimateWindowObservationV1 *observation) HYPRIMATE_WINDOW_IMPORT("observation");
+int32_t hyprimate_window_step_result(const HyprimateWindowStepResultV1 *result) HYPRIMATE_WINDOW_IMPORT("step_result");
+int32_t hyprimate_window_pose_result(const HyprimateWindowPoseResultV1 *result) HYPRIMATE_WINDOW_IMPORT("pose_result");
+int32_t hyprimate_window_stage_output(uint32_t slot, const void *data, uint32_t bytes) HYPRIMATE_WINDOW_IMPORT("stage_output");
+#undef HYPRIMATE_WINDOW_IMPORT
+#endif
+
+#ifdef __cplusplus
+}
+#endif
+#endif

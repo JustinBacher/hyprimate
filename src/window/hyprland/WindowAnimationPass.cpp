@@ -43,17 +43,25 @@ std::vector<UP<IPassElement>> CWindowAnimationPass::draw(Render::CRenderContext 
         HYPRIMATE_GPU_STOPWATCH("style.outer-close");
         CHyprAnimationCanvas canvas{ctx, *m_data.resources};
         const bool shader = m_data.handle.style == hyprimate::config::Style::Shader;
-        if (shader && !m_data.blur) canvas.allow_direct();
+        if (shader && !m_data.blur && !(m_data.close_guard && m_data.close_guard->pose)) canvas.allow_direct();
         const Draw<CHyprAnimationCanvas> DRAW{.canvas = &canvas, .image = &m_data.image,
             .source = m_data.source, .output = m_data.output, .canvas_box = m_data.canvas_box,
             .image_origin = m_data.image_origin, .image_size = m_data.image_size,
-            .scale = m_data.scale, .alpha = m_data.alpha, .real_pass = true, .monitor = m_data.monitor,
-            .frame = m_data.frame};
+            .scale = m_data.scale, .alpha = m_data.alpha,
+            .real_pass = !m_data.close_guard || !m_data.close_guard->pose ||
+                m_data.close_guard->pose_is_owner,
+            .monitor = m_data.monitor, .frame = m_data.frame};
         CHyprAnimationCanvas matte{ctx, *m_data.resources, true,
             m_data.blur_rounding, m_data.blur_rounding_power};
         matte.set_blur_box(m_data.blur_box);
         const auto composite = [&] {
+            const bool lifecycle_owner = m_data.close_guard && m_data.close_guard->pose.has_value() &&
+                m_data.close_guard->pose_is_owner;
             if (canvas.presented_directly()) {
+                if (lifecycle_owner) {
+                    m_data.close_guard->physical_failure(ctx);
+                    return;
+                }
                 if (canvas.pass() == PassKind::Live && !canvas.captures_pixels()) {
                     hyprimate::perf::touch(PROFILE_KEY, m_data.monitor);
                 }
@@ -62,6 +70,11 @@ std::vector<UP<IPassElement>> CWindowAnimationPass::draw(Render::CRenderContext 
             }
             if (!canvas.layer()) {
                 if (m_data.close_guard) { m_data.close_guard->physical_presented(ctx, false); }
+                return;
+            }
+            if (lifecycle_owner && (!ctx.m_data.currentFB || !canvas.layer()->getTexture() ||
+                    m_data.damage.empty() || glGetError() != GL_NO_ERROR)) {
+                m_data.close_guard->physical_failure(ctx);
                 return;
             }
             const auto &box = m_data.canvas_box;
@@ -92,6 +105,12 @@ std::vector<UP<IPassElement>> CWindowAnimationPass::draw(Render::CRenderContext 
                 HYPRIMATE_GPU_STOPWATCH("canvas.final-mesh");
                 Render::GL::g_pHyprOpenGL->renderTextureMesh(
                     ctx, canvas.layer()->getTexture(), BOX, sheet_canvas_quad(), texture_data);
+            }
+            // The host's compositor helper returns void. A failed final
+            // submission is not the physical owner's close receipt.
+            if (lifecycle_owner && glGetError() != GL_NO_ERROR) {
+                m_data.close_guard->physical_failure(ctx);
+                return;
             }
             if (canvas.pass() == PassKind::Live && !canvas.captures_pixels()) {
                 hyprimate::perf::touch(PROFILE_KEY, m_data.monitor);

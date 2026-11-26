@@ -74,8 +74,8 @@ namespace hyprimate::shader {
         else program.abandon();
     }
 
-    std::shared_ptr<WindowProgram> prepare_window_program(Event event, const std::string &path,
-        const std::string &parameters, std::string &error) {
+    static WindowSelection prepare_selection(Event event, const std::string &path,
+        const std::string &parameters, std::string &error, bool allow_window_profile) {
         const auto start = Clock::now();
         auto package = load_package(path);
         if (!package) {
@@ -84,6 +84,11 @@ namespace hyprimate::shader {
         }
         if (!package->supports(event)) {
             error = "effect does not declare this event";
+            return {};
+        }
+        const bool profile = package->window_lifecycle.has_value();
+        if (profile && !allow_window_profile) {
+            error = "window lifecycle requires the window selection route";
             return {};
         }
         auto values = parameter_values(*package, parameters);
@@ -105,10 +110,11 @@ namespace hyprimate::shader {
         std::erase_if(cache, [](const auto &entry) { return entry.expired(); });
         for (const auto &entry : cache) {
             if (auto old = entry.lock(); old && old->owner->ensure_current() &&
-                old->compute_backend == backend && old->values == *values && old->program.package() == *package) {
+                old->compute_backend == backend && (profile || old->values == *values) &&
+                old->program.package() == *package) {
                 LOG(Log::DEBUG, "[hyprimate] shader preparation parse_us={} gpu_us=0 reused=true",
                     micros(start, parsed));
-                return old;
+                return {std::move(old), std::move(*values)};
             }
         }
         auto program = std::make_shared<WindowProgram>();
@@ -122,12 +128,15 @@ namespace hyprimate::shader {
             .resolve = resolve_compute_proc,
             .is_current = compute_context_current,
             .owner = program->owner.get()};
-        if (!program->program.initialize(std::move(*package), *values, error, eglGetProcAddress,
-                compute_resolver, backend, std::static_pointer_cast<void>(program->owner))) {
-            return {};
-        }
+        const auto owner = std::static_pointer_cast<void>(program->owner);
+        const bool initialized = profile
+            ? program->program.initialize_window(std::move(*package), *values, error, eglGetProcAddress,
+                  compute_resolver, backend, owner)
+            : program->program.initialize(std::move(*package), *values, error, eglGetProcAddress,
+                  compute_resolver, backend, owner);
+        if (!initialized) return {};
         program->has_compute = compute_package;
-        program->values = std::move(*values);
+        program->values = *values;
         cache.emplace_back(program);
         if (program->has_compute) {
             const auto stats = program->program.compute_statistics();
@@ -138,6 +147,16 @@ namespace hyprimate::shader {
         }
         LOG(Log::DEBUG, "[hyprimate] shader preparation parse_us={} gpu_us={} reused=false",
             micros(start, parsed), micros(parsed));
-        return program;
+        return {std::move(program), std::move(*values)};
+    }
+
+    std::shared_ptr<WindowProgram> prepare_window_program(Event event, const std::string &path,
+        const std::string &parameters, std::string &error) {
+        return prepare_selection(event, path, parameters, error, false).program;
+    }
+
+    WindowSelection prepare_window_selection(Event event, const std::string &path,
+        const std::string &parameters, std::string &error) {
+        return prepare_selection(event, path, parameters, error, true);
     }
 }  // namespace hyprimate::shader

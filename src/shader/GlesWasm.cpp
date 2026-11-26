@@ -92,12 +92,23 @@ namespace hyprimate::shader {
             return true;
         }
     } // namespace
+    HyprimateParameterV1 encode_window_parameter(const Value &value) { return encode(value); }
+    bool decode_window_parameter(const HyprimateParameterV1 &wire, const Parameter &parameter, Value &value) {
+        return decode(wire, parameter, value);
+    }
+
 
     bool Instance::Impl::initialize_cpu(std::string &error) {
         auto prepared = std::make_unique<CpuState>();
         if (auto ready = prepared->instance.initialize(*owner->cpu_module); !ready)
             return fail(error, "WASM instance: " + ready.error());
         prepared->values = owner->values;
+        if (owner->package.window_lifecycle) {
+            prepared->window = std::make_unique<WindowState>();
+            prepared->window->bank = owner->values;
+            prepared->window->staged_values = owner->values;
+            prepared->window->committed_values = owner->values;
+        }
         cpu = std::move(prepared);
         return true;
     }
@@ -158,6 +169,7 @@ namespace hyprimate::shader {
                 case wasm::Operation::OutputInfo:
                 case wasm::Operation::Upload:
                 case wasm::Operation::UploadIndices: break;
+                default: return reject("operation unavailable to legacy WASM");
             }
             if (slot >= call.pass.outputs.size()) return reject("undeclared output slot");
             const auto ref = call.pass.outputs[slot];

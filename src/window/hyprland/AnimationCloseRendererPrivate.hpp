@@ -13,5 +13,4 @@ namespace hyprimate::animation::close_detail {
     hyprimate::Box monitor_box(const PHLMONITOR &monitor);
     bool same_extent(const Vector2D &extent, const hyprimate::Vec2 &expected);
     bool usable_monitor_image(const SP<Render::IFramebuffer> &image, const hyprimate::Vec2 &extent);
-    hyprimate::Box clip_monitor(const hyprimate::Box &box, const hyprimate::Vec2 &extent);
 }  // namespace hyprimate::animation::close_detail

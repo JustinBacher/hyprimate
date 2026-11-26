@@ -283,6 +283,12 @@ namespace hyprimate {
 
     Box liquid_render_extents(
         const LiquidPose &pose, const Box &logical_box, LiquidPoseGrid &grid) {
+        return liquid_render_extents(pose, logical_box, grid,
+            liquid_mesh_geometry(pose, logical_box), nullptr);
+    }
+
+    Box liquid_render_extents(const LiquidPose &pose, const Box &logical_box, LiquidPoseGrid &grid,
+        const LiquidMeshGeometry &geometry, Box *surface) {
         const Vec2 SIZE{.x = logical_box.w, .y = logical_box.h};
         refresh_liquid_pose_grid(pose, SIZE, grid);
 
@@ -302,7 +308,10 @@ namespace hyprimate {
             max_y = std::max(max_y, CENTRE_Y + OFFSET.y);
         }
 
-        if (const auto MENISCUS = liquid_meniscus_extents(pose, logical_box)) {
+        if (surface) {
+            *surface = {.x = min_x, .y = min_y, .w = max_x - min_x, .h = max_y - min_y};
+        }
+        if (const auto &MENISCUS = geometry.meniscus) {
             min_x = std::min(min_x, MENISCUS->x);
             min_y = std::min(min_y, MENISCUS->y);
             max_x = std::max(max_x, MENISCUS->x + MENISCUS->w);
@@ -310,7 +319,7 @@ namespace hyprimate {
         }
 
         Box extents{.x = min_x, .y = min_y, .w = max_x - min_x, .h = max_y - min_y};
-        if (const auto VISIBLE = liquid_visible_box(pose, logical_box)) {
+        if (const auto &VISIBLE = geometry.visible) {
             extents = intersect_boxes(extents, *VISIBLE);
             if (empty_box(extents)) {
                 // Nothing visible yet: a 1 px sliver on the screen side of the edge keeps the

@@ -118,6 +118,10 @@ namespace hyprimate {
         return {.visible = liquid_visible_box(pose, logical_box),
             .meniscus = liquid_meniscus_extents(pose, logical_box)};
     }
+
+    // Reuse the edge/meniscus extents and optionally report the unclipped surface.
+    Box liquid_render_extents(const LiquidPose &pose, const Box &logical_box, LiquidPoseGrid &grid,
+        const LiquidMeshGeometry &geometry, Box *surface);
     bool empty_box(const Box &box) noexcept;
 
     // Writes unique lattice vertices in layout_left order directly into caller-owned storage.

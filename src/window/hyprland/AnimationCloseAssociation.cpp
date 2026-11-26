@@ -48,14 +48,10 @@ void CAnimationCloseRenderer::note_monitor_snapshot(
         OBSERVED->body.w < 5. || OBSERVED->body.h < 5.) { // renderWindow clamps the surface to 5x5.
         return;
     }
-    const auto &capture = OBSERVED->capture;
-    const double X = OBSERVED->workspace_offset.x + OBSERVED->floating_offset.x - OBSERVED->screen.x;
-    const double Y = OBSERVED->workspace_offset.y + OBSERVED->floating_offset.y - OBSERVED->screen.y;
-    const double SCALE = OBSERVED->scale;
-    const hyprimate::Box SOURCE{(capture.x + X) * SCALE, (capture.y + Y) * SCALE,
-        capture.w * SCALE, capture.h * SCALE};
+    const auto SOURCE = detail::source_device(*OBSERVED);
     const hyprimate::Vec2 EXTENT{monitor->m_transformedSize.x, monitor->m_transformedSize.y};
-    if (!same_box(SOURCE, EXPECTED->source_device) || !hyprimate::is_usable(clip_monitor(SOURCE, EXTENT)) ||
+    if (!same_box(SOURCE, EXPECTED->source_device) ||
+        !hyprimate::is_usable(detail::clip_output_bounds(SOURCE, EXTENT)) ||
         !same_extent(ctx.m_data.outFB->m_size, EXTENT)) {
         return;
     }
@@ -83,6 +79,8 @@ void CAnimationCloseRenderer::on_fadeout_created(
         FADEOUT != 0 ? m_port.fadeout_facts(FADEOUT).value_or(FadeoutFacts{}) : FadeoutFacts{};
     facts.now = Clock::now();
     const auto IMAGE = created ? created->framebuffer(Render::eSceneMode::MONITOR) : nullptr;
+    WP<Render::IFramebuffer> verified_producer;
+    std::uint32_t verified_transform = 0;
     if (const auto EXPECTED = m_animations.pending_public_close(pending)) {
         const auto FOUND = std::ranges::find(m_snapshots, pending, &Snapshot::pending);
         const auto SNAPSHOT = FOUND == m_snapshots.end() ? std::optional<Snapshot>{} : std::optional{*FOUND};
@@ -100,6 +98,8 @@ void CAnimationCloseRenderer::on_fadeout_created(
             m_animations.interrupt_public_close(pending);
             return;
         }
+        verified_producer = SNAPSHOT->producer;
+        verified_transform = SNAPSHOT->transform;
     }
     // Publish before binding can suppress native drawing or call back into this renderer.
     // No vector reference or iterator survives bind_fadeout; nested creation may grow it.
@@ -118,6 +118,8 @@ void CAnimationCloseRenderer::on_fadeout_created(
                 Render::eSceneMode::MONITOR, created->plane(), created->source().pinned),
             .z_index = created->zIndex(),
             .no_screen_share = created->source().noScreenShare,
+            .producer = verified_producer,
+            .transform = verified_transform,
             .blur = created->effects().preBlur,
             .binding_renderer = CALLBACK,
             .binding_model = MODEL});

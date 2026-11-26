@@ -276,29 +276,45 @@ CBox CAnimationTransformer::sourceBoxForOutput(
 SWindowTransformBuffer CAnimationTransformer::transform(CRenderContext &ctx,
     const SWindowTransformBuffer &input,
     const SWindowTransformContext &context) {
-    if (!active() || context.standalone || context.renderingSnapshot || !context.monitor ||
-        !input.framebuffer || !input.framebuffer->getTexture()) {
+    if (!active() || context.standalone || context.renderingSnapshot || !context.monitor) {
         return input;
     }
-    if (!m_animations.allows_draw(CHyprAnimationCanvas{ctx, m_port.canvas_resources()})) {
+    const CHyprAnimationCanvas eligibility{ctx, m_port.canvas_resources()};
+    if (!m_animations.allows_draw(eligibility)) {
         return input;
     }
-    if (m_handle.style == hyprimate::config::Style::Shader) {
+    const bool SHADER = m_handle.style == hyprimate::config::Style::Shader;
+    const auto fail_owned_source = [&] {
+        // A missing or replaced physical color source retires only the
+        // owning instance, never a mirror, capture, or matte attempt.
+        if (SHADER && eligibility.pass() == PassKind::Live && !eligibility.captures_pixels() &&
+            ctx.m_data.currentFB && m_content_source.context == &ctx &&
+            m_content_source.framebuffer.lock() == ctx.m_data.currentFB) {
+            m_animations.fail_mapped_lifecycle(m_handle, m_port.monitor_identity(context.monitor.lock()));
+        }
+    };
+    if (!input.framebuffer || !input.framebuffer->getTexture()) {
+        fail_owned_source();
+        return input;
+    }
+    if (SHADER) {
         const auto window = m_window.lock();
         if (!m_port.session_unlocked() || !window || !window->mapped() ||
             !window->m_ruleApplicator ||
             window->m_ruleApplicator->noScreenShare().valueOrDefault()) {
+            fail_owned_source();
             return {.framebuffer = input.framebuffer, .box = input.box, .success = false};
         }
     }
-    if (m_handle.style == hyprimate::config::Style::Shader &&
-        input.framebuffer != ctx.m_data.currentFB) {
+    if (SHADER && input.framebuffer != ctx.m_data.currentFB) {
         // Only expose the host's isolated window raster, never an unverified
         // output supplied by a preceding transformer.
+        fail_owned_source();
         return {.framebuffer = input.framebuffer, .box = input.box, .success = false};
     }
     const double SCALE = context.monitor->m_scale;
     if (!std::isfinite(SCALE) || SCALE <= 0.0 || context.currentBox.empty()) {
+        fail_owned_source();
         return input;
     }
     const CBox CANVAS = pixelBoxForLogical(context.outputBox.copy().expand(1.0 / SCALE), SCALE);
@@ -312,6 +328,7 @@ SWindowTransformBuffer CAnimationTransformer::transform(CRenderContext &ctx,
         return {.framebuffer = input.framebuffer, .box = input.box, .success = false};
     }
     if (CANVAS.empty() || SOURCE.empty() || SIZE.x <= 0 || SIZE.y <= 0) {
+        fail_owned_source();
         return input;
     }
     const bool CONTENT_RECEIPT = m_handle.style == hyprimate::config::Style::Construction ||
@@ -319,7 +336,6 @@ SWindowTransformBuffer CAnimationTransformer::transform(CRenderContext &ctx,
     const bool BLUR_MASK = CONTENT_RECEIPT &&
         (m_content_source.context != &ctx ||
             m_content_source.framebuffer.lock() != ctx.m_data.currentFB);
-    const bool SHADER = m_handle.style == hyprimate::config::Style::Shader;
     if (SHADER && BLUR_MASK) {
         auto matte = std::exchange(m_content_source.shader_matte, {});
         if (matte && m_content_source.context == &ctx && m_content_source.matte_result_box == CANVAS) {

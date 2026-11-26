@@ -78,6 +78,7 @@ namespace hyprimate::animation {
         double scale = 1;
         bool fullscreen = false;
         std::optional<MotionGeometry> motion_geometry{};
+        bool workspace_bypass = false;  // Advance an existing timeline without a drawable pose.
     };
     struct Effects {
         std::optional<Box> drive_body;

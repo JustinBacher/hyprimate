@@ -64,6 +64,7 @@ class CHyprWindowPort {
     void ensure_transformer(const WindowRef &ref, hyprimate::animation::Handle handle);
     static void detach_transformer(const WindowRef &ref);
     static void damage(const hyprimate::Box &box);
+    static void damage_profile(const hyprimate::Box &box);
     static void damage_window(const WindowRef &ref);
     void schedule(hyprimate::animation::MonitorId monitor_id);
     void recheck_scanout(hyprimate::animation::MonitorId monitor_id);

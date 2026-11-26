@@ -75,14 +75,6 @@ namespace hyprimate::animation::close_detail {
         return texture && texture->m_texID != 0 && same_extent(texture->m_size, extent);
     }
 
-    hyprimate::Box clip_monitor(const hyprimate::Box &box, const hyprimate::Vec2 &extent) {
-        if (!hyprimate::is_usable(box) || !std::isfinite(box.x + box.w) || !std::isfinite(box.y + box.h)) {
-            return {};
-        }
-        const double X = std::max(0., box.x);
-        const double Y = std::max(0., box.y);
-        return {X, Y, std::min(extent.x, box.x + box.w) - X, std::min(extent.y, box.y + box.h) - Y};
-    }
 }  // namespace hyprimate::animation::close_detail
 
 using namespace hyprimate::animation::close_detail;
@@ -348,8 +340,27 @@ void CAnimationCloseRenderer::draw_item(
     }
     if (FOUND) {
         const auto IMAGE = m_port.fadeout_image(FOUND->handle);
+        const auto RECORD = std::ranges::find(m_records, item.fadeout_id, &Record::fadeout);
+        if (FOUND->staged &&
+            (RECORD == m_records.end() || RECORD->producer.lock() != IMAGE ||
+                RECORD->transform != static_cast<std::uint32_t>(monitor->m_transform))) {
+            guard.physical_failure(ctx);
+            return;
+        }
+        if (FOUND->staged) {
+            guard.pose_is_owner = physical_monitor(ctx, monitor);
+            guard.pose = guard.pose_is_owner ? FOUND->staged : FOUND->committed;
+            if (!guard.pose) {
+                return; // No committed pixels exist for read-only replay yet.
+            }
+            guard.snapshot = IMAGE;
+            guard.snapshot_texture = IMAGE && IMAGE->getTexture() ? IMAGE->getTexture()->m_texID : 0;
+            guard.snapshot_source = FOUND->source_device;
+            guard.monitor_transform = RECORD->transform;
+        }
+        const auto draw_bounds = guard.pose ? guard.pose->bounds_device : FOUND->bounds_device;
         const auto bounds = FOUND->public_close_only ?
-            clip_monitor(FOUND->bounds_device, FOUND->image_size) : FOUND->bounds_device;
+            detail::clip_output_bounds(draw_bounds, FOUND->image_size) : draw_bounds;
         if (FOUND->public_close_only &&
             (!usable_monitor_image(IMAGE, FOUND->image_size) || !hyprimate::is_usable(bounds))) {
             guard.physical_failure(ctx);
@@ -358,7 +369,6 @@ void CAnimationCloseRenderer::draw_item(
         if (IMAGE && IMAGE->getTexture()) {
             const auto EFFECTS = item.fadeout && !FOUND->public_close_only ?
                 item.fadeout->effects() : Desktop::SFadeoutRenderEffects{};
-            const auto RECORD = std::ranges::find(m_records, item.fadeout_id, &Record::fadeout);
             const auto BLUR = FOUND->public_close_only && RECORD != m_records.end() ?
                 RECORD->blur : std::optional<Desktop::SFadeoutPreBlur>{};
             const bool QUEUED = submit_close([&] { return guard.valid(ctx); }, [&] {
@@ -368,7 +378,7 @@ void CAnimationCloseRenderer::draw_item(
                     .handle = FOUND->handle,
                     .image = IMAGE,
                     .image_owner = m_port.visual_cache(FOUND->handle).fadeout_owner,
-                    .source = FOUND->render_box,
+                    .source = guard.pose ? guard.pose->presentation : FOUND->render_box,
                     .output = bounds,
                     .canvas_box = {.x = std::floor(bounds.x), .y = std::floor(bounds.y),
                         .w = std::ceil(bounds.x + bounds.w) - std::floor(bounds.x),

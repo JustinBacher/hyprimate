@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <cmath>
 #include <utility>
 
 #include <aquamarine/output/Output.hpp>
@@ -219,6 +220,21 @@ void CHyprWindowPort::detach_transformer(const WindowRef &ref) {
 void CHyprWindowPort::damage(const hyprimate::Box &box) {
     if (g_pHyprRenderer) {
         g_pHyprRenderer->damageBox(host_box(box));
+    }
+}
+
+void CHyprWindowPort::damage_profile(const hyprimate::Box &box) {
+    if (!g_pHyprRenderer || !detail::raster_safe(box, 1)) return;
+    for (const auto &monitor : State::monitorState()->monitors()) {
+        const double scale = monitor->m_scale;
+        if (monitor->isMirror() || !std::isfinite(scale) || scale <= 0) continue;
+        // Intersect before translating/scaling: damageBox converts to Pixman
+        // integers for every output, not only the profile's owning monitor.
+        const auto clipped = host_box(box).intersection(monitor->logicalBox().expand(1 / scale))
+            .translate(-monitor->m_position);
+        if (detail::raster_safe(box_of(clipped), scale)) {
+            monitor->addDamage(clipped.copy().scale(scale).round());
+        }
     }
 }
 void CHyprWindowPort::damage_window(const WindowRef &ref) {

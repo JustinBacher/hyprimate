@@ -9,6 +9,7 @@
 #include <hyprland/src/debug/log/Logger.hpp>
 
 #include "shader/GlesRuntime.hpp"
+#include "window/shared/EdgeFrame.hpp"
 
 using namespace hyprimate;
 using namespace hyprimate::animation;
@@ -34,17 +35,105 @@ namespace {
         } catch (const std::bad_alloc &) {}
     }
 
-    bool begin(SShaderStyle &state, const Place &place, const SShaderModule::Selection &settings,
+    void store_box(double (&out)[4], const Box &box) noexcept {
+        out[0] = box.x; out[1] = box.y; out[2] = box.w; out[3] = box.h;
+    }
+
+    std::uint32_t edge_code(std::optional<Edge> edge) noexcept {
+        if (!edge) return HYPRIMATE_WINDOW_EDGE_NONE;
+        switch (*edge) {
+            case Edge::Top: return HYPRIMATE_WINDOW_EDGE_TOP;
+            case Edge::Bottom: return HYPRIMATE_WINDOW_EDGE_BOTTOM;
+            case Edge::Left: return HYPRIMATE_WINDOW_EDGE_LEFT;
+            case Edge::Right: return HYPRIMATE_WINDOW_EDGE_RIGHT;
+        }
+        return HYPRIMATE_WINDOW_EDGE_NONE;
+    }
+
+    Edge configured_edge(shader::WindowEdge edge) noexcept {
+        switch (edge) {
+            case shader::WindowEdge::Top: return Edge::Top;
+            case shader::WindowEdge::Bottom: return Edge::Bottom;
+            case shader::WindowEdge::Left: return Edge::Left;
+            case shader::WindowEdge::Right: return Edge::Right;
+        }
+        return Edge::Bottom;
+    }
+
+    CloseSide configured_side(shader::WindowCloseSide side) noexcept {
+        switch (side) {
+            case shader::WindowCloseSide::Auto: return CloseSide::Auto;
+            case shader::WindowCloseSide::Nearest: return CloseSide::Nearest;
+            case shader::WindowCloseSide::Origin: return CloseSide::Origin;
+            case shader::WindowCloseSide::Top: return CloseSide::Top;
+            case shader::WindowCloseSide::Bottom: return CloseSide::Bottom;
+            case shader::WindowCloseSide::Left: return CloseSide::Left;
+            case shader::WindowCloseSide::Right: return CloseSide::Right;
+        }
+        return CloseSide::Auto;
+    }
+
+    bool configure_event(SShaderStyle &state, const Place &place, shader::Event event, bool retained) {
+        const auto &profile = *state.banks[static_cast<std::size_t>(event)].program->program.package().window_lifecycle;
+        const auto &rule = event == shader::Event::Open ? profile.open_edge : profile.close_edge;
+        state.edge_frame.reset();
+        if ((event == shader::Event::Open || event == shader::Event::Close) && rule) {
+            const bool open = event == shader::Event::Open;
+            const auto &body = open ? place.goal_body : place.body;
+            const auto &capture = open ? place.rest_capture : place.capture;
+            const auto &bounds = rule->bounds == shader::WindowEdgeBounds::Screen ? place.screen : place.work_area;
+            state.edge_frame = open
+                ? resolve_edge_frame(body, capture, bounds, place.near.tiled_goals,
+                    configured_edge(rule->fallback), place.near.alone)
+                : resolve_close_edge_frame(body, capture, bounds, place.near.tiled_goals,
+                    configured_edge(rule->fallback), configured_side(rule->side),
+                    state.opening_edge ? state.opening_edge : place.opening_edge, place.near.alone);
+            if (!state.edge_frame) return false;
+        }
+        state.previous_event = retained ? static_cast<std::uint32_t>(state.event) : HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT;
+        state.event = event;
+        state.event_seed = place.seed;
+        state.event_entry = true;
+        state.retained_entry = retained;
+        state.elapsed = 0;
+        state.window_elapsed = 0;
+        state.duration = state.banks[static_cast<std::size_t>(event)].duration;
+        store_box(state.observation.body, place.body);
+        store_box(state.observation.capture, place.capture);
+        store_box(state.observation.goal_body, place.goal_body);
+        store_box(state.observation.rest_capture, place.rest_capture);
+        store_box(state.observation.screen, place.screen);
+        store_box(state.observation.work_area, place.work_area);
+        state.pointer_valid = place.near.cursor.has_value();
+        if (place.near.cursor) {
+            state.observation.pointer[0] = place.near.cursor->x;
+            state.observation.pointer[1] = place.near.cursor->y;
+        }
+        if (event == shader::Event::Open && state.edge_frame) state.opening_edge = state.edge_frame->edge;
+        return true;
+    }
+
+    bool begin(SShaderStyle &state, const Place &place, const SShaderModule::Settings &settings,
         shader::Event event) try {
-        if (!settings.program || settings.duration <= 0 || !is_usable(place.capture)) return false;
-        auto renderer = std::make_unique<shader::WindowRenderer>(settings.program);
+        const auto &selection = settings[static_cast<std::size_t>(event)];
+        if (!selection.program || selection.duration <= 0 || !is_usable(place.capture)) return false;
+        const bool profile = selection.program->program.package().window_lifecycle.has_value();
+        auto renderer = std::make_unique<shader::WindowRenderer>(selection.program);
         std::string error;
-        if (!renderer->resize(place.capture, place.scale, error)) {
+        if ((!profile || event != shader::Event::Close) && !renderer->resize(place.capture, place.scale, error)) {
             trace_failure(event, error);
             return false;
         }
-        state = SShaderStyle{.renderer = std::move(renderer), .seed = place.seed,
-            .duration = settings.duration, .event = event};
+        const auto seed = state.seed;
+        state = SShaderStyle{.renderer = std::move(renderer), .seed = profile ? seed : place.seed,
+            .duration = selection.duration, .event = event};
+        if (profile) {
+            state.banks = settings;
+            state.monitor = place.monitor;
+            state.scale = place.scale;
+            state.opening_edge = place.opening_edge;
+            if (!configure_event(state, place, event, false)) return false;
+        }
         if (place.near.cursor) {
             state.pointer_x = static_cast<float>((place.near.cursor->x - place.capture.x) / place.capture.w);
             state.pointer_y = static_cast<float>((place.near.cursor->y - place.capture.y) / place.capture.h);
@@ -112,21 +201,22 @@ std::array<std::string, SShaderModule::EVENT_COUNT> SShaderModule::refresh(Resou
         if (!force && resources.requested[i] == request) continue;
         const bool selected = !request.path.empty();
         if (!selected || request.duration == 0) {
-            next[i] = {.program = {}, .duration = 0, .selected = selected};
+            next[i] = {.program = {}, .values = {}, .duration = 0, .selected = selected};
         } else {
-            std::shared_ptr<shader::WindowProgram> candidate;
+            shader::WindowSelection candidate;
             try {
                 if (!std::isfinite(request.duration) || request.duration < 0 || request.duration > 60000) {
                     errors[i] = "invalid effect duration";
                 } else {
-                    candidate = shader::prepare_window_program(EVENTS[i],
+                    candidate = shader::prepare_window_selection(EVENTS[i],
                         request.path, request.parameters, errors[i]);
                 }
             } catch (const std::exception &error) {
                 errors[i] = error.what();
             }
-            if (candidate) {
-                next[i] = {std::move(candidate), static_cast<float>(request.duration * 0.001), true};
+            if (candidate.program) {
+                next[i] = {std::move(candidate.program), std::move(candidate.values),
+                    static_cast<float>(request.duration * 0.001), true};
             } else {
                 // A failed reload must not replace a valid program or its duration.
                 // An invalid first request still directs this event to native fallback.
@@ -147,12 +237,63 @@ SShaderModule::State SShaderModule::start(const Resources &, std::uint64_t seed)
     return {.renderer = {}, .seed = seed};
 }
 
-bool SShaderModule::open(State &state, const Place &place, Resources &resources, Effects &) {
-    // Keep the compositor's fade live. The borrowed raster includes its alpha,
-    // so any draw that falls back already has the correct native presentation.
-    return begin(state, place, resources.prepared[OPEN], EVENTS[OPEN]);
+bool SShaderModule::open(State &state, const Place &place, Resources &resources, Effects &effects) {
+    // Keep the compositor fade live for native fallback.
+    if (!begin(state, place, resources.prepared, EVENTS[OPEN])) return false;
+    if (state.edge_frame) effects.opening_edge = state.edge_frame->edge;
+    return true;
 }
 
+
+bool SShaderModule::uses_window_lifecycle(const State &state) noexcept {
+    return state.renderer && state.renderer->uses_window_lifecycle();
+}
+
+bool SShaderModule::accepts_mapped_capture(const Box &capture, double scale) noexcept {
+    return shader::WindowRenderer::accepts_mapped_capture(capture, scale);
+}
+
+bool SShaderModule::accepts_motion_sample(const Resources &resources, MotionKind kind,
+    const std::optional<Motion> &motion) noexcept {
+    const auto &selection = resources.prepared[motion_index(kind)];
+    if (!selection.program) return false;
+    const auto &profile = selection.program->program.package().window_lifecycle;
+    return !profile || profile->motion_trigger != shader::WindowMotionTrigger::Translation ||
+        (motion && motion->translated);
+}
+
+bool SShaderModule::is_window_lifecycle_selection(const Resources &resources, MotionKind kind) noexcept {
+    const auto &program = resources.prepared[motion_index(kind)].program;
+    return program && program->program.package().window_lifecycle.has_value();
+}
+
+bool SShaderModule::can_handoff_motion(const State &state, MotionKind kind,
+    const std::optional<Motion> &motion, const Resources &resources, bool require_sample) noexcept {
+    if (!uses_window_lifecycle(state)) return false;
+    const auto index = motion_index(kind);
+    const auto &target = state.banks[index];
+    const auto &current = state.banks[static_cast<std::size_t>(state.event)];
+    if (!target.program || target.duration <= 0 || target.program != current.program ||
+        target.program != resources.prepared[index].program || resources.prepared[index].duration <= 0)
+        return false;
+    const auto &profile = *target.program->program.package().window_lifecycle;
+    return !require_sample || profile.motion_trigger != shader::WindowMotionTrigger::Translation ||
+        (motion && motion->translated);
+}
+
+bool SShaderModule::can_retain_close(const State &state, const Resources &resources) noexcept {
+    if (!uses_window_lifecycle(state)) return true;
+    const auto &target = state.banks[CLOSE];
+    return target.program && target.duration > 0 && target.program == resources.prepared[CLOSE].program &&
+        resources.prepared[CLOSE].duration > 0 &&
+        target.program == state.banks[static_cast<std::size_t>(state.event)].program;
+}
+
+bool SShaderModule::recenter_close(const State &state) noexcept {
+    if (!uses_window_lifecycle(state)) return false;
+    const auto &profile = state.banks[static_cast<std::size_t>(state.event)].program->program.package().window_lifecycle;
+    return profile && profile->close_placement == shader::WindowClosePlacement::Recenter;
+}
 bool SShaderModule::can_begin_motion(const Resources &resources, MotionKind kind, bool blurred) noexcept {
     const auto &selection = resources.prepared[motion_index(kind)];
     return selection.program && selection.duration > 0 &&
@@ -173,17 +314,32 @@ bool SShaderModule::close_blur_safe(const State &state) noexcept {
 
 bool SShaderModule::begin_motion(State &state, const Place &place, Resources &resources, MotionKind kind) {
     const auto INDEX = motion_index(kind);
-    return begin(state, place, resources.prepared[INDEX], EVENTS[INDEX]);
+    if (uses_window_lifecycle(state) && state.banks[INDEX].program == resources.prepared[INDEX].program &&
+        state.banks[INDEX].program == state.banks[static_cast<std::size_t>(state.event)].program &&
+        state.banks[INDEX].duration > 0) {
+        return configure_event(state, place, EVENTS[INDEX], true);
+    }
+    return begin(state, place, resources.prepared, EVENTS[INDEX]);
 }
 
 CloseStart SShaderModule::close(State &state, const Place &place, Resources &resources) {
-    return begin(state, place, resources.prepared[CLOSE], EVENTS[CLOSE]) ? CloseStart::Owned : CloseStart::Declined;
+    if (uses_window_lifecycle(state) && can_retain_close(state, resources))
+        return configure_event(state, place, EVENTS[CLOSE], true) ? CloseStart::Owned : CloseStart::Declined;
+    return begin(state, place, resources.prepared, EVENTS[CLOSE]) ? CloseStart::Owned : CloseStart::Declined;
 }
 
 bool SShaderModule::bind_close_source(State &state, const Box &source,
     const CHyprAnimationCanvas::Image &image) noexcept {
     try {
         std::string error;
+        if (uses_window_lifecycle(state)) {
+            const auto &v = state.observation.capture;
+            if (recenter_close(state) ||
+                !state.renderer->resize({v[0], v[1], v[2], v[3]}, state.scale, error)) {
+                trace_failure(shader::Event::Close, error);
+                return false;
+            }
+        }
         if (state.renderer && state.renderer->bind_close_source(source, image, error)) return true;
         trace_failure(shader::Event::Close, error);
     } catch (const std::exception &error) {
@@ -192,13 +348,159 @@ bool SShaderModule::bind_close_source(State &state, const Box &source,
     return false;
 }
 
-hyprimate::animation::Frame SShaderModule::initial_close_frame(State &state, const Step &step,
-    Resources &) noexcept {
-    return state.renderer ? tick(state, step) : hyprimate::animation::Frame{.interrupted = true};
+bool SShaderModule::bind_recentered_close_source(State &state, const Box &source,
+    const Box &paint, Vec2 backing_size, const CHyprAnimationCanvas::Image &image) noexcept {
+    try {
+        std::string error;
+        const auto &v = state.observation.capture;
+        if (state.renderer && state.renderer->resize({v[0], v[1], v[2], v[3]}, state.scale, error) &&
+            state.renderer->bind_recentered_close_source(source, paint, backing_size, image, error))
+            return true;
+        trace_failure(shader::Event::Close, error);
+    } catch (const std::exception &error) {
+        trace_failure(shader::Event::Close, error.what());
+    }
+    return false;
 }
 
-hyprimate::animation::Frame SShaderModule::advance(State &state, const Step &step, Resources &,
-    Effects &) {
+bool SShaderModule::bind_interior_close_source(State &state, const Box &source, Vec2 backing_size,
+    const CHyprAnimationCanvas::Image &image) noexcept {
+    try {
+        std::string error;
+        const auto &v = state.observation.capture;
+        if (state.renderer && state.renderer->resize({v[0], v[1], v[2], v[3]}, state.scale, error) &&
+            state.renderer->bind_interior_close_source(source, backing_size, image, error)) return true;
+        trace_failure(shader::Event::Close, error);
+    } catch (const std::exception &error) {
+        trace_failure(shader::Event::Close, error.what());
+    }
+    return false;
+}
+
+namespace {
+    HyprimateWindowObservationV1 observe_wire(SShaderStyle &state, const Step &step) {
+        HyprimateWindowObservationV1 wire{};
+        if (state.pointer_valid) {
+            wire.pointer[0] = state.observation.pointer[0];
+            wire.pointer[1] = state.observation.pointer[1];
+        }
+        wire.tick = ++state.tick;
+        wire.acquisition_seed = state.seed;
+        wire.event_seed = state.event_seed;
+        wire.event = static_cast<std::uint32_t>(state.event);
+        wire.previous_event = state.previous_event;
+        wire.phase = HYPRIMATE_WINDOW_OBSERVE;
+        wire.flags = (state.event_entry ? HYPRIMATE_WINDOW_EVENT_ENTRY : 0) |
+            (state.retained_entry ? HYPRIMATE_WINDOW_RETAINED_EVENT_ENTRY : 0) |
+            (step.dying ? HYPRIMATE_WINDOW_DYING : 0) |
+            (step.stalled ? HYPRIMATE_WINDOW_STALLED : 0) |
+            (step.held ? HYPRIMATE_WINDOW_MOVE_HELD : 0) |
+            (step.resize_held ? HYPRIMATE_WINDOW_RESIZE_HELD : 0) |
+            (step.movement_enabled ? HYPRIMATE_WINDOW_MOVEMENT_ENABLED : 0) |
+            (step.open_enabled ? HYPRIMATE_WINDOW_OPEN_ENABLED : 0) |
+            (step.workspace_visible ? HYPRIMATE_WINDOW_WORKSPACE_VISIBLE : 0) |
+            (step.workspace_moving ? HYPRIMATE_WINDOW_WORKSPACE_MOVING : 0) |
+            (step.pinned ? HYPRIMATE_WINDOW_PINNED : 0) |
+            (state.pointer_valid ? HYPRIMATE_WINDOW_POINTER_VALID : 0) |
+            (step.workspace_bypass ? HYPRIMATE_WINDOW_WORKSPACE_BYPASS : 0);
+        wire.motion_flags = 0;
+        wire.edge = edge_code(state.edge_frame ? std::optional<Edge>{state.edge_frame->edge} : std::nullopt);
+        wire.opening_edge = edge_code(state.opening_edge);
+        if (state.edge_frame) {
+            const auto &f = *state.edge_frame;
+            wire.edge_frame[0] = f.edge_distance; wire.edge_frame[1] = f.capture_far;
+            wire.edge_frame[2] = f.body_near; wire.edge_frame[3] = f.body_far;
+            wire.edge_frame[4] = f.body_t0; wire.edge_frame[5] = f.body_t1;
+        } else std::fill(std::begin(wire.edge_frame), std::end(wire.edge_frame), 0.0);
+        wire.delta_s = step.elapsed;
+        state.window_elapsed += step.elapsed;
+        wire.event_elapsed_s = state.window_elapsed;
+        wire.requested_duration_s = state.duration;
+        wire.scale = step.scale;
+        store_box(wire.body, step.body); store_box(wire.capture, step.capture);
+        store_box(wire.goal_body, step.goal_body); store_box(wire.rest_capture, step.rest_capture);
+        store_box(wire.screen, step.screen); store_box(wire.work_area, step.work_area);
+        if (step.motion) {
+            const auto &m = *step.motion;
+            wire.motion_flags |= HYPRIMATE_WINDOW_MOTION_SAMPLE |
+                (m.translated ? HYPRIMATE_WINDOW_TRANSLATED : 0) |
+                (m.resized ? HYPRIMATE_WINDOW_RESIZED : 0) |
+                (m.capture_changed ? HYPRIMATE_WINDOW_CAPTURE_CHANGED : 0) |
+                (m.layout_animated ? HYPRIMATE_WINDOW_LAYOUT_ANIMATED : 0) |
+                (m.workspace_shifted ? HYPRIMATE_WINDOW_WORKSPACE_SHIFTED : 0);
+            store_box(wire.motion_from_body, m.from_body); store_box(wire.motion_from_capture, m.from_capture);
+            store_box(wire.motion_body, m.body); store_box(wire.motion_capture, m.capture);
+            wire.sample_s = m.sample_seconds;
+        } else {
+            wire.sample_s = 0;
+            std::fill(std::begin(wire.motion_from_body), std::end(wire.motion_from_body), 0.0);
+            std::fill(std::begin(wire.motion_from_capture), std::end(wire.motion_from_capture), 0.0);
+            std::fill(std::begin(wire.motion_body), std::end(wire.motion_body), 0.0);
+            std::fill(std::begin(wire.motion_capture), std::end(wire.motion_capture), 0.0);
+        }
+        if (step.motion_geometry) {
+            wire.motion_flags |= HYPRIMATE_WINDOW_PRESENTED_GEOMETRY |
+                (step.motion_geometry->active ? HYPRIMATE_WINDOW_SELECTED_MOTION_ACTIVE : 0);
+            store_box(wire.presented_body, step.motion_geometry->current);
+            store_box(wire.previous_presented_body, step.motion_geometry->previous);
+        } else {
+            std::fill(std::begin(wire.presented_body), std::end(wire.presented_body), 0.0);
+            std::fill(std::begin(wire.previous_presented_body), std::end(wire.previous_presented_body), 0.0);
+        }
+        return wire;
+    }
+
+    hyprimate::animation::Frame observe_profile(SShaderStyle &state, const Step &step, Effects &effects) {
+        if (state.failed || step.monitor != state.monitor || step.scale != state.scale)
+            return {.interrupted = true};
+        std::string error;
+        if (!state.renderer->validate_window_capture(step.capture, step.scale, error)) {
+            trace_failure(state.event, error); return {.interrupted = true};
+        }
+        auto wire = observe_wire(state, step);
+        HyprimateWindowStepResultV1 result{};
+        if (!state.renderer->observe_window(wire, state.banks[static_cast<std::size_t>(state.event)].values,
+                result, error)) {
+            trace_failure(state.event, error); return {.interrupted = true};
+        }
+        state.observation = wire;
+        state.event_entry = state.retained_entry = false;
+        if (result.action == HYPRIMATE_WINDOW_DRIVE)
+            effects.drive_body = Box{result.body[0], result.body[1], result.body[2], result.body[3]};
+        else if (result.action == HYPRIMATE_WINDOW_RELEASE) effects.release_body = true;
+        if (result.status == HYPRIMATE_WINDOW_COMPLETE) return {};
+        if (result.status == HYPRIMATE_WINDOW_DECLINE) return {.interrupted = true};
+        if (result.status == HYPRIMATE_WINDOW_NATIVE || step.workspace_bypass)
+            return {.running = true, .native_presentation = true};
+        return {.running = true};
+    }
+}
+
+hyprimate::animation::Frame SShaderModule::initial_close_frame(State &state, const Step &step,
+    Resources &resources) noexcept {
+    try {
+        if (!state.renderer) return {.interrupted = true};
+        if (!uses_window_lifecycle(state)) return tick(state, step);
+        Effects effects;
+        const auto observed = observe_profile(state, step, effects);
+        if (!observed.running || observed.native_presentation) return {.interrupted = true};
+        return project_mapped(state, step, resources);
+    } catch (const std::exception &error) {
+        trace_failure(shader::Event::Close, error.what());
+        return {.interrupted = true};
+    }
+}
+
+hyprimate::animation::Frame SShaderModule::advance(State &state, const Step &step, Resources &resources,
+    Effects &effects) {
+    if (uses_window_lifecycle(state)) {
+        auto result = observe_profile(state, step, effects);
+        if (state.event == shader::Event::Close && result.running && !result.native_presentation)
+            return project_mapped(state, step, resources);
+        if (state.event == shader::Event::Close && result.native_presentation)
+            return {.interrupted = true};
+        return result;
+    }
     const bool CLOSING = state.event == shader::Event::Close;
     const bool MOTION = motion_event(state.event);
     if (!state.renderer || state.failed || (state.event == shader::Event::Open && !step.open_enabled) ||
@@ -222,8 +524,55 @@ hyprimate::animation::Frame SShaderModule::advance(State &state, const Step &ste
     return tick(state, step);
 }
 
+hyprimate::animation::Frame SShaderModule::project_mapped(State &state, const Step &actual, Resources &) {
+    if (!uses_window_lifecycle(state) || actual.monitor != state.monitor || actual.scale != state.scale)
+        return {.interrupted = true};
+    std::string error;
+    if (!state.renderer->validate_window_capture(actual.capture, actual.scale, error)) {
+        trace_failure(state.event, error); return {.interrupted = true};
+    }
+    auto wire = state.observation;
+    wire.phase = HYPRIMATE_WINDOW_PROJECT;
+    wire.delta_s = 0;
+    wire.scale = actual.scale;
+    store_box(wire.body, actual.body);
+    store_box(wire.capture, actual.capture);
+    store_box(wire.goal_body, actual.goal_body);
+    store_box(wire.rest_capture, actual.rest_capture);
+    store_box(wire.screen, actual.screen);
+    store_box(wire.work_area, actual.work_area);
+    if (actual.motion_geometry) {
+        store_box(wire.presented_body, actual.motion_geometry->current);
+        store_box(wire.previous_presented_body, actual.motion_geometry->previous);
+    }
+    shader::Frame frame{.tick = wire.tick, .seed = state.seed, .event = state.event,
+        .elapsed = static_cast<float>(state.window_elapsed),
+        .delta = static_cast<float>(state.observation.delta_s), .duration = state.duration,
+        .width = static_cast<float>(actual.capture.w), .height = static_cast<float>(actual.capture.h),
+        .scale = static_cast<float>(actual.scale), .pointer_x = state.pointer_x,
+        .pointer_y = state.pointer_y, .pointer_valid = state.pointer_valid,
+        .fullscreen = actual.fullscreen,
+        .geometry = geometry(actual.motion_geometry ? actual.motion_geometry->current : actual.body),
+        .previous_geometry = geometry(actual.motion_geometry ? actual.motion_geometry->previous : actual.body),
+        .held = actual.held || actual.resize_held,
+        .settling = actual.motion_geometry && !actual.motion_geometry->active};
+    if (actual.motion_geometry && actual.motion_geometry->active && actual.motion_geometry->sample_seconds > 0) {
+        const auto &from = actual.motion_geometry->previous;
+        const auto &to = actual.motion_geometry->current;
+        const auto dt = actual.motion_geometry->sample_seconds;
+        frame.velocity = geometry({(to.x - from.x) / dt, (to.y - from.y) / dt,
+            (to.w - from.w) / dt, (to.h - from.h) / dt});
+        for (auto &component : frame.velocity) if (!std::isfinite(component)) component = 0;
+    }
+    if (!state.renderer->project_window(wire, frame, error)) {
+        trace_failure(state.event, error); return {.interrupted = true};
+    }
+    return {.running = true, .bounds = state.renderer->window_bounds()};
+}
+
 bool SShaderModule::draw(State &state, const Draw<CHyprAnimationCanvas> &draw, Resources &) {
-    if (!state.renderer || state.failed || draw.canvas->pass() == PassKind::Inert) return false;
+    if (!state.renderer || state.failed || !draw.canvas ||
+        (draw.canvas->pass() == PassKind::Inert && !uses_window_lifecycle(state))) return false;
     const bool live = draw.real_pass && !draw.canvas->captures_pixels() && !draw.canvas->blur_mask();
     try {
         std::string error;

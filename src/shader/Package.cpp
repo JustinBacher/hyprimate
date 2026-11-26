@@ -554,6 +554,43 @@ void passes(Package &package, const Json &root, const std::filesystem::path &bas
         package.passes.push_back(std::move(pass));
     }
 }
+WindowEdgeFrame window_edge_frame(const Json &json, bool close) {
+    fields(json, close ? std::initializer_list<std::string_view>{"bounds", "fallback", "side"}
+                       : std::initializer_list<std::string_view>{"bounds", "fallback"});
+    WindowEdgeFrame result;
+    result.bounds = choice<WindowEdgeBounds>(json.at("bounds"),
+        {{"screen", WindowEdgeBounds::Screen}, {"work_area", WindowEdgeBounds::WorkArea}});
+    result.fallback = choice<WindowEdge>(json.at("fallback"),
+        {{"top", WindowEdge::Top}, {"bottom", WindowEdge::Bottom},
+            {"left", WindowEdge::Left}, {"right", WindowEdge::Right}});
+    if (close && json.contains("side"))
+        result.side = choice<WindowCloseSide>(json.at("side"),
+            {{"auto", WindowCloseSide::Auto}, {"nearest", WindowCloseSide::Nearest},
+                {"origin", WindowCloseSide::Origin}, {"top", WindowCloseSide::Top},
+                {"bottom", WindowCloseSide::Bottom}, {"left", WindowCloseSide::Left},
+                {"right", WindowCloseSide::Right}});
+    return result;
+}
+void window_lifecycle(Package &package, const Json &json) {
+    fields(json, {"version", "drive_body", "motion_trigger", "close_placement", "edge_frame"});
+    require(package.version == 2, "window_lifecycle requires manifest version 2");
+    WindowLifecycle profile;
+    profile.version = static_cast<unsigned>(natural(json.at("version"), 1, 1));
+    if (json.contains("drive_body")) profile.drive_body = boolean(json.at("drive_body"));
+    if (json.contains("motion_trigger"))
+        profile.motion_trigger = choice<WindowMotionTrigger>(json.at("motion_trigger"),
+            {{"selected", WindowMotionTrigger::Selected}, {"translation", WindowMotionTrigger::Translation}});
+    if (json.contains("close_placement"))
+        profile.close_placement = choice<WindowClosePlacement>(json.at("close_placement"),
+            {{"fixed", WindowClosePlacement::Fixed}, {"recenter", WindowClosePlacement::Recenter}});
+    if (json.contains("edge_frame")) {
+        const auto &edges = json.at("edge_frame");
+        fields(edges, {"open", "close"});
+        if (edges.contains("open")) profile.open_edge = window_edge_frame(edges.at("open"), false);
+        if (edges.contains("close")) profile.close_edge = window_edge_frame(edges.at("close"), true);
+    }
+    package.window_lifecycle = std::move(profile);
+}
 } // namespace
 
 bool Package::supports(Event event) const noexcept {
@@ -563,7 +600,7 @@ std::expected<Package,std::string> load_package(const std::string &path) {
     try {
         Package package; const auto file=std::filesystem::absolute(expand(path)).lexically_normal();package.path=file.string();
         const auto root=parse(read_file(file,65536));
-        fields(root, {"version","events","bounds","blur_mask","helpers","parameters","textures","fields","buffers","meshes","fragment","passes","environment","wasm","workspace_capture"});
+        fields(root, {"version","events","bounds","blur_mask","helpers","parameters","textures","fields","buffers","meshes","fragment","passes","environment","wasm","workspace_capture","window_lifecycle"});
         package.version = natural(root.at("version"),SPEC_VERSION,2);
         if (root.contains("wasm")) {
             const auto &wasm = root.at("wasm");
@@ -576,6 +613,13 @@ std::expected<Package,std::string> load_package(const std::string &path) {
         if(root.contains("events")) {
             array(root.at("events"),6);package.events.clear();
             for(const auto &e:root.at("events"))package.events.push_back(choice<Event>(e,{{"open",Event::Open},{"close",Event::Close},{"move",Event::Move},{"resize",Event::Resize},{"workspace",Event::Workspace},{"wallpaper",Event::Wallpaper}}));
+        }
+        if (root.contains("window_lifecycle")) {
+            require(!root.contains("bounds") &&
+                        (!root.contains("blur_mask") || !boolean(root.at("blur_mask"))) &&
+                        !root.contains("environment"),
+                "window_lifecycle cannot declare bounds, blur mask or environment");
+            window_lifecycle(package, root.at("window_lifecycle"));
         }
         if (root.contains("workspace_capture")) {
             const auto &capture = root.at("workspace_capture");

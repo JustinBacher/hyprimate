@@ -9,8 +9,17 @@
 #include "config_settings_generated.hpp"
 #include "window/WindowStyle.hpp"
 #include "window/shader/ShaderRenderer.hpp"
+#include "window/shared/EdgeFrame.hpp"
 
 struct SSharedStyleResources;
+
+struct SShaderSelection {
+    std::shared_ptr<hyprimate::shader::WindowProgram> program;
+    hyprimate::shader::Values values;
+    float duration = 0;
+    bool selected = false;
+    bool operator==(const SShaderSelection &) const = default;
+};
 
 struct SShaderStyle {
     std::unique_ptr<hyprimate::shader::WindowRenderer> renderer;
@@ -20,16 +29,21 @@ struct SShaderStyle {
     bool pointer_valid = false;
     hyprimate::shader::Event event = hyprimate::shader::Event::Open;
     bool failed = false;
+    std::array<SShaderSelection, 4> banks{};
+    HyprimateWindowObservationV1 observation{};
+    std::optional<hyprimate::EdgeFrame> edge_frame{};
+    std::optional<hyprimate::Edge> opening_edge{};
+    hyprimate::animation::MonitorId monitor = 0;
+    double scale = 1;
+    double window_elapsed = 0;
+    std::uint64_t event_seed = 0;
+    std::uint32_t previous_event = HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT;
+    bool event_entry = false, retained_entry = false;
 };
 
 struct SShaderModule {
     using State = SShaderStyle;
-    struct Selection {
-        std::shared_ptr<hyprimate::shader::WindowProgram> program;
-        float duration = 0;
-        bool selected = false;
-        bool operator==(const Selection &) const = default;
-    };
+    using Selection = SShaderSelection;
     static constexpr std::size_t EVENT_COUNT = 4;
     using Settings = std::array<Selection, EVENT_COUNT>;
     using Prepared = Settings;
@@ -69,6 +83,17 @@ struct SShaderModule {
         std::array<Request, EVENT_COUNT> requests, bool force);
     static bool can_begin_motion(const Resources &resources, hyprimate::animation::MotionKind kind,
         bool blurred) noexcept;
+    static bool uses_window_lifecycle(const State &state) noexcept;
+    static bool accepts_mapped_capture(const hyprimate::Box &capture, double scale) noexcept;
+    static bool accepts_motion_sample(const Resources &resources, hyprimate::animation::MotionKind kind,
+        const std::optional<hyprimate::animation::Motion> &motion) noexcept;
+    static bool is_window_lifecycle_selection(const Resources &resources,
+        hyprimate::animation::MotionKind kind) noexcept;
+    static bool can_handoff_motion(const State &state, hyprimate::animation::MotionKind kind,
+        const std::optional<hyprimate::animation::Motion> &motion, const Resources &resources,
+        bool require_sample) noexcept;
+    static bool can_retain_close(const State &state, const Resources &resources) noexcept;
+    static bool recenter_close(const State &state) noexcept;
     static bool supports_open_blur(const Resources &resources) noexcept;
     static bool mapped_blur_safe(const State &state) noexcept;
     static bool close_blur_safe(const State &state) noexcept;
@@ -82,10 +107,17 @@ struct SShaderModule {
         Resources &resources);
     static bool bind_close_source(State &state, const hyprimate::Box &source,
         const CHyprAnimationCanvas::Image &image) noexcept;
+    static bool bind_recentered_close_source(State &state, const hyprimate::Box &snapshot_device,
+        const hyprimate::Box &paint_device, hyprimate::Vec2 backing_size,
+        const CHyprAnimationCanvas::Image &image) noexcept;
+    static bool bind_interior_close_source(State &state, const hyprimate::Box &snapshot_device,
+        hyprimate::Vec2 backing_size, const CHyprAnimationCanvas::Image &image) noexcept;
     static hyprimate::animation::Frame initial_close_frame(State &state,
         const hyprimate::animation::Step &step, Resources &resources) noexcept;
     static hyprimate::animation::Frame advance(State &state, const hyprimate::animation::Step &step,
         Resources &resources, hyprimate::animation::Effects &effects);
+    static hyprimate::animation::Frame project_mapped(State &state,
+        const hyprimate::animation::Step &actual, Resources &resources);
     static bool draw(State &state, const hyprimate::animation::Draw<CHyprAnimationCanvas> &draw,
         Resources &resources);
     static void end(State &state, Resources &resources, hyprimate::animation::End why) noexcept;

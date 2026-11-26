@@ -99,6 +99,69 @@ The module name for the imports is `hyprimate_v1`. Each returns `i32` (zero mean
 
 The parameter record's first word specifies the declared type, the second is reserved zero, and four payload words contain either signed `i32`/bool in the first word or scalar/vector float bits in order. Unused words must be zero. JavaScript-style serialized objects, native pointers, and GL object names are never part of the ABI.
 
+## Window pre-paint profile v1
+
+Use `"window_lifecycle": {"version": 1}` only when a window effect needs
+to observe or act on geometry before the compositor plans the frame.
+It is available to ordinary v2 packages declaring `open`, `move`, `resize`,
+or `close`. It is not required for WASM or for window shaders in general.
+
+The ordered schedule has one CPU `initialize` pass, then two CPU `update`
+passes, and ordinary final raster passes. In order, the CPU exports are
+initialize, observe, and project. Only project may stage geometry or update
+declared parameters; the three CPU passes each run once per invocation,
+not once per draw. The first raster pass clears its private target; later
+ones preserve it. This profile currently stages persistent, single-side
+vertex/instance buffers and fixed indexed topology. It does not admit
+compute, texture feedback, depth or native blur-matte sampling in the same
+profile. The ordinary ordered WASM/compute/raster scheduler remains available
+for effects that do not need pre-paint placement.
+
+The optional `drive_body` field permits a bounded **open** placement action.
+`motion_trigger` is `selected` or `translation` (raw translation is required
+to acquire the latter, not to continue it). `close_placement` is `fixed`
+or `recenter`. Optional `edge_frame.open` and `edge_frame.close` select
+`screen` or `work_area`, an edge fallback, and for close an optional `side`
+(`auto`, `nearest`, `origin`, or one of the four edges). The host resolves
+these policies; the guest never receives a window inventory.
+
+The [window ABI header](../examples/shaders/hyprimate_window_v1.h) specifies
+the little-endian wire layout, import names, offsets, and flag values.
+The same store and acquisition seed span compatible selected events; the
+new event supplies a separate seed and parameter bank. The profile keeps
+`hyprimate_v1.parameter`, `set_parameter` and `output_info`; it replaces
+`frame` and both immediate upload imports with `hyprimate_window_v1`:
+
+| Import | Contract |
+|---|---|
+| `observation(ptr)` | 544 bytes. Zeroed absent fields, monotonic tick, clocks in seconds, authorized body/capture/goal/edge facts and raw motion. Project receives actual post-placement geometry, the same tick, and zero solver delta. |
+| `step_result(ptr)` | 48 bytes, once in observe. Decline, draw, native presentation, or completion; a permitted open may drive or release the body. Invalid or unbounded requests do not change the compositor window. |
+| `pose_result(ptr)` | 72 bytes, once in project. Capture-local logical bounds, optional finite clip inside them, and progress. To stage an intentionally invisible pose, use a positive admitted damage box and zero draw counts. |
+| `stage_output(slot, ptr, bytes)` | Once per declared output in project. A four-byte-aligned contiguous finite `f32` prefix exactly covering the active mesh attributes. `{0,0}` is the inactive output. |
+
+Records are eight-byte aligned. Keep staged bytes in stable guest-owned
+storage through project return (for example a static array in that store).
+The host saves offsets and lengths, not addresses. It validates and reborrows
+those ranges only after a successful export, and uploads them only on an
+authorized owner draw. Each new guest invocation invalidates the previous
+leases. An immutable index list is either fully active or inactive; dynamic
+nonindexed triangle counts use whole-triangle prefixes.
+
+A missed owner draw leaves the previous committed pose intact until a new
+stage is submitted. Capture and replay use only committed parameters,
+geometry and clip; they do not call the guest or promote an observation.
+Failure retires the affected store and returns presentation to the host.
+The compositor must independently authorize mapped and retained sources.
+On Hyprland v0.57.2 a native snapshot can include overlays and popups and
+does not expose a finalized paint extent. A recentered close is therefore
+denied unless its entire bilinear footprint fits inside the authorized
+isolated crop. Fixed crops still use ordinary close admission. No profile
+is allowed to sample the monitor snapshot directly.
+
+The [Liquid candidate](../examples/shaders/wasm-liquid/) demonstrates the
+profile with reproducible WASM builds. It is not a replacement for native
+Liquid in every event or a qualification of production recentered closing.
+
 ## Budgets and failure handling
 
 * Per store: 32 MiB of guest linear memory, 512 KiB of Wasmtime execution stack, at most one store instance, one memory and one table (up to 4,096 elements). A package's own linker reserve for the guest C stack is inside linear memory, not the execution-stack limit. At most 16 admitted stores and 16 prepared modules. Compilation is serialized; preflight caps functions, body bytes and expanded local declarations. Compilation is not hard-deadline scheduled.

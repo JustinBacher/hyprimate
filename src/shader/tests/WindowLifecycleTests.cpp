@@ -1,0 +1,563 @@
+// Raw GLES transaction proof for the opt-in window-lifecycle WASM profile.
+#include "shader/GlesRuntime.hpp"
+
+#include <EGL/egl.h>
+#include <GLES3/gl3.h>
+
+#include <array>
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <fstream>
+#include <iterator>
+#include <string>
+#include <string_view>
+#include <utility>
+
+#include "../../../examples/shaders/hyprimate_window_v1.h"
+#include "Check.hpp"
+#include "GlHarness.hpp"
+
+namespace upload_probe {
+    unsigned calls = 0;
+    unsigned armed_calls = 0;
+    bool fail_second = false;
+}
+
+extern "C" void GL_APIENTRY __real_glBufferSubData(GLenum target, GLintptr offset,
+    GLsizeiptr size, const void *data);
+extern "C" void GL_APIENTRY __wrap_glBufferSubData(GLenum target, GLintptr offset,
+    GLsizeiptr size, const void *data) {
+    ++upload_probe::calls;
+    if (upload_probe::fail_second && ++upload_probe::armed_calls == 2) {
+        upload_probe::fail_second = false;
+        // Let the real driver set GL_INVALID_VALUE without changing the second buffer.
+        __real_glBufferSubData(target, offset, GLsizeiptr{-1}, data);
+        return;
+    }
+    __real_glBufferSubData(target, offset, size, data);
+}
+
+namespace {
+    using namespace hyprimate::shader;
+    using Pixel = std::array<std::uint8_t, 4>;
+    constexpr Pixel OLD_PIXEL{31, 63, 95, 255};
+    constexpr std::uint64_t ACQUISITION_SEED = 0x123456789abcdef0ULL;
+    constexpr std::uint64_t EVENT_SEED = 0x0fedcba987654321ULL;
+
+    bool pixel_is(Pixel actual, Pixel expected, const char *what) {
+        for (std::size_t i = 0; i < actual.size(); ++i) {
+            if (std::abs(static_cast<int>(actual[i]) - static_cast<int>(expected[i])) > 3) {
+                std::fprintf(stderr,
+                    "%s pixel was (%u,%u,%u,%u), expected (%u,%u,%u,%u)\n", what,
+                    unsigned(actual[0]), unsigned(actual[1]), unsigned(actual[2]), unsigned(actual[3]),
+                    unsigned(expected[0]), unsigned(expected[1]), unsigned(expected[2]), unsigned(expected[3]));
+                return false;
+            }
+        }
+        return true;
+    }
+
+    struct TargetImage {
+        Target target{};
+        bool valid = false;
+
+        TargetImage(unsigned width, unsigned height) {
+            glGenTextures(1, &target.texture);
+            glBindTexture(GL_TEXTURE_2D, target.texture);
+            glTexStorage2D(GL_TEXTURE_2D, 1, GL_RGBA8, static_cast<GLsizei>(width),
+                static_cast<GLsizei>(height));
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+            glGenFramebuffers(1, &target.framebuffer);
+            glBindFramebuffer(GL_FRAMEBUFFER, target.framebuffer);
+            glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D,
+                target.texture, 0);
+            target.width = width;
+            target.height = height;
+            target.clear_before_render = true;
+            valid = glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+        }
+        ~TargetImage() {
+            glDeleteFramebuffers(1, &target.framebuffer);
+            glDeleteTextures(1, &target.texture);
+        }
+        void fill(Pixel value) const {
+            GLint previous = 0;
+            glGetIntegerv(GL_FRAMEBUFFER_BINDING, &previous);
+            glBindFramebuffer(GL_FRAMEBUFFER, target.framebuffer);
+            glClearColor(value[0] / 255.F, value[1] / 255.F, value[2] / 255.F,
+                value[3] / 255.F);
+            glClear(GL_COLOR_BUFFER_BIT);
+            glBindFramebuffer(GL_FRAMEBUFFER, static_cast<GLuint>(previous));
+        }
+        Pixel pixel(int x, int y) const {
+            GLint previous = 0;
+            glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &previous);
+            glBindFramebuffer(GL_READ_FRAMEBUFFER, target.framebuffer);
+            Pixel result{};
+            glReadPixels(x, y, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, result.data());
+            glBindFramebuffer(GL_READ_FRAMEBUFFER, static_cast<GLuint>(previous));
+            return result;
+        }
+    };
+
+    struct SourceImage {
+        Source source{};
+        SourceImage() {
+            glGenTextures(1, &source.texture);
+            glBindTexture(GL_TEXTURE_2D, source.texture);
+            glTexStorage2D(GL_TEXTURE_2D, 1, GL_RGBA8, 1, 1);
+            constexpr Pixel WHITE{255, 255, 255, 255};
+            glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE,
+                WHITE.data());
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+            source.width = source.height = 1;
+        }
+        ~SourceImage() { glDeleteTextures(1, &source.texture); }
+    };
+
+    Value scalar(float number) {
+        Value value;
+        value.type = ValueType::Float;
+        value.numbers[0] = number;
+        return value;
+    }
+    Value tint(float red, float green, float blue) {
+        Value value;
+        value.type = ValueType::Vec4;
+        value.numbers = {red, green, blue, 1.F};
+        return value;
+    }
+    Values bank(float red, float green, float blue) {
+        return {tint(red, green, blue), scalar(1.F)};
+    }
+
+    Package make_package(std::string wasm) {
+        Package package;
+        package.version = 2;
+        package.wasm = std::move(wasm);
+        package.events = {Event::Open, Event::Move};
+        package.window_lifecycle = WindowLifecycle{};
+        Parameter tint_parameter;
+        tint_parameter.name = "tint";
+        tint_parameter.initial = tint(1.F, 0.F, 0.F);
+        tint_parameter.minimum = 0.0;
+        tint_parameter.maximum = 1.0;
+        Parameter phase_parameter;
+        phase_parameter.name = "phase";
+        phase_parameter.initial = scalar(1.F);
+        phase_parameter.minimum = 0.0;
+        phase_parameter.maximum = 1.0;
+        package.parameters = {tint_parameter, phase_parameter};
+        package.buffers = {
+            Buffer{.name = "positions", .bytes = 12 * sizeof(float), .initial = {}},
+            Buffer{.name = "colors", .bytes = 24 * sizeof(float), .initial = {}},
+        };
+        Mesh mesh;
+        mesh.name = "quad";
+        mesh.count = 6;
+        mesh.attributes = {
+            Attribute{.location = 0, .components = 2, .stride = 2 * sizeof(float),
+                .offset = 0, .divisor = 0, .buffer = {ResourceKind::Buffer, 0, Side::Single}},
+            Attribute{.location = 1, .components = 4, .stride = 4 * sizeof(float),
+                .offset = 0, .divisor = 0, .buffer = {ResourceKind::Buffer, 1, Side::Single}},
+        };
+        package.meshes.push_back(std::move(mesh));
+
+        Pass initialize;
+        initialize.name = "begin";
+        initialize.phase = Phase::Initialize;
+        initialize.cpu = "begin";
+        initialize.clear = false;
+        Pass observe;
+        observe.name = "observe";
+        observe.phase = Phase::Update;
+        observe.cpu = "observe";
+        observe.clear = false;
+        Pass project;
+        project.name = "project";
+        project.phase = Phase::Update;
+        project.cpu = "project";
+        project.clear = false;
+        project.cpu_parameters = {1};
+        project.outputs = {
+            Ref{ResourceKind::Buffer, 0, Side::Single},
+            Ref{ResourceKind::Buffer, 1, Side::Single},
+        };
+        Pass render;
+        render.name = "render";
+        render.vertex = R"(
+            in highp vec2 position;
+            in highp vec4 vertex_color;
+            out highp vec2 hypr_uv;
+            out highp vec4 vertex_tint;
+            void main() {
+                gl_Position = vec4(position, 0.0, 1.0);
+                hypr_uv = position * 0.5 + 0.5;
+                vertex_tint = vertex_color;
+            }
+        )";
+        render.fragment = R"(
+            in highp vec4 vertex_tint;
+            layout(location = 0) out highp vec4 color;
+            void main() { color = vertex_tint * tint * phase; }
+        )";
+        render.mesh = 0;
+        render.outputs = {Ref{ResourceKind::Output, 0, Side::Single}};
+        render.clear = true;
+        package.passes = {initialize, observe, project, render};
+        return package;
+    }
+
+    HyprimateWindowObservationV1 observation(std::uint64_t tick, Event event,
+        std::uint64_t acquisition_seed = ACQUISITION_SEED, std::uint64_t event_seed = EVENT_SEED) {
+        HyprimateWindowObservationV1 value{};
+        value.tick = tick;
+        value.acquisition_seed = acquisition_seed;
+        value.event_seed = event_seed;
+        value.event = event == Event::Open ? HYPRIMATE_OPEN : HYPRIMATE_MOVE;
+        value.previous_event = tick == 1 ? HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT :
+            static_cast<std::uint32_t>(tick == 2 ? HYPRIMATE_OPEN : HYPRIMATE_MOVE);
+        value.phase = HYPRIMATE_WINDOW_OBSERVE;
+        value.flags = HYPRIMATE_WINDOW_POINTER_VALID |
+            (tick <= 2 ? HYPRIMATE_WINDOW_EVENT_ENTRY : 0);
+        value.delta_s = 1.0 / 60.0;
+        value.event_elapsed_s = static_cast<double>(tick) / 60.0;
+        value.sample_s = value.event_elapsed_s;
+        value.requested_duration_s = 0.25;
+        value.scale = 1.0;
+        const double box[4]{0.0, 0.0, 32.0, 32.0};
+        const auto set_box = [&](double *to) {
+            for (unsigned i = 0; i < 4; ++i) to[i] = box[i];
+        };
+        set_box(value.body);
+        set_box(value.capture);
+        set_box(value.goal_body);
+        set_box(value.rest_capture);
+        set_box(value.screen);
+        set_box(value.work_area);
+        if (tick > 1) {
+            value.motion_flags = HYPRIMATE_WINDOW_MOTION_SAMPLE;
+            set_box(value.motion_from_body);
+            set_box(value.motion_from_capture);
+            set_box(value.motion_body);
+            set_box(value.motion_capture);
+        }
+        value.pointer[0] = value.pointer[1] = 0.5;
+        return value;
+    }
+
+    bool observe_project(Instance &instance, HyprimateWindowObservationV1 input,
+        const Values &values, std::string &error) {
+        HyprimateWindowStepResultV1 result{};
+        const bool observed = instance.observe_window(input, values, result, error);
+        if (!observed) std::fprintf(stderr, "observe tick %llu: %s\n",
+            static_cast<unsigned long long>(input.tick), error.c_str());
+        CHECK(observed);
+        if (!observed) return false;
+        CHECK(result.status == HYPRIMATE_WINDOW_DRAW);
+        CHECK(result.action == HYPRIMATE_WINDOW_ACTION_NONE);
+        input.phase = HYPRIMATE_WINDOW_PROJECT;
+        input.delta_s = 0.0;
+        Frame frame{};
+        frame.tick = input.tick;
+        frame.seed = input.acquisition_seed;
+        frame.event = input.event == HYPRIMATE_OPEN ? Event::Open : Event::Move;
+        frame.elapsed = static_cast<float>(input.event_elapsed_s);
+        frame.duration = static_cast<float>(input.requested_duration_s);
+        frame.width = static_cast<float>(input.capture[2]);
+        frame.height = static_cast<float>(input.capture[3]);
+        frame.scale = static_cast<float>(input.scale);
+        frame.geometry = {
+            static_cast<float>(input.body[0]), static_cast<float>(input.body[1]),
+            static_cast<float>(input.body[2]), static_cast<float>(input.body[3])};
+        frame.previous_geometry = frame.geometry;
+        frame.pointer_x = static_cast<float>(input.pointer[0]);
+        frame.pointer_y = static_cast<float>(input.pointer[1]);
+        frame.pointer_valid = (input.flags & HYPRIMATE_WINDOW_POINTER_VALID) != 0;
+        const bool projected = instance.project_window(input, frame, error);
+        if (!projected) std::fprintf(stderr, "project tick %llu: %s\n",
+            static_cast<unsigned long long>(input.tick), error.c_str());
+        CHECK(projected);
+        return projected;
+    }
+
+    bool render(Instance &instance, const SourceImage &source, TargetImage &target,
+        WindowDrawMode mode, std::uint64_t tick, std::string &error) {
+        const bool result = instance.render_window(source.source, target.target, mode, tick, error);
+        if (!result) std::fprintf(stderr, "render tick %llu (%s): %s\n",
+            static_cast<unsigned long long>(tick), mode == WindowDrawMode::Owner ? "owner" : "replay",
+            error.c_str());
+        return result;
+    }
+
+    std::uint32_t initial_rng(std::uint64_t acquisition_seed, std::uint64_t event_seed) {
+        std::uint32_t state = static_cast<std::uint32_t>(acquisition_seed ^ event_seed ^ 0x9e3779b9u);
+        return state == 0 ? 1u : state;
+    }
+    float expected_progress(std::uint32_t state, unsigned steps) {
+        for (unsigned i = 0; i < steps; ++i) state = state * 1664525u + 1013904223u;
+        return static_cast<float>(state >> 24) / 255.F;
+    }
+
+    void snapshot_affine(const std::string &wasm, SourceImage &image, TargetImage &target) {
+        auto package = make_package(wasm);
+        package.passes.back().fragment = R"(
+            in highp vec4 vertex_tint;
+            layout(location = 0) out highp vec4 color;
+            void main() {
+                color = vertex_tint * hypr_sample_source(vec2(hypr_uv.x, 0.5));
+            }
+        )";
+        const auto values = parameter_values(package);
+        CHECK(values.has_value());
+        if (!values) return;
+        Program program;
+        std::string error;
+        const bool prepared = program.initialize_window(std::move(package), *values, error, eglGetProcAddress);
+        CHECK(prepared);
+        if (!prepared) { std::fprintf(stderr, "%s\n", error.c_str()); return; }
+        Instance instance;
+        const bool ready = instance.initialize(program, 32, 32, error);
+        CHECK(ready);
+        if (!ready || !observe_project(instance, observation(1, Event::Open), *values, error)) return;
+        image.source.snapshot_sampling = IsolatedSnapshotSampling{
+            .backing_size = {8, 8}, .crop_origin = {0, 3}, .presentation = {-2, 3, 8, 1}};
+        CHECK(render(instance, image, target, WindowDrawMode::Owner, 1, error));
+        CHECK(pixel_is(target.pixel(5, 16), {255, 255, 255, 255}, "clamp to backing edge first"));
+        CHECK(pixel_is(target.pixel(10, 16), {223, 223, 223, 223}, "bilinear tap outside isolated crop is transparent"));
+        CHECK(pixel_is(target.pixel(14, 16), {0, 0, 0, 0}, "outside isolated crop is not its edge color"));
+        image.source.snapshot_sampling->crop_origin[0] = 8;
+        CHECK(!render(instance, image, target, WindowDrawMode::Replay, 1, error));
+        CHECK(pixel_is(target.pixel(10, 16), {223, 223, 223, 223}, "invalid crop leaves target intact"));
+        image.source.snapshot_sampling.reset();
+    }
+
+    bool run(const std::string &guest_path) {
+        std::ifstream guest(guest_path, std::ios::binary);
+        if (!guest) {
+            std::fprintf(stderr, "cannot read lifecycle guest: %s\n", guest_path.c_str());
+            return false;
+        }
+        const std::string wasm{std::istreambuf_iterator<char>{guest}, std::istreambuf_iterator<char>{}};
+        CHECK(!wasm.empty());
+        if (wasm.empty()) return false;
+
+        auto package = make_package(wasm);
+        const auto defaults = parameter_values(package);
+        CHECK(defaults.has_value());
+        if (!defaults) return false;
+        std::string error;
+        Program program;
+        const bool prepared = program.initialize_window(std::move(package), *defaults, error,
+            eglGetProcAddress);
+        if (!prepared) std::fprintf(stderr, "prepare lifecycle package: %s\n", error.c_str());
+        CHECK(prepared);
+        if (!prepared) return false;
+
+        SourceImage source;
+        TargetImage target(32, 32);
+        TargetImage resized(48, 24);
+        TargetImage clipped(32, 32);
+        TargetImage fault_target(32, 32);
+        TargetImage healthy_target(32, 32);
+        CHECK(target.valid && resized.valid && clipped.valid && fault_target.valid && healthy_target.valid);
+        if (!target.valid || !resized.valid || !clipped.valid || !fault_target.valid ||
+            !healthy_target.valid) return false;
+
+        Instance primary;
+        Instance sibling;
+        CHECK(primary.initialize(program, 32, 32, error));
+        CHECK(sibling.initialize(program, 32, 32, error));
+        if (g_failures) return false;
+        const auto red = bank(1.F, 0.F, 0.F);
+        const auto green = bank(0.F, 1.F, 0.F);
+        const auto blue = bank(0.F, 0.F, 1.F);
+
+        // Pre-paint only stages guest data: it cannot upload or publish a receipt.
+        target.fill(OLD_PIXEL);
+        const unsigned before_first_draw = upload_probe::calls;
+        auto tick1 = observation(1, Event::Open);
+        CHECK(observe_project(primary, tick1, red, error));
+        const auto staged1 = primary.window_pose(WindowPoseSelection::Staged);
+        CHECK(staged1 && staged1->tick == 1);
+        CHECK(primary.window_pose(WindowPoseSelection::Committed) == nullptr);
+        CHECK(upload_probe::calls == before_first_draw);
+        CHECK(!render(primary, source, target, WindowDrawMode::Replay, 1, error));
+        CHECK(!render(primary, source, target, WindowDrawMode::Owner, 0, error));
+        CHECK(upload_probe::calls == before_first_draw);
+        CHECK(primary.window_pose(WindowPoseSelection::Staged) &&
+            primary.window_pose(WindowPoseSelection::Staged)->tick == 1);
+        CHECK(primary.window_pose(WindowPoseSelection::Committed) == nullptr);
+        CHECK(pixel_is(target.pixel(8, 16), OLD_PIXEL, "unapproved stage leaves target untouched"));
+
+        CHECK(render(primary, source, target, WindowDrawMode::Owner, 1, error));
+        CHECK(upload_probe::calls == before_first_draw + 2);
+        const auto committed1 = primary.window_pose(WindowPoseSelection::Committed);
+        CHECK(committed1 && committed1->tick == 1);
+        CHECK(committed1 && std::abs(committed1->pose.progress -
+            expected_progress(initial_rng(ACQUISITION_SEED, EVENT_SEED), 1)) < 0.0001F);
+        CHECK(pixel_is(target.pixel(8, 16), {128, 0, 0, 128}, "first authorized owner commits stage one"));
+        CHECK(pixel_is(target.pixel(24, 16), {0, 0, 0, 0}, "first stage leaves right side clear"));
+
+        // Duplicate ownership is idempotent: no second upload and no guest step.
+        const float committed_progress = committed1 ? committed1->pose.progress : 0.F;
+        CHECK(render(primary, source, target, WindowDrawMode::Owner, 1, error));
+        CHECK(upload_probe::calls == before_first_draw + 2);
+        const auto duplicate = primary.window_pose(WindowPoseSelection::Committed);
+        CHECK(duplicate && duplicate->tick == 1 && duplicate->pose.progress == committed_progress);
+
+        // Stage a different event bank, then deliberately miss its owner draw.
+        auto tick2 = observation(2, Event::Move);
+        CHECK(observe_project(primary, tick2, green, error));
+        const auto staged2 = primary.window_pose(WindowPoseSelection::Staged);
+        CHECK(staged2 && staged2->tick == 2);
+        CHECK(staged2 && std::abs(staged2->pose.progress -
+            expected_progress(initial_rng(ACQUISITION_SEED, EVENT_SEED), 2)) < 0.0001F);
+        CHECK(upload_probe::calls == before_first_draw + 2);
+        target.fill(OLD_PIXEL);
+        CHECK(render(primary, source, target, WindowDrawMode::Replay, 1, error));
+        CHECK(pixel_is(target.pixel(8, 16), {128, 0, 0, 128}, "missed draw replays committed event bank"));
+        CHECK(pixel_is(target.pixel(16, 16), {0, 0, 0, 0}, "missed draw does not publish pending geometry"));
+
+        // A differently sized capture replays the committed receipt, not the pending one.
+        resized.fill(OLD_PIXEL);
+        CHECK(render(primary, source, resized, WindowDrawMode::Replay, 1, error));
+        CHECK(pixel_is(resized.pixel(12, 12), {128, 0, 0, 128}, "resized replay retains committed values"));
+        CHECK(primary.window_pose(WindowPoseSelection::Staged) == staged2);
+        CHECK(upload_probe::calls == before_first_draw + 2);
+
+        // A newer observe replaces the missed stage without consuming it during replay.
+        auto tick3 = observation(3, Event::Move);
+        CHECK(observe_project(primary, tick3, green, error));
+        const auto staged3 = primary.window_pose(WindowPoseSelection::Staged);
+        CHECK(staged3 && staged3->tick == 3);
+        CHECK(staged3 && std::abs(staged3->pose.progress -
+            expected_progress(initial_rng(ACQUISITION_SEED, EVENT_SEED), 3)) < 0.0001F);
+        CHECK(upload_probe::calls == before_first_draw + 2);
+        CHECK(!render(primary, source, target, WindowDrawMode::Owner, 2, error));
+        CHECK(upload_probe::calls == before_first_draw + 2);
+        CHECK(primary.window_pose(WindowPoseSelection::Committed) &&
+            primary.window_pose(WindowPoseSelection::Committed)->tick == 1);
+        CHECK(primary.window_pose(WindowPoseSelection::Staged) &&
+            primary.window_pose(WindowPoseSelection::Staged)->tick == 3);
+        CHECK(render(primary, source, resized, WindowDrawMode::Replay, 1, error));
+        CHECK(pixel_is(resized.pixel(12, 12), {128, 0, 0, 128}, "replay after replacement remains committed"));
+        CHECK(upload_probe::calls == before_first_draw + 2);
+
+        // Clear the complete private target before constraining the raster to its clip.
+        const Clip owner_clip{0, 0, 16, 32};
+        clipped.fill(OLD_PIXEL);
+        clipped.target.private_clip = owner_clip;
+        target.target.private_clip = owner_clip;
+        CHECK(render(primary, source, clipped, WindowDrawMode::Owner, 3, error));
+        const auto committed3 = primary.window_pose(WindowPoseSelection::Committed);
+        CHECK(committed3 && committed3->tick == 3);
+        CHECK(committed3 && staged3 && committed3->pose.progress == staged3->pose.progress);
+        CHECK(upload_probe::calls == before_first_draw + 4);
+        CHECK(pixel_is(clipped.pixel(14, 16), {0, 255, 0, 255}, "geometry inside private clip"));
+        CHECK(pixel_is(clipped.pixel(24, 16), {0, 0, 0, 0}, "clip clears old pixels outside geometry"));
+        CHECK(pixel_is(clipped.pixel(2, 16), {0, 0, 0, 0}, "clip clears empty pixels inside target"));
+        CHECK(render(primary, source, target, WindowDrawMode::Owner, 3, error));
+        CHECK(upload_probe::calls == before_first_draw + 4);
+        CHECK(pixel_is(target.pixel(14, 16), {0, 255, 0, 255}, "duplicate owner retains newest event bank"));
+        CHECK(pixel_is(target.pixel(24, 16), {0, 0, 0, 0}, "duplicate owner reuses its committed clip"));
+        CHECK(primary.window_pose(WindowPoseSelection::Committed) &&
+            primary.window_pose(WindowPoseSelection::Committed)->pose.progress ==
+                (committed3 ? committed3->pose.progress : -1.F));
+
+        // A second Store starts its own solver/RNG and uses its own compatible event bank.
+        auto sibling_tick = observation(1, Event::Open, ACQUISITION_SEED + 1, EVENT_SEED + 2);
+        CHECK(observe_project(sibling, sibling_tick, blue, error));
+        const auto sibling_stage = sibling.window_pose(WindowPoseSelection::Staged);
+        CHECK(sibling_stage && sibling_stage->tick == 1);
+        CHECK(sibling_stage && std::abs(sibling_stage->pose.progress -
+            expected_progress(initial_rng(ACQUISITION_SEED + 1, EVENT_SEED + 2), 1)) < 0.0001F);
+        CHECK(render(sibling, source, healthy_target, WindowDrawMode::Owner, 1, error));
+        CHECK(pixel_is(healthy_target.pixel(8, 16), {0, 0, 128, 128}, "independent Store keeps its bank and step count"));
+        CHECK(primary.window_pose(WindowPoseSelection::Committed) &&
+            primary.window_pose(WindowPoseSelection::Committed)->tick == 3);
+
+        // The second of two staged-buffer uploads fails. The owner retires atomically,
+        // restores incoming GLES bindings, and leaves another Store usable.
+        Instance fault;
+        Instance survivor;
+        CHECK(fault.initialize(program, 32, 32, error));
+        CHECK(survivor.initialize(program, 32, 32, error));
+        CHECK(observe_project(fault, observation(1, Event::Open), red, error));
+        CHECK(render(fault, source, fault_target, WindowDrawMode::Owner, 1, error));
+        CHECK(observe_project(fault, observation(2, Event::Move), green, error));
+        fault_target.fill(OLD_PIXEL);
+        GLuint sentinel_buffer = 0;
+        glGenBuffers(1, &sentinel_buffer);
+        glBindBuffer(GL_ARRAY_BUFFER, sentinel_buffer);
+        glBufferData(GL_ARRAY_BUFFER, 16, nullptr, GL_STATIC_DRAW);
+        glBindFramebuffer(GL_FRAMEBUFFER, healthy_target.target.framebuffer);
+        GLint prior_array = 0, prior_framebuffer = 0;
+        glGetIntegerv(GL_ARRAY_BUFFER_BINDING, &prior_array);
+        glGetIntegerv(GL_FRAMEBUFFER_BINDING, &prior_framebuffer);
+        GLint prior_active_texture = 0, prior_texture = 0;
+        glGetIntegerv(GL_ACTIVE_TEXTURE, &prior_active_texture);
+        glActiveTexture(GL_TEXTURE3);
+        glGetIntegerv(GL_TEXTURE_BINDING_2D, &prior_texture);
+        GLuint sentinel_texture = 0;
+        glGenTextures(1, &sentinel_texture);
+        glBindTexture(GL_TEXTURE_2D, sentinel_texture);
+        CHECK(glGetError() == GL_NO_ERROR);
+        upload_probe::armed_calls = 0;
+        upload_probe::fail_second = true;
+        const bool fault_owner = render(fault, source, fault_target, WindowDrawMode::Owner, 2, error);
+        CHECK(!fault_owner);
+        CHECK(!upload_probe::fail_second);
+        CHECK(upload_probe::armed_calls == 2);
+        GLint restored_array = 0, restored_framebuffer = 0;
+        glGetIntegerv(GL_ARRAY_BUFFER_BINDING, &restored_array);
+        glGetIntegerv(GL_FRAMEBUFFER_BINDING, &restored_framebuffer);
+        CHECK(restored_array == prior_array);
+        CHECK(restored_framebuffer == prior_framebuffer);
+        GLint restored_active_texture = 0, restored_texture = 0;
+        glGetIntegerv(GL_ACTIVE_TEXTURE, &restored_active_texture);
+        glGetIntegerv(GL_TEXTURE_BINDING_2D, &restored_texture);
+        CHECK(restored_active_texture == GL_TEXTURE3);
+        CHECK(restored_texture == static_cast<GLint>(sentinel_texture));
+        CHECK(glGetError() == GL_NO_ERROR);
+        CHECK(!render(fault, source, fault_target, WindowDrawMode::Replay, 1, error));
+        CHECK(fault.window_pose(WindowPoseSelection::Committed) == nullptr);
+        CHECK(pixel_is(fault_target.pixel(8, 16), OLD_PIXEL, "failed owner does not partially render"));
+
+        CHECK(observe_project(survivor, observation(1, Event::Open), blue, error));
+        CHECK(render(survivor, source, healthy_target, WindowDrawMode::Owner, 1, error));
+        CHECK(pixel_is(healthy_target.pixel(8, 16), {0, 0, 128, 128}, "upload fault leaves sibling Store healthy"));
+        glDeleteBuffers(1, &sentinel_buffer);
+        glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(prior_texture));
+        glDeleteTextures(1, &sentinel_texture);
+        glActiveTexture(static_cast<GLenum>(prior_active_texture));
+        CHECK(glGetError() == GL_NO_ERROR);
+        snapshot_affine(wasm, source, healthy_target);
+        return g_failures == 0;
+    }
+}  // namespace
+
+int main(int argc, char **argv) {
+    const bool require_es30 = argc == 3 && std::string_view(argv[2]) == "--require-es30";
+    if ((argc != 2 && !require_es30) || (argc == 3 && !require_es30)) {
+        std::fprintf(stderr, "usage: %s <guest.wasm> [--require-es30]\n", argv[0]);
+        return 2;
+    }
+    gl_harness::CContext context(64, 64);
+    if (!context.valid()) {
+        std::fprintf(stderr, "SKIP: no GLES context\n");
+        return 77;
+    }
+    GLint major = 0, minor = 0;
+    glGetIntegerv(GL_MAJOR_VERSION, &major);
+    glGetIntegerv(GL_MINOR_VERSION, &minor);
+    if (require_es30 && (major != 3 || minor != 0)) {
+        std::fprintf(stderr, "SKIP: test requires an actual GLES 3.0 context\n");
+        return 77;
+    }
+    std::fprintf(stderr, "%s | %s\n", glGetString(GL_VERSION), glGetString(GL_RENDERER));
+    return run(argv[1]) ? 0 : 1;
+}

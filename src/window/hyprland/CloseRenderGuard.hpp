@@ -11,6 +11,7 @@
 
 #include "window/CloseBatch.hpp"
 #include "window/WindowAnimationEntry.hpp"
+#include "window/WindowAnimationPort.hpp"
 
 class CHyprWindowPort;
 
@@ -26,6 +27,12 @@ struct CloseRenderGuard {
     Desktop::eFadeoutPlane plane = Desktop::FADEOUT_PLANE_WINDOW_TILED;
     std::uint64_t fadeout = 0;
     std::optional<hyprimate::animation::Handle> handle;
+    SP<Render::IFramebuffer> snapshot{};
+    std::optional<hyprimate::animation::ClosePoseReceipt> pose{};
+    hyprimate::Box snapshot_source{};
+    std::uint32_t monitor_transform = 0;
+    std::uint32_t snapshot_texture = 0;
+    bool pose_is_owner = false;
     bool no_screen_share = false;
     bool public_close_only = false;
     bool native_workspace_fallback = false;

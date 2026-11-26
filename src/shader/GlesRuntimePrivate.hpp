@@ -161,6 +161,9 @@ namespace hyprimate::shader::gles_detail {
         InteractionCount,
         WorkspaceLiveMix,
         WorkspaceSameWallpaper,
+        SnapshotBacking,
+        SnapshotCropOrigin,
+        SnapshotRect,
         UniformCount
     };
 
@@ -200,6 +203,7 @@ namespace hyprimate::shader::gles_detail {
         bool uses_environment = false;
         std::array<Block, MAX_BLOCK_BINDINGS> blocks{};
         unsigned sampler_count = 0, block_count = 0;
+        std::uint32_t active_attributes = 0;
         std::uint32_t volume_units = 0;
 
         CompiledPass() {
@@ -274,6 +278,7 @@ namespace hyprimate::shader {
         std::array<GLuint, MAX_TEXTURES> assets{};
         std::uint64_t immutable_asset_bytes = 0;
         std::array<GLuint, MAX_MESHES> elements{};
+        std::array<std::uint32_t, MAX_MESHES> max_indices{};
         std::unique_ptr<compute::Device> compute_device;
         std::shared_ptr<void> compute_owner;
         std::vector<std::reference_wrapper<const compute::Kernel>> compute_kernels;
@@ -304,9 +309,26 @@ namespace hyprimate::shader {
     };
 
 #ifdef HYPRIMATE_ENABLE_WASM
+    HyprimateParameterV1 encode_window_parameter(const Value &value);
+    bool decode_window_parameter(const HyprimateParameterV1 &wire, const Parameter &parameter, Value &value);
+    struct WindowState {
+        struct Range {
+            std::uint32_t offset = 0, bytes = 0;
+        };
+        Values bank, staged_values, committed_values;
+        const Values *render_values = nullptr;
+        std::array<Range, MAX_BUFFERS> ranges{};
+        WindowPose staged, committed;
+        HyprimateWindowObservationV1 observation{};
+        HyprimateWindowStepResultV1 step{};
+        std::uint64_t accepted_tick = 0;
+        bool initialized = false, projected = false, has_stage = false, has_commit = false;
+        bool have_bank = false;
+    };
     struct CpuState {
         wasm::Instance instance;
         Values values;
+        std::unique_ptr<WindowState> window;
     };
 #endif
 
@@ -325,6 +347,10 @@ namespace hyprimate::shader {
         bool initialize_cpu(std::string &error);
         bool run_cpu(std::size_t index, unsigned iteration,
             const gles_detail::Timing &time, std::string &error);
+        bool run_window_cpu(std::size_t index, const HyprimateWindowObservationV1 &observation,
+            HyprimateWindowStepResultV1 *step, HyprimateWindowPoseResultV1 *pose,
+            std::string &error);
+        bool upload_window(std::string &error);
 #endif
 #ifdef HYPRIMATE_COMPUTE_BENCH_ADAPTER
         std::unique_ptr<compute::fixture::NestedCpuAdapter> benchmark_cpu;

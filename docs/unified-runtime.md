@@ -471,3 +471,52 @@ HYPRIMATE_PLANET_FRAME_DIR=/tmp/planet-pairs EGL_PLATFORM=surfaceless \
   build/planet-package-tests examples/shaders/planet-hop/effect.json
 ```
 
+## Pre-paint window lifecycle and Liquid
+
+The [opt-in v1 window profile](wasm-effects.md#window-pre-paint-profile-v1)
+delivers a bounded observation before placement, re-reads the actual
+post-placement capture, then stages the project result. Only an authorized
+physical draw can upload and commit the new pose. Captures use the previous
+GPU geometry and parameter bank, without another guest call. There is no
+guest-memory snapshot or monitor-texture lease.
+
+The isolated parser and Wasmtime checks passed. The real pre-paint GLES
+fixture passed on NVIDIA GLES 3.2 and exact Mesa GLES 3.0: first-owner
+promotion, stale and duplicate receipts, changing event values and
+geometry across missed draws, read-only replay, clipping/clearing, separate
+stores, and recovery after a forced failure of the second upload. The
+existing mixed package remained functional on both contexts.
+
+The [ordinary Liquid candidate](../examples/shaders/wasm-liquid/) uses the
+shared native solver and fixed-span geometry through the public ABI.
+A standalone replay compared proposed body placement, capture-local
+bounds and terminal ticks against the native solver at a `1e-5` logical
+pixel tolerance. On both contexts it projected 80 natural opening,
+58 retimed opening, 71 interrupted open/close, and 49 movement frames and
+observed colored source output. Closing in this fixture borrows a
+synthetic source; it does not establish compositor close authorization.
+[NVIDIA](/tmp/hyprimate-unified-vimZxv/liquid-package-replay-evidence/nvidia.log)
+and [Mesa GLES 3.0](/tmp/hyprimate-unified-vimZxv/liquid-package-replay-evidence/gles30.log).
+The existing native close-compensation assertions still fail on both the
+unchanged control and shared-solver build; the assertions were not loosened.
+
+A private 1280×960 RTX 5070 Ti compositor rendered 57 authored opening
+and 53 authored movement draws, against 62 and 56 for the native route.
+Both reached the same settled visual endpoint. The production recentered
+close drew no package frames and returned to the unchanged background.
+[Request-timed image pairs](/tmp/hyprimate-unified-vimZxv/liquid-native-package-live/visual-pairs.png)
+and [geometry and renderer receipts](/tmp/hyprimate-unified-vimZxv/liquid-native-package-live/observations.json).
+Frame counts do not measure latency or establish phase-locked parity.
+Changing only the private diagnostic copy to `close_placement: "fixed"`
+produced 54 authorized package close draws (54 native controls) and the
+same settled background. This verifies the fixed owner path, not the
+native Liquid recenter behavior. The independent affine sampling fixture
+also checked backing-edge clamp, a fractional transparent crop tap, and
+invalid crop rejection on both GLES contexts.
+
+On the pinned Hyprland v0.57.2, ordinary off-centre recentered closes still
+need a certified final paint extent to reproduce native sampling; the
+package must leave those closes native rather than assume transparent
+pixels outside the authorized crop. Keep native Liquid until live
+behavior, visual comparison and matched end-to-end performance qualify
+the package. Offscreen draw counts and upload volume are not timings.

@@ -25,6 +25,7 @@ namespace hyprimate::wasm {
         constexpr std::size_t MaxLocalsPerModule = 65536;
         constexpr std::size_t PageBytes = 65536;
         constexpr std::string_view ImportModule = "hyprimate_v1";
+        constexpr std::string_view WindowImportModule = "hyprimate_window_v1";
 
         struct Reservations {
             std::mutex mutex;
@@ -267,14 +268,32 @@ namespace hyprimate::wasm {
             return true;
         }
 
-        std::size_t import_arity(std::string_view name) noexcept {
-            if (name == "frame") return 1;
-            if (name == "parameter" || name == "set_parameter" || name == "output_info") return 2;
-            if (name == "upload" || name == "upload_indices") return 3;
-            return std::numeric_limits<std::size_t>::max();
+        struct ImportSpec {
+            std::string_view module, name;
+            std::size_t arity;
+            Operation operation;
+            bool legacy, window;
+        };
+        constexpr std::array<ImportSpec, 10> ImportSpecs{{
+            {ImportModule, "frame", 1, Operation::Frame, true, false},
+            {ImportModule, "parameter", 2, Operation::Parameter, true, true},
+            {ImportModule, "set_parameter", 2, Operation::SetParameter, true, true},
+            {ImportModule, "output_info", 2, Operation::OutputInfo, true, true},
+            {ImportModule, "upload", 3, Operation::Upload, true, false},
+            {ImportModule, "upload_indices", 3, Operation::UploadIndices, true, false},
+            {WindowImportModule, "observation", 1, Operation::WindowObservation, false, true},
+            {WindowImportModule, "step_result", 1, Operation::WindowStepResult, false, true},
+            {WindowImportModule, "pose_result", 1, Operation::WindowPoseResult, false, true},
+            {WindowImportModule, "stage_output", 3, Operation::WindowStageOutput, false, true},
+        }};
+
+        bool allowed(const ImportSpec& spec, ImportProfile profile) noexcept {
+            return profile == ImportProfile::Legacy ? spec.legacy :
+                   profile == ImportProfile::WindowLifecycleV1 && spec.window;
         }
 
-        std::expected<void, std::string> validate_module(const wasmtime_module_t* module, std::span<const std::string_view> required) {
+        std::expected<void, std::string> validate_module(const wasmtime_module_t* module,
+            std::span<const std::string_view> required, ImportProfile profile) {
             wasm_importtype_vec_t imports;
             wasm_exporttype_vec_t exports;
             wasm_importtype_vec_new_empty(&imports);
@@ -287,10 +306,14 @@ namespace hyprimate::wasm {
                 const auto module_name = wasm_name(*wasm_importtype_module(import));
                 const auto import_name = wasm_name(*wasm_importtype_name(import));
                 const auto* type = wasm_importtype_type(import);
-                const auto arity = import_arity(import_name);
-                if (module_name != ImportModule || arity == std::numeric_limits<std::size_t>::max() ||
-                    wasm_externtype_kind(type) != WASM_EXTERN_FUNC ||
-                    !i32_signature(wasm_externtype_as_functype_const(type), arity)) {
+                const ImportSpec* spec{};
+                for (const auto& candidate : ImportSpecs)
+                    if (candidate.module == module_name && candidate.name == import_name && allowed(candidate, profile)) {
+                        spec = &candidate;
+                        break;
+                    }
+                if (!spec || wasm_externtype_kind(type) != WASM_EXTERN_FUNC ||
+                    !i32_signature(wasm_externtype_as_functype_const(type), spec->arity)) {
                     wasm_importtype_vec_delete(&imports);
                     wasm_exporttype_vec_delete(&exports);
                     return std::unexpected("Module has an unsupported or incorrectly typed import");
@@ -348,10 +371,17 @@ namespace hyprimate::wasm {
             wasmtime_instance_t instance{};
             std::vector<wasmtime_func_t> functions;
             Host host{};
+            WindowHost window_host{};
+            ImportProfile import_profile{ImportProfile::Legacy};
             void* host_context{};
             std::size_t calls{};
             std::size_t transferred{};
             bool tick_active{};
+            bool busy{};
+            struct StagedRange { std::uint32_t offset{}, size{}; };
+            std::array<StagedRange, HostCallsPerTick> staged{};
+            std::size_t staged_count{};
+            bool readable{};
             std::uint64_t* host_ns{};
         };
 
@@ -385,11 +415,14 @@ namespace hyprimate::wasm {
             auto* binding = static_cast<CallbackBinding*>(environment);
             auto* state = binding ? binding->state : nullptr;
             CallbackTimer timer(state ? state->host_ns : nullptr);
-            if (!state || !state->host || !state->tick_active || !args || !results || nresults != 1)
+            if (!state || (!state->host && !state->window_host) || !state->tick_active || !args || !results || nresults != 1)
                 return callback_trap("Invalid host callback state");
             const auto operation = binding->operation;
-            const bool upload = operation == Operation::Upload || operation == Operation::UploadIndices;
-            const std::size_t required_args = operation == Operation::Frame ? 1 : upload ? 3 : 2;
+            const bool upload = operation == Operation::Upload || operation == Operation::UploadIndices ||
+                                operation == Operation::WindowStageOutput;
+            const bool record = operation == Operation::Frame || operation == Operation::WindowObservation ||
+                                operation == Operation::WindowStepResult || operation == Operation::WindowPoseResult;
+            const std::size_t required_args = record ? 1 : upload ? 3 : 2;
             if (nargs != required_args) return callback_trap("Invalid host callback arguments");
             if (state->calls >= HostCallsPerTick) return callback_trap("Host call budget exceeded");
             ++state->calls;
@@ -398,18 +431,23 @@ namespace hyprimate::wasm {
             auto* base = wasmtime_memory_data(context, &state->memory);
             const auto memory_size = wasmtime_memory_data_size(context, &state->memory);
 
-            const auto ptr = static_cast<std::uint32_t>(args[operation == Operation::Frame ? 0 : 1].of.i32);
+            const auto ptr = static_cast<std::uint32_t>(args[record ? 0 : 1].of.i32);
             std::uint32_t slot{};
             std::uint32_t length{};
-            if (operation == Operation::Frame) {
-                slot = 0;
-                length = static_cast<std::uint32_t>(FrameBytes);
+            if (record) {
+                length = static_cast<std::uint32_t>(
+                    operation == Operation::Frame ? FrameBytes :
+                    operation == Operation::WindowObservation ? WindowObservationBytes :
+                    operation == Operation::WindowStepResult ? WindowStepResultBytes : WindowPoseResultBytes);
             } else {
                 slot = static_cast<std::uint32_t>(args[0].of.i32);
                 length = upload ? static_cast<std::uint32_t>(args[2].of.i32) :
                          static_cast<std::uint32_t>(operation == Operation::OutputInfo ? OutputInfoBytes : ParameterBytes);
             }
-            if ((ptr & 3U) != 0 || (operation == Operation::Upload && (length & 3U) != 0) ||
+            const bool window_record = record && operation != Operation::Frame;
+            if ((ptr & (window_record ? 7U : 3U)) != 0 ||
+                ((operation == Operation::Upload || operation == Operation::WindowStageOutput) && (length & 3U) != 0) ||
+                (operation == Operation::WindowStageOutput && length == 0 && ptr != 0) ||
                 (operation == Operation::UploadIndices && (length & 1U) != 0) ||
                 static_cast<std::size_t>(ptr) > memory_size || static_cast<std::size_t>(length) > memory_size - ptr ||
                 (length != 0 && base == nullptr))
@@ -420,8 +458,11 @@ namespace hyprimate::wasm {
 
             try {
                 auto* data = length == 0 ? base : base + ptr;
-                const auto result = state->host(state->host_context, operation, slot,
-                    std::span<std::byte>(reinterpret_cast<std::byte*>(data), length));
+                auto span = std::span<std::byte>(reinterpret_cast<std::byte*>(data), length);
+                const auto result = state->window_host ? state->window_host(state->host_context, operation, slot, ptr, span) :
+                                                         state->host(state->host_context, operation, slot, span);
+                if (result == 0 && operation == Operation::WindowStageOutput)
+                    state->staged[state->staged_count++] = {ptr, length};
                 if (result != 0) return callback_trap("Host operation failed");
             } catch (...) {
                 return callback_trap("Host callback threw an exception");
@@ -458,6 +499,7 @@ namespace hyprimate::wasm {
     struct Module::Impl {
         wasmtime_module_t* module{};
         std::vector<std::string> exports;
+        ImportProfile profile{ImportProfile::Legacy};
         Reservation reservation;
         ~Impl() { if (module) wasmtime_module_delete(module); }
     };
@@ -465,11 +507,11 @@ namespace hyprimate::wasm {
     struct Instance::Impl {
         InstanceState state;
         Reservation reservation;
-        std::array<CallbackBinding, 6> bindings{};
+        std::array<CallbackBinding, ImportSpecs.size()> bindings{};
         bool initialized{};
         Impl() {
-            bindings = {{{&state, Operation::Frame}, {&state, Operation::Parameter}, {&state, Operation::SetParameter},
-                         {&state, Operation::OutputInfo}, {&state, Operation::Upload}, {&state, Operation::UploadIndices}}};
+            for (std::size_t i = 0; i < bindings.size(); ++i)
+                bindings[i] = {&state, ImportSpecs[i].operation};
         }
         ~Impl() { if (state.store) wasmtime_store_delete(state.store); }
     };
@@ -477,10 +519,13 @@ namespace hyprimate::wasm {
     Module::Module() : impl_(std::make_unique<Impl>()) {}
     Module::~Module() = default;
 
-    std::expected<void, std::string> Module::prepare(std::span<const std::byte> bytes, std::span<const std::string_view> exports) {
+    std::expected<void, std::string> Module::prepare(std::span<const std::byte> bytes,
+                                                     std::span<const std::string_view> exports, ImportProfile profile) {
         if (!impl_) return std::unexpected("Module state is unavailable");
         if (bytes.empty() || bytes.size() > MaxModuleBytes) return std::unexpected("Module size must be between 1 byte and 512 KiB");
         if (exports.empty()) return std::unexpected("At least one entry-point export is required");
+        if (profile != ImportProfile::Legacy && profile != ImportProfile::WindowLifecycleV1)
+            return std::unexpected("Unknown WebAssembly import profile");
         const auto scan_error = scan_module(bytes);
         if (!scan_error.empty()) return std::unexpected(std::string(scan_error));
         if (impl_->module) return std::unexpected("Module is already prepared");
@@ -498,12 +543,13 @@ namespace hyprimate::wasm {
             }
             if (error) return std::unexpected(error_message(error));
             std::unique_ptr<wasmtime_module_t, ModuleDelete> compiled(raw);
-            auto validation = validate_module(compiled.get(), exports);
+            auto validation = validate_module(compiled.get(), exports, profile);
             if (!validation) return validation;
             std::vector<std::string> saved;
             saved.reserve(exports.size());
             for (const auto name : exports) saved.emplace_back(name);
             impl_->exports = std::move(saved);
+            impl_->profile = profile;
             impl_->module = compiled.release();
             impl_->reservation = std::move(reservation);
             return {};
@@ -534,13 +580,13 @@ namespace hyprimate::wasm {
             if (!linker_raw) return std::unexpected("Wasmtime linker allocation failed");
             std::unique_ptr<wasmtime_linker_t, LinkerDelete> linker(linker_raw);
 
-            constexpr std::array<std::string_view, 6> names{"frame", "parameter", "set_parameter", "output_info", "upload", "upload_indices"};
-            constexpr std::array<std::size_t, 6> arities{1, 2, 2, 2, 3, 3};
-            for (std::size_t i = 0; i < names.size(); ++i) {
-                wasm_functype_t* type = make_host_type(arities[i]);
+            for (std::size_t i = 0; i < ImportSpecs.size(); ++i) {
+                const auto& spec = ImportSpecs[i];
+                if (!allowed(spec, module.impl_->profile)) continue;
+                wasm_functype_t* type = make_host_type(spec.arity);
                 if (!type) return std::unexpected("Host function type allocation failed");
-                wasmtime_error_t* error = wasmtime_linker_define_func(linker.get(), ImportModule.data(), ImportModule.size(), names[i].data(), names[i].size(), type,
-                    host_callback, &impl_->bindings[i], nullptr);
+                wasmtime_error_t* error = wasmtime_linker_define_func(linker.get(), spec.module.data(), spec.module.size(),
+                    spec.name.data(), spec.name.size(), type, host_callback, &impl_->bindings[i], nullptr);
                 wasm_functype_delete(type);
                 if (error) return std::unexpected(error_message(error));
             }
@@ -576,6 +622,7 @@ namespace hyprimate::wasm {
             impl_->state.store = store.release();
             impl_->state.context = context;
             impl_->state.instance = instance;
+            impl_->state.import_profile = module.impl_->profile;
             impl_->state.functions = std::move(functions);
             impl_->reservation = std::move(reservation);
             impl_->initialized = true;
@@ -589,34 +636,46 @@ namespace hyprimate::wasm {
 
     std::expected<void, std::string> Instance::begin_tick() {
         if (!impl_ || !impl_->initialized) return std::unexpected("Instance is not initialized");
+        if (impl_->state.busy) return std::unexpected("Instance Store is already in use");
+        impl_->state.readable = false;
+        impl_->state.staged_count = 0;
         wasmtime_error_t* error = wasmtime_context_set_fuel(impl_->state.context, FuelPerTick);
         if (error) return std::unexpected(error_message(error));
         impl_->state.calls = 0;
         impl_->state.transferred = 0;
         impl_->state.host = nullptr;
+        impl_->state.window_host = nullptr;
         impl_->state.host_context = nullptr;
         impl_->state.tick_active = true;
         return {};
     }
 
-    std::expected<void, std::string> Instance::run(std::size_t export_index, Host host, void* context,
-                                                   ExecutionStatistics* profile) {
-        if (!impl_ || !impl_->initialized) return std::unexpected("Instance is not initialized");
-        if (!impl_->state.tick_active) return std::unexpected("begin_tick must be called before running an export");
-        if (!host) return std::unexpected("Host callback must not be null");
-        if (export_index >= impl_->state.functions.size()) return std::unexpected("Export index is out of range");
-        auto& state = impl_->state;
+    namespace {
+    std::expected<void, std::string> invoke(InstanceState& state, std::size_t export_index, Host host,
+                                            WindowHost window_host, void* context, ExecutionStatistics* profile) {
+        if (state.busy) return std::unexpected("Instance Store is already in use");
+        if (!state.tick_active) return std::unexpected("begin_tick must be called before running an export");
+        if ((!host && !window_host) || (host && window_host)) return std::unexpected("Host callback must not be null");
+        if (export_index >= state.functions.size()) return std::unexpected("Export index is out of range");
+        if ((window_host != nullptr) != (state.import_profile == ImportProfile::WindowLifecycleV1))
+            return std::unexpected("Host callback does not match the module import profile");
+        state.readable = false;
+        state.staged_count = 0;
+        state.busy = true;
         const auto calls_before = profile ? state.calls : 0;
         const auto transferred_before = profile ? state.transferred : 0;
         state.host = host;
+        state.window_host = window_host;
         state.host_context = context;
         state.host_ns = profile ? &profile->host_ns : nullptr;
         struct ClearRunState {
             InstanceState& state;
             ~ClearRunState() {
                 state.host = nullptr;
+                state.window_host = nullptr;
                 state.host_context = nullptr;
                 state.host_ns = nullptr;
+                state.busy = false;
             }
         } clear_run_state{state};
         wasmtime_val_t result{};
@@ -634,6 +693,57 @@ namespace hyprimate::wasm {
         const bool success = result.kind == WASMTIME_I32 && result.of.i32 == 0;
         wasmtime_val_unroot(&result);
         if (!success) return std::unexpected("WebAssembly entry point returned a nonzero status");
+        state.readable = window_host != nullptr;
         return {};
+    }
+    }
+
+    std::expected<void, std::string> Instance::run(std::size_t export_index, Host host, void* context,
+                                                   ExecutionStatistics* profile) {
+        if (!impl_ || !impl_->initialized) return std::unexpected("Instance is not initialized");
+        return invoke(impl_->state, export_index, host, nullptr, context, profile);
+    }
+
+    std::expected<void, std::string> Instance::run_window(std::size_t export_index, WindowHost host, void* context,
+                                                          ExecutionStatistics* profile) {
+        if (!impl_ || !impl_->initialized) return std::unexpected("Instance is not initialized");
+        return invoke(impl_->state, export_index, nullptr, host, context, profile);
+    }
+
+    std::expected<void, std::string> Instance::with_read_range(std::uint32_t offset, std::uint32_t size,
+                                                               ReadRange read, void* context) {
+        if (!impl_ || !impl_->initialized) return std::unexpected("Instance is not initialized");
+        auto& state = impl_->state;
+        if (state.busy) return std::unexpected("Instance Store is already in use");
+        if (state.import_profile != ImportProfile::WindowLifecycleV1 || !state.readable)
+            return std::unexpected("No successfully completed window execution is available");
+        if (!read) return std::unexpected("Read callback must not be null");
+        const auto memory_size = wasmtime_memory_data_size(state.context, &state.memory);
+        auto* base = wasmtime_memory_data(state.context, &state.memory);
+        if ((offset & 3U) != 0 || (size & 3U) != 0 || (size == 0 && offset != 0) ||
+            static_cast<std::size_t>(offset) > memory_size || static_cast<std::size_t>(size) > memory_size - offset ||
+            (size != 0 && !base))
+            return std::unexpected("Read range is invalid");
+        bool staged = false;
+        for (std::size_t i = 0; i < state.staged_count; ++i) {
+            const auto& range = state.staged[i];
+            if (offset >= range.offset && offset - range.offset <= range.size &&
+                size <= range.size - (offset - range.offset) &&
+                (size != 0 || (offset == 0 && range.offset == 0 && range.size == 0))) {
+                staged = true;
+                break;
+            }
+        }
+        if (!staged) return std::unexpected("Read range was not staged by the last successful window export");
+        state.busy = true;
+        struct Release { InstanceState& state; ~Release() { state.busy = false; } } release{state};
+        try {
+            const auto* data = size == 0 ? base : base + offset;
+            return read(context, std::span<const std::byte>(reinterpret_cast<const std::byte*>(data), size));
+        } catch (const std::exception& error) {
+            return std::unexpected(error.what());
+        } catch (...) {
+            return std::unexpected("Read callback threw an exception");
+        }
     }
 }
