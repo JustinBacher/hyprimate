@@ -128,11 +128,9 @@ void depth_attachment_contract() {
     bad["passes"][0]["outputs"] = Json::array({"output"});
     check(!f.load(bad), "depth attachment cannot target borrowed compositor output");
 
-    auto legacy = Json{{"version", 2}, {"textures", {{"scene", {{"lifetime", "transient"}}}}},
-        {"passes", Json::array({
-            {{"name", "legacy_depth"}, {"phase", "render"}, {"fragment", "simple.frag"},
-                {"outputs", Json::array({"scene"})}, {"depth_test", "less"}},
-        })}};
+    auto legacy = v2;
+    legacy["passes"][0].erase("depth_attachment");
+    legacy["passes"].erase(1); // Keep the private clear and the ordinary final presentation.
     package = f.load(legacy);
     check(bool(package) && !package->passes[0].depth_attachment,
         "legacy raster depth test remains without an attachment");

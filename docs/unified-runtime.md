@@ -260,3 +260,18 @@ GLES 3.0. A [private Hyprland run](/tmp/hyprimate-unified-vimZxv/private-blend-l
 showed the overlap brighter than either contribution, clipped pixels
 retaining the underlay, and the other window pixels composited normally.
 This qualifies the operations, not either native style replacement.
+
+## Shared private depth
+
+Named D24 scratch is cleared in each phase that uses it. Later raster
+passes can load the same attachment and test without writing depth. It
+is never attached to the compositor's target or exposed as a sampler.
+This supports Planet Hop's opaque body and translucent foreground
+ordering without a second depth buffer or a color-encoded approximation.
+
+The [layered GLSL package](../examples/shaders/depth/layers.json) passed
+the raw GLES 3.2 and exact GLES 3.0 color, replay and caller-depth probes.
+The [private compositor capture](/tmp/hyprimate-unified-vimZxv/shared-depth-live/foreground-occlusion.png)
+showed the opaque body hiding the back of the strip and the foreground
+patch remaining visible above its read-only near half. This qualifies
+shared depth, not the Planet Hop package migration.

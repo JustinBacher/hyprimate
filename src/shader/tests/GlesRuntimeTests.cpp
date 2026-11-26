@@ -1778,14 +1778,18 @@ void main() { shade(color); }
         glDisable(GL_DEPTH_TEST);
         CHECK(glGetError() == GL_NO_ERROR);
 
-        const auto depth_pixel = [&] {
-            const auto before = integer(GL_READ_FRAMEBUFFER_BINDING);
-            glBindFramebuffer(GL_READ_FRAMEBUFFER, layers.target.framebuffer);
-            GLfloat value = 0;
-            glReadPixels(32, 32, 1, 1, GL_DEPTH_COMPONENT, GL_FLOAT, &value);
-            glBindFramebuffer(GL_READ_FRAMEBUFFER, before);
-            return value;
-        };
+        const auto depth_probe = gl_harness::build_program(R"(#version 300 es
+void main() {
+    vec2 p = vec2(gl_VertexID == 1 ? 3.0 : -1.0, gl_VertexID == 2 ? 3.0 : -1.0);
+    gl_Position = vec4(p, 0.0, 1.0);
+})", R"(#version 300 es
+precision highp float;
+layout(location=0) out vec4 color;
+void main() {
+    gl_FragDepth = gl_FragCoord.x < 32.0 ? 0.1 : 0.35;
+    color = vec4(0.0, 1.0, 0.0, 1.0);
+})");
+        CHECK(depth_probe != 0);
         const auto caller_depth_is_retained = [&] {
             GLint attached = 0;
             glGetFramebufferAttachmentParameteriv(GL_DRAW_FRAMEBUFFER, GL_DEPTH_ATTACHMENT,
@@ -1794,12 +1798,25 @@ void main() { shade(color); }
             CHECK(integer(GL_DEPTH_FUNC) == GL_GREATER);
             CHECK(integer(GL_DEPTH_WRITEMASK) == GL_FALSE);
             CHECK(!glIsEnabled(GL_DEPTH_TEST));
-            CHECK(std::abs(depth_pixel() - caller_value) < 0.001F);
+            if (depth_probe == 0) return;
+            const auto current_program = integer(GL_CURRENT_PROGRAM);
+            std::array<GLint, 4> viewport{};
+            glGetIntegerv(GL_VIEWPORT, viewport.data());
+            constexpr std::array black{0.F, 0.F, 0.F, 1.F};
+            glClearBufferfv(GL_COLOR, 0, black.data());
+            glUseProgram(depth_probe);
+            glViewport(0, 0, WIDTH, HEIGHT);
+            glEnable(GL_DEPTH_TEST);
+            glDrawArrays(GL_TRIANGLES, 0, 3);
+            glDisable(GL_DEPTH_TEST);
+            glViewport(viewport[0], viewport[1], viewport[2], viewport[3]);
+            glUseProgram(static_cast<GLuint>(current_program));
+            CHECK(near(pixel(layers.target, 16, 32), {0, 0, 0, 255}));
+            CHECK(near(pixel(layers.target, 48, 32), {0, 255, 0, 255}));
         };
 
         Program program;
         Instance instance;
-        std::string error;
         if (checked(program.initialize(*loaded, {}, error, eglGetProcAddress), error)) {
             Instance under_budget;
             CHECK(!under_budget.initialize(program, WIDTH, HEIGHT, error,
@@ -1843,6 +1860,7 @@ void main() { shade(color); }
         if (original_depth_test) glEnable(GL_DEPTH_TEST);
         else glDisable(GL_DEPTH_TEST);
         glDeleteRenderbuffers(1, &caller_depth);
+        glDeleteProgram(depth_probe);
         CHECK(glGetError() == GL_NO_ERROR);
     }
 }  // namespace
