@@ -28,7 +28,7 @@
     "layer": {"format": "rgba8", "scale": [2, 1], "padding": [2, 1], "lifetime": "transient"},
     "field": {"format": "rgba16f", "scale": [1, 1], "lifetime": "transient"},
     "smooth": {"format": "rgba8", "scale": [2, 1], "padding": [2, 1], "lifetime": "transient"},
-    "composed": {"format": "rgba8", "scale": [2, 1], "padding": [2, 1], "lifetime": "transient"}
+    "composed": {"format": "rgba8", "scale": [2, 1], "padding": [2, 1], "lifetime": "transient", "filter": "linear"}
   },
   "buffers": {
     "mask_vertices": {"bytes": 115200},
