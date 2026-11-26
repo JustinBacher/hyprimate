@@ -178,6 +178,7 @@ namespace hyprimate {
             indices != nullptr ? LIQUID_LATTICE_VERTEX_COUNT : LIQUID_RENDER_VERTEX_COUNT;
         if (out.size() != COUNT) {
             out.resize(COUNT);
+        }
 
         constexpr std::array<std::array<int, 2>, 6> ORDER{
             {{0, 0}, {0, 1}, {1, 0}, {1, 0}, {0, 1}, {1, 1}},
@@ -228,7 +229,6 @@ namespace hyprimate {
         double scale,
         const Box &output_device,
         std::span<Vertex, LIQUID_MENISCUS_VERTEX_COUNT> out) {
-
         const double CENTRE_X = source_device.x + (0.5 * source_device.w);
         const double CENTRE_Y = source_device.y + (0.5 * source_device.h);
         const double LOW = pose.transition.get().meniscus_low();
