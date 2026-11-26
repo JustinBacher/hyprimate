@@ -107,24 +107,6 @@ namespace hyprimate::shader {
             }
         };
 
-        bool compute_asset_bytes(const Package &package, std::uint64_t &bytes) {
-            bytes = 0;
-            for (const auto &texture : package.textures) {
-                if (texture.image.empty()) continue;
-                const auto width = std::uint64_t{texture.image_width};
-                const auto height = std::uint64_t{texture.image_height};
-                const auto pixel_bytes = std::uint64_t{pixel_format(texture.format).bytes};
-                const auto max = std::numeric_limits<std::uint64_t>::max();
-                if (height && width > max / height) return false;
-                const auto pixels = width * height;
-                if (pixel_bytes && pixels > max / pixel_bytes) return false;
-                const auto amount = pixels * pixel_bytes;
-                if (amount > MAX_INSTANCE_BYTES || bytes > MAX_INSTANCE_BYTES - amount) return false;
-                bytes += amount;
-            }
-            return true;
-        }
-
         bool instance_budget_fits(std::uint64_t owned, std::uint64_t shared_assets,
             std::uint64_t ancillary) {
             if (owned > MAX_INSTANCE_BYTES || shared_assets > MAX_INSTANCE_BYTES - owned) return false;
@@ -452,7 +434,8 @@ namespace hyprimate::shader {
             for (unsigned i = 0; i < gpu.sampler_count; ++i) {
                 const auto ref = gpu.samplers[i];
                 glActiveTexture(GL_TEXTURE0 + i);
-                glBindTexture(GL_TEXTURE_2D, texture(ref, source));
+                const bool volume = (gpu.volume_units & (std::uint32_t{1} << i)) != 0;
+                glBindTexture(volume ? GL_TEXTURE_3D : GL_TEXTURE_2D, texture(ref, source));
                 glBindSampler(i, linear_host_image(ref.kind) ? owner->source_sampler : 0);
                 if (ref.kind == ResourceKind::Field) {
                     const auto before = owner->compute_device->statistics();
@@ -635,11 +618,7 @@ namespace hyprimate::shader {
                 "depth package cannot run with active EXT_window_rectangles state");
         }
         if (has_depth && !validate_depth_state(prepared.limits, error)) return false;
-        std::uint64_t asset_budget_bytes = 0;
-        if ((prepared.compute_device || !prepared.package.wasm.empty()) &&
-            !compute_asset_bytes(prepared.package, asset_budget_bytes)) {
-            return fail(error, "shader instance exceeds its 128 MiB storage budget");
-        }
+        auto asset_budget_bytes = prepared.immutable_texture_bytes;
 #ifdef HYPRIMATE_ENABLE_WASM
         if (prepared.cpu_module) {
             asset_budget_bytes += wasm::MemoryBytes;
@@ -925,8 +904,8 @@ namespace hyprimate::shader {
         std::optional<DrawState> guard;
         std::optional<TargetScope> scoped_target;
         if (!separate_simulation) {
-            guard.emplace(current, program.sampler_count, program.block_count, use_feedback,
-                program.color, program.max_outputs);
+            guard.emplace(current, program.sampler_count, program.block_count, program.volume_units,
+                use_feedback, program.color, program.max_outputs);
             scoped_target.emplace(target, instance.saved_draw_buffers);
             scoped_target->select();
         }
@@ -974,8 +953,8 @@ namespace hyprimate::shader {
             }
         }
         if (!guard) {
-            guard.emplace(current, program.sampler_count, program.block_count, false,
-                program.color, program.max_outputs);
+            guard.emplace(current, program.sampler_count, program.block_count, program.volume_units,
+                false, program.color, program.max_outputs);
             scoped_target.emplace(target, instance.saved_draw_buffers);
             scoped_target->select();
         }

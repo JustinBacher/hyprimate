@@ -387,3 +387,21 @@ ctest --test-dir build -R '^rotation-package(-es30)?-tests$'
   --package examples/shaders/rotation/effect.json
 ```
 
+## Immutable sampled volumes
+
+Any manifest-v2 package can bind a [read-only R8 volume](shaders.md#texture-resources-and-ping-pong-state)
+as an ordinary `sampler3D`. This preserves the native Smoke material's
+periodic trilinear noise lookup without adding software sampling work or
+an animation-specific host call. The volume shares the prepared program's
+asset lifetime and is subject to the same allocation admission. Packages
+with no volumes do not touch the caller's 3D texture bindings.
+
+Package validation, raw NVIDIA GLES 3.2 and exact Mesa GLES 3.0 sampling
+passed. The tests cover exact asset length, confinement, immutable type
+checks, trilinear/repeat behavior, budget rejection, pixel-unpack and
+sampler-state restoration. The mixed WASM/compute packages still passed on
+both contexts. A file-backed volume produced the expected interpolated
+red gradient in a [private wallpaper draw](/tmp/hyprimate-unified-vimZxv/volume-private-wallpaper/volume-wallpaper.png).
+This qualifies the asset capability, not Smoke simulation or window
+lifecycle parity.
+

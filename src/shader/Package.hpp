@@ -85,7 +85,7 @@ namespace hyprimate::shader {
         Format format = Format::RGBA8;
         Lifetime lifetime = Lifetime::Persistent;
         bool ping_pong = false, linear = false, repeat = false;
-        unsigned image_width = 0, image_height = 0;
+        unsigned image_width = 0, image_height = 0, image_depth = 0;
         std::vector<std::uint8_t> image;
         bool operator==(const Texture &) const = default;
     };

@@ -482,7 +482,17 @@ namespace hyprimate::shader::package_detail {
             require(!t.size.width || t.size.scale == 1, "explicit size and scale are exclusive");
             std::size_t size =
                 static_cast<std::size_t>(t.size.width) * t.size.height * pixel_bytes(t.format);
-            if (!t.image.empty()) {
+            if (t.image_depth) {
+                require(p.version == 2 && t.format == Format::R8 && t.image_width >= 1 &&
+                            t.image_width <= 256 && t.image_height >= 1 && t.image_height <= 256 &&
+                            t.image_depth <= 256 && t.image.size() ==
+                                static_cast<std::size_t>(t.image_width) * t.image_height * t.image_depth &&
+                            !t.ping_pong && t.lifetime == Lifetime::Persistent &&
+                            !t.size.width && !t.size.height && t.size.scale == 1,
+                    "invalid R8 volume asset");
+                size = t.image.size();
+                decoded += size;
+            } else if (!t.image.empty()) {
                 require(t.image_width && t.image_height && t.image_width <= 4096 &&
                             t.image_height <= 4096 &&
                             t.image.size() ==
@@ -497,7 +507,7 @@ namespace hyprimate::shader::package_detail {
                 require(!t.image_width && !t.image_height, "missing PNG pixels");
             bytes += size * (t.ping_pong ? 2 : 1);
         }
-        require(decoded <= 64 * MiB, "decoded PNG assets exceed 64 MiB");
+        require(decoded <= 64 * MiB, "decoded texture assets exceed 64 MiB");
         for (const auto &b : p.buffers) {
             resource_name(b.name);
             require(capture.profile == WorkspaceCaptureProfile::Legacy ||
@@ -514,7 +524,7 @@ namespace hyprimate::shader::package_detail {
             require(ref.kind == ResourceKind::Texture && ref.index < p.textures.size(),
                 "environment export requires a declared texture");
             const auto &t = p.textures[ref.index];
-            require(t.image.empty() && t.lifetime == Lifetime::Persistent &&
+            require(t.image.empty() && !t.image_depth && t.lifetime == Lifetime::Persistent &&
                         ref.side == (t.ping_pong ? Side::Read : Side::Single),
                 "environment export requires a readable persistent texture");
             require(
@@ -664,7 +674,8 @@ namespace hyprimate::shader::package_detail {
                             !pass.transform_feedback && !pass.outputs.empty() &&
                             std::ranges::all_of(pass.outputs, [&](Ref ref) {
                                 return ref.kind == ResourceKind::Texture && ref.index < p.textures.size() &&
-                                       p.textures[ref.index].image.empty();
+                                       p.textures[ref.index].image.empty() &&
+                                       !p.textures[ref.index].image_depth;
                             }),
                     "custom blend modes require version 2 raster passes with owned texture outputs");
                 if (pass.blend == BlendMode::DestinationIn ||
@@ -686,22 +697,24 @@ namespace hyprimate::shader::package_detail {
                             !pass.outputs.empty() &&
                             std::ranges::all_of(pass.outputs, [&](Ref ref) {
                                 return ref.kind == ResourceKind::Texture && ref.index < p.textures.size() &&
-                                       p.textures[ref.index].image.empty();
+                                       p.textures[ref.index].image.empty() &&
+                                       !p.textures[ref.index].image_depth;
                             }),
                     "depth test requires a version 2 raster pass with private texture outputs");
             }
             if (pass.depth_attachment) {
                 const auto &depth = *pass.depth_attachment;
                 label(depth.name);
+                const auto clear_end = cleared_depth.begin() + cleared_depth_count;
                 require(p.version == 2 && pass.depth_test != DepthTest::Disabled &&
                             !compute_pass && !cpu_pass && !pass.transform_feedback &&
                             !pass.outputs.empty() &&
                             std::ranges::all_of(pass.outputs, [&](Ref ref) {
                                 return ref.kind == ResourceKind::Texture && ref.index < p.textures.size() &&
-                                       p.textures[ref.index].image.empty();
+                                       p.textures[ref.index].image.empty() &&
+                                       !p.textures[ref.index].image_depth;
                             }),
                     "depth attachment requires a version 2 raster pass with private depth_test outputs");
-                const auto clear_end = cleared_depth.begin() + cleared_depth_count;
                 const bool initialized = std::find(cleared_depth.begin(), clear_end, depth.name) != clear_end;
                 if (!depth.clear) {
                     require(initialized, "depth attachment load has no earlier same-phase clear: " + depth.name);
@@ -912,7 +925,7 @@ namespace hyprimate::shader::package_detail {
                         "raster outputs require textures");
                     if (write.kind == ResourceKind::Texture) {
                         const auto &t = p.textures[write.index];
-                        require(t.image.empty(), "PNG asset is read-only");
+                        require(t.image.empty() && !t.image_depth, "texture asset is read-only");
                         if (life == Lifetime::Transient) {
                             require(pass.clear || (!t.ping_pong &&
                                                       produced.contains({write.kind, write.index})),

@@ -202,6 +202,7 @@ namespace hyprimate::shader::gles_detail {
         bool uses_environment = false;
         std::array<Block, MAX_BLOCK_BINDINGS> blocks{};
         unsigned sampler_count = 0, block_count = 0;
+        std::uint32_t volume_units = 0;
 
         CompiledPass() {
             uniforms.fill(-1);
@@ -273,6 +274,7 @@ namespace hyprimate::shader {
         Statistics stats;
         std::array<gles_detail::CompiledPass, MAX_PASSES> passes;
         std::array<GLuint, MAX_TEXTURES> assets{};
+        std::uint64_t immutable_texture_bytes = 0;
         std::array<GLuint, MAX_MESHES> elements{};
         std::unique_ptr<compute::Device> compute_device;
         std::shared_ptr<void> compute_owner;
@@ -286,6 +288,7 @@ namespace hyprimate::shader {
 #endif
         GLuint source_sampler = 0;
         unsigned sampler_count = 0, block_count = 0, max_outputs = 1;
+        std::uint32_t volume_units = 0;
         unsigned workspace_view_mask = 0;
         bool has_feedback = false, samples_borrowed_target = false, blends_final = false,
              has_custom_blend = false, armed = true;
