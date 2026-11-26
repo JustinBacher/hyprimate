@@ -301,7 +301,7 @@ namespace hyprimate::shader {
              has_custom_blend = false, armed = true;
         unsigned final_draws = 0;
         bool final_is_last = false, uses_frag_coord = false, uses_destination = false;
-        bool final_source_over = true;
+        bool final_source_over = true, requires_final_alpha = false;
 
         bool direct() const noexcept;
         explicit Impl(Package spec, const Values &resolved_values, std::shared_ptr<void> owner);

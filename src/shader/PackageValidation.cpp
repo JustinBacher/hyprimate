@@ -812,7 +812,6 @@ namespace hyprimate::shader::package_detail {
             const auto raster = [](const Pass &pass) {
                 return pass.cpu.empty() && !pass.compute && !pass.transform_feedback &&
                        !pass.depth_attachment && pass.depth_test == DepthTest::Disabled &&
-                       pass.blocks.empty() &&
                        std::ranges::all_of(pass.inputs, [](const Binding &binding) {
                            return binding.resource.kind == ResourceKind::Texture ||
                                   binding.resource.kind == ResourceKind::Source;
@@ -822,7 +821,7 @@ namespace hyprimate::shader::package_detail {
             for (std::size_t i = 3; i < p.passes.size(); ++i) {
                 const auto &pass = p.passes[i];
                 if (pass.phase == Phase::Update) {
-                    require(!presented && raster(pass) && pass.mesh == -1 &&
+                    require(!presented && raster(pass) && pass.blocks.empty() && pass.mesh == -1 &&
                                 !pass.outputs.empty() &&
                                 std::ranges::all_of(pass.outputs, [](Ref ref) {
                                     return ref.kind == ResourceKind::Texture;
@@ -834,6 +833,11 @@ namespace hyprimate::shader::package_detail {
                             pass.outputs.front() == Ref{ResourceKind::Output, 0, Side::Single} &&
                             pass.clear == !presented,
                     "window_lifecycle render passes must be ordered private-output raster passes");
+                require(std::ranges::all_of(pass.blocks, [&](const Binding &binding) {
+                            return std::ranges::find(project.outputs, binding.resource) !=
+                                   project.outputs.end();
+                        }),
+                    "window_lifecycle render blocks require declared project buffer outputs");
                 presented = true;
             }
             if (profile.gpu_update) {
@@ -893,17 +897,23 @@ namespace hyprimate::shader::package_detail {
             const bool custom_blend = pass.blend != BlendMode::None &&
                                       pass.blend != BlendMode::Premultiplied;
             if (custom_blend) {
+                const bool lifecycle_output = p.window_lifecycle &&
+                                              pass.phase == Phase::Render && !pass.clear &&
+                                              pass.blend == BlendMode::DestinationOver &&
+                                              pass.outputs.size() == 1 &&
+                                              pass.outputs.front() == Ref{ResourceKind::Output, 0, Side::Single};
                 require(p.version == 2 && !compute_pass && !cpu_pass &&
                             !pass.transform_feedback && !pass.outputs.empty() &&
-                            std::ranges::all_of(pass.outputs, [&](Ref ref) {
-                                return ref.kind == ResourceKind::Texture && ref.index < p.textures.size() &&
-                                       p.textures[ref.index].image.empty() &&
-                                       !p.textures[ref.index].image_depth;
-                            }),
+                            (lifecycle_output ||
+                                std::ranges::all_of(pass.outputs, [&](Ref ref) {
+                                    return ref.kind == ResourceKind::Texture && ref.index < p.textures.size() &&
+                                           p.textures[ref.index].image.empty() &&
+                                           !p.textures[ref.index].image_depth;
+                                })),
                     "custom blend modes require version 2 raster passes with owned texture outputs");
-                if (pass.blend == BlendMode::DestinationIn ||
+                if (!lifecycle_output && (pass.blend == BlendMode::DestinationIn ||
                     pass.blend == BlendMode::SourceIn ||
-                    pass.blend == BlendMode::DestinationOver) {
+                    pass.blend == BlendMode::DestinationOver)) {
                     require(std::ranges::all_of(pass.outputs, [&](Ref ref) {
                                 const auto format = p.textures[ref.index].format;
                                 return format == Format::RGBA8 || format == Format::RGBA16F ||

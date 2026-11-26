@@ -276,11 +276,18 @@ namespace hyprimate::shader {
             if (component == GL_INT || component == GL_UNSIGNED_INT) {
                 return fail(error, "integer borrowed output is not a native color target");
             }
+            const auto alpha_size = [] {
+                return attachment(GL_COLOR_ATTACHMENT0, GL_FRAMEBUFFER_ATTACHMENT_ALPHA_SIZE);
+            };
+            const auto alpha_bits = owner->requires_final_alpha ? alpha_size() : 0;
+            if (owner->requires_final_alpha && alpha_bits <= 0) {
+                return fail(error, "window lifecycle destination_over requires a private color attachment with alpha");
+            }
             if (component == GL_FLOAT && (owner->blends_final || target.composite) && !owner->limits.float_blend &&
                 (attachment(GL_COLOR_ATTACHMENT0, GL_FRAMEBUFFER_ATTACHMENT_RED_SIZE) == 32 ||
                  attachment(GL_COLOR_ATTACHMENT0, GL_FRAMEBUFFER_ATTACHMENT_GREEN_SIZE) == 32 ||
                  attachment(GL_COLOR_ATTACHMENT0, GL_FRAMEBUFFER_ATTACHMENT_BLUE_SIZE) == 32 ||
-                 attachment(GL_COLOR_ATTACHMENT0, GL_FRAMEBUFFER_ATTACHMENT_ALPHA_SIZE) == 32)) {
+                 (owner->requires_final_alpha ? alpha_bits : alpha_size()) == 32)) {
                 return fail(error, "borrowed 32-bit float target does not support blending");
             }
             return true;

@@ -94,10 +94,10 @@ namespace {
         Target target{};
         bool valid = false;
 
-        TargetImage(unsigned width, unsigned height) {
+        TargetImage(unsigned width, unsigned height, GLenum format = GL_RGBA8) {
             glGenTextures(1, &target.texture);
             glBindTexture(GL_TEXTURE_2D, target.texture);
-            glTexStorage2D(GL_TEXTURE_2D, 1, GL_RGBA8, static_cast<GLsizei>(width),
+            glTexStorage2D(GL_TEXTURE_2D, 1, format, static_cast<GLsizei>(width),
                 static_cast<GLsizei>(height));
             glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
             glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
@@ -340,6 +340,102 @@ namespace {
             static_cast<unsigned long long>(tick), mode == WindowDrawMode::Owner ? "owner" : "replay",
             error.c_str());
         return result;
+    }
+
+    void lifecycle_block_destination_over(const std::string &wasm) {
+        auto package = make_package(wasm);
+        package.passes[2].cpu = "project_material";
+        package.buffers[1].bytes = 4 * sizeof(float);
+        package.meshes[0].attributes.resize(1);
+        auto &first = package.passes.back();
+        first.vertex = R"(
+            in highp vec2 position;
+            out highp vec2 hypr_uv;
+            void main() {
+                gl_Position = vec4(position, 0.0, 1.0);
+                hypr_uv = position * 0.5 + 0.5;
+            }
+        )";
+        first.fragment = R"(
+            layout(std140) uniform Material { highp vec4 data; };
+            layout(location = 0) out highp vec4 color;
+            void main() { color = data * vec4(0.5, 0.0, 0.0, 0.5); }
+        )";
+        first.blocks = {{"Material", Ref{ResourceKind::Buffer, 1, Side::Single}}};
+        first.blend = BlendMode::Premultiplied;
+
+        Pass finish = first;
+        finish.name = "destination_over";
+        finish.fragment = R"(
+            layout(location = 0) out highp vec4 color;
+            void main() { color = vec4(0.0, 0.5, 0.0, 0.5); }
+        )";
+        finish.blocks.clear();
+        finish.blend = BlendMode::DestinationOver;
+        finish.clear = false;
+        package.passes.push_back(std::move(finish));
+
+        const auto values = parameter_values(package);
+        CHECK(values.has_value());
+        if (!values) return;
+        Program program;
+        std::string error;
+        {
+            auto packed = package;
+            packed.passes[3].fragment = R"(
+                layout(packed) uniform Material { highp vec4 skipped[16]; highp vec4 data; };
+                layout(location = 0) out highp vec4 color;
+                void main() { color = data; }
+            )";
+            Program rejected;
+            CHECK(!rejected.initialize_window(std::move(packed), *values, error, eglGetProcAddress));
+            CHECK(error.find("layout(std140)") != std::string::npos);
+        }
+        const bool prepared = program.initialize_window(std::move(package), *values, error,
+            eglGetProcAddress);
+        if (!prepared) std::fprintf(stderr, "prepare lifecycle block package: %s\n", error.c_str());
+        CHECK(prepared);
+        if (!prepared) return;
+        Instance instance;
+        CHECK(instance.initialize(program, 32, 32, error));
+        SourceImage source;
+        TargetImage target(32, 32);
+        TargetImage rgb(32, 32, GL_RGB8);
+        CHECK(target.valid && rgb.valid);
+        if (!target.valid || !rgb.valid) return;
+
+        CHECK(observe_project(instance, observation(1, Event::Open), *values, error));
+        const unsigned before_invalid_target = upload_probe::calls;
+        rgb.fill(OLD_PIXEL);
+        CHECK(!render(instance, source, rgb, WindowDrawMode::Owner, 1, error));
+        CHECK(upload_probe::calls == before_invalid_target);
+        CHECK(instance.window_pose(WindowPoseSelection::Committed) == nullptr);
+        CHECK(instance.window_pose(WindowPoseSelection::Staged) &&
+            instance.window_pose(WindowPoseSelection::Staged)->tick == 1);
+        CHECK(pixel_is(rgb.pixel(16, 16), OLD_PIXEL, "RGB target rejected before owner commit"));
+
+        target.fill(OLD_PIXEL);
+        CHECK(render(instance, source, target, WindowDrawMode::Owner, 1, error));
+        CHECK(instance.window_pose(WindowPoseSelection::Committed) &&
+            instance.window_pose(WindowPoseSelection::Committed)->tick == 1);
+        CHECK(pixel_is(target.pixel(8, 16), {128, 64, 0, 191},
+            "std140 material and destination-over produce distinct premultiplied result"));
+        CHECK(pixel_is(target.pixel(24, 16), {0, 0, 0, 0},
+            "destination-over stays inside the private mesh"));
+
+        CHECK(observe_project(instance, observation(2, Event::Move), *values, error));
+        target.fill(OLD_PIXEL);
+        CHECK(render(instance, source, target, WindowDrawMode::Replay, 1, error));
+        CHECK(pixel_is(target.pixel(20, 16), {0, 0, 0, 0},
+            "replay ignores alternate staged mesh packet"));
+        CHECK(pixel_is(target.pixel(12, 16), {128, 64, 0, 191},
+            "replay uses committed std140 material"));
+        target.fill(OLD_PIXEL);
+        CHECK(render(instance, source, target, WindowDrawMode::Owner, 2, error));
+        CHECK(instance.window_pose(WindowPoseSelection::Committed) &&
+            instance.window_pose(WindowPoseSelection::Committed)->tick == 2);
+        CHECK(pixel_is(target.pixel(12, 16), {64, 64, 0, 191},
+            "valid alternate Project packet becomes owner render"));
     }
 
     std::uint32_t initial_rng(std::uint64_t acquisition_seed, std::uint64_t event_seed) {
@@ -974,6 +1070,7 @@ namespace {
         glDeleteTextures(1, &sentinel_texture);
         glActiveTexture(static_cast<GLenum>(prior_active_texture));
         CHECK(glGetError() == GL_NO_ERROR);
+        lifecycle_block_destination_over(wasm);
         snapshot_affine(wasm, source, healthy_target);
         owned_update_tail(wasm, source, healthy_target);
         first_owner_extent(wasm);

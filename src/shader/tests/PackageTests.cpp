@@ -813,6 +813,61 @@ void window_lifecycle_manifest() {
     invalid["passes"][4]["clear"] = false;
     check(!f.load(invalid), "first presentation must clear even after a raster update");
 }
+void window_lifecycle_material_contract() {
+    Fixture f;
+    f.file("simulation.wasm", std::string("\0asm\1\0\0\0", 8));
+    auto manifest = Json{
+        {"version", 2},
+        {"wasm", {{"path", "simulation.wasm"}, {"abi", 1}}},
+        {"buffers", {
+            {"geometry", {{"bytes", 48}}},
+            {"other", {{"bytes", 48}}},
+        }},
+        {"window_lifecycle", {{"version", 1}}},
+        {"passes", Json::array({
+            {{"name", "initialize"}, {"phase", "initialize"}, {"cpu", "initialize"}},
+            {{"name", "observe"}, {"phase", "update"}, {"cpu", "observe"}},
+            {{"name", "project"}, {"phase", "update"}, {"cpu", "project"},
+                {"outputs", Json::array({"geometry"})}},
+            {{"name", "base"}, {"phase", "render"}, {"fragment", "simple.frag"},
+                {"outputs", Json::array({"output"})}},
+            {{"name", "material"}, {"phase", "render"}, {"fragment", "simple.frag"},
+                {"outputs", Json::array({"output"})}, {"clear", false},
+                {"blend", "destination_over"},
+                {"blocks", {{"materialData", "geometry"}}}},
+        })},
+    };
+    check(bool(f.load(manifest)),
+        "lifecycle render accepts destination-over preserving Project material block");
+    auto invalid = manifest;
+    invalid["passes"][4]["blocks"]["materialData"] = "other";
+    check(!f.load(invalid), "lifecycle render block must bind a Project output");
+    auto update = manifest;
+    update["textures"] = {{"scratch", {{"width", 4}, {"height", 4}}}};
+    auto &passes = update["passes"];
+    passes.insert(passes.begin() + 3,
+        Json{{"name", "raster_update"}, {"phase", "update"}, {"fragment", "simple.frag"},
+            {"outputs", Json::array({"scratch"})}});
+    check(bool(f.load(update)), "lifecycle permits private raster Update without blocks");
+    passes[3]["blocks"] = {{"materialData", "geometry"}};
+    check(!f.load(update), "lifecycle Update render blocks remain forbidden");
+    invalid = manifest;
+    invalid["passes"][4]["blend"] = "additive";
+    check(!f.load(invalid), "lifecycle final output rejects other custom blends");
+    invalid = manifest;
+    invalid["passes"][4]["clear"] = true;
+    check(!f.load(invalid), "lifecycle destination-over must preserve output");
+    auto ordinary = manifest;
+    ordinary.erase("window_lifecycle");
+    ordinary.erase("wasm");
+    ordinary["passes"] = Json::array({
+        {{"name", "present"}, {"phase", "render"}, {"fragment", "simple.frag"},
+            {"outputs", Json::array({"output"})}, {"blend", "destination_over"},
+            {"clear", false}},
+    });
+    ordinary.erase("buffers");
+    check(!f.load(ordinary), "ordinary final output cannot use lifecycle destination-over");
+}
 void window_lifecycle_programmatic_validation() {
     Fixture f;
     f.file("simulation.wasm", std::string("\0asm\1\0\0\0", 8));
@@ -1081,6 +1136,7 @@ int main() {
         compute_fields_and_kernels();
         cpu_stages();
         window_lifecycle_manifest();
+        window_lifecycle_material_contract();
         window_lifecycle_programmatic_validation();
         window_gpu_update_contract();
         workspace_capture_contract();

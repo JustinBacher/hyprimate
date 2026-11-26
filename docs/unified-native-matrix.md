@@ -94,6 +94,23 @@ qualify geometry only.
   open-to-close transition, and exact docking after translation. Its
   source-over tiles, additive material and destination-alpha sprite passes
   need a rendering contract as well as bounded instancing.
+* **Bubble** can reuse its native 512×32 thin-film table as an ordinary
+  [RGBA16F asset](unified-runtime.md#half-float-material-tables). Its window
+  material needs bulk Project-owned uniform blocks and exact
+  destination-over for companions behind the membrane. Existing mesh
+  inputs can carry the original droplet, curl, and microbubble geometry.
+  These are separate from two host integration gaps:
+  * Mapped refraction needs a bounded sample of the lower scene at the
+    window's z-position, not original or processed wallpaper. A native
+    close from rest has no such image; an interrupted close can retain
+    the last mapped copy. Test both and deny protected/exported pixels
+    without treating shader UV clamps as isolation.
+  * CPU-emitted glass deposits and wakes survive their window pose.
+    They draw below the owner while it is present or after windows
+    otherwise, on independent monitor clocks. A generic continuation
+    needs bounded data, commit-once live publication and host-scoped
+    damage and retirement; the existing one-texel wallpaper mailbox
+    does not supply this behavior.
 * **Smoke** has an ordinary candidate using ordered raster MRT and
   ping-pong passes, 3D noise, and a fixed first-owner allocation through
   resize. [Private comparisons](unified-runtime.md#smoke-package-candidate)
