@@ -3,6 +3,7 @@
 #include <concepts>
 #include <cstdint>
 #include <functional>
+#include <limits>
 #include <optional>
 #include <set>
 #include <vector>
@@ -4393,6 +4394,54 @@ namespace {
         }));
     }
 
+    // A constant-size effect box sliding across output edges must keep one canvas
+    // extent (so the compositor's exact-extent work-buffer pool is reused), stay
+    // inside the output, and still cover every visible pixel.
+    void stable_close_canvas_keeps_one_extent_and_covers_the_visible_box() {
+        const Vec2 output{.x = 1280, .y = 960};
+        const auto sweep = [&](Box start, Vec2 step, int count) {
+            std::optional<Box> first;
+            for (int index = 0; index <= count; ++index) {
+                const Box box{.x = start.x + step.x * index, .y = start.y + step.y * index,
+                    .w = start.w, .h = start.h};
+                const auto visible = detail::clip_output_bounds(box, output);
+                if (!is_usable(visible)) continue;
+                const auto canvas = detail::stable_canvas(box, output);
+                CHECK(is_usable(canvas));
+                CHECK(canvas.x == std::floor(canvas.x) && canvas.y == std::floor(canvas.y));
+                CHECK(canvas.x >= 0 && canvas.y >= 0);
+                CHECK(canvas.x + canvas.w <= output.x && canvas.y + canvas.h <= output.y);
+                CHECK(canvas.x <= std::floor(visible.x) && canvas.y <= std::floor(visible.y));
+                CHECK(canvas.x + canvas.w >= std::ceil(visible.x + visible.w));
+                CHECK(canvas.y + canvas.h >= std::ceil(visible.y + visible.h));
+                if (!first) first = canvas;
+                CHECK(canvas.w == first->w && canvas.h == first->h);
+            }
+            CHECK(first.has_value());
+        };
+        // The recorded Smoke Bottom Close: larger than the output, left/top then bottom edge.
+        sweep({.x = -285.4, .y = -285.4, .w = 1202.8, .h = 1062.8}, {.x = -0.683, .y = 4.29}, 200);
+        // Smaller than the output, entering and leaving through every edge with fractional phases.
+        sweep({.x = -150.3, .y = 700.7, .w = 300.4, .h = 200.7}, {.x = 7.31, .y = -2.19}, 200);
+        sweep({.x = 1200.9, .y = -90.1, .w = 300.4, .h = 200.7}, {.x = -6.97, .y = 5.13}, 200);
+
+        CHECK(!is_usable(detail::stable_canvas({.x = -500, .y = 0, .w = 100, .h = 100}, output)));
+        CHECK(!is_usable(detail::stable_canvas({.x = 0, .y = 0, .w = 100, .h = 100}, {.x = 0, .y = 960})));
+        CHECK(!is_usable(detail::stable_canvas(
+            {.x = 0, .y = 0, .w = std::numeric_limits<double>::infinity(), .h = 100}, output)));
+        // An output-sized box is the output.
+        const auto whole = detail::stable_canvas({.x = -40, .y = -40, .w = 2000, .h = 2000}, output);
+        CHECK(whole.x == 0 && whole.y == 0 && whole.w == output.x && whole.h == output.y);
+        // Slight growth, as the recorded Smoke Close publishes (1202.8 -> 1209.1 wide), stays in
+        // one 64 px class; crossing a class boundary changes the extent by exactly one class.
+        CHECK(detail::stable_canvas({.x = 10, .y = 10, .w = 1202.8, .h = 100}, output).w == 1216);
+        CHECK(detail::stable_canvas({.x = 10, .y = 10, .w = 1209.1, .h = 100}, output).w == 1216);
+        CHECK(detail::stable_canvas({.x = 10, .y = 10, .w = 318.9, .h = 100}, output).w == 320);
+        CHECK(detail::stable_canvas({.x = 10, .y = 10, .w = 319.1, .h = 100}, output).w == 384);
+        // A class never exceeds the output.
+        CHECK(detail::stable_canvas({.x = 10, .y = 10, .w = 1270, .h = 100}, output).w == output.x);
+    }
+
 }  // namespace
 int main() try {
     opening_override_pins_settings_and_yields_to_native_movement();
@@ -4496,6 +4545,7 @@ int main() try {
     mapped_worker_old_owner_tick_revokes_before_destination_tick();
     mapped_lifecycle_rejects_giant_drive_without_reacquiring_held_motion();
     mapped_lifecycle_rejects_giant_project_bounds_without_damage();
+    stable_close_canvas_keeps_one_extent_and_covers_the_visible_box();
 
     return g_failures == 0 ? 0 : 1;
 } catch (const std::exception &error) {

@@ -210,7 +210,11 @@ advance texture or field feedback. Mapped presentation derives `hypr_uv`,
 `hypr_domain`, and `hypr_target_size` from the selected receipt, then clips
 its raster into the compositor's independently planned target. GLSL
 `gl_FragCoord` still describes the physical framebuffer; use the mapped
-coordinates to position content relative to the receipt. A failed
+coordinates to position content relative to the receipt. A closing
+window's canvas is output-contained, covers its visible bounds and is
+rounded up to 64 px classes so the compositor can reuse one work buffer;
+its origin and extent therefore change with the box, and only the mapped
+coordinates are stable. A failed
 update retires the instance without writing the presentation target.
 The compositor must independently authorize mapped and retained sources.
 Render recomputes its cleared temporary color and depth surfaces from
