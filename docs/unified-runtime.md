@@ -544,6 +544,25 @@ output directory:
 For a separate copy with fixed close placement, pass that manifest and
 `--expect-fixed-close`; it does not change the production package.
 
+### Paired opening timings
+
+The [paired run](/tmp/hyprimate-unified-vimZxv/liquid-open-paired-set/summary.json)
+collected eight independent private compositors, each with two native
+controls and an order-balanced native/package pair. Each observation
+measured one retimed 880 ms opening after warming the same route.
+Across the eight native observations, the medians of per-opening
+p50/p95/p99 draw intervals were 16.656/17.433/17.843 ms; across the package
+observations they were 16.667/17.214/17.424 ms. No physical presentation
+timestamps were available. The 56–63 draws per opening did not reach the
+100-sample gate, and seeds and exact poses were not synchronized. These
+data are diagnostic: they do not demonstrate performance equivalence.
+
+```sh
+/usr/bin/python tests/nested/liquid_package_bench.py \
+  --plugin build/hyprimate.so --render-node /dev/dri/renderD128 \
+  --manifest /absolute/path/to/staged/effect.json --output /tmp/liquid-paired
+```
+
 On the pinned Hyprland v0.57.2, ordinary off-centre recentered closes still
 need a certified final paint extent to reproduce native sampling; the
 package must leave those closes native rather than assume transparent
