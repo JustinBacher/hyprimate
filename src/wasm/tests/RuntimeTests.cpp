@@ -420,6 +420,140 @@ namespace {
         expect(host.calls == calls, "malformed receipt ranges never reach host");
     }
 
+    void worker_profile_and_publication() {
+        constexpr std::array<std::string_view, 1> exports{"f0"};
+        const std::array<Bytes, 1> noop{Bytes{0x41, 0}};
+        const auto admission = [&](FixtureImport import, bool accepted) {
+            const std::array imports{import};
+            const auto bytes = fixture(imports, noop);
+            Module module;
+            expect(module.prepare(std::as_bytes(std::span(bytes)), exports, ImportProfile::WindowWorkerV1).has_value() == accepted,
+                   "worker import allowlist");
+        };
+        for (const auto field : {"job", "result"}) {
+            admission({"hyprimate_window_worker_v1", field, 1}, true);
+            admission({"hyprimate_window_worker_v1", field, 2}, false);
+        }
+        for (const auto field : {"pose_result", "observation", "step_result", "last_promoted_tick", "edge_sides"})
+            admission({"hyprimate_window_v1", field, field == std::string_view("edge_sides") ? 0U : 1U},
+                      field == std::string_view("pose_result"));
+        admission({"hyprimate_window_v1", "stage_output", 3}, true);
+        for (const auto field : {"parameter", "output_info", "set_parameter"})
+            admission({"hyprimate_v1", field, 2}, field != std::string_view("set_parameter"));
+        admission({"hyprimate_v1", "upload", 3}, false);
+        admission({"wasi_snapshot_preview1", "proc_exit", 1}, false);
+
+        constexpr std::array imports{
+            FixtureImport{"hyprimate_window_worker_v1", "job", 1},
+            FixtureImport{"hyprimate_window_worker_v1", "result", 1},
+            FixtureImport{"hyprimate_window_v1", "pose_result", 1},
+            FixtureImport{"hyprimate_window_v1", "stage_output", 3},
+        };
+        auto store = [](Bytes& body, std::int32_t address, std::int32_t value) {
+            literal(body, address); literal(body, value);
+            body.insert(body.end(), {0x36, 2, 0}); // i32.store, aligned
+        };
+        const auto job = [] {
+            HyprimateWindowWorkerJobV1 result{};
+            result.op = HYPRIMATE_WINDOW_WORKER_BEGIN;
+            result.serial = 1;
+            auto& o = result.observation;
+            o.tick = 1; o.event = HYPRIMATE_MOVE; o.previous_event = HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT;
+            o.phase = HYPRIMATE_WINDOW_PROJECT; o.scale = 1;
+            for (auto* box : {o.body, o.capture, o.goal_body, o.rest_capture, o.screen, o.work_area}) {
+                box[2] = 100; box[3] = 100;
+            }
+            return result;
+        }();
+        // Each case owns a fresh store: any invalid invocation is terminal.
+        const auto run_case = [&](int mode, bool accepted, WorkerStatus status = WorkerStatus::Pose) {
+            Bytes body;
+            call(body, 0, {8});
+            if (mode == 5) call(body, 0, {8}); // duplicate job
+            if (mode != 2) {
+                store(body, 620, 0x3ff00000); store(body, 628, 0x3ff00000); // pose width and height = 1
+                call(body, 2, {600});
+                if (mode == 11) call(body, 3, {0, 0, 0});
+                else if (mode == 12) call(body, 3, {0, 2, 4});
+                else if (mode == 13) call(body, 3, {0, 65536, 4});
+                else if (mode != 3) call(body, 3, {0, 712, 4});
+                if (mode == 4) call(body, 3, {0, 712, 4}); // duplicate output
+                if (mode == 0) store(body, 712, 0x3f800000); // copied after return, not at stage call
+                if (mode == 8) store(body, 712, 0x7f800000); // infinity after staging
+            }
+            store(body, 704, mode == 2 ? HYPRIMATE_WINDOW_WORKER_COMPLETE : HYPRIMATE_WINDOW_WORKER_POSE);
+            if (mode == 6) store(body, 708, 1); // reserved result word
+            if (mode != 7) call(body, 1, {704});
+            if (mode == 9) call(body, 1, {704});
+            if (mode == 10) body.push_back(0x00); // trap after staging
+            success(body);
+            const std::array functions{body};
+            const auto bytes = fixture(imports, functions);
+            Module module;
+            if (!module.prepare(std::as_bytes(std::span(bytes)), exports, ImportProfile::WindowWorkerV1)) {
+                expect(false, "worker fixture prepares"); return;
+            }
+            auto reservation = StoreReservation::try_acquire();
+            Instance instance;
+            if (!instance.initialize_worker(module, std::move(reservation))) {
+                expect(false, "worker fixture initializes"); return;
+            }
+            expect(!reservation, "worker takes reservation");
+            WorkerPacket packet{};
+            std::array<std::byte, 8> storage{};
+            constexpr std::array<std::uint32_t, 1> capacities{4};
+            auto input = job;
+            if (mode == 14) input.reserved = 1;
+            if (mode == 15) input.op = HYPRIMATE_WINDOW_WORKER_ADVANCE;
+            const auto result = instance.run_worker(input, {}, capacities, packet, storage);
+            expect(result.has_value() == accepted, "worker invocation validity");
+            if (accepted && result) {
+                expect(*result == status, "worker result status");
+                if (status == WorkerStatus::Pose) {
+                    expect(packet.output_count == 1 && packet.outputs[0].offset == 0 &&
+                           packet.outputs[0].size == (mode == 11 ? 0u : 4u), "worker copied declared output");
+                    if (mode == 0) {
+                        float copied{};
+                        std::memcpy(&copied, storage.data(), sizeof copied);
+                        expect(copied == 1.0f, "worker copies final staged memory");
+                    }
+                    auto advance = job; advance.op = HYPRIMATE_WINDOW_WORKER_ADVANCE; ++advance.serial;
+                    expect(instance.run_worker(advance, {}, capacities, packet, storage).has_value(),
+                           "worker accepts ordered advance");
+                } else {
+                    auto advance = job; advance.op = HYPRIMATE_WINDOW_WORKER_ADVANCE; ++advance.serial;
+                    expect(!instance.run_worker(advance, {}, capacities, packet, storage), "complete worker is terminal");
+                }
+            } else {
+                expect(packet.output_count == 0, "failed worker has no packet");
+                auto advance = job; advance.op = HYPRIMATE_WINDOW_WORKER_ADVANCE; ++advance.serial;
+                expect(!instance.run_worker(advance, {}, capacities, packet, storage), "worker fault is terminal");
+            }
+        };
+        run_case(0, true);
+        run_case(2, true, WorkerStatus::Complete);
+        run_case(11, true);
+        for (int mode : {3, 4, 5, 6, 7, 8, 9, 10, 12, 13, 14, 15}) run_case(mode, false);
+
+        const auto legacy_bytes = fixture({}, noop);
+        Module legacy;
+        expect(legacy.prepare(std::as_bytes(std::span(legacy_bytes)), exports).has_value(), "legacy budget fixture prepares");
+        std::array<StoreReservation, 16> reservations;
+        for (auto& reservation : reservations) {
+            reservation = StoreReservation::try_acquire();
+            expect(static_cast<bool>(reservation), "worker store slot reserved");
+        }
+        expect(!StoreReservation::try_acquire(), "worker and legacy store budget is bounded");
+        Instance legacy_instance;
+        expect(!legacy_instance.initialize(legacy), "worker reservations block legacy instance admission");
+        reservations[15] = StoreReservation{};
+        expect(legacy_instance.initialize(legacy).has_value(), "legacy instance uses a released worker slot");
+        Instance uninitialized;
+        Module unprepared;
+        expect(!uninitialized.initialize_worker(unprepared, std::move(reservations[0])) &&
+               static_cast<bool>(reservations[0]), "failed worker initialization preserves reservation");
+    }
+
 
     void per_instance_state_and_callback_bounds(const Module &module) {
         Instance first, second;
@@ -556,6 +690,7 @@ int main(int argc, char **argv) {
     window_profile_and_leases();
     edge_sides_import_returns_mask();
     receipt_import_is_bounded();
+    worker_profile_and_publication();
     Module module;
     const auto prepared = module.prepare(bytes, GuestExports);
     expect(prepared.has_value(), "valid guest module prepares");

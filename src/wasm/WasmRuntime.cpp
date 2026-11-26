@@ -6,6 +6,9 @@
 
 #include <chrono>
 #include <array>
+#include <atomic>
+#include <cmath>
+#include <cstring>
 #include <limits>
 #include <mutex>
 #include <string>
@@ -26,11 +29,12 @@ namespace hyprimate::wasm {
         constexpr std::size_t PageBytes = 65536;
         constexpr std::string_view ImportModule = "hyprimate_v1";
         constexpr std::string_view WindowImportModule = "hyprimate_window_v1";
+        constexpr std::string_view WorkerImportModule = "hyprimate_window_worker_v1";
 
         struct Reservations {
             std::mutex mutex;
             std::size_t modules{};
-            std::size_t instances{};
+            std::atomic<std::size_t> instances{};
         };
 
         Reservations& reservations() {
@@ -41,11 +45,11 @@ namespace hyprimate::wasm {
         class Reservation {
           public:
             Reservation() = default;
-            explicit Reservation(bool module) : module_(module) {
+            explicit Reservation(bool) {
                 auto& r = reservations();
                 std::lock_guard lock(r.mutex);
-                auto& count = module_ ? r.modules : r.instances;
-                const auto limit = module_ ? MaxModules : MaxInstances;
+                auto& count = r.modules;
+                constexpr auto limit = MaxModules;
                 if (count < limit) {
                     ++count;
                     held_ = true;
@@ -54,11 +58,10 @@ namespace hyprimate::wasm {
             ~Reservation() { release(); }
             Reservation(const Reservation&) = delete;
             Reservation& operator=(const Reservation&) = delete;
-            Reservation(Reservation&& other) noexcept : module_(other.module_), held_(std::exchange(other.held_, false)) {}
+            Reservation(Reservation&& other) noexcept : held_(std::exchange(other.held_, false)) {}
             Reservation& operator=(Reservation&& other) noexcept {
                 if (this != &other) {
                     release();
-                    module_ = other.module_;
                     held_ = std::exchange(other.held_, false);
                 }
                 return *this;
@@ -69,10 +72,9 @@ namespace hyprimate::wasm {
                 if (!held_) return;
                 auto& r = reservations();
                 std::lock_guard lock(r.mutex);
-                --(module_ ? r.modules : r.instances);
+                --r.modules;
                 held_ = false;
             }
-            bool module_{};
             bool held_{};
         };
         // The process-global trap handler has no C teardown; RTLD_NODELETE keeps it mapped after engine and store RAII destruction.
@@ -274,7 +276,7 @@ namespace hyprimate::wasm {
             Operation operation;
             bool legacy, window;
         };
-        constexpr std::array<ImportSpec, 12> ImportSpecs{{
+        constexpr std::array<ImportSpec, 14> ImportSpecs{{
             {ImportModule, "frame", 1, Operation::Frame, true, false},
             {ImportModule, "parameter", 2, Operation::Parameter, true, true},
             {ImportModule, "set_parameter", 2, Operation::SetParameter, true, true},
@@ -287,9 +289,15 @@ namespace hyprimate::wasm {
             {WindowImportModule, "stage_output", 3, Operation::WindowStageOutput, false, true},
             {WindowImportModule, "last_promoted_tick", 1, Operation::WindowLastPromotedTick, false, true},
             {WindowImportModule, "edge_sides", 0, Operation::WindowEdgeSides, false, false},
+            {WorkerImportModule, "job", 1, Operation::WorkerJob, false, false},
+            {WorkerImportModule, "result", 1, Operation::WorkerResult, false, false},
         }};
 
         bool allowed(const ImportSpec& spec, ImportProfile profile) noexcept {
+            if (profile == ImportProfile::WindowWorkerV1)
+                return spec.operation == Operation::Parameter || spec.operation == Operation::OutputInfo ||
+                    spec.operation == Operation::WindowPoseResult || spec.operation == Operation::WindowStageOutput ||
+                    spec.operation == Operation::WorkerJob || spec.operation == Operation::WorkerResult;
             if (spec.operation == Operation::WindowEdgeSides)
                 return profile == ImportProfile::WindowLifecycleEdgeSidesV1;
             return profile == ImportProfile::Legacy ? spec.legacy :
@@ -388,6 +396,8 @@ namespace hyprimate::wasm {
             std::size_t staged_count{};
             bool readable{};
             std::uint64_t* host_ns{};
+            bool worker_faulted{}, worker_started{}, worker_complete{};
+            std::uint64_t worker_serial{};
         };
 
         struct CallbackBinding { InstanceState* state{}; Operation operation{}; };
@@ -429,7 +439,8 @@ namespace hyprimate::wasm {
                                 operation == Operation::WindowStageOutput;
             const bool record = operation == Operation::Frame || operation == Operation::WindowObservation ||
                                 operation == Operation::WindowStepResult || operation == Operation::WindowPoseResult ||
-                                operation == Operation::WindowLastPromotedTick;
+                                operation == Operation::WindowLastPromotedTick || operation == Operation::WorkerJob ||
+                                operation == Operation::WorkerResult;
             const std::size_t required_args = edge_sides ? 0 : record ? 1 : upload ? 3 : 2;
             if (nargs != required_args || (edge_sides && !state->window_host))
                 return callback_trap("Invalid host callback arguments");
@@ -459,7 +470,9 @@ namespace hyprimate::wasm {
                     operation == Operation::Frame ? FrameBytes :
                     operation == Operation::WindowObservation ? WindowObservationBytes :
                     operation == Operation::WindowStepResult ? WindowStepResultBytes :
-                    operation == Operation::WindowPoseResult ? WindowPoseResultBytes : WindowLastPromotedTickBytes);
+                    operation == Operation::WindowPoseResult ? WindowPoseResultBytes :
+                    operation == Operation::WorkerJob ? sizeof(HyprimateWindowWorkerJobV1) :
+                    operation == Operation::WorkerResult ? sizeof(HyprimateWindowWorkerResultV1) : WindowLastPromotedTickBytes);
             } else {
                 slot = static_cast<std::uint32_t>(args[0].of.i32);
                 length = upload ? static_cast<std::uint32_t>(args[2].of.i32) :
@@ -527,7 +540,7 @@ namespace hyprimate::wasm {
 
     struct Instance::Impl {
         InstanceState state;
-        Reservation reservation;
+        StoreReservation reservation;
         std::array<CallbackBinding, ImportSpecs.size()> bindings{};
         bool initialized{};
         Impl() {
@@ -540,14 +553,38 @@ namespace hyprimate::wasm {
     Module::Module() : impl_(std::make_unique<Impl>()) {}
     Module::~Module() = default;
 
+    StoreReservation::~StoreReservation() {
+        if (!held_) return;
+        reservations().instances.fetch_sub(1, std::memory_order_relaxed);
+    }
+    StoreReservation::StoreReservation(StoreReservation&& other) noexcept : held_(std::exchange(other.held_, false)) {}
+    StoreReservation& StoreReservation::operator=(StoreReservation&& other) noexcept {
+        if (this != &other) {
+            if (held_) reservations().instances.fetch_sub(1, std::memory_order_relaxed);
+            held_ = std::exchange(other.held_, false);
+        }
+        return *this;
+    }
+    StoreReservation StoreReservation::try_acquire() {
+        StoreReservation result;
+        auto& count = reservations().instances;
+        auto current = count.load(std::memory_order_relaxed);
+        if (current < MaxInstances && count.compare_exchange_strong(current, current + 1,
+                std::memory_order_relaxed, std::memory_order_relaxed))
+            result.held_ = true;
+        return result;
+    }
+
     std::expected<void, std::string> Module::prepare(std::span<const std::byte> bytes,
                                                      std::span<const std::string_view> exports, ImportProfile profile) {
         if (!impl_) return std::unexpected("Module state is unavailable");
         if (bytes.empty() || bytes.size() > MaxModuleBytes) return std::unexpected("Module size must be between 1 byte and 512 KiB");
         if (exports.empty()) return std::unexpected("At least one entry-point export is required");
         if (profile != ImportProfile::Legacy && profile != ImportProfile::WindowLifecycleV1 &&
-            profile != ImportProfile::WindowLifecycleEdgeSidesV1)
+            profile != ImportProfile::WindowLifecycleEdgeSidesV1 && profile != ImportProfile::WindowWorkerV1)
             return std::unexpected("Unknown WebAssembly import profile");
+        if (profile == ImportProfile::WindowWorkerV1 && exports.size() != 1)
+            return std::unexpected("Worker modules require exactly one entry point");
         const auto scan_error = scan_module(bytes);
         if (!scan_error.empty()) return std::unexpected(std::string(scan_error));
         if (impl_->module) return std::unexpected("Module is already prepared");
@@ -586,10 +623,23 @@ namespace hyprimate::wasm {
     Instance::~Instance() = default;
 
     std::expected<void, std::string> Instance::initialize(const Module& module) {
+        auto reservation = StoreReservation::try_acquire();
+        if (!reservation) return std::unexpected("Live instance limit (16) reached");
+        if (module.impl_ && module.impl_->profile == ImportProfile::WindowWorkerV1)
+            return std::unexpected("Worker instances require a pre-acquired reservation");
+        return initialize_reserved(module, reservation);
+    }
+
+    std::expected<void, std::string> Instance::initialize_worker(const Module& module, StoreReservation&& reservation) {
+        if (!module.impl_ || module.impl_->profile != ImportProfile::WindowWorkerV1)
+            return std::unexpected("Module does not have the worker import profile");
+        return initialize_reserved(module, reservation);
+    }
+
+    std::expected<void, std::string> Instance::initialize_reserved(const Module& module, StoreReservation& reservation) {
         if (!impl_ || impl_->initialized) return std::unexpected("Instance is unavailable or already initialized");
         if (!module.impl_ || !module.impl_->module) return std::unexpected("Module is not prepared");
-        Reservation reservation(false);
-        if (!reservation) return std::unexpected("Live instance limit (16) reached");
+        if (!reservation) return std::unexpected("A live instance reservation is required");
         auto& runtime = engine();
         if (!runtime.value) return std::unexpected(runtime.error);
         struct StoreDelete { void operator()(wasmtime_store_t* p) const noexcept { if (p) wasmtime_store_delete(p); } };
@@ -658,6 +708,8 @@ namespace hyprimate::wasm {
 
     std::expected<void, std::string> Instance::begin_tick() {
         if (!impl_ || !impl_->initialized) return std::unexpected("Instance is not initialized");
+        if (impl_->state.import_profile == ImportProfile::WindowWorkerV1)
+            return std::unexpected("Worker ticks are managed by run_worker");
         if (impl_->state.busy) return std::unexpected("Instance Store is already in use");
         impl_->state.readable = false;
         impl_->state.staged_count = 0;
@@ -674,14 +726,16 @@ namespace hyprimate::wasm {
 
     namespace {
     std::expected<void, std::string> invoke(InstanceState& state, std::size_t export_index, Host host,
-                                            WindowHost window_host, void* context, ExecutionStatistics* profile) {
+                                            WindowHost window_host, void* context, ExecutionStatistics* profile,
+                                            bool worker = false) {
         if (state.busy) return std::unexpected("Instance Store is already in use");
         if (!state.tick_active) return std::unexpected("begin_tick must be called before running an export");
         if ((!host && !window_host) || (host && window_host)) return std::unexpected("Host callback must not be null");
         if (export_index >= state.functions.size()) return std::unexpected("Export index is out of range");
         const bool window_profile = state.import_profile == ImportProfile::WindowLifecycleV1 ||
             state.import_profile == ImportProfile::WindowLifecycleEdgeSidesV1;
-        if ((window_host != nullptr) != window_profile)
+        if (state.import_profile == ImportProfile::WindowWorkerV1 ? (!worker || !window_host || host) :
+            (worker || ((window_host != nullptr) != window_profile)))
             return std::unexpected("Host callback does not match the module import profile");
         state.readable = false;
         state.staged_count = 0;
@@ -732,6 +786,188 @@ namespace hyprimate::wasm {
                                                           ExecutionStatistics* profile) {
         if (!impl_ || !impl_->initialized) return std::unexpected("Instance is not initialized");
         return invoke(impl_->state, export_index, nullptr, host, context, profile);
+    }
+
+    namespace {
+        bool worker_box(const double (&box)[4], bool positive = false) noexcept {
+            for (const auto v : box) if (!std::isfinite(v)) return false;
+            return !positive || (box[2] > 0 && box[3] > 0 &&
+                std::isfinite(box[0] + box[2]) && std::isfinite(box[1] + box[3]));
+        }
+        bool worker_zero_box(const double (&box)[4]) noexcept {
+            for (const auto v : box) if (v != 0) return false;
+            return true;
+        }
+        bool worker_observation_ok(const HyprimateWindowObservationV1& v) noexcept {
+            if (!v.tick || v.event != HYPRIMATE_MOVE ||
+                (v.previous_event != HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT && v.previous_event > HYPRIMATE_RESIZE) ||
+                v.phase != HYPRIMATE_WINDOW_PROJECT || v.reserved || (v.flags & ~0x1fffu) ||
+                (v.motion_flags & ~0xffu) || v.edge > HYPRIMATE_WINDOW_EDGE_RIGHT ||
+                v.opening_edge > HYPRIMATE_WINDOW_EDGE_RIGHT || v.delta_s != 0 ||
+                !std::isfinite(v.event_elapsed_s) || v.event_elapsed_s < 0 || !std::isfinite(v.sample_s) ||
+                !std::isfinite(v.requested_duration_s) || !std::isfinite(v.scale) || v.scale <= 0 ||
+                (v.flags & (HYPRIMATE_WINDOW_DYING | HYPRIMATE_WINDOW_RESIZE_HELD | HYPRIMATE_WINDOW_WORKSPACE_BYPASS)) ||
+                !worker_box(v.body, true) || !worker_box(v.capture, true) || !worker_box(v.goal_body, true) ||
+                !worker_box(v.rest_capture, true) || !worker_box(v.screen, true) || !worker_box(v.work_area, true) ||
+                !worker_box(v.motion_from_body) || !worker_box(v.motion_from_capture) ||
+                !worker_box(v.motion_body) || !worker_box(v.motion_capture) ||
+                !worker_box(v.presented_body) || !worker_box(v.previous_presented_body)) return false;
+            for (double x : v.pointer) if (!std::isfinite(x)) return false;
+            for (double x : v.edge_frame) if (!std::isfinite(x)) return false;
+            if (!(v.flags & HYPRIMATE_WINDOW_POINTER_VALID) && (v.pointer[0] != 0 || v.pointer[1] != 0)) return false;
+            if (v.edge == HYPRIMATE_WINDOW_EDGE_NONE)
+                for (double x : v.edge_frame) if (x != 0) return false;
+            if (!(v.motion_flags & HYPRIMATE_WINDOW_MOTION_SAMPLE) &&
+                ((v.motion_flags & (HYPRIMATE_WINDOW_TRANSLATED | HYPRIMATE_WINDOW_RESIZED |
+                                    HYPRIMATE_WINDOW_CAPTURE_CHANGED)) ||
+                 !worker_zero_box(v.motion_from_body) || !worker_zero_box(v.motion_from_capture) ||
+                 !worker_zero_box(v.motion_body) || !worker_zero_box(v.motion_capture))) return false;
+            return (v.motion_flags & HYPRIMATE_WINDOW_PRESENTED_GEOMETRY) ||
+                (worker_zero_box(v.presented_body) && worker_zero_box(v.previous_presented_body));
+        }
+        bool worker_pose_ok(const HyprimateWindowPoseResultV1& pose) noexcept {
+            if ((pose.flags & ~HYPRIMATE_WINDOW_CLIP_PRESENT) || !worker_box(pose.bounds, true) ||
+                !worker_box(pose.clip) || !std::isfinite(pose.progress)) return false;
+            if (!(pose.flags & HYPRIMATE_WINDOW_CLIP_PRESENT)) return worker_zero_box(pose.clip);
+            return worker_box(pose.clip, true) && pose.clip[0] >= pose.bounds[0] &&
+                pose.clip[1] >= pose.bounds[1] && pose.clip[0] + pose.clip[2] <= pose.bounds[0] + pose.bounds[2] &&
+                pose.clip[1] + pose.clip[3] <= pose.bounds[1] + pose.bounds[3];
+        }
+        struct WorkerCall {
+            const HyprimateWindowWorkerJobV1& job;
+            std::span<const HyprimateParameterV1> parameters;
+            std::span<const std::uint32_t> capacities;
+            HyprimateWindowPoseResultV1 pose{};
+            HyprimateWindowWorkerResultV1 result{};
+            std::array<InstanceState::StagedRange, WorkerMaxOutputs> ranges{};
+            std::uint32_t outputs{};
+            bool read_job{}, wrote_result{}, wrote_pose{};
+        };
+        std::int32_t worker_callback(void* opaque, Operation op, std::uint32_t slot,
+                                     std::uint32_t offset, std::span<std::byte> data) {
+            auto& call = *static_cast<WorkerCall*>(opaque);
+            if (op == Operation::WorkerJob) {
+                if (call.read_job) return -1;
+                std::memcpy(data.data(), &call.job, sizeof call.job);
+                call.read_job = true;
+                return 0;
+            }
+            if (!call.read_job) return -1;
+            switch (op) {
+                case Operation::WorkerResult:
+                    if (call.wrote_result) return -1;
+                    std::memcpy(&call.result, data.data(), sizeof call.result);
+                    call.wrote_result = true;
+                    return call.result.reserved == 0 &&
+                        (call.result.status == HYPRIMATE_WINDOW_WORKER_POSE ||
+                         call.result.status == HYPRIMATE_WINDOW_WORKER_COMPLETE) ? 0 : -1;
+                case Operation::WindowPoseResult:
+                    if (call.wrote_pose) return -1;
+                    std::memcpy(&call.pose, data.data(), sizeof call.pose);
+                    call.wrote_pose = true;
+                    return worker_pose_ok(call.pose) ? 0 : -1;
+                case Operation::WindowStageOutput:
+                    if (slot >= call.capacities.size() || (call.outputs & (1u << slot)) ||
+                        data.size() > call.capacities[slot]) return -1;
+                    call.ranges[slot] = {offset, static_cast<std::uint32_t>(data.size())};
+                    call.outputs |= 1u << slot;
+                    return 0;
+                case Operation::Parameter:
+                    if (slot >= call.parameters.size()) return -1;
+                    std::memcpy(data.data(), &call.parameters[slot], sizeof(HyprimateParameterV1));
+                    return 0;
+                case Operation::OutputInfo: {
+                    if (slot >= call.capacities.size()) return -1;
+                    const HyprimateOutputV1 info{HYPRIMATE_BUFFER, call.capacities[slot], 0, 0, 0, 0};
+                    std::memcpy(data.data(), &info, sizeof info);
+                    return 0;
+                }
+                default: return -1;
+            }
+        }
+    }
+
+    std::expected<WorkerStatus, std::string> Instance::run_worker(
+        const HyprimateWindowWorkerJobV1& job, std::span<const HyprimateParameterV1> parameters,
+        std::span<const std::uint32_t> output_capacities, WorkerPacket& packet,
+        std::span<std::byte> storage, ExecutionStatistics* profile) {
+        packet = {};
+        if (!impl_ || !impl_->initialized || impl_->state.import_profile != ImportProfile::WindowWorkerV1)
+            return std::unexpected("Worker instance is not initialized");
+        auto& state = impl_->state;
+        if (state.busy) return std::unexpected("Instance Store is already in use");
+        if (state.worker_faulted || state.worker_complete) return std::unexpected("Worker is no longer runnable");
+        const auto fault = [&](std::string message) -> std::expected<WorkerStatus, std::string> {
+            state.worker_faulted = true;
+            state.tick_active = false;
+            state.readable = false;
+            return std::unexpected(std::move(message));
+        };
+        if (job.reserved || !job.serial || job.serial <= state.worker_serial || !std::isfinite(job.advance_s) ||
+            job.advance_s < 0 || job.advance_s > 0.05 || !worker_observation_ok(job.observation) ||
+            (!state.worker_started ? (job.op != HYPRIMATE_WINDOW_WORKER_BEGIN || job.advance_s != 0) :
+                                     job.op != HYPRIMATE_WINDOW_WORKER_ADVANCE))
+            return fault("Invalid worker job");
+        if (output_capacities.size() > WorkerMaxOutputs || parameters.size() > 64)
+            return fault("Worker metadata exceeds limits");
+        for (const auto& parameter : parameters) {
+            if (parameter.reserved || parameter.type > HYPRIMATE_VEC4) return fault("Invalid worker parameter");
+            const auto lanes = parameter.type == HYPRIMATE_VEC2 ? 2u : parameter.type == HYPRIMATE_VEC3 ? 3u :
+                parameter.type == HYPRIMATE_VEC4 ? 4u : 1u;
+            if (parameter.type == HYPRIMATE_BOOL && parameter.words[0] > 1) return fault("Invalid worker boolean");
+            if (parameter.type != HYPRIMATE_INT && parameter.type != HYPRIMATE_BOOL)
+                for (unsigned i = 0; i < lanes; ++i) {
+                    float value; std::memcpy(&value, &parameter.words[i], sizeof value);
+                    if (!std::isfinite(value)) return fault("Invalid worker parameter");
+                }
+            for (unsigned i = lanes; i < 4; ++i)
+                if (parameter.words[i]) return fault("Invalid worker parameter padding");
+        }
+        if (auto* error = wasmtime_context_set_fuel(state.context, FuelPerTick))
+            return fault(error_message(error));
+        state.calls = 0;
+        state.transferred = 0;
+        state.staged_count = 0;
+        state.tick_active = true;
+        WorkerCall call{job, parameters, output_capacities};
+        if (auto executed = invoke(state, 0, nullptr, worker_callback, &call, profile, true); !executed)
+            return fault(executed.error());
+        state.tick_active = false;
+        state.readable = false;
+        if (!call.read_job || !call.wrote_result) return fault("Missing worker job or result");
+        if (call.result.status == HYPRIMATE_WINDOW_WORKER_COMPLETE) {
+            if (call.wrote_pose || call.outputs) return fault("Complete worker returned pose data");
+            state.worker_started = true;
+            state.worker_serial = job.serial;
+            state.worker_complete = true;
+            return WorkerStatus::Complete;
+        }
+        const auto expected = (std::uint32_t{1} << output_capacities.size()) - 1;
+        if (!call.wrote_pose || call.outputs != expected) return fault("Incomplete worker pose");
+        WorkerPacket candidate{};
+        candidate.pose = call.pose;
+        candidate.output_count = static_cast<std::uint32_t>(output_capacities.size());
+        const auto memory_size = wasmtime_memory_data_size(state.context, &state.memory);
+        const auto* base = wasmtime_memory_data(state.context, &state.memory);
+        std::size_t used{};
+        for (std::size_t slot = 0; slot < output_capacities.size(); ++slot) {
+            const auto range = call.ranges[slot];
+            if (range.size > WorkerMaxPayloadBytes - used || range.size > storage.size() - used ||
+                range.offset > memory_size || range.size > memory_size - range.offset || (range.size && !base))
+                return fault("Worker output packet exceeds bounds");
+            const auto* source = range.size ? base + range.offset : nullptr;
+            for (std::size_t at = 0; at < range.size; at += sizeof(float)) {
+                float value; std::memcpy(&value, source + at, sizeof value);
+                if (!std::isfinite(value)) return fault("Nonfinite worker output");
+            }
+            if (range.size) std::memcpy(storage.data() + used, source, range.size);
+            candidate.outputs[slot] = {static_cast<std::uint32_t>(used), range.size};
+            used += range.size;
+        }
+        packet = candidate;
+        state.worker_started = true;
+        state.worker_serial = job.serial;
+        return WorkerStatus::Pose;
     }
 
     std::expected<void, std::string> Instance::with_read_range(std::uint32_t offset, std::uint32_t size,
