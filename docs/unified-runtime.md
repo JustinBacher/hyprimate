@@ -844,10 +844,18 @@ percentiles were within 3% in all three quantiles, and sized-workbuffer
 creations fell from 166–169 to 57–62 per compositor, the same floor as the
 constant-backing probe. As before there were no timestamped presentation
 intervals, so no display-latency claim follows. These runs are about the
-Close scope only; Smoke Open, Move and Resize were not re-timed. Move
-and Resize use a different, host-planned canvas and may share the pool
-behavior, which this change does not address. The native Smoke remains
-the default and is not retired.
+Close scope only. The native Smoke remains the default and is not retired.
+
+Move was timed the same way (`--phase move`: ten programmatic 22 ms
+translations to (135, 305), then 2.35 s of trail). It shows no
+package-specific tail. The host plans a growing, output-clipped canvas for
+both routes (66 distinct mapped extents in one traced package session), and
+the native route also logged 64 sized-workbuffer creations in its measured
+slice against 52 for the package. GPU p50 was 0.162 native and 0.172
+package (1.064×, outside the margin by 10 µs). p95 was 0.797 and 0.877 and
+p99 0.981 and 1.130, but the same-route control gate failed at both, so
+those are inconclusive; the native tail is itself about 5× its median.
+Draw and callback cadence were within 3%. Resize was not timed.
 
 [Provenance and paired samples](/var/tmp/hyprimate-smoke-benchmark.ofcKtH/report/)
 include masks for noise and sample gates, absolute CPU/GPU scope values,
