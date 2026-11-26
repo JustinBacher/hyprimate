@@ -195,7 +195,9 @@ void CWorkspaceAnimation::Impl::configure_style(bool enabled, Style::Resources &
     }
     m_style_kind = Style::KIND;
     const bool AUTHORED = m_capture_profile != WorkspaceCaptureProfile::Legacy;
-    const bool WINDOW_PLANES = AUTHORED ? m_capture_profile == WorkspaceCaptureProfile::WindowCoverage
+    const bool WINDOW_PLANES = AUTHORED
+        ? m_capture_profile == WorkspaceCaptureProfile::WindowCoverage ||
+            m_capture_profile == WorkspaceCaptureProfile::SceneStack
         : hyprimate::workspace::needs_window_planes<Style>(resources);
     m_layered = WINDOW_PLANES || (!AUTHORED && Style::LAYERED);
     m_window_planes = WINDOW_PLANES;
@@ -363,6 +365,8 @@ CWorkspaceAnimation::Impl::TurnPort::next_pair(const hyprimate::workspace::Journ
 }
 
 double CWorkspaceAnimation::Impl::TurnPort::live_boundary() const {
+    if (owner->m_capture_profile == WorkspaceCaptureProfile::SceneStack && entry->effect_program)
+        return hyprimate::shader::scene_workspace_capture(*entry->effect_program).live_boundary;
     if (owner->m_capture_profile != WorkspaceCaptureProfile::Legacy) return 1.0;
     double boundary = 1.0;
     owner->m_styles.for_each([&]<class Style>(auto &resources) {

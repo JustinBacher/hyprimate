@@ -17,6 +17,7 @@ namespace hyprimate::workspace {
         bool individual = false;
         bool native_hud = false;
         bool strict_boundaries = false;
+        bool verify_boundary_copies = false;
     };
 
     struct CaptureSafetyFacts {
@@ -259,6 +260,17 @@ namespace hyprimate::workspace {
             }
             return result;
         }
+        // Called by the copy pass, not by the event that enqueued it. A missing,
+        // failed or reordered copy cannot authorize an accumulated scene stack.
+        void copied(CaptureBoundary boundary, bool success) {
+            constexpr std::array ORDER{
+                CaptureBoundary::Wallpaper, CaptureBoundary::BeforeWindows, CaptureBoundary::AfterWindows};
+            if (!success || m_copies == ORDER.size() || ORDER[m_copies] != boundary) {
+                m_failed = true;
+                return;
+            }
+            ++m_copies;
+        }
         CaptureWindowPlan window(const CaptureWindowFacts &facts) {
             CaptureWindowPlan result;
             if (!needs_window_details(facts) ||
@@ -302,6 +314,7 @@ namespace hyprimate::workspace {
         }
         [[nodiscard]] bool complete(CaptureCompletionFacts facts) const {
             return facts.native_captured && !m_failed &&
+                   (!m_features.verify_boundary_copies || m_copies == 3) &&
                    (!m_features.wallpaper || (m_wallpaper_seen && facts.wallpaper_captured)) &&
                    (!m_features.layered || (m_pre_windows_seen && m_post_windows_seen));
         }
@@ -320,6 +333,7 @@ namespace hyprimate::workspace {
         }
         bool m_failed = false;
         CaptureFeatures m_features;
+        std::size_t m_copies = 0;
         bool m_wallpaper_seen = false;
         bool m_pre_windows_seen = false;
         bool m_post_windows_seen = false;

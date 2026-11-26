@@ -230,6 +230,7 @@ class CWorkspaceAnimation::Impl : public std::enable_shared_from_this<Impl> {
             effect_declined = false;
         }
         PHLMONITORREF monitor;
+        WP<Aquamarine::IOutput> output;
         SP<Render::IFramebuffer> source;
         SP<Render::IFramebuffer> destination;
         // One simulation per presented endpoint pair, including reversals.
@@ -259,6 +260,7 @@ class CWorkspaceAnimation::Impl : public std::enable_shared_from_this<Impl> {
         struct CaptureBlend {
             std::shared_ptr<hyprimate::workspace::WorkspaceCapture> stale;
             std::shared_ptr<std::vector<hyprimate::workspace::WorkspaceFloating>> presentation;
+            bool published = false;  // SceneStack has presented this history bank at least once.
         };
         CaptureBlend source_blend;
         CaptureBlend destination_blend;
@@ -271,6 +273,7 @@ class CWorkspaceAnimation::Impl : public std::enable_shared_from_this<Impl> {
         wl_output_transform transform = WL_OUTPUT_TRANSFORM_NORMAL;
         uint32_t output_format = 0;
         SP<Render::CSceneResources> source_resources;
+        bool source_blur_charged = false;
         std::shared_ptr<std::vector<hyprimate::workspace::WorkspacePreview>> neighbors;
         // Provenance for opt-in accounting only. History wallpaper images are
         // shared across turns and must not be charged to this animation.
@@ -346,7 +349,9 @@ class CWorkspaceAnimation::Impl : public std::enable_shared_from_this<Impl> {
             .layered = m_layered,
             .individual = m_individual_windows,
             .native_hud = m_native_hud,
-            .strict_boundaries = m_capture_profile == hyprimate::shader::WorkspaceCaptureProfile::WindowCoverage};
+            .strict_boundaries = m_capture_profile == hyprimate::shader::WorkspaceCaptureProfile::WindowCoverage ||
+                m_capture_profile == hyprimate::shader::WorkspaceCaptureProfile::SceneStack,
+            .verify_boundary_copies = m_capture_profile == hyprimate::shader::WorkspaceCaptureProfile::SceneStack};
     }
 
     using Composition = hyprimate::workspace::TurnComposition<PHLWORKSPACEREF>;
@@ -575,11 +580,16 @@ class CWorkspaceAnimation::Impl : public std::enable_shared_from_this<Impl> {
     MonitorState *m_capturing = nullptr;
     SP<Render::IFramebuffer> m_capture_wallpaper;
     int m_capture_depth = 0;
+    bool m_leasing_workspace_views = false;
     int m_mutation_depth = 0;
     std::span<Snapshot> m_mutation_snapshots;
     PHLMONITORREF m_gesture_monitor;
     std::vector<std::shared_ptr<MonitorState>> m_states;
-    std::vector<PHLMONITORREF> m_ready_monitors;
+    struct ReadyOutput {
+        PHLMONITORREF monitor;
+        WP<Aquamarine::IOutput> output;
+    };
+    std::vector<ReadyOutput> m_ready_monitors;
     std::vector<PHLMONITORREF> m_scanout_inhibited;
     hyprimate::workspace::WorkspaceTurns<std::uintptr_t, TurnPort> m_turns;
     hyprimate::workspace::CompositionIdentities<PHLWORKSPACE, PHLWORKSPACEREF> m_compositions;

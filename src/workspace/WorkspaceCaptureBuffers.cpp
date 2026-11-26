@@ -1,4 +1,5 @@
 #include "workspace/WorkspaceAnimationImpl.hpp"
+#include "workspace/WorkspaceCaptureViews.hpp"
 
 namespace workspace_animation_detail {
     std::uint32_t capture_format(const PHLMONITOR &monitor) {
@@ -231,7 +232,8 @@ SP<Render::IFramebuffer> CWorkspaceAnimation::Impl::allocate_capture(
 
 bool CWorkspaceAnimation::Impl::capture_signature_matches(
     const MonitorState &entry, const PHLMONITOR &monitor) {
-    return entry.source && monitor && entry.monitor.lock() == monitor &&
+    return entry.source && monitor && monitor->m_enabled && monitor->m_output &&
+        entry.monitor.lock() == monitor && entry.output.lock() == monitor->m_output &&
         entry.logical_size == monitor->m_size && entry.scale == monitor->m_scale &&
         entry.transform == monitor->m_transform && entry.output_format == monitor->m_drmFormat &&
         entry.source->m_drmFormat == capture_format(monitor) &&
@@ -306,6 +308,10 @@ bool CWorkspaceAnimation::Impl::ensure_buffers(MonitorState &entry, const PHLMON
             entry.destination_wallpaper = ALLOCATE();
             entry.opaque_backdrop = ALLOCATE();
         }
+        if (entry.source_blur_charged && entry.source_resources)
+            entry.allocated_bytes -= framebuffer_bytes(entry.source_resources->blurFramebuffer());
+        entry.source_blur_charged = false;
+        entry.output = monitor->m_output;
         entry.source_resources.reset();
         entry.logical_size = monitor->m_size;
         entry.scale = monitor->m_scale;
@@ -337,11 +343,16 @@ bool CWorkspaceAnimation::Impl::ensure_buffers(MonitorState &entry, const PHLMON
     }
     if (entry.source_resources &&
         !hyprimate::gl::native_current(entry.source_resources->blurFramebuffer())) {
+        if (entry.source_blur_charged)
+            entry.allocated_bytes -= framebuffer_bytes(entry.source_resources->blurFramebuffer());
+        entry.source_blur_charged = false;
         entry.source_resources.reset();
     }
     if (!entry.source_resources) {
-        const auto BLUR = hyprimate::gl::retain_native(
-            g_pHyprRenderer->createFB("hyprimate workspace source blur"));
+        const bool CHARGED =
+            m_capture_profile == hyprimate::shader::WorkspaceCaptureProfile::SceneStack;
+        const auto BLUR = CHARGED ? allocate_capture(entry, monitor)
+            : hyprimate::gl::retain_native(g_pHyprRenderer->createFB("hyprimate workspace source blur"));
         if (!BLUR) {
             return false;
         }
@@ -350,8 +361,10 @@ bool CWorkspaceAnimation::Impl::ensure_buffers(MonitorState &entry, const PHLMON
                 Render::SSceneBufferDescription{.format = entry.source->m_drmFormat,
                     .imageDescription = entry.source->imageDescription()}));
         if (!entry.source_resources) {
+            if (CHARGED) entry.allocated_bytes -= framebuffer_bytes(BLUR);
             return false;
         }
+        entry.source_blur_charged = CHARGED;
     }
     const bool READY = initialize_selected_style();
     if (!READY) {
@@ -404,6 +417,7 @@ void CWorkspaceAnimation::Impl::release_blend(
     }
     blend.presentation.reset();
     blend.stale.reset();
+    blend.published = false;
 }
 
 bool CWorkspaceAnimation::Impl::begin_refresh(
@@ -418,6 +432,53 @@ bool CWorkspaceAnimation::Impl::begin_refresh(
     }
     const auto &live =
         kind == TurnKind::SourceIsolated ? entry.source_frame : entry.destination_frame;
+    if (m_capture_profile == hyprimate::shader::WorkspaceCaptureProfile::SceneStack) {
+        // Transfer the sealed generation to history; write the next capture
+        // directly into a complete, budgeted replacement bank. No clone blits.
+        if (m_leasing_workspace_views || blend.stale || !live.shader_receipt ||
+            !hyprimate::workspace::aggregate_endpoint_layout(live) ||
+            live.bottom.backdrop != live.wallpaper) return false;
+        hyprimate::workspace::WorkspaceCapture candidate{};
+        const auto DISCARD = [&] {
+            for (const auto &image : {candidate.composite, candidate.wallpaper,
+                    candidate.bottom.accumulated, candidate.windows.accumulated}) {
+                if (image) entry.allocated_bytes -= framebuffer_bytes(image);
+            }
+        };
+        try {
+            candidate.composite = allocate_capture(entry, monitor);
+            candidate.wallpaper = allocate_capture(entry, monitor);
+            candidate.bottom.accumulated = allocate_capture(entry, monitor);
+            candidate.windows.accumulated = allocate_capture(entry, monitor);
+            if (!candidate.composite || !candidate.wallpaper ||
+                !candidate.bottom.accumulated || !candidate.windows.accumulated) {
+                DISCARD();
+                return false;
+            }
+            candidate.identity = live.identity;
+            candidate.endpoint = live.endpoint;
+            candidate.layered = true;
+            candidate.bottom.backdrop = candidate.wallpaper;
+            candidate.windows.backdrop = candidate.bottom.accumulated;
+            candidate.top = {.accumulated = candidate.composite,
+                .backdrop = candidate.windows.accumulated};
+            auto stale = std::make_shared<hyprimate::workspace::WorkspaceCapture>(live);
+            stale->previous.reset();
+            stale->live_mix = 1.0;
+            auto &current = kind == TurnKind::SourceIsolated ? entry.source_frame : entry.destination_frame;
+            auto &composite = kind == TurnKind::SourceIsolated ? entry.source : entry.destination;
+            auto &wallpaper = kind == TurnKind::SourceIsolated ? entry.source_wallpaper : entry.destination_wallpaper;
+            blend.stale = std::move(stale);
+            blend.published = false;
+            current = std::move(candidate);
+            composite = current.composite;
+            wallpaper = current.wallpaper;
+        } catch (...) {
+            DISCARD();
+            return false;
+        }
+        return true;
+    }
     const auto CLONE = [&](const SP<Render::IFramebuffer> &input,
                            SP<Render::IFramebuffer> &output) {
         output = input ? allocate_capture(entry, monitor, input->m_size) : nullptr;

@@ -333,6 +333,30 @@ namespace {
         return workspace && workspace->m_monitor.lock() == monitor;
     }
 
+    bool workspace_output_context(const Render::CRenderContext &ctx, const PHLMONITOR &monitor) {
+        if (!monitor || !ctx.active() || ctx.m_mode != Render::RENDER_MODE_NORMAL ||
+            ctx.m_data.pMonitor.lock() != monitor || !ctx.m_data.currentFB || !ctx.m_data.outFB ||
+            ctx.m_data.currentFB->m_size != monitor->m_transformedSize) return false;
+        const auto scene = ctx.m_data.currentFB->imageDescription();
+        const auto expected = monitor->workBufferImageDescription();
+        return scene && expected && scene->value() == expected->value();
+    }
+
+    hyprimate::workspace::WorkspaceViewGeneration view_generation(
+        const hyprimate::workspace::WorkspaceCapture &capture) {
+        return {.receipt = capture.shader_receipt, .identity = capture.identity,
+            .endpoint = capture.endpoint};
+    }
+
+    hyprimate::workspace::WorkspaceCapture stack_view_capture(
+        const hyprimate::workspace::WorkspaceCapture &current,
+        const CWorkspaceAnimation::Impl::MonitorState::CaptureBlend &blend, float mix) {
+        auto result = current;
+        result.previous = blend.stale;
+        result.live_mix = mix;
+        return result;
+    }
+
 
 
 
@@ -722,17 +746,21 @@ namespace {
             bool *failed = nullptr,
             bool reset = true,
             std::optional<CBox> crop = std::nullopt,
-            const WorkspaceCaptureScope *capture = nullptr)
+            const WorkspaceCaptureScope *capture = nullptr,
+            hyprimate::workspace::CaptureSession *policy = nullptr,
+            std::optional<hyprimate::workspace::CaptureBoundary> boundary = std::nullopt)
             : m_target(std::move(target)),
               m_captured(&captured),
               m_failed(failed),
               m_reset(reset),
               m_crop(crop),
-              m_capture(capture) {
+              m_capture(capture), m_policy(policy), m_boundary(boundary) {
         }
 
         std::vector<UP<IPassElement>> draw(Render::CRenderContext &ctx) override {
             if (m_capture && m_capture != WorkspaceCaptureScope::current_session(ctx)) {
+                if (m_policy && m_boundary) m_policy->copied(*m_boundary, false);
+                if (m_failed) *m_failed = true;
                 return {};
             }
             *m_captured = copy_capture(ctx.m_data.currentFB,
@@ -741,6 +769,7 @@ namespace {
                 false,
                 m_crop,
                 m_capture ? CopySource::VerifiedBorrowedNative : CopySource::BorrowedNative);
+            if (m_policy && m_boundary) m_policy->copied(*m_boundary, *m_captured);
             if (!*m_captured && m_failed != nullptr) {
                 *m_failed = true;
             }
@@ -775,6 +804,8 @@ namespace {
         bool m_reset;
         std::optional<CBox> m_crop;
         const WorkspaceCaptureScope *m_capture;
+        hyprimate::workspace::CaptureSession *m_policy;
+        std::optional<hyprimate::workspace::CaptureBoundary> m_boundary;
     };
 
     void read_window_capture_details(hyprimate::workspace::CaptureWindowFacts &facts,
@@ -1004,12 +1035,17 @@ namespace {
     class CWorkspacePresentationPass final : public IPassElement {
       public:
         CWorkspacePresentationPass(std::uint64_t ticket,
+            Render::CRenderContext &ctx,
             PHLMONITOR monitor,
             hyprimate::workspace::WorkspaceFrame frame,
             bool matching_wallpaper,
             hyprimate::perf::Key key)
             : m_ticket(ticket),
               m_monitor(std::move(monitor)),
+              m_output(m_monitor->m_output),
+              m_context(&ctx),
+              m_current_fb(ctx.m_data.currentFB),
+              m_out_fb(ctx.m_data.outFB),
               m_frame(std::move(frame)),
               m_matching_wallpaper(matching_wallpaper),
               m_key(key) {
@@ -1125,35 +1161,63 @@ namespace {
                 using hyprimate::shader::workspace_view_index;
                 const auto profile = hyprimate::shader::scene_workspace_capture(*entry->effect_program).profile;
                 const bool AUTHORED = profile != WorkspaceCaptureProfile::Legacy;
+                const hyprimate::workspace::ScopedRestore lease_scope{owner_pin->m_leasing_workspace_views};
+                if (AUTHORED) {
+                    if (owner_pin->m_leasing_workspace_views) return false;
+                    owner_pin->m_leasing_workspace_views = true;
+                }
                 const auto *turn = CURRENT();
                 if (!turn || owner_pin->state(m_monitor) != entry.get() ||
                     owner_pin->m_capture_profile != profile) return false;
                 const auto revision = turn->revision();
+                const auto exact = [&](const auto &capture, const auto &stamp, const auto &role) {
+                    return workspace_on_output(role.workspace.lock(), m_monitor) &&
+                        capture.shader_receipt != 0 && capture.shader_receipt == stamp.shader_receipt &&
+                        capture.identity == role.identity && stamp.identity == role.identity &&
+                        capture.endpoint == stamp.endpoint && capture.endpoint.owner == role.owner;
+                };
+                const auto matches = [&](const auto &current, const auto &blend, const auto &stamp) {
+                    const auto old = blend.stale ? view_generation(*blend.stale)
+                                                 : hyprimate::workspace::WorkspaceViewGeneration{};
+                    return view_generation(current) == stamp.current && old == stamp.previous &&
+                        std::isfinite(stamp.mix) && stamp.mix >= 0.F && stamp.mix <= 1.F &&
+                        (blend.stale || stamp.mix == 1.F);
+                };
                 const auto authorized = [&] {
                     return CURRENT() == turn && turn->revision() == revision &&
                         owner_pin->state(m_monitor) == entry.get() && safe_scene() &&
+                        m_monitor->m_output == m_output && &ctx == m_context &&
+                        workspace_output_context(ctx, m_monitor) && ctx.m_data.currentFB == m_current_fb &&
+                        ctx.m_data.outFB == m_out_fb &&
                         owner_pin->capture_signature_matches(*entry, m_monitor) &&
-                        owner_pin->burn_window_planes_allowed(m_monitor);
+                        owner_pin->burn_window_planes_allowed(m_monitor) &&
+                        workspace_on_output(turn->source().workspace.lock(), m_monitor) &&
+                        workspace_on_output(turn->destination().workspace.lock(), m_monitor) &&
+                        (!AUTHORED || (entry->presentation == m_frame.presentation &&
+                            entry->source_frame.composite == entry->source &&
+                            entry->destination_frame.composite == entry->destination &&
+                            exact(entry->source_frame, m_frame.source, turn->source()) &&
+                            exact(entry->destination_frame, m_frame.destination, turn->destination()) &&
+                            (profile != WorkspaceCaptureProfile::SceneStack ||
+                                (matches(entry->source_frame, entry->source_blend, m_frame.source_view) &&
+                                 matches(entry->destination_frame, entry->destination_blend, m_frame.destination_view)))));
                 };
                 entry->effect_declined = true;
                 GLuint source_texture = 0, destination_texture = 0;
                 std::optional<hyprimate::workspace::WorkspaceViewNames> views;
+                auto source_view = entry->source_frame;
+                auto destination_view = entry->destination_frame;
                 if (AUTHORED) {
-                    const auto exact = [&](const auto &capture, const auto &stamp, const auto &role) {
-                        return workspace_on_output(role.workspace.lock(), m_monitor) &&
-                            capture.shader_receipt != 0 && capture.shader_receipt == stamp.shader_receipt &&
-                            capture.identity == role.identity && stamp.identity == role.identity &&
-                            capture.endpoint == stamp.endpoint && capture.endpoint.owner == role.owner;
-                    };
-                    if (!authorized() || entry->presentation != m_frame.presentation ||
-                        entry->source_frame.composite != entry->source ||
-                        entry->destination_frame.composite != entry->destination ||
-                        !exact(entry->source_frame, m_frame.source, turn->source()) ||
-                        !exact(entry->destination_frame, m_frame.destination, turn->destination())) {
-                        return false;
+                    if (!authorized()) return false;
+                    if (profile == WorkspaceCaptureProfile::SceneStack) {
+                        source_view = stack_view_capture(entry->source_frame, entry->source_blend,
+                            m_frame.source_view.mix);
+                        destination_view = stack_view_capture(entry->destination_frame, entry->destination_blend,
+                            m_frame.destination_view.mix);
                     }
-                    views = hyprimate::workspace::lease_workspace_views(entry->source_frame,
-                        entry->destination_frame, entry->presentation, m_monitor->m_transformedSize, profile);
+                    views = hyprimate::workspace::lease_workspace_views(source_view,
+                        destination_view, entry->presentation, m_monitor->m_transformedSize, profile,
+                        ctx.m_data.outFB, ctx.m_data.currentFB);
                     if (!views) return false;
                     if (profile == WorkspaceCaptureProfile::Composite) {
                         source_texture = (*views)[workspace_view_index(false, WorkspaceView::Composite)];
@@ -1210,10 +1274,34 @@ namespace {
                     if (profile == WorkspaceCaptureProfile::Composite) {
                         const OpaqueEndpointSamples endpoints{{source_texture, destination_texture}};
                         drawn = entry->effect->render_workspace(ctx, *views, entry->presentation, error);
+                    } else if (profile == WorkspaceCaptureProfile::SceneStack) {
+                        drawn = entry->effect->render_workspace(ctx, *views, entry->presentation, error,
+                            {m_frame.source_view.mix, m_frame.destination_view.mix}, m_matching_wallpaper);
                     } else {
                         drawn = entry->effect->render_workspace(ctx, *views, entry->presentation, error);
                     }
-                    if (drawn) drawn = authorized() && DISPLAY();
+                    if (drawn) {
+                        const auto rechecked = hyprimate::workspace::lease_workspace_views(source_view,
+                            destination_view, entry->presentation, m_monitor->m_transformedSize, profile,
+                            ctx.m_data.outFB, ctx.m_data.currentFB);
+                        drawn = authorized() && rechecked == views && DISPLAY();
+                    }
+                    if (drawn && profile == WorkspaceCaptureProfile::SceneStack && authorized()) {
+                        if (entry->source_blend.stale) entry->source_blend.published = true;
+                        if (entry->destination_blend.stale) entry->destination_blend.published = true;
+                        if (hyprimate::perf::enabled()) {
+                            LOG(Log::DEBUG, "[hyprimate] workspace scene_stack presented monitor={} generation={} "
+                                "progress={} direction={} source={} destination={} source_receipt={} "
+                                "destination_receipt={} source_previous={} destination_previous={} "
+                                "source_mix={} destination_mix={}",
+                                m_monitor->m_name, sample.generation, sample.progress,
+                                sample.direction == Direction::Forward ? 1 : -1, m_frame.source.identity,
+                                m_frame.destination.identity, m_frame.source_view.current.receipt,
+                                m_frame.destination_view.current.receipt, m_frame.source_view.previous.receipt,
+                                m_frame.destination_view.previous.receipt, m_frame.source_view.mix,
+                                m_frame.destination_view.mix);
+                        }
+                    }
                     if (drawn && authorized()) {
                         const auto identity = owner_pin->composition_id(m_monitor);
                         if (identity != turn->source().identity && identity != turn->destination().identity) {
@@ -1270,8 +1358,11 @@ namespace {
             } else if (result == Turn::Presentation::Cancelled) {
                 // The native workspace wasn't queued for this frame. Don't leave pixels from
                 // an earlier swapchain image underneath the HUD while waiting for native repaint.
-                g_pHyprRenderer->draw(
-                    ctx, CClearPassElement::SClearData{CHyprColor(0, 0, 0, 1)}, ctx.m_data.damage);
+                if (m_monitor->m_enabled && m_monitor->m_output == m_output &&
+                    &ctx == m_context && ctx.m_data.pMonitor.lock() == m_monitor &&
+                    ctx.m_data.currentFB == m_current_fb && ctx.m_data.outFB == m_out_fb)
+                    g_pHyprRenderer->draw(ctx,
+                        CClearPassElement::SClearData{CHyprColor(0, 0, 0, 1)}, ctx.m_data.damage);
                 if (auto *owner = active();
                     owner && owner->turn(m_monitor) && !owner->turn(m_monitor)->active()) {
                     owner->erase_state(m_monitor);
@@ -1300,6 +1391,10 @@ namespace {
             hyprimate::perf::Domain::Workspace, "shader", "transition"};
         std::uint64_t m_ticket;
         PHLMONITOR m_monitor;
+        SP<Aquamarine::IOutput> m_output;
+        Render::CRenderContext *m_context;
+        SP<Render::IFramebuffer> m_current_fb;
+        SP<Render::IFramebuffer> m_out_fb;
         hyprimate::workspace::WorkspaceFrame m_frame;
         bool m_matching_wallpaper;
         hyprimate::perf::Key m_key;
@@ -1449,12 +1544,17 @@ bool CWorkspaceAnimation::Impl::install(std::string &error) {
 }
 
 void CWorkspaceAnimation::Impl::on_render_stage(const Event::SRenderStageEvent &event) {
-    if (event.stage == RENDER_POST && event.monitor && event.monitor->m_enabled &&
+    if (m_capture_depth == 0 && event.stage == RENDER_POST && event.monitor && event.monitor->m_enabled &&
         event.monitor->m_output && event.monitor->m_drmFormat != DRM_FORMAT_INVALID &&
         event.monitor->m_transformedSize.x > 0 && event.monitor->m_transformedSize.y > 0) {
-        std::erase_if(m_ready_monitors, [](const auto &weak) { return weak.expired(); });
+        std::erase_if(m_ready_monitors, [](const auto &item) {
+            return item.monitor.expired() || item.output.expired();
+        });
         if (!ready(event.monitor)) {
-            m_ready_monitors.emplace_back(event.monitor);
+            std::erase_if(m_ready_monitors, [&](const auto &item) {
+                return item.monitor.lock() == event.monitor;
+            });
+            m_ready_monitors.push_back({event.monitor, event.monitor->m_output});
         }
         if (m_capture_depth == 0 && m_style_warm_pending && m_turns.enabled()) {
             m_style_warm_pending = false;
@@ -1478,11 +1578,16 @@ void CWorkspaceAnimation::Impl::on_render_stage(const Event::SRenderStageEvent &
     }
     auto &entry = *m_capturing;
     const auto *frame = entry.capturing_frame;
-    const auto BOUNDARY = [&](const SP<Render::IFramebuffer> &target) {
+    const auto BOUNDARY = [&](const SP<Render::IFramebuffer> &target,
+                              hyprimate::workspace::CaptureBoundary boundary) {
+        const bool stack = m_capture_profile == hyprimate::shader::WorkspaceCaptureProfile::SceneStack;
+        const bool strict = stack ||
+            m_capture_profile == hyprimate::shader::WorkspaceCaptureProfile::WindowCoverage;
         Render::IHyprRenderer::addPassElement(event.context->get(),
             makeUnique<CWorkspaceWallpaperPass>(
                 target, entry.wallpaper_captured, &entry.capture_failed, true, std::nullopt,
-                m_capture_profile == hyprimate::shader::WorkspaceCaptureProfile::WindowCoverage ? capture : nullptr));
+                strict ? capture : nullptr, stack ? &entry.capture_policy : nullptr,
+                stack ? std::optional{boundary} : std::nullopt));
     };
     std::optional<hyprimate::workspace::CaptureBoundary> boundary;
     if (event.stage == RENDER_POST_WALLPAPER) {
@@ -1499,16 +1604,16 @@ void CWorkspaceAnimation::Impl::on_render_stage(const Event::SRenderStageEvent &
     for (std::size_t index = 0; index < PLAN.count; ++index) {
         switch (PLAN.planes[index]) {
             case hyprimate::workspace::CapturePlane::Wallpaper:
-                BOUNDARY(m_capture_wallpaper);
+                BOUNDARY(m_capture_wallpaper, *boundary);
                 break;
             case hyprimate::workspace::CapturePlane::Bottom:
-                BOUNDARY(frame->bottom.accumulated);
+                BOUNDARY(frame->bottom.accumulated, *boundary);
                 break;
             case hyprimate::workspace::CapturePlane::Windows:
-                BOUNDARY(frame->windows.accumulated);
+                BOUNDARY(frame->windows.accumulated, *boundary);
                 break;
             case hyprimate::workspace::CapturePlane::TopBackdrop:
-                BOUNDARY(frame->top.backdrop);
+                BOUNDARY(frame->top.backdrop, *boundary);
                 break;
         }
     }
@@ -1623,7 +1728,9 @@ bool CWorkspaceAnimation::Impl::ready(const PHLMONITOR &monitor) const {
            monitor->m_drmFormat != DRM_FORMAT_INVALID && monitor->m_transformedSize.x > 0 &&
            monitor->m_transformedSize.y > 0 &&
            std::ranges::any_of(
-               m_ready_monitors, [&](const auto &weak) { return weak.lock() == monitor; });
+               m_ready_monitors, [&](const auto &item) {
+                   return item.monitor.lock() == monitor && item.output.lock() == monitor->m_output;
+               });
 }
 
 
@@ -1713,6 +1820,7 @@ bool CWorkspaceAnimation::Impl::capture(MonitorState &entry,
     const hyprimate::workspace::ProfileAttribution ATTRIBUTION{KEY};
     using hyprimate::shader::WorkspaceCaptureProfile;
     const bool AUTHORED = m_capture_profile != WorkspaceCaptureProfile::Legacy;
+    if (AUTHORED && m_leasing_workspace_views) return false;
     if (AUTHORED && !workspace_on_output(workspace, monitor)) return false;
     // Full-monitor special-workspace effects are baked into native pixels, not this
     // window-only plane. Fall back until both the special workspace and its fade settle.
@@ -1761,6 +1869,7 @@ bool CWorkspaceAnimation::Impl::capture(MonitorState &entry,
                                : monitor->resources()->sceneResources();
     struct DrawData {
         Impl *owner;
+        MonitorState *entry;
         PHLMONITOR monitor;
         PHLWORKSPACE workspace;
         bool inactive;
@@ -1773,11 +1882,16 @@ bool CWorkspaceAnimation::Impl::capture(MonitorState &entry,
             auto *current = owner->turn(monitor);
             return active() == owner && owner->m_lifecycle == lifecycle && current == turn &&
                    owner->m_gesture_revision == gesture_revision && current &&
+                   owner->state(monitor) == entry &&
+                   owner->capture_signature_matches(*entry, monitor) &&
                    current->revision() == revision && safe_scene() &&
+                   (owner->m_capture_profile == hyprimate::shader::WorkspaceCaptureProfile::Legacy ||
+                       workspace_on_output(workspace, monitor)) &&
                    (!owner->m_native_hud || native_hud_safe(monitor)) &&
                    owner->composition_id(monitor) == composition;
         }
     } data{.owner = this,
+        .entry = &entry,
         .monitor = monitor,
         .workspace = workspace,
         .inactive = inactive,
@@ -1926,7 +2040,7 @@ bool CWorkspaceAnimation::Impl::TurnPort::hud_safe() const {
     return native_hud_safe(entry->monitor.lock());
 }
 bool CWorkspaceAnimation::Impl::TurnPort::buffers(bool /*active*/) const {
-    return owner->ensure_buffers(*entry, entry->monitor.lock());
+    return !owner->m_leasing_workspace_views && owner->ensure_buffers(*entry, entry->monitor.lock());
 }
 bool CWorkspaceAnimation::Impl::TurnPort::capture(
     TurnKind kind, const hyprimate::workspace::TurnComposition<Workspace> &composition) const {
@@ -2474,6 +2588,7 @@ bool CWorkspaceAnimation::Impl::queue(
     }
     const bool AUTHORED = m_capture_profile != hyprimate::shader::WorkspaceCaptureProfile::Legacy;
     if (AUTHORED && (!entry->effect_program || entry->effect_declined ||
+            m_leasing_workspace_views || !workspace_output_context(ctx, monitor) ||
             !capture_signature_matches(*entry, monitor) ||
             !workspace_on_output(active_turn->source().workspace.lock(), monitor) ||
             !workspace_on_output(active_turn->destination().workspace.lock(), monitor) ||
@@ -2506,7 +2621,29 @@ bool CWorkspaceAnimation::Impl::queue(
     const bool RESOURCES_READY = entry->source && entry->destination && entry->presentation;
     const auto revision = active_turn->revision() + 1;
     const auto ticket = active_turn->queue(RESOURCES_READY, [&] {
-        if (AUTHORED) return true;
+        if (AUTHORED) {
+            auto source = entry->source_frame;
+            auto destination = entry->destination_frame;
+            if (m_capture_profile == hyprimate::shader::WorkspaceCaptureProfile::SceneStack) {
+                const auto stamp = [&](TurnKind kind, const auto &current, auto &blend,
+                                       auto &view_stamp) {
+                    const float mix = blend.stale && !blend.published ? 0.F
+                        : static_cast<float>(active_turn->blend_mix(kind));
+                    view_stamp.current = view_generation(current);
+                    view_stamp.previous = blend.stale ? view_generation(*blend.stale)
+                        : hyprimate::workspace::WorkspaceViewGeneration{};
+                    view_stamp.mix = mix;
+                    return stack_view_capture(current, blend, mix);
+                };
+                source = stamp(TurnKind::SourceIsolated, entry->source_frame,
+                    entry->source_blend, frame.source_view);
+                destination = stamp(TurnKind::DestinationLive, entry->destination_frame,
+                    entry->destination_blend, frame.destination_view);
+            }
+            return hyprimate::workspace::lease_workspace_views(source, destination,
+                entry->presentation, monitor->m_transformedSize, m_capture_profile,
+                ctx.m_data.outFB, ctx.m_data.currentFB).has_value();
+        }
         return prepare_frame(*entry,
                    TurnKind::SourceIsolated,
                    frame.source,
@@ -2528,6 +2665,7 @@ bool CWorkspaceAnimation::Impl::queue(
     sample_resources(KEY, *entry);
     Render::IHyprRenderer::addPassElement(ctx,
         makeUnique<CWorkspacePresentationPass>(ticket,
+            ctx,
             monitor,
             std::move(frame),
             hyprimate::workspace::wallpaper_matches<SP<Render::ITexture>>(
@@ -2598,8 +2736,9 @@ void CWorkspaceAnimation::Impl::remove_monitor(const PHLMONITOR &monitor) {
         return;
     }
     ++m_inventory_revision;  // Other monitors can hold previews from this output.
-    std::erase_if(m_ready_monitors,
-        [&](const auto &weak) { return weak.expired() || weak.lock() == monitor; });
+    std::erase_if(m_ready_monitors, [&](const auto &item) {
+        return item.monitor.expired() || item.monitor.lock() == monitor;
+    });
     m_observed.remove_monitor(PHLMONITORREF{monitor});
     erase_state(monitor);
 }
