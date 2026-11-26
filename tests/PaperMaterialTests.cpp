@@ -558,6 +558,81 @@ namespace {
         }
         glDeleteTextures(1, &TEXTURE);
     }
+    Pixel shadow_backing_size_pixel() {
+        constexpr std::string_view VERTEX = R"(#version 300 es
+            void main() {
+                vec2 point = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));
+                gl_Position = vec4(point * 2.0 - 1.0, 0.0, 1.0);
+            })";
+        constexpr std::string_view FRAGMENT = R"(#version 300 es
+            precision highp float;
+            uniform sampler2D shadow;
+            out vec4 color;
+            void main() {
+                ivec2 size = textureSize(shadow, 0);
+                color = vec4(float(size.x & 255), float(size.x >> 8),
+                             float(size.y & 255), float(size.y >> 8)) / 255.0;
+            })";
+        const GLuint PROGRAM = gl_harness::build_program(VERTEX, FRAGMENT);
+        REQUIRE(PROGRAM != 0);
+
+        GLint old_active_texture = 0, old_program = 0, old_vao = 0;
+        GLint old_read_framebuffer = 0, old_draw_framebuffer = 0;
+        GLint old_viewport[4]{}, old_texture = 0, old_sampler = 0;
+        GLboolean old_blend = glIsEnabled(GL_BLEND), old_depth = glIsEnabled(GL_DEPTH_TEST);
+        GLboolean old_scissor = glIsEnabled(GL_SCISSOR_TEST), old_color_mask[4]{};
+        glGetIntegerv(GL_ACTIVE_TEXTURE, &old_active_texture);
+        glGetIntegerv(GL_CURRENT_PROGRAM, &old_program);
+        glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &old_vao);
+        glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &old_read_framebuffer);
+        glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &old_draw_framebuffer);
+        glGetIntegerv(GL_VIEWPORT, old_viewport);
+        glGetBooleanv(GL_COLOR_WRITEMASK, old_color_mask);
+
+        glActiveTexture(GL_TEXTURE1);
+        GLint shadow_texture = 0;
+        glGetIntegerv(GL_TEXTURE_BINDING_2D, &shadow_texture);
+        REQUIRE(shadow_texture != 0);
+        glActiveTexture(GL_TEXTURE0);
+        glGetIntegerv(GL_TEXTURE_BINDING_2D, &old_texture);
+        glGetIntegerv(GL_SAMPLER_BINDING, &old_sampler);
+
+        GLuint vao = 0;
+        glGenVertexArrays(1, &vao);
+        glBindVertexArray(vao);
+        const Target query_output(1, 1);
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(shadow_texture));
+        glBindSampler(0, 0);
+        glUseProgram(PROGRAM);
+        glUniform1i(glGetUniformLocation(PROGRAM, "shadow"), 0);
+        glViewport(0, 0, 1, 1);
+        glDisable(GL_BLEND);
+        glDisable(GL_DEPTH_TEST);
+        glDisable(GL_SCISSOR_TEST);
+        glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+        glDrawArrays(GL_TRIANGLES, 0, 3);
+        const auto PIXEL = read(query_output.framebuffer, 1, 1).front();
+
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(old_texture));
+        glBindSampler(0, static_cast<GLuint>(old_sampler));
+        glActiveTexture(static_cast<GLenum>(old_active_texture));
+        glUseProgram(static_cast<GLuint>(old_program));
+        glBindVertexArray(static_cast<GLuint>(old_vao));
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, static_cast<GLuint>(old_read_framebuffer));
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, static_cast<GLuint>(old_draw_framebuffer));
+        glViewport(old_viewport[0], old_viewport[1], old_viewport[2], old_viewport[3]);
+        (old_blend == GL_TRUE ? glEnable : glDisable)(GL_BLEND);
+        (old_depth == GL_TRUE ? glEnable : glDisable)(GL_DEPTH_TEST);
+        (old_scissor == GL_TRUE ? glEnable : glDisable)(GL_SCISSOR_TEST);
+        glColorMask(old_color_mask[0], old_color_mask[1], old_color_mask[2], old_color_mask[3]);
+
+        glDeleteVertexArrays(1, &vao);
+        glDeleteProgram(PROGRAM);
+        return PIXEL;
+    }
+
     void isolation_and_resize(
         GLuint program, CPaperMaterial &material, GLuint texture, const Target &output) {
         CPaperMaterial scratch;
@@ -597,11 +672,8 @@ namespace {
         auto wide = placement();
         wide.canvas = {1536, 64};
         CHECK(scratch.draw(surface, wide, texture, output.framebuffer));
-        GLint shadow_width = 0, shadow_height = 0;
-        glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_WIDTH, &shadow_width);
-        glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_HEIGHT, &shadow_height);
-        CHECK(shadow_width == 1024);
-        CHECK(shadow_height == 1024);
+        CHECK(shadow_backing_size_pixel() == (Pixel{0, 4, 0, 4}));
+        CHECK(glGetError() == GL_NO_ERROR);
         CHECK(scratch.draw(surface, placement(), texture, output.framebuffer));
         CHECK(BEFORE == read(output.framebuffer));
         CHECK(glGetError() == GL_NO_ERROR);
