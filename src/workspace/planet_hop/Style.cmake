@@ -94,4 +94,20 @@ if(BUILD_TESTING)
     target_link_libraries(planet-renderer-tests PRIVATE planet-gl PkgConfig::TEST_EGL PkgConfig::TEST_PLANET_GL)
     add_test(NAME planet-renderer-tests COMMAND planet-renderer-tests)
     set_tests_properties(planet-renderer-tests PROPERTIES ENVIRONMENT "EGL_PLATFORM=surfaceless" SKIP_RETURN_CODE 77)
+    add_executable(planet-package-tests src/workspace/planet_hop/tests/PlanetPackageTests.cpp)
+    add_dependencies(planet-package-tests generate-planet-shaders)
+    target_include_directories(planet-package-tests PRIVATE ${CONFIG_GENERATED_DIR} tests)
+    target_link_libraries(planet-package-tests PRIVATE planet-gl shader-gles PkgConfig::TEST_EGL PNG::PNG)
+    set(PLANET_PACKAGE "${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders/planet-hop/effect.json")
+    add_test(NAME planet-package-tests COMMAND planet-package-tests "${PLANET_PACKAGE}")
+    set_tests_properties(planet-package-tests PROPERTIES
+        ENVIRONMENT "EGL_PLATFORM=surfaceless" SKIP_RETURN_CODE 77)
+    add_test(NAME planet-package-es30-tests COMMAND planet-package-tests "${PLANET_PACKAGE}" --require-es30)
+    set_tests_properties(planet-package-es30-tests PROPERTIES
+        ENVIRONMENT "EGL_PLATFORM=surfaceless;MESA_GLES_VERSION_OVERRIDE=3.0;LIBGL_ALWAYS_SOFTWARE=true"
+        SKIP_RETURN_CODE 77)
+    if(SHADER_MESA_EGL_VENDOR_JSON)
+        set_property(TEST planet-package-es30-tests APPEND PROPERTY ENVIRONMENT
+            "__EGL_VENDOR_LIBRARY_FILENAMES=${SHADER_MESA_EGL_VENDOR_JSON}")
+    endif()
 endif()
