@@ -1,0 +1,43 @@
+{
+  "version": 2,
+  "events": ["move"],
+  "wasm": {"path": "simulation.wasm", "abi": 1},
+  "parameters": {
+    "strength": {"type": "float", "default": 0.65, "min": 0.0, "max": 1.5},
+    "flutter": {"type": "float", "default": 0.5, "min": 0.0, "max": 1.0},
+    "shading": {"type": "float", "default": 0.7, "min": 0.0, "max": 1.0},
+    "variation": {"type": "float", "default": 0.5, "min": 0.0, "max": 1.0},
+    "shine": {"type": "float", "default": 0.0, "min": 0.0, "max": 1.0},
+    "springiness": {"type": "float", "default": 0.0, "min": 0.0, "max": 1.0},
+    "gravity": {"type": "float", "default": 1.0, "min": 0.0, "max": 3.0}
+  },
+  "window_lifecycle": {
+    "version": 1,
+    "drive_body": false,
+    "motion_trigger": "translation",
+    "worker": {"version": 1, "fuel_per_quantum": 128000000}
+  },
+  "buffers": {
+    "vertices": {"bytes": 225792},
+    "material": {"bytes": 32}
+  },
+  "meshes": {
+    "cloth": {
+      "primitive": "triangles",
+      "count": 18816,
+      "attributes": [
+        {"location": 0, "buffer": "vertices", "components": 3, "stride": 12, "offset": 0}
+      ]
+    }
+  },
+  "textures": {
+    "window_layer": {"format": "rgba8", "padding": [64, 64], "lifetime": "transient", "filter": "nearest"},
+    "shade_layer": {"format": "rgba8", "padding": [64, 64], "lifetime": "transient", "filter": "nearest"}
+  },
+  "passes": [
+    {"name": "simulate", "phase": "update", "cpu": "simulate", "outputs": ["vertices", "material"]},
+    {"name": "window_layer", "mesh": "cloth", "vertex": "cloth.vert", "fragment": "window.frag", "blocks": {"ClothMaterial": "material"}, "outputs": ["window_layer"]},
+    {"name": "shade_layer", "mesh": "cloth", "vertex": "cloth.vert", "fragment": "shade.frag", "blocks": {"ClothMaterial": "material"}, "outputs": ["shade_layer"]},
+    {"name": "present", "fragment": "present.frag", "inputs": {"windowLayer": "window_layer", "shadeLayer": "shade_layer"}, "blocks": {"ClothMaterial": "material"}, "outputs": ["output"]}
+  ]
+}

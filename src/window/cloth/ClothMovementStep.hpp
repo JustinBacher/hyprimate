@@ -49,6 +49,10 @@ namespace hyprimate::cloth_detail {
         [[nodiscard]] double last_motion() const noexcept {
             return m_last_motion;
         }
+        // The last target a call completed; the next call blends its boxes from here.
+        [[nodiscard]] const MovementTarget &previous() const noexcept {
+            return m_previous;
+        }
 
         // Steps while time + 1/120 s fits within target.time. After each solved step,
         // `publish(time, positions, velocities, rigid_velocity, publish_velocity)` returns
@@ -108,13 +112,13 @@ namespace hyprimate::cloth_detail {
                 const double NEW_DEPTH = std::sqrt(NEXT.w * NEXT.h);
                 m_settings.damping = static_cast<float>(2 + (9 * SETTLE));
                 const double GUST = std::sin(m_phase + (NEXT_TIME * 7));
-                const auto *rest_position = m_rest.begin();
-                const auto *start_position = m_start.begin();
+                const auto *rest_position = m_rest.data();
+                const auto *start_position = m_start.data();
                 for (int j = 0; j < GRID; ++j) {
                     const double DOWN = static_cast<double>(j) / SHEET_CELLS;
                     const double RESPONSE = cloth_inverse_mass(j) / CLOTH_INV_MASS;
                     const double SPRING = 4 + (30 * (1 - DOWN) * (1 - DOWN)) + (120 * SETTLE);
-                    const auto *pleat = m_pleats.begin();
+                    const auto *pleat = m_pleats.data();
                     for (int i = 0; i < GRID; ++i) {
                         const auto VERTEX = index(i, j);
                         auto &position = positions[VERTEX];
