@@ -1,21 +1,3 @@
-uniform sampler2D sw;
-uniform sampler2D sb;
-uniform sampler2D sc;
-uniform sampler2D st;
-uniform sampler2D spw;
-uniform sampler2D spb;
-uniform sampler2D spc;
-uniform sampler2D spt;
-uniform sampler2D dw;
-uniform sampler2D db;
-uniform sampler2D dc;
-uniform sampler2D dt;
-uniform sampler2D dpw;
-uniform sampler2D dpb;
-uniform sampler2D dpc;
-uniform sampler2D dpt;
-uniform vec2 hypr_workspace_live_mix;
-uniform bool hypr_workspace_same_wallpaper;
 layout(location = 0) out vec4 color;
 
 vec4 peel(vec4 accumulated, vec4 backdrop) {
@@ -25,8 +7,8 @@ vec4 peel(vec4 accumulated, vec4 backdrop) {
 vec4 over(vec4 foreground, vec4 backdrop) {
     return foreground + backdrop * (1.0 - foreground.a);
 }
-vec4 sample_layer(sampler2D current, sampler2D current_backdrop,
-                  sampler2D previous, sampler2D previous_backdrop,
+vec4 sample_layer(highp sampler2D current, highp sampler2D current_backdrop,
+                  highp sampler2D previous, highp sampler2D previous_backdrop,
                   vec2 uv, float mix_value) {
     vec4 now = peel(textureLod(current, uv, 0.0),
                     textureLod(current_backdrop, uv, 0.0));
@@ -35,13 +17,19 @@ vec4 sample_layer(sampler2D current, sampler2D current_backdrop,
                        textureLod(previous_backdrop, uv, 0.0));
     return mix(before, now, clamp(mix_value, 0.0, 1.0));
 }
-vec4 sample_wallpaper(sampler2D current, sampler2D previous, vec2 uv, float mix_value) {
+vec4 sample_wallpaper(highp sampler2D current, highp sampler2D previous, vec2 uv, float mix_value) {
     vec4 now = textureLod(current, uv, 0.0);
     if (mix_value >= 1.0) return now;
     return mix(textureLod(previous, uv, 0.0), now, clamp(mix_value, 0.0, 1.0));
 }
 
 void main() {
+    if (hypr_progress <= 0.0 || hypr_progress >= 1.0) {
+        vec3 endpoint = hypr_progress <= 0.0 ? textureLod(st, hypr_uv, 0.0).rgb
+                                             : textureLod(dt, hypr_uv, 0.0).rgb;
+        color = vec4(endpoint, 1.0);
+        return;
+    }
     vec2 uv = hypr_uv;
     vec2 grid = uv * vec2(6.0, 2.0);
     int column = int(floor(grid.x));

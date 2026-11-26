@@ -161,6 +161,8 @@ namespace hyprimate::shader::gles_detail {
         StateAvailable,
         DisturbancesAvailable,
         InteractionCount,
+        WorkspaceLiveMix,
+        WorkspaceSameWallpaper,
         UniformCount
     };
 

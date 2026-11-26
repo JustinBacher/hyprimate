@@ -436,6 +436,31 @@ namespace hyprimate::workspace::test::capture_plan_tests {
                 session.boundary(boundary);
             CHECK(session.complete(COMPLETE) == (sequence == std::array{WALL, PRE, POST}));
         }
+
+        const auto observed_boundaries = [&] {
+            CaptureSession session({.wallpaper = true, .layered = true,
+                .strict_boundaries = true, .verify_boundary_copies = true});
+            for (const auto boundary : {WALL, PRE, POST}) session.boundary(boundary);
+            return session;
+        };
+        auto correct = observed_boundaries();
+        CHECK(!correct.complete(COMPLETE)); // Stage notifications cannot authorize sampling.
+        correct.copied(WALL, true);
+        correct.copied(PRE, true);
+        CHECK(!correct.complete(COMPLETE));
+        correct.copied(POST, true);
+        CHECK(correct.complete(COMPLETE));
+
+        auto failed = observed_boundaries();
+        failed.copied(WALL, true);
+        failed.copied(PRE, false);
+        failed.copied(POST, true);
+        CHECK(!failed.complete(COMPLETE));
+        auto reordered = observed_boundaries();
+        reordered.copied(WALL, true);
+        reordered.copied(POST, true);
+        reordered.copied(PRE, true);
+        CHECK(!reordered.complete(COMPLETE));
     }
 
     inline void run() {

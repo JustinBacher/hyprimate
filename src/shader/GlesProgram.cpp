@@ -51,7 +51,9 @@ namespace hyprimate::shader {
             {"hypr_wallpaper_processed_available", GL_BOOL},
             {"hypr_environment_state_available", GL_BOOL},
             {"hypr_disturbances_available", GL_BOOL},
-            {"hypr_interaction_count", GL_INT}}};
+            {"hypr_interaction_count", GL_INT},
+            {"hypr_workspace_live_mix", GL_FLOAT_VEC2},
+            {"hypr_workspace_same_wallpaper", GL_BOOL}}};
         constexpr std::array<GLenum, 6> VALUE_TYPES{
             GL_FLOAT, GL_INT, GL_BOOL, GL_FLOAT_VEC2, GL_FLOAT_VEC3, GL_FLOAT_VEC4};
         unsigned float_columns(GLenum type) {
@@ -109,6 +111,11 @@ namespace hyprimate::shader {
 
         std::string binding_declarations(const Package &package, const Pass &pass) {
             std::string helpers;
+            if (package.workspace_capture.profile == WorkspaceCaptureProfile::SceneStack &&
+                pass.phase == Phase::Render && !pass.transform_feedback) {
+                helpers += "uniform highp vec2 hypr_workspace_live_mix;\n"
+                           "uniform bool hypr_workspace_same_wallpaper;\n";
+            }
             for (const auto &input : pass.inputs) {
                 if (input.resource.kind == ResourceKind::WorkspaceView) {
                     helpers += "uniform highp sampler2D ";
@@ -336,6 +343,10 @@ namespace hyprimate::shader {
                 }
                 const auto builtin = std::ranges::find(BUILTINS, uniform, &Builtin::name);
                 if (builtin != BUILTINS.end() && type == builtin->type && elements == 1) {
+                    if ((uniform == "hypr_workspace_live_mix" || uniform == "hypr_workspace_same_wallpaper") &&
+                        (package.workspace_capture.profile != WorkspaceCaptureProfile::SceneStack ||
+                         pass.phase != Phase::Render || pass.transform_feedback))
+                        return fail(error, "workspace metadata requires a scene_stack raster render pass");
                     gpu.uniforms[static_cast<std::size_t>(builtin - BUILTINS.begin())] = location;
                     continue;
                 }

@@ -181,6 +181,10 @@ namespace hyprimate::shader {
             if (u[Held] >= 0) glUniform1i(u[Held], f.held);
             if (u[Settling] >= 0) glUniform1i(u[Settling], f.settling);
             if (u[BlurMask] >= 0) glUniform1i(u[BlurMask], blur_mask);
+            if (u[WorkspaceLiveMix] >= 0)
+                glUniform2fv(u[WorkspaceLiveMix], 1, source.workspace_view_mix.data());
+            if (u[WorkspaceSameWallpaper] >= 0)
+                glUniform1i(u[WorkspaceSameWallpaper], source.workspace_same_wallpaper);
             if (!gpu.uses_environment) return;
             const auto &env = source.environment;
             if (u[OutputSize] >= 0) glUniform2fv(u[OutputSize], 1, env.output_size.data());
@@ -755,29 +759,54 @@ namespace hyprimate::shader {
         }
         auto &instance = *m_impl;
         const auto &program = *instance.owner;
-        const bool workspace = program.package.workspace_capture.profile != WorkspaceCaptureProfile::Legacy;
+        const auto profile = program.package.workspace_capture.profile;
+        const bool workspace = profile != WorkspaceCaptureProfile::Legacy;
         if (!workspace && !source.workspace_views.empty())
             return fail(error, "legacy packages cannot borrow workspace views");
         if (workspace) {
             if (source.workspace_views.size() != WORKSPACE_VIEW_COUNT)
                 return fail(error, "workspace capture requires all view slots");
+            const bool scene_stack = profile == WorkspaceCaptureProfile::SceneStack;
+            if (!scene_stack && (source.workspace_view_mix != std::array{1.F, 1.F} || source.workspace_same_wallpaper))
+                return fail(error, "workspace history metadata requires scene_stack");
             const auto &active = advance_simulation && (!instance.primed || instance.pending)
                 ? instance.pending_frame : instance.committed_frame;
             if (active.frame.event != Event::Workspace)
                 return fail(error, "workspace views require an active workspace event");
+            std::uint32_t populated = 0;
             for (std::size_t i = 0; i < WORKSPACE_VIEW_COUNT; ++i) {
                 const auto name = source.workspace_views[i];
                 if (!name) {
-                    if (program.workspace_view_mask & (1U << i))
+                    if (!scene_stack && (program.workspace_view_mask & (1U << i)))
                         return fail(error, "required workspace view is missing");
                     continue;
                 }
+                // Existing lease callers may provide unused legacy current
+                // planes. Only scene_stack can provide wallpaper or history.
+                if (scene_stack ? !workspace_view_allowed(profile, i) :
+                        i >= WORKSPACE_CURRENT_VIEW_COUNT || i % WORKSPACE_VIEW_PLANES ==
+                            static_cast<std::size_t>(WorkspaceView::Wallpaper))
+                    return fail(error, "workspace view does not match capture profile");
+                populated |= std::uint32_t{1} << i;
                 if (name == target.texture || instance.owns_texture(name) ||
                     (program.compute_device && program.compute_device->owns_texture(name)) || !glIsTexture(name))
                     return fail(error, "invalid or aliased workspace view");
                 for (std::size_t j = 0; j < i; ++j)
                     if (source.workspace_views[j] == name)
                         return fail(error, "workspace views must not alias");
+            }
+            if (scene_stack) {
+                constexpr auto PLANES = (std::uint32_t{1} << WORKSPACE_VIEW_PLANES) - 2U; // No composite slot.
+                for (unsigned role = 0; role < 2; ++role) {
+                    const auto shift = role * WORKSPACE_VIEW_PLANES;
+                    if (((populated >> shift) & PLANES) != PLANES)
+                        return fail(error, "scene stack has an incomplete current generation");
+                    const auto previous = (populated >> (shift + WORKSPACE_CURRENT_VIEW_COUNT)) & PLANES;
+                    const auto mix = source.workspace_view_mix[role];
+                    if (!std::isfinite(mix) || mix < 0.F || mix > 1.F ||
+                        (previous != PLANES && (previous != 0 || mix != 1.F)))
+                        return fail(error, "scene stack has incomplete or invalid capture history");
+                }
             }
         }
         if ((program.compute_device || instance.depth_count != 0 || program.has_custom_blend) &&

@@ -172,16 +172,21 @@ Ref reference(const Package &package, const Json &json) {
     if (name == "source") return {ResourceKind::Source, 0, Side::Single};
     if (name == "output") return {ResourceKind::Output, 0, Side::Single};
     if (package.workspace_capture.profile != WorkspaceCaptureProfile::Legacy) {
-        constexpr std::array<std::string_view, 4> views{"composite", "before_windows", "after_windows", "after_shell"};
+        constexpr std::array<std::string_view, WORKSPACE_VIEW_PLANES> views{
+            "composite", "before_windows", "after_windows", "after_shell", "wallpaper"};
         for (bool destination : {false, true}) {
             const std::string_view prefix = destination ? "workspace.destination." : "workspace.source.";
             if (!std::string_view(name).starts_with(prefix)) continue;
-            const auto plane = std::string_view(name).substr(prefix.size());
-            for (std::size_t i = 0; i < views.size(); ++i)
-                if (plane == views[i])
-                    return {ResourceKind::WorkspaceView,
-                        static_cast<std::uint16_t>(workspace_view_index(destination, static_cast<WorkspaceView>(i))),
-                        Side::Single};
+            auto plane = std::string_view(name).substr(prefix.size());
+            const bool previous = plane.starts_with("previous.");
+            if (previous) plane.remove_prefix(std::string_view("previous.").size());
+            for (std::size_t i = 0; i < views.size(); ++i) {
+                if (plane != views[i]) continue;
+                const auto index = workspace_view_index(destination, static_cast<WorkspaceView>(i), previous);
+                require(workspace_view_allowed(package.workspace_capture.profile, index),
+                    "workspace view does not match capture profile");
+                return {ResourceKind::WorkspaceView, static_cast<std::uint16_t>(index), Side::Single};
+            }
         }
     }
     Side side = Side::Single;
@@ -488,14 +493,22 @@ std::expected<Package,std::string> load_package(const std::string &path) {
         }
         if (root.contains("workspace_capture")) {
             const auto &capture = root.at("workspace_capture");
-            fields(capture, {"profile", "timing"});
+            fields(capture, {"profile", "timing", "live_boundary"});
             require(!root.contains("bounds") && !root.contains("blur_mask") && !root.contains("environment"),
                 "workspace capture cannot specify bounds, blur mask or environment");
             package.workspace_capture.profile = choice<WorkspaceCaptureProfile>(capture.at("profile"),
-                {{"composite", WorkspaceCaptureProfile::Composite}, {"window_coverage", WorkspaceCaptureProfile::WindowCoverage}});
+                {{"composite", WorkspaceCaptureProfile::Composite},
+                    {"window_coverage", WorkspaceCaptureProfile::WindowCoverage},
+                    {"scene_stack", WorkspaceCaptureProfile::SceneStack}});
             if (capture.contains("timing"))
                 package.workspace_capture.timing = choice<WorkspaceCaptureTiming>(capture.at("timing"),
                     {{"configured", WorkspaceCaptureTiming::Configured}, {"native", WorkspaceCaptureTiming::Native}});
+            if (capture.contains("live_boundary")) {
+                require(package.workspace_capture.profile == WorkspaceCaptureProfile::SceneStack &&
+                            capture.at("live_boundary").is_number(),
+                    "live_boundary requires a scene_stack number in [0,1]");
+                package.workspace_capture.live_boundary = capture.at("live_boundary").get<double>();
+            }
         }
         if(root.contains("bounds")) {array(root.at("bounds"),4);require(root.at("bounds").size()==4,"bounds requires four fractions");for(unsigned i=0;i<4;++i)package.bounds[i]=number(root.at("bounds")[i]);}
         if (root.contains("blur_mask")) package.blur_mask = root.at("blur_mask").get<bool>();
