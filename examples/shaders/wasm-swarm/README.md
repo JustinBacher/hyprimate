@@ -65,8 +65,19 @@ active mesh prefix, then checks that capture and repeated owner draw do
 not upload again. Both [NVIDIA GLES 3.2](/var/tmp/hyprimate-swarm-integral.x6IF7A/replay-nvidia.txt)
 and [actual Mesa GLES 3.0](/var/tmp/hyprimate-swarm-integral.x6IF7A/replay-mesa.txt)
 produced 95 poses, completed at 1.5 s, and matched the native bounds within
-1.5e-10 device pixels. The oracle runs the package's actual GLES passes,
-but does not compare native and package material pixels.
+1.5e-10 device pixels.
+
+The same replay compares actual package RGBA with an independent
+offscreen reference built from the original `spider.png` and native mesh,
+blend, and field rules. Three Open and five Move frames use the same
+published poses and an asymmetric premultiplied source with transparent
+and translucent pixels. The 440×300 output comparison passed with
+maximum error [5/255 on NVIDIA GLES 3.2](/var/tmp/hyprimate-swarm-parity.YcNtTv/nvidia.txt)
+and [1/255 on Mesa GLES 3.0](/var/tmp/hyprimate-swarm-parity.YcNtTv/gles30.txt).
+Multiplying by the backing scale ratio avoids rounding the normalized
+coordinate on the unpadded axis; the prior expression exceeded the
+5/255 bound on NVIDIA Move tick 80. This comparison does not invoke
+the compositor's native renderer or cover the area outside the fixture.
 
 On the Mesa EGL vendor, repeat with `MESA_GLES_VERSION_OVERRIDE=3.0`,
 `LIBGL_ALWAYS_SOFTWARE=true`, and `--require-es30` as the final argument
@@ -92,4 +103,9 @@ release. It requires Swarm pixels outside the window while held and reversed, ow
 draws only (178 native, 179 package, no fallback), the expected final geometry, no change after
 release, and a settled frame that equals the exact flat client. Live seeds and phases are not
 matched, so intermediate frames are ownership evidence, not pixel or timing equivalence.
+After the coordinate correction, private NVIDIA
+[Open](/var/tmp/hyprimate-swarm-parity.YcNtTv/live-open/observations.json)
+and [Move](/var/tmp/hyprimate-swarm-parity.YcNtTv/live-move/observations.json)
+passed again. The private nested Mesa lane failed EGL display
+initialization before plugin load; GLES 3.0 parity is offscreen only.
 Resize, fractional or scaled placement, workspace motion and timing are not qualified.
