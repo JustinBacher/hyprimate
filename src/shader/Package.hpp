@@ -55,6 +55,7 @@ namespace hyprimate::shader {
     struct WindowLifecycle {
         unsigned version = 1;
         bool drive_body = false;
+        bool settle_open_fade = false;
         WindowMotionTrigger motion_trigger = WindowMotionTrigger::Selected;
         WindowClosePlacement close_placement = WindowClosePlacement::Fixed;
         std::optional<WindowEdgeFrame> open_edge, close_edge;

@@ -34,6 +34,22 @@ namespace hyprimate::animation {
             return fits(box.x, box.w, step.screen.x, step.screen.w, step.goal_body.w, step.rest_capture.w) &&
                 fits(box.y, box.h, step.screen.y, step.screen.h, step.goal_body.h, step.rest_capture.h);
         }
+        inline bool same_observation(const Observation &lhs, const Observation &rhs) noexcept {
+            return lhs.window == rhs.window && lhs.monitor == rhs.monitor && lhs.workspace == rhs.workspace &&
+                same_box(lhs.body, rhs.body) && same_box(lhs.capture, rhs.capture) &&
+                same_box(lhs.goal_body, rhs.goal_body) && same_box(lhs.screen, rhs.screen) &&
+                same_box(lhs.work_area, rhs.work_area) &&
+                lhs.workspace_offset.x == rhs.workspace_offset.x &&
+                lhs.workspace_offset.y == rhs.workspace_offset.y &&
+                lhs.floating_offset.x == rhs.floating_offset.x &&
+                lhs.floating_offset.y == rhs.floating_offset.y && lhs.scale == rhs.scale &&
+                lhs.mapped == rhs.mapped && lhs.fullscreen == rhs.fullscreen &&
+                lhs.hidden == rhs.hidden && lhs.floating == rhs.floating &&
+                lhs.animating_in == rhs.animating_in && lhs.layout_animated == rhs.layout_animated &&
+                lhs.held == rhs.held && lhs.workspace_visible == rhs.workspace_visible &&
+                lhs.workspace_moving == rhs.workspace_moving && lhs.pinned == rhs.pinned &&
+                lhs.no_screen_share == rhs.no_screen_share && lhs.resize_held == rhs.resize_held;
+        }
     }  // namespace detail
 
     template <class Port, class... Styles>
@@ -566,6 +582,14 @@ namespace hyprimate::animation {
             retire(detail::mapped_capture(*observation));
             return;
         }
+        bool SETTLE_OPEN_ALPHA = false;
+        if (!WORKSPACE_BYPASS && !entry->mapped_motion && observation->animating_in) {
+            visit(CURRENT_HANDLE, [&]<class Style>(auto &slot, auto &resources) {
+                if constexpr (requires { Style::settles_open_alpha(slot.state, resources); }) {
+                    SETTLE_OPEN_ALPHA = Style::settles_open_alpha(slot.state, resources);
+                }
+            });
+        }
         visit(CURRENT_HANDLE, [&]<class Style>(auto &slot, auto &resources) {
             if constexpr (requires {
                               Style::needs_visible_outputs(resources);
@@ -640,6 +664,7 @@ namespace hyprimate::animation {
             detail::damage_box(m_port, BEFORE, true);
             detail::damage_box(m_port, ATTEMPTED, true);
             detail::damage_box(m_port, detail::mapped_capture(*actual), true);
+            bool PROJECTED = false;
             if (entry->current.running && !entry->current.native_presentation && !WORKSPACE_BYPASS) {
                 Step projected = STEP;
                 projected.elapsed = 0;
@@ -689,8 +714,30 @@ namespace hyprimate::animation {
                     retire(ATTEMPTED);
                     return;
                 }
+                PROJECTED = true;
             } else if (WORKSPACE_BYPASS && entry->current.running) {
                 entry->current.native_presentation = true;
+            }
+            if (SETTLE_OPEN_ALPHA && PROJECTED) {
+                const auto WINDOW_ID = window.id;
+                const auto EXPECTED = *actual;
+                m_port.settle_open_alpha(window.window);
+                auto *fresh_window = tracked(WINDOW_ID);
+                auto *fresh_entry = record(CURRENT_HANDLE);
+                if (!fresh_window || !fresh_entry || fresh_window->handle != CURRENT_HANDLE) return;
+                const auto fresh = m_port.observe(fresh_window->window);
+                if (!fresh || !detail::same_observation(*fresh, EXPECTED) ||
+                    (!m_policy.during_workspace_switch && m_port.workspace_switch(fresh->monitor)) ||
+                    fresh_entry->last_frame != stamp.frame || fresh_entry->mapped_failed ||
+                    fresh->monitor != fresh_entry->monitor || fresh->scale != fresh_entry->captured_scale ||
+                    !owner_output_allowed(*fresh) || !public_mapped_source_allowed(*fresh_window, *fresh) ||
+                    (!fresh_entry->allows_mapped_blur &&
+                        m_port.mapped_blur_required(fresh_window->window))) {
+                    end(CURRENT_HANDLE, End::Interrupted);
+                    return;
+                }
+                present_mapped(*fresh_window, *fresh_entry, *fresh);
+                return;
             }
             present_mapped(window, *entry, *actual);
             return;

@@ -84,6 +84,7 @@ struct SShaderModule {
     static bool can_begin_motion(const Resources &resources, hyprimate::animation::MotionKind kind,
         bool blurred) noexcept;
     static bool uses_window_lifecycle(const State &state) noexcept;
+    static bool settles_open_alpha(const State &state, const Resources &resources) noexcept;
     static bool accepts_mapped_capture(const hyprimate::Box &capture, double scale) noexcept;
     static bool accepts_motion_sample(const Resources &resources, hyprimate::animation::MotionKind kind,
         const std::optional<hyprimate::animation::Motion> &motion) noexcept;

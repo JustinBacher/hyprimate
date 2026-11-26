@@ -579,11 +579,14 @@ WindowEdgeFrame window_edge_frame(const Json &json, bool close) {
     return result;
 }
 void window_lifecycle(Package &package, const Json &json) {
-    fields(json, {"version", "drive_body", "motion_trigger", "close_placement", "edge_frame", "gpu_update"});
+    fields(json, {"version", "drive_body", "settle_open_fade", "motion_trigger", "close_placement",
+        "edge_frame", "gpu_update"});
     require(package.version == 2, "window_lifecycle requires manifest version 2");
     WindowLifecycle profile;
     profile.version = static_cast<unsigned>(natural(json.at("version"), 1, 1));
     if (json.contains("drive_body")) profile.drive_body = boolean(json.at("drive_body"));
+    if (json.contains("settle_open_fade"))
+        profile.settle_open_fade = boolean(json.at("settle_open_fade"));
     if (json.contains("motion_trigger"))
         profile.motion_trigger = choice<WindowMotionTrigger>(json.at("motion_trigger"),
             {{"selected", WindowMotionTrigger::Selected}, {"translation", WindowMotionTrigger::Translation}});

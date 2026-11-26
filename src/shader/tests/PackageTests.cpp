@@ -593,6 +593,7 @@ void window_lifecycle_manifest() {
     check(loaded->window_lifecycle.has_value(), "window lifecycle parsed");
     check(loaded->window_lifecycle->version == 1 &&
               !loaded->window_lifecycle->drive_body &&
+              !loaded->window_lifecycle->settle_open_fade &&
               loaded->window_lifecycle->motion_trigger == WindowMotionTrigger::Selected &&
               loaded->window_lifecycle->close_placement == WindowClosePlacement::Fixed &&
               !loaded->window_lifecycle->open_edge && !loaded->window_lifecycle->close_edge,
@@ -600,6 +601,7 @@ void window_lifecycle_manifest() {
 
     manifest["window_lifecycle"] = {
         {"version", 1}, {"drive_body", true}, {"motion_trigger", "translation"},
+        {"settle_open_fade", true},
         {"close_placement", "recenter"},
         {"edge_frame", {
             {"open", {{"bounds", "work_area"}, {"fallback", "left"}}},
@@ -609,6 +611,7 @@ void window_lifecycle_manifest() {
     loaded = f.load(manifest);
     check(bool(loaded), "window lifecycle options parsed");
     check(loaded->window_lifecycle->drive_body &&
+              loaded->window_lifecycle->settle_open_fade &&
               loaded->window_lifecycle->motion_trigger == WindowMotionTrigger::Translation &&
               loaded->window_lifecycle->close_placement == WindowClosePlacement::Recenter &&
               loaded->window_lifecycle->open_edge->bounds == WindowEdgeBounds::WorkArea &&
@@ -647,6 +650,13 @@ void window_lifecycle_manifest() {
     invalid["window_lifecycle"]["drive_body"] = true;
     invalid["events"] = {"close"};
     check(!f.load(invalid), "body driving requires open");
+    invalid = manifest;
+    invalid["window_lifecycle"] = {{"version", 1}, {"settle_open_fade", true}};
+    invalid["events"] = {"close"};
+    check(!f.load(invalid), "settled fade is an opening-only capability");
+    invalid = manifest;
+    invalid["window_lifecycle"]["settle_open_fade"] = 1;
+    check(!f.load(invalid), "settled fade requires a boolean");
     invalid = manifest;
     invalid["window_lifecycle"]["close_placement"] = "recenter";
     invalid["events"] = {"open"};
