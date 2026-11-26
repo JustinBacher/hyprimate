@@ -110,46 +110,54 @@ std::string read_file(const std::filesystem::path &path, std::size_t maximum) {
     require(stream.eof(), "cannot read: " + path.string());
     return result;
 }
-std::string read_wasm_asset(const std::filesystem::path &base, const std::string &name) {
+template<typename Reader>
+auto with_open_asset(const std::filesystem::path &base, const std::string &name,
+    std::string_view label, Reader read_asset) {
     const std::filesystem::path relative(name);
     require(!relative.empty() && !relative.is_absolute() && !relative.has_root_name() &&
                 !relative.has_root_directory(),
-        "WASM path must be package-relative");
+        std::string(label) + " path must be package-relative");
     for (const auto &part : relative)
-        require(part != "..", "WASM path cannot traverse outside the package");
+        require(part != "..", std::string(label) + " path cannot traverse outside the package");
 
     struct File {
         int fd;
         ~File() { if (fd >= 0) ::close(fd); }
     } file{::open(base.c_str(), O_RDONLY | O_CLOEXEC | O_DIRECTORY)};
-    require(file.fd >= 0, "cannot open WASM package directory");
+    require(file.fd >= 0, "cannot open " + std::string(label) + " package directory");
     for (auto part = relative.begin(); part != relative.end();) {
         auto next = part;
         ++next;
         const int flags = O_RDONLY | O_CLOEXEC | O_NOFOLLOW |
             (next == relative.end() ? O_NONBLOCK : O_DIRECTORY);
         const int child = ::openat(file.fd, part->c_str(), flags);
-        if (child < 0) fail("cannot open package-relative WASM file: " + name);
+        if (child < 0) fail("cannot open package-relative " + std::string(label) + " file: " + name);
         ::close(file.fd);
         file.fd = child;
         part = next;
     }
     struct stat info{};
-    require(::fstat(file.fd, &info) == 0 && S_ISREG(info.st_mode), "WASM asset is not a regular file");
-    require(info.st_size >= 0 && static_cast<std::uint64_t>(info.st_size) <= wasm::MaxModuleBytes,
-        "WASM module exceeds 512 KiB");
-    std::string result;
-    result.reserve(static_cast<std::size_t>(info.st_size));
-    std::array<char, 8192> chunk;
-    while (true) {
-        const auto count = ::read(file.fd, chunk.data(), chunk.size());
-        if (count < 0 && errno == EINTR) continue;
-        if (count < 0) fail("cannot read WASM module: " + name);
-        if (count == 0) return result;
-        require(static_cast<std::size_t>(count) <= wasm::MaxModuleBytes - result.size(),
-            "WASM module exceeds 512 KiB");
-        result.append(chunk.data(), static_cast<std::size_t>(count));
-    }
+    require(::fstat(file.fd, &info) == 0 && S_ISREG(info.st_mode),
+        std::string(label) + " asset is not a regular file");
+    return read_asset(file.fd, info.st_size);
+}
+std::string read_wasm_asset(const std::filesystem::path &base, const std::string &name) {
+    return with_open_asset(base, name, "WASM", [&](int fd, auto size) {
+        constexpr auto LIMIT = wasm::MaxModuleBytes;
+        constexpr auto ERROR = "WASM module exceeds 512 KiB";
+        require(size >= 0 && static_cast<std::uint64_t>(size) <= LIMIT, ERROR);
+        std::string result;
+        result.reserve(static_cast<std::size_t>(size));
+        std::array<char, 8192> chunk;
+        while (true) {
+            const auto count = ::read(fd, chunk.data(), chunk.size());
+            if (count < 0 && errno == EINTR) continue;
+            if (count < 0) fail("cannot read WASM module: " + name);
+            if (count == 0) return result;
+            require(static_cast<std::size_t>(count) <= LIMIT - result.size(), ERROR);
+            result.append(chunk.data(), static_cast<std::size_t>(count));
+        }
+    });
 }
 Value value(const Json &json, ValueType type) {
     Value result; result.type = type;
@@ -226,15 +234,54 @@ void image(Texture &texture, const std::string &encoded, std::size_t remaining) 
     require(png_image_finish_read(&png, nullptr, texture.image.data(), 0, nullptr) != 0, "cannot decode PNG asset");
     // Auxiliary assets may contain numeric data; preserve straight RGBA channels.
 }
+std::vector<std::uint8_t> read_volume_asset(const std::filesystem::path &base,
+    const std::string &name, std::size_t expected) {
+    return with_open_asset(base, name, "texture", [&](int fd, auto size) {
+        constexpr auto LENGTH_ERROR = "R8 volume asset has incorrect byte length";
+        require(size >= 0 && static_cast<std::uint64_t>(size) == expected, LENGTH_ERROR);
+        std::vector<std::uint8_t> voxels(expected);
+        std::size_t offset = 0;
+        while (offset < expected) {
+            const auto count = ::read(fd, voxels.data() + offset, expected - offset);
+            if (count < 0 && errno == EINTR) continue;
+            if (count < 0) fail("cannot read texture asset: " + name);
+            require(count > 0, LENGTH_ERROR);
+            offset += static_cast<std::size_t>(count);
+        }
+        // Detect growth since fstat without allocating another image buffer.
+        std::uint8_t extra;
+        ssize_t count;
+        do {
+            count = ::read(fd, &extra, sizeof extra);
+        } while (count < 0 && errno == EINTR);
+        if (count < 0) fail("cannot read texture asset: " + name);
+        require(count == 0, LENGTH_ERROR);
+        return voxels;
+    });
+}
 void resources(Package &package, const Json &root, const std::filesystem::path &base) {
     std::size_t storage = 0;
     if (root.contains("textures")) {
         const auto &textures = root.at("textures"); require(textures.is_object() && textures.size() <= MAX_TEXTURES, "invalid textures");
         std::size_t decoded = 0;
         for (const auto &[name, json] : textures.items()) {
-            fields(json, {"path","format","scale","width","height","ping_pong","lifetime","filter","wrap"});
+            fields(json, {"path","volume","format","scale","width","height","ping_pong","lifetime","filter","wrap"});
             Texture t; t.name = name;
-            if (json.contains("format")) t.format = choice<Format>(json.at("format"), {{"r8",Format::R8},{"rg8",Format::RG8},{"rgba8",Format::RGBA8},{"r16f",Format::R16F},{"rg16f",Format::RG16F},{"rgba16f",Format::RGBA16F},{"r32f",Format::R32F},{"rg32f",Format::RG32F},{"rgba32f",Format::RGBA32F}});
+            const bool has_volume = json.contains("volume");
+            if (has_volume) {
+                require(package.version == 2, "volume assets require manifest version 2");
+                fields(json.at("volume"), {"width","height","depth"});
+                require(json.contains("path"), "volume asset requires a path");
+                require(!json.contains("format") && !json.contains("scale") &&
+                            !json.contains("width") && !json.contains("height") &&
+                            !json.contains("ping_pong") && !json.contains("lifetime"),
+                    "volume asset cannot declare mutable storage properties");
+                t.image_width = natural(json.at("volume").at("width"), 1, 256);
+                t.image_height = natural(json.at("volume").at("height"), 1, 256);
+                t.image_depth = natural(json.at("volume").at("depth"), 1, 256);
+                t.format = Format::R8;
+            } else if (json.contains("format"))
+                t.format = choice<Format>(json.at("format"), {{"r8",Format::R8},{"rg8",Format::RG8},{"rgba8",Format::RGBA8},{"r16f",Format::R16F},{"rg16f",Format::RG16F},{"rgba16f",Format::RGBA16F},{"r32f",Format::R32F},{"rg32f",Format::RG32F},{"rgba32f",Format::RGBA32F}});
             if (json.contains("scale")) t.size.scale = number(json.at("scale"));
             require(!json.contains("scale") || (!json.contains("width") && !json.contains("height")), "scale and explicit dimensions are exclusive");
             require(json.contains("width") == json.contains("height"), "width and height required together");
@@ -244,8 +291,14 @@ void resources(Package &package, const Json &root, const std::filesystem::path &
             if (json.contains("filter")) t.linear = choice<bool>(json.at("filter"), {{"nearest",false},{"linear",true}});
             if (json.contains("wrap")) t.repeat = choice<bool>(json.at("wrap"), {{"clamp",false},{"repeat",true}});
             if (json.contains("path")) {
-                require(!json.contains("scale") && !json.contains("width") && !json.contains("height") && !json.contains("ping_pong") && !json.contains("lifetime") && !json.contains("format"), "PNG asset cannot declare mutable storage properties");
-                image(t, read_file(base / expand(text(json.at("path"))), 16 * MiB), 64 * MiB - decoded);
+                if (has_volume) {
+                    const auto expected = static_cast<std::size_t>(t.image_width) * t.image_height * t.image_depth;
+                    require(expected <= 64 * MiB - decoded, "decoded texture assets exceed 64 MiB");
+                    t.image = read_volume_asset(base, text(json.at("path")), expected);
+                } else {
+                    require(!json.contains("scale") && !json.contains("width") && !json.contains("height") && !json.contains("ping_pong") && !json.contains("lifetime") && !json.contains("format"), "PNG asset cannot declare mutable storage properties");
+                    image(t, read_file(base / expand(text(json.at("path"))), 16 * MiB), 64 * MiB - decoded);
+                }
                 decoded += t.image.size();
             }
             const auto size = t.image.empty()

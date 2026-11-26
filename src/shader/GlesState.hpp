@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <ranges>
+#include <cstdint>
 #include <string_view>
 #include <vector>
 
@@ -305,10 +306,13 @@ namespace hyprimate::shader::gles_detail {
             GL_UNPACK_SKIP_ROWS,
             GL_UNPACK_SKIP_IMAGES};
         GLint texture = integer(GL_TEXTURE_BINDING_2D);
+        GLint texture3d = 0;
+        bool uses_volume;
         GLint pbo = integer(GL_PIXEL_UNPACK_BUFFER_BINDING);
         std::array<GLint, STORE.size()> unpack{};
 
-        UploadState() {
+        explicit UploadState(bool volume = false) : uses_volume(volume) {
+            if (uses_volume) texture3d = integer(GL_TEXTURE_BINDING_3D);
             glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
             for (std::size_t i = 0; i < STORE.size(); ++i) {
                 unpack[i] = integer(STORE[i]);
@@ -322,6 +326,7 @@ namespace hyprimate::shader::gles_detail {
             }
             glBindBuffer(GL_PIXEL_UNPACK_BUFFER, pbo);
             glBindTexture(GL_TEXTURE_2D, texture);
+            if (uses_volume) glBindTexture(GL_TEXTURE_3D, texture3d);
         }
     };
     struct DrawColorState {
@@ -364,7 +369,7 @@ namespace hyprimate::shader::gles_detail {
     };
     struct DrawState {
         struct Unit {
-            GLint texture = 0, sampler = 0;
+            GLint texture = 0, texture3d = 0, sampler = 0;
         };
         struct BlockRange {
             GLint buffer = 0;
@@ -387,11 +392,13 @@ namespace hyprimate::shader::gles_detail {
         GLint block_buffer = 0;
         GLint feedback = 0, feedback_buffer = 0;
         unsigned unit_count, block_count;
+        std::uint32_t volume_units;
         bool uses_feedback;
 
         DrawState(GLint current,
             unsigned samplers,
             unsigned uniform_blocks,
+            std::uint32_t volumes,
             bool use_feedback,
             const IndexedColor &colors,
             unsigned outputs)
@@ -400,6 +407,7 @@ namespace hyprimate::shader::gles_detail {
               program(current),
               unit_count(samplers),
               block_count(uniform_blocks),
+              volume_units(volumes),
               uses_feedback(use_feedback) {
             indexed_scissor_enabled = colors.scissor_test();
             if (colors.viewport_indexed) {
@@ -422,7 +430,10 @@ namespace hyprimate::shader::gles_detail {
                 active_texture = integer(GL_ACTIVE_TEXTURE);
                 for (unsigned i = 0; i < unit_count; ++i) {
                     glActiveTexture(GL_TEXTURE0 + i);
-                    units[i] = {integer(GL_TEXTURE_BINDING_2D), integer(GL_SAMPLER_BINDING)};
+                    units[i].texture = integer(GL_TEXTURE_BINDING_2D);
+                    units[i].sampler = integer(GL_SAMPLER_BINDING);
+                    if (volume_units & (std::uint32_t{1} << i))
+                        units[i].texture3d = integer(GL_TEXTURE_BINDING_3D);
                 }
             }
             if (block_count != 0) {
@@ -472,6 +483,8 @@ namespace hyprimate::shader::gles_detail {
             for (unsigned i = 0; i < unit_count; ++i) {
                 glActiveTexture(GL_TEXTURE0 + i);
                 glBindTexture(GL_TEXTURE_2D, units[i].texture);
+                if (volume_units & (std::uint32_t{1} << i))
+                    glBindTexture(GL_TEXTURE_3D, units[i].texture3d);
                 glBindSampler(i, units[i].sampler);
             }
             if (unit_count != 0) {

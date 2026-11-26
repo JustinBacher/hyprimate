@@ -489,9 +489,34 @@ presents the result over the ordinary window source.
 - `filter`: `nearest` (default) or `linear`.
 - `wrap`: `clamp` (default) or `repeat`.
 
-An asset instead declares `path` to a PNG, plus optional filtering/wrapping. Assets are read-only. The runtime validates actual texture limits, renderable formats, extensions where needed, and framebuffer completeness. Floating-point attachment support is not assumed just because the context is GLES 3.0; unsupported packages fail explicitly.
+An asset instead declares `path` to a PNG, plus optional filtering/wrapping.
+Assets are read-only. Manifest v2 can also declare a single-level R8 volume:
 
-A ping-pong resource is read as `state.read` and written as `state.write`. After a successful writing pass/iteration, the runtime swaps handles. It does not copy texture contents. Non-ping-pong resources use their bare name. PNG resources cannot be outputs. Multiple outputs must have compatible dimensions and fit actual draw-buffer/attachment limits.
+```json
+"noise": {
+  "path": "noise.r8",
+  "volume": {"width": 32, "height": 32, "depth": 32},
+  "filter": "linear",
+  "wrap": "repeat"
+}
+```
+
+The volume file is package-relative and cannot traverse symlinks or parent
+directories. Each dimension is 1–256. Store exactly `width * height * depth`
+unsigned bytes with x changing fastest, then y, then z; no header, padding,
+or trailing bytes. Bind the resource in `inputs` and declare the corresponding
+`uniform highp sampler3D` in GLSL. Samples return normalized red in `[0,1]`.
+Filtering and wrapping apply to all three axes. Unlike mutable textures,
+volume assets do not accept `format`, top-level sizes, `scale`, `lifetime`
+or `ping_pong`. They are ordinary sampled inputs, not render attachments,
+compute fields or environment publications.
+
+The runtime validates actual texture limits, renderable formats, extensions
+where needed, and framebuffer completeness. Floating-point attachment support
+is not assumed just because the context is GLES 3.0; unsupported packages
+fail explicitly.
+
+A ping-pong resource is read as `state.read` and written as `state.write`. After a successful writing pass/iteration, the runtime swaps handles. It does not copy texture contents. Non-ping-pong resources use their bare name. Texture assets cannot be outputs. Multiple outputs must have compatible dimensions and fit actual draw-buffer/attachment limits.
 
 See [the diffusion example](../examples/shaders/diffusion/effect.json): initialization seeds heat; four quarter-resolution update passes diffuse it; the rendering pass reads the current heat state while presenting the original window.
 
@@ -558,7 +583,18 @@ scene and never clears it; disjoint damage scissors preserve untouched tiles.
 
 ## Budgets and failure behavior
 
-Packages are bounded to 32 passes, 32 iterations per pass, 16 textures, 16 buffers, 16 meshes, 64 parameters, and 128 MiB of mutable per-instance storage including both ping-pong sides. A buffer is limited to 32 MiB; a pass is limited to 4,194,304 vertex invocations. Target images are limited to 8192 per dimension and 16,777,216 pixels; declared fixed simulation images and PNG assets to 4096 per dimension. A manifest is limited to 64 KiB, each shader/helper to 1 MiB, assembled shader source to 4 MiB, each encoded PNG to 16 MiB, and aggregate decoded assets to 64 MiB. Actual driver limits may be lower.
+Packages are bounded to 32 passes, 32 iterations per pass, 16 textures,
+16 buffers, 16 meshes and 64 parameters. The 128 MiB instance admission
+budget includes mutable storage, both ping-pong sides, declared immutable
+texture bytes and applicable ancillary reservations. Immutable textures
+are allocated once per prepared generation, not once per instance.
+A buffer is limited to 32 MiB; a pass is limited to 4,194,304 vertex
+invocations. Target images are limited to 8192 per dimension and 16,777,216
+pixels; fixed simulation images and PNG assets to 4096 per dimension.
+A manifest is limited to 64 KiB, each shader/helper to 1 MiB, assembled
+shader source to 4 MiB, each encoded PNG to 16 MiB, and decoded texture
+assets (PNG and R8 volume bytes together) to 64 MiB. Actual driver
+limits may be lower.
 
 Malformed source/metadata, unsupported formats, allocation failures, invalid dependencies, privacy restrictions, and unavailable contexts cause an explicit failure and native fallback. The runtime does not silently replace a requested format or introduce an expensive CPU simulation fallback. These checks do not protect against deliberately nonterminating or excessively expensive trusted shader code.
 

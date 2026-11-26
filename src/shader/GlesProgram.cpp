@@ -403,10 +403,15 @@ namespace hyprimate::shader {
                     sampler = Ref{ResourceKind::Disturbances};
                 else if (input != pass.inputs.end())
                     sampler = input->resource;
-                if (type != GL_SAMPLER_2D || elements != 1 || !sampler) {
+                if (!sampler || elements != 1) {
                     return fail(error, "unsupported or unmapped uniform: " + std::string(uniform));
                 }
                 const auto ref = *sampler;
+                const bool volume = ref.kind == ResourceKind::Texture &&
+                    package.textures[ref.index].image_depth != 0;
+                if (type != (volume ? GL_SAMPLER_3D : GL_SAMPLER_2D)) {
+                    return fail(error, "unsupported or unmapped uniform: " + std::string(uniform));
+                }
                 const bool environment_ref = ref.kind == ResourceKind::Original ||
                                              ref.kind == ResourceKind::Processed ||
                                              ref.kind == ResourceKind::EnvironmentState ||
@@ -762,14 +767,22 @@ namespace hyprimate::shader {
             return fail(error, "this build does not enable the WASM effect runtime");
 #endif
         }
+        GLint max_volume_size = 0;
+        if (std::ranges::any_of(spec.textures, [](const Texture &texture) {
+                return texture.image_depth != 0;
+            })) {
+            max_volume_size = integer(GL_MAX_3D_TEXTURE_SIZE);
+        }
         for (const auto &texture : spec.textures) {
             if (texture.linear && pixel_format(texture.format).type == GL_FLOAT &&
                 !limits.float_linear) {
                 return fail(
                     error, "32-bit float linear texture filtering is unsupported: " + texture.name);
             }
-            if (texture.image_width > static_cast<unsigned>(limits.texture) ||
-                texture.image_height > static_cast<unsigned>(limits.texture)) {
+            const auto max_size = texture.image_depth ? max_volume_size : limits.texture;
+            if (texture.image_width > static_cast<unsigned>(max_size) ||
+                texture.image_height > static_cast<unsigned>(max_size) ||
+                texture.image_depth > static_cast<unsigned>(max_size)) {
                 return fail(error, "asset exceeds GLES texture size: " + texture.name);
             }
         }
@@ -849,9 +862,14 @@ namespace hyprimate::shader {
             block_count = std::max(block_count, gpu.block_count);
             max_outputs = std::max(max_outputs, static_cast<unsigned>(pass.outputs.size()));
             has_feedback |= pass.transform_feedback;
-            for (unsigned unit = 0; unit < gpu.sampler_count; ++unit)
-                if (gpu.samplers[unit].kind == ResourceKind::WorkspaceView)
-                    workspace_view_mask |= 1U << gpu.samplers[unit].index;
+            for (unsigned unit = 0; unit < gpu.sampler_count; ++unit) {
+                const auto ref = gpu.samplers[unit];
+                if (ref.kind == ResourceKind::WorkspaceView)
+                    workspace_view_mask |= 1U << ref.index;
+                if (ref.kind == ResourceKind::Texture && spec.textures[ref.index].image_depth)
+                    gpu.volume_units |= std::uint32_t{1} << unit;
+            }
+            volume_units |= gpu.volume_units;
             uses_destination |=
                 std::ranges::any_of(std::views::counted(gpu.samplers.begin(), gpu.sampler_count),
                     [](Ref ref) { return ref.kind == ResourceKind::Destination; });
@@ -909,7 +927,10 @@ namespace hyprimate::shader {
         return true;
     }
     bool Program::Impl::upload(std::string &error) {
-        const UploadState pixels;
+        const bool has_volumes = std::ranges::any_of(package.textures, [](const Texture &texture) {
+            return texture.image_depth != 0;
+        });
+        const UploadState pixels(has_volumes);
         const auto array_buffer = integer(GL_ARRAY_BUFFER_BINDING);
         for (std::size_t i = 0; i < package.meshes.size(); ++i) {
             const auto &indices = package.meshes[i].indices;
@@ -932,18 +953,27 @@ namespace hyprimate::shader {
                 continue;
             }
             const Extent size{desc.image_width, desc.image_height};
-            texture_storage(assets[i], desc, size);
-            glTexSubImage2D(GL_TEXTURE_2D,
-                0,
-                0,
-                0,
-                size.width,
-                size.height,
-                GL_RGBA,
-                GL_UNSIGNED_BYTE,
-                desc.image.data());
+            if (desc.image_depth) {
+                glGenTextures(1, &assets[i]);
+                glBindTexture(GL_TEXTURE_3D, assets[i]);
+                glTexStorage3D(GL_TEXTURE_3D, 1, GL_R8, size.width, size.height, desc.image_depth);
+                const GLint filter = desc.linear ? GL_LINEAR : GL_NEAREST;
+                const GLint wrap = desc.repeat ? GL_REPEAT : GL_CLAMP_TO_EDGE;
+                glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MIN_FILTER, filter);
+                glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MAG_FILTER, filter);
+                glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_S, wrap);
+                glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_T, wrap);
+                glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_R, wrap);
+                glTexSubImage3D(GL_TEXTURE_3D, 0, 0, 0, 0, size.width, size.height,
+                    desc.image_depth, GL_RED, GL_UNSIGNED_BYTE, desc.image.data());
+            } else {
+                texture_storage(assets[i], desc, size);
+                glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, size.width, size.height, GL_RGBA,
+                    GL_UNSIGNED_BYTE, desc.image.data());
+            }
             count_storage(stats, desc.image.size());
             stats.upload_bytes += desc.image.size();
+            immutable_texture_bytes += desc.image.size();
         }
         const bool source_used = std::ranges::any_of(passes, [](const CompiledPass &pass) {
             return std::ranges::any_of(

@@ -24,6 +24,8 @@
 namespace driver_probe {
     bool fail_draw = false, fail_format_probe = false, observe_feedback = false;
     unsigned texture_calls = 0, large_textures = 0, buffer_calls = 0, binding_violations = 0;
+    bool observe_3d = false;
+    unsigned touches_3d = 0;
 
     template <typename Proc>
     Proc resolve(const char *name) {
@@ -54,6 +56,18 @@ namespace driver_probe {
         return eglGetProcAddress(name);
     }
 }  // namespace driver_probe
+
+extern "C" void GL_APIENTRY glGetIntegerv(GLenum pname, GLint *data) {
+    static const auto get = driver_probe::resolve<decltype(&glGetIntegerv)>("glGetIntegerv");
+    if (driver_probe::observe_3d && pname == GL_TEXTURE_BINDING_3D) ++driver_probe::touches_3d;
+    get(pname, data);
+}
+
+extern "C" void GL_APIENTRY glBindTexture(GLenum target, GLuint texture) {
+    static const auto bind = driver_probe::resolve<decltype(&glBindTexture)>("glBindTexture");
+    if (driver_probe::observe_3d && target == GL_TEXTURE_3D) ++driver_probe::touches_3d;
+    bind(target, texture);
+}
 
 extern "C" void GL_APIENTRY glDrawArrays(GLenum mode, GLint first, GLsizei count) {
     static const auto draw = driver_probe::resolve<decltype(&glDrawArrays)>("glDrawArrays");
@@ -224,6 +238,131 @@ void main() { color = hypr_sample_source(hypr_window_uv()); }
         Package package;
         package.passes.push_back(raster("render", std::move(fragment)));
         return package;
+    }
+
+    void immutable_volume_sampling_and_host_state() {
+        Layers layers(1, 1);
+        constexpr Ref volume{ResourceKind::Texture, 0};
+        constexpr Ref scratch{ResourceKind::Texture, 1};
+        auto make_package = [&](bool linear) {
+            Package package;
+            package.version = 2;
+            package.textures = {
+                {.name = "volume", .format = Format::R8, .linear = linear, .repeat = true,
+                    .image_width = 2, .image_height = 2, .image_depth = 2,
+                    .image = {0, 32, 64, 96, 128, 160, 192, 224}},
+                {.name = "scratch", .lifetime = Lifetime::Transient},
+            };
+            auto seed = raster("seed", R"(
+layout(location=0) out vec4 color;
+void main() { color = hypr_sample_source(hypr_window_uv()); }
+)", {scratch});
+            auto draw = raster("volume", linear ? R"(
+uniform highp sampler3D volumeSampler;
+layout(location=0) out vec4 color;
+void main() {
+    color = vec4(texture(volumeSampler, vec3(0.5)).r,
+                 texture(volumeSampler, vec3(1.0, 0.25, 0.25)).r,
+                 texture(volumeSampler, vec3(0.25, 1.0, 0.25)).r,
+                 texture(volumeSampler, vec3(0.25, 0.25, 1.0)).r);
+}
+)" : R"(
+uniform highp sampler3D volumeSampler;
+layout(location=0) out vec4 color;
+void main() {
+    color = vec4(texture(volumeSampler, vec3(0.75, 0.25, 0.25)).r,
+                 texture(volumeSampler, vec3(0.25, 0.75, 0.25)).r,
+                 texture(volumeSampler, vec3(0.25, 0.25, 0.75)).r,
+                 texture(volumeSampler, vec3(1.75, -0.25, 1.75)).r);
+}
+)");
+            draw.inputs = {{"volumeSampler", volume}};
+            package.passes = {std::move(seed), std::move(draw)};
+            return package;
+        };
+
+        GLuint host3d[2]{}, sampler = 0, pbo = 0;
+        glGenTextures(2, host3d);
+        glGenSamplers(1, &sampler);
+        glGenBuffers(1, &pbo);
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, layers.source.texture);
+        glBindTexture(GL_TEXTURE_3D, host3d[0]);
+        glBindSampler(0, sampler);
+        glActiveTexture(GL_TEXTURE3);
+        glBindTexture(GL_TEXTURE_2D, layers.target.texture);
+        glBindTexture(GL_TEXTURE_3D, host3d[1]);
+        glBindBuffer(GL_PIXEL_UNPACK_BUFFER, pbo);
+        glBufferData(GL_PIXEL_UNPACK_BUFFER, 256, nullptr, GL_STATIC_DRAW);
+        constexpr std::array<GLenum, 6> properties{GL_UNPACK_ALIGNMENT, GL_UNPACK_ROW_LENGTH,
+            GL_UNPACK_IMAGE_HEIGHT, GL_UNPACK_SKIP_PIXELS, GL_UNPACK_SKIP_ROWS, GL_UNPACK_SKIP_IMAGES};
+        constexpr std::array<GLint, 6> values{8, 7, 9, 1, 2, 3};
+        for (std::size_t i = 0; i < properties.size(); ++i) glPixelStorei(properties[i], values[i]);
+        const auto state_is_preserved = [&] {
+            CHECK(integer(GL_ACTIVE_TEXTURE) == GL_TEXTURE3);
+            CHECK(integer(GL_TEXTURE_BINDING_2D) == static_cast<GLint>(layers.target.texture));
+            CHECK(integer(GL_TEXTURE_BINDING_3D) == static_cast<GLint>(host3d[1]));
+            CHECK(integer(GL_PIXEL_UNPACK_BUFFER_BINDING) == static_cast<GLint>(pbo));
+            for (std::size_t i = 0; i < properties.size(); ++i) CHECK(integer(properties[i]) == values[i]);
+            glActiveTexture(GL_TEXTURE0);
+            CHECK(integer(GL_TEXTURE_BINDING_2D) == static_cast<GLint>(layers.source.texture));
+            CHECK(integer(GL_TEXTURE_BINDING_3D) == static_cast<GLint>(host3d[0]));
+            CHECK(integer(GL_SAMPLER_BINDING) == static_cast<GLint>(sampler));
+            glActiveTexture(GL_TEXTURE3);
+        };
+        for (const bool linear : {false, true}) {
+            Program program;
+            Instance instance;
+            std::string error;
+            const bool prepared = checked(program.initialize(make_package(linear), {}, error, eglGetProcAddress), error) &&
+                checked(instance.initialize(program, 1, 1, error), error);
+            state_is_preserved();
+            if (prepared) {
+                Instance over_budget;
+                CHECK(!over_budget.initialize(program, 1, 1, error, MAX_INSTANCE_BYTES - 7));
+                CHECK(error.find("budget") != std::string::npos);
+                CHECK(checked(instance.render(layers.source, layers.target, true, error), error));
+                state_is_preserved();
+                CHECK(near(pixel(layers.target, 0, 0), linear ? Pixel{112, 16, 32, 64}
+                                                              : Pixel{32, 64, 128, 224}));
+            }
+        }
+        auto wrong_volume = make_package(false);
+        wrong_volume.passes.back().fragment = R"(
+uniform highp sampler2D volumeSampler;
+layout(location=0) out vec4 color;
+void main() { color = texture(volumeSampler, vec2(0.5)); }
+)";
+        Program mismatch;
+        std::string error;
+        CHECK(!mismatch.initialize(std::move(wrong_volume), {}, error, eglGetProcAddress));
+        CHECK(error.find("unsupported or unmapped uniform: volumeSampler") != std::string::npos);
+        auto wrong_image = make_package(false);
+        wrong_image.textures[0].format = Format::RGBA8;
+        wrong_image.textures[0].image_depth = 0;
+        wrong_image.textures[0].image = std::vector<std::uint8_t>(16, 255);
+        CHECK(!mismatch.initialize(std::move(wrong_image), {}, error, eglGetProcAddress));
+        CHECK(error.find("unsupported or unmapped uniform: volumeSampler") != std::string::npos);
+        state_is_preserved();
+
+        Program plain;
+        Instance plain_instance;
+        const auto before = driver_probe::touches_3d;
+        driver_probe::observe_3d = true;
+        const bool plain_ready = checked(plain.initialize(simple(), {}, error, eglGetProcAddress), error) &&
+            checked(plain_instance.initialize(plain, 1, 1, error), error);
+        if (plain_ready) CHECK(checked(plain_instance.render(layers.source, layers.target, true, error), error));
+        driver_probe::observe_3d = false;
+        CHECK(driver_probe::touches_3d == before);
+        state_is_preserved();
+        glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
+        for (std::size_t i = 0; i < properties.size(); ++i) glPixelStorei(properties[i], i == 0 ? 4 : 0);
+        glBindSampler(0, 0);
+        glDeleteSamplers(1, &sampler);
+        glDeleteBuffers(1, &pbo);
+        glDeleteTextures(2, host3d);
+        glActiveTexture(GL_TEXTURE0);
+        CHECK(glGetError() == GL_NO_ERROR);
     }
 
     void workspace_views_are_borrowed_and_validated_before_ticks() {
@@ -1878,6 +2017,7 @@ int main(int argc, char **argv) {
         (void)std::fprintf(stderr, "test requires an actual GLES 3.0 context\n");
         return 77;
     }
+    immutable_volume_sampling_and_host_state();
     source_subrect_orientation_and_aliases();
     workspace_views_are_borrowed_and_validated_before_ticks();
     environment_borrows_only_nonaliased_images_and_clears_old_batches();

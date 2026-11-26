@@ -5,6 +5,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <algorithm>
 #include <iostream>
 #include <stdexcept>
 #include <string>
@@ -270,6 +271,72 @@ void assets_and_buffers() {
     f.file("art.png","not png");check(!f.load(j),"malformed PNG");
     bad=minimal();bad["buffers"]={{"big",{{"bytes",32*1024*1024},{"ping_pong",true}}},{"bigger",{{"bytes",32*1024*1024},{"ping_pong",true}}},{"extra",{{"bytes",1}}}};check(!f.load(bad),"instance storage budget");
 }
+void volume_assets() {
+    Fixture f;
+    const std::string voxels{"\x00\x11\x22\x33\x44\x55\x66\x77", 8};
+    f.file("noise.r8", voxels);
+    auto j = minimal();
+    j["version"] = 2;
+    j["textures"] = {{"volume", {{"path", "noise.r8"},
+        {"volume", {{"width", 2}, {"height", 2}, {"depth", 2}}},
+        {"filter", "linear"}, {"wrap", "repeat"}}}};
+    auto loaded = f.load(j);
+    check(bool(loaded), "load R8 volume asset");
+    const auto &texture = loaded->textures.front();
+    check(texture.image_width == 2 && texture.image_height == 2 && texture.image_depth == 2 &&
+              texture.format == Format::R8 && texture.image.size() == voxels.size() &&
+              std::equal(texture.image.begin(), texture.image.end(), voxels.begin()) &&
+              texture.linear && texture.repeat,
+        "volume dimensions, bytes and sampler options");
+    check(bool(validate_package(*loaded)), "validate loaded R8 volume package");
+
+    auto bad = j;
+    bad["version"] = 1;
+    check(!f.load(bad), "volume requires version 2");
+    for (const auto &volume : {Json{{"width", 0}, {"height", 2}, {"depth", 2}},
+             Json{{"width", 257}, {"height", 2}, {"depth", 2}},
+             Json{{"width", 2}, {"height", 2}},
+             Json{{"width", 2}, {"height", 2}, {"depth", 2}, {"format", "r8"}}}) {
+        bad = j;
+        bad["textures"]["volume"]["volume"] = volume;
+        check(!f.load(bad), "reject malformed volume declaration");
+    }
+    bad = j;
+    bad["textures"]["volume"]["width"] = 2;
+    bad["textures"]["volume"]["volume"]["width"] = 1;
+    check(!f.load(bad), "volume cannot declare 2D storage dimensions");
+    f.file("noise.r8", voxels + "x");
+    check(!f.load(j), "reject volume trailing bytes");
+    f.file("noise.r8", voxels.substr(0, voxels.size() - 1));
+    check(!f.load(j), "reject truncated volume");
+    f.file("noise.r8", voxels);
+
+    bad = j;
+    bad["textures"]["volume"]["path"] = "../outside.r8";
+    check(!f.load(bad), "reject volume path traversal");
+    std::error_code error;
+    std::filesystem::create_symlink(f.directory / "noise.r8", f.directory / "linked.r8", error);
+    if (!error) {
+        bad = j;
+        bad["textures"]["volume"]["path"] = "linked.r8";
+        check(!f.load(bad), "reject volume symlink");
+    }
+
+    bad = j;
+    bad.erase("fragment");
+    bad["passes"] = Json::array({raster("write-volume", "update", "volume"),
+        raster("draw", "render", "output")});
+    check(!f.load(bad), "volume cannot be a raster attachment");
+    auto invalid = *loaded;
+    invalid.textures.front().image_depth = 257;
+    check(!validate_package(invalid), "programmatic volume validation enforces dimension bounds");
+    invalid = *loaded;
+    invalid.textures.front().image.pop_back();
+    check(!validate_package(invalid), "programmatic volume validation enforces exact byte count");
+    invalid = *loaded;
+    invalid.version = 1;
+    check(!validate_package(invalid), "programmatic volume validation requires version 2");
+}
 void meshes_and_feedback() {
     Fixture f;Json j={{"version",1},{"buffers",{{"particles",{{"bytes",64},{"ping_pong",true}}}}},
         {"meshes",{{"points",{{"primitive","points"},{"count",4},{"attributes",Json::array({{{"location",0},{"buffer","particles.read"},{"components",4}}})}}}}},
@@ -519,7 +586,7 @@ void workspace_capture_contract() {
 } // namespace
 int main() {
     try {
-        shorthand_and_abi();strict_schema();depth_attachment_contract();parameters();dependencies();blend_modes();assets_and_buffers();meshes_and_feedback();
+        shorthand_and_abi();strict_schema();depth_attachment_contract();parameters();dependencies();blend_modes();assets_and_buffers();volume_assets();meshes_and_feedback();
         precision_and_transient_initialization();
         environment_contracts();
         compute_fields_and_kernels();
