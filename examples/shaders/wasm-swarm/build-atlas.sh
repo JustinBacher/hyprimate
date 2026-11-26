@@ -14,4 +14,4 @@ CXX="${CXX:-c++}"
     "$PACKAGE/atlas.cpp" "$ROOT/src/window/swarm/SwarmSprite.cpp" \
     $(pkg-config --libs cairo libpng) \
     -o "$WORK/swarm-atlas"
-"$WORK/swarm-atlas" "$SPRITE" "$OUT/atlas.png" "$OUT/swarm-frames.hpp"
+"$WORK/swarm-atlas" "$SPRITE" "$OUT/atlas.png" "$OUT/swarm-frames.hpp" "${@:3:1}"

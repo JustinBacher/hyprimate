@@ -39,10 +39,35 @@ and an exact flat endpoint. The opening seeds are intentionally not
 matched; intermediate frames and load times are qualification evidence,
 not timing or pixel-equivalence claims.
 
-On private RTX 5070 Ti GLES 3.2, the [paired frames and receipts](/var/tmp/hyprimate-swarm-integral.x6IF7A/positive-pose/)
-recorded 77 native and 85 package owning draws with zero denials. Both
-settled endpoints matched the flat client exactly. The [contact sheet](/var/tmp/hyprimate-swarm-integral.x6IF7A/positive-pose/comparison.png)
+On private RTX 5070 Ti GLES 3.2, the [paired frames and receipts](/var/tmp/hyprimate-swarm-integral.x6IF7A/final-top-first/)
+recorded 79 native and 85 package owning draws with zero denials. Both
+settled endpoints matched the flat client exactly. The [comparison](/var/tmp/hyprimate-paper-worker-print.YcUlAT/final-top-first/latest-comparison.png)
 shows visible assembly in both routes, but seed differences preclude a
 matched intermediate image comparison. Complete workload timing, actual
-GLES 3.0 presentation of Swarm, and fractional/workspace placement
+GLES 3.0 nested presentation of Swarm, and fractional/workspace placement
 are not qualified.
+
+## Compare seed-matched pose publication
+
+```sh
+WASI_SDK_PATH=/opt/wasi-sdk bash examples/shaders/wasm-swarm/build.sh \
+  /tmp/wasm-swarm-package '' /tmp/swarm-frame-metadata.json
+cmake --build build --target shader-swarm-package-replay
+EGL_PLATFORM=surfaceless build/shader-swarm-package-replay \
+  /tmp/wasm-swarm-package/effect.json /tmp/swarm-frame-metadata.json
+```
+
+The optional third staging argument exports the measured atlas geometry
+outside the package. The oracle gives both solvers the same seed,
+1/64-second input sequence, and effective F32 parameter values (including
+the ABI's rounding of `stagger`). It verifies every published receipt and
+active mesh prefix, then checks that capture and repeated owner draw do
+not upload again. Both [NVIDIA GLES 3.2](/var/tmp/hyprimate-swarm-integral.x6IF7A/replay-nvidia.txt)
+and [actual Mesa GLES 3.0](/var/tmp/hyprimate-swarm-integral.x6IF7A/replay-mesa.txt)
+produced 95 poses, completed at 1.5 s, and matched the native bounds within
+1.5e-10 device pixels. The oracle runs the package's actual GLES passes,
+but does not compare native and package material pixels.
+
+On the Mesa EGL vendor, repeat with `MESA_GLES_VERSION_OVERRIDE=3.0`,
+`LIBGL_ALWAYS_SOFTWARE=true`, and `--require-es30` as the final argument
+to assert that the context really is GLES 3.0.
