@@ -44,9 +44,11 @@ The [Paper worker candidate](../examples/shaders/wasm-paper-worker/)
 verified fixed-size Flutter movement geometry, reversal and release.
 The renderer does not yet reproduce native material, shadows, resize,
 or event transitions. The [Swarm Open candidate](../examples/shaders/wasm-swarm/)
-verified integral fixed capture and the exact settled endpoint; other
-events, fractional placement, seed-matched frames and end-to-end timing
-are not qualified. Neither changes native style selection.
+verified integral fixed capture and the exact settled endpoint. Seeded
+standalone replay additionally matched 95 published poses on NVIDIA GLES
+and actual Mesa GLES 3.0. That replay does not qualify native-material
+pixel parity, other events, fractional placement, or end-to-end timing.
+Neither candidate changes native style selection.
 
 ## Native workspace styles
 

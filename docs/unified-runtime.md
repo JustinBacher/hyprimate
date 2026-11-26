@@ -582,6 +582,13 @@ output directory:
 For a separate copy with fixed close placement, pass that manifest and
 `--expect-fixed-close`; it does not change the production package.
 
+After the shared viewport/replay change, the same
+[private Liquid regression](/var/tmp/hyprimate-liquid-mapped-viewport.Pwe6GQ/evidence/observations.json)
+recorded 63 package opening and 56 package movement draws with no
+logged fallback; recentered close still recorded no package draws.
+This confirms the mapped draw route and unchanged close admission, not
+parity or new timing evidence.
+
 ### Paired opening timings
 
 The [paired run](/tmp/hyprimate-unified-vimZxv/liquid-open-paired-set/summary.json)
