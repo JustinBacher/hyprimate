@@ -1,0 +1,101 @@
+#include "shader/Package.hpp"
+#include "shader/PackageSelection.hpp"
+
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <stdexcept>
+#include <string>
+#include <utility>
+#include <unistd.h>
+
+namespace fs = std::filesystem;
+using namespace hyprimate::shader;
+
+namespace {
+    void check(bool condition, const char *message) {
+        if (!condition) throw std::runtime_error(message);
+    }
+
+    struct Fixture {
+        fs::path directory;
+        Fixture() {
+            auto pattern = (fs::temp_directory_path() / "hyprimate-selection-XXXXXX").string();
+            const char *result = mkdtemp(pattern.data());
+            check(result != nullptr, "mkdtemp");
+            directory = result;
+        }
+        ~Fixture() { std::error_code error; fs::remove_all(directory, error); }
+    };
+
+    void selectors() {
+        Fixture fixture;
+        const auto root = fixture.directory / "root";
+        fs::create_directories(root / "sample");
+        std::ofstream(root / "sample" / "effect.json") << "{}";
+        std::ofstream(root / "sample" / "alternate.json") << "{}";
+        std::ofstream(fixture.directory / "outside.json") << "{}";
+        auto plain = resolve_package_selection("~/my/effect.json", root);
+        check(plain && *plain == "~/my/effect.json", "ordinary paths pass through");
+        auto standard = resolve_package_selection("bundled:sample", root);
+        check(standard && fs::path(*standard) == fs::canonical(root / "sample" / "effect.json"), "default manifest");
+        auto variant = resolve_package_selection("bundled:sample/alternate", root);
+        check(variant && fs::path(*variant) == fs::canonical(root / "sample" / "alternate.json"), "variant manifest");
+        for (const auto *invalid : {"bundled:", "bundled:../outside", "bundled:/sample", "bundled:sample/",
+                 "bundled:sample/../outside", "bundled:sample/effect.json", "bundled:Sample", "bundled:missing"})
+            check(!resolve_package_selection(invalid, root), "reject invalid or missing selector");
+        fs::create_symlink(fixture.directory / "outside.json", root / "sample" / "escape.json");
+        check(!resolve_package_selection("bundled:sample/escape", root), "reject manifest symlink escape");
+        fs::create_directory_symlink(fixture.directory, root / "escape");
+        check(!resolve_package_selection("bundled:escape/outside", root), "reject package symlink escape");
+        check(!resolve_package_selection("bundled:sample", fixture.directory / "missing"), "missing root fails");
+    }
+
+    void installed(const fs::path &root) {
+        // Every installed static manifest must resolve and load with all of its assets.
+        for (const auto *name : {"compute-particles", "compute-stencil", "cube", "depth", "diffusion",
+                 "environment-emitter", "fade", "lava", "motion", "particles", "planet-hop", "private-blend",
+                 "reactive-burn", "reactive-water", "refraction", "rotation", "wallpaper", "workspace", "workspace-stack"}) {
+            const fs::path dir = root / name;
+            check(fs::is_directory(dir), "installed package missing");
+            bool found = false;
+            for (const auto &entry : fs::directory_iterator(dir)) {
+                if (entry.path().extension() != ".json") continue;
+                found = true;
+                const auto stem = entry.path().stem().string();
+                const std::string selector = std::string("bundled:") + name + (stem == "effect" ? "" : "/" + stem);
+                const auto resolved = resolve_package_selection(selector, root);
+                check(bool(resolved), "installed selector resolution");
+                auto selected = load_package(*resolved);
+                auto explicit_path = load_package(entry.path().string());
+                if (!selected) throw std::runtime_error(selector + ": " + selected.error());
+                check(bool(explicit_path), "explicit installed manifest load");
+                selected->path.clear();
+                explicit_path->path.clear();
+                check(*selected == *explicit_path, "selector and path have identical cache content");
+            }
+            check(found, "installed package has no manifests");
+        }
+        for (const auto &[name, event] : {std::pair{"fade", Event::Open},
+                 std::pair{"rotation", Event::Workspace}, std::pair{"wallpaper", Event::Wallpaper}}) {
+            const auto path = resolve_package_selection(std::string("bundled:") + name, root);
+            check(bool(path), "event selector resolution");
+            const auto package = load_package(*path);
+            check(package && package->supports(event), "installed selector supports its event");
+        }
+    }
+}
+
+int main(int argc, char **argv) {
+    try {
+        check(argc == 2, "expected installed shader directory");
+        selectors();
+        installed(argv[1]);
+        std::cout << "PackageSelectionTests passed\n";
+        return 0;
+    } catch (const std::exception &error) {
+        std::cerr << "PackageSelectionTests: " << error.what() << '\n';
+        return 1;
+    }
+}

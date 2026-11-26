@@ -1,5 +1,7 @@
 #include "shader/hyprland/HyprShaderProgram.hpp"
 
+#include "shader/PackageSelection.hpp"
+
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -77,7 +79,12 @@ namespace hyprimate::shader {
     static WindowSelection prepare_selection(Event event, const std::string &path,
         const std::string &parameters, std::string &error, bool allow_window_profile) {
         const auto start = Clock::now();
-        auto package = load_package(path);
+        auto resolved = resolve_package_selection(path);
+        if (!resolved) {
+            error = std::move(resolved.error());
+            return {};
+        }
+        auto package = load_package(*resolved);
         if (!package) {
             error = std::move(package.error());
             return {};

@@ -13,6 +13,65 @@ to execute its CPU simulation off the compositor thread and stage F32
 attributes or typed index streams for the same authorized draw.
 The native style and effect selectors below are unchanged.
 
+## Installed first-party packages
+
+The CMake install step installs the checked-in shader examples and their runtime
+assets under `${CMAKE_INSTALL_DATADIR}/hyprimate/shaders` (normally
+`share/hyprimate/shaders` below `CMAKE_INSTALL_PREFIX`). The configured absolute
+data directory is compiled into the plugin; set `CMAKE_INSTALL_PREFIX` and
+`CMAKE_INSTALL_DATADIR` at configure time. `DESTDIR` can stage a package for
+distribution, but changing the prefix only at install time does not change the
+plugin's lookup directory. Installing these data files does not itself install
+or enable the plugin.
+
+Use `bundled:<package>` for a package's `effect.json`, or
+`bundled:<package>/<manifest-stem>` for a named variant. Both components use
+only lowercase ASCII letters, digits and hyphens. For example:
+
+```lua
+-- These are independent alternatives, not changes to the built-in defaults.
+-- window.open.effect = "bundled:fade"
+-- workspace.effect = "bundled:rotation"
+-- workspace.effect = "bundled:rotation/effect-live-layers"
+-- workspace.effect = "bundled:lava/melt" -- also lava/burn-up
+-- wallpaper.effect = "bundled:wallpaper"
+```
+
+Other installed examples include `cube`, `planet-hop`, `workspace`,
+`workspace-stack`, `motion`, `refraction`, `diffusion`, `particles`, `depth`
+(`depth/layers`), `private-blend`, `reactive-burn`, `reactive-water`,
+`environment-emitter`, `compute-particles`, and `compute-stencil`. Package
+availability is not a claim of parity with every native style or event; consult
+the individual example and qualification documentation. `lava` has named
+manifests only, so choose a variant. A missing, malformed or escaping bundled
+selector fails rather than searching other directories. Ordinary absolute,
+relative and `~/` paths retain their existing behavior. Packages are trusted:
+the selector constrains manifest lookup, not arbitrary paths inside a manifest.
+
+Generated WASM packages are not built or installed by a normal build. To opt
+in, first stage any supported packages into a common directory using their
+documented build scripts, for example:
+
+```sh
+mkdir -p /tmp/hyprimate-shader-stage
+WASI_SDK_PATH=/opt/wasi-sdk bash examples/shaders/wasm-cloth/build.sh \
+  /tmp/hyprimate-shader-stage/wasm-cloth
+cmake -S . -B build -DHYPRIMATE_ENABLE_WASM=ON \
+  -DHYPRIMATE_STAGED_SHADER_DIR=/tmp/hyprimate-shader-stage
+cmake --build build
+cmake --install build
+```
+
+The optional staging directory may contain `wasm-cloth`, `wasm-liquid`,
+`wasm-paper-worker`, `wasm-smoke`, and `wasm-swarm`; each present directory
+must be a complete output of its respective build script, including
+`effect.json`, `simulation.wasm`, and all referenced assets. They install
+under those names, e.g. `bundled:wasm-cloth`. Staging requires the WASM runtime
+to be enabled, but the normal build does not require a WASI SDK. Keep the
+staged files available through installation. Explicit paths to staged packages
+remain supported, and equivalent package contents reuse the existing prepared
+program cache.
+
 ## Select effects independently
 
 `window.style` remains the built-in style. The `window.open`, `window.close`,
