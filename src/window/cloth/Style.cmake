@@ -1,6 +1,7 @@
 target_sources(hyprimate-core PRIVATE
     src/window/cloth/ClothFlutter.cpp
     src/window/cloth/ClothWorkers.cpp
+    src/window/cloth/ClothMovementStep.cpp
     src/window/cloth/ClothRecording.cpp
     src/window/cloth/ClothPlayback.cpp
     src/window/cloth/ClothSimulation.cpp
@@ -14,6 +15,7 @@ target_sources(hyprimate PRIVATE
 set_source_files_properties(
     src/window/cloth/ClothFlutter.cpp
     src/window/cloth/ClothWorkers.cpp
+    src/window/cloth/ClothMovementStep.cpp
     src/window/cloth/ClothRecording.cpp
     src/window/cloth/ClothPlayback.cpp
     src/window/cloth/ClothSimulation.cpp

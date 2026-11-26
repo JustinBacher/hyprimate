@@ -26,27 +26,11 @@
 namespace hyprimate::cloth_detail {
     namespace {
         constexpr double RADIUS = 0.002;
-        constexpr float CLOTH_INV_MASS = 4.0F;
         // Air resists fabric across its face, damping the opening folds as the gathered header
         // spreads. Closes move their sheets in plane, so their gusts stay undamped.
         constexpr double OPEN_AIR_DRAG =
             4.0;  // per simulated second, on the velocity along the local normal
 
-        cloth::Point to_point(Vec3 point) noexcept {
-            return {static_cast<float>(point.x),
-                static_cast<float>(point.y),
-                static_cast<float>(point.z)};
-        }
-        std::size_t index(int column, int row) noexcept {
-            return (static_cast<std::size_t>(row) * GRID) + column;
-        }
-        float cloth_inverse_mass(int row) noexcept {
-            // A sewn hem carries extra inertia without turning the whole panel into a heavy rubber
-            // membrane.
-            return CLOTH_INV_MASS /
-                   static_cast<float>(
-                       1 + (2 * smoothstep(.92, 1, static_cast<double>(row) / SHEET_CELLS)));
-        }
         cloth::Solver make_solver(const Run &run, const SheetGrid &rest) {
             std::array<cloth::Point, SHEET_GRID_VERTICES> positions, velocities;
             std::array<float, SHEET_GRID_VERTICES> inverse_masses;
@@ -115,43 +99,26 @@ namespace hyprimate::cloth_detail {
         }
     }  // namespace
 
-    // NOLINTNEXTLINE(readability-function-cognitive-complexity): Splitting risks per-vertex
-    // calls and publication ordering.
+    // NOLINTNEXTLINE(readability-function-cognitive-complexity): Splitting risks publication
+    // ordering.
     TerminalReason simulate_movement(Run &run, double phase) {
         std::optional<perf::CpuScope> setup_profile{std::in_place,
             perf::Key{perf::Domain::Window, "cloth", "move"},
             perf::Phase::Worker};
-        cloth::StepSettings settings{.speedCap = 20};
         const auto STOPPED = [&] { return run.stop.stop_requested(); };
         if (STOPPED()) {
             return TerminalReason::Cancelled;
         }
-        const SheetGrid REST = rest_grid();
-        std::array<double, GRID> pleats{};
-        int column = 0;
-        for (auto &pleat : pleats) {
-            pleat = std::sin((8 * std::numbers::pi * column++ / SHEET_CELLS) + phase);
-        }
-        auto solver = make_solver(run, REST);
-        const auto positions = solver.positions();
-        const auto velocities = solver.velocities();
-        std::optional<ClothPocket> pocket;
-        if (run.movement.springiness > 0) {
-            pocket.emplace(make_pocket(run));
-        }
-        if (const auto FIRST = publish_movement(run, -STEP_SECONDS, positions, velocities);
+        MovementStepper stepper(run.start, run.velocity, run.window, run.movement, phase);
+        if (const auto FIRST =
+                publish_movement(run, -STEP_SECONDS, stepper.positions(), stepper.velocities());
             FIRST != TerminalReason::Running) {
             return FIRST;
         }
-        if (const auto SECOND = publish_movement(run, 0, positions, velocities);
+        if (const auto SECOND = publish_movement(run, 0, stepper.positions(), stepper.velocities());
             SECOND != TerminalReason::Running) {
             return SECOND;
         }
-        Run::Target previous{.time = 0, .box = run.window};
-        Box box = run.window;
-        double time = 0;
-        double last_motion = 0;
-        double previous_rod_velocity = 0;
         setup_profile.reset();
         while (!STOPPED()) {
             if (s_pause.load(std::memory_order_acquire) &&
@@ -169,115 +136,21 @@ namespace hyprimate::cloth_detail {
             const perf::CpuScope PROFILE{
                 {perf::Domain::Window, "cloth", "move"}, perf::Phase::Worker};
             run.input_tail.store(TAIL + 1, std::memory_order_release);
-            const ClothMovementParams &movement = TARGET.movement;
-            settings.gravity = static_cast<float>(-GRAVITY * movement.gravity);
-            if (!pocket && movement.springiness > 0) {
-                pocket.emplace(make_pocket(run, positions, velocities));
+            const auto RESULT = stepper.advance_to(
+                TARGET,
+                [&run](double time,
+                    std::span<const cloth::Point> positions,
+                    std::span<const cloth::Point> velocities,
+                    Vec3 rigid_velocity,
+                    Vec3 publish_velocity) {
+                    run.snapshot_rigid_velocity = rigid_velocity;
+                    run.publish_velocity = publish_velocity;
+                    return publish_movement(run, time, positions, velocities);
+                },
+                STOPPED);
+            if (RESULT != TerminalReason::Running) {
+                return RESULT;
             }
-            while (time + STEP_SECONDS <= TARGET.time + 1e-10 && !STOPPED()) {
-                const double NEXT_TIME = time + STEP_SECONDS;
-                const double BLEND = std::clamp(
-                    (NEXT_TIME - previous.time) / (TARGET.time - previous.time), 0.0, 1.0);
-                const Box NEXT{
-                    .x = previous.box.x + (BLEND * (TARGET.box.x - previous.box.x)),
-                    .y = previous.box.y + (BLEND * (TARGET.box.y - previous.box.y)),
-                    .w = previous.box.w + (BLEND * (TARGET.box.w - previous.box.w)),
-                    .h = previous.box.h + (BLEND * (TARGET.box.h - previous.box.h)),
-                };
-                const double DELTA_X = NEXT.x - box.x;
-                const double DELTA_Y = NEXT.y - box.y;
-                run.snapshot_rigid_velocity = {
-                    .x = DELTA_X / STEP_SECONDS / NEXT.w,
-                    .y = -DELTA_Y / STEP_SECONDS / NEXT.h,
-                    .z = 0,
-                };
-                const double GAIN = std::min(movement.strength, 1.5);
-                run.publish_velocity = {
-                    .x = (1 - GAIN) * DELTA_X / STEP_SECONDS / NEXT.w,
-                    .y = -(1 - GAIN) * DELTA_Y / STEP_SECONDS / NEXT.h,
-                    .z = 0,
-                };
-                const double SPEED =
-                    std::hypot(DELTA_X, DELTA_Y) / STEP_SECONDS / std::min(NEXT.w, NEXT.h);
-                if (SPEED > 1e-5 ||
-                    std::abs(NEXT.w - box.w) + std::abs(NEXT.h - box.h) > 1e-5) {
-                    last_motion = NEXT_TIME;
-                }
-                const double QUIET = NEXT_TIME - last_motion;
-                const double SETTLE = smoothstep(0.05, 0.5, QUIET);
-                const double INHERITED = std::exp(-6 * NEXT_TIME);
-                const double ROD_VELOCITY = DELTA_X / STEP_SECONDS / NEXT.w;
-                const double ACCELERATION =
-                    GAIN * (ROD_VELOCITY - previous_rod_velocity) / STEP_SECONDS;
-                previous_rod_velocity = ROD_VELOCITY;
-                if (pocket &&
-                    !pocket->update(ACCELERATION, ROD_VELOCITY, SETTLE, movement.springiness)) {
-                    return TerminalReason::SolverFailure;
-                }
-                const double OLD_DEPTH = std::sqrt(box.w * box.h);
-                const double NEW_DEPTH = std::sqrt(NEXT.w * NEXT.h);
-                settings.damping = static_cast<float>(2 + (9 * SETTLE));
-                const double GUST = std::sin(phase + (NEXT_TIME * 7));
-                const auto *rest_position = REST.begin();
-                const auto *start_position = run.start.begin();
-                for (int j = 0; j < GRID; ++j) {
-                    const double DOWN = static_cast<double>(j) / SHEET_CELLS;
-                    const double RESPONSE = cloth_inverse_mass(j) / CLOTH_INV_MASS;
-                    const double SPRING = 4 + (30 * (1 - DOWN) * (1 - DOWN)) + (120 * SETTLE);
-                    const auto *pleat = pleats.begin();
-                    for (int i = 0; i < GRID; ++i) {
-                        const auto VERTEX = index(i, j);
-                        auto &position = positions[VERTEX];
-                        auto &velocity = velocities[VERTEX];
-                        if (j != 0) {
-                            position = {
-                                static_cast<float>(
-                                    (box.x + (box.w / 2) + (position.x * box.w) - NEXT.x -
-                                        (NEXT.w / 2) + ((1 - GAIN) * DELTA_X)) /
-                                    NEXT.w),
-                                static_cast<float>(
-                                    ((GAIN * DELTA_Y) + (position.y * box.h)) / NEXT.h),
-                                static_cast<float>(position.z * OLD_DEPTH / NEW_DEPTH),
-                            };
-                        }
-                        velocity = {
-                            static_cast<float>(velocity.x * box.w / NEXT.w),
-                            static_cast<float>(velocity.y * box.h / NEXT.h),
-                            static_cast<float>(velocity.z * OLD_DEPTH / NEW_DEPTH),
-                        };
-                        const auto REST_POS = *rest_position++;
-                        const Vec3 OLD_OFFSET = sub(*start_position++, REST_POS);
-                        const auto DESIRED =
-                            to_point(add(REST_POS, mul(OLD_OFFSET, INHERITED)));
-                        if (Run::pinned(j)) {
-                            const float POS_X = pocket ? pocket->position(i) : DESIRED.x;
-                            velocity =
-                                (cloth::Point{POS_X, 0, 0} - position) / cloth::Solver::kTick;
-                        } else {
-                            velocity += (DESIRED - position) *
-                                        static_cast<float>(SPRING * RESPONSE * STEP_SECONDS);
-                            const double DRIVE = std::min(SPEED, 3.0) * movement.strength;
-                            // Alternating pressure excites long folds instead of inflating the
-                            // entire sheet forward.
-                            const double PRESSURE = *pleat *
-                                                    (16 + (8 * movement.flutter * GUST)) *
-                                                    (.3 + (.7 * DOWN));
-                            velocity.z +=
-                                static_cast<float>(RESPONSE * DRIVE * PRESSURE * STEP_SECONDS);
-                        }
-                        ++pleat;
-                    }
-                }
-                solver.step(settings);
-                // Preserve the solved pose and velocity together to retain upward folds.
-                box = NEXT;
-                time = NEXT_TIME;
-                if (const auto PUBLISHED = publish_movement(run, time, positions, velocities);
-                    PUBLISHED != TerminalReason::Running) {
-                    return PUBLISHED;
-                }
-            }
-            previous = TARGET;
         }
         return TerminalReason::Cancelled;
     }
