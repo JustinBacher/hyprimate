@@ -46,10 +46,12 @@ does not commit a revision. `RENDER_POST` precedes output commit and does
 not prove presentation. Keep the route disabled until the first export
 or mirror frame is known not to leak stale continuation pixels.
 
-The [private Hyprland 0.57.2 probe](/var/tmp/hyprimate-post-windows-target.0sTE4s/host-ordering-top-first/observations.json)
-verified the normal scene path on an RTX 5070 Ti at scale 1 with a normal
-output transform. Three same-submission pixels showed the synthetic
-rectangle above the ordinary client, below an overlapping Top-layer
+The [private Hyprland 0.57.0 probe](/var/tmp/hyprimate-post-windows-target.0sTE4s/host-ordering-static-host/observations.json)
+used the installed build at `0aa6745f705f`, not the repository's locked
+0.57.2 build. It verified the normal scene path on an RTX 5070 Ti at
+scale 1 with a normal output transform. Three pixels in the same
+submission showed the synthetic rectangle above the ordinary client,
+below an overlapping Top-layer
 strip, and visible beyond the client. A deliberately wrong GL draw
 binding declined the rectangle and preserved all three scene pixels.
 The first requested export after the accepted one-shot draw contained
@@ -57,6 +59,15 @@ zero marker pixels. That export may have used a new full-damage render;
 it does not qualify a retained continuation, a pending/same-submission
 export, mirror reuse, or display presentation. The broker stays disabled.
 The three-pixel synchronous check runs only in the test plugin.
+
+The strict retained-footprint test must establish old marker pixels in
+the **acquired swapchain output**, outside the current damage. `mainFB`
+workbuffer reuse is not evidence of preservation. Pinned Hyprland's
+normal first screencopy request and initial mirror setup can force full
+damage and mask a missed erase. A private transition injected after
+the damage snapshot must prove that the old footprint is repaired in
+both current scene and final/export damage, or that the first
+consumption is prevented. Queuing next-frame damage alone is insufficient.
 
 ```sh
 cmake --build build --target post-windows-target-probe
