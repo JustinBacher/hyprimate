@@ -111,6 +111,8 @@ qualify geometry only.
     needs bounded data, commit-once live publication and host-scoped
     damage and retirement; the existing one-texel wallpaper mailbox
     does not supply this behavior.
+    See the [shared continuation contract](window-continuations.md) for
+    the proposed ingress, placement, replay, and trust boundaries.
 * **Smoke** has an ordinary candidate using ordered raster MRT and
   ping-pong passes, 3D noise, and a fixed first-owner allocation through
   resize. [Independent same-driver replay tests](unified-runtime.md#smoke-package-candidate)
