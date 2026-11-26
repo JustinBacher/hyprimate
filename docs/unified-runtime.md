@@ -759,6 +759,30 @@ the Close delta to the WASM solver or to individual GPU passes. Keep
 the native implementation. The measured tail needs attribution and
 optimization before qualification can continue.
 
+The close timing scope starts after retained source admission. The
+isolating snapshot copy is outside it; the solver, material draw,
+private target acquisition, and final composite are inside. In the
+first paired session, the ordinary Close logged one isolated source
+copy and 55 sized-workbuffer allocations. The native Close did not
+show that burst. The pinned workbuffer pool matches exact extents;
+the ordinary path sizes its target from the monitor-clipped moving
+box, whereas the native Smoke material sizes from its unclipped box.
+This is a concrete allocation-path difference, not per-frame GPU
+attribution. Reusing a larger backing must also prove sampling does
+not reach stale padding: the stock linear sampler clamps at the
+physical texture edge, not a cropped viewport.
+
+A second [eight-pair Close run](/var/tmp/hyprimate-smoke-warm-timing.3H0PR6/report/)
+tried reusing only already-idle, same-format, slightly larger backings. It
+did not remove the tail: GPU p95 was 0.170 ms native versus 0.785 ms
+package (paired ratio 4.59×, interval 4.04×–5.40×); GPU p99 was 0.171 versus
+0.896 ms. The compositor still logged 37–45 sized workbuffer creations in
+each package trial and 0–4 in each matching native trial. The temporary
+route reused at least one backing per timed package instance, but did not
+exercise the cropped path in the [deterministic image comparison](/var/tmp/hyprimate-close-backing-visual.JngEdg/paired-scale-1/).
+Those equal images do not qualify cropping. The trial was not retained;
+the benchmark can select `--phase close` and records the creation logs.
+
 [Provenance and paired samples](/var/tmp/hyprimate-smoke-benchmark.ofcKtH/report/)
 include masks for noise and sample gates, absolute CPU/GPU scope values,
 and per-run fallback checks. Reproduce with:

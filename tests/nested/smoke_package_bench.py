@@ -88,7 +88,8 @@ def measured_transition(session, manifest, phase, route, out):
 
     with session.instance_log.open(errors='replace') as stream:
         stream.seek(log_start)
-        fallback = [line.rstrip() for line in stream if 'using native fallback' in line]
+        log_slice = stream.read()
+    fallback = [line for line in log_slice.splitlines() if 'using native fallback' in line]
     if fallback:
         raise RuntimeError(('native fallback during measured transition', fallback))
     if report.get('dropped_style_samples', 0) or report.get('dropped_monitor_samples', 0):
@@ -115,7 +116,8 @@ def measured_transition(session, manifest, phase, route, out):
             'gpu_dropped_samples': report.get('gpu_dropped_samples'),
             'dropped_style_samples': report.get('dropped_style_samples', 0),
             'dropped_monitor_samples': report.get('dropped_monitor_samples', 0),
-            'fallback_lines': fallback}
+            'fallback_lines': fallback,
+            'sized_workbuffer_allocations': log_slice.count(' sized workbuffer" created')}
 
 
 def trial(session, manifest, phase, route, warmup, out):
@@ -131,10 +133,10 @@ def trial(session, manifest, phase, route, warmup, out):
     return result
 
 
-def run_pair(session, pair, manifest, warmup):
+def run_pair(session, pair, manifest, warmup, phases):
     result = {}
     order = GROUPS if pair % 2 == 0 else GROUPS[::-1]
-    for phase in PHASES:
+    for phase in phases:
         result[phase] = {}
         for name in order:
             route = 'package' if name == 'package' else 'native'
@@ -179,6 +181,8 @@ def main():
     parser.add_argument('--output', '--out', type=Path, required=True)
     parser.add_argument('--pairs', type=int, default=MIN_PAIRS)
     parser.add_argument('--warmup', type=int, default=1)
+    parser.add_argument('--phase', choices=('all', *PHASES), default='all',
+                        help='retime one affected phase without changing its controls')
     parser.add_argument('--cpu-affinity', metavar='CPU_LIST')
     args = parser.parse_args()
     if args.pairs < MIN_PAIRS or args.warmup < 1:
@@ -189,6 +193,11 @@ def main():
     if not node.is_char_device():
         parser.error('--render-node must be a DRM character device')
     out = args.output.resolve()
+    phases = tuple(PHASES) if args.phase == 'all' else (args.phase,)
+    phase_config = {name: {'duration_ms': PHASES[name][1], 'direction': PHASES[name][2]}
+                    for name in phases}
+    if 'close' in phase_config:
+        phase_config['close']['placement'] = 'fixed'
     out.mkdir(parents=True, exist_ok=False)
     evidence.save(out / 'provenance.json', {
         'command': sys.argv, 'plugin': str(plugin),
@@ -199,8 +208,7 @@ def main():
         'render_node': str(node), 'pairs': args.pairs,
         'independent_set': 'one fresh private Hyprland compositor per pair',
         'schedule': 'native/native control A/A and native/package A/B; order reversed each pair',
-        'phases': {'open': {'duration_ms': 1400, 'direction': 'inside'},
-                   'close': {'duration_ms': 1600, 'direction': 'bottom', 'placement': 'fixed'}},
+        'phases': phase_config,
         'variation': 0, 'geometry': GEOMETRY,
         'warmup_transitions_per_route_and_phase': args.warmup,
         'settle_seconds': SETTLE_SECONDS, 'profile_seconds_from_request': PROFILE_SECONDS,
@@ -211,7 +219,7 @@ def main():
         'limitations': 'Private nested compositor, not end-to-end physical display performance; scope values '
                        'are per-profile and inclusive only as defined by profiler. Package and native scopes '
                        'may differ. No screenshots are taken during measured transitions.'})
-    results = {phase: {name: [] for name in GROUPS} for phase in PHASES}
+    results = {phase: {name: [] for name in GROUPS} for phase in phases}
     with open('/tmp/hyprimate-compute-timing.lock', 'w') as lane:
         fcntl.flock(lane, fcntl.LOCK_EX | fcntl.LOCK_NB)
         evidence.quiet_environment(out)
@@ -219,10 +227,10 @@ def main():
             path = out / f'{pair:03d}'
             paired = evidence.session_run(
                 path, plugin, node, 'native',
-                lambda session, pair=pair: run_pair(session, pair, manifest, args.warmup),
+                lambda session, pair=pair: run_pair(session, pair, manifest, args.warmup, phases),
                 cpu_affinity=args.cpu_affinity)
             evidence.save(path / 'paired-result.json', paired)
-            for phase in PHASES:
+            for phase in phases:
                 for name in GROUPS:
                     results[phase][name].append(paired[phase][name])
 
