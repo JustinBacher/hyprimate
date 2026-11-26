@@ -400,6 +400,8 @@ namespace hyprimate::shader::package_detail {
                     std::isfinite(capture.live_boundary) && capture.live_boundary >= 0 && capture.live_boundary <= 1 :
                     capture.live_boundary == 1,
             "live_boundary requires a scene_stack number in [0,1]");
+        require(!capture.live_layers || capture.profile == WorkspaceCaptureProfile::SceneStack,
+            "live_layers requires scene_stack");
         if (capture.profile != WorkspaceCaptureProfile::Legacy) {
             require(p.version == 2 && events.size() == 1 && events.contains(Event::Workspace) &&
                         !env.used() && env.channel.empty() && env.settle_ms == 0 && !p.blur_mask &&

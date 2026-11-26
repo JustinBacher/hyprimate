@@ -137,6 +137,18 @@ For translucent bottom shell, `accum` is `before_windows` and `backdrop`
 is `wallpaper`. These are captured colors; shell blur is not recalculated
 against the transformed picture.
 
+Set `"live_layers": true` inside `workspace_capture` to keep desktop
+panels stationary and live instead. This option is only available to
+`scene_stack`. Background mains stay in the endpoint captures; the
+non-background layer-shell mains and all layer-shell popups are omitted.
+The compositor draws the omitted surfaces on the current output in
+native order after a successful, still-authorized package
+presentation. They are not additional package textures. A failed or
+revoked presentation does not submit the live layer pass. Changing
+layer routing invalidates the previous capture banks.
+With Hyprland's `debug:pass` overlay enabled, the output stays on the native
+scene instead of drawing duplicate diagnostics for the local layer pass.
+
 The optional `live_boundary` fraction `[0,1]` (default `1`) can cache the
 scene during the interior of a turn. A refresh may expose one immutable
 previous generation for that same role as `workspace.source.previous.<plane>`

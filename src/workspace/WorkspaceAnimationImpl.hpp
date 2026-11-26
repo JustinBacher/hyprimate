@@ -208,7 +208,7 @@ class CWorkspaceAnimation::Impl : public std::enable_shared_from_this<Impl> {
             return owner->m_layered;
         }
         [[nodiscard]] bool native_hud() const {
-            return owner->m_native_hud;
+            return owner->replays_layers();
         }
         [[nodiscard]] static double now() {
             return std::chrono::duration<double>(Clock::now().time_since_epoch()).count();
@@ -352,11 +352,14 @@ class CWorkspaceAnimation::Impl : public std::enable_shared_from_this<Impl> {
             entry->neighbors = previews;
         }
     };
+    [[nodiscard]] bool replays_layers() const {
+        return m_native_hud || m_package_live_layers;
+    }
     [[nodiscard]] hyprimate::workspace::CaptureFeatures capture_features() const {
         return {.wallpaper = m_uses_wallpaper,
             .layered = m_layered,
             .individual = m_individual_windows,
-            .native_hud = m_native_hud,
+            .native_hud = replays_layers(),
             .strict_boundaries = m_capture_profile == hyprimate::shader::WorkspaceCaptureProfile::WindowCoverage ||
                 m_capture_profile == hyprimate::shader::WorkspaceCaptureProfile::SceneStack,
             .verify_boundary_copies = m_capture_profile == hyprimate::shader::WorkspaceCaptureProfile::SceneStack};
@@ -554,6 +557,7 @@ class CWorkspaceAnimation::Impl : public std::enable_shared_from_this<Impl> {
     bool m_window_planes = false;
     bool m_individual_windows = false;
     bool m_native_hud = false;
+    bool m_package_live_layers = false;
     bool m_uses_previews = false;
     double m_max_frame_gap = hyprimate::STALL_SECONDS;
     hyprimate::workspace::WorkspaceTravel m_travel = nullptr;

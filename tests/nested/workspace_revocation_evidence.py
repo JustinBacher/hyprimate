@@ -22,6 +22,7 @@ LAYERS = ROOT / 'tests/nested/workspace_stack_evidence.py'
 PACKAGE = stack.PACKAGE
 PROBE_PREFIX = 'workspace-revocation-probe '
 SAMPLE = (900, 500)
+TOP_SAMPLE = (1100, 900)
 
 
 def require(condition, message):
@@ -82,10 +83,11 @@ def finalized_trace(log):
     require(readback is not None and 'protected=true' in pass_line,
             ('post-workspace readback did not verify protection, target or full damage', pass_line))
     pixels = [tuple(map(int, pixel.split(','))) for pixel in readback.group(1).split(';')]
-    require(len(pixels) == 5 and all(max(pixel) <= 3 for pixel in pixels),
-            ('revoked frame did not produce black at all known work pixels', pixels))
+    require(len(pixels) == 6 and all(max(pixel) <= 3 for pixel in pixels),
+            ('revoked frame did not produce black at the five bottom and one top work pixels', pixels))
     return {'revocation_frame': int(frames[0][1]), 'same_frame_scene_stack_presentations': len(presentations),
-            'work_damage_full': True, 'revoked_work_pixels_rgb': pixels}
+            'work_damage_full': True, 'revoked_work_pixels_rgb': pixels,
+            'revoked_top_sample_point': TOP_SAMPLE, 'revoked_top_sample_rgb': pixels[-1]}
 
 
 def verify(session, probe, manifest):

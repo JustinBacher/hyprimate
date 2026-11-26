@@ -623,7 +623,7 @@ std::expected<Package,std::string> load_package(const std::string &path) {
         }
         if (root.contains("workspace_capture")) {
             const auto &capture = root.at("workspace_capture");
-            fields(capture, {"profile", "timing", "live_boundary"});
+            fields(capture, {"profile", "timing", "live_boundary", "live_layers"});
             require(!root.contains("bounds") && !root.contains("blur_mask") && !root.contains("environment"),
                 "workspace capture cannot specify bounds, blur mask or environment");
             package.workspace_capture.profile = choice<WorkspaceCaptureProfile>(capture.at("profile"),
@@ -638,6 +638,11 @@ std::expected<Package,std::string> load_package(const std::string &path) {
                             capture.at("live_boundary").is_number(),
                     "live_boundary requires a scene_stack number in [0,1]");
                 package.workspace_capture.live_boundary = capture.at("live_boundary").get<double>();
+            }
+            if (capture.contains("live_layers")) {
+                require(package.workspace_capture.profile == WorkspaceCaptureProfile::SceneStack,
+                    "live_layers requires scene_stack");
+                package.workspace_capture.live_layers = boolean(capture.at("live_layers"));
             }
         }
         if(root.contains("bounds")) {array(root.at("bounds"),4);require(root.at("bounds").size()==4,"bounds requires four fractions");for(unsigned i=0;i<4;++i)package.bounds[i]=number(root.at("bounds")[i]);}

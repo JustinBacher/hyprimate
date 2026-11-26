@@ -772,6 +772,21 @@ void workspace_capture_contract() {
     auto loaded = f.load(j);
     check(bool(loaded), "workspace capture manifest");
     check(loaded->workspace_capture.timing == WorkspaceCaptureTiming::Configured, "workspace timing default");
+    check(!loaded->workspace_capture.live_layers, "isolated captures include shell layers by default");
+    auto live = j;
+    live["workspace_capture"] = {{"profile", "scene_stack"}, {"live_layers", true}};
+    const auto live_package = f.load(live);
+    check(live_package && live_package->workspace_capture.live_layers,
+        "scene stack can opt in to compositor-owned live layers");
+    live["workspace_capture"].erase("live_layers");
+    const auto baked_package = f.load(live);
+    check(baked_package && baked_package->workspace_capture != live_package->workspace_capture,
+        "changing layer ownership invalidates capture policy identity");
+    live["workspace_capture"]["live_layers"] = "true";
+    check(!f.load(live), "live layer selection is strictly boolean");
+    live = j;
+    live["workspace_capture"]["live_layers"] = true;
+    check(!f.load(live), "window coverage cannot change compositor layer routing");
     auto bad = j; bad["workspace_capture"]["live_boundary"] = 1; check(!f.load(bad), "unknown boundary rejected");
     bad = j; bad["workspace_capture"]["extra"] = true; check(!f.load(bad), "unknown capture field");
     bad = j; bad["version"] = 1; check(!f.load(bad), "capture requires v2");

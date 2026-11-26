@@ -32,6 +32,7 @@ namespace hyprimate::shader {
         WorkspaceCaptureProfile profile = WorkspaceCaptureProfile::Legacy;
         WorkspaceCaptureTiming timing = WorkspaceCaptureTiming::Configured;
         double live_boundary = 1.0;
+        bool live_layers = false;
         bool operator==(const WorkspaceCaptureOptions &) const = default;
     };
     enum class WorkspaceView { Composite, BeforeWindows, AfterWindows, AfterShell, Wallpaper, Count };
