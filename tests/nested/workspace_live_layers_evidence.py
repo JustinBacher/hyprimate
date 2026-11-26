@@ -3,7 +3,6 @@
 import argparse
 import json
 from pathlib import Path
-import shutil
 import subprocess as sp
 import sys
 import time
@@ -16,7 +15,7 @@ import workspace_revocation_evidence as revocation
 import workspace_stack_evidence as stack
 
 ROOT = Path(__file__).resolve().parents[2]
-ROTATION = ROOT / 'examples/shaders/rotation/effect.json'
+ROTATION = ROOT / 'examples/shaders/rotation/effect-live-layers.json'
 DURATION = 8000
 BOTTOM = (820, 450, 1040, 562)  # Includes all five existing probe samples.
 TOP = (1056, 848, 1280, 960)
@@ -75,21 +74,6 @@ def paint_layers():
     threading.Thread(target=reader, daemon=True).start()
     print(json.dumps({'ready': True}), flush=True)
     Gtk.main()
-
-
-def stage_manifest(out, manifest):
-    package = out / 'live-layers-package'
-    package.mkdir()
-    for path in manifest.parent.iterdir():
-        if path.is_file():
-            shutil.copy2(path, package / path.name)
-    contents = json.loads(manifest.read_text())
-    if contents.get('version') != 2 or contents.get('workspace_capture', {}).get('profile') != 'scene_stack':
-        raise RuntimeError('Rotation fixture must be a v2 SceneStack package')
-    contents['workspace_capture']['live_layers'] = True
-    staged = package / manifest.name
-    staged.write_text(json.dumps(contents, indent=2) + '\n')
-    return staged
 
 
 def patch(image, x, y):
@@ -318,15 +302,17 @@ def main():
         parser.error('render-node must be a DRM character device')
     if output.exists():
         parser.error('evidence directory already exists')
+    capture = json.loads(manifest.read_text())['workspace_capture']
+    if capture.get('profile') != 'scene_stack' or capture.get('live_layers') is not True:
+        parser.error('package must opt in to live scene-stack layers')
     output.parent.mkdir(parents=True, exist_ok=True)
-    # session_run creates the evidence directory, so stage within its callback.
     result = evidence.session_run(output, plugin, node, 'native',
-                                  lambda session: verify(session, probe, stage_manifest(session.out, manifest)),
-                                  compute=False)
+                                  lambda session: verify(session, probe, manifest), compute=False)
     result.update(revocation.finalized_trace(output / 'private-hyprland.log'))
     result['probe_sample_footprint'] = BOTTOM
     result['probe_top_sample'] = list(revocation.TOP_SAMPLE)
     result['plugin_sha256'] = evidence.construction.digest(plugin)
+    result['manifest_sha256'] = evidence.construction.digest(manifest)
     result['probe_sha256'] = evidence.construction.digest(probe)
     evidence.save(output / 'observations.json', result)
     print(f'Live workspace layer evidence written to {output}', flush=True)

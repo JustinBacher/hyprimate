@@ -1,9 +1,11 @@
 # Rotation workspace effect
 
-Set `workspace.effect` to `effect.json` and choose a positive
-`workspace.effect_duration`. The effect uses the `scene_stack` capture
-profile and implements the four no-HUD gap fills. It cannot keep live
-overlays fixed in screen space; use native Rotation for that configuration.
+Set `workspace.effect` to `effect.json` for layers that move with the scene,
+or to `effect-live-layers.json` for live non-background layer-shell
+surfaces drawn in screen space. Both manifests use the same shaders.
+Choose a positive `workspace.effect_duration`. Live-layer qualification
+covers the Still gap mode with stationary translucent panels; animated
+blur and popups have not been compared with native Rotation.
 
 Set `workspace.effect_parameters` to a JSON object to override:
 

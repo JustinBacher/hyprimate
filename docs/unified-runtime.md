@@ -373,15 +373,17 @@ ctest --test-dir build -R '^shader-workspace-stack(-es30)?-tests$'
 An ordinary scene-stack package can opt in to native layer-shell
 presentation after its scene is drawn. It gets the same four capture
 planes with the live layers omitted, not a new compositor texture.
-The private Rotation fixture, with the native HUD setting disabled,
-observed a stationary translucent Bottom and Top repaint during the same
-moving package turn. No panel-colored duplicate appeared outside those
-rectangles. Late protected-content revocation yielded no package
-presentation and black at all six samples across the Bottom and Top
-footprints, with full damage. The next native draw recovered the
-original panel color exactly at the Bottom probe.
-[Moving repaint](/tmp/hyprimate-unified-vimZxv/workspace-live-layers-final/live-after-repaint.png)
-and [revocation measurements](/tmp/hyprimate-unified-vimZxv/workspace-live-layers-final/observations.json).
+The private Rotation fixture loads the checked-in
+[`effect-live-layers.json`](../examples/shaders/rotation/effect-live-layers.json)
+without rewriting it or enabling the native HUD setting. It observed a
+stationary translucent Bottom and Top repaint during the same moving
+package turn. The repaint changed 4,896 and 4,992 sampled pixels inside
+the panels and zero outside. Late protected-content revocation yielded
+no package presentation and black at all six samples across the Bottom
+and Top footprints, with full damage. The next native draw recovered
+the original panel color exactly at the Bottom probe.
+[Moving repaint](/tmp/hyprimate-unified-vimZxv/rotation-live-manifest-verified/live-after-repaint.png)
+and [revocation measurements](/tmp/hyprimate-unified-vimZxv/rotation-live-manifest-verified/observations.json).
 The non-opted-in scene stack passed the same six-point revocation check.
 The fixture does not qualify animated blur, popups, or all native HUD styles.
 
