@@ -131,7 +131,8 @@ def is_probe_color(rgb):
 
 def color_count(image, box):
     crop = image.crop(box).convert('RGB')
-    return sum(1 for rgb in crop.getdata() if is_probe_color(rgb))
+    colors = crop.getcolors(crop.width * crop.height)
+    return sum(count for count, rgb in colors if is_probe_color(rgb))
 
 
 def receipt_events(session):
@@ -207,6 +208,7 @@ def prepare_scene(session):
     monitor = session.monitor()
     revocation.require((monitor['width'], monitor['height'], monitor['scale']) == (1280, 960, 1),
                        ('post-windows target coordinates require 1280x960 scale 1', monitor))
+    session.hc('eval', 'hl.config({plugin={hyprimate={window={enabled=false},workspace={enabled=false}}}})')
     session.hc('eval', 'hl.animation({leaf="windowsIn",enabled=false}); '
                'hl.animation({leaf="windowsMove",enabled=false}); '
                'hl.animation({leaf="workspacesIn",enabled=false}); '
@@ -312,6 +314,7 @@ def verify(session, probe, wrong_binding):
         return dict(marker=marker, monitor=(1280, 960, 1), layer_layout=layer_layout,
                     wrong_binding=wrong_binding, receipt=receipt_path.name,
                     expected_serial=serial, visual=visual,
+                    hyprland_version=json.loads(session.hc('-j', 'version')),
                     screenshots=['baseline.png', 'first-export.png'])
     finally:
         if probe_loaded and session.hypr.poll() is None:
