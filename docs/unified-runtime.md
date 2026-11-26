@@ -1,6 +1,6 @@
 # Unified effect runtime: qualification milestones
 
-The [native capability and migration matrix](unified-native-matrix.md) lists the references to preserve. The package runtime now supports a WASM CPU stage, private depth, bounded dynamic draws, streamed index topology, and authorized workspace views with bounded refresh history. Cube and Lava have ordinary package candidates. The public style selection and native renderers are unchanged; no native effect is qualified for retirement yet.
+The [native capability and migration matrix](unified-native-matrix.md) lists the references to preserve. The package runtime now supports a WASM CPU stage, private depth, bounded dynamic draws, streamed index topology, and authorized workspace views with bounded refresh history. Cube, Lava and no-HUD Rotation have ordinary package candidates. The public style selection and native renderers are unchanged; no native effect is qualified for retirement yet.
 
 ```mermaid
 flowchart LR
@@ -326,5 +326,36 @@ cmake --build build --target hyprimate shader-workspace-stack-tests
 ctest --test-dir build -R '^shader-workspace-stack(-es30)?-tests$'
 /usr/bin/python tests/nested/workspace_stack_evidence.py /tmp/stack-private \
   --plugin build/hyprimate.so --render-node /dev/dri/renderD128
+```
+
+## Rotation package candidate
+
+The [ordinary GLSL package](../examples/shaders/rotation/effect.json)
+renders all four gap fills when native overlays are not held static.
+It uses a single full-screen draw. Still mode reconstructs aggregate
+foreground coverage per texel before bilinear filtering; multiplying
+the filtered stage alphas instead would misrender overlapping edges.
+
+The real package and native raw renderer matched on 120 RGBA8 frame pairs
+per context (NVIDIA GLES 3.2 and exact Mesa GLES 3.0), covering all fills,
+both directions, matching and distinct wallpaper identities, translucent
+layer overlap, colored gaps and wallpaper blur. Endpoints were exact.
+In a matched private Hyprland fixture, each native/package route drew
+111–115 frames through outward and reversed legs; all eight returned
+pixel-exactly to the settled source. The [side-by-side captures](/tmp/hyprimate-unified-vimZxv/rotation-matched-compositor/visual-pairs.png)
+are timed by requests, not phase-locked. [Capture observations](/tmp/hyprimate-unified-vimZxv/rotation-matched-compositor/observations.json)
+record the actual intervals, route and native-fallback counts.
+
+Static live HUD, different output scales, and controlled end-to-end
+performance are not qualified. In particular, the contract verifies
+the final image, not that four capture planes cost the same as the
+native Rotation capture. Keep the native renderer and configuration.
+
+```sh
+cmake --build build --target hyprimate rotation-package-tests
+ctest --test-dir build -R '^rotation-package(-es30)?-tests$'
+/usr/bin/python tests/nested/rotation_package_evidence.py /tmp/rotation-private \
+  --plugin build/hyprimate.so --render-node /dev/dri/renderD128 \
+  --package examples/shaders/rotation/effect.json
 ```
 
