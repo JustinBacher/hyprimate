@@ -5,6 +5,7 @@
 #include <functional>
 #include <mdspan>
 #include <optional>
+#include <span>
 #include <vector>
 
 #include "shared/Core.hpp"
@@ -17,6 +18,8 @@ namespace hyprimate {
     // Samples per side of the render lattice: LIQUID_RENDER_CELLS quads need one more sample than
     // quads.
     inline constexpr int LIQUID_POSE_SAMPLES = LIQUID_RENDER_CELLS + 1;
+    inline constexpr std::size_t LIQUID_LATTICE_VERTEX_COUNT =
+        static_cast<std::size_t>(LIQUID_POSE_SAMPLES) * LIQUID_POSE_SAMPLES;
     // Columns across the meniscus strip; each column is two triangles.
     inline constexpr int LIQUID_MENISCUS_COLUMNS = 96;
     inline constexpr std::size_t LIQUID_RENDER_VERTEX_COUNT =
@@ -48,8 +51,7 @@ namespace hyprimate {
     // any pose input changes: the mesh, the transition, compensation, open_offset,
     // displacement_gain or box_pose. The grid rebuilds itself when the size changes.
     struct LiquidPoseGrid {
-        std::array<Vec2, static_cast<std::size_t>(LIQUID_POSE_SAMPLES) * LIQUID_POSE_SAMPLES>
-            offsets{};
+        std::array<Vec2, LIQUID_LATTICE_VERTEX_COUNT> offsets{};
         Vec2 size{};
         bool stale = true;
 
@@ -118,10 +120,50 @@ namespace hyprimate {
     }
     bool empty_box(const Box &box) noexcept;
 
+    // Writes unique lattice vertices in layout_left order directly into caller-owned storage.
+    template <class Vertex>
+    void write_liquid_render_lattice(const LiquidPose &pose,
+        const Box &source_device,
+        double scale,
+        const Box &output_device,
+        Vec2 texture_origin,
+        Vec2 texture_size,
+        LiquidPoseGrid &grid,
+        std::span<Vertex, LIQUID_LATTICE_VERTEX_COUNT> out) {
+        refresh_liquid_pose_grid(
+            pose, Vec2{.x = source_device.w / scale, .y = source_device.h / scale}, grid);
+
+        const double CENTRE_X = source_device.x + (0.5 * source_device.w);
+        const double CENTRE_Y = source_device.y + (0.5 * source_device.h);
+
+        // Each grid sample is placed once, then reused by its neighbouring triangles.
+        using PoseExtents = std::extents<std::size_t, LIQUID_POSE_SAMPLES, LIQUID_POSE_SAMPLES>;
+        const std::mdspan<const Vec2, PoseExtents, std::layout_left> OFFSETS{grid.offsets.data()};
+        const std::mdspan<Vertex, PoseExtents, std::layout_left> SAMPLE_GRID{out.data()};
+        for (int j = 0; j < LIQUID_POSE_SAMPLES; ++j) {
+            for (int i = 0; i < LIQUID_POSE_SAMPLES; ++i) {
+                const double TEX_U = static_cast<double>(i) / LIQUID_RENDER_CELLS;
+                const double TEX_V = static_cast<double>(j) / LIQUID_RENDER_CELLS;
+                const Vec2 OFFSET = OFFSETS[i, j];
+                Vertex &vertex = SAMPLE_GRID[i, j];
+                vertex.x = static_cast<float>(
+                    (CENTRE_X + (OFFSET.x * scale) - output_device.x) / output_device.w);
+                vertex.y = static_cast<float>(
+                    (CENTRE_Y + (OFFSET.y * scale) - output_device.y) / output_device.h);
+                vertex.u = static_cast<float>(
+                    (source_device.x + (source_device.w * TEX_U) - texture_origin.x) /
+                    texture_size.x);
+                vertex.v = static_cast<float>(
+                    (source_device.y + (source_device.h * TEX_V) - texture_origin.y) /
+                    texture_size.y);
+            }
+        }
+    }
+
     // Places the render mesh. source_device is the window in device px, output_device the target in
     // device px, and texture_origin/texture_size the texture in device px. With `indices`, `out`
-    // receives the LIQUID_POSE_SAMPLES^2 unique lattice vertices and `indices` the triangle list;
-    // without it `out` is the expanded triangle list.
+    // receives the unique lattice vertices and `indices` the triangle list; without it `out` is the
+    // expanded triangle list.
     template <class Vertex>
     void fill_liquid_render_mesh(const LiquidPose &pose,
         const Box &source_device,
@@ -132,60 +174,18 @@ namespace hyprimate {
         LiquidPoseGrid &grid,
         std::vector<Vertex> &out,
         std::vector<std::uint16_t> *indices = nullptr) {
-        const std::size_t COUNT = indices != nullptr
-            ? static_cast<std::size_t>(LIQUID_POSE_SAMPLES) * LIQUID_POSE_SAMPLES
-            : LIQUID_RENDER_VERTEX_COUNT;
+        const std::size_t COUNT =
+            indices != nullptr ? LIQUID_LATTICE_VERTEX_COUNT : LIQUID_RENDER_VERTEX_COUNT;
         if (out.size() != COUNT) {
             out.resize(COUNT);
-        }
-
-        refresh_liquid_pose_grid(
-            pose, Vec2{.x = source_device.w / scale, .y = source_device.h / scale}, grid);
-
-        const double CENTRE_X = source_device.x + (0.5 * source_device.w);
-        const double CENTRE_Y = source_device.y + (0.5 * source_device.h);
-
-        // Each grid sample is placed once, then reused by its neighbouring triangles.
-        std::array<LiquidVertex,
-            static_cast<std::size_t>(LIQUID_POSE_SAMPLES) * LIQUID_POSE_SAMPLES>
-            samples;
-        using PoseExtents = std::extents<std::size_t, LIQUID_POSE_SAMPLES, LIQUID_POSE_SAMPLES>;
-        const std::mdspan<const Vec2, PoseExtents, std::layout_left> OFFSETS{grid.offsets.data()};
-        const std::mdspan<LiquidVertex, PoseExtents, std::layout_left> SAMPLE_GRID{samples.data()};
-        const std::mdspan<const LiquidVertex, PoseExtents, std::layout_left> CONST_SAMPLES{
-            samples.data()};
-        for (int j = 0; j < LIQUID_POSE_SAMPLES; ++j) {
-            for (int i = 0; i < LIQUID_POSE_SAMPLES; ++i) {
-                const double TEX_U = static_cast<double>(i) / LIQUID_RENDER_CELLS;
-                const double TEX_V = static_cast<double>(j) / LIQUID_RENDER_CELLS;
-                const Vec2 OFFSET = OFFSETS[i, j];
-                SAMPLE_GRID[i, j] = {
-                    .x = static_cast<float>(
-                        (CENTRE_X + (OFFSET.x * scale) - output_device.x) / output_device.w),
-                    .y = static_cast<float>(
-                        (CENTRE_Y + (OFFSET.y * scale) - output_device.y) / output_device.h),
-                    .u = static_cast<float>(
-                        (source_device.x + (source_device.w * TEX_U) - texture_origin.x) /
-                        texture_size.x),
-                    .v = static_cast<float>(
-                        (source_device.y + (source_device.h * TEX_V) - texture_origin.y) /
-                        texture_size.y),
-                };
-            }
-        }
 
         constexpr std::array<std::array<int, 2>, 6> ORDER{
             {{0, 0}, {0, 1}, {1, 0}, {1, 0}, {0, 1}, {1, 1}},
         };
         if (indices != nullptr) {
-            // Unique lattice samples in layout_left order (index i + j * LIQUID_POSE_SAMPLES), plus a
-            // triangle list that only depends on the lattice, so it is built once per buffer.
-            for (std::size_t k = 0; k < samples.size(); ++k) {
-                out[k].x = samples[k].x;
-                out[k].y = samples[k].y;
-                out[k].u = samples[k].u;
-                out[k].v = samples[k].v;
-            }
+            // The triangle list only depends on the lattice, so it is built once per buffer.
+            write_liquid_render_lattice(pose, source_device, scale, output_device, texture_origin,
+                texture_size, grid, std::span<Vertex, LIQUID_LATTICE_VERTEX_COUNT>{out});
             if (indices->size() != LIQUID_RENDER_VERTEX_COUNT) {
                 indices->resize(LIQUID_RENDER_VERTEX_COUNT);
                 auto index = indices->begin();
@@ -200,6 +200,12 @@ namespace hyprimate {
             }
             return;
         }
+        std::array<LiquidVertex, LIQUID_LATTICE_VERTEX_COUNT> samples;
+        write_liquid_render_lattice(pose, source_device, scale, output_device, texture_origin,
+            texture_size, grid, std::span<LiquidVertex, LIQUID_LATTICE_VERTEX_COUNT>{samples});
+        using PoseExtents = std::extents<std::size_t, LIQUID_POSE_SAMPLES, LIQUID_POSE_SAMPLES>;
+        const std::mdspan<const LiquidVertex, PoseExtents, std::layout_left> CONST_SAMPLES{
+            samples.data()};
         auto output = out.begin();
         for (int cj = 0; cj < LIQUID_RENDER_CELLS; ++cj) {
             for (int ci = 0; ci < LIQUID_RENDER_CELLS; ++ci) {
@@ -215,16 +221,13 @@ namespace hyprimate {
         }
     }
 
-    // Places the meniscus strip in output_device. Texture coordinates are a flat centre sample.
+    // Writes the meniscus strip in output_device. Texture coordinates are a flat centre sample.
     template <class Vertex>
-    void fill_liquid_meniscus_mesh(const LiquidPose &pose,
+    void write_liquid_meniscus_mesh(const LiquidPose &pose,
         const Box &source_device,
         double scale,
         const Box &output_device,
-        std::vector<Vertex> &out) {
-        if (out.size() != LIQUID_MENISCUS_VERTEX_COUNT) {
-            out.resize(LIQUID_MENISCUS_VERTEX_COUNT);
-        }
+        std::span<Vertex, LIQUID_MENISCUS_VERTEX_COUNT> out) {
 
         const double CENTRE_X = source_device.x + (0.5 * source_device.w);
         const double CENTRE_Y = source_device.y + (0.5 * source_device.h);
@@ -259,6 +262,19 @@ namespace hyprimate {
             PLACE(*output++, TANGENT_END, HEIGHT_END);
             PLACE(*output++, TANGENT_START, HEIGHT_START);
         }
+    }
+
+    template <class Vertex>
+    void fill_liquid_meniscus_mesh(const LiquidPose &pose,
+        const Box &source_device,
+        double scale,
+        const Box &output_device,
+        std::vector<Vertex> &out) {
+        if (out.size() != LIQUID_MENISCUS_VERTEX_COUNT) {
+            out.resize(LIQUID_MENISCUS_VERTEX_COUNT);
+        }
+        write_liquid_meniscus_mesh(pose, source_device, scale, output_device,
+            std::span<Vertex, LIQUID_MENISCUS_VERTEX_COUNT>{out});
     }
 
     // The caller supplies device-space clipping and the separately normalised meniscus box.
