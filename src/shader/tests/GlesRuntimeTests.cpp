@@ -754,6 +754,9 @@ void main() {
             Case{BlendMode::DestinationIn, {84, 40, 10, 160}},
             Case{BlendMode::SourceIn, {114, 25, 12, 160}},
             Case{BlendMode::DestinationOver, {154, 105, 32, 224}},
+            // MAX unions opacity rather than replacing or adding it; the zero-alpha
+            // following draw leaves that union observable while still testing its RGB blend.
+            Case{BlendMode::Maximum, {216, 160, 50, 192}},
         };
         Layers layers(1, 1);
         for (const auto &test : cases) {
@@ -765,13 +768,20 @@ layout(location=0) out vec4 color;
 void main() { color = vec4(80.0,160.0,40.0,128.0)/255.0; }
 )", {scratch});
             seed.clear = true;
-            auto custom = raster("custom", R"(
+            const bool maximum = test.mode == BlendMode::Maximum;
+            auto custom = raster("custom", maximum ? R"(
+layout(location=0) out vec4 color;
+void main() { color = vec4(200.0,100.0,50.0,192.0)/255.0; }
+)" : R"(
 layout(location=0) out vec4 color;
 void main() { color = vec4(200.0,100.0,50.0,128.0)/255.0; }
 )", {scratch});
             custom.clear = false;
             custom.blend = test.mode;
-            auto following = raster("following", R"(
+            auto following = raster("following", maximum ? R"(
+layout(location=0) out vec4 color;
+void main() { color = vec4(16.0,0.0,0.0,0.0)/255.0; }
+)" : R"(
 layout(location=0) out vec4 color;
 void main() { color = vec4(64.0,0.0,0.0,128.0)/255.0; }
 )", {scratch});

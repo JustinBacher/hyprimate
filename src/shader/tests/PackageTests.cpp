@@ -251,7 +251,7 @@ void mutable_texture_extents() {
 }
 void blend_modes() {
     Fixture f;
-    constexpr std::array custom{"additive", "destination_in", "source_in", "destination_over"};
+    constexpr std::array custom{"additive", "maximum", "destination_in", "source_in", "destination_over"};
     auto v1 = Json{{"version", 1}, {"textures", {{"scratch", {{"lifetime", "transient"}}}}},
         {"passes", Json::array({raster("accumulate", "render", "scratch"),
             raster("present", "render", "output")})}};
@@ -269,6 +269,8 @@ void blend_modes() {
     narrow["textures"]["scratch"]["format"] = "r8";
     narrow["passes"][0]["blend"] = "additive";
     check(bool(f.load(narrow)), "additive blending accepts a single-channel owned texture");
+    narrow["passes"][0]["blend"] = "maximum";
+    check(bool(f.load(narrow)), "maximum blending accepts single-channel owned coverage");
     for (const auto *mode : {"destination_in", "source_in", "destination_over"}) {
         narrow["passes"][0]["blend"] = mode;
         check(!f.load(narrow), "alpha-dependent blend modes require an RGBA attachment");
