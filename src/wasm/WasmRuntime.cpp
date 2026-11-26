@@ -274,7 +274,7 @@ namespace hyprimate::wasm {
             Operation operation;
             bool legacy, window;
         };
-        constexpr std::array<ImportSpec, 10> ImportSpecs{{
+        constexpr std::array<ImportSpec, 11> ImportSpecs{{
             {ImportModule, "frame", 1, Operation::Frame, true, false},
             {ImportModule, "parameter", 2, Operation::Parameter, true, true},
             {ImportModule, "set_parameter", 2, Operation::SetParameter, true, true},
@@ -285,6 +285,7 @@ namespace hyprimate::wasm {
             {WindowImportModule, "step_result", 1, Operation::WindowStepResult, false, true},
             {WindowImportModule, "pose_result", 1, Operation::WindowPoseResult, false, true},
             {WindowImportModule, "stage_output", 3, Operation::WindowStageOutput, false, true},
+            {WindowImportModule, "last_promoted_tick", 1, Operation::WindowLastPromotedTick, false, true},
         }};
 
         bool allowed(const ImportSpec& spec, ImportProfile profile) noexcept {
@@ -421,7 +422,8 @@ namespace hyprimate::wasm {
             const bool upload = operation == Operation::Upload || operation == Operation::UploadIndices ||
                                 operation == Operation::WindowStageOutput;
             const bool record = operation == Operation::Frame || operation == Operation::WindowObservation ||
-                                operation == Operation::WindowStepResult || operation == Operation::WindowPoseResult;
+                                operation == Operation::WindowStepResult || operation == Operation::WindowPoseResult ||
+                                operation == Operation::WindowLastPromotedTick;
             const std::size_t required_args = record ? 1 : upload ? 3 : 2;
             if (nargs != required_args) return callback_trap("Invalid host callback arguments");
             if (state->calls >= HostCallsPerTick) return callback_trap("Host call budget exceeded");
@@ -438,7 +440,8 @@ namespace hyprimate::wasm {
                 length = static_cast<std::uint32_t>(
                     operation == Operation::Frame ? FrameBytes :
                     operation == Operation::WindowObservation ? WindowObservationBytes :
-                    operation == Operation::WindowStepResult ? WindowStepResultBytes : WindowPoseResultBytes);
+                    operation == Operation::WindowStepResult ? WindowStepResultBytes :
+                    operation == Operation::WindowPoseResult ? WindowPoseResultBytes : WindowLastPromotedTickBytes);
             } else {
                 slot = static_cast<std::uint32_t>(args[0].of.i32);
                 length = upload ? static_cast<std::uint32_t>(args[2].of.i32) :

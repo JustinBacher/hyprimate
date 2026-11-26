@@ -96,6 +96,7 @@ int32_t hyprimate_window_observation(HyprimateWindowObservationV1 *observation) 
 int32_t hyprimate_window_step_result(const HyprimateWindowStepResultV1 *result) HYPRIMATE_WINDOW_IMPORT("step_result");
 int32_t hyprimate_window_pose_result(const HyprimateWindowPoseResultV1 *result) HYPRIMATE_WINDOW_IMPORT("pose_result");
 int32_t hyprimate_window_stage_output(uint32_t slot, const void *data, uint32_t bytes) HYPRIMATE_WINDOW_IMPORT("stage_output");
+int32_t hyprimate_window_last_promoted_tick(uint64_t *tick) HYPRIMATE_WINDOW_IMPORT("last_promoted_tick");
 #undef HYPRIMATE_WINDOW_IMPORT
 #endif
 

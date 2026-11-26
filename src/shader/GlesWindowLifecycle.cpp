@@ -105,6 +105,8 @@ namespace hyprimate::shader {
             auto &cpu = *c.self.cpu;
             const auto reject = [&](const char *message) { c.error = message; return -1; };
             switch (op) {
+                case wasm::Operation::WindowLastPromotedTick:
+                    std::memcpy(data.data(), &cpu.window->committed.tick, sizeof cpu.window->committed.tick); return 0;
                 case wasm::Operation::WindowObservation:
                     std::memcpy(data.data(), &c.observation, sizeof c.observation); return 0;
                 case wasm::Operation::WindowStepResult:
