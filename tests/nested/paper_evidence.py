@@ -128,9 +128,9 @@ def main():
         events.append(dict(t=time.monotonic() - clock, kind=kind, **values))
         (out / 'events.json').write_text(json.dumps(events, indent=2))
 
-    def start(name, command, stdin=None):
+    def start(name, command, stdin=None, env_override=None):
         with (out / (name + '.log')).open('w') as log:
-            p = sp.Popen([str(x) for x in command], env=env, stdin=stdin,
+            p = sp.Popen([str(x) for x in command], env=env if env_override is None else env_override, stdin=stdin,
                          stdout=log, stderr=sp.STDOUT, start_new_session=True)
         procs.append(p)
         return p
@@ -168,7 +168,10 @@ def main():
               env=env, text=True, capture_output=True, timeout=5).stdout, parent, 'parent output registry')
         config = out / 'hyprland.lua'
         shutil.copy2(ROOT / 'tests/nested/hyprland.lua', config)
-        compositor = start('hyprland', ['Hyprland', '-c', config])
+        # Keep the nested compositor off the live seat. An inactive logind
+        # session can prevent frames even if the Wayland output is registered.
+        compositor = start('hyprland', ['Hyprland', '-c', config], env_override=dict(
+            env, LIBSEAT_BACKEND='seatd', SEATD_SOCK=str(run / 'no-seat')))
 
         def identify():
             reply = run_command('Hyprland instance discovery', ['hyprctl', 'instances', '-j'], env=env, capture_output=True, text=True).stdout.strip()
