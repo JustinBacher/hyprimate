@@ -157,8 +157,8 @@ namespace {
         Package package;
         package.version = 2;
         package.wasm = std::move(wasm);
-        package.events = {Event::Open, Event::Move};
-        package.window_lifecycle = WindowLifecycle{};
+        package.events = {Event::Open, Event::Move, Event::Close};
+        package.window_lifecycle.emplace();
         Parameter tint_parameter;
         tint_parameter.name = "tint";
         tint_parameter.initial = tint(1.F, 0.F, 0.F);
@@ -236,9 +236,10 @@ namespace {
         value.tick = tick;
         value.acquisition_seed = acquisition_seed;
         value.event_seed = event_seed;
-        value.event = event == Event::Open ? HYPRIMATE_OPEN : HYPRIMATE_MOVE;
+        value.event = event == Event::Open ? HYPRIMATE_OPEN :
+            event == Event::Close ? HYPRIMATE_CLOSE : HYPRIMATE_MOVE;
         value.previous_event = tick == 1 ? HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT :
-            static_cast<std::uint32_t>(tick == 2 ? HYPRIMATE_OPEN : HYPRIMATE_MOVE);
+            static_cast<std::uint32_t>(tick == 2 ? HYPRIMATE_OPEN : tick == 6 ? HYPRIMATE_CLOSE : HYPRIMATE_MOVE);
         value.phase = HYPRIMATE_WINDOW_OBSERVE;
         value.flags = HYPRIMATE_WINDOW_POINTER_VALID |
             (tick <= 2 ? HYPRIMATE_WINDOW_EVENT_ENTRY : 0);
@@ -302,6 +303,16 @@ namespace {
         CHECK(projected);
         return projected;
     }
+    bool observe_only(Instance &instance, HyprimateWindowObservationV1 input,
+        const Values &values, std::string &error) {
+        HyprimateWindowStepResultV1 result{};
+        const bool observed = instance.observe_window(input, values, result, error);
+        if (!observed) std::fprintf(stderr, "observe tick %llu: %s\n",
+            static_cast<unsigned long long>(input.tick), error.c_str());
+        CHECK(observed);
+        return observed;
+    }
+
 
     bool render(Instance &instance, const SourceImage &source, TargetImage &target,
         WindowDrawMode mode, std::uint64_t tick, std::string &error) {
@@ -498,6 +509,7 @@ namespace {
         CHECK(observe_project(primary, tick1, red, error));
         const auto staged1 = primary.window_pose(WindowPoseSelection::Staged);
         CHECK(staged1 && staged1->tick == 1);
+        CHECK(staged1 && staged1->pose.bounds[2] == 32.0);
         CHECK(primary.window_pose(WindowPoseSelection::Committed) == nullptr);
         CHECK(upload_probe::calls == before_first_draw);
         CHECK(!render(primary, source, target, WindowDrawMode::Replay, 1, error));
@@ -529,6 +541,7 @@ namespace {
         CHECK(observe_project(primary, tick2, green, error));
         const auto staged2 = primary.window_pose(WindowPoseSelection::Staged);
         CHECK(staged2 && staged2->tick == 2);
+        CHECK(staged2 && staged2->pose.bounds[2] == 33.0);
         CHECK(staged2 && std::abs(staged2->pose.progress -
             expected_progress(initial_rng(ACQUISITION_SEED, EVENT_SEED), 2)) < 0.0001F);
         CHECK(upload_probe::calls == before_first_draw + 2);
@@ -549,6 +562,7 @@ namespace {
         CHECK(observe_project(primary, tick3, green, error));
         const auto staged3 = primary.window_pose(WindowPoseSelection::Staged);
         CHECK(staged3 && staged3->tick == 3);
+        CHECK(staged3 && staged3->pose.bounds[2] == 33.0);
         CHECK(staged3 && std::abs(staged3->pose.progress -
             expected_progress(initial_rng(ACQUISITION_SEED, EVENT_SEED), 3)) < 0.0001F);
         CHECK(upload_probe::calls == before_first_draw + 2);
@@ -583,17 +597,29 @@ namespace {
             primary.window_pose(WindowPoseSelection::Committed)->pose.progress ==
                 (committed3 ? committed3->pose.progress : -1.F));
 
+        auto bypass_tick = observation(4, Event::Move);
+        bypass_tick.flags |= HYPRIMATE_WINDOW_WORKSPACE_BYPASS;
+        CHECK(observe_only(primary, bypass_tick, green, error));
+        CHECK(primary.window_pose(WindowPoseSelection::Committed) == nullptr);
+        CHECK(observe_only(primary, observation(5, Event::Close), green, error));
+        CHECK(primary.window_pose(WindowPoseSelection::Committed) == nullptr);
+        CHECK(observe_project(primary, observation(6, Event::Move), green, error));
+        const auto after_close_stage = primary.window_pose(WindowPoseSelection::Staged);
+        CHECK(after_close_stage && after_close_stage->tick == 6 &&
+            after_close_stage->pose.bounds[2] == 35.0);
+
         // A second Store starts its own solver/RNG and uses its own compatible event bank.
         auto sibling_tick = observation(1, Event::Open, ACQUISITION_SEED + 1, EVENT_SEED + 2);
         CHECK(observe_project(sibling, sibling_tick, blue, error));
         const auto sibling_stage = sibling.window_pose(WindowPoseSelection::Staged);
         CHECK(sibling_stage && sibling_stage->tick == 1);
+        CHECK(sibling_stage && sibling_stage->pose.bounds[2] == 32.0);
         CHECK(sibling_stage && std::abs(sibling_stage->pose.progress -
             expected_progress(initial_rng(ACQUISITION_SEED + 1, EVENT_SEED + 2), 1)) < 0.0001F);
         CHECK(render(sibling, source, healthy_target, WindowDrawMode::Owner, 1, error));
         CHECK(pixel_is(healthy_target.pixel(8, 16), {0, 0, 128, 128}, "independent Store keeps its bank and step count"));
-        CHECK(primary.window_pose(WindowPoseSelection::Committed) &&
-            primary.window_pose(WindowPoseSelection::Committed)->tick == 3);
+        CHECK(primary.window_pose(WindowPoseSelection::Committed) == nullptr);
+        CHECK(primary.window_pose(WindowPoseSelection::Staged) == after_close_stage);
 
         // The second of two staged-buffer uploads fails. The owner retires atomically,
         // restores incoming GLES bindings, and leaves another Store usable.

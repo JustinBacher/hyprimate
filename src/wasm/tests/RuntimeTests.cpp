@@ -214,7 +214,8 @@ namespace {
         ++host.calls;
         if ((operation == Operation::WindowObservation && bytes.size() != WindowObservationBytes) ||
             (operation == Operation::WindowStepResult && bytes.size() != WindowStepResultBytes) ||
-            (operation == Operation::WindowPoseResult && bytes.size() != WindowPoseResultBytes)) return -1;
+            (operation == Operation::WindowPoseResult && bytes.size() != WindowPoseResultBytes) ||
+            (operation == Operation::WindowLastPromotedTick && bytes.size() != WindowLastPromotedTickBytes)) return -1;
         if (operation == Operation::WindowStageOutput) {
             ++host.stages; host.slot = slot; host.offset = offset;
             if (host.instance)
@@ -253,6 +254,12 @@ namespace {
         }
         admission("hyprimate_window_v1", "stage_output", 3, ImportProfile::WindowLifecycleV1, true, "stage import admitted");
         admission("hyprimate_window_v1", "stage_output", 2, ImportProfile::WindowLifecycleV1, false, "bad stage signature rejected");
+        admission("hyprimate_window_v1", "last_promoted_tick", 1, ImportProfile::WindowLifecycleV1,
+                  true, "receipt import admitted");
+        admission("hyprimate_window_v1", "last_promoted_tick", 2, ImportProfile::WindowLifecycleV1,
+                  false, "malformed receipt signature rejected");
+        admission("hyprimate_window_v1", "last_promoted_tick", 1, ImportProfile::Legacy,
+                  false, "legacy profile rejects receipt import");
         admission("hyprimate_window_v1", "stage_output", 3, ImportProfile::Legacy, false, "legacy cannot stage");
         for (const auto field : {"frame", "upload", "upload_indices"})
             admission("hyprimate_v1", field, field == std::string_view("frame") ? 1 : 3,
@@ -348,6 +355,33 @@ namespace {
         begin_tick(instance, "window fuel reset");
         expect(instance.run_window(4, window_host, &host).has_value(), "window guest recovers on a new tick");
     }
+    void receipt_import_is_bounded() {
+        constexpr std::array imports{FixtureImport{"hyprimate_window_v1", "last_promoted_tick", 1}};
+        std::array<Bytes, 3> functions;
+        call(functions[0], 0, {8}); success(functions[0]);
+        call(functions[1], 0, {4}); success(functions[1]);
+        call(functions[2], 0, {65532}); success(functions[2]);
+        const auto bytes = fixture(imports, functions);
+        constexpr std::array<std::string_view, 3> exports{"f0", "f1", "f2"};
+        Module module;
+        expect(module.prepare(std::as_bytes(std::span(bytes)), exports,
+                              ImportProfile::WindowLifecycleV1).has_value(),
+               "receipt bounds fixture prepares");
+        Instance instance;
+        expect(instance.initialize(module).has_value(), "receipt bounds fixture initializes");
+        WindowTestHost host{&instance};
+        begin_tick(instance, "receipt import");
+        ExecutionStatistics stats;
+        expect(instance.run_window(0, window_host, &host, &stats).has_value(),
+               "aligned eight-byte receipt import succeeds");
+        expect(stats.host_calls == 1 && stats.transfer_bytes == sizeof(std::uint64_t),
+               "receipt counts against host-call and transfer budgets");
+        const auto calls = host.calls;
+        expect(!instance.run_window(1, window_host, &host), "misaligned receipt pointer traps");
+        expect(!instance.run_window(2, window_host, &host), "out-of-bounds receipt pointer traps");
+        expect(host.calls == calls, "malformed receipt ranges never reach host");
+    }
+
 
     void per_instance_state_and_callback_bounds(const Module &module) {
         Instance first, second;
@@ -482,6 +516,7 @@ int main(int argc, char **argv) {
     preparation_rejects_bad_modules(bytes);
     expanded_locals_are_bounded();
     window_profile_and_leases();
+    receipt_import_is_bounded();
     Module module;
     const auto prepared = module.prepare(bytes, GuestExports);
     expect(prepared.has_value(), "valid guest module prepares");

@@ -139,6 +139,7 @@ new event supplies a separate seed and parameter bank. The profile keeps
 | Import | Contract |
 |---|---|
 | `observation(ptr)` | 544 bytes. Zeroed absent fields, monotonic tick, clocks in seconds, authorized body/capture/goal/edge facts and raw motion. Project receives actual post-placement geometry, the same tick, and zero solver delta. |
+| `last_promoted_tick(ptr)` | Optional eight-byte read. Returns zero before the first successful owner publication, otherwise that instance's most recently promoted tick. It is not replay permission or a display timestamp. |
 | `step_result(ptr)` | 48 bytes, once in observe. Decline, draw, native presentation, or completion; a permitted open may drive or release the body. Invalid or unbounded requests do not change the compositor window. |
 | `pose_result(ptr)` | 72 bytes, once in project. Capture-local logical bounds, optional finite clip inside them, and progress. To stage an intentionally invisible pose, use a positive admitted damage box and zero draw counts. |
 | `stage_output(slot, ptr, bytes)` | Once per declared output in project. A four-byte-aligned contiguous finite `f32` prefix exactly covering the active mesh attributes. `{0,0}` is the inactive output. |
@@ -158,6 +159,12 @@ owner draw of the committed pose only render; they do not call the guest,
 promote an observation, or advance texture feedback. A failed update
 retires the instance without writing the presentation target. The
 compositor must independently authorize mapped and retained sources.
+An effect tracking GPU simulation history can keep one proposed history
+record with its Project tick. At the next Observe, adopt it only if
+`last_promoted_tick` matches; a missed owner draw does not advance it.
+Close entry or workspace bypass may revoke replay without forgetting
+which tick actually advanced the GPU.
+
 On Hyprland v0.57.2 a native snapshot can include overlays and popups and
 does not expose a finalized paint extent. A recentered close is therefore
 denied unless its entire bilinear footprint fits inside the authorized
