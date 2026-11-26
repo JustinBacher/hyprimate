@@ -154,20 +154,14 @@ bool CPaperRenderMesh::build(const hyprimate::PaperSurface &surface) try {
         m_visited.resize(COUNT);
         m_corners.resize(COUNT);
     }
-    for (std::size_t face = 0; face < surface.faces.size(); ++face) {
-        const auto &VERTICES = surface.faces[face].vertex;
-        m_normals[face] = cross(
-            subtract(surface.points[VERTICES[1]].position, surface.points[VERTICES[0]].position),
-            subtract(surface.points[VERTICES[2]].position, surface.points[VERTICES[0]].position));
-    }
+    for (std::size_t face = 0; face < surface.faces.size(); ++face)
+        m_normals[face] = face_normal(surface, face);
     for (std::size_t vertex = 0; vertex < m_heads.size(); ++vertex) {
         m_fan.clear();
         for (auto corner = m_heads[vertex]; corner != SIZE_MAX; corner = m_next[corner])
             m_fan.push_back(corner);
         if (surface.interaction_mesh) {
-            Vec3 accumulated{};
-            for (const auto corner : m_fan) accumulated = add(accumulated, m_normals[corner / 3]);
-            const auto NORMAL = normalized(accumulated);
+            const auto NORMAL = area_weighted_normal(m_fan, m_normals);
             const auto &POINT = surface.points[vertex];
             for (const auto corner : m_fan)
                 m_vertices[corner] = {static_cast<float>(POINT.position.x),
