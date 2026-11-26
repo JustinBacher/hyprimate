@@ -70,6 +70,9 @@ namespace {
     constexpr double DURATION_SECONDS = 1.5;
     constexpr unsigned PUBLISHED_TICKS = 96;
     constexpr float PREFIX_TOLERANCE = 2.0e-4F;
+    // A sub-millipixel bound allows native/WASM arithmetic to differ without
+    // hiding a placement or padding regression in the device-space receipt.
+    constexpr double BOUNDS_TOLERANCE = 2.0e-4;
     constexpr std::array<std::string_view, 6> PROJECT_OUTPUT_NAMES{
         "mask_vertices", "cut_vertices", "creature_vertices", "content_vertices",
         "piece_vertices", "body_vertices"};
@@ -169,18 +172,24 @@ namespace {
         return std::isfinite(actual) && std::isfinite(expected) && std::abs(actual - expected) <= tolerance;
     }
 
-    void require_default_parameters(const s::Package &package, const s::Values &values) {
-        const SwarmParams defaults{};
+    SwarmParams matched_default_parameters(const s::Package &package, const s::Values &values) {
+        SwarmParams defaults{};
         require(int_parameter(package, values, "count") == defaults.count &&
                 int_parameter(package, values, "lone_window_sides") == 15,
             "Swarm package defaults do not match native agent count or all-edge lone-window policy");
-        const std::array<std::pair<std::string_view, double>, 8> expected{{
-            {"speed", defaults.speed}, {"stagger", defaults.stagger}, {"cohesion", defaults.cohesion},
-            {"separation", defaults.separation}, {"responsiveness", defaults.responsiveness},
-            {"settling", defaults.settling}, {"wander", defaults.wander}, {"variation", defaults.variation}}};
-        for (const auto &[name, value] : expected)
-            require(close(float_parameter(package, values, name), value),
+        constexpr std::array<std::pair<std::string_view, double SwarmParams::*>, 8> fields{{
+            {"speed", &SwarmParams::speed}, {"stagger", &SwarmParams::stagger},
+            {"cohesion", &SwarmParams::cohesion}, {"separation", &SwarmParams::separation},
+            {"responsiveness", &SwarmParams::responsiveness}, {"settling", &SwarmParams::settling},
+            {"wander", &SwarmParams::wander}, {"variation", &SwarmParams::variation}}};
+        for (const auto &[name, member] : fields) {
+            const auto value = float_parameter(package, values, name);
+            require(close(value, defaults.*member),
                 "Swarm package default differs from native parameter " + std::string(name));
+            // Both solvers need the same effective input, including the f32 bank's 0.6 rounding.
+            defaults.*member = value;
+        }
+        return defaults;
     }
 
     void require_swarm_package(const s::Package &package) {
@@ -198,7 +207,7 @@ namespace {
                     std::string(PROJECT_OUTPUT_NAMES[slot]));
         }
         constexpr unsigned cell = hyprimate::swarm_geometry::CELL_PX;
-        const auto atlas = std::ranges::find(package.textures, "atlas", &s::Texture::name);
+        const auto atlas = std::ranges::find(package.textures, std::string_view{"atlas"}, &s::Texture::name);
         require(atlas != package.textures.end() && atlas->image_width == 10 * cell &&
                 atlas->image_height == cell && atlas->image.size() ==
                     static_cast<std::size_t>(10 * cell) * cell * 4,
@@ -212,15 +221,19 @@ namespace {
         wire[3] = box.h;
     }
 
-    void compare_box(const double (&actual)[4], const Box &expected,
-        std::string_view what, std::uint64_t tick) {
+    double compare_box(const double (&actual)[4], const Box &expected,
+        std::string_view what, std::uint64_t tick, double tolerance = BOUNDS_TOLERANCE) {
         const std::array values{expected.x, expected.y, expected.w, expected.h};
+        double worst = 0;
         for (std::size_t i = 0; i < values.size(); ++i) {
-            if (!close(actual[i], values[i]))
+            const double difference = std::abs(actual[i] - values[i]);
+            if (!std::isfinite(difference) || difference > tolerance)
                 fail("tick " + std::to_string(tick) + " " + std::string(what) + " component " +
                     std::to_string(i) + ": package=" + std::to_string(actual[i]) +
                     " native=" + std::to_string(values[i]));
+            worst = std::max(worst, difference);
         }
+        return worst;
     }
 
     Box padded_native_bounds(const Swarm &native) {
@@ -353,7 +366,6 @@ namespace {
         if (tick == 1) input.flags |= HYPRIMATE_WINDOW_EVENT_ENTRY;
         input.delta_s = FRAME_SECONDS;
         input.event_elapsed_s = elapsed;
-        input.sample_s = elapsed;
         input.requested_duration_s = DURATION_SECONDS;
         input.scale = 1.0;
         put_box(input.body, goal);
@@ -392,7 +404,7 @@ namespace {
         require(static_cast<bool>(loaded), loaded ? "" : loaded.error());
         auto defaults = s::parameter_values(*loaded);
         require(static_cast<bool>(defaults), defaults ? "" : defaults.error());
-        require_default_parameters(*loaded, *defaults);
+        const auto native_params = matched_default_parameters(*loaded, *defaults);
         require_swarm_package(*loaded);
 
         s::Program program;
@@ -413,7 +425,7 @@ namespace {
         for (const Edge edge : all_edges) sides.add(edge);
 
         Swarm native;
-        native.begin(Transition::Open, SwarmParams{}, EVENT_SEED,
+        native.begin(Transition::Open, native_params, EVENT_SEED,
             SwarmPlacement{.capture = goal, .body = goal, .screen = screen}, sides,
             DURATION_SECONDS * 1000.0);
         require(native.opening() && native.active(), "native Swarm rejected the fixed Open fixture");
@@ -421,6 +433,7 @@ namespace {
         std::array<GLuint, PROJECT_OUTPUT_NAMES.size()> upload_buffers{};
         unsigned projected_ticks = 0;
         unsigned completed_tick = 0;
+        double max_bounds_error = 0;
         const std::uint32_t edge_sides = HYPRIMATE_WINDOW_EDGE_SIDES_AVAILABLE |
             HYPRIMATE_WINDOW_EDGE_SIDES_ALONE;
 
@@ -468,7 +481,8 @@ namespace {
             const auto *staged = instance.window_pose(s::WindowPoseSelection::Staged);
             require(staged && staged->tick == tick,
                 "projected Swarm pose does not belong to published tick " + std::to_string(tick));
-            compare_box(staged->pose.bounds, padded_native_bounds(native), "padded native bounds", tick);
+            max_bounds_error = std::max(max_bounds_error,
+                compare_box(staged->pose.bounds, padded_native_bounds(native), "padded native bounds", tick));
 
             hyprimate::SwarmMeshes<Vertex> meshes;
             const hyprimate::swarm_geometry::Box source_box{0.0, 0.0,
@@ -511,8 +525,8 @@ namespace {
         require(completed_tick == PUBLISHED_TICKS && projected_ticks == PUBLISHED_TICKS - 1,
             "Swarm replay did not cover all Draw ticks and the exact terminal Complete tick");
         require(glGetError() == GL_NO_ERROR, "GLES error after Swarm package replay");
-        std::printf("published_ticks=%u projected=%u complete_tick=%u duration=%.17g\n",
-            PUBLISHED_TICKS, projected_ticks, completed_tick, DURATION_SECONDS);
+        std::printf("published_ticks=%u projected=%u complete_tick=%u duration=%.17g max_bounds_error=%.9g\n",
+            PUBLISHED_TICKS, projected_ticks, completed_tick, DURATION_SECONDS, max_bounds_error);
     }
 }  // namespace
 
