@@ -555,12 +555,12 @@ namespace hyprimate::shader::package_detail {
             require(std::ranges::all_of(p.buffers, [](const Buffer &buffer) {
                         return buffer.lifetime == Lifetime::Persistent && !buffer.ping_pong;
                     }) &&
-                        std::ranges::none_of(p.meshes, [](const Mesh &mesh) {
-                            return mesh.index_stream.has_value() ||
+                        std::ranges::none_of(p.meshes, [&](const Mesh &mesh) {
+                            return (!profile.worker_version && mesh.index_stream.has_value()) ||
                                    (mesh.drawCountParameter >= 0 && mesh.indices.empty() &&
                                        (mesh.primitive != Primitive::Triangles || mesh.count % 3 != 0));
                         }),
-                "window_lifecycle requires persistent single-side buffers and immutable mesh indices");
+                "window_lifecycle requires persistent single-side buffers and immutable non-worker mesh indices");
             require(std::ranges::all_of(p.fields, [](const Field &field) {
                         return field.lifetime == Lifetime::Persistent;
                     }),
@@ -839,14 +839,23 @@ namespace hyprimate::shader::package_detail {
                     "worker requires one parameter-free CPU Update quantum and bounded outputs");
                 std::size_t staged_bytes = 0;
                 for (const auto ref : project.outputs) {
-                    require(ref.kind == ResourceKind::Buffer && ref.side == Side::Single &&
-                                ref.index < p.buffers.size() &&
-                                p.buffers[ref.index].lifetime == Lifetime::Persistent &&
-                                !p.buffers[ref.index].ping_pong &&
-                                p.buffers[ref.index].bytes % sizeof(float) == 0 &&
-                                p.buffers[ref.index].bytes <= wasm::WorkerMaxPayloadBytes - staged_bytes,
-                        "worker outputs require bounded aligned persistent F32 buffers");
-                    staged_bytes += p.buffers[ref.index].bytes;
+                    std::size_t output_bytes = 0;
+                    if (ref.kind == ResourceKind::Buffer) {
+                        require(ref.side == Side::Single && ref.index < p.buffers.size() &&
+                                    p.buffers[ref.index].lifetime == Lifetime::Persistent &&
+                                    !p.buffers[ref.index].ping_pong &&
+                                    p.buffers[ref.index].bytes % sizeof(float) == 0,
+                            "worker buffer outputs require aligned persistent single-side F32 buffers");
+                        output_bytes = p.buffers[ref.index].bytes;
+                    } else {
+                        require(ref.kind == ResourceKind::MeshIndices && ref.side == Side::Single &&
+                                    ref.index < p.meshes.size() && p.meshes[ref.index].index_stream,
+                            "worker outputs require buffers or single-side mesh index streams");
+                        output_bytes = p.meshes[ref.index].index_stream->bytes();
+                    }
+                    require(output_bytes <= wasm::WorkerMaxPayloadBytes - staged_bytes,
+                        "worker output payload capacity exceeded");
+                    staged_bytes += output_bytes;
                 }
             } else {
                 const auto &initialize = p.passes[0];

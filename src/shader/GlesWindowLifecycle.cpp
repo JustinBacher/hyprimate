@@ -410,11 +410,21 @@ namespace hyprimate::shader {
             if (w.bank.size() > parameters.size()) return reject("worker parameter bank exceeds limit");
             for (std::size_t i = 0; i < w.bank.size(); ++i) parameters[i] = encode_window_parameter(w.bank[i]);
             const auto &outputs = self.owner->package.passes[profile.project_pass()].outputs;
-            std::array<std::uint32_t, wasm::WorkerMaxOutputs> capacities{};
-            for (std::size_t i = 0; i < outputs.size(); ++i)
-                capacities[i] = static_cast<std::uint32_t>(self.owner->package.buffers[outputs[i].index].bytes);
+            std::array<wasm::WorkerOutputSpec, wasm::WorkerMaxOutputs> specs{};
+            for (std::size_t i = 0; i < outputs.size(); ++i) {
+                const auto ref = outputs[i];
+                if (ref.kind == ResourceKind::MeshIndices) {
+                    const auto &mesh = self.owner->package.meshes[ref.index];
+                    const auto &stream = *mesh.index_stream;
+                    specs[i] = {stream.format == IndexFormat::U16 ? wasm::WorkerOutputFormat::U16 :
+                        wasm::WorkerOutputFormat::U32, static_cast<std::uint32_t>(stream.bytes()), mesh.count};
+                } else {
+                    specs[i] = {wasm::WorkerOutputFormat::F32,
+                        static_cast<std::uint32_t>(self.owner->package.buffers[ref.index].bytes), 0};
+                }
+            }
             auto lease = pool.admit(self.owner->cpu_module, {parameters.data(), w.bank.size()},
-                {capacities.data(), outputs.size()});
+                {specs.data(), outputs.size()});
             if (!lease) {
                 self.faulted = true; return fail(error, "worker admission: " + std::string(lease.error()));
             }
@@ -490,13 +500,33 @@ namespace hyprimate::shader {
             self.faulted = true; return fail(error, "invalid window pose result");
         }
         std::array<std::uint64_t, MAX_BUFFERS> required{};
+        std::array<unsigned, MAX_MESHES> index_counts{};
+        std::array<std::uint32_t, MAX_MESHES> max_indices{};
+        if (worker) {
+            const auto &packet = w.worker->pin.packet();
+            for (std::size_t slot = 0; slot < outputs.size(); ++slot) {
+                const auto ref = outputs[slot];
+                if (ref.kind != ResourceKind::MeshIndices) continue;
+                const auto &mesh = package.meshes[ref.index];
+                const auto bytes = w.worker->pin.output(slot).size();
+                const auto width = mesh.index_stream->element_bytes();
+                if (bytes > mesh.index_stream->bytes() || bytes % width ||
+                    (bytes && packet.outputs[slot].max_index >= mesh.count)) {
+                    self.faulted = true; return fail(error, "invalid staged mesh index output");
+                }
+                index_counts[ref.index] = static_cast<unsigned>(bytes / width);
+                max_indices[ref.index] = packet.outputs[slot].max_index;
+            }
+        }
         for (std::size_t i = profile.raster_begin(); i < package.passes.size(); ++i) {
             const auto &pass = package.passes[i];
             if (pass.phase != Phase::Render) continue;
             const auto &compiled = self.owner->passes[i];
             if (const auto *mesh = pass_mesh(package, pass)) {
-                const auto capacity = mesh->indices.empty() ? mesh->count : static_cast<unsigned>(mesh->indices.size());
-                const auto count = mesh->drawCountParameter < 0 ? capacity :
+                const auto capacity = mesh->index_stream ? mesh->index_stream->capacity :
+                    mesh->indices.empty() ? mesh->count : static_cast<unsigned>(mesh->indices.size());
+                const auto count = mesh->index_stream && worker ? index_counts[pass.mesh] :
+                    mesh->drawCountParameter < 0 ? capacity :
                     static_cast<unsigned>(self.cpu->values[mesh->drawCountParameter].integer);
                 const auto instances = mesh->drawInstancesParameter < 0 ? mesh->instances :
                     static_cast<unsigned>(self.cpu->values[mesh->drawInstancesParameter].integer);
@@ -510,6 +540,7 @@ namespace hyprimate::shader {
                 for (const auto &attr : mesh->attributes) {
                     if (!(compiled.active_attributes & (std::uint32_t{1} << attr.location))) continue;
                     const auto last = attr.divisor ? (instances - 1) / attr.divisor :
+                        mesh->index_stream && worker ? max_indices[pass.mesh] :
                         mesh->indices.empty() ? count - 1 : self.owner->max_indices[pass.mesh];
                     const auto end = std::uint64_t{attr.offset} + std::uint64_t{last} * attr.stride +
                         std::uint64_t{attr.components} * sizeof(float);
@@ -533,6 +564,7 @@ namespace hyprimate::shader {
             return {};
         };
         for (std::size_t slot = 0; slot < outputs.size(); ++slot) {
+            if (outputs[slot].kind == ResourceKind::MeshIndices) continue;
             const auto range = w.ranges[slot];
             const auto bytes = worker ? w.worker->pin.output(slot) : std::span<const std::byte>{};
             const auto size = worker ? bytes.size() : range.bytes;
@@ -546,6 +578,7 @@ namespace hyprimate::shader {
                 }
             }
         }
+        if (worker) w.staged_index_counts = index_counts;
         w.staged = {input.tick, pose, frame};
         w.staged.frame.progress = pose.progress;
         w.staged_values = self.cpu->values; w.has_stage = true;
@@ -556,18 +589,19 @@ namespace hyprimate::shader {
         auto &w = *cpu->window;
         const auto &profile = *owner->package.window_lifecycle;
         const auto &outputs = owner->package.passes[profile.project_pass()].outputs;
-        struct Upload { Impl &self; Ref ref; std::string &error; };
+        struct Upload { Impl &self; GLuint buffer; std::string &error; };
         const auto upload = [](void *opaque, std::span<const std::byte> bytes) -> std::expected<void, std::string> {
             auto &c = *static_cast<Upload *>(opaque);
             const auto previous = static_cast<GLuint>(integer(GL_COPY_WRITE_BUFFER_BINDING));
-            glBindBuffer(GL_COPY_WRITE_BUFFER, c.self.buffer(c.ref));
+            glBindBuffer(GL_COPY_WRITE_BUFFER, c.buffer);
             glBufferSubData(GL_COPY_WRITE_BUFFER, 0, static_cast<GLsizeiptr>(bytes.size()), bytes.data());
             glBindBuffer(GL_COPY_WRITE_BUFFER, previous);
             if (!gl_ok(c.error, "uploading staged window buffer")) return std::unexpected(c.error);
             c.self.stats.upload_bytes += bytes.size(); return {};
         };
         for (std::size_t slot = 0; slot < outputs.size(); ++slot) {
-            Upload call{*this, outputs[slot], error};
+            const auto ref = outputs[slot];
+            Upload call{*this, ref.kind == ResourceKind::MeshIndices ? vaos[ref.index].index_stream : buffer(ref), error};
             if (profile.worker_version) {
                 const auto bytes = w.worker->pin.output(slot);
                 if (!bytes.empty()) {

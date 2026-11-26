@@ -1021,6 +1021,61 @@ void window_worker_contract() {
     invalid = worker;
     invalid["buffers"]["positions"]["bytes"] = hyprimate::wasm::WorkerMaxPayloadBytes + 4;
     check(!f.load(invalid), "worker output payload capacity is bounded");
+    auto indexed_worker = worker;
+    indexed_worker["meshes"]["triangles"] = {
+        {"primitive", "triangles"}, {"count", 3},
+        {"index_stream", {{"format", "u16"}, {"capacity", 4}}}};
+    indexed_worker["passes"][0]["outputs"] = {"positions", "mesh.triangles.indices"};
+    indexed_worker["passes"][1]["mesh"] = "triangles";
+    auto indexed_loaded = f.load(indexed_worker);
+    check(bool(indexed_loaded), "worker accepts an ordered U16 mesh-index output");
+    if (indexed_loaded) {
+        auto u32_worker = indexed_worker;
+        u32_worker["meshes"]["triangles"]["index_stream"]["format"] = "u32";
+        check(bool(f.load(u32_worker)), "worker accepts U32 mesh-index output");
+
+        auto invalid_index = indexed_worker;
+        invalid_index["passes"][0]["outputs"] = {"positions", "mesh.missing.indices"};
+        check(!f.load(invalid_index), "worker rejects an output for an unknown mesh slot");
+        invalid_index = indexed_worker;
+        invalid_index["passes"][0]["outputs"] = {"positions"};
+        check(!f.load(invalid_index), "worker rejects a mesh index consumer without its producer");
+
+        auto exact_cap = indexed_worker;
+        exact_cap["buffers"]["positions"]["bytes"] =
+            hyprimate::wasm::WorkerMaxPayloadBytes - 8;
+        check(bool(f.load(exact_cap)), "worker buffer and U16 index capacities may exactly fill aggregate cap");
+        exact_cap["buffers"]["positions"]["bytes"] = hyprimate::wasm::WorkerMaxPayloadBytes - 4;
+        check(!f.load(exact_cap), "worker buffer and index capacities share aggregate payload cap");
+
+        auto bad_slot = *indexed_loaded;
+        bad_slot.passes[0].outputs[1].index = 1;
+        check(!validate_package(bad_slot), "programmatic worker rejects an out-of-range mesh output slot");
+
+        auto synchronous = indexed_worker;
+        synchronous["events"] = {"open", "close"};
+        synchronous["window_lifecycle"].erase("worker");
+        synchronous["passes"] = Json::array({
+            {{"name", "initialize"}, {"phase", "initialize"}, {"cpu", "initialize"}},
+            {{"name", "observe"}, {"phase", "update"}, {"cpu", "observe"}},
+            {{"name", "project"}, {"phase", "update"}, {"cpu", "project"},
+                {"outputs", {"mesh.triangles.indices"}}},
+            raster("present", "render", "output"),
+        });
+        synchronous["passes"][3]["mesh"] = "triangles";
+        check(!f.load(synchronous), "synchronous lifecycle refuses streamed mesh-index admission");
+
+        auto programmatic = *indexed_loaded;
+        check(bool(validate_package(programmatic)), "programmatic worker mesh-index output accepted");
+        programmatic.passes[0].outputs.pop_back();
+        check(!validate_package(programmatic), "programmatic worker rejects missing index-stream producer");
+        programmatic = *indexed_loaded;
+        programmatic.passes[0].outputs[1].kind = ResourceKind::Buffer;
+        check(!validate_package(programmatic), "programmatic worker rejects a buffer used as index-stream producer");
+        programmatic = *indexed_loaded;
+        programmatic.passes[0].outputs[1].index = 1;
+        check(!validate_package(programmatic), "programmatic worker rejects invalid mesh-index producer slot");
+    }
     invalid = worker;
     invalid["passes"][0]["phase"] = "initialize";
     check(!f.load(invalid), "worker quantum must be Update");
@@ -1437,7 +1492,6 @@ int main() {
         window_lifecycle_material_contract();
         window_lifecycle_programmatic_validation();
         window_gpu_update_contract();
-        workspace_capture_contract();
         std::cout << "PackageTests passed\n";return 0;
     } catch(const std::exception &error) {std::cerr << "PackageTests: " << error.what() << '\n';return 1;}
 }

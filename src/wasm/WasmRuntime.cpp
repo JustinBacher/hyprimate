@@ -17,6 +17,32 @@
 #include <vector>
 
 namespace hyprimate::wasm {
+    bool valid_worker_output_specs(std::span<const WorkerOutputSpec> specs) noexcept {
+        if (specs.size() > WorkerMaxOutputs) return false;
+        std::size_t total = 0;
+        for (const auto& spec : specs) {
+            std::uint32_t width{};
+            switch (spec.format) {
+                case WorkerOutputFormat::F32:
+                    if (spec.vertices) return false;
+                    width = 4;
+                    break;
+                case WorkerOutputFormat::U16:
+                    if (!spec.vertices || spec.vertices > 65'536) return false;
+                    width = 2;
+                    break;
+                case WorkerOutputFormat::U32:
+                    if (!spec.vertices) return false;
+                    width = 4;
+                    break;
+                default: return false;
+            }
+            if (!spec.bytes || spec.bytes % width || spec.bytes > WorkerMaxPayloadBytes - total) return false;
+            total += spec.bytes;
+        }
+        return true;
+    }
+
     namespace {
         constexpr std::size_t MaxModules = 16;
         constexpr std::size_t MaxInstances = 16;
@@ -480,7 +506,9 @@ namespace hyprimate::wasm {
             }
             const bool window_record = record && operation != Operation::Frame;
             if ((ptr & (window_record ? 7U : 3U)) != 0 ||
-                ((operation == Operation::Upload || operation == Operation::WindowStageOutput) && (length & 3U) != 0) ||
+                ((operation == Operation::Upload ||
+                  (operation == Operation::WindowStageOutput && state->import_profile != ImportProfile::WindowWorkerV1)) &&
+                 (length & 3U) != 0) ||
                 (operation == Operation::WindowStageOutput && length == 0 && ptr != 0) ||
                 (operation == Operation::UploadIndices && (length & 1U) != 0) ||
                 static_cast<std::size_t>(ptr) > memory_size || static_cast<std::size_t>(length) > memory_size - ptr ||
@@ -836,7 +864,7 @@ namespace hyprimate::wasm {
         struct WorkerCall {
             const HyprimateWindowWorkerJobV1& job;
             std::span<const HyprimateParameterV1> parameters;
-            std::span<const std::uint32_t> capacities;
+            std::span<const WorkerOutputSpec> specs;
             HyprimateWindowPoseResultV1 pose{};
             HyprimateWindowWorkerResultV1 result{};
             std::array<InstanceState::StagedRange, WorkerMaxOutputs> ranges{};
@@ -867,8 +895,9 @@ namespace hyprimate::wasm {
                     call.wrote_pose = true;
                     return worker_pose_ok(call.pose) ? 0 : -1;
                 case Operation::WindowStageOutput:
-                    if (slot >= call.capacities.size() || (call.outputs & (1u << slot)) ||
-                        data.size() > call.capacities[slot]) return -1;
+                    if (slot >= call.specs.size() || (call.outputs & (1u << slot)) ||
+                        data.size() > call.specs[slot].bytes ||
+                        data.size() % (call.specs[slot].format == WorkerOutputFormat::U16 ? 2u : 4u)) return -1;
                     call.ranges[slot] = {offset, static_cast<std::uint32_t>(data.size())};
                     call.outputs |= 1u << slot;
                     return 0;
@@ -877,8 +906,12 @@ namespace hyprimate::wasm {
                     std::memcpy(data.data(), &call.parameters[slot], sizeof(HyprimateParameterV1));
                     return 0;
                 case Operation::OutputInfo: {
-                    if (slot >= call.capacities.size()) return -1;
-                    const HyprimateOutputV1 info{HYPRIMATE_BUFFER, call.capacities[slot], 0, 0, 0, 0};
+                    if (slot >= call.specs.size()) return -1;
+                    const auto& spec = call.specs[slot];
+                    const auto width = spec.format == WorkerOutputFormat::U16 ? 2u : 4u;
+                    const HyprimateOutputV1 info = spec.format == WorkerOutputFormat::F32 ?
+                        HyprimateOutputV1{HYPRIMATE_BUFFER, spec.bytes, 0, 0, 0, 0} :
+                        HyprimateOutputV1{HYPRIMATE_INDEX_STREAM, spec.bytes, spec.vertices, spec.bytes / width, 0, width};
                     std::memcpy(data.data(), &info, sizeof info);
                     return 0;
                 }
@@ -889,7 +922,7 @@ namespace hyprimate::wasm {
 
     std::expected<WorkerStatus, std::string> Instance::run_worker(
         const HyprimateWindowWorkerJobV1& job, std::span<const HyprimateParameterV1> parameters,
-        std::span<const std::uint32_t> output_capacities, WorkerPacket& packet,
+        std::span<const WorkerOutputSpec> output_specs, WorkerPacket& packet,
         std::span<std::byte> storage, ExecutionStatistics* profile) {
         packet = {};
         if (!impl_ || !impl_->initialized || impl_->state.import_profile != ImportProfile::WindowWorkerV1)
@@ -908,8 +941,8 @@ namespace hyprimate::wasm {
             (!state.worker_started ? (job.op != HYPRIMATE_WINDOW_WORKER_BEGIN || job.advance_s != 0) :
                                      job.op != HYPRIMATE_WINDOW_WORKER_ADVANCE))
             return fault("Invalid worker job");
-        if (output_capacities.size() > WorkerMaxOutputs || parameters.size() > 64)
-            return fault("Worker metadata exceeds limits");
+        if (!valid_worker_output_specs(output_specs) || parameters.size() > 64)
+            return fault("Invalid worker metadata");
         for (const auto& parameter : parameters) {
             if (parameter.reserved || parameter.type > HYPRIMATE_VEC4) return fault("Invalid worker parameter");
             const auto lanes = parameter.type == HYPRIMATE_VEC2 ? 2u : parameter.type == HYPRIMATE_VEC3 ? 3u :
@@ -929,7 +962,7 @@ namespace hyprimate::wasm {
         state.transferred = 0;
         state.staged_count = 0;
         state.tick_active = true;
-        WorkerCall call{job, parameters, output_capacities};
+        WorkerCall call{job, parameters, output_specs};
         if (auto executed = invoke(state, 0, nullptr, worker_callback, &call, profile, true); !executed)
             return fault(executed.error());
         state.tick_active = false;
@@ -942,27 +975,38 @@ namespace hyprimate::wasm {
             state.worker_complete = true;
             return WorkerStatus::Complete;
         }
-        const auto expected = (std::uint32_t{1} << output_capacities.size()) - 1;
+        const auto expected = (std::uint32_t{1} << output_specs.size()) - 1;
         if (!call.wrote_pose || call.outputs != expected) return fault("Incomplete worker pose");
         WorkerPacket candidate{};
         candidate.pose = call.pose;
-        candidate.output_count = static_cast<std::uint32_t>(output_capacities.size());
+        candidate.output_count = static_cast<std::uint32_t>(output_specs.size());
         const auto memory_size = wasmtime_memory_data_size(state.context, &state.memory);
         const auto* base = wasmtime_memory_data(state.context, &state.memory);
         std::size_t used{};
-        for (std::size_t slot = 0; slot < output_capacities.size(); ++slot) {
+        for (std::size_t slot = 0; slot < output_specs.size(); ++slot) {
             const auto range = call.ranges[slot];
             if (range.size > WorkerMaxPayloadBytes - used || range.size > storage.size() - used ||
                 range.offset > memory_size || range.size > memory_size - range.offset || (range.size && !base))
                 return fault("Worker output packet exceeds bounds");
             const auto* source = range.size ? base + range.offset : nullptr;
-            for (std::size_t at = 0; at < range.size; at += sizeof(float)) {
-                float value; std::memcpy(&value, source + at, sizeof value);
-                if (!std::isfinite(value)) return fault("Nonfinite worker output");
+            const auto& spec = output_specs[slot];
+            std::uint32_t maximum = 0;
+            const auto width = spec.format == WorkerOutputFormat::U16 ? 2u : 4u;
+            for (std::size_t at = 0; at < range.size; at += width) {
+                if (spec.format == WorkerOutputFormat::F32) {
+                    float value; std::memcpy(&value, source + at, sizeof value);
+                    if (!std::isfinite(value)) return fault("Nonfinite worker output");
+                } else {
+                    std::uint32_t value = 0;
+                    for (std::uint32_t byte = 0; byte < width; ++byte)
+                        value |= static_cast<std::uint32_t>(source[at + byte]) << (8 * byte);
+                    if (value >= spec.vertices) return fault("Worker index exceeds vertex count");
+                    if (value > maximum) maximum = value;
+                }
             }
             if (range.size) std::memcpy(storage.data() + used, source, range.size);
-            candidate.outputs[slot] = {static_cast<std::uint32_t>(used), range.size};
             used += range.size;
+            candidate.outputs[slot] = {static_cast<std::uint32_t>(used), maximum};
         }
         packet = candidate;
         state.worker_started = true;

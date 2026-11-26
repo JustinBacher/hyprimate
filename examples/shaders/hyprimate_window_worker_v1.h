@@ -51,6 +51,8 @@ HYPRIMATE_WORKER_ASSERT(HYPRIMATE_WORKER_ALIGNOF(HyprimateWindowWorkerResultV1) 
 #define HYPRIMATE_WORKER_IMPORT(name) __attribute__((import_module("hyprimate_window_worker_v1"), import_name(name)))
 /* Read the job once. A POSE result needs one pose_result and one stage_output
  * per declared slot (including empty prefixes). COMPLETE needs neither.
+ * Declared slots select F32, little-endian U16 or little-endian U32. Stage
+ * nonempty prefixes at 4-byte-aligned addresses; empty is {NULL, 0}.
  * The entry point returns zero; its staged prefixes must remain valid through return. */
 int32_t hyprimate_worker_job(HyprimateWindowWorkerJobV1 *job) HYPRIMATE_WORKER_IMPORT("job");
 int32_t hyprimate_worker_result(const HyprimateWindowWorkerResultV1 *result) HYPRIMATE_WORKER_IMPORT("result");

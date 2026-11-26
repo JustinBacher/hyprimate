@@ -272,6 +272,9 @@ namespace hyprimate::shader::gles_detail {
     struct Timing {
         Frame frame;
         std::array<float, 4> seed = seed_values(0);
+#ifdef HYPRIMATE_ENABLE_WASM
+        const std::array<unsigned, MAX_MESHES> *staged_index_counts = nullptr;
+#endif
     };
     struct FieldPairStorage {
         compute::FieldDesc descriptor;
@@ -354,6 +357,7 @@ namespace hyprimate::shader {
         Values bank, staged_values, committed_values;
         const Values *render_values = nullptr;
         std::array<Range, MAX_BUFFERS> ranges{};
+        std::array<unsigned, MAX_MESHES> staged_index_counts{};
         WindowPose staged, committed;
         HyprimateWindowObservationV1 observation{};
         HyprimateWindowStepResultV1 step{};

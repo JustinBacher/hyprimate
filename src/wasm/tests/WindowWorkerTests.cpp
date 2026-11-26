@@ -83,7 +83,94 @@ namespace {
         }
         return value;
     }
-    constexpr std::array<std::uint32_t, 1> capacities{4};
+    constexpr std::array capacities{WorkerOutputSpec{WorkerOutputFormat::F32, 4, 0}};
+
+    void typed_outputs_and_admission() {
+        constexpr std::string_view wat = R"wat(
+            (module
+              (import "hyprimate_window_worker_v1" "job" (func $job (param i32) (result i32)))
+              (import "hyprimate_window_worker_v1" "result" (func $result (param i32) (result i32)))
+              (import "hyprimate_window_v1" "pose_result" (func $pose (param i32) (result i32)))
+              (import "hyprimate_window_v1" "stage_output" (func $stage (param i32 i32 i32) (result i32)))
+              (memory (export "memory") 1)
+              (func (export "run") (result i32)
+                (drop (call $job (i32.const 8)))
+                (i32.store (i32.const 620) (i32.const 1072693248))
+                (i32.store (i32.const 628) (i32.const 1072693248))
+                (drop (call $pose (i32.const 600)))
+                (i32.store (i32.const 800) (i32.const 65536))
+                (i32.store (i32.const 804) (i32.const 2))
+                (i32.store (i32.const 808) (i32.const 1065353216))
+                (i32.store (i32.const 812) (i32.const 65536))
+                (drop (call $stage (i32.const 1) (i32.const 808) (i32.const 4)))
+                (drop (call $stage (i32.const 0) (i32.const 800) (i32.const 6)))
+                (drop (call $stage (i32.const 2) (i32.const 812) (i32.const 4)))
+                (if (i64.eq (i64.load (i32.const 16)) (i64.const 2))
+                  (then (i32.store (i32.const 804) (i32.const 3))))
+                (i32.store (i32.const 704) (i32.const 1))
+                (drop (call $result (i32.const 704)))
+                (i32.const 0)))
+        )wat";
+        wasm_byte_vec_t binary{};
+        if (auto* error = wasmtime_wat2wasm(wat.data(), wat.size(), &binary)) {
+            wasmtime_error_delete(error);
+            expect(false, "compile typed worker WAT");
+            return;
+        }
+        auto program = std::make_shared<Module>();
+        constexpr std::array<std::string_view, 1> exports{"run"};
+        const auto prepared = program->prepare(std::as_bytes(std::span(binary.data, binary.size)), exports,
+                                               ImportProfile::WindowWorkerV1);
+        wasm_byte_vec_delete(&binary);
+        expect(bool(prepared), "prepare typed worker");
+        if (!prepared) return;
+        WindowWorkerPool pool(1);
+        constexpr auto cap = static_cast<std::uint32_t>(WorkerMaxPayloadBytes);
+        const std::array exact{WorkerOutputSpec{WorkerOutputFormat::F32, cap, 0}};
+        const std::array over{WorkerOutputSpec{WorkerOutputFormat::F32, cap, 0},
+                              WorkerOutputSpec{WorkerOutputFormat::U16, 2, 1}};
+        auto exact_run = pool.admit(program, {}, exact);
+        expect(bool(exact_run), "pool accepts exact payload budget");
+        if (exact_run) exact_run->cancel();
+        expect(!pool.admit(program, {}, over), "pool rejects aggregate excess");
+        const std::array malformed{WorkerOutputSpec{WorkerOutputFormat::U16, 3, 3}};
+        expect(!pool.admit(program, {}, malformed), "pool rejects malformed typed spec");
+        std::array specs{WorkerOutputSpec{WorkerOutputFormat::U16, 6, 3},
+                         WorkerOutputSpec{WorkerOutputFormat::F32, 4, 0},
+                         WorkerOutputSpec{WorkerOutputFormat::U32, 4, 65537}};
+        auto run = pool.admit(program, {}, specs);
+        expect(bool(run), "pool admits typed specs");
+        if (!run) return;
+        specs[0] = {WorkerOutputFormat::F32, 4, 0}; // admission owns the original
+        expect(run->offer(job(1, true)) == WindowWorkerPool::Offer::Accepted, "typed begin offered");
+        expect(await([&] { return run->sample_ready() || run->failed(); }), "typed begin finishes");
+        expect(!run->failed(), "copied typed specs remain valid");
+        auto pin = run->select(run->sample_ready());
+        expect(bool(pin) && pin.output(0).size() == 6 && pin.output(1).size() == 4 &&
+               pin.output(2).size() == 4, "typed mailbox exposes tightly packed ranges");
+        if (pin) {
+            expect(pin.packet().outputs[0].max_index == 2 && pin.packet().outputs[2].max_index == 65536,
+                   "typed mailbox preserves maxima");
+            float value{};
+            if (pin.output(1).size() == 4) std::memcpy(&value, pin.output(1).data(), 4);
+            expect(value == 1.0f, "F32 after U16 is readable");
+        }
+        const auto frontier = run->sample_ready();
+        expect(run->offer(job(2)) == WindowWorkerPool::Offer::Accepted, "invalid typed advance offered");
+        expect(await([&] { return run->failed(); }), "bad final index faults lane");
+        expect(run->sample_ready() == frontier, "bad output never advances ready frontier");
+        expect(bool(pin) && pin.serial() == 1, "earlier pin survives rejected output");
+        specs[0] = {WorkerOutputFormat::U16, 6, 3};
+        auto bad_begin = pool.admit(program, {}, specs);
+        expect(bool(bad_begin), "admit bad-first-output run");
+        if (bad_begin) {
+            expect(bad_begin->offer(job(2, true)) == WindowWorkerPool::Offer::Accepted,
+                   "bad-first-output begin offered");
+            expect(await([&] { return bad_begin->failed(); }), "bad first output faults");
+            expect(bad_begin->sample_ready() == 0 && !bad_begin->select(1),
+                   "bad first output publishes no Ready packet");
+        }
+    }
 
     void coherent_credit_and_frame_budget(const std::shared_ptr<Module>& program) {
         WindowWorkerPool pool(1);
@@ -315,6 +402,7 @@ namespace {
 }
 
 int main() {
+    typed_outputs_and_admission();
     auto program = module();
     if (program) {
         coherent_credit_and_frame_budget(program);

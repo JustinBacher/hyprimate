@@ -241,7 +241,8 @@ if(BUILD_TESTING)
         add_dependencies(shader-window-lifecycle-tests shader-window-lifecycle-test-guest)
         target_link_libraries(shader-window-lifecycle-tests PRIVATE shader-gles PkgConfig::TEST_EGL)
         target_link_options(shader-window-lifecycle-tests PRIVATE
-            "LINKER:--wrap=glBufferSubData" "LINKER:--wrap=glDrawArrays" "LINKER:--wrap=glTexStorage2D")
+            "LINKER:--wrap=glBufferSubData" "LINKER:--wrap=glDrawArrays"
+            "LINKER:--wrap=glDrawElements" "LINKER:--wrap=glTexStorage2D")
         target_include_directories(shader-window-lifecycle-tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/tests")
         add_test(NAME shader-window-lifecycle-tests COMMAND shader-window-lifecycle-tests
             "${window_lifecycle_guest}" "${window_worker_guest}")

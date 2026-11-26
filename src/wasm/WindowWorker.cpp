@@ -100,7 +100,7 @@ namespace hyprimate::wasm {
         std::unique_ptr<Instance> instance; // Constructed and destroyed only on the lane.
         std::unique_ptr<OutputStorage> storage; // Allocated once on the lane; retained by pins.
         std::array<HyprimateParameterV1, WindowWorkerMaxParameters> parameters{};
-        std::array<std::uint32_t, WorkerMaxOutputs> capacities{};
+        std::array<WorkerOutputSpec, WorkerMaxOutputs> specs{};
         std::size_t parameter_count{}, output_count{};
         std::array<Input, InputCount> inputs{};
         std::array<Slot, OutputCount> slots;
@@ -197,7 +197,7 @@ namespace hyprimate::wasm {
                                 last_start = Clock::now();
                                 const auto result = item->instance->run_worker(job,
                                     std::span(item->parameters.data(), item->parameter_count),
-                                    std::span(item->capacities.data(), item->output_count),
+                                    std::span(item->specs.data(), item->output_count),
                                     output->packet, item->storage->payloads[output - item->slots.data()]);
                                 if (!result) {
                                     item->status.store(Run::Status::Fault, std::memory_order_release);
@@ -268,16 +268,10 @@ namespace hyprimate::wasm {
 
     std::expected<WindowWorkerPool::Lease, std::string_view> WindowWorkerPool::admit(
         std::shared_ptr<const Module> module, std::span<const HyprimateParameterV1> parameters,
-        std::span<const std::uint32_t> output_capacities) {
+        std::span<const WorkerOutputSpec> output_specs) {
         if (!state_ || state_->stopped || !module || parameters.size() > WindowWorkerMaxParameters ||
-            output_capacities.size() > WorkerMaxOutputs)
+            !valid_worker_output_specs(output_specs))
             return std::unexpected("invalid worker admission");
-        std::size_t payload = 0;
-        for (const auto capacity : output_capacities) {
-            if (capacity > WorkerMaxPayloadBytes - payload)
-                return std::unexpected("worker output capacity exceeds packet limit");
-            payload += capacity;
-        }
         auto reservation = StoreReservation::try_acquire();
         if (!reservation) return std::unexpected("worker store limit reached or contended");
         unsigned best = 0;
@@ -295,9 +289,9 @@ namespace hyprimate::wasm {
             auto& lane = state_->lanes[best];
             auto run = std::allocate_shared<Run>(StagingAllocator<Run>{}, std::move(module), std::move(reservation), lane.wake);
             std::copy(parameters.begin(), parameters.end(), run->parameters.begin());
-            std::copy(output_capacities.begin(), output_capacities.end(), run->capacities.begin());
+            std::copy(output_specs.begin(), output_specs.end(), run->specs.begin());
             run->parameter_count = parameters.size();
-            run->output_count = output_capacities.size();
+            run->output_count = output_specs.size();
             auto& registration = lane.runs[empty];
             registration.owner = run;
             registration.ready.store(run.get(), std::memory_order_release);
@@ -417,7 +411,7 @@ namespace hyprimate::wasm {
     std::span<const std::byte> WindowWorkerPool::Pin::output(std::size_t index) const noexcept {
         const auto& slot = run_->slots[slot_];
         if (index >= slot.packet.output_count) return {};
-        const auto& output = slot.packet.outputs[index];
-        return std::span(run_->storage->payloads[slot_]).subspan(output.offset, output.size);
+        const auto start = index ? slot.packet.outputs[index - 1].end : 0;
+        return std::span(run_->storage->payloads[slot_]).subspan(start, slot.packet.outputs[index].end - start);
     }
 }

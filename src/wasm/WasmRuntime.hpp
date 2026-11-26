@@ -49,15 +49,21 @@ namespace hyprimate::wasm {
 
     inline constexpr std::size_t WorkerMaxOutputs = 16;
     inline constexpr std::size_t WorkerMaxPacketBytes = 256 * 1024;
+    enum class WorkerOutputFormat { F32, U16, U32 };
+    struct WorkerOutputSpec {
+        WorkerOutputFormat format = WorkerOutputFormat::F32;
+        std::uint32_t bytes{}, vertices{};
+    };
     enum class WorkerStatus { Pose, Complete };
     struct WorkerPacket {
-        struct Output { std::uint32_t offset{}, size{}; };
+        struct Output { std::uint32_t end{}, max_index{}; };
         HyprimateWindowPoseResultV1 pose{};
         std::array<Output, WorkerMaxOutputs> outputs{};
         std::uint32_t output_count{};
     };
     // Reserve space for the host publication slot's receipt and pin metadata.
     inline constexpr std::size_t WorkerMaxPayloadBytes = WorkerMaxPacketBytes - sizeof(WorkerPacket) - 64;
+    [[nodiscard]] bool valid_worker_output_specs(std::span<const WorkerOutputSpec> specs) noexcept;
 
     // A reservation may be acquired before enqueue and follows the store until
     // destruction. Failed initialization leaves the caller's reservation intact.
@@ -106,7 +112,7 @@ namespace hyprimate::wasm {
         // the worker instance, and packet is cleared.
         [[nodiscard]] std::expected<WorkerStatus, std::string> run_worker(
             const HyprimateWindowWorkerJobV1& job, std::span<const HyprimateParameterV1> parameters,
-            std::span<const std::uint32_t> output_capacities, WorkerPacket& packet,
+            std::span<const WorkerOutputSpec> output_specs, WorkerPacket& packet,
             std::span<std::byte> storage, ExecutionStatistics* profile = nullptr);
         [[nodiscard]] std::expected<void, std::string> begin_tick();
         [[nodiscard]] std::expected<void, std::string> run(std::size_t export_index, Host host, void* context,
