@@ -129,6 +129,16 @@ or `recenter`. Optional `edge_frame.open` and `edge_frame.close` select
 (`auto`, `nearest`, `origin`, or one of the four edges). The host resolves
 these policies; the guest never receives a window inventory.
 
+For a configurable preference, use `preferred_parameter` instead of
+`side`. Name a declared `int` parameter with explicit bounds within
+`[-1,4]`. `-1` uses `fallback` (omit it for no default edge), `0` requests
+inside, and `1`–`4` prefer Top, Bottom, Left, and Right, respectively.
+The host prefers that side when usable, otherwise tries the existing
+neighbor-aware edge selection with the same tie-breaker. No usable
+edge is reported as `HYPRIMATE_WINDOW_EDGE_NONE`; it does not deny the
+effect by itself. Selection reads the immutable configured bank for
+that event, not a parameter value written by the guest during a frame.
+
 An opening may opt into `"settle_open_fade": true` independently of
 body placement. On the first eligible mapped opening, after a valid
 Project and before attaching the transformer, Hyprimate finishes the

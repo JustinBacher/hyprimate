@@ -503,11 +503,21 @@ namespace hyprimate::shader::package_detail {
                         (!profile.open_edge || events.contains(Event::Open)) &&
                         (!profile.close_edge || events.contains(Event::Close)),
                 "window_lifecycle option requires its event");
-            const auto valid_edge = [](const WindowEdgeFrame &edge, bool close) {
-                return (edge.bounds == WindowEdgeBounds::Screen || edge.bounds == WindowEdgeBounds::WorkArea) &&
-                       edge.fallback >= WindowEdge::Top && edge.fallback <= WindowEdge::Right &&
-                       (close ? edge.side >= WindowCloseSide::Auto && edge.side <= WindowCloseSide::Right
-                              : edge.side == WindowCloseSide::Auto);
+            const auto valid_edge = [&](const WindowEdgeFrame &edge, bool close) {
+                if ((edge.bounds != WindowEdgeBounds::Screen && edge.bounds != WindowEdgeBounds::WorkArea) ||
+                    (edge.fallback && (*edge.fallback < WindowEdge::Top || *edge.fallback > WindowEdge::Right)) ||
+                    (!edge.fallback && !edge.preferred_parameter) ||
+                    (close ? edge.side < WindowCloseSide::Auto || edge.side > WindowCloseSide::Right
+                           : edge.side != WindowCloseSide::Auto))
+                    return false;
+                if (!edge.preferred_parameter) return true;
+                if (edge.side != WindowCloseSide::Auto || *edge.preferred_parameter >= p.parameters.size())
+                    return false;
+                const auto &parameter = p.parameters[*edge.preferred_parameter];
+                return parameter.initial.type == ValueType::Int && parameter.minimum >= -1 &&
+                       parameter.maximum <= 4 && parameter.minimum <= parameter.maximum &&
+                       std::floor(parameter.minimum) == parameter.minimum &&
+                       std::floor(parameter.maximum) == parameter.maximum;
             };
             require((!profile.open_edge || valid_edge(*profile.open_edge, false)) &&
                         (!profile.close_edge || valid_edge(*profile.close_edge, true)),

@@ -622,6 +622,55 @@ void window_lifecycle_manifest() {
     loaded = f.load(manifest);
     check(loaded && loaded->window_lifecycle->close_edge->side == WindowCloseSide::Auto,
         "close edge side defaults to auto");
+    auto legacy_manifest = manifest;
+    manifest["parameters"] = {
+        {"edge_choice", {{"type", "int"}, {"default", -1}, {"min", -1}, {"max", 4}}}};
+    manifest["window_lifecycle"]["edge_frame"] = {
+        {"open", {{"bounds", "screen"}, {"preferred_parameter", "edge_choice"}}},
+        {"close", {{"bounds", "work_area"}, {"fallback", "left"},
+            {"preferred_parameter", "edge_choice"}}}};
+    loaded = f.load(manifest);
+    check(loaded && loaded->window_lifecycle->open_edge->preferred_parameter == 0 &&
+              !loaded->window_lifecycle->open_edge->fallback &&
+              loaded->window_lifecycle->close_edge->preferred_parameter == 0 &&
+              loaded->window_lifecycle->close_edge->fallback == WindowEdge::Left &&
+              loaded->parameters[0].initial.integer == -1,
+        "bounded event edge preferences parse with fallback-or-inside default");
+    auto invalid_preference = manifest;
+    invalid_preference["window_lifecycle"]["edge_frame"]["open"]["preferred_parameter"] = "missing";
+    check(!f.load(invalid_preference), "unknown edge preference parameter rejected");
+    invalid_preference = manifest;
+    invalid_preference["parameters"]["edge_choice"]["type"] = "float";
+    invalid_preference["parameters"]["edge_choice"]["default"] = 0.0;
+    check(!f.load(invalid_preference), "non-integer edge preference rejected");
+    invalid_preference = manifest;
+    invalid_preference["parameters"]["edge_choice"].erase("min");
+    check(!f.load(invalid_preference), "unbounded edge preference rejected");
+    invalid_preference = manifest;
+    invalid_preference["parameters"]["edge_choice"].erase("max");
+    check(!f.load(invalid_preference), "edge preference requires explicit maximum");
+    invalid_preference = manifest;
+    invalid_preference["parameters"]["edge_choice"]["min"] = -2;
+    check(!f.load(invalid_preference), "edge preference lower bound outside code range rejected");
+    invalid_preference = manifest;
+    invalid_preference["parameters"]["edge_choice"]["max"] = 5;
+    check(!f.load(invalid_preference), "edge preference upper bound outside code range rejected");
+    invalid_preference = manifest;
+    invalid_preference["window_lifecycle"]["edge_frame"]["close"]["side"] = "auto";
+    check(!f.load(invalid_preference), "preferred edge policy rejects explicitly authored side");
+
+    auto legacy_edge = manifest;
+    legacy_edge["parameters"].erase("edge_choice");
+    legacy_edge["window_lifecycle"]["edge_frame"] = {
+        {"open", {{"bounds", "screen"}, {"fallback", "bottom"}}}};
+    loaded = f.load(legacy_edge);
+    check(loaded && loaded->window_lifecycle->open_edge->fallback == WindowEdge::Bottom &&
+              !loaded->window_lifecycle->open_edge->preferred_parameter,
+        "legacy edge frame retains its explicit fallback");
+    legacy_edge["window_lifecycle"]["edge_frame"]["open"].erase("fallback");
+    check(!f.load(legacy_edge), "legacy edge frame requires fallback");
+
+    manifest = std::move(legacy_manifest);
     manifest["window_lifecycle"]["edge_frame"]["close"]["side"] = "origin";
 
     for (auto bad : {
@@ -731,6 +780,14 @@ void window_lifecycle_programmatic_validation() {
     package.window_lifecycle->close_edge = WindowEdgeFrame{};
     package.events = {Event::Open};
     check(!validate_package(package), "programmatic close edge/event mismatch rejected");
+    package = *loaded;
+    package.window_lifecycle->open_edge = WindowEdgeFrame{};
+    package.window_lifecycle->open_edge->preferred_parameter = 0;
+    package.window_lifecycle->open_edge->side = WindowCloseSide::Nearest;
+    package.parameters.push_back(Parameter{.name = "edge_choice",
+        .initial = Value{.type = ValueType::Int, .integer = 0}, .minimum = -1, .maximum = 4});
+    check(!validate_package(package), "programmatic preferred edge requires Auto side");
+
     package = *loaded;
     package.passes[1].phase = Phase::Initialize;
     check(!validate_package(package), "programmatic CPU phase order rejected");

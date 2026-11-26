@@ -612,3 +612,20 @@ endpoint image. These are opacity observations, not timing qualification.
 [Preserved fade](/tmp/hyprimate-unified-vimZxv/window-open-fade-verified/preserve-early.png),
 [settled fade](/tmp/hyprimate-unified-vimZxv/window-open-fade-verified/settle-early.png),
 and [measurements](/tmp/hyprimate-unified-vimZxv/window-open-fade-verified/observations.json).
+
+### Configurable edge preference
+
+Open and close can independently read a bounded, configured direction
+from their immutable parameter banks. This uses the same edge resolver
+as native Smoke; the package only receives the selected frame. Direct
+manifest tests cover invalid bounds, types, references and conflicts
+with the existing `side` policy. Legacy Liquid still passed its four
+numerical replay cases.
+
+A two-stage witness encoded the selected ABI edge as a rendered
+color. It opened and closed an ordinary package during the same active
+instance for three configurations: default Inside → Bottom, explicit
+Left → Right, and Top → Inside. Every configured selection appeared in
+the actual rendered frame and all three outcomes returned to the
+unchanged baseline on close.
+[Edge samples and counts](/tmp/hyprimate-unified-vimZxv/window-edge-preference-final/observations.json).

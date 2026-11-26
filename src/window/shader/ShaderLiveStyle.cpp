@@ -73,8 +73,21 @@ namespace {
         return CloseSide::Auto;
     }
 
+    std::optional<Edge> preferred_edge(const shader::WindowEdgeFrame &rule,
+        const shader::Values &values) noexcept {
+        switch (values[*rule.preferred_parameter].integer) {
+            case -1: return rule.fallback ? std::optional{configured_edge(*rule.fallback)} : std::nullopt;
+            case HYPRIMATE_WINDOW_EDGE_TOP: return Edge::Top;
+            case HYPRIMATE_WINDOW_EDGE_BOTTOM: return Edge::Bottom;
+            case HYPRIMATE_WINDOW_EDGE_LEFT: return Edge::Left;
+            case HYPRIMATE_WINDOW_EDGE_RIGHT: return Edge::Right;
+            default: return std::nullopt;
+        }
+    }
+
     bool configure_event(SShaderStyle &state, const Place &place, shader::Event event, bool retained) {
-        const auto &profile = *state.banks[static_cast<std::size_t>(event)].program->program.package().window_lifecycle;
+        const auto &selection = state.banks[static_cast<std::size_t>(event)];
+        const auto &profile = *selection.program->program.package().window_lifecycle;
         const auto &rule = event == shader::Event::Open ? profile.open_edge : profile.close_edge;
         state.edge_frame.reset();
         if ((event == shader::Event::Open || event == shader::Event::Close) && rule) {
@@ -82,13 +95,20 @@ namespace {
             const auto &body = open ? place.goal_body : place.body;
             const auto &capture = open ? place.rest_capture : place.capture;
             const auto &bounds = rule->bounds == shader::WindowEdgeBounds::Screen ? place.screen : place.work_area;
-            state.edge_frame = open
-                ? resolve_edge_frame(body, capture, bounds, place.near.tiled_goals,
-                    configured_edge(rule->fallback), place.near.alone)
-                : resolve_close_edge_frame(body, capture, bounds, place.near.tiled_goals,
-                    configured_edge(rule->fallback), configured_side(rule->side),
-                    state.opening_edge ? state.opening_edge : place.opening_edge, place.near.alone);
-            if (!state.edge_frame) return false;
+            if (rule->preferred_parameter) {
+                if (const auto edge = preferred_edge(*rule, selection.values))
+                    state.edge_frame = resolve_edge_frame(body, capture, bounds,
+                        place.near.tiled_goals, *edge, true);
+            } else {
+                const auto fallback = configured_edge(*rule->fallback);
+                state.edge_frame = open
+                    ? resolve_edge_frame(body, capture, bounds, place.near.tiled_goals,
+                        fallback, place.near.alone)
+                    : resolve_close_edge_frame(body, capture, bounds, place.near.tiled_goals,
+                        fallback, configured_side(rule->side),
+                        state.opening_edge ? state.opening_edge : place.opening_edge, place.near.alone);
+                if (!state.edge_frame) return false;
+            }
         }
         state.previous_event = retained ? static_cast<std::uint32_t>(state.event) : HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT;
         state.event = event;
@@ -97,7 +117,7 @@ namespace {
         state.retained_entry = retained;
         state.elapsed = 0;
         state.window_elapsed = 0;
-        state.duration = state.banks[static_cast<std::size_t>(event)].duration;
+        state.duration = selection.duration;
         store_box(state.observation.body, place.body);
         store_box(state.observation.capture, place.capture);
         store_box(state.observation.goal_body, place.goal_body);

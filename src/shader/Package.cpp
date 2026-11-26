@@ -561,15 +561,27 @@ void passes(Package &package, const Json &root, const std::filesystem::path &bas
         package.passes.push_back(std::move(pass));
     }
 }
-WindowEdgeFrame window_edge_frame(const Json &json, bool close) {
-    fields(json, close ? std::initializer_list<std::string_view>{"bounds", "fallback", "side"}
-                       : std::initializer_list<std::string_view>{"bounds", "fallback"});
+WindowEdgeFrame window_edge_frame(const Package &package, const Json &json, bool close) {
+    fields(json, close ? std::initializer_list<std::string_view>{"bounds", "fallback", "side", "preferred_parameter"}
+                       : std::initializer_list<std::string_view>{"bounds", "fallback", "preferred_parameter"});
     WindowEdgeFrame result;
     result.bounds = choice<WindowEdgeBounds>(json.at("bounds"),
         {{"screen", WindowEdgeBounds::Screen}, {"work_area", WindowEdgeBounds::WorkArea}});
-    result.fallback = choice<WindowEdge>(json.at("fallback"),
-        {{"top", WindowEdge::Top}, {"bottom", WindowEdge::Bottom},
-            {"left", WindowEdge::Left}, {"right", WindowEdge::Right}});
+    if (json.contains("preferred_parameter")) {
+        require(!json.contains("side"), "preferred edge parameter cannot be combined with side");
+        const auto name = text(json.at("preferred_parameter"));
+        const auto found = std::find_if(package.parameters.begin(), package.parameters.end(),
+            [&](const Parameter &parameter) { return parameter.name == name; });
+        require(found != package.parameters.end(), "unknown edge preference parameter: " + name);
+        result.preferred_parameter = static_cast<unsigned>(found - package.parameters.begin());
+        result.fallback.reset();
+    }
+    if (json.contains("fallback"))
+        result.fallback = choice<WindowEdge>(json.at("fallback"),
+            {{"top", WindowEdge::Top}, {"bottom", WindowEdge::Bottom},
+                {"left", WindowEdge::Left}, {"right", WindowEdge::Right}});
+    else
+        require(result.preferred_parameter.has_value(), "legacy edge frame requires fallback");
     if (close && json.contains("side"))
         result.side = choice<WindowCloseSide>(json.at("side"),
             {{"auto", WindowCloseSide::Auto}, {"nearest", WindowCloseSide::Nearest},
@@ -596,8 +608,8 @@ void window_lifecycle(Package &package, const Json &json) {
     if (json.contains("edge_frame")) {
         const auto &edges = json.at("edge_frame");
         fields(edges, {"open", "close"});
-        if (edges.contains("open")) profile.open_edge = window_edge_frame(edges.at("open"), false);
-        if (edges.contains("close")) profile.close_edge = window_edge_frame(edges.at("close"), true);
+        if (edges.contains("open")) profile.open_edge = window_edge_frame(package, edges.at("open"), false);
+        if (edges.contains("close")) profile.close_edge = window_edge_frame(package, edges.at("close"), true);
     }
     if (json.contains("gpu_update")) {
         const auto &update = json.at("gpu_update");
