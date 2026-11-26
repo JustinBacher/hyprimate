@@ -148,17 +148,20 @@ def verify(session, manifest):
 
     configure_stack(session, manifest, False)
     switch = lambda number: session.hc('dispatch', f'hl.dsp.focus({{workspace="{number}"}})')
+    def open_window(ident, construction):
+        session.send('open', ident, width=440, height=300, construction=construction)
+        return evidence.until(lambda: session.lookup(ident), session.scene)
     set_layers(session, wallpaper=(.08, .20, .72), bottom=(.95, .16, .10, .55),
                top=(.10, .90, .26, .45))
-    dest_back = session.open('stack-destination-back', construction='dark')
+    dest_back = open_window('stack-destination-back', 'dark')
     session.move(dest_back, 780, 760)
-    dest = session.open('stack-destination', construction='light')
+    dest = open_window('stack-destination', 'light')
     session.move(dest, 660, 700)
     time.sleep(.55)
     switch(1)
-    src_back = session.open('stack-source-back', construction='dark')
+    src_back = open_window('stack-source-back', 'dark')
     session.move(src_back, 210, 120)
-    src = session.open('stack-source', construction='light')
+    src = open_window('stack-source', 'light')
     session.move(src, 112, 60)
     time.sleep(.55)
 
