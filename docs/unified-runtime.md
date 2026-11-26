@@ -43,10 +43,11 @@ Collect reference and replacement imagery/motion with the same seed, source, cap
 
 Compare private native/candidate builds in alternating runs only in a reserved quiet lane. Gate on a provisional 3% steady-state margin for meaningful end-to-end metrics: the upper bound of a predeclared confidence interval for the paired effect must fit the margin, with absolute timing reported so negligible microsecond changes are not overinterpreted. Record p50/p95/p99 submission and frame/presentation intervals separately; report startup/compilation, CPU simulation, host calls and uploads, GPU timer availability, missed-refresh counts, peak memory and single/concurrent workloads. Insufficient confidence, drift, altered visible workload or a missed-frame/tail regression blocks retirement. Preserve the native style and hold the public configuration cutover while any required migration is unqualified.
 
-**Current scope:** Native renderers remain selectable. Migration candidates are checked
-for parity and exercised in private compositor sessions; retirement and further paired
-timing benchmarks are deferred. Broader migration, additional production capabilities,
-bundled installation and configuration cutover are outside this parity-only pass.
+**Current scope:** Implement remaining packages and the compositor contracts
+they actually need. Native renderers and defaults remain unchanged. Use
+phase-matched visual comparisons and private compositor lifecycle checks;
+retirement, configuration cutover, and further paired timing or efficiency
+benchmarks are deferred.
 
 The latest checks add phase-matched Cloth Move and Swarm Open/Move
 material comparisons to the Liquid and Smoke replay oracles. All passed
@@ -511,16 +512,18 @@ not parity of a migrated geometry-heavy style.
 The [GLSL-only candidate](../examples/shaders/planet-hop/effect.json)
 combines authorized current/previous scene stacks, a 4×1 camera pass,
 opaque relief and material, and a shared read-only foreground depth test.
-It implements focused layout with surface windows and fading shells.
+It implements focused layout with surface or fading windows and world-space
+or fading shells. Both options default to the original surface/fade modes.
 It preserves the 64×64 chart with 8,450 unique vertices across both
 hemispheres. The opaque pass uses 49,152 immutable indices; the
 foreground uses 24,576 front indices because back-hemisphere fragments
 are always discarded. The ordinary package loader owns both assets.
 
-The native renderer and real package matched 108 RGBA8 pairs per context
-on NVIDIA GLES 3.2 and exact Mesa GLES 3.0. Both directions, descending
-progress without reassigning roles, three history weights and nine
-phases were compared, with exact endpoints and separate replay checks.
+The native renderer and real package matched 108 RGBA8 pairs per mode per
+context on NVIDIA GLES 3.2 and exact Mesa GLES 3.0. Each combination checks
+both directions, descending progress without reassigning roles, three
+history weights and nine phases, with exact endpoints and separate replay
+checks. Independent image witnesses distinguish the material mode choices.
 The comparator requires mean RGB error at most 0.5 and at most 0.2% of
 pixels over 24 levels in an interior frame.
 [Indexed phase-locked frames](/tmp/hyprimate-unified-vimZxv/planet-indexed-pairs/).
@@ -532,6 +535,14 @@ both routes returned pixel-exactly to the starting workspace.
 [Captured pairs](/tmp/hyprimate-unified-vimZxv/planet-indexed-matched-nested/visual-pairs.png)
 and [observations](/tmp/hyprimate-unified-vimZxv/planet-indexed-matched-nested/observations.json).
 These live images are request-timed, not phase-locked.
+
+The [focused-variant live run](/var/tmp/hyprimate-planet-focused-live.0Yos21/evidence/observations.json)
+selected the installed `bundled:planet-hop` package and exercised all four
+mode combinations against the native routes. Both directions showed
+motion and returned pixel-exactly to the settled workspace in each case;
+the authored turn receipts also retained consistent capture identities.
+Reproduce with `tests/nested/planet_focused_evidence.py --effect bundled:planet-hop`
+or with a direct manifest path.
 
 The tested GLES 3.0 driver supports the private RGBA32F and RGBA16F formats;
 GLES 3.0 alone does not guarantee them. Wider layouts, live HUD, floating

@@ -63,7 +63,8 @@ namespace {
                 for (int plane = 1; plane < 4; ++plane) {
                     std::copy_n(result[plane - 1].data() + i, 3, result[plane].data() + i);
                     result[plane][i + 3] = 0; // coverage of this boundary only
-                    if (plane == 1 && y > 8 && y < 38 && x > 8 && x < 112)
+                    if (plane == 1 && y > (destination ? 13 : 8) && y < (destination ? 45 : 38) &&
+                        x > (destination ? 35 : 8) && x < (destination ? 148 : 112))
                         over(result[plane], i, destination ? std::array<unsigned char, 3>{35, 220, 160}
                                                          : std::array<unsigned char, 3>{220, 145, 30}, previous ? 150 : 105);
                     if (plane == 2) {
@@ -74,9 +75,10 @@ namespace {
                         if (x > 61 - shift && x < 135 - shift && y > 50 && y < 91)
                             over(result[plane], i, {215, 205, 55}, 145);
                     }
-                    if (plane == 3 && x > 12 && x < 147 && y > 4 && y < 17)
+                    if (plane == 3 && x > (destination ? 4 : 12) && x < (destination ? 105 : 147) &&
+                        y > (destination ? 70 : 4) && y < (destination ? 94 : 17))
                         over(result[plane], i, previous ? std::array<unsigned char, 3>{235, 60, 180}
-                                                       : std::array<unsigned char, 3>{65, 230, 225}, 165);
+                                                       : std::array<unsigned char, 3>{65, 230, 225}, destination ? 95 : 165);
                 }
             }
         }
@@ -250,14 +252,18 @@ namespace {
         return png_image_write_to_file(&image, path.c_str(), 0, pixels.data(), 0, nullptr) != 0;
     }
 
-    bool run(const shader::Package &package, bool compare_native) {
-        if (!package.parameters.empty() || package.workspace_capture.profile != shader::WorkspaceCaptureProfile::SceneStack ||
+    bool run(const shader::Package &package, bool overlay_world, bool window_fade, Pixels &witness) {
+        if (package.parameters.size() != 2 || package.workspace_capture.profile != shader::WorkspaceCaptureProfile::SceneStack ||
             package.workspace_capture.timing != shader::WorkspaceCaptureTiming::Configured ||
             std::abs(package.workspace_capture.live_boundary - .22) > 1e-9 || !package.supports(shader::Event::Workspace)) {
             std::fprintf(stderr, "Planet manifest does not declare the focused scene_stack contract\n");
             return false;
         }
-        auto values = shader::parameter_values(package);
+        const auto overrides = std::string("{\"overlay_world\":") + (overlay_world ? "true" : "false") +
+            ",\"window_fade\":" + (window_fade ? "true}" : "false}");
+        // Exercise the actual defaults as well as the three explicit variants.
+        auto values = overlay_world || window_fade ? shader::parameter_values(package, overrides) :
+            shader::parameter_values(package);
         std::string error;
         shader::Program program;
         shader::Instance instance;
@@ -269,11 +275,15 @@ namespace {
         Fixture fixture;
         if (!fixture.valid()) { std::fprintf(stderr, "Planet fixture framebuffer failed\n"); return false; }
         PlanetTestRenderer renderer;
-        if (compare_native && (!renderer.initialize_raw() || !renderer.prepare_depth(""))) {
+        if (!renderer.initialize_raw() || !renderer.prepare_depth("")) {
             std::fprintf(stderr, "native Planet renderer initialization failed\n");
             return false;
         }
-        const PlanetRenderSettings settings{};
+        PlanetRenderSettings settings{};
+        settings.overlay_mode = overlay_world ? 0 : 2;
+        settings.window_mode = window_fade ? 2 : 0;
+        const auto variant = std::string("-overlay") + (overlay_world ? "world" : "fade") +
+            "-windows" + (window_fade ? "fade" : "surface");
         std::uint64_t tick = 0;
         const auto render_package = [&](float progress, int direction, float smix, float dmix,
                                         bool reversed, bool live) {
@@ -295,7 +305,7 @@ namespace {
                     for (std::size_t phase_index = 0; phase_index < PHASES.size(); ++phase_index) {
                         const float phase = PHASES[descending ? PHASES.size() - 1 - phase_index : phase_index];
                         Pixels native;
-                        if (compare_native) {
+                        {
                             const auto native_textures = fixture.native(mixes[0], mixes[1], reversed);
                             fixture.clear();
                             if (!renderer.draw_raw(native_textures, planet::evaluate(journey, phase, double(WIDTH) / HEIGHT), phase, settings)) {
@@ -310,19 +320,21 @@ namespace {
                         }
                         const auto candidate = fixture.read();
                         const bool endpoint = phase == 0 || phase == 1;
-                        if (compare_native && (!dump("native", direction, phase, native) ||
-                                               !dump("candidate", direction, phase, candidate))) {
+                        if (!dump(("native" + variant).c_str(), direction, phase, native) ||
+                            !dump(("candidate" + variant).c_str(), direction, phase, candidate)) {
                             std::fprintf(stderr, "writing Planet PNG evidence failed\n");
                             return false;
                         }
                         if (!opaque(candidate) ||
-                            (compare_native && !compare(native, candidate, endpoint)) ||
+                            !compare(native, candidate, endpoint) ||
                             (endpoint && !endpoint_matches(candidate, fixture.endpoint(reversed, phase == 1)))) {
                             std::fprintf(stderr, "direction=%d phase=%g mixes=%g,%g; output was incomplete or mismatched\n",
                                 direction, phase, mixes[0], mixes[1]);
                             return false;
                         }
-                        if (compare_native && endpoint && !endpoint_matches(native, fixture.endpoint(reversed, phase == 1))) return false;
+                        if (endpoint && !endpoint_matches(native, fixture.endpoint(reversed, phase == 1))) return false;
+                        if (direction == 1 && mixes[0] == 1.F && !descending && phase == .5F)
+                            witness = candidate;
                         if ((phase == .25F || phase == .5F || phase == .75F) &&
                             changed(fixture.endpoint(reversed, false), candidate) < 32) {
                             std::fprintf(stderr, "Planet transition is unexpectedly flat at phase=%g\n", phase);
@@ -349,6 +361,9 @@ namespace {
                 return false;
             }
         }
+        // draw_raw leaves its native program bound. Unbind before its
+        // renderer destroys the program and the next variant captures GL state.
+        glUseProgram(0);
         if (glGetError() != GL_NO_ERROR) { std::fprintf(stderr, "Planet comparison left a GL error\n"); return false; }
         return true;
     }
@@ -369,7 +384,22 @@ int main(int argc, char **argv) {
     }
     const auto package = shader::load_package(argv[1]);
     if (!package) { std::fprintf(stderr, "Planet package load failed: %s\n", package.error().c_str()); return 1; }
-    if (!run(*package, true)) return 1;
-    std::puts("focused Planet package matched native defaults and replay in both directions with capture history");
+    std::array<Pixels, 4> witnesses;
+    for (int overlay = 0; overlay < 2; ++overlay) {
+        for (int windows = 0; windows < 2; ++windows) {
+            if (!run(*package, overlay != 0, windows != 0, witnesses[overlay * 2 + windows])) {
+                std::fprintf(stderr, "Planet variant overlay_world=%d window_fade=%d failed\n", overlay, windows);
+                return 1;
+            }
+        }
+    }
+    for (int i = 0; i < 2; ++i) {
+        if (changed(witnesses[i], witnesses[2 + i]) < 32 ||
+            changed(witnesses[i * 2], witnesses[i * 2 + 1]) < 32) {
+            std::fprintf(stderr, "Planet variant selection produced no visible layer change\n");
+            return 1;
+        }
+    }
+    std::puts("focused Planet package variants matched native and replay in both directions with capture history");
     return 0;
 }
