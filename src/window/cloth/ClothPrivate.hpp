@@ -9,54 +9,11 @@
 #include <thread>
 #include <type_traits>
 
+#include "window/cloth/ClothCommon.hpp"
 #include "window/cloth/ClothFlutter.hpp"
+#include "window/cloth/ClothMovementStep.hpp"
 
 namespace hyprimate {
-    namespace cloth_detail {
-        inline constexpr int GRID = SHEET_CELLS + 1;
-        inline constexpr double STEP_SECONDS = 1.0 / 120.0;
-        inline constexpr double OPEN_LENGTH = 1.4;
-        inline constexpr double GRAVITY = 9.81;
-        inline constexpr double FALLBACK_LENGTH = 0.18;
-
-        enum class TerminalReason : std::uint8_t {
-            Running,
-            Completed,
-            Cancelled,
-            QueueOverflow,
-            SolverFailure,
-            RecordingFailure,
-            RecordingAllocationFailure,
-        };
-
-        inline Vec3 add(Vec3 left, Vec3 right) noexcept {
-            return {.x = left.x + right.x, .y = left.y + right.y, .z = left.z + right.z};
-        }
-        inline Vec3 mul(Vec3 vector, double factor) noexcept {
-            return {.x = vector.x * factor, .y = vector.y * factor, .z = vector.z * factor};
-        }
-        inline Vec3 sub(Vec3 left, Vec3 right) noexcept {
-            return add(left, mul(right, -1));
-        }
-        inline Vec3 lerp(Vec3 start, Vec3 end, double fraction) noexcept {
-            return add(mul(start, 1 - fraction), mul(end, fraction));
-        }
-        inline SheetGrid rest_grid() noexcept {
-            SheetGrid out{};
-            auto *vertex = out.begin();
-            for (int j = 0; j < GRID; ++j) {
-                for (int i = 0; i < GRID; ++i) {
-                    *vertex = {
-                        .x = (static_cast<double>(i) / SHEET_CELLS) - 0.5,
-                        .y = -static_cast<double>(j) / SHEET_CELLS,
-                        .z = 0,
-                    };
-                    ++vertex;
-                }
-            }
-            return out;
-        }
-    }  // namespace cloth_detail
 
     struct ClothFlutter::Run {
         struct Float3 {
@@ -76,11 +33,7 @@ namespace hyprimate {
                       offsetof(VertexSample, velocity) == 3 * sizeof(float));
         static_assert(sizeof(Frame) == SHEET_GRID_VERTICES * 6 * sizeof(float) &&
                       alignof(Frame) == alignof(float));
-        struct Target {
-            double time = 0;
-            Box box{};
-            ClothMovementParams movement{};
-        };
+        using Target = cloth_detail::MovementTarget;
         struct Snapshot {
             double time = 0;
             Vec3 rigid_velocity{};
