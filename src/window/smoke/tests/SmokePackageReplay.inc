@@ -34,6 +34,8 @@ namespace {
         constexpr unsigned CANVAS_HEIGHT = 512;
         constexpr std::uint64_t ACQUISITION_SEED = 5;
         constexpr double FRAME_SECONDS = 1.0 / 60.0;
+        // Match the native Smoke Open fallback duration on both lifecycle routes.
+        constexpr double OPEN_SECONDS = 1.4;
         constexpr double CLOSE_SECONDS = 1.6;
 
         constexpr double BOUNDS_TOLERANCE = 1.0e-4;
@@ -133,9 +135,9 @@ namespace {
         void validate_package_contract(const s::Package &package) {
             require(package.window_lifecycle.has_value(),
                 "input contract mismatch: package is not a window-lifecycle effect");
-            require(package.supports(s::Event::Move) && package.supports(s::Event::Resize) &&
-                    package.supports(s::Event::Close),
-                "input contract mismatch: package must support Move, Resize, and Close");
+            require(package.supports(s::Event::Open) && package.supports(s::Event::Move) &&
+                    package.supports(s::Event::Resize) && package.supports(s::Event::Close),
+                "input contract mismatch: package must support Open, Move, Resize, and Close");
             const auto &lifecycle = *package.window_lifecycle;
             require(lifecycle.close_placement == s::WindowClosePlacement::Fixed && lifecycle.close_edge &&
                     lifecycle.close_edge->bounds == s::WindowEdgeBounds::Screen &&
@@ -146,6 +148,14 @@ namespace {
                     package.parameters[*lifecycle.close_edge->preferred_parameter].name == "direction" &&
                     package.parameters[*lifecycle.close_edge->preferred_parameter].initial.integer == -1,
                 "input contract mismatch: package close policy is not fixed Bottom-on-screen via default direction fallback");
+            require(lifecycle.open_edge &&
+                    lifecycle.open_edge->bounds == s::WindowEdgeBounds::Screen &&
+                    lifecycle.open_edge->preferred_parameter &&
+                    *lifecycle.open_edge->preferred_parameter < package.parameters.size() &&
+                    package.parameters[*lifecycle.open_edge->preferred_parameter].name == "direction" &&
+                    package.parameters[*lifecycle.open_edge->preferred_parameter].initial.type == s::ValueType::Int &&
+                    package.parameters[*lifecycle.open_edge->preferred_parameter].initial.integer == -1,
+                "input contract mismatch: package Open policy is not screen-relative with default Inside direction");
 
             constexpr std::array<std::pair<std::string_view, unsigned>, 6> SOLVER{{
                 {"velocity", 1}, {"divergence", 1}, {"pressure", 22},
@@ -480,7 +490,8 @@ namespace {
         HyprimateWindowObservationV1 make_observation(std::uint64_t tick, s::Event event,
             std::uint32_t previous_event, std::uint32_t flags, double delta, double elapsed,
             const Box &box, const Box &goal, const Box &screen, const std::optional<std::pair<Box, Box>> &motion,
-            std::uint64_t event_seed, const std::optional<hyprimate::EdgeFrame> &edge) {
+            std::uint64_t event_seed, const std::optional<hyprimate::EdgeFrame> &edge,
+            double requested_duration = CLOSE_SECONDS) {
             HyprimateWindowObservationV1 wire{};
             wire.tick = tick;
             wire.acquisition_seed = ACQUISITION_SEED;
@@ -491,7 +502,7 @@ namespace {
             wire.flags = flags;
             wire.delta_s = delta;
             wire.event_elapsed_s = elapsed;
-            wire.requested_duration_s = CLOSE_SECONDS;
+            wire.requested_duration_s = requested_duration;
             wire.scale = 1;
             put_box(wire.body, box);
             put_box(wire.capture, box);
@@ -539,11 +550,13 @@ namespace {
             const bool entry = (wire.flags & HYPRIMATE_WINDOW_EVENT_ENTRY) != 0;
             if (entry) event_native_origin = native.frame({wire.capture[2] / wire.scale,
                 wire.capture[3] / wire.scale}).time;
-            if ((wire.flags & HYPRIMATE_WINDOW_DYING) && entry) {
-                SmokeRoute route{.edge = wire.edge == HYPRIMATE_WINDOW_EDGE_BOTTOM,
+            if (entry && (wire.event == HYPRIMATE_OPEN || wire.event == HYPRIMATE_CLOSE)) {
+                const bool opening = wire.event == HYPRIMATE_OPEN;
+                const SmokeRoute route{.edge = wire.edge == HYPRIMATE_WINDOW_EDGE_BOTTOM,
                     .direction = {0, 1}, .reach = wire.edge_frame[0]};
-                native.begin(hyprimate::Transition::Close, wire.requested_duration_s,
-                    {wire.capture[2] / wire.scale, wire.capture[3] / wire.scale}, route);
+                const auto &capture = opening ? wire.rest_capture : wire.capture;
+                native.begin(opening ? hyprimate::Transition::Open : hyprimate::Transition::Close,
+                    wire.requested_duration_s, {capture[2] / wire.scale, capture[3] / wire.scale}, route);
             }
             if (!(wire.flags & HYPRIMATE_WINDOW_DYING) && !(wire.flags & HYPRIMATE_WINDOW_MOVEMENT_ENABLED))
                 native.stop_motion();
@@ -790,6 +803,100 @@ namespace {
                 return SSmokeTarget{.origin = {0, 0}, .source_pos = {box.x, box.y},
                     .source_size = {box.w, box.h}};
             };
+            const auto compare_open = [&](std::string_view route_name, const s::Values &open_values,
+                const std::optional<hyprimate::EdgeFrame> &edge) {
+                s::Instance open_instance;
+                error.clear();
+                if (!open_instance.initialize(program, 160, 120, error))
+                    fail("cannot initialize Smoke Open comparison instance: " +
+                        (error.empty() ? "runtime returned no diagnostic" : error));
+                SmokeParams open_params = params;
+                open_params.turbulence = scalar(
+                    program.package(), open_values, "cfg_transit_turbulence");
+                Smoke open_native;
+                open_native.seed(ACQUISITION_SEED);
+                CSmokeField open_field;
+                struct ReleaseOpenField {
+                    CSmokeField &field;
+                    ~ReleaseOpenField() { field.release(); }
+                } release_open_field{open_field};
+                OutputTarget open_native_output(CANVAS_WIDTH, CANVAS_HEIGHT);
+                OutputTarget open_candidate_output(CANVAS_WIDTH, CANVAS_HEIGHT);
+                const Box open_box = source_box;
+                double native_open_origin = 0;
+                GLint open_grid_width = 0, open_grid_height = 0;
+                std::size_t open_native_allocations = 0;
+                std::uint64_t open_candidate_allocations = 0;
+                std::uint64_t open_native_draws = 0, open_candidate_passes = 0;
+                unsigned positive_open_ticks = 0;
+                Worst open_full_worst, open_active_worst;
+                Image open_native_pixels, open_candidate_pixels;
+                for (unsigned sample = 0; sample < 84; ++sample) {
+                    const double elapsed = sample * FRAME_SECONDS;
+                    const double delta = sample == 0 ? 0 : FRAME_SECONDS;
+                    auto wire = make_observation(sample + 1, s::Event::Open,
+                        HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT,
+                        HYPRIMATE_WINDOW_OPEN_ENABLED | HYPRIMATE_WINDOW_WORKSPACE_VISIBLE |
+                            (sample == 0 ? HYPRIMATE_WINDOW_EVENT_ENTRY : 0),
+                        delta, elapsed, open_box, open_box, screen, std::nullopt,
+                        ACQUISITION_SEED + 3, edge, OPEN_SECONDS);
+                    const auto state = observe_project(open_instance, open_native, open_params,
+                        open_values, wire, native_open_origin, error);
+                    require(!state.terminal,
+                        "Smoke Open became terminal before completing the matched 1.4-second phase schedule");
+
+                    const auto native_target = target_for(open_box);
+                    const auto source = source_for(open_box);
+                    const auto native_counts = render_native(harness, open_field, state.native_frame,
+                        native_target, open_native_output, open_native_pixels, true);
+                    const auto candidate_counts = render_owner(open_instance, source,
+                        open_candidate_output, open_box, state.tick, open_candidate_pixels, error);
+                    check_render_counts(state, native_counts, candidate_counts,
+                        open_grid_width, open_grid_height, open_native_allocations,
+                        open_candidate_allocations, open_native_draws, open_candidate_passes);
+                    if (sample != 0) ++positive_open_ticks;
+
+                    const double native_phase = state.native_local_elapsed / OPEN_SECONDS;
+                    const double candidate_phase = state.staged.frame.elapsed /
+                        state.staged.frame.duration;
+                    require(close(native_phase, candidate_phase, TIME_TOLERANCE),
+                        "Open native/package normalized phases differ at tick " +
+                            std::to_string(state.tick) + ": native=" + std::to_string(native_phase) +
+                            " candidate=" + std::to_string(candidate_phase));
+                    const std::string label = std::string(route_name) +
+                        (sample == 0 ? "-open-prime" : sample == 1 ? "-open-first-step" :
+                            sample == 83 ? "-open-late" : "-open");
+                    compare_and_capture(state, label, open_native_pixels, open_candidate_pixels,
+                        capture_dir, open_full_worst, open_active_worst,
+                        sample == 0 || sample == 1 || sample == 83);
+                }
+                require(positive_open_ticks == 83,
+                    "Smoke Open did not cover the complete matched phase schedule");
+                std::printf("%.*s Open: %u positive ticks; worst full RGBA8 mean=%.3f p99=%u max=%u; "
+                            "worst active-union mean=%.3f p99=%u max=%u\n",
+                    static_cast<int>(route_name.size()), route_name.data(), positive_open_ticks,
+                    open_full_worst.mean, open_full_worst.p99, open_full_worst.maximum,
+                    open_active_worst.mean, open_active_worst.p99, open_active_worst.maximum);
+                open_instance.release();
+            };
+
+            compare_open("inside", *values, std::nullopt);
+            auto bottom_open_values = *values;
+            const auto direction_parameter = std::ranges::find(
+                program.package().parameters, std::string_view{"direction"}, &s::Parameter::name);
+            require(direction_parameter != program.package().parameters.end(),
+                "input contract mismatch: configured Bottom Open requires direction parameter");
+            const auto direction_index = static_cast<std::size_t>(
+                direction_parameter - program.package().parameters.begin());
+            require(bottom_open_values[direction_index].type == s::ValueType::Int,
+                "input contract mismatch: configured Bottom Open direction is not an integer");
+            bottom_open_values[direction_index].integer = 2;
+            const auto bottom_open_edge = hyprimate::resolve_edge_frame(source_box, source_box, screen, {},
+                hyprimate::Edge::Bottom, true);
+            require(bottom_open_edge && bottom_open_edge->edge == hyprimate::Edge::Bottom,
+                "input contract mismatch: synthetic capture cannot resolve configured Bottom Open");
+            compare_open("bottom", bottom_open_values, bottom_open_edge);
+
             const auto run_observation = [&](s::Event event, std::uint32_t prior_event,
                 std::uint32_t flags, double delta, double elapsed, const Box &now, const Box &goal,
                 const std::optional<std::pair<Box, Box>> &motion,
