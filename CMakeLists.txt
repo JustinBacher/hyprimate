@@ -314,5 +314,9 @@ if(BUILD_TESTING)
     add_library(workspace-swipe-probe SHARED tests/nested/WorkspaceSwipeProbe.cpp)
     set_target_properties(workspace-swipe-probe PROPERTIES PREFIX "")
     target_link_libraries(workspace-swipe-probe PRIVATE PkgConfig::HYPRLAND PkgConfig::PLANET_LUA)
+    add_library(workspace-revocation-probe SHARED tests/nested/WorkspaceRevocationProbe.cpp)
+    set_target_properties(workspace-revocation-probe PROPERTIES PREFIX "")
+    target_link_libraries(workspace-revocation-probe PRIVATE PkgConfig::HYPRLAND
+        PkgConfig::PLANET_LUA PkgConfig::TEST_EGL)
 
 endif()

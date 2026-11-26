@@ -344,10 +344,16 @@ transparent patches, source and destination refresh, reversal, and the queued
 third workspace. Protected content produced no package draw.
 [Rendered layer/history witness](/tmp/hyprimate-unified-vimZxv/scene-stack-trust-final/scene-stack-moving-live-boundary.png)
 and [observations](/tmp/hyprimate-unified-vimZxv/scene-stack-trust-final/observations.json).
-This does not test loss of authority after a replacement is queued, client
-frame-callback cadence, or procedural wallpaper comparability independently.
-Native live HUD, individual window images and inactive preview inventory
-remain outside this profile.
+A separate private probe changed `no_screen_share` at `RENDER_LAST_MOMENT`,
+after the turn had drawn 14 package frames. The revoked frame drew no package
+presentation, used full damage, and the five sampled work-buffer pixels
+were black. The test restored the marker's rule and the next native scene
+matched the sampled wallpaper baseline.
+[Late revocation receipt](/tmp/hyprimate-unified-vimZxv/workspace-late-revocation-finalized/observations.json).
+This checks the sole queued replacement, not a later native owner or another
+output. Client frame-callback cadence and procedural wallpaper comparability
+still need separate coverage. Native live HUD, individual window images and
+inactive preview inventory remain outside this profile.
 
 ```sh
 cmake --build build --target hyprimate shader-workspace-stack-tests
