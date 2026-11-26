@@ -18,7 +18,7 @@ namespace hyprimate::wasm {
     inline constexpr std::size_t HostCallsPerTick = 64;
     inline constexpr std::size_t TransferBytesPerTick = std::size_t{8} * 1024 * 1024;
 
-    enum class Operation { Frame, Parameter, SetParameter, OutputInfo, Upload };
+    enum class Operation { Frame, Parameter, SetParameter, OutputInfo, Upload, UploadIndices };
     using Host = std::int32_t (*)(void*, Operation, std::uint32_t slot, std::span<std::byte>);
 
     class Module {

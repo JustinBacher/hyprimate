@@ -59,24 +59,43 @@ Version `1` is unchanged; version `2` supports the same graphics/compute syntax 
 ```
 
 * `wasm` declares exactly one package-relative regular file (maximum 512 KiB). The asset path cannot traverse parents or use symlinks. A module with no CPU pass is rejected. Without CPU passes use the ordinary GLSL fragment form, or declare graphics/compute passes as before.
-* A CPU pass accepts `name`, `phase`, `cpu`, optional `iterations` (default 1), `parameters` (array of writable parameter names), and `outputs` (ordered declared persistent buffers or fields). It cannot specify shaders, GPU inputs/blocks, a mesh, blend, clear, or feedback. Each invocation must upload every output once and in full. Single resources are named directly; ping-pong producers must use `name.write`, with consumers using `name.read`. Each iteration publishes successful writes before the next pass or iteration.
-* A named mesh may read WASM-populated vertex or instance buffers. In v2 it can also take bounded `int` parameters for the submitted index/vertex prefix and instance count; index data, topology and maximum capacities remain statically declared. The [WASM mesh example](../examples/shaders/wasm-mesh/effect.json) uploads per-instance locations and controls both counts without compute. Build it with `cmake --build build-wasm --target shader-wasm-mesh-example`; load `build-wasm/wasm-mesh/effect.json`.
+* A CPU pass accepts `name`, `phase`, `cpu`, optional `iterations` (default 1), `parameters` (array of writable parameter names), and `outputs` (ordered declared persistent buffers, fields, or index streams). It cannot specify shaders, GPU inputs/blocks, a mesh, blend, clear, or feedback. Each invocation must publish every output once. Buffers and fields are uploaded in full. Single resources are named directly; ping-pong producers must use `name.write`, with consumers using `name.read`. Each iteration publishes successful writes before the next pass or iteration.
+* A named mesh may read WASM-populated vertex or instance buffers. In v2 it can also take bounded `int` parameters for the submitted vertex or immutable index prefix and instance count. The [WASM mesh example](../examples/shaders/wasm-mesh/effect.json) uploads per-instance locations and controls both counts without compute. Build it with `cmake --build build-wasm --target shader-wasm-mesh-example`; load `build-wasm/wasm-mesh/effect.json`.
 * A compute kernel may consume the CPU's typed field on either backend, and vertex/fragment shaders can sample the result without a readback.
 * Initialization runs once for a newly allocated instance. Update runs at most once per live tick (with the pass iteration count inside it); render uses the last committed simulation state. Captures never execute a CPU pass. Changes to the resource extents replace state; release/cancellation does not call guest code.
+
+### Streamed mesh indices
+
+Declare `"index_stream": {"format": "u16", "capacity": 4096}` on a mesh
+instead of a literal `indices` list. `u32` is also supported. A CPU pass
+declares the corresponding output as `"mesh.<mesh-name>.indices"`; it must
+publish the stream before a raster render pass uses the mesh. The declared
+vertex count and storage capacity are fixed and budgeted. An upload updates
+the active prefix; no `draw_count` parameter is needed or permitted for
+that mesh. An empty upload draws no geometry. `draw_instances` still applies.
+Streamed indices cannot be used as shader blocks, compute inputs or
+transform-feedback storage.
+
+The [streaming example](../examples/shaders/wasm-indexed/effect.json) changes
+which triangle renders without changing its vertex data or index count,
+then publishes an empty stream. Build it with
+`cmake --build build-wasm --target shader-wasm-indexed-example`; load
+`build-wasm/wasm-indexed/effect.json`.
 
 ## ABI v1
 
 Declare exports as `() -> i32` and export one unshared `wasm32` linear memory named `memory`. A nonzero result or trap faults the instance. There is no module start function; use an explicit `initialize` pass. Guest linear memory and globals survive between passes for that instance and are not shared across instances. Seed a guest PRNG from the deterministic instance seed; the engine provides no ambient clock or random source.
 
-The module name for these five imports is `hyprimate_v1`. Each returns `i32` (zero means success); invalid invocations fault, not an optional status the guest can ignore. All arguments are WebAssembly `i32` interpreted as unsigned offsets, counts, or slots. Pointers must be 4-byte aligned, sizes must fit within the current memory, and no borrowed address survives the import. C producers should use the type's natural alignment. Structures below use little-endian 32/64-bit integers and IEEE-754 binary32, no host pointers or C++ layout. [The C header](../examples/shaders/hyprimate_wasm_v1.h) is the field-order and enum reference.
+The module name for the imports is `hyprimate_v1`. Each returns `i32` (zero means success); invalid invocations fault, not an optional status the guest can ignore. All arguments are WebAssembly `i32` interpreted as unsigned offsets, counts, or slots. Pointers must be 4-byte aligned, sizes must fit within the current memory, and no borrowed address survives the import. Structures below use little-endian 32/64-bit integers and IEEE-754 binary32, no host pointers or C++ layout. [The C header](../examples/shaders/hyprimate_wasm_v1.h) is the field-order and enum reference.
 
 | Import | Meaning |
 |---|---|
 | `frame(ptr)` | Writes a 128-byte `HyprimateFrameV1` with event, phase, iteration, tick, seed, progress, elapsed/delta/duration (seconds), logical geometry/scale, pointer and direction/held/settling flags as supplied by the current event. Geometry/flags not provided by that event retain host defaults. |
 | `parameter(index, ptr)` | Writes the current 24-byte `HyprimateParameterV1`. Global indices are by ascending manifest parameter name, regardless of JSON order. Values start at resolved config overrides/defaults and persist when changed by a previous stage. |
 | `set_parameter(slot, ptr)` | Reads a 24-byte parameter record. The slot is zero-based within this pass's `parameters`. Type, range, all used floating values, and bool `0` or `1` are checked. |
-| `output_info(slot, ptr)` | Writes a 24-byte `HyprimateOutputV1` for the corresponding pass output. Field domain is `x,y,z`; `type` packs scalar kind in the low byte and lanes in the next byte, with remaining bits zero. A buffer reports byte size and zero dimensions/type. |
+| `output_info(slot, ptr)` | Writes a 24-byte `HyprimateOutputV1` for the corresponding pass output. A field reports `x,y,z` domain, with scalar kind and lanes in the low two bytes of `type`. A buffer reports byte size and zero dimensions/type. An index stream reports storage bytes, `x` vertex count, `y` index capacity, zero `z`, and its 2- or 4-byte element width in `type`. |
 | `upload(slot, ptr, bytes)` | Synchronously uploads the entire declared resource. Buffer length is a multiple of four. Fields use x-fastest logical indexing and contiguous 32-bit lanes without physical GPU padding. No readback is provided. |
+| `upload_indices(slot, ptr, bytes)` | Publishes one prefix of little-endian unsigned indices to a declared index stream. Byte length must be a multiple of the element width. Each index must be below the mesh vertex count; there is no partial publication on rejection. Pass `ptr=0, bytes=0` for a valid empty publication. |
 
 The parameter record's first word specifies the declared type, the second is reserved zero, and four payload words contain either signed `i32`/bool in the first word or scalar/vector float bits in order. Unused words must be zero. JavaScript-style serialized objects, native pointers, and GL object names are never part of the ABI.
 

@@ -20,7 +20,7 @@ enum HyprimateParameterTypeV1 {
     HYPRIMATE_FLOAT, HYPRIMATE_INT, HYPRIMATE_BOOL,
     HYPRIMATE_VEC2, HYPRIMATE_VEC3, HYPRIMATE_VEC4
 };
-enum HyprimateOutputKindV1 { HYPRIMATE_BUFFER, HYPRIMATE_FIELD };
+enum HyprimateOutputKindV1 { HYPRIMATE_BUFFER, HYPRIMATE_FIELD, HYPRIMATE_INDEX_STREAM };
 enum HyprimateFieldScalarV1 { HYPRIMATE_F32, HYPRIMATE_I32, HYPRIMATE_U32 };
 
 typedef struct {
@@ -40,7 +40,10 @@ typedef struct {
 typedef struct {
     uint32_t kind, bytes;
     uint32_t x, y, z;
-    // Fields: scalar in bits 0–7; lane count in bits 8–15. Zero for buffers.
+    // Fields: x/y/z are dimensions; type has scalar in bits 0–7 and lane count in bits 8–15.
+    // Index streams: bytes is maximum storage, x is vertex count, y is index capacity,
+    // z is zero, and type is the index element width in bytes (2 or 4).
+    // Buffers have zero type.
     uint32_t type;
 } HyprimateOutputV1;
 
@@ -52,6 +55,8 @@ int32_t hyprimate_parameter(uint32_t index, HyprimateParameterV1 *value) HYPRIMA
 int32_t hyprimate_set_parameter(uint32_t slot, const HyprimateParameterV1 *value) HYPRIMATE_IMPORT("set_parameter");
 int32_t hyprimate_output_info(uint32_t slot, HyprimateOutputV1 *info) HYPRIMATE_IMPORT("output_info");
 int32_t hyprimate_upload(uint32_t slot, const void *data, uint32_t bytes) HYPRIMATE_IMPORT("upload");
+// data must be 4-byte aligned; bytes may be zero and must be a multiple of the index element width.
+int32_t hyprimate_upload_indices(uint32_t slot, const void *data, uint32_t bytes) HYPRIMATE_IMPORT("upload_indices");
 #undef HYPRIMATE_IMPORT
 #endif
 

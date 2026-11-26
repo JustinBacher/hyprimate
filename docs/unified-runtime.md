@@ -1,6 +1,6 @@
 # Unified effect runtime: CPU stage milestone
 
-The [native capability and migration matrix](unified-native-matrix.md) lists the references to preserve. The package runtime now supports a WASM CPU stage, private depth, bounded dynamic draw counts, and authorized workspace views. Cube and Lava have ordinary package candidates. The public style selection and native renderers are unchanged; no native effect is qualified for retirement yet.
+The [native capability and migration matrix](unified-native-matrix.md) lists the references to preserve. The package runtime now supports a WASM CPU stage, private depth, bounded dynamic draws, streamed index topology, and authorized workspace views. Cube and Lava have ordinary package candidates. The public style selection and native renderers are unchanged; no native effect is qualified for retirement yet.
 
 ```mermaid
 flowchart LR
@@ -15,19 +15,20 @@ flowchart LR
 
 ## Contract and ownership
 
-* **One schedule.** The version 2 CPU stage extends the existing phase order. It publishes typed parameters, complete buffers and complete compute fields. Rendering uses the existing GLES meshes and raster stages. Portable dispatch, hazards, backend selection and field sampling stay in the compute library; WASM sees no GL object names and cannot request readback. Version 1 and GLSL-only content do not instantiate WASM.
+* **One schedule.** The version 2 CPU stage extends the existing phase order. It publishes typed parameters, complete buffers and compute fields, or a validated index-stream prefix. Rendering uses the existing GLES meshes and raster stages. Portable dispatch, hazards, backend selection and field sampling stay in the compute library; WASM sees no GL object names and cannot request readback. Version 1 and GLSL-only content do not instantiate WASM.
 * **One owner per instance.** The prepared GLES program generation holds the immutable compiled module. Each instance owns its store, parameters, declared mutable GPU resources and current phase state. CPU output bytes are borrowed only for the synchronous host call. Ping-pong swaps occur after a producing invocation succeeds. There is no host-side mirror or guest-memory snapshot.
 * **Live versus replay.** Initialization and update consume only a live authorization. Duplicate or older ticks are ignored; replay skips the entire simulation schedule and uses committed frame uniforms, parameters and resources. A fault after a write is **not** rolled back by copying buffers or guest memory; the whole effect instance becomes unusable. A new successful allocation may replace it. Existing compositor adapters remain responsible for source authorization, protected content, fallback and keeping an already-submitted host target from being drawn over on failure.
 * **Resize and retirement.** Keeping the same resolved resource extents preserves the instance. A storage-changing resize or context replacement uses a fresh instance; release destroys the store without a guest callback. Workspace and wallpaper still use the existing target-specific authorization and capture policies. No package can opt into more resources based on its installation path.
 * **GL lifetime.** GPU objects remain owned and retired on the active GLES context as before. Typed uploads reuse portable field storage; generated vertex/instance buffers use a restored generic GLES buffer binding. Guest callbacks cannot issue arbitrary GL commands. No normal-path readback, filesystem read, or shader/module compilation occurs during a tick.
 
-See [WASM authoring](wasm-effects.md) for the manifest, ABI and parameter-controlled draw counts, and [depth-tested geometry](shaders.md#depth-tested-geometry) for package-owned private depth. Remaining gaps in the matrix include mutable index topology, richer depth/layering, compositor-authorized scene/capture views, environment publication, and worker-style simulation. Address these across workloads rather than copying native animation APIs.
+See [WASM authoring](wasm-effects.md) for the manifest, ABI and dynamic topology, and [depth-tested geometry](shaders.md#depth-tested-geometry) for package-owned private depth. Remaining gaps in the matrix include richer depth/layering and window lifecycle, additional authorized scene inputs, environment publication, and controlled CPU parallelism. Address these across workloads rather than copying native animation APIs.
 
 ## References and retirement gates
 
 * Historical native windows/workspaces: the local `.benchmarks/animation-memory-2026-11-23-QRhrS5/` snapshot has native plugin hashes and a methodology receipt, scene images, frame samples and summaries. It predates this change and is useful as a scene/coverage reference only. Build the exact native and candidate inputs in private build trees and recapture matched controls for retirement. See the [matrix](unified-native-matrix.md#evidence-and-reproducible-entry-points) for the individual harnesses.
 * Captured a fresh **standalone Lava native reference**: 101 phases at 640×360 for each of four variants and both window modes. [Contact sheet](/tmp/hyprimate-unified-vimZxv/lava-native/native-contact-sheet.png); [raw renderer profile](/tmp/hyprimate-unified-vimZxv/lava-native/profile.csv). The profile is 120 completed draws per case at 1920×1080 on NVIDIA RTX 5060 Ti / GLES 3.2 (`615.78.08`); p95 ranged from 0.2735 to 0.3847 ms. Renderer SHA-256: `db306e21ec320ab385200f857d1cd4c4ad8f17591456305971d3ca639bc5dc58`. No compositor capture, present, or migrated comparison is included.
 * Captured a fresh **native Burn window** on a private 1280×960 NVIDIA RTX 5070 Ti output: [opening](/tmp/hyprimate-unified-vimZxv/burn-configured-reference/opening.png), [curl closing](/tmp/hyprimate-unified-vimZxv/burn-configured-reference/closing.png), [provenance](/tmp/hyprimate-unified-vimZxv/burn-configured-reference/reference.json). The generic Burn harness initially timed out waiting for its first frame; the explicit-mode private harness succeeded. This is a visual reference for one window and close variant, not a comparative timing or coverage of all variants.
+* Captured a fresh **native Liquid window** on a private 1280×960 NVIDIA RTX 5070 Ti output: [timestamped samples and plugin hash](/tmp/hyprimate-unified-vimZxv/liquid-native-settled-reference/observations.json), [movement](/tmp/hyprimate-unified-vimZxv/liquid-native-settled-reference/move-04.png). The configured opening, move and origin-edge close used one window and yielded 181 sampled native Liquid draws before the scene returned to the settled background. This is not a controlled performance or cross-variant baseline.
 * The prior Cloth experiment used **Wasmtime 51 / Cranelift**, WASM SIMD and fuel, with an independently compiled WASI reactor. Its 57×57 settled-hang solver-only result was bit-identical over 600 ticks (`08263a405a5a43ea`); the improved WASM build recorded 5.59 ms p50 / 7.12 ms p99, versus 4.222 ms / 4.707 ms for the re-timed native SIMD build. Source/benchmark artifacts were local (`/tmp/cloth-port`, `/tmp/cloth-simd-fix`); these were not matched compositor workloads. The numbers are not evidence for the 3% retirement gate, and production guest packages do not get WASI.
 * [Portable compute evidence](compute-benchmarks.md) distinguishes a true GLES 3.0 offscreen proof from nested compatibility and records the accepted standalone measurements. It cannot substitute for qualification of different effects or for an unchanged GLSL-only A/B.
 
@@ -198,3 +199,19 @@ ctest --test-dir build -R '^lava-package(-es30)?-tests$'
   --plugin build/hyprimate.so --render-node /dev/dri/renderD128 \
   --packages examples/shaders/lava
 ```
+
+## WASM-driven index topology
+
+A v2 mesh can reserve and publish a bounded `u16` or `u32` index prefix
+independently of its vertex and instance data. The element buffer lives
+with the instance; a CPU upload validates the whole prefix before issuing
+a single buffer update. Replay uses the already-published draw count and
+indices. Cloth and Construction no longer require a fixed superset of
+indices to express topology changes, but their native engines are unchanged.
+
+The [streamed-index example](../examples/shaders/wasm-indexed/effect.json)
+and focused tests passed on NVIDIA GLES 3.2 and exact Mesa GLES 3.0. Tests
+cover both widths, topology changes at constant index count, an empty
+upload, replay, out-of-range values, independent instances and transfer
+accounting. A private nested NVIDIA Hyprland run observed the same
+left/right/empty sequence in [presented frames](/tmp/hyprimate-unified-vimZxv/wasm-indexed-qualified/).

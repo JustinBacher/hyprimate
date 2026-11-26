@@ -756,7 +756,8 @@ namespace hyprimate::shader {
                 })) {
                 return fail(error, "mesh exceeds GLES vertex attribute limit: " + mesh.name);
             }
-            if (!mesh.indices.empty() && *std::ranges::max_element(mesh.indices) > limits.index) {
+            if ((mesh.index_stream && static_cast<GLint64>(mesh.count - 1) > limits.index) ||
+                (!mesh.indices.empty() && *std::ranges::max_element(mesh.indices) > limits.index)) {
                 return fail(error, "mesh exceeds GLES element index limit: " + mesh.name);
             }
         }
@@ -798,7 +799,8 @@ namespace hyprimate::shader {
                 return fail(error, "MRT exceeds GLES draw buffer / attachment limit: " + pass.name);
             }
             if (pass.transform_feedback &&
-                (!mesh || !mesh->indices.empty() || mesh->primitive == Primitive::TriangleStrip)) {
+                (!mesh || !mesh->indices.empty() || mesh->index_stream ||
+                    mesh->primitive == Primitive::TriangleStrip)) {
                 return fail(error,
                     "GLES 3.0 feedback requires non-indexed points, lines or triangles: " +
                         pass.name);

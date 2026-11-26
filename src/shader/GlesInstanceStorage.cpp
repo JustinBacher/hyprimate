@@ -24,6 +24,9 @@ namespace hyprimate::shader {
             if (vao.name != 0) {
                 glDeleteVertexArrays(1, &vao.name);
             }
+            if (vao.index_stream != 0) {
+                glDeleteBuffers(1, &vao.index_stream);
+            }
         }
         for (const auto &fbo : framebuffers) {
             if (fbo.name != 0) {
@@ -113,6 +116,10 @@ namespace hyprimate::shader {
                 !add_bytes(static_cast<std::uint64_t>(buffer.bytes) * sides))
                 return fail(error, "shader instance exceeds its 128 MiB storage budget");
         }
+        for (const auto &mesh : package.meshes) {
+            if (mesh.index_stream && !add_bytes(mesh.index_stream->bytes()))
+                return fail(error, "shader instance exceeds its 128 MiB storage budget");
+        }
         GLint max_renderbuffer = 0;
         for (std::size_t i = 0; i < package.passes.size(); ++i) {
             const auto &outputs = package.passes[i].outputs;
@@ -172,8 +179,9 @@ namespace hyprimate::shader {
         const auto &mesh = owner->package.meshes[index];
         auto &vao = vaos[index];
         glBindVertexArray(vao.name);
-        if (create && owner->elements[index] != 0) {
-            glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, owner->elements[index]);
+        if (create) {
+            const auto elements = mesh.index_stream ? vao.index_stream : owner->elements[index];
+            if (elements != 0) glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, elements);
         }
         for (std::size_t i = 0; i < mesh.attributes.size(); ++i) {
             const auto &attr = mesh.attributes[i];
@@ -327,6 +335,28 @@ namespace hyprimate::shader {
                     return false;
                 }
             }
+        }
+        for (std::size_t i = 0; i < package.meshes.size(); ++i) {
+            const auto &mesh = package.meshes[i];
+            if (!mesh.index_stream) continue;
+            const bool consumed = std::ranges::any_of(package.passes, [i](const Pass &pass) {
+                return pass.phase == Phase::Render && pass.mesh == static_cast<int>(i);
+            });
+            const bool initialized = consumed && std::ranges::any_of(package.passes, [&](const Pass &pass) {
+                return pass.phase == Phase::Initialize && !pass.cpu.empty() &&
+                    std::ranges::any_of(pass.outputs, [i](Ref ref) {
+                        return ref.kind == ResourceKind::MeshIndices && ref.index == i;
+                    });
+            });
+            index_stream_needs_tick |= consumed && !initialized;
+            auto &name = vaos[i].index_stream;
+            glGenBuffers(1, &name);
+            if (name == 0) return fail(error, "cannot create mesh index stream");
+            glBindBuffer(GL_ARRAY_BUFFER, name);
+            glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(mesh.index_stream->bytes()),
+                nullptr, GL_DYNAMIC_DRAW);
+            if (!gl_ok(error, "allocating mesh index stream")) return false;
+            count_storage(stats, mesh.index_stream->bytes());
         }
         if (depth_count != 0) {
             struct RenderbufferBinding {

@@ -1,4 +1,4 @@
-// Render-proof tests for the staged wasm-compute and wasm-mesh packages.
+// Render-proof tests for the staged compute and geometry WASM packages.
 #include "shader/GlesRuntime.hpp"
 
 #include <EGL/egl.h>
@@ -8,6 +8,8 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <fstream>
+#include <iterator>
 #include <string>
 #include <string_view>
 
@@ -301,15 +303,133 @@ bool run_package(const std::string &package_dir, hyprimate::compute::Backend bac
         CHECK(glGetError() == GL_NO_ERROR);
         return g_failures == 0;
     }
+
+    bool run_index(const std::string &package_dir) {
+        const auto loaded = load_package(package_dir + "/effect.json");
+        if (!loaded) {
+            std::fprintf(stderr, "load streamed indices: %s\n", loaded.error().c_str());
+            return false;
+        }
+        auto overwritten = *loaded;
+        overwritten.meshes.front().indices = {0, 1, 2};
+        CHECK(!validate_package(overwritten));
+        auto missing_writer = *loaded;
+        missing_writer.passes.front().outputs.clear();
+        const auto invalid_producer = validate_package(missing_writer);
+        CHECK(!invalid_producer);
+        if (!invalid_producer)
+            CHECK(invalid_producer.error().find("mesh index stream read before CPU producer") != std::string::npos);
+        std::string error;
+        const auto prepare = [&](const Package &package, Program &program, Instance &instance) {
+            const auto values = parameter_values(package);
+            return values && program.initialize(package, *values, error, eglGetProcAddress) &&
+                   instance.initialize(program, 32, 32, error);
+        };
+        Images images({0, 0, 0, 255});
+        if (!images.valid) return false;
+        constexpr Pixel INK{235, 61, 184, 255}, EMPTY{0, 0, 0, 0};
+        auto unconsumed = *loaded;
+        unconsumed.passes.back().mesh = -1;
+        unconsumed.passes.back().vertex = default_vertex();
+        Program unconsumed_program;
+        Instance unconsumed_instance;
+        if (!prepare(unconsumed, unconsumed_program, unconsumed_instance)) {
+            std::fprintf(stderr, "prepare unused mesh indices: %s\n", error.c_str());
+            return false;
+        }
+        CHECK(render(unconsumed_instance, images, true, error));
+        CHECK(pixel_is(images.pixel(16, 16), INK, "unused update-only mesh does not block presentation"));
+
+        const auto is = [&](Pixel left, Pixel right) {
+            return pixel_is(images.pixel(8, 16), left, "left streamed triangle") &&
+                   pixel_is(images.pixel(24, 16), right, "right streamed triangle");
+        };
+        Program program;
+        Instance instance;
+        if (!prepare(*loaded, program, instance)) {
+            std::fprintf(stderr, "prepare streamed indices: %s\n", error.c_str());
+            return false;
+        }
+        CHECK(!render(instance, images, true, error));
+        CHECK(error.find("requires an initial update tick") != std::string::npos);
+        Frame frame{.tick = 1, .progress = .2F};
+        instance.advance(frame);
+        CHECK(render(instance, images, true, error));
+        CHECK(is(INK, EMPTY));
+        frame = {.tick = 2, .progress = .5F};
+        instance.advance(frame);
+        CHECK(render(instance, images, false, error));
+        CHECK(is(INK, EMPTY));
+        CHECK(render(instance, images, true, error));
+        CHECK(is(EMPTY, INK));
+        frame = {.tick = 3, .progress = .8F};
+        instance.advance(frame);
+        CHECK(render(instance, images, true, error));
+        CHECK(is(EMPTY, EMPTY));
+
+        auto wide = *loaded;
+        wide.meshes.front().index_stream->format = IndexFormat::U32;
+        wide.meshes.front().count = 65537;
+        wide.passes.front().cpu = "wide_indices";
+        std::ifstream wide_guest(HYPRIMATE_WASM_TEST_GUEST, std::ios::binary);
+        wide.wasm.assign(std::istreambuf_iterator<char>{wide_guest}, std::istreambuf_iterator<char>{});
+        wide.passes.back().vertex = R"(
+            out highp vec2 hypr_uv;
+            void main() {
+                vec2 p = gl_VertexID == 0 ? vec2(-.88, -.58) :
+                    gl_VertexID == 1 ? vec2(-.12, -.58) :
+                    gl_VertexID == 65536 ? vec2(-.50, .58) : vec2(-3., -3.);
+                gl_Position = vec4(p, 0., 1.);
+                hypr_uv = p * .5 + .5;
+            })";
+        Program wide_program;
+        Instance wide_instance;
+        if (!prepare(wide, wide_program, wide_instance)) {
+            std::fprintf(stderr, "prepare u32 indices: %s\n", error.c_str());
+            return false;
+        }
+        wide_instance.advance({.tick = 1, .progress = .2F});
+        CHECK(render(wide_instance, images, true, error));
+        CHECK(is(INK, EMPTY));
+        wide_instance.advance({.tick = 2, .progress = .5F});
+        CHECK(!render(wide_instance, images, true, error));
+        CHECK(error.find("mesh index exceeds vertex count") != std::string::npos);
+        CHECK(is(INK, EMPTY));
+
+        // The guest still writes index 5 when picking the right-hand triangle.
+        // With only five vertices admitted, the complete triangle publication
+        // must be rejected before touching the borrowed target.
+        auto invalid = *loaded;
+        invalid.meshes.front().count = 5;
+        Program smaller;
+        Instance fault;
+        if (!prepare(invalid, smaller, fault)) {
+            std::fprintf(stderr, "prepare index bounds fixture: %s\n", error.c_str());
+            return false;
+        }
+        fault.advance({.tick = 1, .progress = .2F});
+        CHECK(render(fault, images, true, error));
+        CHECK(is(INK, EMPTY));
+        fault.advance({.tick = 2, .progress = .5F});
+        CHECK(!render(fault, images, true, error));
+        CHECK(is(INK, EMPTY));
+        CHECK(!render(fault, images, false, error));
+        instance.advance({.tick = 4, .progress = .5F});
+        CHECK(render(instance, images, true, error));
+        CHECK(is(EMPTY, INK));
+        CHECK(glGetError() == GL_NO_ERROR);
+        return g_failures == 0;
+    }
 }
 
 int main(int argc, char **argv) {
-    const bool mesh_only = argc > 1 && std::string_view(argv[1]) == "--mesh";
-    const int path_index = mesh_only ? 2 : 1;
+    const std::string_view mode = argc > 1 ? argv[1] : "";
+    const bool mesh_only = mode == "--mesh", indices = mode == "--index";
+    const int path_index = mesh_only || indices ? 2 : 1;
     const bool require_es30 = argc == path_index + 2 &&
         std::string_view(argv[path_index + 1]) == "--require-es30";
     if (argc != path_index + 1 && !require_es30) {
-        std::fprintf(stderr, "usage: %s [--mesh] <package-directory> [--require-es30]\n", argv[0]);
+        std::fprintf(stderr, "usage: %s [--mesh|--index] <package-directory> [--require-es30]\n", argv[0]);
         return 2;
     }
     const std::string package_dir = argv[path_index];
@@ -328,6 +448,7 @@ int main(int argc, char **argv) {
     }
     std::fprintf(stderr, "%s | %s\n", glGetString(GL_VERSION), glGetString(GL_RENDERER));
     if (mesh_only) return run_mesh(package_dir) ? 0 : 1;
+    if (indices) return run_index(package_dir) ? 0 : 1;
 
     EGLContext owner = eglGetCurrentContext();
     const hyprimate::compute::GlResolver compute_resolver{

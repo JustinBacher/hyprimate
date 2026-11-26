@@ -156,15 +156,19 @@ namespace hyprimate::shader {
                     return 0;
                 }
                 case wasm::Operation::OutputInfo:
-                case wasm::Operation::Upload: break;
+                case wasm::Operation::Upload:
+                case wasm::Operation::UploadIndices: break;
             }
             if (slot >= call.pass.outputs.size()) return reject("undeclared output slot");
             const auto ref = call.pass.outputs[slot];
             const bool is_field = ref.kind == ResourceKind::Field;
+            const bool is_indices = ref.kind == ResourceKind::MeshIndices;
             const auto field_bytes = [&] { return self.field(ref).layout().logical_bytes; };
-            const auto bytes = is_field ? field_bytes() : self.owner->package.buffers[ref.index].bytes;
+            const auto bytes = is_indices ? self.owner->package.meshes[ref.index].index_stream->bytes() :
+                is_field ? field_bytes() : self.owner->package.buffers[ref.index].bytes;
             if (op == wasm::Operation::OutputInfo) {
-                HyprimateOutputV1 wire{is_field ? HYPRIMATE_FIELD : HYPRIMATE_BUFFER,
+                HyprimateOutputV1 wire{is_indices ? HYPRIMATE_INDEX_STREAM :
+                        is_field ? HYPRIMATE_FIELD : HYPRIMATE_BUFFER,
                     static_cast<std::uint32_t>(bytes), 0, 0, 0, 0};
                 if (is_field) {
                     const auto desc = self.field(ref).descriptor();
@@ -173,12 +177,51 @@ namespace hyprimate::shader {
                     wire.z = desc.domain.z;
                     wire.type = scalar_code(desc.type.scalar) | (desc.type.lanes << 8);
                 }
+                if (is_indices) {
+                    const auto &mesh = self.owner->package.meshes[ref.index];
+                    wire.x = mesh.count;
+                    wire.y = mesh.index_stream->capacity;
+                    wire.type = mesh.index_stream->element_bytes();
+                }
                 std::memcpy(data.data(), &wire, sizeof wire);
                 return 0;
             }
             const auto mask = std::uint32_t{1} << slot;
-            if (data.size() != bytes || (call.uploaded & mask) != 0)
-                return reject("output must be uploaded in full exactly once");
+            if ((call.uploaded & mask) != 0) return reject("output must be uploaded exactly once");
+            if (is_indices) {
+                if (op != wasm::Operation::UploadIndices)
+                    return reject("mesh indices require upload_indices");
+                const auto &mesh = self.owner->package.meshes[ref.index];
+                const auto width = mesh.index_stream->element_bytes();
+                if (data.size() > bytes || data.size() % width != 0)
+                    return reject("invalid mesh index stream byte length");
+                const auto valid_indices = [&]<typename T>() {
+                    for (std::size_t at = 0; at < data.size(); at += sizeof(T)) {
+                        T value;
+                        std::memcpy(&value, data.data() + at, sizeof value);
+                        if (value >= mesh.count) return false;
+                    }
+                    return true;
+                };
+                if (!(width == 2 ? valid_indices.template operator()<std::uint16_t>() :
+                                  valid_indices.template operator()<std::uint32_t>()))
+                    return reject("mesh index exceeds vertex count");
+                if (!data.empty()) {
+                    const auto previous = static_cast<GLuint>(integer(GL_COPY_WRITE_BUFFER_BINDING));
+                    glBindBuffer(GL_COPY_WRITE_BUFFER, self.vaos[ref.index].index_stream);
+                    glBufferSubData(GL_COPY_WRITE_BUFFER, 0,
+                        static_cast<GLsizeiptr>(data.size()), data.data());
+                    glBindBuffer(GL_COPY_WRITE_BUFFER, previous);
+                    if (!gl_ok(call.error, "uploading WASM mesh indices")) return -1;
+                }
+                self.vaos[ref.index].index_count = static_cast<unsigned>(data.size() / width);
+                self.stats.upload_bytes += data.size();
+                call.uploaded |= mask;
+                return 0;
+            }
+            if (op != wasm::Operation::Upload)
+                return reject("upload_indices requires a mesh index stream");
+            if (data.size() != bytes) return reject("output must be uploaded in full exactly once");
             if (is_field) {
                 auto &device = *self.owner->compute_device;
                 const auto before = device.statistics();

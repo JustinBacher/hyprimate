@@ -38,7 +38,7 @@ namespace hyprimate::shader {
         return (destination ? static_cast<std::size_t>(WorkspaceView::Count) : 0) +
                static_cast<std::size_t>(view);
     }
-    enum class ResourceKind { Source, Output, Texture, Buffer, Field, Destination, Original, Processed, EnvironmentState, Disturbances, WorkspaceView };
+    enum class ResourceKind { Source, Output, Texture, Buffer, Field, Destination, Original, Processed, EnvironmentState, Disturbances, WorkspaceView, MeshIndices };
     struct Ref {
         ResourceKind kind = ResourceKind::Source;
         std::uint16_t index = 0;
@@ -95,6 +95,14 @@ namespace hyprimate::shader {
         Ref buffer;
         bool operator==(const Attribute &) const = default;
     };
+    enum class IndexFormat : unsigned { U16 = 2, U32 = 4 };
+    struct IndexStream {
+        IndexFormat format = IndexFormat::U16;
+        unsigned capacity = 0;
+        constexpr unsigned element_bytes() const noexcept { return static_cast<unsigned>(format); }
+        constexpr std::size_t bytes() const noexcept { return std::size_t{capacity} * element_bytes(); }
+        bool operator==(const IndexStream &) const = default;
+    };
     struct Mesh {
         std::string name;
         Primitive primitive = Primitive::Triangles;
@@ -102,6 +110,7 @@ namespace hyprimate::shader {
         int drawCountParameter = -1, drawInstancesParameter = -1;
         std::vector<Attribute> attributes;
         std::vector<std::uint32_t> indices;
+        std::optional<IndexStream> index_stream;
         bool operator==(const Mesh &) const = default;
     };
     struct Binding {

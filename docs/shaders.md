@@ -430,6 +430,13 @@ feedback always uses fixed counts. A [WASM CPU pass](wasm-effects.md) may
 update these parameters to vary geometry at runtime; a replay uses the
 last committed counts rather than invoking the guest.
 
+Use a v2 `index_stream` instead of `indices` when a WASM CPU pass generates
+the topology. Declare its `u16` or `u32` format and index capacity, then write
+`mesh.<name>.indices` with `upload_indices`. The published prefix determines
+the draw count, so do not also set `draw_count`. Empty publications submit
+no geometry. This storage is private to the mesh and cannot become a GPU
+pass input; see [streamed mesh indices](wasm-effects.md#streamed-mesh-indices).
+
 A transform-feedback pass declares `vertex`, a named mesh, and:
 
 ```json

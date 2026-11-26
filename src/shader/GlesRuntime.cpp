@@ -342,12 +342,14 @@ namespace hyprimate::shader {
             return;
         }
         const auto primitive = draw_primitive(mesh->primitive);
-        if (!mesh->indices.empty()) {
+        if (!mesh->indices.empty() || mesh->index_stream) {
+            const auto type = mesh->index_stream && mesh->index_stream->format == IndexFormat::U16 ?
+                GL_UNSIGNED_SHORT : GL_UNSIGNED_INT;
             if (instanced) {
                 glDrawElementsInstanced(primitive, static_cast<GLsizei>(count),
-                    GL_UNSIGNED_INT, nullptr, static_cast<GLsizei>(instances));
+                    type, nullptr, static_cast<GLsizei>(instances));
             } else {
-                glDrawElements(primitive, static_cast<GLsizei>(count), GL_UNSIGNED_INT, nullptr);
+                glDrawElements(primitive, static_cast<GLsizei>(count), type, nullptr);
             }
         } else if (instanced) {
             glDrawArraysInstanced(primitive, 0, static_cast<GLsizei>(count),
@@ -393,8 +395,9 @@ namespace hyprimate::shader {
                 }
             }
             const Mesh *mesh = pass_mesh(owner->package, pass);
-            unsigned draw_count = mesh ? static_cast<unsigned>(
-                mesh->indices.empty() ? mesh->count : mesh->indices.size()) : 3U;
+            unsigned draw_count = mesh ? (mesh->index_stream ?
+                vaos[static_cast<unsigned>(pass.mesh)].index_count : static_cast<unsigned>(
+                    mesh->indices.empty() ? mesh->count : mesh->indices.size())) : 3U;
             unsigned draw_instances = mesh ? mesh->instances : 1U;
             bool instanced = mesh && mesh->instances != 1;
 #ifdef HYPRIMATE_ENABLE_WASM
@@ -761,6 +764,8 @@ namespace hyprimate::shader {
         if (!advance_simulation && !instance.primed) {
             return fail(error, "read-only shader draw requires a live initialization");
         }
+        if (advance_simulation && !instance.primed && !instance.pending && instance.index_stream_needs_tick)
+            return fail(error, "mesh index stream requires an initial update tick");
         const Extent extent{target.width, target.height};
         constexpr auto MAX_COORDINATE = std::numeric_limits<GLint>::max();
         if (!extent.bounded() || !program.limits.viewport_fits(extent.width, extent.height) ||
