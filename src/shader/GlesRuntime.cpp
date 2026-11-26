@@ -833,6 +833,7 @@ namespace hyprimate::shader {
 #ifdef HYPRIMATE_ENABLE_WASM
         WindowState *window_state = window && instance.cpu ? instance.cpu->window.get() : nullptr;
         bool promote = false;
+        bool step_window_update = false;
         if (window) {
             if (!window_state || !expected_tick || (mode != WindowDrawMode::Owner && mode != WindowDrawMode::Replay))
                 return fail(error, "invalid window draw mode or receipt");
@@ -847,7 +848,13 @@ namespace hyprimate::shader {
             if (target.private_clip.has_value() !=
                 ((receipt.pose.flags & HYPRIMATE_WINDOW_CLIP_PRESENT) != 0))
                 return fail(error, "window target clip does not match its receipt");
+            if (promote) {
+                const auto &gpu = program.package.window_lifecycle->gpu_update;
+                step_window_update = !gpu || !gpu->run_parameter ||
+                    window_state->staged_values[*gpu->run_parameter].integer != 0;
+            }
         }
+        const bool step_window_compute = step_window_update && !program.compute_kernels.empty();
 #else
         (void)mode;
         (void)expected_tick;
@@ -881,8 +888,7 @@ namespace hyprimate::shader {
                             static_cast<std::size_t>(WorkspaceView::Wallpaper))
                     return fail(error, "workspace view does not match capture profile");
                 populated |= std::uint32_t{1} << i;
-                if (name == target.texture || instance.owns_texture(name) ||
-                    (program.compute_device && program.compute_device->owns_texture(name)) || !glIsTexture(name))
+                if (name == target.texture || instance.owns_texture(name) || !glIsTexture(name))
                     return fail(error, "invalid or aliased workspace view");
                 for (std::size_t j = 0; j < i; ++j)
                     if (source.workspace_views[j] == name)
@@ -1060,10 +1066,6 @@ namespace hyprimate::shader {
             return false;
         }
         if (promote && instance.first_owner.textures) {
-            if (!gl_ok(error, "restoring caller state after resource validation")) {
-                instance.faulted = true;
-                return false;
-            }
             const auto indices = *program.package.window_lifecycle->gpu_update->extent_parameters;
             const auto width = window_state->staged_values[indices[0]].integer;
             const auto height = window_state->staged_values[indices[1]].integer;
