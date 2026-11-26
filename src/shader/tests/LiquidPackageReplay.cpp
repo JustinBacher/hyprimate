@@ -1,12 +1,15 @@
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdio>
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #include <EGL/egl.h>
 #include <GLES3/gl3.h>
@@ -29,6 +32,213 @@ static void compare(const double (&wire)[4], Box box, const char *what) {
         if (!std::isfinite(wire[i]) || !std::isfinite(expected[i]) || std::abs(expected[i] - wire[i]) > 1e-5)
             throw std::runtime_error(std::string(what) + " component " + std::to_string(i) + ": " +
                 std::to_string(expected[i]) + " vs " + std::to_string(wire[i]));
+}
+
+class NativeLiquidRaster {
+  public:
+    NativeLiquidRaster() {
+        m_program = gl_harness::build_program(
+            R"(#version 300 es
+precision highp float;
+layout(location = 0) in vec4 position_uv;
+out vec2 source_uv;
+void main() {
+    source_uv = position_uv.zw;
+    gl_Position = vec4(position_uv.xy * 2.0 - 1.0, 0.0, 1.0);
+}
+)",
+            R"(#version 300 es
+precision highp float;
+in vec2 source_uv;
+uniform sampler2D image;
+uniform vec4 material_color;
+uniform bool sample_image;
+layout(location = 0) out vec4 color;
+void main() {
+    color = sample_image ? texture(image, source_uv) :
+        vec4(material_color.rgb * material_color.a, material_color.a);
+}
+)");
+        require(m_program != 0, "native Liquid raster shader");
+        m_image = glGetUniformLocation(m_program, "image");
+        m_material_color = glGetUniformLocation(m_program, "material_color");
+        m_sample_image = glGetUniformLocation(m_program, "sample_image");
+        require(m_image >= 0 && m_material_color >= 0 && m_sample_image >= 0,
+            "native Liquid raster uniforms");
+        glGenVertexArrays(1, &m_vao);
+        glGenBuffers(1, &m_vertices);
+        require(m_vao != 0 && m_vertices != 0, "native Liquid raster buffers");
+    }
+
+    ~NativeLiquidRaster() {
+        if (m_vertices) glDeleteBuffers(1, &m_vertices);
+        if (m_vao) glDeleteVertexArrays(1, &m_vao);
+        if (m_program) glDeleteProgram(m_program);
+    }
+
+    void render(GLuint framebuffer,
+        GLuint source,
+        GLsizei width,
+        GLsizei height,
+        std::span<const LiquidVertex> surface,
+        std::span<const LiquidVertex> meniscus,
+        animation::Rgba meniscus_color) {
+        glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
+        glViewport(0, 0, width, height);
+        glDisable(GL_SCISSOR_TEST);
+        constexpr std::array<GLfloat, 4> CLEAR{};
+        glClearBufferfv(GL_COLOR, 0, CLEAR.data());
+
+        glUseProgram(m_program);
+        glBindVertexArray(m_vao);
+        glBindBuffer(GL_ARRAY_BUFFER, m_vertices);
+        glEnableVertexAttribArray(0);
+        glVertexAttribPointer(0, 4, GL_FLOAT, GL_FALSE, sizeof(LiquidVertex), nullptr);
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, source);
+        glBindSampler(0, 0); // Native meshes use the source texture's own linear/clamp state.
+        glUniform1i(m_image, 0);
+
+        glEnable(GL_BLEND);
+        glBlendEquationSeparate(GL_FUNC_ADD, GL_FUNC_ADD);
+        glBlendFuncSeparate(GL_ONE, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+        if (!meniscus.empty()) {
+            glUniform1i(m_sample_image, GL_FALSE);
+            glUniform4f(m_material_color, meniscus_color.r, meniscus_color.g,
+                meniscus_color.b, meniscus_color.a);
+            submit(meniscus);
+        }
+        if (!surface.empty()) {
+            // The source fixture is opaque, so this premultiplied draw matches the native
+            // window-layer replacement while also using the package pass's source-over state.
+            glUniform1i(m_sample_image, GL_TRUE);
+            submit(surface);
+        }
+        glDisable(GL_BLEND);
+        glUseProgram(0);
+        glBindVertexArray(0);
+        glBindBuffer(GL_ARRAY_BUFFER, 0);
+        glBindTexture(GL_TEXTURE_2D, 0);
+    }
+
+  private:
+    void submit(std::span<const LiquidVertex> vertices) {
+        glBufferData(GL_ARRAY_BUFFER,
+            static_cast<GLsizeiptr>(vertices.size_bytes()),
+            vertices.data(),
+            GL_STREAM_DRAW);
+        glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(vertices.size()));
+    }
+
+    GLuint m_program = 0, m_vao = 0, m_vertices = 0;
+    GLint m_image = -1, m_material_color = -1, m_sample_image = -1;
+};
+
+struct OutputOracle {
+    unsigned frames = 0;
+    std::size_t native_coverage = 0, package_coverage = 0, common_coverage = 0;
+    std::size_t coverage_mismatches = 0;
+    unsigned max_rgb_error = 0, max_alpha_error = 0;
+};
+
+static void compare_rgba(const std::array<unsigned char, 96 * 64 * 4> &native,
+    const std::array<unsigned char, 96 * 64 * 4> &package,
+    unsigned tick,
+    const char *phase,
+    OutputOracle &totals) {
+    constexpr unsigned COVERED_ALPHA = 128;
+    // The asymmetric linear source changes by at most three levels per texel/channel.
+    constexpr unsigned COLOR_TOLERANCE = 4;
+    constexpr unsigned ALPHA_TOLERANCE = 2;
+    std::size_t native_coverage = 0, package_coverage = 0, common_coverage = 0;
+    std::size_t coverage_mismatches = 0, first_coverage = 0, first_color = 0;
+    unsigned max_rgb_error = 0, max_alpha_error = 0;
+    unsigned first_rgb_error = 0, first_alpha_error = 0;
+    bool have_first_coverage = false, have_first_color = false;
+    std::array<unsigned char, 4> first_native{}, first_package{};
+    const auto PIXELS = native.size() / 4;
+    for (std::size_t pixel = 0; pixel < PIXELS; ++pixel) {
+        const auto *reference = native.data() + (pixel * 4);
+        const auto *actual = package.data() + (pixel * 4);
+        const bool reference_covered = reference[3] >= COVERED_ALPHA;
+        const bool package_covered = actual[3] >= COVERED_ALPHA;
+        native_coverage += reference_covered;
+        package_coverage += package_covered;
+        if (reference_covered != package_covered) {
+            if (!have_first_coverage) {
+                first_coverage = pixel;
+                std::copy_n(reference, 4, first_native.begin());
+                std::copy_n(actual, 4, first_package.begin());
+                have_first_coverage = true;
+            }
+            ++coverage_mismatches;
+            continue;
+        }
+        if (!reference_covered) continue;
+        ++common_coverage;
+        unsigned rgb_error = 0;
+        for (unsigned channel = 0; channel < 3; ++channel) {
+            rgb_error = std::max(rgb_error, static_cast<unsigned>(
+                std::abs(static_cast<int>(reference[channel]) - static_cast<int>(actual[channel]))));
+        }
+        const auto alpha_error = static_cast<unsigned>(
+            std::abs(static_cast<int>(reference[3]) - static_cast<int>(actual[3])));
+        max_rgb_error = std::max(max_rgb_error, rgb_error);
+        max_alpha_error = std::max(max_alpha_error, alpha_error);
+        if (!have_first_color && (rgb_error > COLOR_TOLERANCE || alpha_error > ALPHA_TOLERANCE)) {
+            first_color = pixel;
+            first_rgb_error = rgb_error;
+            first_alpha_error = alpha_error;
+            std::copy_n(reference, 4, first_native.begin());
+            std::copy_n(actual, 4, first_package.begin());
+            have_first_color = true;
+        }
+    }
+
+    // Allow only a few edge-owned samples plus 0.1% for GLES raster fixed-point variation.
+    const auto COVERAGE_TOLERANCE = std::max<std::size_t>(4, (native_coverage + 999) / 1000);
+    const auto XY = [](std::size_t pixel) {
+        return std::string("(") + std::to_string(pixel % 96) + "," +
+            std::to_string(pixel / 96) + ")";
+    };
+    const auto RGBA = [](const std::array<unsigned char, 4> &value) {
+        return std::string("[") + std::to_string(value[0]) + "," + std::to_string(value[1]) +
+            "," + std::to_string(value[2]) + "," + std::to_string(value[3]) + "]";
+    };
+    const auto LABEL = std::string("Liquid ") + phase + " tick " + std::to_string(tick);
+    if (coverage_mismatches > COVERAGE_TOLERANCE) {
+        throw std::runtime_error(LABEL + " coverage differs by " +
+            std::to_string(coverage_mismatches) + " pixels (tolerance " +
+            std::to_string(COVERAGE_TOLERANCE) + "), first at " + XY(first_coverage) +
+            ": native alpha " + std::to_string(first_native[3]) + " vs package alpha " +
+            std::to_string(first_package[3]));
+    }
+    if (have_first_color) {
+        throw std::runtime_error(LABEL + " color differs at " + XY(first_color) +
+            ": native " + RGBA(first_native) + " vs package " + RGBA(first_package) +
+            " (RGB error " + std::to_string(first_rgb_error) + "/" +
+            std::to_string(COLOR_TOLERANCE) + ", alpha error " +
+            std::to_string(first_alpha_error) + "/" + std::to_string(ALPHA_TOLERANCE) + ")");
+    }
+    ++totals.frames;
+    totals.native_coverage += native_coverage;
+    totals.common_coverage += common_coverage;
+    totals.package_coverage += package_coverage;
+    totals.coverage_mismatches += coverage_mismatches;
+    totals.max_rgb_error = std::max(totals.max_rgb_error, max_rgb_error);
+    totals.max_alpha_error = std::max(totals.max_alpha_error, max_alpha_error);
+}
+
+static void fill_asymmetric_source(std::array<unsigned char, 96 * 64 * 4> &image) {
+    for (unsigned y = 0; y < 64; ++y) {
+        for (unsigned x = 0; x < 96; ++x) {
+            const auto pixel = ((y * 96) + x) * 4;
+            image[pixel] = static_cast<unsigned char>(20 + (2 * x) + (y / 2));
+            image[pixel + 1] = static_cast<unsigned char>(24 + (3 * y) + (x / 3));
+            image[pixel + 2] = static_cast<unsigned char>(30 + x + (2 * y));
+            image[pixel + 3] = 255;
+        }
+    }
 }
 
 int main(int argc, char **argv) try {
@@ -59,21 +269,33 @@ int main(int argc, char **argv) try {
     s::Program program;
     std::string error;
     require(program.initialize_window(std::move(*package), *defaults, error, eglGetProcAddress), error);
-    GLuint textures[2]{}, fbo = 0;
-    glGenTextures(2, textures);
+    // The native and package defaults both use the configured 0xff000000 opening liquid.
+    constexpr animation::Rgba native_open_color{.r = 0, .g = 0, .b = 0, .a = 1};
+    NativeLiquidRaster native_raster;
+    GLuint textures[3]{}, fbo = 0, native_fbo = 0;
+    glGenTextures(3, textures);
     for (auto texture : textures) {
         glBindTexture(GL_TEXTURE_2D, texture);
         glTexStorage2D(GL_TEXTURE_2D, 1, GL_RGBA8, 96, 64);
+        if (texture == textures[0]) {
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        }
     }
-    std::array<unsigned char, 96 * 64 * 4> image;
-    for (std::size_t pixel = 0; pixel < image.size(); pixel += 4) {
-        image[pixel] = 226; image[pixel + 1] = 118; image[pixel + 2] = 29; image[pixel + 3] = 255;
-    }
+    std::array<unsigned char, 96 * 64 * 4> image{};
+    fill_asymmetric_source(image);
     glBindTexture(GL_TEXTURE_2D, textures[0]);
     glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 96, 64, GL_RGBA, GL_UNSIGNED_BYTE, image.data());
     glGenFramebuffers(1, &fbo);
     glBindFramebuffer(GL_FRAMEBUFFER, fbo);
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, textures[1], 0);
+    glGenFramebuffers(1, &native_fbo);
+    glBindFramebuffer(GL_FRAMEBUFFER, native_fbo);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, textures[2], 0);
+    require(glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE,
+        "native Liquid reference framebuffer");
     const s::Source source{textures[0], 96, 64};
     s::Target target{fbo, textures[1], 96, 64};
     constexpr Box goal{300, 210, 440, 300}, screen{0, 0, 1280, 960};
@@ -86,6 +308,8 @@ int main(int argc, char **argv) try {
         const bool retime = trial == 1;
         const bool interrupt = trial == 2;
         const bool move = trial == 3;
+        const bool oracle_trial = trial == 0 || move;
+        OutputOracle oracle;
         s::Instance runtime;
         require(runtime.initialize(program, 440, 300, error), error);
         runtime.profile_wasm(true);
@@ -96,6 +320,9 @@ int main(int argc, char **argv) try {
         unsigned phase_frames = 0;
         unsigned ever_ink = 0;
         unsigned finished = 0;
+        std::vector<LiquidVertex> native_surface(LIQUID_RENDER_VERTEX_COUNT);
+        std::array<LiquidVertex, LIQUID_MENISCUS_VERTEX_COUNT> native_meniscus{};
+        std::array<unsigned char, 96 * 64 * 4> native_pixels{}, package_pixels{};
         auto event = move ? s::Event::Move : s::Event::Open;
         double time = 0;
         for (unsigned tick = 1; tick < 300; ++tick) {
@@ -169,6 +396,30 @@ int main(int argc, char **argv) try {
             Box bounds = liquid_render_extents(pose, local, native.grid);
             expand_box(bounds, native.dying ? 16.0 : 4.0);
             if (auto visible = liquid_visible_box(pose, local)) bounds = intersect_boxes(bounds, *visible);
+            std::span<const LiquidVertex> native_surface_span;
+            std::span<const LiquidVertex> native_meniscus_span;
+            if (oracle_trial) {
+                // Build the reference from the native mesh's source UVs, triangle order,
+                // orientation and meniscus placement; only the destination viewport is offscreen.
+                const auto geometry = liquid_mesh_geometry(pose, local);
+                Box surface_bounds{};
+                (void)liquid_render_extents(pose, local, native.grid, geometry, &surface_bounds);
+                const bool draw_surface = !geometry.visible ||
+                    !empty_box(intersect_boxes(surface_bounds, *geometry.visible));
+                const bool draw_meniscus = geometry.meniscus &&
+                    (!geometry.visible ||
+                        !empty_box(intersect_boxes(*geometry.meniscus, *geometry.visible)));
+                if (draw_surface) {
+                    fill_liquid_render_mesh(pose, local, 1.0, bounds, {0, 0},
+                        {local.w, local.h}, native.grid, native_surface);
+                    native_surface_span = native_surface;
+                }
+                if (draw_meniscus) {
+                    write_liquid_meniscus_mesh(pose, local, 1.0, bounds,
+                        std::span<LiquidVertex, LIQUID_MENISCUS_VERTEX_COUNT>{native_meniscus});
+                    native_meniscus_span = native_meniscus;
+                }
+            }
             const auto *staged = runtime.window_pose(s::WindowPoseSelection::Staged);
             require(staged && staged->tick == tick, "staged receipt");
             compare(staged->pose.bounds, bounds, "Liquid pose bounds");
@@ -190,23 +441,44 @@ int main(int argc, char **argv) try {
             require(runtime.wasm_statistics().host_calls == committed_wasm.host_calls &&
                 committed_wasm.host_calls >= before_wasm.host_calls,
                 "repeat render replayed guest host calls");
+            if (oracle_trial) {
+                glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+                glReadPixels(0, 0, 96, 64, GL_RGBA, GL_UNSIGNED_BYTE, package_pixels.data());
+                native_raster.render(native_fbo, textures[0], 96, 64, native_surface_span,
+                    native_meniscus_span, native_open_color);
+                glBindFramebuffer(GL_FRAMEBUFFER, native_fbo);
+                glReadPixels(0, 0, 96, 64, GL_RGBA, GL_UNSIGNED_BYTE, native_pixels.data());
+                compare_rgba(native_pixels, package_pixels, tick, move ? "translated movement" : "opening",
+                    oracle);
+            }
             ++phase_frames;
             if (tick % 5 == 0) {
                 glBindFramebuffer(GL_FRAMEBUFFER, fbo);
                 std::array<unsigned char, 4> rgba{};
                 glReadPixels(48, 32, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, rgba.data());
-                ever_ink += rgba[0] > 100 && rgba[1] > 40 && rgba[2] > 5 &&
-                    rgba[0] > rgba[1] && rgba[1] > rgba[2] && rgba[3] > 100;
+                ever_ink += rgba[0] > 20 && rgba[1] > 20 && rgba[2] > 20 && rgba[3] > 100;
             }
         }
         require(phase_frames > 10 && ever_ink && finished, "Liquid did not visibly finish");
+        if (oracle_trial) {
+            require(oracle.frames > 0 && oracle.native_coverage > 0 && oracle.common_coverage > 0,
+                "native Liquid raster oracle had no covered samples");
+        }
         const auto wasm = runtime.wasm_statistics();
-        std::printf("mode=%u projected=%u terminal=%u visible_center_samples=%u host_calls=%llu upload_bytes=%llu\n",
-            trial, phase_frames, finished, ever_ink, static_cast<unsigned long long>(wasm.host_calls),
+        std::printf("mode=%u projected=%u terminal=%u visible_center_samples=%u oracle_frames=%u "
+                    "oracle_native_coverage=%zu oracle_package_coverage=%zu "
+                    "oracle_common_coverage=%zu oracle_coverage_mismatches=%zu "
+                    "oracle_max_rgb_error=%u oracle_max_alpha_error=%u host_calls=%llu "
+                    "upload_bytes=%llu\n",
+            trial, phase_frames, finished, ever_ink, oracle.frames, oracle.native_coverage,
+            oracle.package_coverage, oracle.common_coverage, oracle.coverage_mismatches,
+            oracle.max_rgb_error, oracle.max_alpha_error,
+            static_cast<unsigned long long>(wasm.host_calls),
             static_cast<unsigned long long>(runtime.statistics().upload_bytes));
     }
+    glDeleteFramebuffers(1, &native_fbo);
     glDeleteFramebuffers(1, &fbo);
-    glDeleteTextures(2, textures);
+    glDeleteTextures(3, textures);
     require(glGetError() == GL_NO_ERROR, "GLES error after replay");
     return 0;
 } catch (const std::exception &error) {
