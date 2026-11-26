@@ -43,6 +43,32 @@ Collect reference and replacement imagery/motion with the same seed, source, cap
 
 Compare private native/candidate builds in alternating runs only in a reserved quiet lane. Gate on a provisional 3% steady-state margin for meaningful end-to-end metrics: the upper bound of a predeclared confidence interval for the paired effect must fit the margin, with absolute timing reported so negligible microsecond changes are not overinterpreted. Record p50/p95/p99 submission and frame/presentation intervals separately; report startup/compilation, CPU simulation, host calls and uploads, GPU timer availability, missed-refresh counts, peak memory and single/concurrent workloads. Insufficient confidence, drift, altered visible workload or a missed-frame/tail regression blocks retirement. Preserve the native style and hold the public configuration cutover while any required migration is unqualified.
 
+### Display-timestamped evidence on a vkms output
+
+Every nested run uses Aquamarine's Wayland backend, whose present events carry no
+timestamp, so no style can pass the "100 timestamped presentation intervals" gate
+there (Cube: 0 of 143, 141 and 144 callbacks stamped). `HYPRIMATE_EVIDENCE_BACKEND=drm-vkms`
+selects `DrmSession` in `tests/nested/compute_evidence.py`, which runs the same private
+scene on Hyprland's DRM backend: hardware GLES on the render node's GPU, scanout to the
+kernel's `vkms` virtual output (`sudo modprobe vkms`), and kernel page-flip timestamps.
+The compositor gets a private libseat `noop` seat and a `bwrap` view with an empty
+`/dev/input`, so it cannot read the user's keyboard or mouse. Aquamarine requires an EGL
+renderer on every secondary GPU, and vkms has no render node, so
+[`vkms_as_evdi.c`](../tests/nested/vkms_as_evdi.c) is preloaded into that compositor only. It
+reports vkms under the name `evdi`, selecting Aquamarine's existing path for KMS-only
+devices: render on the primary GPU, copy to a dumb scanout buffer.
+
+Checked: the default nested backend still boots unchanged; a DRM session starts on the
+render GPU (NVIDIA RTX 5070 Ti, GLES 3.2) and finds `Virtual-1` with a `1280x960@60.00`
+mode; the shim selects the no-renderer path. **Not checked:** any frame reaching the
+output, presentation timestamps, or a benchmark. Atomic commits on vkms fail with
+`EACCES`, because only one process can be DRM master of a device and the running desktop
+compositor opened vkms and the second GPU when the module loaded (`SET_MASTER` returns
+`EACCES` on both). The run needs a quiet device: start the desktop compositor with
+`AQ_DRM_DEVICES` limited to the displays' card before loading vkms, or load vkms before
+any compositor starts and keep it off the desktop compositor's list. The retirement
+gate stays held.
+
 ## Observed verification for this milestone
 
 The Wasmtime-enabled plugin passed the link/import check. Three focused CTest cases passed: the standalone WASM sandbox, the combined package on NVIDIA GLES 3.2 (native and SLIBS), and the combined package on exact Mesa GLES 3.0 (SLIBS). The render tests cover CPU field and vertex uploads, typed parameters reaching kernels and raster stages, independent instances, duplicate ticks, replay, target preservation on parameter and real GL upload faults, and per-instance budget rejection. The WASM-only tests cover invalid signatures (including `v128` in an ABI entry point), expanded-local limits, out-of-range pointers, memory growth, traps, fuel, and host-call/byte budgets. The WASM-disabled build passed the targeted manifest, GLSL and compute example cases; the symlink admission check passed there as well.
