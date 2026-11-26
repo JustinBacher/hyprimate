@@ -220,6 +220,8 @@ def matched_interval(left, right):
 
 
 class Session(construction.Session):
+    REQUIRE_NODE_LINE = True
+
     def __init__(self, runtime, out, plugin, node, route, *, cpu=False, es30=False, cpu_affinity=None):
         super().__init__(runtime, out, plugin, None)
         self.route, self.cpu, self.es30 = route, cpu, es30
@@ -254,7 +256,7 @@ class Session(construction.Session):
         instance = super().boot()
         self.plugin_loaded = True
         save(self.out / 'cpu-affinity.json', dict(
-            requested=self.cpu_affinity, actual=sorted(os.sched_getaffinity(self.hypr.pid))))
+            requested=self.cpu_affinity, actual=sorted(os.sched_getaffinity(self.hypr_pid))))
         self.hc('eval', 'hl.monitor({output=' + json.dumps(self.output) +
                 ',mode="1280x960@60",position="0x0",scale=1})')
         monitor = until(lambda: (m := self.monitor()) and m['width'] == 1280 and
@@ -313,11 +315,11 @@ class Session(construction.Session):
         result = dict(requested_node=str(self.node), lines=device, hardware=hardware,
                       nvidia_smi_processes=gpu.stdout + gpu.stderr)
         if hardware and (gpu.returncode or not re.search(
-                rf'^\s*\d+\s+{self.hypr.pid}\s+', gpu.stdout, re.MULTILINE)):
+                rf'^\s*\d+\s+{self.hypr_pid}\s+', gpu.stdout, re.MULTILINE)):
             raise RuntimeError(('nested compositor PID not attributed to an NVIDIA GPU', result))
         save(self.out / 'device.json', result)
         if hardware:
-            if not any(f'Got node {self.node}' in line for line in device):
+            if self.REQUIRE_NODE_LINE and not any(f'Got node {self.node}' in line for line in device):
                 raise RuntimeError(('nested DMA-BUF node not verified', result))
             if not any('Renderer:' in line and RENDERER in line for line in device):
                 raise RuntimeError(('nested hardware renderer not verified', result))
@@ -369,17 +371,73 @@ class Session(construction.Session):
                 ',relative=false,window="address:' + item['address'] + '"})).ok)')
 
 
+def drm_devices(node):
+    """Render GPU card for `node`, then the vkms card, in the order Aquamarine takes them."""
+    drm = Path('/sys/class/drm')
+    cards = sorted(p.name for p in (drm / Path(node).name / 'device' / 'drm').glob('card*')
+                   if re.fullmatch(r'card\d+', p.name))
+    vkms = sorted(p.name for p in drm.glob('card*')
+                  if re.fullmatch(r'card\d+', p.name) and '/vkms' in str((p / 'device').resolve()))
+    if not cards or not vkms:
+        raise RuntimeError(('no render card or vkms device; run `sudo modprobe vkms`', node, cards, vkms))
+    return f'/dev/dri/{cards[0]}:/dev/dri/{vkms[0]}'
+
+
+class DrmSession(Session):
+    """The same private scene on Hyprland's DRM backend.
+
+    Hardware GLES renders on `node`'s GPU and scans out to a vkms virtual output, so
+    output presentation events carry kernel page-flip timestamps, which the nested
+    Wayland backend never reports. The compositor gets a private no-op libseat seat and
+    cannot see /dev/input, so it cannot read the user's keyboard or mouse. Only one
+    such session can hold the vkms output at a time.
+    """
+    OUTPUT_PREFIX = 'Virtual-'
+    REQUIRE_NODE_LINE = False
+
+    def start_parent(self):
+        pass
+
+    def wrap_argv(self, argv):
+        if any(Path(str(arg)).name == 'Hyprland' for arg in argv):
+            return ['bwrap', '--dev-bind', '/', '/', '--tmpfs', '/dev/input', *argv]
+        return argv
+
+    def start_hyprland(self, config):
+        shim = self.runtime / 'libvkms_as_evdi.so'
+        sp.run(['cc', '-shared', '-fPIC', '-O2', '-o', shim, Path(__file__).resolve().parent / 'vkms_as_evdi.c',
+                '-I/usr/include/libdrm', '-ldrm', '-ldl'], check=True, timeout=60)
+        return self.start(self.out / 'hyprland.log', ['Hyprland', '-c', config],
+                          extra={'LIBSEAT_BACKEND': 'noop', 'AQ_BACKENDS': 'drm',
+                                 'AQ_DRM_DEVICES': drm_devices(self.node), 'LD_PRELOAD': str(shim)})
+
+    def owns_instance(self, pid):
+        # bwrap supervises the compositor, so match any descendant of the launched process.
+        while pid > 1:
+            if pid == self.hypr.pid:
+                return True
+            try:
+                pid = int(Path(f'/proc/{pid}/stat').read_text().rsplit(')', 1)[1].split()[1])
+            except (OSError, ValueError, IndexError):
+                return False
+        return False
+
+
 def session_run(out, plugin, node, route, fn, *, cpu=False, es30=False, compute=False, cpu_affinity=None):
     out.mkdir(parents=True)
     with tempfile.TemporaryDirectory(prefix='hc.', dir='/tmp') as temp:
-        session = Session(Path(temp), out, plugin, node, route, cpu=cpu, es30=es30,
-                          cpu_affinity=cpu_affinity)
+        backend = os.environ.get('HYPRIMATE_EVIDENCE_BACKEND', 'nested-wayland')
+        if backend not in ('nested-wayland', 'drm-vkms'):
+            raise RuntimeError(('unknown HYPRIMATE_EVIDENCE_BACKEND', backend))
+        session = (DrmSession if backend == 'drm-vkms' else Session)(
+            Path(temp), out, plugin, node, route, cpu=cpu, es30=es30, cpu_affinity=cpu_affinity)
         session.expect_compute = compute
         try:
             session.boot()
             device = session.verify_device(hardware=not es30)
             result = fn(session)
             result['device'] = device
+            result['evidence_backend'] = backend
         except BaseException:
             try:
                 session.cleanup()
@@ -672,7 +730,7 @@ def profile_trial(session, workload, count):
         raise RuntimeError(('benchmark close animation must be disabled for idle retirement', close_enabled))
     latency = first_changed_latency(session, workload) if workload.startswith('compute-') else None
     time.sleep(.5)
-    before = snapshot_process(session.hypr.pid)
+    before = snapshot_process(session.hypr_pid)
     if workload != 'idle':
         for i in range(count):
             item = session.open('bench-' + str(i))
@@ -680,7 +738,7 @@ def profile_trial(session, workload, count):
     # Exclude cold preparation and the warm-up window from profiler and steady-state deltas.
     time.sleep(1.0)
     session.hc('hyprimate:profile', 'start')
-    start = snapshot_process(session.hypr.pid)
+    start = snapshot_process(session.hypr_pid)
     samples = [start]
     gpu_samples = (session.out / 'gpu-samples.csv').open('w')
     gpu_sampler = sp.Popen(
@@ -691,7 +749,7 @@ def profile_trial(session, workload, count):
     try:
         for _ in range(16):
             time.sleep(sample_interval)
-            samples.append(snapshot_process(session.hypr.pid))
+            samples.append(snapshot_process(session.hypr_pid))
         report = json.loads(session.hc('hyprimate:profile', 'stop'))
     finally:
         if gpu_sampler.poll() is None:
@@ -705,7 +763,7 @@ def profile_trial(session, workload, count):
     for i in range(count if workload != 'idle' else 0):
         session.close('bench-' + str(i))
     time.sleep(.6)
-    after = snapshot_process(session.hypr.pid)
+    after = snapshot_process(session.hypr_pid)
     save(session.out / 'profile.json', report)
     save(session.out / 'process-samples.json', dict(before=before, samples=samples, after=after,
                                                     clock_ticks_per_second=os.sysconf('SC_CLK_TCK')))

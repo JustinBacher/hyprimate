@@ -66,6 +66,8 @@ def stop(p, sig=signal.SIGTERM):
 
 
 class Session:
+    OUTPUT_PREFIX = 'WAYLAND-'
+
     def __init__(self, runtime, out, plugin, recorder):
         self.runtime, self.out, self.plugin, self.recorder = runtime, out, plugin, recorder
         self.processes, self.cases = [], []
@@ -82,12 +84,34 @@ class Session:
                     'DBUS_STARTER_BUS_TYPE', 'DBUS_SESSION_BUS_PID', 'AQ_BACKENDS', 'WAYLAND_DEBUG'):
             self.env.pop(key, None)
 
+    def wrap_argv(self, argv):
+        return argv
+
     def start(self, log, argv, *, stdin=None, extra=None):
+        argv = self.wrap_argv(argv)
         with log.open('w') as stream:
             process = sp.Popen(argv, stdin=stdin, stdout=stream, stderr=sp.STDOUT,
                                env=self.env | (extra or {}), start_new_session=True)
         self.processes.append(process)
         return process
+
+    def start_parent(self):
+        parent = self.start(self.out/'kwin.log', ['dbus-run-session', '--', 'kwin_wayland', '--virtual',
+                            '--width', '1280', '--height', '960', '--no-lockscreen',
+                            '--no-global-shortcuts', '--socket', 'construction-parent'])
+        until(lambda: (self.runtime/'construction-parent').is_socket(), parent)
+        self.env.update(WAYLAND_DISPLAY='construction-parent', AQ_BACKENDS='wayland')
+        until(lambda: 'wl_output' in sp.run(['wayland-info'], env=self.env, capture_output=True,
+                                            text=True, timeout=5).stdout, parent)
+
+    def start_hyprland(self, config):
+        # This child has a Wayland parent; it must not acquire a physical logind seat.
+        # In particular, inheriting an inactive launcher VT stops all frame scheduling.
+        return self.start(self.out/'hyprland.log', ['Hyprland', '-c', config],
+                          extra={'LIBSEAT_BACKEND': 'seatd', 'SEATD_SOCK': str(self.runtime/'no-seat')})
+
+    def owns_instance(self, pid):
+        return pid == self.hypr.pid
 
     def hc(self, *args):
         if self.hypr.poll() is not None:
@@ -99,15 +123,7 @@ class Session:
         return reply
 
     def boot(self):
-        parent = self.start(self.out/'kwin.log', ['dbus-run-session', '--', 'kwin_wayland', '--virtual',
-                            '--width', '1280', '--height', '960', '--no-lockscreen',
-                            '--no-global-shortcuts', '--socket', 'construction-parent'])
-        until(lambda: (self.runtime/'construction-parent').is_socket(), parent)
-        self.env.update(WAYLAND_DISPLAY='construction-parent', AQ_BACKENDS='wayland')
-        until(lambda: 'wl_output' in sp.run(['wayland-info'], env=self.env, capture_output=True,
-                                            text=True, timeout=5).stdout, parent)
-        # This child has a Wayland parent; it must not acquire a physical logind seat.
-        # In particular, inheriting an inactive launcher VT stops all frame scheduling.
+        self.start_parent()
         # Plugin load/unload triggers a native config reload. Keep the specimen geometry,
         # capture protection and compositing settings in this session's private config.
         config = self.runtime/'construction.lua'
@@ -119,15 +135,14 @@ hl.animation({leaf="windowsMove",enabled=false})
 -- Isolate the stage from independently timed focus/opacity fades. windowsIn is still active.
 hl.animation({leaf="fade",enabled=false})
 ''')
-        self.hypr = self.start(self.out/'hyprland.log', ['Hyprland', '-c', config],
-                               extra={'LIBSEAT_BACKEND': 'seatd', 'SEATD_SOCK': str(self.runtime/'no-seat')})
+        self.hypr = self.start_hyprland(config)
 
         def identify():
             text = sp.run(['hyprctl', 'instances', '-j'], env=self.env, text=True,
                           capture_output=True, timeout=5).stdout.strip()
             for entry in json.loads(text) if text.startswith('[') else []:
                 sig, sock = entry['instance'], entry['wl_socket']
-                if (entry['pid'] == self.hypr.pid and Path(sig).name == sig and Path(sock).name == sock
+                if (self.owns_instance(entry['pid']) and Path(sig).name == sig and Path(sock).name == sock
                         and sock != 'construction-parent' and (self.runtime/sock).is_socket()
                         and (self.runtime/'hypr'/sig/'.socket.sock').is_socket()):
                     return entry
@@ -135,11 +150,12 @@ hl.animation({leaf="fade",enabled=false})
 
         instance = until(identify, self.hypr)
         self.signature = instance['instance']
+        self.hypr_pid = instance['pid']
         self.env.update(HYPRLAND_INSTANCE_SIGNATURE=self.signature, WAYLAND_DISPLAY=instance['wl_socket'])
         self.instance_log = self.runtime/'hypr'/self.signature/'hyprland.log'
         save(self.out/'private-instance.json', instance)
         monitor = until(lambda: next((m for m in json.loads(self.hc('-j', 'monitors'))
-                        if m['name'].startswith('WAYLAND-') and m['width'] > 0), None), self.hypr)
+                        if m['name'].startswith(self.OUTPUT_PREFIX) and m['width'] > 0), None), self.hypr)
         self.output = monitor['name']
         sp.run(['grim', '-o', self.output, self.out/'first-native-frame.png'], env=self.env, check=True, timeout=10)
         self.hc('plugin', 'load', str(self.plugin))
