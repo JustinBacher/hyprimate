@@ -510,7 +510,8 @@ namespace hyprimate::shader {
             }
         };
 
-        bool reflect_outputs(const Pass &pass, GLuint program, std::string &error) {
+        bool reflect_outputs(const Pass &pass, GLuint program,
+            const std::array<bool, MAX_TEXTURES> &requires_alpha, std::string &error) {
             if (pass.transform_feedback) {
                 return true;
             }
@@ -590,6 +591,11 @@ namespace hyprimate::shader {
                             !identifier(name) || lex.next() != ";") {
                             return fail(error, BAD_OUTPUT);
                         }
+                        const auto output = pass.outputs[slot];
+                        const bool alpha_required = pass.blend >= BlendMode::DestinationIn ||
+                            (output.kind == ResourceKind::Texture && requires_alpha[output.index]);
+                        if (alpha_required && type != "vec4")
+                            return fail(error, "textures used by alpha-dependent blend modes require vec4 fragment outputs");
                         names[slot] = name;
                         token = ";";
                     }
@@ -722,6 +728,12 @@ namespace hyprimate::shader {
             }
         }
         const auto &spec = package;
+        std::array<bool, MAX_TEXTURES> requires_alpha{};
+        for (const auto &pass : spec.passes) {
+            if (pass.blend < BlendMode::DestinationIn || pass.clear) continue;
+            for (const auto output : pass.outputs)
+                requires_alpha[output.index] = true; // Validation admits only owned texture outputs.
+        }
         if (!spec.wasm.empty()) {
 #ifdef HYPRIMATE_ENABLE_WASM
             cpu_module = std::make_unique<wasm::Module>();
@@ -805,14 +817,15 @@ namespace hyprimate::shader {
                     "GLES 3.0 feedback requires non-indexed points, lines or triangles: " +
                         pass.name);
             }
-            if (pass.blend && !limits.float_blend &&
+            has_custom_blend |= pass.blend >= BlendMode::Additive;
+            if (pass.blend != BlendMode::None && !limits.float_blend &&
                 std::ranges::any_of(pass.outputs, [&](const Ref &output) {
                     return output.kind == ResourceKind::Texture &&
                            pixel_format(spec.textures[output.index].format).type == GL_FLOAT;
                 })) {
                 return fail(error, "GLES 32-bit float target cannot blend: " + pass.name);
             }
-            if (!link(spec, pass, gpu, error) || !reflect_outputs(pass, gpu.program, error) ||
+            if (!link(spec, pass, gpu, error) || !reflect_outputs(pass, gpu.program, requires_alpha, error) ||
                 !reflect_attributes(mesh, gpu.program, error) ||
                 !reflect_feedback(spec, pass, mesh, gpu.program, limits, error) ||
                 !reflect_uniforms(spec, pass, values, limits, gpu, error) ||
@@ -842,15 +855,18 @@ namespace hyprimate::shader {
                 // Source-over is associative. The first draw may replace
                 // transparent storage only if it cannot overdraw itself;
                 // subsequent draws must preserve the accumulated result.
+                const bool source_over = pass.blend == BlendMode::None ||
+                                         pass.blend == BlendMode::Premultiplied;
                 final_source_over &= final_draws == 0
-                                         ? (pass.blend || (fullscreen && pass.iterations == 1)) &&
+                                         ? source_over &&
+                                               ((fullscreen && pass.iterations == 1) || pass.blend != BlendMode::None) &&
                                                (!pass.clear || pass.iterations == 1)
-                                         : pass.blend && !pass.clear;
+                                         : source_over && pass.blend != BlendMode::None && !pass.clear;
                 final_draws += pass.iterations;
                 // Keep v1 gl_FragCoord relative to its private target.
                 uses_frag_coord |= pass.fragment.find("gl_FragCoord") != std::string::npos;
                 samples_borrowed_target |= gpu.sampler_count != 0;
-                blends_final |= pass.blend;
+                blends_final |= pass.blend != BlendMode::None;
             } else if (final_draws != 0) {
                 // Do not submit to the compositor until all private passes
                 // that could fail have completed.

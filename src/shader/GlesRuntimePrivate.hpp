@@ -283,7 +283,7 @@ namespace hyprimate::shader {
         unsigned sampler_count = 0, block_count = 0, max_outputs = 1;
         unsigned workspace_view_mask = 0;
         bool has_feedback = false, samples_borrowed_target = false, blends_final = false,
-             armed = true;
+             has_custom_blend = false, armed = true;
         unsigned final_draws = 0;
         bool final_is_last = false, uses_frag_coord = false, uses_destination = false;
         bool final_source_over = true;

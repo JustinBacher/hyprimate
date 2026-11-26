@@ -386,7 +386,7 @@ Each pass declares:
 - `iterations`: bounded repeat count, default one. Use `hypr_delta / float(hypr_iterations)` when each iteration is a physical time substep.
 - `clear`: clear attachments before drawing, default true.
 - `depth_test`: optional version 2 [private depth test](#depth-tested-geometry); does not change color clearing.
-- `blend`: `none` (default) or `premultiplied` (`ONE`, `ONE_MINUS_SRC_ALPHA`).
+- `blend`: `none` (default, replace) or `premultiplied` (source-over). Version 2 also supports [private raster blend modes](#private-raster-blend-modes).
 
 Every raster output needs an unconditional, explicit `layout(location=N) out float/vec2/vec3/vec4 name;` declaration matching its attachment. Integer outputs and missing locations are rejected. Helpers may use ordinary single-line math macros; preprocessing cannot generate, rename, or conditionally declare raster outputs. This keeps output validation deterministic without implementing another GLSL compiler.
 
@@ -395,6 +395,32 @@ Initialization executes once per prepared instance allocation. Update executes o
 At least one rendering pass must write `output`. Rendering passes may write transient scratch textures but may not modify persistent state. Initialize/update passes cannot write the final compositor target. Pass dependencies must follow declared order; a transient resource must be produced earlier in the same phase before it is read. Sampling a texture attached to the same draw is forbidden.
 
 A transient raster attachment's first writer in a phase must clear it. Later passes can preserve/blend into initialized single storage with `clear:false`. Transient ping-pong destinations must be cleared on every writing pass, because producing the current read side does not initialize the opposite physical storage.
+
+### Private raster blend modes
+
+Version 2 lets a raster pass accumulate or mask data in mutable textures
+declared by that package. `output` is not eligible for these modes, even
+when Hyprimate renders it through an intermediate target. The same mode
+applies to all the pass's color attachments.
+
+| `blend` | Shader result `S` and current attachment `D` | Typical use |
+| --- | --- | --- |
+| `additive` | `S + D` | Accumulate particles or a density field. |
+| `destination_in` | `D × S.a` | Clip a layer using the shader's alpha. |
+| `source_in` | `S × D.a` | Paint only where the layer already has coverage. |
+| `destination_over` | `S × (1 − D.a) + D` | Draw behind the existing layer. |
+
+The factors apply to RGBA and follow the attachment's GLES format and
+blend precision. The alpha-dependent modes require RGBA attachments and
+`vec4` shader outputs. When a pass of this kind preserves an attachment
+with `clear: false`, all raster writers to that texture must also output
+`vec4`. `additive` also works with single- and dual-channel formats.
+Blending into a 32-bit float attachment requires `GL_EXT_float_blend`.
+Later passes must set `clear: false` to blend into an earlier result
+rather than transparent black. The
+[private blending example](../examples/shaders/private-blend/effect.json)
+accumulates two soft masks, clips and colors them, adds a backdrop, and
+presents the result over the ordinary window source.
 
 ## Texture resources and ping-pong state
 

@@ -24,6 +24,7 @@ namespace hyprimate::shader {
     enum class ValueType { Float, Int, Bool, Vec2, Vec3, Vec4 };
     enum class Primitive { Points, Lines, Triangles, TriangleStrip };
     enum class DepthTest { Disabled, Less, LessEqual };
+    enum class BlendMode { None, Premultiplied, Additive, DestinationIn, SourceIn, DestinationOver };
     enum class Side { Single, Read, Write };
     enum class WorkspaceCaptureProfile { Legacy, Composite, WindowCoverage };
     enum class WorkspaceCaptureTiming { Configured, Native };
@@ -132,7 +133,8 @@ namespace hyprimate::shader {
         int mesh = -1;
         unsigned iterations = 1;
         DepthTest depth_test = DepthTest::Disabled;
-        bool transform_feedback = false, clear = true, blend = false;
+        bool transform_feedback = false, clear = true;
+        BlendMode blend = BlendMode::None;
         bool operator==(const Pass &) const = default;
     };
     inline constexpr unsigned MAX_INTERACTIONS = 24;

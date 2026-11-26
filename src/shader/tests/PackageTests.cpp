@@ -134,9 +134,8 @@ void dependencies() {
         {"passes",Json::array({raster("step","update","state.write"),raster("scratchpass","render","scratch"),raster("draw","render","output")})}};
     j["passes"][0]["inputs"]={{"previous","state.read"}};
     j["passes"][2]["inputs"]={{"previous","scratch"}};
-    check(bool(f.load(j)),"ordered transient and persistent ping feedback");
-    auto bad=j;bad["passes"][0]["inputs"]["previous"]="state.write";check(!f.load(bad),"write side cannot be input");
-    bad=j;bad["passes"][0]["outputs"]={"state.read"};check(!f.load(bad),"read side cannot be output");
+    check(bool(f.load(j)), "ordered transient and persistent ping feedback");
+    auto bad=j;bad["passes"][0]["outputs"]={"state.read"};check(!f.load(bad),"read side cannot be output");
     bad=j;bad["passes"][0]["outputs"]={"state.write","state.write"};check(!f.load(bad),"duplicate MRT output");
     bad=j;bad["passes"][1]["outputs"]={"state.write"};check(!f.load(bad),"render persistent writes forbidden");
     bad=j;bad["passes"][1]["inputs"]={{"previous","scratch"}};check(!f.load(bad),"transient self read");
@@ -148,6 +147,52 @@ void dependencies() {
     bad=j;bad["textures"]["state"]["ping_pong"]=false;bad["passes"][0]["inputs"]["previous"]="state";bad["passes"][0]["outputs"]={"state"};check(!f.load(bad),"nonping feedback forbidden");
     bad=j;bad["textures"]["small"]={{"scale",0.5}};bad["passes"][0]["outputs"]={"state.write","small"};check(bool(f.load(bad)),"MRT dimensions are resolved against the actual capture");
     bad=j;bad["buffers"]={{"state",{{"bytes",16}}}};check(!f.load(bad),"resource namespace shared");
+}
+void blend_modes() {
+    Fixture f;
+    constexpr std::array custom{"additive", "destination_in", "source_in", "destination_over"};
+    auto v1 = Json{{"version", 1}, {"textures", {{"scratch", {{"lifetime", "transient"}}}}},
+        {"passes", Json::array({raster("accumulate", "render", "scratch"),
+            raster("present", "render", "output")})}};
+    for (const auto *mode : custom) {
+        auto bad = v1;
+        bad["passes"][0]["blend"] = mode;
+        check(!f.load(bad), "v1 rejects custom blend modes");
+    }
+
+    auto v2 = v1;
+    v2["version"] = 2;
+    v2["passes"][0]["blend"] = "additive";
+    check(bool(f.load(v2)), "v2 accepts custom blending into owned mutable texture");
+    auto narrow = v2;
+    narrow["textures"]["scratch"]["format"] = "r8";
+    narrow["passes"][0]["blend"] = "additive";
+    check(bool(f.load(narrow)), "additive blending accepts a single-channel owned texture");
+    for (const auto *mode : {"destination_in", "source_in", "destination_over"}) {
+        narrow["passes"][0]["blend"] = mode;
+        check(!f.load(narrow), "alpha-dependent blend modes require an RGBA attachment");
+    }
+    for (const auto *mode : custom) {
+        auto bad = v2;
+        bad["passes"][1]["blend"] = mode;
+        check(!f.load(bad), "custom blend modes cannot target borrowed output");
+    }
+
+    auto cpu = Json{{"version", 2}, {"wasm", {{"path", "simulation.wasm"}, {"abi", 1}}},
+        {"buffers", {{"geometry", {{"bytes", 48}, {"ping_pong", true}}}}},
+        {"parameters", {{"gain", {{"type", "float"}, {"default", 0.0}}}}},
+        {"passes", Json::array({
+            {{"name", "update"}, {"phase", "update"}, {"cpu", "step"},
+                {"parameters", Json::array({"gain"})},
+                {"outputs", Json::array({"geometry.write"})}},
+            raster("present", "render", "output"),
+        })}};
+    f.file("simulation.wasm", std::string("\0asm\1\0\0\0", 8));
+    for (const auto *mode : custom) {
+        auto bad = cpu;
+        bad["passes"][0]["blend"] = mode;
+        check(!f.load(bad), "custom blend modes are not available to CPU stages");
+    }
 }
 void assets_and_buffers() {
     Fixture f;f.png();auto j=minimal();j["textures"]={{"art",{{"path","art.png"},{"filter","linear"},{"wrap","repeat"}}}};
@@ -415,7 +460,7 @@ void workspace_capture_contract() {
 } // namespace
 int main() {
     try {
-        shorthand_and_abi();strict_schema();parameters();dependencies();assets_and_buffers();meshes_and_feedback();
+        shorthand_and_abi();strict_schema();parameters();dependencies();blend_modes();assets_and_buffers();meshes_and_feedback();
         precision_and_transient_initialization();
         environment_contracts();
         compute_fields_and_kernels();

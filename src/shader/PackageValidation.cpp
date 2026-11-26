@@ -651,6 +651,29 @@ namespace hyprimate::shader::package_detail {
             }
             const bool cpu_pass = !pass.cpu.empty();
             const bool compute_pass = pass.compute;
+            require(pass.blend >= BlendMode::None && pass.blend <= BlendMode::DestinationOver,
+                "invalid blend mode");
+            const bool custom_blend = pass.blend != BlendMode::None &&
+                                      pass.blend != BlendMode::Premultiplied;
+            if (custom_blend) {
+                require(p.version == 2 && !compute_pass && !cpu_pass &&
+                            !pass.transform_feedback && !pass.outputs.empty() &&
+                            std::ranges::all_of(pass.outputs, [&](Ref ref) {
+                                return ref.kind == ResourceKind::Texture && ref.index < p.textures.size() &&
+                                       p.textures[ref.index].image.empty();
+                            }),
+                    "custom blend modes require version 2 raster passes with owned texture outputs");
+                if (pass.blend == BlendMode::DestinationIn ||
+                    pass.blend == BlendMode::SourceIn ||
+                    pass.blend == BlendMode::DestinationOver) {
+                    require(std::ranges::all_of(pass.outputs, [&](Ref ref) {
+                                const auto format = p.textures[ref.index].format;
+                                return format == Format::RGBA8 || format == Format::RGBA16F ||
+                                       format == Format::RGBA32F;
+                            }),
+                        "alpha-dependent blend modes require RGBA texture outputs");
+                }
+            }
             require(pass.depth_test == DepthTest::Disabled || pass.depth_test == DepthTest::Less ||
                         pass.depth_test == DepthTest::LessEqual,
                 "invalid depth test");
@@ -675,7 +698,7 @@ namespace hyprimate::shader::package_detail {
                 require(p.version == 2 && !p.wasm.empty() && pass.phase != Phase::Render &&
                             !pass.compute && pass.kernel.empty() && pass.vertex.empty() &&
                             pass.fragment.empty() && pass.inputs.empty() && pass.blocks.empty() &&
-                            pass.mesh < 0 && !pass.transform_feedback && !pass.blend &&
+                            pass.mesh < 0 && !pass.transform_feedback && pass.blend == BlendMode::None &&
                             !pass.clear && pass.varyings.empty(),
                     "CPU pass requires WASM and initialize/update phase without GPU state");
                 std::set<unsigned> writable_parameters;
@@ -712,7 +735,7 @@ namespace hyprimate::shader::package_detail {
             } else if (compute_pass) {
                 require(pass.phase != Phase::Render && !pass.kernel.empty() && pass.vertex.empty() &&
                             pass.fragment.empty() && pass.blocks.empty() && pass.mesh < 0 &&
-                            !pass.transform_feedback && !pass.blend && !pass.clear &&
+                            !pass.transform_feedback && pass.blend == BlendMode::None && !pass.clear &&
                             pass.varyings.empty(),
                     "compute passes require a kernel, initialize/update phase, and no raster state");
                 require(std::ranges::all_of(pass.inputs, [&](const Binding &binding) {
@@ -804,7 +827,7 @@ namespace hyprimate::shader::package_detail {
             if (pass.transform_feedback) {
                 require(pass.phase != Phase::Render && pass.outputs.empty() &&
                             pass.fragment.empty() && !pass.varyings.empty() &&
-                            pass.varyings.size() <= 64 && !pass.blend,
+                            pass.varyings.size() <= 64 && pass.blend == BlendMode::None,
                     "invalid transform feedback pass");
                 require(pass.mesh >= 0, "transform feedback requires a named mesh");
                 if (pass.mesh >= 0) {
