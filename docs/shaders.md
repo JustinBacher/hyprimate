@@ -743,6 +743,15 @@ Keep simulation textures small, use ping-pong handles instead of copies, batch i
 
 Build dependencies for this runtime are the existing GLES3/libpng stack plus the header-only `nlohmann_json` CMake package (3.11+). Focused verification targets are `shader-package-tests` and `shader-gles-tests`; `shader-runtime-bench` runs the original developer packages through the production executor. Measurements must distinguish CPU submission from GPU execution and exclude initialization unless explicitly reported.
 
+Use `shader-runtime-bench --wasm-profile effect.json` for opt-in attribution on
+a package with a WASM stage. After ordinary warm-up it counts guest exports,
+admitted host calls and validated ABI bytes, and reports mean inclusive and
+host-callback wall time per export. The residual includes the engine bridge
+and instrumentation, not just guest instructions. ABI traffic includes frame
+and parameter records; use the separate upload counter for GPU-bound bytes.
+The default `--package` command does not enable WASM timing. Neither result
+includes compositor capture, scheduling, or display presentation.
+
 The private nested integration runners load the specified build artifact and use
 their own compositor sockets, home, configuration, and outputs. Give each run a
 new artifact directory:

@@ -983,6 +983,20 @@ namespace hyprimate::shader {
     }
 
     const Statistics &Instance::statistics() const noexcept { return m_impl ? m_impl->stats : EMPTY_STATS; }
+    void Instance::profile_wasm(bool enabled) noexcept {
+#ifdef HYPRIMATE_ENABLE_WASM
+        if (m_impl && m_impl->cpu) m_impl->wasm_profile = enabled;
+#else
+        (void)enabled;
+#endif
+    }
+    wasm::ExecutionStatistics Instance::wasm_statistics() const noexcept {
+#ifdef HYPRIMATE_ENABLE_WASM
+        return m_impl && m_impl->cpu ? m_impl->wasm_stats : wasm::ExecutionStatistics{};
+#else
+        return {};
+#endif
+    }
     compute::Statistics Instance::compute_statistics() const noexcept {
         return m_impl ? m_impl->compute_stats : compute::Statistics{};
     }

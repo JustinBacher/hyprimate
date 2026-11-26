@@ -10,6 +10,7 @@
 #include <GLES3/gl3.h>
 
 #include "../compute/Compute.hpp"
+#include "../wasm/WasmRuntime.hpp"
 #include "Package.hpp"
 
 namespace hyprimate::shader {
@@ -135,6 +136,11 @@ namespace hyprimate::shader {
         void abandon() noexcept;
         const Statistics &statistics() const noexcept;
         compute::Statistics compute_statistics() const noexcept;
+        // Applies only to the current initialized WASM instance. Toggling does
+        // not reset counters; replacement, release or abandon resets both.
+        // Calls before initialization or on GLSL-only instances have no effect.
+        void profile_wasm(bool enabled) noexcept;
+        wasm::ExecutionStatistics wasm_statistics() const noexcept;
 #ifdef HYPRIMATE_COMPUTE_BENCH_ADAPTER
         std::uint64_t benchmark_cpu_dispatches() const noexcept;
 #endif

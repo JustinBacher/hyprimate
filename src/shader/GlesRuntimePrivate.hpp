@@ -12,11 +12,9 @@
 
 #include "../compute/Compute.hpp"
 #include "GlesState.hpp"
+#include "../wasm/WasmRuntime.hpp"
 
 
-#ifdef HYPRIMATE_ENABLE_WASM
-#include "wasm/WasmRuntime.hpp"
-#endif
 #ifdef HYPRIMATE_COMPUTE_BENCH_ADAPTER
 #include "compute/tests/NestedCpuAdapter.hpp"
 #endif
@@ -320,6 +318,8 @@ namespace hyprimate::shader {
         std::uint64_t asset_budget_bytes = 0;
         compute::Statistics compute_stats;
         std::vector<gles_detail::FieldPairStorage> fields;
+        wasm::ExecutionStatistics wasm_stats;
+        bool wasm_profile = false;
 #ifdef HYPRIMATE_ENABLE_WASM
         std::unique_ptr<CpuState> cpu;
         bool initialize_cpu(std::string &error);

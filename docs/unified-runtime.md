@@ -66,6 +66,8 @@ Raw samples: [NVIDIA](/tmp/hyprimate-unified-vimZxv/bench-native.json), [Mesa GL
 
 Eight alternating, matched offscreen runs of the GLSL-only fade compared the same source with WASM compiled out and enabled. Paired median differences (enabled minus disabled) were −0.015 µs at p50, −0.061 µs at p95 and +0.140 µs at p99 for submission; mean completion differed by +0.020 µs. The p99 paired range was −3.339 to +1.080 µs. [Raw pairs](/tmp/hyprimate-unified-vimZxv/glsl-opt-in-pairs.json). This did not show a material steady-state cost in the offscreen fixture. It does not establish equivalence in Hyprland or qualify a native workload.
 
+`shader-runtime-bench --wasm-profile build/wasm-compute/effect.json` attributes only the measured frames; preparation, creation, first submission and warm-up remain uninstrumented. The combined example made 120 guest entry calls and 840 admitted host calls, with 28,800 validated ABI bytes in both [NVIDIA GLES 3.2](/tmp/hyprimate-unified-vimZxv/wasm-opt-in-profile/nvidia.json) and [exact Mesa GLES 3.0](/tmp/hyprimate-unified-vimZxv/wasm-opt-in-profile/gles30.json) runs. These include frame/parameter metadata; only 1,920 bytes reached GPU uploads. Measured mean inclusive/host time per entry was 4.855/3.532 µs on NVIDIA and 27.119/23.990 µs on Mesa. The difference includes the Wasmtime bridge, not just guest instructions, and the clock reads perturb these small samples. This is stage attribution, not a controlled backend or native-animation comparison. The normal command retained its output with WASM enabled or disabled.
+
 ## Private-depth rendering milestone
 
 Manifest v2 now supports depth-tested raster geometry in private intermediates.
