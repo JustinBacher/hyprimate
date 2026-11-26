@@ -122,7 +122,8 @@ namespace hyprimate::shader {
         }
         GLint max_renderbuffer = 0;
         for (std::size_t i = 0; i < package.passes.size(); ++i) {
-            const auto &outputs = package.passes[i].outputs;
+            const auto &pass = package.passes[i];
+            const auto &outputs = pass.outputs;
             if (outputs.empty() || outputs.front().kind != ResourceKind::Texture) {
                 continue;
             }
@@ -141,13 +142,24 @@ namespace hyprimate::shader {
                     return fail(error, "depth dimensions exceed the GLES renderbuffer limit: " +
                         package.passes[i].name);
                 }
+                const bool named = pass.depth_attachment.has_value();
+                const std::string_view group = named ? pass.depth_attachment->name : std::string_view{};
                 unsigned index = 0;
-                while (index < depth_count && depth_attachments[index].size != size) ++index;
+                while (index < depth_count &&
+                    (depth_attachments[index].named != named ||
+                     (named ? depth_attachments[index].group != group :
+                         depth_attachments[index].size != size))) ++index;
+                if (index < depth_count && depth_attachments[index].size != size)
+                    return fail(error, "named depth attachment has incompatible color extents: " +
+                        std::string(group));
                 if (index == depth_count) {
                     const auto amount = std::uint64_t{size.width} * size.height * 4;
                     if (!add_bytes(amount))
                         return fail(error, "shader instance exceeds its 128 MiB storage budget");
-                    depth_attachments[depth_count++].size = size;
+                    depth_attachments[depth_count].size = size;
+                    depth_attachments[depth_count].named = named;
+                    depth_attachments[depth_count].group = group;
+                    ++depth_count;
                 }
                 framebuffers[i].depth_index = index;
             }

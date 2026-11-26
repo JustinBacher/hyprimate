@@ -77,21 +77,32 @@ namespace hyprimate::shader {
             return true;
         }
 
-        // DrawState disables depth testing and later restores the caller's enable.
-        // Unwind to that disabled state between authored passes.
+        // Depth state is confined to the draw and restored to the caller.
         struct DepthState {
             GLboolean mask = GL_TRUE;
             GLint function = integer(GL_DEPTH_FUNC);
+            GLboolean current_mask = GL_TRUE;
+            bool write = true;
 
-            explicit DepthState(DepthTest test) {
+            DepthState(DepthTest test, bool clears, bool depth_write)
+                : write(depth_write) {
                 glGetBooleanv(GL_DEPTH_WRITEMASK, &mask);
+                current_mask = mask;
                 glEnable(GL_DEPTH_TEST);
-                glDepthMask(GL_TRUE);
                 glDepthFunc(test == DepthTest::Less ? GL_LESS : GL_LEQUAL);
+                set_mask(clears || write);
             }
+            void set_mask(bool enabled) {
+                const GLboolean next = enabled ? GL_TRUE : GL_FALSE;
+                if (current_mask != next) {
+                    glDepthMask(next);
+                    current_mask = next;
+                }
+            }
+            void drawing() { set_mask(write); }
             ~DepthState() {
                 glDepthFunc(function);
-                glDepthMask(mask);
+                set_mask(mask == GL_TRUE);
                 glDisable(GL_DEPTH_TEST);
             }
         };
@@ -367,8 +378,12 @@ namespace hyprimate::shader {
             const bool final = fbo.name == 0 && !pass.transform_feedback;
             const auto size = final ? Extent{target.width, target.height} :
                 pass.transform_feedback ? capture : fbo.size;
+            const bool depth_clear = pass.depth_test != DepthTest::Disabled &&
+                (!pass.depth_attachment || pass.depth_attachment->clear);
             std::optional<DepthState> depth;
-            if (pass.depth_test != DepthTest::Disabled) depth.emplace(pass.depth_test);
+            if (pass.depth_test != DepthTest::Disabled)
+                depth.emplace(pass.depth_test, depth_clear,
+                    !pass.depth_attachment || pass.depth_attachment->write);
             if (final || pass.transform_feedback) {
                 glBindFramebuffer(GL_DRAW_FRAMEBUFFER, target.framebuffer);
             } else {
@@ -380,9 +395,10 @@ namespace hyprimate::shader {
                 owner->color.viewport(x, y, size.width, size.height);
                 owner->color.scissor_test(final);
                 if (final) owner->color.scissor_box(x, y, size.width, size.height);
-                if (depth) {
+                if (depth_clear) {
                     constexpr GLfloat far_depth = 1.0F;
                     glClearBufferfv(GL_DEPTH, 0, &far_depth);
+                    depth->drawing();
                 }
                 const bool composite = final && target.composite;
                 owner->color.blend(static_cast<unsigned>(pass.outputs.size()),

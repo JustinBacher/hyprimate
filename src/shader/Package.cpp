@@ -378,7 +378,7 @@ void passes(Package &package, const Json &root, const std::filesystem::path &bas
     }
     array(root.at("passes"),MAX_PASSES);
     for (const auto &json : root.at("passes")) {
-        fields(json, {"name","phase","vertex","fragment","kernel","cpu","parameters","inputs","blocks","outputs","mesh","feedback","iterations","blend","clear","depth_test"});
+        fields(json, {"name","phase","vertex","fragment","kernel","cpu","parameters","inputs","blocks","outputs","mesh","feedback","iterations","blend","clear","depth_test","depth_attachment"});
         Pass pass; pass.name=text(json.at("name"));
         if (json.contains("phase")) pass.phase=choice<Phase>(json.at("phase"),{{"initialize",Phase::Initialize},{"update",Phase::Update},{"render",Phase::Render}});
         const bool compute_pass = json.contains("kernel");
@@ -415,6 +415,17 @@ void passes(Package &package, const Json &root, const std::filesystem::path &bas
             require(package.version == 2, "depth_test requires manifest version 2");
             pass.depth_test = choice<DepthTest>(json.at("depth_test"),
                 {{"less", DepthTest::Less}, {"less_equal", DepthTest::LessEqual}});
+        }
+        if (json.contains("depth_attachment")) {
+            require(package.version == 2, "depth_attachment requires manifest version 2");
+            const auto &depth = json.at("depth_attachment");
+            fields(depth, {"name", "load", "write"});
+            DepthAttachmentOptions options;
+            options.name = text(depth.at("name"));
+            if (depth.contains("load"))
+                options.clear = choice<bool>(depth.at("load"), {{"clear", true}, {"load", false}});
+            if (depth.contains("write")) options.write = boolean(depth.at("write"));
+            pass.depth_attachment = std::move(options);
         }
         if (json.contains("mesh")) {
             const auto name=text(json.at("mesh"));

@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "../compute/Compute.hpp"
@@ -219,6 +220,8 @@ namespace hyprimate::shader::gles_detail {
     struct DepthAttachment {
         GLuint name = 0;
         Extent size;
+        std::string_view group;
+        bool named = false;
     };
 
     struct DrawFramebuffer {
