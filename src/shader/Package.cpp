@@ -254,14 +254,13 @@ void read_asset_contents(int fd, std::span<std::byte> bytes, std::string_view le
     if (count != 0) fail(std::string(length_error));
 }
 
-std::vector<std::uint8_t> read_volume_asset(const std::filesystem::path &base,
-    const std::string &name, std::size_t expected) {
+std::vector<std::uint8_t> read_raw_texture_asset(const std::filesystem::path &base,
+    const std::string &name, std::size_t expected, std::string_view length_error) {
     return with_open_asset(base, name, "texture", [&](int fd, auto size) {
-        constexpr auto LENGTH_ERROR = "R8 volume asset has incorrect byte length";
-        require(size >= 0 && static_cast<std::uint64_t>(size) == expected, LENGTH_ERROR);
-        std::vector<std::uint8_t> voxels(expected);
-        read_asset_contents(fd, std::as_writable_bytes(std::span{voxels}), LENGTH_ERROR, name);
-        return voxels;
+        if (size < 0 || static_cast<std::uint64_t>(size) != expected) fail(std::string(length_error));
+        std::vector<std::uint8_t> bytes(expected);
+        read_asset_contents(fd, std::as_writable_bytes(std::span{bytes}), length_error, name);
+        return bytes;
     });
 }
 
@@ -287,17 +286,31 @@ void resources(Package &package, const Json &root, const std::filesystem::path &
         const auto &textures = root.at("textures"); require(textures.is_object() && textures.size() <= MAX_TEXTURES, "invalid textures");
         std::size_t decoded = 0;
         for (const auto &[name, json] : textures.items()) {
-            fields(json, {"path","volume","format","scale","width","height","ping_pong","lifetime","filter","wrap","extent"});
+            fields(json, {"path","volume","raw","format","scale","width","height","ping_pong","lifetime","filter","wrap","extent"});
             Texture t; t.name = name;
+            const bool has_raw = json.contains("raw");
             if (json.contains("extent")) {
                 require(text(json.at("extent")) == "first_owner", "unsupported texture extent");
-                require(!json.contains("path") && !json.contains("volume") &&
+                require(!json.contains("path") && !json.contains("volume") && !has_raw &&
                             !json.contains("scale") && !json.contains("width") && !json.contains("height"),
                     "first_owner extent is exclusive with assets and other dimensions");
                 t.first_owner_extent = true;
             }
             const bool has_volume = json.contains("volume");
-            if (has_volume) {
+            require(!has_raw || package.version == 2, "raw texture assets require manifest version 2");
+            if (has_raw) {
+                fields(json.at("raw"), {"width","height","format"});
+                require(json.contains("path"), "raw texture asset requires a path");
+                require(!has_volume && !json.contains("format") && !json.contains("scale") &&
+                            !json.contains("width") && !json.contains("height") &&
+                            !json.contains("ping_pong") && !json.contains("lifetime") &&
+                            !json.contains("extent"),
+                    "raw texture asset cannot declare mutable storage properties or conflict with volume");
+                t.image_width = natural(json.at("raw").at("width"), 1, 4096);
+                t.image_height = natural(json.at("raw").at("height"), 1, 4096);
+                require(text(json.at("raw").at("format")) == "rgba16f", "unsupported raw texture format");
+                t.format = Format::RGBA16F;
+            } else if (has_volume) {
                 require(package.version == 2, "volume assets require manifest version 2");
                 fields(json.at("volume"), {"width","height","depth"});
                 require(json.contains("path"), "volume asset requires a path");
@@ -320,10 +333,19 @@ void resources(Package &package, const Json &root, const std::filesystem::path &
             if (json.contains("filter")) t.linear = choice<bool>(json.at("filter"), {{"nearest",false},{"linear",true}});
             if (json.contains("wrap")) t.repeat = choice<bool>(json.at("wrap"), {{"clamp",false},{"repeat",true}});
             if (json.contains("path")) {
-                if (has_volume) {
+                if (has_raw) {
+                    constexpr auto LENGTH_ERROR = "RGBA16F raw texture asset has incorrect byte length";
+                    const auto expected = static_cast<std::size_t>(t.image_width) * t.image_height * 8;
+                    require(expected <= 64 * MiB - decoded, "decoded texture assets exceed 64 MiB");
+                    t.image = read_raw_texture_asset(base, text(json.at("path")), expected, LENGTH_ERROR);
+                    if constexpr (std::endian::native == std::endian::big)
+                        for (std::size_t i = 0; i < t.image.size(); i += 2)
+                            std::swap(t.image[i], t.image[i + 1]);
+                } else if (has_volume) {
                     const auto expected = static_cast<std::size_t>(t.image_width) * t.image_height * t.image_depth;
                     require(expected <= 64 * MiB - decoded, "decoded texture assets exceed 64 MiB");
-                    t.image = read_volume_asset(base, text(json.at("path")), expected);
+                    t.image = read_raw_texture_asset(base, text(json.at("path")), expected,
+                        "R8 volume asset has incorrect byte length");
                 } else {
                     require(!json.contains("scale") && !json.contains("width") && !json.contains("height") && !json.contains("ping_pong") && !json.contains("lifetime") && !json.contains("format"), "PNG asset cannot declare mutable storage properties");
                     image(t, read_file(base / expand(text(json.at("path"))), 16 * MiB), 64 * MiB - decoded);

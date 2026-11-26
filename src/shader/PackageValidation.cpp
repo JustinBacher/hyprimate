@@ -1,4 +1,4 @@
-#include "../compute/KernelSource.hpp"
+#include <bit>
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -590,6 +590,21 @@ namespace hyprimate::shader::package_detail {
                             !t.ping_pong && t.lifetime == Lifetime::Persistent &&
                             !t.size.width && !t.size.height && t.size.scale == 1,
                     "invalid R8 volume asset");
+                size = t.image.size();
+                decoded += size;
+            } else if (!t.image.empty() && t.format == Format::RGBA16F) {
+                require(p.version == 2 && t.image_width && t.image_height &&
+                            t.image_width <= 4096 && t.image_height <= 4096 &&
+                            t.image.size() ==
+                                static_cast<std::size_t>(t.image_width) * t.image_height * 8,
+                    "invalid RGBA16F raw texture asset");
+                require(!t.ping_pong && t.lifetime == Lifetime::Persistent &&
+                            !t.size.width && !t.size.height && t.size.scale == 1,
+                    "raw texture asset storage properties are immutable");
+                constexpr std::size_t HIGH_BYTE = std::endian::native == std::endian::little ? 1 : 0;
+                for (std::size_t i = HIGH_BYTE; i < t.image.size(); i += 2)
+                    if ((t.image[i] & 0x7c) == 0x7c)
+                        fail("RGBA16F raw texture contains nonfinite value");
                 size = t.image.size();
                 decoded += size;
             } else if (!t.image.empty()) {

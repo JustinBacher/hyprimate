@@ -442,6 +442,19 @@ red gradient in a [private wallpaper draw](/tmp/hyprimate-unified-vimZxv/volume-
 This qualifies the asset capability, not Smoke simulation or window
 lifecycle parity.
 
+### Half-float material tables
+
+A manifest-v2 package can load a [finite RGBA16F 2D asset](shaders.md#texture-resources-and-ping-pong-state)
+without reducing numeric material data to eight bits. It shares the
+ordinary immutable asset owner and budgets. Nearest and interpolated
+samples distinguished values much closer than one RGBA8 step on both
+NVIDIA GLES 3.2 and actual Mesa GLES 3.0. A private wallpaper witness
+loaded the native Bubble 512×32 thin-film table as a package asset and
+reproduced all four expected pixel samples exactly, independently of
+Bubble's native renderer.
+[Rendered table samples](/tmp/hyprimate-unified-vimZxv/bubble-film-asset-verified/native-optics-table.png)
+and [pixel receipts](/tmp/hyprimate-unified-vimZxv/bubble-film-asset-verified/observations.json).
+
 ## File-backed static index topology
 
 Manifest v2 can load a package-relative little-endian `uint32` index asset.

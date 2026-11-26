@@ -525,6 +525,28 @@ volume assets do not accept `format`, top-level sizes, `scale`, `lifetime`
 or `ping_pong`. They are ordinary sampled inputs, not render attachments,
 compute fields or environment publications.
 
+Manifest v2 can also load a read-only 2D half-float table without
+quantizing to PNG:
+
+```json
+"film": {
+  "path": "optics.rgba16fle",
+  "raw": {"width": 512, "height": 32, "format": "rgba16f"},
+  "filter": "linear"
+}
+```
+
+Each axis is 1–4096. Store exactly `width * height * 8` bytes, four
+finite little-endian IEEE binary16 channels (R, G, B, A) per texel.
+The first row is sampled at the lowest texture `v`; x changes
+fastest. No header, row padding, implicit premultiplication, or
+color-space conversion. The path is confined to the package and
+does not traverse symlinks. Bind as a `highp sampler2D` input. The
+asset is immutable, may use the usual `filter` and `wrap`, and counts
+toward the same budgets as PNG and volume assets. It cannot also
+declare `volume` or mutable storage properties. Sampling this GLES
+3.0 format does not require support for rendering into it.
+
 The runtime validates actual texture limits, renderable formats, extensions
 where needed, and framebuffer completeness. Floating-point attachment support
 is not assumed just because the context is GLES 3.0; unsupported packages
