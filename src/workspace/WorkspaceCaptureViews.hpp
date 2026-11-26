@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <cmath>
 #include <optional>
 
 #include <hyprgraphics/egl/Egl.hpp>
@@ -14,8 +15,8 @@ namespace hyprimate::workspace {
     // This is the accumulated scene layout, not independent layer images.
     // In individual-window captures bottom and windows intentionally alias;
     // such a capture can never provide the window-coverage shader view.
-    inline bool aggregate_endpoint_layout(const WorkspaceCapture &capture) {
-        return capture.layered && capture.live_mix == 1.0 &&
+    inline bool aggregate_endpoint_layout(const WorkspaceCapture &capture, bool history = false) {
+        return capture.layered && (history || capture.live_mix == 1.0) &&
             (!capture.floating || capture.floating->empty()) &&
             capture.top.accumulated == capture.composite &&
             capture.windows.backdrop == capture.bottom.accumulated &&
@@ -33,10 +34,13 @@ namespace hyprimate::workspace {
     inline std::optional<WorkspaceViewNames> lease_workspace_views(
         const WorkspaceCapture &source, const WorkspaceCapture &destination,
         const SP<Render::IFramebuffer> &presentation, Vector2D extent,
-        shader::WorkspaceCaptureProfile profile) {
+        shader::WorkspaceCaptureProfile profile,
+        const SP<Render::IFramebuffer> &live_output = {},
+        const SP<Render::IFramebuffer> &live_current = {}) {
         using shader::WorkspaceCaptureProfile;
         using shader::WorkspaceView;
         const bool coverage = profile == WorkspaceCaptureProfile::WindowCoverage;
+        const bool stack = profile == WorkspaceCaptureProfile::SceneStack;
         if (profile == WorkspaceCaptureProfile::Legacy || !source.shader_receipt ||
             !destination.shader_receipt || source.shader_receipt == destination.shader_receipt ||
             source.identity == destination.identity || !presentation ||
@@ -46,9 +50,20 @@ namespace hyprimate::workspace {
         const auto output = presentation->getTexture();
         const auto format = Hyprgraphics::Egl::getPixelFormatFromDRM(presentation->m_drmFormat);
         if (!encoding || !output || !output->m_texID || !format || !format->withAlpha) return {};
+        const auto output_texture = [](const SP<Render::IFramebuffer> &fb) -> GLuint {
+            const auto texture = fb ? fb->getTexture() : nullptr;
+            return texture ? texture->m_texID : 0;
+        };
+        const auto live_output_name = output_texture(live_output);
+        const auto live_current_name = output_texture(live_current);
+        if (presentation == live_output || presentation == live_current ||
+            (live_output_name && output->m_texID == live_output_name) ||
+            (live_current_name && output->m_texID == live_current_name)) return {};
         WorkspaceViewNames names{};
-        const auto add = [&](bool target, WorkspaceView view, const SP<Render::IFramebuffer> &image) {
-            if (!image || image == presentation || !gl::native_current(image) ||
+        const auto add = [&](bool target, bool previous, WorkspaceView view,
+                             const SP<Render::IFramebuffer> &image) {
+            if (!image || image == presentation || image == live_output || image == live_current ||
+                !gl::native_current(image) ||
                 !image->isAllocated() || image->m_size != extent || image->getMirrorTexture() ||
                 image->m_drmFormat != presentation->m_drmFormat) return false;
             const auto description = image->imageDescription();
@@ -57,20 +72,42 @@ namespace hyprimate::workspace {
                 texture->m_size != extent || texture->m_type != Render::TEXTURE_RGBA ||
                 texture->m_drmFormat != image->m_drmFormat ||
                 texture->m_transform != HYPRUTILS_TRANSFORM_NORMAL || !texture->m_texID ||
-                texture->m_texID == output->m_texID) return false;
+                texture->m_texID == output->m_texID ||
+                (live_output_name && texture->m_texID == live_output_name) ||
+                (live_current_name && texture->m_texID == live_current_name)) return false;
             for (const auto existing : names)
                 if (existing == texture->m_texID) return false;
-            names[shader::workspace_view_index(target, view)] = texture->m_texID;
+            names[shader::workspace_view_index(target, view, previous)] = texture->m_texID;
             return true;
         };
-        const auto lease = [&](bool target, const WorkspaceCapture &capture) {
-            if (coverage)
-                return aggregate_endpoint_layout(capture) &&
-                    add(target, WorkspaceView::BeforeWindows, capture.bottom.accumulated) &&
-                    add(target, WorkspaceView::AfterWindows, capture.windows.accumulated) &&
-                    add(target, WorkspaceView::AfterShell, capture.composite);
-            return !capture.layered && add(target, WorkspaceView::Composite, capture.composite);
+        const auto lease_generation = [&](bool target, bool previous, const WorkspaceCapture &capture) {
+            if (stack || coverage) {
+                return aggregate_endpoint_layout(capture, stack) &&
+                    (!stack || (capture.bottom.backdrop == capture.wallpaper &&
+                        add(target, previous, WorkspaceView::Wallpaper, capture.wallpaper))) &&
+                    add(target, previous, WorkspaceView::BeforeWindows, capture.bottom.accumulated) &&
+                    add(target, previous, WorkspaceView::AfterWindows, capture.windows.accumulated) &&
+                    add(target, previous, WorkspaceView::AfterShell, capture.composite);
+            }
+            return !capture.layered && add(target, previous, WorkspaceView::Composite, capture.composite);
         };
+        const auto lease = [&](bool target, const WorkspaceCapture &capture) {
+            if (!lease_generation(target, false, capture)) return false;
+            if (!stack) return !capture.previous && capture.live_mix == 1.0;
+            if (!std::isfinite(capture.live_mix) || capture.live_mix < 0.0 || capture.live_mix > 1.0)
+                return false;
+            if (!capture.previous) return capture.live_mix == 1.0;
+            const auto &old = *capture.previous;
+            return old.shader_receipt && old.shader_receipt != capture.shader_receipt &&
+                old.identity == capture.identity && old.endpoint.identity == capture.endpoint.identity &&
+                old.endpoint.owner == capture.endpoint.owner &&
+                !old.previous && old.live_mix == 1.0 && lease_generation(target, true, old);
+        };
+        if (source.previous && destination.previous &&
+            source.previous->shader_receipt == destination.previous->shader_receipt) return {};
+        if ((source.previous && source.previous->shader_receipt == destination.shader_receipt) ||
+            (destination.previous && destination.previous->shader_receipt == source.shader_receipt))
+            return {};
         if (!lease(false, source) || !lease(true, destination)) return {};
         return names;
     }

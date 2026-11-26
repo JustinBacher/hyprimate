@@ -51,6 +51,22 @@ namespace hyprimate::workspace {
         double live_mix = 1.0;
     };
 
+    // Tickets carry only provenance and presentation parameters, not texture
+    // references. A stale queued pass cannot keep a retired bank alive.
+    struct WorkspaceViewGeneration {
+        std::uint64_t receipt = 0;
+        std::int64_t identity = 0;
+        JourneyEndpoint endpoint;
+
+        bool operator==(const WorkspaceViewGeneration &) const = default;
+    };
+
+    struct WorkspaceViewStamp {
+        WorkspaceViewGeneration current;
+        WorkspaceViewGeneration previous;
+        float mix = 1.F;
+    };
+
     struct WorkspacePreview {
         // Both images, when present, are plugin-owned, mip-complete thumbnails.
         JourneyEndpoint endpoint;
@@ -65,5 +81,7 @@ namespace hyprimate::workspace {
         SP<Render::IFramebuffer> presentation;
         std::shared_ptr<const std::vector<WorkspacePreview>> neighbors;
         bool native_hud = false;
+        WorkspaceViewStamp source_view;
+        WorkspaceViewStamp destination_view;
     };
 }  // namespace hyprimate::workspace
