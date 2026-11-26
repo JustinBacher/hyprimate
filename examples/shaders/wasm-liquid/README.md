@@ -19,3 +19,21 @@ Build Hyprimate with its [optional WASM runtime](../../../docs/wasm-effects.md).
 ## Integration limitations
 
 The candidate rendered opening and movement privately on Hyprland and matched the shared native solver's body, bounds and terminal ticks in offscreen replays. See the [qualification report](../../../docs/unified-runtime.md#pre-paint-window-lifecycle-and-liquid). Hyprland v0.57.2 cannot certify transparent exterior samples for ordinary recentered closes; this candidate falls back rather than sampling beyond the authorized crop. It does not expose native blur masks and is not a replacement for native Liquid. Matched full-workload timing and broader visual qualification remain unmeasured.
+
+## Manual package replay
+
+With `BUILD_TESTING=ON` and `HYPRIMATE_ENABLE_WASM=ON`, build the manual EGL replay executable:
+
+```sh
+cmake --build build --target shader-liquid-package-replay
+EGL_PLATFORM=surfaceless "$PWD/build/shader-liquid-package-replay" "$PWD/wasm-liquid-package/effect.json"
+```
+
+Pass the staged ordinary `effect.json` path as the sole positional argument. To require an actual GLES 3.0 context:
+
+```sh
+EGL_PLATFORM=surfaceless MESA_GLES_VERSION_OVERRIDE=3.0 LIBGL_ALWAYS_SOFTWARE=true \
+  "$PWD/build/shader-liquid-package-replay" "$PWD/wasm-liquid-package/effect.json" --require-es30
+```
+
+The replay compares native and guest lifecycle geometry and timing, checks colored source output, and verifies that repeating a committed render neither re-uploads state nor replays guest host calls. This target does not compile a WASI guest; stage the package separately as described above.
