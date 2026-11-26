@@ -393,9 +393,13 @@ namespace hyprimate::shader::package_detail {
                 "invalid or duplicate event");
         const auto &env = p.environment;
         const auto &capture = p.workspace_capture;
-        require(capture.profile >= WorkspaceCaptureProfile::Legacy && capture.profile <= WorkspaceCaptureProfile::WindowCoverage &&
+        require(capture.profile >= WorkspaceCaptureProfile::Legacy && capture.profile <= WorkspaceCaptureProfile::SceneStack &&
                     capture.timing >= WorkspaceCaptureTiming::Configured && capture.timing <= WorkspaceCaptureTiming::Native,
             "invalid workspace capture options");
+        require(capture.profile == WorkspaceCaptureProfile::SceneStack ?
+                    std::isfinite(capture.live_boundary) && capture.live_boundary >= 0 && capture.live_boundary <= 1 :
+                    capture.live_boundary == 1,
+            "live_boundary requires a scene_stack number in [0,1]");
         if (capture.profile != WorkspaceCaptureProfile::Legacy) {
             require(p.version == 2 && events.size() == 1 && events.contains(Event::Workspace) &&
                         !env.used() && env.channel.empty() && env.settle_ms == 0 && !p.blur_mask &&
@@ -555,10 +559,7 @@ namespace hyprimate::shader::package_detail {
                     require(ref.index == 0, "invalid host ref");
                     break;
                 case ResourceKind::WorkspaceView: {
-                    require(ref.index < WORKSPACE_VIEW_COUNT && capture.profile != WorkspaceCaptureProfile::Legacy,
-                        "invalid workspace view");
-                    const auto view = ref.index % static_cast<unsigned>(WorkspaceView::Count);
-                    require((capture.profile == WorkspaceCaptureProfile::Composite) == (view == 0),
+                    require(workspace_view_allowed(capture.profile, ref.index),
                         "workspace view does not match capture profile");
                     break;
                 }
@@ -639,6 +640,8 @@ namespace hyprimate::shader::package_detail {
         bool workspace_view_used = false;
         std::set<std::pair<ResourceKind, unsigned>> produced;
         std::array<bool, MAX_MESHES> index_producers{};
+        std::array<std::string_view, MAX_PASSES> cleared_depth{};
+        unsigned cleared_depth_count = 0;
         for (const auto &pass : p.passes) {
             label(pass.name);
             require(pass_names.insert(pass.name).second, "duplicate pass name");
@@ -647,6 +650,7 @@ namespace hyprimate::shader::package_detail {
                 "phases must be ordered initialize, update, render");
             if (pass.phase != phase) {
                 produced.clear();
+                cleared_depth_count = 0;
                 phase = pass.phase;
             }
             const bool cpu_pass = !pass.cpu.empty();
@@ -697,18 +701,12 @@ namespace hyprimate::shader::package_detail {
                                        p.textures[ref.index].image.empty();
                             }),
                     "depth attachment requires a version 2 raster pass with private depth_test outputs");
+                const auto clear_end = cleared_depth.begin() + cleared_depth_count;
+                const bool initialized = std::find(cleared_depth.begin(), clear_end, depth.name) != clear_end;
                 if (!depth.clear) {
-                    bool cleared = false;
-                    for (std::size_t prior = 0; prior < &pass - p.passes.data(); ++prior) {
-                        const auto &candidate = p.passes[prior];
-                        if (candidate.phase == pass.phase && candidate.depth_attachment &&
-                            candidate.depth_attachment->name == depth.name &&
-                            candidate.depth_attachment->clear) {
-                            cleared = true;
-                            break;
-                        }
-                    }
-                    require(cleared, "depth attachment load has no earlier same-phase clear: " + depth.name);
+                    require(initialized, "depth attachment load has no earlier same-phase clear: " + depth.name);
+                } else if (!initialized) {
+                    cleared_depth[cleared_depth_count++] = depth.name;
                 }
             }
             require(pass.iterations >= 1 && pass.iterations <= MAX_ITERATIONS,

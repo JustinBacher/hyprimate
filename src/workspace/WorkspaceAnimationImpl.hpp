@@ -166,11 +166,17 @@ class CWorkspaceAnimation::Impl : public std::enable_shared_from_this<Impl> {
     using WallpaperIdentity = hyprimate::workspace::WallpaperIdentity<SP<Render::ITexture>>;
     struct WallpaperResource {
         WP<CWLSurfaceResource> surface;
+        std::uint64_t identity = 0;
         std::uint64_t generation = 0;
         std::optional<CBox> geometry;
         float alpha = 1.F;
         std::size_t plane = 0;
         CHyprSignalListener commit;
+    };
+
+    struct FrameFeedback {
+        PHLWORKSPACEREF normal;
+        PHLWORKSPACEREF special;
     };
 
     struct MonitorState;
@@ -248,6 +254,7 @@ class CWorkspaceAnimation::Impl : public std::enable_shared_from_this<Impl> {
         std::vector<WallpaperIdentity> source_wallpaper_identity;
         std::vector<WallpaperIdentity> destination_wallpaper_identity;
         std::vector<std::unique_ptr<WallpaperResource>> wallpaper_resources;
+        std::uint64_t next_wallpaper_identity = 0;
         bool wallpaper_captured = false;
         hyprimate::workspace::WorkspaceCapture source_frame;
         hyprimate::workspace::WorkspaceCapture destination_frame;
@@ -255,7 +262,8 @@ class CWorkspaceAnimation::Impl : public std::enable_shared_from_this<Impl> {
         hyprimate::workspace::CaptureSession capture_policy;
         bool capture_failed = false;
         std::uint64_t capture_serial = 0;
-        bool output_feedback = false;
+        bool allow_feedback_capture = false;
+        FrameFeedback frame_feedback;
         std::size_t floating_used = 0;
         struct CaptureBlend {
             std::shared_ptr<hyprimate::workspace::WorkspaceCapture> stale;
@@ -439,7 +447,10 @@ class CWorkspaceAnimation::Impl : public std::enable_shared_from_this<Impl> {
     void expire_unlatched_turns();
     void capture_gesture(const PHLMONITOR &monitor);
     void clear_gesture();
-    bool queue(Render::CRenderContext &ctx, const PHLMONITOR &monitor, const Time::steady_tp &now);
+    std::uint64_t queue(Render::CRenderContext &ctx,
+        const PHLMONITOR &monitor,
+        const Time::steady_tp &now,
+        std::uint64_t output_serial);
     bool ready(const PHLMONITOR &monitor) const;
     void inhibit_scanout(const PHLMONITOR &monitor);
     void restore_scanout(const PHLMONITOR &monitor = {});
@@ -511,6 +522,7 @@ class CWorkspaceAnimation::Impl : public std::enable_shared_from_this<Impl> {
         Vector2D position;
         float alpha = 1.F;
         std::size_t plane = 0;
+        bool distinguish_resources = false;
     };
     static void scan_wallpaper_surface(
         const SP<CWLSurfaceResource> &child, const Vector2D &offset, void *opaque);

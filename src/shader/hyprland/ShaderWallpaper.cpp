@@ -242,6 +242,8 @@ namespace hyprimate::shader {
                     if (replay_context(ctx, MONITOR) && OUTPUT->can_replay(MONITOR)) {
                         // Only the committed procedural image is replayed. The
                         // capture's framebuffer and scene surfaces are not inputs.
+                        // Even a failed attempt may have touched the capture.
+                        WorkspaceCaptureScope::mark_wallpaper_replay(ctx);
                         try {
                             std::string error;
                             OUTPUT->shader->draw(ctx, {}, {}, error, false);

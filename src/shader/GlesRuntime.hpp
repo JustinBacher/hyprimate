@@ -42,6 +42,8 @@ namespace hyprimate::shader {
         EnvironmentInputs environment{};
         // Borrowed only for the duration of render; never retained by the runtime.
         std::span<const GLuint> workspace_views{};
+        std::array<float, 2> workspace_view_mix{1.F, 1.F};
+        bool workspace_same_wallpaper = false;
     };
     struct Clip {
         GLint x, y;

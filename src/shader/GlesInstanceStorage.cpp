@@ -169,8 +169,13 @@ namespace hyprimate::shader {
     GLuint Instance::Impl::texture(Ref ref, const Source &source) const {
         if (ref.kind == ResourceKind::Source) return source.texture;
         if (ref.kind == ResourceKind::Destination) return source.destination_texture;
-        if (ref.kind == ResourceKind::WorkspaceView)
-            return source.workspace_views[ref.index];
+        if (ref.kind == ResourceKind::WorkspaceView) {
+            const auto name = source.workspace_views[ref.index];
+            if (name || ref.index < WORKSPACE_CURRENT_VIEW_COUNT) return name;
+            // The lease was validated before the first draw. An absent
+            // history bank denotes the current generation of this role.
+            return source.workspace_views[ref.index - WORKSPACE_CURRENT_VIEW_COUNT];
+        }
         if (ref.kind == ResourceKind::Original || ref.kind == ResourceKind::Processed ||
             ref.kind == ResourceKind::EnvironmentState || ref.kind == ResourceKind::Disturbances)
             return environmental_texture(ref.kind, source.environment);

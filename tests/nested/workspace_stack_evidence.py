@@ -12,7 +12,7 @@ import subprocess as sp
 import sys
 import time
 
-from PIL import Image, ImageStat
+from PIL import Image, ImageChops, ImageStat
 
 import compute_evidence as evidence
 from cube_package_evidence import configure
@@ -20,9 +20,9 @@ from cube_package_evidence import configure
 ROOT = Path(__file__).resolve().parents[2]
 PACKAGE = ROOT / 'examples/shaders/workspace-stack/effect.json'
 PRESENTED = re.compile(
-    r'workspace scene_stack presented .*?progress=([^ ]+) direction=([^ ]+) '
+    r'workspace scene_stack presented .*?generation=(\d+) progress=(\S+) direction=(\S+) '
     r'source=(\d+) destination=(\d+) source_receipt=(\d+) destination_receipt=(\d+) '
-    r'source_previous=(\d+) destination_previous=(\d+) source_mix=([^ ]+) destination_mix=([^ ]+)')
+    r'source_previous=(\d+) destination_previous=(\d+) source_mix=(\S+) destination_mix=(\S+)')
 
 
 def mean(image, box):
@@ -32,6 +32,13 @@ def mean(image, box):
 def separation(a, b):
     return sum(abs(x-y) for x, y in zip(a, b)) / 3
 
+
+def presented(session):
+    return [dict(generation=int(m[1]), progress=float(m[2]), direction=int(m[3]),
+                 source=int(m[4]), destination=int(m[5]), source_receipt=int(m[6]),
+                 destination_receipt=int(m[7]), source_previous=int(m[8]),
+                 destination_previous=int(m[9]), source_mix=float(m[10]), destination_mix=float(m[11]))
+            for m in PRESENTED.finditer(session.instance_log.read_text(errors='replace'))]
 
 def paint_layers():
     import gi
@@ -99,21 +106,26 @@ def set_layers(session, **colors):
     time.sleep(.16)
 
 
-def assert_panel_evidence(path, require_distinct_wallpapers=False):
+def assert_panel_evidence(path, require_distinct_wallpapers=False, queued=False):
     with Image.open(path) as source:
         image = source.convert('RGB')
     width, height = image.size
     if width < 500 or height < 300:
         raise RuntimeError(('screenshot too small to analyze SceneStack panels', image.size))
     samples = {}
+    endpoints = []
+
+    def patch(column, row, x, y):
+        sx = int((column + x / 1280) * width / 6)
+        sy = int((row + y / 960) * height / 2)
+        return mean(image, (sx - 3, sy - 3, sx + 3, sy + 3))
+
     # At (900, 500) neither specimen nor shell overlaps. The peeled windows
     # panel must reveal the shader's known 0.32 checker square.
     checker_values = ((20, 20, 20), (82, 82, 82), (79, 79, 79), (153, 153, 153))
     point_x, point_y = 900, 500
     for row, label in ((0, 'source'), (1, 'destination')):
-        x = int((2 + point_x / 1280) * width / 6)
-        y = int((row + point_y / 960) * height / 2)
-        observed = mean(image, (x - 4, y - 4, x + 4, y + 4))
+        observed = patch(2, row, point_x, point_y)
         if min(max(abs(channel - target) for channel, target in zip(observed, checker))
                for checker in checker_values) > 36:
             raise RuntimeError(('window peel did not preserve transparent non-overlap', label,
@@ -127,19 +139,27 @@ def assert_panel_evidence(path, require_distinct_wallpapers=False):
             x0, x1 = int(col * width / 6), int((col + 1) * width / 6)
             box = (x0 + 10, y0 + 28, x1 - 10, y1 - 12)
             samples[label, name] = mean(image, box)
+            if name == 'endpoint':
+                endpoints.append(image.crop(box))
     if require_distinct_wallpapers and separation(
             samples['source', 'wallpaper'], samples['destination', 'wallpaper']) < 16:
         raise RuntimeError(('refreshed source/destination wallpaper panels are not distinct', samples, str(path)))
-    if separation(samples['source', 'endpoint'], samples['destination', 'endpoint']) < 12:
-        raise RuntimeError(('opaque endpoint panels are not distinct', samples, str(path)))
-    # Peeled panels are deliberately composited over a checker, not silently treated
-    # as opaque captures; each column must therefore remain observably distinct.
-    for endpoint in ('source', 'destination'):
-        if separation(samples[endpoint, 'bottom'], samples[endpoint, 'windows']) < 5:
-            raise RuntimeError(('bottom/window peel witness absent', endpoint, samples, str(path)))
-        if separation(samples[endpoint, 'windows'], samples[endpoint, 'top']) < 5:
-            raise RuntimeError(('window/top peel witness absent', endpoint, samples, str(path)))
+    endpoint_difference = sum(ImageStat.Stat(ImageChops.difference(*endpoints)).mean) / 3
+    if endpoint_difference < 12:
+        raise RuntimeError(('opaque endpoint placement is not distinct', endpoint_difference, str(path)))
+    # Compare the same region in each peeled stage. Whole-panel means miss
+    # same-color shapes at different positions, especially the dark queued client.
+    windows = ((890, 750), (718, 520)) if queued else ((350, 245), (890, 750))
+    for row, (x, y) in enumerate(windows):
+        witnesses = (
+            separation(patch(2, row, x, y), patch(1, row, x, y)),
+            separation(patch(1, row, 100, 60), patch(2, row, 100, 60)),
+            separation(patch(3, row, 1160, 900), patch(2, row, 1160, 900)),
+        )
+        if min(witnesses) < 10:
+            raise RuntimeError(('missing independent window or shell coverage', row, witnesses, str(path)))
     return {'screenshot': str(path), 'size': list(image.size),
+            'endpoint_pixel_difference': endpoint_difference,
             'panel_means_rgb': {f'{role}.{name}': list(rgb)
                                 for (role, name), rgb in samples.items()}}
 
@@ -161,27 +181,32 @@ def verify(session, manifest):
         raise RuntimeError('SceneStack GTK layer fixture did not become ready')
 
     configure_stack(session, manifest, False)
-    switch = lambda number: session.hc('dispatch', f'hl.dsp.focus({{workspace="{number}"}})')
+    def switch(number, verify_active=False):
+        session.hc('dispatch', f'hl.dsp.focus({{workspace="{number}"}})')
+        if verify_active:
+            evidence.until(lambda: json.loads(session.hc('-j', 'activeworkspace'))['id'] == number,
+                           session.hypr)
+
     def open_window(ident, construction):
         session.send('open', ident, width=440, height=300, construction=construction)
         return evidence.until(lambda: session.lookup(ident), session.scene)
     set_layers(session, wallpaper=(.08, .20, .72), bottom=(.95, .16, .10, .55),
                top=(.10, .90, .26, .45))
-    switch(2)
+    switch(2, verify_active=True)
     dest_back = open_window('stack-destination-back', 'dark')
     session.move(dest_back, 780, 640)
     dest = open_window('stack-destination', 'light')
     session.move(dest, 660, 620)
     time.sleep(.55)
-    switch(3)
+    switch(3, verify_active=True)
     queued = open_window('stack-queued-third', 'dark')
     session.move(queued, 420, 320)
-    switch(1)
+    switch(1, verify_active=True)
     src_back = open_window('stack-source-back', 'dark')
     session.move(src_back, 210, 120)
     src = open_window('stack-source', 'light')
     session.move(src, 112, 60)
-    time.sleep(.55)
+    time.sleep(1.65)  # Settle the native setup transitions before enabling the package.
 
     # Change the real layer-shell paints between endpoint setup and switching so
     # capture receipts can be checked against visibly different scene generations.
@@ -190,34 +215,33 @@ def verify(session, manifest):
     configure_stack(session, manifest, True)
     session.hc('hyprimate:profile', 'start')
     switch(2)
-    time.sleep(.30)
+    time.sleep(.20)
     session.snap('scene-stack-outward')
-    time.sleep(.28)
     session.move(src, 190, 196)
     set_layers(session, wallpaper=(.74, .16, .28), bottom=(.92, .25, .64, .52),
                top=(.12, .84, .86, .42))
+    time.sleep(.64)
     session.snap('scene-stack-moving-live-boundary')
-    time.sleep(.25)
     switch(1)
-    time.sleep(.24)
+    time.sleep(.23)
     session.snap('scene-stack-reversal')
+    time.sleep(2.2)
+    switch(2)
+    time.sleep(.19)
     switch(3)
-    time.sleep(2.5)
+    time.sleep(2.30)
     session.snap('scene-stack-third-leg')
+    time.sleep(2.05)
     report = json.loads(session.hc('hyprimate:profile', 'stop'))
     evidence.save(session.out / 'profile.json', report)
 
     screenshot_names = ('scene-stack-outward.png', 'scene-stack-moving-live-boundary.png',
                         'scene-stack-reversal.png', 'scene-stack-third-leg.png')
     screenshots = [assert_panel_evidence(session.out / name,
-                    require_distinct_wallpapers=(name == 'scene-stack-moving-live-boundary.png'))
+                    require_distinct_wallpapers=(name == 'scene-stack-moving-live-boundary.png'),
+                    queued=(name == 'scene-stack-third-leg.png'))
                    for name in screenshot_names]
-    log = session.instance_log.read_text(errors='replace')
-    frames = [dict(progress=float(m[1]), direction=m[2], source=int(m[3]), destination=int(m[4]),
-                   source_receipt=int(m[5]), destination_receipt=int(m[6]),
-                   source_previous=int(m[7]), destination_previous=int(m[8]),
-                   source_mix=float(m[9]), destination_mix=float(m[10]))
-              for m in PRESENTED.finditer(log)]
+    frames = presented(session)
     if shader_frames(report) < 8 or len(frames) < 8:
         raise RuntimeError(('insufficient actual SceneStack package presentation evidence',
                             shader_frames(report), len(frames)))
@@ -235,21 +259,29 @@ def verify(session, manifest):
     if not any(0.0 < frame['source_mix'] < 1.0 or 0.0 < frame['destination_mix'] < 1.0
                for frame in frames):
         raise RuntimeError(('no presented frame exercised live history mix', frames))
-    legs = [(frame['source'], frame['destination']) for frame in frames]
-    pair_frames = [frame for frame in frames if (frame['source'], frame['destination']) == (1, 2)]
-    if len({frame['direction'] for frame in pair_frames}) < 2:
-        raise RuntimeError(('reversal did not preserve source/destination roles and reverse direction',
-                            pair_frames))
-    third_leg = [frame for frame in frames if frame['destination'] == 3]
-    if not any(a == 1 and b == 2 for a, b in legs) or not third_leg:
-        raise RuntimeError(('source/destination or queued third leg missing from presentation receipts', legs))
+    legs = list(dict.fromkeys((frame['source'], frame['destination']) for frame in frames))
+    if len(legs) != 2 or legs[0][1] != legs[1][0] or legs[0][0] == legs[1][1]:
+        raise RuntimeError(('queued third workspace did not start a distinct second leg', legs))
+    initial_pair, next_pair = legs
+    first_frames = [f for f in frames if (f['source'], f['destination']) == initial_pair]
+    if len({f['direction'] for f in first_frames}) != 1 or not any(
+            .001 < following['progress'] < prior['progress'] - .025 < .98
+            and following['generation'] == prior['generation']
+            for prior, following in zip(first_frames, first_frames[1:])):
+        raise RuntimeError('no canonical pair with decreasing interior progress during reversal')
+    queued_start = next(frame for frame in frames
+                        if (frame['source'], frame['destination']) == next_pair)
+    if queued_start['source_previous'] or queued_start['destination_previous']:
+        raise RuntimeError(('third leg inherited earlier capture history', queued_start))
 
     # Existing fixture rule is the capture-protection oracle; ensure no shader draw
     # is reported for a turn begun with protected content mapped.
-    switch(1)
-    time.sleep(1.2)
+    configure_stack(session, manifest, False)
+    switch(1, verify_active=True)
+    time.sleep(1.65)
     protected = session.open('protected')
     time.sleep(.3)
+    configure_stack(session, manifest, True)
     session.hc('hyprimate:profile', 'start')
     switch(2)
     time.sleep(.45)

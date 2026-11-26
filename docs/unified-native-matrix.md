@@ -45,15 +45,15 @@ All rows below are the `workspace` event, not wallpaper events. [`WorkspaceTurn.
 | **Planet Hop** — layouts `focused`, `monitor`, `all`, `solar_system`; window `surface`/`floating`/`fade`, overlay `world`/`hud`/`fade`. | CPU workspace inventory, scene/camera and curved journey, thumbnail scheduling and endpoint refresh; no portable GPU simulation. | Layered wallpaper, shells, surface mesh, separately captured floating windows, optional stars, atmosphere, lighting, clouds and depth; optional libpng depth map. Inactive previews are GPU thumbnails, at most one capture per output frame and two million texels per journey. [`PlanetScene.cpp`](../src/workspace/planet_hop/PlanetScene.cpp), [`PlanetGlPasses.cpp`](../src/workspace/planet_hop/PlanetGlPasses.cpp), [`WorkspacePreviews.cpp`](../src/workspace/WorkspacePreviews.cpp), [Planet Hop](planet-hop.md). | Requires multi-world inventory and multi-pass/layer capture beyond two static endpoint samplers. Preserve live boundaries, native HUD/blur, capture protection, output ownership, spring response and third-destination queue; test all layouts and quality/feature combinations. Offscreen profile command exists below, no migration comparison. |
 | **Lava** — `cooling_flow`, `basalt_flow`, `pahoehoe`, `crust_plates`; `melt_with_workspace` or `burn_up`. | CPU inherits `workspacesIn` timing/direction and packs material parameters; shader-generated flow is not a persistent fluid simulation. | Full-scene endpoint textures and procedural fragment material; `burn_up` additionally uses before/after-window and overlying-coverage capture planes. [`LavaStyle.hpp`](../src/workspace/lava/LavaStyle.hpp), [`LavaCapture.cpp`](../src/workspace/lava/LavaCapture.cpp), [`LavaRenderer.cpp`](../src/workspace/lava/LavaRenderer.cpp), [`LavaShaders.hpp`](../src/workspace/lava/LavaShaders.hpp), [Lava](lava.md). | A single pair of generic snapshots cannot reproduce `burn_up` window contribution and shielding. Preserve all four materials, both directions and behaviors, native spring/Bezier timing and special-workspace restrictions; profile is synthetic, not migration evidence. |
 
-Planet Hop's default two-world scene still needs a wallpaper-only view for
-each endpoint. `window_coverage` cannot reconstruct it: the `before_windows`
-image already contains the bottom shell, which Planet Hop lights and
-positions independently from the wallpaper. The native draws also retain
-opaque depth for later read-only foreground tests. Preserving endpoint
-refresh/history is a separate requirement from leasing the four capture
-planes. Individually anchored windows, screen-aligned live HUD and inactive
-preview inventory are further capabilities, not effects of changing the
-sphere mesh or the authoring language. Start comparisons with
+The `scene_stack` profile now gives Planet Hop wallpaper-only images,
+per-stage coverage and bounded refresh history for each endpoint.
+`window_coverage` cannot substitute for it: the `before_windows` image
+already contains the bottom shell, which Planet Hop lights and positions
+independently from the wallpaper. Named private depth supports the native
+opaque/body and read-only foreground ordering. Individually anchored
+windows, screen-aligned live HUD and inactive preview inventory remain
+separate capabilities, not effects of changing the mesh or language.
+Start comparisons with
 `focused` / `surface` / `fade` using distinct, translucent shell witnesses
 and overlapping clients; a two-globe demo fed flattened composites would
 qualify geometry only.

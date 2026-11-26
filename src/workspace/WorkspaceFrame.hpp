@@ -46,6 +46,9 @@ namespace hyprimate::workspace {
         // Changes whenever the physical capture slots are repopulated. Zero
         // means no approved named scene views for this endpoint.
         std::uint64_t shader_receipt = 0;
+        // Set only by the wallpaper boundary copy. Procedural replay has no
+        // comparable pixel generation across independently executed captures.
+        bool wallpaper_comparable = false;
         std::shared_ptr<const WorkspaceCapture> previous;
         // At most one immutable prior generation; never a linked history.
         double live_mix = 1.0;

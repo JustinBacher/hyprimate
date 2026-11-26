@@ -1,6 +1,6 @@
-# Unified effect runtime: CPU stage milestone
+# Unified effect runtime: qualification milestones
 
-The [native capability and migration matrix](unified-native-matrix.md) lists the references to preserve. The package runtime now supports a WASM CPU stage, private depth, bounded dynamic draws, streamed index topology, and authorized workspace views. Cube and Lava have ordinary package candidates. The public style selection and native renderers are unchanged; no native effect is qualified for retirement yet.
+The [native capability and migration matrix](unified-native-matrix.md) lists the references to preserve. The package runtime now supports a WASM CPU stage, private depth, bounded dynamic draws, streamed index topology, and authorized workspace views with bounded refresh history. Cube and Lava have ordinary package candidates. The public style selection and native renderers are unchanged; no native effect is qualified for retirement yet.
 
 ```mermaid
 flowchart LR
@@ -30,6 +30,7 @@ See [WASM authoring](wasm-effects.md) for the manifest, ABI and dynamic topology
 * Captured a fresh **native Burn window** on a private 1280×960 NVIDIA RTX 5070 Ti output: [opening](/tmp/hyprimate-unified-vimZxv/burn-configured-reference/opening.png), [curl closing](/tmp/hyprimate-unified-vimZxv/burn-configured-reference/closing.png), [provenance](/tmp/hyprimate-unified-vimZxv/burn-configured-reference/reference.json). The generic Burn harness initially timed out waiting for its first frame; the explicit-mode private harness succeeded. This is a visual reference for one window and close variant, not a comparative timing or coverage of all variants.
 * Captured a fresh **native Liquid window** on a private 1280×960 NVIDIA RTX 5070 Ti output: [timestamped samples and plugin hash](/tmp/hyprimate-unified-vimZxv/liquid-native-settled-reference/observations.json), [movement](/tmp/hyprimate-unified-vimZxv/liquid-native-settled-reference/move-04.png). The configured opening, move and origin-edge close used one window and yielded 181 sampled native Liquid draws before the scene returned to the settled background. This is not a controlled performance or cross-variant baseline.
 * Captured a fresh **native Planet Hop** reference on a private 1280×960 NVIDIA RTX 5070 Ti output with overlapping windows, translucent bottom and top shells, and three real workspaces. The [focused/surface/fade](/tmp/hyprimate-unified-vimZxv/planet-native-modes-settled/focused-early.png) and [monitor/floating/HUD](/tmp/hyprimate-unified-vimZxv/planet-native-modes-settled/wide-outbound.png) configurations recorded 132 and 133 draws across outbound and reversed legs, with both returned endpoints matching their settled source. [Timed samples and provenance](/tmp/hyprimate-unified-vimZxv/planet-native-modes-settled/observations.json). This did not compare a migrated effect or multi-output performance.
+* Captured **native Rotation** with asymmetric windows and translucent shell panels on a private 1280×960 NVIDIA RTX 5070 Ti output. The `morph`, `background`, `wallpaper`, `still`, and `still` with static overlays cases drew 114, 111, 111, 115, and 110 frames respectively through outbound and reversed legs. [Timed native references and profiles](/tmp/hyprimate-unified-vimZxv/rotation-native-reference/). The live HUD reference pins the panels to their screen corners; the ordinary workspace stack does not substitute for that behavior.
 * The prior Cloth experiment used **Wasmtime 51 / Cranelift**, WASM SIMD and fuel, with an independently compiled WASI reactor. Its 57×57 settled-hang solver-only result was bit-identical over 600 ticks (`08263a405a5a43ea`); the improved WASM build recorded 5.59 ms p50 / 7.12 ms p99, versus 4.222 ms / 4.707 ms for the re-timed native SIMD build. Source/benchmark artifacts were local (`/tmp/cloth-port`, `/tmp/cloth-simd-fix`); these were not matched compositor workloads. The numbers are not evidence for the 3% retirement gate, and production guest packages do not get WASI.
 * [Portable compute evidence](compute-benchmarks.md) distinguishes a true GLES 3.0 offscreen proof from nested compatibility and records the accepted standalone measurements. It cannot substitute for qualification of different effects or for an unchanged GLSL-only A/B.
 
@@ -153,7 +154,7 @@ EGL_PLATFORM=surfaceless build/cube-package-tests examples/shaders/cube/effect.j
 
 ## Authored workspace views and Lava
 
-The two fresh [workspace capture profiles](shaders.md#authored-workspace-captures)
+The [workspace capture profiles](shaders.md#authored-workspace-captures)
 lease only named, full-output inputs from the current turn. The legacy snapshot
 contract still works without the manifest opt-in. Raw view bindings are
 render-only, have no exported handle, and are validated before simulation or
@@ -293,3 +294,37 @@ mesh, and the close style fixture reports a compensation mismatch.
 [Native control logs](/tmp/hyprimate-unified-vimZxv/liquid-native-control/).
 The WASM candidate still needs the compositor-authorized pre-paint
 placement, damage, handoff and retained-close contracts.
+
+## Workspace layer stack and bounded history
+
+The `scene_stack` profile leases four current planes per endpoint:
+wallpaper, bottom-shell accumulation, window accumulation, and the final
+scene. Complete boundary captures establish provenance; workspace-event
+callbacks alone do not. Stage coverage lets shaders recover the native
+foreground contributions without requesting individual client images.
+Refresh can retain one prior bank per role within existing capture
+budgets. A queued draw holds only receipts, not stale texture references.
+The current pair must still be authorized at presentation. A discarded
+replacement can clear its owned output but cannot clear another submission
+or one for which the native scene was already queued.
+
+Eleven focused package, GLES, workspace, Cube and Lava tests passed, including
+the stack test on exact Mesa GLES 3.0 and NVIDIA GLES 3.2. The private
+NVIDIA RTX 5070 Ti Hyprland run drew 444 package frames; 427 receipts were
+available in the completed log. The fixture verified distinct stage colors,
+transparent patches, source and destination refresh, reversal, and the queued
+third workspace. Protected content produced no package draw.
+[Rendered layer/history witness](/tmp/hyprimate-unified-vimZxv/scene-stack-trust-final/scene-stack-moving-live-boundary.png)
+and [observations](/tmp/hyprimate-unified-vimZxv/scene-stack-trust-final/observations.json).
+This does not test loss of authority after a replacement is queued, client
+frame-callback cadence, or procedural wallpaper comparability independently.
+Native live HUD, individual window images and inactive preview inventory
+remain outside this profile.
+
+```sh
+cmake --build build --target hyprimate shader-workspace-stack-tests
+ctest --test-dir build -R '^shader-workspace-stack(-es30)?-tests$'
+/usr/bin/python tests/nested/workspace_stack_evidence.py /tmp/stack-private \
+  --plugin build/hyprimate.so --render-node /dev/dri/renderD128
+```
+

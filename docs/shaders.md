@@ -112,12 +112,49 @@ A positive `effect_duration` still admits the package, but is not its
 duration in native timing mode.
 
 The compositor can decline a pair if capture authority, layout or color
-compatibility is lost. Coverage views are not allowed during incompatible
+compatibility is lost. The two layered profiles are not allowed during incompatible
 special-workspace effects. Protected content, lock, and capture/snapshot
 restrictions still apply. Nothing in the manifest grants access to other
 outputs, individual windows, stale scene resources, or readback. See
 [Cube](../examples/shaders/cube/effect.json) and
 [Lava](../examples/shaders/lava/README.md) for real package uses.
+
+### Layered scene stacks
+
+`"profile": "scene_stack"` adds a `wallpaper` view before `before_windows`
+for each role. It gives `before_windows` the bottom shell's coverage in
+alpha; `after_windows` and `after_shell` keep the coverage of their own
+stages. The names are `workspace.source.wallpaper`, `workspace.source.before_windows`,
+`workspace.source.after_windows` and `workspace.source.after_shell`, and likewise
+for `destination`. Wallpaper is the actual approved background capture,
+with its original RGBA; it is not independently sampled from a wallpaper daemon.
+
+The stage contribution is premultiplied. Given adjacent samples, recover
+it with `vec4(max(accum.rgb - backdrop.rgb * (1.0 - accum.a), vec3(0)), accum.a)`.
+For translucent bottom shell, `accum` is `before_windows` and `backdrop`
+is `wallpaper`. These are captured colors; shell blur is not recalculated
+against the transformed picture.
+
+The optional `live_boundary` fraction `[0,1]` (default `1`) can cache the
+scene during the interior of a turn. A refresh may expose one immutable
+previous generation for that same role as `workspace.source.previous.<plane>`
+or `workspace.destination.previous.<plane>`. `hypr_workspace_live_mix`
+is a `vec2` with source and destination current weights. Recover each
+generation against **its own** backdrop before mixing; mixing accumulated
+images first gives the wrong result when coverage and background both change.
+With no retained history, the weight is `1` and previous names resolve to
+the current plane of the same role. At exact endpoints, use current
+`after_shell` RGB with alpha `1` for an undisturbed native handoff.
+
+`hypr_workspace_same_wallpaper` reports that the two current captures'
+comparable native wallpaper identities and commits matched. It is not a pixel
+comparison. Procedural wallpaper replay and unstable background captures are
+not comparable and return false.
+These two uniforms and previous samplers only exist for raster render passes
+under `scene_stack`. History consumes the normal capture budget; an invalid
+or over-budget stack declines rather than reducing capture quality or
+reusing stale images. The [scene stack example](../examples/shaders/workspace-stack/effect.json)
+visualizes the stages without WASM or compute.
 
 ## Optional portable compute
 
@@ -140,10 +177,10 @@ syntax, run commands, GLSL ABI, and standalone C++ example.
 A version 2 **raster** pass can set `depth_test` to `"less"` or `"less_equal"`.
 The pass must write private texture color outputs, not `output`; composite its
 color in an ordinary later pass. Attachments use normal vertex clip-space Z
-and support `gl_FragDepth`. Each depth-tested pass iteration clears scratch
-depth to `1`, then writes depth for passing fragments. Depth cannot be sampled,
-carried between passes, or attached to the borrowed compositor framebuffer.
-Packages without this key render without depth testing.
+and support `gl_FragDepth`. By default each iteration clears scratch depth
+to `1`, then writes depth for passing fragments. Depth cannot be sampled
+or attached to the borrowed compositor framebuffer. Packages without
+`depth_test` render without depth testing.
 Depth passes decline execution when the context has active window rectangles,
 nondefault clip control, or depth clamping; Hyprimate does not change those
 compositor controls.
@@ -152,6 +189,23 @@ The scratch storage is charged to the instance budget at four bytes per texel.
 The [`depth` example](../examples/shaders/depth/effect.json) crosses two quads
 through one another, then composites the private color result over the source.
 It runs without WASM or portable compute.
+
+To carry depth between passes in the **same phase**, have those passes name
+the same `depth_attachment`. For example, an opaque pass can clear and
+write `"depth_attachment": {"name": "scene"}`; a transparent pass then uses
+`"depth_attachment": {"name": "scene", "load": "load", "write": false}` to
+test the opaque depth without changing it. `load` defaults to `"clear"`
+on every iteration and `write` defaults to `true`. A load must follow an
+earlier clear of that name in the same phase. All passes sharing the name
+must resolve to the same color attachment extent. Color blending and
+`clear: false` are independent of the depth options.
+
+Each named attachment is private D24 scratch charged once; different
+names do not share contents even at equal resolution. Replay executes the
+render phase's declared clears and tests, not initialization or update.
+[The layered example](../examples/shaders/depth/layers.json) shows both
+an occluded translucent strip and a later foreground draw that would
+be incorrectly hidden if the strip wrote depth.
 
 ## Original and reactive wallpaper
 
@@ -315,7 +369,7 @@ Paths to source files, helpers, PNG images, and binary buffers are relative to t
 
 ## GLSL interface
 
-Sources omit `#version` and standard runtime declarations. Hyprimate prepends `#version 300 es`, high precision for float/int, the native uniforms, declared parameter uniforms, and optional helper files. Both shader stages receive the common uniforms. Fragment stages receive `in vec2 hypr_uv`; custom vertex stages must supply a matching output if it is consumed.
+Sources omit `#version` and standard runtime declarations. Hyprimate prepends `#version 300 es`, high precision for float/int, the native uniforms, declared parameter uniforms, and optional helper files. Both shader stages receive the common uniforms. Fragment stages receive `in vec2 hypr_uv`; supply a matching `out highp vec2 hypr_uv` from custom vertex stages even if your fragment code does not read it, since some GLES 3.0 linkers check the declared interface before eliminating unused inputs.
 
 | Uniform | Type | Meaning |
 | --- | --- | --- |
@@ -386,6 +440,7 @@ Each pass declares:
 - `iterations`: bounded repeat count, default one. Use `hypr_delta / float(hypr_iterations)` when each iteration is a physical time substep.
 - `clear`: clear attachments before drawing, default true.
 - `depth_test`: optional version 2 [private depth test](#depth-tested-geometry); does not change color clearing.
+- `depth_attachment`: optional version 2 name and load/write policy for a pass with `depth_test`.
 - `blend`: `none` (default, replace) or `premultiplied` (source-over). Version 2 also supports [private raster blend modes](#private-raster-blend-modes).
 
 Every raster output needs an unconditional, explicit `layout(location=N) out float/vec2/vec3/vec4 name;` declaration matching its attachment. Integer outputs and missing locations are rejected. Helpers may use ordinary single-line math macros; preprocessing cannot generate, rename, or conditionally declare raster outputs. This keeps output validation deterministic without implementing another GLSL compiler.

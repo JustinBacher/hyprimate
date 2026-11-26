@@ -35,6 +35,14 @@ class WorkspaceCaptureScope {
     static const WorkspaceCaptureScope *current_session(const Render::CRenderContext &ctx) {
         return current(ctx);
     }
+    static void mark_wallpaper_replay(const Render::CRenderContext &ctx) noexcept {
+        if (auto *capture = current(ctx)) {
+            capture->m_wallpaper_replayed = true;
+        }
+    }
+    bool wallpaper_replayed() const noexcept {
+        return m_wallpaper_replayed;
+    }
     static WorkspaceCaptureScope *for_context(const Render::CRenderContext &ctx) {
         auto *capture = current(ctx);
         return capture && hyprimate::workspace::uses_isolated_scene(capture->m_kind)
@@ -64,5 +72,6 @@ class WorkspaceCaptureScope {
     const Render::IFramebuffer *m_output;
     const Render::CSceneResources *m_resources;
     Kind m_kind;
+    bool m_wallpaper_replayed = false;
     WorkspaceCaptureScope *m_previous = nullptr;
 };
