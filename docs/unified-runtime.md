@@ -602,6 +602,17 @@ timestamps were available. The 56–63 draws per opening did not reach the
 100-sample gate, and seeds and exact poses were not synchronized. These
 data are diagnostic: they do not demonstrate performance equivalence.
 
+A second [eight-pair run](/var/tmp/liquid-open-2200/summary.json) used
+`--duration-ms 2200` so each opening drew 131–132 frames and cleared the
+100-sample gate. Draw-interval p50/p95/p99 were 16.667/17.441/17.703 ms native and
+16.659/17.231/17.588 ms package (paired ratios 0.999, 0.989 and 0.989, all
+within 3%); callback arrival intervals were within 3% as well. The package's
+labeled GPU scope was lower than native (p50 0.110 against 0.246 ms, p95
+0.554 against 0.884 ms), but the two scopes surround different work, so that is
+not a speed claim. Seeds and exact phases are still uncontrolled, so the
+harness still marks every verdict inconclusive, there were no timestamped
+presentation intervals, and this covers opening only.
+
 ```sh
 /usr/bin/python tests/nested/liquid_package_bench.py \
   --plugin build/hyprimate.so --render-node /dev/dri/renderD128 \

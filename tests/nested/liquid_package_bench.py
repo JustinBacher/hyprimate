@@ -121,9 +121,19 @@ def main():
     parser.add_argument('--pairs', type=int, default=MIN_PAIRS)
     parser.add_argument('--warmup', type=int, default=1)
     parser.add_argument('--cpu-affinity', metavar='CPU_LIST')
+    parser.add_argument('--duration-ms', type=int, default=liquid.DURATION,
+                        help='opening duration for both routes; about 1800 ms or more reaches the '
+                             '100-sample gate at 60 Hz (default: the 880 ms production fixture)')
     args = parser.parse_args()
     if args.pairs < MIN_PAIRS or args.warmup < 1:
         parser.error(f'--pairs must be at least {MIN_PAIRS} and --warmup must be positive')
+    if not 200 <= args.duration_ms <= 10000:
+        parser.error('--duration-ms must be between 200 and 10000')
+    # Both routes read these when configuring and timing each opening.
+    global SETTLE_SECONDS, PROFILE_SECONDS
+    liquid.DURATION = args.duration_ms
+    SETTLE_SECONDS = max(SETTLE_SECONDS, args.duration_ms / 1000 + .7)
+    PROFILE_SECONDS = max(PROFILE_SECONDS, args.duration_ms / 1000 + .17)
     plugin = args.plugin.resolve(strict=True)
     manifest = liquid._manifest_route(args.manifest.resolve(strict=True), False)
     node = args.render_node.resolve(strict=True)
@@ -196,8 +206,8 @@ def main():
                                  'callback arrival intervals are not physical presentation timestamps. '
                                  'A nested backend may not provide physical presentation timestamps.',
             'sampling_note': 'One profile per opening avoids cross-opening idle intervals. At 60Hz an '
-                             '880ms opening generally has fewer than the required 100 samples per '
-                             'observation; raw per-opening series remain diagnostic and no pooling '
+                             'opening of about 1700 ms or less has fewer than the required 100 samples '
+                             'per observation; raw per-opening series remain diagnostic and no pooling '
                              'or invented sample counts are used.',
             'qualification': False,
             'qualification_note': 'Random seeds and exact phases are not controlled; opening only, '
