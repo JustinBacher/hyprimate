@@ -243,10 +243,10 @@ if(BUILD_TESTING)
                 shader-wasm-index-es30-tests shader-window-lifecycle-es30-tests APPEND PROPERTY ENVIRONMENT
                 "__EGL_VENDOR_LIBRARY_FILENAMES=${SHADER_MESA_EGL_VENDOR_JSON}")
         endif()
-    endif()
         add_executable(shader-liquid-package-replay src/shader/tests/LiquidPackageReplay.cpp)
-        target_link_libraries(shader-liquid-package-replay PRIVATE shader-gles PkgConfig::TEST_EGL)
+        target_link_libraries(shader-liquid-package-replay PRIVATE shader-gles hyprimate-core PkgConfig::TEST_EGL)
         target_include_directories(shader-liquid-package-replay PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/tests")
+    endif()
 
     add_executable(shader-runtime-bench src/shader/tests/RuntimeBench.cpp)
     target_link_libraries(shader-runtime-bench PRIVATE shader-gles PkgConfig::TEST_EGL)

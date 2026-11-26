@@ -1,10 +1,12 @@
-#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdio>
 #include <cstdint>
+#include <optional>
 #include <stdexcept>
 #include <string>
+#include <string_view>
+#include <utility>
 
 #include <EGL/egl.h>
 #include <GLES3/gl3.h>
@@ -112,7 +114,8 @@ int main(int argc, char **argv) try {
             wire.acquisition_seed = seed;
             wire.event_seed = seed + (event == s::Event::Close ? 2 : 1);
             wire.event = static_cast<std::uint32_t>(event);
-            wire.previous_event = event == s::Event::Close ? HYPRIMATE_OPEN : HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT;
+            wire.previous_event = event == s::Event::Close ? static_cast<std::uint32_t>(HYPRIMATE_OPEN) :
+                HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT;
             wire.phase = HYPRIMATE_WINDOW_OBSERVE;
             wire.flags = HYPRIMATE_WINDOW_OPEN_ENABLED | HYPRIMATE_WINDOW_MOVEMENT_ENABLED |
                 HYPRIMATE_WINDOW_WORKSPACE_VISIBLE;
@@ -173,7 +176,6 @@ int main(int argc, char **argv) try {
                 static_cast<float>(bounds.w / body.w), static_cast<float>(bounds.h / body.h)};
             target.private_clip = (staged->pose.flags & HYPRIMATE_WINDOW_CLIP_PRESENT)
                 ? std::optional{s::Clip{0, 0, 96, 64}} : std::nullopt;
-            const auto before_render = runtime.statistics();
             const auto before_wasm = runtime.wasm_statistics();
             const bool drawn = runtime.render_window(source, target, s::WindowDrawMode::Owner, tick, error);
             require(drawn, "render " + std::to_string(tick) + ": " + error);
@@ -193,7 +195,8 @@ int main(int argc, char **argv) try {
                 glBindFramebuffer(GL_FRAMEBUFFER, fbo);
                 std::array<unsigned char, 4> rgba{};
                 glReadPixels(48, 32, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, rgba.data());
-                ever_ink += rgba[0] > 100 && rgba[1] > 40 && rgba[2] > 5 && rgba[3] > 100;
+                ever_ink += rgba[0] > 100 && rgba[1] > 40 && rgba[2] > 5 &&
+                    rgba[0] > rgba[1] && rgba[1] > rgba[2] && rgba[3] > 100;
             }
         }
         require(phase_frames > 10 && ever_ink && finished, "Liquid did not visibly finish");
