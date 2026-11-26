@@ -18,7 +18,6 @@ import compute_evidence as evidence
 
 BASE = (120, 130, 540, 380)
 END = (520, 430, 540, 380)
-MANIFEST_PARAMETERS = json.dumps(json.dumps({}))
 
 
 def difference(left, right):
@@ -47,14 +46,17 @@ def print_fiducial(image, geometry):
     return ((box[0] + box[2]) / 2, (box[1] + box[3]) / 2)
 
 
-def configure(session, manifest=None):
+def configure(session, manifest=None, move_style='flutter', enabled=True):
     effect = json.dumps(str(manifest)) if manifest else '""'
+    params = json.dumps({'move_style': 1}) if move_style == 'glide' and manifest else '{}'
+    movement = str(enabled).lower()
     settings = (
         'workspace={enabled=false},window={enabled=true,style="paper",'
-        'movement={enabled=true},open={enabled=false,effect=""},'
+        f'options={{paper={{move={{style=\"{move_style}\"}}}}}},'
+        'movement={enabled=' + movement + '},open={enabled=false,effect=\"\"},'
         'close={enabled=false,effect=""},'
         'move={effect=' + effect + ',effect_duration=12000,'
-        'effect_parameters=' + MANIFEST_PARAMETERS + '},resize={effect=""}}')
+        'effect_parameters=' + json.dumps(params) + '},resize={effect=\"\"}}')
     session.hc('eval', 'hl.config({plugin={hyprimate={' + settings + '}}})')
     errors = session.hc('configerrors')
     if errors.strip():
@@ -63,7 +65,8 @@ def configure(session, manifest=None):
     session.hc('dismissnotify', '-1')
     expected = {
         'plugin:hyprimate:window:move:effect': str(manifest) if manifest else '',
-        'plugin:hyprimate:window:movement:enabled': True,
+        'plugin:hyprimate:window:options:paper:move:style': move_style,
+        'plugin:hyprimate:window:movement:enabled': enabled,
         'plugin:hyprimate:window:open:enabled': False,
         'plugin:hyprimate:window:close:enabled': False,
     }
@@ -74,11 +77,17 @@ def configure(session, manifest=None):
         observed = value.get('str') if isinstance(wanted, str) else value.get('bool')
         if not value.get('set') or observed != wanted:
             raise RuntimeError(('move-only configuration did not stick', key, wanted, value))
+    # This host's JSON getoption output does not escape quotes in strings.
+    parameter_option = 'plugin:hyprimate:window:move:effect_parameters'
+    output = session.hc('getoption', parameter_option)
+    if f'str: {params}' not in output.splitlines():
+        raise RuntimeError(('Paper parameters did not apply', params, output))
+    actual[parameter_option] = params
     evidence.save(session.out / ('package-config.json' if manifest else 'native-config.json'), actual)
 
 
-def verify(session, manifest):
-    configure(session, manifest)
+def verify(session, manifest, move_style='flutter'):
+    configure(session, move_style=move_style, enabled=False)
     session.hc('eval', 'hl.window_rule({name="paper-worker-evidence",'
                'match={title="^PaperEvidence-paper-worker-evidence$"},float=true,move="120 130"})')
 
@@ -112,7 +121,7 @@ def verify(session, manifest):
 
     # The package does not run in this control; it establishes the exact native
     # flat endpoint and a complete-frame baseline for stale-damage detection.
-    configure(session, None)
+    configure(session, move_style=move_style, enabled=False)
     session.move(item, END[0], END[1])
     time.sleep(1.0)
     native_endpoint_client = session.lookup('paper-worker-evidence')
@@ -123,9 +132,12 @@ def verify(session, manifest):
     if difference(native_origin, native_endpoint) < 1:
         raise RuntimeError('native endpoint control did not visibly move')
 
-    configure(session, manifest)
+    configure(session, manifest, move_style, enabled=False)
     session.move(item, BASE[0], BASE[1])
     time.sleep(.8)
+    configure(session, manifest, move_style)
+    selected = 'shader' if manifest else 'paper'
+    route = 'package' if manifest else 'native'
     session.hc('hyprimate:profile', 'start')
     samples = []
     started = time.monotonic()
@@ -143,9 +155,9 @@ def verify(session, manifest):
             time.sleep(.035)
 
     path(BASE[:2], END[:2], 14, 'outward')
-    active = session.snap('package-outward-active')
+    active = session.snap(f'{route}-outward-active')
     path(END[:2], BASE[:2], 14, 'reverse')
-    reversed_frame = session.snap('package-reverse-active')
+    reversed_frame = session.snap(f'{route}-reverse-active')
     report = json.loads(session.hc('hyprimate:profile', 'stop'))
     evidence.save(session.out / 'profile.json', report)
     final = session.lookup('paper-worker-evidence')
@@ -155,16 +167,17 @@ def verify(session, manifest):
     if len(json.loads(session.hc('-j', 'clients'))) != 1:
         raise RuntimeError('move path changed client count')
     time.sleep(2.0)
-    settled = session.snap('package-settled')
+    settled = session.snap(f'{route}-settled')
     fallback = [line for line in session.instance_log.read_text(errors='replace').splitlines()
                 if '[hyprimate] shader move using native fallback:' in line]
     if fallback:
         raise RuntimeError(('worker package fell back after acquisition', fallback))
     rows = [row for row in report.get('styles', []) if row.get('domain') == 'window'
-            and row.get('style') == 'shader' and row.get('operation') in ('move', 'shared')]
-    drawn = sum(row.get('drawn_frames', 0) for row in rows)
-    if drawn < 1:
-        raise RuntimeError(('no package-owned Paper move draws in profiler report', rows, report))
+            and row.get('drawn_frames', 0) > 0]
+    drawn = sum(row['drawn_frames'] for row in rows if row['style'] == selected
+                and row['operation'] in ('move', 'shared'))
+    if not drawn or any(row['style'] != selected for row in rows):
+        raise RuntimeError(('missing or substituted Paper move draws', selected, rows))
     outward_difference = difference(active, native_endpoint)
     reverse_difference = difference(reversed_frame, native_origin)
     final_difference = difference(settled, native_origin)
@@ -182,24 +195,30 @@ def verify(session, manifest):
             raise RuntimeError(('printed L is misplaced or mirrored', actual, expected))
         fiducials.append({'active': actual, 'flat': expected})
     background_difference = difference(settled, background)
-    if outward_difference < .1 or reverse_difference < .1:
-        raise RuntimeError(('active and reverse captures do not differ from native flat endpoint',
-                            outward_difference, reverse_difference))
+    def deformation_pixels(frame, flat):
+        red, green, blue = ImageChops.difference(frame, flat).split()
+        return sum(ImageChops.lighter(ImageChops.lighter(red, green), blue).histogram()[16:])
+
+    deformation = [deformation_pixels(active, native_endpoint),
+                   deformation_pixels(reversed_frame, native_origin)]
+    if min(deformation) < 200:
+        raise RuntimeError(('outward and reversed captures lack visible local deformation', deformation))
     if ImageChops.difference(settled, native_origin).getbbox() or background_difference < 1:
         raise RuntimeError(('settled movement did not restore the same native image without stale damage',
                             final_difference, background_difference))
     evidence.save(session.out / 'move-commands.json', samples)
     return {
-        'selected_manifest': str(manifest), 'actual_source_geometry': final.get('at') + final.get('size', []),
+        'selected_manifest': str(manifest) if manifest else None, 'move_style': move_style,
+        'actual_source_geometry': final.get('at') + final.get('size', []),
         'profiler_style': rows, 'outward_vs_native_endpoint_mean_rgb': outward_difference,
-        'package_owned_draws': drawn, 'fallback_lines': fallback,
+        'owning_draws': drawn, 'fallback_lines': fallback,
         'reverse_vs_native_origin_mean_rgb': reverse_difference,
         'visible_source_fraction_vs_flat': samples_visible,
+        'deformation_pixels_at_least_16_levels': deformation,
         'print_fiducials': fiducials,
         'settled_vs_native_origin_mean_rgb': final_difference,
         'settled_vs_wallpaper_mean_rgb': background_difference,
-        'callback_metrics': report.get('presentation_callback_intervals'),
-        'metrics_scope': 'Only fields exposed by this session profiler are recorded; no native Paper material/performance parity claim.',
+        'scope': 'Private live motion/reversal and exact handoff, not phase-matched parity or timing.',
         'command_samples': samples,
     }
 
@@ -209,15 +228,16 @@ def main():
     parser.add_argument('output', type=Path)
     parser.add_argument('--plugin', type=Path, required=True)
     parser.add_argument('--render-node', type=Path, required=True)
-    parser.add_argument('--manifest', type=Path, required=True)
+    parser.add_argument('--manifest', type=Path, help='Omit to verify native movement')
+    parser.add_argument('--move-style', choices=('flutter', 'glide'), default='flutter')
     parser.add_argument('--route', choices=('auto', 'native', 'slibs'), default='auto')
     args = parser.parse_args()
     plugin = args.plugin.resolve(strict=True)
-    manifest = args.manifest.resolve(strict=True)
+    manifest = args.manifest.resolve(strict=True) if args.manifest else None
     node = args.render_node.resolve(strict=True)
     output = args.output.resolve()
     result = evidence.session_run(output, plugin, node, args.route,
-                                  lambda session: verify(session, manifest), compute=False)
+                                  lambda session: verify(session, manifest, args.move_style), compute=False)
     evidence.save(output / 'result.json', result)
     print(json.dumps(result, indent=2))
 

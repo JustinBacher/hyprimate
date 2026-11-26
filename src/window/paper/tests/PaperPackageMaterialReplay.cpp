@@ -249,10 +249,12 @@ void folded_witness(Package package, const Values &values, wasm::WindowWorkerPoo
     throw std::runtime_error("fixed fold pose never reached an authorized draw");
 }
 
-int run(const char *manifest, const std::filesystem::path &out) {
+int run(const char *manifest, const std::filesystem::path &out, unsigned mode) {
     auto package = load_package(manifest);
     require(bool(package), package ? "" : package.error());
-    auto values = parameter_values(*package);
+    auto values = parameter_values(*package, mode == 0 ? "{}" : mode == 1
+        ? R"({"move_style":1})"
+        : R"({"move_style":1,"glide_corner_lift":0.8,"glide_edge_curl":0.75,"glide_friction":0.15,"glide_shadow_separation":0.9})");
     require(bool(values), values ? "" : values.error());
     Program program;
     std::string error;
@@ -279,17 +281,32 @@ int run(const char *manifest, const std::filesystem::path &out) {
     Native without_self(no_self);
     PaperInteraction solver;
     PaperSurface surface;
-    std::array<PaperSurface, 80> poses;
+    std::array<PaperSurface, 300> poses;
+    PaperInteractionParams params{};
+    params.stiffness = .75F;
+    params.inertia = .45F;
+    params.settle_damping = .8F;
+    params.flutter = {.air_resistance = .65F, .intensity = .5F,
+        .frequency = 1.2F, .lift = .3F, .torsion = .4F};
+    if (mode) {
+        params.style = PaperMoveStyle::Glide;
+        params.glide = mode == 1
+            ? PaperInteractionParams::Glide{.friction = .6F, .corner_lift = .25F,
+                .edge_curl = .3F, .shadow_separation = .2F}
+            : PaperInteractionParams::Glide{.friction = .15F, .corner_lift = .8F,
+                .edge_curl = .75F, .shadow_separation = .9F};
+    }
     constexpr std::array offsets{Vec2{0,0}, Vec2{14,9}, Vec2{46,25}, Vec2{94,47},
         Vec2{137,66}, Vec2{83,42}, Vec2{19,9}, Vec2{-27,-19}, Vec2{-54,-36}};
     animation::Step begin{};
     begin.body = {100, 110, W, H};
     begin.capture = CAPTURE;
-    (void)solver.advance(surface, PaperInteractionParams{}, begin);
+    (void)solver.advance(surface, params, begin);
+    const PaperSurface initial = surface;
     unsigned compared = 0, missed = 0, self_witness = 0, desktop_witness = 0;
     std::uint64_t last_rendered = 0;
     double highest_mean = 0;
-    bool complete = false;
+    bool complete = false, settled = false;
     for (std::uint64_t tick = 1; tick <= poses.size(); ++tick) {
         const auto to = offsets[std::min<std::size_t>(tick, offsets.size() - 1)];
         const auto from = offsets[std::min<std::size_t>(tick - 1, offsets.size() - 1)];
@@ -302,7 +319,18 @@ int run(const char *manifest, const std::filesystem::path &out) {
         if (tick < offsets.size()) step.motion = animation::Motion{
             .from_body=previous, .from_capture=CAPTURE, .body=body, .capture=CAPTURE,
             .translated=true, .sample_seconds=STEP};
-        const bool active = solver.advance(surface, PaperInteractionParams{}, step);
+        const bool active = solver.advance(surface, params, step);
+        if (!active && !settled) {
+            require(surface.shadow_strength == 0 && surface.points.size() == initial.points.size(),
+                "settled Paper retains no shadow or missing points");
+            for (std::size_t i = 0; i < surface.points.size(); ++i) {
+                const auto &a = surface.points[i].position;
+                const auto &b = initial.points[i].position;
+                require(a.x == b.x && a.y == b.y && a.z == b.z,
+                    "settled Paper returns exactly to its initial mesh");
+            }
+            settled = true;
+        }
         poses[tick - 1] = surface;
         HyprimateWindowObservationV1 input{};
         input.tick=tick; input.acquisition_seed=37; input.event_seed=41; input.event=HYPRIMATE_MOVE;
@@ -328,7 +356,12 @@ int run(const char *manifest, const std::filesystem::path &out) {
         input.phase=HYPRIMATE_WINDOW_PROJECT; input.delta_s=0;
         const auto status=instance.project_worker_window(input,frame,error);
         require(status != WindowProjectStatus::Error, "Paper project: " + error);
-        if (status == WindowProjectStatus::Complete) { complete=!active; break; }
+        if (status == WindowProjectStatus::Complete) {
+            require(!active && settled && !instance.window_pose(WindowPoseSelection::Committed),
+                "worker completion must release the committed pose after native exact settle");
+            complete = true;
+            break;
+        }
         const bool authorized=instance.authorize_worker_window(tick,*pool,error);
         require(authorized, "Paper authorize: " + error);
         if (status == WindowProjectStatus::Staged) {
@@ -340,7 +373,9 @@ int run(const char *manifest, const std::filesystem::path &out) {
             require(drawn, "Paper owning draw: " + error);
             const auto *committed=instance.window_pose(WindowPoseSelection::Committed);
             require(committed && committed->frame.tick == source_tick, "missing committed Paper receipt");
-            if (source_tick != last_rendered) {
+            // BEGIN and the first ADVANCE have the same host frame tick, so
+            // only later receipts unambiguously identify an integrated pose.
+            if (source_tick > 1 && source_tick != last_rendered) {
                 const auto &reference = poses[source_tick - 1];
                 native.render(reference,source.texture,native_image);
                 const auto a = native_image.pixels(), b = package_image.pixels();
@@ -358,7 +393,7 @@ int run(const char *manifest, const std::filesystem::path &out) {
                 const double mean = double(total)/(a.size()*4);
                 highest_mean=std::max(highest_mean,mean);
                 ++compared;
-                if (source_tick == 1 || source_tick == 5 || source_tick == 8 || source_tick == 11) {
+                if (source_tick == 5 || source_tick == 8 || source_tick == 11) {
                     const auto stem=std::to_string(source_tick);
                     save(out/(stem+"-native.png"),CW,CH,a); save(out/(stem+"-package.png"),CW,CH,b);
                     without_self.render(reference,source.texture,control);
@@ -381,10 +416,14 @@ int run(const char *manifest, const std::filesystem::path &out) {
     }
     std::printf("poses=%u warm_motion_misses=%u max_mae=%.8f self_shadow_pixels=%u desktop_shadow_pixels=%u complete=%d\n",
         compared,missed,highest_mean,self_witness,desktop_witness,int(complete));
-    require(compared >= 20 && complete && desktop_witness,
-        "fixture did not observe pose, release, and native desktop shadow contribution");
-    for (int tick : {1,5,8,11}) require(std::filesystem::exists(out/(std::to_string(tick)+"-package.png")),
+    require(compared >= 20 && complete && settled && (mode || desktop_witness),
+        "fixture did not observe pose, exact release, and native desktop shadow contribution");
+    for (int tick : {5,8,11}) require(std::filesystem::exists(out/(std::to_string(tick)+"-package.png")),
         "fixture missed a required live pose during async handoff");
+    if (mode) {
+        glUseProgram(0);
+        return 0;
+    }
     auto folded = load_package(manifest);
     require(bool(folded), folded ? "" : folded.error());
     require(folded->meshes.size() == 1 && folded->meshes.front().indices.size() == 3456 &&
@@ -393,6 +432,9 @@ int run(const char *manifest, const std::filesystem::path &out) {
         "shadow control requires the Paper package's 25 by 25 mesh");
     folded_witness(std::move(*folded), *values, *pool, source, target, native_image, package_image,
         control, native, without_self, out);
+    // Native raster drawing leaves a program bound; do not leave a
+    // pending-deletion binding for the next variant's GL state guard.
+    glUseProgram(0);
     return 0;
 }
 } // namespace
@@ -409,7 +451,10 @@ int main(int argc, char **argv) {
         glGetIntegerv(GL_MAJOR_VERSION,&major); glGetIntegerv(GL_MINOR_VERSION,&minor);
         std::printf("GL_VERSION=%s\n", glGetString(GL_VERSION));
         require(major == 3 && (argc == 3 || minor == 0), "required real GLES version not available");
-        return run(argv[1], argv[2]);
+        const std::filesystem::path out(argv[2]);
+        run(argv[1], out / "flutter-default", 0);
+        run(argv[1], out / "glide-default", 1);
+        return run(argv[1], out / "glide-custom", 2);
     } catch (const std::exception &error) {
         std::fprintf(stderr, "%s\n", error.what());
         return 1;
