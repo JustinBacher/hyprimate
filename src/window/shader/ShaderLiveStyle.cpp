@@ -97,13 +97,15 @@ namespace {
     bool configure_event(SShaderStyle &state, const Place &place, shader::Event event, bool retained) {
         const auto &selection = state.banks[static_cast<std::size_t>(event)];
         const auto &profile = *selection.program->program.package().window_lifecycle;
-        state.edge_sides = 0;
         if (profile.edge_sides && (event == shader::Event::Open || event == shader::Event::Close)) {
             const auto &body = event == shader::Event::Open ? place.goal_body : place.body;
-            const auto resolved = resolve_edge_sides(body, place.screen, place.near.tiled_goals);
-            state.edge_sides = place.near.alone ?
-                HYPRIMATE_WINDOW_EDGE_SIDES_AVAILABLE | HYPRIMATE_WINDOW_EDGE_SIDES_ALONE :
-                edge_side_bits(resolved);
+            if (place.near.alone) {
+                state.edge_sides =
+                    HYPRIMATE_WINDOW_EDGE_SIDES_AVAILABLE | HYPRIMATE_WINDOW_EDGE_SIDES_ALONE;
+            } else {
+                const auto resolved = resolve_edge_sides(body, place.screen, place.near.tiled_goals);
+                state.edge_sides = edge_side_bits(resolved);
+            }
         }
         const auto &rule = event == shader::Event::Open ? profile.open_edge : profile.close_edge;
         state.edge_frame.reset();
