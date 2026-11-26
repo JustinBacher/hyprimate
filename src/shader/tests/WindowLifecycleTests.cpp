@@ -11,6 +11,7 @@
 #include <cstdio>
 #include <fstream>
 #include <iterator>
+#include <limits>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -69,6 +70,31 @@ extern "C" void GL_APIENTRY __wrap_glTexStorage2D(GLenum target, GLsizei levels,
     }
     __real_glTexStorage2D(target, levels, format, width, height);
 }
+namespace compute_probe {
+    using Dispatch = void (GL_APIENTRYP)(GLuint, GLuint, GLuint);
+    bool fail_next_dispatch = false;
+    unsigned dispatches = 0;
+
+    void GL_APIENTRY dispatch_compute(GLuint x, GLuint y, GLuint z) {
+        static const auto real = reinterpret_cast<Dispatch>(eglGetProcAddress("glDispatchCompute"));
+        ++dispatches;
+        if (std::exchange(fail_next_dispatch, false))
+            real(std::numeric_limits<GLuint>::max(), y, z);
+        else
+            real(x, y, z);
+    }
+
+    hyprimate::compute::GlResolver::Proc resolve(const char *name, void *) noexcept {
+        if (std::string_view{name} == "glDispatchCompute")
+            return reinterpret_cast<hyprimate::compute::GlResolver::Proc>(&dispatch_compute);
+        return reinterpret_cast<hyprimate::compute::GlResolver::Proc>(eglGetProcAddress(name));
+    }
+
+    bool current(void *owner) noexcept {
+        return owner && eglGetCurrentContext() == *static_cast<EGLContext *>(owner);
+    }
+}
+
 
 namespace {
     using namespace hyprimate::shader;
@@ -481,7 +507,13 @@ namespace {
         run.name = "run_update";
         run.initial.type = ValueType::Bool;
         run.initial.integer = 0;
-        package.parameters = {width, height, run};
+        Parameter feedback_delta;
+        feedback_delta.name = "feedback_delta";
+        feedback_delta.initial.type = ValueType::Int;
+        feedback_delta.initial.integer = 1;
+        feedback_delta.minimum = 0;
+        feedback_delta.maximum = 16;
+        package.parameters = {width, height, run, feedback_delta};
 
         Texture history;
         history.name = "history";
@@ -503,7 +535,7 @@ namespace {
         project.name = "extent_project";
         project.phase = Phase::Update;
         project.cpu = "extent_project";
-        project.cpu_parameters = {0, 1, 2};
+        project.cpu_parameters = {0, 1, 2, 3};
         project.clear = false;
 
         Pass update;
@@ -543,6 +575,50 @@ namespace {
         render.outputs = {Ref{ResourceKind::Output, 0, Side::Single}};
         render.clear = true;
         package.passes = {initialize, observe, project, update, render};
+        return package;
+    }
+
+    Package make_field_feedback_package(std::string wasm) {
+        auto package = make_first_owner_extent_package(std::move(wasm));
+        package.textures.clear();
+        package.window_lifecycle->gpu_update->extent_parameters.reset();
+        package.fields.push_back(Field{
+            .name = "feedback",
+            .type = {hyprimate::compute::Element::Uint, 2},
+            .domain = hyprimate::compute::Domain{1, 1, 1},
+            .scale = std::nullopt,
+            .lifetime = Lifetime::Persistent,
+            .ping_pong = true,
+        });
+
+        package.passes.erase(package.passes.begin() + 3);
+        package.passes[2].cpu = "feedback_project";
+        Pass update;
+        update.name = "feedback";
+        update.phase = Phase::Update;
+        update.compute = true;
+        update.iterations = 3;
+        update.kernel = R"(
+            void kernel(ivec3 id, inout uvec2 output0) {
+                output0 = hc_read_previous(id) + uvec2(uint(feedback_delta));
+            }
+        )";
+        update.inputs = {Binding{"previous", Ref{ResourceKind::Field, 0, Side::Read}}};
+        update.outputs = {Ref{ResourceKind::Field, 0, Side::Write}};
+        update.clear = false;
+        package.passes.insert(package.passes.begin() + 3, std::move(update));
+
+        auto &render = package.passes.back();
+        render.vertex = std::string(default_vertex());
+        render.fragment = R"(
+            layout(location = 0) out highp vec4 color;
+            void main() {
+                color = vec4(vec2(hc_read_state(0)) / 255.0, 0.0, 1.0);
+            }
+        )";
+        render.inputs = {Binding{"state", Ref{ResourceKind::Field, 0, Side::Read}}};
+        render.outputs = {Ref{ResourceKind::Output, 0, Side::Single}};
+        render.clear = true;
         return package;
     }
 
@@ -820,6 +896,226 @@ namespace {
         target.target.private_clip.reset();
         CHECK(!render(instance, source, target, WindowDrawMode::Replay, 2, error));
     }
+    void owned_field_feedback(const std::string &wasm, SourceImage &source, TargetImage &target,
+        hyprimate::compute::Backend backend) {
+        auto package = make_field_feedback_package(wasm);
+        const auto values = parameter_values(package);
+        CHECK(values.has_value());
+        if (!values) return;
+
+        EGLContext context = eglGetCurrentContext();
+        const hyprimate::compute::GlResolver compute_resolver{
+            .resolve = compute_probe::resolve,
+            .is_current = compute_probe::current,
+            .owner = static_cast<void *>(&context),
+        };
+        Program program;
+        std::string error;
+        const bool prepared = program.initialize_window(std::move(package), *values, error,
+            eglGetProcAddress, compute_resolver, backend);
+        if (!prepared) std::fprintf(stderr, "prepare lifecycle field package: %s\n", error.c_str());
+        CHECK(prepared);
+        if (!prepared) return;
+
+        Instance instance, sibling;
+        const int failures_before_instances = g_failures;
+        CHECK(instance.initialize(program, 32, 32, error));
+        CHECK(sibling.initialize(program, 32, 32, error));
+        if (g_failures != failures_before_instances) return;
+        TargetImage sibling_target(32, 32);
+        CHECK(sibling_target.valid);
+        if (!sibling_target.valid) return;
+
+        const auto same_compute_transfers = [](const hyprimate::compute::Statistics &a,
+            const hyprimate::compute::Statistics &b) {
+            return a.upload_bytes == b.upload_bytes && a.copy_bytes == b.copy_bytes &&
+                   a.readback_bytes == b.readback_bytes;
+        };
+        const auto route_dispatches = [backend](const hyprimate::compute::Statistics &stats) {
+            return backend == hyprimate::compute::Backend::Native
+                ? stats.native_dispatches : stats.slibs_dispatches;
+        };
+        const auto other_dispatches = [backend](const hyprimate::compute::Statistics &stats) {
+            return backend == hyprimate::compute::Backend::Native
+                ? stats.slibs_dispatches : stats.native_dispatches;
+        };
+        const auto project_only = instance.compute_statistics();
+        const auto buffer_uploads = upload_probe::calls;
+        CHECK(project_only.upload_bytes == 0 && project_only.copy_bytes == 0 &&
+            project_only.readback_bytes == 0);
+
+        // The guest's second Project disables stepping; its authorized owner
+        // primes the field, which must render its zeroed value.
+        CHECK(observe_project(instance, observation(1, Event::Open), *values, error));
+        CHECK(observe_project(instance, observation(2, Event::Move), *values, error));
+        CHECK(same_compute_transfers(project_only, instance.compute_statistics()));
+        CHECK(upload_probe::calls == buffer_uploads);
+        const auto before_prime = instance.compute_statistics();
+        target.fill(OLD_PIXEL);
+        CHECK(render(instance, source, target, WindowDrawMode::Owner, 2, error));
+        const auto primed = instance.compute_statistics();
+        CHECK(route_dispatches(primed) == 0 && other_dispatches(primed) == 0);
+        CHECK(same_compute_transfers(before_prime, primed));
+        CHECK(upload_probe::calls == buffer_uploads);
+        CHECK(pixel_is(target.pixel(16, 16), {0, 0, 0, 255},
+            "a skipped owner presents the initially zeroed field"));
+
+        // A live transform-feedback query is rejected before the staged kernel
+        // can mutate its field or consume its exact owner receipt.
+        CHECK(observe_project(instance, observation(3, Event::Move), *values, error));
+        const auto before_query = instance.compute_statistics();
+        const auto before_query_updates = instance.statistics().update_passes;
+        target.fill(OLD_PIXEL);
+        GLuint feedback_query = 0;
+        glGenQueries(1, &feedback_query);
+        glBeginQuery(GL_TRANSFORM_FEEDBACK_PRIMITIVES_WRITTEN, feedback_query);
+        CHECK(glGetError() == GL_NO_ERROR);
+        CHECK(!render(instance, source, target, WindowDrawMode::Owner, 3, error));
+        glEndQuery(GL_TRANSFORM_FEEDBACK_PRIMITIVES_WRITTEN);
+        CHECK(glGetError() == GL_NO_ERROR);
+        glDeleteQueries(1, &feedback_query);
+        CHECK(same_compute_transfers(before_query, instance.compute_statistics()));
+        CHECK(route_dispatches(instance.compute_statistics()) == route_dispatches(before_query));
+        CHECK(instance.statistics().update_passes == before_query_updates);
+        CHECK(instance.window_pose(WindowPoseSelection::Committed) &&
+            instance.window_pose(WindowPoseSelection::Committed)->tick == 2);
+        CHECK(instance.window_pose(WindowPoseSelection::Staged) &&
+            instance.window_pose(WindowPoseSelection::Staged)->tick == 3);
+        CHECK(pixel_is(target.pixel(16, 16), OLD_PIXEL,
+            "active feedback query rejects the owner before target mutation"));
+
+        const auto before_first_step = instance.compute_statistics();
+        const auto callbacks_before_first_step = compute_probe::dispatches;
+        GLint prior_framebuffer = 0, prior_active_texture = 0, prior_texture = 0;
+        glGetIntegerv(GL_FRAMEBUFFER_BINDING, &prior_framebuffer);
+        glGetIntegerv(GL_ACTIVE_TEXTURE, &prior_active_texture);
+        glActiveTexture(GL_TEXTURE3);
+        glGetIntegerv(GL_TEXTURE_BINDING_2D, &prior_texture);
+        GLuint sentinel_texture = 0;
+        glGenTextures(1, &sentinel_texture);
+        glBindTexture(GL_TEXTURE_2D, sentinel_texture);
+        glBindFramebuffer(GL_FRAMEBUFFER, sibling_target.target.framebuffer);
+        CHECK(glGetError() == GL_NO_ERROR);
+        CHECK(render(instance, source, target, WindowDrawMode::Owner, 3, error));
+        GLint restored_framebuffer = 0, restored_active_texture = 0, restored_texture = 0;
+        glGetIntegerv(GL_FRAMEBUFFER_BINDING, &restored_framebuffer);
+        glGetIntegerv(GL_ACTIVE_TEXTURE, &restored_active_texture);
+        glGetIntegerv(GL_TEXTURE_BINDING_2D, &restored_texture);
+        CHECK(restored_framebuffer == static_cast<GLint>(sibling_target.target.framebuffer));
+        CHECK(restored_active_texture == GL_TEXTURE3);
+        CHECK(restored_texture == static_cast<GLint>(sentinel_texture));
+        const auto first_step = instance.compute_statistics();
+        CHECK(route_dispatches(first_step) ==
+            route_dispatches(before_first_step) + std::uint64_t{3});
+        CHECK(other_dispatches(first_step) == 0);
+        CHECK(compute_probe::dispatches == callbacks_before_first_step +
+            (backend == hyprimate::compute::Backend::Native ? 3u : 0u));
+        CHECK(same_compute_transfers(before_first_step, first_step));
+        CHECK(upload_probe::calls == buffer_uploads);
+        glBindFramebuffer(GL_FRAMEBUFFER, static_cast<GLuint>(prior_framebuffer));
+        glActiveTexture(GL_TEXTURE3);
+        glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(prior_texture));
+        glDeleteTextures(1, &sentinel_texture);
+        glActiveTexture(static_cast<GLenum>(prior_active_texture));
+        CHECK(glGetError() == GL_NO_ERROR);
+        CHECK(pixel_is(target.pixel(16, 16), {3, 3, 0, 255},
+            "three feedback iterations apply the guest-written integer"));
+
+        // A pending newer Project cannot change replay's committed field image;
+        // neither its wrong receipt nor a duplicate receipt advances feedback.
+        CHECK(observe_project(instance, observation(4, Event::Move), *values, error));
+        const auto after_new_project = instance.compute_statistics();
+        target.fill(OLD_PIXEL);
+        CHECK(!render(instance, source, target, WindowDrawMode::Owner, 3, error));
+        CHECK(route_dispatches(instance.compute_statistics()) == route_dispatches(after_new_project));
+        CHECK(pixel_is(target.pixel(16, 16), OLD_PIXEL, "wrong owner receipt leaves target untouched"));
+        target.fill(OLD_PIXEL);
+        CHECK(render(instance, source, target, WindowDrawMode::Replay, 3, error));
+        CHECK(route_dispatches(instance.compute_statistics()) == route_dispatches(after_new_project));
+        CHECK(pixel_is(target.pixel(16, 16), {3, 3, 0, 255},
+            "replay pins the old committed field while a newer Project is pending"));
+        CHECK(render(instance, source, target, WindowDrawMode::Owner, 4, error));
+        const auto skipped_again = instance.compute_statistics();
+        CHECK(route_dispatches(skipped_again) == route_dispatches(after_new_project));
+        CHECK(pixel_is(target.pixel(16, 16), {3, 3, 0, 255},
+            "run_parameter false preserves the prior feedback value"));
+        CHECK(render(instance, source, target, WindowDrawMode::Owner, 4, error));
+        CHECK(route_dispatches(instance.compute_statistics()) == route_dispatches(skipped_again));
+        CHECK(pixel_is(target.pixel(16, 16), {3, 3, 0, 255},
+            "duplicate owner receipt does not advance feedback"));
+
+        CHECK(observe_project(instance, observation(5, Event::Move), *values, error));
+        const auto callbacks_before_second_step = compute_probe::dispatches;
+        const auto before_second_step = instance.compute_statistics();
+        CHECK(render(instance, source, target, WindowDrawMode::Owner, 5, error));
+        const auto second_step = instance.compute_statistics();
+        CHECK(route_dispatches(second_step) == route_dispatches(before_second_step) + 3);
+        CHECK(other_dispatches(second_step) == 0);
+        CHECK(same_compute_transfers(project_only, second_step));
+        CHECK(compute_probe::dispatches == callbacks_before_second_step +
+            (backend == hyprimate::compute::Backend::Native ? 3u : 0u));
+        CHECK(upload_probe::calls == buffer_uploads);
+        CHECK(pixel_is(target.pixel(16, 16), {12, 12, 0, 255},
+            "an odd three-iteration update continues the prior integer feedback"));
+        CHECK(render(instance, source, target, WindowDrawMode::Owner, 5, error));
+        CHECK(route_dispatches(instance.compute_statistics()) == route_dispatches(second_step));
+        CHECK(pixel_is(target.pixel(16, 16), {12, 12, 0, 255},
+            "duplicate live owner does not advance feedback"));
+
+        // The sibling starts from its own zeroed field and cannot mutate this
+        // instance's committed value.
+        CHECK(observe_project(sibling, observation(1, Event::Open), *values, error));
+        CHECK(observe_project(sibling, observation(2, Event::Move), *values, error));
+        const auto sibling_before = sibling.compute_statistics();
+        sibling_target.fill(OLD_PIXEL);
+        CHECK(render(sibling, source, sibling_target, WindowDrawMode::Owner, 2, error));
+        CHECK(route_dispatches(sibling.compute_statistics()) == route_dispatches(sibling_before));
+        CHECK(pixel_is(sibling_target.pixel(16, 16), {0, 0, 0, 255},
+            "sibling field is independently zeroed"));
+        CHECK(observe_project(sibling, observation(3, Event::Move), *values, error));
+        CHECK(render(sibling, source, sibling_target, WindowDrawMode::Owner, 3, error));
+        CHECK(pixel_is(sibling_target.pixel(16, 16), {3, 3, 0, 255},
+            "sibling advances its own feedback"));
+        target.fill(OLD_PIXEL);
+        CHECK(render(instance, source, target, WindowDrawMode::Replay, 5, error));
+        CHECK(pixel_is(target.pixel(16, 16), {12, 12, 0, 255},
+            "sibling dispatch leaves the primary field unchanged"));
+        CHECK(same_compute_transfers(project_only, instance.compute_statistics()));
+        CHECK(same_compute_transfers(sibling_before, sibling.compute_statistics()));
+        CHECK(upload_probe::calls == buffer_uploads);
+
+        // Inject a genuine GL_INVALID_VALUE through the private resolver path.
+        // Native dispatch must fail before publishing a receipt or drawing.
+        if (backend == hyprimate::compute::Backend::Native) {
+            Instance failed;
+            TargetImage failed_target(32, 32);
+            CHECK(failed.initialize(program, 32, 32, error));
+            CHECK(failed_target.valid);
+            CHECK(observe_project(failed, observation(1, Event::Open), *values, error));
+            CHECK(observe_project(failed, observation(2, Event::Move), *values, error));
+            CHECK(render(failed, source, failed_target, WindowDrawMode::Owner, 2, error));
+            const auto *committed_before_fault = failed.window_pose(WindowPoseSelection::Committed);
+            CHECK(committed_before_fault && committed_before_fault->tick == 2);
+            CHECK(observe_project(failed, observation(3, Event::Move), *values, error));
+            const auto before_failed_step = failed.compute_statistics();
+            const auto old_dispatch_calls = compute_probe::dispatches;
+            failed_target.fill(OLD_PIXEL);
+            compute_probe::fail_next_dispatch = true;
+            CHECK(!render(failed, source, failed_target, WindowDrawMode::Owner, 3, error));
+            CHECK(!compute_probe::fail_next_dispatch);
+            CHECK(compute_probe::dispatches == old_dispatch_calls + 1);
+            CHECK(error.find("GLES error") != std::string::npos);
+            CHECK(same_compute_transfers(before_failed_step, failed.compute_statistics()));
+            CHECK(glGetError() == GL_NO_ERROR);
+            CHECK(route_dispatches(failed.compute_statistics()) == route_dispatches(before_failed_step));
+            CHECK(failed.window_pose(WindowPoseSelection::Committed) == nullptr);
+            CHECK(pixel_is(failed_target.pixel(16, 16), OLD_PIXEL,
+                "failed native Update leaves its publication target untouched"));
+            CHECK(!render(failed, source, failed_target, WindowDrawMode::Replay, 2, error));
+            CHECK(pixel_is(failed_target.pixel(16, 16), OLD_PIXEL,
+                "failed Update publishes no replayable receipt"));
+        }
+    }
 
 
     void snapshot_affine(const std::string &wasm, SourceImage &image, TargetImage &target) {
@@ -855,7 +1151,7 @@ namespace {
         image.source.snapshot_sampling.reset();
     }
 
-    bool run(const std::string &guest_path) {
+    bool run(const std::string &guest_path, hyprimate::compute::Backend backend) {
         std::ifstream guest(guest_path, std::ios::binary);
         if (!guest) {
             std::fprintf(stderr, "cannot read lifecycle guest: %s\n", guest_path.c_str());
@@ -1073,6 +1369,7 @@ namespace {
         lifecycle_block_destination_over(wasm);
         snapshot_affine(wasm, source, healthy_target);
         owned_update_tail(wasm, source, healthy_target);
+        owned_field_feedback(wasm, source, healthy_target, backend);
         first_owner_extent(wasm);
         return g_failures == 0;
     }
@@ -1096,6 +1393,12 @@ int main(int argc, char **argv) {
         std::fprintf(stderr, "SKIP: test requires an actual GLES 3.0 context\n");
         return 77;
     }
+    if (!require_es30 && !(major > 3 || (major == 3 && minor >= 1))) {
+        std::fprintf(stderr, "SKIP: native window compute proof requires GLES 3.1+\n");
+        return 77;
+    }
     std::fprintf(stderr, "%s | %s\n", glGetString(GL_VERSION), glGetString(GL_RENDERER));
-    return run(argv[1]) ? 0 : 1;
+    const auto backend = require_es30 ? hyprimate::compute::Backend::Slibs
+                                     : hyprimate::compute::Backend::Native;
+    return run(argv[1], backend) ? 0 : 1;
 }

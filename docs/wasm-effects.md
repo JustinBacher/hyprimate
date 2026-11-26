@@ -109,16 +109,20 @@ or `close`. It is not required for WASM or for window shaders in general.
 The schedule begins with one CPU `initialize` pass followed by two CPU
 `update` passes. Their exports are initialize, observe, and project in
 that order. Only project stages buffers and updates declared parameters.
-A profile can follow these with fullscreen raster `update` passes that
-read the authorized source or package textures and write only private
-textures. The same pass, iteration, and ping-pong limits apply. The first
-final `render` pass clears the private presentation target; later ones
-preserve it.
+A profile can follow these with GPU `update` passes and then final
+`render` passes. Fullscreen raster updates may only read the authorized
+source or package textures and write private textures. Portable kernels
+can instead read and write declared persistent fields of fixed or
+capture-relative extent. The same pass, iteration, and ping-pong rules
+apply. Final render passes can sample the fields directly without a
+readback. The first render pass clears the private presentation target;
+later ones preserve it.
 
 This profile can stage persistent single-side vertex, instance, and
-render uniform buffers, and use fixed indexed topology. It does not
-admit portable compute, depth, or native blur-matte sampling. The
-ordinary ordered WASM/compute/raster scheduler remains available for
+render uniform buffers, and use fixed indexed topology. Project cannot
+upload to fields or dispatch kernels; kernels cannot run during
+`initialize` in this profile. It does not admit depth or native blur-matte
+sampling. The ordinary ordered WASM/compute/raster scheduler remains available for
 effects that do not need pre-paint placement.
 
 The optional `drive_body` field permits a bounded **open** placement action.
@@ -191,12 +195,13 @@ range. The ordered render passes read that buffer; the GPU Update tail
 cannot bind these Project blocks. Replay uses the uploaded committed
 buffer, not the latest guest bytes.
 
-A missed owner draw leaves the previous committed pose and raster feedback
-unchanged. Only a new authorized owner draw uploads staged data and runs
-the raster updates before rendering. Capture, replay, and a repeated
-owner draw of the committed pose only render; they do not call the guest,
-promote an observation, or advance texture feedback. A failed update
-retires the instance without writing the presentation target. The
+A missed owner draw leaves the previous committed pose, raster feedback,
+and compute fields unchanged. Only a new authorized owner draw uploads
+staged data and runs GPU updates with the staged parameters before
+rendering. Capture, replay, and a repeated owner draw of the committed
+pose only render; they do not call the guest, promote an observation, or
+advance texture or field feedback. A failed update retires the instance
+without writing the presentation target. The
 compositor must independently authorize mapped and retained sources.
 An effect tracking GPU simulation history can keep one proposed history
 record with its Project tick. At the next Observe, adopt it only if
@@ -216,7 +221,9 @@ Liquid in every event or a qualification of production recentered closing.
 
 ### First-owner texture storage and optional stepping
 
-An effect with a private raster update tail may set either or both options:
+An effect with GPU updates can set either of the following options.
+`extent_parameters` requires a private raster update writer;
+`run_parameter` also works with kernel-only updates.
 
 ```json
 "gpu_update": {

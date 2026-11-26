@@ -142,22 +142,25 @@ int32_t extent_observe(void) {
     return hyprimate_window_step_result(&result);
 }
 
-HYPRIMATE_ENTRY("extent_project")
-int32_t extent_project(void) {
+static int32_t project_extent(uint32_t field_feedback) {
     HyprimateWindowObservationV1 observation = {0};
     if (hyprimate_window_observation(&observation) != 0 ||
         observation.phase != HYPRIMATE_WINDOW_PROJECT || extent_step_count == 0 ||
         hyprimate_window_last_promoted_tick(&extent_last_promoted_tick) != 0) return 1;
 
-    int32_t width = 13, height = 8, run = 1;
+    int32_t width = 13, height = 8, run = 1, feedback_delta = 4;
     switch (extent_step_count) {
-        case 1: width = 2; height = 3; break;
-        case 2: width = 9; height = 7; run = 0; break;
-        case 3: width = 4; height = 11; break;
+        case 1: width = 2; height = 3; feedback_delta = 1; break;
+        case 2: width = 9; height = 7; run = 0; feedback_delta = 2; break;
+        case 3: width = 4; height = 11; feedback_delta = 3; break;
         default: break;
     }
+    if (field_feedback) {
+        run = (int32_t)(extent_step_count % 2u);
+        feedback_delta = extent_step_count == 3u ? 1 : 3;
+    }
     if (extent_set_int(0, width) != 0 || extent_set_int(1, height) != 0 ||
-        extent_set_bool(2, run) != 0) return 1;
+        extent_set_bool(2, run) != 0 || extent_set_int(3, feedback_delta) != 0) return 1;
 
     HyprimateWindowPoseResultV1 pose = {0};
     pose.bounds[2] = 32.0 + (double)extent_last_promoted_tick;
@@ -165,3 +168,9 @@ int32_t extent_project(void) {
     pose.progress = (float)extent_step_count / 10.0f;
     return hyprimate_window_pose_result(&pose);
 }
+
+HYPRIMATE_ENTRY("extent_project")
+int32_t extent_project(void) { return project_extent(0); }
+
+HYPRIMATE_ENTRY("feedback_project")
+int32_t feedback_project(void) { return project_extent(1); }
