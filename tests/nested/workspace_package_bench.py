@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Collect serial, paired Lava workspace timing evidence in private sessions.
+"""Collect serial, paired workspace timing evidence in private sessions.
 
 This is a provisional single-workload comparison, not native retirement proof.
-Every observation uses the same plugin, fresh compositor, scene and native
-workspace timing; the package is selected with Rotation as the native style.
+Each observation uses the same plugin, fresh compositor, scene and matched
+transition timing. Native/native controls and native/package pairs are interleaved.
 """
 import argparse
 import fcntl
@@ -17,7 +17,11 @@ import compute_evidence as evidence
 from cube_package_evidence import configure
 
 
-PACKAGES = evidence.ROOT / 'examples/shaders/lava'
+PACKAGES = evidence.ROOT / 'examples/shaders'
+MATERIALS = {'melt_with_workspace': ('lava', 'melt.json'),
+             'burn_up': ('lava', 'burn-up.json'),
+             'cube_solid': ('cube', 'effect.json'),
+             'cube_inside_out': ('cube', 'effect.json')}
 MIN_PAIRS = 8
 MIN_SAMPLES = 100
 SETTLE_SECONDS = 1.65
@@ -27,25 +31,38 @@ def switch(session, workspace):
     session.hc('dispatch', f'hl.dsp.focus({{workspace="{workspace}"}})')
 
 
-def trial(session, manifest, behavior, route, legs, warmup):
+def workload_configuration(workload, manifest):
+    effect = 'effect=' + json.dumps(str(manifest))
+    style, _ = MATERIALS[workload]
+    if style == 'lava':
+        native = ('style="lava",effect="",options={lava={variant="crust_plates",'
+                  'window_behavior=' + json.dumps(workload) + '}}')
+        # The manifest takes native workspace timing; Rotation verifies that the
+        # authored capture does not borrow the selected native style's setup.
+        package = 'style="rotation",' + effect
+        return style, native, package, 'native workspace animation, speed 14 default bezier'
+    variant = workload.removeprefix('cube_')
+    zoom = 0.25 if variant == 'solid' else 0.45
+    common = ('style="cube",options={cube={duration=1400,curve="linear",variant=' + json.dumps(variant)
+              + ',' + variant + '={cube_tilt=-20,zoom=' + str(zoom) + '}}}')
+    values = {'variant': int(variant == 'inside_out'), 'tiltDegrees': -20, 'zoom': zoom}
+    native = common + ',effect=""'
+    package = common + ',' + effect + ',effect_duration=1400,effect_parameters=' + json.dumps(json.dumps(values))
+    return style, native, package, f'1400 ms linear, {variant}, tilt -20, zoom {zoom}'
+
+
+def trial(session, native_key, choice, route, legs, warmup):
     configure(session, 'window={enabled=false,movement={enabled=false}},workspace={enabled=false}')
     session.hc('eval', 'hl.animation({leaf="windowsIn",enabled=false}); '
                'hl.animation({leaf="windowsMove",enabled=false}); '
                'hl.animation({leaf="workspacesIn",enabled=true,speed=14,bezier="default"})')
     switch(session, 2)
-    session.move(session.open('lava-destination'), 675, 525)
+    session.move(session.open('workspace-bench-destination'), 675, 525)
     time.sleep(SETTLE_SECONDS)
     switch(session, 1)
-    session.move(session.open('lava-source'), 125, 120)
+    session.move(session.open('workspace-bench-source'), 125, 120)
     time.sleep(SETTLE_SECONDS)
 
-    if route == 'native':
-        choice = ('style="lava",effect="",options={lava={variant="crust_plates",'
-                  'window_behavior=' + json.dumps(behavior) + '}}')
-    else:
-        # The package defaults match native crust_plates and the manifest requests
-        # native timing; Rotation proves this is not Lava's native preparation.
-        choice = 'style="rotation",effect=' + json.dumps(str(manifest))
     configure(session, 'workspace={enabled=true,' + choice + '}')
 
     def turns(count):
@@ -61,7 +78,7 @@ def trial(session, manifest, behavior, route, legs, warmup):
     active = json.loads(session.hc('-j', 'activeworkspace'))['id']
     if active != 1:
         raise RuntimeError(('workspace did not return to source', active))
-    key = 'lava' if route == 'native' else 'shader'
+    key = native_key if route == 'native' else 'shader'
     rows = [r for r in report['styles'] if r['domain'] == 'workspace'
             and r['style'] == key and r['operation'] == 'transition']
     other = [r for r in report['styles'] if r['domain'] == 'workspace'
@@ -140,10 +157,10 @@ def main():
     parser.add_argument('--plugin', required=True, type=Path)
     parser.add_argument('--render-node', required=True, type=Path)
     parser.add_argument('--output', '--out', required=True, type=Path)
-    parser.add_argument('--packages', type=Path, default=PACKAGES)
-    parser.add_argument('--behavior', choices=['melt_with_workspace', 'burn_up'],
-                        help='qualify one capture workload (default: measure both)')
-    parser.add_argument('--pairs', type=int, default=8, help='matched pairs per behavior, minimum 8')
+    parser.add_argument('--packages', type=Path, help='override the selected package directory')
+    parser.add_argument('--behavior', choices=MATERIALS,
+                        help='select a workload (default: both Lava workloads)')
+    parser.add_argument('--pairs', type=int, default=8, help='matched pairs per workload, minimum 8')
     parser.add_argument('--legs', type=int, default=4, help='even measured transitions per observation')
     parser.add_argument('--warmup', type=int, default=2, help='even warm-up transitions per observation')
     parser.add_argument('--cpu-affinity', metavar='CPU_LIST')
@@ -154,20 +171,20 @@ def main():
     node = args.render_node.resolve(strict=True)
     if not node.is_char_device():
         parser.error('--render-node must be a DRM character device')
-    packages = args.packages.resolve(strict=True)
-    manifests = {'melt_with_workspace': (packages / 'melt.json').resolve(strict=True),
-                 'burn_up': (packages / 'burn-up.json').resolve(strict=True)}
-    if args.behavior:
-        manifests = {args.behavior: manifests[args.behavior]}
+    workloads = (args.behavior,) if args.behavior else ('melt_with_workspace', 'burn_up')
+    manifests = {name: ((args.packages or PACKAGES / MATERIALS[name][0]) /
+                       MATERIALS[name][1]).resolve(strict=True) for name in workloads}
+    configurations = {name: workload_configuration(name, path) for name, path in manifests.items()}
     out = args.output.resolve()
     out.mkdir(parents=True, exist_ok=False)
     evidence.save(out / 'provenance.json', {
         'command': sys.argv, 'plugin': str(plugin),
         'plugin_sha256': evidence.construction.digest(plugin), 'render_node': str(node),
         'package_files_sha256': {str(p): evidence.construction.digest(p)
-                                 for p in sorted(packages.iterdir()) if p.is_file()},
+                                 for folder in {path.parent for path in manifests.values()}
+                                 for p in sorted(folder.iterdir()) if p.is_file()},
         'scene': 'two 440x300 clients at (125,120) and (675,525); 1280x960 scale 1 60 Hz',
-        'variant': 'crust_plates', 'timing': 'native workspace animation, speed 14 default bezier',
+        'timing': {name: configs[3] for name, configs in configurations.items()},
         'warmup_legs': args.warmup, 'measured_legs': args.legs,
         'settle_seconds_per_leg': SETTLE_SECONDS, 'pairs': args.pairs,
         'control_schedule': 'control and candidate pairs interleaved; alternate A/B order',
@@ -179,7 +196,7 @@ def main():
     with open('/tmp/hyprimate-compute-timing.lock', 'w') as lane:
         fcntl.flock(lane, fcntl.LOCK_EX | fcntl.LOCK_NB)
         evidence.quiet_environment(out)
-        for behavior, manifest in manifests.items():
+        for behavior, (native_key, native, package, _) in configurations.items():
             groups = {name: [] for name in ('control_a', 'control_b', 'native', 'package')}
             for pair in range(args.pairs):
                 control = ('control_a', 'control_b')
@@ -191,7 +208,8 @@ def main():
                         path = out / behavior / f'{pair:03d}-{name}'
                         result = evidence.session_run(
                             path, plugin, node, 'native',
-                            lambda s, r=route: trial(s, manifest, behavior, r, args.legs, args.warmup),
+                            lambda s, r=route: trial(s, native_key, package if r == 'package' else native,
+                                                     r, args.legs, args.warmup),
                             cpu_affinity=args.cpu_affinity)
                         evidence.save(path / 'result.json', result)
                         groups[name].append(result)
