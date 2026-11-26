@@ -76,6 +76,67 @@ void strict_schema() {
     std::string nested="0";for(int i=0;i<33;++i)nested="["+nested+"]";
     check(!f.raw(nested),"nesting limit");
 }
+void depth_attachment_contract() {
+    Fixture f;
+    auto v2 = Json{{"version", 2}, {"textures", {{"scene", {{"lifetime", "transient"}}}}},
+        {"passes", Json::array({
+            {{"name", "opaque"}, {"phase", "render"}, {"fragment", "simple.frag"},
+                {"outputs", Json::array({"scene"})}, {"depth_test", "less_equal"},
+                {"depth_attachment", {{"name", "scene_depth"}}}},
+            {{"name", "transparent"}, {"phase", "render"}, {"fragment", "simple.frag"},
+                {"outputs", Json::array({"scene"})}, {"clear", false},
+                {"depth_test", "less_equal"},
+                {"depth_attachment", {{"name", "scene_depth"}, {"load", "load"},
+                    {"write", false}}}},
+            {{"name", "present"}, {"phase", "render"}, {"fragment", "simple.frag"},
+                {"outputs", Json::array({"output"})}},
+        })}};
+    auto package = f.load(v2);
+    check(bool(package), "same-phase shared depth load follows clear");
+    check(package->passes[0].depth_attachment ==
+        std::optional<DepthAttachmentOptions>{DepthAttachmentOptions{"scene_depth", true, true}},
+        "depth attachment defaults clear and write");
+    check(package->passes[1].depth_attachment ==
+        std::optional<DepthAttachmentOptions>{DepthAttachmentOptions{"scene_depth", false, false}},
+        "depth attachment loads without writing");
+
+    auto bad = v2;
+    bad["passes"][0]["depth_attachment"]["load"] = "load";
+    check(!f.load(bad), "depth attachment cannot load before a clear");
+    bad = v2;
+    bad["passes"][0].erase("depth_test");
+    check(!f.load(bad), "private raster depth requires explicit depth test");
+    bad = v2;
+    bad["passes"][0]["phase"] = "update";
+    check(!f.load(bad), "depth load cannot cross phase boundary");
+    bad = v2;
+    bad["version"] = 1;
+    check(!f.load(bad), "v1 rejects private depth attachment");
+    bad = v2;
+    bad["passes"][0]["depth_attachment"] = {{"name", "scene_depth"}, {"load", "clear"}};
+    bad["passes"][0]["depth_attachment"]["unknown"] = true;
+    check(!f.load(bad), "depth attachment options are strict");
+    auto explicit_clear = v2;
+    explicit_clear["passes"][0]["depth_attachment"]["load"] = "clear";
+    package = f.load(explicit_clear);
+    check(bool(package) && package->passes[0].depth_attachment->clear,
+        "explicit depth clear load option");
+    bad = v2;
+    bad["passes"][0]["depth_attachment"]["load"] = "preserve";
+    check(!f.load(bad), "depth load option is constrained");
+    bad = v2;
+    bad["passes"][0]["outputs"] = Json::array({"output"});
+    check(!f.load(bad), "depth attachment cannot target borrowed compositor output");
+
+    auto legacy = Json{{"version", 2}, {"textures", {{"scene", {{"lifetime", "transient"}}}}},
+        {"passes", Json::array({
+            {{"name", "legacy_depth"}, {"phase", "render"}, {"fragment", "simple.frag"},
+                {"outputs", Json::array({"scene"})}, {"depth_test", "less"}},
+        })}};
+    package = f.load(legacy);
+    check(bool(package) && !package->passes[0].depth_attachment,
+        "legacy raster depth test remains without an attachment");
+}
 void parameters() {
     Fixture f;auto j=minimal();j["parameters"]={
         {"gain",{{"type","float"},{"default",1},{"min",0},{"max",2}}},
@@ -460,7 +521,7 @@ void workspace_capture_contract() {
 } // namespace
 int main() {
     try {
-        shorthand_and_abi();strict_schema();parameters();dependencies();blend_modes();assets_and_buffers();meshes_and_feedback();
+        shorthand_and_abi();strict_schema();depth_attachment_contract();parameters();dependencies();blend_modes();assets_and_buffers();meshes_and_feedback();
         precision_and_transient_initialization();
         environment_contracts();
         compute_fields_and_kernels();

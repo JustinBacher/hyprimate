@@ -3,6 +3,7 @@
 #include <filesystem>
 
 #include <algorithm>
+#include <cmath>
 #include <EGL/egl.h>
 #include <array>
 #include <cstdint>
@@ -1721,6 +1722,129 @@ void main() { shade(color); }
         glDeleteRenderbuffers(1, &caller_depth);
         CHECK(glGetError() == GL_NO_ERROR);
     }
+    void shared_depth_layers_render_and_replay_without_borrowing_host_depth() {
+        constexpr unsigned WIDTH = 64, HEIGHT = 64;
+        const auto manifest = std::filesystem::path{HYPRIMATE_SHADER_EXAMPLES} / "depth/layers.json";
+        const auto loaded = load_package(manifest.string());
+        if (!loaded) {
+            (void)checked(false, loaded.error());
+            return;
+        }
+        CHECK(loaded->version == 2);
+        CHECK(loaded->passes.size() == 4);
+        CHECK((loaded->passes[0].depth_attachment ==
+            std::optional<DepthAttachmentOptions>{DepthAttachmentOptions{"scene_depth", true, true}}));
+        CHECK((loaded->passes[1].depth_attachment ==
+            std::optional<DepthAttachmentOptions>{DepthAttachmentOptions{"scene_depth", false, false}}));
+        CHECK((loaded->passes[2].depth_attachment ==
+            std::optional<DepthAttachmentOptions>{DepthAttachmentOptions{"scene_depth", false, true}}));
+
+        const auto original_read_framebuffer = integer(GL_READ_FRAMEBUFFER_BINDING);
+        const auto original_draw_framebuffer = integer(GL_DRAW_FRAMEBUFFER_BINDING);
+        const auto original_renderbuffer = integer(GL_RENDERBUFFER_BINDING);
+        const auto original_depth_function = integer(GL_DEPTH_FUNC);
+        const auto original_depth_mask = integer(GL_DEPTH_WRITEMASK);
+        const auto original_depth_test = glIsEnabled(GL_DEPTH_TEST);
+        auto mismatched = *loaded;
+        Texture small;
+        small.name = "small_scene";
+        small.size = {16, 16, 1};
+        small.lifetime = Lifetime::Transient;
+        mismatched.textures.push_back(std::move(small));
+        auto mismatched_pass = mismatched.passes.front();
+        mismatched_pass.name = "different_depth_extent";
+        mismatched_pass.outputs[0] = {ResourceKind::Texture,
+            static_cast<std::uint16_t>(mismatched.textures.size() - 1), Side::Single};
+        mismatched.passes.insert(mismatched.passes.begin() + 1, std::move(mismatched_pass));
+        Program mismatched_program;
+        Instance mismatched_instance;
+        std::string error;
+        CHECK(checked(mismatched_program.initialize(std::move(mismatched), {}, error,
+            eglGetProcAddress), error));
+        CHECK(!mismatched_instance.initialize(mismatched_program, WIDTH, HEIGHT, error));
+        CHECK(!error.empty());
+        Layers layers{WIDTH, HEIGHT};
+        GLuint caller_depth = 0;
+        glGenRenderbuffers(1, &caller_depth);
+        glBindRenderbuffer(GL_RENDERBUFFER, caller_depth);
+        glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, WIDTH, HEIGHT);
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, layers.target.framebuffer);
+        glFramebufferRenderbuffer(GL_DRAW_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, caller_depth);
+        const GLfloat caller_value = 0.23F;
+        glDepthMask(GL_TRUE);
+        glClearBufferfv(GL_DEPTH, 0, &caller_value);
+        glDepthFunc(GL_GREATER);
+        glDepthMask(GL_FALSE);
+        glDisable(GL_DEPTH_TEST);
+        CHECK(glGetError() == GL_NO_ERROR);
+
+        const auto depth_pixel = [&] {
+            const auto before = integer(GL_READ_FRAMEBUFFER_BINDING);
+            glBindFramebuffer(GL_READ_FRAMEBUFFER, layers.target.framebuffer);
+            GLfloat value = 0;
+            glReadPixels(32, 32, 1, 1, GL_DEPTH_COMPONENT, GL_FLOAT, &value);
+            glBindFramebuffer(GL_READ_FRAMEBUFFER, before);
+            return value;
+        };
+        const auto caller_depth_is_retained = [&] {
+            GLint attached = 0;
+            glGetFramebufferAttachmentParameteriv(GL_DRAW_FRAMEBUFFER, GL_DEPTH_ATTACHMENT,
+                GL_FRAMEBUFFER_ATTACHMENT_OBJECT_NAME, &attached);
+            CHECK(attached == static_cast<GLint>(caller_depth));
+            CHECK(integer(GL_DEPTH_FUNC) == GL_GREATER);
+            CHECK(integer(GL_DEPTH_WRITEMASK) == GL_FALSE);
+            CHECK(!glIsEnabled(GL_DEPTH_TEST));
+            CHECK(std::abs(depth_pixel() - caller_value) < 0.001F);
+        };
+
+        Program program;
+        Instance instance;
+        std::string error;
+        if (checked(program.initialize(*loaded, {}, error, eglGetProcAddress), error)) {
+            Instance under_budget;
+            CHECK(!under_budget.initialize(program, WIDTH, HEIGHT, error,
+                MAX_INSTANCE_BYTES - WIDTH * HEIGHT * 4));
+            CHECK(error.find("storage budget") != std::string::npos);
+            if (checked(instance.initialize(program, WIDTH, HEIGHT, error), error)) {
+                caller_depth_is_retained();
+                instance.advance({.tick = 1});
+                CHECK(checked(instance.render(layers.source, layers.target, true, error), error));
+                CHECK(near(pixel(layers.target, 23, 32), {14, 206, 92, 255}));
+                CHECK(near(pixel(layers.target, 40, 32), {20, 110, 242, 255}));
+                CHECK(near(pixel(layers.target, 27, 32), {245, 46, 138, 255}));
+                caller_depth_is_retained();
+                CHECK(checked(instance.render(layers.source, layers.target, false, error), error));
+                CHECK(near(pixel(layers.target, 23, 32), {14, 206, 92, 255}));
+                CHECK(near(pixel(layers.target, 40, 32), {20, 110, 242, 255}));
+                CHECK(near(pixel(layers.target, 27, 32), {245, 46, 138, 255}));
+                caller_depth_is_retained();
+            }
+        }
+
+        auto isolated = *loaded;
+        isolated.passes[1].depth_attachment->name = "other_depth";
+        isolated.passes[1].depth_attachment->clear = true;
+        isolated.passes[1].depth_attachment->write = true;
+        Program isolated_program;
+        Instance isolated_instance;
+        if (checked(isolated_program.initialize(std::move(isolated), {}, error, eglGetProcAddress), error) &&
+            checked(isolated_instance.initialize(isolated_program, WIDTH, HEIGHT, error), error)) {
+            isolated_instance.advance({.tick = 1});
+            CHECK(checked(isolated_instance.render(layers.source, layers.target, true, error), error));
+            CHECK(near(pixel(layers.target, 40, 32), {14, 206, 92, 255}));
+            CHECK(near(pixel(layers.target, 27, 32), {245, 46, 138, 255}));
+            caller_depth_is_retained();
+        }
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, static_cast<GLuint>(original_read_framebuffer));
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, static_cast<GLuint>(original_draw_framebuffer));
+        glBindRenderbuffer(GL_RENDERBUFFER, static_cast<GLuint>(original_renderbuffer));
+        glDepthFunc(static_cast<GLenum>(original_depth_function));
+        glDepthMask(static_cast<GLboolean>(original_depth_mask));
+        if (original_depth_test) glEnable(GL_DEPTH_TEST);
+        else glDisable(GL_DEPTH_TEST);
+        glDeleteRenderbuffers(1, &caller_depth);
+        CHECK(glGetError() == GL_NO_ERROR);
+    }
 }  // namespace
 
 int main(int argc, char **argv) {
@@ -1756,5 +1880,6 @@ int main(int argc, char **argv) {
     raster_outputs_must_match_the_manifest_locations_and_types();
     indexed_color_state_is_preserved_during_prepare_and_mrt_draws();
     private_depth_occludes_geometry_without_touching_caller_depth();
+    shared_depth_layers_render_and_replay_without_borrowing_host_depth();
     return g_failures == 0 ? 0 : 1;
 }
