@@ -94,12 +94,13 @@ qualify geometry only.
   open-to-close transition, and exact docking after translation. Its
   source-over tiles, additive material and destination-alpha sprite passes
   need a rendering contract as well as bounded instancing.
-* **Smoke** already maps to ordered raster MRT and ping-pong passes in
-  principle. Its persistent field survives resize in a fixed initial
-  aspect-dependent allocation, uses 3D noise, and distinguishes its
-  capture-only pose from mutations of the live simulation. These are
-  qualification requirements, not reasons to change particle density,
-  iteration count or settling behavior.
+* **Smoke** has an ordinary candidate using ordered raster MRT and
+  ping-pong passes, 3D noise, and a fixed first-owner allocation through
+  resize. [Private comparisons](unified-runtime.md#smoke-package-candidate)
+  cover one opening, movement, resize, and interrupted close workload
+  without changing the solver. Independent workspace capture behavior,
+  phase-locked material comparison, and end-to-end cost still gate
+  retirement.
 
 ## Evidence and reproducible entry points
 
