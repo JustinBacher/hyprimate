@@ -14,4 +14,22 @@ if(BUILD_TESTING)
     target_link_libraries(rotation-renderer-tests PRIVATE hyprimate-core PkgConfig::TEST_EGL)
     add_test(NAME rotation-renderer-tests COMMAND rotation-renderer-tests)
     set_tests_properties(rotation-renderer-tests PROPERTIES ENVIRONMENT "EGL_PLATFORM=surfaceless")
+
+    add_executable(rotation-package-tests src/workspace/rotation/tests/RotationPackageTests.cpp
+        src/workspace/rotation/RotationRenderer.cpp)
+    target_compile_definitions(rotation-package-tests PRIVATE HYPRIMATE_ROTATION_RAW_ONLY
+        HYPRIMATE_ROTATION_PACKAGE="${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders/rotation/effect.json")
+    target_include_directories(rotation-package-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+    target_link_libraries(rotation-package-tests PRIVATE hyprimate-core shader-gles PkgConfig::TEST_EGL)
+    add_test(NAME rotation-package-tests COMMAND rotation-package-tests)
+    set_tests_properties(rotation-package-tests PROPERTIES ENVIRONMENT "EGL_PLATFORM=surfaceless"
+        SKIP_RETURN_CODE 77)
+    add_test(NAME rotation-package-es30-tests COMMAND rotation-package-tests --require-es30)
+    set_tests_properties(rotation-package-es30-tests PROPERTIES
+        ENVIRONMENT "EGL_PLATFORM=surfaceless;MESA_GLES_VERSION_OVERRIDE=3.0;LIBGL_ALWAYS_SOFTWARE=true"
+        SKIP_RETURN_CODE 77)
+    if(MESA_EGL_VENDOR_JSON)
+        set_property(TEST rotation-package-es30-tests APPEND PROPERTY ENVIRONMENT
+            "__EGL_VENDOR_LIBRARY_FILENAMES=${MESA_EGL_VENDOR_JSON}")
+    endif()
 endif()
