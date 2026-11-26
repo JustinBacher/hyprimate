@@ -945,6 +945,7 @@ namespace hyprimate::shader {
                 GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(bytes), indices.data(), GL_STATIC_DRAW);
             count_storage(stats, bytes);
             stats.upload_bytes += bytes;
+            immutable_asset_bytes += bytes;
         }
         glBindBuffer(GL_ARRAY_BUFFER, array_buffer);
         for (std::size_t i = 0; i < package.textures.size(); ++i) {
@@ -973,7 +974,7 @@ namespace hyprimate::shader {
             }
             count_storage(stats, desc.image.size());
             stats.upload_bytes += desc.image.size();
-            immutable_texture_bytes += desc.image.size();
+            immutable_asset_bytes += desc.image.size();
         }
         const bool source_used = std::ranges::any_of(passes, [](const CompiledPass &pass) {
             return std::ranges::any_of(

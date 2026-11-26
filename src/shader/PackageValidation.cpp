@@ -581,6 +581,7 @@ namespace hyprimate::shader::package_detail {
                 "resource side does not match ping_pong declaration");
             return {ping, life};
         };
+        std::uint64_t static_indices = 0;
         for (const auto &mesh : p.meshes) {
             label(mesh.name);
             require(mesh_names.insert(mesh.name).second, "duplicate mesh");
@@ -590,6 +591,10 @@ namespace hyprimate::shader::package_detail {
             require(mesh.count && mesh.instances && mesh.count <= MaxInvocations &&
                         mesh.indices.size() <= MaxInvocations,
                 "invalid mesh count");
+            static_indices += mesh.indices.size();
+            require(static_indices <= MaxInvocations, "static mesh indices exceed 16 MiB");
+            bytes += mesh.indices.size() * sizeof(std::uint32_t);
+            require(bytes <= MAX_INSTANCE_BYTES, "instance storage exceeds 128 MiB");
             if (mesh.index_stream) {
                 const auto &stream = *mesh.index_stream;
                 require(p.version == 2 && !p.wasm.empty(),

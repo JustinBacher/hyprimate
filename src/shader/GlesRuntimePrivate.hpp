@@ -274,7 +274,7 @@ namespace hyprimate::shader {
         Statistics stats;
         std::array<gles_detail::CompiledPass, MAX_PASSES> passes;
         std::array<GLuint, MAX_TEXTURES> assets{};
-        std::uint64_t immutable_texture_bytes = 0;
+        std::uint64_t immutable_asset_bytes = 0;
         std::array<GLuint, MAX_MESHES> elements{};
         std::unique_ptr<compute::Device> compute_device;
         std::shared_ptr<void> compute_owner;
