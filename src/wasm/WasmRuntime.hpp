@@ -1,5 +1,8 @@
 #pragma once
 
+#include "../../examples/shaders/hyprimate_window_worker_v1.h"
+
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
@@ -37,12 +40,40 @@ namespace hyprimate::wasm {
 
     enum class Operation { Frame, Parameter, SetParameter, OutputInfo, Upload, UploadIndices,
                            WindowObservation, WindowStepResult, WindowPoseResult, WindowStageOutput,
-                           WindowLastPromotedTick, WindowEdgeSides };
-    enum class ImportProfile { Legacy, WindowLifecycleV1, WindowLifecycleEdgeSidesV1 };
+                           WindowLastPromotedTick, WindowEdgeSides, WorkerJob, WorkerResult };
+    enum class ImportProfile { Legacy, WindowLifecycleV1, WindowLifecycleEdgeSidesV1, WindowWorkerV1 };
     using Host = std::int32_t (*)(void*, Operation, std::uint32_t slot, std::span<std::byte>);
     using WindowHost = std::int32_t (*)(void*, Operation, std::uint32_t slot, std::uint32_t offset,
                                         std::span<std::byte>);
     using ReadRange = std::expected<void, std::string> (*)(void*, std::span<const std::byte>);
+
+    inline constexpr std::size_t WorkerMaxOutputs = 16;
+    inline constexpr std::size_t WorkerMaxPacketBytes = 256 * 1024;
+    enum class WorkerStatus { Pose, Complete };
+    struct WorkerPacket {
+        struct Output { std::uint32_t offset{}, size{}; };
+        HyprimateWindowPoseResultV1 pose{};
+        std::array<Output, WorkerMaxOutputs> outputs{};
+        std::uint32_t output_count{};
+    };
+    inline constexpr std::size_t WorkerMaxPayloadBytes = WorkerMaxPacketBytes - sizeof(WorkerPacket);
+
+    // A reservation may be acquired before enqueue and follows the store until
+    // destruction. Failed initialization leaves the caller's reservation intact.
+    class StoreReservation {
+      public:
+        StoreReservation() = default;
+        ~StoreReservation();
+        StoreReservation(const StoreReservation&) = delete;
+        StoreReservation& operator=(const StoreReservation&) = delete;
+        StoreReservation(StoreReservation&& other) noexcept;
+        StoreReservation& operator=(StoreReservation&& other) noexcept;
+        [[nodiscard]] static StoreReservation try_acquire();
+        [[nodiscard]] explicit operator bool() const noexcept { return held_; }
+      private:
+        bool held_{};
+        friend class Instance;
+    };
 
     class Module {
       public:
@@ -68,6 +99,14 @@ namespace hyprimate::wasm {
         Instance& operator=(const Instance&) = delete;
 
         [[nodiscard]] std::expected<void, std::string> initialize(const Module& module);
+        [[nodiscard]] std::expected<void, std::string> initialize_worker(const Module& module, StoreReservation&& reservation);
+        // Exclusively owned by one lane. The caller provides a reserved packet
+        // buffer; no borrowed guest memory escapes. Any error permanently faults
+        // the worker instance, and packet is cleared.
+        [[nodiscard]] std::expected<WorkerStatus, std::string> run_worker(
+            const HyprimateWindowWorkerJobV1& job, std::span<const HyprimateParameterV1> parameters,
+            std::span<const std::uint32_t> output_capacities, WorkerPacket& packet,
+            std::span<std::byte> storage, ExecutionStatistics* profile = nullptr);
         [[nodiscard]] std::expected<void, std::string> begin_tick();
         [[nodiscard]] std::expected<void, std::string> run(std::size_t export_index, Host host, void* context,
                                                            ExecutionStatistics* profile = nullptr);
@@ -81,6 +120,7 @@ namespace hyprimate::wasm {
 
       private:
         struct Impl;
+        [[nodiscard]] std::expected<void, std::string> initialize_reserved(const Module&, StoreReservation&);
         std::unique_ptr<Impl> impl_;
     };
 }
