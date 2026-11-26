@@ -383,7 +383,7 @@ namespace hyprimate::shader {
             if (final || pass.transform_feedback) {
                 glBindFramebuffer(GL_DRAW_FRAMEBUFFER, target.framebuffer);
             } else {
-                attach_outputs(fbo, pass);
+                attach_outputs(fbo, pass, textures);
             }
             if (!pass.transform_feedback) {
                 const auto x = final ? target.origin_x : 0;
@@ -644,7 +644,7 @@ namespace hyprimate::shader {
 #endif
         const Extent capture{width, height};
         if (m_impl && m_impl->owner == program.m_impl && m_impl->capture == capture && !m_impl->faulted) {
-            if (!instance_budget_fits(m_impl->stats.allocated_bytes, asset_budget_bytes, ancillary_bytes)) {
+            if (!instance_budget_fits(m_impl->owned_budget_bytes(), asset_budget_bytes, ancillary_bytes)) {
                 return fail(error, "shader instance exceeds its 128 MiB storage budget");
             }
             m_impl->asset_budget_bytes = asset_budget_bytes;
@@ -674,7 +674,7 @@ namespace hyprimate::shader {
                 same_storage &= m_impl->fields[i].descriptor == compute::FieldDesc{desc.type, domain};
             }
             if (same_storage) {
-                if (!instance_budget_fits(m_impl->stats.allocated_bytes, asset_budget_bytes, ancillary_bytes)) {
+                if (!instance_budget_fits(m_impl->owned_budget_bytes(), asset_budget_bytes, ancillary_bytes)) {
                     return fail(error, "shader instance exceeds its 128 MiB storage budget");
                 }
                 m_impl->capture = capture;
@@ -720,7 +720,7 @@ namespace hyprimate::shader {
 
     bool Instance::fits_ancillary(std::uint64_t retained, std::uint64_t additional) const noexcept {
         if (retained > MAX_INSTANCE_BYTES || additional > MAX_INSTANCE_BYTES - retained) return false;
-        return !m_impl || instance_budget_fits(m_impl->stats.allocated_bytes,
+        return !m_impl || instance_budget_fits(m_impl->owned_budget_bytes(),
             m_impl->asset_budget_bytes, retained + additional);
     }
 
@@ -863,8 +863,10 @@ namespace hyprimate::shader {
                 }
             }
         }
-        if ((program.compute_device || instance.depth_count != 0 || program.has_custom_blend) &&
+        if ((window || program.compute_device || instance.depth_count != 0 || program.has_custom_blend) &&
             !window_rectangles_allow_compute(program.limits)) {
+            if (window)
+                return fail(error, "window lifecycle cannot run with active EXT_window_rectangles state");
             if (program.has_custom_blend)
                 return fail(error,
                     "custom blend package cannot run with active EXT_window_rectangles state");
@@ -1000,6 +1002,24 @@ namespace hyprimate::shader {
                 return false;
             }
         }
+#ifdef HYPRIMATE_ENABLE_WASM
+        if (promote && instance.first_owner.textures) {
+            if (!gl_ok(error, "restoring caller state after resource validation")) {
+                instance.faulted = true;
+                return false;
+            }
+            const auto indices = *program.package.window_lifecycle->gpu_update->extent_parameters;
+            const auto width = window_state->staged_values[indices[0]].integer;
+            const auto height = window_state->staged_values[indices[1]].integer;
+            if (width <= 0 || height <= 0 ||
+                !instance.allocate_first_owner({static_cast<unsigned>(width), static_cast<unsigned>(height)}, error)) {
+                instance.faulted = true;
+                discard_errors();
+                if (error.empty()) error = "invalid first-owner texture dimensions";
+                return false;
+            }
+        }
+#endif
         std::optional<DrawState> guard;
         std::optional<TargetScope> scoped_target;
         if (!separate_simulation) {
@@ -1067,7 +1087,10 @@ namespace hyprimate::shader {
             w.render_values = promote ? &w.staged_values : &w.committed_values;
             const auto &pose = promote ? w.staged : w.committed;
             Timing timing{pose.frame, seed_values(pose.frame.seed)};
-            if (promote && !instance.phase(Phase::Update, timing, source, target,
+            const auto &gpu = program.package.window_lifecycle->gpu_update;
+            const bool run_update = !promote || !gpu || !gpu->run_parameter ||
+                w.staged_values[*gpu->run_parameter].integer != 0;
+            if (promote && run_update && !instance.phase(Phase::Update, timing, source, target,
                     active_blocks, clear_final, error, 3)) {
                 w.render_values = nullptr;
                 instance.faulted = true;

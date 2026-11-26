@@ -175,6 +175,41 @@ The [Liquid candidate](../examples/shaders/wasm-liquid/) demonstrates the
 profile with reproducible WASM builds. It is not a replacement for native
 Liquid in every event or a qualification of production recentered closing.
 
+### First-owner texture storage and optional stepping
+
+An effect with a private raster update tail may set either or both options:
+
+```json
+"gpu_update": {
+  "extent_parameters": ["grid_width", "grid_height"],
+  "run_parameter": "advance"
+}
+```
+
+Put `gpu_update` inside `window_lifecycle`. The named extent parameters
+must be two distinct positively bounded `int`s declared writable by
+Project. Mark every texture in the common-size group with
+`"extent": "first_owner"` instead of a fixed size or scale. These must be
+persistent, mutable 2D textures, not assets. Write them only in the
+private Update tail, and do not mix deferred and other attachments in
+the same pass. Until allocation the runtime reserves the worst-case
+allowed bytes for the group, including both ping-pong sides. This
+reservation and any other storage charges share the same instance budget.
+
+Write both dimensions during every Project until a pose actually
+publishes. The first authorized owner draw allocates and zeroes the
+group at that pose's dimensions; missed draws cannot choose the size.
+The size then remains fixed for the instance, independently of changes
+in capture geometry. Use GLSL `textureSize` for the actual latched
+dimensions. Unsupported context extents or failed allocation retire the
+instance without touching its presentation target.
+
+If used, `run_parameter` names a `bool` which Project must write every
+time. A false value skips the entire GPU Update tail, but still permits
+allocation, rendering and acknowledgement. For example, a fluid can
+prime zeroed storage without a solver step and later keep rendering
+without advancing it when model time has not changed.
+
 ## Budgets and failure handling
 
 * Per store: 32 MiB of guest linear memory, 512 KiB of Wasmtime execution stack, at most one store instance, one memory and one table (up to 4,096 elements). A package's own linker reserve for the guest C stack is inside linear memory, not the execution-stack limit. At most 16 admitted stores and 16 prepared modules. Compilation is serialized; preflight caps functions, body bytes and expanded local declarations. Compilation is not hard-deadline scheduled.

@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <bit>
 #include <cstdint>
 #include <ranges>
 
@@ -68,6 +69,11 @@ namespace hyprimate::shader {
             if (!desc.image.empty()) {
                 continue;
             }
+            if (desc.first_owner_extent) {
+                first_owner.textures |= std::uint32_t{1} << i;
+                first_owner.pixel_bytes += pixel_format(desc.format).bytes * (desc.ping_pong ? 2U : 1U);
+                continue;
+            }
             const auto size = texture_extent(desc.size, capture);
             if (!size.bounded() || size.width > static_cast<unsigned>(owner->limits.texture) ||
                 size.height > static_cast<unsigned>(owner->limits.texture)) {
@@ -77,6 +83,14 @@ namespace hyprimate::shader {
             textures[i].size = size;
             const auto amount = std::uint64_t{size.width} * size.height * pixel_format(desc.format).bytes;
             if (!add_bytes(amount * (desc.ping_pong ? 2U : 1U)))
+                return fail(error, "shader instance exceeds its 128 MiB storage budget");
+        }
+        if (first_owner.textures) {
+            const auto indices = *package.window_lifecycle->gpu_update->extent_parameters;
+            const auto width = static_cast<std::uint64_t>(package.parameters[indices[0]].maximum);
+            const auto height = static_cast<std::uint64_t>(package.parameters[indices[1]].maximum);
+            first_owner.reserved_bytes = std::min(width * height, MAX_PIXELS) * first_owner.pixel_bytes;
+            if (!add_bytes(first_owner.reserved_bytes))
                 return fail(error, "shader instance exceeds its 128 MiB storage budget");
         }
         fields.resize(package.fields.size());
@@ -125,6 +139,10 @@ namespace hyprimate::shader {
             const auto &pass = package.passes[i];
             const auto &outputs = pass.outputs;
             if (outputs.empty() || outputs.front().kind != ResourceKind::Texture) {
+                continue;
+            }
+            if (package.textures[outputs.front().index].first_owner_extent) {
+                first_owner.framebuffers |= std::uint32_t{1} << i;
                 continue;
             }
             const auto size = textures[outputs.front().index].size;
@@ -181,8 +199,7 @@ namespace hyprimate::shader {
             return environmental_texture(ref.kind, source.environment);
         if (ref.kind != ResourceKind::Texture) return 0;
         if (owner->assets[ref.index] != 0) return owner->assets[ref.index];
-        const auto &pair = textures[ref.index];
-        return pair.names[pair.read ^ static_cast<unsigned>(ref.side == Side::Write)];
+        return textures[ref.index].name(ref.side);
     }
     compute::Field &Instance::Impl::field(Ref ref) {
         auto &pair = fields[ref.index];
@@ -220,16 +237,34 @@ namespace hyprimate::shader {
             vao.attached[i] = name;
         }
     }
-    void Instance::Impl::attach_outputs(DrawFramebuffer &fbo, const Pass &pass) {
+    void Instance::Impl::attach_outputs(DrawFramebuffer &fbo, const Pass &pass,
+        const std::array<TexturePair, MAX_TEXTURES> &storage) {
         glBindFramebuffer(GL_DRAW_FRAMEBUFFER, fbo.name);
         for (std::size_t i = 0; i < pass.outputs.size(); ++i) {
-            const auto name = texture(pass.outputs[i], {});
+            const auto name = storage[pass.outputs[i].index].name(pass.outputs[i].side);
             if (fbo.attached[i] != name) {
                 glFramebufferTexture2D(
                     GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0 + i, GL_TEXTURE_2D, name, 0);
                 fbo.attached[i] = name;
             }
         }
+    }
+    bool Instance::Impl::prepare_framebuffer(DrawFramebuffer &fbo, const Pass &pass,
+        const std::array<TexturePair, MAX_TEXTURES> &storage, std::string &error) {
+        glGenFramebuffers(1, &fbo.name);
+        if (fbo.name == 0) return fail(error, "cannot create shader output framebuffer");
+        attach_outputs(fbo, pass, storage);
+        if (fbo.depth_index != MAX_PASSES) {
+            glFramebufferRenderbuffer(GL_DRAW_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER,
+                depth_attachments[fbo.depth_index].name);
+        }
+        std::array<GLenum, MAX_TEXTURES> slots;
+        for (std::size_t j = 0; j < pass.outputs.size(); ++j)
+            slots[j] = GL_COLOR_ATTACHMENT0 + j;
+        glDrawBuffers(static_cast<GLsizei>(pass.outputs.size()), slots.data());
+        if (glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
+            return fail(error, "incomplete shader framebuffer (unsupported GLES format/MRT): " + pass.name);
+        return true;
     }
     bool Instance::Impl::clear_texture(
         PrepareState &saved, GLuint name, PixelFormat format, Extent size, std::string &error) {
@@ -264,6 +299,70 @@ namespace hyprimate::shader {
         }
         return gl_ok(error, "zeroing persistent texture");
     }
+    bool Instance::Impl::allocate_first_owner(Extent size, std::string &error) {
+        if (!size.bounded() || size.width > static_cast<unsigned>(owner->limits.texture) ||
+            size.height > static_cast<unsigned>(owner->limits.texture) ||
+            !owner->limits.viewport_fits(size.width, size.height))
+            return fail(error, "first-owner texture dimensions exceed the GLES/bounded extent");
+        const auto bytes = std::uint64_t{size.width} * size.height * first_owner.pixel_bytes;
+        if (bytes > first_owner.reserved_bytes)
+            return fail(error, "first-owner texture dimensions exceed the reserved storage budget");
+
+        struct Candidate {
+            std::array<TexturePair, MAX_TEXTURES> textures{};
+            std::array<DrawFramebuffer, MAX_PASSES> framebuffers{};
+            ~Candidate() {
+                for (const auto &fbo : framebuffers)
+                    if (fbo.name) glDeleteFramebuffers(1, &fbo.name);
+                for (const auto &pair : textures)
+                    if (pair.names[0] || pair.names[1])
+                        glDeleteTextures(static_cast<GLsizei>(pair.names.size()), pair.names.data());
+            }
+        } candidate;
+        const auto &package = owner->package;
+        {
+            PrepareState saved(owner->color);
+            for (auto mask = first_owner.textures; mask; mask &= mask - 1) {
+                const auto i = std::countr_zero(mask);
+                const auto &desc = package.textures[i];
+                auto &pair = candidate.textures[i];
+                pair.size = size;
+                const auto format = pixel_format(desc.format);
+                for (unsigned side = 0; side < (desc.ping_pong ? 2U : 1U); ++side) {
+                    auto &name = pair.names[side];
+                    texture_storage(name, desc, size);
+                    if (!gl_ok(error, "allocating first-owner texture")) return false;
+                    if (!name) return fail(error, "cannot create first-owner texture");
+                    if (!clear_texture(saved, name, format, size, error)) return false;
+                }
+            }
+            for (auto mask = first_owner.framebuffers; mask; mask &= mask - 1) {
+                const auto i = std::countr_zero(mask);
+                auto &fbo = candidate.framebuffers[i];
+                fbo.size = size;
+                if (!prepare_framebuffer(fbo, package.passes[i], candidate.textures, error)) return false;
+            }
+            if (!gl_ok(error, "preparing first-owner storage")) return false;
+        }
+        if (!gl_ok(error, "restoring caller state after first-owner storage")) return false;
+        for (auto mask = first_owner.textures; mask; mask &= mask - 1) {
+            const auto i = std::countr_zero(mask);
+            const auto &desc = package.textures[i];
+            textures[i] = candidate.textures[i];
+            candidate.textures[i].names = {};
+            const auto side_bytes = std::size_t{size.width} * size.height * pixel_format(desc.format).bytes;
+            count_storage(stats, side_bytes);
+            if (desc.ping_pong) count_storage(stats, side_bytes);
+        }
+        for (auto mask = first_owner.framebuffers; mask; mask &= mask - 1) {
+            const auto i = std::countr_zero(mask);
+            framebuffers[i] = candidate.framebuffers[i];
+            candidate.framebuffers[i].name = 0;
+        }
+        first_owner.reserved_bytes = 0;
+        first_owner.textures = first_owner.framebuffers = 0;
+        return true;
+    }
     bool Instance::Impl::allocate(std::string &error) {
         if (!size_storage(error)) {
             return false;
@@ -294,7 +393,7 @@ namespace hyprimate::shader {
         }
         for (std::size_t i = 0; i < package.textures.size(); ++i) {
             const auto &desc = package.textures[i];
-            if (!desc.image.empty()) {
+            if (!desc.image.empty() || desc.first_owner_extent) {
                 continue;
             }
             auto &pair = textures[i];
@@ -396,25 +495,7 @@ namespace hyprimate::shader {
             if (fbo.size.width == 0) {
                 continue;
             }
-            const auto &pass = package.passes[i];
-            glGenFramebuffers(1, &fbo.name);
-            if (fbo.name == 0) {
-                return fail(error, "cannot create shader output framebuffer");
-            }
-            attach_outputs(fbo, pass);
-            if (fbo.depth_index != MAX_PASSES) {
-                glFramebufferRenderbuffer(GL_DRAW_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER,
-                    depth_attachments[fbo.depth_index].name);
-            }
-            std::array<GLenum, MAX_TEXTURES> slots;
-            for (std::size_t j = 0; j < pass.outputs.size(); ++j) {
-                slots[j] = GL_COLOR_ATTACHMENT0 + j;
-            }
-            glDrawBuffers(static_cast<GLsizei>(pass.outputs.size()), slots.data());
-            if (glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
-                return fail(error,
-                    "incomplete shader framebuffer (unsupported GLES format/MRT): " + pass.name);
-            }
+            if (!prepare_framebuffer(fbo, package.passes[i], textures, error)) return false;
         }
         for (unsigned i = 0; i < package.meshes.size(); ++i) {
             glGenVertexArrays(1, &vaos[i].name);

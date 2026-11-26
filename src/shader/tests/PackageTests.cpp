@@ -762,6 +762,118 @@ void window_lifecycle_programmatic_validation() {
     package.meshes[0].indices.clear();
     check(!validate_package(package), "profile rejects dynamic non-triangle mesh");
 }
+void window_gpu_update_contract() {
+    Fixture f;
+    f.file("simulation.wasm", std::string("\0asm\1\0\0\0", 8));
+    auto manifest = Json{
+        {"version", 2}, {"events", {"open", "close"}},
+        {"wasm", {{"path", "simulation.wasm"}, {"abi", 1}}},
+        {"buffers", {{"geometry", {{"bytes", 48}}}}},
+        {"parameters", {
+            {"grid_width", {{"type", "int"}, {"default", 320}, {"min", 1}, {"max", 1024}}},
+            {"grid_height", {{"type", "int"}, {"default", 240}, {"min", 1}, {"max", 1024}}},
+            {"advance", {{"type", "bool"}, {"default", true}}},
+        }},
+        {"textures", {{"state", {{"extent", "first_owner"}, {"ping_pong", true}}}}},
+        {"window_lifecycle", {
+            {"version", 1},
+            {"gpu_update", {
+                {"extent_parameters", {"grid_width", "grid_height"}},
+                {"run_parameter", "advance"},
+            }},
+        }},
+        {"passes", Json::array({
+            {{"name", "first"}, {"phase", "initialize"}, {"cpu", "initialize"}},
+            {{"name", "second"}, {"phase", "update"}, {"cpu", "observe"}},
+            {{"name", "third"}, {"phase", "update"}, {"cpu", "project"},
+                {"parameters", {"grid_width", "grid_height", "advance"}},
+                {"outputs", {"geometry"}}},
+            {{"name", "step"}, {"phase", "update"}, {"fragment", "lifecycle.frag"},
+                {"inputs", {{"prior", "state.read"}}}, {"outputs", {"state.write"}}},
+            {{"name", "draw"}, {"phase", "render"}, {"fragment", "lifecycle.frag"},
+                {"inputs", {{"prior", "state.read"}}}, {"outputs", {"output"}}},
+        })},
+    };
+    f.file("lifecycle.frag",
+        "layout(location=0) out vec4 color; void main() { color=hypr_sample_source(hypr_uv); }\n");
+    auto loaded = f.load(manifest);
+    check(loaded && loaded->window_lifecycle && loaded->window_lifecycle->gpu_update &&
+              loaded->window_lifecycle->gpu_update->extent_parameters &&
+              loaded->window_lifecycle->gpu_update->run_parameter && loaded->textures[0].first_owner_extent,
+        "first_owner extent and GPU update descriptors are exposed to package consumers");
+    const auto &gpu = *loaded->window_lifecycle->gpu_update;
+    const auto [width, height] = *gpu.extent_parameters;
+    check(loaded->parameters.at(width).name == "grid_width" &&
+              loaded->parameters.at(height).name == "grid_height" &&
+              loaded->parameters.at(*gpu.run_parameter).name == "advance",
+        "extent axes and run gate resolve by declared name");
+
+    auto bad = manifest;
+    bad["window_lifecycle"]["gpu_update"] = Json::object();
+    check(!f.load(bad), "empty GPU update options rejected");
+    bad = manifest;
+    bad["window_lifecycle"]["gpu_update"]["extent_parameters"] = {"grid_width", "grid_width"};
+    check(!f.load(bad), "duplicate extent parameter rejected");
+    bad = manifest;
+    bad["parameters"]["grid_width"]["max"] = 9000;
+    check(!f.load(bad), "extent parameter exceeding extent cap rejected");
+    bad = manifest;
+    bad["parameters"]["grid_width"].erase("max");
+    check(!f.load(bad), "unbounded extent parameter rejected");
+    bad = manifest;
+    bad["parameters"]["grid_width"]["type"] = "float";
+    bad["parameters"]["grid_width"]["default"] = 320.0;
+    check(!f.load(bad), "non-integer extent parameter rejected");
+    bad = manifest;
+    bad["passes"][2]["parameters"] = {"grid_width", "grid_height"};
+    check(!f.load(bad), "Project must write the run gate");
+    bad = manifest;
+    bad["passes"][2]["parameters"] = {"grid_width", "advance"};
+    check(!f.load(bad), "Project must write both extent parameters");
+    bad = manifest;
+    bad["textures"]["state"]["lifetime"] = "transient";
+    check(!f.load(bad), "first_owner transient texture rejected");
+    bad = manifest;
+    bad["textures"]["state"]["path"] = "art.png";
+    check(!f.load(bad), "first_owner texture cannot be an asset");
+    bad = manifest;
+    bad["passes"][3]["phase"] = "render";
+    check(!f.load(bad), "first_owner texture cannot be written outside Update");
+    bad = manifest;
+    bad["textures"]["fixed"] = {{"width", 16}, {"height", 16}};
+    bad["passes"][3]["outputs"] = {"state.write", "fixed"};
+    check(!f.load(bad), "first_owner texture cannot share an MRT with another allocation extent");
+    bad = manifest;
+    bad["window_lifecycle"]["gpu_update"].erase("extent_parameters");
+    check(!f.load(bad), "first_owner texture requires extent parameters");
+
+    auto package = *loaded;
+    package.window_lifecycle->gpu_update->extent_parameters =
+        std::array<unsigned, 2>{width, width};
+    check(!validate_package(package), "programmatic duplicate extent indices rejected");
+    package = *loaded;
+    package.parameters.at(width).maximum = 9000;
+    check(!validate_package(package), "programmatic extent cap enforced");
+    package = *loaded;
+    package.textures[0].lifetime = Lifetime::Transient;
+    check(!validate_package(package), "programmatic transient first_owner rejected");
+    package = *loaded;
+    package.passes[3].outputs.push_back({ResourceKind::Texture, 0, Side::Write});
+    check(!validate_package(package), "programmatic duplicate group output rejected");
+    package = *loaded;
+    package.window_lifecycle.reset();
+    check(!validate_package(package), "programmatic first_owner texture requires lifecycle extent descriptor");
+    bad = manifest;
+    bad["parameters"]["grid_width"]["max"] = 8192;
+    bad["parameters"]["grid_height"]["max"] = 8192;
+    check(!f.load(bad), "worst-case first_owner reservation includes both ping-pong copies");
+    auto gated = manifest;
+    gated["window_lifecycle"]["gpu_update"] = {{"run_parameter", "advance"}};
+    gated["textures"]["state"] = {{"width", 16}, {"height", 16}, {"ping_pong", true}};
+    check(bool(f.load(gated)), "run-only GPU update admits a fixed-size private texture tail");
+    gated["passes"].erase(gated["passes"].begin() + 3);
+    check(!f.load(gated), "run-only GPU update requires an admitted private texture tail");
+}
 void workspace_capture_contract() {
     Fixture f;
     f.file("views.frag", "layout(location=0) out vec4 color; void main(){color=texture(beforeView,hypr_uv);}\n");
@@ -834,6 +946,7 @@ int main() {
         cpu_stages();
         window_lifecycle_manifest();
         window_lifecycle_programmatic_validation();
+        window_gpu_update_contract();
         workspace_capture_contract();
         std::cout << "PackageTests passed\n";return 0;
     } catch(const std::exception &error) {std::cerr << "PackageTests: " << error.what() << '\n';return 1;}

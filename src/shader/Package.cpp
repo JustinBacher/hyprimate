@@ -287,8 +287,15 @@ void resources(Package &package, const Json &root, const std::filesystem::path &
         const auto &textures = root.at("textures"); require(textures.is_object() && textures.size() <= MAX_TEXTURES, "invalid textures");
         std::size_t decoded = 0;
         for (const auto &[name, json] : textures.items()) {
-            fields(json, {"path","volume","format","scale","width","height","ping_pong","lifetime","filter","wrap"});
+            fields(json, {"path","volume","format","scale","width","height","ping_pong","lifetime","filter","wrap","extent"});
             Texture t; t.name = name;
+            if (json.contains("extent")) {
+                require(text(json.at("extent")) == "first_owner", "unsupported texture extent");
+                require(!json.contains("path") && !json.contains("volume") &&
+                            !json.contains("scale") && !json.contains("width") && !json.contains("height"),
+                    "first_owner extent is exclusive with assets and other dimensions");
+                t.first_owner_extent = true;
+            }
             const bool has_volume = json.contains("volume");
             if (has_volume) {
                 require(package.version == 2, "volume assets require manifest version 2");
@@ -572,7 +579,7 @@ WindowEdgeFrame window_edge_frame(const Json &json, bool close) {
     return result;
 }
 void window_lifecycle(Package &package, const Json &json) {
-    fields(json, {"version", "drive_body", "motion_trigger", "close_placement", "edge_frame"});
+    fields(json, {"version", "drive_body", "motion_trigger", "close_placement", "edge_frame", "gpu_update"});
     require(package.version == 2, "window_lifecycle requires manifest version 2");
     WindowLifecycle profile;
     profile.version = static_cast<unsigned>(natural(json.at("version"), 1, 1));
@@ -588,6 +595,28 @@ void window_lifecycle(Package &package, const Json &json) {
         fields(edges, {"open", "close"});
         if (edges.contains("open")) profile.open_edge = window_edge_frame(edges.at("open"), false);
         if (edges.contains("close")) profile.close_edge = window_edge_frame(edges.at("close"), true);
+    }
+    if (json.contains("gpu_update")) {
+        const auto &update = json.at("gpu_update");
+        fields(update, {"extent_parameters", "run_parameter"});
+        WindowGpuUpdate options;
+        const auto parameter_index = [&](const Json &value) {
+            const auto name = text(value);
+            const auto found = std::find_if(package.parameters.begin(), package.parameters.end(),
+                [&](const Parameter &parameter) { return parameter.name == name; });
+            require(found != package.parameters.end(), "unknown gpu_update parameter: " + name);
+            return static_cast<unsigned>(found - package.parameters.begin());
+        };
+        if (update.contains("extent_parameters")) {
+            const auto &extent = update.at("extent_parameters");
+            array(extent, 2);
+            require(extent.size() == 2, "extent_parameters requires two parameters");
+            options.extent_parameters = std::array<unsigned, 2>{
+                parameter_index(extent[0]), parameter_index(extent[1])};
+        }
+        if (update.contains("run_parameter"))
+            options.run_parameter = parameter_index(update.at("run_parameter"));
+        profile.gpu_update = options;
     }
     package.window_lifecycle = std::move(profile);
 }
@@ -619,7 +648,6 @@ std::expected<Package,std::string> load_package(const std::string &path) {
                         (!root.contains("blur_mask") || !boolean(root.at("blur_mask"))) &&
                         !root.contains("environment"),
                 "window_lifecycle cannot declare bounds, blur mask or environment");
-            window_lifecycle(package, root.at("window_lifecycle"));
         }
         if (root.contains("workspace_capture")) {
             const auto &capture = root.at("workspace_capture");
@@ -659,6 +687,8 @@ std::expected<Package,std::string> load_package(const std::string &path) {
                 package.parameters.push_back(std::move(parameter));
             }
         }
+        if (root.contains("window_lifecycle"))
+            window_lifecycle(package, root.at("window_lifecycle"));
         resources(package, root, file.parent_path());
         meshes(package, root, file.parent_path());
         passes(package, root, file.parent_path());

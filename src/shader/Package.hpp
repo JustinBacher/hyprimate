@@ -47,12 +47,18 @@ namespace hyprimate::shader {
         WindowCloseSide side = WindowCloseSide::Auto;
         bool operator==(const WindowEdgeFrame &) const = default;
     };
+    struct WindowGpuUpdate {
+        std::optional<std::array<unsigned, 2>> extent_parameters;
+        std::optional<unsigned> run_parameter;
+        bool operator==(const WindowGpuUpdate &) const = default;
+    };
     struct WindowLifecycle {
         unsigned version = 1;
         bool drive_body = false;
         WindowMotionTrigger motion_trigger = WindowMotionTrigger::Selected;
         WindowClosePlacement close_placement = WindowClosePlacement::Fixed;
         std::optional<WindowEdgeFrame> open_edge, close_edge;
+        std::optional<WindowGpuUpdate> gpu_update;
         bool operator==(const WindowLifecycle &) const = default;
     };
     inline constexpr std::size_t WORKSPACE_VIEW_PLANES = static_cast<std::size_t>(WorkspaceView::Count);
@@ -105,6 +111,7 @@ namespace hyprimate::shader {
         Format format = Format::RGBA8;
         Lifetime lifetime = Lifetime::Persistent;
         bool ping_pong = false, linear = false, repeat = false;
+        bool first_owner_extent = false;
         unsigned image_width = 0, image_height = 0, image_depth = 0;
         std::vector<std::uint8_t> image;
         bool operator==(const Texture &) const = default;

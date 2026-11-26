@@ -2,6 +2,7 @@
 #include "shader/GlesRuntime.hpp"
 
 #include <EGL/egl.h>
+#include <GLES2/gl2ext.h>
 #include <GLES3/gl3.h>
 
 #include <array>
@@ -50,6 +51,23 @@ extern "C" void GL_APIENTRY __wrap_glDrawArrays(GLenum mode, GLint first, GLsize
         return;
     }
     __real_glDrawArrays(mode, first, count);
+}
+
+namespace texture_probe {
+    bool fail_next = false;
+    GLint rejected_name = 0;
+}
+
+extern "C" void GL_APIENTRY __real_glTexStorage2D(GLenum target, GLsizei levels,
+    GLenum format, GLsizei width, GLsizei height);
+extern "C" void GL_APIENTRY __wrap_glTexStorage2D(GLenum target, GLsizei levels,
+    GLenum format, GLsizei width, GLsizei height) {
+    if (std::exchange(texture_probe::fail_next, false)) {
+        glGetIntegerv(GL_TEXTURE_BINDING_2D, &texture_probe::rejected_name);
+        __real_glTexStorage2D(target, levels, format, -1, height);
+        return;
+    }
+    __real_glTexStorage2D(target, levels, format, width, height);
 }
 
 namespace {
@@ -231,7 +249,8 @@ namespace {
     }
 
     HyprimateWindowObservationV1 observation(std::uint64_t tick, Event event,
-        std::uint64_t acquisition_seed = ACQUISITION_SEED, std::uint64_t event_seed = EVENT_SEED) {
+        std::uint64_t acquisition_seed = ACQUISITION_SEED, std::uint64_t event_seed = EVENT_SEED,
+        unsigned width = 32, unsigned height = 32) {
         HyprimateWindowObservationV1 value{};
         value.tick = tick;
         value.acquisition_seed = acquisition_seed;
@@ -248,7 +267,7 @@ namespace {
         value.sample_s = value.event_elapsed_s;
         value.requested_duration_s = 0.25;
         value.scale = 1.0;
-        const double box[4]{0.0, 0.0, 32.0, 32.0};
+        const double box[4]{0.0, 0.0, static_cast<double>(width), static_cast<double>(height)};
         const auto set_box = [&](double *to) {
             for (unsigned i = 0; i < 4; ++i) to[i] = box[i];
         };
@@ -330,6 +349,285 @@ namespace {
     float expected_progress(std::uint32_t state, unsigned steps) {
         for (unsigned i = 0; i < steps; ++i) state = state * 1664525u + 1013904223u;
         return static_cast<float>(state >> 24) / 255.F;
+    }
+
+    std::uint64_t ancillary_capacity(const Instance &instance) {
+        std::uint64_t low = 0;
+        std::uint64_t high = MAX_INSTANCE_BYTES;
+        while (low < high) {
+            const auto middle = low + (high - low + 1) / 2;
+            if (instance.fits_ancillary(middle)) low = middle;
+            else high = middle - 1;
+        }
+        return low;
+    }
+
+    Package make_first_owner_extent_package(std::string wasm) {
+        Package package;
+        package.version = 2;
+        package.wasm = std::move(wasm);
+        package.events = {Event::Open, Event::Move};
+        package.window_lifecycle.emplace();
+        WindowGpuUpdate gpu_update;
+        gpu_update.extent_parameters = std::array<unsigned, 2>{0, 1};
+        gpu_update.run_parameter = 2;
+        package.window_lifecycle->gpu_update = gpu_update;
+
+        Parameter width;
+        width.name = "extent_width";
+        width.initial.type = ValueType::Int;
+        width.initial.integer = 1;
+        width.minimum = 1;
+        width.maximum = 255;
+        Parameter height = width;
+        height.name = "extent_height";
+        Parameter run;
+        run.name = "run_update";
+        run.initial.type = ValueType::Bool;
+        run.initial.integer = 0;
+        package.parameters = {width, height, run};
+
+        Texture history;
+        history.name = "history";
+        history.ping_pong = true;
+        history.first_owner_extent = true;
+        package.textures.push_back(history);
+
+        Pass initialize;
+        initialize.name = "extent_begin";
+        initialize.phase = Phase::Initialize;
+        initialize.cpu = "extent_begin";
+        initialize.clear = false;
+        Pass observe;
+        observe.name = "extent_observe";
+        observe.phase = Phase::Update;
+        observe.cpu = "extent_observe";
+        observe.clear = false;
+        Pass project;
+        project.name = "extent_project";
+        project.phase = Phase::Update;
+        project.cpu = "extent_project";
+        project.cpu_parameters = {0, 1, 2};
+        project.clear = false;
+
+        Pass update;
+        update.name = "extent_feedback";
+        update.phase = Phase::Update;
+        update.vertex = default_vertex();
+        update.fragment = R"(
+            uniform highp sampler2D previous;
+            layout(location = 0) out highp vec4 color;
+            void main() {
+                color = texture(previous, hypr_uv) + vec4(0.0, 0.0, 0.25, 0.5);
+            }
+        )";
+        update.inputs = {
+            Binding{"previous", Ref{ResourceKind::Texture, 0, Side::Read}},
+        };
+        update.outputs = {Ref{ResourceKind::Texture, 0, Side::Write}};
+        // Blending observes the untouched write side without illegally binding
+        // it as a resource input. On the first step it must start at zero.
+        update.blend = BlendMode::Additive;
+        update.clear = false;
+
+        Pass render;
+        render.name = "extent_present";
+        render.vertex = default_vertex();
+        render.fragment = R"(
+            uniform highp sampler2D history_read;
+            layout(location = 0) out highp vec4 color;
+            void main() {
+                ivec2 extent = textureSize(history_read, 0);
+                color = vec4(vec2(extent) / 255.0, texelFetch(history_read, ivec2(0), 0).ba);
+            }
+        )";
+        render.inputs = {
+            Binding{"history_read", Ref{ResourceKind::Texture, 0, Side::Read}},
+        };
+        render.outputs = {Ref{ResourceKind::Output, 0, Side::Single}};
+        render.clear = true;
+        package.passes = {initialize, observe, project, update, render};
+        return package;
+    }
+
+    void first_owner_extent(const std::string &wasm) {
+        auto package = make_first_owner_extent_package(wasm);
+        const auto values = parameter_values(package);
+        CHECK(values.has_value());
+        if (!values) return;
+        Program program;
+        std::string error;
+        const bool prepared = program.initialize_window(std::move(package), *values, error,
+            eglGetProcAddress);
+        if (!prepared) std::fprintf(stderr, "prepare first-owner extent package: %s\n", error.c_str());
+        CHECK(prepared);
+        if (!prepared) return;
+
+        Instance instance;
+        const bool ready = instance.initialize(program, 32, 32, error);
+        CHECK(ready);
+        if (!ready) return;
+        SourceImage source;
+        TargetImage target(32, 32);
+        TargetImage resized(48, 24);
+        CHECK(target.valid && resized.valid);
+        if (!target.valid || !resized.valid) return;
+
+        const auto before_any_owner = instance.statistics();
+        CHECK(before_any_owner.allocations == 0);
+        CHECK(before_any_owner.allocated_bytes == 0);
+        const auto reserved_capacity = ancillary_capacity(instance);
+        CHECK(instance.fits_ancillary(reserved_capacity));
+        CHECK(!instance.fits_ancillary(reserved_capacity + 1));
+
+        // This first Project is deliberately discarded; it must never size storage.
+        CHECK(observe_project(instance, observation(1, Event::Open), *values, error));
+        const auto first_stage = instance.window_pose(WindowPoseSelection::Staged);
+        CHECK(first_stage && first_stage->tick == 1);
+        CHECK(instance.statistics().allocations == before_any_owner.allocations);
+        CHECK(instance.statistics().allocated_bytes == before_any_owner.allocated_bytes);
+        CHECK(ancillary_capacity(instance) == reserved_capacity);
+
+        // A later Project replaces the discarded size. Alias rejection must happen
+        // before reserving or installing any first-owner texture storage.
+        CHECK(observe_project(instance, observation(2, Event::Move), *values, error));
+        const auto second_stage = instance.window_pose(WindowPoseSelection::Staged);
+        CHECK(second_stage && second_stage->tick == 2);
+        target.fill(OLD_PIXEL);
+        const auto valid_source_texture = source.source.texture;
+        source.source.texture = target.target.texture;
+        CHECK(!render(instance, source, target, WindowDrawMode::Owner, 2, error));
+        CHECK(error == "invalid or aliased borrowed shader texture/framebuffer");
+        CHECK(instance.statistics().allocations == before_any_owner.allocations);
+        CHECK(instance.statistics().allocated_bytes == before_any_owner.allocated_bytes);
+        CHECK(ancillary_capacity(instance) == reserved_capacity);
+        CHECK(pixel_is(target.pixel(16, 16), OLD_PIXEL, "aliased source does not reserve or render"));
+        source.source.texture = valid_source_texture;
+
+        const auto *extensions = reinterpret_cast<const char *>(glGetString(GL_EXTENSIONS));
+        if (extensions && std::string_view{extensions}.contains("GL_EXT_window_rectangles")) {
+            const auto rectangles = reinterpret_cast<PFNGLWINDOWRECTANGLESEXTPROC>(
+                eglGetProcAddress("glWindowRectanglesEXT"));
+            CHECK(rectangles != nullptr);
+            if (rectangles) {
+                constexpr GLint rectangle[]{0, 0, 2, 2};
+                rectangles(GL_INCLUSIVE_EXT, 1, rectangle);
+                CHECK(!render(instance, source, target, WindowDrawMode::Owner, 2, error));
+                CHECK(error == "window lifecycle cannot run with active EXT_window_rectangles state");
+                rectangles(GL_EXCLUSIVE_EXT, 0, nullptr);
+                CHECK(instance.statistics().allocations == before_any_owner.allocations);
+                CHECK(pixel_is(target.pixel(16, 16), OLD_PIXEL, "window rectangles do not consume Prime"));
+            }
+        }
+
+        // Prime from Project two (9x7), whose run flag is explicitly false.
+        const auto before_prime = instance.statistics();
+        const auto before_prime_update = before_prime.update_passes;
+        CHECK(render(instance, source, target, WindowDrawMode::Owner, 2, error));
+        const auto after_prime = instance.statistics();
+        constexpr std::uint64_t PRIME_STORAGE_BYTES = 2U * 9U * 7U * 4U;
+        CHECK(after_prime.allocations == before_any_owner.allocations + 2);
+        CHECK(after_prime.allocated_bytes == before_any_owner.allocated_bytes + PRIME_STORAGE_BYTES);
+        CHECK(after_prime.update_passes == before_prime_update);
+        const auto installed_capacity = ancillary_capacity(instance);
+        CHECK(installed_capacity > reserved_capacity);
+        CHECK(instance.fits_ancillary(installed_capacity));
+        CHECK(!instance.fits_ancillary(installed_capacity + 1));
+        CHECK(pixel_is(target.pixel(8, 16), {9, 7, 0, 0},
+            "Prime begins with zeroed readable feedback"));
+
+        // Project three changes the requested extent and enables one feedback step.
+        // Both the window capture and presentation target are now resized.
+        CHECK(observe_project(instance,
+            observation(3, Event::Move, ACQUISITION_SEED, EVENT_SEED, 48, 24), *values, error));
+        const auto before_positive_step = instance.statistics();
+        resized.fill(OLD_PIXEL);
+        CHECK(render(instance, source, resized, WindowDrawMode::Owner, 3, error));
+        const auto after_positive_step = instance.statistics();
+        CHECK(after_positive_step.update_passes == before_positive_step.update_passes + 1);
+        CHECK(after_positive_step.allocations == after_prime.allocations);
+        CHECK(after_positive_step.allocated_bytes == after_prime.allocated_bytes);
+        CHECK(ancillary_capacity(instance) == installed_capacity);
+        CHECK(pixel_is(resized.pixel(8, 12), {9, 7, 64, 128},
+            "resized owner advances readable feedback once"));
+
+        // Replay and duplicate ownership are reads of the same committed state.
+        const auto after_step_update_count = after_positive_step.update_passes;
+        target.fill(OLD_PIXEL);
+        CHECK(render(instance, source, target, WindowDrawMode::Replay, 3, error));
+        CHECK(instance.statistics().update_passes == after_step_update_count);
+        CHECK(instance.statistics().allocations == after_prime.allocations);
+        CHECK(instance.statistics().allocated_bytes == after_prime.allocated_bytes);
+        CHECK(pixel_is(target.pixel(8, 16), {9, 7, 64, 128},
+            "replay preserves feedback and extent"));
+        resized.fill(OLD_PIXEL);
+        CHECK(render(instance, source, resized, WindowDrawMode::Owner, 3, error));
+        CHECK(instance.statistics().update_passes == after_step_update_count);
+        CHECK(instance.statistics().allocations == after_prime.allocations);
+        CHECK(instance.statistics().allocated_bytes == after_prime.allocated_bytes);
+        CHECK(pixel_is(resized.pixel(8, 12), {9, 7, 64, 128},
+            "duplicate owner preserves feedback and extent"));
+
+        // A late stage that misses its owner, followed by a bypass observation,
+        // cannot resize the installed group or consume its committed feedback.
+        CHECK(observe_project(instance, observation(4, Event::Move), *values, error));
+        const auto late_stage = instance.window_pose(WindowPoseSelection::Staged);
+        CHECK(late_stage && late_stage->tick == 4);
+        const auto after_late_project = instance.statistics();
+        target.fill(OLD_PIXEL);
+        CHECK(render(instance, source, target, WindowDrawMode::Replay, 3, error));
+        CHECK(instance.statistics().update_passes == after_late_project.update_passes);
+        CHECK(instance.statistics().allocations == after_prime.allocations);
+        CHECK(instance.statistics().allocated_bytes == after_prime.allocated_bytes);
+        CHECK(pixel_is(target.pixel(8, 16), {9, 7, 64, 128}, "late missed stage cannot alter storage"));
+
+        auto bypass = observation(5, Event::Move);
+        bypass.flags |= HYPRIMATE_WINDOW_WORKSPACE_BYPASS;
+        CHECK(observe_only(instance, bypass, *values, error));
+        CHECK(instance.window_pose(WindowPoseSelection::Staged) == nullptr);
+        CHECK(instance.window_pose(WindowPoseSelection::Committed) == nullptr);
+        const auto after_bypass = instance.statistics();
+        CHECK(!render(instance, source, target, WindowDrawMode::Owner, 5, error));
+        CHECK(instance.statistics().update_passes == after_bypass.update_passes);
+        CHECK(instance.statistics().allocations == after_prime.allocations);
+        CHECK(instance.statistics().allocated_bytes == after_prime.allocated_bytes);
+        target.fill(OLD_PIXEL);
+        CHECK(!render(instance, source, target, WindowDrawMode::Replay, 3, error));
+        CHECK(pixel_is(target.pixel(8, 16), OLD_PIXEL, "bypass revokes replay without mutating storage"));
+        CHECK(observe_project(instance,
+            observation(6, Event::Move, ACQUISITION_SEED, EVENT_SEED, 48, 24), *values, error));
+        const auto before_second_step = instance.statistics();
+        resized.fill(OLD_PIXEL);
+        CHECK(render(instance, source, resized, WindowDrawMode::Owner, 6, error));
+        const auto after_second_step = instance.statistics();
+        CHECK(after_second_step.update_passes == before_second_step.update_passes + 1);
+        CHECK(after_second_step.allocations == after_prime.allocations);
+        CHECK(after_second_step.allocated_bytes == after_prime.allocated_bytes);
+        CHECK(pixel_is(resized.pixel(8, 12), {9, 7, 128, 255},
+            "new owner advances feedback from the prior committed value"));
+        resized.fill(OLD_PIXEL);
+        CHECK(render(instance, source, resized, WindowDrawMode::Replay, 6, error));
+        CHECK(instance.statistics().update_passes == after_second_step.update_passes);
+        CHECK(pixel_is(resized.pixel(8, 12), {9, 7, 128, 255},
+            "replay does not advance the second feedback step"));
+        CHECK(render(instance, source, resized, WindowDrawMode::Owner, 6, error));
+        CHECK(instance.statistics().update_passes == after_second_step.update_passes);
+        CHECK(pixel_is(resized.pixel(8, 12), {9, 7, 128, 255},
+            "duplicate owner does not advance the second feedback step"));
+
+        Instance failed;
+        CHECK(failed.initialize(program, 32, 32, error));
+        CHECK(observe_project(failed, observation(1, Event::Open), *values, error));
+        target.fill(OLD_PIXEL);
+        texture_probe::fail_next = true;
+        CHECK(!render(failed, source, target, WindowDrawMode::Owner, 1, error));
+        CHECK(!std::exchange(texture_probe::fail_next, false));
+        CHECK(error.starts_with("allocating first-owner texture"));
+        CHECK(texture_probe::rejected_name > 0 &&
+            !glIsTexture(static_cast<GLuint>(texture_probe::rejected_name)));
+        CHECK(failed.statistics().allocated_bytes == 0);
+        CHECK(failed.window_pose(WindowPoseSelection::Committed) == nullptr);
+        CHECK(pixel_is(target.pixel(8, 16), OLD_PIXEL, "failed first storage leaves publication target untouched"));
     }
 
     void owned_update_tail(const std::string &wasm, SourceImage &source, TargetImage &target) {
@@ -678,6 +976,7 @@ namespace {
         CHECK(glGetError() == GL_NO_ERROR);
         snapshot_affine(wasm, source, healthy_target);
         owned_update_tail(wasm, source, healthy_target);
+        first_owner_extent(wasm);
         return g_failures == 0;
     }
 }  // namespace
