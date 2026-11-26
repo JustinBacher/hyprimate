@@ -36,6 +36,12 @@ RETAINED_COMMIT_RE = re.compile(
     r'post-windows-target-probe retained-commit serial=(\d+) buffer=(0x[0-9a-f]+) out=(\d+) kind=(\S+)')
 RETAINED_DAMAGE_RE = re.compile(
     r'post-windows-target-probe retained-(final-)?damage serial=(\d+) rect=(-?\d+),(-?\d+),(-?\d+),(-?\d+)')
+ERASE_DAMAGE_RE = re.compile(
+    r'post-windows-target-probe erase-(final-)?damage serial=(\d+) rect=(-?\d+),(-?\d+),(-?\d+),(-?\d+)')
+ERASE_RESULT_RE = re.compile(
+    r'post-windows-target-probe erase-result serial=(\d+) baseline=(\d+) buffer=(0x[0-9a-f]+) '
+    r'out=(\d+) mode=(\S+) pixels=(\d+) retained_equal=(\d+) baseline_equal=(\d+) marker=(\d+) '
+    r'before_marker=(\d+) baseline_marker=(\d+) client_marker=(\d+) backdrop_marker=(\d+)')
 
 
 def require(condition, message):
@@ -242,13 +248,34 @@ def prepare_scene(session):
     return marker, layer_layout
 
 
+def stable_baseline(session, name):
+    """Wait for the private wallpaper and for the scene footprint to stop changing."""
+    evidence.until(lambda: any(
+        output == session.output and entry.get('namespace') == 'burn-evidence'
+        for output, _, entry in layer_entries(read_layer_state(session))), session.hypr)
+    previous = None
+    unchanged_since = 0.0
+
+    def stable():
+        nonlocal previous, unchanged_since
+        current = session.snap(name)
+        footprint = current.crop(PROBE_BOX).tobytes()
+        now = time.monotonic()
+        if footprint != previous:
+            previous = footprint
+            unchanged_since = now
+        return current if now - unchanged_since >= .25 else None
+
+    return evidence.until(stable, session.hypr)
+
+
 def verify(session, probe, wrong_binding):
     probe_loaded = False
     try:
         session.hc('plugin', 'load', str(probe))
         probe_loaded = True
         marker, layer_layout = prepare_scene(session)
-        baseline = session.snap('baseline')
+        baseline = stable_baseline(session, 'baseline')
         body_rgb = patch_mean(baseline, BODY_SAMPLE)
         top_rgb = patch_mean(baseline, TOP_SAMPLE)
         outside_rgb = patch_mean(baseline, (330, 100))
@@ -328,14 +355,14 @@ def verify(session, probe, wrong_binding):
             session.hc('plugin', 'unload', str(probe))
 
 
-def verify_retained(session, probe):
-    """Observe old pixels in a committed, re-acquired output; do not test revocation."""
+def verify_retained(session, probe, erase_mode=None):
+    """Observe a re-acquired output, optionally comparing late-disable repair."""
     probe_loaded = False
     try:
         session.hc('plugin', 'load', str(probe))
         probe_loaded = True
         marker, layer_layout = prepare_scene(session)
-        baseline = session.snap('retained-baseline')
+        baseline = stable_baseline(session, 'retained-baseline')
         require(not color_count(baseline, PROBE_BOX),
                 'marker color already exists before the retained seed')
 
@@ -343,13 +370,24 @@ def verify_retained(session, probe):
             text = (session.out / 'hyprland.log').read_text(errors='replace')
             return [dict(serial=int(m[1]), buffer=m[2], out=int(m[3]), kind=m[4])
                     for m in RETAINED_COMMIT_RE.finditer(text)]
+        if erase_mode:
+            session.hc('eval', 'assert(hl.plugin.post_windows_target_test.arm(false,true,true,"baseline"))')
+            try:
+                baseline_rows = evidence.until(lambda: commits() or None, session.hypr)
+            except RuntimeError as error:
+                raise RuntimeError(('baseline output read or buffer-matched commit unavailable',
+                                    receipt_events(session))) from error
+            require(len(baseline_rows) == 1 and baseline_rows[0]['kind'] == 'baseline',
+                    ('missing committed pre-seed output baseline', baseline_rows, receipt_events(session)))
+
 
         # Wait for a buffer-matched backend commit before each next step.
         # No screenshot/export is requested after seeding.
         for step in range(65):
             before = commits()
+            suffix = f',"{erase_mode}"' if erase_mode else ''
             session.hc('eval', 'assert(hl.plugin.post_windows_target_test.arm(false,true,' +
-                       ('true' if step == 0 else 'false') + '))')
+                       ('true' if step == 0 else 'false') + suffix + '))')
 
             def next_commit():
                 current = commits()
@@ -410,6 +448,79 @@ def verify_retained(session, probe):
         require(max(x2 for _, _, x2, _ in boxes) - min(x1 for x1, _, _, _ in boxes) <= 128 and
                 max(y2 for _, _, _, y2 in boxes) - min(y1 for _, y1, _, _ in boxes) <= 128,
                 ('actual damage is not small', boxes))
+        erase = None
+        if erase_mode:
+            baseline_serial = baseline_rows[0]['serial']
+            matches = list(ERASE_RESULT_RE.finditer(text))
+            require(len(matches) == 1, ('missing same-submission post-copy result', matches, events))
+            item = matches[0]
+            values = dict(serial=int(item[1]), baseline_serial=int(item[2]), buffer=item[3],
+                          out=int(item[4]), mode=item[5], pixels=int(item[6]),
+                          retained_equal=int(item[7]), baseline_equal=int(item[8]), marker=int(item[9]),
+                          before_marker=int(item[10]), baseline_marker=int(item[11]),
+                          client_marker=int(item[12]), backdrop_marker=int(item[13]))
+            require(values['serial'] == serial and values['baseline_serial'] == baseline_serial and
+                    baseline_serial < seed < serial and values['buffer'] == buffer and
+                    values['out'] == out and values['mode'] == erase_mode and
+                    values['pixels'] == 180 * 90,
+                    ('post-copy read did not match acquired and committed output', values, rows))
+            require(values['before_marker'] > 0 and values['client_marker'] == 100 and
+                    values['backdrop_marker'] == 25 and values['baseline_marker'] == 0,
+                    ('pre-seed baseline or retained client/backdrop markers invalid', values))
+            if erase_mode == 'repair':
+                require(values['baseline_equal'] == values['pixels'] and values['marker'] == 0,
+                        ('repaired output differs from pre-seed output footprint', values))
+            else:
+                require(values['retained_equal'] == values['pixels'] and values['marker'] > 0,
+                        ('no-repair output did not preserve retained footprint', values))
+
+            def pipeline_damage(for_serial):
+                result = {'damage': [], 'final_damage': []}
+                for entry in ERASE_DAMAGE_RE.finditer(text):
+                    if int(entry[2]) == for_serial:
+                        result['final_damage' if entry[1] else 'damage'].append(
+                            tuple(map(int, entry.groups()[2:])))
+                return result
+
+            def covers(boxes):
+                return all(any(x1 <= x < x2 and y1 <= y < y2
+                               for x1, y1, x2, y2 in boxes)
+                           for y in range(PROBE_BOX[1], PROBE_BOX[3])
+                           for x in range(PROBE_BOX[0], PROBE_BOX[2]))
+
+            baseline_damage = pipeline_damage(baseline_serial)
+            actual_damage = pipeline_damage(serial)
+            require(actual_damage['damage'], ('missing actual pipeline damage', actual_damage))
+            require(all(covers(boxes) for boxes in baseline_damage.values()),
+                    ('baseline pass did not repaint the whole footprint', baseline_damage))
+            for name, boxes in damages.items():
+                x, y, x2, y2 = PROBE_BOX
+                require(all(bx2 <= x or bx1 >= x2 or by2 <= y or by1 >= y2
+                            for bx1, by1, bx2, by2 in boxes),
+                        ('pre-disable damage intersects original footprint', name, boxes))
+            if erase_mode == 'repair':
+                require(all(covers(boxes) for boxes in actual_damage.values()),
+                        ('actual pass damage or final damage omitted footprint', actual_damage))
+            else:
+                x, y, x2, y2 = PROBE_BOX
+                require(all(bx2 <= x or bx1 >= x2 or by2 <= y or by1 >= y2
+                            for boxes in actual_damage.values()
+                            for bx1, by1, bx2, by2 in boxes),
+                        ('no-repair pass unexpectedly covered footprint', actual_damage))
+            expected = [('erase-pipeline', baseline_serial), ('erase-baseline', baseline_serial),
+                        ('retained-commit', baseline_serial), ('draw', seed),
+                        ('retained-observed', serial), ('erase-queued', serial),
+                        ('erase-pipeline', serial), ('erase-post', serial), ('retained-commit', serial)]
+            positions = []
+            for name, number in expected:
+                found = [index for index, row in enumerate(events)
+                         if row['event'] == name and row['serial'] == number]
+                require(len(found) == 1, ('missing or duplicate chronological receipt', name, number, events))
+                positions.append(found[0])
+            require(positions == sorted(positions) and len(set(positions)) == len(positions),
+                    ('erase receipts are out of order', expected, positions))
+            erase = dict(**values, footprint=PROBE_BOX, baseline_damage=baseline_damage,
+                         actual_damage=actual_damage, tolerance_per_rgb_channel=2)
         result = dict(marker=marker, layer_layout=layer_layout,
                       observation=dict(serial=serial, seed_serial=seed, buffer=buffer,
                                        out_framebuffer=out, main_framebuffer=main,
@@ -418,6 +529,10 @@ def verify_retained(session, probe):
                       scope='Observation only; no revocation, export, mirror or presentation proof.',
                       hyprland_version=json.loads(session.hc('-j', 'version')),
                       screenshots=['retained-baseline.png'])
+        if erase:
+            result['erase'] = erase
+            result['scope'] = ('Synthetic late disable in one normal acquired output submission; '
+                               'not export, mirror, real revocation, or presentation.')
         evidence.save(session.out / 'retained-receipt.json', result)
         return result
     finally:
@@ -434,6 +549,9 @@ def main():
     parser.add_argument('--retained-footprint', action='store_true',
                         help='also observe a seeded, re-acquired output outside actual damage '
                              '(not a revocation or export test)')
+    parser.add_argument('--retained-erase', action='store_true',
+                        help='compare late synthetic disable with and without same-submission repair '
+                             'in separate private sessions (no export or presentation claim)')
     parser.add_argument('--layers', action='store_true')
     args = parser.parse_args()
     if args.layers:
@@ -463,6 +581,11 @@ def main():
         result['retained_footprint'] = evidence.session_run(
             output / 'retained-footprint', args.plugin, args.render_node, 'native',
             lambda session: verify_retained(session, args.probe), compute=False)
+    if args.retained_erase:
+        for mode in ('no-repair', 'repair'):
+            result['retained_erase_' + mode.replace('-', '_')] = evidence.session_run(
+                output / ('retained-erase-' + mode), args.plugin, args.render_node, 'native',
+                lambda session, mode=mode: verify_retained(session, args.probe, mode), compute=False)
     evidence.save(output / 'observations.json', result)
     print(f'Post-windows target evidence written to {output}', flush=True)
 

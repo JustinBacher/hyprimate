@@ -48,6 +48,10 @@ namespace {
     // Outside the ordinary body and Top strip, strictly inside the rectangle.
     constexpr int PATCH_X = 288, PATCH_Y = 98, PATCH_SIZE = 5;
     constexpr int DAMAGE_X = 600, DAMAGE_Y = 400, DAMAGE_SIZE = 8;
+    constexpr int FOOTPRINT_X = 120, FOOTPRINT_Y = 80, FOOTPRINT_WIDTH = 180, FOOTPRINT_HEIGHT = 90;
+    using Footprint = std::array<GLubyte, FOOTPRINT_WIDTH * FOOTPRINT_HEIGHT * 4>;
+    enum class EraseMode { none, baseline, no_repair, repair };
+
 
     enum class Phase { empty, collecting, issued, sealed, consumed, invalid };
 
@@ -89,7 +93,12 @@ namespace {
         bool retained = false, seed_step = false, observed = false, seed_candidate = false;
         std::vector<Witness> seeds;
         Witness pending_witness;
-        bool pending_seed = false, pending_observed = false;
+        bool pending_seed = false, pending_observed = false, pending_baseline = false;
+        EraseMode erase_mode = EraseMode::none;
+        Footprint baseline{}, retained_pixels{};
+        Witness baseline_witness;
+        bool baseline_valid = false, pipeline_seen = false;
+        std::uint64_t baseline_serial = 0;
     } state;
 
     void receipt(const char *event, std::uint64_t serial, const char *reason) {
@@ -378,6 +387,43 @@ namespace {
         state.witness = std::move(w);
         receipt("anchor", state.witness.serial, "normal-scene");
     }
+
+    // Read only. Restore all read/pack state even when the target is unsupported.
+    bool read_footprint(const Witness &w, Footprint &pixels) {
+        if (!observed_egl(w) || glGetError() != GL_NO_ERROR) return false;
+        GLint read = 0, draw = 0, actual = 0, pack_buffer = 0, read_buffer = 0;
+        glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &read);
+        glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &draw);
+        glGetIntegerv(GL_PIXEL_PACK_BUFFER_BINDING, &pack_buffer);
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, w.out_name);
+        glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &actual);
+        glGetIntegerv(GL_READ_BUFFER, &read_buffer);
+        const bool complete = actual > 0 && static_cast<GLuint>(actual) == w.out_name &&
+            glCheckFramebufferStatus(GL_READ_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+        constexpr std::array<GLenum, 4> PACK_STATES{
+            GL_PACK_ALIGNMENT, GL_PACK_ROW_LENGTH, GL_PACK_SKIP_ROWS, GL_PACK_SKIP_PIXELS};
+        std::array<GLint, PACK_STATES.size()> pack{};
+        if (complete) {
+            glReadBuffer(GL_COLOR_ATTACHMENT0);
+            glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+            for (std::size_t i = 0; i < PACK_STATES.size(); ++i) {
+                glGetIntegerv(PACK_STATES[i], &pack[i]);
+                glPixelStorei(PACK_STATES[i], i == 0 ? 1 : 0);
+            }
+            glReadPixels(FOOTPRINT_X, FOOTPRINT_Y, FOOTPRINT_WIDTH, FOOTPRINT_HEIGHT,
+                         GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+            for (std::size_t i = 0; i < PACK_STATES.size(); ++i)
+                glPixelStorei(PACK_STATES[i], pack[i]);
+            glBindBuffer(GL_PIXEL_PACK_BUFFER, static_cast<GLuint>(pack_buffer));
+            glReadBuffer(static_cast<GLenum>(read_buffer));
+        }
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, static_cast<GLuint>(read));
+        GLint restored_read = 0, restored_draw = 0;
+        glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &restored_read);
+        glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &restored_draw);
+        return complete && restored_read == read && restored_draw == draw && glGetError() == GL_NO_ERROR;
+    }
+
     // Called only at RENDER_BEGIN, before any pass can repaint the acquired output.
     void observe_retained(Render::CRenderContext &ctx) {
         auto &w = state.witness;
@@ -401,6 +447,23 @@ namespace {
         const auto extent = ctx.m_data.damage.copy().getExtents();
         if (!damaged_patch.empty() || !final_patch.empty() || !requested.empty() ||
             ctx.m_data.damage.empty() || extent.w > 128 || extent.h > 128) return;
+        if (state.erase_mode != EraseMode::none) {
+            CRegion footprint{FOOTPRINT_X, FOOTPRINT_Y, FOOTPRINT_WIDTH, FOOTPRINT_HEIGHT};
+            if (!footprint.copy().intersect(ctx.m_data.damage).empty() ||
+                !footprint.copy().intersect(ctx.m_data.finalDamage).empty()) return;
+            const auto &baseline = state.baseline_witness;
+            if (!state.baseline_valid || baseline.monitor.lock() != w.monitor.lock() ||
+                baseline.output.lock() != w.output.lock() || baseline.swapchain.lock() != w.swapchain.lock() ||
+                baseline.workspace.lock() != w.workspace.lock() || baseline.resources != w.resources ||
+                baseline.scene.lock() != w.scene.lock() || baseline.position != w.position ||
+                baseline.size != w.size || baseline.scene_size != w.scene_size ||
+                baseline.output_size != w.output_size || baseline.scale != w.scale ||
+                baseline.transform != w.transform || baseline.display != w.display ||
+                baseline.egl_context != w.egl_context || !read_footprint(w, state.retained_pixels)) {
+                receipt("erase-denied", w.serial, "baseline-or-output-read-unsupported");
+                return;
+            }
+        }
 
         GLint read = 0, pack_buffer = 0, read_buffer = 0;
         glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &read);
@@ -616,12 +679,137 @@ namespace {
         bool m_wrong_target;
     };
 
+    // Added only after the positive RENDER_BEGIN observation. The native pass
+    // planner, not a draw-time write or next-frame damage, performs repair.
+    class CEraseReceiptPass final : public IPassElement {
+      public:
+        explicit CEraseReceiptPass(std::uint64_t serial) : m_serial(serial) {}
+        bool needsLiveBlur(Render::CRenderContext &) override { return false; }
+        bool needsPrecomputeBlur(Render::CRenderContext &) override { return false; }
+        bool undiscardable(Render::CRenderContext &) override { return true; }
+        bool disableSimplification(Render::CRenderContext &) override { return true; }
+        bool requiresFullDamage(Render::CRenderContext &ctx) override {
+            return state.erase_mode == EraseMode::repair && state.observed &&
+                state.witness.serial == m_serial && !identity(ctx, state.witness);
+        }
+        std::vector<UP<IPassElement>> draw(Render::CRenderContext &ctx) override {
+            const auto &w = state.witness;
+            GLint binding = 0;
+            glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &binding);
+            if (w.serial != m_serial || identity(ctx, w) ||
+                binding <= 0 || static_cast<GLuint>(binding) != w.main_name) {
+                receipt("erase-pipeline-denied", m_serial, "scene-identity-or-binding");
+                return {};
+            }
+            for (const auto &box : ctx.m_data.damage.getRects())
+                std::fprintf(stderr, "post-windows-target-probe erase-damage serial=%llu rect=%d,%d,%d,%d\n",
+                    static_cast<unsigned long long>(m_serial), box.x1, box.y1, box.x2, box.y2);
+            for (const auto &box : ctx.m_data.finalDamage.getRects())
+                std::fprintf(stderr, "post-windows-target-probe erase-final-damage serial=%llu rect=%d,%d,%d,%d\n",
+                    static_cast<unsigned long long>(m_serial), box.x1, box.y1, box.x2, box.y2);
+            std::fflush(stderr);
+            state.pipeline_seen = true;
+            receipt("erase-pipeline", m_serial, "actual-pass-damage");
+            return {};
+        }
+        const char *passName() override { return "post-windows-erase-receipt"; }
+        ePassElementType type() override { return EK_CUSTOM; }
+      private:
+        std::uint64_t m_serial;
+    };
+
+    // RENDER_POST has no active render context on this Hyprland API. Validate
+    // the output's pending buffer, retained renderbuffer/FBO and EGL identity
+    // instead of treating the reset context or its draw binding as evidence.
+    bool post_output_identity(const Witness &w, const PHLMONITOR &monitor) {
+        const auto output = w.output.lock();
+        const auto buffer = w.buffer.lock();
+        const auto rb = w.renderbuffer.lock();
+        const auto out = w.out.lock();
+        const auto workspace = w.workspace.lock();
+        if (!monitor || monitor != w.monitor.lock() || !monitor->m_enabled || !monitor->m_dpmsStatus ||
+            monitor->m_isUnsafeFallback || !monitor->m_renderingActive || !State::monitorState() ||
+            std::find(State::monitorState()->monitors().begin(), State::monitorState()->monitors().end(), monitor) ==
+                State::monitorState()->monitors().end() ||
+            !output || monitor->m_output != output || !w.swapchain.lock() ||
+            output->swapchain != w.swapchain.lock() || monitor->resources().get() != w.resources ||
+            !w.scene.lock() || monitor->resources()->sceneResources() != w.scene.lock() || !workspace ||
+            monitor->m_activeWorkspace != workspace || workspace->m_monitor.lock() != monitor ||
+            monitor->m_position != w.position || monitor->m_size != w.size ||
+            monitor->m_transformedSize != w.scene_size || monitor->m_pixelSize != w.output_size ||
+            monitor->m_scale != w.scale || monitor->m_transform != w.transform ||
+            !buffer || !rb || rb->m_hlBuffer.lock() != buffer || !out ||
+            rb->getFB() != out || !rb->good() || out->m_size != buffer->size ||
+            !observed_egl(w) || !g_pHyprRenderer || &g_pHyprRenderer->context() != w.context ||
+            w.context->active() || protected_content(monitor) ||
+            !g_pSessionLockManager || g_pSessionLockManager->isSessionLocked() ||
+            monitor->isMirror() || monitor->needsACopyFB() ||
+            !monitor->resources() || monitor->resources()->shouldKeepMirrorFB()) return false;
+        auto *out_gl = dynamic_cast<Render::GL::CGLFramebuffer *>(out.get());
+        const auto &pending = output->state->state();
+        return out_gl && out_gl->getFBID() == w.out_name &&
+            (pending.committed & Aquamarine::COutputState::AQ_OUTPUT_STATE_BUFFER) &&
+            pending.buffer == buffer;
+    }
+
+    void read_post_output(const Witness &w, const PHLMONITOR &monitor) {
+        if (!state.pipeline_seen || !post_output_identity(w, monitor)) {
+            receipt("erase-post-denied", w.serial, "pipeline-or-post-output-identity");
+            return;
+        }
+        Footprint pixels{};
+        if (!read_footprint(w, pixels)) {
+            receipt("erase-post-denied", w.serial, "output-read-unsupported");
+            return;
+        }
+        if (state.erase_mode == EraseMode::baseline) {
+            state.baseline = pixels;
+            state.baseline_witness = w;
+            state.baseline_serial = w.serial;
+            receipt("erase-baseline", w.serial, "post-copy-output");
+            return;
+        }
+        int retained_equal = 0, baseline_equal = 0, marker = 0;
+        int before_marker = 0, baseline_marker = 0, client_marker = 0, backdrop_marker = 0;
+        for (std::size_t i = 0; i < pixels.size(); i += 4) {
+            bool same_retained = true, same_baseline = true;
+            for (std::size_t channel = 0; channel < 3; ++channel) {
+                same_retained &= std::abs(int(pixels[i + channel]) - int(state.retained_pixels[i + channel])) <= 2;
+                same_baseline &= std::abs(int(pixels[i + channel]) - int(state.baseline[i + channel])) <= 2;
+            }
+            retained_equal += same_retained;
+            baseline_equal += same_baseline;
+            marker += pixels[i] >= 210 && pixels[i + 1] <= 75 && pixels[i + 2] >= 150;
+            const bool old_marker = state.retained_pixels[i] >= 210 &&
+                state.retained_pixels[i + 1] <= 75 && state.retained_pixels[i + 2] >= 150;
+            before_marker += old_marker;
+            baseline_marker += state.baseline[i] >= 210 && state.baseline[i + 1] <= 75 &&
+                state.baseline[i + 2] >= 150;
+            const int x = FOOTPRINT_X + static_cast<int>((i / 4) % FOOTPRINT_WIDTH);
+            const int y = FOOTPRINT_Y + static_cast<int>((i / 4) / FOOTPRINT_WIDTH);
+            if (old_marker && x >= 155 && x < 165 && y >= 95 && y < 105) ++client_marker;
+            if (old_marker && x >= PATCH_X && x < PATCH_X + PATCH_SIZE &&
+                y >= PATCH_Y && y < PATCH_Y + PATCH_SIZE) ++backdrop_marker;
+        }
+        std::fprintf(stderr, "post-windows-target-probe erase-result serial=%llu baseline=%llu buffer=%p "
+            "out=%u mode=%s pixels=%d retained_equal=%d baseline_equal=%d marker=%d "
+            "before_marker=%d baseline_marker=%d client_marker=%d backdrop_marker=%d\n",
+            static_cast<unsigned long long>(w.serial), static_cast<unsigned long long>(state.baseline_serial),
+            static_cast<void *>(w.buffer.lock().get()), w.out_name,
+            state.erase_mode == EraseMode::repair ? "repair" : "no-repair",
+            FOOTPRINT_WIDTH * FOOTPRINT_HEIGHT, retained_equal, baseline_equal, marker,
+            before_marker, baseline_marker, client_marker, backdrop_marker);
+        std::fflush(stderr);
+        receipt("erase-post", w.serial, "post-copy-output");
+    }
+
 
     int arm(lua_State *L) {
         const int argc = lua_gettop(L);
-        if ((argc != 1 && argc != 3) || !lua_isboolean(L, 1) ||
-            (argc == 3 && (!lua_isboolean(L, 2) || !lua_isboolean(L, 3))))
-            return luaL_error(L, "arm expects wrong_draw_target, optionally retained and seed_step booleans");
+        if ((argc != 1 && argc != 3 && argc != 4) || !lua_isboolean(L, 1) ||
+            (argc >= 3 && (!lua_isboolean(L, 2) || !lua_isboolean(L, 3))) ||
+            (argc == 4 && lua_type(L, 4) != LUA_TSTRING))
+            return luaL_error(L, "arm expects wrong target, optional retained/seed booleans and erase mode");
         if (state.armed || state.pending_witness.serial ||
             state.witness.phase == Phase::issued || state.witness.phase == Phase::sealed)
             return luaL_error(L, "probe already armed, queued or awaiting output commit");
@@ -636,8 +824,22 @@ namespace {
         const auto monitor = target->m_monitor.lock();
         if (!monitor || !monitor->m_enabled || !monitor->m_output)
             return luaL_error(L, "marker has no enabled output");
-        const bool retained = argc == 3 && lua_toboolean(L, 2);
+        const bool retained = argc >= 3 && lua_toboolean(L, 2);
         const bool seed_step = retained && lua_toboolean(L, 3);
+        EraseMode mode = EraseMode::none;
+        if (argc == 4) {
+            const std::string value = lua_tostring(L, 4);
+            if (value == "baseline") mode = EraseMode::baseline;
+            else if (value == "no-repair") mode = EraseMode::no_repair;
+            else if (value == "repair") mode = EraseMode::repair;
+            else return luaL_error(L, "unknown erase mode");
+            if (!retained || (mode == EraseMode::baseline && !seed_step))
+                return luaL_error(L, "erase mode requires retained; baseline requires seed_step");
+            if (mode != EraseMode::baseline &&
+                (!state.baseline_valid || state.target_monitor.lock() != monitor ||
+                 state.target_output.lock() != monitor->m_output))
+                return luaL_error(L, "committed baseline on the same output required");
+        }
         if (retained && lua_toboolean(L, 1))
             return luaL_error(L, "retained mode does not use the wrong-target fixture");
         if (retained && !seed_step &&
@@ -665,12 +867,16 @@ namespace {
                     if (entry == state.seeds.end()) state.seeds.push_back(state.pending_witness);
                     else *entry = state.pending_witness;
                 }
+                if (state.pending_baseline && state.baseline_serial == serial)
+                    state.baseline_valid = true;
                 std::fprintf(stderr, "post-windows-target-probe retained-commit serial=%llu buffer=%p out=%u kind=%s\n",
                     static_cast<unsigned long long>(serial), static_cast<void *>(buffer.get()),
                     state.pending_witness.out_name,
+                    state.pending_baseline ? "baseline" :
                     state.pending_observed ? "observed" : state.pending_seed ? "seed" : "step");
                 std::fflush(stderr);
                 receipt("retained-commit", serial,
+                    state.pending_baseline ? "baseline" :
                     state.pending_observed ? "observed" : state.pending_seed ? "seed" : "step");
                 state.pending_witness = {};
             });
@@ -681,6 +887,12 @@ namespace {
         state.wrong_target = lua_toboolean(L, 1);
         state.retained = retained;
         state.seed_step = seed_step;
+        state.erase_mode = mode;
+        state.pipeline_seen = false;
+        if (mode == EraseMode::baseline) {
+            state.baseline_valid = false;
+            state.baseline_serial = 0;
+        }
         state.observed = false;
         state.seed_candidate = false;
         state.armed = true;
@@ -717,7 +929,7 @@ namespace {
                 return;
             }
             if (!state.armed || event.monitor != state.target_monitor.lock()) return;
-            if (state.retained && state.observed) {
+            if (state.retained && (state.observed || state.erase_mode == EraseMode::baseline)) {
                 state.armed = false;
                 return;
             }
@@ -742,6 +954,19 @@ namespace {
             return;
         }
         if (event.stage == RENDER_LAST_MOMENT && event.context && event.monitor == w.monitor.lock() &&
+            &event.context->get() == w.context && w.phase == Phase::collecting &&
+            (state.erase_mode == EraseMode::baseline || (state.erase_mode != EraseMode::none && state.observed))) {
+            auto &ctx = event.context->get();
+            if (const auto reason = identity(ctx, w)) {
+                receipt("erase-queue-denied", w.serial, reason);
+                return;
+            }
+            Render::IHyprRenderer::addPassElement(ctx, makeUnique<CEraseReceiptPass>(w.serial));
+            receipt("erase-queued", w.serial, state.erase_mode == EraseMode::baseline ?
+                "baseline" : state.erase_mode == EraseMode::repair ? "late-disable-repair" : "late-disable-no-repair");
+            return;
+        }
+        if (event.stage == RENDER_LAST_MOMENT && event.context && event.monitor == w.monitor.lock() &&
             &event.context->get() == w.context && w.phase == Phase::issued) {
             auto &ctx = event.context->get();
             if (const auto reason = identity(ctx, w)) {
@@ -756,10 +981,15 @@ namespace {
             return;
         }
         if (event.stage == RENDER_POST && event.monitor == w.monitor.lock()) {
+            if (state.erase_mode == EraseMode::baseline ||
+                (state.erase_mode != EraseMode::none && state.observed))
+                read_post_output(w, event.monitor);
             if (state.retained && w.serial && w.buffer.lock()) {
                 state.pending_witness = w;
                 state.pending_seed = state.seed_candidate;
                 state.pending_observed = state.observed;
+                state.pending_baseline = state.erase_mode == EraseMode::baseline &&
+                    state.baseline_serial == w.serial;
             }
             w = {};
         }
@@ -787,9 +1017,11 @@ APICALL EXPORT void PLUGIN_EXIT() {
         auto &current = Render::IHyprRenderer::currentPass(ctx);
         current.removeAllOfType(PASS_NAME);
         current.removeAllOfType(SAMPLE_PASS_NAME);
+        current.removeAllOfType("post-windows-erase-receipt");
         if (&current != &ctx.m_pass) {
             ctx.m_pass.removeAllOfType(PASS_NAME);
             ctx.m_pass.removeAllOfType(SAMPLE_PASS_NAME);
+            ctx.m_pass.removeAllOfType("post-windows-erase-receipt");
         }
     }
     state.witness = {};

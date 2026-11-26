@@ -69,19 +69,27 @@ the 8×8 current and final damage. The probe read the acquired output
 without writing to it and confirmed the subsequent buffer-matched
 commit. This is not a display presentation receipt.
 
+The `--retained-erase` comparison then simulates a late disable after
+that positive observation. The [private control and repair receipts](/var/tmp/hyprimate-retained-erase.qnkUEb/evidence/observations.json)
+follow the observed buffer through scene-to-output copy and its matching
+commit. Without repair, all 12,200 marker pixels survived the disjoint
+8×8 damage. With pass-planned full damage, no marker remained and all
+16,200 pixels in the original footprint matched the pre-seed baseline
+within 2/255 per RGB channel. Scene-pass and final damage both covered
+the footprint on the repaired submission. This is a synthetic disable,
+not a protected-content revocation or an export/mirror receipt.
+
 Pinned Hyprland's normal first screencopy request and initial mirror
-setup can force full damage and hide a missed erase. A private transition
-injected after the damage snapshot still needs to prove that the old
-footprint is repaired in both current scene and final/export damage, or
-that the first consumption is prevented. Queuing next-frame damage alone
-is insufficient. The retained witness does not request an export after
-seeding and does not qualify revocation or the first export/mirror.
+setup can force full damage and hide a missed erase. A private
+first-consumption test must still prove that an export or mirror cannot
+consume stale pixels after a late transition. Queuing next-frame damage
+alone is insufficient. The broker stays disabled.
 
 ```sh
 cmake --build build --target post-windows-target-probe
 python tests/nested/post_windows_target_evidence.py /tmp/post-windows-proof \
   --plugin build/hyprimate.so --probe build/post-windows-target-probe.so \
-  --render-node /dev/dri/renderD128 --retained-footprint
+  --render-node /dev/dri/renderD128 --retained-footprint --retained-erase
 ```
 
 First qualify **source-free** material output. The GLES instance can render
