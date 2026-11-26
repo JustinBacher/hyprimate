@@ -139,6 +139,13 @@ edge is reported as `HYPRIMATE_WINDOW_EDGE_NONE`; it does not deny the
 effect by itself. Selection reads the immutable configured bank for
 that event, not a parameter value written by the guest during a frame.
 
+`"edge_sides": true` instead exposes a read-only **set**, independent of
+the selected `edge_frame`. The host resolves the opening goal or closing
+body against the output and the same neighbor contact/nearest rules as
+the native resolver. Only this fixed-size summary is shared. No neighbor
+geometry or inventory crosses the ABI. The set is acquired once per
+event and stable in Initialize, Observe, and Project when eligible.
+
 An opening may opt into `"settle_open_fade": true` independently of
 body placement. On the first eligible mapped opening, after a valid
 Project and before attaching the transformer, Hyprimate finishes the
@@ -160,6 +167,7 @@ new event supplies a separate seed and parameter bank. The profile keeps
 |---|---|
 | `observation(ptr)` | 544 bytes. Zeroed absent fields, monotonic tick, clocks in seconds, authorized body/capture/goal/edge facts and raw motion. Project receives actual post-placement geometry, the same tick, and zero solver delta. |
 | `last_promoted_tick(ptr)` | Optional eight-byte read. Returns zero before the first successful owner publication, otherwise that instance's most recently promoted tick. It is not replay permission or a display timestamp. |
+| `edge_sides()` | Optional zero-argument mask. Bit 0 is `AVAILABLE`; bits 1–4 correspond to the four `HyprimateWindowEdgeV1` values. Bit 5 is `ALONE`, in which case no direction bits are set and the package may choose its own configured sides. Only opted-in modules may import this function. It returns zero without eligible Open/Close data, including Move, Resize, and workspace bypass. |
 | `step_result(ptr)` | 48 bytes, once in observe. Decline, draw, native presentation, or completion; a permitted open may drive or release the body. Invalid or unbounded requests do not change the compositor window. |
 | `pose_result(ptr)` | 72 bytes, once in project. Capture-local logical bounds, optional finite clip inside them, and progress. To stage an intentionally invisible pose, use a positive admitted damage box and zero draw counts. |
 | `stage_output(slot, ptr, bytes)` | Once per declared Project output. A four-byte-aligned finite `f32` prefix exactly covering the active mesh and uniform block consumers. `{0,0}` is the inactive output. |
