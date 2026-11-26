@@ -43,31 +43,26 @@ Collect reference and replacement imagery/motion with the same seed, source, cap
 
 Compare private native/candidate builds in alternating runs only in a reserved quiet lane. Gate on a provisional 3% steady-state margin for meaningful end-to-end metrics: the upper bound of a predeclared confidence interval for the paired effect must fit the margin, with absolute timing reported so negligible microsecond changes are not overinterpreted. Record p50/p95/p99 submission and frame/presentation intervals separately; report startup/compilation, CPU simulation, host calls and uploads, GPU timer availability, missed-refresh counts, peak memory and single/concurrent workloads. Insufficient confidence, drift, altered visible workload or a missed-frame/tail regression blocks retirement. Preserve the native style and hold the public configuration cutover while any required migration is unqualified.
 
+**Current scope:** Native renderers remain selectable. Migration candidates are checked
+for parity and exercised in private compositor sessions; retirement and further paired
+timing benchmarks are deferred.
+
 ### Display-timestamped evidence on a vkms output
 
-Every nested run uses Aquamarine's Wayland backend, whose present events carry no
-timestamp, so no style can pass the "100 timestamped presentation intervals" gate
-there (Cube: 0 of 143, 141 and 144 callbacks stamped). `HYPRIMATE_EVIDENCE_BACKEND=drm-vkms`
-selects `DrmSession` in `tests/nested/compute_evidence.py`, which runs the same private
-scene on Hyprland's DRM backend: hardware GLES on the render node's GPU, scanout to the
-kernel's `vkms` virtual output (`sudo modprobe vkms`), and kernel page-flip timestamps.
-The compositor gets a private libseat `noop` seat and a `bwrap` view with an empty
-`/dev/input`, so it cannot read the user's keyboard or mouse. Aquamarine requires an EGL
-renderer on every secondary GPU, and vkms has no render node, so
-[`vkms_as_evdi.c`](../tests/nested/vkms_as_evdi.c) is preloaded into that compositor only. It
-reports vkms under the name `evdi`, selecting Aquamarine's existing path for KMS-only
-devices: render on the primary GPU, copy to a dumb scanout buffer.
+Aquamarine's nested Wayland backend emits present events without timestamps. The optional
+`HYPRIMATE_EVIDENCE_BACKEND=drm-vkms` route in `tests/nested/compute_evidence.py`
+instead runs on the kernel's `vkms` virtual display with Mesa software GLES 3.0.
+It gets kernel page-flip timestamps without a physical monitor. This does not measure
+hardware GPU timing; use the default nested Wayland backend for private hardware-GLES
+parity and live checks.
 
-Checked: the default nested backend still boots unchanged; a DRM session starts on the
-render GPU (NVIDIA RTX 5070 Ti, GLES 3.2) and finds `Virtual-1` with a `1280x960@60.00`
-mode; the shim selects the no-renderer path. **Not checked:** any frame reaching the
-output, presentation timestamps, or a benchmark. Atomic commits on vkms fail with
-`EACCES`, because only one process can be DRM master of a device and the running desktop
-compositor opened vkms and the second GPU when the module loaded (`SET_MASTER` returns
-`EACCES` on both). The run needs a quiet device: start the desktop compositor with
-`AQ_DRM_DEVICES` limited to the displays' card before loading vkms, or load vkms before
-any compositor starts and keep it off the desktop compositor's list. The retirement
-gate stays held.
+The private DRM session uses a libseat `noop` seat and masks `/dev/input` with `bwrap`.
+It requires a free vkms DRM master: loading the module on this machine while the desktop
+is running allowed the desktop compositor to claim it. The paired Cube runs captured
+`Virtual-1` at 1280×960 and exceeded 100 timestamped presentation intervals per
+observation. The NVIDIA-rendered variant did not produce frames: without the shim,
+Aquamarine could not initialize a secondary renderer for vkms, and with it Hyprland
+could not obtain an output renderbuffer.
 
 ## Observed verification for this milestone
 
