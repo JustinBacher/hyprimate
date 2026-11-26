@@ -188,7 +188,6 @@ namespace hyprimate::shader {
             ((edge_sides & HYPRIMATE_WINDOW_EDGE_SIDES_AVAILABLE) == 0 && edge_sides) ||
             ((edge_sides & HYPRIMATE_WINDOW_EDGE_SIDES_ALONE) && directional))
             return fail(error, "invalid window edge-sides mask");
-        w.edge_sides = edge_sides;
         if ((!w.have_bank || w.bank != values) && !bank_ok(self.owner->package, values))
             return fail(error, "invalid window parameter bank");
         const bool event_changed = w.accepted_tick && input.event != w.observation.event;
@@ -200,6 +199,7 @@ namespace hyprimate::shader {
         if (auto started = self.cpu->instance.begin_tick(); !started) {
             self.faulted = true; return fail(error, "WASM window tick: " + started.error());
         }
+        w.edge_sides = edge_sides;
         auto wire = input;
         if (!w.initialized) {
             wire.phase = HYPRIMATE_WINDOW_INITIALIZE;
