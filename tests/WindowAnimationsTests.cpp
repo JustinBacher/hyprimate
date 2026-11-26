@@ -43,6 +43,8 @@ namespace {
         double pinned_speed = 1;
         bool blur_safe = false;
         bool lifecycle_open_entry = false;
+        WorkspaceId worker_workspace = 0;
+        bool worker_lease = false;
     };
     struct Log {
         int opens = 0, closes = 0, ends = 0, prepares = 0;
@@ -428,9 +430,12 @@ namespace {
         std::optional<Box> drive_body;
         Box advance_bounds{.x = 10, .y = 12, .w = 40, .h = 30};
         Box project_bounds{.x = 10, .y = 12, .w = 40, .h = 30};
-        mutable std::size_t starts = 0;
+        mutable std::size_t starts = 0, authorizations = 0;
         bool release_body = false;
         bool fail_observe = false, fail_project = false, settle_alpha = false;
+        bool publish_projected_work = false, native_presentation = false, authorize = true;
+        bool worker_enabled = false;
+        int worker_revocations = 0;
         std::vector<int> *events = nullptr;
         bool require_translation = true, allow_handoff = true, running = true;
     };
@@ -441,6 +446,7 @@ namespace {
         };
 
         static bool open(State &state, const Place &place, Resources &resources, Effects &effects) {
+            state.worker_workspace = place.workspace;
             state.lifecycle_open_entry = true;
             return Base::open(state, place, resources, effects);
         }
@@ -486,10 +492,15 @@ namespace {
             probe.observed.push_back(step);
             effects.drive_body = probe.drive_body;
             effects.release_body = probe.release_body;
-            state.lifecycle_open_entry = false;
+            if (state.worker_lease && step.workspace_visible &&
+                step.workspace != state.worker_workspace) {
+                revoke_mapped_worker(state, resources);
+                return {.interrupted = true};
+            }
             return {.running = probe.running,
                 .bounds = probe.advance_bounds,
-                .interrupted = probe.fail_observe};
+                .interrupted = probe.fail_observe,
+                .native_presentation = probe.native_presentation};
         }
         static Frame project_mapped(State &, const Step &step, Resources &resources) {
             auto &probe = resources.lifecycle;
@@ -497,7 +508,21 @@ namespace {
             probe.projected.push_back(step);
             return {.running = probe.running,
                 .bounds = probe.project_bounds,
-                .interrupted = probe.fail_project};
+                .interrupted = probe.fail_project,
+                .publish_projected_work = probe.publish_projected_work};
+        }
+        static bool authorize_projected_mapped(State &state, Resources &resources) {
+            auto &probe = resources.lifecycle;
+            ++probe.authorizations;
+            if (probe.events) probe.events->push_back(6);
+            if (probe.worker_enabled && probe.authorize) state.worker_lease = true;
+            return probe.authorize;
+        }
+        static void revoke_mapped_worker(State &state, Resources &resources) noexcept {
+            if (resources.lifecycle.worker_enabled && state.worker_lease) {
+                state.worker_lease = false;
+                ++resources.lifecycle.worker_revocations;
+            }
         }
     };
     struct LifecyclePort : FakeWindowPort {
@@ -579,6 +604,13 @@ namespace {
         }
         Handle handle(WindowId window_id = 1) {
             return port.transformers.at(window_id);
+        }
+        State *state(Handle handle) {
+            return &resources.get<LifecycleStyle>()
+                .animations.get({.index = handle.index, .generation = handle.generation})->state;
+        }
+        Log &log() {
+            return resources.get<LifecycleStyle>().log;
         }
     };
 
@@ -3643,6 +3675,155 @@ namespace {
             CHECK(detail::same_box(fixture.probe().projected.back().capture, actual.capture));
         }
     }
+    void mapped_lifecycle_native_presentation_schedules_a_continuation() {
+        LifecycleFixture fixture;
+        fixture.window();
+        fixture.probe().native_presentation = true;
+        fixture.probe().events = &fixture.port.ordered_events;
+
+        fixture.frame();
+
+        CHECK(fixture.probe().starts == 1);
+        CHECK(fixture.port.transformers.empty());
+        CHECK(!fixture.port.scheduled.empty());
+        CHECK(std::ranges::find(fixture.port.scheduled, MonitorId{1}) != fixture.port.scheduled.end());
+        CHECK(fixture.probe().projected.empty());
+        CHECK(fixture.probe().authorizations == 0);
+        CHECK((fixture.port.ordered_events == std::vector<int>{1}));
+    }
+
+    void mapped_lifecycle_publishes_only_after_valid_post_apply_projection() {
+        LifecycleFixture fixture;
+        fixture.window();
+        fixture.frame();
+        const auto projected_before = fixture.probe().projected.size();
+        fixture.port.ordered_events.clear();
+        fixture.probe().events = &fixture.port.ordered_events;
+        fixture.probe().publish_projected_work = true;
+        fixture.probe().drive_body = Box{.x = 120, .y = 110, .w = 120, .h = 90};
+
+        fixture.frame();
+
+        CHECK(fixture.probe().authorizations == 1);
+        CHECK(fixture.probe().projected.size() == projected_before + 1);
+        CHECK(fixture.module.active(fixture.handle()));
+        CHECK(fixture.port.transformers.contains(1));
+        CHECK((fixture.port.ordered_events == std::vector<int>{1, 2, 3, 6, 5}));
+
+        FakeCanvas canvas;
+        FakeCanvas::Image image{.id = 76};
+        const auto handle = fixture.handle();
+        const auto source = detail::source_device(fixture.port.windows.at(1));
+        CHECK(fixture.module.draw(handle, {.canvas = &canvas,
+            .image = &image,
+            .source = source,
+            .real_pass = true,
+            .monitor = 1,
+            .window = 1}));
+        CHECK(fixture.probe().draws.size() == 1);
+        CHECK(fixture.probe().authorizations == 1);
+        CHECK(fixture.probe().projected.size() == projected_before + 1);
+    }
+
+    void mapped_lifecycle_does_not_publish_invalid_post_apply_work() {
+        {
+            LifecycleFixture fixture;
+            fixture.window();
+            fixture.frame();
+            const auto handle = fixture.handle();
+            fixture.probe().publish_projected_work = true;
+            fixture.probe().drive_body = Box{.x = 120, .y = 110, .w = 120, .h = 90};
+            fixture.port.after_warp = [&fixture](WindowId window) {
+                fixture.port.windows.at(window).capture.w = -1;
+            };
+
+            fixture.frame();
+
+            CHECK(fixture.probe().authorizations == 0);
+            CHECK(!fixture.module.active(handle));
+            CHECK(!fixture.port.transformers.contains(1));
+        }
+        {
+            LifecycleFixture fixture;
+            fixture.window();
+            fixture.frame();
+            const auto handle = fixture.handle();
+            fixture.probe().publish_projected_work = true;
+            fixture.probe().drive_body = Box{.x = 120, .y = 110, .w = 120, .h = 90};
+            fixture.port.windows.at(1).no_screen_share = true;
+
+            fixture.frame();
+
+            CHECK(fixture.probe().authorizations == 0);
+            CHECK(!fixture.module.active(handle));
+            CHECK(!fixture.port.transformers.contains(1));
+        }
+        {
+            LifecycleFixture fixture;
+            fixture.window();
+            fixture.frame();
+            const auto handle = fixture.handle();
+            fixture.probe().publish_projected_work = true;
+            fixture.probe().drive_body = Box{.x = 120, .y = 110, .w = 120, .h = 90};
+            fixture.probe().project_bounds = {.x = 1e300, .y = 12, .w = 40, .h = 30};
+
+            fixture.frame();
+
+            CHECK(fixture.probe().authorizations == 0);
+            CHECK(!fixture.module.active(handle));
+            CHECK(!fixture.port.transformers.contains(1));
+        }
+        {
+            LifecycleFixture fixture;
+            fixture.window();
+            fixture.frame();
+            const auto handle = fixture.handle();
+            fixture.probe().publish_projected_work = true;
+            // Beyond mapped_drive_allowed's 256px + quarter-screen placement margin.
+            fixture.probe().drive_body = Box{.x = 2000, .y = 110, .w = 120, .h = 90};
+
+            fixture.frame();
+
+            CHECK(fixture.probe().authorizations == 0);
+            CHECK(!fixture.module.active(handle));
+            CHECK(!fixture.port.transformers.contains(1));
+        }
+    }
+
+    void mapped_lifecycle_retires_when_projected_work_publish_is_rejected() {
+        LifecycleFixture fixture;
+        fixture.window();
+        fixture.frame();
+        const auto handle = fixture.handle();
+        const auto projected_before = fixture.probe().projected.size();
+        fixture.probe().publish_projected_work = true;
+        fixture.probe().authorize = false;
+        fixture.probe().drive_body = Box{.x = 120, .y = 110, .w = 120, .h = 90};
+
+        fixture.frame();
+
+        CHECK(fixture.probe().authorizations == 1);
+        CHECK(!fixture.module.active(handle));
+        CHECK(!fixture.port.transformers.contains(1));
+        fixture.frame();
+        CHECK(fixture.probe().authorizations == 1);
+        CHECK(fixture.probe().projected.size() == projected_before + 1);
+    }
+
+    void mapped_lifecycle_completion_clears_the_animation() {
+        LifecycleFixture fixture;
+        fixture.window();
+        fixture.frame();
+        const auto handle = fixture.handle();
+        fixture.probe().running = false;
+
+        fixture.frame();
+
+        CHECK(!fixture.module.active(handle));
+        CHECK(!fixture.port.transformers.contains(1));
+        CHECK(fixture.probe().authorizations == 0);
+    }
+
     void mapped_lifecycle_settles_open_alpha_after_project_once() {
         LifecycleFixture fixture;
         fixture.window();
@@ -3980,6 +4161,169 @@ namespace {
         }
         CHECK(fixture.module.active(handle));
     }
+    void mapped_worker_source_denial_revokes_without_destroying_the_draw() {
+        for (const bool WORKSPACE_CHANGED : {false, true}) {
+            LifecycleFixture fixture;
+            fixture.window();
+            fixture.probe().worker_enabled = true;
+            fixture.probe().publish_projected_work = true;
+            fixture.frame();
+            const auto handle = fixture.handle();
+            CHECK(fixture.probe().authorizations == 1);
+            CHECK(fixture.state(handle)->worker_lease);
+            const std::weak_ptr<int> lifetime = fixture.state(handle)->lifetime;
+
+            FakeCanvas canvas;
+            FakeCanvas::Image image{.id = 84};
+            fixture.log().during_draw = [&] {
+                auto &window = fixture.port.windows.at(1);
+                if (WORKSPACE_CHANGED) window.workspace += 1;
+                else window.no_screen_share = true;
+            };
+            CHECK(!fixture.module.draw(handle, {.canvas = &canvas,
+                .image = &image,
+                .source = detail::source_device(fixture.port.windows.at(1)),
+                .real_pass = true,
+                .monitor = 1}));
+            CHECK(fixture.probe().worker_revocations == 1);
+            CHECK(!fixture.state(handle)->worker_lease);
+            CHECK(fixture.module.active(handle));
+            CHECK(!lifetime.expired());
+            CHECK(fixture.probe().authorizations == 1);
+        }
+
+        LifecycleFixture rejected;
+        rejected.window();
+        rejected.probe().worker_enabled = true;
+        rejected.probe().publish_projected_work = true;
+        rejected.frame();
+        const auto direct = rejected.handle();
+        CHECK(rejected.state(direct)->worker_lease);
+        rejected.module.fail_mapped_lifecycle(direct, 2);
+        CHECK(rejected.state(direct)->worker_lease);
+        // The native transformer can reject a missing source before draw().
+        rejected.module.fail_mapped_lifecycle(direct, 1);
+        CHECK(rejected.probe().worker_revocations == 1);
+        CHECK(!rejected.state(direct)->worker_lease);
+        CHECK(rejected.module.active(direct));
+    }
+
+    void mapped_worker_workspace_handoff_revokes_without_reauthorization() {
+        for (const bool HELD : {false, true}) {
+            LifecycleFixture fixture;
+            fixture.window();
+            fixture.probe().worker_enabled = true;
+            fixture.probe().publish_projected_work = true;
+            fixture.frame();
+            const auto handle = fixture.handle();
+            CHECK(fixture.probe().authorizations == 1);
+            CHECK(fixture.state(handle)->worker_lease);
+
+            auto &window = fixture.port.windows.at(1);
+            window.workspace = 2;
+            window.held = HELD;
+            fixture.frame();
+
+            CHECK(!fixture.module.active(handle));
+            CHECK(fixture.probe().worker_revocations == 1);
+            CHECK(fixture.probe().authorizations == 1);
+            CHECK(!fixture.probe().observed.empty());
+            if (!fixture.probe().observed.empty()) {
+                CHECK(fixture.probe().observed.back().workspace == 2);
+                CHECK(fixture.probe().observed.back().held == HELD);
+                CHECK(!fixture.probe().observed.back().motion);
+            }
+        }
+    }
+    void mapped_worker_readonly_replay_rejects_changed_owner_without_revoking() {
+        for (const bool CHANGE_WORKSPACE : {false, true}) {
+            LifecycleFixture fixture;
+            fixture.window();
+            fixture.probe().worker_enabled = true;
+            fixture.probe().publish_projected_work = true;
+            fixture.frame();
+            const auto handle = fixture.handle();
+            auto &window = fixture.port.windows.at(1);
+            if (CHANGE_WORKSPACE) {
+                window.workspace = 2;
+            } else {
+                window.monitor = 2;
+            }
+            FakeCanvas canvas;
+            canvas.rendering_capture = true;
+            FakeCanvas::Image image{.id = 85};
+
+            CHECK(!fixture.module.draw(handle, {.canvas = &canvas,
+                .image = &image,
+                .source = detail::source_device(window),
+                .real_pass = false,
+                .monitor = CHANGE_WORKSPACE ? MonitorId{1} : MonitorId{2}}));
+            CHECK(fixture.probe().draws.empty());
+            CHECK(fixture.probe().worker_revocations == 0);
+            CHECK(fixture.state(handle)->worker_lease);
+            CHECK(fixture.module.active(handle));
+            CHECK(fixture.probe().authorizations == 1);
+        }
+
+        LifecycleFixture synchronous;
+        synchronous.window();
+        synchronous.frame();
+        const auto handle = synchronous.handle();
+        synchronous.port.windows.at(1).workspace = 2;
+        FakeCanvas canvas;
+        canvas.rendering_capture = true;
+        FakeCanvas::Image image{.id = 86};
+        CHECK(synchronous.module.draw(handle, {.canvas = &canvas,
+            .image = &image,
+            .source = detail::source_device(synchronous.port.windows.at(1)),
+            .real_pass = false,
+            .monitor = 1}));
+        CHECK(synchronous.probe().draws.size() == 1);
+        CHECK(synchronous.probe().worker_revocations == 0);
+    }
+
+    void mapped_worker_old_owner_tick_revokes_before_destination_tick() {
+        {
+            LifecycleFixture fixture;
+            fixture.window();
+            fixture.probe().worker_enabled = true;
+            fixture.probe().publish_projected_work = true;
+            fixture.frame(1);
+            const auto handle = fixture.handle();
+            const auto observed_before = fixture.probe().observed.size();
+            fixture.port.windows.at(1).monitor = 2;
+
+            fixture.frame(1);
+
+            CHECK(fixture.module.active(handle));
+            CHECK(fixture.port.transformers.contains(1));
+            CHECK(fixture.probe().worker_revocations == 1);
+            CHECK(!fixture.state(handle)->worker_lease);
+            CHECK(fixture.probe().authorizations == 1);
+            CHECK(fixture.probe().observed.size() == observed_before);
+
+            fixture.frame(2);
+            CHECK(!fixture.module.active(handle));
+            CHECK(!fixture.port.transformers.contains(1));
+            CHECK(fixture.probe().worker_revocations == 1);
+            CHECK(fixture.probe().authorizations == 1);
+        }
+        {
+            LifecycleFixture fixture;
+            fixture.window();
+            fixture.frame(1);
+            const auto handle = fixture.handle();
+            fixture.port.windows.at(1).monitor = 2;
+
+            fixture.frame(1);
+
+            CHECK(fixture.module.active(handle));
+            CHECK(fixture.probe().worker_revocations == 0);
+            fixture.frame(2);
+            CHECK(!fixture.module.active(handle));
+            CHECK(fixture.probe().worker_revocations == 0);
+        }
+    }
 
     void mapped_lifecycle_rejects_giant_drive_without_reacquiring_held_motion() {
         LifecycleFixture fixture;
@@ -4133,6 +4477,11 @@ int main() try {
     mapped_lifecycle_motion_requires_raw_translation();
     mapped_lifecycle_open_handoff_waits_for_drive_release();
     mapped_lifecycle_projects_the_reread_decorated_capture();
+    mapped_lifecycle_native_presentation_schedules_a_continuation();
+    mapped_lifecycle_publishes_only_after_valid_post_apply_projection();
+    mapped_lifecycle_does_not_publish_invalid_post_apply_work();
+    mapped_lifecycle_retires_when_projected_work_publish_is_rejected();
+    mapped_lifecycle_completion_clears_the_animation();
     mapped_lifecycle_settles_open_alpha_after_project_once();
     mapped_lifecycle_alpha_rechecks_after_reentrant_settlement();
     mapped_lifecycle_alpha_is_not_settled_on_denial_or_bypass();
@@ -4141,6 +4490,10 @@ int main() try {
     mapped_lifecycle_workspace_bypass_releases_without_projecting();
     mapped_lifecycle_rehome_and_physical_failure_are_owner_scoped();
     mapped_lifecycle_draw_requires_exact_physical_source();
+    mapped_worker_source_denial_revokes_without_destroying_the_draw();
+    mapped_worker_workspace_handoff_revokes_without_reauthorization();
+    mapped_worker_readonly_replay_rejects_changed_owner_without_revoking();
+    mapped_worker_old_owner_tick_revokes_before_destination_tick();
     mapped_lifecycle_rejects_giant_drive_without_reacquiring_held_motion();
     mapped_lifecycle_rejects_giant_project_bounds_without_damage();
 

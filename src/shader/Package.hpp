@@ -62,6 +62,9 @@ namespace hyprimate::shader {
         std::optional<WindowEdgeFrame> open_edge, close_edge;
         bool edge_sides = false;
         std::optional<WindowGpuUpdate> gpu_update;
+        std::optional<unsigned> worker_version;
+        constexpr unsigned project_pass() const noexcept { return worker_version ? 0 : 2; }
+        constexpr unsigned raster_begin() const noexcept { return project_pass() + 1; }
         bool operator==(const WindowLifecycle &) const = default;
     };
     inline constexpr std::size_t WORKSPACE_VIEW_PLANES = static_cast<std::size_t>(WorkspaceView::Count);

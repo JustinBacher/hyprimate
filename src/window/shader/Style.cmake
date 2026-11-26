@@ -39,10 +39,11 @@ if(HYPRIMATE_ENABLE_WASM)
     if(NOT WASMTIME_VERSION)
         message(FATAL_ERROR "Hyprimate requires the Wasmtime 51 C API SDK")
     endif()
-    add_library(shader-wasm STATIC src/wasm/WasmRuntime.cpp)
+    find_package(Threads REQUIRED)
+    add_library(shader-wasm STATIC src/wasm/WasmRuntime.cpp src/wasm/WindowWorker.cpp)
     target_include_directories(shader-wasm PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
     target_include_directories(shader-wasm SYSTEM PRIVATE "${WASMTIME_INCLUDE_DIR}")
-    target_link_libraries(shader-wasm PRIVATE "${WASMTIME_LIBRARY}" ${CMAKE_DL_LIBS})
+    target_link_libraries(shader-wasm PRIVATE "${WASMTIME_LIBRARY}" ${CMAKE_DL_LIBS} Threads::Threads)
     target_compile_options(shader-wasm PRIVATE $<$<CXX_COMPILER_ID:GNU>:-fno-gnu-unique>)
     target_sources(shader-gles PRIVATE src/shader/GlesWasm.cpp)
     target_sources(shader-gles PRIVATE src/shader/GlesWindowLifecycle.cpp)
@@ -164,12 +165,13 @@ if(BUILD_TESTING)
         function(compile_wasm_guest output source)
             set(abi_header "${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders/hyprimate_wasm_v1.h")
             set(window_abi_header "${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders/hyprimate_window_v1.h")
+            set(worker_abi_header "${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders/hyprimate_window_worker_v1.h")
             add_custom_command(OUTPUT "${output}"
                 BYPRODUCTS "${output}.o"
                 COMMAND "${WASM_CLANG}" --target=wasm32 -O2 -ffreestanding ${ARGN} -I "${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders"
                     -c "${source}" -o "${output}.o"
                 COMMAND "${WASM_LD}" --no-entry --export-memory "${output}.o" -o "${output}"
-                DEPENDS "${source}" "${abi_header}" "${window_abi_header}"
+                DEPENDS "${source}" "${abi_header}" "${window_abi_header}" "${worker_abi_header}"
                 VERBATIM)
         endfunction()
 
@@ -182,6 +184,14 @@ if(BUILD_TESTING)
         target_include_directories(shader-wasm-runtime-tests PRIVATE
             "${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders" "${CMAKE_CURRENT_SOURCE_DIR}/tests")
         add_test(NAME shader-wasm-runtime-tests COMMAND shader-wasm-runtime-tests "${wasm_test_guest}")
+
+        add_executable(shader-window-worker-tests src/wasm/tests/WindowWorkerTests.cpp)
+        target_link_libraries(shader-window-worker-tests PRIVATE shader-wasm)
+        target_include_directories(shader-window-worker-tests SYSTEM PRIVATE "${WASMTIME_INCLUDE_DIR}")
+        add_test(NAME shader-window-worker-tests COMMAND shader-window-worker-tests)
+
+        add_executable(shader-paper-worker-comparison EXCLUDE_FROM_ALL src/wasm/tests/PaperWorkerComparison.cpp)
+        target_link_libraries(shader-paper-worker-comparison PRIVATE shader-wasm hyprimate-core)
 
         function(stage_wasm_example name)
             set(source "${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders/${name}")
@@ -221,16 +231,20 @@ if(BUILD_TESTING)
         set(window_lifecycle_guest "${CMAKE_CURRENT_BINARY_DIR}/shader-window-lifecycle.wasm")
         compile_wasm_guest("${window_lifecycle_guest}"
             "${CMAKE_CURRENT_SOURCE_DIR}/src/shader/tests/WindowLifecycleGuest.c")
-        add_custom_target(shader-window-lifecycle-test-guest DEPENDS "${window_lifecycle_guest}")
+        set(window_worker_guest "${CMAKE_CURRENT_BINARY_DIR}/shader-window-worker.wasm")
+        compile_wasm_guest("${window_worker_guest}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/src/shader/tests/WorkerLifecycleGuest.c")
+        add_custom_target(shader-window-lifecycle-test-guest DEPENDS "${window_lifecycle_guest}" "${window_worker_guest}")
         add_executable(shader-window-lifecycle-tests src/shader/tests/WindowLifecycleTests.cpp)
         add_dependencies(shader-window-lifecycle-tests shader-window-lifecycle-test-guest)
         target_link_libraries(shader-window-lifecycle-tests PRIVATE shader-gles PkgConfig::TEST_EGL)
         target_link_options(shader-window-lifecycle-tests PRIVATE
             "LINKER:--wrap=glBufferSubData" "LINKER:--wrap=glDrawArrays" "LINKER:--wrap=glTexStorage2D")
         target_include_directories(shader-window-lifecycle-tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/tests")
-        add_test(NAME shader-window-lifecycle-tests COMMAND shader-window-lifecycle-tests "${window_lifecycle_guest}")
+        add_test(NAME shader-window-lifecycle-tests COMMAND shader-window-lifecycle-tests
+            "${window_lifecycle_guest}" "${window_worker_guest}")
         add_test(NAME shader-window-lifecycle-es30-tests COMMAND shader-window-lifecycle-tests
-            "${window_lifecycle_guest}" --require-es30)
+            "${window_lifecycle_guest}" "${window_worker_guest}" --require-es30)
         set(window_edge_sides_guest "${CMAKE_CURRENT_BINARY_DIR}/shader-window-edge-sides.wasm")
         compile_wasm_guest("${window_edge_sides_guest}"
             "${CMAKE_CURRENT_SOURCE_DIR}/src/shader/tests/WindowEdgeSidesGuest.c")

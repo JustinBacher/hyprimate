@@ -14,6 +14,7 @@
 #include <nlohmann/json.hpp>
 #include <png.h>
 
+#include "../../wasm/WasmRuntime.hpp"
 using namespace hyprimate::shader;
 namespace compute = hyprimate::compute;
 using Json = nlohmann::json;
@@ -959,6 +960,96 @@ void window_lifecycle_manifest() {
         check(!validate_package(package), "programmatic lifecycle Update depth remains forbidden");
     }
 }
+void window_worker_contract() {
+    Fixture f;
+    f.file("simulation.wasm", std::string("\0asm\1\0\0\0", 8));
+    Json worker{
+        {"version", 2}, {"events", {"move"}},
+        {"wasm", {{"path", "simulation.wasm"}, {"abi", 1}}},
+        {"window_lifecycle", {{"version", 1}, {"motion_trigger", "translation"},
+            {"worker", {{"version", 1}}}}},
+        {"buffers", {{"positions", {{"bytes", 7500}}}}},
+        {"passes", Json::array({
+            {{"name", "simulate"}, {"phase", "update"}, {"cpu", "simulate"},
+                {"outputs", {"positions"}}},
+            raster("present", "render", "output"),
+        })},
+    };
+    auto loaded = f.load(worker);
+    check(bool(loaded) && loaded->window_lifecycle->worker_version == 1 &&
+              loaded->window_lifecycle->project_pass() == 0 &&
+              loaded->window_lifecycle->raster_begin() == 1,
+        "Paper-shaped worker package and pass helpers accepted");
+    auto invalid = worker;
+    invalid["window_lifecycle"]["worker"] = {{"version", 2}};
+    check(!f.load(invalid), "unsupported worker version rejected");
+    invalid = worker;
+    invalid["window_lifecycle"]["worker"] = Json::object();
+    check(!f.load(invalid), "worker version is required");
+    invalid = worker;
+    invalid["window_lifecycle"]["worker"]["version"] = "1";
+    check(!f.load(invalid), "worker version requires an integer");
+    invalid = worker;
+    invalid["window_lifecycle"]["worker"]["extra"] = true;
+    check(!f.load(invalid), "worker schema is strict");
+    invalid = worker;
+    invalid["events"] = {"move", "close"};
+    check(!f.load(invalid), "worker requires exactly move event");
+    invalid = worker;
+    invalid["window_lifecycle"]["drive_body"] = true;
+    check(!f.load(invalid), "worker rejects drive body");
+    invalid = worker;
+    invalid["window_lifecycle"]["settle_open_fade"] = true;
+    check(!f.load(invalid), "worker rejects open fade");
+    invalid = worker;
+    invalid["window_lifecycle"]["close_placement"] = "recenter";
+    check(!f.load(invalid), "worker rejects close lifecycle");
+    invalid = worker;
+    invalid["window_lifecycle"]["edge_sides"] = true;
+    check(!f.load(invalid), "worker rejects edge-side features");
+    invalid = worker;
+    invalid["window_lifecycle"]["gpu_update"] = {{"run_parameter", "missing"}};
+    check(!f.load(invalid), "worker rejects gpu update");
+    invalid = worker;
+    invalid["passes"][0]["parameters"] = {"unused"};
+    check(!f.load(invalid), "worker rejects CPU parameter grants");
+    invalid = worker;
+    invalid["buffers"]["positions"]["bytes"] = 7502;
+    check(!f.load(invalid), "worker output capacity requires F32 alignment");
+    invalid = worker;
+    invalid["buffers"]["positions"]["bytes"] = hyprimate::wasm::WorkerMaxPayloadBytes + 4;
+    check(!f.load(invalid), "worker output payload capacity is bounded");
+    invalid = worker;
+    invalid["passes"][0]["phase"] = "initialize";
+    check(!f.load(invalid), "worker quantum must be Update");
+    invalid = worker;
+    invalid["passes"].insert(invalid["passes"].begin() + 1,
+        Json{{"name", "second"}, {"phase", "update"}, {"cpu", "second"}});
+    check(!f.load(invalid), "worker forbids additional Update work");
+    invalid = worker;
+    invalid["fields"] = {{"state", {{"type", "f32"}, {"domain", {1}}}}};
+    check(!f.load(invalid), "worker forbids fields");
+    if (loaded) {
+        auto package = *loaded;
+        package.window_lifecycle->worker_version = 2;
+        check(!validate_package(package), "programmatic unsupported worker version rejected");
+        package = *loaded;
+        package.events = {Event::Move, Event::Close};
+        check(!validate_package(package), "programmatic worker event set rejected");
+        package = *loaded;
+        package.passes[0].cpu_parameters.push_back(0);
+        check(!validate_package(package), "programmatic worker parameter write rejected");
+        package = *loaded;
+        package.fields.push_back(Field{});
+        check(!validate_package(package), "programmatic worker field rejected");
+        package = *loaded;
+        package.passes[0].iterations = 2;
+        check(!validate_package(package), "programmatic worker quantum count rejected");
+        package = *loaded;
+        package.buffers[0].bytes = hyprimate::wasm::WorkerMaxPayloadBytes + 4;
+        check(!validate_package(package), "programmatic worker payload capacity rejected");
+    }
+}
 void window_lifecycle_material_contract() {
     Fixture f;
     f.file("simulation.wasm", std::string("\0asm\1\0\0\0", 8));
@@ -1340,6 +1431,7 @@ int main() {
         compute_fields_and_kernels();
         cpu_stages();
         window_lifecycle_manifest();
+        window_worker_contract();
         window_lifecycle_material_contract();
         window_lifecycle_programmatic_validation();
         window_gpu_update_contract();

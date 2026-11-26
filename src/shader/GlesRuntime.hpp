@@ -15,6 +15,8 @@
 #include "Package.hpp"
 #include "WindowLifecycle.hpp"
 
+namespace hyprimate::wasm { class WindowWorkerPool; }
+
 namespace hyprimate::shader {
     struct Frame {
         std::uint64_t tick = 0, seed = 0;
@@ -79,7 +81,11 @@ namespace hyprimate::shader {
         bool composite = false;
         bool blur_mask = false;
         // Absolute framebuffer pixels, applied to submissions after the full clear.
+        // A mapped receipt with a visible viewport can have an empty clipped region.
         std::optional<Clip> private_clip{};
+        // Mapped window receipts may project a larger or offset viewport into this
+        // region. Clearing and all writes remain clipped to the physical target.
+        std::optional<Clip> final_viewport{};
         // Set before any host-visible submission. A false return afterward
         // must not cause replay over potentially modified compositor pixels.
         bool *submitted = nullptr;
@@ -92,6 +98,9 @@ namespace hyprimate::shader {
     };
     using GlProc = void (GL_APIENTRYP)();
     using GlResolver = GlProc (*)(const char *);
+
+    // The compositor owns one pool and creates it only for selected worker packages.
+    std::shared_ptr<wasm::WindowWorkerPool> make_window_worker_pool();
 
     // All GPU operations, including destruction/release, require the caller's
     // owning GLES context current and a clean GL error flag. Abandon instead on
@@ -158,6 +167,11 @@ namespace hyprimate::shader {
             HyprimateWindowStepResultV1 &result, std::string &error, std::uint32_t edge_sides = 0);
         bool project_window(const HyprimateWindowObservationV1 &input, const Frame &frame,
             std::string &error);
+        WindowProjectStatus project_worker_window(const HyprimateWindowObservationV1 &input,
+            const Frame &frame, std::string &error);
+        bool authorize_worker_window(std::uint64_t expected_tick, wasm::WindowWorkerPool &pool,
+            std::string &error);
+        void revoke_window_worker() noexcept;
         const WindowPose *window_pose(WindowPoseSelection selection) const noexcept;
         bool render_window(const Source &source, const Target &target, WindowDrawMode mode,
             std::uint64_t expected_tick, std::string &error);

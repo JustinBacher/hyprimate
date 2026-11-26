@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -13,6 +14,9 @@
 #include "../compute/Compute.hpp"
 #include "GlesState.hpp"
 #include "../wasm/WasmRuntime.hpp"
+#ifdef HYPRIMATE_ENABLE_WASM
+#include "../wasm/WindowWorker.hpp"
+#endif
 
 
 #ifdef HYPRIMATE_COMPUTE_BENCH_ADAPTER
@@ -293,7 +297,7 @@ namespace hyprimate::shader {
         std::vector<std::reference_wrapper<const compute::Kernel>> compute_kernels;
         bool compute_only_simulation = false;
 #ifdef HYPRIMATE_ENABLE_WASM
-        std::unique_ptr<wasm::Module> cpu_module;
+        std::shared_ptr<wasm::Module> cpu_module;
 #endif
 #ifdef HYPRIMATE_COMPUTE_BENCH_ADAPTER
         std::optional<compute::fixture::Workload> benchmark_workload;
@@ -321,6 +325,28 @@ namespace hyprimate::shader {
 #ifdef HYPRIMATE_ENABLE_WASM
     HyprimateParameterV1 encode_window_parameter(const Value &value);
     bool decode_window_parameter(const HyprimateParameterV1 &wire, const Parameter &parameter, Value &value);
+    struct WorkerWindowState {
+        struct Receipt {
+            std::uint64_t serial = 0;
+            Frame frame{};
+        };
+        // 32 queued jobs, four outputs, a running job and a held consumer pin.
+        std::array<Receipt, 64> receipts{};
+        wasm::WindowWorkerPool::Lease lease;
+        wasm::WindowWorkerPool::Pin pin;
+        HyprimateWindowObservationV1 pending{};
+        Frame frame{};
+        std::uint64_t serial = 0, committed_serial = 0, seen_serial = 0, authorized_tick = 0;
+        std::chrono::steady_clock::time_point progress{};
+        bool pending_authorization = false, completed = false;
+    };
+    static_assert(sizeof(WorkerWindowState) <= wasm::WindowWorkerAdapterBytes,
+        "worker adapter exceeds its reserved staging envelope");
+    namespace gles_detail {
+        inline constexpr std::size_t window_worker_staging_bytes() noexcept {
+            return wasm::WindowWorkerStagingBytes;
+        }
+    }
     struct WindowState {
         struct Range {
             std::uint32_t offset = 0, bytes = 0;
@@ -332,6 +358,7 @@ namespace hyprimate::shader {
         HyprimateWindowObservationV1 observation{};
         HyprimateWindowStepResultV1 step{};
         std::uint64_t accepted_tick = 0;
+        std::unique_ptr<WorkerWindowState> worker;
         std::uint32_t edge_sides = 0;
         bool initialized = false, projected = false, has_stage = false, has_commit = false;
         bool have_bank = false;
@@ -367,6 +394,11 @@ namespace hyprimate::shader {
             HyprimateWindowStepResultV1 *step, HyprimateWindowPoseResultV1 *pose,
             std::string &error, std::uint64_t required_parameters = 0);
         bool upload_window(std::string &error);
+        bool stage_window_pose(const HyprimateWindowObservationV1 &input, const Frame &frame,
+            const HyprimateWindowPoseResultV1 &pose, std::string &error);
+        bool window_worker_owner_authorized(std::uint64_t expected_tick) const noexcept;
+        void commit_window_worker() noexcept;
+        void cancel_window_worker() noexcept;
 #endif
 #ifdef HYPRIMATE_COMPUTE_BENCH_ADAPTER
         std::unique_ptr<compute::fixture::NestedCpuAdapter> benchmark_cpu;

@@ -4,6 +4,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdint>
+#include <limits>
 #include <optional>
 #include <utility>
 
@@ -16,6 +17,7 @@
 #include <hyprland/src/render/gl/GLFramebuffer.hpp>
 #include <hyprland/src/render/pass/ClearPassElement.hpp>
 #include <hyprland/src/render/pass/RectPassElement.hpp>
+#include <hyprland/src/render/transformer/Transformer.hpp>
 
 #include "gl/CompositorContext.hpp"
 #include "gl/NativeFramebuffer.hpp"
@@ -159,6 +161,11 @@ namespace hyprimate::shader {
         return m_impl->program->program.package().window_lifecycle.has_value();
     }
 
+    bool WindowRenderer::uses_window_worker() const noexcept {
+        const auto &profile = m_impl->program->program.package().window_lifecycle;
+        return profile && profile->worker_version;
+    }
+
     bool WindowRenderer::settles_open_alpha() const noexcept {
         const auto &profile = m_impl->program->program.package().window_lifecycle;
         return profile && profile->settle_open_fade;
@@ -186,6 +193,20 @@ namespace hyprimate::shader {
     bool WindowRenderer::project_window(const HyprimateWindowObservationV1 &observation,
         const Frame &frame, std::string &error) {
         return m_impl->size && m_impl->instance.project_window(observation, frame, error);
+    }
+
+    WindowProjectStatus WindowRenderer::project_worker_window(const HyprimateWindowObservationV1 &observation,
+        const Frame &frame, std::string &error) {
+        return m_impl->instance.project_worker_window(observation, frame, error);
+    }
+
+    bool WindowRenderer::authorize_worker_window(std::uint64_t tick, wasm::WindowWorkerPool &pool,
+        std::string &error) {
+        return m_impl->instance.authorize_worker_window(tick, pool, error);
+    }
+
+    void WindowRenderer::revoke_window_worker() noexcept {
+        m_impl->instance.revoke_window_worker();
     }
 
     const WindowPose *WindowRenderer::window_pose(WindowPoseSelection selection) const noexcept {
@@ -414,8 +435,6 @@ namespace hyprimate::shader {
             !ctx.shouldRenderContent(false)) {
             return fail(error, "unsupported framebuffer source for native shader");
         }
-        const auto output_size = extent(draw.canvas_box.w, draw.canvas_box.h);
-        if (!output_size) return fail(error, "shader output dimensions exceed limits");
         const bool matte = draw.canvas->blur_mask();
         if (matte && !supports_blur()) return fail(error, "package does not declare a blur mask");
         const bool profile = uses_window_lifecycle();
@@ -432,7 +451,7 @@ namespace hyprimate::shader {
             if (physical_owner) {
                 pose = window_pose(WindowPoseSelection::Staged);
                 staged = pose != nullptr;
-                mode = WindowDrawMode::Owner;
+                if (staged || !uses_window_worker()) mode = WindowDrawMode::Owner;
             }
             if (!pose) pose = window_pose(WindowPoseSelection::Committed);
             if (!pose) return fail(error, "no authorized window lifecycle pose");
@@ -552,7 +571,32 @@ namespace hyprimate::shader {
              std::abs(draw.source.h - pose->frame.height * draw.scale) > 1.0)) {
             return fail(error, "window lifecycle capture changed after projection");
         }
-        const auto domain = relative(draw.canvas_box, pose_source);
+        const auto &canvas = draw.canvas_box;
+        const auto output_size = extent(canvas.w, canvas.h);
+        if (!output_size) return fail(error, "shader output dimensions exceed limits");
+        auto domain = relative(canvas, pose_source);
+        std::optional<Clip> viewport;
+        if (profile && !closing) {
+            // The compositor can plan a clipped union of poses. Keep that
+            // exact framebuffer and render the selected pose through a
+            // canonical viewport, so pending extents never affect its math.
+            const auto &bounds = pose->pose.bounds;
+            CBox box{pose_source.x + bounds[0] * draw.scale, pose_source.y + bounds[1] * draw.scale,
+                bounds[2] * draw.scale, bounds[3] * draw.scale};
+            const auto snapped = Render::pixelBoxForLogical(box.expand(1.0), 1.0);
+            const Box receipt{snapped.x, snapped.y, snapped.w, snapped.h};
+            const auto raster = extent(receipt.w, receipt.h);
+            // The composited work texture is top-first (GL row zero is displayed at the top).
+            const double x = receipt.x - canvas.x, y = receipt.y - canvas.y;
+            const auto coord = [](double value) {
+                return value >= std::numeric_limits<GLint>::min() && value <= std::numeric_limits<GLint>::max();
+            };
+            if (!raster || !coord(x) || !coord(y))
+                return fail(error, "mapped window receipt viewport exceeds limits");
+            domain = relative(receipt, pose_source);
+            viewport = Clip{static_cast<GLint>(x), static_cast<GLint>(y),
+                static_cast<GLsizei>(raster->width), static_cast<GLsizei>(raster->height)};
+        }
         const auto &request = m_impl->program->program.package().environment;
         if (request.used() && draw.canvas->captures_pixels()) {
             return fail(error, "environment-aware window presentation is not available in a workspace capture");
@@ -613,20 +657,22 @@ namespace hyprimate::shader {
         if (current && current->m_texID == target->texture) {
             return fail(error, "shader work buffer aliases the scene attachment");
         }
+        target->final_viewport = viewport;
         if (profile) {
             if (pose->pose.flags & HYPRIMATE_WINDOW_CLIP_PRESENT) {
                 const auto &clip = pose->pose.clip;
-                const auto left = std::clamp(std::floor(pose_source.x + clip[0] * draw.scale - draw.canvas_box.x),
+                const auto left = std::clamp(std::floor(pose_source.x + clip[0] * draw.scale - canvas.x),
                     0.0, double(target->width));
-                const auto top = std::clamp(std::floor(pose_source.y + clip[1] * draw.scale - draw.canvas_box.y),
+                const auto top = std::clamp(std::floor(pose_source.y + clip[1] * draw.scale - canvas.y),
                     0.0, double(target->height));
-                const auto right = std::clamp(std::ceil(pose_source.x + (clip[0] + clip[2]) * draw.scale - draw.canvas_box.x),
+                const auto right = std::clamp(std::ceil(pose_source.x + (clip[0] + clip[2]) * draw.scale - canvas.x),
                     left, double(target->width));
-                const auto bottom = std::clamp(std::ceil(pose_source.y + (clip[1] + clip[3]) * draw.scale - draw.canvas_box.y),
+                const auto bottom = std::clamp(std::ceil(pose_source.y + (clip[1] + clip[3]) * draw.scale - canvas.y),
                     top, double(target->height));
-                if (!(right > left && bottom > top)) return fail(error, "window pose clip misses target");
+                if (!viewport && !(right > left && bottom > top))
+                    return fail(error, "window pose clip misses target");
                 target->private_clip = Clip{static_cast<GLint>(left),
-                    static_cast<GLint>(target->height - bottom), static_cast<GLsizei>(right - left),
+                    static_cast<GLint>(viewport ? top : target->height - bottom), static_cast<GLsizei>(right - left),
                     static_cast<GLsizei>(bottom - top)};
             }
             if (!m_impl->instance.render_window(source, *target, mode, pose->tick, error)) return false;

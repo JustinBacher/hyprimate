@@ -455,7 +455,8 @@ namespace hyprimate::shader::package_detail {
         require(p.wasm.empty() || has_cpu, "WASM module requires a CPU pass");
         if (p.window_lifecycle) {
             const auto &profile = *p.window_lifecycle;
-            require(p.passes.size() >= 4, "window_lifecycle requires initialize, observe, project and render passes");
+            require(p.passes.size() >= (profile.worker_version ? 2U : 4U),
+                "window_lifecycle requires project and render passes");
             if (profile.gpu_update) {
                 const auto &options = *profile.gpu_update;
                 require(options.extent_parameters || options.run_parameter,
@@ -474,8 +475,8 @@ namespace hyprimate::shader::package_detail {
                                     std::floor(parameter.maximum) == parameter.maximum &&
                                     parameter.maximum <= compute::MAX_EXTENT,
                             "gpu_update extent parameters require bounded positive integer ranges");
-                        require(std::ranges::find(p.passes[2].cpu_parameters, index) !=
-                                    p.passes[2].cpu_parameters.end(),
+                        require(std::ranges::find(p.passes[profile.project_pass()].cpu_parameters, index) !=
+                                    p.passes[profile.project_pass()].cpu_parameters.end(),
                             "Project must write both gpu_update extent parameters");
                     }
                 }
@@ -483,8 +484,8 @@ namespace hyprimate::shader::package_detail {
                     require(*options.run_parameter < p.parameters.size() &&
                                 p.parameters[*options.run_parameter].initial.type == ValueType::Bool,
                         "gpu_update run_parameter must be a declared bool");
-                    require(std::ranges::find(p.passes[2].cpu_parameters, *options.run_parameter) !=
-                                p.passes[2].cpu_parameters.end(),
+                    require(std::ranges::find(p.passes[profile.project_pass()].cpu_parameters, *options.run_parameter) !=
+                                p.passes[profile.project_pass()].cpu_parameters.end(),
                         "Project must write gpu_update run_parameter");
                 }
             }
@@ -502,7 +503,8 @@ namespace hyprimate::shader::package_detail {
             "first_owner textures require gpu_update extent parameters");
         if (p.window_lifecycle) {
             const auto &profile = *p.window_lifecycle;
-            require(p.version == 2 && profile.version == 1 && !p.wasm.empty(),
+            require(p.version == 2 && profile.version == 1 && !p.wasm.empty() &&
+                        (!profile.worker_version || *profile.worker_version == 1),
                 "window_lifecycle requires manifest v2, profile v1 and WASM");
             require(profile.motion_trigger == WindowMotionTrigger::Selected ||
                         profile.motion_trigger == WindowMotionTrigger::Translation,
@@ -539,7 +541,17 @@ namespace hyprimate::shader::package_detail {
                         env.settle_ms == 0 && capture.profile == WorkspaceCaptureProfile::Legacy &&
                         !p.blur_mask && std::ranges::all_of(p.bounds, [](float b) { return b == 0; }),
                 "window_lifecycle cannot combine with workspace, environment or legacy bounds");
-            require(p.passes.size() >= 4, "window_lifecycle requires initialize, observe, project and render passes");
+            if (profile.worker_version) {
+                require(*profile.worker_version == 1 && events.size() == 1 &&
+                            events.contains(Event::Move) && !profile.drive_body &&
+                            !profile.settle_open_fade &&
+                            profile.close_placement == WindowClosePlacement::Fixed &&
+                            !profile.open_edge && !profile.close_edge && !profile.edge_sides &&
+                            !profile.gpu_update && p.fields.empty(),
+                    "worker lifecycle supports only move without fields or legacy features");
+            }
+            require(p.passes.size() >= (profile.worker_version ? 2U : 4U),
+                "window_lifecycle requires project and render passes");
             require(std::ranges::all_of(p.buffers, [](const Buffer &buffer) {
                         return buffer.lifetime == Lifetime::Persistent && !buffer.ping_pong;
                     }) &&
@@ -818,25 +830,44 @@ namespace hyprimate::shader::package_detail {
         }
         if (p.window_lifecycle) {
             const auto &profile = *p.window_lifecycle;
-            const auto &initialize = p.passes[0];
-            const auto &observe = p.passes[1];
-            const auto &project = p.passes[2];
-            require(initialize.phase == Phase::Initialize && !initialize.cpu.empty() &&
-                        initialize.iterations == 1 && initialize.outputs.empty() &&
-                        initialize.cpu_parameters.empty() &&
-                        observe.phase == Phase::Update && !observe.cpu.empty() &&
-                        observe.iterations == 1 && observe.outputs.empty() &&
-                        observe.cpu_parameters.empty() &&
-                        project.phase == Phase::Update && !project.cpu.empty() &&
-                        project.iterations == 1,
-                "window_lifecycle requires initialize, observe and project CPU passes in order");
-            require(std::ranges::all_of(project.outputs, [&](Ref ref) {
-                        return ref.kind == ResourceKind::Buffer && ref.side == Side::Single &&
-                               ref.index < p.buffers.size() &&
-                               p.buffers[ref.index].lifetime == Lifetime::Persistent &&
-                               !p.buffers[ref.index].ping_pong;
-                    }),
-                "window_lifecycle project outputs must be persistent single-side buffers");
+            const auto project_index = profile.project_pass();
+            const auto &project = p.passes[project_index];
+            if (profile.worker_version) {
+                require(project.phase == Phase::Update && !project.cpu.empty() &&
+                            project.iterations == 1 && project.cpu_parameters.empty() &&
+                            !project.compute && project.outputs.size() <= wasm::WorkerMaxOutputs,
+                    "worker requires one parameter-free CPU Update quantum and bounded outputs");
+                std::size_t staged_bytes = 0;
+                for (const auto ref : project.outputs) {
+                    require(ref.kind == ResourceKind::Buffer && ref.side == Side::Single &&
+                                ref.index < p.buffers.size() &&
+                                p.buffers[ref.index].lifetime == Lifetime::Persistent &&
+                                !p.buffers[ref.index].ping_pong &&
+                                p.buffers[ref.index].bytes % sizeof(float) == 0 &&
+                                p.buffers[ref.index].bytes <= wasm::WorkerMaxPayloadBytes - staged_bytes,
+                        "worker outputs require bounded aligned persistent F32 buffers");
+                    staged_bytes += p.buffers[ref.index].bytes;
+                }
+            } else {
+                const auto &initialize = p.passes[0];
+                const auto &observe = p.passes[1];
+                require(initialize.phase == Phase::Initialize && !initialize.cpu.empty() &&
+                            initialize.iterations == 1 && initialize.outputs.empty() &&
+                            initialize.cpu_parameters.empty() &&
+                            observe.phase == Phase::Update && !observe.cpu.empty() &&
+                            observe.iterations == 1 && observe.outputs.empty() &&
+                            observe.cpu_parameters.empty() &&
+                            project.phase == Phase::Update && !project.cpu.empty() &&
+                            project.iterations == 1,
+                    "window_lifecycle requires initialize, observe and project CPU passes in order");
+                require(std::ranges::all_of(project.outputs, [&](Ref ref) {
+                            return ref.kind == ResourceKind::Buffer && ref.side == Side::Single &&
+                                   ref.index < p.buffers.size() &&
+                                   p.buffers[ref.index].lifetime == Lifetime::Persistent &&
+                                   !p.buffers[ref.index].ping_pong;
+                        }),
+                    "window_lifecycle project outputs must be persistent single-side buffers");
+            }
             const auto raster = [](const Pass &pass, bool render) {
                 return pass.cpu.empty() && !pass.compute && !pass.transform_feedback &&
                        (render || (!pass.depth_attachment && pass.depth_test == DepthTest::Disabled)) &&
@@ -847,7 +878,7 @@ namespace hyprimate::shader::package_detail {
                        });
             };
             bool presented = false, kernel_update = false;
-            for (std::size_t i = 3; i < p.passes.size(); ++i) {
+            for (std::size_t i = profile.raster_begin(); i < p.passes.size(); ++i) {
                 const auto &pass = p.passes[i];
                 if (pass.phase == Phase::Update) {
                     if (pass.compute) {
@@ -856,8 +887,8 @@ namespace hyprimate::shader::package_detail {
                         kernel_update = true;
                         continue;
                     }
-                    require(!presented && raster(pass, false) && pass.blocks.empty() && pass.mesh == -1 &&
-                                !pass.outputs.empty() &&
+                    require(!profile.worker_version && !presented && raster(pass, false) &&
+                                pass.blocks.empty() && pass.mesh == -1 && !pass.outputs.empty() &&
                                 std::ranges::all_of(pass.outputs, [](Ref ref) {
                                     return ref.kind == ResourceKind::Texture;
                                 }),

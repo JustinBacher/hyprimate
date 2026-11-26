@@ -56,7 +56,8 @@ namespace hyprimate::wasm {
         std::array<Output, WorkerMaxOutputs> outputs{};
         std::uint32_t output_count{};
     };
-    inline constexpr std::size_t WorkerMaxPayloadBytes = WorkerMaxPacketBytes - sizeof(WorkerPacket);
+    // Reserve space for the host publication slot's receipt and pin metadata.
+    inline constexpr std::size_t WorkerMaxPayloadBytes = WorkerMaxPacketBytes - sizeof(WorkerPacket) - 64;
 
     // A reservation may be acquired before enqueue and follows the store until
     // destruction. Failed initialization leaves the caller's reservation intact.

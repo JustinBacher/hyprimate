@@ -795,7 +795,7 @@ namespace hyprimate::shader {
         }
         if (!spec.wasm.empty()) {
 #ifdef HYPRIMATE_ENABLE_WASM
-            cpu_module = std::make_unique<wasm::Module>();
+            cpu_module = std::make_shared<wasm::Module>();
             std::array<std::string_view, MAX_PASSES> exports{};
             unsigned count = 0;
             for (std::size_t i = 0; i < spec.passes.size(); ++i) {
@@ -804,7 +804,8 @@ namespace hyprimate::shader {
                 exports[count++] = spec.passes[i].cpu;
             }
             const auto import_profile = spec.window_lifecycle ?
-                (spec.window_lifecycle->edge_sides ? wasm::ImportProfile::WindowLifecycleEdgeSidesV1 :
+                (spec.window_lifecycle->worker_version ? wasm::ImportProfile::WindowWorkerV1 :
+                    spec.window_lifecycle->edge_sides ? wasm::ImportProfile::WindowLifecycleEdgeSidesV1 :
                     wasm::ImportProfile::WindowLifecycleV1) : wasm::ImportProfile::Legacy;
             if (auto ready = cpu_module->prepare(std::as_bytes(std::span(spec.wasm)),
                     {exports.data(), count}, import_profile); !ready)

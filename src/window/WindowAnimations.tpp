@@ -484,6 +484,9 @@ namespace hyprimate::animation {
                 return std::nullopt;
             }
             if (observation->monitor != stamp.monitor) {
+                if (entry->current.publish_projected_work && entry->monitor == stamp.monitor) {
+                    fail_mapped_lifecycle(entry->handle, stamp.monitor);
+                }
                 return std::nullopt;
             }
         }

@@ -633,7 +633,7 @@ WindowEdgeFrame window_edge_frame(const Package &package, const Json &json, bool
 }
 void window_lifecycle(Package &package, const Json &json) {
     fields(json, {"version", "drive_body", "settle_open_fade", "motion_trigger", "close_placement",
-        "edge_frame", "edge_sides", "gpu_update"});
+        "edge_frame", "edge_sides", "gpu_update", "worker"});
     require(package.version == 2, "window_lifecycle requires manifest version 2");
     WindowLifecycle profile;
     profile.version = static_cast<unsigned>(natural(json.at("version"), 1, 1));
@@ -652,6 +652,11 @@ void window_lifecycle(Package &package, const Json &json) {
         fields(edges, {"open", "close"});
         if (edges.contains("open")) profile.open_edge = window_edge_frame(package, edges.at("open"), false);
         if (edges.contains("close")) profile.close_edge = window_edge_frame(package, edges.at("close"), true);
+    }
+    if (json.contains("worker")) {
+        const auto &worker = json.at("worker");
+        fields(worker, {"version"});
+        profile.worker_version = natural(worker.at("version"), 1, 1);
     }
     if (json.contains("gpu_update")) {
         const auto &update = json.at("gpu_update");

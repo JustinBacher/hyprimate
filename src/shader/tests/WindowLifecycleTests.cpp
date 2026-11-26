@@ -1,11 +1,13 @@
 // Raw GLES transaction proof for the opt-in window-lifecycle WASM profile.
 #include "shader/GlesRuntime.hpp"
+#include "wasm/WindowWorker.hpp"
 
 #include <EGL/egl.h>
 #include <GLES2/gl2ext.h>
 #include <GLES3/gl3.h>
 
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -14,6 +16,7 @@
 #include <limits>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <utility>
 
 #include "../../../examples/shaders/hyprimate_window_v1.h"
@@ -272,6 +275,7 @@ namespace {
         render.clear = true;
         package.passes = {initialize, observe, project, render};
         return package;
+
     }
 
     HyprimateWindowObservationV1 observation(std::uint64_t tick, Event event,
@@ -312,6 +316,69 @@ namespace {
         }
         value.pointer[0] = value.pointer[1] = 0.5;
         return value;
+    }
+    Package make_worker_package(std::string wasm) {
+        auto package = make_package(std::move(wasm));
+        package.events = {Event::Move};
+        package.window_lifecycle->worker_version = 1;
+        auto project = std::move(package.passes[2]);
+        auto render = std::move(package.passes.back());
+        project.cpu = "worker";
+        project.cpu_parameters.clear();
+        project.outputs = {
+            Ref{ResourceKind::Buffer, 0, Side::Single},
+            Ref{ResourceKind::Buffer, 1, Side::Single},
+        };
+        package.passes = {std::move(project), std::move(render)};
+        return package;
+    }
+
+    HyprimateWindowObservationV1 worker_observation(std::uint64_t tick) {
+        auto value = observation(tick, Event::Move);
+        value.flags |= HYPRIMATE_WINDOW_MOVEMENT_ENABLED;
+        value.delta_s = 1.0 / 60.0;
+        value.sample_s = 1.0 / 60.0;
+        return value;
+    }
+
+    Frame worker_frame(const HyprimateWindowObservationV1 &input) {
+        Frame frame{};
+        frame.tick = input.tick;
+        frame.seed = input.acquisition_seed;
+        frame.event = Event::Move;
+        frame.elapsed = static_cast<float>(input.event_elapsed_s);
+        frame.delta = static_cast<float>(input.delta_s);
+        frame.duration = static_cast<float>(input.requested_duration_s);
+        frame.width = static_cast<float>(input.capture[2]);
+        frame.height = static_cast<float>(input.capture[3]);
+        frame.scale = static_cast<float>(input.scale);
+        frame.geometry = {
+            static_cast<float>(input.body[0]), static_cast<float>(input.body[1]),
+            static_cast<float>(input.body[2]), static_cast<float>(input.body[3])};
+        frame.previous_geometry = frame.geometry;
+        frame.pointer_x = static_cast<float>(input.pointer[0]);
+        frame.pointer_y = static_cast<float>(input.pointer[1]);
+        frame.pointer_valid = (input.flags & HYPRIMATE_WINDOW_POINTER_VALID) != 0;
+        return frame;
+    }
+
+    WindowProjectStatus project_worker(Instance &instance, HyprimateWindowObservationV1 input,
+        const Values &values, std::string &error) {
+        HyprimateWindowStepResultV1 result{};
+        const bool observed = instance.observe_window(input, values, result, error);
+        if (!observed) std::fprintf(stderr, "worker observe tick %llu: %s\n",
+            static_cast<unsigned long long>(input.tick), error.c_str());
+        CHECK(observed);
+        if (!observed) return WindowProjectStatus::Error;
+        CHECK(result.status == HYPRIMATE_WINDOW_DRAW);
+        const auto frame = worker_frame(input);
+        input.phase = HYPRIMATE_WINDOW_PROJECT;
+        input.delta_s = 0.0;
+        const auto status = instance.project_worker_window(input, frame, error);
+        if (status == WindowProjectStatus::Error)
+            std::fprintf(stderr, "worker project tick %llu: %s\n",
+                static_cast<unsigned long long>(input.tick), error.c_str());
+        return status;
     }
 
     bool observe_project(Instance &instance, HyprimateWindowObservationV1 input,
@@ -919,6 +986,77 @@ namespace {
         CHECK(pixel_is(target.pixel(8, 16), OLD_PIXEL, "failed first storage leaves publication target untouched"));
     }
 
+    void cropped_receipt_viewport(const std::string &wasm, SourceImage &source) {
+        auto package = make_package(wasm);
+        package.passes.back().fragment = R"(
+            in highp vec4 vertex_tint;
+            layout(location = 0) out highp vec4 color;
+            void main() {
+                color = vec4(hypr_window_uv(), hypr_target_size.x / 64.0, 1.0) * vertex_tint.a;
+            }
+        )";
+        const auto values = parameter_values(package);
+        std::string error;
+        Program program;
+        CHECK(values && program.initialize_window(std::move(package), *values, error, eglGetProcAddress));
+        Instance instance;
+        TargetImage full(32, 32), cropped(32, 32);
+        if (!values || !full.valid || !cropped.valid || !instance.initialize(program, 32, 32, error)) {
+            CHECK(false);
+            return;
+        }
+        full.target.domain = cropped.target.domain = {0.F, 0.F, 0.8F, 0.9F};
+        CHECK(observe_project(instance, observation(1, Event::Open), *values, error));
+        CHECK(render(instance, source, full, WindowDrawMode::Owner, 1, error));
+        const auto committed = full.pixel(12, 16);
+        CHECK(pixel_is(committed, {80, 118, 128, 255}, "full pose reads expected receipt uniforms"));
+        CHECK(observe_project(instance, observation(2, Event::Move), *values, error));
+
+        cropped.target.origin_x = 4;
+        cropped.target.origin_y = 7;
+        cropped.target.width = cropped.target.height = 16;
+        cropped.target.final_viewport = Clip{-4, -1, 32, 32};
+        cropped.fill(OLD_PIXEL);
+        CHECK(render(instance, source, cropped, WindowDrawMode::Replay, 1, error));
+        CHECK(pixel_is(cropped.pixel(8, 15), committed, "cropped replay retains selected viewport math"));
+        CHECK(pixel_is(cropped.pixel(3, 15), OLD_PIXEL, "viewport cannot write left of physical target"));
+        CHECK(pixel_is(cropped.pixel(8, 6), OLD_PIXEL, "viewport cannot clear below physical target"));
+        CHECK(pixel_is(cropped.pixel(20, 15), OLD_PIXEL, "viewport cannot write right of physical target"));
+    }
+
+    void clipped_receipt_point_raster(const std::string &wasm, SourceImage &source) {
+        auto package = make_package(wasm);
+        package.meshes[0].primitive = Primitive::Points;
+        package.passes.back().vertex = R"(
+            in highp vec2 position;
+            in highp vec4 vertex_color;
+            out highp vec2 hypr_uv;
+            out highp vec4 vertex_tint;
+            void main() {
+                gl_Position = vec4(vec2(0.95, 0.0) + position * 0.01, 0.0, 1.0);
+                gl_PointSize = 8.0;
+                hypr_uv = position * 0.5 + 0.5;
+                vertex_tint = vertex_color;
+            }
+        )";
+        const auto values = parameter_values(package);
+        std::string error;
+        Program program;
+        CHECK(values && program.initialize_window(std::move(package), *values, error, eglGetProcAddress));
+        Instance instance;
+        TargetImage target(32, 32);
+        if (!values || !target.valid || !instance.initialize(program, 32, 32, error)) {
+            CHECK(false);
+            return;
+        }
+        CHECK(observe_project(instance, observation(1, Event::Open), *values, error));
+        target.target.final_viewport = Clip{6, 8, 8, 16};
+        target.fill(OLD_PIXEL);
+        CHECK(render(instance, source, target, WindowDrawMode::Owner, 1, error));
+        CHECK(pixel_is(target.pixel(13, 16), {128, 0, 0, 128}, "point reaches the viewport edge"));
+        CHECK(pixel_is(target.pixel(14, 16), {0, 0, 0, 0}, "point cannot cross the selected receipt"));
+    }
+
     void owned_update_tail(const std::string &wasm, SourceImage &source, TargetImage &target) {
         auto package = make_package(wasm);
         package.textures = {Texture{.name = "history", .ping_pong = true}};
@@ -1268,15 +1406,272 @@ namespace {
         image.source.snapshot_sampling.reset();
     }
 
-    bool run(const std::string &guest_path, hyprimate::compute::Backend backend) {
+    bool worker_lifecycle(const std::string &wasm, hyprimate::compute::Backend backend) {
+        (void)backend;
+        auto package = make_worker_package(wasm);
+        const auto values = parameter_values(package);
+        CHECK(values.has_value());
+        if (!values) return false;
+        std::string error;
+        Program program;
+        const bool prepared = program.initialize_window(std::move(package), *values, error,
+            eglGetProcAddress);
+        if (!prepared) std::fprintf(stderr, "prepare worker lifecycle package: %s\n", error.c_str());
+        CHECK(prepared);
+        if (!prepared) return false;
+
+        SourceImage source;
+        TargetImage target(32, 32);
+        TargetImage fault_target(32, 32);
+        CHECK(target.valid && fault_target.valid);
+        if (!target.valid || !fault_target.valid) return false;
+        auto pool = make_window_worker_pool();
+        CHECK(pool != nullptr);
+        if (!pool) return false;
+
+        Instance instance;
+        CHECK(instance.initialize(program, 32, 32, error));
+        if (g_failures) return false;
+        target.fill(OLD_PIXEL);
+        const auto uploads_before = upload_probe::calls;
+        const auto first_status = project_worker(instance, worker_observation(1), *values, error);
+        CHECK(first_status == WindowProjectStatus::Awaiting);
+        CHECK(instance.window_pose(WindowPoseSelection::Staged) == nullptr);
+        CHECK(instance.window_pose(WindowPoseSelection::Committed) == nullptr);
+        CHECK(upload_probe::calls == uploads_before);
+        HyprimateWindowStepResultV1 duplicate_step{};
+        auto duplicate_observation = worker_observation(1);
+        CHECK(!instance.observe_window(duplicate_observation, *values, duplicate_step, error));
+        CHECK(!instance.observe_window(worker_observation(0), *values, duplicate_step, error));
+        auto duplicate_projection = duplicate_observation;
+        duplicate_projection.phase = HYPRIMATE_WINDOW_PROJECT;
+        duplicate_projection.delta_s = 0;
+        CHECK(instance.project_worker_window(duplicate_projection,
+            worker_frame(duplicate_observation), error) == WindowProjectStatus::Error);
+        CHECK(instance.window_pose(WindowPoseSelection::Staged) == nullptr);
+        CHECK(instance.authorize_worker_window(1, *pool, error));
+        CHECK(!instance.authorize_worker_window(1, *pool, error));
+        CHECK(instance.window_pose(WindowPoseSelection::Committed) == nullptr);
+        CHECK(pixel_is(target.pixel(16, 16), OLD_PIXEL, "Awaiting keeps native fallback target intact"));
+        std::this_thread::sleep_for(std::chrono::milliseconds{3});
+
+        // Wrong authorization is a separate instance: it must fail closed without
+        // making the correctly staged tick drawable.
+        Instance stale;
+        CHECK(stale.initialize(program, 32, 32, error));
+        if (!g_failures) {
+            CHECK(project_worker(stale, worker_observation(1), *values, error) ==
+                WindowProjectStatus::Awaiting);
+            CHECK(!stale.authorize_worker_window(2, *pool, error));
+            CHECK(error == "stale worker authorization");
+            CHECK(stale.window_pose(WindowPoseSelection::Committed) == nullptr);
+        }
+
+        // Resize, workspace shift and bypass are not worker-compatible inputs.
+        for (unsigned invalid = 0; invalid < 3; ++invalid) {
+            Instance rejected;
+            CHECK(rejected.initialize(program, 32, 32, error));
+            auto input = worker_observation(1);
+            if (invalid == 0) input.motion_flags |= HYPRIMATE_WINDOW_RESIZED;
+            if (invalid == 1) input.motion_flags |= HYPRIMATE_WINDOW_WORKSPACE_SHIFTED;
+            if (invalid == 2) input.flags |= HYPRIMATE_WINDOW_WORKSPACE_BYPASS;
+            HyprimateWindowStepResultV1 result{};
+            CHECK(!rejected.observe_window(input, *values, result, error));
+            CHECK(rejected.window_pose(WindowPoseSelection::Staged) == nullptr);
+            CHECK(rejected.window_pose(WindowPoseSelection::Committed) == nullptr);
+        }
+
+        bool missed_owner = false;
+        float missed_progress = -1.F;
+        bool missed_hold_checked = false;
+        bool saw_committed = false;
+        bool completed = false;
+        std::uint64_t authorized_tick = 1;
+        // Each wait is one worker quantum (2.08 ms spacing) plus scheduling slack;
+        // the fixed project limit bounds total wait time.
+        for (std::uint64_t tick = 2; tick <= 24 && !completed; ++tick) {
+            std::this_thread::sleep_for(std::chrono::milliseconds{3});
+            const auto status = project_worker(instance, worker_observation(tick), *values, error);
+            CHECK(status != WindowProjectStatus::Error);
+            if (missed_owner && !missed_hold_checked)
+                CHECK(status == WindowProjectStatus::Staged);
+            if (status == WindowProjectStatus::Complete) {
+                CHECK(tick > authorized_tick);
+                CHECK(instance.window_pose(WindowPoseSelection::Staged) == nullptr);
+                const auto before_complete_replay = upload_probe::calls;
+                const auto committed_pixel = target.pixel(12, 16);
+                CHECK(!render(instance, source, target, WindowDrawMode::Replay, authorized_tick, error));
+                CHECK(upload_probe::calls == before_complete_replay);
+                CHECK(pixel_is(target.pixel(12, 16), committed_pixel,
+                    "consumed COMPLETE rejects raw replay without changing output"));
+                completed = true;
+                break;
+            }
+            if (status == WindowProjectStatus::Staged) {
+                const auto staged = instance.window_pose(WindowPoseSelection::Staged);
+                CHECK(staged && staged->tick == tick);
+                CHECK(staged && staged->frame.tick < tick);
+                CHECK(staged && std::abs(staged->frame.elapsed -
+                    static_cast<float>(staged->frame.tick) / 60.F) < 0.0001F);
+                CHECK(staged && staged->frame.delta == 1.F / 60.F);
+                CHECK(staged && staged->frame.duration == 0.25F);
+                CHECK(staged && staged->frame.event == Event::Move);
+                CHECK(staged && staged->pose.progress == 0.375F);
+                CHECK(staged && staged->pose.progress > 0.F && staged->pose.progress <= 1.F);
+
+                target.fill(OLD_PIXEL);
+                const auto before_unauthorized = upload_probe::calls;
+                CHECK(!render(instance, source, target, WindowDrawMode::Owner, tick, error));
+                CHECK(upload_probe::calls == before_unauthorized);
+                CHECK(pixel_is(target.pixel(16, 16), OLD_PIXEL,
+                    "staged worker result cannot draw before exact authorization"));
+                HyprimateWindowStepResultV1 repeated_step{};
+                auto repeated_observation = worker_observation(tick);
+                CHECK(!instance.observe_window(repeated_observation, *values, repeated_step, error));
+                repeated_observation.phase = HYPRIMATE_WINDOW_PROJECT;
+                repeated_observation.delta_s = 0;
+                CHECK(instance.project_worker_window(repeated_observation,
+                    worker_frame(worker_observation(tick)), error) == WindowProjectStatus::Error);
+                const auto retained_stage = instance.window_pose(WindowPoseSelection::Staged);
+                CHECK(retained_stage && staged && retained_stage->tick == staged->tick &&
+                    retained_stage->pose.progress == staged->pose.progress);
+                CHECK(upload_probe::calls == before_unauthorized);
+                CHECK(pixel_is(target.pixel(16, 16), OLD_PIXEL,
+                    "duplicate raw requests preserve staged output and target"));
+
+                if (!missed_owner) {
+                    missed_owner = true;
+                    missed_progress = staged ? staged->pose.progress : -1.F;
+                    continue;
+                }
+                missed_hold_checked = true;
+                CHECK(staged && staged->pose.progress == missed_progress);
+                CHECK(instance.authorize_worker_window(tick, *pool, error));
+                authorized_tick = tick;
+                const auto before_owner = upload_probe::calls;
+                CHECK(render(instance, source, target, WindowDrawMode::Owner, tick, error));
+                CHECK(upload_probe::calls == before_owner + 2);
+                const auto committed = instance.window_pose(WindowPoseSelection::Committed);
+                CHECK(committed && committed->tick == tick);
+                CHECK(committed && committed->frame.tick < tick);
+                CHECK(pixel_is(target.pixel(12, 16), {255, 0, 0, 255},
+                    "authorized worker pose and graphics buffers commit together"));
+                const auto before_replay = upload_probe::calls;
+                CHECK(render(instance, source, target, WindowDrawMode::Replay, tick, error));
+                CHECK(upload_probe::calls == before_replay);
+                CHECK(pixel_is(target.pixel(12, 16), {255, 0, 0, 255},
+                    "worker replay preserves committed pixels without reupload"));
+                saw_committed = true;
+            } else {
+                CHECK(status == WindowProjectStatus::Awaiting ||
+                    status == WindowProjectStatus::Committed);
+                CHECK(instance.authorize_worker_window(tick, *pool, error));
+                authorized_tick = tick;
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds{3});
+        }
+        CHECK(missed_owner);
+        CHECK(saw_committed);
+        CHECK(completed);
+        CHECK(missed_hold_checked);
+
+        // A staged upload failure must not publish a partial worker commit.
+        Instance fault;
+        CHECK(fault.initialize(program, 32, 32, error));
+        if (g_failures) return false;
+        fault_target.fill(OLD_PIXEL);
+        auto status = project_worker(fault, worker_observation(1), *values, error);
+        CHECK(status == WindowProjectStatus::Awaiting);
+        CHECK(fault.authorize_worker_window(1, *pool, error));
+        bool found_fault_stage = false;
+        for (std::uint64_t tick = 2; tick <= 24 && !found_fault_stage; ++tick) {
+            std::this_thread::sleep_for(std::chrono::milliseconds{3});
+            status = project_worker(fault, worker_observation(tick), *values, error);
+            if (status == WindowProjectStatus::Complete || status == WindowProjectStatus::Error) break;
+            if (status == WindowProjectStatus::Staged) {
+                CHECK(fault.authorize_worker_window(tick, *pool, error));
+                upload_probe::armed_calls = 0;
+                upload_probe::fail_second = true;
+                CHECK(!render(fault, source, fault_target, WindowDrawMode::Owner, tick, error));
+                CHECK(!upload_probe::fail_second);
+                CHECK(upload_probe::armed_calls == 2);
+                CHECK(fault.window_pose(WindowPoseSelection::Committed) == nullptr);
+                CHECK(!render(fault, source, fault_target, WindowDrawMode::Replay, tick, error));
+                CHECK(pixel_is(fault_target.pixel(16, 16), OLD_PIXEL,
+                    "failed worker upload leaves no committed graphics publication"));
+                found_fault_stage = true;
+            } else {
+                CHECK(status == WindowProjectStatus::Awaiting ||
+                    status == WindowProjectStatus::Committed);
+                CHECK(fault.authorize_worker_window(tick, *pool, error));
+            }
+        }
+        CHECK(found_fault_stage);
+        Instance revoked;
+        CHECK(revoked.initialize(program, 32, 32, error));
+        auto revoke_pool = make_window_worker_pool();
+        CHECK(revoke_pool != nullptr);
+        if (revoke_pool && !g_failures) {
+            fault_target.fill(OLD_PIXEL);
+            CHECK(project_worker(revoked, worker_observation(1), *values, error) ==
+                WindowProjectStatus::Awaiting);
+            CHECK(revoked.authorize_worker_window(1, *revoke_pool, error));
+            std::uint64_t committed_tick = 0;
+            bool revoked_owner_checked = false;
+            for (std::uint64_t tick = 2; tick <= 24 && !revoked_owner_checked; ++tick) {
+                std::this_thread::sleep_for(std::chrono::milliseconds{3});
+                status = project_worker(revoked, worker_observation(tick), *values, error);
+                if (status == WindowProjectStatus::Complete || status == WindowProjectStatus::Error)
+                    break;
+                if (status == WindowProjectStatus::Staged) {
+                    CHECK(revoked.authorize_worker_window(tick, *revoke_pool, error));
+                    if (!committed_tick) {
+                        CHECK(render(revoked, source, fault_target, WindowDrawMode::Owner, tick, error));
+                        committed_tick = tick;
+                        continue;
+                    }
+                    revoke_pool->stop();
+                    CHECK(revoked.window_pose(WindowPoseSelection::Staged) == nullptr);
+                    CHECK(revoked.window_pose(WindowPoseSelection::Committed) == nullptr);
+                    fault_target.fill(OLD_PIXEL);
+                    const auto before_revoked_owner = upload_probe::calls;
+                    CHECK(!render(revoked, source, fault_target, WindowDrawMode::Owner, tick, error));
+                    CHECK(upload_probe::calls == before_revoked_owner);
+                    CHECK(pixel_is(fault_target.pixel(16, 16), OLD_PIXEL,
+                        "revoked lease rejects owning stage without changing output"));
+                    const auto before_revoked_replay = upload_probe::calls;
+                    CHECK(!render(revoked, source, fault_target, WindowDrawMode::Replay,
+                        committed_tick, error));
+                    CHECK(upload_probe::calls == before_revoked_replay);
+                    CHECK(pixel_is(fault_target.pixel(16, 16), OLD_PIXEL,
+                        "revoked lease rejects committed replay without changing output"));
+                    revoked_owner_checked = true;
+                } else {
+                    CHECK(status == WindowProjectStatus::Awaiting ||
+                        status == WindowProjectStatus::Committed);
+                    CHECK(revoked.authorize_worker_window(tick, *revoke_pool, error));
+                }
+            }
+            CHECK(committed_tick != 0);
+            CHECK(revoked_owner_checked);
+        }
+        return g_failures == 0;
+    }
+
+    bool run(const std::string &guest_path, const std::string &worker_guest_path,
+        hyprimate::compute::Backend backend) {
         std::ifstream guest(guest_path, std::ios::binary);
-        if (!guest) {
-            std::fprintf(stderr, "cannot read lifecycle guest: %s\n", guest_path.c_str());
+        std::ifstream worker_guest(worker_guest_path, std::ios::binary);
+        if (!guest || !worker_guest) {
+            std::fprintf(stderr, "cannot read lifecycle guest or worker guest\n");
             return false;
         }
         const std::string wasm{std::istreambuf_iterator<char>{guest}, std::istreambuf_iterator<char>{}};
+        const std::string worker_wasm{std::istreambuf_iterator<char>{worker_guest},
+            std::istreambuf_iterator<char>{}};
         CHECK(!wasm.empty());
-        if (wasm.empty()) return false;
+        CHECK(!worker_wasm.empty());
+        if (wasm.empty() || worker_wasm.empty()) return false;
 
         auto package = make_package(wasm);
         const auto defaults = parameter_values(package);
@@ -1486,17 +1881,20 @@ namespace {
         lifecycle_private_intermediates(wasm);
         lifecycle_block_destination_over(wasm);
         snapshot_affine(wasm, source, healthy_target);
+        cropped_receipt_viewport(wasm, source);
+        clipped_receipt_point_raster(wasm, source);
         owned_update_tail(wasm, source, healthy_target);
         owned_field_feedback(wasm, source, healthy_target, backend);
         first_owner_extent(wasm);
+        worker_lifecycle(worker_wasm, backend);
         return g_failures == 0;
     }
 }  // namespace
 
 int main(int argc, char **argv) {
-    const bool require_es30 = argc == 3 && std::string_view(argv[2]) == "--require-es30";
-    if ((argc != 2 && !require_es30) || (argc == 3 && !require_es30)) {
-        std::fprintf(stderr, "usage: %s <guest.wasm> [--require-es30]\n", argv[0]);
+    const bool require_es30 = argc == 4 && std::string_view(argv[3]) == "--require-es30";
+    if ((argc != 3 && !require_es30) || (argc == 4 && !require_es30)) {
+        std::fprintf(stderr, "usage: %s <guest.wasm> <worker-guest.wasm> [--require-es30]\n", argv[0]);
         return 2;
     }
     gl_harness::CContext context(64, 64);
@@ -1518,5 +1916,5 @@ int main(int argc, char **argv) {
     std::fprintf(stderr, "%s | %s\n", glGetString(GL_VERSION), glGetString(GL_RENDERER));
     const auto backend = require_es30 ? hyprimate::compute::Backend::Slibs
                                      : hyprimate::compute::Backend::Native;
-    return run(argv[1], backend) ? 0 : 1;
+    return run(argv[1], argv[2], backend) ? 0 : 1;
 }

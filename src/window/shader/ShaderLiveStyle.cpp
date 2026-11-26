@@ -170,6 +170,7 @@ namespace {
             state.banks = settings;
             state.monitor = place.monitor;
             state.scale = place.scale;
+            state.workspace = place.workspace;
             state.opening_edge = place.opening_edge;
             if (!configure_event(state, place, event, false)) return false;
         }
@@ -249,8 +250,19 @@ std::array<std::string, SShaderModule::EVENT_COUNT> SShaderModule::refresh(Resou
                 } else {
                     candidate = shader::prepare_window_selection(EVENTS[i],
                         request.path, request.parameters, errors[i]);
+                    if (candidate.program && !resources.workers) {
+                        const auto &profile = candidate.program->program.package().window_lifecycle;
+                        if (profile && profile->worker_version) {
+                            resources.workers = shader::make_window_worker_pool();
+                            if (!resources.workers) {
+                                candidate = {};
+                                errors[i] = "window worker pool unavailable";
+                            }
+                        }
+                    }
                 }
             } catch (const std::exception &error) {
+                candidate = {};
                 errors[i] = error.what();
             }
             if (candidate.program) {
@@ -538,6 +550,11 @@ hyprimate::animation::Frame SShaderModule::initial_close_frame(State &state, con
 hyprimate::animation::Frame SShaderModule::advance(State &state, const Step &step, Resources &resources,
     Effects &effects) {
     if (uses_window_lifecycle(state)) {
+        if (state.renderer->uses_window_worker() && step.workspace_visible &&
+            step.workspace != state.workspace) {
+            state.renderer->revoke_window_worker();
+            return {.interrupted = true};
+        }
         auto result = observe_profile(state, step, effects);
         if (state.event == shader::Event::Close && result.running && !result.native_presentation)
             return project_mapped(state, step, resources);
@@ -571,6 +588,11 @@ hyprimate::animation::Frame SShaderModule::advance(State &state, const Step &ste
 hyprimate::animation::Frame SShaderModule::project_mapped(State &state, const Step &actual, Resources &) {
     if (!uses_window_lifecycle(state) || actual.monitor != state.monitor || actual.scale != state.scale)
         return {.interrupted = true};
+    if (state.renderer->uses_window_worker() && actual.workspace_visible &&
+        actual.workspace != state.workspace) {
+        state.renderer->revoke_window_worker();
+        return {.interrupted = true};
+    }
     std::string error;
     if (!state.renderer->validate_window_capture(actual.capture, actual.scale, error)) {
         trace_failure(state.event, error); return {.interrupted = true};
@@ -608,10 +630,40 @@ hyprimate::animation::Frame SShaderModule::project_mapped(State &state, const St
             (to.w - from.w) / dt, (to.h - from.h) / dt});
         for (auto &component : frame.velocity) if (!std::isfinite(component)) component = 0;
     }
+    if (state.renderer->uses_window_worker()) {
+        switch (state.renderer->project_worker_window(wire, frame, error)) {
+            case shader::WindowProjectStatus::Awaiting:
+                return {.running = true, .bounds = {0, 0, actual.capture.w, actual.capture.h},
+                    .native_presentation = true, .publish_projected_work = true};
+            case shader::WindowProjectStatus::Staged:
+            case shader::WindowProjectStatus::Committed:
+                return {.running = true, .bounds = state.renderer->window_bounds(),
+                    .publish_projected_work = true};
+            case shader::WindowProjectStatus::Complete:
+                return {};
+            case shader::WindowProjectStatus::Error:
+                trace_failure(state.event, error);
+                return {.interrupted = true};
+        }
+    }
     if (!state.renderer->project_window(wire, frame, error)) {
         trace_failure(state.event, error); return {.interrupted = true};
     }
     return {.running = true, .bounds = state.renderer->window_bounds()};
+}
+
+void SShaderModule::revoke_mapped_worker(State &state, Resources &) noexcept {
+    if (state.renderer && state.renderer->uses_window_worker())
+        state.renderer->revoke_window_worker();
+}
+
+bool SShaderModule::authorize_projected_mapped(State &state, Resources &resources) {
+    if (!state.renderer || !state.renderer->uses_window_worker()) return true;
+    std::string error;
+    if (resources.workers && state.renderer->authorize_worker_window(state.observation.tick, *resources.workers, error))
+        return true;
+    trace_failure(state.event, error.empty() ? "window worker pool unavailable" : error);
+    return false;
 }
 
 bool SShaderModule::draw(State &state, const Draw<CHyprAnimationCanvas> &draw, Resources &) {

@@ -40,6 +40,14 @@ Recentered close cannot yet be authorized on the pinned compositor, the
 native blur path has not been ported, and complete matched workloads have
 not been timed. The native implementation remains selected by name.
 
+The [Paper worker candidate](../examples/shaders/wasm-paper-worker/)
+verified fixed-size Flutter movement geometry, reversal and release.
+The renderer does not yet reproduce native material, shadows, resize,
+or event transitions. The [Swarm Open candidate](../examples/shaders/wasm-swarm/)
+verified integral fixed capture and the exact settled endpoint; other
+events, fractional placement, seed-matched frames and end-to-end timing
+are not qualified. Neither changes native style selection.
+
 ## Native workspace styles
 
 All rows below are the `workspace` event, not wallpaper events. [`WorkspaceTurn.hpp`](../src/workspace/WorkspaceTurn.hpp) and [`WorkspaceTransition.hpp`](../src/workspace/WorkspaceTransition.hpp) own turn identity, presented position/velocity, retargeting and capture lifetime. Workspace source/destination capture is constrained by monitor, layer ordering, privacy and output lifetime; stale queued frames must not display. No style below has been migrated or parity-qualified here.

@@ -1,0 +1,423 @@
+#include "wasm/WindowWorker.hpp"
+
+#include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <cmath>
+#include <limits>
+#include <new>
+#include <thread>
+#include <utility>
+
+namespace hyprimate::wasm {
+    namespace {
+        constexpr std::size_t InputCount = 32, OutputCount = 4, MaxRuns = 16;
+        constexpr double MaxQueuedSeconds = 0.05;
+        constexpr double TimeUnitsPerSecond = 0x1p64;
+        constexpr auto MaxQueuedTime = static_cast<std::uint64_t>(MaxQueuedSeconds * TimeUnitsPerSecond);
+        constexpr auto StartSpacing = std::chrono::nanoseconds{2'083'334};
+        std::atomic<unsigned> stagingReservations{};
+
+        bool reserve_staging() noexcept {
+            auto count = stagingReservations.load(std::memory_order_relaxed);
+            return count < MaxRuns && stagingReservations.compare_exchange_strong(
+                count, count + 1, std::memory_order_relaxed, std::memory_order_relaxed);
+        }
+
+        using Payload = std::array<std::byte, WorkerMaxPayloadBytes>;
+        struct OutputStorage {
+            // Only the ranges sealed in a Ready packet are initialized and visible.
+            std::array<Payload, OutputCount> payloads;
+        };
+
+        struct StagingLimit {};
+        template<class T> struct StagingAllocator {
+            using value_type = T;
+            StagingAllocator() = default;
+            template<class U> StagingAllocator(const StagingAllocator<U>&) noexcept {}
+            template<class U> bool operator==(const StagingAllocator<U>&) const noexcept { return true; }
+
+            T* allocate(std::size_t n) {
+                // allocate_shared rebinds T to its combined Run and control block.
+                // Leave room for the shared wake and allocation overhead as well.
+                constexpr auto metadataBudget =
+                    WindowWorkerStagingBytes - sizeof(OutputStorage) - WindowWorkerAdapterBytes - 1024;
+                static_assert(sizeof(T) <= metadataBudget, "worker mailbox exceeds its reserved staging envelope");
+                if (n > metadataBudget / sizeof(T)) throw std::bad_alloc{};
+                if (!reserve_staging()) throw StagingLimit{};
+                try {
+                    return std::allocator<T>{}.allocate(n);
+                } catch (...) {
+                    stagingReservations.fetch_sub(1, std::memory_order_relaxed);
+                    throw;
+                }
+            }
+            void deallocate(T* ptr, std::size_t n) noexcept {
+                std::allocator<T>{}.deallocate(ptr, n);
+                stagingReservations.fetch_sub(1, std::memory_order_relaxed);
+            }
+        };
+
+        struct Wake {
+            std::atomic<std::uint64_t> generation{};
+            void notify() noexcept {
+                generation.fetch_add(1, std::memory_order_release);
+                generation.notify_one();
+            }
+        };
+
+        std::uint64_t charge(double seconds) noexcept {
+            // Binary horizons wrap at one second, so subtraction stays exact
+            // indefinitely. Round only sub-2^-64 fractions up; even 32 roundings
+            // add less than two attoseconds and three nominal 60 Hz jobs fit.
+            const double scaled = seconds * TimeUnitsPerSecond;
+            const auto units = static_cast<std::uint64_t>(scaled);
+            return units + (static_cast<double>(units) < scaled);
+        }
+    }
+
+    struct WindowWorkerPool::Run {
+        enum class SlotState : unsigned char { Free, Writing, Ready };
+        enum class Status : unsigned char { Active, Complete, Fault };
+        struct Input {
+            HyprimateWindowWorkerJobV1 job{};
+            std::uint64_t advance_total{};
+        };
+        struct Slot {
+            std::atomic<SlotState> state{SlotState::Free};
+            WorkerPacket packet{};
+            std::uint64_t sequence{}, serial{};
+            WorkerStatus status{WorkerStatus::Pose};
+            unsigned pins{}; // Consumer thread only.
+        };
+        static_assert(sizeof(Slot) + sizeof(Payload) <= WorkerMaxPacketBytes);
+
+        explicit Run(std::shared_ptr<const Module> m, StoreReservation&& credit, std::shared_ptr<Wake> w)
+            : module(std::move(m)), reservation(std::move(credit)), wake(std::move(w)) {}
+        std::shared_ptr<const Module> module;
+        StoreReservation reservation;
+        std::shared_ptr<Wake> wake;
+        std::unique_ptr<Instance> instance; // Constructed and destroyed only on the lane.
+        std::unique_ptr<OutputStorage> storage; // Allocated once on the lane; retained by pins.
+        std::array<HyprimateParameterV1, WindowWorkerMaxParameters> parameters{};
+        std::array<std::uint32_t, WorkerMaxOutputs> capacities{};
+        std::size_t parameter_count{}, output_count{};
+        std::array<Input, InputCount> inputs{};
+        std::array<Slot, OutputCount> slots;
+        std::atomic<std::uint64_t> input_write{}, input_read{};
+        std::uint64_t offered_advance{}, last_serial{};
+        bool began{};
+        std::atomic<bool> revoked{};
+        std::atomic<Status> status{Status::Active};
+        std::atomic<std::uint64_t> frontier{};
+        std::uint64_t next_sequence{}; // Lane only.
+        std::size_t selected{OutputCount}; // Consumer only.
+        unsigned pin_count{}; // Consumer only.
+    };
+
+
+    struct WindowWorkerPool::State {
+        // Only the compositor fills an empty registration; only its lane
+        // clears it. The pointer handoff orders access to the owning reference.
+        // Scanning for free slots never locks or takes a shared reference.
+        struct Registration {
+            std::shared_ptr<Run> owner;
+            std::atomic<Run*> ready{};
+        };
+        struct Lane {
+            std::shared_ptr<Wake> wake{std::make_shared<Wake>()};
+            std::array<Registration, MaxRuns> runs{};
+            std::atomic<bool> stopping{};
+            std::thread thread;
+            std::size_t cursor{};
+            std::chrono::steady_clock::time_point last_start{};
+
+            void run() noexcept {
+                using Clock = std::chrono::steady_clock;
+                for (;;) {
+                    const auto observed = wake->generation.load(std::memory_order_acquire);
+                    const bool stop = stopping.load(std::memory_order_acquire);
+                    bool did_work = false;
+                    for (std::size_t n = 0; n < MaxRuns; ++n) {
+                        const auto index = (cursor + n) % MaxRuns;
+                        auto& registration = runs[index];
+                        auto* item = registration.ready.load(std::memory_order_acquire);
+                        if (!item) continue;
+                        if (stop || item->revoked.load(std::memory_order_acquire)) {
+                            if (stop) item->revoked.store(true, std::memory_order_release);
+                            item->instance.reset();
+                            item->reservation = {};
+                            registration.owner.reset();
+                            registration.ready.store(nullptr, std::memory_order_release);
+                            did_work = true;
+                            continue;
+                        }
+                        if (item->status.load(std::memory_order_relaxed) != Run::Status::Active) {
+                            // Keep the registration until revocation so shutdown can
+                            // invalidate a retained COMPLETE, but destroy the Store now.
+                            item->instance.reset();
+                            item->reservation = {};
+                            continue;
+                        }
+                        const auto read = item->input_read.load(std::memory_order_relaxed);
+                        if (read == item->input_write.load(std::memory_order_acquire)) continue;
+                        Run::Slot* output = nullptr;
+                        for (auto& slot : item->slots) {
+                            auto free = Run::SlotState::Free;
+                            if (slot.state.compare_exchange_strong(free, Run::SlotState::Writing,
+                                    std::memory_order_acquire, std::memory_order_relaxed)) {
+                                output = &slot;
+                                break;
+                            }
+                        }
+                        if (!output) continue;
+                        cursor = (index + 1) % MaxRuns;
+                        const auto deadline = last_start + StartSpacing;
+                        if (Clock::now() < deadline) std::this_thread::sleep_until(deadline);
+                        if (stopping.load(std::memory_order_acquire) || item->revoked.load(std::memory_order_acquire)) {
+                            output->state.store(Run::SlotState::Free, std::memory_order_release);
+                            did_work = true;
+                            break;
+                        }
+                        const auto& job = item->inputs[read % InputCount].job;
+                        bool publish = false;
+                        try {
+                            if (!item->instance) {
+                                item->instance = std::make_unique<Instance>();
+                                const auto init = item->instance->initialize_worker(*item->module, std::move(item->reservation));
+                                if (init) item->storage = std::make_unique_for_overwrite<OutputStorage>();
+                                else item->status.store(Run::Status::Fault, std::memory_order_release);
+                            }
+                            if (item->status.load(std::memory_order_relaxed) == Run::Status::Active &&
+                                !item->revoked.load(std::memory_order_acquire) &&
+                                !stopping.load(std::memory_order_acquire)) {
+                                // Count actual starts; initialization time cannot bank credits.
+                                const auto start_deadline = last_start + StartSpacing;
+                                if (Clock::now() < start_deadline) std::this_thread::sleep_until(start_deadline);
+                                last_start = Clock::now();
+                                const auto result = item->instance->run_worker(job,
+                                    std::span(item->parameters.data(), item->parameter_count),
+                                    std::span(item->capacities.data(), item->output_count),
+                                    output->packet, item->storage->payloads[output - item->slots.data()]);
+                                if (!result) {
+                                    item->status.store(Run::Status::Fault, std::memory_order_release);
+                                } else if (!item->revoked.load(std::memory_order_acquire) &&
+                                           !stopping.load(std::memory_order_acquire)) {
+                                    output->serial = job.serial;
+                                    output->sequence = ++item->next_sequence;
+                                    output->status = *result;
+                                    publish = true;
+                                }
+                            }
+                        } catch (...) {
+                            item->status.store(Run::Status::Fault, std::memory_order_release);
+                        }
+                        // Ready/frontier must expose the reclaimed queue slot and
+                        // integration credit via the one SPSC retirement index.
+                        item->input_read.store(read + 1, std::memory_order_release);
+                        if (publish) {
+                            if (output->status == WorkerStatus::Complete)
+                                item->status.store(Run::Status::Complete, std::memory_order_release);
+                            output->state.store(Run::SlotState::Ready, std::memory_order_release);
+                            item->frontier.store(output->sequence, std::memory_order_release);
+                        } else {
+                            output->state.store(Run::SlotState::Free, std::memory_order_release);
+                        }
+                        did_work = true;
+                        break; // One quantum per runnable run before moving the cursor.
+                    }
+                    if (stop) return;
+                    if (!did_work) wake->generation.wait(observed, std::memory_order_acquire);
+                }
+            }
+        };
+        std::array<Lane, 4> lanes;
+        unsigned count{};
+        bool stopped{};
+    };
+
+    unsigned WindowWorkerPool::default_lane_count() noexcept {
+        return std::clamp(std::thread::hardware_concurrency() / 3, 1u, 4u);
+    }
+
+    WindowWorkerPool::WindowWorkerPool(unsigned lanes) : state_(std::make_unique<State>()) {
+        state_->count = std::clamp(lanes, 1u, 4u);
+        try {
+            for (unsigned i = 0; i < state_->count; ++i) {
+                auto* lane = &state_->lanes[i];
+                lane->thread = std::thread([lane] { lane->run(); });
+            }
+        } catch (...) {
+            stop();
+            throw;
+        }
+    }
+    WindowWorkerPool::~WindowWorkerPool() { stop(); }
+
+    void WindowWorkerPool::stop() noexcept {
+        if (!state_ || state_->stopped) return;
+        state_->stopped = true;
+        for (unsigned i = 0; i < state_->count; ++i) {
+            auto& lane = state_->lanes[i];
+            lane.stopping.store(true, std::memory_order_release);
+            lane.wake->notify();
+        }
+        for (unsigned i = 0; i < state_->count; ++i)
+            if (state_->lanes[i].thread.joinable()) state_->lanes[i].thread.join();
+    }
+
+    std::expected<WindowWorkerPool::Lease, std::string_view> WindowWorkerPool::admit(
+        std::shared_ptr<const Module> module, std::span<const HyprimateParameterV1> parameters,
+        std::span<const std::uint32_t> output_capacities) {
+        if (!state_ || state_->stopped || !module || parameters.size() > WindowWorkerMaxParameters ||
+            output_capacities.size() > WorkerMaxOutputs)
+            return std::unexpected("invalid worker admission");
+        std::size_t payload = 0;
+        for (const auto capacity : output_capacities) {
+            if (capacity > WorkerMaxPayloadBytes - payload)
+                return std::unexpected("worker output capacity exceeds packet limit");
+            payload += capacity;
+        }
+        auto reservation = StoreReservation::try_acquire();
+        if (!reservation) return std::unexpected("worker store limit reached or contended");
+        unsigned best = 0;
+        std::size_t best_count = MaxRuns + 1, empty = MaxRuns;
+        for (unsigned i = 0; i < state_->count; ++i) {
+            std::size_t count = 0, available = MaxRuns;
+            for (std::size_t j = 0; j < MaxRuns; ++j) {
+                if (state_->lanes[i].runs[j].ready.load(std::memory_order_acquire)) ++count;
+                else if (available == MaxRuns) available = j;
+            }
+            if (available != MaxRuns && count < best_count) { best = i; best_count = count; empty = available; }
+        }
+        if (empty == MaxRuns) return std::unexpected("worker lane registration full");
+        try {
+            auto& lane = state_->lanes[best];
+            auto run = std::allocate_shared<Run>(StagingAllocator<Run>{}, std::move(module), std::move(reservation), lane.wake);
+            std::copy(parameters.begin(), parameters.end(), run->parameters.begin());
+            std::copy(output_capacities.begin(), output_capacities.end(), run->capacities.begin());
+            run->parameter_count = parameters.size();
+            run->output_count = output_capacities.size();
+            auto& registration = lane.runs[empty];
+            registration.owner = run;
+            registration.ready.store(run.get(), std::memory_order_release);
+            lane.wake->notify();
+            return Lease(std::move(run));
+        } catch (const StagingLimit&) {
+            return std::unexpected("worker staging limit reached or contended");
+        } catch (const std::bad_alloc&) {
+            return std::unexpected("worker staging allocation failed");
+        }
+    }
+
+    WindowWorkerPool::Lease::Lease(std::shared_ptr<Run> run) noexcept : run_(std::move(run)) {}
+    WindowWorkerPool::Lease::~Lease() { cancel(); }
+    WindowWorkerPool::Lease::Lease(Lease&& other) noexcept : run_(std::move(other.run_)) {}
+    WindowWorkerPool::Lease& WindowWorkerPool::Lease::operator=(Lease&& other) noexcept {
+        if (this != &other) { cancel(); run_ = std::move(other.run_); }
+        return *this;
+    }
+    void WindowWorkerPool::Lease::cancel() noexcept {
+        if (!run_) return;
+        run_->revoked.store(true, std::memory_order_release);
+        run_->wake->notify();
+        run_.reset();
+    }
+    bool WindowWorkerPool::Lease::live() const noexcept {
+        return run_ && !run_->revoked.load(std::memory_order_acquire);
+    }
+
+    bool WindowWorkerPool::Lease::failed() const noexcept {
+        return run_ && run_->status.load(std::memory_order_acquire) == Run::Status::Fault;
+    }
+    std::uint64_t WindowWorkerPool::Lease::sample_ready() const noexcept {
+        return run_ && !run_->revoked.load(std::memory_order_acquire) ?
+            run_->frontier.load(std::memory_order_acquire) : 0;
+    }
+    WindowWorkerPool::Offer WindowWorkerPool::Lease::offer(const HyprimateWindowWorkerJobV1& job) noexcept {
+        if (!run_ || run_->revoked.load(std::memory_order_acquire) ||
+            run_->status.load(std::memory_order_acquire) != Run::Status::Active)
+            return Offer::Retired;
+        if (job.reserved || !job.serial || (run_->began && job.serial <= run_->last_serial) ||
+            (!run_->began && job.op != HYPRIMATE_WINDOW_WORKER_BEGIN) ||
+            (run_->began && job.op != HYPRIMATE_WINDOW_WORKER_ADVANCE) ||
+            !std::isfinite(job.advance_s) || job.advance_s < 0 || job.advance_s > MaxQueuedSeconds ||
+            !std::isfinite(job.observation.sample_s) || job.observation.sample_s < 0 ||
+            (job.op == HYPRIMATE_WINDOW_WORKER_BEGIN && job.advance_s != 0))
+            return Offer::Invalid;
+        const auto write = run_->input_write.load(std::memory_order_relaxed);
+        const auto read = run_->input_read.load(std::memory_order_acquire);
+        if (write - read >= InputCount) return Offer::Full;
+        // The preceding record is still ours to read: with depth < InputCount
+        // we haven't overwritten it on this lap. Initially it is zero.
+        const auto& consumed = run_->inputs[(read - 1) % InputCount];
+        const auto advance_time = charge(job.advance_s);
+        if (run_->offered_advance - consumed.advance_total + advance_time > MaxQueuedTime)
+            return Offer::AdvanceLimit;
+        run_->offered_advance += advance_time;
+        run_->inputs[write % InputCount] = {job, run_->offered_advance};
+        run_->last_serial = job.serial;
+        run_->began = true;
+        run_->input_write.store(write + 1, std::memory_order_release);
+        run_->wake->notify();
+        return Offer::Accepted;
+    }
+
+    WindowWorkerPool::Pin WindowWorkerPool::Lease::select(std::uint64_t cutoff) noexcept {
+        if (!run_ || !cutoff || run_->revoked.load(std::memory_order_acquire) || run_->pin_count >= 2) return {};
+        std::size_t best = OutputCount;
+        std::uint64_t sequence = 0;
+        for (std::size_t i = 0; i < OutputCount; ++i) {
+            const auto& slot = run_->slots[i];
+            if (slot.state.load(std::memory_order_acquire) == Run::SlotState::Ready &&
+                slot.sequence <= cutoff && slot.sequence > sequence) {
+                sequence = slot.sequence;
+                best = i;
+            }
+        }
+        if (best == OutputCount) return {};
+        run_->selected = best;
+        bool freed = false;
+        for (std::size_t i = 0; i < OutputCount; ++i) {
+            auto& slot = run_->slots[i];
+            if (i != best && slot.state.load(std::memory_order_acquire) == Run::SlotState::Ready &&
+                slot.sequence < sequence && slot.pins == 0) {
+                slot.state.store(Run::SlotState::Free, std::memory_order_release);
+                freed = true;
+            }
+        }
+        if (freed) run_->wake->notify();
+        return Pin(run_, best);
+    }
+
+    WindowWorkerPool::Pin::Pin(const std::shared_ptr<Run>& run, std::size_t slot) noexcept : run_(run), slot_(slot) {
+        ++run_->slots[slot_].pins;
+        ++run_->pin_count;
+    }
+    WindowWorkerPool::Pin::~Pin() { release(); }
+    WindowWorkerPool::Pin::Pin(Pin&& other) noexcept : run_(std::move(other.run_)), slot_(other.slot_) {}
+    WindowWorkerPool::Pin& WindowWorkerPool::Pin::operator=(Pin&& other) noexcept {
+        if (this != &other) { release(); run_ = std::move(other.run_); slot_ = other.slot_; }
+        return *this;
+    }
+    void WindowWorkerPool::Pin::release() noexcept {
+        if (!run_) return;
+        auto& slot = run_->slots[slot_];
+        --slot.pins;
+        --run_->pin_count;
+        if (slot.pins == 0 && (run_->selected != slot_ || run_->revoked.load(std::memory_order_acquire))) {
+            slot.state.store(Run::SlotState::Free, std::memory_order_release);
+            run_->wake->notify();
+        }
+        run_.reset();
+    }
+    std::uint64_t WindowWorkerPool::Pin::serial() const noexcept { return run_->slots[slot_].serial; }
+    WorkerStatus WindowWorkerPool::Pin::status() const noexcept { return run_->slots[slot_].status; }
+    const WorkerPacket& WindowWorkerPool::Pin::packet() const noexcept { return run_->slots[slot_].packet; }
+    std::span<const std::byte> WindowWorkerPool::Pin::output(std::size_t index) const noexcept {
+        const auto& slot = run_->slots[slot_];
+        if (index >= slot.packet.output_count) return {};
+        const auto& output = slot.packet.outputs[index];
+        return std::span(run_->storage->payloads[slot_]).subspan(output.offset, output.size);
+    }
+}

@@ -1,0 +1,89 @@
+#pragma once
+
+#include "wasm/WasmRuntime.hpp"
+
+namespace hyprimate::wasm {
+    inline constexpr std::size_t WindowWorkerMaxParameters = 64;
+    inline constexpr std::size_t WindowWorkerStagingBytes = std::size_t{9} * 128 * 1024;
+    inline constexpr std::size_t WindowWorkerAdapterBytes = 32 * 1024;
+
+    // One pool per plugin lifetime; only its lanes touch Stores. Admission, offers,
+    // cutoff selection, pin release and revocation all run on one compositor thread.
+    class WindowWorkerPool {
+      private:
+        struct Run;
+        struct State;
+
+      public:
+        enum class Offer { Accepted, Full, AdvanceLimit, Invalid, Retired };
+        class Lease;
+
+        class Pin {
+          public:
+            Pin() = default;
+            Pin(const Pin&) = delete;
+            Pin& operator=(const Pin&) = delete;
+            ~Pin();
+            Pin(Pin&&) noexcept;
+            Pin& operator=(Pin&&) noexcept;
+
+            [[nodiscard]] explicit operator bool() const noexcept { return bool(run_); }
+            // Require a nonempty pin. Its data remain valid even after lease revocation.
+            [[nodiscard]] std::uint64_t serial() const noexcept;
+            [[nodiscard]] WorkerStatus status() const noexcept;
+            [[nodiscard]] const WorkerPacket& packet() const noexcept;
+            [[nodiscard]] std::span<const std::byte> output(std::size_t slot) const noexcept;
+
+          private:
+            friend class Lease;
+            Pin(const std::shared_ptr<Run>& run, std::size_t slot) noexcept;
+            void release() noexcept;
+            std::shared_ptr<Run> run_;
+            std::size_t slot_{};
+        };
+
+        class Lease {
+          public:
+            Lease() = default;
+            Lease(const Lease&) = delete;
+            Lease& operator=(const Lease&) = delete;
+            ~Lease();
+            Lease(Lease&&) noexcept;
+            Lease& operator=(Lease&&) noexcept;
+
+            [[nodiscard]] explicit operator bool() const noexcept { return bool(run_); }
+            // Queue BEGIN first (zero advance), then ADVANCE with strictly increasing
+            // serials. A terminal result may stop offers before it is eligible to select.
+            [[nodiscard]] Offer offer(const HyprimateWindowWorkerJobV1& job) noexcept;
+            [[nodiscard]] std::uint64_t sample_ready() const noexcept;
+            // Choose the newest result at or before the sampled cutoff, retaining it
+            // for reselection if not drawn. Older results survive only in existing pins.
+            // At most two live pins per lease; a missed cutoff or pin limit returns empty.
+            [[nodiscard]] Pin select(std::uint64_t cutoff) noexcept;
+            [[nodiscard]] bool failed() const noexcept;
+            // Live means authoritative; COMPLETE and Fault are separate run states.
+            [[nodiscard]] bool live() const noexcept;
+            void cancel() noexcept;
+
+          private:
+            friend class WindowWorkerPool;
+            explicit Lease(std::shared_ptr<Run> run) noexcept;
+            std::shared_ptr<Run> run_;
+        };
+
+        [[nodiscard]] static unsigned default_lane_count() noexcept;
+        explicit WindowWorkerPool(unsigned lanes = default_lane_count());
+        ~WindowWorkerPool();
+        WindowWorkerPool(const WindowWorkerPool&) = delete;
+        WindowWorkerPool& operator=(const WindowWorkerPool&) = delete;
+        WindowWorkerPool(WindowWorkerPool&&) = delete;
+        WindowWorkerPool& operator=(WindowWorkerPool&&) = delete;
+
+        [[nodiscard]] std::expected<Lease, std::string_view> admit(std::shared_ptr<const Module> module,
+            std::span<const HyprimateParameterV1> parameters, std::span<const std::uint32_t> output_capacities);
+        void stop() noexcept; // Shutdown only; revokes all runs and joins the lanes.
+
+      private:
+        std::unique_ptr<State> state_;
+    };
+}

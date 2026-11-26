@@ -206,9 +206,13 @@ and compute fields unchanged. Only a new authorized owner draw uploads
 staged data and runs GPU updates with the staged parameters before
 rendering. Capture, replay, and a repeated owner draw of the committed
 pose only render; they do not call the guest, promote an observation, or
-advance texture or field feedback. A failed update retires the instance
-without writing the presentation target. The
-compositor must independently authorize mapped and retained sources.
+advance texture or field feedback. Mapped presentation derives `hypr_uv`,
+`hypr_domain`, and `hypr_target_size` from the selected receipt, then clips
+its raster into the compositor's independently planned target. GLSL
+`gl_FragCoord` still describes the physical framebuffer; use the mapped
+coordinates to position content relative to the receipt. A failed
+update retires the instance without writing the presentation target.
+The compositor must independently authorize mapped and retained sources.
 Render recomputes its cleared temporary color and depth surfaces from
 the same committed inputs on replay; these surfaces are not persistent
 simulation state.
@@ -265,11 +269,71 @@ allocation, rendering and acknowledgement. For example, a fluid can
 prime zeroed storage without a solver step and later keep rendering
 without advancing it when model time has not changed.
 
+## Window Move worker profile v1
+
+For sustained CPU work on a fixed-size mapped translation, use
+`"window_lifecycle": {"version": 1, "worker": {"version": 1}}` and
+`"events": ["move"]`. The schedule starts with exactly one CPU `update`
+pass (one iteration, no parameter writes) and continues with ordinary
+pre-paint Render passes. Its declared outputs are persistent, single-side
+F32 buffers; fixed indices can still be declared in a mesh. This profile
+does not support driving the window body, resize, edge or workspace
+handoffs, retained sources, GPU Update, fields, or environmental access.
+Use the synchronous profile when the effect needs any of its supported
+pre-paint capabilities other than fixed-size movement.
+
+```json
+{"name": "simulate", "phase": "update", "cpu": "simulate", "outputs": ["positions"]}
+```
+
+Implement `simulate() -> i32` using
+[`hyprimate_window_worker_v1.h`](../examples/shaders/hyprimate_window_worker_v1.h).
+The entry returns zero and reads one 8-byte-aligned, little-endian,
+568-byte job with `hyprimate_window_worker_v1.job(ptr)`. The job contains
+the copied, authorized Project observation, a monotonic serial, and
+`advance_s`. `BEGIN` initializes persistent instance memory with zero
+advance; subsequent `ADVANCE` calls carry the integration interval.
+`observation.delta_s` is zero and `observation.sample_s` is the original
+motion sample interval, not the integration interval.
+
+Reply once with the 8-byte result through
+`hyprimate_window_worker_v1.result(ptr)`. For `POSE`, call
+`hyprimate_window_v1.pose_result(ptr)` and submit one
+`hyprimate_window_v1.stage_output(slot, ptr, bytes)` for each output in
+pass declaration order, including empty prefixes. Keep the 4-byte-aligned
+F32 ranges stable through export return. The worker validates and copies
+the finite values into a bounded mailbox; the compositor borrows the
+private packet only while staging its owning draw. `COMPLETE` is terminal
+and carries no pose or buffers. `hyprimate_v1.parameter` reads the
+immutable acquisition parameter bank and `hyprimate_v1.output_info`
+reports declared capacity. These are the only worker imports. No native
+objects, graphics calls, files or host-created guest threads are exposed.
+
+Each admitted run has one independent store and one ordered lane in a
+pool of at most four host workers. The limits include 32 queued jobs,
+50 ms of queued **integration** work, 16 declared output buffers and a
+256 KiB packet budget including metadata. The GLES instance reserves
+1.125 MiB for the mailbox and adapter in addition to guest memory.
+Reservation and ownership limits apply across worker runs. Fuel and
+host-call limits apply per worker quantum. Overload, invalid output,
+traps, or prolonged lack of progress retire the effect; they do not
+block the compositor or retry lost inputs. No wall-clock deadline is
+guaranteed for a guest's individual quantum.
+
+The owning compositor frame samples the latest ready serial before
+offering work. Until a pose is available the window is presented by the
+compositor; after that, only a successful owning draw commits a pose
+and its uploads. A replay uses the committed buffers without submitting
+work or selecting a new result. Moving to an incompatible capture,
+losing source authorization, cancellation or unload revokes the lease.
+See the [Paper movement example](../examples/shaders/wasm-paper-worker/)
+for a freestanding C++ guest and fixed indexed geometry.
+
 ## Budgets and failure handling
 
 * Per store: 32 MiB of guest linear memory, 512 KiB of Wasmtime execution stack, at most one store instance, one memory and one table (up to 4,096 elements). A package's own linker reserve for the guest C stack is inside linear memory, not the execution-stack limit. At most 16 admitted stores and 16 prepared modules. Compilation is serialized; preflight caps functions, body bytes and expanded local declarations. Compilation is not hard-deadline scheduled.
 * Per live tick including first initialization: 32 million fuel units, 64 imports, 8 MiB transferred through imports. These are admission/work limits, not a frame-time guarantee. A failed stage retires the affected runtime state rather than replaying partial output or rolling back guest memory. Active installations remain subject to the existing renderer's eligibility and fallback policy.
-* No guest filesystem, network, clock, device, process, WASI, native function pointers or thread capabilities. WASM packages are still **trusted GPU programs**: driver compilation, draws, and even bounded uploads can stall. WASM fuel neither meters GL nor guarantees a deadline. Guest work is synchronous in this milestone; no worker API or cross-instance simulation scheduling is provided.
+* No guest filesystem, network, clock, device, process, WASI, native function pointers or thread capabilities. WASM packages are still **trusted GPU programs**: driver compilation, draws, and even bounded uploads can stall. WASM fuel neither meters GL nor guarantees a deadline. Only the opt-in fixed-size Move worker profile runs guest work asynchronously; other CPU stages run synchronously.
 * Wasmtime's shared library stays mapped for the life of the compositor once used: Wasmtime installs process-wide trap handlers and has no C API to remove them safely. Keeping only the dependency mapped preserves its bounds-check mitigations. Unloading Hyprimate still releases its engine, modules, instances and GPU resources; restart the compositor to replace the Wasmtime library.
 * The GLES instance's 128 MiB admission includes mutable storage, a guest memory reserve, ancillary buffers supplied by adapters, and reserved shared assets for WASM packages. The portable compute device keeps its existing pool limits. This is not yet a global budget for all resources across all packages or outputs.
 
