@@ -94,6 +94,14 @@ qualify geometry only.
   open-to-close transition, and exact docking after translation. Its
   source-over tiles, additive material and destination-alpha sprite passes
   need a rendering contract as well as bounded instancing.
+  Native projection now shares the Hyprland-free
+  [`SwarmGeometry.hpp`](../src/window/swarm/SwarmGeometry.hpp)
+  implementation without copying vertex streams. The native path
+  [rendered Open, translated Move, and interrupted Close](/var/tmp/hyprimate-swarm-geometry.kOZ9c4/native/)
+  after extraction. This is a native renderer check, not package parity.
+  The Open port still needs to publish exact texture, mesh, and blend
+  stages, including the native `2 × rounded width + 2` layer and its
+  standing-half field; the edge-set ABI supplies its seeded spawn sides.
 * **Bubble** can reuse its native 512×32 thin-film table as an ordinary
   [RGBA16F asset](unified-runtime.md#half-float-material-tables). Its window
   material needs bulk Project-owned uniform blocks and exact
