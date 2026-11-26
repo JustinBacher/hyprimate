@@ -178,8 +178,9 @@ namespace hyprimate::shader {
     }
 
     bool WindowRenderer::observe_window(const HyprimateWindowObservationV1 &observation,
-        const Values &values, HyprimateWindowStepResultV1 &result, std::string &error) {
-        return m_impl->size && m_impl->instance.observe_window(observation, values, result, error);
+        const Values &values, HyprimateWindowStepResultV1 &result, std::string &error,
+        std::uint32_t edge_sides) {
+        return m_impl->size && m_impl->instance.observe_window(observation, values, result, error, edge_sides);
     }
 
     bool WindowRenderer::project_window(const HyprimateWindowObservationV1 &observation,

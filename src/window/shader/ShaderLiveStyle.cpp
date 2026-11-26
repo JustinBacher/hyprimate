@@ -84,10 +84,27 @@ namespace {
             default: return std::nullopt;
         }
     }
+    std::uint32_t edge_side_bits(EdgeSet sides) noexcept {
+        std::uint32_t bits = HYPRIMATE_WINDOW_EDGE_SIDES_AVAILABLE;
+        if (sides.has(Edge::Top)) bits |= 1U << HYPRIMATE_WINDOW_EDGE_TOP;
+        if (sides.has(Edge::Bottom)) bits |= 1U << HYPRIMATE_WINDOW_EDGE_BOTTOM;
+        if (sides.has(Edge::Left)) bits |= 1U << HYPRIMATE_WINDOW_EDGE_LEFT;
+        if (sides.has(Edge::Right)) bits |= 1U << HYPRIMATE_WINDOW_EDGE_RIGHT;
+        return bits;
+    }
+
 
     bool configure_event(SShaderStyle &state, const Place &place, shader::Event event, bool retained) {
         const auto &selection = state.banks[static_cast<std::size_t>(event)];
         const auto &profile = *selection.program->program.package().window_lifecycle;
+        state.edge_sides = 0;
+        if (profile.edge_sides && (event == shader::Event::Open || event == shader::Event::Close)) {
+            const auto &body = event == shader::Event::Open ? place.goal_body : place.body;
+            const auto resolved = resolve_edge_sides(body, place.screen, place.near.tiled_goals);
+            state.edge_sides = place.near.alone ?
+                HYPRIMATE_WINDOW_EDGE_SIDES_AVAILABLE | HYPRIMATE_WINDOW_EDGE_SIDES_ALONE :
+                edge_side_bits(resolved);
+        }
         const auto &rule = event == shader::Event::Open ? profile.open_edge : profile.close_edge;
         state.edge_frame.reset();
         if ((event == shader::Event::Open || event == shader::Event::Close) && rule) {
@@ -485,7 +502,7 @@ namespace {
         auto wire = observe_wire(state, step);
         HyprimateWindowStepResultV1 result{};
         if (!state.renderer->observe_window(wire, state.banks[static_cast<std::size_t>(state.event)].values,
-                result, error)) {
+                result, error, step.workspace_bypass ? 0 : state.edge_sides)) {
             trace_failure(state.event, error); return {.interrupted = true};
         }
         state.observation = wire;

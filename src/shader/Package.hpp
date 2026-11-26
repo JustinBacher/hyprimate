@@ -60,6 +60,7 @@ namespace hyprimate::shader {
         WindowMotionTrigger motion_trigger = WindowMotionTrigger::Selected;
         WindowClosePlacement close_placement = WindowClosePlacement::Fixed;
         std::optional<WindowEdgeFrame> open_edge, close_edge;
+        bool edge_sides = false;
         std::optional<WindowGpuUpdate> gpu_update;
         bool operator==(const WindowLifecycle &) const = default;
     };

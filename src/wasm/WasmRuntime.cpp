@@ -274,7 +274,7 @@ namespace hyprimate::wasm {
             Operation operation;
             bool legacy, window;
         };
-        constexpr std::array<ImportSpec, 11> ImportSpecs{{
+        constexpr std::array<ImportSpec, 12> ImportSpecs{{
             {ImportModule, "frame", 1, Operation::Frame, true, false},
             {ImportModule, "parameter", 2, Operation::Parameter, true, true},
             {ImportModule, "set_parameter", 2, Operation::SetParameter, true, true},
@@ -286,11 +286,15 @@ namespace hyprimate::wasm {
             {WindowImportModule, "pose_result", 1, Operation::WindowPoseResult, false, true},
             {WindowImportModule, "stage_output", 3, Operation::WindowStageOutput, false, true},
             {WindowImportModule, "last_promoted_tick", 1, Operation::WindowLastPromotedTick, false, true},
+            {WindowImportModule, "edge_sides", 0, Operation::WindowEdgeSides, false, false},
         }};
 
         bool allowed(const ImportSpec& spec, ImportProfile profile) noexcept {
+            if (spec.operation == Operation::WindowEdgeSides)
+                return profile == ImportProfile::WindowLifecycleEdgeSidesV1;
             return profile == ImportProfile::Legacy ? spec.legacy :
-                   profile == ImportProfile::WindowLifecycleV1 && spec.window;
+                   (profile == ImportProfile::WindowLifecycleV1 ||
+                    profile == ImportProfile::WindowLifecycleEdgeSidesV1) && spec.window;
         }
 
         std::expected<void, std::string> validate_module(const wasmtime_module_t* module,
@@ -416,18 +420,32 @@ namespace hyprimate::wasm {
             auto* binding = static_cast<CallbackBinding*>(environment);
             auto* state = binding ? binding->state : nullptr;
             CallbackTimer timer(state ? state->host_ns : nullptr);
-            if (!state || (!state->host && !state->window_host) || !state->tick_active || !args || !results || nresults != 1)
+            if (!state || (!state->host && !state->window_host) || !state->tick_active ||
+                (!args && nargs != 0) || !results || nresults != 1)
                 return callback_trap("Invalid host callback state");
             const auto operation = binding->operation;
+            const bool edge_sides = operation == Operation::WindowEdgeSides;
             const bool upload = operation == Operation::Upload || operation == Operation::UploadIndices ||
                                 operation == Operation::WindowStageOutput;
             const bool record = operation == Operation::Frame || operation == Operation::WindowObservation ||
                                 operation == Operation::WindowStepResult || operation == Operation::WindowPoseResult ||
                                 operation == Operation::WindowLastPromotedTick;
-            const std::size_t required_args = record ? 1 : upload ? 3 : 2;
-            if (nargs != required_args) return callback_trap("Invalid host callback arguments");
+            const std::size_t required_args = edge_sides ? 0 : record ? 1 : upload ? 3 : 2;
+            if (nargs != required_args || (edge_sides && !state->window_host))
+                return callback_trap("Invalid host callback arguments");
             if (state->calls >= HostCallsPerTick) return callback_trap("Host call budget exceeded");
             ++state->calls;
+            if (edge_sides) {
+                try {
+                    const auto result = state->window_host(state->host_context, operation, 0, 0, {});
+                    if (result < 0) return callback_trap("Host operation failed");
+                    results[0].kind = WASMTIME_I32;
+                    results[0].of.i32 = result;
+                    return nullptr;
+                } catch (...) {
+                    return callback_trap("Host callback threw an exception");
+                }
+            }
 
             auto* context = wasmtime_caller_context(caller);
             auto* base = wasmtime_memory_data(context, &state->memory);
@@ -527,7 +545,8 @@ namespace hyprimate::wasm {
         if (!impl_) return std::unexpected("Module state is unavailable");
         if (bytes.empty() || bytes.size() > MaxModuleBytes) return std::unexpected("Module size must be between 1 byte and 512 KiB");
         if (exports.empty()) return std::unexpected("At least one entry-point export is required");
-        if (profile != ImportProfile::Legacy && profile != ImportProfile::WindowLifecycleV1)
+        if (profile != ImportProfile::Legacy && profile != ImportProfile::WindowLifecycleV1 &&
+            profile != ImportProfile::WindowLifecycleEdgeSidesV1)
             return std::unexpected("Unknown WebAssembly import profile");
         const auto scan_error = scan_module(bytes);
         if (!scan_error.empty()) return std::unexpected(std::string(scan_error));
@@ -660,7 +679,9 @@ namespace hyprimate::wasm {
         if (!state.tick_active) return std::unexpected("begin_tick must be called before running an export");
         if ((!host && !window_host) || (host && window_host)) return std::unexpected("Host callback must not be null");
         if (export_index >= state.functions.size()) return std::unexpected("Export index is out of range");
-        if ((window_host != nullptr) != (state.import_profile == ImportProfile::WindowLifecycleV1))
+        const bool window_profile = state.import_profile == ImportProfile::WindowLifecycleV1 ||
+            state.import_profile == ImportProfile::WindowLifecycleEdgeSidesV1;
+        if ((window_host != nullptr) != window_profile)
             return std::unexpected("Host callback does not match the module import profile");
         state.readable = false;
         state.staged_count = 0;
@@ -718,7 +739,8 @@ namespace hyprimate::wasm {
         if (!impl_ || !impl_->initialized) return std::unexpected("Instance is not initialized");
         auto& state = impl_->state;
         if (state.busy) return std::unexpected("Instance Store is already in use");
-        if (state.import_profile != ImportProfile::WindowLifecycleV1 || !state.readable)
+        if ((state.import_profile != ImportProfile::WindowLifecycleV1 &&
+             state.import_profile != ImportProfile::WindowLifecycleEdgeSidesV1) || !state.readable)
             return std::unexpected("No successfully completed window execution is available");
         if (!read) return std::unexpected("Read callback must not be null");
         const auto memory_size = wasmtime_memory_data_size(state.context, &state.memory);

@@ -37,8 +37,8 @@ namespace hyprimate::wasm {
 
     enum class Operation { Frame, Parameter, SetParameter, OutputInfo, Upload, UploadIndices,
                            WindowObservation, WindowStepResult, WindowPoseResult, WindowStageOutput,
-                           WindowLastPromotedTick };
-    enum class ImportProfile { Legacy, WindowLifecycleV1 };
+                           WindowLastPromotedTick, WindowEdgeSides };
+    enum class ImportProfile { Legacy, WindowLifecycleV1, WindowLifecycleEdgeSidesV1 };
     using Host = std::int32_t (*)(void*, Operation, std::uint32_t slot, std::span<std::byte>);
     using WindowHost = std::int32_t (*)(void*, Operation, std::uint32_t slot, std::uint32_t offset,
                                         std::span<std::byte>);
