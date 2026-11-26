@@ -119,6 +119,11 @@ namespace hyprimate::shader {
         Ref resource;
         bool operator==(const Binding &) const = default;
     };
+    struct DepthAttachmentOptions {
+        std::string name;
+        bool clear = true, write = true;
+        bool operator==(const DepthAttachmentOptions &) const = default;
+    };
     struct Pass {
         std::string name;
         Phase phase = Phase::Render;
@@ -133,6 +138,7 @@ namespace hyprimate::shader {
         int mesh = -1;
         unsigned iterations = 1;
         DepthTest depth_test = DepthTest::Disabled;
+        std::optional<DepthAttachmentOptions> depth_attachment;
         bool transform_feedback = false, clear = true;
         BlendMode blend = BlendMode::None;
         bool operator==(const Pass &) const = default;
