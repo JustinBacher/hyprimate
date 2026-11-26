@@ -76,4 +76,14 @@ if(BUILD_TESTING)
     target_include_directories(swarm-sprite-assets-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
     target_compile_definitions(swarm-sprite-assets-tests PRIVATE SWARM_TEST_SPRITE_DIR="${swarm_default_sprite_dir}")
     add_test(NAME swarm-sprite-assets-tests COMMAND swarm-sprite-assets-tests)
+    if(HYPRIMATE_ENABLE_WASM)
+        add_executable(shader-swarm-package-replay EXCLUDE_FROM_ALL
+            src/window/swarm/tests/SwarmPackageReplay.cpp)
+        # shader-gles and nlohmann_json are declared by the later shader style.
+        cmake_language(DEFER CALL target_link_libraries shader-swarm-package-replay PRIVATE
+            shader-gles hyprimate-core PkgConfig::TEST_EGL nlohmann_json::nlohmann_json)
+        target_link_options(shader-swarm-package-replay PRIVATE "LINKER:--wrap=glBufferSubData")
+        target_include_directories(shader-swarm-package-replay PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+    endif()
 endif()
