@@ -60,20 +60,28 @@ it does not qualify a retained continuation, a pending/same-submission
 export, mirror reuse, or display presentation. The broker stays disabled.
 The three-pixel synchronous check runs only in the test plugin.
 
-The strict retained-footprint test must establish old marker pixels in
-the **acquired swapchain output**, outside the current damage. `mainFB`
-workbuffer reuse is not evidence of preservation. Pinned Hyprland's
-normal first screencopy request and initial mirror setup can force full
-damage and mask a missed erase. A private transition injected after
-the damage snapshot must prove that the old footprint is repaired in
-both current scene and final/export damage, or that the first
-consumption is prevented. Queuing next-frame damage alone is insufficient.
+The opt-in [retained-footprint witness](/var/tmp/hyprimate-retained-output.rAVNgz/evidence/retained-footprint/retained-receipt.json)
+proved preservation in the **acquired swapchain output**, not just
+`mainFB`, on the private NVIDIA Wayland backend with installed Hyprland
+0.57.0. Before paint, submission 17 reacquired the buffer from committed
+seed submission 8. All 25 pixels in the 5×5 marker patch matched outside
+the 8×8 current and final damage. The probe read the acquired output
+without writing to it and confirmed the subsequent buffer-matched
+commit. This is not a display presentation receipt.
+
+Pinned Hyprland's normal first screencopy request and initial mirror
+setup can force full damage and hide a missed erase. A private transition
+injected after the damage snapshot still needs to prove that the old
+footprint is repaired in both current scene and final/export damage, or
+that the first consumption is prevented. Queuing next-frame damage alone
+is insufficient. The retained witness does not request an export after
+seeding and does not qualify revocation or the first export/mirror.
 
 ```sh
 cmake --build build --target post-windows-target-probe
 python tests/nested/post_windows_target_evidence.py /tmp/post-windows-proof \
   --plugin build/hyprimate.so --probe build/post-windows-target-probe.so \
-  --render-node /dev/dri/renderD128
+  --render-node /dev/dri/renderD128 --retained-footprint
 ```
 
 First qualify **source-free** material output. The GLES instance can render
