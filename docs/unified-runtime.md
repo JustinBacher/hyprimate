@@ -275,3 +275,21 @@ The [private compositor capture](/tmp/hyprimate-unified-vimZxv/shared-depth-live
 showed the opaque body hiding the back of the strip and the foreground
 patch remaining visible above its read-only near half. This qualifies
 shared depth, not the Planet Hop package migration.
+
+## Liquid solver portability
+
+The existing C++ mesh, edge and pose code compiled with the WASI SDK's
+Clang 19.1.5 using its target headers and static math library. The module
+was built with `-nostartfiles`, `--no-entry`, and exported linear memory.
+It did not need WASI imports: the production sandbox admitted the 39,995-byte
+module with only the frame and parameter imports. In an 85-tick seeded
+open/translate/interrupted-close scenario, the sampled bounds and meniscus
+height matched the native calculation exactly after conversion to `f32`.
+
+This is a numerical and toolchain result, not window presentation or
+performance qualification. Both native Liquid suites still fail on the
+unchanged native source as well: the low-speed-drag case reports a settled
+mesh, and the close style fixture reports a compensation mismatch.
+[Native control logs](/tmp/hyprimate-unified-vimZxv/liquid-native-control/).
+The WASM candidate still needs the compositor-authorized pre-paint
+placement, damage, handoff and retained-close contracts.

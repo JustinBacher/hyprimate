@@ -203,8 +203,8 @@ namespace hyprimate {
         };
         for (int halving = 0; halving <= GAIN_HALVINGS; ++halving) {
             const double GAIN = std::ldexp(1.0, -halving);
-            const auto *base_sample = base.begin();
-            const auto *flow_sample = flow.begin();
+            const auto *base_sample = base.data();
+            const auto *flow_sample = flow.data();
             for (auto &sample : moved) {
                 sample = sample_offset(pose, MAP, *base_sample++, *flow_sample++, GAIN);
             }
