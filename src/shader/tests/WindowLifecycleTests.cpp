@@ -115,6 +115,11 @@ namespace {
             glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
             source.width = source.height = 1;
         }
+        void set(Pixel value) const {
+            glBindTexture(GL_TEXTURE_2D, source.texture);
+            glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE,
+                value.data());
+        }
         ~SourceImage() { glDeleteTextures(1, &source.texture); }
     };
 
@@ -301,6 +306,89 @@ namespace {
         for (unsigned i = 0; i < steps; ++i) state = state * 1664525u + 1013904223u;
         return static_cast<float>(state >> 24) / 255.F;
     }
+
+    void owned_update_tail(const std::string &wasm, SourceImage &source, TargetImage &target) {
+        auto package = make_package(wasm);
+        package.textures = {Texture{.name = "history", .ping_pong = true}};
+        Pass update;
+        update.name = "history";
+        update.phase = Phase::Update;
+        update.vertex = default_vertex();
+        update.fragment = R"(
+            uniform highp sampler2D previous;
+            uniform highp sampler2D borrowed_source;
+            layout(location = 0) out highp vec4 color;
+            void main() {
+                color = 0.5 * (texture(previous, hypr_uv) + texture(borrowed_source, hypr_uv));
+            }
+        )";
+        update.inputs = {
+            Binding{"previous", Ref{ResourceKind::Texture, 0, Side::Read}},
+            Binding{"borrowed_source", Ref{ResourceKind::Source, 0, Side::Single}},
+        };
+        update.outputs = {Ref{ResourceKind::Texture, 0, Side::Write}};
+        update.clear = false;
+        package.passes.insert(package.passes.begin() + 3, std::move(update));
+        package.passes.back().fragment = R"(
+            uniform highp sampler2D history;
+            layout(location = 0) out highp vec4 color;
+            void main() { color = texture(history, hypr_uv); }
+        )";
+        package.passes.back().inputs = {
+            Binding{"history", Ref{ResourceKind::Texture, 0, Side::Read}},
+        };
+        const auto values = parameter_values(package);
+        CHECK(values.has_value());
+        if (!values) return;
+        Program program;
+        std::string error;
+        const bool prepared = program.initialize_window(std::move(package), *values, error,
+            eglGetProcAddress);
+        if (!prepared) std::fprintf(stderr, "prepare owned update package: %s\n", error.c_str());
+        CHECK(prepared);
+        if (!prepared) return;
+        Instance instance;
+        CHECK(instance.initialize(program, 32, 32, error));
+        if (!observe_project(instance, observation(1, Event::Open), *values, error)) return;
+        const auto after_project = instance.statistics().update_passes;
+        source.set({200, 40, 20, 255});
+        target.fill(OLD_PIXEL);
+        CHECK(render(instance, source, target, WindowDrawMode::Owner, 1, error));
+        CHECK(instance.statistics().update_passes == after_project + 1);
+        CHECK(pixel_is(target.pixel(8, 16), {100, 20, 10, 128}, "owner runs source-fed update before render"));
+
+        auto tick2 = observation(2, Event::Move);
+        CHECK(observe_project(instance, tick2, *values, error));
+        const auto after_second_project = instance.statistics().update_passes;
+        source.set({20, 200, 60, 255});
+        target.fill(OLD_PIXEL);
+        CHECK(render(instance, source, target, WindowDrawMode::Replay, 1, error));
+        CHECK(instance.statistics().update_passes == after_second_project);
+        CHECK(pixel_is(target.pixel(8, 16), {100, 20, 10, 128}, "replay does not consume staged update"));
+
+        target.fill(OLD_PIXEL);
+        CHECK(!render(instance, source, target, WindowDrawMode::Owner, 1, error));
+        CHECK(instance.statistics().update_passes == after_second_project);
+        CHECK(pixel_is(target.pixel(8, 16), OLD_PIXEL, "stale owner leaves final target untouched"));
+        CHECK(render(instance, source, target, WindowDrawMode::Owner, 2, error));
+        CHECK(instance.statistics().update_passes == after_second_project + 1);
+        CHECK(pixel_is(target.pixel(8, 16), {60, 110, 35, 192}, "new owner commits next ping-pong color"));
+
+        auto tick3 = observation(3, Event::Move);
+        CHECK(render(instance, source, target, WindowDrawMode::Owner, 2, error));
+        CHECK(instance.statistics().update_passes == after_second_project + 1);
+        CHECK(pixel_is(target.pixel(8, 16), {60, 110, 35, 192}, "duplicate owner redraws without advancing feedback"));
+        CHECK(observe_project(instance, tick3, *values, error));
+        const auto after_third_project = instance.statistics().update_passes;
+        const auto valid_source_texture = source.source.texture;
+        source.source.texture = target.target.texture;
+        target.fill(OLD_PIXEL);
+        CHECK(!render(instance, source, target, WindowDrawMode::Owner, 3, error));
+        CHECK(instance.statistics().update_passes == after_third_project);
+        CHECK(pixel_is(target.pixel(8, 16), OLD_PIXEL, "invalid borrowed source leaves target untouched"));
+        source.source.texture = valid_source_texture;
+    }
+
 
     void snapshot_affine(const std::string &wasm, SourceImage &image, TargetImage &target) {
         auto package = make_package(wasm);
@@ -536,6 +624,7 @@ namespace {
         glActiveTexture(static_cast<GLenum>(prior_active_texture));
         CHECK(glGetError() == GL_NO_ERROR);
         snapshot_affine(wasm, source, healthy_target);
+        owned_update_tail(wasm, source, healthy_target);
         return g_failures == 0;
     }
 }  // namespace

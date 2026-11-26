@@ -399,6 +399,7 @@ namespace hyprimate::shader {
             const Target &target,
             unsigned &active_blocks,
             bool &clear_final,
-            std::string &error);
+            std::string &error,
+            std::size_t start_index = 0);
     };
 } // namespace hyprimate::shader
