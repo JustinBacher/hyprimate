@@ -514,6 +514,36 @@ native Liquid recenter behavior. The independent affine sampling fixture
 also checked backing-edge clamp, a fractional transparent crop tap, and
 invalid crop rejection on both GLES contexts.
 
+The same single-instance diagnostic captured CPU scopes, material GPU
+queries, and time between draw submissions. Values are median / p95 /
+p99 in milliseconds:
+
+| Route | CPU update | CPU draw | Material GPU | Draw interval |
+|---|---:|---:|---:|---:|
+| Native open | 0.137 / 0.172 / 0.182 | 0.360 / 0.796 / 0.892 | 0.260 / 0.726 / 0.805 | 16.670 / 17.533 / 17.671 |
+| Package open | 0.047 / 0.091 / 0.097 | 0.218 / 0.708 / 0.736 | 0.125 / 0.663 / 0.741 | 16.663 / 17.283 / 17.386 |
+| Native move | 0.075 / 0.088 / 0.094 | 0.088 / 0.546 / 0.584 | 0.006 / 0.339 / 0.353 | 16.666 / 17.327 / 17.638 |
+| Package move | 0.043 / 0.082 / 0.085 | 0.139 / 0.408 / 0.463 | 0.007 / 0.298 / 0.344 | 16.679 / 17.086 / 17.607 |
+
+These scopes exclude parts of capture and final presentation; none of the
+presentation callbacks provided display timestamps. There was one trial
+per route, no paired order rotation, and no aligned full-workload, cold
+startup, peak-memory, or concurrent-instance result. This is not evidence
+that Liquid meets the 3% qualification threshold.
+
+After [staging the candidate](../examples/shaders/wasm-liquid/README.md),
+reproduce the open/move and close-admission observations in a fresh private
+output directory:
+
+```sh
+/usr/bin/python tests/nested/liquid_package_evidence.py /tmp/liquid-private \
+  --plugin build/hyprimate.so --render-node /dev/dri/renderD128 \
+  --package /absolute/path/to/staged/effect.json
+```
+
+For a separate copy with fixed close placement, pass that manifest and
+`--expect-fixed-close`; it does not change the production package.
+
 On the pinned Hyprland v0.57.2, ordinary off-centre recentered closes still
 need a certified final paint extent to reproduce native sampling; the
 package must leave those closes native rather than assume transparent
