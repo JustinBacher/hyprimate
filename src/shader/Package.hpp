@@ -43,8 +43,9 @@ namespace hyprimate::shader {
     enum class WindowCloseSide { Auto, Nearest, Origin, Top, Bottom, Left, Right };
     struct WindowEdgeFrame {
         WindowEdgeBounds bounds = WindowEdgeBounds::Screen;
-        WindowEdge fallback = WindowEdge::Bottom;
+        std::optional<WindowEdge> fallback = WindowEdge::Bottom;
         WindowCloseSide side = WindowCloseSide::Auto;
+        std::optional<unsigned> preferred_parameter;
         bool operator==(const WindowEdgeFrame &) const = default;
     };
     struct WindowGpuUpdate {
