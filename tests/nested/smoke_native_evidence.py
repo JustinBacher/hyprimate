@@ -9,15 +9,18 @@ import json
 from pathlib import Path
 import time
 
+from PIL import Image, ImageChops
+
 import compute_evidence as evidence
 from cube_package_evidence import configure, difference
 
 
-def smoke_settings(manifest=None, direction=None):
+def smoke_settings(manifest=None, direction=None, *, bottom_open=False):
     if not manifest:
         return ('options={smoke={variation=0}},movement={enabled=true},'
                 'open={enabled=true,effect="",effect_duration=0,effect_parameters="",'
-                'options={smoke={duration=1400,direction="inside"}}},'
+                'options={smoke={duration=1400,direction="' +
+                ('bottom' if bottom_open else 'inside') + '"}}},'
                 'close={enabled=true,effect="",effect_duration=0,effect_parameters="",'
                 'options={smoke={duration=1600,direction="bottom"}}},'
                 'move={effect="",effect_duration=0,effect_parameters=""},'
@@ -27,15 +30,18 @@ def smoke_settings(manifest=None, direction=None):
         values['direction'] = direction
     parameters = json.dumps(json.dumps(values))
     selection = 'effect=' + json.dumps(str(manifest)) + ',effect_parameters=' + parameters
+    open_selection = selection if not bottom_open else (
+        'effect=' + json.dumps(str(manifest)) + ',effect_parameters=' +
+        json.dumps(json.dumps(values | {'direction': 2})))
     return ('movement={enabled=true},'
-            'open={enabled=true,effect_duration=1400,' + selection + '},'
+            'open={enabled=true,effect_duration=1400,' + open_selection + '},'
             'close={enabled=true,effect_duration=1600,' + selection + '},'
             'move={' + selection + '},resize={' + selection + '}')
 
 
-def verify(session, style='smoke', manifest=None):
+def verify(session, style='smoke', manifest=None, *, bottom_open=False):
     settings = {
-        'smoke': smoke_settings(manifest),
+        'smoke': smoke_settings(manifest, bottom_open=bottom_open),
         'bubble': 'movement={enabled=true,options={bubble={strength=0.65}}},'
                   'open={enabled=true,options={bubble={duration=1400}}},'
                   'close={enabled=true,options={bubble={duration=1600}}}',
@@ -69,7 +75,7 @@ def verify(session, style='smoke', manifest=None):
     background = evidence.until(settled_background, session.hypr)
     stages = {}
 
-    def profile(name, action, offsets, settle, operation='shared', require_animation=True):
+    def profile(name, action, offsets, settle, operation='shared', require_animation=True, *, flat=None):
         session.hc('hyprimate:profile', 'start')
         started = time.monotonic()
         action()
@@ -80,6 +86,12 @@ def verify(session, style='smoke', manifest=None):
             frames.append(session.snap(f'{name}-{index + 1:02d}'))
         time.sleep(max(0, started + settle - time.monotonic()))
         terminal = session.snap(f'{name}-settled') if settle > offsets[-1] else frames[-1]
+        if flat is not None:
+            def flat_handoff():
+                current = session.snap(f'{name}-settled')
+                return current if not ImageChops.difference(current, flat).getbbox() else None
+
+            terminal = evidence.until(flat_handoff, session.hypr)
         report = json.loads(session.hc('hyprimate:profile', 'stop'))
         evidence.save(session.out / f'{name}-profile.json', report)
         draws = sum(row['drawn_frames'] for row in report['styles']
@@ -100,6 +112,61 @@ def verify(session, style='smoke', manifest=None):
     def open_window():
         nonlocal window
         window = session.open(ident)
+
+    if bottom_open:
+        # Use the same fixture window with animation disabled as the flat
+        # reference. No other event may own a draw in this opening-only case.
+        session.hc('eval', 'hl.config({plugin={hyprimate={window={close={enabled=false},'
+                   'movement={enabled=false},open={enabled=false}}}}})')
+        reference = session.open(ident)
+        # Window-in may still be transforming the unanimated reference.
+        x, y = reference['at']
+        width, height = reference['size']
+        ink, paper = (38, 76, 94), (240, 232, 207)
+
+        def flat_reference():
+            image = session.snap('flat-reference')
+            opposite = (x + width - 1, y + height - 1)
+            return image if image.getpixel((x, y)) == ink and image.getpixel(opposite) == paper else None
+
+        flat = evidence.until(flat_reference, session.hypr)
+        if difference(flat, background) < 4:
+            raise RuntimeError('flat Smoke reference window not visible')
+        session.close(ident)
+        evidence.until(lambda: not ImageChops.difference(
+            background, session.snap('before-bottom-open')).getbbox(), session.hypr)
+        session.hc('eval', 'hl.config({plugin={hyprimate={window={open={enabled=true}}}}})')
+        offsets = (.15, .28, .48, .69, .92, 1.18)
+        profile('open', open_window, offsets, offsets[-1], flat=flat)
+        if window['at'] != reference['at'] or window['size'] != reference['size']:
+            raise RuntimeError(('Bottom Open did not retain the reference geometry', reference, window))
+
+        # Require smoke in a strip at the bottom screen edge; use a strip
+        # above the window as a negative control.
+        gap = 16
+        strip_width = width // 2
+        left = x + (width - strip_width) // 2
+        below = (left, max(y + height + gap, flat.height - 128), left + strip_width, flat.height)
+        above = (left, 0, left + strip_width, max(0, y - gap))
+        if below[1] >= below[3] or above[1] >= above[3]:
+            raise RuntimeError(('invalid Bottom Open witness geometry', below, above))
+
+        def changed(image, box):
+            delta = ImageChops.difference(image.crop(box), background.crop(box))
+            red, green, blue = delta.split()
+            maximum = ImageChops.lighter(ImageChops.lighter(red, green), blue)
+            return sum(maximum.histogram()[19:])
+
+        counts = []
+        for index in range(1, len(offsets) + 1):
+            with Image.open(session.out / f'open-{index:02d}.png') as sample:
+                frame = sample.convert('RGB')
+                counts.append(dict(below=changed(frame, below), above=changed(frame, above)))
+        if not any(row['below'] >= 100 and row['below'] > 3 * row['above'] for row in counts):
+            raise RuntimeError(('no bottom-edge smoke ingress', counts, below, above))
+        stages['open'].update(direction='bottom', exact_flat_handoff=True, samples=counts,
+                              below=below, above=above, window_geometry=reference['at'] + reference['size'])
+        return stages
 
     opening_offsets = (.28, .57, .89, 1.18)
     opening_settle = 1.9
@@ -186,9 +253,13 @@ def main():
     parser.add_argument('--render-node', required=True, type=Path)
     parser.add_argument('--style', choices=('smoke', 'bubble', 'swarm', 'cloth'), default='smoke')
     parser.add_argument('--package', type=Path, help='staged ordinary Smoke manifest')
+    parser.add_argument('--bottom-open-only', action='store_true',
+                        help='verify configured Bottom Open and exact flat handoff only')
     args = parser.parse_args()
     if args.package and args.style != 'smoke':
         parser.error('--package is supported only for Smoke')
+    if args.bottom_open_only and args.style != 'smoke':
+        parser.error('--bottom-open-only is supported only for Smoke')
     manifest = args.package.resolve(strict=True) if args.package else None
     plugin = args.plugin.resolve(strict=True)
     node = args.render_node.resolve(strict=True)
@@ -196,7 +267,8 @@ def main():
         parser.error('expected a DRM render character device')
     out = args.output.resolve()
     result = evidence.session_run(out, plugin, node, 'native',
-                                  lambda session: verify(session, args.style, manifest), compute=False)
+        lambda session: verify(session, args.style, manifest, bottom_open=args.bottom_open_only),
+        compute=False)
     result['plugin_sha256'] = evidence.construction.digest(plugin)
     if manifest:
         result['package_artifacts'] = {

@@ -44,6 +44,11 @@ through the package. These comparisons are not phase-locked. See the
 [qualification notes](../../../docs/unified-runtime.md#smoke-package-candidate)
 for the current evidence and remaining gates.
 
+Pass `--bottom-open-only` to the same private fixture to check smoke
+entering from the bottom edge and exact handoff to a flat client. Run
+once without `--package` for the native reference and once with it,
+using distinct output directories.
+
 For phase-matched Inside and Bottom Open, Move, Resize, replay, and Bottom Close:
 
 ```sh
