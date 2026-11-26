@@ -42,9 +42,10 @@ not been timed. The native implementation remains selected by name.
 
 The [Paper worker candidate](../examples/shaders/wasm-paper-worker/)
 verified fixed-size Flutter movement, exact native positions and
-normals, and upright print during live movement and reversal. It
-implements both shadow passes; phase-matched material, performance,
-resize, other Paper modes and event transitions are not qualified.
+normals, and upright print during live movement and reversal.
+Phase-matched RGBA frames and both shadow passes were checked on
+NVIDIA GLES 3.2 and actual Mesa GLES 3.0 for this scope. Full performance,
+resize, other Paper modes and event transitions remain unqualified.
 The [Swarm Open candidate](../examples/shaders/wasm-swarm/)
 verified integral fixed capture and the exact settled endpoint. Seeded
 standalone replay additionally matched 95 published poses on NVIDIA GLES

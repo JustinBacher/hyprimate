@@ -272,6 +272,14 @@ if(BUILD_TESTING)
                 shader-wasm-index-es30-tests shader-window-lifecycle-es30-tests APPEND PROPERTY ENVIRONMENT
                 "__EGL_VENDOR_LIBRARY_FILENAMES=${SHADER_MESA_EGL_VENDOR_JSON}")
         endif()
+        add_executable(shader-paper-package-material-replay EXCLUDE_FROM_ALL
+            src/window/paper/tests/PaperPackageMaterialReplay.cpp
+            src/window/paper/PaperMaterial.cpp
+            src/window/paper/PaperRenderMesh.cpp)
+        target_link_libraries(shader-paper-package-material-replay PRIVATE
+            shader-gles hyprimate-core PkgConfig::TEST_EGL PNG::PNG)
+        target_include_directories(shader-paper-package-material-replay PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/tests")
+        target_include_directories(shader-paper-package-material-replay SYSTEM PRIVATE "${WASMTIME_INCLUDE_DIR}")
         add_executable(shader-liquid-package-replay src/shader/tests/LiquidPackageReplay.cpp)
         target_link_libraries(shader-liquid-package-replay PRIVATE shader-gles hyprimate-core PkgConfig::TEST_EGL)
         target_include_directories(shader-liquid-package-replay PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/tests")

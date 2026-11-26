@@ -45,6 +45,37 @@ normals, the material block and conservative bounds across 41 poses.
 The trace moves, reverses, and releases a non-flat sheet before the
 same terminal handoff as the native solver.
 
+## Matched native material replay
+
+```sh
+cmake --build build --target shader-paper-package-material-replay
+EGL_PLATFORM=surfaceless build/shader-paper-package-material-replay \
+  /tmp/wasm-paper-worker-package/effect.json /tmp/paper-material-pairs
+```
+
+For actual Mesa GLES 3.0, select the Mesa EGL vendor, set
+`MESA_GLES_VERSION_OVERRIDE=3.0 LIBGL_ALWAYS_SOFTWARE=true`, and pass
+`--require-es30`. Use a new output directory for each run.
+
+The fixture compares the actual native material and package against the
+same worker receipt, printed source with alpha holes, and 540×380
+Flutter travel, reversal, and release. Both drivers matched 46 poses
+and the terminal handoff. The worst whole-frame mean RGBA8 error
+was 0.00025 levels on NVIDIA and 0.00230 on Mesa; on Mesa, up to four
+pixels per frame differed by more than 16 levels. The native desktop
+shadow accounted for more than 6,500 sampled differences on each driver.
+The default Flutter trace did not measurably self-occlude, so a separate
+two-panel geometry control isolated self-shadow without changing the
+production shaders: all 7,929 (NVIDIA) and 8,016 (Mesa) significantly
+darkened reference samples matched within three levels and darkened
+relative to the no-self-shadow control.
+
+[Side-by-side comparison](/var/tmp/hyprimate-paper-lit.eR2EJd/material-comparison.png) ·
+[NVIDIA raw frames](/var/tmp/hyprimate-paper-lit.eR2EJd/caster-nvidia/) ·
+[Mesa raw frames](/var/tmp/hyprimate-paper-lit.eR2EJd/caster-es30/).
+These are raw, phase-matched material results, not compositor timings
+or qualification of other Paper modes.
+
 ## Private compositor witness
 
 ```sh
