@@ -5,9 +5,12 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
 #include <limits>
 #include <type_traits>
 #include <numbers>
+#include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -31,6 +34,37 @@ namespace {
     constexpr int WIDTH = 256, HEIGHT = 256;
     using Pixel = std::array<unsigned char, 4>;
     using Image = std::vector<Pixel>;
+
+    std::filesystem::path capture_dir;
+
+    // PAM rows are top-to-bottom; glReadPixels returns bottom-to-top RGBA8 rows.
+    void capture(const std::string &name, const Image &image) {
+        if (capture_dir.empty()) {
+            return;
+        }
+        const auto PATH = capture_dir / (name + ".pam");
+        std::FILE *const FILE = std::fopen(PATH.string().c_str(), "wb");
+        if (FILE == nullptr) {
+            std::perror(PATH.string().c_str());
+            ++g_failures;
+            return;
+        }
+        bool ok = std::fprintf(FILE,
+                      "P7\nWIDTH %d\nHEIGHT %d\nDEPTH 4\nMAXVAL 255\n"
+                      "TUPLTYPE RGB_ALPHA\nENDHDR\n",
+                      WIDTH, HEIGHT) > 0;
+        for (int row = HEIGHT - 1; row >= 0; --row) {
+            ok &= std::fwrite(image.data() + row * WIDTH, sizeof(Pixel), WIDTH, FILE) == WIDTH;
+        }
+        ok &= std::fclose(FILE) == 0;
+        if (!ok) {
+            std::fprintf(stderr, "Cannot write capture %s\n", PATH.string().c_str());
+            ++g_failures;
+        }
+        CHECK(std::any_of(image.begin(), image.end(), [](const Pixel &pixel) {
+            return pixel[3] != 0;
+        }));
+    }
 
     struct TexturePair {
         GLuint image;
@@ -217,6 +251,7 @@ namespace {
         }
         const auto MATERIAL_IMAGE =
             fixture.render(frame, {fixture.window, fixture.scene}, {28, 28}, {200, 200});
+        capture("holes-four-seventh-mask-detached", MATERIAL_IMAGE);
         const GLuint PROGRAM = fixture.programs.curl;
         glUseProgram(PROGRAM);
         const GLint MASK_COUNT = glGetUniformLocation(PROGRAM, "maskCount");
@@ -493,6 +528,12 @@ namespace {
         frame.window.motion.carry = {.x = 3, .y = 2};
         const auto DESKTOP = fixture.render(
             frame, {.image = fixture.window, .backdrop = fixture.scene}, POS, frame.size);
+        const auto NO_BACKDROP = fixture.render(
+            frame, {.image = fixture.window, .backdrop = 0}, POS, frame.size);
+        const std::string PREFIX = "moving_" + std::to_string(dimensions.width) + "x" +
+                                   std::to_string(dimensions.height);
+        capture(PREFIX + "_scaled_backdrop", DESKTOP);
+        capture(PREFIX + "_no_backdrop", NO_BACKDROP);
         const auto DARK = fixture.render(
             frame, {.image = fixture.window, .backdrop = fixture.black}, POS, frame.size);
         const auto DIFFERENT_WINDOW = fixture.render(
@@ -701,6 +742,9 @@ namespace {
                 const auto FRAME = bubble.frame(SIZE);
                 const auto DRAWN = fixture.render(
                     FRAME, {.image = fixture.window, .backdrop = fixture.scene}, POS, SIZE);
+                if (step == 49 && SIZE.x == 64 && SIZE.y == 180) {
+                    capture("formation_distinct_companion_64x180_tick050", DRAWN);
+                }
                 auto primary = FRAME;
                 primary.formation_count = 0;
                 const auto WITHOUT = fixture.render(
@@ -724,6 +768,22 @@ namespace {
             }
             CHECK(companions_drawn);
             CHECK(companions_after_landing);
+        }
+    }
+
+    // Fixed native-model reference: seed 42, one-second open, 64x180 logical surface,
+    // source pixels at 1:1 scale and origin (96,38); sample at 0.25/0.50/0.75/1.00 seconds.
+    void test_phase_progression(Fixture &fixture) {
+        constexpr hyprimate::Vec2 SIZE{.x = 64, .y = 180};
+        constexpr hyprimate::Vec2 POS{.x = 96, .y = 38};
+        hyprimate::Bubble bubble;
+        bubble.begin(hyprimate::Transition::Open, hyprimate::BubbleDuration{1}, 42, SIZE);
+        for (int tick = 1; tick <= 4; ++tick) {
+            bubble.advance(.25);
+            const auto FRAME = bubble.frame(SIZE);
+            const auto IMAGE = fixture.render(
+                FRAME, {.image = fixture.window, .backdrop = fixture.scene}, POS, SIZE);
+            capture("phase_seed42_open_64x180_tick0" + std::to_string(tick * 25), IMAGE);
         }
     }
     void test_wake_malformed_segments(Fixture &fixture) {
@@ -775,6 +835,9 @@ namespace {
         auto no_bubble = wake;
         no_bubble.bubble_count = 0;
         const auto FILM = RENDER(no_bubble);
+        capture("wake_film_and_microbubble", BOTH);
+        capture("wake_film_only", FILM);
+        capture("wake_microbubble_only", BUBBLE);
         auto empty = no_film;
         empty.bubble_count = 0;
         const auto EMPTY = RENDER(empty);
@@ -825,10 +888,46 @@ namespace {
     }
 }  // namespace
 
-int main() {
+int main(int argc, char **argv) {
+    bool require_es30 = false;
+    for (int i = 1; i < argc; ++i) {
+        const std::string_view ARG{argv[i]};
+        if (ARG == "--require-es30") {
+            require_es30 = true;
+        } else if (ARG == "--capture-dir" && i + 1 < argc) {
+            capture_dir = argv[++i];
+            if (capture_dir.empty()) {
+                std::fprintf(stderr, "--capture-dir requires a non-empty directory\n");
+                return 2;
+            }
+        } else {
+            std::fprintf(stderr, "Usage: %s [--capture-dir DIR] [--require-es30]\n", argv[0]);
+            return 2;
+        }
+    }
+    if (!capture_dir.empty()) {
+        std::error_code error;
+        std::filesystem::create_directories(capture_dir, error);
+        const bool IS_DIRECTORY = !error && std::filesystem::is_directory(capture_dir, error);
+        if (error || !IS_DIRECTORY) {
+            std::fprintf(stderr, "Cannot create capture directory %s: %s\n",
+                capture_dir.string().c_str(),
+                error ? error.message().c_str() : "not a directory");
+            return 2;
+        }
+    }
     const gl_harness::CContext CONTEXT{WIDTH, HEIGHT};
     if (!CONTEXT.valid()) {
         (void)std::fprintf(stderr, "Cannot create GLES 3 offscreen context\n");
+        return 1;
+    }
+    GLint major = 0, minor = 0;
+    glGetIntegerv(GL_MAJOR_VERSION, &major);
+    glGetIntegerv(GL_MINOR_VERSION, &minor);
+    if (require_es30 && (major != 3 || minor != 0)) {
+        std::fprintf(stderr, "--require-es30: expected actual GLES 3.0 context, got %d.%d\n",
+            major,
+            minor);
         return 1;
     }
     {
@@ -840,6 +939,7 @@ int main() {
         test_settling(fixture);
         test_transparency(fixture);
         test_formation(fixture);
+        test_phase_progression(fixture);
         test_companion_optics(fixture);
         test_moving(fixture, {.width = 160, .height = 100}, .35, {.x = 76, .y = 48});
         test_moving(fixture, {.width = 100, .height = 160}, .75, {.x = 46, .y = 74});

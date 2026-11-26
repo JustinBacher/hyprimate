@@ -166,3 +166,33 @@ samples. These are offscreen reference measurements, not compositor
 timings or a qualification threshold. Reproduce with
 `EGL_PLATFORM=surfaceless build/smoke-material-tests --capture-dir <existing-directory>`;
 use disk-backed storage for the full capture.
+
+### Current Bubble material reference
+
+The deterministic native material fixture saved 15 top-down RGBA frames
+per driver on NVIDIA GLES 3.2 and Mesa llvmpipe with actual GLES 3.0.
+It covers several moving membrane aspect ratios with and without a
+synthetic backdrop, a four-hole/seventh-mask rupture, a formation
+companion, independent and combined film/microbubble draws, and four
+opening samples at 0.25 s intervals (seed 42). The fixture preserves
+alpha for comparison rather than adding a solid background.
+
+[Visual pairs](/var/tmp/hyprimate-native-bubble.OnX2fu/native-cross-driver.png)
+and [numeric comparison](/var/tmp/hyprimate-native-bubble.OnX2fu/native-cross-driver.json)
+are native versus native, not package parity. At the 99th percentile of
+the per-pixel maximum RGBA channel delta over nonzero-alpha pixels, the
+formation companion differed by 2/255, but individual moving cases
+differed by up to 79/255. Compare a future package with the native
+reference on the **same** driver. A raw fixture does not certify lower
+scene authorization, z-order, output lifetime, or private compositor
+frame time.
+
+```sh
+cmake --build build --target bubble-material-tests
+mkdir /tmp/bubble-ref
+EGL_PLATFORM=surfaceless build/bubble-material-tests --capture-dir /tmp/bubble-ref
+```
+
+For the Mesa lane, also set `MESA_GLES_VERSION_OVERRIDE=3.0`,
+`LIBGL_ALWAYS_SOFTWARE=true`, and `__EGL_VENDOR_LIBRARY_FILENAMES` to the
+local Mesa EGL vendor JSON, then pass `--require-es30`.
