@@ -1200,7 +1200,8 @@ namespace hyprimate::shader {
                 return false;
             }
         }
-        Target draw_target = target;
+#ifdef HYPRIMATE_ENABLE_WASM
+        std::optional<Target> depth_target;
         std::optional<WindowDepthLease> window_depth_lease;
         if (program.final_depth) {
             const Extent size{target.window_scratch->width, target.window_scratch->height};
@@ -1211,9 +1212,8 @@ namespace hyprimate::shader {
             if (!gl_ok(error, "preparing private window output framebuffer")) return false;
             if (status != GL_FRAMEBUFFER_COMPLETE)
                 return fail(error, "incompatible window output color/depth attachments");
-            draw_target.framebuffer = instance.window_depth.framebuffer;
+            depth_target.emplace(target).framebuffer = instance.window_depth.framebuffer;
         }
-#ifdef HYPRIMATE_ENABLE_WASM
         if ((step_window_compute || (promote && instance.first_owner.textures)) &&
             !gl_ok(error, "restoring caller state after resource validation")) {
             instance.faulted = true;
@@ -1316,7 +1316,8 @@ namespace hyprimate::shader {
                 instance.cancel_window_worker();
                 return false;
             }
-            const bool drawn = instance.phase(Phase::Render, timing, source, draw_target,
+            const bool drawn = instance.phase(Phase::Render, timing, source,
+                depth_target ? *depth_target : target,
                 active_blocks, clear_final, error, raster_begin);
             w.render_values = nullptr;
             scoped_target.reset();
