@@ -1,0 +1,38 @@
+{
+  "version": 2,
+  "events": ["open", "close"],
+  "wasm": {"path": "simulation.wasm", "abi": 1},
+  "window_lifecycle": {"version": 1, "drive_body": true, "settle_open_fade": true},
+  "parameters": {
+    "closing": {"type": "int", "default": 0, "min": 0, "max": 1},
+    "consume": {"type": "int", "default": 0, "min": 0, "max": 1},
+    "curl": {"type": "float", "default": 0.8, "min": 0, "max": 1},
+    "debris_direction": {"type": "int", "default": 0, "min": 0, "max": 3},
+    "ember_density": {"type": "float", "default": 0.65, "min": 0, "max": 2},
+    "fragment_density": {"type": "float", "default": 0.55, "min": 0, "max": 2},
+    "gravity_strength": {"type": "float", "default": 300, "min": 0, "max": 1800},
+    "material_curl": {"type": "float", "default": 0, "min": 0, "max": 1},
+    "particle_count": {"type": "int", "default": 0, "min": 0, "max": 64512},
+    "seed_phase": {"type": "float", "default": 0, "min": 0, "max": 54},
+    "threshold": {"type": "float", "default": 0, "min": 0, "max": 1},
+    "variation": {"type": "float", "default": 0.7, "min": 0, "max": 1},
+    "wind_direction": {"type": "float", "default": 0, "min": 0, "max": 360},
+    "wind_strength": {"type": "float", "default": 100, "min": 0, "max": 1000}
+  },
+  "buffers": {"vertices": {"bytes": 3612672}},
+  "meshes": {"material": {"primitive": "triangles", "count": 64512, "draw_count": "particle_count", "attributes": [
+    {"location": 0, "buffer": "vertices", "components": 3, "stride": 56, "offset": 0},
+    {"location": 1, "buffer": "vertices", "components": 2, "stride": 56, "offset": 12},
+    {"location": 2, "buffer": "vertices", "components": 2, "stride": 56, "offset": 20},
+    {"location": 3, "buffer": "vertices", "components": 3, "stride": 56, "offset": 28},
+    {"location": 4, "buffer": "vertices", "components": 4, "stride": 56, "offset": 40}
+  ]}},
+  "passes": [
+    {"name": "begin", "phase": "initialize", "cpu": "begin"},
+    {"name": "observe", "phase": "update", "cpu": "observe"},
+    {"name": "project", "phase": "update", "cpu": "project", "outputs": ["vertices"],
+      "parameters": ["closing", "material_curl", "particle_count", "seed_phase", "threshold"]},
+    {"name": "material", "phase": "render", "vertex": "burn.vert", "fragment": "burn.frag",
+      "mesh": "material", "blend": "premultiplied", "depth_test": "less_equal", "outputs": ["output"]}
+  ]
+}

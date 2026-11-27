@@ -32,4 +32,14 @@ if(BUILD_TESTING)
     target_link_options(burn-material-tests PRIVATE "LINKER:--wrap=glDeleteProgram")
     add_test(NAME burn-material-tests COMMAND burn-material-tests)
     set_tests_properties(burn-material-tests PROPERTIES ENVIRONMENT "EGL_PLATFORM=surfaceless")
+
+    if(HYPRIMATE_ENABLE_WASM)
+        add_executable(shader-burn-package-replay EXCLUDE_FROM_ALL
+            src/window/burn/tests/BurnPackageReplay.cpp
+            src/window/burn/BurnMaterial.cpp)
+        cmake_language(DEFER CALL target_link_libraries shader-burn-package-replay PRIVATE
+            shader-gles hyprimate-core PkgConfig::TEST_EGL)
+        target_include_directories(shader-burn-package-replay PRIVATE
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests")
+    endif()
 endif()
