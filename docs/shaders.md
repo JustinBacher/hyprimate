@@ -62,7 +62,7 @@ cmake --build build
 cmake --install build
 ```
 
-The optional staging directory may contain `wasm-burn`, `wasm-cloth`,
+The optional staging directory may contain `wasm-burn`, `wasm-claw`, `wasm-cloth`,
 `wasm-cloth-resize`, `wasm-construction`, `wasm-liquid`, `wasm-paper-resize`, `wasm-paper-worker`,
 `wasm-smoke`, and `wasm-swarm`; each present directory
 must be a complete output of its respective build script, including
@@ -72,6 +72,16 @@ to be enabled, but the normal build does not require a WASI SDK. Keep the
 staged files available through installation. Explicit paths to staged packages
 remain supported, and equivalent package contents reuse the existing prepared
 program cache.
+
+`wasm-claw` is a Close-only effect. It cuts the window into canvas shreds
+that fall and tumble independently. Build it with
+`WASI_SDK_PATH=/opt/wasi-sdk examples/shaders/wasm-claw/build.sh /tmp/hyprimate-shader-stage/wasm-claw`,
+then select `bundled:wasm-claw` for `window.close.effect` and set
+`window.close.effect_duration` to `2200` (milliseconds). A staged manifest
+path works without installation. Set `swipes` to `1`–`3` to fix the number
+of swipes (`0` randomizes it on each close), and `talons` to `2`–`4` to set
+the number of cuts per swipe (default `3`). Open is unchanged; blurred
+windows use the native close fade.
 
 The separate `wasm-cloth-resize` package is an opt-in Resize worker. Select
 `bundled:wasm-cloth-resize` for `window.resize.effect` after staging it; an

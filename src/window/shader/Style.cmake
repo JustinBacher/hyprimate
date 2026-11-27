@@ -24,7 +24,7 @@ if(HYPRIMATE_STAGED_SHADER_DIR)
         message(FATAL_ERROR "HYPRIMATE_STAGED_SHADER_DIR requires HYPRIMATE_ENABLE_WASM=ON")
     endif()
     set(staged_shader_count 0)
-    foreach(package wasm-burn wasm-cloth wasm-cloth-resize wasm-construction wasm-liquid
+    foreach(package wasm-burn wasm-claw wasm-cloth wasm-cloth-resize wasm-construction wasm-liquid
             wasm-paper-crumple wasm-paper-resize wasm-paper-worker wasm-smoke wasm-swarm)
         set(staged "${HYPRIMATE_STAGED_SHADER_DIR}/${package}")
         if(EXISTS "${staged}")
@@ -334,6 +334,37 @@ if(BUILD_TESTING)
         add_executable(shader-liquid-package-replay src/shader/tests/LiquidPackageReplay.cpp)
         target_link_libraries(shader-liquid-package-replay PRIVATE shader-gles hyprimate-core PkgConfig::TEST_EGL)
         target_include_directories(shader-liquid-package-replay PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/tests")
+        if(EXISTS "${WASI_SDK_PATH}/bin/clang++" AND EXISTS "${WASI_SDK_PATH}/share/wasi-sysroot")
+            set(claw_package "${CMAKE_CURRENT_BINARY_DIR}/wasm-claw")
+            set(claw_assets effect.json claw.glsl rest.frag shreds.vert shreds.frag)
+            list(TRANSFORM claw_assets PREPEND "${claw_package}/")
+            add_custom_command(OUTPUT "${claw_package}/simulation.wasm" ${claw_assets}
+                COMMAND "${CMAKE_COMMAND}" -E env "WASI_SDK_PATH=${WASI_SDK_PATH}"
+                    bash "${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders/wasm-claw/build.sh" "${claw_package}"
+                DEPENDS examples/shaders/wasm-claw/build.sh examples/shaders/wasm-claw/simulation.cpp
+                    examples/shaders/wasm-claw/ClawModel.cpp examples/shaders/wasm-claw/ClawModel.hpp
+                    examples/shaders/wasm-claw/effect.json examples/shaders/wasm-claw/claw.glsl
+                    examples/shaders/wasm-claw/rest.frag examples/shaders/wasm-claw/shreds.vert
+                    examples/shaders/wasm-claw/shreds.frag examples/shaders/hyprimate_window_v1.h
+                    examples/shaders/hyprimate_wasm_v1.h examples/shaders/wasm-cxx-no-io.cpp
+                VERBATIM)
+            add_custom_target(shader-claw-package DEPENDS "${claw_package}/simulation.wasm" ${claw_assets})
+            add_executable(shader-claw-package-replay src/shader/tests/ClawPackageReplay.cpp)
+            add_dependencies(shader-claw-package-replay shader-claw-package)
+            target_link_libraries(shader-claw-package-replay PRIVATE shader-gles PkgConfig::TEST_EGL)
+            target_include_directories(shader-claw-package-replay PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/tests")
+            add_test(NAME shader-claw-package-replay COMMAND shader-claw-package-replay "${claw_package}/effect.json")
+            add_test(NAME shader-claw-package-es30-replay COMMAND shader-claw-package-replay
+                "${claw_package}/effect.json" --require-es30)
+            set_tests_properties(shader-claw-package-replay shader-claw-package-es30-replay PROPERTIES
+                SKIP_RETURN_CODE 77 ENVIRONMENT "EGL_PLATFORM=surfaceless")
+            set_property(TEST shader-claw-package-es30-replay APPEND PROPERTY ENVIRONMENT
+                "MESA_GLES_VERSION_OVERRIDE=3.0" "LIBGL_ALWAYS_SOFTWARE=true")
+            if(SHADER_MESA_EGL_VENDOR_JSON)
+                set_property(TEST shader-claw-package-es30-replay APPEND PROPERTY ENVIRONMENT
+                    "__EGL_VENDOR_LIBRARY_FILENAMES=${SHADER_MESA_EGL_VENDOR_JSON}")
+            endif()
+        endif()
     endif()
 
     add_executable(shader-runtime-bench src/shader/tests/RuntimeBench.cpp)
