@@ -796,9 +796,12 @@ namespace hyprimate::wasm {
         }
         if (error) return std::unexpected(error_message(error));
         if (trap) return std::unexpected(trap_message(trap));
-        const bool success = result.kind == WASMTIME_I32 && result.of.i32 == 0;
+        const auto kind = result.kind;
+        const auto status = kind == WASMTIME_I32 ? result.of.i32 : 0;
         wasmtime_val_unroot(&result);
-        if (!success) return std::unexpected("WebAssembly entry point returned a nonzero status");
+        if (kind != WASMTIME_I32) return std::unexpected("WebAssembly entry point did not return i32");
+        if (status != 0)
+            return std::unexpected("WebAssembly entry point returned status " + std::to_string(status));
         state.readable = window_host != nullptr;
         return {};
     }
