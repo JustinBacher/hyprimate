@@ -1,6 +1,6 @@
 {
   "version": 2,
-  "events": ["open", "move"],
+  "events": ["open", "close", "move"],
   "wasm": {"path": "simulation.wasm", "abi": 1},
   "window_lifecycle": {"version": 1, "edge_sides": true, "drive_body": true, "motion_trigger": "translation"},
   "parameters": {
