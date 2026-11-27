@@ -66,4 +66,14 @@ if(BUILD_TESTING)
     set_tests_properties(construction-material-tests construction-material-es30-tests
         PROPERTIES ENVIRONMENT "EGL_PLATFORM=surfaceless" SKIP_RETURN_CODE 77)
     set_property(TEST construction-material-es30-tests APPEND PROPERTY ENVIRONMENT MESA_GLES_VERSION_OVERRIDE=3.0)
+    if(HYPRIMATE_ENABLE_WASM)
+        add_executable(shader-construction-package-replay EXCLUDE_FROM_ALL
+            ${construction_dir}/tests/ConstructionPackageReplay.cpp
+            ${construction_dir}/ConstructionMaterial.cpp)
+        add_dependencies(shader-construction-package-replay generate-construction-atlas)
+        cmake_language(DEFER CALL target_link_libraries shader-construction-package-replay PRIVATE
+            shader-gles hyprimate-core PkgConfig::TEST_EGL PNG::PNG)
+        target_include_directories(shader-construction-package-replay PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR}/src ${CMAKE_CURRENT_SOURCE_DIR}/tests ${CONFIG_GENERATED_DIR})
+    endif()
 endif()

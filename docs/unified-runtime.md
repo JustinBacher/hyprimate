@@ -49,13 +49,15 @@ phase-matched visual comparisons and private compositor lifecycle checks;
 retirement, configuration cutover, and further paired timing or efficiency
 benchmarks are deferred.
 
-The latest checks add phase-matched Cloth Move and Swarm Open/Move
-material comparisons to the Liquid and Smoke replay oracles. All passed
-on NVIDIA GLES 3.2 and software Mesa with actual GLES 3.0. The matrix and
-package notes state the captured sizes, events and material limits;
-these are not universal parity claims. Private NVIDIA Open/Move handoffs
-passed for the current Swarm package. Software Mesa nested initialization
-failed before plugin load, so it is not a live GLES 3.0 result.
+The window-package matrix distinguishes seeded phase comparisons on
+NVIDIA GLES 3.2 and actual Mesa GLES 3.0 from live lifecycle witnesses on
+private NVIDIA Hyprland 0.57.0. Current scoped windows include fixed-size
+Cloth Move; Paper Flutter/Glide Move and variable-capture Resize; Swarm
+Open, Move and fresh/retained Close; Burn's window-local Open and
+fresh/retained Close; and Construction's unblurred Open, Crew Carry and fresh Close.
+Bubble formation matches native private composition, but has no production
+output lease. Mesa nested initialization failed before plugin load; all
+live claims here are NVIDIA only and not verification on the 0.57.2 pin.
 
 The [continuation test report](window-continuations.md) now includes
 acquired-buffer retention, same-submission erasure and the first native
