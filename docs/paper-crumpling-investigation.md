@@ -149,6 +149,24 @@ unresolved validation issue.
 
 **Wall time.** The [four-window worker benchmark](../.project-manager/evidence/paper/unfolding/release-worker.csv) measured worst per-window p95 opening publication gaps of **16.78 / 8.34 / 7.22 ms** at 60/120/144 Hz on the Ryzen 5 5600X. This does not guarantee a presented frame at each refresh. In the loaded 60 Hz nested compositor, the 1.2 s tall opening took **1.496 s** from first visible movement to exact native pixels; the identical repeat took **1.147 s**. The same tall workload measured **5.50 ms** p95 for solver plus pose publication and **2.12 ms** p95 for material draw through GPU completion in isolation (previously 8.06 / 2.64 ms). Cold packet preparation also remains real: [100 ms openings](../.project-manager/evidence/paper/unfolding/brief-release.csv) finished 133–175 ms after the map request in the paced test. Nothing was loaded into the host desktop to obtain these measurements.
 
+### Resumable fresh Open preparation
+
+`PaperCrumple::setup_open` initializes the same fresh material state used by native
+`begin(Open)`. `pending_open_steps()` reports the remaining original packing ticks
+(including zero before publication); `resume_open(max_steps, stop)` completes at
+most that many whole ticks, and `finalize_open(stop)` performs the native release
+and retiming only after all 56 ticks. These operations reuse the solver's topology,
+contact state and storage. A fresh setup may restart pending preparation; active
+or closed models must use `begin` for normal reversals. Observed cancellation
+resets the model. While preparation is pending, `advance` is inactive and `frame`
+returns empty, transparent geometry, including after the last tick until finalize.
+
+A quantum bounds **tick count only**. One tick still performs its full original
+solver and contact work; no per-tick time or Wasmtime fuel bound is established.
+This interface does not itself schedule work or authorize an Open presentation.
+The isolated native regression is `cmake --build build --target paper-packing-tests`
+followed by `ctest --test-dir build -R '^paper-packing-tests$' --output-on-failure`.
+
 ### Reproducing the checks
 
 ```sh

@@ -3,6 +3,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <stop_token>
 #include <utility>
 #include <vector>
@@ -27,6 +28,22 @@ namespace hyprimate {
             Vec2 cursor_uv = {0.5, 0.5},
             std::stop_token stop = {},
             const PaperSurface *interaction = nullptr);
+
+        // Prepare a fresh Open in place. An active or closed model must use begin()
+        // for a reversal; another setup while pending starts over.
+        [[nodiscard]] bool setup_open(const PaperParams &,
+            std::uint64_t seed,
+            Vec2 size,
+            Vec2 cursor_uv = {0.5, 0.5},
+            const std::stop_token &stop = {});
+        // No value outside preparation; zero means packed but not yet publishable.
+        [[nodiscard]] std::optional<unsigned> pending_open_steps() const noexcept;
+        // Complete at most max_steps original packing ticks. This bounds step count,
+        // not the cost of a tick. Observed cancellation resets the model as begin() does.
+        void resume_open(unsigned max_steps, const std::stop_token &stop = {});
+        [[nodiscard]] bool finalize_open(const std::stop_token &stop = {});
+
+        // While preparing, advance() does nothing and frame() clears geometry and opacity.
         bool advance(double seconds);
         bool active() const noexcept;
         bool closed() const noexcept;
@@ -34,7 +51,7 @@ namespace hyprimate {
         void reset();
 
       private:
-        enum class Phase : std::uint8_t { Flat, Opening, Closing, Closed };
+        enum class Phase : std::uint8_t { Flat, PreparingOpen, Opening, Closing, Closed };
         struct Grip {
             Vec2 uv;
             double start, angle, lift, strength;
@@ -50,7 +67,14 @@ namespace hyprimate {
         };
 
         void choose_forces(std::uint64_t seed, Vec2 cursor);
-        bool pack(std::stop_token stop);
+        bool setup_transition(Transition,
+            const PaperParams &,
+            std::uint64_t seed,
+            Vec2 size,
+            Vec2 cursor_uv,
+            const std::stop_token &,
+            const PaperSurface *interaction);
+        void start_transition(Transition);
         void step(bool closing, bool adapt = true);
         void project_strain();
         void project_enclosure();
@@ -72,6 +96,7 @@ namespace hyprimate {
         std::array<Grip, 6> m_grips{};
         std::array<Jaw, 16> m_jaws{};
         Phase m_phase = Phase::Flat;
+        unsigned m_open_steps_left = 0;
         double m_fraction = 0, m_previous_fraction = 0, m_accumulator = 0;
         double m_step = 1.0 / 240.0;
         // Opening platen starts at the packet's height plus flap headroom.
