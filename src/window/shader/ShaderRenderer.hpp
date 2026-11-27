@@ -24,6 +24,7 @@ namespace hyprimate::shader {
         bool supports_blur() const noexcept;
         bool uses_window_lifecycle() const noexcept;
         bool uses_window_worker() const noexcept;
+        bool uses_normalized_worker() const noexcept;
         bool settles_open_alpha() const noexcept;
         static bool accepts_mapped_capture(const Box &capture, double scale) noexcept;
         bool validate_window_capture(const Box &capture, double scale, std::string &error) const;
@@ -33,10 +34,11 @@ namespace hyprimate::shader {
             std::string &error);
         WindowProjectStatus project_worker_window(const HyprimateWindowObservationV1 &observation,
             const Frame &frame, std::string &error);
-        bool authorize_worker_window(std::uint64_t tick, wasm::WindowWorkerPool &pool, std::string &error);
+        bool authorize_worker_window(std::uint64_t tick, wasm::WindowWorkerPool &pool,
+            const Box &source_device, std::string &error);
         void revoke_window_worker() noexcept;
         const WindowPose *window_pose(WindowPoseSelection selection) const noexcept;
-        Box window_bounds() const noexcept;
+        Box window_bounds(const Box &capture) const noexcept;
         bool resize(const Box &capture, double scale, std::string &error);
         bool bind_close_source(const Box &source, const CHyprAnimationCanvas::Image &image,
             std::string &error);

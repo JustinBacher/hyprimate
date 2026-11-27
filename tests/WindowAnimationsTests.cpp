@@ -435,6 +435,7 @@ namespace {
         bool release_body = false;
         bool fail_observe = false, fail_project = false, settle_alpha = false;
         bool publish_projected_work = false, native_presentation = false, authorize = true;
+        bool owner_pending = false;
         bool worker_enabled = false;
         int worker_revocations = 0;
         std::vector<int> *events = nullptr;
@@ -510,6 +511,7 @@ namespace {
             return {.running = probe.running,
                 .bounds = probe.project_bounds,
                 .interrupted = probe.fail_project,
+                .owner_pending = probe.owner_pending,
                 .publish_projected_work = probe.publish_projected_work};
         }
         static bool authorize_projected_mapped(State &state, Resources &resources) {
@@ -4162,6 +4164,100 @@ namespace {
         }
         CHECK(fixture.module.active(handle));
     }
+    void mapped_worker_pending_owner_cancels_to_blank_close() {
+        for (const bool ACCEPT_CAPTURE : {false, true}) {
+            LifecycleFixture fixture;
+            fixture.window();
+            fixture.probe().worker_enabled = true;
+            fixture.probe().publish_projected_work = true;
+            fixture.probe().owner_pending = true;
+            fixture.frame();
+            const auto handle = fixture.handle();
+            CHECK(fixture.probe().authorizations == 1);
+            CHECK(fixture.state(handle)->worker_lease);
+
+            FakeCanvas canvas;
+            FakeCanvas::Image image{.id = 87};
+            Draw<FakeCanvas> owner{.canvas = &canvas,
+                .image = &image,
+                .source = detail::source_device(fixture.port.windows.at(1)),
+                .real_pass = true,
+                .monitor = 1};
+            auto replay = owner;
+            replay.real_pass = false;
+            CHECK(!fixture.module.draw(handle, replay));
+            auto other_monitor = owner;
+            other_monitor.monitor = 2;
+            CHECK(!fixture.module.draw(handle, other_monitor));
+            auto desktop = owner;
+            desktop.includes_desktop_pixels = true;
+            CHECK(!fixture.module.draw(handle, desktop));
+            canvas.rendering_capture = true;
+            CHECK(!fixture.module.draw(handle, owner));
+            canvas.rendering_capture = false;
+            CHECK(fixture.module.draw(handle, owner));
+            CHECK(fixture.probe().draws.empty());
+            CHECK(canvas.draws.empty());
+            CHECK(fixture.state(handle)->worker_lease);
+
+            fixture.module.close(1, fixture.port.now);
+            CHECK(fixture.probe().worker_revocations == 1);
+            CHECK(!fixture.state(handle)->worker_lease);
+            CHECK(fixture.module.pending_for(1) == handle);
+            CHECK(!fixture.port.transformers.contains(1));
+            CHECK(fixture.log().closes == 0);
+
+            FadeoutFacts fade{.now = fixture.port.now,
+                .fadeout = 87,
+                .monitor = 1,
+                .workspace = 1,
+                .native_box = {.x = 95, .y = 95, .w = 110, .h = 90},
+                .image_size = {.x = 110, .y = 90},
+                .scale = 1,
+                .alpha = 1,
+                .alive = true,
+                .image_available = true};
+            fade.no_screen_share = !ACCEPT_CAPTURE;
+            fixture.port.fadeouts.emplace(fade.fadeout, fade);
+            fixture.module.bind_fadeout(1, fade, image);
+            CHECK(!fixture.module.active(handle));
+            CHECK(fixture.module.suppresses(fade.fadeout) == ACCEPT_CAPTURE);
+            CHECK(fixture.port.suppressed.contains(fade.fadeout) == ACCEPT_CAPTURE);
+            CHECK(fixture.log().close_initializations == 0);
+            CHECK(fixture.probe().authorizations == 1);
+            fixture.module.native_finished(fade.fadeout);
+            CHECK(!fixture.module.suppresses(fade.fadeout));
+        }
+        // Once an actual pose has replaced the transparent owner, closing must
+        // take the ordinary close path rather than claiming a blank snapshot.
+        LifecycleFixture visible;
+        visible.policy.closing = true;
+        visible.policy.close_available = true;
+        visible.module.configure(visible.policy);
+        visible.window();
+        visible.probe().worker_enabled = true;
+        visible.probe().publish_projected_work = true;
+        visible.probe().owner_pending = true;
+        visible.frame();
+        const auto handle = visible.handle();
+        FakeCanvas canvas;
+        FakeCanvas::Image image{.id = 88};
+        Draw<FakeCanvas> owner{.canvas = &canvas,
+            .image = &image,
+            .source = detail::source_device(visible.port.windows.at(1)),
+            .real_pass = true,
+            .monitor = 1};
+        CHECK(visible.module.draw(handle, owner));
+        visible.probe().owner_pending = false;
+        visible.frame();
+        CHECK(visible.module.draw(handle, owner));
+        CHECK(visible.probe().draws.size() == 1);
+        visible.module.close(1, visible.port.now);
+        CHECK(visible.probe().worker_revocations == 1);
+        CHECK(visible.log().closes == 1);
+        CHECK(visible.module.pending_for(1) == handle);
+    }
+
     void mapped_worker_source_denial_revokes_without_destroying_the_draw() {
         for (const bool WORKSPACE_CHANGED : {false, true}) {
             LifecycleFixture fixture;
@@ -4551,6 +4647,7 @@ int main() try {
     mapped_lifecycle_rehome_and_physical_failure_are_owner_scoped();
     mapped_lifecycle_draw_requires_exact_physical_source();
     mapped_worker_source_denial_revokes_without_destroying_the_draw();
+    mapped_worker_pending_owner_cancels_to_blank_close();
     mapped_worker_workspace_handoff_revokes_without_reauthorization();
     mapped_worker_readonly_replay_rejects_changed_owner_without_revoking();
     mapped_worker_old_owner_tick_revokes_before_destination_tick();
