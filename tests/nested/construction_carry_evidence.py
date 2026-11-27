@@ -15,6 +15,7 @@ from PIL import ImageChops
 
 import compute_evidence as evidence
 from paper_worker_evidence import print_fiducial
+from swarm_open_evidence import changed_pixels_outside, stable_wallpaper
 
 IDENT = 'construction-carry-evidence'
 BASE = (180, 160)
@@ -27,14 +28,6 @@ STEPS = 10
 def require(condition, detail):
     if not condition:
         raise RuntimeError(detail)
-
-
-def mean_difference(left, right):
-    channels = ImageChops.difference(left, right).convert('RGB').split()
-    return sum(sum(channel.histogram()[i] * i for i in range(256)) / (left.width * left.height)
-               for channel in channels) / 3
-
-
 
 
 def configure(session, manifest, enabled):
@@ -113,13 +106,18 @@ def run_mode(session, manifest, background, flat_mid, flat_base):
     active = captured.get(name + '-outward')
     reversed_active = captured.get(name + '-reverse')
     require(active is not None and reversed_active is not None, (name, 'mid-path captures missing'))
-    active_delta = mean_difference(active, flat_mid)
-    reverse_delta = mean_difference(reversed_active, flat_mid)
-    require(min(active_delta, reverse_delta) > 0.15,
-            (name, 'no visible crew transport/paper deviation in both directions', active_delta, reverse_delta))
+    x, y = MID
+    width, height = SIZE
+    # The sheet stays intact: the strong changes are the small crew sprites
+    # below and beside it. Full-output mean error averages them away.
+    body = (x - 3, y - 3, x + width + 3, y + height + 3)
+    pixels = [changed_pixels_outside(frame, flat_mid, body, threshold=24)
+              for frame in (active, reversed_active)]
+    require(min(pixels) > 200, (name, 'no visible crew beyond the source on both legs', pixels))
+    expected_fiducial = print_fiducial(flat_mid, (*MID, *SIZE))
     fiducials = [print_fiducial(frame, (*MID, *SIZE)) for frame in (active, reversed_active)]
-    require(all(0 <= x <= SIZE[0] and 0 <= y <= SIZE[1] for x, y in fiducials),
-            (name, 'printed specimen fiducial escaped its native geometry', fiducials))
+    require(all(max(abs(a - b) for a, b in zip(point, expected_fiducial)) <= 5 for point in fiducials),
+            (name, 'intact print moved relative to the native geometry', fiducials, expected_fiducial))
     drawn = count_draws(report, owner)
     wrong = [row for row in report.get('styles', []) if row.get('domain') == 'window'
              and row.get('drawn_frames', 0) > 0 and row.get('operation') in ('move', 'shared')
@@ -131,18 +129,17 @@ def run_mode(session, manifest, background, flat_mid, flat_base):
     fallback = [line.rstrip() for line in case_log if 'using native fallback' in line]
     require(not fallback, (name, 'unexpected native fallback', fallback))
 
-    settled = evidence.until(lambda: (frame := session.snap(name + '-flat-end'))
-                             if not ImageChops.difference(frame, flat_base).getbbox() else None,
-                             session.hypr)
-    require(not ImageChops.difference(settled, flat_base).getbbox(), (name, 'final image is not exact flat base'))
+    def wait_same(label, reference):
+        def match():
+            return not ImageChops.difference(session.snap(label), reference).getbbox()
+        evidence.until(match, session.hypr)
+
+    wait_same(name + '-flat-end', flat_base)
     session.close(IDENT)
-    erased = evidence.until(lambda: (frame := session.snap(name + '-background-erase'))
-                            if not ImageChops.difference(frame, background).getbbox() else None,
-                            session.hypr)
-    require(not ImageChops.difference(erased, background).getbbox(), (name, 'background was not exactly restored'))
+    wait_same(name + '-background-erase', background)
     return dict(settings=settings, owner=owner, drawn_frames=drawn, fallback_lines=fallback,
                 command_count=len(outward) + len(reverse), outward=outward, reverse=reverse,
-                active_mean_difference=[active_delta, reverse_delta], print_fiducials=fiducials,
+                strong_off_source_pixels=pixels, print_fiducials=fiducials,
                 strict_final_geometry=item['at'] + item['size'], exact_flat_end=True,
                 exact_background_erase=True)
 
@@ -150,10 +147,13 @@ def verify(session, manifest):
     monitor = session.monitor()
     require((monitor['width'], monitor['height'], monitor['scale'], monitor['transform']) == (1280, 960, 1, 0),
             ('expected native integral private NVIDIA output', monitor))
+    session.hc('eval', 'hl.animation({leaf="windowsMove",enabled=false}); '
+               'hl.animation({leaf="windowsIn",enabled=false}); '
+               'hl.animation({leaf="fade",enabled=false})')
     session.hc('eval', 'hl.window_rule({name="construction-carry-evidence",'
                'match={title="^PaperEvidence-construction-carry-evidence$"},float=true,move="180 160",'
                'no_screen_share=false,no_blur=true})')
-    background = session.snap('construction-carry-background')
+    background = stable_wallpaper(session)
     modes = {}
     for package in (None, manifest):
         configure(session, package, False)
