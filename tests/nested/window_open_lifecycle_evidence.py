@@ -125,8 +125,9 @@ def verify_close(session, manifest, style):
             direction = {'fresh-curl': 0, 'fresh-consume': 2, 'retained-open': 3, 'protected': 0}[case]
             params = {'consume': int(case == 'fresh-consume'), 'debris_direction': direction}
         effect = json.dumps(str(manifest))
+        opening_effect = effect if opened else '""'
         configure(session, f'workspace={{enabled=false}},window={{enabled=true,style="{style}",'
-                  f'open={{enabled={str(opened).lower()},effect={effect},effect_duration={DURATION_MS}}},'
+                  f'open={{enabled={str(opened).lower()},effect={opening_effect},effect_duration={DURATION_MS}}},'
                   f'close={{enabled=true,effect={effect},effect_parameters={json.dumps(json.dumps(params))},'
                   f'effect_duration={DURATION_MS}}},movement={{enabled=false}}}}')
 
