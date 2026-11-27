@@ -4164,9 +4164,26 @@ namespace {
         }
         CHECK(fixture.module.active(handle));
     }
+    void mapped_worker_pending_owner_requires_close_snapshot_hook() {
+        LifecycleFixture fixture;
+        fixture.window();
+        fixture.probe().worker_enabled = true;
+        fixture.probe().publish_projected_work = true;
+        fixture.probe().owner_pending = true;
+        fixture.frame();
+        CHECK(!fixture.port.transformers.contains(1));
+        CHECK(fixture.probe().projected.size() == 1);
+        CHECK(fixture.probe().authorizations == 0);
+        CHECK(fixture.log().ends == 1 && fixture.log().last_end == End::Interrupted);
+    }
+
     void mapped_worker_pending_owner_cancels_to_blank_close() {
         for (const bool ACCEPT_CAPTURE : {false, true}) {
             LifecycleFixture fixture;
+            // Blank-close ownership requires the host's snapshot hook even
+            // when the ordinary closing animation is disabled.
+            fixture.policy.close_available = true;
+            fixture.module.configure(fixture.policy);
             fixture.window();
             fixture.probe().worker_enabled = true;
             fixture.probe().publish_projected_work = true;
@@ -4647,6 +4664,7 @@ int main() try {
     mapped_lifecycle_rehome_and_physical_failure_are_owner_scoped();
     mapped_lifecycle_draw_requires_exact_physical_source();
     mapped_worker_source_denial_revokes_without_destroying_the_draw();
+    mapped_worker_pending_owner_requires_close_snapshot_hook();
     mapped_worker_pending_owner_cancels_to_blank_close();
     mapped_worker_workspace_handoff_revokes_without_reauthorization();
     mapped_worker_readonly_replay_rejects_changed_owner_without_revoking();
