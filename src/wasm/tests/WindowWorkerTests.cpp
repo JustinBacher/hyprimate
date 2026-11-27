@@ -3,6 +3,7 @@
 #include <wasmtime.h>
 
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <cstring>
 #include <iostream>
@@ -13,6 +14,18 @@
 
 using namespace hyprimate::wasm;
 using namespace std::chrono_literals;
+namespace {
+    // 1 arms the lane, 2 holds it after the status load, 3 releases it.
+    std::atomic<int> status_load_gate{};
+}
+
+void hyprimate_worker_after_status_load() {
+    int armed = 1;
+    if (!status_load_gate.compare_exchange_strong(armed, 2, std::memory_order_acq_rel)) return;
+    status_load_gate.notify_all();
+    status_load_gate.wait(2, std::memory_order_acquire);
+}
+
 
 namespace {
     int failures = 0;
@@ -67,6 +80,75 @@ namespace {
         expect(prepared.has_value(), "prepare worker fixture");
         return prepared ? result : nullptr;
     }
+    std::shared_ptr<Module> open_close_continuation_module() {
+        constexpr std::string_view wat = R"wat(
+            (module
+              (import "hyprimate_window_worker_v1" "job" (func $job (param i32) (result i32)))
+              (import "hyprimate_window_worker_v1" "result" (func $result (param i32) (result i32)))
+              (import "hyprimate_window_worker_v3" "publication" (func $publication (param i32) (result i32)))
+              (import "hyprimate_window_v1" "pose_result" (func $pose (param i32) (result i32)))
+              (import "hyprimate_window_v1" "stage_output" (func $stage (param i32 i32 i32) (result i32)))
+              (memory (export "memory") 1)
+              (func (export "run") (result i32)
+                (drop (call $job (i32.const 8)))
+                (drop (call $publication (i32.const 600)))
+                (if (i32.eq (i32.load (i32.const 56)) (i32.const 0))
+                  (then
+                    (i32.store (i32.const 800)
+                      (i32.add (i32.load (i32.const 800)) (i32.const 1)))
+                    (if (i64.eq (i64.load (i32.const 16)) (i64.const 4))
+                      (then (i32.store (i32.const 704) (i32.const 2)))
+                      (else
+                        (i32.store (i32.const 620) (i32.const 1072693248))
+                        (i32.store (i32.const 628) (i32.const 1072693248))
+                        (i32.store (i32.const 664) (i32.const 1065353216))
+                        (drop (call $pose (i32.const 600)))
+                        (i32.store (i32.const 712) (i32.const 1065353216))
+                        (drop (call $stage (i32.const 0) (i32.const 712) (i32.const 4)))
+                        (i32.store (i32.const 704) (i32.const 1))))
+                    (drop (call $result (i32.const 704))))
+                  (else
+                    (if (i32.ne (i32.load (i32.const 56)) (i32.const 1)) (then unreachable))
+                    (if (i32.ne (i32.load (i32.const 604)) (i32.const 1)) (then unreachable))
+                    (if (i64.eq (i64.load (i32.const 16)) (i64.const 7))
+                      (then
+                        (if (i64.ne (i64.load (i32.const 608)) (i64.const 2)) (then unreachable)))
+                      (else
+                        (if (i64.ne (i64.load (i32.const 608)) (i64.const 1)) (then unreachable))))
+                    (if (i64.eq (i64.load (i32.const 16)) (i64.const 5))
+                      (then
+                        (if (i32.ne (i32.load (i32.const 800)) (i32.const 4)) (then unreachable)))
+                      (else
+                        (if (i64.eq (i64.load (i32.const 16)) (i64.const 7))
+                          (then
+                            (if (i32.ne (i32.load (i32.const 800)) (i32.const 2)) (then unreachable)))
+                          (else
+                            (if (i32.lt_u (i32.load (i32.const 800)) (i32.const 1)) (then unreachable))))))
+                    (i32.store (i32.const 620) (i32.const 1072693248))
+                    (i32.store (i32.const 628) (i32.const 1072693248))
+                    (i32.store (i32.const 664) (i32.const 1065353216))
+                    (drop (call $pose (i32.const 600)))
+                    (i32.store (i32.const 712) (i32.const 1065353216))
+                    (drop (call $stage (i32.const 0) (i32.const 712) (i32.const 4)))
+                    (i32.store (i32.const 704) (i32.const 1))
+                    (drop (call $result (i32.const 704)))))
+                (i32.const 0)))
+        )wat";
+        wasm_byte_vec_t binary{};
+        if (auto* error = wasmtime_wat2wasm(wat.data(), wat.size(), &binary)) {
+            wasmtime_error_delete(error);
+            expect(false, "compile Open-to-Close continuation WAT");
+            return {};
+        }
+        auto result = std::make_shared<Module>();
+        constexpr std::array<std::string_view, 1> exports{"run"};
+        const auto prepared = result->prepare(std::as_bytes(std::span(binary.data, binary.size)),
+            exports, ImportProfile::WindowWorkerV3);
+        wasm_byte_vec_delete(&binary);
+        expect(prepared.has_value(), "prepare Open-to-Close continuation fixture");
+        return prepared ? result : nullptr;
+    }
+
 
     HyprimateWindowWorkerJobV1 job(std::uint64_t serial, bool begin = false) {
         HyprimateWindowWorkerJobV1 value{};
@@ -81,6 +163,12 @@ namespace {
         for (auto* box : {obs.body, obs.capture, obs.goal_body, obs.rest_capture, obs.screen, obs.work_area}) {
             box[2] = 100; box[3] = 100;
         }
+        return value;
+    }
+    HyprimateWindowWorkerJobV1 open_job(std::uint64_t serial, bool begin = false) {
+        auto value = job(serial, begin);
+        value.observation.event = HYPRIMATE_OPEN;
+        value.observation.flags = HYPRIMATE_WINDOW_OPEN_ENABLED;
         return value;
     }
     constexpr std::array capacities{WorkerOutputSpec{WorkerOutputFormat::F32, 4, 0}};
@@ -133,6 +221,17 @@ namespace {
         expect(bool(exact_run), "pool accepts exact payload budget");
         if (exact_run) exact_run->cancel();
         expect(!pool.admit(program, {}, over), "pool rejects aggregate excess");
+        constexpr std::uint32_t handoff_size = 16'384;
+        const std::array too_large_with_handoff{WorkerOutputSpec{WorkerOutputFormat::F32, 256'000, 0}};
+        expect(!pool.admit(program, {}, too_large_with_handoff, FuelPerTick, handoff_size, {}, false, 0, true),
+               "producer rejects output capacity plus handoff beyond packet budget");
+        const std::array producer_exact{WorkerOutputSpec{WorkerOutputFormat::F32, cap - handoff_size, 0}};
+        auto producer = pool.admit(program, {}, producer_exact, FuelPerTick, handoff_size, {}, false, 0, true);
+        expect(bool(producer), "producer accepts output and handoff at exact packet budget");
+        if (producer) producer->cancel();
+        auto consumer = pool.admit(program, {}, too_large_with_handoff, FuelPerTick, handoff_size);
+        expect(bool(consumer), "consumer does not reserve handoff in output packet");
+        if (consumer) consumer->cancel();
         const std::array malformed{WorkerOutputSpec{WorkerOutputFormat::U16, 3, 3}};
         expect(!pool.admit(program, {}, malformed), "pool rejects malformed typed spec");
         std::array specs{WorkerOutputSpec{WorkerOutputFormat::U16, 6, 3},
@@ -481,6 +580,146 @@ namespace {
         exercise({1, 2, 4, 5}, true, true);  // Regression after an unpublished ready pose.
         exercise({1, 2, 3, 4, 5}, false, false); // Move retains its existing progress contract.
     }
+    void open_close_continuation_preserves_acknowledged_draw() {
+        const auto program = open_close_continuation_module();
+        if (!program) return;
+        WindowWorkerPool pool(1);
+        const auto admit = [&] {
+            return pool.admit(program, {}, capacities, FuelPerTick, 0, {}, true, 0);
+        };
+        const auto acknowledge_first = [&](WindowWorkerPool::Lease &run) {
+            expect(run.offer(open_job(1, true)) == WindowWorkerPool::Offer::Accepted,
+                   "Open BEGIN is accepted before Close continuation");
+            expect(await([&] { return run.failed() || run.sample_ready(); }) && !run.failed(),
+                   "first Open owner pose is ready");
+            auto pin = run.select(run.sample_ready());
+            expect(bool(pin) && pin.serial() == 1 && pin.status() == WorkerStatus::Pose,
+                   "first Open owner pose is selectable");
+            if (pin) run.acknowledge(pin.serial());
+            return bool(pin);
+        };
+        const auto finish_close = [&](WindowWorkerPool::Lease &run, std::uint64_t serial,
+                                      std::uint64_t last_drawn = 1) {
+            auto close = job(serial);
+            close.observation.event = HYPRIMATE_CLOSE;
+            close.observation.previous_event = HYPRIMATE_OPEN;
+            close.observation.flags |= HYPRIMATE_WINDOW_DYING;
+            run.suspend_for_close();
+            const bool continued = run.continue_close(close, {}, last_drawn);
+            expect(continued, "Close continuation accepts the last acknowledged owner serial");
+            if (!continued) return;
+            const bool ready = await([&] {
+                if (run.failed()) return true;
+                auto pin = run.select(run.sample_ready());
+                return pin && pin.serial() == serial;
+            });
+            expect(ready && !run.failed(),
+                   "Close continuation produces a result from the retained Store");
+            if (!ready || run.failed()) return;
+            auto pin = run.select(run.sample_ready());
+            expect(bool(pin) && pin.serial() == serial && pin.status() == WorkerStatus::Pose,
+                   "Close result advances past speculative Open results");
+        };
+
+        auto completed = admit();
+        expect(bool(completed), "admit continuation Open worker");
+        if (completed) {
+            expect(acknowledge_first(*completed), "acknowledge first Open pose");
+            const std::array queued{open_job(2), open_job(3), open_job(4)};
+            const auto offered = completed->offer_batch(queued);
+            expect(offered.result == WindowWorkerPool::Offer::Accepted && offered.accepted == queued.size(),
+                   "queue later Open poses and speculative COMPLETE");
+            expect(await([&] { return completed->failed() || completed->sample_ready() > 1; }) &&
+                   !completed->failed(), "speculative Open COMPLETE reaches the pool");
+            auto terminal = completed->select(completed->sample_ready());
+            expect(bool(terminal) && terminal.serial() == 4 &&
+                   terminal.status() == WorkerStatus::Complete,
+                   "speculative Open COMPLETE is selectable but not owner-acknowledged");
+            terminal = {};
+            finish_close(*completed, 5);
+        }
+
+        auto racing = admit();
+        expect(bool(racing), "admit racing continuation Open worker");
+        if (racing) {
+            expect(acknowledge_first(*racing), "acknowledge first pose before queued Open work");
+            const std::array queued{open_job(2), open_job(3), open_job(4), open_job(5)};
+            const auto offered = racing->offer_batch(queued);
+            expect(offered.result == WindowWorkerPool::Offer::Accepted && offered.accepted == queued.size(),
+                   "queue Open work before suspension");
+            finish_close(*racing, 6);
+        }
+
+        auto monotonic = admit();
+        expect(bool(monotonic), "admit drawn-serial monotonicity worker");
+        if (monotonic) {
+            expect(monotonic->offer(open_job(1, true)) == WindowWorkerPool::Offer::Accepted,
+                   "offer first owner pose");
+            expect(await([&] { return monotonic->failed() || monotonic->sample_ready(); }) &&
+                   !monotonic->failed(), "first owner pose is published");
+            auto older = monotonic->select(monotonic->sample_ready());
+            expect(bool(older) && older.serial() == 1, "pin the older owner pose");
+            if (older) monotonic->acknowledge(older.serial());
+            expect(monotonic->offer(open_job(2)) == WindowWorkerPool::Offer::Accepted,
+                   "offer a newer owner pose");
+            expect(await([&] { return monotonic->failed() || monotonic->sample_ready() > 1; }) &&
+                   !monotonic->failed(), "newer owner pose is published");
+            auto newer = monotonic->select(monotonic->sample_ready());
+            expect(bool(newer) && newer.serial() == 2, "pin the newer owner pose");
+            if (newer) monotonic->acknowledge(newer.serial());
+            newer = {};
+            auto stale = monotonic->select(1);
+            expect(bool(stale) && stale.serial() == 1, "reselect older cutoff after newer draw");
+            if (stale) monotonic->acknowledge(stale.serial());
+            older = {};
+            stale = {};
+            finish_close(*monotonic, 7, 2);
+        }
+    }
+
+    void close_after_active_status_load() {
+        const auto program = open_close_continuation_module();
+        if (!program) return;
+        WindowWorkerPool pool(1);
+        auto run = pool.admit(program, {}, capacities, FuelPerTick, 0, {}, true);
+        expect(bool(run), "admit deterministic continuation race worker");
+        if (!run) return;
+        expect(run->offer(open_job(1, true)) == WindowWorkerPool::Offer::Accepted, "offer race Open");
+        if (!await([&] { return run->failed() || run->sample_ready(); }) || run->failed()) {
+            expect(false, "race Open is ready");
+            return;
+        }
+        auto pin = run->select(run->sample_ready());
+        expect(bool(pin), "race Open pose selected");
+        if (!pin) return;
+        run->acknowledge(pin.serial());
+        pin = {};
+
+        status_load_gate.store(1, std::memory_order_release);
+        expect(run->offer(open_job(2)) == WindowWorkerPool::Offer::Accepted, "wake lane for race");
+        const bool stopped = await([] { return status_load_gate.load(std::memory_order_acquire) == 2; });
+        expect(stopped, "lane paused immediately after Active status load");
+        if (stopped) {
+            auto close = job(6);
+            close.observation.event = HYPRIMATE_CLOSE;
+            close.observation.previous_event = HYPRIMATE_OPEN;
+            close.observation.flags |= HYPRIMATE_WINDOW_DYING;
+            run->suspend_for_close();
+            expect(run->continue_close(close, {}, 1), "post Close while lane holds stale Active status");
+        }
+        status_load_gate.store(3, std::memory_order_release);
+        status_load_gate.notify_all();
+        if (!stopped) return;
+        const auto deadline = std::chrono::steady_clock::now() + 200ms;
+        bool ready = false;
+        do {
+            auto selected = run->select(run->sample_ready());
+            ready = selected && selected.serial() == 6;
+            if (ready || run->failed()) break;
+            std::this_thread::sleep_for(1ms);
+        } while (std::chrono::steady_clock::now() < deadline);
+        expect(ready && !run->failed(), "paused continuation runs Close before the progress timeout");
+    }
 
     void terminal_and_fault(const std::shared_ptr<Module>& program) {
         WindowWorkerPool pool(1);
@@ -687,6 +926,8 @@ namespace {
 int main() {
     typed_outputs_and_admission();
     open_readiness_checks_coalesced_poses();
+    open_close_continuation_preserves_acknowledged_draw();
+    close_after_active_status_load();
     fuel_per_quantum();
     auto program = module();
     if (program) {

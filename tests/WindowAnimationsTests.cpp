@@ -436,6 +436,7 @@ namespace {
         bool fail_observe = false, fail_project = false, settle_alpha = false;
         bool publish_projected_work = false, native_presentation = false, authorize = true;
         bool owner_pending = false;
+        bool close_owner_pending = false;
         bool worker_enabled = false;
         int worker_revocations = 0;
         std::vector<int> *events = nullptr;
@@ -502,7 +503,9 @@ namespace {
             return {.running = probe.running,
                 .bounds = probe.advance_bounds,
                 .interrupted = probe.fail_observe,
-                .native_presentation = probe.native_presentation};
+                .native_presentation = probe.native_presentation,
+                .owner_pending = step.dying && probe.close_owner_pending,
+                .publish_projected_work = step.dying && probe.close_owner_pending};
         }
         static Frame project_mapped(State &, const Step &step, Resources &resources) {
             auto &probe = resources.lifecycle;
@@ -520,6 +523,9 @@ namespace {
             if (probe.events) probe.events->push_back(6);
             if (probe.worker_enabled && probe.authorize) state.worker_lease = true;
             return probe.authorize;
+        }
+        static bool authorize_projected_mapped(State &state, Resources &resources, const Box &) {
+            return authorize_projected_mapped(state, resources);
         }
         static void revoke_mapped_worker(State &state, Resources &resources) noexcept {
             if (resources.lifecycle.worker_enabled && state.worker_lease) {
@@ -4289,6 +4295,66 @@ namespace {
         CHECK(visible.module.pending_for(1) == handle);
     }
 
+    void mapped_worker_close_pending_pose_keeps_public_footprint() {
+        LifecycleFixture fixture;
+        fixture.policy.closing = true;
+        fixture.policy.close_available = true;
+        fixture.module.configure(fixture.policy);
+        fixture.window();
+        fixture.probe().worker_enabled = true;
+        fixture.probe().publish_projected_work = true;
+        fixture.frame();
+        const auto handle = fixture.handle();
+        FakeCanvas canvas;
+        FakeCanvas::Image image{.id = 89};
+        Draw<FakeCanvas> owner{.canvas = &canvas,
+            .image = &image,
+            .source = detail::source_device(fixture.port.windows.at(1)),
+            .real_pass = true,
+            .monitor = 1};
+        CHECK(fixture.module.draw(handle, owner));
+        fixture.probe().close_owner_pending = true;
+        fixture.log().initial_close = {.running = true,
+            .bounds = {.x = 10, .y = 12, .w = 40, .h = 30},
+            .owner_pending = true,
+            .publish_projected_work = true};
+        fixture.module.close(1, fixture.port.now);
+        FadeoutFacts fade{.now = fixture.port.now,
+            .fadeout = 89,
+            .monitor = 1,
+            .workspace = 1,
+            .native_box = {.x = 95, .y = 95, .w = 110, .h = 90},
+            .image_size = {.x = 800, .y = 600},
+            .scale = 1,
+            .alpha = 1,
+            .alive = true,
+            .image_available = true};
+        fixture.port.fadeouts.emplace(fade.fadeout, fade);
+        fixture.module.bind_fadeout(1, fade, image);
+        fixture.frame();
+        const auto pending = fixture.module.dying_view_for(fade.fadeout);
+        CHECK(pending && pending->owner_pending && !pending->committed);
+        CHECK(fixture.module.suppresses(fade.fadeout));
+        CHECK(fixture.port.suppressed.contains(fade.fadeout));
+        fixture.probe().close_owner_pending = false;
+        fixture.frame();
+        const auto visible = fixture.module.dying_view_for(fade.fadeout);
+        CHECK(visible && visible->staged && !visible->owner_pending);
+        if (!visible || !visible->staged) return;
+        const auto drawn = visible->staged->bounds_device;
+        CHECK(fixture.module.confirm_lifecycle_close_presented(
+            handle, fade.fadeout, visible->staged->revision, fixture.port.now));
+        fixture.port.damage_log.clear();
+        fixture.probe().advance_bounds = {.x = 200, .y = 200, .w = 20, .h = 20};
+        fixture.probe().running = false;
+        fixture.frame();
+        CHECK(!fixture.module.active(handle));
+        CHECK(damaged(fixture, drawn));
+        CHECK(std::ranges::all_of(fixture.port.damage_log, [&drawn](const Box &box) {
+            return detail::same_box(box, drawn);
+        }));
+    }
+
     void mapped_worker_source_denial_revokes_without_destroying_the_draw() {
         for (const bool WORKSPACE_CHANGED : {false, true}) {
             LifecycleFixture fixture;
@@ -4680,6 +4746,7 @@ int main() try {
     mapped_worker_source_denial_revokes_without_destroying_the_draw();
     mapped_worker_pending_owner_requires_close_snapshot_hook();
     mapped_worker_pending_owner_cancels_to_blank_close();
+    mapped_worker_close_pending_pose_keeps_public_footprint();
     mapped_worker_workspace_handoff_revokes_without_reauthorization();
     mapped_worker_readonly_replay_rejects_changed_owner_without_revoking();
     mapped_worker_old_owner_tick_revokes_before_destination_tick();

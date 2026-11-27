@@ -351,6 +351,31 @@ discards only new elapsed beyond that cap; already accepted slices remain ordere
 Preparation retries one pending quantum at a time when the lane is full or its
 queued integration budget is exhausted.
 
+Worker v3 adds an opt-in Close continuation contract. A package declaring
+`"worker": {"version": 3, "continue_open_to_close": true}` must declare both
+Open and Close. Its Open worker is paused as soon as Close revokes the mapped
+lease; queued speculative Open jobs are discarded. The same guest instance
+receives a zero-delta Close ADVANCE with the Close parameter bank and a
+`publication` receipt naming the last successfully drawn Open serial. Guests
+must restore that exact checkpoint before changing direction. A visible
+publication is fenced until an owner draw acknowledges it; transparent Open
+preparation does not wait for an acknowledgment.
+
+`"handoff_bytes": N` in `window_lifecycle` opts into a bounded opaque handoff
+of exactly N bytes (1 through 16384). An opted-in Move/Resize worker calls
+`hyprimate_window_worker_v3.stage_handoff(ptr, N)` with each pose; an ordinary
+Resize lifecycle calls the same import during Project. Only the handoff paired
+with a successful owner draw is retained, under that worker serial or Project
+tick. A fresh Close worker calls `read_handoff(ptr, N)` during BEGIN: zero
+means data were copied, one means no prior handoff, and invalid use traps.
+`publication.last_drawn_serial` supplies the source serial for validating the
+payload. The producer and consumer own the payload schema and must validate
+its contents, including the serial; the host never borrows guest pointers.
+An interrupted opted-in motion without a successfully drawn handoff does not
+silently become a flat Close. See
+[`hyprimate_window_worker_v3.h`](../examples/shaders/hyprimate_window_worker_v3.h)
+for the wire declarations.
+
 No native objects, graphics calls, files or host-created guest threads are exposed.
 
 Each admitted run has one independent store and one ordered lane in a

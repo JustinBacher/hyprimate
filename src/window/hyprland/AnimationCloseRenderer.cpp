@@ -136,7 +136,7 @@ void CAnimationCloseRenderer::begin_monitor_frame(const PHLMONITOR &monitor, Ren
     for (auto &record : m_records) {
         if (record.monitor.lock() != monitor) { continue; }
         const auto VIEW = m_animations.dying_view_for(record.fadeout);
-        record.awaiting_physical_queue = VIEW && VIEW->public_close_only;
+        record.awaiting_physical_queue = VIEW && VIEW->public_close_only && !VIEW->owner_pending;
     }
 }
 
@@ -315,6 +315,7 @@ void CAnimationCloseRenderer::draw_item(
         Render::IHyprRenderer::addPassElement(ctx, std::move(content));
     };
     const CHyprAnimationCanvas canvas{ctx, m_port.canvas_resources()};
+    if (FOUND && FOUND->owner_pending) return;
     if (!m_animations.allows_draw(canvas) && !item.fadeout) {
         return;  // A retained-only plugin close has no native fadeout to show.
     }

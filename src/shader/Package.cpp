@@ -634,7 +634,7 @@ WindowEdgeFrame window_edge_frame(const Package &package, const Json &json, bool
 }
 void window_lifecycle(Package &package, const Json &json) {
     fields(json, {"version", "drive_body", "settle_open_fade", "motion_trigger", "close_placement",
-        "edge_frame", "edge_sides", "gpu_update", "worker"});
+        "edge_frame", "edge_sides", "gpu_update", "worker", "handoff_bytes"});
     require(package.version == 2, "window_lifecycle requires manifest version 2");
     WindowLifecycle profile;
     profile.version = static_cast<unsigned>(natural(json.at("version"), 1, 1));
@@ -642,6 +642,8 @@ void window_lifecycle(Package &package, const Json &json) {
     if (json.contains("settle_open_fade"))
         profile.settle_open_fade = boolean(json.at("settle_open_fade"));
     if (json.contains("edge_sides")) profile.edge_sides = boolean(json.at("edge_sides"));
+    if (json.contains("handoff_bytes"))
+        profile.handoff_bytes = natural(json.at("handoff_bytes"), 1, 16 * 1024);
     if (json.contains("motion_trigger"))
         profile.motion_trigger = choice<WindowMotionTrigger>(json.at("motion_trigger"),
             {{"selected", WindowMotionTrigger::Selected}, {"translation", WindowMotionTrigger::Translation}});
@@ -656,8 +658,10 @@ void window_lifecycle(Package &package, const Json &json) {
     }
     if (json.contains("worker")) {
         const auto &worker = json.at("worker");
-        fields(worker, {"version", "fuel_per_quantum"});
-        profile.worker_version = natural(worker.at("version"), 1, 2);
+        fields(worker, {"version", "fuel_per_quantum", "continue_open_to_close"});
+        profile.worker_version = natural(worker.at("version"), 1, 3);
+        if (worker.contains("continue_open_to_close"))
+            profile.continue_open_to_close = boolean(worker.at("continue_open_to_close"));
         if (worker.contains("fuel_per_quantum")) {
             profile.worker_fuel_per_quantum =
                 natural(worker.at("fuel_per_quantum"), 1, MAX_WORKER_FUEL_PER_QUANTUM);

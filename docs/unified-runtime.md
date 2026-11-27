@@ -74,16 +74,29 @@ grabs do not acquire this translation-triggered worker. Its largest measured
 strong-settings two-step job used 108,948,666 of the declared 128M fuel; this
 is neither a general input bound nor a frame-time guarantee.
 
-The opt-in [Paper Open package](../examples/shaders/wasm-paper-crumple/)
-uses worker v1 with transparent preparation and validated post-drive goal
-geometry. It is Open-only, integral scale-1, bounded to 640 physical faces,
-and does not model native adaptive quality or transfer its solver into Close.
+The opt-in [Paper crumple package](../examples/shaders/wasm-paper-crumple/)
+uses worker v3 with transparent Open preparation, last-successfully-drawn Open
+checkpoints, and Close continuation. It covers Open and Close at integral scale
+1, bounded to 640 physical faces, and does not model native adaptive quality.
+Move and non-worker Resize publish a bounded geometry-only PIH1 v2 handoff only
+after the matching owner draw succeeds; interrupted Close consumes that displayed
+grid rather than restarting flat. Fresh Close starts flat, transparent Open
+closes blank, and visible Open reverses the exact acknowledged solver checkpoint.
 Low and Medium each passed 35 same-serial native/package raster comparisons on
 NVIDIA GLES 3.2 and actual Mesa GLES 3.0, with both paths completing at serial
 202. The private witness showed printed folds with fade on/off, exact flat
 handoff/erase, and wallpaper-only Close during preparation on Hyprland 0.57.0.
 These are scoped checks, not parity for every size, seed, High quality, or
-workload. Native Paper and the default selections remain unchanged.
+workload. Native Paper and the default selections remain unchanged. Fresh-flat
+and interaction-seeded Close also passed the original raster limits on both GLES
+backends, including exact erasure, direct checkpoint reversal, and rejection of
+malformed, truncated and wrong-serial PIH1 v2 records. The seven focused host
+modules passed for v3 admission, successful-draw-only retention, checkpoint
+fencing, Close parameter switching, pending authorization and final erase.
+The private lossless-video witness passed fresh, visible-Open, active-Move and
+active-Resize Close with fade on/off on Hyprland 0.57.0. Interrupted cases had
+no flat intermediate; every case erased exactly to wallpaper with no native
+fallback. This is 60 Hz visual/lifecycle evidence, not phase-matched live parity.
 The host submits ordered 1/240-second Open publication slices off-thread.
 Unsent time is capped at 50 ms under backpressure, discarding only newly observed
 elapsed beyond the cap while preserving accepted slices. Overload stretches the

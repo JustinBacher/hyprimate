@@ -1,9 +1,12 @@
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <limits>
 
 #include "Check.hpp"
+#include "window/paper/PaperCrumple.hpp"
 #include "window/paper/PaperInteraction.hpp"
+#include "window/paper/PaperInteractionHandoff.hpp"
 
 using namespace hyprimate;
 using namespace hyprimate::animation;
@@ -26,6 +29,7 @@ namespace {
     double difference(const PaperSurface &first, const PaperSurface &second) {
         double result = 0;
         CHECK(first.points.size() == second.points.size());
+        if (first.points.size() != second.points.size()) return std::numeric_limits<double>::infinity();
         for (std::size_t index = 0; index < first.points.size(); ++index)
             result = std::max(
                 result, distance(first.points[index].position, second.points[index].position));
@@ -325,6 +329,74 @@ namespace {
         CHECK(distance(PaperInteraction::sample(sample.surface, {0.52 - 1e-8, 0.52}),
                   PaperInteraction::sample(sample.surface, {0.52 + 1e-8, 0.52})) < 1e-6);
     }
+    void interaction_handoff() {
+        namespace handoff = paper_interaction_handoff;
+        Harness test({100, 100, 320, 240});
+        auto body = test.step.body;
+        body.x += 80;
+        body.w -= 48;
+        CHECK(test.move(body));
+        CHECK(height(test.surface) > 0);
+        handoff::Buffer wire{};
+        const bool encoded = handoff::encode(test.surface, 42, wire);
+        CHECK(encoded);
+        if (!encoded) return;
+        PaperSurface restored;
+        const bool decoded = handoff::decode(wire, 42, restored);
+        CHECK(decoded);
+        if (!decoded) return;
+        CHECK(restored.interaction_mesh && restored.size.x == test.surface.size.x &&
+            restored.size.y == test.surface.size.y && restored.shadow_strength == test.surface.shadow_strength &&
+            restored.thickness == test.surface.thickness && restored.opacity == test.surface.opacity &&
+            restored.shading == test.surface.shading);
+        CHECK(difference(test.surface, restored) == 0);
+        for (std::size_t i = 0; i < test.surface.points.size(); ++i)
+            CHECK(restored.points[i].uv.x == test.surface.points[i].uv.x &&
+                restored.points[i].uv.y == test.surface.points[i].uv.y);
+        CHECK(test.surface.faces[0].crease[0] > 0);
+        for (std::size_t i = 0; i < test.surface.faces.size(); ++i) {
+            CHECK(restored.faces[i].vertex == test.surface.faces[i].vertex);
+            CHECK(restored.faces[i].crease == test.surface.faces[i].crease);
+        }
+        PaperCrumple direct, transferred;
+        PaperParams params;
+        params.simulation_quality = PaperQuality::Low;
+        direct.begin(Transition::Close, params, 41, restored.size, {.5, .5}, {}, &test.surface);
+        transferred.begin(Transition::Close, params, 41, restored.size, {.5, .5}, {}, &restored);
+        PaperSurface direct_frame, transferred_frame;
+        for (unsigned step = 0; step < 8; ++step) {
+            direct.frame(direct_frame);
+            transferred.frame(transferred_frame);
+            CHECK(direct_frame.points.size() == transferred_frame.points.size());
+            CHECK(difference(direct_frame, transferred_frame) == 0);
+            CHECK(direct_frame.shadow_strength == transferred_frame.shadow_strength);
+            CHECK(direct.advance(1.0 / 240) == transferred.advance(1.0 / 240));
+        }
+        CHECK(!handoff::decode(std::span(wire).first(wire.size() - 1), 42, restored));
+        CHECK(!handoff::decode(wire, 41, restored));
+        wire[100] ^= std::byte{1};
+        CHECK(!handoff::decode(wire, 42, restored));
+        wire[100] ^= std::byte{1};
+        for (double value : {std::numeric_limits<double>::quiet_NaN(), 101.0}) {
+            auto malformed = wire;
+            std::memcpy(malformed.data() + 72, &value, sizeof value);
+            const auto hash = handoff::detail::checksum(std::span(malformed).first(malformed.size() - 8));
+            std::memcpy(malformed.data() + malformed.size() - 8, &hash, sizeof hash);
+            CHECK(!handoff::decode(malformed, 42, restored));
+        }
+        auto invalid = test.surface;
+        invalid.points[7].uv.x += .01;
+        CHECK(!handoff::encode(invalid, 42, wire));
+        invalid = test.surface;
+        invalid.faces[0].vertex[0] = 9;
+        CHECK(!handoff::encode(invalid, 42, wire));
+        invalid = test.surface;
+        invalid.faces[0].crease[0] = 0;
+        CHECK(!handoff::encode(invalid, 42, wire));
+        invalid = test.surface;
+        invalid.points[0].position.x = std::numeric_limits<double>::quiet_NaN();
+        CHECK(!handoff::encode(invalid, 42, wire));
+    }
     void parameter_boundaries() {
         for (const double value : {0.0, 1.0}) {
             Harness test;
@@ -352,5 +424,6 @@ int main() {
     flutter_frequency_acceleration_and_isolation();
     timing_rebasing_deadband_and_sampling();
     parameter_boundaries();
+    interaction_handoff();
     return g_failures != 0;
 }

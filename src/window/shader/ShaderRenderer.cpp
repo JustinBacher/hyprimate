@@ -121,6 +121,7 @@ namespace hyprimate::shader {
         Image close_matte;
         bool close_interior_only = false;
         std::uint64_t close_copy_bytes = 0, close_matte_bytes = 0;
+        WindowHandoff pending_handoff;
         CBox close_matte_box{};
         bool direct_reported = false;
     };
@@ -238,6 +239,21 @@ namespace hyprimate::shader {
     void WindowRenderer::revoke_window_worker() noexcept {
         m_impl->instance.revoke_window_worker();
     }
+    bool WindowRenderer::suspend_window_worker_for_close() noexcept {
+        return m_impl->instance.suspend_window_worker_for_close();
+    }
+
+    WindowHandoff WindowRenderer::take_window_handoff() noexcept {
+        return m_impl->instance.take_window_handoff();
+    }
+
+    bool WindowRenderer::set_window_handoff(WindowHandoff handoff) noexcept {
+        const auto &profile = m_impl->program->program.package().window_lifecycle;
+        if (!profile || !profile->handoff_bytes || handoff.bytes.size() != *profile->handoff_bytes || !handoff.serial)
+            return false;
+        m_impl->pending_handoff = std::move(handoff);
+        return true;
+    }
 
     const WindowPose *WindowRenderer::window_pose(WindowPoseSelection selection) const noexcept {
         return m_impl->instance.window_pose(selection);
@@ -282,6 +298,11 @@ namespace hyprimate::shader {
         if (!m_impl->instance.initialize(m_impl->program->program, size->width, size->height, error,
                 ancillary_bytes)) {
             return false;
+        }
+        if (!m_impl->pending_handoff.bytes.empty()) {
+            if (!m_impl->instance.set_window_handoff(m_impl->pending_handoff.bytes, m_impl->pending_handoff.serial))
+                return fail(error, "invalid close handoff");
+            m_impl->pending_handoff = {};
         }
         if (first) {
             const auto &stats = m_impl->instance.statistics();

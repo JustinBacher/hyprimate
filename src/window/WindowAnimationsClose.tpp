@@ -62,7 +62,9 @@ namespace hyprimate::animation {
             // close is selected or an in-flight draw delays destruction.
             if (entry && entry->window_lifecycle) {
                 visit(*window->handle, []<class Style>(auto &slot, auto &resources) {
-                    if constexpr (requires { Style::revoke_mapped_worker(slot.state, resources); })
+                    if constexpr (requires { Style::prepare_mapped_close(slot.state, resources); })
+                        Style::prepare_mapped_close(slot.state, resources);
+                    else if constexpr (requires { Style::revoke_mapped_worker(slot.state, resources); })
                         Style::revoke_mapped_worker(slot.state, resources);
                 });
             }
@@ -337,6 +339,12 @@ namespace hyprimate::animation {
                         entry->current = Style::initial_close_frame(slot.state, STEP, resources);
                     }
                 }
+                if (entry->current.running && entry->current.publish_projected_work) {
+                    bool authorized = false;
+                    if constexpr (requires { Style::authorize_projected_mapped(slot.state, resources, entry->source_device); })
+                        authorized = Style::authorize_projected_mapped(slot.state, resources, entry->source_device);
+                    if (!authorized) entry->current = {.interrupted = true};
+                }
             });
             if (entry->current.interrupted) {
                 end(CURRENT_HANDLE, End::Interrupted);
@@ -352,7 +360,7 @@ namespace hyprimate::animation {
         }
         entry->life = entry->ownership == CloseStart::Owned ? Life::DyingOwned : Life::DyingNative;
         const auto initial_view = INITIALIZE_CLOSE ? std::optional{dying_view(*entry)} : std::nullopt;
-        if (entry->window_lifecycle && entry->current.running &&
+        if (entry->window_lifecycle && entry->current.running && !entry->current.owner_pending &&
             (!initial_view || !lifecycle_close_geometry_allowed(*entry, *initial_view))) {
             entry->life = Life::PendingCapture;
             end(CURRENT_HANDLE, End::Interrupted);
@@ -381,11 +389,11 @@ namespace hyprimate::animation {
                 m_port.schedule(MONITOR);
                 return;
             }
-            entry->awaiting_close_presentation = true;
+            entry->awaiting_close_presentation = !entry->current.owner_pending;
             if (is_usable(entry->footprint)) {
                 detail::damage_box(m_port, entry->footprint, entry->window_lifecycle);
             }
-            damage_dying(*entry, *initial_view);
+            if (!entry->current.owner_pending) damage_dying(*entry, *initial_view);
         }
         m_port.schedule(entry->monitor);
     }
@@ -545,16 +553,26 @@ namespace hyprimate::animation {
                 perf::resource_sample(profile_key(Style::KIND, "close"), sizeof(slot.state), 0);
             }
             entry.current = Style::advance(slot.state, STEP, resources, effects);
+            if (entry.current.running && entry.current.publish_projected_work) {
+                bool authorized = false;
+                if constexpr (requires { Style::authorize_projected_mapped(slot.state, resources, entry.source_device); })
+                    authorized = Style::authorize_projected_mapped(slot.state, resources, entry.source_device);
+                if (!authorized) entry.current = {.interrupted = true};
+            }
         });
         const auto VIEW = dying_view(entry);
-        if (entry.window_lifecycle && entry.current.running) {
+        if (entry.window_lifecycle && entry.current.running && !entry.current.owner_pending) {
             if (!lifecycle_close_geometry_allowed(entry, VIEW)) {
                 interrupt_public_close(CURRENT_HANDLE);
                 return;
             }
             ++entry.close_revision;
+            if (!entry.committed_close && !entry.awaiting_close_presentation) {
+                entry.awaiting_close_presentation = true;
+                entry.last_step = stamp.now;
+            }
         }
-        damage_dying(entry, VIEW);
+        if (entry.current.running && !entry.current.owner_pending) damage_dying(entry, VIEW);
         if (!entry.current.running) {
             if (entry.window_lifecycle && entry.current.interrupted) {
                 interrupt_public_close(CURRENT_HANDLE);
@@ -754,7 +772,8 @@ namespace hyprimate::animation {
             entry.window_lifecycle ? std::optional{ClosePoseReceipt{entry.close_revision, render, staged_bounds}}
                                    : std::nullopt,
             entry.committed_close,
-            entry.close_interior_only};
+            entry.close_interior_only,
+            entry.current.owner_pending};
     }
     template <class Port, class... Styles>
     std::span<const DyingView> CWindowAnimations<Port, StyleList<Styles...>>::dying_views() const {

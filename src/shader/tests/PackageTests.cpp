@@ -1077,6 +1077,34 @@ void window_worker_contract() {
     invalid = worker;
     invalid["buffers"]["positions"]["bytes"] = hyprimate::wasm::WorkerMaxPayloadBytes + 4;
     check(!f.load(invalid), "worker output payload capacity is bounded");
+    auto handoff_worker = worker;
+    handoff_worker["window_lifecycle"]["worker"]["version"] = 3;
+    handoff_worker["window_lifecycle"]["handoff_bytes"] = 16'384;
+    handoff_worker["buffers"]["positions"]["bytes"] = 256'000;
+    for (const char *event : {"move", "resize"}) {
+        handoff_worker["events"] = {event};
+        check(!f.load(handoff_worker), "v3 producer output and handoff must fit packet");
+        handoff_worker["buffers"]["positions"]["bytes"] =
+            hyprimate::wasm::WorkerMaxPayloadBytes - 16'384;
+        const auto exact = f.load(handoff_worker);
+        check(bool(exact), "v3 producer accepts exact output and handoff packet capacity");
+        if (exact) {
+            auto package = *exact;
+            package.buffers[0].bytes = 256'000;
+            check(!validate_package(package), "programmatic v3 producer rejects excess handoff capacity");
+        }
+        handoff_worker["buffers"]["positions"]["bytes"] = 256'000;
+    }
+    handoff_worker["events"] = {"close"};
+    const auto close_consumer = f.load(handoff_worker);
+    check(bool(close_consumer) && bool(validate_package(*close_consumer)),
+        "v3 Close consumer does not reserve outgoing handoff capacity");
+    handoff_worker["events"] = {"open", "close"};
+    handoff_worker["window_lifecycle"]["motion_trigger"] = "selected";
+    handoff_worker["window_lifecycle"]["worker"]["continue_open_to_close"] = true;
+    const auto continuation_consumer = f.load(handoff_worker);
+    check(bool(continuation_consumer) && bool(validate_package(*continuation_consumer)),
+        "v3 Open-to-Close consumer does not reserve outgoing handoff capacity");
     auto indexed_worker = worker;
     indexed_worker["meshes"]["triangles"] = {
         {"primitive", "triangles"}, {"count", 3},

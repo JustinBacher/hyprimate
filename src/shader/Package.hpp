@@ -67,6 +67,8 @@ namespace hyprimate::shader {
         std::optional<WindowGpuUpdate> gpu_update;
         std::optional<unsigned> worker_version;
         std::optional<std::uint64_t> worker_fuel_per_quantum;
+        std::optional<unsigned> handoff_bytes;
+        bool continue_open_to_close = false;
         constexpr unsigned project_pass() const noexcept { return worker_version ? 0 : 2; }
         constexpr unsigned raster_begin() const noexcept { return project_pass() + 1; }
         bool operator==(const WindowLifecycle &) const = default;

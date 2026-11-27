@@ -504,7 +504,7 @@ namespace hyprimate::shader::package_detail {
         if (p.window_lifecycle) {
             const auto &profile = *p.window_lifecycle;
             require(p.version == 2 && profile.version == 1 && !p.wasm.empty() &&
-                        (!profile.worker_version || *profile.worker_version == 1 || *profile.worker_version == 2),
+                        (!profile.worker_version || (*profile.worker_version >= 1 && *profile.worker_version <= 3)),
                 "window_lifecycle requires manifest v2, profile v1 and WASM");
             require(profile.motion_trigger == WindowMotionTrigger::Selected ||
                         profile.motion_trigger == WindowMotionTrigger::Translation,
@@ -541,17 +541,31 @@ namespace hyprimate::shader::package_detail {
                         env.settle_ms == 0 && capture.profile == WorkspaceCaptureProfile::Legacy &&
                         !p.blur_mask && std::ranges::all_of(p.bounds, [](float b) { return b == 0; }),
                 "window_lifecycle cannot combine with workspace, environment or legacy bounds");
+            require(!profile.handoff_bytes || (*profile.handoff_bytes <= 16 * 1024 &&
+                        *profile.handoff_bytes > 0 && (!profile.worker_version || profile.worker_version == 3) &&
+                        (events.contains(Event::Move) || events.contains(Event::Resize) || events.contains(Event::Close))),
+                "handoff_bytes requires a bounded motion or close handoff and worker v3");
+            require(!profile.continue_open_to_close ||
+                        (profile.worker_version == 3 && events.size() == 2 &&
+                            events.contains(Event::Open) && events.contains(Event::Close)),
+                "Open continuation requires a v3 Open and Close worker");
             if (profile.worker_version) {
+                const bool v3 = *profile.worker_version == 3;
                 const bool normalized = *profile.worker_version == 2;
                 const bool open = !normalized && events.contains(Event::Open);
-                require((*profile.worker_version == 1 || normalized) && events.size() == 1 &&
+                const bool valid_v3_events = v3 &&
+                    ((events.size() == 1 && (events.contains(Event::Move) || events.contains(Event::Resize) ||
+                                             events.contains(Event::Close))) ||
+                     (profile.continue_open_to_close && events.size() == 2 &&
+                      events.contains(Event::Open) && events.contains(Event::Close)));
+                require((valid_v3_events || (!v3 && events.size() == 1 &&
                             (open ? profile.motion_trigger == WindowMotionTrigger::Selected :
                                 events.contains(normalized ? Event::Resize : Event::Move) &&
-                                !profile.drive_body && !profile.settle_open_fade) &&
+                                !profile.drive_body && !profile.settle_open_fade))) &&
                             profile.close_placement == WindowClosePlacement::Fixed &&
                             !profile.open_edge && !profile.close_edge && !profile.edge_sides &&
                             !profile.gpu_update && p.fields.empty(),
-                    "worker lifecycle requires sole Open or Move (v1) or Resize (v2) without legacy features");
+                    "unsupported worker lifecycle event combination or legacy features");
                 if (normalized) {
                     require(profile.motion_trigger == WindowMotionTrigger::Translation && p.textures.empty() &&
                                 p.passes.size() == 2 && p.passes[1].phase == Phase::Render &&
@@ -857,7 +871,9 @@ namespace hyprimate::shader::package_detail {
                             project.iterations == 1 && project.cpu_parameters.empty() &&
                             !project.compute && project.outputs.size() <= wasm::WorkerMaxOutputs,
                     "worker requires one parameter-free CPU Update quantum and bounded outputs");
-                std::size_t staged_bytes = 0;
+                std::size_t staged_bytes = profile.worker_version == 3 &&
+                    (events.contains(Event::Move) || events.contains(Event::Resize)) ?
+                    profile.handoff_bytes.value_or(0) : 0;
                 for (const auto ref : project.outputs) {
                     std::size_t output_bytes = 0;
                     if (ref.kind == ResourceKind::Buffer) {

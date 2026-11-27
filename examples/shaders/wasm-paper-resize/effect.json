@@ -116,7 +116,8 @@
   },
   "window_lifecycle": {
     "version": 1,
-    "drive_body": false
+    "drive_body": false,
+    "handoff_bytes": 15080
   },
   "buffers": {
     "positions": {

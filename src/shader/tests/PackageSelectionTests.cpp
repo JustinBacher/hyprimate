@@ -7,6 +7,7 @@
 #include <iostream>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <unistd.h>
 
@@ -52,10 +53,11 @@ namespace {
         check(!resolve_package_selection("bundled:sample", fixture.directory / "missing"), "missing root fails");
     }
 
-    void installed(const fs::path &root) {
+    void installed(const fs::path &root, bool paper_staged) {
         for (const auto *name : {"compute-particles", "compute-stencil", "cube", "depth", "diffusion",
                  "environment-emitter", "fade", "lava", "motion", "particles", "planet-hop", "private-blend",
-                 "reactive-burn", "reactive-water", "refraction", "rotation", "wallpaper", "workspace", "workspace-stack"})
+                 "reactive-burn", "reactive-water", "refraction", "rotation", "wallpaper",
+                 "workspace", "workspace-stack"})
             check(fs::is_directory(root / name), "installed package missing");
 
         // Also load every explicitly staged package and its named manifests.
@@ -88,14 +90,25 @@ namespace {
             const auto package = load_package(*path);
             check(package && package->supports(event), "installed selector supports its event");
         }
+        const auto paper_path = resolve_package_selection("bundled:wasm-paper-crumple", root);
+        check(bool(paper_path) == paper_staged, "Paper selector matches explicit staging");
+        if (paper_staged) {
+            const auto paper = load_package(*paper_path);
+            check(paper && paper->supports(Event::Open), "installed Paper worker exposes Open");
+            check(paper && paper->window_lifecycle &&
+                      paper->window_lifecycle->worker_version == 3 &&
+                      paper->window_lifecycle->handoff_bytes == 15080 &&
+                      paper->window_lifecycle->continue_open_to_close,
+                  "installed Paper selector retains its handoff worker contract");
+        }
     }
 }
 
 int main(int argc, char **argv) {
     try {
-        check(argc == 2, "expected installed shader directory");
+        check(argc == 3, "expected installed shader directory and Paper staging flag");
         selectors();
-        installed(argv[1]);
+        installed(argv[1], std::string_view(argv[2]) == "ON");
         std::cout << "PackageSelectionTests passed\n";
         return 0;
     } catch (const std::exception &error) {

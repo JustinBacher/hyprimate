@@ -14,6 +14,14 @@ of capture does not recreate the lifecycle instance. The shadow vertex and
 material shaders use only the current padded subrectangle; presentation clips to
 that subrectangle. No desktop image is sampled.
 
+The `hyprimate_window_worker_v3.stage_handoff` lifecycle import publishes the
+same 15,080-byte PIH1 v2 record as Paper Move during Project, including the
+displayed serial and uniform Resize crease. Only a successful owner-tick draw
+promotes it for the separate crumple Close consumer. Coalesced, failed or
+revoked poses do not replace the last drawn record. This does not make Resize a
+worker package or change its fuel contract; the handoff is bounded geometry, not
+a client image.
+
 Supported inputs are integral, scale-1 body and capture boxes, each 1–960 pixels
 in both dimensions with coordinates between -1,000,000 and +1,000,000. Every
 box in a motion sample must meet the same limits. Project also rejects a pose

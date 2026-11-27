@@ -727,6 +727,9 @@ namespace hyprimate::shader {
             asset_budget_bytes += wasm::MemoryBytes;
             if (prepared.package.window_lifecycle && prepared.package.window_lifecycle->worker_version)
                 asset_budget_bytes += window_worker_staging_bytes();
+            else if (prepared.package.window_lifecycle && prepared.package.window_lifecycle->handoff_bytes)
+                // A synchronous producer can hold one staged and one drawn payload.
+                asset_budget_bytes += 2 * *prepared.package.window_lifecycle->handoff_bytes;
             // The shared portable field uploader may pad vec2/vec3 through a
             // reusable 1 MiB staging buffer. Reserve that capacity, not bytes/frame.
             if (prepared.compute_device) asset_budget_bytes += 1024 * 1024;
@@ -889,6 +892,40 @@ namespace hyprimate::shader {
 #endif
         return 0;
     }
+    bool Instance::set_window_handoff(std::span<const std::byte> bytes, std::uint64_t producer_serial) {
+#ifdef HYPRIMATE_ENABLE_WASM
+        if (!m_impl || !m_impl->cpu || !m_impl->cpu->window || m_impl->faulted ||
+            !m_impl->owner->package.window_lifecycle->handoff_bytes ||
+            m_impl->owner->package.window_lifecycle->worker_version != 3 ||
+            !m_impl->owner->package.supports(Event::Close) ||
+            m_impl->cpu->window->accepted_tick ||
+            bytes.size() != *m_impl->owner->package.window_lifecycle->handoff_bytes || !producer_serial)
+            return false;
+        auto &incoming = m_impl->cpu->window->incoming_handoff;
+        if (!incoming.bytes.empty()) return false;
+        incoming.bytes.assign(bytes.begin(), bytes.end());
+        incoming.serial = producer_serial;
+        return true;
+#else
+        (void)bytes; (void)producer_serial;
+        return false;
+#endif
+    }
+
+    WindowHandoff Instance::take_window_handoff() noexcept {
+#ifdef HYPRIMATE_ENABLE_WASM
+        if (m_impl && !m_impl->faulted && m_impl->cpu && m_impl->cpu->window) {
+            auto &w = *m_impl->cpu->window;
+            if (!w.has_commit || (w.worker && (!w.worker->lease.live() || w.worker->lease.failed()))) {
+                w.committed_handoff = {};
+                return {};
+            }
+            return std::exchange(w.committed_handoff, {});
+        }
+#endif
+        return {};
+    }
+
 
     bool Instance::render_window(const Source &source, const Target &target, WindowDrawMode mode,
         std::uint64_t expected_tick, std::string &error) {
@@ -901,6 +938,27 @@ namespace hyprimate::shader {
             m_impl->faulted = true;
             m_impl->cancel_window_worker();
         }
+#endif
+    }
+    bool Instance::suspend_window_worker_for_close() noexcept {
+#ifdef HYPRIMATE_ENABLE_WASM
+        if (!m_impl || m_impl->faulted || !m_impl->cpu || !m_impl->cpu->window ||
+            !m_impl->owner->package.window_lifecycle->continue_open_to_close)
+            return false;
+        auto &w = *m_impl->cpu->window;
+        if (!w.worker || !w.worker->lease.live() || w.worker->lease.failed() ||
+            !w.worker->committed_serial || w.observation.event != HYPRIMATE_OPEN)
+            return false;
+        auto &worker = *w.worker;
+        worker.pending_authorization = false;
+        worker.authorized_tick = 0;
+        worker.pin = {};
+        worker.closing_requested = true;
+        worker.lease.suspend_for_close();
+        w.has_stage = false;
+        return true;
+#else
+        return false;
 #endif
     }
 
@@ -958,8 +1016,11 @@ namespace hyprimate::shader {
                     !instance.window_worker_owner_authorized(expected_tick)))
                 return fail(error, "normalized worker requires a current owner authorization");
             if (const auto &worker = window_state->worker;
-                worker && (worker->completed || !worker->lease.live() || worker->lease.failed()))
-                return fail(error, "worker window render lease is no longer live");
+                worker && (worker->completed || worker->closing_requested ||
+                    !worker->lease.live() || worker->lease.failed() ||
+                    (window_state->observation.event == HYPRIMATE_CLOSE &&
+                        !instance.window_worker_owner_authorized(window_state->accepted_tick))))
+                return fail(error, "worker window render lease is not authorized");
             if (mode == WindowDrawMode::Owner && window_state->has_stage &&
                 window_state->staged.tick == expected_tick) {
                 if (!instance.window_worker_owner_authorized(expected_tick))
@@ -1360,6 +1421,17 @@ namespace hyprimate::shader {
                 w.committed_values = w.staged_values;
                 w.has_commit = true;
                 w.has_stage = false;
+                if (w.worker && w.worker->pin) {
+                    const auto handoff = w.worker->pin.handoff();
+                    try {
+                        w.committed_handoff.bytes.assign(handoff.begin(), handoff.end());
+                        w.committed_handoff.serial = handoff.empty() ? 0 : w.worker->pin.serial();
+                    } catch (...) {
+                        w.committed_handoff = {};
+                    }
+                } else {
+                    std::swap(w.committed_handoff, w.staged_handoff);
+                }
                 instance.commit_window_worker();
             }
             return true;

@@ -7,6 +7,7 @@
 #include <string>
 #include <span>
 #include <optional>
+#include <vector>
 
 #include <GLES3/gl3.h>
 
@@ -33,6 +34,10 @@ namespace hyprimate::shader {
         std::uint64_t tick = 0;
         HyprimateWindowPoseResultV1 pose{};
         Frame frame;
+    };
+    struct WindowHandoff {
+        std::vector<std::byte> bytes;
+        std::uint64_t serial{};
     };
     using Interaction = std::array<std::array<float, 4>, 4>;
     struct EnvironmentInputs {
@@ -185,6 +190,9 @@ namespace hyprimate::shader {
         bool authorize_worker_window(std::uint64_t expected_tick, wasm::WindowWorkerPool &pool,
             std::string &error);
         void revoke_window_worker() noexcept;
+        bool suspend_window_worker_for_close() noexcept;
+        bool set_window_handoff(std::span<const std::byte> bytes, std::uint64_t producer_serial);
+        WindowHandoff take_window_handoff() noexcept;
         const WindowPose *window_pose(WindowPoseSelection selection) const noexcept;
         // Worker packet serial associated with the selected staged or committed pose.
         std::uint64_t window_worker_serial(bool staged) const noexcept;

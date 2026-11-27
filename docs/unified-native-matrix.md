@@ -77,7 +77,19 @@ handle Open, Close or changing capture size.
 A separate [Paper Resize package](../examples/shaders/wasm-paper-resize/)
 uses the synchronous lifecycle with matched native rendering on both GLES
 contexts and exact live handoff after anchored growth and reversal.
-The two packages do not transfer state between Move and Resize.
+Move and Resize do not transfer state to each other. Their v3 producers do
+publish the last successfully drawn PIH1 v2 grid for the separate
+[Paper crumple Open/Close package](../examples/shaders/wasm-paper-crumple/).
+That package also continues visible Open from the exact acknowledged solver
+checkpoint and starts fresh Close flat; an interrupted bent effect never falls
+back to a flat Close. Its scoped Low/Medium Open raster parity and native-default
+limits are recorded in [the runtime report](unified-runtime.md). Fresh-flat and
+interaction-seeded Close passed the original raster limits on both GLES backends,
+with exact erasure and malformed/wrong-serial handoff rejection. The private
+60 Hz lossless-video witness passed fresh, visible-Open, active-Move and
+active-Resize Close with fade on/off, no interrupted flat frame, exact wallpaper
+erase and no native fallback. High quality,
+native blur, fractional/scaled capture and every seed remain unqualified.
 The [Swarm candidate](../examples/shaders/wasm-swarm/)
 verified integral fixed capture and the exact settled endpoint. Seeded
 standalone replay additionally matched 95 published Open poses and, for a

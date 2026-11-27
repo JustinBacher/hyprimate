@@ -323,9 +323,11 @@ namespace {
         value.acquisition_seed = acquisition_seed;
         value.event_seed = event_seed;
         value.event = event == Event::Open ? HYPRIMATE_OPEN :
-            event == Event::Close ? HYPRIMATE_CLOSE : HYPRIMATE_MOVE;
+            event == Event::Close ? HYPRIMATE_CLOSE :
+            event == Event::Resize ? HYPRIMATE_RESIZE : HYPRIMATE_MOVE;
         value.previous_event = tick == 1 ? HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT :
-            static_cast<std::uint32_t>(tick == 2 ? HYPRIMATE_OPEN : tick == 6 ? HYPRIMATE_CLOSE : HYPRIMATE_MOVE);
+            static_cast<std::uint32_t>(tick == 2 ? HYPRIMATE_OPEN :
+                tick == 6 ? HYPRIMATE_CLOSE : HYPRIMATE_MOVE);
         value.phase = HYPRIMATE_WINDOW_OBSERVE;
         value.flags = HYPRIMATE_WINDOW_POINTER_VALID |
             (tick <= 2 ? HYPRIMATE_WINDOW_EVENT_ENTRY : 0);
@@ -497,7 +499,9 @@ namespace {
         Frame frame{};
         frame.tick = input.tick;
         frame.seed = input.acquisition_seed;
-        frame.event = input.event == HYPRIMATE_OPEN ? Event::Open : Event::Move;
+        frame.event = input.event == HYPRIMATE_OPEN ? Event::Open :
+            input.event == HYPRIMATE_CLOSE ? Event::Close :
+            input.event == HYPRIMATE_RESIZE ? Event::Resize : Event::Move;
         frame.elapsed = static_cast<float>(input.event_elapsed_s);
         frame.duration = static_cast<float>(input.requested_duration_s);
         frame.width = static_cast<float>(input.capture[2]);
@@ -2340,20 +2344,272 @@ namespace {
         return g_failures == 0;
     }
 
+    void window_handoff_host_transfer(const std::string &handoff_wasm,
+        const std::string &worker_wasm) {
+        constexpr std::size_t HANDOFF_BYTES = 15080;
+        auto package = make_package(handoff_wasm);
+        package.events = {Event::Resize};
+        package.window_lifecycle->handoff_bytes = HANDOFF_BYTES;
+        package.passes[2].cpu = "project_handoff";
+        const auto values = parameter_values(package);
+        CHECK(values.has_value());
+        if (!values) return;
+        std::string error;
+        Program producer_program;
+        const bool producer_prepared = producer_program.initialize_window(
+            std::move(package), *values, error, eglGetProcAddress);
+        CHECK(producer_prepared);
+        if (!producer_prepared) return;
+        Instance producer;
+        SourceImage source;
+        TargetImage target(32, 32);
+        CHECK(target.valid && producer.initialize(producer_program, 32, 32, error));
+        if (!target.valid || g_failures) return;
+
+        const auto resize_observation = [](std::uint64_t tick) {
+            const unsigned width = tick == 1 ? 32 : 40;
+            auto input = observation(tick, Event::Resize, ACQUISITION_SEED, EVENT_SEED, width, 32);
+            input.previous_event = tick == 1 ? HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT : HYPRIMATE_RESIZE;
+            input.flags |= HYPRIMATE_WINDOW_MOVEMENT_ENABLED;
+            if (tick > 1) {
+                input.motion_flags |= HYPRIMATE_WINDOW_RESIZED;
+                input.motion_from_body[2] = input.motion_from_capture[2] = 32;
+            }
+            return input;
+        };
+
+        CHECK(observe_project(producer, resize_observation(1), *values, error));
+        CHECK(producer.take_window_handoff().bytes.empty());
+        CHECK(observe_project(producer, resize_observation(2), *values, error));
+        CHECK(producer.take_window_handoff().bytes.empty());
+        CHECK(render(producer, source, target, WindowDrawMode::Owner, 2, error));
+        const auto transferred = producer.take_window_handoff();
+        CHECK(transferred.serial == 2 && transferred.bytes.size() == HANDOFF_BYTES);
+        if (transferred.serial != 2 || transferred.bytes.size() != HANDOFF_BYTES) return;
+        CHECK(transferred.bytes[0] == std::byte{'P'} && transferred.bytes[1] == std::byte{'I'} &&
+            transferred.bytes[2] == std::byte{'H'} && transferred.bytes[3] == std::byte{'1'});
+        for (std::size_t i = 4; i < transferred.bytes.size(); ++i)
+            CHECK(transferred.bytes[i] == static_cast<std::byte>((i * 37u + 11u) & 0xffu));
+
+        Instance failed;
+        CHECK(failed.initialize(producer_program, 32, 32, error));
+        if (g_failures) return;
+        CHECK(observe_project(failed, resize_observation(1), *values, error));
+        draw_probe::fail_next = true;
+        CHECK(!render(failed, source, target, WindowDrawMode::Owner, 1, error));
+        CHECK(!std::exchange(draw_probe::fail_next, false));
+        CHECK(failed.take_window_handoff().bytes.empty());
+
+        auto close_package = make_worker_package(worker_wasm);
+        close_package.events = {Event::Close};
+        close_package.window_lifecycle->worker_version = 3;
+        close_package.window_lifecycle->handoff_bytes = HANDOFF_BYTES;
+        const auto close_values = parameter_values(close_package);
+        CHECK(close_values.has_value());
+        if (!close_values) return;
+        Program close_program;
+        const bool close_prepared = close_program.initialize_window(
+            std::move(close_package), *close_values, error, eglGetProcAddress);
+        CHECK(close_prepared);
+        if (!close_prepared) return;
+        Instance close_instance;
+        CHECK(close_instance.initialize(close_program, 32, 32, error));
+        if (g_failures) return;
+        CHECK(!close_instance.set_window_handoff(
+            std::span<const std::byte>(transferred.bytes).first(HANDOFF_BYTES - 1), transferred.serial));
+        CHECK(!close_instance.set_window_handoff(transferred.bytes, 0));
+        CHECK(close_instance.set_window_handoff(transferred.bytes, transferred.serial));
+        CHECK(!close_instance.set_window_handoff(transferred.bytes, transferred.serial));
+    }
+
+    void v3_worker_move_resize_admission(const std::string &worker_wasm) {
+        for (const auto [event, handoff] : {std::pair{Event::Move, false}, std::pair{Event::Resize, false},
+                                           std::pair{Event::Move, true}}) {
+            auto package = make_worker_package(worker_wasm);
+            package.events = {event};
+            package.window_lifecycle->worker_version = 3;
+            if (handoff) package.window_lifecycle->handoff_bytes = 15080;
+            const auto values = parameter_values(package);
+            CHECK(values.has_value());
+            if (!values) continue;
+            Program program;
+            std::string error;
+            const bool prepared = program.initialize_window(std::move(package), *values, error, eglGetProcAddress);
+            CHECK(prepared);
+            if (!prepared) continue;
+            Instance instance;
+            SourceImage source;
+            TargetImage target(32, 32);
+            auto pool = make_window_worker_pool();
+            CHECK(target.valid && pool && instance.initialize(program, 32, 32, error));
+            if (!target.valid || !pool) continue;
+            bool drawn = false;
+            for (std::uint64_t tick = 1; tick <= 30 && !drawn; ++tick) {
+                const auto width = event == Event::Resize && tick > 1 ? 40u : 32u;
+                auto input = observation(tick, event, handoff ? 0xface1234u : ACQUISITION_SEED,
+                    EVENT_SEED, width, 32);
+                input.previous_event = HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT;
+                input.flags |= HYPRIMATE_WINDOW_MOVEMENT_ENABLED;
+                input.screen[2] = input.work_area[2] = 32;
+                if (event == Event::Resize && tick > 1) {
+                    input.motion_flags |= HYPRIMATE_WINDOW_RESIZED;
+                    input.motion_from_body[2] = input.motion_from_capture[2] = 32;
+                }
+                HyprimateWindowStepResultV1 step{};
+                CHECK(instance.observe_window(input, *values, step, error));
+                input.phase = HYPRIMATE_WINDOW_PROJECT;
+                input.delta_s = 0;
+                auto frame = worker_frame(input);
+                frame.event = event;
+                const auto status = instance.project_worker_window(input, frame, error);
+                CHECK(status != WindowProjectStatus::Error && status != WindowProjectStatus::Complete);
+                CHECK(instance.authorize_worker_window(tick, *pool, error));
+                if (status == WindowProjectStatus::Staged) {
+                    CHECK(render(instance, source, target, WindowDrawMode::Owner, tick, error));
+                    if (handoff) {
+                        instance.revoke_window_worker();
+                        CHECK(instance.take_window_handoff().bytes.empty());
+                    }
+                    drawn = true;
+                }
+                std::this_thread::sleep_for(std::chrono::milliseconds{2});
+            }
+            CHECK(drawn);
+        }
+    }
+
+    void v3_open_close_host_adapter(const std::string &close_wasm,
+        hyprimate::compute::Backend backend) {
+        (void)backend;
+        auto package = make_worker_package(close_wasm);
+        package.events = {Event::Open, Event::Close};
+        package.window_lifecycle->worker_version = 3;
+        package.window_lifecycle->continue_open_to_close = true;
+        auto open_values = parameter_values(package);
+        CHECK(open_values.has_value());
+        if (!open_values) return;
+        const auto close_values = bank(0.F, 0.F, 1.F);
+        std::string error;
+        Program program;
+        CHECK(program.initialize_window(std::move(package), *open_values, error, eglGetProcAddress));
+        if (g_failures) return;
+        Instance instance;
+        SourceImage source;
+        TargetImage target(32, 32);
+        auto pool = make_window_worker_pool();
+        CHECK(target.valid && pool && instance.initialize(program, 32, 32, error));
+        if (!target.valid || !pool || g_failures) return;
+
+        std::uint64_t open_draw_tick = 0;
+        for (std::uint64_t tick = 1; tick <= 20 && !open_draw_tick; ++tick) {
+            auto input = observation(tick, Event::Open);
+            input.previous_event = HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT;
+            input.flags |= HYPRIMATE_WINDOW_OPEN_ENABLED;
+            HyprimateWindowStepResultV1 step{};
+            CHECK(instance.observe_window(input, *open_values, step, error));
+            input.phase = HYPRIMATE_WINDOW_PROJECT;
+            input.delta_s = 0;
+            auto frame = worker_frame(input);
+            frame.event = Event::Open;
+            const auto status = instance.project_worker_window(input, frame, error);
+            CHECK(status != WindowProjectStatus::Error && status != WindowProjectStatus::Complete);
+            CHECK(instance.authorize_worker_window(tick, *pool, error));
+            if (status == WindowProjectStatus::Staged) {
+                const auto staged = instance.window_pose(WindowPoseSelection::Staged);
+                CHECK(staged && staged->frame.event == Event::Open);
+                CHECK(render(instance, source, target, WindowDrawMode::Owner, tick, error));
+                open_draw_tick = tick;
+                CHECK(instance.window_worker_serial(false) == 1);
+                CHECK(pixel_is(target.pixel(16, 16), {255, 0, 0, 255},
+                    "v3 Open pose reaches the owner before Close"));
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds{2});
+        }
+        CHECK(open_draw_tick != 0);
+        if (!open_draw_tick) return;
+        CHECK(instance.suspend_window_worker_for_close());
+
+        const auto make_close_observation = [](std::uint64_t tick) {
+            auto input = observation(tick, Event::Close);
+            input.previous_event = HYPRIMATE_OPEN;
+            input.flags |= HYPRIMATE_WINDOW_DYING;
+            return input;
+        };
+        const auto close_tick = open_draw_tick + 1;
+        auto close_input = make_close_observation(close_tick);
+        HyprimateWindowStepResultV1 close_step{};
+        CHECK(instance.observe_window(close_input, close_values, close_step, error));
+        close_input.phase = HYPRIMATE_WINDOW_PROJECT;
+        close_input.delta_s = 0;
+        auto close_frame = worker_frame(close_input);
+        close_frame.event = Event::Close;
+        const auto close_status = instance.project_worker_window(close_input, close_frame, error);
+        CHECK(close_status == WindowProjectStatus::Awaiting || close_status == WindowProjectStatus::Committed);
+        CHECK(!render(instance, source, target, WindowDrawMode::Owner, close_tick, error));
+        CHECK(instance.window_worker_serial(false) == 1);
+        CHECK(instance.authorize_worker_window(close_tick, *pool, error));
+
+        bool close_drawn = false;
+        auto latest_close_tick = close_tick;
+        for (std::uint64_t tick = close_tick + 1; tick <= close_tick + 20 && !close_drawn; ++tick) {
+            auto input = make_close_observation(tick);
+            HyprimateWindowStepResultV1 step{};
+            CHECK(instance.observe_window(input, close_values, step, error));
+            input.phase = HYPRIMATE_WINDOW_PROJECT;
+            input.delta_s = 0;
+            auto frame = worker_frame(input);
+            frame.event = Event::Close;
+            const auto status = instance.project_worker_window(input, frame, error);
+            CHECK(status != WindowProjectStatus::Error && status != WindowProjectStatus::Complete);
+            if (status == WindowProjectStatus::Staged) {
+                const auto staged = instance.window_pose(WindowPoseSelection::Staged);
+                CHECK(staged && staged->frame.event == Event::Close);
+                CHECK(instance.authorize_worker_window(tick, *pool, error));
+                target.fill(OLD_PIXEL);
+                CHECK(render(instance, source, target, WindowDrawMode::Replay, open_draw_tick, error));
+                CHECK(pixel_is(target.pixel(16, 16), {255, 0, 0, 255},
+                    "pending Close replays only its last committed Open pose"));
+                CHECK(render(instance, source, target, WindowDrawMode::Owner, tick, error));
+                CHECK(instance.window_worker_serial(false) > 1);
+                CHECK(pixel_is(target.pixel(16, 16), {0, 0, 255, 255},
+                    "same-Store Close observes the new parameter bank"));
+                close_drawn = true;
+                latest_close_tick = tick;
+            } else {
+                CHECK(instance.authorize_worker_window(tick, *pool, error));
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds{2});
+        }
+        CHECK(close_drawn);
+        if (close_drawn) {
+            const auto committed = instance.window_pose(WindowPoseSelection::Committed);
+            CHECK(committed && committed->tick == latest_close_tick &&
+                committed->frame.event == Event::Close);
+        }
+    }
     bool run(const std::string &guest_path, const std::string &worker_guest_path,
+        const std::string &handoff_guest_path, const std::string &close_guest_path,
         hyprimate::compute::Backend backend) {
         std::ifstream guest(guest_path, std::ios::binary);
         std::ifstream worker_guest(worker_guest_path, std::ios::binary);
-        if (!guest || !worker_guest) {
-            std::fprintf(stderr, "cannot read lifecycle guest or worker guest\n");
+        std::ifstream handoff_guest(handoff_guest_path, std::ios::binary);
+        std::ifstream close_guest(close_guest_path, std::ios::binary);
+        if (!guest || !worker_guest || !handoff_guest || !close_guest) {
+            std::fprintf(stderr, "cannot read lifecycle, worker, handoff, or Close guest\n");
             return false;
         }
         const std::string wasm{std::istreambuf_iterator<char>{guest}, std::istreambuf_iterator<char>{}};
         const std::string worker_wasm{std::istreambuf_iterator<char>{worker_guest},
             std::istreambuf_iterator<char>{}};
+        const std::string handoff_wasm{std::istreambuf_iterator<char>{handoff_guest},
+            std::istreambuf_iterator<char>{}};
+        const std::string close_wasm{std::istreambuf_iterator<char>{close_guest},
+            std::istreambuf_iterator<char>{}};
         CHECK(!wasm.empty());
         CHECK(!worker_wasm.empty());
-        if (wasm.empty() || worker_wasm.empty()) return false;
+        CHECK(!handoff_wasm.empty());
+        CHECK(!close_wasm.empty());
+        if (wasm.empty() || worker_wasm.empty() || handoff_wasm.empty() || close_wasm.empty()) return false;
 
         auto package = make_package(wasm);
         const auto defaults = parameter_values(package);
@@ -2572,15 +2828,18 @@ namespace {
         worker_lifecycle(worker_wasm, backend);
         open_worker_host_drive(worker_wasm);
         open_worker_preparation_backpressure(worker_wasm);
+        v3_worker_move_resize_admission(close_wasm);
+        v3_open_close_host_adapter(close_wasm, backend);
+        window_handoff_host_transfer(handoff_wasm, worker_wasm);
         worker_indexed_streams(worker_wasm);
         return g_failures == 0;
     }
 }  // namespace
 
 int main(int argc, char **argv) {
-    const bool require_es30 = argc == 4 && std::string_view(argv[3]) == "--require-es30";
-    if ((argc != 3 && !require_es30) || (argc == 4 && !require_es30)) {
-        std::fprintf(stderr, "usage: %s <guest.wasm> <worker-guest.wasm> [--require-es30]\n", argv[0]);
+    const bool require_es30 = argc == 6 && std::string_view(argv[5]) == "--require-es30";
+    if ((argc != 5 && !require_es30) || (argc == 6 && !require_es30)) {
+        std::fprintf(stderr, "usage: %s <guest.wasm> <worker-guest.wasm> <handoff-guest.wasm> <close-guest.wasm> [--require-es30]\n", argv[0]);
         return 2;
     }
     gl_harness::CContext context(64, 64);
@@ -2602,5 +2861,5 @@ int main(int argc, char **argv) {
     std::fprintf(stderr, "%s | %s\n", glGetString(GL_VERSION), glGetString(GL_RENDERER));
     const auto backend = require_es30 ? hyprimate::compute::Backend::Slibs
                                      : hyprimate::compute::Backend::Native;
-    return run(argv[1], argv[2], backend) ? 0 : 1;
+    return run(argv[1], argv[2], argv[3], argv[4], backend) ? 0 : 1;
 }
