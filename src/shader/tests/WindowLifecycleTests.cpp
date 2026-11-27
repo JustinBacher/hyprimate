@@ -6,6 +6,7 @@
 #include <GLES2/gl2ext.h>
 #include <GLES3/gl3.h>
 
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <cmath>
@@ -1729,6 +1730,70 @@ namespace {
         image.source.snapshot_sampling.reset();
     }
 
+    bool open_worker_host_drive(const std::string &wasm) {
+        auto package = make_worker_package(wasm);
+        package.events = {Event::Open};
+        package.window_lifecycle->motion_trigger = WindowMotionTrigger::Selected;
+        package.window_lifecycle->drive_body = true;
+        const auto values = parameter_values(package);
+        CHECK(values.has_value());
+        if (!values) return false;
+        std::string error;
+        Program program;
+        const bool prepared = program.initialize_window(std::move(package), *values, error, eglGetProcAddress);
+        CHECK(prepared);
+        if (!prepared) return false;
+        auto pool = make_window_worker_pool();
+        CHECK(pool != nullptr);
+        if (!pool) return false;
+
+        auto entry = observation(1, Event::Open);
+        entry.flags |= HYPRIMATE_WINDOW_OPEN_ENABLED;
+        entry.body[0] = entry.capture[0] = -8;
+        auto project = entry;
+        project.phase = HYPRIMATE_WINDOW_PROJECT;
+        project.delta_s = 0;
+        std::copy(std::begin(entry.goal_body), std::end(entry.goal_body), std::begin(project.body));
+        std::copy(std::begin(entry.rest_capture), std::end(entry.rest_capture), std::begin(project.capture));
+        auto frame = worker_frame(project);
+        frame.event = Event::Open;
+
+        Instance instance;
+        CHECK(instance.initialize(program, 32, 32, error));
+        HyprimateWindowStepResultV1 step{};
+        CHECK(instance.observe_window(entry, *values, step, error));
+        CHECK(step.status == HYPRIMATE_WINDOW_DRAW && step.action == HYPRIMATE_WINDOW_DRIVE);
+        CHECK(std::equal(std::begin(step.body), std::end(step.body), std::begin(entry.goal_body)));
+        CHECK(instance.project_worker_window(project, frame, error) == WindowProjectStatus::Awaiting);
+        CHECK(instance.window_pose(WindowPoseSelection::Staged) == nullptr);
+        CHECK(instance.window_pose(WindowPoseSelection::Committed) == nullptr);
+        CHECK(instance.authorize_worker_window(1, *pool, error));
+        CHECK(!instance.authorize_worker_window(1, *pool, error));
+
+        Instance denied;
+        CHECK(denied.initialize(program, 32, 32, error));
+        CHECK(denied.observe_window(entry, *values, step, error));
+        auto wrong_project = project;
+        wrong_project.body[0] -= 1;
+        CHECK(denied.project_worker_window(wrong_project, frame, error) == WindowProjectStatus::Error);
+        CHECK(!denied.authorize_worker_window(1, *pool, error));
+        CHECK(denied.window_pose(WindowPoseSelection::Committed) == nullptr);
+
+        Instance at_goal;
+        CHECK(at_goal.initialize(program, 32, 32, error));
+        auto settled = entry;
+        std::copy(std::begin(settled.goal_body), std::end(settled.goal_body), std::begin(settled.body));
+        CHECK(at_goal.observe_window(settled, *values, step, error));
+        CHECK(step.status == HYPRIMATE_WINDOW_DRAW && step.action == HYPRIMATE_WINDOW_ACTION_NONE);
+
+        Instance not_entry;
+        CHECK(not_entry.initialize(program, 32, 32, error));
+        entry.flags &= ~HYPRIMATE_WINDOW_EVENT_ENTRY;
+        CHECK(not_entry.observe_window(entry, *values, step, error));
+        CHECK(step.status == HYPRIMATE_WINDOW_DRAW && step.action == HYPRIMATE_WINDOW_ACTION_NONE);
+        return g_failures == 0;
+    }
+
     bool worker_lifecycle(const std::string &wasm, hyprimate::compute::Backend backend) {
         (void)backend;
         auto package = make_worker_package(wasm);
@@ -2398,6 +2463,7 @@ namespace {
         owned_field_feedback(wasm, source, healthy_target, backend);
         first_owner_extent(wasm);
         worker_lifecycle(worker_wasm, backend);
+        open_worker_host_drive(worker_wasm);
         worker_indexed_streams(worker_wasm);
         return g_failures == 0;
     }

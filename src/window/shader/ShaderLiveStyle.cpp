@@ -159,7 +159,10 @@ namespace {
         const bool profile = selection.program->program.package().window_lifecycle.has_value();
         auto renderer = std::make_unique<shader::WindowRenderer>(selection.program);
         std::string error;
-        if ((!profile || event != shader::Event::Close) && !renderer->resize(place.capture, place.scale, error)) {
+        const auto &initial_capture = profile && event == shader::Event::Open &&
+            selection.program->program.package().window_lifecycle->worker_version
+            ? place.rest_capture : place.capture;
+        if ((!profile || event != shader::Event::Close) && !renderer->resize(initial_capture, place.scale, error)) {
             trace_failure(event, error);
             return false;
         }
@@ -301,7 +304,8 @@ bool SShaderModule::uses_window_lifecycle(const State &state) noexcept {
 }
 
 bool SShaderModule::settles_open_alpha(const State &state, const Resources &) noexcept {
-    return state.renderer && state.event == shader::Event::Open && state.event_entry &&
+    return state.renderer && state.event == shader::Event::Open &&
+        (state.event_entry || state.renderer->uses_window_worker()) &&
         !state.retained_entry && state.renderer->settles_open_alpha();
 }
 
@@ -633,11 +637,19 @@ hyprimate::animation::Frame SShaderModule::project_mapped(State &state, const St
     if (state.renderer->uses_window_worker()) {
         switch (state.renderer->project_worker_window(wire, frame, error)) {
             case shader::WindowProjectStatus::Awaiting:
+                if (state.event == shader::Event::Open) {
+                    state.worker_open_pending = true;
+                    state.worker_capture_width = actual.capture.w;
+                    state.worker_capture_height = actual.capture.h;
+                    return {.running = true, .bounds = {0, 0, actual.capture.w, actual.capture.h},
+                        .owner_pending = true, .publish_projected_work = true};
+                }
                 return {.running = true, .bounds = {0, 0, actual.capture.w, actual.capture.h},
                     .native_presentation = true, .publish_projected_work = true};
             case shader::WindowProjectStatus::Staged:
             case shader::WindowProjectStatus::Committed:
-                return {.running = true, .bounds = state.renderer->window_bounds(),
+                state.worker_open_pending = false;
+                return {.running = true, .bounds = state.renderer->window_bounds(actual.capture),
                     .publish_projected_work = true};
             case shader::WindowProjectStatus::Complete:
                 return {};
@@ -649,7 +661,7 @@ hyprimate::animation::Frame SShaderModule::project_mapped(State &state, const St
     if (!state.renderer->project_window(wire, frame, error)) {
         trace_failure(state.event, error); return {.interrupted = true};
     }
-    return {.running = true, .bounds = state.renderer->window_bounds()};
+    return {.running = true, .bounds = state.renderer->window_bounds(actual.capture)};
 }
 
 void SShaderModule::revoke_mapped_worker(State &state, Resources &) noexcept {
@@ -657,11 +669,17 @@ void SShaderModule::revoke_mapped_worker(State &state, Resources &) noexcept {
         state.renderer->revoke_window_worker();
 }
 
-bool SShaderModule::authorize_projected_mapped(State &state, Resources &resources) {
+bool SShaderModule::authorize_projected_mapped(State &state, Resources &resources, const Box &source_device) {
     if (!state.renderer || !state.renderer->uses_window_worker()) return true;
     std::string error;
-    if (resources.workers && state.renderer->authorize_worker_window(state.observation.tick, *resources.workers, error))
+    if (resources.workers && state.renderer->authorize_worker_window(state.observation.tick, *resources.workers,
+            source_device, error)) {
+        if (state.worker_open_pending)
+            LOG(Log::DEBUG, "[hyprimate] shader worker open pending tick={} capture={}x{}",
+                state.observation.tick, static_cast<int>(state.worker_capture_width),
+                static_cast<int>(state.worker_capture_height));
         return true;
+    }
     trace_failure(state.event, error.empty() ? "window worker pool unavailable" : error);
     return false;
 }

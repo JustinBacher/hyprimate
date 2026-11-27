@@ -5,6 +5,7 @@
 #include <cmath>
 #include <numbers>
 #include <optional>
+#include <limits>
 #include <span>
 #include <utility>
 
@@ -60,7 +61,8 @@ namespace hyprimate::cloth_detail {
         // `stopped()` is polled between steps. Returns SolverFailure if the pocket diverges.
         template <class Publish, class Stopped>
         TerminalReason advance_to(
-            const MovementTarget &target, Publish &&publish, Stopped &&stopped) {
+            const MovementTarget &target, Publish &&publish, Stopped &&stopped,
+            unsigned step_budget = std::numeric_limits<unsigned>::max()) {
             const ClothMovementParams &movement = target.movement;
             m_settings.gravity = static_cast<float>(-GRAVITY * movement.gravity);
             auto positions = m_solver.positions();
@@ -69,6 +71,10 @@ namespace hyprimate::cloth_detail {
                 m_pocket.emplace(pocket_from(positions, velocities));
             }
             while (m_time + STEP_SECONDS <= target.time + 1e-10 && !stopped()) {
+                // A bounded caller can resume this exact segment next quantum. Do not
+                // replace its interpolation origin with a synthetic target at the cutoff.
+                if (step_budget == 0) return TerminalReason::Running;
+                --step_budget;
                 const double NEXT_TIME = m_time + STEP_SECONDS;
                 const double BLEND = std::clamp(
                     (NEXT_TIME - m_previous.time) / (target.time - m_previous.time), 0.0, 1.0);
