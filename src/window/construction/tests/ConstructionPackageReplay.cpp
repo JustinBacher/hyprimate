@@ -291,6 +291,226 @@ void run_carry(const char *open_path, Images &images, CConstructionMaterial &mat
         require(!changed.observe_window(o, *values, result, error), "changed carry capture accepted");
     }
 }
+void run_resize(const char *open_path, Images &images, CConstructionMaterial &material, Shadow &shadow) {
+    const auto path = std::filesystem::path(open_path).parent_path() / "effect-resize.json";
+    auto package = s::load_package(path.string());
+    require(bool(package), package ? "" : package.error());
+    require(package->window_lifecycle && package->supports(s::Event::Resize) &&
+        !package->supports(s::Event::Move), "missing resize lifecycle");
+    auto values = s::parameter_values(*package);
+    require(bool(values), values ? "" : values.error());
+    auto hidden_values = s::parameter_values(*package, R"({"worker_size":0})");
+    require(bool(hidden_values), hidden_values ? "" : hidden_values.error());
+    s::Program program; std::string error;
+    require(program.initialize_window(std::move(*package), *values, error, eglGetProcAddress), error);
+    s::Instance instance;
+    require(instance.initialize(program, W, H, error), error);
+    construction::MotionSite native(7, construction::TransportVariant::CrewCarry);
+    const auto capture_for = [](Box b) { return Box{b.x - 6, b.y - 10, b.w + 12, b.h + 18}; };
+    Box previous = BODY;
+    std::vector<std::uint8_t> previous_pixels;
+    std::uint64_t previous_tick = 0;
+    bool saw_native = false, saw_draw = false, saw_crew = false, completed = false, replayed = false;
+    bool grew = false, shrank = false, reversed = false;
+    for (unsigned tick = 1; tick <= 220; ++tick) {
+        const int d = tick <= 20 ? int(2 * tick) : tick <= 50 ? 40 - int(2 * (tick - 20)) :
+            tick <= 60 ? -20 + int(2 * (tick - 50)) : 0;
+        Box body{BODY.x - d, BODY.y, BODY.w + d, BODY.h + d / 2};
+        const Box capture = capture_for(body), old_capture = capture_for(previous);
+        const bool changed = body.x != previous.x || body.w != previous.w || body.h != previous.h;
+        grew |= body.w > previous.w;
+        shrank |= body.w < previous.w;
+        reversed |= tick > 50 && body.w > previous.w;
+        auto o = observation(tick);
+        o.event = HYPRIMATE_RESIZE;
+        o.flags = HYPRIMATE_WINDOW_MOVEMENT_ENABLED | HYPRIMATE_WINDOW_WORKSPACE_VISIBLE;
+        if (tick == 1) o.flags |= HYPRIMATE_WINDOW_EVENT_ENTRY;
+        if (tick <= 75) o.flags |= HYPRIMATE_WINDOW_RESIZE_HELD;
+        put(o.body, body); put(o.capture, capture);
+        animation::Step step{};
+        step.elapsed = DT; step.body = body; step.capture = capture;
+        step.screen = SCREEN; step.work_area = SCREEN;
+        step.movement_enabled = true; step.resize_held = tick <= 75;
+        if (changed) {
+            o.motion_flags = HYPRIMATE_WINDOW_MOTION_SAMPLE | HYPRIMATE_WINDOW_TRANSLATED |
+                HYPRIMATE_WINDOW_RESIZED | HYPRIMATE_WINDOW_CAPTURE_CHANGED;
+            o.sample_s = DT;
+            put(o.motion_from_body, previous); put(o.motion_from_capture, old_capture);
+            put(o.motion_body, body); put(o.motion_capture, capture);
+            step.motion = animation::Motion{.from_body = previous, .from_capture = old_capture,
+                .body = body, .capture = capture, .translated = true, .resized = true,
+                .capture_changed = true, .sample_seconds = DT};
+        }
+        const auto frame = native.advance(step);
+        require(!frame.interrupted, "native resize interrupted");
+        const auto expected = !frame.running ? HYPRIMATE_WINDOW_COMPLETE :
+            frame.native_presentation ? HYPRIMATE_WINDOW_NATIVE : HYPRIMATE_WINDOW_DRAW;
+        HyprimateWindowStepResultV1 result{};
+        require(instance.observe_window(o, *values, result, error), "resize observe: " + error);
+        require(result.status == expected && result.action == HYPRIMATE_WINDOW_ACTION_NONE,
+            "resize lifecycle mismatch at " + std::to_string(tick));
+        if (expected == HYPRIMATE_WINDOW_COMPLETE) {
+            require(!instance.window_pose(s::WindowPoseSelection::Committed), "resize completion retained pose");
+            completed = true; break;
+        }
+        if (expected == HYPRIMATE_WINDOW_NATIVE) {
+            saw_native = true; previous = body; previous_tick = 0; continue;
+        }
+        saw_draw = true;
+        const auto &batch = native.batch();
+        require(batch.count > 1 && batch.quads[0].surface == ConstructionSurface::Client &&
+            batch.quads[0].origin == std::array{0.f, 0.f, 0.f} &&
+            batch.quads[0].u == std::array{float(capture.w), 0.f, 0.f} &&
+            batch.quads[0].v == std::array{0.f, float(capture.h), 0.f} &&
+            batch.quads[0].uv == std::array{0.f, 0.f, float(capture.w), float(capture.h)},
+            "resize did not use current capture as intact source");
+        for (std::size_t i = 1; i < batch.count; ++i)
+            saw_crew |= batch.quads[i].surface == ConstructionSurface::Atlas;
+        o.phase = HYPRIMATE_WINDOW_PROJECT; o.delta_s = 0;
+        s::Frame project{}; project.tick = tick; project.event = s::Event::Resize;
+        project.width = float(capture.w); project.height = float(capture.h);
+        project.scale = 1; project.duration = DURATION; project.elapsed = tick * DT; project.delta = DT;
+        require(instance.project_window(o, project, error), "resize project: " + error);
+        const auto pose = instance.window_pose(s::WindowPoseSelection::Staged);
+        require(pose && pose->tick == tick, "missing resize staged pose");
+        const std::array bounds{frame.bounds.x, frame.bounds.y, frame.bounds.w, frame.bounds.h};
+        for (unsigned i = 0; i < 4; ++i)
+            require(std::abs(pose->pose.bounds[i] - bounds[i]) < .002, "resize bounds mismatch");
+
+        const unsigned w = unsigned(capture.w), h = unsigned(capture.h);
+        std::vector<std::uint8_t> pixels(w * h * 4);
+        for (unsigned y = 0; y < h; ++y) for (unsigned x = 0; x < w; ++x) {
+            const unsigned a = (x < 50 && y < 40) ? 0 : 80 + (x * 7 + y * 13) % 176;
+            const auto i = (y * w + x) * 4;
+            pixels[i] = ((x * 3 + 31) % 256) * a / 255;
+            pixels[i+1] = ((y * 5 + 47) % 256) * a / 255;
+            pixels[i+2] = ((x + y * 3 + 11) % 256) * a / 255;
+            pixels[i+3] = a;
+        }
+        GLuint texture = 0; glGenTextures(1, &texture); glBindTexture(GL_TEXTURE_2D, texture);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+        const s::Source source{texture, w, h};
+        const float x = 200 + float(capture.x - capture_for(BODY).x);
+        const float y = 180 + float(capture.y - capture_for(BODY).y);
+        const s::Target target{.framebuffer = images.framebuffer[1], .texture = images.texture[2],
+            .width = OUT_W, .height = OUT_H,
+            .domain = {-x/w, -y/h, float(OUT_W)/w, float(OUT_H)/h}, .clear_before_render = true};
+        if (previous_tick && !changed) {
+            const auto uploads = instance.statistics().upload_bytes;
+            require(instance.render_window(source, target, s::WindowDrawMode::Replay, previous_tick, error),
+                "resize replay: " + error);
+            const auto committed = instance.window_pose(s::WindowPoseSelection::Committed);
+            const auto staged = instance.window_pose(s::WindowPoseSelection::Staged);
+            require(instance.statistics().upload_bytes == uploads && committed && committed->tick == previous_tick &&
+                staged && staged->tick == tick && images.read(1) == previous_pixels,
+                "resize replay advanced or overwrote a pose");
+            replayed = true;
+        }
+        require(instance.render_window(source, target, s::WindowDrawMode::Owner, tick, error),
+            "resize render: " + error);
+        previous_pixels = images.read(1); previous_tick = tick;
+        if (tick % 8 == 0 || tick == 21 || tick == 51) {
+            const auto view = CConstructionMaterial::prepare_view({.canvas = {0, 0, OUT_W, OUT_H},
+                .source = {x, y, double(w), double(h)}, .body = body, .capture = capture,
+                .image_origin = {x, y}, .image_size = {double(w), double(h)}, .scale = 1});
+            require(bool(view), "resize native material view rejected");
+            {
+                gl::CRawGlState<2, Shadow> guard({.viewport_width = OUT_W, .viewport_height = OUT_H,
+                    .framebuffer = images.framebuffer[0]}, shadow);
+                require(material.draw(batch, *view, texture, images.texture[1]), "resize native draw failed");
+            }
+            compare_pixels(images, tick);
+        }
+        glDeleteTextures(1, &texture);
+        previous = body;
+    }
+    require(grew && shrank && reversed && saw_draw && saw_crew && completed && replayed,
+        "resize fixture missed growth, shrink, reversal, art, replay or completion");
+    for (unsigned invalid = 0; invalid < 12; ++invalid) {
+        s::Instance denied; require(denied.initialize(program, W, H, error), error);
+        auto o = observation(1); o.event = HYPRIMATE_RESIZE;
+        o.flags = HYPRIMATE_WINDOW_EVENT_ENTRY | HYPRIMATE_WINDOW_MOVEMENT_ENABLED |
+            HYPRIMATE_WINDOW_WORKSPACE_VISIBLE | HYPRIMATE_WINDOW_RESIZE_HELD;
+        o.motion_flags = HYPRIMATE_WINDOW_MOTION_SAMPLE | HYPRIMATE_WINDOW_RESIZED |
+            HYPRIMATE_WINDOW_CAPTURE_CHANGED;
+        o.sample_s = DT;
+        Box body = BODY; body.w += 2;
+        put(o.body, body); put(o.capture, capture_for(body));
+        put(o.motion_from_body, BODY); put(o.motion_from_capture, capture_for(BODY));
+        put(o.motion_body, body); put(o.motion_capture, capture_for(body));
+        if (invalid == 0) o.motion_flags = 0;
+        if (invalid == 1) o.flags |= HYPRIMATE_WINDOW_RETAINED_EVENT_ENTRY;
+        if (invalid >= 2 && invalid <= 4) o.previous_event = invalid == 2 ? HYPRIMATE_MOVE :
+            invalid == 3 ? HYPRIMATE_OPEN : HYPRIMATE_CLOSE;
+        if (invalid == 5) o.flags |= HYPRIMATE_WINDOW_WORKSPACE_MOVING;
+        if (invalid == 6) o.motion_flags |= HYPRIMATE_WINDOW_WORKSPACE_SHIFTED;
+        if (invalid == 7) o.scale = 1.25;
+        if (invalid == 8) o.capture[0] += .5;
+        if (invalid == 9) { o.flags &= ~HYPRIMATE_WINDOW_RESIZE_HELD; o.flags |= HYPRIMATE_WINDOW_MOVE_HELD; }
+        if (invalid == 10) o.motion_from_capture[0] += .5;
+        if (invalid == 11) o.motion_flags &= ~HYPRIMATE_WINDOW_RESIZED;
+        HyprimateWindowStepResultV1 result{};
+        require(!denied.observe_window(o, *values, result, error), "unsupported resize accepted");
+    }
+    {
+        s::Instance hidden; require(hidden.initialize(program, W, H, error), error);
+        construction::MotionSite reference(7, construction::TransportVariant::CrewCarry, 0);
+        Box body = BODY; body.w += 2;
+        auto o = observation(1); o.event = HYPRIMATE_RESIZE;
+        o.flags = HYPRIMATE_WINDOW_EVENT_ENTRY | HYPRIMATE_WINDOW_MOVEMENT_ENABLED |
+            HYPRIMATE_WINDOW_WORKSPACE_VISIBLE | HYPRIMATE_WINDOW_RESIZE_HELD;
+        o.motion_flags = HYPRIMATE_WINDOW_MOTION_SAMPLE | HYPRIMATE_WINDOW_RESIZED |
+            HYPRIMATE_WINDOW_CAPTURE_CHANGED;
+        o.sample_s = DT;
+        put(o.body, body); put(o.capture, capture_for(body));
+        put(o.motion_from_body, BODY); put(o.motion_from_capture, capture_for(BODY));
+        put(o.motion_body, body); put(o.motion_capture, capture_for(body));
+        animation::Step step{};
+        step.elapsed = DT; step.body = body; step.capture = capture_for(body);
+        step.screen = SCREEN; step.work_area = SCREEN; step.movement_enabled = true; step.resize_held = true;
+        step.motion = animation::Motion{.from_body = BODY, .from_capture = capture_for(BODY),
+            .body = body, .capture = capture_for(body), .resized = true, .capture_changed = true,
+            .sample_seconds = DT};
+        const auto frame = reference.advance(step);
+        HyprimateWindowStepResultV1 result{};
+        require(frame.running && frame.native_presentation &&
+            hidden.observe_window(o, *hidden_values, result, error) && result.status == HYPRIMATE_WINDOW_NATIVE,
+            "hidden resize crew did not hand off to native presentation");
+        saw_native = true;
+    }
+    require(saw_native, "resize fixture missed native presentation");
+    {
+        s::Instance changed; require(changed.initialize(program, W, H, error), error);
+        auto o = observation(1); o.event = HYPRIMATE_RESIZE;
+        o.flags = HYPRIMATE_WINDOW_EVENT_ENTRY | HYPRIMATE_WINDOW_MOVEMENT_ENABLED |
+            HYPRIMATE_WINDOW_WORKSPACE_VISIBLE | HYPRIMATE_WINDOW_RESIZE_HELD;
+        o.motion_flags = HYPRIMATE_WINDOW_MOTION_SAMPLE | HYPRIMATE_WINDOW_RESIZED |
+            HYPRIMATE_WINDOW_CAPTURE_CHANGED;
+        o.sample_s = DT;
+        Box body = BODY; body.w += 2;
+        put(o.body, body); put(o.capture, capture_for(body));
+        put(o.motion_from_body, BODY); put(o.motion_from_capture, capture_for(BODY));
+        put(o.motion_body, body); put(o.motion_capture, capture_for(body));
+        HyprimateWindowStepResultV1 result{};
+        s::Instance bad_project; require(bad_project.initialize(program, W, H, error), error);
+        require(bad_project.observe_window(o, *values, result, error), "resize project acquisition failed: " + error);
+        auto projected = o; projected.phase = HYPRIMATE_WINDOW_PROJECT; projected.delta_s = 0;
+        projected.capture[2] += 1;
+        s::Frame bad_frame{}; bad_frame.tick = 1; bad_frame.event = s::Event::Resize;
+        bad_frame.width = float(projected.capture[2]); bad_frame.height = float(projected.capture[3]);
+        bad_frame.scale = 1; bad_frame.duration = DURATION; bad_frame.delta = DT; bad_frame.elapsed = DT;
+        require(!bad_project.project_window(projected, bad_frame, error) &&
+            !bad_project.window_pose(s::WindowPoseSelection::Staged), "changed project capture accepted");
+        require(changed.observe_window(o, *values, result, error), "resize acquisition failed: " + error);
+        o.tick = 2; o.flags &= ~HYPRIMATE_WINDOW_EVENT_ENTRY; o.motion_flags = 0;
+        o.screen[0] += 1;
+        require(!changed.observe_window(o, *values, result, error), "changed resize output accepted");
+    }
+}
 void run_close(const char *open_path, Images &images, CConstructionMaterial &material, Shadow &shadow) {
     const auto path = std::filesystem::path(open_path).parent_path() / "effect-close.json";
     auto package = s::load_package(path.string());
@@ -562,6 +782,7 @@ void run(const char *path, bool require_es30) {
         require(!scaled.observe_window(o, *values, result, error), "changed body was accepted");
     }
     run_carry(path, images, material, shadow);
+    run_resize(path, images, material, shadow);
     run_close(path, images, material, shadow);
     { gl::CRawGlState<2, Shadow> guard({}, shadow); material.release(); }
     glDeleteProgram(native_program);
