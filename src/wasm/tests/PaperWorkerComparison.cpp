@@ -7,6 +7,7 @@
 #include "wasm/WasmRuntime.hpp"
 #include "window/paper/PaperBounds.hpp"
 #include "window/paper/PaperInteraction.hpp"
+#include "window/paper/PaperInteractionHandoff.hpp"
 #include "window/paper/PaperRenderMesh.hpp"
 #include "window/paper/PaperRenderMeshMath.hpp"
 
@@ -283,12 +284,30 @@ bool execute_and_compare(Instance &instance, PaperInteraction &interaction, Pape
     } else {
         native_active = interaction.advance(surface, params, native_step(job.observation, job.advance_s));
     }
-    const auto result = instance.run_worker(job, worker_parameters, OutputSpecs, packet, storage);
+    WorkerExchange exchange{};
+    exchange.handoff_bytes = paper_interaction_handoff::Bytes;
+    const auto result = instance.run_worker(job, worker_parameters, OutputSpecs, packet, storage,
+        nullptr, FuelPerTick, &exchange);
     require(result.has_value(), "worker accepts canonical ordered trace packet");
     if (!result) return native_active;
     require(*result == (native_active ? WorkerStatus::Pose : WorkerStatus::Complete),
             "worker status agrees with native PaperInteraction completion");
     if (native_active) {
+        const auto offset = packet.outputs[packet.output_count - 1].end;
+        require(packet.handoff_end == offset + paper_interaction_handoff::Bytes &&
+            packet.handoff_end <= storage.size(), "worker publishes bounded handoff");
+        if (packet.handoff_end <= storage.size() && packet.handoff_end >= offset) {
+            PaperSurface transferred;
+            const auto payload = std::span<const std::byte>(storage).subspan(offset, packet.handoff_end - offset);
+            require(paper_interaction_handoff::decode(payload, job.serial, transferred),
+                "worker handoff decodes at the published serial");
+            if (transferred.points.size() == surface.points.size())
+                for (std::size_t i = 0; i < surface.points.size(); ++i) {
+                    const auto a = transferred.points[i].position, b = surface.points[i].position;
+                    require(std::abs(a.x-b.x) <= PositionTolerance && std::abs(a.y-b.y) <= PositionTolerance &&
+                        std::abs(a.z-b.z) <= PositionTolerance, "handoff preserves interaction position");
+                }
+        }
         const auto expected = project_native(surface, capture);
         compare_pose(packet, storage, expected, step_index, maximum_position_error,
                      maximum_normal_error, maximum_material_error, maximum_bounds_error,
@@ -305,7 +324,7 @@ int run(const char *module_path) {
     if (bytes.empty()) return 2;
 
     Module module;
-    const auto prepared = module.prepare(bytes, Exports, ImportProfile::WindowWorkerV1);
+    const auto prepared = module.prepare(bytes, Exports, ImportProfile::WindowWorkerV3);
     require(prepared.has_value(), "strict worker admission accepts simulation.wasm without WASI imports");
     if (!prepared) {
         std::cerr << "admission: " << prepared.error() << '\n';
@@ -363,7 +382,7 @@ int run(const char *module_path) {
         params.style = scenario.style ? PaperMoveStyle::Glide : PaperMoveStyle::Flutter;
         params.glide = {.friction = scenario.friction, .corner_lift = scenario.corner,
             .edge_curl = scenario.edge, .shadow_separation = scenario.shadow};
-        std::array<std::byte, VertexBytes + MaterialBytes> storage{};
+        std::array<std::byte, VertexBytes + MaterialBytes + paper_interaction_handoff::Bytes> storage{};
         WorkerPacket packet{};
         double maximum_position_error = 0;
         double maximum_normal_error = 0;
@@ -433,18 +452,20 @@ int run(const char *module_path) {
         require(invalid_instance.initialize_worker(module, std::move(invalid_reservation)).has_value(),
                 "invalid-case worker initializes");
         WorkerPacket invalid_packet{};
-        std::array<std::byte, VertexBytes + MaterialBytes> invalid_storage{};
+        std::array<std::byte, VertexBytes + MaterialBytes + paper_interaction_handoff::Bytes> invalid_storage{};
         const std::array worker_parameters{floating(.25F), floating(.3F), floating(.6F),
             floating(.2F), HyprimateParameterV1{HYPRIMATE_INT, 0, {1, 0, 0, 0}}, floating(.7F)};
+        WorkerExchange exchange{};
+        exchange.handoff_bytes = paper_interaction_handoff::Bytes;
         auto begin_job = make_job(trace[0], capture, true);
         const auto begin_result = invalid_instance.run_worker(begin_job, worker_parameters,
-            OutputSpecs, invalid_packet, invalid_storage);
+            OutputSpecs, invalid_packet, invalid_storage, nullptr, FuelPerTick, &exchange);
         require(begin_result.has_value() && *begin_result == WorkerStatus::Pose,
                 "invalid-case worker produces initial pose");
         auto resized = make_job(trace[1], capture, false);
         resized.observation.capture[2] += 1.0;
         const auto invalid_result = invalid_instance.run_worker(resized, worker_parameters,
-            OutputSpecs, invalid_packet, invalid_storage);
+            OutputSpecs, invalid_packet, invalid_storage, nullptr, FuelPerTick, &exchange);
         require(!invalid_result && invalid_packet.output_count == 0,
                 "capture resize is rejected and clears the would-be stale packet");
     }

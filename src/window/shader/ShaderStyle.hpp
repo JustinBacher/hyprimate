@@ -43,6 +43,8 @@ struct SShaderStyle {
     bool event_entry = false, retained_entry = false;
     bool worker_open_pending = false;
     double worker_capture_width = 0, worker_capture_height = 0;
+    hyprimate::shader::WindowHandoff close_handoff{};
+    bool worker_close_continuation = false, blank_close = false;
 };
 
 struct SShaderModule {
@@ -125,6 +127,7 @@ struct SShaderModule {
     static hyprimate::animation::Frame project_mapped(State &state,
         const hyprimate::animation::Step &actual, Resources &resources);
     static void revoke_mapped_worker(State &state, Resources &resources) noexcept;
+    static void prepare_mapped_close(State &state, Resources &resources) noexcept;
     static bool authorize_projected_mapped(State &state, Resources &resources, const hyprimate::Box &source_device);
     static bool draw(State &state, const hyprimate::animation::Draw<CHyprAnimationCanvas> &draw,
         Resources &resources);

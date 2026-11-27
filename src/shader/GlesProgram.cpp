@@ -804,8 +804,12 @@ namespace hyprimate::shader {
                 exports[count++] = spec.passes[i].cpu;
             }
             const auto import_profile = spec.window_lifecycle ?
-                (spec.window_lifecycle->worker_version == 2 ? wasm::ImportProfile::WindowWorkerResizeV2 :
+                (spec.window_lifecycle->worker_version == 3 ? wasm::ImportProfile::WindowWorkerV3 :
+                    spec.window_lifecycle->worker_version == 2 ? wasm::ImportProfile::WindowWorkerResizeV2 :
                     spec.window_lifecycle->worker_version ? wasm::ImportProfile::WindowWorkerV1 :
+                    spec.window_lifecycle->handoff_bytes ?
+                        (spec.window_lifecycle->edge_sides ? wasm::ImportProfile::WindowLifecycleHandoffEdgeSidesV1 :
+                            wasm::ImportProfile::WindowLifecycleHandoffV1) :
                     spec.window_lifecycle->edge_sides ? wasm::ImportProfile::WindowLifecycleEdgeSidesV1 :
                     wasm::ImportProfile::WindowLifecycleV1) : wasm::ImportProfile::Legacy;
             if (auto ready = cpu_module->prepare(std::as_bytes(std::span(spec.wasm)),

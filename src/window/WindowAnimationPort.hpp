@@ -122,6 +122,7 @@ namespace hyprimate::animation {
         std::optional<ClosePoseReceipt> staged;
         std::optional<ClosePoseReceipt> committed;
         bool interior_only = false;
+        bool owner_pending = false;
     };
     template <class P>
     concept WindowPort = requires(P &port,

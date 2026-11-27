@@ -44,9 +44,11 @@ namespace hyprimate::wasm {
 
     enum class Operation { Frame, Parameter, SetParameter, OutputInfo, Upload, UploadIndices,
                            WindowObservation, WindowStepResult, WindowPoseResult, WindowStageOutput,
-                           WindowLastPromotedTick, WindowEdgeSides, WorkerJob, WorkerResult };
-    enum class ImportProfile { Legacy, WindowLifecycleV1, WindowLifecycleEdgeSidesV1, WindowWorkerV1,
-                               WindowWorkerResizeV2, PaperOpenFiberProbe };
+                           WindowLastPromotedTick, WindowEdgeSides, WorkerJob, WorkerResult,
+                           WorkerPublication, WorkerStageHandoff, WorkerReadHandoff };
+    enum class ImportProfile { Legacy, WindowLifecycleV1, WindowLifecycleEdgeSidesV1,
+                               WindowLifecycleHandoffV1, WindowLifecycleHandoffEdgeSidesV1,
+                               WindowWorkerV1, WindowWorkerResizeV2, WindowWorkerV3, PaperOpenFiberProbe };
     using Host = std::int32_t (*)(void*, Operation, std::uint32_t slot, std::span<std::byte>);
     using WindowHost = std::int32_t (*)(void*, Operation, std::uint32_t slot, std::uint32_t offset,
                                         std::span<std::byte>);
@@ -65,6 +67,15 @@ namespace hyprimate::wasm {
         HyprimateWindowPoseResultV1 pose{};
         std::array<Output, WorkerMaxOutputs> outputs{};
         std::uint32_t output_count{};
+        std::uint32_t handoff_end{};
+    };
+    inline constexpr std::size_t WorkerMaxHandoffBytes = 16 * 1024;
+    struct WorkerExchange {
+        std::span<const std::byte> handoff;
+        std::uint32_t handoff_bytes{};
+        std::uint64_t last_drawn_serial{};
+        bool publish_eligible = true;
+        bool open_to_close = false;
     };
     // Reserve space for the host publication slot's receipt and pin metadata.
     inline constexpr std::size_t WorkerMaxPayloadBytes = WorkerMaxPacketBytes - sizeof(WorkerPacket) - 64;
@@ -119,7 +130,7 @@ namespace hyprimate::wasm {
             const HyprimateWindowWorkerJobV1& job, std::span<const HyprimateParameterV1> parameters,
             std::span<const WorkerOutputSpec> output_specs, WorkerPacket& packet,
             std::span<std::byte> storage, ExecutionStatistics* profile = nullptr,
-            std::uint64_t fuel_per_quantum = FuelPerTick);
+            std::uint64_t fuel_per_quantum = FuelPerTick, const WorkerExchange* exchange = nullptr);
         // Private numerical probe only. A budget is granted once for the entire
         // activation; pending polls never refill it. The callback context must
         // outlive the future, which must be polled, cancelled and destroyed on

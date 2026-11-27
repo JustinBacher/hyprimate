@@ -8,9 +8,11 @@
 #include <new>
 
 #include "hyprimate_window_v1.h"
+#include "hyprimate_window_worker_v3.h"
 #include "hyprimate_wasm_v1.h"
 #include "window/paper/PaperBounds.hpp"
 #include "window/paper/PaperInteraction.hpp"
+#include "window/paper/PaperInteractionHandoff.hpp"
 #include "window/paper/PaperRenderMeshMath.hpp"
 
 namespace {
@@ -36,6 +38,7 @@ std::array<Vec3, FACES> face_normals{};
 std::array<std::array<std::size_t, 6>, POINTS> adjacent{};
 std::array<std::size_t, POINTS> adjacent_count{};
 Material material{};
+alignas(8) paper_interaction_handoff::Buffer handoff{};
 
 Box box(const double (&values)[4]) { return {values[0], values[1], values[2], values[3]}; }
 
@@ -143,7 +146,9 @@ bool project(const HyprimateWindowObservationV1 &observation) {
     pose.bounds[2] = bounds.w; pose.bounds[3] = bounds.h;
     return hyprimate_window_stage_output(0, vertices.data(), sizeof(vertices)) == 0 &&
            hyprimate_window_stage_output(1, &material, sizeof(material)) == 0 &&
-           hyprimate_window_pose_result(&pose) == 0;
+           hyprimate_window_pose_result(&pose) == 0 &&
+           paper_interaction_handoff::encode(state->surface, observation.tick, handoff) &&
+           hyprimate_worker_stage_handoff(handoff.data(), handoff.size()) == 0;
 }
 
 animation::Step step(const HyprimateWindowObservationV1 &observation, double seconds) {

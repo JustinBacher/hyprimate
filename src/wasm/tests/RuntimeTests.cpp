@@ -19,6 +19,7 @@
 #include <string>
 #include <string_view>
 #include <vector>
+#include <tuple>
 
 using namespace hyprimate::wasm;
 
@@ -447,12 +448,15 @@ namespace {
     void worker_profile_and_publication() {
         constexpr std::array<std::string_view, 1> exports{"f0"};
         const std::array<Bytes, 1> noop{Bytes{0x41, 0}};
-        const auto admission = [&](FixtureImport import, bool accepted) {
+        const auto admission_as = [&](FixtureImport import, ImportProfile profile, bool accepted) {
             const std::array imports{import};
             const auto bytes = fixture(imports, noop);
             Module module;
-            expect(module.prepare(std::as_bytes(std::span(bytes)), exports, ImportProfile::WindowWorkerV1).has_value() == accepted,
+            expect(module.prepare(std::as_bytes(std::span(bytes)), exports, profile).has_value() == accepted,
                    "worker import allowlist");
+        };
+        const auto admission = [&](FixtureImport import, bool accepted) {
+            admission_as(import, ImportProfile::WindowWorkerV1, accepted);
         };
         for (const auto field : {"job", "result"}) {
             admission({"hyprimate_window_worker_v1", field, 1}, true);
@@ -467,6 +471,23 @@ namespace {
         admission({"hyprimate_v1", "upload", 3}, false);
         admission({"hyprimate_v1", "upload_indices", 3}, false);
         admission({"wasi_snapshot_preview1", "proc_exit", 1}, false);
+        for (const auto field : {"publication", "stage_handoff", "read_handoff"}) {
+            const bool stage = field == std::string_view("stage_handoff");
+            const auto arity = field == std::string_view("publication") ? 1U : 2U;
+            admission_as({"hyprimate_window_worker_v3", field, arity}, ImportProfile::WindowWorkerV3, true);
+            admission_as({"hyprimate_window_worker_v3", field, arity == 1 ? 2U : 1U},
+                         ImportProfile::WindowWorkerV3, false);
+            admission_as({"hyprimate_window_worker_v3", field, arity}, ImportProfile::WindowWorkerV1, false);
+            admission_as({"hyprimate_window_worker_v3", field, arity}, ImportProfile::WindowWorkerResizeV2, false);
+            admission_as({"hyprimate_window_worker_v3", field, arity},
+                         ImportProfile::WindowLifecycleHandoffV1, stage);
+            admission_as({"hyprimate_window_worker_v3", field, arity},
+                         ImportProfile::WindowLifecycleHandoffEdgeSidesV1, stage);
+        }
+        for (const auto field : {"job", "result"}) {
+            admission_as({"hyprimate_window_worker_v1", field, 1}, ImportProfile::WindowWorkerResizeV2, true);
+            admission_as({"hyprimate_window_worker_v1", field, 1}, ImportProfile::WindowWorkerV3, true);
+        }
 
         // Scalar math is available only to workers and the private Paper probe, with exact f64 signatures.
         for (const auto field : {"sin", "cos", "exp", "expm1", "atan2", "hypot", "hypot3", "pow"}) {
@@ -478,10 +499,11 @@ namespace {
                 const auto math_bytes = fixture(math_import, noop);
                 for (auto profile : {ImportProfile::Legacy, ImportProfile::WindowLifecycleV1,
                                      ImportProfile::PaperOpenFiberProbe, ImportProfile::WindowWorkerV1,
-                                     ImportProfile::WindowWorkerResizeV2}) {
+                                     ImportProfile::WindowWorkerResizeV2, ImportProfile::WindowWorkerV3}) {
                     Module candidate;
                     const bool accepted = signature == 1 &&
-                        (profile == ImportProfile::WindowWorkerV1 || profile == ImportProfile::WindowWorkerResizeV2
+                        (profile == ImportProfile::WindowWorkerV1 || profile == ImportProfile::WindowWorkerResizeV2 ||
+                         profile == ImportProfile::WindowWorkerV3
 #ifdef WASMTIME_FEATURE_ASYNC
                          || profile == ImportProfile::PaperOpenFiberProbe
 #endif
@@ -853,6 +875,211 @@ namespace {
         expect(!uninitialized.initialize_worker(unprepared, std::move(reservations[0])) &&
                static_cast<bool>(reservations[0]), "failed worker initialization preserves reservation");
     }
+    void worker_v3_handoff_is_exact_and_bounded() {
+        constexpr std::size_t PayloadBytes = 15080;
+        constexpr std::int32_t HandoffAddress = 1024;
+        constexpr std::array<std::string_view, 1> exports{"f0"};
+        const std::array<WorkerOutputSpec, 1> specs{WorkerOutputSpec{WorkerOutputFormat::F32, 4, 0}};
+        const std::array<std::byte, 4> output{
+            std::byte{0x00}, std::byte{0x00}, std::byte{0x80}, std::byte{0x3f}};
+        std::vector<std::byte> payload(PayloadBytes);
+        for (std::size_t i = 0; i < payload.size(); ++i)
+            payload[i] = static_cast<std::byte>((i * 37 + 11) & 0xff);
+        payload[0] = std::byte{'P'};
+        payload[1] = std::byte{'I'};
+        payload[2] = std::byte{'H'};
+        payload[3] = std::byte{'1'};
+
+        const auto make_job = [](std::uint32_t event) {
+            HyprimateWindowWorkerJobV1 value{};
+            value.op = HYPRIMATE_WINDOW_WORKER_BEGIN;
+            value.serial = 1;
+            auto &observation = value.observation;
+            observation.tick = 1;
+            observation.event = event;
+            observation.previous_event = HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT;
+            observation.phase = HYPRIMATE_WINDOW_PROJECT;
+            observation.scale = 1;
+            for (auto *box : {observation.body, observation.capture, observation.goal_body,
+                              observation.rest_capture, observation.screen, observation.work_area}) {
+                box[2] = 32;
+                box[3] = 32;
+            }
+            return value;
+        };
+        const auto imports = [](bool reading) {
+            if (reading) {
+                return std::array{
+                    FixtureImport{"hyprimate_window_worker_v1", "job", 1},
+                    FixtureImport{"hyprimate_window_worker_v3", "publication", 1},
+                    FixtureImport{"hyprimate_window_worker_v3", "read_handoff", 2},
+                    FixtureImport{"hyprimate_window_v1", "pose_result", 1},
+                    FixtureImport{"hyprimate_window_v1", "stage_output", 3},
+                    FixtureImport{"hyprimate_window_worker_v1", "result", 1}};
+            }
+            return std::array{
+                FixtureImport{"hyprimate_window_worker_v1", "job", 1},
+                FixtureImport{"hyprimate_window_worker_v3", "publication", 1},
+                FixtureImport{"hyprimate_window_worker_v3", "stage_handoff", 2},
+                FixtureImport{"hyprimate_window_v1", "pose_result", 1},
+                FixtureImport{"hyprimate_window_v1", "stage_output", 3},
+                FixtureImport{"hyprimate_window_worker_v1", "result", 1}};
+        };
+        const auto check_publication_word = [](Bytes &body, std::int32_t address, std::int32_t expected) {
+            literal(body, address);
+            body.insert(body.end(), {0x28, 2, 0}); // i32.load
+            literal(body, expected);
+            body.insert(body.end(), {0x47, 0x04, 0x40, 0x00, 0x0b}); // unequal publication traps
+        };
+        const auto finish_pose = [](Bytes &body) {
+            literal(body, 620); literal(body, 0x3ff00000); body.insert(body.end(), {0x36, 2, 0});
+            literal(body, 628); literal(body, 0x3ff00000); body.insert(body.end(), {0x36, 2, 0});
+            call(body, 3, {600});
+            literal(body, 20000); literal(body, 0x3f800000);
+            body.insert(body.end(), {0x36, 2, 0});
+            call(body, 4, {0, 20000, 4});
+            literal(body, 704); literal(body, HYPRIMATE_WINDOW_WORKER_POSE);
+            body.insert(body.end(), {0x36, 2, 0});
+            call(body, 5, {704});
+            success(body);
+        };
+        const auto make_stage_module = [&](std::uint32_t address, std::uint32_t length, bool fill) {
+            Bytes body;
+            call(body, 0, {8});
+            call(body, 1, {600});
+            check_publication_word(body, 600, 1);
+            check_publication_word(body, 604, 0);
+            check_publication_word(body, 608, 41);
+            if (fill) {
+                for (std::size_t i = 0; i < payload.size(); i += 4) {
+                    std::uint32_t word = 0;
+                    for (unsigned byte = 0; byte < 4; ++byte)
+                        word |= static_cast<std::uint32_t>(std::to_integer<unsigned>(payload[i + byte])) <<
+                            (byte * 8);
+                    literal(body, HandoffAddress + static_cast<std::int32_t>(i));
+                    literal(body, static_cast<std::int32_t>(word));
+                    body.insert(body.end(), {0x36, 2, 0});
+                }
+            }
+            call(body, 2, {static_cast<std::int32_t>(address), static_cast<std::int32_t>(length)});
+            finish_pose(body);
+            const std::array functions{body};
+            return fixture(imports(false), functions);
+        };
+        const auto run_stage = [&](std::uint32_t address, std::uint32_t length, bool fill) {
+            const auto module_bytes = make_stage_module(address, length, fill);
+            Module module;
+            const bool prepared = module.prepare(std::as_bytes(std::span(module_bytes)), exports,
+                ImportProfile::WindowWorkerV3).has_value();
+            expect(prepared, "v3 stage handoff fixture prepares");
+            if (!prepared)
+                return std::tuple{false, WorkerPacket{}, std::array<std::byte, PayloadBytes + 4>{}};
+            auto reservation = StoreReservation::try_acquire();
+            Instance instance;
+            if (!instance.initialize_worker(module, std::move(reservation))) {
+                expect(false, "v3 stage handoff fixture initializes");
+                return std::tuple{false, WorkerPacket{}, std::array<std::byte, PayloadBytes + 4>{}};
+            }
+            WorkerPacket packet{};
+            std::array<std::byte, PayloadBytes + 4> storage{};
+            WorkerExchange exchange{{}, PayloadBytes, 41, true, false};
+            const auto result = instance.run_worker(make_job(HYPRIMATE_MOVE), {}, specs, packet,
+                storage, nullptr, FuelPerTick, &exchange);
+            return std::tuple{bool(result), packet, storage};
+        };
+
+        const auto staged = run_stage(HandoffAddress, PayloadBytes, true);
+        expect(std::get<0>(staged), "exact PIH1-sized handoff stages");
+        if (std::get<0>(staged)) {
+            const auto &packet = std::get<1>(staged);
+            const auto &storage = std::get<2>(staged);
+            expect(packet.output_count == 1 && packet.handoff_end == PayloadBytes + output.size(),
+                   "sealed packet contains the exact handoff extent");
+            expect(std::equal(output.begin(), output.end(), storage.begin()) &&
+                   std::equal(payload.begin(), payload.end(), storage.begin() + output.size()),
+                   "worker seals every staged handoff byte after its regular output");
+        }
+        for (const auto [address, length, fill] : {
+                 std::tuple{static_cast<std::uint32_t>(HandoffAddress),
+                            static_cast<std::uint32_t>(PayloadBytes - 1), false},
+                 std::tuple{static_cast<std::uint32_t>(HandoffAddress),
+                            static_cast<std::uint32_t>(PayloadBytes + 1), false},
+                 std::tuple{60000U, static_cast<std::uint32_t>(PayloadBytes), false}}) {
+            const auto rejected = run_stage(address, length, fill);
+            expect(!std::get<0>(rejected) && std::get<1>(rejected).handoff_end == 0,
+                   "truncated, extra, or out-of-memory handoff is denied without a packet");
+        }
+
+        const auto make_read_module = [&](std::uint32_t address, bool verify_payload) {
+            Bytes body;
+            call(body, 0, {8});
+            call(body, 1, {600});
+            check_publication_word(body, 600, 1);
+            check_publication_word(body, 604, 0);
+            check_publication_word(body, 608, 41);
+            call(body, 2, {static_cast<std::int32_t>(address), static_cast<std::int32_t>(PayloadBytes)});
+            if (verify_payload) {
+                for (std::size_t i = 0; i < payload.size(); i += 4) {
+                    std::uint32_t word = 0;
+                    for (unsigned byte = 0; byte < 4; ++byte)
+                        word |= static_cast<std::uint32_t>(
+                            std::to_integer<unsigned>(payload[i + byte])) << (byte * 8);
+                    literal(body, HandoffAddress + static_cast<std::int32_t>(i));
+                    body.insert(body.end(), {0x28, 2, 0}); // i32.load
+                    literal(body, static_cast<std::int32_t>(word));
+                    body.insert(body.end(), {0x47, 0x04, 0x40, 0x00, 0x0b}); // changed bytes trap
+                }
+                finish_pose(body);
+            } else {
+                success(body);
+            }
+            const std::array functions{body};
+            return fixture(imports(true), functions);
+        };
+        const auto read_bytes = make_read_module(HandoffAddress, true);
+        const auto oob_read_bytes = make_read_module(60000, false);
+        Module read_module, oob_read_module;
+        expect(read_module.prepare(std::as_bytes(std::span(read_bytes)), exports,
+                   ImportProfile::WindowWorkerV3).has_value(),
+               "v3 read handoff fixture prepares");
+        expect(oob_read_module.prepare(std::as_bytes(std::span(oob_read_bytes)), exports,
+                   ImportProfile::WindowWorkerV3).has_value(),
+               "v3 out-of-bounds read fixture prepares");
+        const auto run_read = [&](const Module &worker_module, std::span<const std::byte> handoff,
+                                  std::uint32_t handoff_bytes, std::uint64_t producer_serial = 41) {
+            auto reservation = StoreReservation::try_acquire();
+            Instance instance;
+            if (!instance.initialize_worker(worker_module, std::move(reservation))) {
+                expect(false, "v3 read handoff fixture initializes");
+                return false;
+            }
+            WorkerPacket packet{};
+            std::array<std::byte, PayloadBytes + 4> storage{};
+            WorkerExchange exchange{handoff, handoff_bytes, producer_serial, true, false};
+            auto job = make_job(HYPRIMATE_CLOSE);
+            job.observation.previous_event = HYPRIMATE_OPEN;
+            job.observation.flags |= HYPRIMATE_WINDOW_DYING;
+            const auto result = instance.run_worker(job, {}, specs, packet, storage, nullptr,
+                FuelPerTick, &exchange);
+            return result.has_value() && packet.handoff_end == output.size() &&
+                std::equal(output.begin(), output.end(), storage.begin());
+        };
+        expect(run_read(read_module, payload, PayloadBytes),
+               "fresh Close worker reads the complete opaque PIH1-sized transfer");
+        expect(!run_read(read_module, payload, PayloadBytes, 42),
+               "producer serial mismatch is denied before accepting the transfer");
+        auto mutated = payload;
+        mutated.back() ^= std::byte{1};
+        expect(!run_read(read_module, mutated, PayloadBytes),
+               "mutated transfer is rejected by the fresh Close consumer");
+        expect(!run_read(read_module, std::span<const std::byte>(payload).first(PayloadBytes - 1),
+                         PayloadBytes),
+               "truncated incoming handoff is denied");
+        expect(!run_read(read_module, payload, PayloadBytes + 1),
+               "oversized incoming handoff is denied");
+        expect(!run_read(oob_read_module, payload, PayloadBytes),
+               "out-of-memory read_handoff is denied");
+    }
 
 
     void per_instance_state_and_callback_bounds(const Module &module) {
@@ -991,6 +1218,7 @@ int main(int argc, char **argv) {
     edge_sides_import_returns_mask();
     receipt_import_is_bounded();
     worker_profile_and_publication();
+    worker_v3_handoff_is_exact_and_bounded();
     Module module;
     const auto prepared = module.prepare(bytes, GuestExports);
     expect(prepared.has_value(), "valid guest module prepares");

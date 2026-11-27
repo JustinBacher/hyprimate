@@ -349,7 +349,7 @@ namespace hyprimate::shader {
         std::optional<OpenPreparation> open_preparation;
         double open_backlog = 0;
         std::chrono::steady_clock::time_point progress{};
-        bool pending_authorization = false, completed = false, open_ready = false;
+        bool pending_authorization = false, completed = false, open_ready = false, closing_requested = false;
     };
     static_assert(sizeof(WorkerWindowState) <= wasm::WindowWorkerAdapterBytes,
         "worker adapter exceeds its reserved staging envelope");
@@ -368,6 +368,7 @@ namespace hyprimate::shader {
         std::array<unsigned, MAX_MESHES> staged_index_counts{};
         WindowPose staged, committed;
         HyprimateWindowObservationV1 observation{};
+        WindowHandoff staged_handoff, committed_handoff, incoming_handoff;
         HyprimateWindowStepResultV1 step{};
         std::uint64_t accepted_tick = 0;
         std::unique_ptr<WorkerWindowState> worker;

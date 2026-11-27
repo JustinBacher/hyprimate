@@ -123,7 +123,7 @@ if(BUILD_TESTING)
                     examples/shaders/wasm-paper-worker/shadow-depth.frag
                     examples/shaders/wasm-paper-worker/desktop-shadow.frag
                     examples/shaders/wasm-paper-worker/present.frag
-                    examples/shaders/hyprimate_window_worker_v1.h
+                    examples/shaders/hyprimate_window_worker_v1.h examples/shaders/hyprimate_window_worker_v3.h
                     examples/shaders/hyprimate_window_v1.h examples/shaders/hyprimate_wasm_v1.h
                     examples/shaders/wasm-cxx-no-io.cpp
                     src/window/paper/PaperCrumple.cpp src/window/paper/PaperCrumple.hpp
@@ -131,6 +131,7 @@ if(BUILD_TESTING)
                     src/window/paper/PaperMath.hpp examples/shaders/hyprimate_math_v1.h
                     src/window/paper/PaperContact.cpp src/window/paper/PaperContact.hpp
                     src/window/paper/PaperInteraction.cpp src/window/paper/PaperInteraction.hpp
+                    src/window/paper/PaperInteractionHandoff.hpp
                     src/window/paper/PaperRenderMesh.cpp src/window/paper/PaperRenderMesh.hpp
                     src/window/paper/PaperRenderMeshMath.hpp src/window/paper/PaperBounds.hpp
                     src/window/paper/PaperSurface.hpp src/shared/Core.hpp

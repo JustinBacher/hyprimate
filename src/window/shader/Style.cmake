@@ -19,6 +19,7 @@ foreach(package IN LISTS bundled_shader_packages)
         FILES_MATCHING PATTERN "*.json" PATTERN "*.frag" PATTERN "*.vert"
         PATTERN "*.glsl" PATTERN "*.u32le" PATTERN "*.png")
 endforeach()
+set(paper_shader_staged OFF)
 if(HYPRIMATE_STAGED_SHADER_DIR)
     if(NOT HYPRIMATE_ENABLE_WASM)
         message(FATAL_ERROR "HYPRIMATE_STAGED_SHADER_DIR requires HYPRIMATE_ENABLE_WASM=ON")
@@ -30,6 +31,9 @@ if(HYPRIMATE_STAGED_SHADER_DIR)
         if(EXISTS "${staged}")
             if(NOT EXISTS "${staged}/effect.json" OR NOT EXISTS "${staged}/simulation.wasm")
                 message(FATAL_ERROR "Incomplete staged shader package: ${staged}")
+            endif()
+            if(package STREQUAL "wasm-paper-crumple")
+                set(paper_shader_staged ON)
             endif()
             install(DIRECTORY "${staged}" DESTINATION "${CMAKE_INSTALL_DATADIR}/hyprimate/shaders")
             math(EXPR staged_shader_count "${staged_shader_count} + 1")
@@ -173,6 +177,7 @@ if(BUILD_TESTING)
         "-Dbuild_dir=${CMAKE_CURRENT_BINARY_DIR}"
         "-Dstaging=${CMAKE_CURRENT_BINARY_DIR}/shader-install-test"
         "-Dshader_dir=${HYPRIMATE_BUNDLED_SHADER_DIR}"
+        "-Dpaper_staged=${paper_shader_staged}"
         "-Dtest_executable=$<TARGET_FILE:shader-package-selection-tests>"
         "-Dconfig=$<CONFIG>"
         -P "${CMAKE_CURRENT_SOURCE_DIR}/src/shader/tests/PackageInstallationTest.cmake")
@@ -236,7 +241,9 @@ if(BUILD_TESTING)
         target_include_directories(shader-wasm-runtime-tests SYSTEM PRIVATE "${WASMTIME_INCLUDE_DIR}")
         add_test(NAME shader-wasm-runtime-tests COMMAND shader-wasm-runtime-tests "${wasm_test_guest}")
 
-        add_executable(shader-window-worker-tests src/wasm/tests/WindowWorkerTests.cpp)
+        add_executable(shader-window-worker-tests src/wasm/tests/WindowWorkerTests.cpp
+            src/wasm/WindowWorker.cpp)
+        target_compile_definitions(shader-window-worker-tests PRIVATE HYPRIMATE_WORKER_TEST_HOOK)
         target_link_libraries(shader-window-worker-tests PRIVATE shader-wasm)
         target_include_directories(shader-window-worker-tests SYSTEM PRIVATE "${WASMTIME_INCLUDE_DIR}")
         add_test(NAME shader-window-worker-tests COMMAND shader-window-worker-tests)
@@ -287,7 +294,14 @@ if(BUILD_TESTING)
         set(window_worker_guest "${CMAKE_CURRENT_BINARY_DIR}/shader-window-worker.wasm")
         compile_wasm_guest("${window_worker_guest}"
             "${CMAKE_CURRENT_SOURCE_DIR}/src/shader/tests/WorkerLifecycleGuest.c")
-        add_custom_target(shader-window-lifecycle-test-guest DEPENDS "${window_lifecycle_guest}" "${window_worker_guest}")
+        set(window_handoff_guest "${CMAKE_CURRENT_BINARY_DIR}/shader-window-handoff.wasm")
+        compile_wasm_guest("${window_handoff_guest}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/src/shader/tests/WindowHandoffGuest.c")
+        set(window_close_guest "${CMAKE_CURRENT_BINARY_DIR}/shader-window-close.wasm")
+        compile_wasm_guest("${window_close_guest}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/src/shader/tests/WindowCloseGuest.c")
+        add_custom_target(shader-window-lifecycle-test-guest DEPENDS
+            "${window_lifecycle_guest}" "${window_worker_guest}" "${window_handoff_guest}" "${window_close_guest}")
         add_executable(shader-window-lifecycle-tests src/shader/tests/WindowLifecycleTests.cpp)
         add_dependencies(shader-window-lifecycle-tests shader-window-lifecycle-test-guest)
         target_link_libraries(shader-window-lifecycle-tests PRIVATE shader-gles PkgConfig::TEST_EGL)
@@ -296,9 +310,9 @@ if(BUILD_TESTING)
             "LINKER:--wrap=glDrawElements" "LINKER:--wrap=glTexStorage2D" "LINKER:--wrap=glRenderbufferStorage")
         target_include_directories(shader-window-lifecycle-tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/tests")
         add_test(NAME shader-window-lifecycle-tests COMMAND shader-window-lifecycle-tests
-            "${window_lifecycle_guest}" "${window_worker_guest}")
+            "${window_lifecycle_guest}" "${window_worker_guest}" "${window_handoff_guest}" "${window_close_guest}")
         add_test(NAME shader-window-lifecycle-es30-tests COMMAND shader-window-lifecycle-tests
-            "${window_lifecycle_guest}" "${window_worker_guest}" --require-es30)
+            "${window_lifecycle_guest}" "${window_worker_guest}" "${window_handoff_guest}" "${window_close_guest}" --require-es30)
         set(window_edge_sides_guest "${CMAKE_CURRENT_BINARY_DIR}/shader-window-edge-sides.wasm")
         compile_wasm_guest("${window_edge_sides_guest}"
             "${CMAKE_CURRENT_SOURCE_DIR}/src/shader/tests/WindowEdgeSidesGuest.c")

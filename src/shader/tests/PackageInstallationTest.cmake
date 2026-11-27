@@ -6,7 +6,7 @@ execute_process(COMMAND "${CMAKE_COMMAND}" -E env "DESTDIR=${staging}"
 if(NOT install_result EQUAL 0)
     message(FATAL_ERROR "Shader package installation failed: ${install_result}")
 endif()
-execute_process(COMMAND "${test_executable}" "${staging}${shader_dir}"
+execute_process(COMMAND "${test_executable}" "${staging}${shader_dir}" "${paper_staged}"
     RESULT_VARIABLE test_result)
 file(REMOVE_RECURSE "${staging}")
 if(NOT test_result EQUAL 0)

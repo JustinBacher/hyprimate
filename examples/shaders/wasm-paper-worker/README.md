@@ -12,6 +12,14 @@ are private; the only borrowed image is the authorized window source.
 The light-depth pass packs depth to RGBA8 for sampling on both GLES
 contexts. `shading` is an optional float parameter in `[0,1]`.
 
+Worker v3 also stages the 15,080-byte PIH1 v2 geometry-only handoff with each
+pose. The host promotes it only when that serial's owner draw succeeds, allowing
+`wasm-paper-crumple` to seed Close from the last displayed bent grid and uniform
+interaction crease. The sideband is bounded separately from the render packet;
+it contains no client pixels. A failed, coalesced or revoked draw does not
+promote its handoff. This package remains Move-only; the separate crumple
+package consumes the record for Close.
+
 `move_style` selects Flutter (`0`, the default) or Glide (`1`). Glide
 accepts `glide_friction` (default `0.6`), `glide_corner_lift` (`0.25`),
 `glide_edge_curl` (`0.3`), and `glide_shadow_separation` (`0.2`), each
@@ -38,7 +46,7 @@ With the WASI SDK installed, set `WASI_SDK_PATH` to its root and choose an outpu
 WASI_SDK_PATH=/opt/wasi-sdk bash examples/shaders/wasm-paper-worker/build.sh /tmp/wasm-paper-worker-package
 ```
 
-The script compiles the guest and the tracked `src/window/paper/PaperInteraction.cpp`, links a freestanding module, emits the immutable little-endian index stream, and stages only runtime package assets. No generated binary or documentation is written into the source tree by default. The worker ABI header is shared from `../hyprimate_window_worker_v1.h`; this package does not define another ABI header. The runtime must validate the module against the strict worker import allowlist and reject WASI imports; `--fatal-warnings` does not replace that runtime check.
+The script compiles the guest and the tracked `src/window/paper/PaperInteraction.cpp`, links a freestanding module, emits the immutable little-endian index stream, and stages only runtime package assets. No generated binary or documentation is written into the source tree by default. The worker ABI header is shared from `../hyprimate_window_worker_v3.h`; this package does not define another ABI header. The runtime must validate the module against the strict worker import allowlist and reject WASI imports; `--fatal-warnings` does not replace that runtime check.
 
 ## Deterministic numerical fixture
 

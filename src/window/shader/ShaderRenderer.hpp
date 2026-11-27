@@ -4,6 +4,7 @@
 #include <string>
 
 #include "shader/Package.hpp"
+#include "shader/GlesRuntime.hpp"
 #include "shader/hyprland/HyprShaderProgram.hpp"
 
 #include "window/hyprland/HyprAnimationCanvas.hpp"
@@ -37,6 +38,9 @@ namespace hyprimate::shader {
         bool authorize_worker_window(std::uint64_t tick, wasm::WindowWorkerPool &pool,
             const Box &source_device, std::string &error);
         void revoke_window_worker() noexcept;
+        bool suspend_window_worker_for_close() noexcept;
+        WindowHandoff take_window_handoff() noexcept;
+        bool set_window_handoff(WindowHandoff handoff) noexcept;
         const WindowPose *window_pose(WindowPoseSelection selection) const noexcept;
         Box window_bounds(const Box &capture) const noexcept;
         bool resize(const Box &capture, double scale, std::string &error);

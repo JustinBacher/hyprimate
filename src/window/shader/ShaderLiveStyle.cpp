@@ -344,9 +344,14 @@ bool SShaderModule::can_handoff_motion(const State &state, MotionKind kind,
 bool SShaderModule::can_retain_close(const State &state, const Resources &resources) noexcept {
     if (!uses_window_lifecycle(state)) return true;
     const auto &target = state.banks[CLOSE];
-    return target.program && target.duration > 0 && target.program == resources.prepared[CLOSE].program &&
-        resources.prepared[CLOSE].duration > 0 &&
-        target.program == state.banks[static_cast<std::size_t>(state.event)].program;
+    if (!target.program || target.duration <= 0 || target.program != resources.prepared[CLOSE].program ||
+        resources.prepared[CLOSE].duration <= 0) return false;
+    if (target.program == state.banks[static_cast<std::size_t>(state.event)].program) return true;
+    const auto &source = state.banks[static_cast<std::size_t>(state.event)].program;
+    const auto &to = target.program->program.package().window_lifecycle;
+    const auto &from = source->program.package().window_lifecycle;
+    return motion_event(state.event) && from && to && to->worker_version == 3 &&
+        from->handoff_bytes && from->handoff_bytes == to->handoff_bytes;
 }
 
 bool SShaderModule::recenter_close(const State &state) noexcept {
@@ -383,8 +388,28 @@ bool SShaderModule::begin_motion(State &state, const Place &place, Resources &re
 }
 
 CloseStart SShaderModule::close(State &state, const Place &place, Resources &resources) {
-    if (uses_window_lifecycle(state) && can_retain_close(state, resources))
-        return configure_event(state, place, EVENTS[CLOSE], true) ? CloseStart::Owned : CloseStart::Declined;
+    if (uses_window_lifecycle(state) && can_retain_close(state, resources)) {
+        const auto previous = state.event;
+        const auto &target = state.banks[CLOSE];
+        if (target.program == state.banks[static_cast<std::size_t>(previous)].program) {
+            if (state.renderer->uses_window_worker() && previous == shader::Event::Open &&
+                !state.worker_close_continuation) {
+                state.blank_close = true;
+                return CloseStart::Owned;
+            }
+            return configure_event(state, place, EVENTS[CLOSE], true) ? CloseStart::Owned : CloseStart::Declined;
+        }
+        auto handoff = std::move(state.close_handoff);
+        if (handoff.bytes.empty()) {
+            state.blank_close = true;
+            return CloseStart::Owned;
+        }
+        if (!begin(state, place, resources.prepared, EVENTS[CLOSE]) ||
+            !state.renderer->set_window_handoff(std::move(handoff)))
+            return CloseStart::Declined;
+        state.previous_event = static_cast<std::uint32_t>(previous);
+        return CloseStart::Owned;
+    }
     return begin(state, place, resources.prepared, EVENTS[CLOSE]) ? CloseStart::Owned : CloseStart::Declined;
 }
 
@@ -540,6 +565,7 @@ hyprimate::animation::Frame SShaderModule::initial_close_frame(State &state, con
     Resources &resources) noexcept {
     try {
         if (!state.renderer) return {.interrupted = true};
+        if (state.blank_close) return {};
         if (!uses_window_lifecycle(state)) return tick(state, step);
         Effects effects;
         const auto observed = observe_profile(state, step, effects);
@@ -644,6 +670,9 @@ hyprimate::animation::Frame SShaderModule::project_mapped(State &state, const St
                     return {.running = true, .bounds = {0, 0, actual.capture.w, actual.capture.h},
                         .owner_pending = true, .publish_projected_work = true};
                 }
+                if (state.event == shader::Event::Close)
+                    return {.running = true, .bounds = {0, 0, actual.capture.w, actual.capture.h},
+                        .owner_pending = true, .publish_projected_work = true};
                 return {.running = true, .bounds = {0, 0, actual.capture.w, actual.capture.h},
                     .native_presentation = true, .publish_projected_work = true};
             case shader::WindowProjectStatus::Staged:
@@ -664,9 +693,23 @@ hyprimate::animation::Frame SShaderModule::project_mapped(State &state, const St
     return {.running = true, .bounds = state.renderer->window_bounds(actual.capture)};
 }
 
+void SShaderModule::prepare_mapped_close(State &state, Resources &resources) noexcept {
+    if (!state.renderer) return;
+    const auto &target = resources.prepared[CLOSE];
+    const auto &current = state.banks[static_cast<std::size_t>(state.event)];
+    if (state.event == shader::Event::Open && target.program && target.program == current.program &&
+        state.renderer->suspend_window_worker_for_close()) {
+        state.worker_close_continuation = true;
+        return;
+    }
+    state.close_handoff = state.renderer->take_window_handoff();
+    if (state.renderer->uses_window_worker()) state.renderer->revoke_window_worker();
+}
+
 void SShaderModule::revoke_mapped_worker(State &state, Resources &) noexcept {
-    if (state.renderer && state.renderer->uses_window_worker())
-        state.renderer->revoke_window_worker();
+    state.close_handoff = {};
+    state.worker_close_continuation = false;
+    if (state.renderer && state.renderer->uses_window_worker()) state.renderer->revoke_window_worker();
 }
 
 bool SShaderModule::authorize_projected_mapped(State &state, Resources &resources, const Box &source_device) {

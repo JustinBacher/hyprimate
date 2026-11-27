@@ -5,6 +5,9 @@
 #include "wasm/WindowWorker.hpp"
 #include "window/paper/PaperBounds.hpp"
 #include "window/paper/PaperCrumple.hpp"
+#include "window/paper/PaperInteraction.hpp"
+#include "window/paper/PaperInteractionHandoff.hpp"
+#include "window/paper/PaperRenderMesh.hpp"
 #include "window/paper/PaperMaterial.hpp"
 #include "window/paper/PaperRenderMeshMath.hpp"
 #include "window/paper/PaperShaders.hpp"
@@ -50,6 +53,13 @@ HyprimateWindowObservationV1 observation(std::uint64_t tick) {
     put(o.body,{100,100,W,H}); put(o.goal_body,{100,100,W,H});
     put(o.capture,CAPTURE); put(o.rest_capture,CAPTURE);
     put(o.screen,{0,0,1280,960}); put(o.work_area,{0,0,1280,960});
+    return o;
+}
+
+HyprimateWindowObservationV1 close_observation(std::uint64_t tick) {
+    auto o = observation(tick);
+    o.event = HYPRIMATE_CLOSE;
+    o.flags = HYPRIMATE_WINDOW_DYING | (tick == 1 ? HYPRIMATE_WINDOW_EVENT_ENTRY : 0);
     return o;
 }
 
@@ -187,7 +197,7 @@ std::vector<PaperSurface> numerical_trace(const s::Package &package, const s::Va
     w::Module module;
     constexpr std::array<std::string_view,1> exports{"simulate"};
     const auto binary=std::as_bytes(std::span{package.wasm.data(),package.wasm.size()});
-    auto prepared=module.prepare(binary,exports,w::ImportProfile::WindowWorkerV1);
+    auto prepared=module.prepare(binary,exports,w::ImportProfile::WindowWorkerV3);
     require(bool(prepared),prepared ? "" : prepared.error());
     auto reservation=w::StoreReservation::try_acquire(); require(bool(reservation),"worker reservation unavailable");
     w::Instance guest; auto initialized=guest.initialize_worker(module,std::move(reservation));
@@ -205,6 +215,9 @@ std::vector<PaperSurface> numerical_trace(const s::Package &package, const s::Va
     bool folded=false, limited_backlog=false, empty_ready=false; unsigned transparent=0, visible=0;
     std::uint64_t native_completed_at=0, guest_completed_at=0;
     double backlog=0;
+    w::WorkerExchange exchange{};
+    exchange.handoff_bytes = 15080;
+    exchange.publish_eligible = true;
     // One guest call consumes at most one native publication slice.
     constexpr double step=1.0/240;
     for (std::uint64_t serial=1;serial<1200;++serial) {
@@ -223,7 +236,7 @@ std::vector<PaperSurface> numerical_trace(const s::Package &package, const s::Va
                 else native.frame(surface);
             }
         }
-        const auto result=guest.run_worker(job,bank,SPECS,packet,storage,nullptr,FUEL);
+        const auto result=guest.run_worker(job,bank,SPECS,packet,storage,nullptr,FUEL,&exchange);
         require(bool(result),"real worker serial "+std::to_string(serial)+": "+(result ? "" : result.error()));
         if (*result==w::WorkerStatus::Complete) {
             guest_completed_at=serial;
@@ -241,6 +254,7 @@ std::vector<PaperSurface> numerical_trace(const s::Package &package, const s::Va
         }
         if (trace.size()<=serial) trace.resize(serial+1);
         trace[serial]=surface;
+        if (surface.opacity > 0) exchange.last_drawn_serial = serial;
     }
     std::printf("trace native_complete=%llu package_complete=%llu transparent=%u visible=%u folded=%d backlog=%d ready=%d native_active=%d\n",
         static_cast<unsigned long long>(native_completed_at),static_cast<unsigned long long>(guest_completed_at),
@@ -259,26 +273,273 @@ std::vector<PaperSurface> numerical_trace(const s::Package &package, const s::Va
     w::Instance exhausted; initialized=exhausted.initialize_worker(module,std::move(denied));
     require(bool(initialized),initialized ? "" : initialized.error());
     job.op=HYPRIMATE_WINDOW_WORKER_BEGIN; job.serial=1; job.advance_s=0;
+    exchange.last_drawn_serial = 0;
     packet.output_count=3;
-    auto failure=exhausted.run_worker(job,bank,SPECS,packet,storage,nullptr,1);
+    auto failure=exhausted.run_worker(job,bank,SPECS,packet,storage,nullptr,1,&exchange);
     require(!failure && packet.output_count==0,"fuel exhaustion published a packet");
     packet.output_count=3;
-    failure=exhausted.run_worker(job,bank,SPECS,packet,storage,nullptr,FUEL);
+    failure=exhausted.run_worker(job,bank,SPECS,packet,storage,nullptr,FUEL,&exchange);
     require(!failure && packet.output_count==0,"exhausted Store was reused");
     std::printf("numerical preparation=%u visible=%u native_complete=%llu package_complete=%llu fuel_exhaustion=closed\n",
         transparent,visible,static_cast<unsigned long long>(native_completed_at),
         static_cast<unsigned long long>(guest_completed_at));
     return trace;
 }
+struct CloseTrace {
+    std::vector<PaperSurface> poses;
+    paper_interaction_handoff::Buffer handoff{};
+    bool bent = false;
+};
+
+CloseTrace numerical_close_trace(const s::Package &package, const s::Values &values, bool bent) {
+    namespace handoff = paper_interaction_handoff;
+    w::Module module;
+    constexpr std::array<std::string_view,1> exports{"simulate"};
+    const auto binary=std::as_bytes(std::span{package.wasm.data(),package.wasm.size()});
+    auto prepared=module.prepare(binary,exports,w::ImportProfile::WindowWorkerV3);
+    require(bool(prepared),prepared ? "" : prepared.error());
+    auto reservation=w::StoreReservation::try_acquire(); require(bool(reservation),"close reservation unavailable");
+    w::Instance guest;
+    auto initialized=guest.initialize_worker(module,std::move(reservation));
+    require(bool(initialized),initialized ? "" : initialized.error());
+    const auto bank=encode(values);
+    std::vector<std::byte> storage(w::WorkerMaxPayloadBytes);
+    w::WorkerPacket packet{};
+    w::WorkerExchange exchange{};
+    exchange.handoff_bytes=handoff::Bytes;
+    exchange.publish_eligible=true;
+    CloseTrace trace;
+    trace.bent=bent;
+    PaperSurface interaction;
+    if (bent) {
+        PaperInteraction model;
+        PaperInteractionParams params;
+        animation::Step step{};
+        constexpr Box old_capture{0,0,W-16,H};
+        step.body={100,100,W-16,H}; step.capture=old_capture; step.elapsed=DT;
+        model.advance(interaction,params,step);
+        animation::Motion motion{};
+        motion.from_body=step.body; motion.from_capture=old_capture;
+        motion.body={180,100,W-16,H}; motion.capture=old_capture;
+        motion.translated=true; motion.sample_seconds=DT;
+        step.body=motion.body; step.motion=motion;
+        require(model.advance(interaction,params,step),"interaction did not bend");
+        require(handoff::encode(interaction,37,trace.handoff),"encode bent interaction");
+        exchange.last_drawn_serial=37;
+        exchange.handoff=trace.handoff;
+    }
+    HyprimateWindowWorkerJobV1 job{};
+    job.op=HYPRIMATE_WINDOW_WORKER_BEGIN; job.serial=1;
+    job.observation=close_observation(1);
+    job.observation.phase=HYPRIMATE_WINDOW_PROJECT; job.observation.delta_s=0;
+    PaperCrumple native;
+    const auto params=parameters(package,values);
+    native.begin(Transition::Close,params,job.observation.event_seed,{W,H},{.5,.5},{},
+        bent ? &interaction : nullptr);
+    require(native.active(),"native close did not start");
+    PaperSurface surface;
+    native.frame(surface);
+    trace.poses.resize(2);
+    if (bent) surface=interaction;
+    std::uint64_t max_fuel=0,max_ns=0;
+    bool folded=false,completed=false;
+    for (std::uint64_t serial=1;serial<1000;++serial) {
+        job.serial=serial;
+        if (serial>1) {
+            job.op=HYPRIMATE_WINDOW_WORKER_ADVANCE; job.advance_s=1.0/240;
+            if (native.advance(job.advance_s)) native.frame(surface);
+        }
+        w::ExecutionStatistics stats{};
+        const auto result=guest.run_worker(job,bank,SPECS,packet,storage,&stats,FUEL,&exchange);
+        require(bool(result),"close worker serial "+std::to_string(serial)+": "+(result ? "" : result.error()));
+        exchange.handoff={};
+        max_fuel=std::max(max_fuel,stats.worker_fuel); max_ns=std::max(max_ns,stats.inclusive_ns);
+        if (*result==w::WorkerStatus::Complete) {
+            require(!native.active() && native.closed() && packet.output_count==0,"close completion mismatch");
+            completed=true; break;
+        }
+        require(native.active(),"guest retained pose after native close");
+        compare_packet(packet,storage,surface,serial,false);
+        for (const auto &point : surface.points) folded |= std::abs(point.position.z)>1e-4;
+        if (trace.poses.size()<=serial) trace.poses.resize(serial+1);
+        trace.poses[serial]=surface;
+    }
+    require(completed && folded,"close trace did not fold and complete");
+    std::printf("Close %s max_fuel=%llu max_inclusive_ns=%llu\n",bent ? "interaction" : "fresh",
+        static_cast<unsigned long long>(max_fuel),static_cast<unsigned long long>(max_ns));
+    if (bent) {
+        for (unsigned invalid_kind : {0U,1U,2U}) {
+            auto invalid=trace.handoff;
+            if (invalid_kind == 0) invalid[100] ^= std::byte{1};
+            w::WorkerExchange denied_exchange{};
+            denied_exchange.last_drawn_serial=invalid_kind == 2 ? 38 : 37;
+            denied_exchange.handoff_bytes=handoff::Bytes;
+            denied_exchange.handoff=std::span(invalid).first(invalid.size()-(invalid_kind == 1 ? 1 : 0));
+            auto credit=w::StoreReservation::try_acquire(); require(bool(credit),"denial reservation");
+            w::Instance denied;
+            require(bool(denied.initialize_worker(module,std::move(credit))),"denial initialize");
+            job.op=HYPRIMATE_WINDOW_WORKER_BEGIN; job.serial=1; job.advance_s=0;
+            packet.output_count=3;
+            const auto result=denied.run_worker(job,bank,SPECS,packet,storage,nullptr,FUEL,&denied_exchange);
+            require(!result && packet.output_count==0,"malformed or wrong-serial handoff accepted");
+        }
+    }
+    return trace;
+}
+
+void run_close(const char *manifest, int quality, bool bent) {
+    auto package=s::load_package(manifest); require(bool(package),package ? "" : package.error());
+    auto values=s::parameter_values(*package,quality==1 ? R"({"simulation_quality":1})" : R"({"simulation_quality":2})");
+    require(bool(values),values ? "" : values.error());
+    const auto trace=numerical_close_trace(*package,*values,bent);
+    s::Program program; std::string error;
+    require(program.initialize_window(std::move(*package),*values,error,eglGetProcAddress),"close program: "+error);
+    s::Instance instance; require(instance.initialize(program,W,H,error),"close instance: "+error);
+    if (bent) require(instance.set_window_handoff(trace.handoff,37),"install interaction handoff");
+    auto pool=s::make_window_worker_pool(); require(bool(pool),"close pool unavailable");
+    const auto print=specimen();
+    const Image source_image(W,H,print), reference(CW,CH), candidate(CW,CH);
+    const s::Source source{.texture=source_image.texture,.width=W,.height=H};
+    const s::Target target{.framebuffer=candidate.fbo,.texture=candidate.texture,.width=CW,.height=CH,
+        .domain={-float(PAD)/W,-float(PAD)/H,float(CW)/W,float(CH)/H},.clear_before_render=true};
+    const GLuint native_program=gl_harness::build_program(paper_shader::VERTEX,paper_shader::FRAGMENT);
+    CPaperMaterial material; require(material.initialize(native_program),"close native material");
+    const SPaperTarget placement{.canvas={CW,CH},.origin={-PAD,-PAD},.source=CAPTURE,
+        .texture_size={W,H},.output_top_first=true};
+    bool completed=false, folded=false; unsigned compared=0;
+    std::uint64_t last=0;
+    for (std::uint64_t tick=1;tick<2000;++tick) {
+        auto o=close_observation(tick); HyprimateWindowStepResultV1 step{};
+        require(instance.observe_window(o,*values,step,error) && step.status==HYPRIMATE_WINDOW_DRAW,
+            "close observe: "+error);
+        const s::Frame frame{.tick=tick,.event=s::Event::Close,.elapsed=float(o.event_elapsed_s),
+            .delta=float(DT),.duration=.6F,.width=W,.height=H,.scale=1};
+        o.phase=HYPRIMATE_WINDOW_PROJECT; o.delta_s=0;
+        const auto status=instance.project_worker_window(o,frame,error);
+        require(status!=s::WindowProjectStatus::Error,"close project: "+error);
+        if (status==s::WindowProjectStatus::Complete) {
+            require(!instance.window_pose(s::WindowPoseSelection::Committed),"close completion retained pose");
+            glBindFramebuffer(GL_FRAMEBUFFER,candidate.fbo);
+            glClearColor(0,0,0,0); glClear(GL_COLOR_BUFFER_BIT);
+            const auto erased=candidate.pixels();
+            require(std::ranges::all_of(erased,[](const Pixel &p) { return p==Pixel{}; }),"close did not erase exactly");
+            require(!instance.render_window(source,target,s::WindowDrawMode::Owner,tick,error),
+                "draw permitted after close completion");
+            require(candidate.pixels()==erased,"post-completion draw changed erased target");
+            completed=true; break;
+        }
+        require(instance.authorize_worker_window(tick,*pool,error),"close authorize: "+error);
+        if (status==s::WindowProjectStatus::Staged) {
+            const auto serial=instance.window_worker_serial(true);
+            require(serial>last && serial<trace.poses.size(),"close serial missing from native trace");
+            require(instance.render_window(source,target,s::WindowDrawMode::Owner,tick,error),"close draw: "+error);
+            const auto actual=candidate.pixels();
+            require(material.draw(trace.poses[serial],placement,source.texture,reference.fbo),"native close draw");
+            pixels_equal(reference.pixels(),actual,serial);
+            for (const auto &p : trace.poses[serial].points) folded |= std::abs(p.position.z)>1e-4;
+            const auto uploaded=instance.statistics().upload_bytes;
+            require(instance.render_window(source,target,s::WindowDrawMode::Replay,tick,error),"close replay: "+error);
+            require(instance.statistics().upload_bytes==uploaded && candidate.pixels()==actual,"close replay mutated");
+            last=serial; ++compared;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    require(compared && folded && completed,"close replay missed fold or completion");
+    std::printf("Close %s %s compared=%u last_serial=%llu post_completion_draw_denied=1\n",
+        quality==1 ? "Low" : "Medium",bent ? "interaction" : "fresh",compared,
+        static_cast<unsigned long long>(last));
+    material.release(); glDeleteProgram(native_program); glUseProgram(0);
+}
+
+
+void numerical_open_reversal(const s::Package &package, const s::Values &values) {
+    w::Module module;
+    constexpr std::array<std::string_view,1> exports{"simulate"};
+    const auto binary=std::as_bytes(std::span{package.wasm.data(),package.wasm.size()});
+    auto prepared=module.prepare(binary,exports,w::ImportProfile::WindowWorkerV3);
+    require(bool(prepared),prepared ? "" : prepared.error());
+    auto credit=w::StoreReservation::try_acquire(); require(bool(credit),"reversal reservation");
+    w::Instance guest; require(bool(guest.initialize_worker(module,std::move(credit))),"reversal initialize");
+    const auto bank=encode(values);
+    std::vector<std::byte> storage(w::WorkerMaxPayloadBytes);
+    w::WorkerPacket packet{};
+    w::WorkerExchange exchange{}; exchange.handoff_bytes=paper_interaction_handoff::Bytes;
+    HyprimateWindowWorkerJobV1 job{};
+    job.op=HYPRIMATE_WINDOW_WORKER_BEGIN; job.serial=1;
+    job.observation=observation(1); job.observation.phase=HYPRIMATE_WINDOW_PROJECT; job.observation.delta_s=0;
+    PaperCrumple native;
+    const auto params=parameters(package,values);
+    require(native.setup_open(params,job.observation.event_seed,{W,H}),"reversal native setup");
+    PaperSurface surface; surface.opacity=0;
+    std::uint64_t drawn=0;
+    double backlog=0;
+    for (std::uint64_t serial=1;serial<500 && !drawn;++serial) {
+        job.serial=serial;
+        if (serial>1) {
+            job.op=HYPRIMATE_WINDOW_WORKER_ADVANCE; job.advance_s=1.0/240;
+            backlog=std::min(backlog+job.advance_s,.05);
+            if (const auto pending=native.pending_open_steps()) {
+                if (*pending) native.resume_open(1);
+                else { require(native.finalize_open(),"reversal finalize"); native.frame(surface); }
+            } else {
+                const auto dt=std::min(backlog,1.0/240); backlog-=dt;
+                require(native.advance(dt),"Open completed before reversal");
+                native.frame(surface);
+            }
+        }
+        const auto result=guest.run_worker(job,bank,SPECS,packet,storage,nullptr,FUEL,&exchange);
+        require(result && *result==w::WorkerStatus::Pose,"reversal Open invocation");
+        if (surface.opacity>0) drawn=serial;
+    }
+    require(drawn!=0,"no visible Open pose for reversal");
+    PaperCrumple displayed=native;
+    PaperSurface displayed_surface; displayed.frame(displayed_surface);
+    exchange.last_drawn_serial=drawn;
+    exchange.publish_eligible=false;
+    for (unsigned i=0;i<12;++i) {
+        ++job.serial; job.advance_s=1.0/240;
+        backlog=std::min(backlog+job.advance_s,.05);
+        const auto dt=std::min(backlog,1.0/240); backlog-=dt;
+        require(native.advance(dt),"future Open completed");
+        const auto result=guest.run_worker(job,bank,SPECS,packet,storage,nullptr,FUEL,&exchange);
+        require(result && *result==w::WorkerStatus::Pose,"speculative Open invocation");
+    }
+    native.frame(surface);
+    bool changed=surface.points.size()!=displayed_surface.points.size();
+    if (!changed) for (std::size_t i=0;i<surface.points.size();++i) {
+        const auto &point=surface.points[i], &old=displayed_surface.points[i];
+        changed |= std::abs(point.position.x-old.position.x)+std::abs(point.position.y-old.position.y)+
+            std::abs(point.position.z-old.position.z)>1e-6;
+    }
+    require(changed,"speculative Open did not differ from displayed pose");
+    ++job.serial; job.advance_s=0;
+    job.observation=close_observation(job.serial); job.observation.phase=HYPRIMATE_WINDOW_PROJECT;
+    job.observation.delta_s=0; job.observation.previous_event=HYPRIMATE_OPEN; job.observation.event_seed=71;
+    exchange.open_to_close=true; exchange.publish_eligible=true;
+    displayed.begin(Transition::Close,params,job.observation.event_seed,{W,H});
+    displayed.frame(displayed_surface);
+    const auto reversed=guest.run_worker(job,bank,SPECS,packet,storage,nullptr,FUEL,&exchange);
+    require(reversed && *reversed==w::WorkerStatus::Pose,"Open-to-Close invocation");
+    compare_packet(packet,storage,displayed_surface,job.serial,false);
+    CPaperRenderMesh mesh; require(mesh.build(displayed_surface),"native reversal mesh");
+    const auto vertices=mesh.vertices();
+    require(packet.outputs[0].end==vertices.size_bytes(),"reversal vertex count mismatch");
+    for (std::size_t i=0;i<vertices.size();++i) {
+        SPaperVertex actual{}; std::memcpy(&actual,storage.data()+i*sizeof(actual),sizeof(actual));
+        require(std::abs(actual.x-vertices[i].x)<2e-4F && std::abs(actual.y-vertices[i].y)<2e-4F &&
+            std::abs(actual.z-vertices[i].z)<2e-4F,"reversal did not restore displayed geometry");
+    }
+}
 
 void run(const char *manifest, int quality) {
     auto package=s::load_package(manifest); require(bool(package),package ? "" : package.error());
-    require(package->supports(s::Event::Open) && package->window_lifecycle &&
-        package->window_lifecycle->worker_version==1 && package->window_lifecycle->worker_fuel_per_quantum==FUEL,
-        "not the real Open worker profile");
+    require(package->supports(s::Event::Open) && package->supports(s::Event::Close) && package->window_lifecycle &&
+        package->window_lifecycle->worker_version==3 && package->window_lifecycle->worker_fuel_per_quantum==FUEL,
+        "not the real Open/Close worker profile");
     auto values=s::parameter_values(*package,quality==1 ? R"({"simulation_quality":1})" : R"({"simulation_quality":2})");
     require(bool(values),values ? "" : values.error());
     auto trace=numerical_trace(*package,*values);
+    numerical_open_reversal(*package,*values);
     s::Program program; std::string error;
     require(program.initialize_window(std::move(*package),*values,error,eglGetProcAddress),"package program: "+error);
     s::Instance instance; require(instance.initialize(program,W,H,error),"package instance: "+error);
@@ -342,5 +603,10 @@ int main(int argc, char **argv) try {
     GLint major=0,minor=0; glGetIntegerv(GL_MAJOR_VERSION,&major); glGetIntegerv(GL_MINOR_VERSION,&minor);
     std::printf("GL_RENDERER=%s\nGL_VERSION=%s\n",glGetString(GL_RENDERER),glGetString(GL_VERSION));
     if (major<3 || (es30 && (major!=3 || minor!=0))) return 77;
-    run(argv[1],1); run(argv[1],2); return 0;
-} catch (const std::exception &e) { std::fprintf(stderr,"Paper Open replay: %s\n",e.what()); return 1; }
+    for (int quality : {1,2}) {
+        run(argv[1],quality);
+        run_close(argv[1],quality,false);
+        run_close(argv[1],quality,true);
+    }
+    return 0;
+} catch (const std::exception &e) { std::fprintf(stderr,"Paper Open/Close replay: %s\n",e.what()); return 1; }
