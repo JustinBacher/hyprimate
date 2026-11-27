@@ -10,7 +10,7 @@
 namespace hyprimate {
     namespace {
         constexpr double PI_VALUE = std::numbers::pi;
-        constexpr double TIME_STEP = 1.0 / 360.0;
+        constexpr double TIME_STEP = 1.0 / BUBBLE_FORMATION_STEPS;
         constexpr double CORNER_AREA = 4.0 - PI_VALUE;
         // Progress at which air starts going into the bubble over the inlet, the latest it may
         // take over as the window bubble, and when the window bubble must have filled the box.
@@ -142,7 +142,8 @@ namespace hyprimate {
             m_foam.scale({.x=SCALE_X, .y=SCALE_Y});
             m_size = size;
         }
-        const int TARGET = static_cast<int>(std::floor((std::clamp(progress, 0.0, 1.0) * 360) + 1e-9));
+        const int TARGET = static_cast<int>(std::floor(
+            std::clamp(progress, 0.0, 1.0) * BUBBLE_FORMATION_STEPS + 1e-9));
         while (m_ticks < TARGET) {
             ++m_ticks;
             m_progress = m_ticks * TIME_STEP;
@@ -194,7 +195,7 @@ namespace hyprimate {
             // Air rising under the clump surfaces against a bubble already there.
             const int NEIGHBOUR = unit_draw(m_random) < .7 ? m_foam.nearest(point, .04) : -1;
             if (NEIGHBOUR >= 0) {
-                const auto &neighbour = m_foam.film(NEIGHBOUR);
+                const auto &neighbour = m_foam.formation_film(NEIGHBOUR);
                 const double ANGLE = 2 * PI_VALUE * unit_draw(m_random);
                 point = add(neighbour.position, mul(Vec2{.x=std::cos(ANGLE), .y=std::sin(ANGLE)}, neighbour.radius + (RADIUS * .9)));
             }
@@ -217,7 +218,7 @@ namespace hyprimate {
             if (!m_exists && m_fed < 0) {
                 --free_slots;
             }
-            m_foam.film(SLOT).surface_rate *=
+            m_foam.formation_film(SLOT).surface_rate *=
                 std::exp(1.4 * m_params.growthVariation * (unit_draw(m_random) - .5));
         }
     }
@@ -226,11 +227,11 @@ namespace hyprimate {
         if (progress < FEED) { return; }
         const auto VALID = [&](int slot) {
             if (slot < 0) { return false; }
-            const auto &film = m_foam.film(slot);
+            const auto &film = m_foam.formation_film(slot);
             return film.live && film.burst == 0 && film.into == -1;
         };
         if (!VALID(m_fed)) {
-            if (m_fed >= 0 && m_foam.film(m_fed).live) { m_foam.set_fed(m_fed, false); }
+            if (m_fed >= 0 && m_foam.formation_film(m_fed).live) { m_foam.set_fed(m_fed, false); }
             m_fed = m_foam.nearest(m_inlet, .015);
             if (m_fed < 0) {
                 m_fed = m_foam.spawn(m_inlet, {}, .03, 500 + (380 * unit_draw(m_random)), .3, 1);
@@ -239,7 +240,7 @@ namespace hyprimate {
             m_foam.set_fed(m_fed, true);
         }
         // The air stream follows the bubble it fills; the stream's own wander still steers it.
-        auto &film = m_foam.film(m_fed);
+        auto &film = m_foam.formation_film(m_fed);
         const double RAMP = smoothstep(FEED, FEED + .1, progress);
         // A gentle stream: the bubble over the inlet grows mostly by swallowing the bubbles that
         // press on it, so its growth is seen to come from the mass around it.
@@ -344,11 +345,11 @@ namespace hyprimate {
         const Vec2 WANDER{.x=m_wander[0].x * std::sin((2 * PI_VALUE * .6 * PROGRESS) + m_wander[1].x),
             .y=m_wander[0].y * std::sin((2 * PI_VALUE * .45 * PROGRESS) + m_wander[1].y)};
         if (m_exists) { m_inlet = m_position;
-        } else if (m_fed >= 0 && m_foam.film(m_fed).live) { m_inlet = m_foam.film(m_fed).position;
+        } else if (m_fed >= 0 && m_foam.formation_film(m_fed).live) { m_inlet = m_foam.formation_film(m_fed).position;
         } else { m_inlet = add(m_inlet, mul(sub(WANDER, m_inlet), 1 - std::exp(-6 * TIME_STEP))); }
         if (!m_exists && m_fed >= 0) {
             // The stream keeps wandering under the bubble it fills.
-            auto &film = m_foam.film(m_fed);
+            auto &film = m_foam.formation_film(m_fed);
             film.velocity = add(film.velocity, mul(sub(WANDER, film.position), 3 * TIME_STEP));
         }
 
@@ -371,7 +372,7 @@ namespace hyprimate {
         if (!m_exists && m_params.count > 0) {
             feed(TIME_STEP, PROGRESS);
             if (m_fed >= 0) {
-                const double RADIUS = m_foam.film(m_fed).radius;
+                const double RADIUS = m_foam.formation_film(m_fed).radius;
                 if ((RADIUS >= .1 && PROGRESS >= .55) || PROGRESS >= LATEST_EMERGENCE) { emerge(PROGRESS); }
             } else if (PROGRESS >= LATEST_EMERGENCE) {
                 // Nothing to grow from (a tiny budget): air surfaces as a new bubble.

@@ -18,6 +18,7 @@ target_sources(hyprimate-core PRIVATE
     src/window/bubble/Bubble.cpp
     src/window/bubble/BubbleFrame.cpp
     src/window/bubble/BubbleFoam.cpp
+    src/window/bubble/BubbleFoamAccess.cpp
     src/window/bubble/BubbleFormation.cpp
     src/window/bubble/BubbleRupture.cpp
     src/window/bubble/BubbleRuptureEvents.cpp
@@ -98,5 +99,18 @@ if(BUILD_TESTING)
     target_include_directories(bubble-material-tests PRIVATE ${CONFIG_GENERATED_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/tests)
     target_link_libraries(bubble-material-tests PRIVATE hyprimate-core PkgConfig::TEST_EGL)
     add_test(NAME bubble-material-tests COMMAND bubble-material-tests)
+    if(HYPRIMATE_ENABLE_WASM)
+        add_executable(shader-bubble-formation-package-replay EXCLUDE_FROM_ALL
+            src/window/bubble/tests/BubblePackageReplay.cpp
+            src/window/bubble/BubbleMaterial.cpp
+            src/window/bubble/BubbleMaterialMembranes.cpp
+            src/window/bubble/BubbleMaterialEffects.cpp)
+        add_dependencies(shader-bubble-formation-package-replay generate-bubble-shaders)
+        target_include_directories(shader-bubble-formation-package-replay PRIVATE
+            ${CONFIG_GENERATED_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+        # shader-gles is declared by the later shader style.
+        cmake_language(DEFER CALL target_link_libraries shader-bubble-formation-package-replay PRIVATE
+            shader-gles hyprimate-core PkgConfig::TEST_EGL)
+    endif()
     set_tests_properties(bubble-material-tests PROPERTIES ENVIRONMENT "EGL_PLATFORM=surfaceless")
 endif()

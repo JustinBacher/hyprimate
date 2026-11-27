@@ -437,6 +437,40 @@ namespace {
         }
     }
 
+    void formation_sample_reproduces_native_opening() {
+        for (int step = 0; step <= BUBBLE_FORMATION_STEPS; ++step) {
+            const BubbleFormationSample sample{42, SIZE, step};
+            CHECK(static_cast<int>(std::floor(double(sample.progress()) *
+                BUBBLE_FORMATION_STEPS + 1e-9)) == step);
+        }
+        constexpr std::uint64_t INPUT_SEED = 42;
+        Bubble bubble;
+        bubble.begin(Transition::Open, BubbleDuration{1}, INPUT_SEED, SIZE);
+        const auto initial = bubble.formation_sample();
+        CHECK(initial.seed != INPUT_SEED);
+        CHECK(initial.size.x == SIZE.x && initial.size.y == SIZE.y && initial.step == 0);
+        BubbleFormation guest;
+        guest.begin(initial.size, initial.seed);
+        for (int tick = 0; tick < 300 && bubble.opening(); ++tick) {
+            bubble.advance(.003);
+            const auto sample = bubble.formation_sample();
+            guest.advance(sample.progress(), sample.size);
+            BubbleFrame expected{.size = SIZE};
+            guest.writeFrame(expected);
+            const auto &actual = bubble.frame(SIZE);
+            CHECK(actual.formation_count == expected.formation_count);
+            for (std::size_t i = 0; i < actual.formation_count; ++i) {
+                const auto &a = actual.formation[i];
+                const auto &b = expected.formation[i];
+                if (a.visibility > 0 || b.visibility > 0) {
+                    CHECK(a.centre.x == b.centre.x && a.centre.y == b.centre.y);
+                    CHECK(a.radius == b.radius && a.visibility == b.visibility);
+                    CHECK(a.thickness == b.thickness && a.flow == b.flow && a.seed == b.seed);
+                }
+            }
+        }
+    }
+
 }  // namespace
 
 int main() {
@@ -447,5 +481,6 @@ int main() {
     single_companion_cannot_block_emergence();
     deferred_size_preserves_seed();
     numeric_dimensions_keep_geometry_finite();
+    formation_sample_reproduces_native_opening();
     return g_failures == 0 ? 0 : 1;
 }

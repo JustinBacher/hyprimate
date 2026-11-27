@@ -131,6 +131,17 @@ simulation invalidates the instance instead of publishing it. This is a
 standalone render capability, not an enabled output broker or a new scene
 capture path.
 
+The [Bubble formation package](../examples/shaders/wasm-bubble-formation/)
+uses this entry point in a private GLES target. It does not replace native
+Bubble Open, publish detached records, or change capture admission.
+On the pinned Hyprland 0.57.2 path, `RENDER_LAST_MOMENT` precedes render-pass
+execution. [Final composition](https://github.com/hyprwm/Hyprland/blob/v0.57.2/src/render/OpenGL.cpp#L828-L838)
+then re-queries whether it needs a mirror copy; a draw-time export check is
+not an exclusion guarantee through that copy. The earlier first-mirror
+probe changes admission before the window draw, not inside this interval.
+Live package handoff still requires an upstream admission barrier or a
+verified pre-copy repaint of the old footprint on that submission.
+
 Burn ground flakes require a separate, positively authorized lease of the
 post-wallpaper image at that stage; original or processed wallpaper is not
 proof of equivalence to all native background roots and fadeouts. Bubble
