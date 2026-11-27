@@ -251,12 +251,18 @@ syntax, run commands, GLSL ABI, and standalone C++ example.
 ## Depth-tested geometry
 
 A version 2 **raster** pass can set `depth_test` to `"less"` or `"less_equal"`.
-The pass must write private texture color outputs, not `output`; composite its
-color in an ordinary later pass. Attachments use normal vertex clip-space Z
-and support `gl_FragDepth`. By default each iteration clears scratch depth
-to `1`, then writes depth for passing fragments. Depth cannot be sampled
-or attached to the borrowed compositor framebuffer. Packages without
-`depth_test` render without depth testing.
+The pass normally writes private texture color outputs, not `output`; composite
+its color in an ordinary later pass. A window-lifecycle render pass may instead
+depth-test its private `output` scratch directly. It may not name a
+`depth_attachment`: each such pass iteration clears its own depth to `1` and
+writes passing depth, independently of other passes. This scratch matches the
+actual window output backing, including expanded or clipped domains. It is
+never attached to the compositor's framebuffer.
+
+Attachments use normal vertex clip-space Z and support `gl_FragDepth`.
+By default each iteration clears scratch depth to `1`, then writes depth for
+passing fragments. Depth cannot be sampled. Packages without `depth_test`
+render without depth testing.
 Depth passes decline execution when the context has active window rectangles,
 nondefault clip control, or depth clamping; Hyprimate does not change those
 compositor controls.

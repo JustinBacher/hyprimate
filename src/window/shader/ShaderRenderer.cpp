@@ -634,8 +634,10 @@ namespace hyprimate::shader {
         const auto bytes_per_pixel = input->m_drmFormat == DRM_FORMAT_ABGR16161616F ? 8U : 4U;
         const auto mapped_bytes = mapped_shape ? image_bytes(source.width, source.height, bytes_per_pixel) : 0U;
         const auto target_bytes = image_bytes(output_size->width, output_size->height, bytes_per_pixel);
-        if (!m_impl->instance.fits_ancillary(
-                m_impl->close_copy_bytes + m_impl->close_matte_bytes + mapped_bytes, target_bytes))
+        const auto ancillary = m_impl->close_copy_bytes + m_impl->close_matte_bytes + mapped_bytes + target_bytes;
+        if (profile ? !m_impl->instance.fits_window_output(
+                          output_size->width, output_size->height, ancillary) :
+                      !m_impl->instance.fits_ancillary(ancillary))
             return fail(error, "window output and simulation exceed the shader storage budget");
         const Vector2D size{static_cast<double>(output_size->width), static_cast<double>(output_size->height)};
         Image layer;
@@ -659,6 +661,18 @@ namespace hyprimate::shader {
         }
         target->final_viewport = viewport;
         if (profile) {
+            // The mapped work buffer can have a different encoding from the
+            // captured source. Charge its actual retained color allocation.
+            const auto format = layer->m_drmFormat;
+            const bool wide = format == DRM_FORMAT_ABGR16161616F || format == DRM_FORMAT_XBGR16161616F ||
+                format == DRM_FORMAT_ARGB16161616F || format == DRM_FORMAT_XRGB16161616F ||
+                format == DRM_FORMAT_ABGR16161616 || format == DRM_FORMAT_XBGR16161616 ||
+                format == DRM_FORMAT_ARGB16161616 || format == DRM_FORMAT_XRGB16161616;
+            const auto actual_ancillary = m_impl->close_copy_bytes + m_impl->close_matte_bytes + mapped_bytes +
+                image_bytes(output_size->width, output_size->height, wide ? 8U : 4U);
+            if (!m_impl->instance.fits_window_output(output_size->width, output_size->height, actual_ancillary))
+                return fail(error, "window work buffer and depth exceed the shader storage budget");
+            target->window_scratch = WindowScratch{output_size->width, output_size->height, actual_ancillary};
             if (pose->pose.flags & HYPRIMATE_WINDOW_CLIP_PRESENT) {
                 const auto &clip = pose->pose.clip;
                 const auto left = std::clamp(std::floor(pose_source.x + clip[0] * draw.scale - canvas.x),

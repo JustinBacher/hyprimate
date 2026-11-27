@@ -952,6 +952,7 @@ namespace hyprimate::shader {
                 // Keep v1 gl_FragCoord relative to its private target.
                 uses_frag_coord |= pass.fragment.find("gl_FragCoord") != std::string::npos;
                 samples_borrowed_target |= gpu.sampler_count != 0;
+                final_depth |= pass.depth_test != DepthTest::Disabled;
                 blends_final |= pass.blend != BlendMode::None;
             } else if (final_draws != 0) {
                 // Do not submit to the compositor until all private passes

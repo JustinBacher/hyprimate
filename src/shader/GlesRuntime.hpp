@@ -64,6 +64,13 @@ namespace hyprimate::shader {
         GLint x, y;
         GLsizei width, height;
     };
+    struct WindowScratch {
+        // Actual level-zero color texture allocation from an isolated work lease,
+        // not the viewport or rendered subregion. Supplied only by the trusted host.
+        unsigned width, height;
+        // Live host storage charged to the instance, including this color lease.
+        std::uint64_t ancillary_bytes;
+    };
     struct Target {
         GLuint framebuffer = 0, texture = 0;
         unsigned width = 0, height = 0;
@@ -89,6 +96,8 @@ namespace hyprimate::shader {
         // Set before any host-visible submission. A false return afterward
         // must not cause replay over potentially modified compositor pixels.
         bool *submitted = nullptr;
+        // Required for window lifecycle output depth. No host attachment is changed.
+        std::optional<WindowScratch> window_scratch{};
     };
     struct Statistics {
         std::uint64_t allocations = 0, allocated_bytes = 0;
@@ -153,6 +162,10 @@ namespace hyprimate::shader {
         // Admission for host targets, including private instance storage
         // and any reserved CPU or shared asset capacity.
         bool fits_ancillary(std::uint64_t retained, std::uint64_t additional = 0) const noexcept;
+        // Checks a proposed window color lease against the live instance budget,
+        // including the attachment needed for any opted-in output depth pass.
+        bool fits_window_output(unsigned backing_width, unsigned backing_height,
+            std::uint64_t ancillary_bytes) const noexcept;
         // CPU timing only. Older/repeated tick IDs are ignored; pending delta accumulates.
         void advance(const Frame &frame) noexcept;
         // Initializes/updates only on an authorized live execution. Read-only

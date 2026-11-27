@@ -916,9 +916,8 @@ namespace hyprimate::shader::package_detail {
                 const bool final = pass.outputs.size() == 1 &&
                     pass.outputs.front() == Ref{ResourceKind::Output, 0, Side::Single};
                 if (final) {
-                    require(!pass.depth_attachment && pass.depth_test == DepthTest::Disabled &&
-                                pass.clear == !presented,
-                        "window_lifecycle final passes must clear first, preserve later and have no depth");
+                    require(!pass.depth_attachment && pass.clear == !presented,
+                        "window_lifecycle final passes must clear first, preserve later and have no named depth");
                     presented = true;
                 } else {
                     require(!presented &&
@@ -990,26 +989,25 @@ namespace hyprimate::shader::package_detail {
             }
             const bool cpu_pass = !pass.cpu.empty();
             const bool compute_pass = pass.compute;
+            const bool lifecycle_output = p.window_lifecycle && pass.phase == Phase::Render &&
+                pass.outputs.size() == 1 && pass.outputs.front() == Ref{ResourceKind::Output, 0, Side::Single};
             require(pass.blend >= BlendMode::None && pass.blend <= BlendMode::DestinationOver,
                 "invalid blend mode");
             const bool custom_blend = pass.blend != BlendMode::None &&
                                       pass.blend != BlendMode::Premultiplied;
             if (custom_blend) {
-                const bool lifecycle_output = p.window_lifecycle &&
-                                              pass.phase == Phase::Render && !pass.clear &&
-                                              pass.blend == BlendMode::DestinationOver &&
-                                              pass.outputs.size() == 1 &&
-                                              pass.outputs.front() == Ref{ResourceKind::Output, 0, Side::Single};
+                const bool lifecycle_blend = lifecycle_output && !pass.clear &&
+                    pass.blend == BlendMode::DestinationOver;
                 require(p.version == 2 && !compute_pass && !cpu_pass &&
                             !pass.transform_feedback && !pass.outputs.empty() &&
-                            (lifecycle_output ||
+                            (lifecycle_blend ||
                                 std::ranges::all_of(pass.outputs, [&](Ref ref) {
                                     return ref.kind == ResourceKind::Texture && ref.index < p.textures.size() &&
                                            p.textures[ref.index].image.empty() &&
                                            !p.textures[ref.index].image_depth;
                                 })),
                     "custom blend modes require version 2 raster passes with owned texture outputs");
-                if (!lifecycle_output && (pass.blend == BlendMode::DestinationIn ||
+                if (!lifecycle_blend && (pass.blend == BlendMode::DestinationIn ||
                     pass.blend == BlendMode::SourceIn ||
                     pass.blend == BlendMode::DestinationOver)) {
                     require(std::ranges::all_of(pass.outputs, [&](Ref ref) {
@@ -1025,13 +1023,13 @@ namespace hyprimate::shader::package_detail {
                 "invalid depth test");
             if (pass.depth_test != DepthTest::Disabled) {
                 require(p.version == 2 && !compute_pass && !cpu_pass && !pass.transform_feedback &&
-                            !pass.outputs.empty() &&
-                            std::ranges::all_of(pass.outputs, [&](Ref ref) {
-                                return ref.kind == ResourceKind::Texture && ref.index < p.textures.size() &&
-                                       p.textures[ref.index].image.empty() &&
-                                       !p.textures[ref.index].image_depth;
-                            }),
-                    "depth test requires a version 2 raster pass with private texture outputs");
+                            (lifecycle_output ||
+                                (!pass.outputs.empty() && std::ranges::all_of(pass.outputs, [&](Ref ref) {
+                                    return ref.kind == ResourceKind::Texture && ref.index < p.textures.size() &&
+                                           p.textures[ref.index].image.empty() &&
+                                           !p.textures[ref.index].image_depth;
+                                }))),
+                    "depth test requires a version 2 raster pass with private texture or window lifecycle outputs");
             }
             if (pass.depth_attachment) {
                 const auto &depth = *pass.depth_attachment;
