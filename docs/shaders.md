@@ -62,8 +62,9 @@ cmake --build build
 cmake --install build
 ```
 
-The optional staging directory may contain `wasm-cloth`, `wasm-liquid`,
-`wasm-paper-worker`, `wasm-smoke`, and `wasm-swarm`; each present directory
+The optional staging directory may contain `wasm-burn`, `wasm-cloth`,
+`wasm-construction`, `wasm-liquid`, `wasm-paper-resize`, `wasm-paper-worker`,
+`wasm-smoke`, and `wasm-swarm`; each present directory
 must be a complete output of its respective build script, including
 `effect.json`, `simulation.wasm`, and all referenced assets. They install
 under those names, e.g. `bundled:wasm-cloth`. Staging requires the WASM runtime
@@ -71,6 +72,9 @@ to be enabled, but the normal build does not require a WASI SDK. Keep the
 staged files available through installation. Explicit paths to staged packages
 remain supported, and equivalent package contents reuse the existing prepared
 program cache.
+For example, select `bundled:wasm-construction/effect-crew-carry` for the
+named unblurred Construction Move package. Choose event selectors separately;
+installing a package does not change any native style or event default.
 
 ## Select effects independently
 
