@@ -1,6 +1,8 @@
 #include "GlesRuntimePrivate.hpp"
 #ifdef HYPRIMATE_ENABLE_WASM
 
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <ranges>
 
@@ -93,7 +95,22 @@ namespace hyprimate::shader {
             return std::equal(std::begin(a), std::end(a), std::begin(b));
         }
         bool worker_key_ok(const HyprimateWindowObservationV1 &input,
-            const HyprimateWindowObservationV1 &original) {
+            const HyprimateWindowObservationV1 &original, bool normalized) {
+            if (normalized) {
+                if (input.event != HYPRIMATE_RESIZE || input.sample_s < 0 ||
+                    !(input.flags & HYPRIMATE_WINDOW_MOVEMENT_ENABLED) ||
+                    (input.flags & (HYPRIMATE_WINDOW_RETAINED_EVENT_ENTRY | HYPRIMATE_WINDOW_DYING |
+                        HYPRIMATE_WINDOW_WORKSPACE_BYPASS | HYPRIMATE_WINDOW_WORKSPACE_MOVING)) ||
+                    (input.motion_flags & HYPRIMATE_WINDOW_WORKSPACE_SHIFTED) ||
+                    input.acquisition_seed != original.acquisition_seed || input.event_seed != original.event_seed ||
+                    input.scale != 1 || input.scale != original.scale ||
+                    !same_box(input.screen, original.screen) || !same_box(input.work_area, original.work_area))
+                    return false;
+                if (input.motion_flags & HYPRIMATE_WINDOW_MOTION_SAMPLE)
+                    return box(input.motion_from_body, true) && box(input.motion_from_capture, true) &&
+                        box(input.motion_body, true) && box(input.motion_capture, true);
+                return true;
+            }
             if (input.event != HYPRIMATE_MOVE || input.sample_s < 0 ||
                 !(input.flags & HYPRIMATE_WINDOW_MOVEMENT_ENABLED) ||
                 (input.flags & (HYPRIMATE_WINDOW_RETAINED_EVENT_ENTRY | HYPRIMATE_WINDOW_DYING |
@@ -210,7 +227,8 @@ namespace hyprimate::shader {
             const bool valid = observation_ok(input, HYPRIMATE_WINDOW_OBSERVE) &&
                 !edge_sides && bank_ok(self.owner->package, values) &&
                 (!w.have_bank || w.bank == values) &&
-                worker_key_ok(input, w.accepted_tick ? w.observation : input);
+                worker_key_ok(input, w.accepted_tick ? w.observation : input,
+                    self.owner->package.window_lifecycle->worker_version == 2);
             if (!valid || w.worker->completed) {
                 self.faulted = true; self.cancel_window_worker();
                 return fail(error, "invalid or incompatible worker window observation");
@@ -344,8 +362,10 @@ namespace hyprimate::shader {
             std::begin(observed.previous_presented_body));
         if (!observation_ok(input, HYPRIMATE_WINDOW_PROJECT) || input.delta_s != 0 ||
             !w.accepted_tick || w.projected || std::memcmp(&input, &observed, sizeof input) != 0 ||
-            !worker_key_ok(input, w.observation) || frame.tick != input.tick ||
-            frame.event != Event::Move || !frame_ok(frame) ||
+            !worker_key_ok(input, w.observation, self.owner->package.window_lifecycle->worker_version == 2) ||
+            frame.tick != input.tick ||
+            frame.event != (self.owner->package.window_lifecycle->worker_version == 2 ? Event::Resize : Event::Move) ||
+            !frame_ok(frame) ||
             frame.width != static_cast<float>(input.capture[2]) ||
             frame.height != static_cast<float>(input.capture[3]) || frame.scale != static_cast<float>(input.scale))
             return reject("invalid or incompatible worker window projection");
@@ -407,6 +427,8 @@ namespace hyprimate::shader {
         if (worker.lease && (worker.lease.failed() || now - worker.progress > std::chrono::milliseconds(250)))
             return reject("worker window made no progress or failed");
         const auto &profile = *self.owner->package.window_lifecycle;
+        if (profile.worker_version == 2 && w.observation.delta_s > 0.05)
+            return reject("worker ADVANCE exceeds maximum delta");
         if (!worker.lease) {
             std::array<HyprimateParameterV1, wasm::WindowWorkerMaxParameters> parameters{};
             if (w.bank.size() > parameters.size()) return reject("worker parameter bank exceeds limit");
@@ -436,7 +458,7 @@ namespace hyprimate::shader {
             HyprimateWindowWorkerJobV1 begin{};
             begin.op = HYPRIMATE_WINDOW_WORKER_BEGIN; begin.serial = ++worker.serial;
             begin.observation = worker.pending;
-            if (begin.observation.motion_flags & HYPRIMATE_WINDOW_MOTION_SAMPLE) {
+            if (profile.worker_version == 1 && (begin.observation.motion_flags & HYPRIMATE_WINDOW_MOTION_SAMPLE)) {
                 std::copy(std::begin(begin.observation.motion_from_body), std::end(begin.observation.motion_from_body),
                     std::begin(begin.observation.body));
                 std::copy(std::begin(begin.observation.motion_from_capture), std::end(begin.observation.motion_from_capture),
@@ -445,6 +467,9 @@ namespace hyprimate::shader {
             const auto offered = worker.lease.offer(begin);
             if (offered != wasm::WindowWorkerPool::Offer::Accepted)
                 return reject("worker BEGIN offer failed");
+            if (profile.worker_version == 2 && std::getenv("HYPRIMATE_CLOTH_RESIZE_TRACE"))
+                std::fprintf(stderr, "[hyprimate] cloth resize offer BEGIN tick=%llu serial=%llu\n",
+                    static_cast<unsigned long long>(expected_tick), static_cast<unsigned long long>(begin.serial));
             worker.receipts[begin.serial % worker.receipts.size()] =
                 {begin.serial, worker.frame};
         }
@@ -498,6 +523,9 @@ namespace hyprimate::shader {
         const auto &package = owner->package;
         const auto &profile = *package.window_lifecycle;
         const auto &outputs = package.passes[profile.project_pass()].outputs;
+        if (profile.worker_version == 2 && pose.flags) {
+            self.faulted = true; return fail(error, "normalized worker cannot clip its pose");
+        }
         const bool worker = profile.worker_version.has_value();
         if (!pose_ok(pose) || (worker && (!w.worker->pin || w.worker->pin.packet().output_count != outputs.size()))) {
             self.faulted = true; return fail(error, "invalid window pose result");
@@ -571,7 +599,8 @@ namespace hyprimate::shader {
             const auto range = w.ranges[slot];
             const auto bytes = worker ? w.worker->pin.output(slot) : std::span<const std::byte>{};
             const auto size = worker ? bytes.size() : range.bytes;
-            if (required[outputs[slot].index] != size || (!worker && !range.bytes && range.offset)) {
+            if ((profile.worker_version == 2 ? size < required[outputs[slot].index] :
+                    required[outputs[slot].index] != size) || (!worker && !range.bytes && range.offset)) {
                 self.faulted = true; return fail(error, "staged output does not match active mesh and block coverage");
             }
             if (!worker) {

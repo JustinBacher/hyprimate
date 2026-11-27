@@ -63,7 +63,7 @@ cmake --install build
 ```
 
 The optional staging directory may contain `wasm-burn`, `wasm-cloth`,
-`wasm-construction`, `wasm-liquid`, `wasm-paper-resize`, `wasm-paper-worker`,
+`wasm-cloth-resize`, `wasm-construction`, `wasm-liquid`, `wasm-paper-resize`, `wasm-paper-worker`,
 `wasm-smoke`, and `wasm-swarm`; each present directory
 must be a complete output of its respective build script, including
 `effect.json`, `simulation.wasm`, and all referenced assets. They install
@@ -72,6 +72,12 @@ to be enabled, but the normal build does not require a WASI SDK. Keep the
 staged files available through installation. Explicit paths to staged packages
 remain supported, and equivalent package contents reuse the existing prepared
 program cache.
+
+The separate `wasm-cloth-resize` package is an opt-in Resize worker. Select
+`bundled:wasm-cloth-resize` for `window.resize.effect` after staging it; an
+empty selector keeps native Cloth. It is scoped to isolated, unblurred,
+scale-1 mapped captures and translated acquisition. A denied selected package
+returns compositor presentation rather than reacquiring native Cloth.
 For example, select `bundled:wasm-construction/effect-crew-carry` for the
 named unblurred Construction Move package. Choose event selectors separately;
 installing a package does not change any native style or event default.

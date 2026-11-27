@@ -657,7 +657,7 @@ void window_lifecycle(Package &package, const Json &json) {
     if (json.contains("worker")) {
         const auto &worker = json.at("worker");
         fields(worker, {"version", "fuel_per_quantum"});
-        profile.worker_version = natural(worker.at("version"), 1, 1);
+        profile.worker_version = natural(worker.at("version"), 1, 2);
         if (worker.contains("fuel_per_quantum")) {
             profile.worker_fuel_per_quantum =
                 natural(worker.at("fuel_per_quantum"), 1, MAX_WORKER_FUEL_PER_QUANTUM);

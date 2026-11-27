@@ -1055,6 +1055,22 @@ void window_worker_contract() {
     indexed_worker["passes"][1]["mesh"] = "triangles";
     auto indexed_loaded = f.load(indexed_worker);
     check(bool(indexed_loaded), "worker accepts an ordered U16 mesh-index output");
+    auto resize_worker = indexed_worker;
+    resize_worker["events"] = {"resize"};
+    resize_worker["window_lifecycle"]["worker"]["version"] = 2;
+    check(bool(f.load(resize_worker)), "normalized resize worker contract accepted");
+    auto invalid_resize = resize_worker;
+    invalid_resize["window_lifecycle"]["motion_trigger"] = "selected";
+    check(!f.load(invalid_resize), "normalized worker requires translation");
+    invalid_resize = resize_worker;
+    invalid_resize["passes"][1]["clear"] = false;
+    check(!f.load(invalid_resize), "normalized worker requires clear-first final");
+    invalid_resize = resize_worker;
+    invalid_resize["passes"][1]["blend"] = "premultiplied";
+    check(!f.load(invalid_resize), "normalized worker rejects blended final");
+    invalid_resize = resize_worker;
+    invalid_resize["events"] = {"move"};
+    check(!f.load(invalid_resize), "normalized worker rejects Move");
     if (indexed_loaded) {
         auto u32_worker = indexed_worker;
         u32_worker["meshes"]["triangles"]["index_stream"]["format"] = "u32";

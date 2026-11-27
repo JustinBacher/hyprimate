@@ -101,6 +101,23 @@ namespace hyprimate {
             });
         }
 
+        void accumulate_normals(const SheetGrid &world, SheetGrid &normals) noexcept {
+            for (const auto &corners : topology().triangles) {
+                const Vec3 normal = cross(world[corners[1]] - world[corners[0]], world[corners[2]] - world[corners[0]]);
+                for (const std::size_t vertex : corners) {
+                    Vec3 &sum = normals[vertex];
+                    sum = {.x = sum.x + normal.x, .y = sum.y + normal.y, .z = sum.z + normal.z};
+                }
+            }
+        }
+
+        bool back_facing(const std::array<Vec2, SHEET_GRID_VERTICES> &position, const Triangle &corners) noexcept {
+            const auto &a = position[corners[0]];
+            const auto &b = position[corners[1]];
+            const auto &c = position[corners[2]];
+            return (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x) < 0.0;
+        }
+
     }  // namespace
 
     SheetFrame::SheetFrame() noexcept {
@@ -177,17 +194,8 @@ namespace hyprimate {
             .z = LIGHT_DIR_Z / L_LEN,
         };
 
-        std::array<Vec3, SHEET_GRID_VERTICES> vertex_normal{};
-        for (std::size_t triangle = 0; triangle < SHEET_TRIANGLES; ++triangle) {
-            const auto &tri_corners = mesh.triangles[triangle];
-            const Vec3 NORMAL =
-                cross(world[std::get<1>(tri_corners)] - world[std::get<0>(tri_corners)],
-                    world[std::get<2>(tri_corners)] - world[std::get<0>(tri_corners)]);
-            for (const std::size_t VERTEX : tri_corners) {
-                Vec3 &sum = vertex_normal[VERTEX];
-                sum = {.x = sum.x + NORMAL.x, .y = sum.y + NORMAL.y, .z = sum.z + NORMAL.z};
-            }
-        }
+        SheetGrid vertex_normal{};
+        accumulate_normals(world, vertex_normal);
         // Shade for a normal seen from the side `facing` (+1 front, -1 back) of the sheet.
         const auto SHADE_OF = [&](Vec3 n, double facing) {
             const double LEN = std::sqrt(dot(n, n));
@@ -213,16 +221,46 @@ namespace hyprimate {
         // Perspective can reverse which side faces the eye even when the world normal's z sign does not.
         for (std::size_t triangle = 0; triangle < SHEET_TRIANGLES; ++triangle) {
             const auto &corners = mesh.triangles[triangle];
-            const auto &a = out.position[std::get<0>(corners)];
-            const auto &b = out.position[std::get<1>(corners)];
-            const auto &c = out.position[std::get<2>(corners)];
-            const double AREA = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
-            const double FACING = AREA < 0.0 ? -1.0 : 1.0;
+            const bool back = back_facing(out.position, corners);
             auto &shade = out.shade[triangle];
             std::ranges::transform(corners, shade.begin(), [&](std::size_t vertex) {
-                return static_cast<float>(
-                    FACING > 0.0 ? vertex_shade_front[vertex] : vertex_shade_back[vertex]);
+                return static_cast<float>(back ? vertex_shade_back[vertex] : vertex_shade_front[vertex]);
             });
+        }
+    }
+
+    void project_normalized_sheet(const SheetGrid &world, NormalizedSheet &out) noexcept {
+        constexpr double INF = std::numeric_limits<double>::infinity();
+        out.min_position = {INF, INF};
+        out.max_position = {-INF, -INF};
+        SheetGrid normals{};
+        accumulate_normals(world, normals);
+        std::array<Vec2, SHEET_GRID_VERTICES> projected;
+        for (std::size_t i = 0; i < world.size(); ++i) {
+            const auto &p = world[i];
+            const double denom = std::max(0.75, 3.0 - p.z);
+            auto &q = projected[i];
+            q = {p.x * 3.0 / denom, p.y * 3.0 / denom};
+            const auto x = static_cast<float>(q.x), y = static_cast<float>(q.y);
+            const auto nx = static_cast<float>(normals[i].x), ny = static_cast<float>(normals[i].y);
+            const auto nz = static_cast<float>(normals[i].z);
+            out.vertices[i] = {x, y, nx, ny, nz};
+            out.vertices[i + SHEET_GRID_VERTICES] = {x, y, -nx, -ny, -nz};
+            out.min_position.x = std::min(out.min_position.x, double(x));
+            out.min_position.y = std::min(out.min_position.y, double(y));
+            out.max_position.x = std::max(out.max_position.x, double(x));
+            out.max_position.y = std::max(out.max_position.y, double(y));
+        }
+        std::array<std::uint16_t, SHEET_TRIANGLES> order;
+        std::uint16_t triangle = 0;
+        std::ranges::generate(order, [&] { return triangle++; });
+        sort_back_to_front(world, order);
+        std::size_t index = 0;
+        for (const auto id : order) {
+            const auto &corners = sheet_triangle(id);
+            const auto offset = back_facing(projected, corners) ? SHEET_GRID_VERTICES : 0;
+            for (const auto vertex : corners)
+                out.indices[index++] = static_cast<std::uint16_t>(vertex + offset);
         }
     }
 

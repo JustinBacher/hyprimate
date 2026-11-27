@@ -75,8 +75,18 @@ struct Model {
     // Job bookkeeping.
     std::uint64_t serial = 0;
     double width = 0, height = 0;
+#ifndef HYPRIMATE_CLOTH_RESIZE
     std::array<float, VERTICES * 3> vertices{};
+#endif
+#ifdef HYPRIMATE_CLOTH_RESIZE
+    NormalizedSheet normalized{};
+    std::array<MovementTarget, 32> debt{};
+    unsigned debt_head = 0, debt_tail = 0;
+    bool debt_failure = false;
+#endif
+#ifndef HYPRIMATE_CLOTH_RESIZE
     std::array<float, 8> material{};
+#endif
 
     Snapshot &a() { return pair[1 - newest]; }
     Snapshot &b() { return pair[newest]; }
@@ -276,6 +286,10 @@ bool begin_movement(const ClothMovementParams &requested, std::uint64_t seed, co
     const double phase = 2 * std::numbers::pi *
         ((unit_draw(fixed) * (1 - m.params.variation)) + (unit_draw(random) * m.params.variation));
     m.head = m.tail = 0;
+#ifdef HYPRIMATE_CLOTH_RESIZE
+    m.debt_head = m.debt_tail = 0;
+    m.debt_failure = false;
+#endif
     m.snapshot_rigid_velocity = m.publish_velocity = {};
     m.run_finished = false;
     m.stepper.emplace(m.start, m.velocity, capture, m.params, phase);
@@ -345,6 +359,33 @@ bool advance(double elapsed) {
     }
     if (elapsed > 0) {
         m.t += elapsed;
+#ifdef HYPRIMATE_CLOTH_RESIZE
+        if (m.debt_head - m.debt_tail == m.debt.size()) {
+            m.debt_failure = true;
+            reset();
+            return false;
+        }
+        m.debt[m.debt_head++ % m.debt.size()] = {.time = m.t, .box = m.target, .movement = m.params};
+        unsigned budget = static_cast<unsigned>(MAX_STEPS_PER_JOB);
+        while (m.debt_tail != m.debt_head) {
+            const auto &target = m.debt[m.debt_tail % m.debt.size()];
+            const double before = m.stepper->time();
+            const auto result = m.stepper->advance_to(target,
+                [&](double time, std::span<const cloth::Point> positions,
+                    std::span<const cloth::Point> velocities, Vec3 rigid, Vec3 publish_velocity) {
+                    m.snapshot_rigid_velocity = rigid;
+                    m.publish_velocity = publish_velocity;
+                    return publish(time, positions, velocities) ? TerminalReason::Running
+                                                                : TerminalReason::QueueOverflow;
+                }, [] { return false; }, budget);
+            const auto used = static_cast<unsigned>(std::llround((m.stepper->time() - before) / STEP_SECONDS));
+            budget -= used;
+            if (result != TerminalReason::Running) { m.run_finished = true; break; }
+            if (m.stepper->previous().time != target.time) break;
+            ++m.debt_tail;
+        }
+        if (m.t - m.stepper->time() > 0.25) { m.debt_failure = true; reset(); return false; }
+#else
         // The native worker thread solves toward each posted target as fast as it can and the
         // display tolerates it running behind (MOVEMENT_LATENCY, then holding the newest pose).
         // A job has a fixed fuel budget, so it solves at most MAX_STEPS_PER_JOB steps; at 60 Hz
@@ -371,10 +412,15 @@ bool advance(double elapsed) {
             },
             [] { return false; });
         if (result != TerminalReason::Running) m.run_finished = true;
+#endif
     }
     const double wanted = std::max(0.0, m.t - MOVEMENT_LATENCY);
     consume_movement(wanted);
-    m.settling = m.t - m.last_motion >= 0.5;
+    m.settling = m.t - m.last_motion >= 0.5
+#ifdef HYPRIMATE_CLOTH_RESIZE
+        && m.debt_head == m.debt_tail
+#endif
+        ;
     if (m.run_finished || m.settling) start_fallback();
     return m.moving;
 }
@@ -386,6 +432,24 @@ bool advance(double elapsed) {
 bool project(const HyprimateWindowObservationV1 &observation) {
     Model &m = *model;
     const Box capture = box(observation.capture);
+#ifdef HYPRIMATE_CLOTH_RESIZE
+    if (!finite_box(capture)) return false;
+    SheetGrid world{}, velocity{};
+    sample_vertices(world, velocity);
+    for (auto &position : world) position = {position.x, -position.y - 0.5, position.z};
+    project_normalized_sheet(world, m.normalized);
+    HyprimateWindowPoseResultV1 pose{};
+    pose.bounds[0] = m.normalized.min_position.x;
+    pose.bounds[1] = m.normalized.min_position.y;
+    pose.bounds[2] = m.normalized.max_position.x - pose.bounds[0];
+    pose.bounds[3] = m.normalized.max_position.y - pose.bounds[1];
+    if (hyprimate_window_pose_result(&pose) != 0) return false;
+    const std::array<float, 4> material{static_cast<float>(opacity()),
+        static_cast<float>(m.params.shading), static_cast<float>(m.params.shine), 0.F};
+    return hyprimate_window_stage_output(0, m.normalized.vertices.data(), sizeof(m.normalized.vertices)) == 0 &&
+           hyprimate_window_stage_output(1, m.normalized.indices.data(), sizeof(m.normalized.indices)) == 0 &&
+           hyprimate_window_stage_output(2, material.data(), sizeof(material)) == 0;
+#else
     if (!finite_box(capture) || capture.w != m.width || capture.h != m.height) return false;
     SheetGrid world{}, velocity{};
     sample_vertices(world, velocity);
@@ -425,6 +489,7 @@ bool project(const HyprimateWindowObservationV1 &observation) {
         static_cast<float>(m.params.shading), static_cast<float>(m.params.shine), 0.F};
     return hyprimate_window_stage_output(0, m.vertices.data(), OUTPUT_BYTES) == 0 &&
            hyprimate_window_stage_output(1, m.material.data(), sizeof(m.material)) == 0;
+#endif
 }
 
 constexpr std::uint32_t TRANSLATED = HYPRIMATE_WINDOW_MOTION_SAMPLE | HYPRIMATE_WINDOW_TRANSLATED;
@@ -440,24 +505,37 @@ extern "C" HYPRIMATE_ENTRY("simulate") std::int32_t simulate() {
     if (!read_params(params) || !sanitize(params)) return -1;
     if (job.op == HYPRIMATE_WINDOW_WORKER_BEGIN) {
         if (model || job.advance_s != 0 || (observation.motion_flags & TRANSLATED) != TRANSLATED ||
-            (observation.motion_flags & HYPRIMATE_WINDOW_RESIZED) || !finite_box(capture)) return -1;
+#ifndef HYPRIMATE_CLOTH_RESIZE
+            (observation.motion_flags & HYPRIMATE_WINDOW_RESIZED) ||
+#endif
+            !finite_box(capture)) return -1;
         model = new (storage) Model{};
         model->serial = job.serial;
         model->width = capture.w;
         model->height = capture.h;
-        // Integer, unscaled captures: the source lease does not expose native edge rounding.
-        if (observation.scale != 1 || std::floor(capture.x) != capture.x ||
-            std::floor(capture.y) != capture.y || std::floor(capture.w) != capture.w ||
-            std::floor(capture.h) != capture.h || capture.w + 64 > 4096 || capture.h + 64 > 4096 ||
+        // The v1 Move path retains its integral capture restriction.
+        if (observation.scale != 1 ||
+#ifndef HYPRIMATE_CLOTH_RESIZE
+            std::floor(capture.x) != capture.x || std::floor(capture.y) != capture.y ||
+            std::floor(capture.w) != capture.w || std::floor(capture.h) != capture.h ||
+            capture.w + 64 > 4096 || capture.h + 64 > 4096 ||
+#endif
             !begin_movement(params, observation.acquisition_seed, box(observation.motion_from_capture))) {
             model = nullptr;
             return -1;
         }
     } else if (job.op == HYPRIMATE_WINDOW_WORKER_ADVANCE) {
-        if (!model || job.serial <= model->serial || capture.w != model->width ||
-            capture.h != model->height || std::floor(capture.x) != capture.x ||
-            std::floor(capture.y) != capture.y || observation.scale != 1 ||
-            (observation.motion_flags & HYPRIMATE_WINDOW_RESIZED)) return -1;
+        if (!model || job.serial <= model->serial ||
+#ifndef HYPRIMATE_CLOTH_RESIZE
+            capture.w != model->width || capture.h != model->height ||
+            (observation.motion_flags & HYPRIMATE_WINDOW_RESIZED) ||
+#endif
+            !finite_box(capture) ||
+#ifndef HYPRIMATE_CLOTH_RESIZE
+            std::floor(capture.x) != capture.x || std::floor(capture.y) != capture.y ||
+            std::floor(capture.w) != capture.w || std::floor(capture.h) != capture.h ||
+#endif
+            observation.scale != 1) return -1;
         model->serial = job.serial;
         // ClothLiveStyle.cpp advance().
         if (!same(params, model->params)) {
@@ -467,6 +545,9 @@ extern "C" HYPRIMATE_ENTRY("simulate") std::int32_t simulate() {
             update_movement(box(observation.motion_capture), job.advance_s);
         }
         if (active()) advance(job.advance_s);
+#ifdef HYPRIMATE_CLOTH_RESIZE
+        if (model->debt_failure) return -1;
+#endif
         if (!active()) {
             model->~Model();
             model = nullptr;

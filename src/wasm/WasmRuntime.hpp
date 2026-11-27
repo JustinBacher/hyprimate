@@ -37,12 +37,15 @@ namespace hyprimate::wasm {
         std::uint64_t transfer_bytes{};
         std::uint64_t inclusive_ns{};
         std::uint64_t host_ns{};
+        // Fuel consumed by worker exports, measured from the actual Store balance.
+        std::uint64_t worker_fuel{};
     };
 
     enum class Operation { Frame, Parameter, SetParameter, OutputInfo, Upload, UploadIndices,
                            WindowObservation, WindowStepResult, WindowPoseResult, WindowStageOutput,
                            WindowLastPromotedTick, WindowEdgeSides, WorkerJob, WorkerResult };
-    enum class ImportProfile { Legacy, WindowLifecycleV1, WindowLifecycleEdgeSidesV1, WindowWorkerV1 };
+    enum class ImportProfile { Legacy, WindowLifecycleV1, WindowLifecycleEdgeSidesV1, WindowWorkerV1,
+                               WindowWorkerResizeV2, PaperOpenFiberProbe };
     using Host = std::int32_t (*)(void*, Operation, std::uint32_t slot, std::span<std::byte>);
     using WindowHost = std::int32_t (*)(void*, Operation, std::uint32_t slot, std::uint32_t offset,
                                         std::span<std::byte>);
@@ -116,6 +119,19 @@ namespace hyprimate::wasm {
             std::span<const WorkerOutputSpec> output_specs, WorkerPacket& packet,
             std::span<std::byte> storage, ExecutionStatistics* profile = nullptr,
             std::uint64_t fuel_per_quantum = FuelPerTick);
+        // Private numerical probe only. A budget is granted once for the entire
+        // activation; pending polls never refill it. The callback context must
+        // outlive the future, which must be polled, cancelled and destroyed on
+        // its starting thread. Each live Wasmtime fiber also uses the SDK's
+        // default 2 MiB native stack, separate from bounded guest linear memory.
+        enum class FiberPoll { Pending, Returned, FuelExhausted };
+        [[nodiscard]] std::expected<void, std::string> begin_paper_fiber_budget(
+            std::uint64_t total_fuel, std::uint64_t yield_interval);
+        [[nodiscard]] std::expected<void, std::string> start_paper_fiber(
+            std::size_t export_index, WindowHost host, void* context);
+        [[nodiscard]] std::expected<FiberPoll, std::string> poll_paper_fiber();
+        [[nodiscard]] std::expected<void, std::string> cancel_paper_fiber();
+        [[nodiscard]] std::expected<std::uint64_t, std::string> paper_fuel_consumed() const;
         [[nodiscard]] std::expected<void, std::string> begin_tick();
         [[nodiscard]] std::expected<void, std::string> run(std::size_t export_index, Host host, void* context,
                                                            ExecutionStatistics* profile = nullptr);

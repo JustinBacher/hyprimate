@@ -4,6 +4,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdint>
+#include <cstdlib>
 #include <limits>
 #include <optional>
 #include <utility>
@@ -107,6 +108,9 @@ namespace hyprimate::shader {
         const std::uint64_t receipt_id;
         std::optional<Extent> size;
         double initial_scale = 0;
+        Box worker_source{};
+        std::uint64_t worker_source_tick = 0;
+        double worker_capture_width = 0, worker_capture_height = 0;
         // Only individual source identity is retained, never a second ownership
         // reference to the host's snapshot. Its lease is owned by the window port.
         const Render::IFramebuffer *close_image = nullptr;
@@ -166,6 +170,11 @@ namespace hyprimate::shader {
         return profile && profile->worker_version;
     }
 
+    bool WindowRenderer::uses_normalized_worker() const noexcept {
+        const auto &profile = m_impl->program->program.package().window_lifecycle;
+        return profile && profile->worker_version == 2;
+    }
+
     bool WindowRenderer::settles_open_alpha() const noexcept {
         const auto &profile = m_impl->program->program.package().window_lifecycle;
         return profile && profile->settle_open_fade;
@@ -197,12 +206,33 @@ namespace hyprimate::shader {
 
     WindowProjectStatus WindowRenderer::project_worker_window(const HyprimateWindowObservationV1 &observation,
         const Frame &frame, std::string &error) {
-        return m_impl->instance.project_worker_window(observation, frame, error);
+        const auto status = m_impl->instance.project_worker_window(observation, frame, error);
+        if (uses_normalized_worker() && status != WindowProjectStatus::Error) {
+            m_impl->worker_capture_width = observation.capture[2];
+            m_impl->worker_capture_height = observation.capture[3];
+        }
+        return status;
     }
 
     bool WindowRenderer::authorize_worker_window(std::uint64_t tick, wasm::WindowWorkerPool &pool,
-        std::string &error) {
-        return m_impl->instance.authorize_worker_window(tick, pool, error);
+        const Box &source_device, std::string &error) {
+        if (uses_normalized_worker()) {
+            if (!is_usable(source_device) || m_impl->initial_scale != 1 ||
+                !std::isfinite(source_device.x) || !std::isfinite(source_device.y) ||
+                source_device.w != m_impl->worker_capture_width ||
+                source_device.h != m_impl->worker_capture_height) {
+                error = "normalized worker requires a scale-1 current source: source=" +
+                    std::to_string(source_device.x) + "," + std::to_string(source_device.y) + "," +
+                    std::to_string(source_device.w) + "," + std::to_string(source_device.h) +
+                    " project=" + std::to_string(m_impl->worker_capture_width) + "," +
+                    std::to_string(m_impl->worker_capture_height);
+                return false;
+            }
+        }
+        if (!m_impl->instance.authorize_worker_window(tick, pool, error)) return false;
+        m_impl->worker_source = source_device;
+        m_impl->worker_source_tick = tick;
+        return true;
     }
 
     void WindowRenderer::revoke_window_worker() noexcept {
@@ -213,12 +243,14 @@ namespace hyprimate::shader {
         return m_impl->instance.window_pose(selection);
     }
 
-    Box WindowRenderer::window_bounds() const noexcept {
+    Box WindowRenderer::window_bounds(const Box &capture) const noexcept {
         const auto *staged = window_pose(WindowPoseSelection::Staged);
         const auto *committed = window_pose(WindowPoseSelection::Committed);
-        const auto box = [](const WindowPose &pose) {
+        const auto box = [&](const WindowPose &pose) {
             const auto &v = pose.pose.bounds;
-            return Box{v[0], v[1], v[2], v[3]};
+            if (!uses_normalized_worker()) return Box{v[0], v[1], v[2], v[3]};
+            return Box{capture.w * (0.5 + v[0]) - 4, capture.h * (0.5 + v[1]) - 4,
+                std::max(1.0, capture.w * v[2]) + 8, std::max(1.0, capture.h * v[3]) + 8};
         };
         if (!staged) return committed ? box(*committed) : Box{};
         auto result = box(*staged);
@@ -443,6 +475,12 @@ namespace hyprimate::shader {
         const WindowPose *pose = nullptr;
         bool staged = false;
         WindowDrawMode mode = WindowDrawMode::Replay;
+        const bool normalized = uses_normalized_worker();
+        if (normalized && !physical_owner)
+            return fail(error, "normalized worker permits only the physical owner");
+        if (normalized && (m_impl->worker_source_tick == 0 ||
+                !same_box(draw.source, m_impl->worker_source) || draw.scale != 1))
+            return fail(error, "normalized worker source differs from authorized placement");
         if (profile) {
             if (matte || draw.includes_desktop_pixels)
                 return fail(error, "window lifecycle source is not isolated");
@@ -451,7 +489,7 @@ namespace hyprimate::shader {
             if (physical_owner) {
                 pose = window_pose(WindowPoseSelection::Staged);
                 staged = pose != nullptr;
-                if (staged || !uses_window_worker()) mode = WindowDrawMode::Owner;
+                if (staged || !uses_window_worker() || normalized) mode = WindowDrawMode::Owner;
             }
             if (!pose) pose = window_pose(WindowPoseSelection::Committed);
             if (!pose) return fail(error, "no authorized window lifecycle pose");
@@ -559,14 +597,14 @@ namespace hyprimate::shader {
         }
 
         Box pose_source = draw.source;
-        if (profile && !closing && !staged) {
+        if (profile && !closing && !staged && !normalized) {
             pose_source.w = pose->frame.width * draw.scale;
             pose_source.h = pose->frame.height * draw.scale;
             const Box backing{draw.image_origin.x, draw.image_origin.y, image->m_size.x, image->m_size.y};
             if (!encloses(backing, pose_source))
                 return fail(error, "replay source does not contain committed capture");
             source.uv = relative(pose_source, backing);
-        } else if (profile && !closing &&
+        } else if (profile && !closing && !normalized &&
             (std::abs(draw.source.w - pose->frame.width * draw.scale) > 1.0 ||
              std::abs(draw.source.h - pose->frame.height * draw.scale) > 1.0)) {
             return fail(error, "window lifecycle capture changed after projection");
@@ -581,8 +619,14 @@ namespace hyprimate::shader {
             // exact framebuffer and render the selected pose through a
             // canonical viewport, so pending extents never affect its math.
             const auto &bounds = pose->pose.bounds;
-            CBox box{pose_source.x + bounds[0] * draw.scale, pose_source.y + bounds[1] * draw.scale,
-                bounds[2] * draw.scale, bounds[3] * draw.scale};
+            const auto selected_bounds = normalized ?
+                Box{pose_source.w * (0.5 + bounds[0]) - 4, pose_source.h * (0.5 + bounds[1]) - 4,
+                    std::max(1.0, pose_source.w * bounds[2]) + 8,
+                    std::max(1.0, pose_source.h * bounds[3]) + 8} :
+                Box{bounds[0] * draw.scale, bounds[1] * draw.scale,
+                    bounds[2] * draw.scale, bounds[3] * draw.scale};
+            CBox box{pose_source.x + selected_bounds.x, pose_source.y + selected_bounds.y,
+                selected_bounds.w, selected_bounds.h};
             const auto snapped = Render::pixelBoxForLogical(box.expand(1.0), 1.0);
             const Box receipt{snapped.x, snapped.y, snapped.w, snapped.h};
             const auto raster = extent(receipt.w, receipt.h);
@@ -689,7 +733,12 @@ namespace hyprimate::shader {
                 target->private_clip = Clip{static_cast<GLint>(left), static_cast<GLint>(top),
                     static_cast<GLsizei>(right - left), static_cast<GLsizei>(bottom - top)};
             }
-            if (!m_impl->instance.render_window(source, *target, mode, pose->tick, error)) return false;
+            const auto receipt_tick = normalized ? m_impl->worker_source_tick : pose->tick;
+            if (!m_impl->instance.render_window(source, *target, mode, receipt_tick, error)) return false;
+            if (normalized && std::getenv("HYPRIMATE_CLOTH_RESIZE_TRACE"))
+                LOG(Log::INFO, "[hyprimate] cloth resize raster tick={} serial={} receipt={}x{} source={},{},{},{}",
+                    receipt_tick, m_impl->instance.window_worker_serial(false), pose->frame.width, pose->frame.height,
+                    draw.source.x, draw.source.y, draw.source.w, draw.source.h);
         } else if (!m_impl->instance.render(source, *target, live, error)) return false;
         emit();
         draw.canvas->layer() = std::move(layer);

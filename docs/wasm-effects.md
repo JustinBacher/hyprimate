@@ -356,6 +356,16 @@ losing source authorization, cancellation or unload revokes the lease.
 See the [Paper movement example](../examples/shaders/wasm-paper-worker/)
 for a freestanding C++ guest and fixed indexed geometry.
 
+
+The opt-in [`wasm-cloth-resize`](../examples/shaders/wasm-cloth-resize/)
+uses a distinct normalized worker v2 profile: Resize only, translated
+acquisition, scale-1 isolated captures, a single clear-first final mesh pass,
+and current-capture projection. It retains ordered target segments under
+bounded integration debt. It does not change v1 Move semantics. On a
+strong-settings reversal and settle replay, the maximum observed two-step
+quantum consumed 108,948,666 fuel; the configured 128 million is a cap, not
+a measurement or frame-time guarantee.
+
 ## Budgets and failure handling
 
 * Per store: 32 MiB of guest linear memory, 512 KiB of Wasmtime execution stack, at most one store instance, one memory and one table (up to 4,096 elements). A package's own linker reserve for the guest C stack is inside linear memory, not the execution-stack limit. At most 16 admitted stores and 16 prepared modules. Compilation is serialized; preflight caps functions, body bytes and expanded local declarations. Compilation is not hard-deadline scheduled.
