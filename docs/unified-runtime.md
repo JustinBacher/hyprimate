@@ -448,10 +448,13 @@ pixel-exactly to the settled source. The [side-by-side captures](/tmp/hyprimate-
 are timed by requests, not phase-locked. [Capture observations](/tmp/hyprimate-unified-vimZxv/rotation-matched-compositor/observations.json)
 record the actual intervals, route and native-fallback counts.
 
-Static live HUD, different output scales, and controlled end-to-end
-performance are not qualified. In particular, the contract verifies
-the final image, not that four capture planes cost the same as the
-native Rotation capture. Keep the native renderer and configuration.
+For stationary shells, the live-layer variant passed all four gap modes against
+native static HUD in private NVIDIA Hyprland. Fixed Bottom and Top footprints
+were witnessed over both wallpaper and moving client pixels. Outbound,
+reversed, and interrupted turns returned pixel-exactly to the expected
+workspace. These [live captures](/var/tmp/hyprimate-rotation-hud.qOhYVC/evidence/observations.json)
+are request-timed, not phase-matched. Animated HUD blur, popups, other output
+scales, and controlled end-to-end performance are not qualified.
 
 ```sh
 cmake --build build --target hyprimate rotation-package-tests
@@ -459,6 +462,8 @@ ctest --test-dir build -R '^rotation-package(-es30)?-tests$'
 /usr/bin/python tests/nested/rotation_package_evidence.py /tmp/rotation-private \
   --plugin build/hyprimate.so --render-node /dev/dri/renderD128 \
   --package examples/shaders/rotation/effect.json
+/usr/bin/python tests/nested/rotation_hud_evidence.py /tmp/rotation-hud-private \
+  --plugin build/hyprimate.so --render-node /dev/dri/renderD128
 ```
 
 ## Immutable sampled volumes
@@ -544,10 +549,20 @@ the authored turn receipts also retained consistent capture identities.
 Reproduce with `tests/nested/planet_focused_evidence.py --effect bundled:planet-hop`
 or with a direct manifest path.
 
+The [stationary-HUD manifest](../examples/shaders/planet-hop/effect-live-layers.json)
+matched shell-free native interiors for both window modes on both GLES
+contexts. Its ABI endpoints exactly reproduced the shell-free captures;
+the native internal recomposition differed by at most one RGB level.
+The [private HUD run](/var/tmp/hyprimate-paper-planet-live.hrOMPR/planet/observations.json)
+repainted both stationary translucent panels inside an active turn in
+each direction, with moving world pixels outside the panels and exact
+settled output. Run the same harness with `--hud`.
+
 The tested GLES 3.0 driver supports the private RGBA32F and RGBA16F formats;
-GLES 3.0 alone does not guarantee them. Wider layouts, live HUD, floating
-windows, previews, minimum-hardware equivalence and controlled end-to-end
-performance are not qualified. Retain native Planet Hop.
+GLES 3.0 alone does not guarantee them. Wider layouts, floating individual
+windows, previews, animated HUD blur and popups, minimum-hardware
+equivalence and controlled end-to-end performance are not qualified.
+Retain native Planet Hop.
 
 ```sh
 cmake --build build --target planet-package-tests

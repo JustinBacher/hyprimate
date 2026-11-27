@@ -49,7 +49,7 @@ namespace {
     }
 
     using Capture = std::array<Pixels, 4>;
-    Capture make_capture(bool destination, bool previous) {
+    Capture make_capture(bool destination, bool previous, bool shell_free) {
         Capture result;
         for (auto &plane : result) plane.resize(static_cast<std::size_t>(WIDTH) * HEIGHT * 4);
         for (int y = 0; y < HEIGHT; ++y) {
@@ -63,7 +63,7 @@ namespace {
                 for (int plane = 1; plane < 4; ++plane) {
                     std::copy_n(result[plane - 1].data() + i, 3, result[plane].data() + i);
                     result[plane][i + 3] = 0; // coverage of this boundary only
-                    if (plane == 1 && y > (destination ? 13 : 8) && y < (destination ? 45 : 38) &&
+                    if (!shell_free && plane == 1 && y > (destination ? 13 : 8) && y < (destination ? 45 : 38) &&
                         x > (destination ? 35 : 8) && x < (destination ? 148 : 112))
                         over(result[plane], i, destination ? std::array<unsigned char, 3>{35, 220, 160}
                                                          : std::array<unsigned char, 3>{220, 145, 30}, previous ? 150 : 105);
@@ -75,7 +75,7 @@ namespace {
                         if (x > 61 - shift && x < 135 - shift && y > 50 && y < 91)
                             over(result[plane], i, {215, 205, 55}, 145);
                     }
-                    if (plane == 3 && x > (destination ? 4 : 12) && x < (destination ? 105 : 147) &&
+                    if (!shell_free && plane == 3 && x > (destination ? 4 : 12) && x < (destination ? 105 : 147) &&
                         y > (destination ? 70 : 4) && y < (destination ? 94 : 17))
                         over(result[plane], i, previous ? std::array<unsigned char, 3>{235, 60, 180}
                                                        : std::array<unsigned char, 3>{65, 230, 225}, destination ? 95 : 165);
@@ -100,10 +100,10 @@ namespace {
 
     class Fixture {
       public:
-        Fixture() {
+        explicit Fixture(bool shell_free = false) {
             for (int previous = 0; previous < 2; ++previous) {
                 for (int destination = 0; destination < 2; ++destination) {
-                    captures[previous][destination] = make_capture(destination != 0, previous != 0);
+                    captures[previous][destination] = make_capture(destination != 0, previous != 0, shell_free);
                     for (std::size_t plane = 0; plane < PLANES.size(); ++plane) {
                         const auto index = shader::workspace_view_index(destination != 0, PLANES[plane], previous != 0);
                         views[index] = texture(&captures[previous][destination][plane]);
@@ -196,6 +196,16 @@ namespace {
         }
         return true;
     }
+    // Native HUD endpoint drawing can round the shell-free plane by one
+    // channel value while the package ABI must copy its capture exactly.
+    bool hud_endpoint_near(const Pixels &native, const Pixels &candidate) {
+        for (std::size_t i = 0; i < native.size(); i += 4) {
+            for (std::size_t c = 0; c < 3; ++c)
+                if (std::abs(int(native[i + c]) - int(candidate[i + c])) > 1) return false;
+            if (native[i + 3] != 255 || candidate[i + 3] != 255) return false;
+        }
+        return true;
+    }
     bool opaque(const Pixels &image) {
         for (std::size_t offset = 3; offset < image.size(); offset += 4) {
             if (image[offset] != 255) return false;
@@ -252,9 +262,10 @@ namespace {
         return png_image_write_to_file(&image, path.c_str(), 0, pixels.data(), 0, nullptr) != 0;
     }
 
-    bool run(const shader::Package &package, bool overlay_world, bool window_fade, Pixels &witness) {
+    bool run(const shader::Package &package, bool overlay_world, bool window_fade, Pixels &witness, bool hud = false) {
         if (package.parameters.size() != 2 || package.workspace_capture.profile != shader::WorkspaceCaptureProfile::SceneStack ||
             package.workspace_capture.timing != shader::WorkspaceCaptureTiming::Configured ||
+            package.workspace_capture.live_layers != hud ||
             std::abs(package.workspace_capture.live_boundary - .22) > 1e-9 || !package.supports(shader::Event::Workspace)) {
             std::fprintf(stderr, "Planet manifest does not declare the focused scene_stack contract\n");
             return false;
@@ -272,7 +283,7 @@ namespace {
             std::fprintf(stderr, "Planet package initialization failed: %s\n", values ? error.c_str() : values.error().c_str());
             return false;
         }
-        Fixture fixture;
+        Fixture fixture(hud);
         if (!fixture.valid()) { std::fprintf(stderr, "Planet fixture framebuffer failed\n"); return false; }
         PlanetTestRenderer renderer;
         if (!renderer.initialize_raw() || !renderer.prepare_depth("")) {
@@ -280,9 +291,9 @@ namespace {
             return false;
         }
         PlanetRenderSettings settings{};
-        settings.overlay_mode = overlay_world ? 0 : 2;
+        settings.overlay_mode = hud ? 1 : (overlay_world ? 0 : 2);
         settings.window_mode = window_fade ? 2 : 0;
-        const auto variant = std::string("-overlay") + (overlay_world ? "world" : "fade") +
+        const auto variant = std::string(hud ? "-hud-overlay" : "-overlay") + (overlay_world ? "world" : "fade") +
             "-windows" + (window_fade ? "fade" : "surface");
         std::uint64_t tick = 0;
         const auto render_package = [&](float progress, int direction, float smix, float dmix,
@@ -306,7 +317,8 @@ namespace {
                         const float phase = PHASES[descending ? PHASES.size() - 1 - phase_index : phase_index];
                         Pixels native;
                         {
-                            const auto native_textures = fixture.native(mixes[0], mixes[1], reversed);
+                            auto native_textures = fixture.native(mixes[0], mixes[1], reversed);
+                            native_textures.native_hud = hud;
                             fixture.clear();
                             if (!renderer.draw_raw(native_textures, planet::evaluate(journey, phase, double(WIDTH) / HEIGHT), phase, settings)) {
                                 std::fprintf(stderr, "native Planet draw rejected direction=%d phase=%g\n", direction, phase);
@@ -326,13 +338,13 @@ namespace {
                             return false;
                         }
                         if (!opaque(candidate) ||
-                            !compare(native, candidate, endpoint) ||
+                            !(hud && endpoint ? hud_endpoint_near(native, candidate) : compare(native, candidate, endpoint)) ||
                             (endpoint && !endpoint_matches(candidate, fixture.endpoint(reversed, phase == 1)))) {
                             std::fprintf(stderr, "direction=%d phase=%g mixes=%g,%g; output was incomplete or mismatched\n",
                                 direction, phase, mixes[0], mixes[1]);
                             return false;
                         }
-                        if (endpoint && !endpoint_matches(native, fixture.endpoint(reversed, phase == 1))) return false;
+                        if (endpoint && !hud && !endpoint_matches(native, fixture.endpoint(reversed, phase == 1))) return false;
                         if (direction == 1 && mixes[0] == 1.F && !descending && phase == .5F)
                             witness = candidate;
                         if ((phase == .25F || phase == .5F || phase == .75F) &&
@@ -400,6 +412,28 @@ int main(int argc, char **argv) {
             return 1;
         }
     }
-    std::puts("focused Planet package variants matched native and replay in both directions with capture history");
+    const auto hud_package = shader::load_package((std::filesystem::path(argv[1]).parent_path() /
+        "effect-live-layers.json").string());
+    if (!hud_package) { std::fprintf(stderr, "Planet HUD package load failed: %s\n", hud_package.error().c_str()); return 1; }
+    std::array<Pixels, 4> hud_witnesses;
+    for (int overlay = 0; overlay < 2; ++overlay) {
+        for (int windows = 0; windows < 2; ++windows) {
+            if (!run(*hud_package, overlay != 0, windows != 0, hud_witnesses[overlay * 2 + windows], true)) {
+                std::fprintf(stderr, "Planet HUD variant overlay_world=%d window_fade=%d failed\n", overlay, windows);
+                return 1;
+            }
+        }
+    }
+    for (int windows = 0; windows < 2; ++windows) {
+        if (hud_witnesses[windows] != hud_witnesses[2 + windows]) {
+            std::fprintf(stderr, "Planet HUD unexpectedly draws captured shell layers\n");
+            return 1;
+        }
+    }
+    if (changed(hud_witnesses[0], hud_witnesses[1]) < 32) {
+        std::fprintf(stderr, "Planet HUD window modes produced no visible difference\n");
+        return 1;
+    }
+    std::puts("focused Planet ordinary and shell-free HUD packages matched native and replay in both directions with capture history");
     return 0;
 }
