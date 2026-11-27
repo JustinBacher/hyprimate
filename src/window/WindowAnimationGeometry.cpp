@@ -34,10 +34,13 @@ namespace hyprimate::animation::detail {
     }
 
     Box rest_capture(const Observation &observation, const Box &goal) {
-        return {.x = goal.x + observation.capture.x - observation.body.x,
-            .y = goal.y + observation.capture.y - observation.body.y,
-            .w = goal.w + observation.capture.w - observation.body.w,
-            .h = goal.h + observation.capture.h - observation.body.h};
+        // Derive the decoration margins before applying the goal. Adding the
+        // goal first can leave a one-ULP error when an animated body has exact
+        // pixel margins, causing integral window-source admission to fail.
+        return {.x = goal.x + (observation.capture.x - observation.body.x),
+            .y = goal.y + (observation.capture.y - observation.body.y),
+            .w = goal.w + (observation.capture.w - observation.body.w),
+            .h = goal.h + (observation.capture.h - observation.body.h)};
     }
 
     Place place(const Observation &observation, Neighbourhood near, std::uint64_t seed) {

@@ -4442,6 +4442,17 @@ namespace {
         CHECK(detail::stable_canvas({.x = 10, .y = 10, .w = 1270, .h = 100}, output).w == output.x);
     }
 
+    void rest_capture_preserves_integral_decoration_margins() {
+        Observation observation{};
+        observation.body = {121.6138852022653, 113.46401263790816, 388.7722295954694, 265.0719747241837};
+        observation.capture = {119.6138852022653, 111.46401263790816, 392.7722295954694, 269.0719747241837};
+        const Box goal{96, 96, 440, 300};
+        const auto rest = detail::rest_capture(observation, goal);
+        CHECK(rest.x == 94 && rest.y == 94 && rest.w == 444 && rest.h == 304);
+        observation.capture.h += .25;
+        CHECK(detail::rest_capture(observation, goal).h == 304.25);
+    }
+
 }  // namespace
 int main() try {
     opening_override_pins_settings_and_yields_to_native_movement();
@@ -4546,6 +4557,7 @@ int main() try {
     mapped_lifecycle_rejects_giant_drive_without_reacquiring_held_motion();
     mapped_lifecycle_rejects_giant_project_bounds_without_damage();
     stable_close_canvas_keeps_one_extent_and_covers_the_visible_box();
+    rest_capture_preserves_integral_decoration_margins();
 
     return g_failures == 0 ? 0 : 1;
 } catch (const std::exception &error) {
