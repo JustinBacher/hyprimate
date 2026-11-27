@@ -243,7 +243,9 @@ namespace hyprimate {
                         LOAD->seed,
                         LOAD->size,
                         LOAD->cursor,
-                        run->cancellation.get_token(),
+                        {&run->cancellation, [](const void *context) {
+                            return static_cast<const std::stop_source *>(context)->stop_requested();
+                        }},
                         LOAD->initial.get());
                     active = run->model->active();
                     failed = !active;

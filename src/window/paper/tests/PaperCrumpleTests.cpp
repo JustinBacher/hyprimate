@@ -925,7 +925,10 @@ namespace {
         b.reset();
         const std::stop_source cancelled;
         cancelled.request_stop();
-        b.begin(Transition::Open, {}, 1, SIZE, {0.5, 0.5}, cancelled.get_token());
+        b.begin(Transition::Open, {}, 1, SIZE, {0.5, 0.5},
+            {&cancelled, [](const void *context) {
+                return static_cast<const std::stop_source *>(context)->stop_requested();
+            }});
         CHECK(!b.active() && !b.closed());
         identity(frame(b));
         params.fold_density = std::numeric_limits<double>::infinity();

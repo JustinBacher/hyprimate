@@ -143,7 +143,10 @@ namespace {
         hidden(model, reused);
         std::stop_source cancelled;
         cancelled.request_stop();
-        model.resume_open(1, cancelled.get_token());
+        const PaperCancellation stop{&cancelled, [](const void *context) {
+            return static_cast<const std::stop_source *>(context)->stop_requested();
+        }};
+        model.resume_open(1, stop);
         CHECK(!model.pending_open_steps() && !model.active() && !model.closed());
         const auto cancelled_frame = frame(model);
         CHECK(cancelled_frame.opacity == 1);
@@ -154,10 +157,20 @@ namespace {
         CHECK(model.setup_open(params, SEED, SIZE, CURSOR)); // Restart pending work.
         CHECK(model.pending_open_steps() == 56);
         run_chunks(model, {3, 9, 1, 16, 8}, reused);
-        CHECK(!model.finalize_open(cancelled.get_token()));
+        CHECK(!model.finalize_open(stop));
         CHECK(!model.pending_open_steps() && !model.active());
 
-        CHECK(!model.setup_open(params, SEED, SIZE, CURSOR, cancelled.get_token()));
+        CHECK(!model.setup_open(params, SEED, SIZE, CURSOR, stop));
+        struct CancelDuringPacking { mutable unsigned checks = 0; } during;
+        const PaperCancellation intermittent{&during, [](const void *context) {
+            return ++static_cast<const CancelDuringPacking *>(context)->checks >= 4;
+        }};
+        CHECK(model.setup_open(params, SEED, SIZE, CURSOR));
+        model.resume_open(56, intermittent);
+        CHECK(during.checks >= 4);
+        CHECK(!model.pending_open_steps() && !model.active() && !model.closed());
+        CHECK(frame(model).opacity == 1);
+
         PaperParams invalid = params;
         invalid.duration = std::numeric_limits<double>::infinity();
         CHECK(!model.setup_open(invalid, SEED, SIZE, CURSOR));
