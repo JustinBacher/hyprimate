@@ -51,7 +51,11 @@ static int32_t publish_pose(const HyprimateWindowWorkerJobV1 *job) {
     pose.bounds[1] = job->observation.capture[1];
     pose.bounds[2] = job->observation.capture[2];
     pose.bounds[3] = job->observation.capture[3];
-    pose.progress = 0.375f;
+    pose.progress = job->observation.event == HYPRIMATE_OPEN ? 1.0f : 0.375f;
+    if (job->observation.acquisition_seed == 0x12340001ULL)
+        pose.progress = job->serial >= 3 ? 1.0f : 0.0f;
+    if (job->observation.acquisition_seed == 0x12340002ULL)
+        pose.progress = job->serial >= 33 ? 1.0f : 0.0f;
     HyprimateWindowWorkerResultV1 result = {0};
     result.status = HYPRIMATE_WINDOW_WORKER_POSE;
 
@@ -99,7 +103,41 @@ static int32_t publish_pose(const HyprimateWindowWorkerJobV1 *job) {
 HYPRIMATE_ENTRY("worker")
 int32_t worker(void) {
     HyprimateWindowWorkerJobV1 job = {0};
-    if (hyprimate_worker_job(&job) != 0 || job.reserved != 0 ||
+    if (hyprimate_worker_job(&job) != 0) malformed();
+    if (job.observation.acquisition_seed == 0x12340001ULL ||
+        job.observation.acquisition_seed == 0x12340002ULL) {
+        if (job.op == HYPRIMATE_WINDOW_WORKER_BEGIN) {
+            // Keep the lane busy while the compositor fills credit or the input ring.
+            volatile uint32_t value = 0;
+            for (uint32_t i = 0; i < 1500000; ++i) value += i;
+        }
+        if (job.observation.acquisition_seed == 0x12340001ULL && job.serial == 3 &&
+            (job.observation.tick != 2 || job.advance_s != 0.04))
+            malformed();
+        if (job.observation.acquisition_seed == 0x12340002ULL && job.serial == 33 &&
+            (job.observation.tick != 32 || job.advance_s != 0))
+            malformed();
+    }
+    if (job.observation.event == HYPRIMATE_OPEN) {
+        if (job.reserved || job.observation.reserved || job.observation.phase != HYPRIMATE_WINDOW_PROJECT ||
+            !(job.observation.flags & HYPRIMATE_WINDOW_OPEN_ENABLED) || job.observation.delta_s != 0 ||
+            job.serial != last_serial + 1 || job.observation.tick < last_tick)
+            malformed();
+        if (!last_serial) {
+            if (job.op != HYPRIMATE_WINDOW_WORKER_BEGIN || job.advance_s != 0) malformed();
+            set_quad(-0.5f);
+        } else {
+            if (job.op != HYPRIMATE_WINDOW_WORKER_ADVANCE || job.advance_s < 0 ||
+                job.advance_s > ((job.observation.acquisition_seed == 0x12340001ULL ||
+                    job.observation.acquisition_seed == 0x12340002ULL || !advances) ? 0.05 : 1.0 / 240.0))
+                malformed();
+            ++advances;
+        }
+        last_serial = job.serial;
+        last_tick = job.observation.tick;
+        return publish_pose(&job);
+    }
+    if (job.reserved != 0 ||
         job.observation.reserved != 0 || job.observation.event != HYPRIMATE_MOVE ||
         job.observation.phase != HYPRIMATE_WINDOW_PROJECT || job.observation.delta_s != 0.0 ||
         !(job.observation.flags & HYPRIMATE_WINDOW_MOVEMENT_ENABLED) ||

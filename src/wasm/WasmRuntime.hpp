@@ -24,13 +24,14 @@ namespace hyprimate::wasm {
     inline constexpr std::uint64_t FuelPerTick = 32'000'000;
     inline constexpr std::uint64_t MaxWorkerFuelPerQuantum = 128'000'000;
     inline constexpr std::size_t HostCallsPerTick = 64;
+    inline constexpr std::size_t WorkerMathCallsPerQuantum = 131'072;
     inline constexpr std::size_t TransferBytesPerTick = std::size_t{8} * 1024 * 1024;
 
     // Additive measurements for calls made with a non-null profile pointer. host_calls and
-    // transfer_bytes are deltas from the bounded tick counters: a call is counted after argument
-    // and call-budget checks, while bytes count only ranges accepted by validation and transfer-budget checks.
-    // inclusive_ns covers only the Wasmtime function call; host_ns covers each host callback's
-    // validation and native handling, including failures. Their difference is not pure guest time.
+    // transfer_bytes are deltas from the bounded data callback counters, excluding scalar math.
+    // inclusive_ns covers only the Wasmtime function call; host_ns covers data callback validation
+    // and native handling, including failures, but not the separately bounded scalar math calls.
+    // Their difference is not pure guest time.
     struct ExecutionStatistics {
         std::uint64_t entry_calls{};
         std::uint64_t host_calls{};

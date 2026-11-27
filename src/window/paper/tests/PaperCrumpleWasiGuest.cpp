@@ -3,6 +3,7 @@
 #include <new>
 
 #include "hyprimate_wasm_v1.h"
+#include "hyprimate_math_v1.h"
 #include "window/paper/PaperCrumple.hpp"
 #include "window/paper/tests/PaperCrumpleWasiFixture.hpp"
 
@@ -98,4 +99,28 @@ extern "C" HYPRIMATE_ENTRY("topology_trap") std::int32_t topology_trap() {
     }
     topology.rebuild();
     return 0;
+}
+
+// Private adversarial probes: stage first, then yield; or exceed the per-call
+// callback budget. Neither changes the numerical solver or its exports.
+extern "C" HYPRIMATE_ENTRY("stage_then_spin") std::int32_t stage_then_spin() {
+    header = {};
+    if (hyprimate_window_stage_output(Metadata, &header, sizeof(header)) != 0) return -1;
+    volatile std::uint32_t value = 0;
+    for (std::uint32_t i = 0; i < 1'000'000; ++i) value = value + i;
+    return value == 0 ? -1 : 0;
+}
+
+extern "C" HYPRIMATE_ENTRY("callback_budget") std::int32_t callback_budget() {
+    HyprimateWindowObservationV1 o{};
+    for (unsigned i = 0; i < 65; ++i)
+        if (hyprimate_window_observation(&o) != 0) return -1;
+    return 0;
+}
+
+extern "C" HYPRIMATE_ENTRY("math_budget") std::int32_t math_budget() {
+    volatile double result = 0;
+    for (unsigned i = 0; i <= 524'288; ++i)
+        result = hyprimate_math_sin(static_cast<double>(i));
+    return result == 0 ? 0 : -1;
 }

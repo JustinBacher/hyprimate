@@ -23,7 +23,8 @@ enum HyprimateWindowWorkerStatusV1 {
 
 /* Little-endian; reserved fields are zero. BEGIN has zero advance; on ADVANCE,
  * advance_s is the integration delta, not the original observation.sample_s.
- * observation is a mapped Move Project observation and has delta_s = 0. */
+ * observation is a mapped Project observation and has delta_s = 0. Worker
+ * profile v1 permits Move; the normalized worker profile v2 permits Resize. */
 typedef struct {
     uint32_t op, reserved;
     uint64_t serial;

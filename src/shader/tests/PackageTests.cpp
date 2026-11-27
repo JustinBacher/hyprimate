@@ -998,6 +998,36 @@ void window_worker_contract() {
               loaded->window_lifecycle->project_pass() == 0 &&
               loaded->window_lifecycle->raster_begin() == 1,
         "Paper-shaped worker package and pass helpers accepted with default fuel");
+    auto open_worker = worker;
+    open_worker["events"] = {"open"};
+    open_worker["window_lifecycle"]["motion_trigger"] = "selected";
+    open_worker["window_lifecycle"]["drive_body"] = true;
+    open_worker["window_lifecycle"]["settle_open_fade"] = true;
+    const auto open_loaded = f.load(open_worker);
+    check(bool(open_loaded), "Open-only v1 worker accepts host drive and open fade");
+    if (open_loaded) {
+        check(bool(validate_package(*open_loaded)), "programmatic Open-only v1 worker accepted");
+        for (const auto event : {Event::Move, Event::Resize, Event::Close}) {
+            auto package = *open_loaded;
+            package.events = {event};
+            check(!validate_package(package), "programmatic Open worker options reject non-Open event");
+            package.events = {Event::Open, event};
+            check(!validate_package(package), "programmatic Open worker rejects mixed events");
+        }
+    }
+    for (const char *event : {"move", "resize", "close"}) {
+        auto non_open = open_worker;
+        non_open["events"] = {event};
+        check(!f.load(non_open), "Open worker options reject non-Open event");
+        non_open["events"] = {"open", event};
+        check(!f.load(non_open), "Open worker rejects mixed events");
+    }
+    auto invalid_open = open_worker;
+    invalid_open["window_lifecycle"]["motion_trigger"] = "translation";
+    check(!f.load(invalid_open), "Open worker requires selected motion trigger");
+    invalid_open = open_worker;
+    invalid_open["window_lifecycle"]["worker"]["version"] = 2;
+    check(!f.load(invalid_open), "Open worker rejects v2");
     auto declared = worker;
     declared["window_lifecycle"]["worker"]["fuel_per_quantum"] = 64'000'000;
     loaded = f.load(declared);

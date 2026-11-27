@@ -543,13 +543,15 @@ namespace hyprimate::shader::package_detail {
                 "window_lifecycle cannot combine with workspace, environment or legacy bounds");
             if (profile.worker_version) {
                 const bool normalized = *profile.worker_version == 2;
+                const bool open = !normalized && events.contains(Event::Open);
                 require((*profile.worker_version == 1 || normalized) && events.size() == 1 &&
-                            events.contains(normalized ? Event::Resize : Event::Move) && !profile.drive_body &&
-                            !profile.settle_open_fade &&
+                            (open ? profile.motion_trigger == WindowMotionTrigger::Selected :
+                                events.contains(normalized ? Event::Resize : Event::Move) &&
+                                !profile.drive_body && !profile.settle_open_fade) &&
                             profile.close_placement == WindowClosePlacement::Fixed &&
                             !profile.open_edge && !profile.close_edge && !profile.edge_sides &&
                             !profile.gpu_update && p.fields.empty(),
-                    "worker lifecycle supports only its declared motion event without legacy features");
+                    "worker lifecycle requires sole Open or Move (v1) or Resize (v2) without legacy features");
                 if (normalized) {
                     require(profile.motion_trigger == WindowMotionTrigger::Translation && p.textures.empty() &&
                                 p.passes.size() == 2 && p.passes[1].phase == Phase::Render &&

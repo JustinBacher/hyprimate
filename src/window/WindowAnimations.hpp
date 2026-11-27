@@ -156,6 +156,10 @@ namespace hyprimate::animation {
             bool allows_close_pre_blur = true;
             bool window_lifecycle = false;
             bool mapped_failed = false;
+            bool open_alpha_settled = false;
+            bool open_pending_owned = false;
+            bool open_visible_pose = false;
+            bool blank_pending_close = false;
             bool recenter_close = false;
             bool close_interior_only = false;
             std::optional<MotionKind> pending_lifecycle_motion{};
@@ -165,6 +169,10 @@ namespace hyprimate::animation {
             MonitorId profile_monitor = 0;
             std::uint64_t profile_generation = 0;
             std::optional<MotionKind> mapped_motion{};
+        };
+        struct FadeoutTombstone {
+            std::uint64_t fadeout;
+            bool blank_open;
         };
         template <class Function>
         bool visit(Handle handle, Function &&function);
@@ -229,7 +237,7 @@ namespace hyprimate::animation {
         Policy m_policy{};
         std::vector<Tracked> m_tracked;
         std::vector<Record> m_entries;
-        std::vector<std::uint64_t> m_tombstones;
+        std::vector<FadeoutTombstone> m_tombstones;
         std::vector<std::pair<MonitorId, FrameId>> m_screen_frames;
         mutable std::vector<DyingView> m_views;
         std::uint64_t m_configure_revision = 0;

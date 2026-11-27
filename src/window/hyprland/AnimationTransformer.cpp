@@ -1,7 +1,9 @@
 #include <cmath>
+#include <cstdlib>
 #include <format>
 #include <utility>
 
+#include <hyprland/src/debug/log/Logger.hpp>
 #include <hyprland/src/desktop/view/window/Window.hpp>
 #include <hyprland/src/desktop/view/window/WindowEffectsController.hpp>
 #include <hyprland/src/output/Monitor.hpp>
@@ -395,5 +397,9 @@ SWindowTransformBuffer CAnimationTransformer::transform(CRenderContext &ctx,
     if (TRANSFORMED && !BLUR_MASK && !canvas.captures_pixels()) {
         m_animations.profile_transformed(m_handle, DRAW.monitor);
     }
+    if (SHADER && TRANSFORMED && !BLUR_MASK && !canvas.captures_pixels() &&
+        std::getenv("HYPRIMATE_CLOTH_RESIZE_TRACE"))
+        LOG(Log::INFO, "[hyprimate] cloth resize outer handle={}:{} source={},{},{},{}",
+            m_handle.index, m_handle.generation, SOURCE.x, SOURCE.y, SOURCE.w, SOURCE.h);
     return {.framebuffer = canvas.layer(), .box = CANVAS};
 }

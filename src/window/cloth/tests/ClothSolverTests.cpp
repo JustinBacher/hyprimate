@@ -8,6 +8,7 @@
 #include <span>
 
 #include "Check.hpp"
+#include "window/cloth/ClothMovementStep.hpp"
 #include "window/cloth/ClothPocket.hpp"
 #include "window/cloth/ClothSolver.hpp"
 #include "window/shared/SheetFrame.hpp"
@@ -49,6 +50,36 @@ namespace {
 
     bool finite(Point point) {
         return std::isfinite(point.x) && std::isfinite(point.y) && std::isfinite(point.z);
+    }
+
+    void bounded_movement_preserves_segment_origin() {
+        using namespace cloth_detail;
+        const SheetGrid start = cloth_detail::rest_grid(), velocity{};
+        const hyprimate::Box initial{100, 100, 640, 360};
+        const ClothMovementParams params{};
+        MovementStepper whole(start, velocity, initial, params, 0);
+        MovementStepper sliced(start, velocity, initial, params, 0);
+        const auto publish = [](double, std::span<const Point>, std::span<const Point>, Vec3, Vec3) {
+            return TerminalReason::Running;
+        };
+        const auto stopped = [] { return false; };
+        const std::array targets{
+            MovementTarget{.time = 5 * STEP_SECONDS, .box = {60, 80, 680, 380}, .movement = params},
+            MovementTarget{.time = 9 * STEP_SECONDS, .box = {90, 110, 650, 350}, .movement = params},
+        };
+        for (const auto &target : targets) {
+            CHECK(whole.advance_to(target, publish, stopped) == TerminalReason::Running);
+            for (unsigned attempt = 0; attempt < 8 && sliced.previous().time != target.time; ++attempt)
+                CHECK(sliced.advance_to(target, publish, stopped, 2) == TerminalReason::Running);
+            CHECK(sliced.previous().time == target.time);
+        }
+        CHECK(whole.time() == sliced.time());
+        for (std::size_t i = 0; i < start.size(); ++i) {
+            const auto a = whole.positions()[i], b = sliced.positions()[i];
+            const auto va = whole.velocities()[i], vb = sliced.velocities()[i];
+            CHECK(a.x == b.x && a.y == b.y && a.z == b.z);
+            CHECK(va.x == vb.x && va.y == vb.y && va.z == vb.z);
+        }
     }
 
     void pinned_motion_is_exact_and_unaffected_by_dynamic_settings() {
@@ -302,6 +333,7 @@ void operator delete[](void *pointer, std::size_t, std::align_val_t) noexcept {
 }
 
 int main() {
+    bounded_movement_preserves_segment_origin();
     pinned_motion_is_exact_and_unaffected_by_dynamic_settings();
     deformation_stays_finite_with_bounded_stretch();
     a_rigid_fold_relaxes_from_bending();

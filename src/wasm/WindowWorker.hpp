@@ -16,6 +16,10 @@ namespace hyprimate::wasm {
 
       public:
         enum class Offer { Accepted, Full, AdvanceLimit, Invalid, Retired };
+        struct BatchOffer {
+            Offer result;
+            std::size_t accepted;
+        };
         class Lease;
 
         class Pin {
@@ -53,8 +57,13 @@ namespace hyprimate::wasm {
 
             [[nodiscard]] explicit operator bool() const noexcept { return bool(run_); }
             // Queue BEGIN first (zero advance), then ADVANCE with strictly increasing
-            // serials. A terminal result may stop offers before it is eligible to select.
-            [[nodiscard]] Offer offer(const HyprimateWindowWorkerJobV1& job) noexcept;
+            // serials. Unpublished intermediate jobs are still fully validated;
+            // terminal results always publish. A terminal result may stop offers.
+            [[nodiscard]] Offer offer(const HyprimateWindowWorkerJobV1& job, bool publish = true) noexcept;
+            // Atomically enqueue the accepted prefix, publishing only its final
+            // result (and any COMPLETE). result describes the first rejection,
+            // or Accepted if the entire span, including an empty span, was accepted.
+            [[nodiscard]] BatchOffer offer_batch(std::span<const HyprimateWindowWorkerJobV1> jobs) noexcept;
             [[nodiscard]] std::uint64_t sample_ready() const noexcept;
             // Choose the newest result at or before the sampled cutoff, retaining it
             // for reselection if not drawn. Older results survive only in existing pins.
@@ -68,6 +77,8 @@ namespace hyprimate::wasm {
           private:
             friend class WindowWorkerPool;
             explicit Lease(std::shared_ptr<Run> run) noexcept;
+            [[nodiscard]] BatchOffer offer_impl(std::span<const HyprimateWindowWorkerJobV1> jobs,
+                bool publish) noexcept;
             std::shared_ptr<Run> run_;
         };
 

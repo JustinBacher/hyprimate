@@ -1749,6 +1749,7 @@ namespace {
 
         auto entry = observation(1, Event::Open);
         entry.flags |= HYPRIMATE_WINDOW_OPEN_ENABLED;
+        entry.delta_s = 0.04; // Nine full publication slices and one remainder.
         entry.body[0] = entry.capture[0] = -8;
         auto project = entry;
         project.phase = HYPRIMATE_WINDOW_PROJECT;
@@ -1769,6 +1770,56 @@ namespace {
         CHECK(instance.window_pose(WindowPoseSelection::Committed) == nullptr);
         CHECK(instance.authorize_worker_window(1, *pool, error));
         CHECK(!instance.authorize_worker_window(1, *pool, error));
+        std::this_thread::sleep_for(std::chrono::milliseconds{100});
+        auto next = project;
+        next.tick = 2;
+        next.phase = HYPRIMATE_WINDOW_OBSERVE;
+        next.flags &= ~HYPRIMATE_WINDOW_EVENT_ENTRY;
+        next.delta_s = 0.04;
+        CHECK(instance.observe_window(next, *values, step, error));
+        auto next_frame = worker_frame(next);
+        next_frame.event = Event::Open;
+        next.phase = HYPRIMATE_WINDOW_PROJECT;
+        next.delta_s = 0;
+        CHECK(instance.project_worker_window(next, next_frame, error) == WindowProjectStatus::Staged);
+        CHECK(instance.window_worker_serial(true) == 2);
+        CHECK(instance.authorize_worker_window(2, *pool, error));
+        std::this_thread::sleep_for(std::chrono::milliseconds{50});
+        next.tick = 3;
+        next.phase = HYPRIMATE_WINDOW_OBSERVE;
+        CHECK(instance.observe_window(next, *values, step, error));
+        next_frame.tick = 3;
+        next.phase = HYPRIMATE_WINDOW_PROJECT;
+        CHECK(instance.project_worker_window(next, next_frame, error) == WindowProjectStatus::Staged);
+        CHECK(instance.window_worker_serial(true) == 12);
+        CHECK(instance.window_pose(WindowPoseSelection::Staged) &&
+            instance.window_pose(WindowPoseSelection::Staged)->pose.progress == 1);
+        CHECK(instance.authorize_worker_window(3, *pool, error));
+
+        // Fill the bounded lane faster than it can consume 1/240s slices. The
+        // compositor must retain unsent slices and cap newly observed time,
+        // not fault or publish a native duplicate when the queue is full.
+        for (std::uint64_t tick = 4; tick <= 12; ++tick) {
+            next.tick = tick;
+            next.phase = HYPRIMATE_WINDOW_OBSERVE;
+            next.delta_s = 0.05;
+            CHECK(instance.observe_window(next, *values, step, error));
+            next_frame.tick = tick;
+            next.phase = HYPRIMATE_WINDOW_PROJECT;
+            next.delta_s = 0;
+            CHECK(instance.project_worker_window(next, next_frame, error) != WindowProjectStatus::Error);
+            CHECK(instance.authorize_worker_window(tick, *pool, error));
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds{100});
+        next.tick = 13;
+        next.phase = HYPRIMATE_WINDOW_OBSERVE;
+        next.delta_s = 0;
+        CHECK(instance.observe_window(next, *values, step, error));
+        next_frame.tick = 13;
+        next.phase = HYPRIMATE_WINDOW_PROJECT;
+        CHECK(instance.project_worker_window(next, next_frame, error) == WindowProjectStatus::Staged);
+        CHECK(instance.window_worker_serial(true) > 12);
+        CHECK(instance.authorize_worker_window(13, *pool, error));
 
         Instance denied;
         CHECK(denied.initialize(program, 32, 32, error));
@@ -1792,6 +1843,62 @@ namespace {
         CHECK(not_entry.observe_window(entry, *values, step, error));
         CHECK(step.status == HYPRIMATE_WINDOW_DRAW && step.action == HYPRIMATE_WINDOW_ACTION_NONE);
         return g_failures == 0;
+    }
+
+    void open_worker_preparation_backpressure(const std::string &wasm) {
+        auto package = make_worker_package(wasm);
+        package.events = {Event::Open};
+        const auto values = parameter_values(package);
+        CHECK(values.has_value());
+        if (!values) return;
+        std::string error;
+        Program program;
+        CHECK(program.initialize_window(std::move(package), *values, error, eglGetProcAddress));
+        for (const bool full_ring : {false, true}) {
+            auto pool = std::make_shared<hyprimate::wasm::WindowWorkerPool>(1);
+            Instance instance;
+            CHECK(instance.initialize(program, 32, 32, error));
+            auto input = observation(1, Event::Open, full_ring ? 0x12340002ULL : 0x12340001ULL);
+            input.previous_event = HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT;
+            input.flags |= HYPRIMATE_WINDOW_OPEN_ENABLED;
+            auto frame = worker_frame(input);
+            frame.event = Event::Open;
+            const auto submit = [&](std::uint64_t tick, double delta) {
+                input.tick = tick;
+                input.flags &= ~HYPRIMATE_WINDOW_EVENT_ENTRY;
+                if (tick == 1) input.flags |= HYPRIMATE_WINDOW_EVENT_ENTRY;
+                input.phase = HYPRIMATE_WINDOW_OBSERVE;
+                input.delta_s = delta;
+                HyprimateWindowStepResultV1 step{};
+                if (!instance.observe_window(input, *values, step, error)) {
+                    CHECK(false);
+                    return WindowProjectStatus::Error;
+                }
+                frame.tick = tick;
+                input.phase = HYPRIMATE_WINDOW_PROJECT;
+                input.delta_s = 0;
+                const auto status = instance.project_worker_window(input, frame, error);
+                CHECK(status != WindowProjectStatus::Error);
+                if (status != WindowProjectStatus::Error)
+                    CHECK(instance.authorize_worker_window(tick, *pool, error));
+                return status;
+            };
+            const auto last = full_ring ? 40u : 5u;
+            for (std::uint64_t tick = 1; tick <= last; ++tick)
+                submit(tick, full_ring ? 0 : tick == 1 ? 0.02 : 0.04);
+            bool ready = false;
+            for (std::uint64_t tick = last + 1; tick < last + 150 && !ready; ++tick) {
+                std::this_thread::sleep_for(std::chrono::milliseconds{2});
+                const auto status = submit(tick, 0);
+                if (status == WindowProjectStatus::Error) break;
+                if (status == WindowProjectStatus::Staged) {
+                    const auto *pose = instance.window_pose(WindowPoseSelection::Staged);
+                    CHECK(pose && pose->frame.tick == (full_ring ? 32u : 2u));
+                    ready = true;
+                }
+            }
+            CHECK(ready);
+        }
     }
 
     bool worker_lifecycle(const std::string &wasm, hyprimate::compute::Backend backend) {
@@ -2464,6 +2571,7 @@ namespace {
         first_owner_extent(wasm);
         worker_lifecycle(worker_wasm, backend);
         open_worker_host_drive(worker_wasm);
+        open_worker_preparation_backpressure(worker_wasm);
         worker_indexed_streams(worker_wasm);
         return g_failures == 0;
     }

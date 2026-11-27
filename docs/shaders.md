@@ -8,9 +8,9 @@ The original manifest is version 1. Version 2 adds optional [WASM CPU passes](wa
 and [private depth testing](#depth-tested-geometry). Neither is required for a simple shader.
 Effects that need to observe and project window placement before capturing the
 window can opt in to the [window pre-paint profile](wasm-effects.md#window-pre-paint-profile-v1).
-Fixed-size translated movement may use the opt-in [window Move worker profile](wasm-effects.md#window-move-worker-profile-v1)
-to execute its CPU simulation off the compositor thread and stage F32
-attributes or typed index streams for the same authorized draw.
+Fixed-size translated movement and fresh Open may use the opt-in
+[window worker profile](wasm-effects.md#window-worker-profile-v1) to execute
+CPU simulation off the compositor thread and stage F32 attributes or typed index streams.
 The native style and effect selectors below are unchanged.
 
 ## Installed first-party packages

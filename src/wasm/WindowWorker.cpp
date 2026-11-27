@@ -82,6 +82,7 @@ namespace hyprimate::wasm {
         struct Input {
             HyprimateWindowWorkerJobV1 job{};
             std::uint64_t advance_total{};
+            bool publish = true;
         };
         struct Slot {
             std::atomic<SlotState> state{SlotState::Free};
@@ -111,6 +112,7 @@ namespace hyprimate::wasm {
         std::atomic<Status> status{Status::Active};
         std::atomic<std::uint64_t> frontier{};
         std::uint64_t next_sequence{}; // Lane only.
+        bool open_ready{}; // Lane only; includes poses coalesced out of publication.
         std::uint64_t fuel_per_quantum = FuelPerTick;
         std::size_t selected{OutputCount}; // Consumer only.
         unsigned pin_count{}; // Consumer only.
@@ -201,14 +203,21 @@ namespace hyprimate::wasm {
                                     std::span(item->specs.data(), item->output_count),
                                     output->packet, item->storage->payloads[output - item->slots.data()],
                                     nullptr, item->fuel_per_quantum);
-                                if (!result) {
+                                const bool open_pose = result && *result == WorkerStatus::Pose &&
+                                    job.observation.event == HYPRIMATE_OPEN;
+                                const float progress = output->packet.pose.progress;
+                                if (!result || (open_pose && ((progress != 0 && progress != 1) ||
+                                                              (item->open_ready && progress != 1)))) {
                                     item->status.store(Run::Status::Fault, std::memory_order_release);
                                 } else if (!item->revoked.load(std::memory_order_acquire) &&
                                            !stopping.load(std::memory_order_acquire)) {
-                                    output->serial = job.serial;
-                                    output->sequence = ++item->next_sequence;
-                                    output->status = *result;
-                                    publish = true;
+                                    if (open_pose) item->open_ready = progress == 1;
+                                    if (item->inputs[read % InputCount].publish || *result == WorkerStatus::Complete) {
+                                        output->serial = job.serial;
+                                        output->sequence = ++item->next_sequence;
+                                        output->status = *result;
+                                        publish = true;
+                                    }
                                 }
                             }
                         } catch (...) {
@@ -332,33 +341,69 @@ namespace hyprimate::wasm {
         return run_ && !run_->revoked.load(std::memory_order_acquire) ?
             run_->frontier.load(std::memory_order_acquire) : 0;
     }
-    WindowWorkerPool::Offer WindowWorkerPool::Lease::offer(const HyprimateWindowWorkerJobV1& job) noexcept {
+    WindowWorkerPool::Offer WindowWorkerPool::Lease::offer(const HyprimateWindowWorkerJobV1& job,
+        bool publish) noexcept {
+        return offer_impl(std::span(&job, 1), publish).result;
+    }
+
+    WindowWorkerPool::BatchOffer WindowWorkerPool::Lease::offer_batch(
+        std::span<const HyprimateWindowWorkerJobV1> jobs) noexcept {
+        return offer_impl(jobs, true);
+    }
+
+    WindowWorkerPool::BatchOffer WindowWorkerPool::Lease::offer_impl(
+        std::span<const HyprimateWindowWorkerJobV1> jobs, bool publish) noexcept {
+        if (jobs.empty()) return {Offer::Accepted, 0};
         if (!run_ || run_->revoked.load(std::memory_order_acquire) ||
             run_->status.load(std::memory_order_acquire) != Run::Status::Active)
-            return Offer::Retired;
-        if (job.reserved || !job.serial || (run_->began && job.serial <= run_->last_serial) ||
-            (!run_->began && job.op != HYPRIMATE_WINDOW_WORKER_BEGIN) ||
-            (run_->began && job.op != HYPRIMATE_WINDOW_WORKER_ADVANCE) ||
-            !std::isfinite(job.advance_s) || job.advance_s < 0 || job.advance_s > MaxQueuedSeconds ||
-            !std::isfinite(job.observation.sample_s) || job.observation.sample_s < 0 ||
-            (job.op == HYPRIMATE_WINDOW_WORKER_BEGIN && job.advance_s != 0))
-            return Offer::Invalid;
+            return {Offer::Retired, 0};
+
         const auto write = run_->input_write.load(std::memory_order_relaxed);
         const auto read = run_->input_read.load(std::memory_order_acquire);
-        if (write - read >= InputCount) return Offer::Full;
-        // The preceding record is still ours to read: with depth < InputCount
-        // we haven't overwritten it on this lap. Initially it is zero.
-        const auto& consumed = run_->inputs[(read - 1) % InputCount];
-        const auto advance_time = charge(job.advance_s);
-        if (run_->offered_advance - consumed.advance_total + advance_time > MaxQueuedTime)
-            return Offer::AdvanceLimit;
-        run_->offered_advance += advance_time;
-        run_->inputs[write % InputCount] = {job, run_->offered_advance};
-        run_->last_serial = job.serial;
-        run_->began = true;
-        run_->input_write.store(write + 1, std::memory_order_release);
-        run_->wake->notify();
-        return Offer::Accepted;
+        // Snapshot the retirement credit before writing: the final available
+        // input slot may overwrite the preceding consumed record.
+        const auto consumed_advance = run_->inputs[(read - 1) % InputCount].advance_total;
+        auto offered_advance = run_->offered_advance;
+        auto last_serial = run_->last_serial;
+        auto began = run_->began;
+        std::size_t accepted = 0;
+        auto result = Offer::Accepted;
+        for (const auto& job : jobs) {
+            if (job.reserved || !job.serial || (began && job.serial <= last_serial) ||
+                (!began && job.op != HYPRIMATE_WINDOW_WORKER_BEGIN) ||
+                (began && job.op != HYPRIMATE_WINDOW_WORKER_ADVANCE) ||
+                !std::isfinite(job.advance_s) || job.advance_s < 0 || job.advance_s > MaxQueuedSeconds ||
+                !std::isfinite(job.observation.sample_s) || job.observation.sample_s < 0 ||
+                (job.op == HYPRIMATE_WINDOW_WORKER_BEGIN && job.advance_s != 0)) {
+                result = Offer::Invalid;
+                break;
+            }
+            if (write - read + accepted >= InputCount) {
+                result = Offer::Full;
+                break;
+            }
+            const auto advance_time = charge(job.advance_s);
+            if (offered_advance - consumed_advance + advance_time > MaxQueuedTime) {
+                result = Offer::AdvanceLimit;
+                break;
+            }
+            offered_advance += advance_time;
+            run_->inputs[(write + accepted) % InputCount] = {job, offered_advance, false};
+            last_serial = job.serial;
+            began = true;
+            ++accepted;
+        }
+        if (accepted) {
+            run_->inputs[(write + accepted - 1) % InputCount].publish = publish;
+            run_->offered_advance = offered_advance;
+            run_->last_serial = last_serial;
+            run_->began = began;
+            // The lane cannot see any member until the final publication flag
+            // and the whole accepted prefix have been written.
+            run_->input_write.store(write + accepted, std::memory_order_release);
+            run_->wake->notify();
+        }
+        return {result, accepted};
     }
 
     WindowWorkerPool::Pin WindowWorkerPool::Lease::select(std::uint64_t cutoff) noexcept {

@@ -162,13 +162,23 @@ resets the model. While preparation is pending, `advance` is inactive and `frame
 returns empty, transparent geometry, including after the last tick until finalize.
 
 A quantum bounds **tick count only**. The freestanding model passes strict
-import admission and matches the native pending state. The 640×480 and
-960×480 traces completed 37 and 38 packing ticks respectively before one
-tick exhausted the synchronous ABI's 32-million fuel allowance. The sandbox
-revoked staged ranges and accepted no partial pose. This does not measure
-the worker's 128-million ceiling. A live Open worker still needs bounded
-resumable execution and an outer owner receipt for hidden preparation and
-the packed first pose.
+import admission and matches the native pending state. An initial 32-million
+synchronous allowance trapped during one packing tick and accepted no partial
+pose. The worker ABI permits a declared 128-million allowance per export; the
+measured maxima for setup, one packing tick, and finalize were 247,646,
+67,731,040, and 139,101 fuel in the sparse trace, and 227,830, 63,764,141, and
+126,215 in the folded trace. These witnesses do not prove every input fits.
+
+The `paper-crumple-wasi-replay` witness also executes all 56 packing ticks and
+compares every visible pose through exact quiet-flat completion on Low and
+Medium settings. Two fuel-yield intervals produce byte-identical staged output
+to the unyielded control. Their aggregate preparation-and-playback fuel was
+5,751,158,465, bounded by the test's 6-billion cap; cancellation, low fuel,
+over-budget callbacks, and attempts to read staged data while a call is in
+flight all fail closed. This resumable probe validates execution and numerical
+parity; production scheduling uses ordinary bounded worker jobs. Package Open
+still requires an outer owner receipt for transparent preparation and the
+first visible pose.
 
 The isolated native regression is `cmake --build build --target paper-packing-tests`
 followed by `ctest --test-dir build -R '^paper-packing-tests$' --output-on-failure`.

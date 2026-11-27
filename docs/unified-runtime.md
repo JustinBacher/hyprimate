@@ -16,12 +16,12 @@ flowchart LR
 ## Contract and ownership
 
 * **One schedule.** The version 2 CPU stage extends the existing phase order. It publishes typed parameters, complete buffers and compute fields, or a validated index-stream prefix. Rendering uses the existing GLES meshes and raster stages. Portable dispatch, hazards, backend selection and field sampling stay in the compute library; WASM sees no GL object names and cannot request readback. Version 1 and GLSL-only content do not instantiate WASM.
-* **One owner per instance.** The prepared GLES program generation holds the immutable compiled module. Each instance owns its store, parameters, declared mutable GPU resources and current phase state. Synchronous CPU output bytes are borrowed through the host call. The opt-in [Move worker profile](wasm-effects.md#window-move-worker-profile-v1) instead seals a bounded packet and leaves upload and commit to the compositor. Ping-pong swaps occur after a producing invocation succeeds. There is no guest-memory snapshot.
+* **One owner per instance.** The prepared GLES program generation holds the immutable compiled module. Each instance owns its store, parameters, declared mutable GPU resources and current phase state. Synchronous CPU output bytes are borrowed through the host call. The opt-in [worker profile](wasm-effects.md#window-worker-profile-v1) instead seals a bounded packet and leaves upload and commit to the compositor. Ping-pong swaps occur after a producing invocation succeeds. There is no guest-memory snapshot.
 * **Live versus replay.** Initialization and update consume only a live authorization. Duplicate or older ticks are ignored; replay skips the entire simulation schedule and uses committed frame uniforms, parameters and resources. A fault after a write is **not** rolled back by copying buffers or guest memory; the whole effect instance becomes unusable. A new successful allocation may replace it. Existing compositor adapters remain responsible for source authorization, protected content, fallback and keeping an already-submitted host target from being drawn over on failure.
 * **Resize and retirement.** Keeping the same resolved resource extents preserves the instance. A storage-changing resize or context replacement uses a fresh instance; release destroys the store without a guest callback. Workspace and wallpaper still use the existing target-specific authorization and capture policies. No package can opt into more resources based on its installation path.
 * **GL lifetime.** GPU objects remain owned and retired on the active GLES context as before. Typed uploads reuse portable field storage; generated vertex/instance buffers use a restored generic GLES buffer binding. Guest callbacks cannot issue arbitrary GL commands. No normal-path readback, filesystem read, or shader/module compilation occurs during a tick.
 
-See [WASM authoring](wasm-effects.md) for the manifest, ABI and dynamic topology, and [depth-tested geometry](shaders.md#depth-tested-geometry) for package-owned private depth. Remaining gaps in the matrix include richer depth/layering and window lifecycle, additional authorized scene inputs, and environment publication. The real worker witness is deliberately restricted to fixed-size translation; it does not replace native Cloth or Paper's other worker paths. Address gaps across workloads rather than copying native animation APIs.
+See [WASM authoring](wasm-effects.md) for the manifest, ABI and dynamic topology, and [depth-tested geometry](shaders.md#depth-tested-geometry) for package-owned private depth. Remaining gaps in the matrix include richer depth/layering and window lifecycle, additional authorized scene inputs, and environment publication. The worker packages cover fixed-size translation, a normalized Resize profile, and scoped Paper Open; they do not replace all native Cloth or Paper paths.
 
 ## References and retirement gates
 
@@ -52,7 +52,8 @@ benchmarks are deferred.
 The window-package matrix distinguishes seeded phase comparisons on
 NVIDIA GLES 3.2 and actual Mesa GLES 3.0 from live lifecycle witnesses on
 private NVIDIA Hyprland 0.57.0. Current scoped windows include fixed-size
-Cloth Move; Paper Flutter/Glide Move and variable-capture Resize; Swarm
+Cloth Move and normalized fractional-extent Cloth Resize; Paper Flutter/Glide
+Move and variable-capture Resize; Swarm
 Open, Move and fresh/retained Close; Burn's window-local Open and
 fresh/retained Close; and Construction's unblurred Open, Crew Carry,
 anchored EdgeStretch Resize and fresh Close.
@@ -60,11 +61,34 @@ Bubble formation matches native private composition, but has no production
 output lease. Mesa nested initialization failed before plugin load; all
 live claims here are NVIDIA only and not verification on the 0.57.2 pin.
 
-The [Paper Open preparation witness](paper-crumpling-investigation.md#resumable-fresh-open-preparation)
-uses the native solver through the strict WASM sandbox. Its authentic
-packing step can exceed synchronous fuel, and worker v1 cannot schedule
-Open or authorize the hidden first pose. Paper Open/Close and Cloth events
-other than fixed-size Move remain native.
+The opt-in [normalized Cloth Resize package](../examples/shaders/wasm-cloth-resize/)
+uses the shared movement solver and reprojects each delayed normalized pose at
+the currently authorized capture, including fractional origins and extents.
+Changing-aspect replays pass on NVIDIA GLES 3.2 and actual Mesa GLES 3.0 with
+shading off/on and nonzero shine, including one committed serial redrawn at a
+second extent without another upload. The private witness
+`tests/nested/cloth_resize_evidence.py` observed current client pixels and
+outside deformation, mismatched receipt/source extents reaching the outer
+transformer, exact flat handoff, and no raster after source denial. Size-only
+grabs do not acquire this translation-triggered worker. Its largest measured
+strong-settings two-step job used 108,948,666 of the declared 128M fuel; this
+is neither a general input bound nor a frame-time guarantee.
+
+The opt-in [Paper Open package](../examples/shaders/wasm-paper-crumple/)
+uses worker v1 with transparent preparation and validated post-drive goal
+geometry. It is Open-only, integral scale-1, bounded to 640 physical faces,
+and does not model native adaptive quality or transfer its solver into Close.
+Low and Medium each passed 35 same-serial native/package raster comparisons on
+NVIDIA GLES 3.2 and actual Mesa GLES 3.0, with both paths completing at serial
+202. The private witness showed printed folds with fade on/off, exact flat
+handoff/erase, and wallpaper-only Close during preparation on Hyprland 0.57.0.
+These are scoped checks, not parity for every size, seed, High quality, or
+workload. Native Paper and the default selections remain unchanged.
+The host submits ordered 1/240-second Open publication slices off-thread.
+Unsent time is capped at 50 ms under backpressure, discarding only newly observed
+elapsed beyond the cap while preserving accepted slices. Overload stretches the
+effect; other faults or a lack of progress can still retire it. Cadence parity
+under load is not yet established.
 
 The [continuation test report](window-continuations.md) now includes
 acquired-buffer retention, same-submission erasure and the first native

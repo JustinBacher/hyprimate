@@ -290,6 +290,198 @@ namespace {
         first = {};
     }
 
+    void batch_recycling_and_backpressure(const std::shared_ptr<Module>& program) {
+        using Offer = WindowWorkerPool::Offer;
+        WindowWorkerPool pool(1);
+        auto run = pool.admit(program, {}, capacities);
+        expect(bool(run), "admit batch ring test");
+        if (!run) return;
+        expect(run->offer(job(1, true)) == Offer::Accepted, "batch ring begin");
+        for (std::uint64_t serial = 2; serial <= 4; ++serial)
+            expect(run->offer(job(serial)) == Offer::Accepted, "saturate batch output slots");
+        expect(await([&] { return run->sample_ready() >= 4 || run->failed(); }),
+               "batch output slots saturated");
+        if (run->failed() || run->sample_ready() < 4) return;
+
+        std::array<HyprimateWindowWorkerJobV1, 35> jobs;
+        for (std::size_t i = 0; i < jobs.size(); ++i) jobs[i] = job(10 + i);
+        const auto partial = run->offer_batch(jobs);
+        expect(partial.result == Offer::Full && partial.accepted == 32,
+               "batch accepts exactly the available input prefix");
+        const auto full = run->offer_batch(std::span(jobs).subspan(32));
+        expect(full.result == Offer::Full && full.accepted == 0,
+               "full ring rejects a batch without accepting anything");
+        auto initial = run->select(run->sample_ready());
+        expect(bool(initial) && initial.serial() == 4, "release slots for batched execution");
+        initial = {};
+        expect(await([&] { return run->sample_ready() >= 5 || run->failed(); }),
+               "batch longer than output ring recycles intermediate packets");
+        expect(!run->failed(), "batch recycling remains healthy");
+        auto final = run->select(run->sample_ready());
+        expect(bool(final) && final.serial() == 41 && final.status() == WorkerStatus::Pose,
+               "last accepted input publishes despite full rejection");
+        std::uint32_t word{};
+        if (final && final.output(0).size() == sizeof(word))
+            std::memcpy(&word, final.output(0).data(), sizeof word);
+        expect(word == 41 && run->sample_ready() == 5,
+               "only the final batch packet and its payload are published");
+        const auto remaining = run->offer_batch(std::span(jobs).subspan(32));
+        expect(remaining.result == Offer::Accepted && remaining.accepted == 3,
+               "rejected suffix can be offered after retirement");
+        expect(await([&] { return run->sample_ready() >= 6 || run->failed(); }),
+               "reoffered suffix produces a packet");
+        auto suffix = run->select(run->sample_ready());
+        expect(bool(suffix) && suffix.serial() == 44, "suffix publishes its final input");
+    }
+
+    void batch_credit_and_validation(const std::shared_ptr<Module>& program) {
+        using Offer = WindowWorkerPool::Offer;
+        WindowWorkerPool pool(1);
+        auto run = pool.admit(program, {}, capacities);
+        expect(bool(run), "admit batch credit test");
+        if (!run) return;
+        expect(run->offer(job(1, true)) == Offer::Accepted, "batch credit begin");
+        for (std::uint64_t serial = 2; serial <= 4; ++serial)
+            expect(run->offer(job(serial)) == Offer::Accepted, "saturate credit output slots");
+        expect(await([&] { return run->sample_ready() >= 4 || run->failed(); }),
+               "batch credit output slots saturated");
+        if (run->failed() || run->sample_ready() < 4) return;
+
+        std::array jobs{job(10), job(11), job(12)};
+        for (auto& input : jobs) input.advance_s = 0.02;
+        const auto partial = run->offer_batch(jobs);
+        expect(partial.result == Offer::AdvanceLimit && partial.accepted == 2,
+               "batch credit rejects the first input beyond the 50 ms horizon");
+        const auto blocked = run->offer_batch(std::span(jobs).subspan(2));
+        expect(blocked.result == Offer::AdvanceLimit && blocked.accepted == 0,
+               "exhausted credit accepts no further input");
+        auto initial = run->select(run->sample_ready());
+        expect(bool(initial), "release slots for credited batch");
+        initial = {};
+        expect(await([&] { return run->sample_ready() >= 5 || run->failed(); }),
+               "credited prefix completes");
+        auto final = run->select(run->sample_ready());
+        expect(bool(final) && final.serial() == 11, "credit-limited prefix publishes its last input");
+        const auto retry = run->offer_batch(std::span(jobs).subspan(2));
+        expect(retry.result == Offer::Accepted && retry.accepted == 1,
+               "execution retires the batch's integration credit");
+        expect(await([&] { return run->sample_ready() >= 6 || run->failed(); }),
+               "retried credited input completes");
+
+        std::array invalid{job(13), job(13), job(14)};
+        const auto rejected = run->offer_batch(invalid);
+        expect(rejected.result == Offer::Invalid && rejected.accepted == 1,
+               "invalid serial stops the accepted prefix");
+        expect(await([&] { return run->sample_ready() >= 7 || run->failed(); }),
+               "valid prefix before invalid input completes");
+        auto valid = run->select(run->sample_ready());
+        expect(bool(valid) && valid.serial() == 13, "valid prefix before invalid input publishes");
+    }
+
+    void batch_terminal_and_validation(const std::shared_ptr<Module>& program) {
+        using Offer = WindowWorkerPool::Offer;
+        WindowWorkerPool pool(1);
+        auto run = pool.admit(program, {}, capacities);
+        expect(bool(run), "admit batch terminal test");
+        if (!run) return;
+        std::array jobs{job(1, true), job(2), job(7), job(8)};
+        const auto accepted = run->offer_batch(jobs);
+        expect(accepted.result == Offer::Accepted && accepted.accepted == jobs.size(),
+               "queue complete and trapping successor in one batch");
+        expect(await([&] { return run->sample_ready() || run->failed(); }),
+               "intermediate COMPLETE publishes");
+        auto terminal = run->select(run->sample_ready());
+        expect(bool(terminal) && terminal.serial() == 7 && terminal.status() == WorkerStatus::Complete,
+               "COMPLETE publishes even when it is not the batch's last input");
+        expect(run->offer(job(9)) == Offer::Retired, "COMPLETE rejects subsequent offers");
+        std::this_thread::sleep_for(25ms);
+        expect(!run->failed() && run->sample_ready() == 1,
+               "trapping successor is never executed after COMPLETE");
+
+        auto fault = pool.admit(program, {}, capacities);
+        expect(bool(fault), "admit intermediate validation test");
+        if (!fault) return;
+        std::array trapping{job(1, true), job(8), job(9)};
+        const auto offered = fault->offer_batch(trapping);
+        expect(offered.result == Offer::Accepted && offered.accepted == trapping.size(),
+               "queue trapping intermediate input");
+        expect(await([&] { return fault->failed(); }), "unpublished intermediate input is executed and validated");
+        expect(!fault->sample_ready(), "trapping intermediate input publishes no packet");
+    }
+
+    void open_readiness_checks_coalesced_poses() {
+        constexpr std::string_view wat = R"wat(
+            (module
+              (import "hyprimate_window_worker_v1" "job" (func $job (param i32) (result i32)))
+              (import "hyprimate_window_worker_v1" "result" (func $result (param i32) (result i32)))
+              (import "hyprimate_window_v1" "pose_result" (func $pose (param i32) (result i32)))
+              (import "hyprimate_window_v1" "stage_output" (func $stage (param i32 i32 i32) (result i32)))
+              (memory (export "memory") 1)
+              (func (export "run") (result i32)
+                (drop (call $job (i32.const 8)))
+                (i32.store (i32.const 620) (i32.const 1072693248))
+                (i32.store (i32.const 628) (i32.const 1072693248))
+                ;; 1 and 4: zero; 2 and 5: one; 3: one half.
+                (f32.store (i32.const 664)
+                  (if (result f32) (i64.eq (i64.load (i32.const 16)) (i64.const 3))
+                    (then (f32.const 0.5))
+                    (else (if (result f32)
+                      (i32.or (i64.eq (i64.load (i32.const 16)) (i64.const 2))
+                              (i64.eq (i64.load (i32.const 16)) (i64.const 5)))
+                      (then (f32.const 1)) (else (f32.const 0))))))
+                (drop (call $pose (i32.const 600)))
+                (drop (call $stage (i32.const 0) (i32.const 712) (i32.const 4)))
+                (i32.store (i32.const 704) (i32.const 1))
+                (drop (call $result (i32.const 704)))
+                (i32.const 0)))
+        )wat";
+        wasm_byte_vec_t binary{};
+        if (auto* error = wasmtime_wat2wasm(wat.data(), wat.size(), &binary)) {
+            wasmtime_error_delete(error);
+            expect(false, "compile Open readiness WAT");
+            return;
+        }
+        auto program = std::make_shared<Module>();
+        constexpr std::array<std::string_view, 1> exports{"run"};
+        const auto prepared = program->prepare(std::as_bytes(std::span(binary.data, binary.size)), exports,
+                                               ImportProfile::WindowWorkerV1);
+        wasm_byte_vec_delete(&binary);
+        expect(bool(prepared), "prepare Open readiness fixture");
+        if (!prepared) return;
+        WindowWorkerPool pool(1);
+        const auto exercise = [&](std::initializer_list<std::uint64_t> serials, bool open, bool faults) {
+            auto run = pool.admit(program, {}, capacities);
+            expect(bool(run), "admit readiness run");
+            if (!run) return;
+            std::array<HyprimateWindowWorkerJobV1, 5> inputs{};
+            std::size_t count = 0;
+            for (const auto serial : serials) {
+                auto input = job(serial, count == 0);
+                if (open) {
+                    input.observation.event = HYPRIMATE_OPEN;
+                    input.observation.flags = HYPRIMATE_WINDOW_OPEN_ENABLED;
+                }
+                inputs[count++] = input;
+            }
+            const auto offered = run->offer_batch(std::span(inputs).first(count));
+            expect(offered.result == WindowWorkerPool::Offer::Accepted && offered.accepted == count,
+                   "queue readiness batch");
+            expect(await([&] { return run->failed() || run->sample_ready(); }), "readiness batch finishes");
+            expect(run->failed() == faults, "Open readiness validation matches expectation");
+            if (faults)
+                expect(run->sample_ready() == 0, "invalid intermediate cannot publish a later valid pose");
+            else {
+                auto result = run->select(run->sample_ready());
+                expect(bool(result) && result.serial() == inputs[count - 1].serial,
+                       "valid readiness batch publishes its last pose");
+            }
+        };
+        exercise({1, 2, 5}, true, false);
+        exercise({1, 3, 5}, true, true);     // Nonbinary intermediate.
+        exercise({1, 2, 4, 5}, true, true);  // Regression after an unpublished ready pose.
+        exercise({1, 2, 3, 4, 5}, false, false); // Move retains its existing progress contract.
+    }
+
     void terminal_and_fault(const std::shared_ptr<Module>& program) {
         WindowWorkerPool pool(1);
         auto complete = pool.admit(program, {}, capacities);
@@ -494,12 +686,16 @@ namespace {
 
 int main() {
     typed_outputs_and_admission();
+    open_readiness_checks_coalesced_poses();
     fuel_per_quantum();
     auto program = module();
     if (program) {
         coherent_credit_and_frame_budget(program);
         original_sample_after_idle(program);
         cutoff_pins_and_saturation(program);
+        batch_recycling_and_backpressure(program);
+        batch_credit_and_validation(program);
+        batch_terminal_and_validation(program);
         terminal_and_fault(program);
         limits_and_replacement(program);
         pinned_shutdown_retains_staging(program);

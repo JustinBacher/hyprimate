@@ -583,7 +583,8 @@ namespace hyprimate::animation {
             return;
         }
         bool SETTLE_OPEN_ALPHA = false;
-        if (!WORKSPACE_BYPASS && !entry->mapped_motion && observation->animating_in) {
+        if (!WORKSPACE_BYPASS && !entry->mapped_motion && observation->animating_in &&
+            !entry->open_alpha_settled) {
             visit(CURRENT_HANDLE, [&]<class Style>(auto &slot, auto &resources) {
                 if constexpr (requires { Style::settles_open_alpha(slot.state, resources); }) {
                     SETTLE_OPEN_ALPHA = Style::settles_open_alpha(slot.state, resources);
@@ -698,6 +699,13 @@ namespace hyprimate::animation {
                     present_mapped(window, *entry, *actual);
                     return;
                 }
+                if (entry->current.owner_pending &&
+                    (!m_policy.close_available || !entry->current.publish_projected_work)) {
+                    // Without the close snapshot hook an early Close could
+                    // reveal an already-owned transparent Open as a flat fadeout.
+                    retire(ATTEMPTED);
+                    return;
+                }
                 const auto bounds = entry->current.bounds;
                 // Admit a canvas near the actual capture even if native bypass is disabled.
                 Box domain = bounds;
@@ -734,6 +742,7 @@ namespace hyprimate::animation {
                         return;
                     }
                 }
+                if (entry->current.owner_pending) entry->open_pending_owned = true;
                 PROJECTED = !entry->current.native_presentation;
             } else if (WORKSPACE_BYPASS && entry->current.running) {
                 entry->current.native_presentation = true;
@@ -741,6 +750,7 @@ namespace hyprimate::animation {
             if (SETTLE_OPEN_ALPHA && PROJECTED) {
                 const auto WINDOW_ID = window.id;
                 const auto EXPECTED = *actual;
+                entry->open_alpha_settled = true;
                 m_port.settle_open_alpha(window.window);
                 auto *fresh_window = tracked(WINDOW_ID);
                 auto *fresh_entry = record(CURRENT_HANDLE);

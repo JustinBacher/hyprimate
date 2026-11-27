@@ -127,7 +127,12 @@ void CPaperRenderMesh::topology(const hyprimate::PaperSurface &surface) {
     m_faces = surface.faces;
 }
 
-bool CPaperRenderMesh::build(const hyprimate::PaperSurface &surface) try {
+// WASI builds have no exception runtime: allocation failures trap the guest.
+bool CPaperRenderMesh::build(const hyprimate::PaperSurface &surface)
+#if !defined(__wasi__)
+    try
+#endif
+{
     if (surface.faces.empty() ||
         surface.faces.size() >
             static_cast<std::size_t>(std::numeric_limits<std::int32_t>::max()) / 12)
@@ -215,13 +220,16 @@ bool CPaperRenderMesh::build(const hyprimate::PaperSurface &surface) try {
     }
     if (!surface.interaction_mesh) reconstruct(surface);
     return true;
-} catch (const std::bad_alloc &) {
+}
+#if !defined(__wasi__)
+catch (const std::bad_alloc &) {
     m_faces.clear();
     return false;
 } catch (const std::length_error &) {
     m_faces.clear();
     return false;
 }
+#endif
 
 std::size_t CPaperRenderMesh::build_bounds(
     const hyprimate::PaperSurface &surface, std::size_t first, std::size_t count) {

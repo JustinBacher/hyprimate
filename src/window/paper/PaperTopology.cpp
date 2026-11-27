@@ -1,10 +1,13 @@
 #include <algorithm>
+#include <bit>
 #include <cmath>
+#include <limits>
 #include <numeric>
 #include <stdexcept>
 #include <utility>
 
 #include "PaperTopology.hpp"
+#include "PaperMath.hpp"
 
 namespace hyprimate::paper {
     namespace {
@@ -134,9 +137,9 @@ namespace hyprimate::paper {
             }
         }
         double triangle_quality(Vec2 a, Vec2 b, Vec2 c) {
-            const double ab = std::hypot(a.x - b.x, a.y - b.y),
-                         ac = std::hypot(a.x - c.x, a.y - c.y),
-                         bc = std::hypot(b.x - c.x, b.y - c.y);
+            const double ab = math::hypot(a.x - b.x, a.y - b.y),
+                         ac = math::hypot(a.x - c.x, a.y - c.y),
+                         bc = math::hypot(b.x - c.x, b.y - c.y);
             return std::abs((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)) /
                    std::max({ab * ac, ab * bc, ac * bc, 1e-20});
         }
@@ -157,7 +160,7 @@ namespace hyprimate::paper {
             const auto n2 = cross(sub(nodes[h.a].x, nodes[h.b].x), sub(nodes[h.d].x, nodes[h.b].x));
             const double length = norm(e);
             if (length < 1e-12 || norm(n1) * norm(n2) < 1e-18) return 0;
-            return std::atan2(dot(e, cross(n1, n2)) / length, dot(n1, n2));
+            return math::atan2(dot(e, cross(n1, n2)) / length, dot(n1, n2));
         }
         bool contains(const Face &f, std::uint32_t n) {
             return f.v[0] == n || f.v[1] == n || f.v[2] == n;
@@ -176,7 +179,7 @@ namespace hyprimate::paper {
                 (g.y * ux - e.y * vx) / determinant,
                 (g.z * ux - e.z * vx) / determinant};
             const double xx = dot(dx, dx), yy = dot(dy, dy), xy = dot(dx, dy);
-            const double eigenvalue = 0.5 * (xx + yy - std::hypot(xx - yy, 2 * xy));
+            const double eigenvalue = 0.5 * (xx + yy - math::hypot(xx - yy, 2 * xy));
             return std::max(0.0, 1 - std::sqrt(std::max(0.0, eigenvalue)));
         }
     }  // namespace
@@ -184,7 +187,7 @@ namespace hyprimate::paper {
     double Topology::rest_length(std::uint32_t a, std::uint32_t b) const {
         const auto &u = nodes[a].uv;
         const auto &v = nodes[b].uv;
-        return std::hypot((u.x - v.x) * material_size.x, (u.y - v.y) * material_size.y);
+        return math::hypot((u.x - v.x) * material_size.x, (u.y - v.y) * material_size.y);
     }
 
     void Topology::initialize(Vec2 size, std::uint64_t seed, const PaperParams &params) {
@@ -651,7 +654,9 @@ namespace hyprimate::paper {
                 const double score = std::max({compressive_strain / 0.12, bend / 0.3, contact});
                 if (score > 1) {
                     const auto target = refinement_edge(i);
-                    if (target != SIZE_MAX) candidates.push_back({score, target, i});
+                    if (target != SIZE_MAX) {
+                        candidates.push_back({score, target, i});
+                    }
                 }
             }
             // Source hinge order reproduces stable_sort ties even when distinct
