@@ -1,0 +1,214 @@
+#include <algorithm>
+#include <array>
+#include <bit>
+#include <cmath>
+#include <cstdint>
+#include <span>
+
+#include "hyprimate_window_v1.h"
+#include "window/burn/BurnDynamics.hpp"
+#include "window/burn/BurnParticleGeometry.hpp"
+
+using namespace hyprimate;
+namespace {
+// Input and Project parameter slots are sorted independently by name.
+enum Input : std::uint32_t { Closing, Consume, Curl, DebrisDirection, EmberDensity,
+    FragmentDensity, GravityStrength, MaterialCurl, ParticleCount, SeedPhase, Threshold,
+    Variation, WindDirection, WindStrength };
+enum Project : std::uint32_t { OutClosing, OutCurl, OutCount, OutSeed, OutThreshold };
+struct Vertex { float x, y, z, u, v, local_u, local_v, nx, ny, nz, kind, heat, opacity, age; };
+constexpr std::size_t GRID = 96;
+constexpr std::size_t MAX_VERTICES = GRID * GRID * 6 +
+    BurnSimulation::MAX_FRAGMENTS * 24 + BurnSimulation::MAX_PARTICLES * 6;
+constexpr std::array<std::array<float, 2>, 6> corners{{
+    {0,0}, {1,0}, {1,1}, {0,0}, {1,1}, {0,1}}};
+BurnSimulation simulation;
+BurnParams params;
+std::array<Vertex, MAX_VERTICES> vertices;
+Box original, screen;
+std::uint64_t last_open_tick = 0;
+std::uint32_t event = HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT;
+bool begun = false, positive_open = false;
+
+Box box(const double (&v)[4]) { return {v[0], v[1], v[2], v[3]}; }
+bool same(Box a, Box b) { return a.x == b.x && a.y == b.y && a.w == b.w && a.h == b.h; }
+bool fixed(const HyprimateWindowObservationV1 &o, Box b) {
+    return o.scale == 1 && is_usable(b) && std::isfinite(o.screen[0]) && std::isfinite(o.screen[1]) &&
+        std::floor(b.x - o.screen[0]) == b.x - o.screen[0] &&
+        std::floor(b.y - o.screen[1]) == b.y - o.screen[1] &&
+        std::floor(b.w) == b.w && std::floor(b.h) == b.h;
+}
+bool number(std::uint32_t slot, double &out) {
+    HyprimateParameterV1 value{};
+    if (hyprimate_parameter(slot, &value) != 0 || value.type != HYPRIMATE_FLOAT) return false;
+    out = std::bit_cast<float>(value.words[0]);
+    return std::isfinite(out);
+}
+bool integer(std::uint32_t slot, std::uint32_t &out) {
+    HyprimateParameterV1 value{};
+    if (hyprimate_parameter(slot, &value) != 0 || value.type != HYPRIMATE_INT) return false;
+    out = value.words[0];
+    return true;
+}
+int set_float(std::uint32_t slot, float value) {
+    const HyprimateParameterV1 wire{HYPRIMATE_FLOAT, 0, {std::bit_cast<std::uint32_t>(value), 0, 0, 0}};
+    return hyprimate_set_parameter(slot, &wire);
+}
+int set_int(std::uint32_t slot, std::uint32_t value) {
+    const HyprimateParameterV1 wire{HYPRIMATE_INT, 0, {value, 0, 0, 0}};
+    return hyprimate_set_parameter(slot, &wire);
+}
+Vec3 rotate(Vec3 point, Vec3 sine, Vec3 cosine) {
+    const Vec3 x{point.x, point.y * cosine.x - point.z * sine.x, point.y * sine.x + point.z * cosine.x};
+    const Vec3 y{x.x * cosine.y + x.z * sine.y, x.y, -x.x * sine.y + x.z * cosine.y};
+    return {y.x * cosine.z - y.y * sine.z, y.x * sine.z + y.y * cosine.z, y.z};
+}
+bool read_params(double duration) {
+    std::uint32_t consume, direction;
+    if (!(duration > 0) || !std::isfinite(duration) ||
+        !integer(Consume, consume) || consume > 1 ||
+        !integer(DebrisDirection, direction) || direction > 3 ||
+        !number(Curl, params.curl) || !number(EmberDensity, params.ember_density) ||
+        !number(FragmentDensity, params.fragment_density) || !number(GravityStrength, params.gravity_strength) ||
+        !number(Variation, params.variation) || !number(WindDirection, params.wind_direction) ||
+        !number(WindStrength, params.wind_strength)) return false;
+    params.duration = duration;
+    params.consume = consume != 0;
+    params.direction = static_cast<BurnDirection>(direction);
+    return true;
+}
+}
+
+extern "C" HYPRIMATE_ENTRY("begin") std::int32_t begin() {
+    simulation.reset(); begun = false; positive_open = false; last_open_tick = 0;
+    event = HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT; return 0;
+}
+extern "C" HYPRIMATE_ENTRY("observe") std::int32_t observe() {
+    HyprimateWindowObservationV1 o{};
+    if (hyprimate_window_observation(&o) != 0 ||
+        (o.event != HYPRIMATE_OPEN && o.event != HYPRIMATE_CLOSE)) return -1;
+    const bool entry = o.flags & HYPRIMATE_WINDOW_EVENT_ENTRY;
+    const bool retained = o.flags & HYPRIMATE_WINDOW_RETAINED_EVENT_ENTRY;
+    if (!begun || o.event != event) {
+        if (!entry || !read_params(o.requested_duration_s)) return -1;
+        if (!begun) {
+            if (retained) return -1;
+            original = o.event == HYPRIMATE_OPEN ? box(o.rest_capture) : box(o.capture);
+            screen = box(o.screen);
+            if (!fixed(o, original)) return -1;
+            if (o.event == HYPRIMATE_OPEN) {
+                // Native Open never uses the close-only style or debris direction.
+                params.consume = false;
+                params.direction = BurnDirection::Natural;
+                simulation.open(original, params, o.event_seed);
+            }
+            else {
+                if (o.motion_flags & HYPRIMATE_WINDOW_MOTION_SAMPLE) return -1;
+                simulation.close(original, params, o.event_seed);
+            }
+            begun = simulation.initialized();
+            if (!begun) return -1;
+        } else {
+            std::uint64_t promoted = 0;
+            if (!retained || event != HYPRIMATE_OPEN || o.event != HYPRIMATE_CLOSE ||
+                o.previous_event != HYPRIMATE_OPEN || !positive_open ||
+                hyprimate_window_last_promoted_tick(&promoted) != 0 || promoted != last_open_tick ||
+                !same(original, box(o.capture)) || !same(screen, box(o.screen)) ||
+                !fixed(o, box(o.capture)) || (o.motion_flags & HYPRIMATE_WINDOW_MOTION_SAMPLE)) return -1;
+            simulation.close(original, params, o.event_seed);
+        }
+        event = o.event;
+    } else if (entry || retained || !same(original, box(o.capture)) ||
+        !same(screen, box(o.screen)) || !fixed(o, box(o.capture)) ||
+        (o.motion_flags & HYPRIMATE_WINDOW_MOTION_SAMPLE)) return -1;
+    if (event == HYPRIMATE_OPEN && !(o.flags & HYPRIMATE_WINDOW_OPEN_ENABLED)) {
+        HyprimateWindowStepResultV1 result{}; result.status = HYPRIMATE_WINDOW_DECLINE;
+        return hyprimate_window_step_result(&result);
+    }
+    simulation.advance(o.delta_s, original);
+    if (event == HYPRIMATE_OPEN) {
+        last_open_tick = o.tick;
+        positive_open |= o.delta_s > 0;
+    }
+    HyprimateWindowStepResultV1 result{};
+    result.status = simulation.active() ? HYPRIMATE_WINDOW_DRAW : HYPRIMATE_WINDOW_COMPLETE;
+    if (event == HYPRIMATE_OPEN && result.status == HYPRIMATE_WINDOW_DRAW && entry) {
+        result.action = HYPRIMATE_WINDOW_DRIVE;
+        std::copy(std::begin(o.goal_body), std::end(o.goal_body), result.body);
+    }
+    return hyprimate_window_step_result(&result);
+}
+extern "C" HYPRIMATE_ENTRY("project") std::int32_t project() {
+    HyprimateWindowObservationV1 o{};
+    if (!begun || hyprimate_window_observation(&o) != 0 || o.event != event ||
+        !same(original, box(o.capture)) || !same(screen, box(o.screen)) ||
+        !fixed(o, box(o.capture))) return -1;
+    std::size_t count = 0;
+    if (simulation.front().progress > 0) {
+        const bool grid = simulation.front().closing && !params.consume && params.curl > 0 &&
+            simulation.front().progress < 1;
+        const std::size_t side = grid ? GRID : 1;
+        for (std::size_t y = 0; y < side; ++y)
+            for (std::size_t x = 0; x < side; ++x)
+                for (const auto &c : corners) {
+                    const float u = (static_cast<float>(x) + c[0]) / static_cast<float>(side);
+                    const float v = (static_cast<float>(y) + c[1]) / static_cast<float>(side);
+                    vertices[count++] = {0,0,0,u,v,u,v,0,0,1,0,1,1,0};
+                }
+    }
+    for (const auto &flake : simulation.fragments()) {
+        const double bend = std::min(flake.size.x, flake.size.y) *
+            (.18 + simulation.params().curl * (.6 + .8 * flake.age / flake.lifetime));
+        const Vec3 sine{std::sin(flake.rotation.x), std::sin(flake.rotation.y), std::sin(flake.rotation.z)};
+        const Vec3 cosine{std::cos(flake.rotation.x), std::cos(flake.rotation.y), std::cos(flake.rotation.z)};
+        for (unsigned row = 0; row < 2; ++row)
+            for (unsigned column = 0; column < 2; ++column)
+                for (const auto &c : corners) {
+                    const double u = (column + c[0]) * .5, v = (row + c[1]) * .5;
+                    const double x = u - .5, y = v - .5;
+                    const Vec3 point = rotate({x * flake.size.x, y * flake.size.y,
+                        (x * x + y * y) * bend}, sine, cosine);
+                    const Vec3 normal = rotate({-2 * x * bend / flake.size.x,
+                        -2 * y * bend / flake.size.y, 1}, sine, cosine);
+                    vertices[count++] = {static_cast<float>(flake.position.x - original.x + point.x),
+                        static_cast<float>(flake.position.y - original.y + point.y),
+                        static_cast<float>(point.z + flake.depth),
+                        static_cast<float>(flake.uv.x + u * flake.uv.w),
+                        static_cast<float>(flake.uv.y + v * flake.uv.h),
+                        static_cast<float>(u), static_cast<float>(v),
+                        static_cast<float>(normal.x), static_cast<float>(normal.y), static_cast<float>(normal.z),
+                        1, static_cast<float>(flake.heat), static_cast<float>(flake.opacity),
+                        static_cast<float>(std::clamp(flake.age / flake.lifetime, 0.0, 1.0))};
+                }
+    }
+    count += burn_particle_vertices<Vertex>(std::span{vertices}.subspan(count),
+        simulation.particles(), original, {0, 0, original.w, original.h}, {0, 0});
+    auto bounds = simulation.bounds();
+    if ((o.flags & HYPRIMATE_WINDOW_DYING) && is_usable(screen)) {
+        const double right = std::min(bounds.x + bounds.w, screen.x + screen.w);
+        const double bottom = std::min(bounds.y + bounds.h, screen.y + screen.h);
+        bounds.x = std::max(bounds.x, screen.x);
+        bounds.y = std::max(bounds.y, screen.y);
+        bounds.w = std::max(0.0, right - bounds.x);
+        bounds.h = std::max(0.0, bottom - bounds.y);
+        // A zero-area offscreen pose is not representable in the lifecycle ABI.
+        // Clear one screen pixel, without projecting offscreen geometry through
+        // the tiny placeholder canvas, until native dynamics actually finish.
+        if (bounds.w == 0 || bounds.h == 0) {
+            bounds = {screen.x, screen.y, 1, 1};
+            count = 0;
+        }
+    }
+    bounds.x -= original.x; bounds.y -= original.y;
+    HyprimateWindowPoseResultV1 pose{};
+    pose.bounds[0] = bounds.x; pose.bounds[1] = bounds.y;
+    pose.bounds[2] = bounds.w; pose.bounds[3] = bounds.h;
+    return hyprimate_window_stage_output(0, count ? vertices.data() : nullptr,
+        static_cast<std::uint32_t>(count * sizeof(Vertex))) ||
+        set_int(OutClosing, simulation.front().closing ? 1 : 0) ||
+        set_float(OutCurl, params.consume ? 0.F : static_cast<float>(params.curl)) ||
+        set_int(OutCount, static_cast<std::uint32_t>(count)) ||
+        set_float(OutSeed, burn_phase(simulation.front().seed)) ||
+        set_float(OutThreshold, static_cast<float>(simulation.front().progress)) ||
+        hyprimate_window_pose_result(&pose);
+}

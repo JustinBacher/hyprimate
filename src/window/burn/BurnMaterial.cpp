@@ -7,6 +7,7 @@
 #include "gl/RawGlState.hpp"
 #include "gl/Storage.hpp"
 #include "window/burn/BurnMaterial.hpp"
+#include "window/burn/BurnParticleGeometry.hpp"
 
 namespace {
     using hyprimate::Vec3;
@@ -265,29 +266,8 @@ std::size_t CBurnMaterial::debris(
             }
         }
     }
-    for (const auto &particle : simulation.particles()) {
-        for (const auto &corner : CORNERS) {
-            m_debris[count++] = {
-                static_cast<float>(
-                    target.source.x - target.origin.x +
-                    (particle.position.x - capture.x + (corner[0] - .5) * particle.size) * SX),
-                static_cast<float>(
-                    target.source.y - target.origin.y +
-                    (particle.position.y - capture.y + (corner[1] - .5) * particle.size) * SY),
-                0,
-                0,
-                0,
-                corner[0],
-                corner[1],
-                0,
-                0,
-                1,
-                particle.ember ? 3.F : 2.F,
-                static_cast<float>(particle.heat),
-                static_cast<float>(particle.opacity),
-                static_cast<float>(std::clamp((particle.size - 2.0) * .25, 0.0, 1.0))};
-        }
-    }
+    count += hyprimate::burn_particle_vertices<Vertex>(
+        std::span{m_debris}.subspan(count), simulation.particles(), capture, target.source, target.origin);
     return count;
 }
 
