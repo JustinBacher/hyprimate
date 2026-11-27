@@ -15,6 +15,8 @@ namespace hyprimate::shader {
         if (!armed) {
             return;
         }
+        if (window_depth.framebuffer) glDeleteFramebuffers(1, &window_depth.framebuffer);
+        if (window_depth.renderbuffer) glDeleteRenderbuffers(1, &window_depth.renderbuffer);
         if (feedback != 0) {
             glDeleteTransformFeedbacks(1, &feedback);
         }
@@ -361,6 +363,47 @@ namespace hyprimate::shader {
         }
         first_owner.reserved_bytes = 0;
         first_owner.textures = first_owner.framebuffers = 0;
+        return true;
+    }
+    bool Instance::Impl::prepare_window_depth(Extent size, std::string &error) {
+        if (window_depth.renderbuffer && window_depth.size == size) return true;
+        const auto max_renderbuffer = integer(GL_MAX_RENDERBUFFER_SIZE);
+        if (!size.bounded() || max_renderbuffer <= 0 ||
+            size.width > static_cast<unsigned>(max_renderbuffer) ||
+            size.height > static_cast<unsigned>(max_renderbuffer))
+            return fail(error, "window output depth exceeds the GLES renderbuffer limit");
+
+        const auto previous = integer(GL_RENDERBUFFER_BINDING);
+        if (window_depth.renderbuffer) {
+            // Deleting a renderbuffer does not detach it from an unbound FBO.
+            // Release the old backing before charging/allocating its replacement.
+            const auto framebuffer = integer(GL_DRAW_FRAMEBUFFER_BINDING);
+            glBindFramebuffer(GL_DRAW_FRAMEBUFFER, window_depth.framebuffer);
+            glFramebufferRenderbuffer(GL_DRAW_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, 0);
+            glBindFramebuffer(GL_DRAW_FRAMEBUFFER, framebuffer);
+            if (!gl_ok(error, "detaching previous window output depth")) return false;
+            glDeleteRenderbuffers(1, &window_depth.renderbuffer);
+            window_depth.renderbuffer = 0;
+            window_depth.size = {};
+        }
+        if (!window_depth.framebuffer) glGenFramebuffers(1, &window_depth.framebuffer);
+        glGenRenderbuffers(1, &window_depth.renderbuffer);
+        if (window_depth.renderbuffer) {
+            glBindRenderbuffer(GL_RENDERBUFFER, window_depth.renderbuffer);
+            glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, size.width, size.height);
+        }
+        glBindRenderbuffer(GL_RENDERBUFFER, previous);
+        if (!gl_ok(error, "allocating window output depth") ||
+            !window_depth.framebuffer || !window_depth.renderbuffer) {
+            if (window_depth.renderbuffer) glDeleteRenderbuffers(1, &window_depth.renderbuffer);
+            window_depth.renderbuffer = 0;
+            if (error.empty()) error = "cannot create window output depth";
+            return false;
+        }
+        window_depth.size = size;
+        const auto bytes = WindowOutputDepth::bytes(size);
+        window_depth.allocated += bytes;
+        count_storage(stats, bytes);
         return true;
     }
     bool Instance::Impl::allocate(std::string &error) {

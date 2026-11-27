@@ -701,6 +701,21 @@ void window_lifecycle_manifest() {
         })},
     };
     auto loaded = f.load(manifest);
+    auto output_depth = manifest;
+    output_depth["passes"][3]["depth_test"] = "less_equal";
+    auto depth_package = f.load(output_depth);
+    check(depth_package && depth_package->passes.back().depth_test == DepthTest::LessEqual &&
+              validate_package(*depth_package),
+        "window lifecycle accepts depth-tested private output");
+    output_depth["passes"][3]["depth_attachment"] = {{"name", "not_shared"}};
+    check(!f.load(output_depth), "lifecycle output cannot name or load shared depth");
+    auto non_lifecycle_depth = minimal();
+    non_lifecycle_depth["version"] = 2;
+    non_lifecycle_depth.erase("fragment");
+    non_lifecycle_depth["passes"] = Json::array({
+        {{"name", "draw"}, {"phase", "render"}, {"fragment", "simple.frag"},
+         {"outputs", {"output"}}, {"depth_test", "less_equal"}}});
+    check(!f.load(non_lifecycle_depth), "ordinary borrowed output cannot opt into depth");
     check(bool(loaded), "minimal window lifecycle manifest");
     check(loaded->window_lifecycle.has_value(), "window lifecycle parsed");
     check(loaded->window_lifecycle->version == 1 &&
@@ -913,7 +928,7 @@ void window_lifecycle_manifest() {
     bad_intermediate = intermediates;
     bad_intermediate["passes"][5]["depth_test"] = "less";
     bad_intermediate["passes"][5]["depth_attachment"] = {{"name", "final_depth"}};
-    check(!f.load(bad_intermediate), "lifecycle final output cannot use depth");
+    check(!f.load(bad_intermediate), "lifecycle final output cannot use named depth");
     bad_intermediate = intermediates;
     bad_intermediate["passes"][3]["outputs"] = {"output"};
     check(!f.load(bad_intermediate), "private depth pass cannot become final output");
@@ -956,7 +971,7 @@ void window_lifecycle_manifest() {
         package = *programmatic;
         package.passes[5].depth_test = DepthTest::Less;
         package.passes[5].depth_attachment = DepthAttachmentOptions{"final_depth", true, true};
-        check(!validate_package(package), "programmatic lifecycle final depth rejected");
+        check(!validate_package(package), "programmatic lifecycle final named depth rejected");
         package = *programmatic;
         package.passes[3].phase = Phase::Update;
         check(!validate_package(package), "programmatic lifecycle Update depth remains forbidden");

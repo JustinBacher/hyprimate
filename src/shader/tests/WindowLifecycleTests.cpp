@@ -49,10 +49,14 @@ namespace draw_probe {
     bool fail_next = false;
     bool fail_next_elements = false;
     unsigned indexed_calls = 0;
+    bool capture_framebuffer = false;
+    GLint framebuffer = 0;
 }
 
 extern "C" void GL_APIENTRY __real_glDrawArrays(GLenum mode, GLint first, GLsizei count);
 extern "C" void GL_APIENTRY __wrap_glDrawArrays(GLenum mode, GLint first, GLsizei count) {
+    if (std::exchange(draw_probe::capture_framebuffer, false))
+        glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &draw_probe::framebuffer);
     if (std::exchange(draw_probe::fail_next, false)) {
         // Ask the real driver to reject the first private raster submission.
         __real_glDrawArrays(mode, first, -1);
@@ -88,6 +92,20 @@ extern "C" void GL_APIENTRY __wrap_glTexStorage2D(GLenum target, GLsizei levels,
         return;
     }
     __real_glTexStorage2D(target, levels, format, width, height);
+}
+
+namespace renderbuffer_probe {
+    bool fail_next = false;
+}
+extern "C" void GL_APIENTRY __real_glRenderbufferStorage(
+    GLenum target, GLenum format, GLsizei width, GLsizei height);
+extern "C" void GL_APIENTRY __wrap_glRenderbufferStorage(
+    GLenum target, GLenum format, GLsizei width, GLsizei height) {
+    if (std::exchange(renderbuffer_probe::fail_next, false)) {
+        __real_glRenderbufferStorage(target, format, -1, height);
+        return;
+    }
+    __real_glRenderbufferStorage(target, format, width, height);
 }
 namespace compute_probe {
     using Dispatch = void (GL_APIENTRYP)(GLuint, GLuint, GLuint);
@@ -745,6 +763,212 @@ namespace {
         CHECK(failing.window_pose(WindowPoseSelection::Committed) == nullptr);
         CHECK(pixel_is(target.pixel(8, 16), OLD_PIXEL,
             "failed earlier private intermediate leaves borrowed output untouched"));
+    }
+
+    void lifecycle_output_depth(const std::string &wasm, SourceImage &source) {
+        {
+            auto package = make_package(wasm);
+            const auto values = parameter_values(package);
+            Program program;
+            Instance instance;
+            TargetImage target(32, 32);
+            std::string error;
+            CHECK(values && target.valid &&
+                program.initialize_window(std::move(package), *values, error, eglGetProcAddress));
+            if (values && target.valid && instance.initialize(program, 32, 32, error)) {
+                const auto allocations = instance.statistics().allocations;
+                CHECK(observe_project(instance, observation(1, Event::Open), *values, error));
+                CHECK(render(instance, source, target, WindowDrawMode::Owner, 1, error));
+                CHECK(instance.statistics().allocations == allocations);
+            } else CHECK(false);
+        }
+        for (const auto test : {DepthTest::Less, DepthTest::LessEqual}) {
+            auto package = make_package(wasm);
+            auto &pass = package.passes.back();
+            pass.depth_test = test;
+            pass.vertex = R"(
+                layout(location = 0) in highp vec2 position;
+                layout(location = 1) in highp vec4 vertex_color;
+                out highp vec2 hypr_uv;
+                flat out highp int layer;
+                void main() {
+                    const vec2 points[3] = vec2[3](vec2(-1.0, -1.0), vec2(3.0, -1.0), vec2(-1.0, 3.0));
+                    vec2 p = points[gl_VertexID % 3] + 0.0001 * (position + vertex_color.xy);
+                    gl_Position = vec4(p, 0.0, 1.0);
+                    hypr_uv = position * 0.5 + 0.5;
+                    layer = gl_VertexID / 3;
+                }
+            )";
+            pass.fragment = R"(
+                flat in highp int layer;
+                layout(location = 0) out highp vec4 color;
+                void main() {
+                    gl_FragDepth = 0.25;
+                    color = layer == 0 ? vec4(1, 0, 0, 1) : vec4(0, 1, 0, 1);
+                }
+            )";
+            const auto values = parameter_values(package);
+            Program program;
+            Instance instance;
+            std::string error;
+            const bool prepared = values &&
+                program.initialize_window(std::move(package), *values, error, eglGetProcAddress);
+            if (!prepared) std::fprintf(stderr, "prepare lifecycle output depth: %s\n", error.c_str());
+            CHECK(prepared);
+            if (!prepared) continue;
+            const bool initialized = instance.initialize(program, 32, 32, error);
+            if (!initialized) std::fprintf(stderr, "initialize lifecycle output depth: %s\n", error.c_str());
+            CHECK(initialized);
+            if (!initialized) continue;
+            TargetImage target(32, 32), other(48, 48);
+            if (!target.valid || !other.valid) { CHECK(false); continue; }
+            const Pixel expected = test == DepthTest::Less ? Pixel{255, 0, 0, 255} : Pixel{0, 255, 0, 255};
+            if (!observe_project(instance, observation(1, Event::Open), *values, error)) continue;
+
+            const auto initial_allocations = instance.statistics().allocations;
+            CHECK(!instance.render_window(source.source, target.target, WindowDrawMode::Owner, 1, error));
+            CHECK(instance.statistics().allocations == initial_allocations);
+            CHECK(instance.window_pose(WindowPoseSelection::Committed) == nullptr);
+            target.target.window_scratch = WindowScratch{32, 32, 32 * 32 * 4};
+            auto mismatch = target.target;
+            mismatch.texture = other.target.texture;
+            CHECK(!instance.render_window(source.source, mismatch, WindowDrawMode::Owner, 1, error));
+            mismatch = target.target;
+            mismatch.window_scratch = WindowScratch{16, 16, 32 * 32 * 4};
+            CHECK(!instance.render_window(source.source, mismatch, WindowDrawMode::Owner, 1, error));
+            mismatch = target.target;
+            mismatch.window_scratch->ancillary_bytes = MAX_INSTANCE_BYTES;
+            CHECK(!instance.render_window(source.source, mismatch, WindowDrawMode::Owner, 1, error));
+            GLuint mip_texture = 0;
+            glGenTextures(1, &mip_texture);
+            glBindTexture(GL_TEXTURE_2D, mip_texture);
+            glTexStorage2D(GL_TEXTURE_2D, 2, GL_RGBA8, 32, 32);
+            glBindFramebuffer(GL_DRAW_FRAMEBUFFER, target.target.framebuffer);
+            glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, mip_texture, 1);
+            mismatch = target.target;
+            mismatch.texture = mip_texture;
+            mismatch.width = mismatch.height = 16;
+            mismatch.window_scratch = WindowScratch{16, 16, 16 * 16 * 4};
+            CHECK(!instance.render_window(source.source, mismatch, WindowDrawMode::Owner, 1, error));
+            glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D,
+                target.target.texture, 0);
+            glDeleteTextures(1, &mip_texture);
+            CHECK(instance.statistics().allocations == initial_allocations);
+
+            GLuint caller_depth = 0;
+            glGenRenderbuffers(1, &caller_depth);
+            glBindRenderbuffer(GL_RENDERBUFFER, caller_depth);
+            glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, 32, 32);
+            glBindFramebuffer(GL_DRAW_FRAMEBUFFER, target.target.framebuffer);
+            glFramebufferRenderbuffer(GL_DRAW_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, caller_depth);
+            glDepthFunc(GL_GREATER);
+            glDepthMask(GL_FALSE);
+            glEnable(GL_DEPTH_TEST);
+            target.fill(OLD_PIXEL);
+            draw_probe::capture_framebuffer = true;
+            const bool owner_drawn = render(instance, source, target, WindowDrawMode::Owner, 1, error);
+            CHECK(owner_drawn);
+            CHECK(!std::exchange(draw_probe::capture_framebuffer, false));
+            const auto private_framebuffer = draw_probe::framebuffer;
+            CHECK(private_framebuffer != 0 &&
+                private_framebuffer != static_cast<GLint>(target.target.framebuffer));
+            CHECK(pixel_is(target.pixel(8, 16), expected, "equal-depth primitive ordering"));
+            GLint binding = 0, depth_attachment = 0, function = 0, renderbuffer = 0;
+            GLboolean mask = GL_TRUE;
+            glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &binding);
+            glGetIntegerv(GL_RENDERBUFFER_BINDING, &renderbuffer);
+            glGetIntegerv(GL_DEPTH_FUNC, &function);
+            glGetBooleanv(GL_DEPTH_WRITEMASK, &mask);
+            CHECK(binding == static_cast<GLint>(target.target.framebuffer));
+            CHECK(renderbuffer == static_cast<GLint>(caller_depth));
+            CHECK(function == GL_GREATER && mask == GL_FALSE && glIsEnabled(GL_DEPTH_TEST));
+            glGetFramebufferAttachmentParameteriv(GL_DRAW_FRAMEBUFFER, GL_DEPTH_ATTACHMENT,
+                GL_FRAMEBUFFER_ATTACHMENT_OBJECT_NAME, &depth_attachment);
+            CHECK(depth_attachment == static_cast<GLint>(caller_depth));
+            const auto allocated = instance.statistics().allocations;
+            CHECK(allocated == initial_allocations + 1);
+            if (owner_drawn) {
+                draw_probe::fail_next = true;
+                CHECK(!instance.render_window(source.source, target.target, WindowDrawMode::Replay, 1, error));
+                CHECK(!std::exchange(draw_probe::fail_next, false));
+            }
+            glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &binding);
+            glGetIntegerv(GL_DEPTH_FUNC, &function);
+            glGetBooleanv(GL_DEPTH_WRITEMASK, &mask);
+            CHECK(binding == static_cast<GLint>(target.target.framebuffer));
+            CHECK(function == GL_GREATER && mask == GL_FALSE && glIsEnabled(GL_DEPTH_TEST));
+            glGetFramebufferAttachmentParameteriv(GL_DRAW_FRAMEBUFFER, GL_DEPTH_ATTACHMENT,
+                GL_FRAMEBUFFER_ATTACHMENT_OBJECT_NAME, &depth_attachment);
+            CHECK(depth_attachment == static_cast<GLint>(caller_depth));
+
+            target.target.origin_x = 4;
+            target.target.origin_y = 7;
+            target.target.width = target.target.height = 16;
+            target.target.final_viewport = Clip{-4, -1, 32, 32};
+            target.fill(OLD_PIXEL);
+            const auto uploads = instance.statistics().upload_bytes;
+            const auto calls = instance.wasm_statistics().host_calls;
+            CHECK(render(instance, source, target, WindowDrawMode::Replay, 1, error));
+            CHECK(pixel_is(target.pixel(8, 15), expected, "depth replay uses actual backing in cropped viewport"));
+            CHECK(pixel_is(target.pixel(3, 15), OLD_PIXEL, "depth replay preserves pixels outside subdomain"));
+            CHECK(instance.statistics().allocations == allocated);
+            CHECK(instance.statistics().upload_bytes == uploads && instance.wasm_statistics().host_calls == calls);
+
+            other.target.window_scratch = WindowScratch{48, 48, 48 * 48 * 4};
+            if (owner_drawn && private_framebuffer != 0) {
+                const auto committed = instance.window_pose(WindowPoseSelection::Committed);
+                const auto before_uploads = instance.statistics().upload_bytes;
+                const auto before_calls = instance.wasm_statistics().host_calls;
+                renderbuffer_probe::fail_next = true;
+                CHECK(!instance.render_window(source.source, other.target, WindowDrawMode::Replay, 1, error));
+                CHECK(!std::exchange(renderbuffer_probe::fail_next, false));
+                CHECK(instance.window_pose(WindowPoseSelection::Committed) == committed);
+                CHECK(committed && committed->tick == 1);
+                CHECK(instance.statistics().upload_bytes == before_uploads &&
+                    instance.wasm_statistics().host_calls == before_calls);
+                glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &binding);
+                glGetIntegerv(GL_RENDERBUFFER_BINDING, &renderbuffer);
+                glGetIntegerv(GL_DEPTH_FUNC, &function);
+                glGetBooleanv(GL_DEPTH_WRITEMASK, &mask);
+                CHECK(binding == static_cast<GLint>(target.target.framebuffer));
+                CHECK(renderbuffer == static_cast<GLint>(caller_depth));
+                CHECK(function == GL_GREATER && mask == GL_FALSE && glIsEnabled(GL_DEPTH_TEST));
+                glBindFramebuffer(GL_DRAW_FRAMEBUFFER, static_cast<GLuint>(private_framebuffer));
+                GLint depth_type = 0, color_type = 0;
+                glGetFramebufferAttachmentParameteriv(GL_DRAW_FRAMEBUFFER, GL_DEPTH_ATTACHMENT,
+                    GL_FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE, &depth_type);
+                glGetFramebufferAttachmentParameteriv(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
+                    GL_FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE, &color_type);
+                CHECK(depth_type == GL_NONE && color_type == GL_NONE);
+                glBindFramebuffer(GL_DRAW_FRAMEBUFFER, static_cast<GLuint>(binding));
+            }
+            other.fill(OLD_PIXEL);
+            CHECK(render(instance, source, other, WindowDrawMode::Replay, 1, error));
+            CHECK(pixel_is(other.pixel(12, 24), expected, "separate target gets initialized depth"));
+            CHECK(instance.statistics().allocations == allocated + 1);
+            target.fill(OLD_PIXEL);
+            CHECK(render(instance, source, target, WindowDrawMode::Replay, 1, error));
+            CHECK(pixel_is(target.pixel(8, 15), expected, "resized scratch does not retain another target depth"));
+
+            target.target.origin_x = target.target.origin_y = 0;
+            target.target.width = target.target.height = 32;
+            target.target.final_viewport.reset();
+            CHECK(observe_project(instance, observation(2, Event::Move), *values, error));
+            CHECK(render(instance, source, target, WindowDrawMode::Owner, 2, error));
+            CHECK(observe_project(instance, observation(3, Event::Move), *values, error));
+            target.target.private_clip = Clip{14, 0, 4, 32};
+            target.fill(OLD_PIXEL);
+            CHECK(render(instance, source, target, WindowDrawMode::Owner, 3, error));
+            CHECK(pixel_is(target.pixel(15, 16), expected, "depth draw honors lifecycle clip interior"));
+            CHECK(pixel_is(target.pixel(13, 16), {0, 0, 0, 0}, "depth draw cannot escape lifecycle clip"));
+            glBindFramebuffer(GL_DRAW_FRAMEBUFFER, target.target.framebuffer);
+            glFramebufferRenderbuffer(GL_DRAW_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, 0);
+            glBindRenderbuffer(GL_RENDERBUFFER, 0);
+            glDeleteRenderbuffers(1, &caller_depth);
+            glDepthMask(GL_TRUE);
+            glDepthFunc(GL_LESS);
+            glDisable(GL_DEPTH_TEST);
+        }
     }
 
     std::uint32_t initial_rng(std::uint64_t acquisition_seed, std::uint64_t event_seed) {
@@ -2165,6 +2389,7 @@ namespace {
         glActiveTexture(static_cast<GLenum>(prior_active_texture));
         CHECK(glGetError() == GL_NO_ERROR);
         lifecycle_private_intermediates(wasm);
+        lifecycle_output_depth(wasm, source);
         lifecycle_block_destination_over(wasm);
         snapshot_affine(wasm, source, healthy_target);
         cropped_receipt_viewport(wasm, source);

@@ -130,6 +130,27 @@ namespace hyprimate::shader {
                 glBindFramebuffer(GL_DRAW_FRAMEBUFFER, framebuffer);
             }
         };
+        // Never attach private depth to the host's framebuffer. This temporary
+        // FBO borrows only the already-validated color texture and drops that
+        // reference before returning, including on failed draws.
+        struct WindowDepthLease {
+            GLuint framebuffer;
+            GLint previous;
+            WindowDepthLease(GLuint fbo, GLuint color, GLuint depth)
+                : framebuffer(fbo), previous(integer(GL_DRAW_FRAMEBUFFER_BINDING)) {
+                glBindFramebuffer(GL_DRAW_FRAMEBUFFER, framebuffer);
+                glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, color, 0);
+                glFramebufferRenderbuffer(GL_DRAW_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, depth);
+                constexpr GLenum slot = GL_COLOR_ATTACHMENT0;
+                glDrawBuffers(1, &slot);
+            }
+            ~WindowDepthLease() {
+                glBindFramebuffer(GL_DRAW_FRAMEBUFFER, framebuffer);
+                glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, 0, 0);
+                glBindFramebuffer(GL_DRAW_FRAMEBUFFER, previous);
+            }
+        };
+
 
 
         void frame_uniforms(const CompiledPass &gpu, const Timing &time, const Source &source,
@@ -792,6 +813,22 @@ namespace hyprimate::shader {
         return !m_impl || instance_budget_fits(m_impl->owned_budget_bytes(),
             m_impl->asset_budget_bytes, retained + additional);
     }
+    bool Instance::fits_window_output(unsigned width, unsigned height,
+        std::uint64_t ancillary) const noexcept {
+        if (!m_impl || !m_impl->owner->package.window_lifecycle) return false;
+        const auto &instance = *m_impl;
+        const Extent size{width, height};
+        if (!size.bounded()) return false;
+        auto owned = instance.owned_budget_bytes();
+        if (instance.owner->final_depth) {
+            owned -= Impl::WindowOutputDepth::bytes(instance.window_depth.size);
+            owned += Impl::WindowOutputDepth::bytes(size);
+        }
+        return instance_budget_fits(instance.owned_budget_bytes(), instance.asset_budget_bytes, ancillary) &&
+            instance_budget_fits(owned, instance.asset_budget_bytes, ancillary);
+    }
+
+
 
     void Instance::advance(const Frame &frame) noexcept {
         if (!m_impl || m_impl->owner->package.window_lifecycle ||
@@ -994,7 +1031,8 @@ namespace hyprimate::shader {
                 "compute package cannot run with active EXT_window_rectangles state" :
                 "depth package cannot run with active EXT_window_rectangles state");
         }
-        if (instance.depth_count != 0 && !validate_depth_state(program.limits, error)) return false;
+        if ((instance.depth_count != 0 || program.final_depth) &&
+            !validate_depth_state(program.limits, error)) return false;
         if (!window && !advance_simulation && !instance.primed) {
             return fail(error, "read-only shader draw requires a live initialization");
         }
@@ -1027,6 +1065,18 @@ namespace hyprimate::shader {
                      std::int64_t{target.private_clip->y} + target.private_clip->height >
                          std::int64_t{target.origin_y} + extent.height))))
             return fail(error, "window lifecycle requires a valid private target and clip");
+        if (target.window_scratch && !window)
+            return fail(error, "window scratch lease requires lifecycle rendering");
+        if (program.final_depth) {
+            if (!target.window_scratch || !target.clear_before_render ||
+                target.window_scratch->ancillary_bytes <
+                    std::uint64_t{target.window_scratch->width} * target.window_scratch->height * 4 ||
+                static_cast<std::uint64_t>(target.origin_x) + target.width > target.window_scratch->width ||
+                static_cast<std::uint64_t>(target.origin_y) + target.height > target.window_scratch->height ||
+                !fits_window_output(target.window_scratch->width, target.window_scratch->height,
+                    target.window_scratch->ancillary_bytes))
+                return fail(error, "window output depth requires a bounded private scratch lease within budget");
+        }
         if (source.snapshot_sampling) {
             const auto &snapshot = *source.snapshot_sampling;
             const auto &backing = snapshot.backing_size;
@@ -1120,6 +1170,12 @@ namespace hyprimate::shader {
             if (!instance.validate_target(source, target, error)) {
                 return false;
             }
+            if (program.final_depth &&
+                (attachment(GL_COLOR_ATTACHMENT0, GL_FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE) != GL_TEXTURE ||
+                 attachment(GL_COLOR_ATTACHMENT0, GL_FRAMEBUFFER_ATTACHMENT_TEXTURE_LEVEL) != 0 ||
+                 attachment(GL_COLOR_ATTACHMENT0, GL_FRAMEBUFFER_ATTACHMENT_TEXTURE_CUBE_MAP_FACE) != 0 ||
+                 attachment(GL_COLOR_ATTACHMENT0, GL_FRAMEBUFFER_ATTACHMENT_TEXTURE_LAYER) != 0))
+                return fail(error, "window output depth requires a level-zero 2D color attachment");
             if (source_free && attachment(GL_COLOR_ATTACHMENT0, GL_FRAMEBUFFER_ATTACHMENT_ALPHA_SIZE) <= 0)
                 return fail(error, "source-free rendering requires a color attachment with alpha");
             if (program.source_sampler != 0 || (program.package.environment.used() && program.sampler_count)) {
@@ -1143,6 +1199,19 @@ namespace hyprimate::shader {
             if (!gl_ok(error, "validating borrowed shader resources")) {
                 return false;
             }
+        }
+        Target draw_target = target;
+        std::optional<WindowDepthLease> window_depth_lease;
+        if (program.final_depth) {
+            const Extent size{target.window_scratch->width, target.window_scratch->height};
+            if (!instance.prepare_window_depth(size, error)) return false;
+            window_depth_lease.emplace(instance.window_depth.framebuffer, target.texture,
+                instance.window_depth.renderbuffer);
+            const auto status = glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER);
+            if (!gl_ok(error, "preparing private window output framebuffer")) return false;
+            if (status != GL_FRAMEBUFFER_COMPLETE)
+                return fail(error, "incompatible window output color/depth attachments");
+            draw_target.framebuffer = instance.window_depth.framebuffer;
         }
 #ifdef HYPRIMATE_ENABLE_WASM
         if ((step_window_compute || (promote && instance.first_owner.textures)) &&
@@ -1247,7 +1316,7 @@ namespace hyprimate::shader {
                 instance.cancel_window_worker();
                 return false;
             }
-            const bool drawn = instance.phase(Phase::Render, timing, source, target,
+            const bool drawn = instance.phase(Phase::Render, timing, source, draw_target,
                 active_blocks, clear_final, error, raster_begin);
             w.render_values = nullptr;
             scoped_target.reset();

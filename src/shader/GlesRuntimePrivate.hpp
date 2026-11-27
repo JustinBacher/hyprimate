@@ -314,6 +314,7 @@ namespace hyprimate::shader {
         unsigned final_draws = 0;
         bool final_is_last = false, uses_frag_coord = false, uses_destination = false;
         bool final_source_over = true, requires_final_alpha = false;
+        bool final_depth = false;
         bool source_free = false;
 
         bool direct() const noexcept;
@@ -412,6 +413,14 @@ namespace hyprimate::shader {
         std::array<gles_detail::DrawFramebuffer, MAX_PASSES> framebuffers;
         std::array<gles_detail::DepthAttachment, MAX_PASSES> depth_attachments;
         unsigned depth_count = 0;
+        struct WindowOutputDepth {
+            gles_detail::Extent size{};
+            GLuint framebuffer = 0, renderbuffer = 0;
+            std::uint64_t allocated = 0;
+            static std::uint64_t bytes(gles_detail::Extent size) noexcept {
+                return std::uint64_t{size.width} * size.height * 4;
+            }
+        } window_depth;
         std::array<gles_detail::VertexArray, MAX_MESHES> vaos;
         std::vector<GLenum> saved_draw_buffers;
         GLuint empty_vao = 0, feedback = 0;
@@ -433,8 +442,10 @@ namespace hyprimate::shader {
             gles_detail::PixelFormat format, gles_detail::Extent size, std::string &error);
         bool allocate(std::string &error);
         bool allocate_first_owner(gles_detail::Extent extent, std::string &error);
+        bool prepare_window_depth(gles_detail::Extent size, std::string &error);
         std::uint64_t owned_budget_bytes() const noexcept {
-            return stats.allocated_bytes + first_owner.reserved_bytes;
+            return stats.allocated_bytes - window_depth.allocated +
+                WindowOutputDepth::bytes(window_depth.size) + first_owner.reserved_bytes;
         }
         bool owns_texture(GLuint name) const;
         bool validate_target(const Source &source, const Target &target, std::string &error) const;
