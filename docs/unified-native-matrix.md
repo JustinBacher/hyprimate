@@ -56,9 +56,11 @@ per common-pixel channel and at most two coverage-edge pixels per frame.
 Completion reached the package one worker publication after the native
 reference. A private NVIDIA compositor run
 exercised held translation, reversal, release and flat handoff; those
-live screenshots are not phase-matched pixel parity. Canvas clipping,
-Open, Close, fractional/scaled placement, interruption and cadence remain
-unqualified. Native Cloth remains available and selected by name.
+live screenshots are not phase-matched pixel parity. The portable work
+covers that fixed-size Move path, not translated Resize or Open/Close.
+The native model can follow extent changes while moving, but worker v1
+binds receipts and backing to the original extent. Size-only Resize does
+not start native Cloth. Native remains selectable for the other events.
 
 The [Paper worker candidate](../examples/shaders/wasm-paper-worker/)
 verified fixed-size Flutter and Glide movement, exact native positions and
@@ -80,8 +82,10 @@ Eight phase-matched raster samples used the original spider atlas and a
 premultiplied asymmetric client. The worst channel deltas were 5/255 on
 NVIDIA and 1/255 on Mesa. Private Open and held-pointer Move runs exercised
 visible assembly/deformation and exact settled endpoints with no fallback.
-Close, Resize, fractional/scaled placement and workspace motion remain
-unqualified. These candidates do not change native style selection.
+Fresh and retained Open/Move-to-Close additionally matched native meshes and
+sampled frames on both drivers. The private Close witness reached exact
+erase and refused protected source acquisition. Resize, fractional/scaled
+placement and workspace motion remain outside this qualification.
 
 ## Native workspace styles
 

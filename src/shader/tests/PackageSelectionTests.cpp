@@ -53,12 +53,16 @@ namespace {
     }
 
     void installed(const fs::path &root) {
-        // Every installed static manifest must resolve and load with all of its assets.
         for (const auto *name : {"compute-particles", "compute-stencil", "cube", "depth", "diffusion",
                  "environment-emitter", "fade", "lava", "motion", "particles", "planet-hop", "private-blend",
-                 "reactive-burn", "reactive-water", "refraction", "rotation", "wallpaper", "workspace", "workspace-stack"}) {
-            const fs::path dir = root / name;
-            check(fs::is_directory(dir), "installed package missing");
+                 "reactive-burn", "reactive-water", "refraction", "rotation", "wallpaper", "workspace", "workspace-stack"})
+            check(fs::is_directory(root / name), "installed package missing");
+
+        // Also load every explicitly staged package and its named manifests.
+        for (const auto &package_dir : fs::directory_iterator(root)) {
+            if (!package_dir.is_directory()) continue;
+            const auto &dir = package_dir.path();
+            const auto name = dir.filename().string();
             bool found = false;
             for (const auto &entry : fs::directory_iterator(dir)) {
                 if (entry.path().extension() != ".json") continue;
