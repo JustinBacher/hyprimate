@@ -54,7 +54,7 @@ ordinary lifecycle's per-tick fuel limit is unchanged; exceeding it fails
 closed.
 
 ```sh
-python tests/nested/paper_resize_evidence.py /tmp/paper-resize-live \
+python tests/nested/window_resize_lifecycle_evidence.py /tmp/paper-resize-live --style paper \
   --plugin build/hyprimate.so --render-node /dev/dri/renderD128 \
   --manifest /tmp/wasm-paper-resize-package/effect.json
 ```
