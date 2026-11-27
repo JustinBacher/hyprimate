@@ -56,11 +56,16 @@ per common-pixel channel and at most two coverage-edge pixels per frame.
 Completion reached the package one worker publication after the native
 reference. A private NVIDIA compositor run
 exercised held translation, reversal, release and flat handoff; those
-live screenshots are not phase-matched pixel parity. The portable work
-covers that fixed-size Move path, not translated Resize or Open/Close.
-The native model can follow extent changes while moving, but worker v1
-binds receipts and backing to the original extent. Size-only Resize does
-not start native Cloth. Native remains selectable for the other events.
+live screenshots are not phase-matched pixel parity. The separate
+[normalized Resize worker](../examples/shaders/wasm-cloth-resize/) covers
+translated Resize with changing fractional extents at scale 1. It reprojects
+and relights the delayed pose against the currently authorized capture. Its
+changing-aspect oracle passed on both GLES contexts with shading off/on and
+nonzero shine, and the private top-left reversal witness reached the outer
+transformer with a different receipt/source extent, visible current client
+pixels, exact flat handoff, and fail-closed source denial. Size-only Resize
+does not start native Cloth or either worker. Open/Close remain native;
+Move worker v1 retains its fixed-extent receipt contract.
 
 The [Paper worker candidate](../examples/shaders/wasm-paper-worker/)
 verified fixed-size Flutter and Glide movement, exact native positions and

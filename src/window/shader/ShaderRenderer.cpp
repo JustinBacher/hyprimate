@@ -735,6 +735,11 @@ namespace hyprimate::shader {
             }
             const auto receipt_tick = normalized ? m_impl->worker_source_tick : pose->tick;
             if (!m_impl->instance.render_window(source, *target, mode, receipt_tick, error)) return false;
+            if (!closing && physical_owner && staged && pose->frame.event == Event::Open &&
+                uses_window_worker())
+                LOG(Log::DEBUG, "[hyprimate] shader worker open pose serial={} tick={} capture={}x{}",
+                    m_impl->instance.window_worker_serial(false), receipt_tick,
+                    static_cast<int>(pose->frame.width), static_cast<int>(pose->frame.height));
             if (normalized && std::getenv("HYPRIMATE_CLOTH_RESIZE_TRACE"))
                 LOG(Log::INFO, "[hyprimate] cloth resize raster tick={} serial={} receipt={}x{} source={},{},{},{}",
                     receipt_tick, m_impl->instance.window_worker_serial(false), pose->frame.width, pose->frame.height,

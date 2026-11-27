@@ -6,6 +6,7 @@
 
 #include "window/paper/PaperCrumple.hpp"
 #include "window/paper/PaperInteraction.hpp"
+#include "window/paper/PaperMath.hpp"
 
 namespace hyprimate {
     namespace {
@@ -33,7 +34,7 @@ namespace hyprimate {
             return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x};
         }
         double norm(Vec3 a) {
-            return std::hypot(a.x, a.y, a.z);
+            return paper::math::hypot(a.x, a.y, a.z);
         }
         bool finite(Vec3 a) {
             return std::isfinite(a.x) && std::isfinite(a.y) && std::isfinite(a.z);
@@ -54,7 +55,7 @@ namespace hyprimate {
             const Vec3 n2 = cross(sub(position(h.d), a), e);
             const double length = norm(e), area = norm(n1) * norm(n2);
             if (length < 1e-10 || area < 1e-15) return 0;
-            return std::atan2(dot(mul(e, 1 / length), cross(n1, n2)), dot(n1, n2));
+            return paper::math::atan2(dot(mul(e, 1 / length), cross(n1, n2)), dot(n1, n2));
         }
 
         bool sanitize(PaperParams &p) {
@@ -139,8 +140,8 @@ namespace hyprimate {
             const double azimuth =
                 2 * PI * (static_cast<double>(i) / m_grips.size() + (draw() - 0.5) * 0.28);
             auto &g = m_grips[i];
-            g.uv = {std::clamp(0.5 + 0.43 * std::cos(azimuth) + 0.16 * (draw() - 0.5), 0.02, 0.98),
-                std::clamp(0.5 + 0.43 * std::sin(azimuth) + 0.16 * (draw() - 0.5), 0.02, 0.98)};
+            g.uv = {std::clamp(0.5 + 0.43 * paper::math::cos(azimuth) + 0.16 * (draw() - 0.5), 0.02, 0.98),
+                std::clamp(0.5 + 0.43 * paper::math::sin(azimuth) + 0.16 * (draw() - 0.5), 0.02, 0.98)};
             g.start = static_cast<double>(i) * 0.045 + 0.12 * draw();
             g.angle = azimuth + (draw() - 0.5) * 0.7;
             g.lift = (i % 2 == 0 ? 1 : -1) * (0.55 + 0.45 * draw());
@@ -152,7 +153,7 @@ namespace hyprimate {
             const double azimuth =
                 static_cast<double>(i) * 2.399963229728653 + 0.8 * (draw() - 0.5);
             const double ring = std::sqrt(1 - z * z);
-            m_jaws[i] = {{ring * std::cos(azimuth), ring * std::sin(azimuth), z},
+            m_jaws[i] = {{ring * paper::math::cos(azimuth), ring * paper::math::sin(azimuth), z},
                 0.12 + 0.3 * draw(),
                 0.83 + 0.23 * draw()};
         }
@@ -326,14 +327,14 @@ namespace hyprimate {
         const double radius = m_params.crumple_size * (1.25 - 0.55 * m_params.crumpliness);
         for (const auto &g : m_grips) {
             const double u = node.uv.x - g.uv.x, v = node.uv.y - g.uv.y;
-            const double influence = std::exp(-(u * u + v * v) / 0.038);
+            const double influence = paper::math::exp(-(u * u + v * v) / 0.038);
             const double load = smoothstep(g.start, std::min(0.94, g.start + 0.58), m_fraction);
             if (influence < 0.005 || load == 0) continue;
             const double turn = m_params.rotation_intensity * load *
                                 (m_params.force_direction == PaperForce::Rotational ? 3.5 : 1.2);
             const double azimuth = g.angle + turn * g.lift;
             Vec3 packet = add(centre,
-                {radius * std::cos(azimuth), radius * 0.8 * std::sin(azimuth), radius * g.lift});
+                {radius * paper::math::cos(azimuth), radius * 0.8 * paper::math::sin(azimuth), radius * g.lift});
             if (m_params.force_direction == PaperForce::Directional) {
                 packet.x += 0.14 * load;
                 packet.z += 0.07 * g.lift;
@@ -342,7 +343,7 @@ namespace hyprimate {
             result = add(result, mul(sub(target, node.x), 1400 * influence * g.strength * load));
             // Local alternating normal loads seed buckling before in-plane compression
             // locks a perfectly planar state. They are forces, never rest-geometry noise.
-            const double wave = std::sin((u * std::cos(g.angle) + v * std::sin(g.angle)) *
+            const double wave = paper::math::sin((u * paper::math::cos(g.angle) + v * paper::math::sin(g.angle)) *
                                              (12 + 30 * m_params.fold_density) +
                                          g.angle);
             result.z += 180 * influence * g.lift * wave * load * (1 - 0.75 * load);
@@ -408,7 +409,7 @@ namespace hyprimate {
             const double denominator = a.inv_mass * dot(qa, qa) + b.inv_mass * dot(qb, qb) +
                                        c.inv_mass * dot(qc, qc) + d.inv_mass * dot(qd, qd);
             if (denominator < 1e-12) continue;
-            const double theta = std::atan2(dot(mul(e, 1 / length), cross(n1, n2)), dot(n1, n2));
+            const double theta = paper::math::atan2(dot(mul(e, 1 / length), cross(n1, n2)), dot(n1, n2));
             const double target = h.rest_angle + h.memory;
             // Creased hinges soften, concentrating deformation instead of rubber-sheet bending.
             const double stiffness =
@@ -474,7 +475,7 @@ namespace hyprimate {
             m_topology.hinges.size(), std::numeric_limits<double>::quiet_NaN());
         const double time_scale = 1 / m_params.duration;
         const double damping = closing
-                                   ? std::exp(-m_step * time_scale * (3 + 12 * m_params.settling) /
+                                   ? paper::math::exp(-m_step * time_scale * (3 + 12 * m_params.settling) /
                                               (1 + (m_params.inertia - 0.45)))
                                    : 0;
         const unsigned iterations = m_params.simulation_quality == PaperQuality::Low    ? 8
@@ -532,14 +533,14 @@ namespace hyprimate {
             m_opening_loads.resize(m_topology.nodes.size());
             // Firm hands on slowly moving paths: strength overcomes interlocked layers,
             // the path sets the pace. Counterbending keeps up with a few times the share.
-            const double hold = -std::expm1(
+            const double hold = -paper::math::expm1(
                 -(70 + 30 * m_params.unfold_tension) * m_step / (m_params.duration * iterations));
             const double drive_cap = (6 + 9 * m_params.unfold_tension) * m_step / m_params.duration;
             const double lead = TUNE("LEAD", 2.0);
             const double turn = m_params.rotation_intensity *
                                 (m_params.force_direction == PaperForce::Rotational ? 2.5 : 0.45) *
-                                std::sin(PI * now) * clearance * clearance;
-            const double cosine = std::cos(turn), sine = std::sin(turn);
+                                paper::math::sin(PI * now) * clearance * clearance;
+            const double cosine = paper::math::cos(turn), sine = paper::math::sin(turn);
             const Vec3 pivot = rest(m_origin);
             for (std::size_t i = 0; i < m_topology.nodes.size(); ++i) {
                 const auto &node = m_topology.nodes[i];
@@ -547,7 +548,7 @@ namespace hyprimate {
                 double left_now = 0, left_before = 0, weight = 0;
                 for (const auto &g : m_grips) {
                     const double u = node.uv.x - g.uv.x, v = node.uv.y - g.uv.y;
-                    const double influence = std::exp(-(u * u + v * v) / 0.055) * g.strength;
+                    const double influence = paper::math::exp(-(u * u + v * v) / 0.055) * g.strength;
                     double onset = g.start * (0.4 + 0.4 * m_params.crumpliness);
                     if (m_params.force_direction == PaperForce::Directional)
                         onset += 0.15 * (1 - g.uv.x);
@@ -564,7 +565,7 @@ namespace hyprimate {
                 const double edge = std::max(std::abs(node.uv.x - 0.5), std::abs(node.uv.y - 0.5));
                 auto &load = m_opening_loads[i];
                 load.rim = smoothstep(0.35, 0.49, edge) * hold;
-                load.gain = std::min(drive_cap, 1 - std::pow(kept, lead / iterations));
+                load.gain = std::min(drive_cap, 1 - paper::math::pow(kept, lead / iterations));
                 Vec3 goal = rest(node.uv);
                 goal.x *= span_x;
                 goal.y *= span_y;
@@ -665,7 +666,7 @@ namespace hyprimate {
                     const double rate = (4 + 18 * m_params.unfold_tension) *
                                         (1 - 0.9 * m_params.crease_persistence) *
                                         (held_pressure ? 4 : 1);
-                    const double flow = -std::expm1(-m_step * time_scale * rate);
+                    const double flow = -paper::math::expm1(-m_step * time_scale * rate);
                     h.memory += flow * (target - h.memory);
                 }
             }
@@ -721,7 +722,7 @@ namespace hyprimate {
         double error = 0;
         for (const auto &node : m_topology.nodes) {
             const Vec3 d = sub(previous ? node.prev : node.x, rest(node.uv));
-            const double distance = std::hypot(d.x * sx, d.y * sy, d.z * sz);
+            const double distance = paper::math::hypot(d.x * sx, d.y * sy, d.z * sz);
             if (!std::isfinite(distance)) return INFINITY;
             error = std::max(error, distance);
         }
@@ -737,7 +738,7 @@ namespace hyprimate {
         for (const auto &node : m_topology.nodes) {
             const Vec3 v = mul(sub(node.x, node.prev), 1 / m_step);
             // Less than .05 px of motion over a 120 Hz presentation interval.
-            if (std::hypot(v.x * sx, v.y * sy, v.z * sz) > 6) return false;
+            if (paper::math::hypot(v.x * sx, v.y * sy, v.z * sz) > 6) return false;
         }
         for (const auto &h : m_topology.hinges) {
             if (h.d == BOUNDARY) continue;

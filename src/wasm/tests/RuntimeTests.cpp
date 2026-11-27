@@ -2,7 +2,10 @@
 #include "hyprimate_wasm_v1.h"
 #include "hyprimate_window_v1.h"
 
+#include <wasmtime.h>
+
 #include <cstring>
+#include <bit>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -10,6 +13,7 @@
 #include <initializer_list>
 #include <fstream>
 #include <iostream>
+#include <limits>
 #include <iterator>
 #include <span>
 #include <string>
@@ -152,23 +156,38 @@ namespace {
         uleb(out, static_cast<std::uint32_t>(contents.size()));
         out.insert(out.end(), contents.begin(), contents.end());
     }
-    struct FixtureImport { std::string_view module, field; std::uint32_t arity; };
+    struct FixtureImport {
+        std::string_view module, field;
+        std::uint32_t arity;
+        // 0=i32, 1=f64, 2=first parameter i32, 3=wrong result, 4=last parameter i32.
+        unsigned signature{};
+    };
     Bytes fixture(std::span<const FixtureImport> imports, std::span<const Bytes> functions) {
         Bytes out{0, 97, 115, 109, 1, 0, 0, 0};
         Bytes types;
-        uleb(types, 4);
+        uleb(types, 16);
         for (std::uint32_t arity : {1U, 2U, 3U, 0U}) {
             types.push_back(0x60);
             uleb(types, arity);
             for (std::uint32_t i = 0; i < arity; ++i) types.push_back(0x7f);
             types.push_back(1); types.push_back(0x7f);
         }
+        for (unsigned signature : {1U, 2U, 3U, 4U}) {
+            for (std::uint32_t arity : {1U, 2U, 3U}) {
+                types.push_back(0x60); uleb(types, arity);
+                for (std::uint32_t i = 0; i < arity; ++i)
+                    types.push_back((signature == 2 && i == 0) || (signature == 4 && i + 1 == arity) ? 0x7f : 0x7c);
+                types.push_back(1); types.push_back(signature == 3 ? 0x7f : 0x7c);
+            }
+        }
         section(out, 1, types);
         Bytes imported;
         uleb(imported, static_cast<std::uint32_t>(imports.size()));
         for (const auto& item : imports) {
             name(imported, item.module); name(imported, item.field);
-            imported.push_back(0); uleb(imported, item.arity == 0 ? 3 : item.arity - 1);
+            imported.push_back(0);
+            uleb(imported, item.signature ? 4 + 3 * (item.signature - 1) + item.arity - 1 :
+                 item.arity == 0 ? 3 : item.arity - 1);
         }
         section(out, 2, imported);
         Bytes declarations;
@@ -201,6 +220,11 @@ namespace {
         body.push_back(0x10); uleb(body, function); body.push_back(0x1a); // call, drop
     }
     void success(Bytes& body) { literal(body, 0); }
+    void f64_literal(Bytes& out, double value) {
+        out.push_back(0x44);
+        const auto bits = std::bit_cast<std::uint64_t>(value);
+        for (unsigned i = 0; i < 8; ++i) out.push_back(static_cast<std::uint8_t>(bits >> (8 * i)));
+    }
 
     struct WindowTestHost {
         Instance* instance{};
@@ -444,6 +468,35 @@ namespace {
         admission({"hyprimate_v1", "upload_indices", 3}, false);
         admission({"wasi_snapshot_preview1", "proc_exit", 1}, false);
 
+        // Scalar math is available only to workers and the private Paper probe, with exact f64 signatures.
+        for (const auto field : {"sin", "cos", "exp", "expm1", "atan2", "hypot", "hypot3", "pow"}) {
+            const auto arity = field == std::string_view("hypot3") ? 3U :
+                field == std::string_view("atan2") || field == std::string_view("hypot") ||
+                field == std::string_view("pow") ? 2U : 1U;
+            for (unsigned signature = 0; signature <= 4; ++signature) {
+                const std::array math_import{FixtureImport{"hyprimate_math_v1", field, arity, signature}};
+                const auto math_bytes = fixture(math_import, noop);
+                for (auto profile : {ImportProfile::Legacy, ImportProfile::WindowLifecycleV1,
+                                     ImportProfile::PaperOpenFiberProbe, ImportProfile::WindowWorkerV1,
+                                     ImportProfile::WindowWorkerResizeV2}) {
+                    Module candidate;
+                    const bool accepted = signature == 1 &&
+                        (profile == ImportProfile::WindowWorkerV1 || profile == ImportProfile::WindowWorkerResizeV2
+#ifdef WASMTIME_FEATURE_ASYNC
+                         || profile == ImportProfile::PaperOpenFiberProbe
+#endif
+                        );
+                    expect(candidate.prepare(std::as_bytes(std::span(math_bytes)), exports, profile).has_value() == accepted,
+                           "math profile and exact signature");
+                }
+            }
+            const std::array wrong_arity{FixtureImport{"hyprimate_math_v1", field, arity == 1 ? 2U : 1U, 1}};
+            const auto math_bytes = fixture(wrong_arity, noop);
+            Module candidate;
+            expect(!candidate.prepare(std::as_bytes(std::span(math_bytes)), exports, ImportProfile::WindowWorkerV1),
+                   "math wrong arity rejected");
+        }
+
         constexpr std::array imports{
             FixtureImport{"hyprimate_window_worker_v1", "job", 1},
             FixtureImport{"hyprimate_window_worker_v1", "result", 1},
@@ -466,6 +519,90 @@ namespace {
             }
             return result;
         }();
+        {
+            constexpr std::array math_imports{
+                FixtureImport{"hyprimate_window_worker_v1", "job", 1},
+                FixtureImport{"hyprimate_window_worker_v1", "result", 1},
+                FixtureImport{"hyprimate_window_v1", "pose_result", 1},
+                FixtureImport{"hyprimate_window_v1", "stage_output", 3},
+                FixtureImport{"hyprimate_math_v1", "sin", 1, 1},
+                FixtureImport{"hyprimate_math_v1", "cos", 1, 1},
+                FixtureImport{"hyprimate_math_v1", "exp", 1, 1},
+                FixtureImport{"hyprimate_math_v1", "atan2", 2, 1},
+                FixtureImport{"hyprimate_math_v1", "hypot", 2, 1},
+                FixtureImport{"hyprimate_math_v1", "hypot3", 3, 1},
+                FixtureImport{"hyprimate_math_v1", "expm1", 1, 1},
+                FixtureImport{"hyprimate_math_v1", "pow", 2, 1},
+            };
+            for (int mode = 0; mode < 5; ++mode) {
+                Bytes body;
+                call(body, 0, {8});
+                const auto math_call = [&](unsigned index, double a, double b, double expected, bool binary) {
+                    f64_literal(body, a);
+                    if (binary) f64_literal(body, b);
+                    body.push_back(0x10); uleb(body, index);
+                    f64_literal(body, expected);
+                    body.insert(body.end(), {0x61, 0x45, 0x04, 0x40, 0x00, 0x0b}); // eq; if !eq trap
+                };
+                if (mode == 0) {
+                    math_call(4, 0, 0, 0, false);
+                    math_call(5, 0, 0, 1, false);
+                    math_call(6, 0, 0, 1, false);
+                    math_call(7, 0, 1, 0, true);
+                    math_call(8, 3, 4, 5, true);
+                    f64_literal(body, 3); f64_literal(body, 4); f64_literal(body, 12);
+                    body.push_back(0x10); uleb(body, 9); f64_literal(body, 13);
+                    body.insert(body.end(), {0x61, 0x45, 0x04, 0x40, 0x00, 0x0b});
+                    math_call(10, 0, 0, 0, false);
+                    math_call(11, 2, 3, 8, true);
+                } else if (mode == 1) {
+                    math_call(6, 1000, 0, 0, false); // exp overflows
+                } else if (mode == 2) {
+                    math_call(4, std::numeric_limits<double>::infinity(), 0, 0, false);
+                } else {
+                    store(body, 1024, 0);
+                    body.insert(body.end(), {0x03, 0x40}); // loop
+                    f64_literal(body, 0); body.push_back(0x10); uleb(body, 4); body.push_back(0x1a);
+                    literal(body, 1024); literal(body, 1024);
+                    body.insert(body.end(), {0x28, 2, 0}); // i32.load
+                    literal(body, 1); body.push_back(0x6a); body.insert(body.end(), {0x36, 2, 0});
+                    literal(body, 1024); body.insert(body.end(), {0x28, 2, 0});
+                    literal(body, static_cast<std::int32_t>(WorkerMathCallsPerQuantum + (mode == 3)));
+                    body.insert(body.end(), {0x49, 0x0d, 0, 0x0b}); // lt_u; br_if loop; end
+                }
+                store(body, 620, 0x3ff00000); store(body, 628, 0x3ff00000);
+                call(body, 2, {600}); call(body, 3, {0, 712, 4});
+                store(body, 704, HYPRIMATE_WINDOW_WORKER_POSE); call(body, 1, {704}); success(body);
+                const std::array functions{body};
+                const auto bytes = fixture(math_imports, functions);
+                Module module;
+                if (!module.prepare(std::as_bytes(std::span(bytes)), exports, ImportProfile::WindowWorkerV1)) {
+                    expect(false, "math worker prepares"); continue;
+                }
+                auto reservation = StoreReservation::try_acquire();
+                Instance instance;
+                if (!instance.initialize_worker(module, std::move(reservation))) {
+                    expect(false, "math worker initializes"); continue;
+                }
+                constexpr std::array specs{WorkerOutputSpec{WorkerOutputFormat::F32, 4, 0}};
+                WorkerPacket packet{};
+                std::array<std::byte, 4> storage{};
+                ExecutionStatistics stats{};
+                auto result = instance.run_worker(job, {}, specs, packet, storage, &stats);
+                const bool accepted = mode == 0 || mode == 4;
+                expect(bool(result) == accepted, "math worker execution and finite budget");
+                if (accepted && result) {
+                    expect(stats.host_calls == 4, "math has a separate callback budget");
+                    auto advance = job; advance.op = HYPRIMATE_WINDOW_WORKER_ADVANCE; ++advance.serial;
+                    expect(instance.run_worker(advance, {}, specs, packet, storage).has_value(),
+                           "math budget resets each worker quantum");
+                } else if (!accepted) {
+                    expect(packet.output_count == 0, "math failure publishes no output");
+                    auto advance = job; advance.op = HYPRIMATE_WINDOW_WORKER_ADVANCE; ++advance.serial;
+                    expect(!instance.run_worker(advance, {}, specs, packet, storage), "math failure retires worker");
+                }
+            }
+        }
         // Each case owns a fresh store: any invalid invocation is terminal.
         const auto run_case = [&](int mode, bool accepted, WorkerStatus status = WorkerStatus::Pose) {
             Bytes body;
@@ -535,6 +672,52 @@ namespace {
         run_case(2, true, WorkerStatus::Complete);
         run_case(11, true);
         for (int mode : {3, 4, 5, 6, 7, 8, 9, 10, 12, 13, 14, 15}) run_case(mode, false);
+
+        // v2 retains the v1 import surface, but has a distinct Resize identity.
+        for (int mode = 0; mode < 8; ++mode) {
+            Bytes body;
+            call(body, 0, {8});
+            store(body, 620, 0x3ff00000); store(body, 628, 0x3ff00000);
+            call(body, 2, {600}); call(body, 3, {0, 712, 4});
+            store(body, 704, HYPRIMATE_WINDOW_WORKER_POSE); call(body, 1, {704}); success(body);
+            const std::array functions{body};
+            const auto bytes = fixture(imports, functions);
+            Module module;
+            if (!module.prepare(std::as_bytes(std::span(bytes)), exports, ImportProfile::WindowWorkerResizeV2)) {
+                expect(false, "resize worker fixture prepares"); continue;
+            }
+            Instance instance; auto reservation = StoreReservation::try_acquire();
+            if (!instance.initialize_worker(module, std::move(reservation))) {
+                expect(false, "resize worker fixture initializes"); continue;
+            }
+            auto input = job;
+            auto &observation = input.observation;
+            observation.event = HYPRIMATE_RESIZE;
+            observation.acquisition_seed = 4; observation.event_seed = 7;
+            observation.motion_flags = HYPRIMATE_WINDOW_MOTION_SAMPLE | HYPRIMATE_WINDOW_TRANSLATED |
+                                       HYPRIMATE_WINDOW_RESIZED;
+            for (auto *box : {observation.motion_from_body, observation.motion_from_capture,
+                              observation.motion_body, observation.motion_capture}) {
+                box[2] = 100; box[3] = 100;
+            }
+            if (mode == 1) observation.event = HYPRIMATE_MOVE;
+            if (mode == 2) observation.motion_flags &= ~HYPRIMATE_WINDOW_TRANSLATED;
+            if (mode == 3) observation.motion_capture[2] = 0;
+            if (mode == 4) observation.flags |= HYPRIMATE_WINDOW_WORKSPACE_MOVING;
+            WorkerPacket packet{}; std::array<std::byte, 4> storage{};
+            constexpr std::array specs{WorkerOutputSpec{WorkerOutputFormat::F32, 4, 0}};
+            ExecutionStatistics stats{};
+            const auto begin = instance.run_worker(input, {}, specs, packet, storage, &stats);
+            expect(bool(begin) == (mode == 0 || mode >= 5), "resize BEGIN boundary");
+            if (!begin) continue;
+            expect(stats.worker_fuel > 0, "worker fuel is measured");
+            input.op = HYPRIMATE_WINDOW_WORKER_ADVANCE; ++input.serial; ++observation.tick;
+            if (mode == 5) ++observation.event_seed;
+            if (mode == 6) observation.screen[2] += 1;
+            if (mode == 7) observation.flags |= HYPRIMATE_WINDOW_RETAINED_EVENT_ENTRY;
+            const auto advance = instance.run_worker(input, {}, specs, packet, storage);
+            expect(bool(advance) == (mode == 0), "resize identity and workspace boundary");
+        }
 
         // Descriptors come from the declared specs; sealing reads final guest bytes.
         constexpr std::array typed_imports{

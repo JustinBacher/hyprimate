@@ -20,6 +20,53 @@ namespace hyprimate::animation {
             }
         }
         auto observation = m_port.observe(window->window);
+        // A transparent Open has already replaced the client. Cancel its
+        // worker before snapshot capture, then own only a verified blank
+        // fadeout; never start a fresh native flat-sheet close.
+        if (window->handle) {
+            auto *entry = record(*window->handle);
+            if (entry && entry->open_pending_owned && !entry->open_visible_pose && !entry->mapped_failed &&
+                observation && observation->mapped && !observation->fullscreen &&
+                is_usable(observation->capture) && is_usable(observation->body) &&
+                std::isfinite(observation->scale) && observation->scale > 0 &&
+                m_policy.enabled && !m_policy.inert && !observation->no_screen_share &&
+                m_port.session_unlocked() && m_port.identity(window->window) == window->id) {
+                visit(*window->handle, []<class Style>(auto &slot, auto &resources) {
+                    if constexpr (requires { Style::revoke_mapped_worker(slot.state, resources); })
+                        Style::revoke_mapped_worker(slot.state, resources);
+                });
+                release_drive(*window);
+                observation = m_port.observe(window->window);
+                if (!observation || !observation->mapped || observation->fullscreen ||
+                    !is_usable(observation->capture) || !is_usable(observation->body)) {
+                    end(*window->handle, End::Interrupted);
+                    return;
+                }
+                entry->life = Life::PendingCapture;
+                entry->monitor = observation->monitor;
+                entry->workspace = observation->workspace;
+                entry->ownership = CloseStart::Owned;
+                entry->pending_since = now;
+                entry->close_place = detail::place(*observation, {}, ++m_seed);
+                entry->no_screen_share = observation->no_screen_share;
+                entry->public_close_only = true;
+                entry->window_lifecycle = false;
+                entry->blank_pending_close = true;
+                entry->captured_scale = observation->scale;
+                entry->source_device = detail::source_device(*observation);
+                entry->current = {};
+                m_port.detach_transformer(window->window);
+                return;
+            }
+            // Immediate revocation is required even when a subsequent native
+            // close is selected or an in-flight draw delays destruction.
+            if (entry && entry->window_lifecycle) {
+                visit(*window->handle, []<class Style>(auto &slot, auto &resources) {
+                    if constexpr (requires { Style::revoke_mapped_worker(slot.state, resources); })
+                        Style::revoke_mapped_worker(slot.state, resources);
+                });
+            }
+        }
         if (!m_policy.enabled || m_policy.inert || !m_policy.closing || !m_policy.close_available ||
             !observation || !observation->mapped || observation->fullscreen ||
             !is_usable(observation->capture) || !is_usable(observation->body) ||
@@ -148,7 +195,7 @@ namespace hyprimate::animation {
                 [&](const auto &item) {
                     return item.fadeout != 0 && item.fadeout == fadeout.fadeout;
                 }) ||
-            std::ranges::find(m_tombstones, fadeout.fadeout) != m_tombstones.end();
+            std::ranges::find(m_tombstones, fadeout.fadeout, &FadeoutTombstone::fadeout) != m_tombstones.end();
         if (!observation || observation->monitor != entry->monitor ||
             fadeout.monitor != entry->monitor ||
             (entry->public_close_only &&
@@ -201,7 +248,8 @@ namespace hyprimate::animation {
             }
         }
         const bool INITIALIZE_CLOSE = entry->public_close_only && entry->ownership == CloseStart::Owned;
-        if (INITIALIZE_CLOSE) {
+        const bool INITIALIZE_STYLE = INITIALIZE_CLOSE && !entry->blank_pending_close;
+        if (INITIALIZE_STYLE) {
             bool source_allowed = true;
             visit(CURRENT_HANDLE, [&]<class Style>(auto &slot, auto &) {
                 const auto &source = entry->source_device;
@@ -234,7 +282,7 @@ namespace hyprimate::animation {
         }
         entry = record(CURRENT_HANDLE);
         if (entry == nullptr) return;
-        if (INITIALIZE_CLOSE) {
+        if (INITIALIZE_STYLE) {
             entry->last_step = fadeout.now;
             entry->last_frame = 0;
             entry->stall_count = 0;
@@ -639,7 +687,7 @@ namespace hyprimate::animation {
         if (fadeout == 0) {
             return false;
         }
-        if (std::ranges::find(m_tombstones, fadeout) != m_tombstones.end()) {
+        if (std::ranges::find(m_tombstones, fadeout, &FadeoutTombstone::fadeout) != m_tombstones.end()) {
             return true;
         }
         return std::any_of(m_entries.begin(), m_entries.end(), [fadeout](const auto &entry) {
@@ -648,7 +696,7 @@ namespace hyprimate::animation {
     }
     template <class Port, class... Styles>
     void CWindowAnimations<Port, StyleList<Styles...>>::native_finished(std::uint64_t fadeout) {
-        std::erase(m_tombstones, fadeout);
+        std::erase_if(m_tombstones, [fadeout](const auto &item) { return item.fadeout == fadeout; });
         m_port.suppress_native(fadeout, false);
         for (std::size_t index = m_entries.size(); index > 0; --index) {
             const auto &entry = m_entries[index - 1];

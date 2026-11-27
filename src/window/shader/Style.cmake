@@ -24,8 +24,8 @@ if(HYPRIMATE_STAGED_SHADER_DIR)
         message(FATAL_ERROR "HYPRIMATE_STAGED_SHADER_DIR requires HYPRIMATE_ENABLE_WASM=ON")
     endif()
     set(staged_shader_count 0)
-    foreach(package wasm-burn wasm-cloth wasm-construction wasm-liquid wasm-paper-resize
-            wasm-paper-worker wasm-smoke wasm-swarm)
+    foreach(package wasm-burn wasm-cloth wasm-cloth-resize wasm-construction wasm-liquid
+            wasm-paper-crumple wasm-paper-resize wasm-paper-worker wasm-smoke wasm-swarm)
         set(staged "${HYPRIMATE_STAGED_SHADER_DIR}/${package}")
         if(EXISTS "${staged}")
             if(NOT EXISTS "${staged}/effect.json" OR NOT EXISTS "${staged}/simulation.wasm")
@@ -233,6 +233,7 @@ if(BUILD_TESTING)
         target_link_libraries(shader-wasm-runtime-tests PRIVATE shader-wasm)
         target_include_directories(shader-wasm-runtime-tests PRIVATE
             "${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders" "${CMAKE_CURRENT_SOURCE_DIR}/tests")
+        target_include_directories(shader-wasm-runtime-tests SYSTEM PRIVATE "${WASMTIME_INCLUDE_DIR}")
         add_test(NAME shader-wasm-runtime-tests COMMAND shader-wasm-runtime-tests "${wasm_test_guest}")
 
         add_executable(shader-window-worker-tests src/wasm/tests/WindowWorkerTests.cpp)

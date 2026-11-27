@@ -146,6 +146,13 @@ namespace hyprimate::animation {
                                   REAL_PASS && !draw_info.canvas->captures_pixels() &&
                                   isolated_draw.monitor == entry->monitor &&
                                   (!entry->window_lifecycle || draw_info.monitor != 0);
+        if (entry->current.owner_pending) {
+            if (!MAPPED_OWNER || draw_info.includes_desktop_pixels) return false;
+            if constexpr (requires { draw_info.canvas->blur_mask(); })
+                if (draw_info.canvas->blur_mask()) return false;
+            entry->open_pending_owned = true;
+            return true; // Transformer clears an independent work buffer.
+        }
         isolated_draw.backdrop =
             entry->current.backdrop ? m_port.backdrop(handle, draw_info.canvas->pass()) : nullptr;
         if (entry->life == Life::Mapped && entry->current.tail && REAL_PASS &&
@@ -247,6 +254,8 @@ namespace hyprimate::animation {
                 return false;
             }
         }
+        if (MAPPED_OWNER && drawn && current->open_pending_owned)
+            current->open_visible_pose = true;
         if (MAPPED_OWNER && current->window_lifecycle && !drawn) {
             fail_mapped_lifecycle(handle, isolated_draw.monitor);
             return false;

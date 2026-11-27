@@ -4223,6 +4223,12 @@ namespace {
             CHECK(fixture.module.pending_for(1) == handle);
             CHECK(!fixture.port.transformers.contains(1));
             CHECK(fixture.log().closes == 0);
+            // A property refresh can happen before the native snapshot binds,
+            // even though ordinary plugin Close animations are disabled.
+            CHECK(!fixture.policy.closing);
+            fixture.module.configure(fixture.policy);
+            CHECK(fixture.module.pending_for(1) == handle);
+
 
             FadeoutFacts fade{.now = fixture.port.now,
                 .fadeout = 87,
@@ -4242,8 +4248,16 @@ namespace {
             CHECK(fixture.port.suppressed.contains(fade.fadeout) == ACCEPT_CAPTURE);
             CHECK(fixture.log().close_initializations == 0);
             CHECK(fixture.probe().authorizations == 1);
+            fixture.module.configure(fixture.policy);
+            CHECK(fixture.module.suppresses(fade.fadeout) == ACCEPT_CAPTURE);
+            CHECK(fixture.port.suppressed.contains(fade.fadeout) == ACCEPT_CAPTURE);
+            fixture.module.reload();
+            fixture.module.configure(fixture.policy);
+            CHECK(fixture.module.suppresses(fade.fadeout) == ACCEPT_CAPTURE);
+            CHECK(fixture.port.suppressed.contains(fade.fadeout) == ACCEPT_CAPTURE);
             fixture.module.native_finished(fade.fadeout);
             CHECK(!fixture.module.suppresses(fade.fadeout));
+            CHECK(!fixture.port.suppressed.contains(fade.fadeout));
         }
         // Once an actual pose has replaced the transparent owner, closing must
         // take the ordinary close path rather than claiming a blank snapshot.

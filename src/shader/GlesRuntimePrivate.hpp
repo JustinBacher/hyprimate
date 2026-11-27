@@ -334,6 +334,11 @@ namespace hyprimate::shader {
             std::uint64_t serial = 0;
             Frame frame{};
         };
+        struct OpenPreparation {
+            HyprimateWindowObservationV1 observation;
+            Frame frame;
+            double advance_s;
+        };
         // 32 queued jobs, four outputs, a running job and a held consumer pin.
         std::array<Receipt, 64> receipts{};
         wasm::WindowWorkerPool::Lease lease;
@@ -341,8 +346,10 @@ namespace hyprimate::shader {
         HyprimateWindowObservationV1 pending{};
         Frame frame{};
         std::uint64_t serial = 0, committed_serial = 0, seen_serial = 0, authorized_tick = 0;
+        std::optional<OpenPreparation> open_preparation;
+        double open_backlog = 0;
         std::chrono::steady_clock::time_point progress{};
-        bool pending_authorization = false, completed = false;
+        bool pending_authorization = false, completed = false, open_ready = false;
     };
     static_assert(sizeof(WorkerWindowState) <= wasm::WindowWorkerAdapterBytes,
         "worker adapter exceeds its reserved staging envelope");

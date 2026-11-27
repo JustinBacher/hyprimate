@@ -65,7 +65,13 @@ if(BUILD_TESTING)
     target_include_directories(paper-style-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests ${CONFIG_GENERATED_DIR})
     add_test(NAME paper-style-tests COMMAND paper-style-tests)
     if(HYPRIMATE_ENABLE_WASM)
+        option(HYPRIMATE_PAPER_OPEN_REPLAY "Enable the real Paper Open offscreen replay" OFF)
         set(WASI_SDK_PATH "$ENV{WASI_SDK_PATH}" CACHE PATH "WASI SDK for the paper model replay")
+        if(HYPRIMATE_PAPER_OPEN_REPLAY AND
+           (NOT EXISTS "${WASI_SDK_PATH}/bin/clang++" OR
+            NOT EXISTS "${WASI_SDK_PATH}/share/wasi-sysroot"))
+            message(FATAL_ERROR "Paper Open replay requires WASI_SDK_PATH")
+        endif()
         if(EXISTS "${WASI_SDK_PATH}/bin/clang++" AND
            EXISTS "${WASI_SDK_PATH}/share/wasi-sysroot")
             set(paper_crumple_wasi "${CMAKE_CURRENT_BINARY_DIR}/paper-crumple-wasi/model.wasm")
@@ -79,6 +85,7 @@ if(BUILD_TESTING)
                     src/window/paper/tests/PaperCrumpleWasiFixture.hpp
                     src/window/paper/PaperCrumple.cpp src/window/paper/PaperCrumple.hpp
                     src/window/paper/PaperTopology.cpp src/window/paper/PaperTopology.hpp
+                    src/window/paper/PaperMath.hpp examples/shaders/hyprimate_math_v1.h
                     src/window/paper/PaperContact.cpp src/window/paper/PaperContact.hpp
                     src/window/paper/PaperInteraction.cpp src/window/paper/PaperInteraction.hpp
                     src/window/paper/PaperSurface.hpp src/shared/Core.hpp
@@ -94,6 +101,63 @@ if(BUILD_TESTING)
                 "${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders")
             add_test(NAME paper-crumple-wasi-replay
                 COMMAND paper-crumple-wasi-replay "${paper_crumple_wasi}")
+
+        endif()
+        if(HYPRIMATE_PAPER_OPEN_REPLAY)
+            # The example and its shaders form an isolated, real worker package.
+            set(paper_open_package "${CMAKE_CURRENT_BINARY_DIR}/paper-open-package")
+            add_custom_command(
+                OUTPUT "${paper_open_package}/simulation.wasm" "${paper_open_package}/effect.json"
+                COMMAND "${CMAKE_COMMAND}" -E env "WASI_SDK_PATH=${WASI_SDK_PATH}"
+                    bash "${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders/wasm-paper-crumple/build.sh"
+                    "${paper_open_package}"
+                DEPENDS
+                    examples/shaders/wasm-paper-crumple/build.sh
+                    examples/shaders/wasm-paper-crumple/simulation.cpp
+                    examples/shaders/wasm-paper-crumple/effect.json
+                    examples/shaders/wasm-paper-crumple/paper-common.glsl
+                    examples/shaders/wasm-paper-crumple/paper.vert
+                    examples/shaders/wasm-paper-crumple/shadow-depth.vert
+                    examples/shaders/wasm-paper-crumple/desktop-shadow.vert
+                    examples/shaders/wasm-paper-worker/paper.frag
+                    examples/shaders/wasm-paper-worker/shadow-depth.frag
+                    examples/shaders/wasm-paper-worker/desktop-shadow.frag
+                    examples/shaders/wasm-paper-worker/present.frag
+                    examples/shaders/hyprimate_window_worker_v1.h
+                    examples/shaders/hyprimate_window_v1.h examples/shaders/hyprimate_wasm_v1.h
+                    examples/shaders/wasm-cxx-no-io.cpp
+                    src/window/paper/PaperCrumple.cpp src/window/paper/PaperCrumple.hpp
+                    src/window/paper/PaperTopology.cpp src/window/paper/PaperTopology.hpp
+                    src/window/paper/PaperMath.hpp examples/shaders/hyprimate_math_v1.h
+                    src/window/paper/PaperContact.cpp src/window/paper/PaperContact.hpp
+                    src/window/paper/PaperInteraction.cpp src/window/paper/PaperInteraction.hpp
+                    src/window/paper/PaperRenderMesh.cpp src/window/paper/PaperRenderMesh.hpp
+                    src/window/paper/PaperRenderMeshMath.hpp src/window/paper/PaperBounds.hpp
+                    src/window/paper/PaperSurface.hpp src/shared/Core.hpp
+                VERBATIM)
+            add_custom_target(paper-open-package-guest DEPENDS
+                "${paper_open_package}/simulation.wasm" "${paper_open_package}/effect.json")
+            add_executable(paper-open-package-replay
+                src/window/paper/tests/PaperOpenPackageReplay.cpp
+                src/window/paper/PaperMaterial.cpp src/window/paper/PaperRenderMesh.cpp)
+            add_dependencies(paper-open-package-replay paper-open-package-guest)
+            cmake_language(DEFER CALL target_link_libraries paper-open-package-replay PRIVATE
+                shader-gles shader-wasm hyprimate-core PkgConfig::TEST_EGL)
+            target_include_directories(paper-open-package-replay PRIVATE
+                "${CMAKE_CURRENT_SOURCE_DIR}/tests")
+            add_test(NAME paper-open-package-replay COMMAND paper-open-package-replay
+                "${paper_open_package}/effect.json")
+            add_test(NAME paper-open-package-es30-replay COMMAND paper-open-package-replay
+                "${paper_open_package}/effect.json" --require-es30)
+            set_tests_properties(paper-open-package-replay paper-open-package-es30-replay PROPERTIES
+                TIMEOUT 1200 SKIP_RETURN_CODE 77 LABELS "opt-in;paper-open"
+                ENVIRONMENT "EGL_PLATFORM=surfaceless")
+            set_property(TEST paper-open-package-es30-replay APPEND PROPERTY ENVIRONMENT
+                "MESA_GLES_VERSION_OVERRIDE=3.0;LIBGL_ALWAYS_SOFTWARE=true")
+            if(SHADER_MESA_EGL_VENDOR_JSON)
+                set_property(TEST paper-open-package-es30-replay APPEND PROPERTY ENVIRONMENT
+                    "__EGL_VENDOR_LIBRARY_FILENAMES=${SHADER_MESA_EGL_VENDOR_JSON}")
+            endif()
         endif()
         add_executable(shader-paper-resize-package-replay EXCLUDE_FROM_ALL
             src/window/paper/tests/PaperResizePackageReplay.cpp

@@ -134,6 +134,43 @@ int main() {
         CHECK(projected_area > 0);
         CHECK(frame.shade[0][0] > -0.85F && frame.shade[0][0] < -0.6F);
     }
+    // One normalized packet must describe the native projection at independently
+    // changing aspect ratios, including order and the perspective-facing copy.
+    {
+        SheetGrid canonical{};
+        for (std::size_t i = 0; i < canonical.size(); ++i) {
+            const auto uv = sheet_uv(i);
+            canonical[i] = {uv.x - 0.5 + 0.6 * std::sin(uv.y * 8),
+                uv.y - 0.5, 1.2 * std::sin(uv.x * 9) * std::sin(uv.y * 5)};
+        }
+        NormalizedSheet packet;
+        project_normalized_sheet(canonical, packet);
+        bool front = false, back = false;
+        for (const auto size : {Vec2{640, 260}, Vec2{225, 710}}) {
+            const double d = std::sqrt(size.x * size.y);
+            SheetGrid pixels;
+            for (std::size_t i = 0; i < pixels.size(); ++i)
+                pixels[i] = {canonical[i].x * size.x, canonical[i].y * size.y, canonical[i].z * d};
+            SheetFrame native;
+            project_sheet(pixels, size, 0.7, native, 0.8);
+            for (std::size_t i = 0; i < pixels.size(); ++i) {
+                CHECK(near(packet.vertices[i][0], native.position[i].x));
+                CHECK(near(packet.vertices[i][1], native.position[i].y));
+                for (int c = 2; c < 5; ++c)
+                    CHECK(packet.vertices[i][c] == -packet.vertices[i + SHEET_GRID_VERTICES][c]);
+            }
+            for (std::size_t t = 0; t < SHEET_TRIANGLES; ++t) {
+                const auto &corners = sheet_triangle(native.order[t]);
+                const auto &a = native.position[corners[0]], &b = native.position[corners[1]],
+                           &c = native.position[corners[2]];
+                const bool reverse = (b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x) < 0;
+                front |= !reverse; back |= reverse;
+                for (std::size_t k = 0; k < 3; ++k)
+                    CHECK(packet.indices[t * 3 + k] == corners[k] + (reverse ? SHEET_GRID_VERTICES : 0));
+            }
+        }
+        CHECK(front && back);
+    }
     const LiquidMesh LIQUID_MESH;
     const EdgeTransition TRANSITION;
     LiquidPoseGrid grid;

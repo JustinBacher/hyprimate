@@ -186,6 +186,7 @@ namespace hyprimate::animation {
         const auto OWNERSHIP = entry->ownership;
         const auto LIFE = entry->life;
         const bool PUBLIC_OWNED = entry->public_close_only && LIFE == Life::DyingOwned;
+        const bool BLANK_OPEN = entry->blank_pending_close;
         if (is_usable(entry->footprint)) {
             detail::damage_box(m_port, entry->footprint, entry->window_lifecycle);
         }
@@ -226,7 +227,7 @@ namespace hyprimate::animation {
             auto facts = m_port.fadeout_facts(FADEOUT);
             if (facts && facts->alive &&
                 (!PUBLIC_OWNED || (!facts->no_screen_share && m_port.session_unlocked()))) {
-                m_tombstones.push_back(FADEOUT);
+                m_tombstones.push_back({FADEOUT, BLANK_OPEN});
             } else {
                 m_port.suppress_native(FADEOUT, false);
             }
@@ -277,8 +278,8 @@ namespace hyprimate::animation {
                 ...);
         }
         const bool SELECTION_CHANGED = m_policy.style != policy.style;
-        const bool STOP_CLOSES =
-            !policy.enabled || policy.inert || !policy.closing || !policy.close_available;
+        const bool STOP_CAPTURE = !policy.enabled || policy.inert || !policy.close_available;
+        const bool STOP_CLOSES = STOP_CAPTURE || !policy.closing;
         // End callbacks may remove entries or admit new ones. Only the original
         // selected handles belong to this cleanup, regardless of vector changes.
         std::vector<Handle> ending;
@@ -289,7 +290,7 @@ namespace hyprimate::animation {
                         !policy.enabled || policy.inert ||
                         (item.mapped_motion && !policy.movement) ||
                         (item.preserve_on_reload && !item.mapped_motion && !policy.opening))) ||
-                (item.life != Life::Mapped && STOP_CLOSES)) {
+                (item.life != Life::Mapped && (item.blank_pending_close ? STOP_CAPTURE : STOP_CLOSES))) {
                 ending.push_back(item.handle);
             }
         }
@@ -299,11 +300,15 @@ namespace hyprimate::animation {
         }
         if (m_configure_revision != REVISION) return;
         if (STOP_CLOSES) {
-            for (const auto FADEOUT : m_tombstones) {
-                m_port.suppress_native(FADEOUT, false);
+            for (std::size_t index = m_tombstones.size(); index > 0; --index) {
+                const auto tombstone = m_tombstones[index - 1];
+                // This native image was never presented after a transparent Open.
+                // A Close policy change must not reveal it partway through its fade.
+                if (tombstone.blank_open) continue;
+                m_tombstones.erase(m_tombstones.begin() + (index - 1));
+                m_port.suppress_native(tombstone.fadeout, false);
                 if (m_configure_revision != REVISION) return;
             }
-            m_tombstones.clear();
         }
         (
             [&] {
@@ -686,8 +691,8 @@ namespace hyprimate::animation {
         // Completed owned closes still hide the native fade. A config reload
         // cannot resurrect one; only native completion or an explicit stop can.
         if (!preserve_pinned) {
-            for (const auto FADEOUT : m_tombstones) {
-                m_port.suppress_native(FADEOUT, false);
+            for (const auto &tombstone : m_tombstones) {
+                m_port.suppress_native(tombstone.fadeout, false);
             }
             m_tombstones.clear();
         }

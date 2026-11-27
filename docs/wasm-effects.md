@@ -273,19 +273,26 @@ allocation, rendering and acknowledgement. For example, a fluid can
 prime zeroed storage without a solver step and later keep rendering
 without advancing it when model time has not changed.
 
-## Window Move worker profile v1
+## Window worker profile v1
 
-For sustained CPU work on a fixed-size mapped translation, use
-`"window_lifecycle": {"version": 1, "worker": {"version": 1}}` and
-`"events": ["move"]`. The schedule starts with exactly one CPU `update`
+For sustained CPU work on a fixed-size mapped translation or a fresh Open, use
+`"window_lifecycle": {"version": 1, "worker": {"version": 1}}` with
+exactly one event, `"move"` or `"open"`. The schedule starts with exactly one CPU `update`
 pass (one iteration, no parameter writes) and continues with ordinary
 pre-paint Render passes. The CPU pass may declare persistent single-side
 F32 buffers and typed `mesh.<name>.indices` streams together. Meshes may
 still use immutable indices instead.
-The profile does not support driving the window body, resize, edge or workspace
-handoffs, retained sources, GPU Update, fields, or environmental access.
-Use the synchronous profile when the effect needs any of its supported
-pre-paint capabilities other than fixed-size movement.
+Move does not support driving the window body or settling the Open fade. Open
+may opt into `drive_body` and `settle_open_fade`: the host drives to the
+validated goal before projecting, and settles fade only after authorization.
+Resize, edge or workspace handoffs, retained sources, GPU Update, fields and
+environmental access are not supported by worker v1.
+For sole-event Open v1, `pose.progress` is a readiness receipt: use exactly
+0 during preparation and exactly 1 after finalization, even when that first
+finalized pose has empty indices. Readiness is monotonic. The host advances
+preparation once per display tick and starts bounded publication slices only
+after selecting an authorized ready receipt. Other worker profiles retain
+their existing progress semantics.
 
 ```json
 {"name": "simulate", "phase": "update", "cpu": "simulate", "outputs": ["positions"]}
@@ -323,8 +330,28 @@ The worker validates and copies the final ranges into a bounded mailbox.
 The compositor borrows the private packet only while staging its owning
 draw. `COMPLETE` is terminal and carries no pose or outputs.
 `hyprimate_v1.parameter` reads the immutable acquisition parameter bank.
-These are the only worker imports. No native
-objects, graphics calls, files or host-created guest threads are exposed.
+Optional scalar math imports are also available to worker profiles only:
+`hyprimate_math_v1.sin`, `cos`, `exp`, and `expm1` have type `(f64) -> f64`;
+`atan2`, `hypot`, and `pow` have type `(f64, f64) -> f64`; and `hypot3` has
+type `(f64, f64, f64) -> f64`. `atan2` takes `y, x`. The host uses its
+native C++ `std` math functions, including the three-argument `std::hypot`;
+results can therefore vary between host platforms. All arguments and results
+must be finite. The functions access no guest memory and expose no mutable
+state. They share a separate limit of 131,072 calls per worker quantum,
+independent of the ordinary host-call and transfer budgets; exceeding it or
+producing a non-finite value traps and retires the worker. These imports are
+not available to legacy or lifecycle profiles. Guest declarations are in
+`examples/shaders/hyprimate_math_v1.h`.
+The internal Paper fiber test profile uses the same imports with a separate
+524,288-call limit per invocation (its witness advances four solver steps at
+once); it is not an authorable package profile.
+
+For fresh Open, the host retains unsent integration time up to 50 ms and
+discards only new elapsed beyond that cap; already accepted slices remain ordered.
+Preparation retries one pending quantum at a time when the lane is full or its
+queued integration budget is exhausted.
+
+No native objects, graphics calls, files or host-created guest threads are exposed.
 
 Each admitted run has one independent store and one ordered lane in a
 pool of at most four host workers. The limits include 32 queued jobs,
@@ -347,14 +374,20 @@ traps, or prolonged lack of progress retire the effect; they do not
 block the compositor or retry lost inputs.
 
 The owning compositor frame samples the latest ready serial before
-offering work. Until a pose is available the window is presented by the
-compositor; after that, only a successful owning draw commits a pose
+offering work. Until a pose is available Move presents the native window.
+Fresh Open instead owns a transparent clear; empty indexed Open packets during
+preparation do not promote a pose. The lane validates every Open pose's
+readiness (`0` or `1`, never returning to `0` once ready), including poses
+not published by a batch. Close before the first visible pose cancels the
+worker and uses verified blank-close suppression without solver handoff.
+That suppression survives config refresh until the native fadeout ends.
+After a pose is available only a successful owning draw commits it
 and its uploads, including the active index counts. A replay uses the
 committed geometry without submitting work, uploading indices, or
 selecting a new result. Moving to an incompatible capture,
 losing source authorization, cancellation or unload revokes the lease.
 See the [Paper movement example](../examples/shaders/wasm-paper-worker/)
-for a freestanding C++ guest and fixed indexed geometry.
+and the opt-in [Paper Open package](../examples/shaders/wasm-paper-crumple/).
 
 
 The opt-in [`wasm-cloth-resize`](../examples/shaders/wasm-cloth-resize/)

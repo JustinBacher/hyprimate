@@ -4,6 +4,7 @@
 #include <dlfcn.h>
 #include <link.h>
 
+#include <algorithm>
 #include <chrono>
 #include <array>
 #include <atomic>
@@ -57,6 +58,9 @@ namespace hyprimate::wasm {
         constexpr std::string_view ImportModule = "hyprimate_v1";
         constexpr std::string_view WindowImportModule = "hyprimate_window_v1";
         constexpr std::string_view WorkerImportModule = "hyprimate_window_worker_v1";
+        constexpr std::string_view MathImportModule = "hyprimate_math_v1";
+        // The private fiber witness advances four 1/240s solver steps per call.
+        constexpr std::size_t PaperProbeMathCallsPerInvocation = 4 * WorkerMathCallsPerQuantum;
 
         struct Reservations {
             std::mutex mutex;
@@ -293,26 +297,31 @@ namespace hyprimate::wasm {
             void operator()(wasm_valtype_t* value) const noexcept { if (value) wasm_valtype_delete(value); }
         };
 
-        bool i32_signature(const wasm_functype_t* type, std::size_t expected_params) noexcept {
+        bool scalar_signature(const wasm_functype_t* type, std::size_t expected_params, wasm_valkind_t kind) noexcept {
             if (!type) return false;
-            std::unique_ptr<wasm_valtype_t, ValTypeDelete> i32(wasm_valtype_new(WASM_I32));
-            if (!i32) return false;
+            std::unique_ptr<wasm_valtype_t, ValTypeDelete> value(wasm_valtype_new(kind));
+            if (!value) return false;
             const auto* params = wasm_functype_params(type);
             const auto* results = wasm_functype_results(type);
             if (params->size != expected_params || results->size != 1 ||
-                !wasmtime_wasm_valtype_equal(results->data[0], i32.get())) return false;
+                !wasmtime_wasm_valtype_equal(results->data[0], value.get())) return false;
             for (std::size_t i = 0; i < params->size; ++i)
-                if (!wasmtime_wasm_valtype_equal(params->data[i], i32.get())) return false;
+                if (!wasmtime_wasm_valtype_equal(params->data[i], value.get())) return false;
             return true;
         }
+
+        enum class MathOperation { None, Sin, Cos, Exp, Expm1, Atan2, Hypot, Hypot3, Pow };
 
         struct ImportSpec {
             std::string_view module, name;
             std::size_t arity;
-            Operation operation;
-            bool legacy, window;
+            Operation operation{};
+            bool legacy{}, window{};
+            MathOperation math{};
+
+            wasm_valkind_t kind() const noexcept { return math == MathOperation::None ? WASM_I32 : WASM_F64; }
         };
-        constexpr std::array<ImportSpec, 14> ImportSpecs{{
+        constexpr std::array<ImportSpec, 22> ImportSpecs{{
             {ImportModule, "frame", 1, Operation::Frame, true, false},
             {ImportModule, "parameter", 2, Operation::Parameter, true, true},
             {ImportModule, "set_parameter", 2, Operation::SetParameter, true, true},
@@ -327,6 +336,14 @@ namespace hyprimate::wasm {
             {WindowImportModule, "edge_sides", 0, Operation::WindowEdgeSides, false, false},
             {WorkerImportModule, "job", 1, Operation::WorkerJob, false, false},
             {WorkerImportModule, "result", 1, Operation::WorkerResult, false, false},
+            {MathImportModule, "sin", 1, {}, false, false, MathOperation::Sin},
+            {MathImportModule, "cos", 1, {}, false, false, MathOperation::Cos},
+            {MathImportModule, "exp", 1, {}, false, false, MathOperation::Exp},
+            {MathImportModule, "expm1", 1, {}, false, false, MathOperation::Expm1},
+            {MathImportModule, "atan2", 2, {}, false, false, MathOperation::Atan2},
+            {MathImportModule, "hypot", 2, {}, false, false, MathOperation::Hypot},
+            {MathImportModule, "hypot3", 3, {}, false, false, MathOperation::Hypot3},
+            {MathImportModule, "pow", 2, {}, false, false, MathOperation::Pow},
         }};
 
         bool worker_profile(ImportProfile profile) noexcept {
@@ -334,6 +351,8 @@ namespace hyprimate::wasm {
         }
 
         bool allowed(const ImportSpec& spec, ImportProfile profile) noexcept {
+            if (spec.math != MathOperation::None)
+                return worker_profile(profile) || profile == ImportProfile::PaperOpenFiberProbe;
             if (profile == ImportProfile::PaperOpenFiberProbe)
                 return spec.operation == Operation::WindowObservation || spec.operation == Operation::WindowStageOutput;
             if (worker_profile(profile))
@@ -368,7 +387,7 @@ namespace hyprimate::wasm {
                         break;
                     }
                 if (!spec || wasm_externtype_kind(type) != WASM_EXTERN_FUNC ||
-                    !i32_signature(wasm_externtype_as_functype_const(type), spec->arity)) {
+                    !scalar_signature(wasm_externtype_as_functype_const(type), spec->arity, spec->kind())) {
                     wasm_importtype_vec_delete(&imports);
                     wasm_exporttype_vec_delete(&exports);
                     return std::unexpected("Module has an unsupported or incorrectly typed import");
@@ -407,7 +426,7 @@ namespace hyprimate::wasm {
                     }
                 }
                 if (!found || wasm_externtype_kind(wasm_exporttype_type(found)) != WASM_EXTERN_FUNC ||
-                    !i32_signature(wasm_externtype_as_functype_const(wasm_exporttype_type(found)), 0)) {
+                    !scalar_signature(wasm_externtype_as_functype_const(wasm_exporttype_type(found)), 0, WASM_I32)) {
                     wasm_importtype_vec_delete(&imports);
                     wasm_exporttype_vec_delete(&exports);
                     return std::unexpected("Required export is missing or does not have signature () -> i32");
@@ -430,6 +449,7 @@ namespace hyprimate::wasm {
             ImportProfile import_profile{ImportProfile::Legacy};
             void* host_context{};
             std::size_t calls{};
+            std::size_t math_calls{};
             std::size_t transferred{};
             bool tick_active{};
             bool busy{};
@@ -445,7 +465,7 @@ namespace hyprimate::wasm {
             std::size_t worker_parameter_count{};
         };
 
-        struct CallbackBinding { InstanceState* state{}; Operation operation{}; };
+        struct CallbackBinding { InstanceState* state; const ImportSpec* spec; };
 
         using SteadyClock = std::chrono::steady_clock;
         std::uint64_t elapsed_ns(SteadyClock::time_point start, SteadyClock::time_point end) noexcept {
@@ -470,6 +490,43 @@ namespace hyprimate::wasm {
             return wasmtime_trap_new(message.data(), message.size());
         }
 
+        wasm_trap_t* math_callback(void* environment, wasmtime_caller_t*, const wasmtime_val_t* args,
+                                   std::size_t nargs, wasmtime_val_t* results, std::size_t nresults) noexcept {
+            const auto& binding = *static_cast<const CallbackBinding*>(environment);
+            auto& state = *binding.state;
+            if (!state.tick_active || !state.busy ||
+                (!worker_profile(state.import_profile) && state.import_profile != ImportProfile::PaperOpenFiberProbe))
+                return callback_trap("Math callback requires an active worker quantum or Paper probe call");
+            if (!args || !results || nargs != binding.spec->arity || nresults != 1)
+                return callback_trap("Invalid math callback arguments");
+            const auto limit = state.import_profile == ImportProfile::PaperOpenFiberProbe
+                ? PaperProbeMathCallsPerInvocation : WorkerMathCallsPerQuantum;
+            if (state.math_calls >= limit)
+                return callback_trap("Math call budget exceeded");
+            ++state.math_calls;
+            for (std::size_t i = 0; i < nargs; ++i)
+                if (args[i].kind != WASMTIME_F64 || !std::isfinite(args[i].of.f64))
+                    return callback_trap("Math callback requires finite f64 arguments");
+
+            const double x = args[0].of.f64;
+            double value{};
+            switch (binding.spec->math) {
+                case MathOperation::Sin: value = std::sin(x); break;
+                case MathOperation::Cos: value = std::cos(x); break;
+                case MathOperation::Exp: value = std::exp(x); break;
+                case MathOperation::Expm1: value = std::expm1(x); break;
+                case MathOperation::Atan2: value = std::atan2(x, args[1].of.f64); break;
+                case MathOperation::Hypot: value = std::hypot(x, args[1].of.f64); break;
+                case MathOperation::Hypot3: value = std::hypot(x, args[1].of.f64, args[2].of.f64); break;
+                case MathOperation::Pow: value = std::pow(x, args[1].of.f64); break;
+                case MathOperation::None: return callback_trap("Invalid math callback operation");
+            }
+            if (!std::isfinite(value)) return callback_trap("Math callback produced a non-finite result");
+            results[0].kind = WASMTIME_F64;
+            results[0].of.f64 = value;
+            return nullptr;
+        }
+
         wasm_trap_t* host_callback(void* environment, wasmtime_caller_t* caller, const wasmtime_val_t* args,
                                    std::size_t nargs, wasmtime_val_t* results, std::size_t nresults) noexcept {
             auto* binding = static_cast<CallbackBinding*>(environment);
@@ -478,7 +535,7 @@ namespace hyprimate::wasm {
             if (!state || (!state->host && !state->window_host) || !state->tick_active ||
                 (!args && nargs != 0) || !results || nresults != 1)
                 return callback_trap("Invalid host callback state");
-            const auto operation = binding->operation;
+            const auto operation = binding->spec->operation;
             const bool edge_sides = operation == Operation::WindowEdgeSides;
             const bool upload = operation == Operation::Upload || operation == Operation::UploadIndices ||
                                 operation == Operation::WindowStageOutput;
@@ -553,16 +610,16 @@ namespace hyprimate::wasm {
             return nullptr;
         }
 
-        wasm_functype_t* make_host_type(std::size_t count) {
+        wasm_functype_t* make_host_type(std::size_t count, wasm_valkind_t kind) {
             std::array<wasm_valtype_t*, 3> values{};
             for (std::size_t i = 0; i < count; ++i) {
-                values[i] = wasm_valtype_new(WASM_I32);
+                values[i] = wasm_valtype_new(kind);
                 if (!values[i]) {
                     for (std::size_t j = 0; j < i; ++j) wasm_valtype_delete(values[j]);
                     return nullptr;
                 }
             }
-            auto* result = wasm_valtype_new(WASM_I32);
+            auto* result = wasm_valtype_new(kind);
             if (!result) {
                 for (std::size_t i = 0; i < count; ++i) wasm_valtype_delete(values[i]);
                 return nullptr;
@@ -601,7 +658,7 @@ namespace hyprimate::wasm {
         bool initialized{};
         Impl() {
             for (std::size_t i = 0; i < bindings.size(); ++i)
-                bindings[i] = {&state, ImportSpecs[i].operation};
+                bindings[i] = {&state, &ImportSpecs[i]};
         }
         ~Impl() {
 #ifdef WASMTIME_FEATURE_ASYNC
@@ -726,10 +783,11 @@ namespace hyprimate::wasm {
             for (std::size_t i = 0; i < ImportSpecs.size(); ++i) {
                 const auto& spec = ImportSpecs[i];
                 if (!allowed(spec, module.impl_->profile)) continue;
-                wasm_functype_t* type = make_host_type(spec.arity);
+                wasm_functype_t* type = make_host_type(spec.arity, spec.kind());
                 if (!type) return std::unexpected("Host function type allocation failed");
                 wasmtime_error_t* error = wasmtime_linker_define_func(linker.get(), spec.module.data(), spec.module.size(),
-                    spec.name.data(), spec.name.size(), type, host_callback, &impl_->bindings[i], nullptr);
+                    spec.name.data(), spec.name.size(), type,
+                    spec.math == MathOperation::None ? host_callback : math_callback, &impl_->bindings[i], nullptr);
                 wasm_functype_delete(type);
                 if (error) return std::unexpected(error_message(error));
             }
@@ -826,6 +884,7 @@ namespace hyprimate::wasm {
         state.readable = false;
         state.staged_count = 0;
         state.calls = state.transferred = 0;
+        state.math_calls = 0;
         state.window_host = host;
         state.host_context = context;
         state.tick_active = state.busy = true;
@@ -1028,7 +1087,8 @@ namespace hyprimate::wasm {
             return true;
         }
         bool worker_observation_ok(const HyprimateWindowObservationV1& v, bool resize) noexcept {
-            if (!v.tick || v.event != (resize ? HYPRIMATE_RESIZE : HYPRIMATE_MOVE) ||
+            const bool open = !resize && v.event == HYPRIMATE_OPEN;
+            if (!v.tick || (!open && v.event != (resize ? HYPRIMATE_RESIZE : HYPRIMATE_MOVE)) ||
                 (v.previous_event != HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT && v.previous_event > HYPRIMATE_RESIZE) ||
                 v.phase != HYPRIMATE_WINDOW_PROJECT || v.reserved || (v.flags & ~0x1fffu) ||
                 (v.motion_flags & ~0xffu) || v.edge > HYPRIMATE_WINDOW_EDGE_RIGHT ||
@@ -1052,6 +1112,12 @@ namespace hyprimate::wasm {
                                     HYPRIMATE_WINDOW_CAPTURE_CHANGED)) ||
                  !worker_zero_box(v.motion_from_body) || !worker_zero_box(v.motion_from_capture) ||
                  !worker_zero_box(v.motion_body) || !worker_zero_box(v.motion_capture))) return false;
+            if (open && (!(v.flags & HYPRIMATE_WINDOW_OPEN_ENABLED) ||
+                    v.previous_event != HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT ||
+                    (v.flags & (HYPRIMATE_WINDOW_RETAINED_EVENT_ENTRY | HYPRIMATE_WINDOW_WORKSPACE_MOVING)) ||
+                    (v.motion_flags & HYPRIMATE_WINDOW_WORKSPACE_SHIFTED) ||
+                    !std::ranges::equal(v.body, v.goal_body) || !std::ranges::equal(v.capture, v.rest_capture)))
+                return false;
             if (resize && ((v.previous_event != HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT &&
                             v.previous_event != HYPRIMATE_RESIZE) ||
                     (v.flags & (HYPRIMATE_WINDOW_RETAINED_EVENT_ENTRY |
@@ -1152,6 +1218,7 @@ namespace hyprimate::wasm {
         const bool resize = state.import_profile == ImportProfile::WindowWorkerResizeV2;
         if (job.reserved || !job.serial || job.serial <= state.worker_serial || !std::isfinite(job.advance_s) ||
             job.advance_s < 0 || job.advance_s > 0.05 || !worker_observation_ok(job.observation, resize) ||
+            (state.worker_started && job.observation.event != state.worker_identity.event) ||
             (!state.worker_started ? (job.op != HYPRIMATE_WINDOW_WORKER_BEGIN || job.advance_s != 0) :
                                      job.op != HYPRIMATE_WINDOW_WORKER_ADVANCE))
             return fault("Invalid worker job");
@@ -1170,11 +1237,12 @@ namespace hyprimate::wasm {
             for (unsigned i = lanes; i < 4; ++i)
                 if (parameter.words[i]) return fault("Invalid worker parameter padding");
         }
-        if (resize) {
+        if (!state.worker_started) state.worker_identity.event = job.observation.event;
+        if (resize || job.observation.event == HYPRIMATE_OPEN) {
             const auto &o = job.observation;
             if (!state.worker_started) {
                 constexpr auto translated = HYPRIMATE_WINDOW_MOTION_SAMPLE | HYPRIMATE_WINDOW_TRANSLATED;
-                if ((o.motion_flags & translated) != translated)
+                if (resize && (o.motion_flags & translated) != translated)
                     return fault("Resize worker requires translated acquisition");
                 state.worker_identity = o;
                 state.worker_parameter_count = parameters.size();
@@ -1184,15 +1252,18 @@ namespace hyprimate::wasm {
                 if (o.acquisition_seed != id.acquisition_seed || o.event_seed != id.event_seed ||
                     o.scale != id.scale || !std::equal(std::begin(o.screen), std::end(o.screen), std::begin(id.screen)) ||
                     !std::equal(std::begin(o.work_area), std::end(o.work_area), std::begin(id.work_area)) ||
+                    (!resize && (!std::ranges::equal(o.goal_body, id.goal_body) ||
+                        !std::ranges::equal(o.capture, id.capture))) ||
                     parameters.size() != state.worker_parameter_count ||
                     (!parameters.empty() && std::memcmp(parameters.data(), state.worker_parameters.data(),
                         parameters.size_bytes()) != 0))
-                    return fault("Incompatible resize worker identity");
+                    return fault(resize ? "Incompatible resize worker identity" : "Incompatible open worker identity");
             }
         }
         if (auto* error = wasmtime_context_set_fuel(state.context, fuel_per_quantum))
             return fault(error_message(error));
         state.calls = 0;
+        state.math_calls = 0;
         state.transferred = 0;
         state.staged_count = 0;
         state.tick_active = true;

@@ -2,6 +2,7 @@
 """Exercise isolated window Open/Close ownership and exact native handoff."""
 import argparse
 import json
+import re
 from pathlib import Path
 import time
 
@@ -9,6 +10,7 @@ from PIL import ImageChops
 
 import compute_evidence as evidence
 from cube_package_evidence import configure, difference
+from paper_worker_evidence import print_fiducial
 from swarm_close_evidence import count_frames, profile, require
 from swarm_open_evidence import ORIGIN, SIZE, stable_wallpaper
 
@@ -117,6 +119,211 @@ def verify(session, manifest, style):
                 active_unload_exact_handoff=True, version=json.loads(session.hc('-j', 'version')))
 
 
+def verify_paper(session, manifest):
+    """Witness the worker's transparent preparation and its eventual native handoff."""
+    def select(enabled):
+        effect = json.dumps(str(manifest)) if enabled else '""'
+        configure(session, 'workspace={enabled=false},window={enabled=true,style="paper",'
+                  f'open={{enabled={str(enabled).lower()},effect={effect},'
+                  f'effect_duration={DURATION_MS}}},close={{enabled=false}},movement={{enabled=false}}}}')
+
+    def animation(fade, opening=True):
+        session.hc('eval', 'hl.animation({leaf="windowsMove",enabled=false}); '
+                   f'hl.animation({{leaf="fade",enabled={str(fade).lower()},'
+                   'speed=20,bezier="liquidLinear"}); '
+                   f'hl.animation({{leaf="fadeIn",enabled={str(fade).lower()},'
+                   'speed=20,bezier="liquidLinear"}); '
+                   f'hl.animation({{leaf="windowsIn",enabled={str(opening).lower()},'
+                   'speed=20,bezier="liquidLinear",style="popin 30%"}); '
+                   'hl.config({decoration={blur={enabled=false}}})')
+
+    def same(name, reference):
+        def match():
+            frame = session.snap(name)
+            return frame if ImageChops.difference(frame, reference).getbbox() is None else None
+        return evidence.until(match, session.hypr)
+
+    def log_since(offset):
+        with session.instance_log.open(errors='replace') as stream:
+            stream.seek(offset)
+            return stream.read()
+
+    pending_pattern = re.compile(r'shader worker open pending tick=\d+ capture=(\d+)x(\d+)')
+    pose_pattern = re.compile(r'shader worker open pose serial=(\d+) tick=(\d+) capture=(\d+)x(\d+)')
+    first_pending_pattern = re.compile(r'shader worker open pending tick=1 capture=\d+x\d+')
+    def open_log_since(offset):
+        # The log file can lag the compositor: the previous Open's final
+        # receipts may arrive after offset was captured. Scope receipts to the
+        # current acquisition's first pending tick, not merely the byte offset.
+        text = log_since(offset)
+        first = first_pending_pattern.search(text)
+        return text[first.start():] if first else ''
+
+    def pending_frame(label, offset):
+        # Log reads bracket the screenshot: a pose receipt on either side makes
+        # this sample unusable. This does not claim frame/receipt atomicity.
+        def sample():
+            before = open_log_since(offset)
+            require(not pose_pattern.search(before), (label, 'missed transparent preparation', before))
+            if not pending_pattern.search(before):
+                return None
+            shot = session.snap(label + '-pending')
+            after = open_log_since(offset)
+            require(not pose_pattern.search(after), (label, 'pose raced pending screenshot', after))
+            require(ImageChops.difference(shot, background).getbbox() is None,
+                    (label, 'client or stale pixels visible during transparent preparation'))
+            return pending_pattern.search(after).groups()
+        return evidence.until(sample, session.hypr)
+
+    select(False)
+    animation(False, opening=False)
+    background = stable_wallpaper(session)
+    client = session.open(IDENT, image=True)
+    require((tuple(client['at']), tuple(client['size'])) == (ORIGIN, SIZE),
+            ('unexpected source geometry', client))
+    time.sleep(.65)
+    flat = session.snap('paper-flat')
+    geometry = (*ORIGIN, *SIZE)
+    flat_fiducial = print_fiducial(flat, geometry)
+    session.close(IDENT)
+    same('paper-baseline-erased', background)
+
+    # A native pop-in control proves that this compositor actually presents a
+    # smaller current rectangle while the client's reported goal remains SIZE.
+    animation(False)
+    client = session.open(IDENT, image=True)
+    require(tuple(client['size']) == SIZE, ('pop-in goal mismatch', client))
+    popin = session.snap('paper-native-popin')
+    popin_box = ImageChops.difference(popin, background).getbbox()
+    flat_box = ImageChops.difference(flat, background).getbbox()
+    require(popin_box and flat_box and
+            (popin_box[2] - popin_box[0] < flat_box[2] - flat_box[0] - 10) and
+            (popin_box[3] - popin_box[1] < flat_box[3] - flat_box[1] - 10),
+            ('native pop-in did not expose current/goal size mismatch', popin_box, flat_box))
+    session.close(IDENT)
+    same('paper-popin-erased', background)
+
+    observations = {}
+    for fade in (False, True):
+        label = 'paper-fade-' + ('on' if fade else 'off')
+        animation(fade)
+        select(True)
+        offset = session.instance_log.stat().st_size
+        session.hc('hyprimate:profile', 'start')
+        # A synchronous clients query can wait behind rendering until the
+        # preparation window has passed. Observe it before querying geometry.
+        session.send('open', IDENT, width=440, height=300, construction='light', image=True)
+        pending_capture = pending_frame(label, offset)
+        client = evidence.until(lambda: session.lookup(IDENT), session.scene)
+        require(tuple(client['size']) == SIZE, (label, 'unexpected goal dimensions', client))
+
+        # Log delivery can lag rendering by the entire fold. Sample
+        # immediately after the pending capture instead of gating screenshots
+        # on a receipt; retain early frames even on failure. The brackets are
+        # diagnostic, not atomic frame receipts.
+        samples = []
+        deadline = time.monotonic() + 30
+        fiducial = None
+        while time.monotonic() < deadline and session.hypr.poll() is None:
+            before = list(pose_pattern.finditer(open_log_since(offset)))
+            index = len(samples)
+            name = label + (f'-sample-{index:02d}' if index < 20 else '-latest')
+            start = time.monotonic()
+            frame = session.snap(name)
+            end = time.monotonic()
+            after = list(pose_pattern.finditer(open_log_since(offset)))
+            background_delta = difference(frame, background)
+            flat_delta = difference(frame, flat)
+            try:
+                point = print_fiducial(frame, geometry)
+            except RuntimeError:
+                point = None
+            if index < 20:
+                samples.append(dict(file=name + '.png', capture_ms=round((end - start) * 1000, 1),
+                                    pose_before=list(map(int, before[-1].groups())) if before else None,
+                                    pose_after=list(map(int, after[-1].groups())) if after else None,
+                                    background_difference=background_delta, flat_difference=flat_delta,
+                                    fiducial=point))
+                evidence.save(session.out / (label + '-samples.json'), samples)
+            if (background_delta >= .05 and flat_delta >= .05 and point is not None and
+                    max(abs(a - b) for a, b in zip(point, flat_fiducial)) > 3):
+                fiducial = point
+                break
+        require(fiducial is not None, (label, 'no displaced print observed', samples))
+        evidence.until(lambda: pose_pattern.search(open_log_since(offset)), session.hypr)
+        same(label + '-settled', flat)
+        report = profile(session, 'stop')
+        evidence.save(session.out / (label + '-profile.json'), report)
+        draws = sum(count_frames(report, kind, 'shader') for kind in ('open', 'shared'))
+        log = open_log_since(offset)
+        pose = pose_pattern.search(log)
+        require(pose and pose.groups()[2:] == pending_capture,
+                (label, 'capture dimensions changed across preparation', pending_capture,
+                 pose.groups()[2:] if pose else None))
+        require(draws > 0 and pose and 'using native fallback' not in log and
+                not sum(count_frames(report, kind, 'paper') for kind in ('open', 'shared')),
+                (label, 'missing package ownership or native fallback', draws, log))
+        session.close(IDENT)
+        same(label + '-erased', background)
+        observations[label] = dict(pending_capture=list(map(int, pending_capture)),
+                                   first_pose_capture=list(map(int, pose.groups()[2:])),
+                                   first_observed_print_fiducial=fiducial,
+                                   flat_fiducial=flat_fiducial, shader_draws=draws,
+                                   exact_handoff=True, exact_erase=True)
+
+    # Prove that native fadeout is actually alive and visible long enough for
+    # a property refresh, rather than masking the bug by disabling fade.
+    select(False)
+    animation(True, opening=False)
+    session.hc('eval', 'hl.animation({leaf="fadeIn",enabled=false}); '
+               'hl.animation({leaf="fadeOut",enabled=true,speed=40,bezier="liquidLinear"})')
+    session.open(IDENT, image=True)
+    time.sleep(.65)
+    session.close(IDENT)
+    control_before = session.snap('paper-native-fade-control')
+    require(difference(control_before, background) > .05,
+            'native fadeout control was not visible after close')
+    select(False)  # The same plugin property refresh exercised below.
+    control_after = session.snap('paper-native-fade-control-refresh')
+    require(difference(control_after, background) > .05,
+            'native fadeout expired before the refresh control')
+    same('paper-native-fade-control-erased', background)
+
+    # Close while preparation is still transparent, with that native fadeout
+    # enabled and ordinary plugin Close disabled.
+    animation(True)
+    session.hc('eval', 'hl.animation({leaf="fadeIn",enabled=false}); '
+               'hl.animation({leaf="fadeOut",enabled=true,speed=40,bezier="liquidLinear"})')
+    select(True)
+    offset = session.instance_log.stat().st_size
+    session.send('open', IDENT, width=440, height=300, construction='light', image=True)
+    pending_capture = pending_frame('paper-close-preparation', offset)
+    require(not pose_pattern.search(open_log_since(offset)), 'pose arrived before close request')
+    session.close(IDENT)
+    require(ImageChops.difference(session.snap('paper-close-preparation-erased'),
+                                  background).getbbox() is None,
+            'pixels visible immediately after closing during preparation')
+    select(True)
+    require(ImageChops.difference(session.snap('paper-close-preparation-refreshed'),
+                                  background).getbbox() is None,
+            'flat snapshot reappeared after plugin property refresh')
+    for index in range(4):
+        time.sleep(.15)
+        require(ImageChops.difference(session.snap(f'paper-close-preparation-{index}'),
+                                      background).getbbox() is None,
+                'pixels flashed after closing during preparation')
+    log = open_log_since(offset)
+    require(not pose_pattern.search(log) and 'using native fallback' not in log,
+            ('pose or fallback during preparation close', log))
+    return dict(style='paper', manifest=str(manifest), observations=observations,
+                native_popin_box=popin_box, flat_box=flat_box, goal_size=SIZE,
+                close_preparation_capture=list(map(int, pending_capture)),
+                close_preparation_exact_erase=True, close_refresh_exact_erase=True,
+                native_fade_control_visible_after_refresh=True,
+                scope='Log receipts and screenshots corroborate separate observations, not atomic frame timing.',
+                version=json.loads(session.hc('-j', 'version')))
+
+
 def verify_close(session, manifest, style):
     def select(case):
         opened = case == 'retained-open'
@@ -188,14 +395,17 @@ def main():
     parser.add_argument('--plugin', type=Path, required=True)
     parser.add_argument('--render-node', type=Path, required=True)
     parser.add_argument('--manifest', required=True, help='Manifest path or installed bundled selector')
-    parser.add_argument('--style', required=True, choices=('burn', 'construction'))
+    parser.add_argument('--style', required=True, choices=('burn', 'construction', 'paper'))
     parser.add_argument('--close', action='store_true', help='Exercise isolated fixed Close acquisition')
     args = parser.parse_args()
+    if args.style == 'paper' and args.close:
+        parser.error('paper is an Open-only package; preparation-close is included without --close')
     if not args.render_node.is_char_device():
         parser.error('expected a DRM render node')
     manifest = args.manifest if args.manifest.startswith('bundled:') else Path(args.manifest).resolve(strict=True)
     check = (lambda session: verify_close(session, manifest, args.style)) if args.close else (
-        lambda session: verify(session, manifest, args.style))
+        (lambda session: verify_paper(session, manifest)) if args.style == 'paper' else
+        (lambda session: verify(session, manifest, args.style)))
     result = evidence.session_run(args.output.resolve(), args.plugin.resolve(strict=True),
                                   args.render_node.resolve(strict=True), 'native',
                                   check)
