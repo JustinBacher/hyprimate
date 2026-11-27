@@ -504,7 +504,7 @@ namespace hyprimate::shader::package_detail {
         if (p.window_lifecycle) {
             const auto &profile = *p.window_lifecycle;
             require(p.version == 2 && profile.version == 1 && !p.wasm.empty() &&
-                        (!profile.worker_version || *profile.worker_version == 1),
+                        (!profile.worker_version || *profile.worker_version == 1 || *profile.worker_version == 2),
                 "window_lifecycle requires manifest v2, profile v1 and WASM");
             require(profile.motion_trigger == WindowMotionTrigger::Selected ||
                         profile.motion_trigger == WindowMotionTrigger::Translation,
@@ -542,13 +542,24 @@ namespace hyprimate::shader::package_detail {
                         !p.blur_mask && std::ranges::all_of(p.bounds, [](float b) { return b == 0; }),
                 "window_lifecycle cannot combine with workspace, environment or legacy bounds");
             if (profile.worker_version) {
-                require(*profile.worker_version == 1 && events.size() == 1 &&
-                            events.contains(Event::Move) && !profile.drive_body &&
+                const bool normalized = *profile.worker_version == 2;
+                require((*profile.worker_version == 1 || normalized) && events.size() == 1 &&
+                            events.contains(normalized ? Event::Resize : Event::Move) && !profile.drive_body &&
                             !profile.settle_open_fade &&
                             profile.close_placement == WindowClosePlacement::Fixed &&
                             !profile.open_edge && !profile.close_edge && !profile.edge_sides &&
                             !profile.gpu_update && p.fields.empty(),
-                    "worker lifecycle supports only move without fields or legacy features");
+                    "worker lifecycle supports only its declared motion event without legacy features");
+                if (normalized) {
+                    require(profile.motion_trigger == WindowMotionTrigger::Translation && p.textures.empty() &&
+                                p.passes.size() == 2 && p.passes[1].phase == Phase::Render &&
+                                p.passes[1].mesh >= 0 && p.passes[1].clear &&
+                                p.passes[1].blend == BlendMode::None && !p.passes[1].depth_attachment &&
+                                p.passes[1].depth_test == DepthTest::Disabled && p.passes[1].inputs.empty() &&
+                                p.passes[1].outputs.size() == 1 &&
+                                p.passes[1].outputs[0].kind == ResourceKind::Output,
+                        "normalized resize worker requires one clear-first private final mesh pass");
+                }
                 require(!profile.worker_fuel_per_quantum ||
                             (*profile.worker_fuel_per_quantum >= 1 &&
                              *profile.worker_fuel_per_quantum <= MAX_WORKER_FUEL_PER_QUANTUM),

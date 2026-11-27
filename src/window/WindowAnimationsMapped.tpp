@@ -722,7 +722,11 @@ namespace hyprimate::animation {
                 if (entry->current.publish_projected_work) {
                     bool authorized = false;
                     visit(CURRENT_HANDLE, [&]<class Style>(auto &slot, auto &resources) {
-                        if constexpr (requires { Style::authorize_projected_mapped(slot.state, resources); })
+                        if constexpr (requires { Style::authorize_projected_mapped(slot.state, resources,
+                                                  detail::source_device(*actual)); })
+                            authorized = Style::authorize_projected_mapped(slot.state, resources,
+                                detail::source_device(*actual));
+                        else if constexpr (requires { Style::authorize_projected_mapped(slot.state, resources); })
                             authorized = Style::authorize_projected_mapped(slot.state, resources);
                     });
                     if (!authorized) {

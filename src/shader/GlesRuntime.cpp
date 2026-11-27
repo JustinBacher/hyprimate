@@ -878,6 +878,18 @@ namespace hyprimate::shader {
         return nullptr;
     }
 
+    std::uint64_t Instance::window_worker_serial(bool staged) const noexcept {
+#ifdef HYPRIMATE_ENABLE_WASM
+        if (m_impl && m_impl->cpu && m_impl->cpu->window && m_impl->cpu->window->worker) {
+            const auto &worker = *m_impl->cpu->window->worker;
+            return staged && worker.pin ? worker.pin.serial() : worker.committed_serial;
+        }
+#else
+        (void)staged;
+#endif
+        return 0;
+    }
+
     bool Instance::render_window(const Source &source, const Target &target, WindowDrawMode mode,
         std::uint64_t expected_tick, std::string &error) {
         return render_impl(source, target, false, error, true, mode, expected_tick);
@@ -941,6 +953,10 @@ namespace hyprimate::shader {
         if (window) {
             if (!window_state || !expected_tick || (mode != WindowDrawMode::Owner && mode != WindowDrawMode::Replay))
                 return fail(error, "invalid window draw mode or receipt");
+            const bool normalized = program.package.window_lifecycle->worker_version == 2;
+            if (normalized && (mode != WindowDrawMode::Owner ||
+                    !instance.window_worker_owner_authorized(expected_tick)))
+                return fail(error, "normalized worker requires a current owner authorization");
             if (const auto &worker = window_state->worker;
                 worker && (worker->completed || !worker->lease.live() || worker->lease.failed()))
                 return fail(error, "worker window render lease is no longer live");
@@ -949,7 +965,8 @@ namespace hyprimate::shader {
                 if (!instance.window_worker_owner_authorized(expected_tick))
                     return fail(error, "worker window owner receipt has not been authorized");
                 promote = true;
-            } else if (!window_state->has_commit || window_state->committed.tick != expected_tick ||
+            } else if (!window_state->has_commit ||
+                (!normalized && window_state->committed.tick != expected_tick) ||
                 (mode == WindowDrawMode::Owner && window_state->has_stage)) {
                 return fail(error, "window draw receipt is stale");
             }
@@ -1307,6 +1324,10 @@ namespace hyprimate::shader {
             w.render_values = promote ? &w.staged_values : &w.committed_values;
             const auto &pose = promote ? w.staged : w.committed;
             Timing timing{pose.frame, seed_values(pose.frame.seed)};
+            if (program.package.window_lifecycle->worker_version == 2) {
+                timing.frame.width = w.worker->frame.width;
+                timing.frame.height = w.worker->frame.height;
+            }
             if (promote && w.worker) timing.staged_index_counts = &w.staged_index_counts;
             const auto raster_begin = program.package.window_lifecycle->raster_begin();
             if (step_window_update && !instance.phase(Phase::Update, timing, source, target,

@@ -186,6 +186,8 @@ namespace hyprimate::shader {
             std::string &error);
         void revoke_window_worker() noexcept;
         const WindowPose *window_pose(WindowPoseSelection selection) const noexcept;
+        // Worker packet serial associated with the selected staged or committed pose.
+        std::uint64_t window_worker_serial(bool staged) const noexcept;
         bool render_window(const Source &source, const Target &target, WindowDrawMode mode,
             std::uint64_t expected_tick, std::string &error);
         // Borrowed until this instance is advanced, resized, or destroyed.

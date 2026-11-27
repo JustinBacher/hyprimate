@@ -56,4 +56,13 @@ namespace hyprimate {
         SheetFrame &out,
         double shine = 1.0) noexcept;
 
+    // Extent-independent projection and signed area-weighted normals for current-capture
+    // rasterization. The input is canonical world space, not a pixel-scaled SheetGrid.
+    struct NormalizedSheet {
+        std::array<std::array<float, 5>, 2 * SHEET_GRID_VERTICES> vertices;
+        std::array<std::uint16_t, 3 * SHEET_TRIANGLES> indices;
+        Vec2 min_position{}, max_position{};
+    };
+    void project_normalized_sheet(const SheetGrid &world, NormalizedSheet &out) noexcept;
+
 }  // namespace hyprimate

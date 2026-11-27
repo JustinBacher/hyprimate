@@ -14,6 +14,7 @@
 #include <string>
 #include <exception>
 #include <utility>
+#include <thread>
 #include <vector>
 
 namespace hyprimate::wasm {
@@ -164,6 +165,15 @@ namespace hyprimate::wasm {
         Engine& engine() {
             static Engine value;
             return value;
+        }
+
+        Engine& paper_probe_engine() {
+            static Engine value;
+            return value;
+        }
+
+        Engine& engine_for(ImportProfile profile) {
+            return profile == ImportProfile::PaperOpenFiberProbe ? paper_probe_engine() : engine();
         }
 
         std::mutex& compiler_mutex() {
@@ -319,8 +329,14 @@ namespace hyprimate::wasm {
             {WorkerImportModule, "result", 1, Operation::WorkerResult, false, false},
         }};
 
+        bool worker_profile(ImportProfile profile) noexcept {
+            return profile == ImportProfile::WindowWorkerV1 || profile == ImportProfile::WindowWorkerResizeV2;
+        }
+
         bool allowed(const ImportSpec& spec, ImportProfile profile) noexcept {
-            if (profile == ImportProfile::WindowWorkerV1)
+            if (profile == ImportProfile::PaperOpenFiberProbe)
+                return spec.operation == Operation::WindowObservation || spec.operation == Operation::WindowStageOutput;
+            if (worker_profile(profile))
                 return spec.operation == Operation::Parameter || spec.operation == Operation::OutputInfo ||
                     spec.operation == Operation::WindowPoseResult || spec.operation == Operation::WindowStageOutput ||
                     spec.operation == Operation::WorkerJob || spec.operation == Operation::WorkerResult;
@@ -424,6 +440,9 @@ namespace hyprimate::wasm {
             std::uint64_t* host_ns{};
             bool worker_faulted{}, worker_started{}, worker_complete{};
             std::uint64_t worker_serial{};
+            HyprimateWindowObservationV1 worker_identity{};
+            std::array<HyprimateParameterV1, 64> worker_parameters{};
+            std::size_t worker_parameter_count{};
         };
 
         struct CallbackBinding { InstanceState* state{}; Operation operation{}; };
@@ -507,7 +526,7 @@ namespace hyprimate::wasm {
             const bool window_record = record && operation != Operation::Frame;
             if ((ptr & (window_record ? 7U : 3U)) != 0 ||
                 ((operation == Operation::Upload ||
-                  (operation == Operation::WindowStageOutput && state->import_profile != ImportProfile::WindowWorkerV1)) &&
+                  (operation == Operation::WindowStageOutput && !worker_profile(state->import_profile))) &&
                  (length & 3U) != 0) ||
                 (operation == Operation::WindowStageOutput && length == 0 && ptr != 0) ||
                 (operation == Operation::UploadIndices && (length & 1U) != 0) ||
@@ -570,12 +589,31 @@ namespace hyprimate::wasm {
         InstanceState state;
         StoreReservation reservation;
         std::array<CallbackBinding, ImportSpecs.size()> bindings{};
+#ifdef WASMTIME_FEATURE_ASYNC
+        wasmtime_call_future_t* future{};
+        wasmtime_val_t fiber_result{};
+        wasm_trap_t* fiber_trap{};
+        wasmtime_error_t* fiber_error{};
+        std::thread::id fiber_thread{};
+#endif
+        std::uint64_t fiber_budget{};
+        bool fiber_budget_started{}, fiber_faulted{}, fiber_cancelled{};
         bool initialized{};
         Impl() {
             for (std::size_t i = 0; i < bindings.size(); ++i)
                 bindings[i] = {&state, ImportSpecs[i].operation};
         }
-        ~Impl() { if (state.store) wasmtime_store_delete(state.store); }
+        ~Impl() {
+#ifdef WASMTIME_FEATURE_ASYNC
+            if (future) {
+                if (fiber_thread != std::this_thread::get_id()) std::terminate();
+                wasmtime_call_future_delete(future);
+            }
+            if (fiber_trap) wasm_trap_delete(fiber_trap);
+            if (fiber_error) wasmtime_error_delete(fiber_error);
+#endif
+            if (state.store) wasmtime_store_delete(state.store);
+        }
     };
 
     Module::Module() : impl_(std::make_unique<Impl>()) {}
@@ -609,16 +647,21 @@ namespace hyprimate::wasm {
         if (bytes.empty() || bytes.size() > MaxModuleBytes) return std::unexpected("Module size must be between 1 byte and 512 KiB");
         if (exports.empty()) return std::unexpected("At least one entry-point export is required");
         if (profile != ImportProfile::Legacy && profile != ImportProfile::WindowLifecycleV1 &&
-            profile != ImportProfile::WindowLifecycleEdgeSidesV1 && profile != ImportProfile::WindowWorkerV1)
+            profile != ImportProfile::WindowLifecycleEdgeSidesV1 && !worker_profile(profile) &&
+            profile != ImportProfile::PaperOpenFiberProbe)
             return std::unexpected("Unknown WebAssembly import profile");
-        if (profile == ImportProfile::WindowWorkerV1 && exports.size() != 1)
+        if (worker_profile(profile) && exports.size() != 1)
             return std::unexpected("Worker modules require exactly one entry point");
+#ifndef WASMTIME_FEATURE_ASYNC
+        if (profile == ImportProfile::PaperOpenFiberProbe)
+            return std::unexpected("Wasmtime async support is unavailable");
+#endif
         const auto scan_error = scan_module(bytes);
         if (!scan_error.empty()) return std::unexpected(std::string(scan_error));
         if (impl_->module) return std::unexpected("Module is already prepared");
         Reservation reservation(true);
         if (!reservation) return std::unexpected("Live module limit (16) reached");
-        auto& runtime = engine();
+        auto& runtime = engine_for(profile);
         if (!runtime.value) return std::unexpected(runtime.error);
         struct ModuleDelete { void operator()(wasmtime_module_t* p) const noexcept { if (p) wasmtime_module_delete(p); } };
         try {
@@ -653,13 +696,13 @@ namespace hyprimate::wasm {
     std::expected<void, std::string> Instance::initialize(const Module& module) {
         auto reservation = StoreReservation::try_acquire();
         if (!reservation) return std::unexpected("Live instance limit (16) reached");
-        if (module.impl_ && module.impl_->profile == ImportProfile::WindowWorkerV1)
+        if (module.impl_ && worker_profile(module.impl_->profile))
             return std::unexpected("Worker instances require a pre-acquired reservation");
         return initialize_reserved(module, reservation);
     }
 
     std::expected<void, std::string> Instance::initialize_worker(const Module& module, StoreReservation&& reservation) {
-        if (!module.impl_ || module.impl_->profile != ImportProfile::WindowWorkerV1)
+        if (!module.impl_ || !worker_profile(module.impl_->profile))
             return std::unexpected("Module does not have the worker import profile");
         return initialize_reserved(module, reservation);
     }
@@ -668,7 +711,7 @@ namespace hyprimate::wasm {
         if (!impl_ || impl_->initialized) return std::unexpected("Instance is unavailable or already initialized");
         if (!module.impl_ || !module.impl_->module) return std::unexpected("Module is not prepared");
         if (!reservation) return std::unexpected("A live instance reservation is required");
-        auto& runtime = engine();
+        auto& runtime = engine_for(module.impl_->profile);
         if (!runtime.value) return std::unexpected(runtime.error);
         struct StoreDelete { void operator()(wasmtime_store_t* p) const noexcept { if (p) wasmtime_store_delete(p); } };
         try {
@@ -693,7 +736,22 @@ namespace hyprimate::wasm {
 
             wasmtime_instance_t instance{};
             wasm_trap_t* trap{};
-            wasmtime_error_t* error = wasmtime_linker_instantiate(linker.get(), context, module.impl_->module, &instance, &trap);
+            wasmtime_error_t* error{};
+#ifdef WASMTIME_FEATURE_ASYNC
+            if (module.impl_->profile == ImportProfile::PaperOpenFiberProbe) {
+                auto* future = wasmtime_linker_instantiate_async(linker.get(), context, module.impl_->module,
+                                                                 &instance, &trap, &error);
+                if (!future) return std::unexpected("Wasmtime async instantiation failed");
+                const bool completed = wasmtime_call_future_poll(future);
+                wasmtime_call_future_delete(future);
+                if (!completed) {
+                    if (error) wasmtime_error_delete(error);
+                    if (trap) wasm_trap_delete(trap);
+                    return std::unexpected("Unexpected yield during instantiation");
+                }
+            } else
+#endif
+                error = wasmtime_linker_instantiate(linker.get(), context, module.impl_->module, &instance, &trap);
             if (error) return std::unexpected(error_message(error));
             if (trap) return std::unexpected(trap_message(trap));
             wasmtime_extern_t memory_export{};
@@ -734,10 +792,150 @@ namespace hyprimate::wasm {
         }
     }
 
+    std::expected<void, std::string> Instance::begin_paper_fiber_budget(
+        std::uint64_t total_fuel, std::uint64_t yield_interval) {
+        if (!impl_ || !impl_->initialized || impl_->state.import_profile != ImportProfile::PaperOpenFiberProbe)
+            return std::unexpected("Instance is not a Paper fiber probe");
+        auto& state = impl_->state;
+        if (state.busy || impl_->fiber_budget_started || impl_->fiber_faulted || !total_fuel)
+            return std::unexpected("Paper fiber budget is unavailable");
+#ifdef WASMTIME_FEATURE_ASYNC
+        if (auto* error = wasmtime_context_fuel_async_yield_interval(state.context, yield_interval))
+            return std::unexpected(error_message(error));
+        if (auto* error = wasmtime_context_set_fuel(state.context, total_fuel))
+            return std::unexpected(error_message(error));
+        impl_->fiber_budget = total_fuel;
+        impl_->fiber_budget_started = true;
+        return {};
+#else
+        (void)yield_interval;
+        return std::unexpected("Wasmtime async support is unavailable");
+#endif
+    }
+
+    std::expected<void, std::string> Instance::start_paper_fiber(
+        std::size_t export_index, WindowHost host, void* context) {
+        if (!impl_ || !impl_->initialized || impl_->state.import_profile != ImportProfile::PaperOpenFiberProbe)
+            return std::unexpected("Instance is not a Paper fiber probe");
+        auto& state = impl_->state;
+        if (state.busy || !impl_->fiber_budget_started || impl_->fiber_faulted)
+            return std::unexpected("Paper fiber Store is unavailable");
+        if (!host || export_index >= state.functions.size())
+            return std::unexpected("Invalid Paper fiber invocation");
+#ifdef WASMTIME_FEATURE_ASYNC
+        state.readable = false;
+        state.staged_count = 0;
+        state.calls = state.transferred = 0;
+        state.window_host = host;
+        state.host_context = context;
+        state.tick_active = state.busy = true;
+        impl_->fiber_result = {};
+        impl_->fiber_trap = nullptr;
+        impl_->fiber_error = nullptr;
+        impl_->fiber_thread = std::this_thread::get_id();
+        impl_->future = wasmtime_func_call_async(state.context, &state.functions[export_index], nullptr, 0,
+                                                &impl_->fiber_result, 1, &impl_->fiber_trap, &impl_->fiber_error);
+        if (!impl_->future) {
+            state.busy = state.tick_active = false;
+            state.window_host = nullptr;
+            state.host_context = nullptr;
+            impl_->fiber_faulted = true;
+            return std::unexpected("Wasmtime async call allocation failed");
+        }
+        return {};
+#else
+        (void)context;
+        return std::unexpected("Wasmtime async support is unavailable");
+#endif
+    }
+
+    std::expected<Instance::FiberPoll, std::string> Instance::poll_paper_fiber() {
+#ifdef WASMTIME_FEATURE_ASYNC
+        if (!impl_ || !impl_->future) return std::unexpected("No Paper fiber is in flight");
+        if (impl_->fiber_thread != std::this_thread::get_id())
+            return std::unexpected("Paper fiber must be polled on its starting thread");
+        if (!wasmtime_call_future_poll(impl_->future)) return FiberPoll::Pending;
+        wasmtime_call_future_delete(impl_->future);
+        impl_->future = nullptr;
+        auto& state = impl_->state;
+        state.busy = state.tick_active = false;
+        state.window_host = nullptr;
+        state.host_context = nullptr;
+        if (impl_->fiber_error) {
+            impl_->fiber_faulted = true;
+            return std::unexpected(error_message(std::exchange(impl_->fiber_error, nullptr)));
+        }
+        if (impl_->fiber_trap) {
+            wasmtime_trap_code_t code{};
+            const bool exhausted = wasmtime_trap_code(impl_->fiber_trap, &code) &&
+                                   code == WASMTIME_TRAP_CODE_OUT_OF_FUEL;
+            impl_->fiber_faulted = true;
+            auto* trap = std::exchange(impl_->fiber_trap, nullptr);
+            if (exhausted) {
+                wasm_trap_delete(trap);
+                return FiberPoll::FuelExhausted;
+            }
+            return std::unexpected(trap_message(trap));
+        }
+        const auto kind = impl_->fiber_result.kind;
+        const auto status = kind == WASMTIME_I32 ? impl_->fiber_result.of.i32 : 0;
+        wasmtime_val_unroot(&impl_->fiber_result);
+        std::uint64_t remaining{};
+        if (auto* error = wasmtime_context_get_fuel(state.context, &remaining)) {
+            impl_->fiber_faulted = true;
+            return std::unexpected(error_message(error));
+        }
+        if (!remaining) {
+            impl_->fiber_faulted = true;
+            return FiberPoll::FuelExhausted;
+        }
+        if (kind != WASMTIME_I32 || status != 0) {
+            impl_->fiber_faulted = true;
+            return std::unexpected("Paper fiber entry point failed");
+        }
+        state.readable = true;
+        return FiberPoll::Returned;
+#else
+        return std::unexpected("Wasmtime async support is unavailable");
+#endif
+    }
+
+    std::expected<void, std::string> Instance::cancel_paper_fiber() {
+#ifdef WASMTIME_FEATURE_ASYNC
+        if (!impl_ || !impl_->future) return std::unexpected("No Paper fiber is in flight");
+        if (impl_->fiber_thread != std::this_thread::get_id())
+            return std::unexpected("Paper fiber must be cancelled on its starting thread");
+        wasmtime_call_future_delete(impl_->future);
+        impl_->future = nullptr;
+        impl_->fiber_cancelled = true;
+        impl_->fiber_faulted = true;
+        auto& state = impl_->state;
+        state.busy = state.tick_active = state.readable = false;
+        state.staged_count = 0;
+        state.window_host = nullptr;
+        state.host_context = nullptr;
+        return {};
+#else
+        return std::unexpected("Wasmtime async support is unavailable");
+#endif
+    }
+
+    std::expected<std::uint64_t, std::string> Instance::paper_fuel_consumed() const {
+        if (!impl_ || !impl_->initialized || !impl_->fiber_budget_started || impl_->fiber_cancelled || impl_->state.busy)
+            return std::unexpected("Paper fuel is unavailable");
+        std::uint64_t remaining{};
+        if (auto* error = wasmtime_context_get_fuel(impl_->state.context, &remaining))
+            return std::unexpected(error_message(error));
+        if (remaining > impl_->fiber_budget) return std::unexpected("Invalid Paper fuel balance");
+        return impl_->fiber_budget - remaining;
+    }
+
     std::expected<void, std::string> Instance::begin_tick() {
         if (!impl_ || !impl_->initialized) return std::unexpected("Instance is not initialized");
-        if (impl_->state.import_profile == ImportProfile::WindowWorkerV1)
+        if (worker_profile(impl_->state.import_profile))
             return std::unexpected("Worker ticks are managed by run_worker");
+        if (impl_->state.import_profile == ImportProfile::PaperOpenFiberProbe)
+            return std::unexpected("Paper probe ticks are managed by its fiber budget");
         if (impl_->state.busy) return std::unexpected("Instance Store is already in use");
         impl_->state.readable = false;
         impl_->state.staged_count = 0;
@@ -762,7 +960,7 @@ namespace hyprimate::wasm {
         if (export_index >= state.functions.size()) return std::unexpected("Export index is out of range");
         const bool window_profile = state.import_profile == ImportProfile::WindowLifecycleV1 ||
             state.import_profile == ImportProfile::WindowLifecycleEdgeSidesV1;
-        if (state.import_profile == ImportProfile::WindowWorkerV1 ? (!worker || !window_host || host) :
+        if (worker_profile(state.import_profile) ? (!worker || !window_host || host) :
             (worker || ((window_host != nullptr) != window_profile)))
             return std::unexpected("Host callback does not match the module import profile");
         state.readable = false;
@@ -829,15 +1027,16 @@ namespace hyprimate::wasm {
             for (const auto v : box) if (v != 0) return false;
             return true;
         }
-        bool worker_observation_ok(const HyprimateWindowObservationV1& v) noexcept {
-            if (!v.tick || v.event != HYPRIMATE_MOVE ||
+        bool worker_observation_ok(const HyprimateWindowObservationV1& v, bool resize) noexcept {
+            if (!v.tick || v.event != (resize ? HYPRIMATE_RESIZE : HYPRIMATE_MOVE) ||
                 (v.previous_event != HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT && v.previous_event > HYPRIMATE_RESIZE) ||
                 v.phase != HYPRIMATE_WINDOW_PROJECT || v.reserved || (v.flags & ~0x1fffu) ||
                 (v.motion_flags & ~0xffu) || v.edge > HYPRIMATE_WINDOW_EDGE_RIGHT ||
                 v.opening_edge > HYPRIMATE_WINDOW_EDGE_RIGHT || v.delta_s != 0 ||
                 !std::isfinite(v.event_elapsed_s) || v.event_elapsed_s < 0 || !std::isfinite(v.sample_s) ||
                 !std::isfinite(v.requested_duration_s) || !std::isfinite(v.scale) || v.scale <= 0 ||
-                (v.flags & (HYPRIMATE_WINDOW_DYING | HYPRIMATE_WINDOW_RESIZE_HELD | HYPRIMATE_WINDOW_WORKSPACE_BYPASS)) ||
+                (v.flags & (HYPRIMATE_WINDOW_DYING | HYPRIMATE_WINDOW_WORKSPACE_BYPASS |
+                    (resize ? 0U : static_cast<unsigned>(HYPRIMATE_WINDOW_RESIZE_HELD)))) ||
                 !worker_box(v.body, true) || !worker_box(v.capture, true) || !worker_box(v.goal_body, true) ||
                 !worker_box(v.rest_capture, true) || !worker_box(v.screen, true) || !worker_box(v.work_area, true) ||
                 !worker_box(v.motion_from_body) || !worker_box(v.motion_from_capture) ||
@@ -853,6 +1052,15 @@ namespace hyprimate::wasm {
                                     HYPRIMATE_WINDOW_CAPTURE_CHANGED)) ||
                  !worker_zero_box(v.motion_from_body) || !worker_zero_box(v.motion_from_capture) ||
                  !worker_zero_box(v.motion_body) || !worker_zero_box(v.motion_capture))) return false;
+            if (resize && ((v.previous_event != HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT &&
+                            v.previous_event != HYPRIMATE_RESIZE) ||
+                    (v.flags & (HYPRIMATE_WINDOW_RETAINED_EVENT_ENTRY |
+                    HYPRIMATE_WINDOW_WORKSPACE_MOVING)) ||
+                    (v.motion_flags & HYPRIMATE_WINDOW_WORKSPACE_SHIFTED) || v.scale != 1 ||
+                    ((v.motion_flags & HYPRIMATE_WINDOW_MOTION_SAMPLE) &&
+                        (!worker_box(v.motion_from_body, true) || !worker_box(v.motion_from_capture, true) ||
+                         !worker_box(v.motion_body, true) || !worker_box(v.motion_capture, true)))))
+                return false;
             return (v.motion_flags & HYPRIMATE_WINDOW_PRESENTED_GEOMETRY) ||
                 (worker_zero_box(v.presented_body) && worker_zero_box(v.previous_presented_body));
         }
@@ -928,7 +1136,7 @@ namespace hyprimate::wasm {
         std::span<const WorkerOutputSpec> output_specs, WorkerPacket& packet,
         std::span<std::byte> storage, ExecutionStatistics* profile, std::uint64_t fuel_per_quantum) {
         packet = {};
-        if (!impl_ || !impl_->initialized || impl_->state.import_profile != ImportProfile::WindowWorkerV1)
+        if (!impl_ || !impl_->initialized || !worker_profile(impl_->state.import_profile))
             return std::unexpected("Worker instance is not initialized");
         auto& state = impl_->state;
         if (state.busy) return std::unexpected("Instance Store is already in use");
@@ -941,8 +1149,9 @@ namespace hyprimate::wasm {
         };
         if (fuel_per_quantum == 0 || fuel_per_quantum > MaxWorkerFuelPerQuantum)
             return fault("Invalid worker fuel quantum");
+        const bool resize = state.import_profile == ImportProfile::WindowWorkerResizeV2;
         if (job.reserved || !job.serial || job.serial <= state.worker_serial || !std::isfinite(job.advance_s) ||
-            job.advance_s < 0 || job.advance_s > 0.05 || !worker_observation_ok(job.observation) ||
+            job.advance_s < 0 || job.advance_s > 0.05 || !worker_observation_ok(job.observation, resize) ||
             (!state.worker_started ? (job.op != HYPRIMATE_WINDOW_WORKER_BEGIN || job.advance_s != 0) :
                                      job.op != HYPRIMATE_WINDOW_WORKER_ADVANCE))
             return fault("Invalid worker job");
@@ -961,6 +1170,26 @@ namespace hyprimate::wasm {
             for (unsigned i = lanes; i < 4; ++i)
                 if (parameter.words[i]) return fault("Invalid worker parameter padding");
         }
+        if (resize) {
+            const auto &o = job.observation;
+            if (!state.worker_started) {
+                constexpr auto translated = HYPRIMATE_WINDOW_MOTION_SAMPLE | HYPRIMATE_WINDOW_TRANSLATED;
+                if ((o.motion_flags & translated) != translated)
+                    return fault("Resize worker requires translated acquisition");
+                state.worker_identity = o;
+                state.worker_parameter_count = parameters.size();
+                std::copy(parameters.begin(), parameters.end(), state.worker_parameters.begin());
+            } else {
+                const auto &id = state.worker_identity;
+                if (o.acquisition_seed != id.acquisition_seed || o.event_seed != id.event_seed ||
+                    o.scale != id.scale || !std::equal(std::begin(o.screen), std::end(o.screen), std::begin(id.screen)) ||
+                    !std::equal(std::begin(o.work_area), std::end(o.work_area), std::begin(id.work_area)) ||
+                    parameters.size() != state.worker_parameter_count ||
+                    (!parameters.empty() && std::memcmp(parameters.data(), state.worker_parameters.data(),
+                        parameters.size_bytes()) != 0))
+                    return fault("Incompatible resize worker identity");
+            }
+        }
         if (auto* error = wasmtime_context_set_fuel(state.context, fuel_per_quantum))
             return fault(error_message(error));
         state.calls = 0;
@@ -968,8 +1197,15 @@ namespace hyprimate::wasm {
         state.staged_count = 0;
         state.tick_active = true;
         WorkerCall call{job, parameters, output_specs};
-        if (auto executed = invoke(state, 0, nullptr, worker_callback, &call, profile, true); !executed)
-            return fault(executed.error());
+        auto executed = invoke(state, 0, nullptr, worker_callback, &call, profile, true);
+        if (profile) {
+            std::uint64_t remaining{};
+            if (auto* error = wasmtime_context_get_fuel(state.context, &remaining))
+                return fault(error_message(error));
+            if (remaining > fuel_per_quantum) return fault("Invalid worker fuel balance");
+            profile->worker_fuel += fuel_per_quantum - remaining;
+        }
+        if (!executed) return fault(executed.error());
         state.tick_active = false;
         state.readable = false;
         if (!call.read_job || !call.wrote_result) return fault("Missing worker job or result");
@@ -1025,7 +1261,8 @@ namespace hyprimate::wasm {
         auto& state = impl_->state;
         if (state.busy) return std::unexpected("Instance Store is already in use");
         if ((state.import_profile != ImportProfile::WindowLifecycleV1 &&
-             state.import_profile != ImportProfile::WindowLifecycleEdgeSidesV1) || !state.readable)
+             state.import_profile != ImportProfile::WindowLifecycleEdgeSidesV1 &&
+             state.import_profile != ImportProfile::PaperOpenFiberProbe) || !state.readable)
             return std::unexpected("No successfully completed window execution is available");
         if (!read) return std::unexpected("Read callback must not be null");
         const auto memory_size = wasmtime_memory_data_size(state.context, &state.memory);
