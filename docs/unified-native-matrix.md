@@ -61,11 +61,16 @@ Open, Close, fractional/scaled placement, interruption and cadence remain
 unqualified. Native Cloth remains available and selected by name.
 
 The [Paper worker candidate](../examples/shaders/wasm-paper-worker/)
-verified fixed-size Flutter movement, exact native positions and
+verified fixed-size Flutter and Glide movement, exact native positions and
 normals, and upright print during live movement and reversal.
-Phase-matched RGBA frames and both shadow passes were checked on
-NVIDIA GLES 3.2 and actual Mesa GLES 3.0 for this scope. Full performance,
-resize, other Paper modes and event transitions remain unqualified.
+Phase-matched RGBA frames were checked on NVIDIA GLES 3.2 and actual
+Mesa GLES 3.0: Flutter, default Glide and tuned Glide, with independent
+desktop shadow and self-shadow witnesses. This Move worker still does not
+handle Open, Close or changing capture size.
+A separate [Paper Resize package](../examples/shaders/wasm-paper-resize/)
+uses the synchronous lifecycle with matched native rendering on both GLES
+contexts and exact live handoff after anchored growth and reversal.
+The two packages do not transfer state between Move and Resize.
 The [Swarm candidate](../examples/shaders/wasm-swarm/)
 verified integral fixed capture and the exact settled endpoint. Seeded
 standalone replay additionally matched 95 published Open poses and, for a

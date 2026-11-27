@@ -59,4 +59,14 @@ if(BUILD_TESTING)
     target_link_libraries(paper-style-tests PRIVATE hyprimate-core)
     target_include_directories(paper-style-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests ${CONFIG_GENERATED_DIR})
     add_test(NAME paper-style-tests COMMAND paper-style-tests)
+    if(HYPRIMATE_ENABLE_WASM)
+        add_executable(shader-paper-resize-package-replay EXCLUDE_FROM_ALL
+            src/window/paper/tests/PaperResizePackageReplay.cpp
+            src/window/paper/PaperMaterial.cpp
+            src/window/paper/PaperRenderMesh.cpp)
+        cmake_language(DEFER CALL target_link_libraries shader-paper-resize-package-replay PRIVATE
+            shader-gles hyprimate-core PkgConfig::TEST_EGL)
+        target_include_directories(shader-paper-resize-package-replay PRIVATE
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests")
+    endif()
 endif()
