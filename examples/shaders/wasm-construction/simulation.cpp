@@ -110,24 +110,32 @@ extern "C" HYPRIMATE_ENTRY("begin") std::int32_t begin() {
 extern "C" HYPRIMATE_ENTRY("observe") std::int32_t observe() {
     HyprimateWindowObservationV1 o{};
     if (!state || hyprimate_window_observation(&o) != 0 ||
-        (o.event != HYPRIMATE_OPEN && o.event != HYPRIMATE_MOVE) ||
+        (o.event != HYPRIMATE_OPEN && o.event != HYPRIMATE_MOVE && o.event != HYPRIMATE_RESIZE) ||
         (o.flags & (HYPRIMATE_WINDOW_DYING | HYPRIMATE_WINDOW_STALLED))) return -1;
-    if (o.event == HYPRIMATE_MOVE) {
+    if (o.event == HYPRIMATE_MOVE || o.event == HYPRIMATE_RESIZE) {
         const bool entry = o.flags & HYPRIMATE_WINDOW_EVENT_ENTRY;
         const Box body = box(o.body), capture = box(o.capture);
+        const bool resize = o.event == HYPRIMATE_RESIZE;
         if (!(o.flags & HYPRIMATE_WINDOW_MOVEMENT_ENABLED) ||
             !(o.flags & HYPRIMATE_WINDOW_WORKSPACE_VISIBLE) ||
-            (o.flags & (HYPRIMATE_WINDOW_RESIZE_HELD | HYPRIMATE_WINDOW_WORKSPACE_MOVING |
-                HYPRIMATE_WINDOW_WORKSPACE_BYPASS)) ||
-            (o.motion_flags & (HYPRIMATE_WINDOW_RESIZED | HYPRIMATE_WINDOW_WORKSPACE_SHIFTED)) ||
+            (o.flags & (HYPRIMATE_WINDOW_WORKSPACE_MOVING | HYPRIMATE_WINDOW_WORKSPACE_BYPASS)) ||
+            (o.motion_flags & HYPRIMATE_WINDOW_WORKSPACE_SHIFTED) ||
+            (!resize && ((o.flags & HYPRIMATE_WINDOW_RESIZE_HELD) ||
+                (o.motion_flags & HYPRIMATE_WINDOW_RESIZED))) ||
+            (resize && (o.flags & HYPRIMATE_WINDOW_MOVE_HELD) &&
+                !(o.flags & HYPRIMATE_WINDOW_RESIZE_HELD)) ||
             !fixed(o, capture) || !is_usable(body) || !is_usable(box(o.screen)) ||
             !is_usable(box(o.work_area))) return -1;
         auto step = motion_step(o);
         if (!state->begun) {
             HyprimateParameterV1 worker{};
             if (!entry || (o.flags & HYPRIMATE_WINDOW_RETAINED_EVENT_ENTRY) || !step.motion ||
+                (resize && o.previous_event != HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT) ||
                 !construction::MotionSite::admits(*step.motion) ||
-                !same_insets(body, capture, step.motion->from_body, step.motion->from_capture) ||
+                (resize ? (!(o.motion_flags & HYPRIMATE_WINDOW_RESIZED) ||
+                    same_size(step.motion->from_body, step.motion->body) ||
+                    !fixed(o, step.motion->from_capture)) :
+                    !same_insets(body, capture, step.motion->from_body, step.motion->from_capture)) ||
                 hyprimate_parameter(WorkerSize, &worker) != 0 || worker.type != HYPRIMATE_FLOAT) return -1;
             const float size = std::bit_cast<float>(worker.words[0]);
             if (!std::isfinite(size) || size < 0 || size > 2) return -1;
@@ -136,10 +144,11 @@ extern "C" HYPRIMATE_ENTRY("observe") std::int32_t observe() {
             state->event = o.event; state->begun = true;
         } else if (entry || state->event != o.event || o.scale != state->scale ||
             !same(box(o.screen), state->screen) || !same(box(o.work_area), state->work_area) ||
-            !same_insets(body, capture, state->body, state->capture)) return -1;
+            (!resize && !same_insets(body, capture, state->body, state->capture))) return -1;
         state->motion_frame = state->motion->advance(step);
         if (state->motion_frame.interrupted ||
-            (state->motion_frame.running && state->motion->kind() != construction::MotionSite::Kind::Carry))
+            (state->motion_frame.running && state->motion->kind() !=
+                (resize ? construction::MotionSite::Kind::Resize : construction::MotionSite::Kind::Carry)))
             return -1;
         state->body = body; state->capture = capture;
         HyprimateWindowStepResultV1 result{};
@@ -194,7 +203,7 @@ extern "C" HYPRIMATE_ENTRY("project") std::int32_t project() {
         o.event != state->event || o.scale != state->scale || !fixed(o, box(o.capture)) ||
         !same(box(o.body), state->body) || !same(box(o.capture), state->capture) ||
         !same(box(o.screen), state->screen) || !same(box(o.work_area), state->work_area)) return -1;
-    const auto &batch = o.event == HYPRIMATE_MOVE ? state->motion->batch() : state->site.batch();
+    const auto &batch = o.event == HYPRIMATE_OPEN ? state->site.batch() : state->motion->batch();
     if (batch.overflow || batch.count > state->instances.size()) return -1;
     for (std::size_t i = 0; i < batch.count; ++i) {
         const auto &q = batch.quads[i]; auto &v = state->instances[i];
@@ -204,7 +213,7 @@ extern "C" HYPRIMATE_ENTRY("project") std::int32_t project() {
         v.uv = q.uv;
         for (unsigned c = 0; c < 4; ++c) v.tint[c] = q.tint[c] / 255.f;
     }
-    const auto bounds = o.event == HYPRIMATE_MOVE ? state->motion_frame.bounds : state->site.bounds();
+    const auto bounds = o.event == HYPRIMATE_OPEN ? state->site.bounds() : state->motion_frame.bounds;
     HyprimateWindowPoseResultV1 pose{};
     pose.bounds[0] = bounds.x; pose.bounds[1] = bounds.y;
     pose.bounds[2] = bounds.w; pose.bounds[3] = bounds.h;

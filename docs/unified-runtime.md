@@ -54,7 +54,8 @@ NVIDIA GLES 3.2 and actual Mesa GLES 3.0 from live lifecycle witnesses on
 private NVIDIA Hyprland 0.57.0. Current scoped windows include fixed-size
 Cloth Move; Paper Flutter/Glide Move and variable-capture Resize; Swarm
 Open, Move and fresh/retained Close; Burn's window-local Open and
-fresh/retained Close; and Construction's unblurred Open, Crew Carry and fresh Close.
+fresh/retained Close; and Construction's unblurred Open, Crew Carry,
+anchored EdgeStretch Resize and fresh Close.
 Bubble formation matches native private composition, but has no production
 output lease. Mesa nested initialization failed before plugin load; all
 live claims here are NVIDIA only and not verification on the 0.57.2 pin.

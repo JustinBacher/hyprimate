@@ -89,7 +89,14 @@ placement and workspace motion remain outside this qualification.
 
 ## Native workspace styles
 
-All rows below are the `workspace` event, not wallpaper events. [`WorkspaceTurn.hpp`](../src/workspace/WorkspaceTurn.hpp) and [`WorkspaceTransition.hpp`](../src/workspace/WorkspaceTransition.hpp) own turn identity, presented position/velocity, retargeting and capture lifetime. Workspace source/destination capture is constrained by monitor, layer ordering, privacy and output lifetime; stale queued frames must not display. No style below has been migrated or parity-qualified here.
+All rows below are the `workspace` event, not wallpaper events.
+[`WorkspaceTurn.hpp`](../src/workspace/WorkspaceTurn.hpp) and
+[`WorkspaceTransition.hpp`](../src/workspace/WorkspaceTransition.hpp)
+own turn identity, presented position/velocity, retargeting and capture
+lifetime. Capture is constrained by monitor, layer ordering, privacy and
+output lifetime. Package-qualification details are in the
+[runtime report](unified-runtime.md#focused-planet-hop-package);
+the table describes the native workloads.
 
 | Style / variants | CPU/state and GPU simulation | Rendering / dependencies | Migration gaps and qualification |
 |---|---|---|---|
@@ -104,13 +111,10 @@ per-stage coverage and bounded refresh history for each endpoint.
 `window_coverage` cannot substitute for it: the `before_windows` image
 already contains the bottom shell, which Planet Hop lights and positions
 independently from the wallpaper. Named private depth supports the native
-opaque/body and read-only foreground ordering. Individually anchored
-windows, screen-aligned live HUD and inactive preview inventory remain
-separate capabilities, not effects of changing the mesh or language.
-Start comparisons with
-`focused` / `surface` / `fade` using distinct, translucent shell witnesses
-and overlapping clients; a two-globe demo fed flattened composites would
-qualify geometry only.
+opaque/body and read-only foreground ordering. The live-layer variant matches
+stationary HUD for focused surface and fading windows. Wider layouts,
+individually anchored floating windows and inactive preview inventory still
+need separate capture capabilities; the focused scene stack cannot supply them.
 
 ## Timing, state, safety and candidate design
 
