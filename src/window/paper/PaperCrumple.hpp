@@ -4,7 +4,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
-#include <stop_token>
 #include <utility>
 #include <vector>
 
@@ -13,6 +12,13 @@
 #include "window/paper/PaperTopology.hpp"
 
 namespace hyprimate {
+
+    // Non-owning; the context must outlive the synchronous operation.
+    struct PaperCancellation {
+        const void *context = nullptr;
+        bool (*requested)(const void *) = nullptr;
+        bool stop_requested() const { return requested && requested(context); }
+    };
 
     // Worker-owned, graphics-independent thin sheet. Material coordinates and signed plastic
     // hinge memory survive direction changes; event entropy affects applied forces only.
@@ -26,7 +32,7 @@ namespace hyprimate {
             std::uint64_t seed,
             Vec2 size,
             Vec2 cursor_uv = {0.5, 0.5},
-            std::stop_token stop = {},
+            PaperCancellation stop = {},
             const PaperSurface *interaction = nullptr);
 
         // Prepare a fresh Open in place. An active or closed model must use begin()
@@ -35,13 +41,13 @@ namespace hyprimate {
             std::uint64_t seed,
             Vec2 size,
             Vec2 cursor_uv = {0.5, 0.5},
-            const std::stop_token &stop = {});
+            PaperCancellation stop = {});
         // No value outside preparation; zero means packed but not yet publishable.
         [[nodiscard]] std::optional<unsigned> pending_open_steps() const noexcept;
         // Complete at most max_steps original packing ticks. This bounds step count,
         // not the cost of a tick. Observed cancellation resets the model as begin() does.
-        void resume_open(unsigned max_steps, const std::stop_token &stop = {});
-        [[nodiscard]] bool finalize_open(const std::stop_token &stop = {});
+        void resume_open(unsigned max_steps, PaperCancellation stop = {});
+        [[nodiscard]] bool finalize_open(PaperCancellation stop = {});
 
         // While preparing, advance() does nothing and frame() clears geometry and opacity.
         bool advance(double seconds);
@@ -72,7 +78,7 @@ namespace hyprimate {
             std::uint64_t seed,
             Vec2 size,
             Vec2 cursor_uv,
-            const std::stop_token &,
+            PaperCancellation,
             const PaperSurface *interaction);
         void start_transition(Transition);
         void step(bool closing, bool adapt = true);

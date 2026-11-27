@@ -8,6 +8,16 @@
 
 namespace hyprimate::paper {
     namespace {
+        template <typename Error>
+        [[noreturn]] void topology_error(const char *message) {
+#if defined(__cpp_exceptions)
+            throw Error(message);
+#else
+            (void)message;
+            __builtin_trap();
+#endif
+        }
+
         Vec3 sub(Vec3 a, Vec3 b) {
             return {a.x - b.x, a.y - b.y, a.z - b.z};
         }
@@ -256,12 +266,12 @@ namespace hyprimate::paper {
             nodes.size() > area_scratch_.max_size() ||
             faces.size() > edge_scratch_.max_size() / 3 ||
             faces.size() > vertex_faces_.max_size() / 3 || faces.size() > face_edges_.max_size())
-            throw std::length_error("Paper topology incidence count exceeds storage");
+            topology_error<std::length_error>("Paper topology incidence count exceeds storage");
         for (const auto &face : faces) {
             const auto [a, b, c] = face.v;
             if (a >= nodes.size() || b >= nodes.size() || c >= nodes.size() || a == b || b == c ||
                 c == a)
-                throw std::invalid_argument("Paper topology has an invalid face");
+                topology_error<std::invalid_argument>("Paper topology has an invalid face");
         }
         // Flat retained storage replaces one tree node per material/mesh edge.
         // The order field preserves the old map's last-write-wins override rule.
@@ -293,7 +303,7 @@ namespace hyprimate::paper {
         std::sort(ids_.begin(), ids_.end());
         for (std::size_t i = 1; i < ids_.size(); ++i)
             if (ids_[i - 1].first == ids_[i].first)
-                throw std::invalid_argument("Paper topology has duplicate node identities");
+                topology_error<std::invalid_argument>("Paper topology has duplicate node identities");
 
         face_offsets_.assign(nodes.size() + 1, 0);
         edge_scratch_.clear();
@@ -335,11 +345,11 @@ namespace hyprimate::paper {
             if (last - first > 2 ||
                 (last - first == 2 && (edge.forward == edge_scratch_[first + 1].forward ||
                                           edge.opposite == edge_scratch_[first + 1].opposite)))
-                throw std::invalid_argument("Paper topology has a non-manifold edge");
+                topology_error<std::invalid_argument>("Paper topology has a non-manifold edge");
             const std::size_t incidence = last - first == 2 ? 4 : 3;
             if (hinge_count == hinges.max_size() || hinge_count == edge_faces_.max_size() ||
                 incidence > vertex_hinges_.max_size() - hinge_incidence)
-                throw std::length_error("Paper topology hinge incidence exceeds storage");
+                topology_error<std::length_error>("Paper topology hinge incidence exceeds storage");
             ++hinge_count;
             hinge_incidence += incidence;
             first = last;
@@ -594,7 +604,7 @@ namespace hyprimate::paper {
     void Topology::adapt(const PaperParams &params, std::uint64_t tick) {
         if (!adjacency_valid_ || adjacency_nodes_ != nodes.size() ||
             face_edges_.size() != faces.size() || edge_faces_.size() != hinges.size())
-            throw std::invalid_argument("Paper topology requires rebuild before adaptation");
+            topology_error<std::invalid_argument>("Paper topology requires rebuild before adaptation");
         if (nodes.empty() || tick % 4 != 0) return;
         // Recently split patches must remain quiet for 32 ticks before inverse coarsening.
         unsigned collapsed = 0;

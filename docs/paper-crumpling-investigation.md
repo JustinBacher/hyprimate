@@ -161,11 +161,19 @@ or closed models must use `begin` for normal reversals. Observed cancellation
 resets the model. While preparation is pending, `advance` is inactive and `frame`
 returns empty, transparent geometry, including after the last tick until finalize.
 
-A quantum bounds **tick count only**. One tick still performs its full original
-solver and contact work; no per-tick time or Wasmtime fuel bound is established.
-This interface does not itself schedule work or authorize an Open presentation.
+A quantum bounds **tick count only**. The freestanding model passes strict
+import admission and matches the native pending state. The 640×480 and
+960×480 traces completed 37 and 38 packing ticks respectively before one
+tick exhausted the synchronous ABI's 32-million fuel allowance. The sandbox
+revoked staged ranges and accepted no partial pose. This does not measure
+the worker's 128-million ceiling. A live Open worker still needs bounded
+resumable execution and an outer owner receipt for hidden preparation and
+the packed first pose.
+
 The isolated native regression is `cmake --build build --target paper-packing-tests`
 followed by `ctest --test-dir build -R '^paper-packing-tests$' --output-on-failure`.
+With WASM and `-DWASI_SDK_PATH=/opt/wasi-sdk` configured, build and run
+`paper-crumple-wasi-replay` to check the freestanding model and the fuel boundary.
 
 ### Reproducing the checks
 

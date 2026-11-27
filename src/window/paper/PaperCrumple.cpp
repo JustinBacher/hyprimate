@@ -84,10 +84,14 @@ namespace hyprimate {
         // Share of an opening tool's travel still ahead at normalized time x: the
         // complement of the Beta(2, 3) distribution. Release starts gently, the rate
         // peaks at one third, and speed and acceleration both reach zero at the end.
+#if defined(__wasi__)
+        constexpr double TUNE(const char *, double fallback) { return fallback; }
+#else
         double TUNE(const char *n, double d) {
             const char *v = std::getenv(n);
             return v ? std::atof(v) : d;
         }
+#endif
         double unfolding_left(double x) {
             x = std::clamp(x, 0.0, 1.0);
             const double r = 1 - x;
@@ -159,7 +163,7 @@ namespace hyprimate {
         std::uint64_t seed,
         Vec2 size,
         Vec2 cursor_uv,
-        std::stop_token stop,
+        PaperCancellation stop,
         const PaperSurface *interaction) {
         if (m_phase == Phase::PreparingOpen) reset();
         const bool continuing = !m_topology.nodes.empty() && (active() || closed());
@@ -178,7 +182,7 @@ namespace hyprimate {
         std::uint64_t seed,
         Vec2 size,
         Vec2 cursor_uv,
-        const std::stop_token &stop) {
+        PaperCancellation stop) {
         if (active() || closed()) return false;
         if (m_phase == Phase::PreparingOpen) reset();
         if (!setup_transition(Transition::Open, params, seed, size, cursor_uv, stop, nullptr))
@@ -193,7 +197,7 @@ namespace hyprimate {
         std::uint64_t seed,
         Vec2 size,
         Vec2 cursor_uv,
-        const std::stop_token &stop,
+        PaperCancellation stop,
         const PaperSurface *interaction) {
         if (stop.stop_requested()) {
             reset();
@@ -272,7 +276,7 @@ namespace hyprimate {
         return m_open_steps_left;
     }
 
-    void PaperCrumple::resume_open(unsigned max_steps, const std::stop_token &stop) {
+    void PaperCrumple::resume_open(unsigned max_steps, PaperCancellation stop) {
         if (m_phase != Phase::PreparingOpen) return;
         if (stop.stop_requested()) {
             reset();
@@ -300,7 +304,7 @@ namespace hyprimate {
         if (stop.stop_requested()) reset();
     }
 
-    bool PaperCrumple::finalize_open(const std::stop_token &stop) {
+    bool PaperCrumple::finalize_open(PaperCancellation stop) {
         if (m_phase != Phase::PreparingOpen) return false;
         if (stop.stop_requested()) {
             reset();

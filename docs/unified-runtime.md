@@ -60,6 +60,12 @@ Bubble formation matches native private composition, but has no production
 output lease. Mesa nested initialization failed before plugin load; all
 live claims here are NVIDIA only and not verification on the 0.57.2 pin.
 
+The [Paper Open preparation witness](paper-crumpling-investigation.md#resumable-fresh-open-preparation)
+uses the native solver through the strict WASM sandbox. Its authentic
+packing step can exceed synchronous fuel, and worker v1 cannot schedule
+Open or authorize the hidden first pose. Paper Open/Close and Cloth events
+other than fixed-size Move remain native.
+
 The [continuation test report](window-continuations.md) now includes
 acquired-buffer retention, same-submission erasure and the first native
 mirror consumption with known stale native backing. Production
