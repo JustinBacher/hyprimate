@@ -50,7 +50,7 @@ GLES 3.0 passed: 140 phase-matched Open and 928 Close frames per context.
 ```sh
 python tests/nested/window_open_lifecycle_evidence.py /tmp/burn-local-live \
   --plugin build/hyprimate.so --render-node /dev/dri/renderD128 \
-  --style burn --burn-close --manifest /path/to/staging/wasm-burn/effect.json
+  --style burn --close --manifest /path/to/staging/wasm-burn/effect.json
 ```
 
 The [private NVIDIA Close run](/var/tmp/hyprimate-burn-construction-final.r5cnrR/burn-close/observations.json)
