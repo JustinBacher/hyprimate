@@ -161,15 +161,49 @@ namespace hyprimate {
         Vec2 cursor_uv,
         std::stop_token stop,
         const PaperSurface *interaction) {
+        if (m_phase == Phase::PreparingOpen) reset();
+        const bool continuing = !m_topology.nodes.empty() && (active() || closed());
+        if (!setup_transition(transition, params, seed, size, cursor_uv, stop, interaction)) return;
+        if (!continuing && transition == Transition::Open) {
+            m_phase = Phase::PreparingOpen;
+            m_open_steps_left = 56;
+            resume_open(m_open_steps_left, stop);
+            (void)finalize_open(stop);
+            return;
+        }
+        start_transition(transition);
+    }
+
+    bool PaperCrumple::setup_open(const PaperParams &params,
+        std::uint64_t seed,
+        Vec2 size,
+        Vec2 cursor_uv,
+        const std::stop_token &stop) {
+        if (active() || closed()) return false;
+        if (m_phase == Phase::PreparingOpen) reset();
+        if (!setup_transition(Transition::Open, params, seed, size, cursor_uv, stop, nullptr))
+            return false;
+        m_phase = Phase::PreparingOpen;
+        m_open_steps_left = 56;
+        return true;
+    }
+
+    bool PaperCrumple::setup_transition(Transition transition,
+        const PaperParams &params,
+        std::uint64_t seed,
+        Vec2 size,
+        Vec2 cursor_uv,
+        const std::stop_token &stop,
+        const PaperSurface *interaction) {
         if (stop.stop_requested()) {
             reset();
-            return;
+            return false;
         }
         PaperParams clean = params;
         if (!sanitize(clean) || !std::isfinite(size.x) || !std::isfinite(size.y) || size.x <= 0 ||
             size.y <= 0) {
             reset();
-            return;
+            return false;
         }
         if (!std::isfinite(cursor_uv.x) || !std::isfinite(cursor_uv.y)) cursor_uv = {0.5, 0.5};
         cursor_uv.x = std::clamp(cursor_uv.x, 0.0, 1.0);
@@ -184,7 +218,7 @@ namespace hyprimate {
             if (!std::isfinite(m_material.x) || !std::isfinite(m_material.y) || m_material.x <= 0 ||
                 m_material.y <= 0) {
                 reset();
-                return;
+                return false;
             }
             m_step = STEP;
             auto initial = clean;
@@ -208,12 +242,10 @@ namespace hyprimate {
             }
         }
         choose_forces(seed, cursor_uv);
-        if (!continuing && transition == Transition::Open) {
-            if (!pack(stop)) {
-                reset();
-                return;
-            }
-        }
+        return true;
+    }
+
+    void PaperCrumple::start_transition(Transition transition) {
         if (transition == Transition::Open) {
             double height = 0;
             for (auto &node : m_topology.nodes) {
@@ -227,39 +259,61 @@ namespace hyprimate {
         // long opening or closing event. Retiming preserves the published pose.
         double next_step = STEP;
         const bool strip = std::max(m_material.x, m_material.y) > 1.8;
-        if (transition == Transition::Close && clean.duration < 0.2 && strip) next_step *= 0.25;
+        if (transition == Transition::Close && m_params.duration < 0.2 && strip) next_step *= 0.25;
         if (transition == Transition::Open)
             next_step =
-                std::min(next_step, std::max(clean.duration / 240, 1.0 / (strip ? 960 : 640)));
+                std::min(next_step, std::max(m_params.duration / 240, 1.0 / (strip ? 960 : 640)));
         m_accumulator *= next_step / m_step;
         m_step = next_step;
         m_phase = transition == Transition::Close ? Phase::Closing : Phase::Opening;
     }
-    bool PaperCrumple::pack(std::stop_token stop) {
-        // A brief, coarse physical preparation creates this event's own folded
-        // packet. It retains only the final state, never frames or a playback path.
-        const PaperParams visible = m_params;
+    std::optional<unsigned> PaperCrumple::pending_open_steps() const noexcept {
+        if (m_phase != Phase::PreparingOpen) return std::nullopt;
+        return m_open_steps_left;
+    }
+
+    void PaperCrumple::resume_open(unsigned max_steps, const std::stop_token &stop) {
+        if (m_phase != Phase::PreparingOpen) return;
+        if (stop.stop_requested()) {
+            reset();
+            return;
+        }
+        // These overrides have exactly the lifetime and values of native pack().
+        const double visible_duration = m_params.duration;
+        const PaperQuality visible_quality = m_params.simulation_quality;
         const double visible_step = m_step;
         m_params.duration = 0.2;
         m_params.simulation_quality = PaperQuality::Low;
         m_step = STEP;
-        bool prepared = true;
-        for (unsigned i = 0; i < 56; ++i) {
-            if (stop.stop_requested()) {
-                prepared = false;
-                break;
-            }
-            m_fraction = std::min(1.0, static_cast<double>(i + 1) / 48);
+        // project_bends() originally saw Flat throughout fresh Open packing.
+        m_phase = Phase::Flat;
+        while (max_steps > 0 && m_open_steps_left > 0 && !stop.stop_requested()) {
+            m_fraction = std::min(1.0, static_cast<double>(57 - m_open_steps_left) / 48);
             step(true, false);
+            --m_open_steps_left;
+            --max_steps;
         }
-        m_params = visible;
+        m_phase = Phase::PreparingOpen;
+        m_params.duration = visible_duration;
+        m_params.simulation_quality = visible_quality;
         m_step = visible_step;
+        if (stop.stop_requested()) reset();
+    }
+
+    bool PaperCrumple::finalize_open(const std::stop_token &stop) {
+        if (m_phase != Phase::PreparingOpen) return false;
+        if (stop.stop_requested()) {
+            reset();
+            return false;
+        }
+        if (m_open_steps_left != 0) return false;
         for (auto &node : m_topology.nodes) {
             node.prev = node.x;
             node.velocity = {};
         }
         m_fraction = m_previous_fraction = 1;
-        return prepared && !stop.stop_requested();
+        start_transition(Transition::Open);
+        return true;
     }
 
     Vec3 PaperCrumple::force(const paper::Node &node) const noexcept {
@@ -745,6 +799,17 @@ namespace hyprimate {
     }
 
     void PaperCrumple::frame(PaperSurface &out) const {
+        if (m_phase == Phase::PreparingOpen) {
+            out.points.clear();
+            out.faces.clear();
+            out.size = m_size;
+            out.opacity = 0;
+            out.shading = static_cast<float>(m_params.shading);
+            out.thickness = static_cast<float>(thickness(m_params));
+            out.shadow_strength = 0;
+            out.interaction_mesh = false;
+            return;
+        }
         out.size = m_size;
         out.opacity = static_cast<float>(opacity());
         out.shading = static_cast<float>(m_params.shading);
@@ -797,6 +862,7 @@ namespace hyprimate {
         flatten();
         m_contacts.reset();
         m_fraction = m_previous_fraction = m_accumulator = 0;
+        m_open_steps_left = 0;
         m_phase = Phase::Flat;
     }
 

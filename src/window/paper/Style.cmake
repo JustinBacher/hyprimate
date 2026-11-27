@@ -22,6 +22,11 @@ if(BUILD_TESTING)
     target_include_directories(paper-crumple-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
     add_test(NAME paper-crumple-tests COMMAND paper-crumple-tests)
 
+    add_executable(paper-packing-tests src/window/paper/tests/PaperPackingTests.cpp)
+    target_link_libraries(paper-packing-tests PRIVATE hyprimate-core)
+    target_include_directories(paper-packing-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+    add_test(NAME paper-packing-tests COMMAND paper-packing-tests)
+
     add_executable(paper-workers-tests src/window/paper/tests/PaperWorkersTests.cpp)
     target_link_libraries(paper-workers-tests PRIVATE hyprimate-core ${CMAKE_DL_LIBS})
     target_include_directories(paper-workers-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
