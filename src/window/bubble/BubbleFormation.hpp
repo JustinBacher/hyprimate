@@ -12,6 +12,19 @@ namespace hyprimate {
     // Drawn companions: every foam slot, plus the film the window bubble grew from while its
     // membrane takes over.
     inline constexpr std::size_t kBubbleFormationCapacity = BUBBLE_FOAM_CAPACITY + 1;
+    inline constexpr int BUBBLE_FORMATION_STEPS = 360;
+
+    struct BubbleFormationSample {
+        std::uint64_t seed;
+        Vec2 size;
+        int step;
+
+        // An F32 ABI value inside this fixed step, never on its rounded boundary.
+        [[nodiscard]] float progress() const noexcept {
+            return step == BUBBLE_FORMATION_STEPS ? 1.F :
+                (static_cast<float>(step) + .5F) / BUBBLE_FORMATION_STEPS;
+        }
+    };
 
     struct BubbleFormationParams {
         int count = 140;
@@ -35,6 +48,9 @@ namespace hyprimate {
         void advance(double progress, Vec2 size);
         void writeFrame(BubbleFrame &frame) const;
         [[nodiscard]] bool landed() const;
+        [[nodiscard]] BubbleFormationSample sample() const noexcept {
+            return {.seed = m_seed, .size = m_size, .step = m_ticks};
+        }
 
       private:
         BubbleFormationParams m_params{};

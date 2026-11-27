@@ -4,7 +4,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
-#include <stdexcept>
 
 #include "shared/Core.hpp"
 
@@ -124,13 +123,11 @@ namespace hyprimate {
         [[nodiscard]] std::size_t write(std::span<BubbleMicro> out, double unit, Vec2 axis, double flow_phase) const;
 
       private:
-        [[nodiscard]] std::size_t checked_slot(int slot) const {
-            const auto index = static_cast<std::size_t>(slot);
-            if (index >= budget) {
-                throw std::out_of_range("BubbleFoam::film slot");
-            }
-            return index;
-        }
+        // Formation only uses slots returned by this foam's spawn/nearest, or -1.
+        // The budget is fixed until the formation is reset.
+        friend class BubbleFormation;
+        Film &formation_film(int slot) { return films[static_cast<std::size_t>(slot)]; }
+        [[nodiscard]] std::size_t checked_slot(int slot) const;
         void interact(double elapsed);
         void meet(double elapsed, BubbleFoamBody &body);
         void coalesce(double elapsed, BubbleFoamBody *body);

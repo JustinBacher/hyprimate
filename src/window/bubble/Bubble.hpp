@@ -150,6 +150,10 @@ namespace hyprimate {
         void stop_motion();
         [[nodiscard]] bool active() const;
         [[nodiscard]] bool opening() const;
+        // Only meaningful while opening without native motion deformation.
+        [[nodiscard]] BubbleFormationSample formation_sample() const noexcept {
+            return m_formation.sample();
+        }
         // An opening whose film has landed flat and is settling: movement may act on it.
         [[nodiscard]] bool landed() const;
         [[nodiscard]] bool closed() const;
