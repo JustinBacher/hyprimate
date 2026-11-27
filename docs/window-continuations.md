@@ -141,6 +141,11 @@ not an exclusion guarantee through that copy. The earlier first-mirror
 probe changes admission before the window draw, not inside this interval.
 Live package handoff still requires an upstream admission barrier or a
 verified pre-copy repaint of the old footprint on that submission.
+A test-only pass would run inside pass iteration. Admitting a real mirror
+there via `CMonitor::setMirror()` is not a safe substitute for the missing
+hook: it can move workspaces, change focus and emit monitor/layout events
+reentrantly. The probe leaves the earlier, supported injection point
+unchanged rather than editing native mirror state directly.
 
 Burn ground flakes require a separate, positively authorized lease of the
 post-wallpaper image at that stage; original or processed wallpaper is not
