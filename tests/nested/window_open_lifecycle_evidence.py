@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise window-local Open ownership, settled handoff, protection and unload."""
+"""Exercise isolated window Open/Close ownership and exact native handoff."""
 import argparse
 import json
 from pathlib import Path
@@ -117,14 +117,17 @@ def verify(session, manifest, style):
                 active_unload_exact_handoff=True, version=json.loads(session.hc('-j', 'version')))
 
 
-def verify_burn_close(session, manifest):
-    def select(case, opened=False):
-        direction = {'fresh-curl': 0, 'fresh-consume': 2, 'retained-open': 3, 'protected': 0}[case]
-        params = json.dumps(json.dumps({'consume': int(case == 'fresh-consume'), 'debris_direction': direction}))
+def verify_close(session, manifest, style):
+    def select(case):
+        opened = case == 'retained-open'
+        params = {}
+        if style == 'burn':
+            direction = {'fresh-curl': 0, 'fresh-consume': 2, 'retained-open': 3, 'protected': 0}[case]
+            params = {'consume': int(case == 'fresh-consume'), 'debris_direction': direction}
         effect = json.dumps(str(manifest))
-        configure(session, 'workspace={enabled=false},window={enabled=true,style="burn",'
+        configure(session, f'workspace={{enabled=false}},window={{enabled=true,style="{style}",'
                   f'open={{enabled={str(opened).lower()},effect={effect},effect_duration={DURATION_MS}}},'
-                  f'close={{enabled=true,effect={effect},effect_parameters={params},'
+                  f'close={{enabled=true,effect={effect},effect_parameters={json.dumps(json.dumps(params))},'
                   f'effect_duration={DURATION_MS}}},movement={{enabled=false}}}}')
 
     session.hc('eval', 'hl.animation({leaf="windowsMove",enabled=false}); '
@@ -132,9 +135,10 @@ def verify_burn_close(session, manifest):
                'hl.config({decoration={blur={enabled=false}}})')
     background = stable_wallpaper(session)
     observations = {}
-    for case in ('fresh-curl', 'fresh-consume', 'retained-open', 'protected'):
+    cases = ('fresh-curl', 'fresh-consume', 'retained-open') if style == 'burn' else ('fresh',)
+    for case in (*cases, 'protected'):
         ident = 'protected' if case == 'protected' else IDENT
-        select(case, opened=case == 'retained-open')
+        select(case)
         session.hc('hyprimate:profile', 'start')
         client = session.open(ident, image=True)
         require((tuple(client['at']), tuple(client['size'])) == (ORIGIN, SIZE),
@@ -169,11 +173,11 @@ def verify_burn_close(session, manifest):
         if case == 'protected':
             require(draws == 0, ('protected Close drew a package pose', draws))
         else:
-            require(draws > 10 and not count_frames(report, 'close', 'burn') and
+            require(draws > 10 and not count_frames(report, 'close', style) and
                     any(min(pair) > .25 for pair in moving),
                     (case, 'missing visible owning Close', draws, moving))
         observations[case] = dict(draws=draws, differences=moving, exact_final_erase=True)
-    return dict(style='burn', observations=observations, manifest=str(manifest),
+    return dict(style=style, observations=observations, manifest=str(manifest),
                 version=json.loads(session.hc('-j', 'version')))
 
 
@@ -182,26 +186,25 @@ def main():
     parser.add_argument('output', type=Path)
     parser.add_argument('--plugin', type=Path, required=True)
     parser.add_argument('--render-node', type=Path, required=True)
-    parser.add_argument('--manifest', type=Path, required=True)
+    parser.add_argument('--manifest', required=True, help='Manifest path or installed bundled selector')
     parser.add_argument('--style', required=True, choices=('burn', 'construction'))
-    parser.add_argument('--burn-close', action='store_true', help='Exercise fixed and retained Burn Close')
+    parser.add_argument('--close', action='store_true', help='Exercise isolated fixed Close acquisition')
     args = parser.parse_args()
     if not args.render_node.is_char_device():
         parser.error('expected a DRM render node')
-    if args.burn_close and args.style != 'burn':
-        parser.error('--burn-close requires --style burn')
-    manifest = args.manifest.resolve(strict=True)
-    check = (lambda session: verify_burn_close(session, manifest)) if args.burn_close else (
+    manifest = args.manifest if args.manifest.startswith('bundled:') else Path(args.manifest).resolve(strict=True)
+    check = (lambda session: verify_close(session, manifest, args.style)) if args.close else (
         lambda session: verify(session, manifest, args.style))
     result = evidence.session_run(args.output.resolve(), args.plugin.resolve(strict=True),
                                   args.render_node.resolve(strict=True), 'native',
                                   check)
-    if args.burn_close:
+    if args.close:
         # Log delivery may lag quiet output; check it after compositor cleanup.
         log = (args.output / 'private-hyprland.log').read_text(errors='replace')
         copies = log.count('shader close source copies=1 ')
-        require(copies == 3 and 'using native fallback' not in log,
-                ('expected exactly one isolated crop for each of the three owning closes', copies))
+        expected = sum(case['draws'] > 0 for case in result['observations'].values())
+        require(copies == expected and 'using native fallback' not in log,
+                ('expected one isolated crop for every owning Close', copies, expected))
         result['authorized_source_copies'] = copies
     evidence.save(args.output / 'observations.json', result)
     print(f'{args.style} live lifecycle evidence written to {args.output}')
