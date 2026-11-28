@@ -24,22 +24,38 @@ namespace hyprimate::construction::close_detail {
             double SourceEdges::*first,
             double SourceEdges::*last,
             double limit) noexcept {
-            std::array<double *, 2 * Regional::MAX_VISIBLE_FACES> edges;
+            struct Edge {
+                double *value;
+                std::size_t face;
+            };
+            std::array<Edge, 2 * Regional::MAX_VISIBLE_FACES> edges;
             std::size_t count = 0;
-            for (auto &face : faces) {
-                edges[count++] = &(face.*first);
-                edges[count++] = &(face.*last);
+            for (std::size_t i = 0; i < faces.size(); ++i) {
+                edges[count++] = {&(faces[i].*first), i};
+                edges[count++] = {&(faces[i].*last), i};
             }
             const auto ordered = std::span{edges}.first(count);
-            std::ranges::sort(ordered, {}, [](const double *edge) { return *edge; });
+            std::ranges::sort(ordered, {}, [](const Edge &edge) { return *edge.value; });
             for (std::size_t i = 0; i < ordered.size();) {
-                const double edge = *ordered[i];
+                const double edge = *ordered[i].value;
                 std::size_t j = i + 1;
-                while (j < ordered.size() && *ordered[j] - edge <= seam_epsilon(edge)) ++j;
-                const double aligned = edge <= seam_epsilon(0)                          ? 0
-                                       : limit - *ordered[j - 1] <= seam_epsilon(limit) ? limit
-                                                                                        : edge;
-                while (i < j) *ordered[i++] = aligned;
+                while (j < ordered.size() && *ordered[j].value - edge <= seam_epsilon(edge)) {
+                    bool same_face = false;
+                    for (std::size_t k = i; k < j; ++k)
+                        same_face |= ordered[k].face == ordered[j].face;
+                    if (same_face) break;
+                    ++j;
+                }
+                // Do not collapse a real narrow face against a capture boundary.
+                bool near_zero = edge <= seam_epsilon(0);
+                bool near_limit = limit - *ordered[j - 1].value <= seam_epsilon(limit);
+                for (std::size_t k = i; k < j; ++k) {
+                    const auto &face = faces[ordered[k].face];
+                    near_zero &= face.*last > seam_epsilon(0);
+                    near_limit &= face.*first < limit - seam_epsilon(limit);
+                }
+                const double aligned = near_zero ? 0 : near_limit ? limit : edge;
+                while (i < j) *ordered[i++].value = aligned;
             }
         }
     }  // namespace

@@ -182,7 +182,8 @@ inline Box begin_transport(ConstructionBatch &batch, Box body, Box capture) noex
     batch.overflow = false;
     if (!valid_box(body) || !valid_box(capture)) return {};
     const Box local{body.x - capture.x, body.y - capture.y, body.w, body.h};
-    if (local.x < 0 || local.y < 0 || right(local) > capture.w || bottom(local) > capture.h) return {};
+    if (body.x < capture.x || body.y < capture.y || right(body) > right(capture) ||
+        bottom(body) > bottom(capture)) return {};
     return local;
 }
 }  // namespace hyprimate::construction::motion_paint

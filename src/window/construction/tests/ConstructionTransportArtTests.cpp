@@ -281,6 +281,23 @@ void stale_geometry_clears_both_batches() {
     CHECK(batch.count == 0 && !batch.overflow);
 }
 
+void fractional_shared_capture_edges_stay_renderable() {
+    constexpr Box body{0.43333333333333335, 20.25, 638.3333333333334, 364.5};
+    constexpr Box capture{0.1, 12, body.x + body.w - 0.1, body.y + body.h - 12};
+    constexpr Box before{body.x - 20, body.y, body.w, body.h};
+    IntactTransport crane{IntactTransportKind::Crane, 1307};
+    crane.step(sample(body, capture, true, 0));
+    PieceRelocation pieces;
+    pieces.reset(before, 1307);
+    pieces.step(body, 0, true);
+    ConstructionBatch batch;
+    CHECK(is_usable(emit_crane_batch(batch, body, capture, crane)) && batch.count > 0);
+    CHECK(is_usable(emit_piece_batch(batch, body, capture, pieces)) && batch.count > 0);
+    const Box clipped{capture.x, capture.y, capture.w - .01, capture.h};
+    CHECK(!is_usable(emit_crane_batch(batch, body, clipped, crane)) && batch.count == 0);
+    CHECK(!is_usable(emit_piece_batch(batch, body, clipped, pieces)) && batch.count == 0);
+}
+
 void opening_crew_contacts_survive_scale_and_job_switch() {
     const auto painted_anchor = [](const ConstructionBatch &batch, Part part, Vec2 texel) {
         for (const auto &quad : quads(batch)) {
@@ -321,6 +338,7 @@ void opening_crew_contacts_survive_scale_and_job_switch() {
 }  // namespace
 
 int main() {
+    fractional_shared_capture_edges_stay_renderable();
     opening_crew_contacts_survive_scale_and_job_switch();
     crane_tracks_live_corners_and_renders_through_exit(false, false);
     crane_tracks_live_corners_and_renders_through_exit(true, true);

@@ -261,6 +261,7 @@ namespace hyprimate::construction::studies {
                 body.w * 1.06,
                 17 + std::max(0.0, crane.home_bottom - bottom(body)) * .19};
 
+        const double previous_aim_y = crane.aim.y;
         follow(crane.base.x, crane.base_v.x, station.x, dt, 14, departing ? 540 : 640);
         if (!departing) follow(crane.base.y, crane.base_v.y, station.y, dt, 16, 420);
         if (reeling) {
@@ -282,10 +283,10 @@ namespace hyprimate::construction::studies {
         }
         if (crane.payout > 0) {
             const double clearance = std::min(crane.anchor[0].y, crane.anchor[1].y) - 38;
-            if (crane.aim.y > clearance) {
-                crane.aim.y = clearance;
-                crane.aim_v.y = std::min(0.0, crane.aim_v.y);
-            }
+            // An abruptly raised load can overtake the sheave. Raise it at a
+            // bounded rate rather than teleporting the boom to the new clearance.
+            crane.aim.y = std::max(previous_aim_y - 180 * dt, std::min(crane.aim.y, clearance));
+            crane.aim_v.y = std::max(-180.0, crane.aim_v.y);
         }
         const Vec2 stowed = stowed_pin(crane.base, side);
         crane.pin = stowed + (crane.aim - stowed) * ease(crane.extend);

@@ -155,7 +155,7 @@ namespace hyprimate::construction::studies {
         m_active = true;
 
         const double sample = step.motion ? step.motion->sample_seconds : 0;
-        const double interval = sample > 0 && sample <= STALL_SECONDS ? sample : dt;
+        const double interval = step.motion ? (sample > 0 && sample <= STALL_SECONDS ? sample : 0) : dt;
         const double max_speed = m_kind == IntactTransportKind::Crane ? 2400 : 1200;
         const double distance = length(shift);
         const Vec2 velocity = interval > 0 && distance > 0
