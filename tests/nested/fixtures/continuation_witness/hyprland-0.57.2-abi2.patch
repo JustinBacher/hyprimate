@@ -1441,12 +1441,13 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
                  postProcessFBs[i]->setImageDescription(savedDescriptions[i]);
 --- /dev/null
 +++ b/src/render/PrivateContinuationTest.cpp
-@@ -0,0 +1,431 @@
+@@ -0,0 +1,676 @@
 +#include "PrivateContinuationTest.hpp"
 +
 +#ifdef HYPRLAND_PRIVATE_CONTINUATION_TEST
 +#include "Context.hpp"
 +#include "ContinuationFenceState.hpp"
++#include "OpenGL.hpp"
 +#include "Renderbuffer.hpp"
 +#include "Texture.hpp"
 +#include "gl/GLFramebuffer.hpp"
@@ -1458,12 +1459,15 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 +#include "../desktop/view/window/WindowMetadata.hpp"
 +#include "../desktop/view/LayerSurface.hpp"
 +#include "../managers/SessionLockManager.hpp"
++#include "../managers/screenshare/ScreenshareManager.hpp"
 +#include "../output/Monitor.hpp"
 +#include "../output/MonitorResources.hpp"
 +#include "../state/MonitorState.hpp"
 +#include <aquamarine/backend/Backend.hpp>
++#include <EGL/egl.h>
 +#include <GLES3/gl3.h>
 +#include <wayland-server-core.h>
++#include <algorithm>
 +#include <array>
 +#include <cstdio>
 +#include <cstdlib>
@@ -1472,6 +1476,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 +#include <fstream>
 +#include <iterator>
 +#include <string_view>
++#include <vector>
 +#include <unistd.h>
 +
 +using namespace Render;
@@ -1507,6 +1512,17 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 +static const bool PRIVATE_LOCK = PRIVATE_LAUNCH && !PRIVATE_MIRROR && !PRIVATE_PROTECT && [] {
 +    const auto flag = std::getenv("HYPRLAND_PRIVATE_CONTINUATION_LOCK_TEST");
 +    return flag && std::strcmp(flag, "1") == 0;
++}();
++static const bool PRIVATE_RECONFIGURE = PRIVATE_LAUNCH && !PRIVATE_MIRROR && !PRIVATE_PROTECT && !PRIVATE_LOCK && [] {
++    const auto flag = std::getenv("HYPRLAND_PRIVATE_CONTINUATION_RECONFIGURE_TEST");
++    if (!flag || std::strcmp(flag, "1") != 0)
++        return false;
++    std::ifstream init("/proc/1/cmdline", std::ios::binary);
++    const std::string cmd{std::istreambuf_iterator<char>(init), std::istreambuf_iterator<char>()};
++    constexpr std::string_view arg = "--reconfigure-after-marker";
++    const auto pos = cmd.find(arg);
++    return pos != std::string::npos && pos > 0 && cmd[pos - 1] == '\0' &&
++        pos + arg.size() < cmd.size() && cmd[pos + arg.size()] == '\0';
 +}();
 +static const bool PRIVATE_POLICY = PRIVATE_PROTECT || PRIVATE_LOCK;
 +static SSubmission g_owner{}, g_mirror{}, g_mask{}, g_clean{};
@@ -1544,7 +1560,139 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 +    return n > 0 && std::string_view(exe.data(), n) == "/opt/bin/capture-hold-client";
 +}
 +
++static bool coversOutput(const CRegion& damage);
++// Both outputs and every mapped surface must be the harness's public scene.
++// This guard is required independently at every framebuffer read.
++static bool reconfigureScene(Monitor::CMonitor* monitor, bool requireOwner = true) {
++    if (!PRIVATE_RECONFIGURE || !monitor || !State::monitorState() || State::monitorState()->monitors().size() != 2 ||
++        !Desktop::windowState() || !Desktop::layerState() || !Desktop::fadingOutState() ||
++        !Desktop::fadingOutState()->fadeouts().empty() ||
++        (g_pSessionLockManager && g_pSessionLockManager->isSessionLocked()))
++        return false;
++    static auto permissions = CConfigValue<Config::INTEGER>("ecosystem:enforce_permissions");
++    if (*permissions != 0)
++        return false;
++    Monitor::CMonitor *a = nullptr, *b = nullptr;
++    for (const auto& item : State::monitorState()->monitors()) {
++        if (!item || !item->m_enabled || item->isMirror() || !item->m_mirrors.empty() || !item->m_output ||
++            item->needsACopyFB() || (Screenshare::mgr() && Screenshare::mgr()->isOutputDSBlocked(item)) ||
++            !item->m_output->getBackend() || item->m_output->getBackend()->type() != Aquamarine::AQ_BACKEND_WAYLAND ||
++            item->m_pixelSize.x != 1280 || item->m_pixelSize.y != 960 || item->m_position.y != 0)
++            return false;
++        if (item->m_name == "witness-mirror" && item->m_position.x == 1280 && item->m_scale == 1 && item->m_transform == 0)
++            b = item.get();
++        else if (item->m_name.starts_with("WAYLAND-") && item->m_position.x == 0 &&
++                 ((item->m_scale == 1 && item->m_transform == 0) || (item->m_scale == 2 && item->m_transform == 2)))
++            a = item.get();
++        else
++            return false;
++    }
++    if (!a || !b || (monitor != a && monitor != b))
++        return false;
++    unsigned owners = 0, backgroundsA = 0, backgroundsB = 0;
++    for (const auto& window : Desktop::windowState()->windows()) {
++        if (!window)
++            continue;
++        if (window->m_ruleApplicator && window->m_ruleApplicator->noScreenShare().valueOrDefault())
++            return false;
++        if (!window->mapped())
++            continue;
++        if (window->metadata().title() != "PaperEvidence-first-export-owner" ||
++            !hasArgument(window->backend().pid(), "/opt/nested/paper_scene.py") ||
++            !window->m_ruleApplicator || window->m_monitor.lock().get() != a)
++            return false;
++        if (a->m_scale == 1) {
++            const auto goal = window->geometricBox(Desktop::View::IGeometric::GEOMETRIC_GOAL);
++            const auto body = window->geometricBox(Desktop::View::IGeometric::GEOMETRIC_CURRENT);
++            if (goal.x != 160 || goal.y != 160 || goal.w != 240 || goal.h != 160 ||
++                !(body.w > 0 && body.h > 0 && body.x >= goal.x && body.y >= goal.y &&
++                  body.x + body.w <= goal.x + goal.w && body.y + body.h <= goal.y + goal.h))
++                return false;
++        }
++        ++owners;
++    }
++    for (const auto& layer : Desktop::layerState()->layers()) {
++        if (!layer)
++            continue;
++        if (layer->m_ruleApplicator && layer->m_ruleApplicator->noScreenShare().valueOrDefault())
++            return false;
++        if (!layer->mapped())
++            continue;
++        if (layer->m_namespace != "burn-evidence" || layer->m_layer != 0 || !layer->m_ruleApplicator ||
++            !hasArgument(layer->getPID(), "/opt/nested/first_export_continuation_evidence.py") ||
++            !hasArgument(layer->getPID(), "--wallpaper") || !hasArgument(layer->getPID(), "--wallpaper-output"))
++            return false;
++        const auto target = layer->m_monitor.lock().get();
++        if (target == a && hasArgument(layer->getPID(), "0")) ++backgroundsA;
++        else if (target == b && hasArgument(layer->getPID(), "1280")) ++backgroundsB;
++        else return false;
++    }
++    return owners == (requireOwner ? 1U : 0U) && backgroundsA == 1 && backgroundsB == 1;
++}
++
++static std::string submissionFields(const SSubmission& s, const char* p = "") {
++    return std::format("{}incarnation={} {}submission={} {}epoch={} {}output_id={} {}swapchain={} {}buffer={} {}renderbuffer={} "
++                       "{}resources={} {}scene={} {}context={} {}backend={} {}egl_display={} {}egl_context={} {}pass={} "
++                       "{}main_fb={} {}main_color={} {}out_fb={} {}out_color={} {}workspace={} {}special_workspace={} "
++                       "{}width={} {}height={} {}scale={} {}transform={}",
++        p,s.incarnation,p,s.serial,p,s.epoch,p,s.output,p,s.swapchain,p,s.buffer,p,s.renderbuffer,
++        p,s.resources,p,s.scene,p,s.context,p,s.backend,p,s.eglDisplay,p,s.eglContext,p,s.pass,
++        p,s.mainFB,p,s.mainColor,p,s.outFB,p,s.outColor,p,s.workspace,p,s.specialWorkspace,
++        p,s.width,p,s.height,p,s.scale,p,s.transform);
++}
++
++static void reconfigureReceipt(const char* phase, Monitor::CMonitor* monitor, const SSubmission& s,
++                               uint64_t cleanup = 0, const SSubmission& old = {}, int admitted = -1, int repair = -1,
++                               int mode = -1, int result = -1, uint64_t commitID = 0, int full = -1) {
++    if (!PRIVATE_RECONFIGURE || !monitor)
++        return;
++    std::fputs(std::format("hyprimate continuation test reconfigure phase={} monitor={} output={} {} cleanup={} {} "
++                           "admitted={} repair={} mode={} result={} commit_id={} full={} x={} y={} logical_w={} logical_h={} raw_w={} raw_h={}\n",
++        phase, monitor->m_id, monitor->m_name, submissionFields(s), cleanup, submissionFields(old, "old_"),
++        admitted, repair, mode, result, commitID, full, monitor->m_position.x, monitor->m_position.y,
++        monitor->m_size.x, monitor->m_size.y, monitor->m_pixelSize.x, monitor->m_pixelSize.y).c_str(), stderr);
++    std::fflush(stderr);
++}
++
++static bool reconfigureContext(CRenderContext& ctx, Monitor::CMonitor* monitor) {
++    if (!(reconfigureScene(monitor) || (monitor && monitor->m_name == "witness-mirror" && reconfigureScene(monitor, false))) ||
++        ctx.m_mode != RENDER_MODE_NORMAL || !ctx.active() || !ctx.m_swapchainAcquired ||
++        ctx.m_gl.fakeFrame || ctx.readOnlyEffects() || ctx.m_renderingSnapshot || ctx.m_renderingCapture ||
++        !monitor->m_continuationFence || !monitor->m_continuationFence->active() || !ctx.m_currentBuffer ||
++        !ctx.m_currentRenderbuffer || !ctx.m_data.outFB || !ctx.m_data.mainFB)
++        return false;
++    const auto& s = monitor->m_continuationFence->submission();
++    return s.output == reinterpret_cast<uintptr_t>(monitor->m_output.get()) &&
++        s.swapchain == reinterpret_cast<uintptr_t>(monitor->m_output->swapchain.get()) &&
++        s.resources == reinterpret_cast<uintptr_t>(monitor->resources().get()) &&
++        s.scene == reinterpret_cast<uintptr_t>(ctx.sceneResources().get()) &&
++        s.buffer == reinterpret_cast<uintptr_t>(ctx.m_currentBuffer.get()) &&
++        s.renderbuffer == reinterpret_cast<uintptr_t>(ctx.m_currentRenderbuffer.get()) &&
++        s.context == reinterpret_cast<uintptr_t>(&ctx) && s.pass == reinterpret_cast<uintptr_t>(&ctx.m_pass) &&
++        s.backend == reinterpret_cast<uintptr_t>(GL::g_pHyprOpenGL.get()) &&
++        s.eglDisplay == reinterpret_cast<uintptr_t>(eglGetCurrentDisplay()) &&
++        s.eglContext == reinterpret_cast<uintptr_t>(eglGetCurrentContext()) &&
++        s.workspace == reinterpret_cast<uintptr_t>(monitor->m_activeWorkspace.get()) &&
++        s.specialWorkspace == reinterpret_cast<uintptr_t>(monitor->m_activeSpecialWorkspace.get()) &&
++        s.mainFB == reinterpret_cast<uintptr_t>(ctx.m_data.mainFB.get()) &&
++        s.mainColor == reinterpret_cast<uintptr_t>(ctx.m_data.mainFB->getTexture().get()) &&
++        s.outFB == reinterpret_cast<uintptr_t>(ctx.m_data.outFB.get()) &&
++        s.outColor == reinterpret_cast<uintptr_t>(ctx.m_data.outFB->getTexture().get()) &&
++        s.width == monitor->m_transformedSize.x && s.height == monitor->m_transformedSize.y &&
++        s.scale == monitor->m_scale && s.transform == monitor->m_transform &&
++        ctx.m_currentRenderbuffer->getFB() == ctx.m_data.outFB;
++}
++
++void Render::Continuation::PrivateTest::scenePass(CRenderContext& ctx, const CRegion& damage) {
++    const auto monitor = ctx.m_data.pMonitor.lock();
++    if (monitor && reconfigureContext(ctx, monitor.get()))
++        reconfigureReceipt("scene", monitor.get(), monitor->m_continuationFence->submission(),
++                           0, {}, -1, -1, -1, -1, 0, coversOutput(damage));
++}
++
 +static bool scene(Monitor::CMonitor* monitor, bool requireOwner = true) {
++    if (PRIVATE_RECONFIGURE)
++        return monitor && monitor->m_name != "witness-mirror" && reconfigureScene(monitor, requireOwner);
 +    if (!PRIVATE_LAUNCH || !monitor || !State::monitorState() || State::monitorState()->monitors().size() != 1 ||
 +        State::monitorState()->monitors().front().get() != monitor || !monitor->m_enabled || monitor->isMirror() ||
 +        !monitor->m_output || !monitor->m_output->getBackend() || monitor->m_output->getBackend()->type() != Aquamarine::AQ_BACKEND_WAYLAND ||
@@ -1677,6 +1825,8 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 +
 +void Render::Continuation::PrivateTest::paintReserved(Monitor::CMonitor* monitor, const SSubmission& submission) {
 +    protectionReceipt("reservation", monitor, submission);
++    if (PRIVATE_RECONFIGURE)
++        reconfigureReceipt("reservation", monitor, submission);
 +}
 +
 +
@@ -1684,6 +1834,23 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 +    if (!PRIVATE_LAUNCH)
 +        return;
 +    auto monitor = e.monitor.lock();
++    if (PRIVATE_RECONFIGURE) {
++        const char* kind = nullptr;
++        switch (e.kind) {
++            case eEvent::REVOKED: kind = "revoked"; break;
++            case eEvent::ACQUIRED: kind = "acquired"; break;
++            case eEvent::PLAN: kind = "plan"; break;
++            case eEvent::COMPOSED: kind = "composed"; break;
++            case eEvent::RESULT: kind = "result"; break;
++            case eEvent::CLEANUP_TRANSFERRED: kind = "transferred"; break;
++            case eEvent::CLEANUP_COMPLETED: kind = "completed"; break;
++            default: break;
++        }
++        if (kind)
++            reconfigureReceipt(kind, monitor.get(), e.submission, e.cleanupSerial, e.oldSubmission,
++                               e.admitted, e.fullRepair, static_cast<int>(e.commitMode),
++                               static_cast<int>(e.result), e.commitID);
++    }
 +    if (PRIVATE_POLICY) {
 +        const char* kind = nullptr;
 +        switch (e.kind) {
@@ -1703,7 +1870,8 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 +                                  coversOutput(e.context->m_data.damage) && coversOutput(e.context->m_data.finalDamage) : -1);
 +    }
 +    if (e.kind == eEvent::REVOKED) {
-+        if (!PRIVATE_MIRROR || !g_firstCopyBacking) {
++        if ((!PRIVATE_MIRROR || !g_firstCopyBacking) &&
++            (!PRIVATE_RECONFIGURE || !monitor || monitor->m_name != "witness-mirror")) {
 +            g_owner = {}; g_mirror = {}; g_clean = {}; g_mirrorBacking = g_cleanBacking = 0;
 +        }
 +        return;
@@ -1764,8 +1932,85 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 +    g_mirrorBacking = reinterpret_cast<uintptr_t>(texture.get());
 +}
 +
++// A bounded read of the acquired public output only. A is scanned for every
++// exact magenta pixel; B is identified by four independent asymmetric colors.
++static void reconfigurePixels(CRenderContext& ctx, Monitor::CMonitor* monitor) {
++    if (!reconfigureContext(ctx, monitor) || ctx.m_data.currentFB != ctx.m_data.outFB)
++        return;
++    const bool secondary = monitor->m_name == "witness-mirror";
++    if (!secondary && monitor->m_scale != 2)
++        return;
++    auto fb = dynamic_cast<GL::CGLFramebuffer*>(ctx.m_data.outFB.get());
++    GLint draw = 0, read = 0, pack = 0, alignment = 0, row = 0, skipPixels = 0, skipRows = 0;
++    glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &draw);
++    glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &read);
++    if (!fb || !ctx.m_currentRenderbuffer->good() || !fb->getFBID() ||
++        static_cast<GLuint>(draw) != fb->getFBID() || glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE ||
++        glGetError() != GL_NO_ERROR)
++        return;
++    glGetIntegerv(GL_PIXEL_PACK_BUFFER_BINDING, &pack);
++    glGetIntegerv(GL_PACK_ALIGNMENT, &alignment);
++    glGetIntegerv(GL_PACK_ROW_LENGTH, &row);
++    glGetIntegerv(GL_PACK_SKIP_PIXELS, &skipPixels);
++    glGetIntegerv(GL_PACK_SKIP_ROWS, &skipRows);
++    glBindFramebuffer(GL_READ_FRAMEBUFFER, fb->getFBID());
++    GLint readBuffer = 0;
++    glGetIntegerv(GL_READ_BUFFER, &readBuffer);
++    glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
++    glPixelStorei(GL_PACK_ALIGNMENT, 1);
++    glPixelStorei(GL_PACK_ROW_LENGTH, 0);
++    glPixelStorei(GL_PACK_SKIP_PIXELS, 0);
++    glPixelStorei(GL_PACK_SKIP_ROWS, 0);
++    static std::vector<unsigned char> pixels(1280 * 960 * 4);
++    if (readBuffer == GL_COLOR_ATTACHMENT0)
++        glReadPixels(0, 0, 1280, 960, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
++    const bool readOK = readBuffer == GL_COLOR_ATTACHMENT0 && glGetError() == GL_NO_ERROR;
++    glPixelStorei(GL_PACK_ALIGNMENT, alignment);
++    glPixelStorei(GL_PACK_ROW_LENGTH, row);
++    glPixelStorei(GL_PACK_SKIP_PIXELS, skipPixels);
++    glPixelStorei(GL_PACK_SKIP_ROWS, skipRows);
++    glBindBuffer(GL_PIXEL_PACK_BUFFER, pack);
++    glBindFramebuffer(GL_READ_FRAMEBUFFER, read);
++    if (!readOK)
++        return;
++    uint64_t digest = 14695981039346656037ULL;
++    for (const auto pixel : pixels)
++        digest = (digest ^ pixel) * 1099511628211ULL;
++    size_t markers = 0;
++    bool background = true, pattern = true;
++    if (secondary) {
++        const auto is = [&](int x, int y, const std::array<unsigned char, 4>& expected) {
++            const auto i = static_cast<size_t>((y * 1280 + x) * 4);
++            return std::equal(expected.begin(), expected.end(), pixels.begin() + i);
++        };
++        pattern = is(160, 120, {48,96,144,255}) && is(960, 120, {96,48,16,255}) &&
++                  is(160, 720, {16,128,64,255}) && is(960, 720, {192,160,32,255});
++    } else {
++        for (size_t i = 0; i < pixels.size(); i += 4)
++            markers += pixels[i] == 255 && pixels[i + 1] == 0 && pixels[i + 2] == 255;
++        const auto clean = [&](int x, int y) {
++            const auto i = static_cast<size_t>((y * 1280 + x) * 4);
++            return pixels[i] == 32 && pixels[i+1] == 64 && pixels[i+2] == 96 && pixels[i+3] == 255;
++        };
++        for (int y = 168; y < 184; ++y) for (int x = 400; x < 432; ++x) background &= clean(x,y);
++        for (int y = 776; y < 792; ++y) for (int x = 848; x < 880; ++x) background &= clean(x,y);
++        for (int y = 592; y < 624; ++y) for (int x = 416; x < 480; ++x) background &= clean(x,y);
++        background &= clean(1000, 100);
++    }
++    const auto& s = monitor->m_continuationFence->submission();
++    std::fputs(std::format("hyprimate continuation test pixels monitor={} output={} {} full={} markers={} background={} pattern={} digest={:016x}\n",
++        monitor->m_id, monitor->m_name, submissionFields(s), coversOutput(ctx.m_data.finalDamage) ? 1 : 0,
++        markers, background ? 1 : 0, pattern ? 1 : 0, digest).c_str(), stderr);
++    std::fflush(stderr);
++}
++
 +void Render::Continuation::PrivateTest::finalOutput(CRenderContext& ctx) {
 +    const auto monitor = ctx.m_data.pMonitor.lock();
++    if (PRIVATE_RECONFIGURE && monitor) {
++        reconfigurePixels(ctx, monitor.get());
++        if (monitor->m_name == "witness-mirror" || monitor->m_scale != 1 || monitor->m_transform != 0)
++            return;
++    }
 +    if (PRIVATE_POLICY && monitor && ctx.m_mode == RENDER_MODE_NORMAL && ctx.active() && ctx.m_swapchainAcquired &&
 +        !ctx.m_gl.fakeFrame && !ctx.readOnlyEffects() && !ctx.m_renderingSnapshot && !ctx.m_renderingCapture &&
 +        monitor->m_continuationFence && monitor->m_continuationFence->active()) {
@@ -1875,7 +2120,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 +#endif
 --- /dev/null
 +++ b/src/render/PrivateContinuationTest.hpp
-@@ -0,0 +1,25 @@
+@@ -0,0 +1,26 @@
 +#pragma once
 +
 +#ifdef HYPRLAND_PRIVATE_CONTINUATION_TEST
@@ -1893,6 +2138,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 +    };
 +    void event(const SEvent&);
 +    void paintReserved(Monitor::CMonitor*, const SSubmission&);
++    void scenePass(CRenderContext&, const CRegion&);
 +    void mirrorSaved(CRenderContext&);
 +    void finalOutput(CRenderContext&);
 +    void mirrorDraw(CRenderContext&, ITexture*);
@@ -2092,15 +2338,18 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
      const auto result = pMonitor->m_commitCoordinator->submit(std::move(frame));
 --- a/src/render/pass/Pass.cpp
 +++ b/src/render/pass/Pass.cpp
-@@ -1,6 +1,7 @@
+@@ -1,6 +1,10 @@
  #include "Pass.hpp"
  #include "../SceneResources.hpp"
  #include "../OpenGL.hpp"
 +#include "../ContinuationFenceState.hpp"
++#ifdef HYPRLAND_PRIVATE_CONTINUATION_TEST
++#include "../PrivateContinuationTest.hpp"
++#endif
  #include <algorithm>
  #include <ranges>
  #include "../../Compositor.hpp"
-@@ -27,17 +28,31 @@
+@@ -27,17 +31,31 @@
  }
  
  bool CRenderPass::needsLiveBlur(CRenderContext& ctx) {
@@ -2134,7 +2383,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  void CRenderPass::simplify(CRenderContext& ctx, bool willBlur, const CRegion& liveBlurRegion) {
      const auto  pMonitor   = ctx.m_data.pMonitor;
      static auto PDEBUGPASS = CConfigValue<Config::INTEGER>("debug:pass");
-@@ -46,17 +61,29 @@
+@@ -46,17 +64,29 @@
  
      CRegion newDamage = m_damage.copy().intersect(CBox{{}, pMonitor->m_transformedSize});
      for (auto& el : m_passElements | std::views::reverse) {
@@ -2164,7 +2413,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  
          auto bb = bb1->scale(pMonitor->m_scale);
  
-@@ -99,7 +126,7 @@
+@@ -99,7 +129,7 @@
  
      if (*PDEBUGPASS) {
          for (auto& el2 : m_passElements) {
@@ -2173,7 +2422,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
                  continue;
  
              const auto BB = el2.element->boundingBox(ctx);
-@@ -122,6 +149,8 @@
+@@ -122,6 +152,8 @@
      const CBox            bounds = {{}, ctx.m_data.pMonitor->m_transformedSize};
  
      for (auto& el : m_passElements) {
@@ -2182,7 +2431,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
          if (el.element->type() != EK_BACKDROP_SCOPE) {
              if (!el.discard && el.element->needsLiveBlurCached)
                  planner.addLiveBlur(el.elementDamage);
-@@ -142,15 +171,30 @@
+@@ -142,15 +174,30 @@
  }
  
  CRegion CRenderPass::render(CRenderContext& ctx, const CRegion& damage_) {
@@ -2213,7 +2462,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  
          if (el.element->needsLiveBlurCached) {
              willBlur      = true;
-@@ -158,6 +202,10 @@
+@@ -158,6 +205,10 @@
              RASSERT(BB, "No bounding box for an element with live blur is illegal");
              blurRegion.add(*BB);
          }
@@ -2224,7 +2473,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  
          if (el.element->needsPrecomputeBlurCached)
              willPrecomputeBlur = true;
-@@ -166,9 +214,17 @@
+@@ -166,9 +217,17 @@
              conditionalPreBlur = true;
              continue;
          }
@@ -2242,7 +2491,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  
          if (el.element->requiresFullDamage(ctx))
              requiresFullDamage = true;
-@@ -245,13 +301,20 @@
+@@ -245,13 +304,20 @@
      bool       usesPrecomputedBlur = false;
  
      for (auto& el : m_passElements) {
@@ -2263,7 +2512,18 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  
          if (!providerIsAnimated || (!el.element->needsLiveBlurCached && !el.element->needsPrecomputeBlurCached))
              continue;
-@@ -371,8 +434,20 @@
+@@ -282,6 +348,10 @@
+     }
+ 
+     ctx.m_data.damage = m_damage;
++#ifdef HYPRLAND_PRIVATE_CONTINUATION_TEST
++    if (this == &ctx.m_pass)
++        Continuation::PrivateTest::scenePass(ctx, m_damage);
++#endif
+     return m_damage;
+ }
+ 
+@@ -371,8 +441,20 @@
      auto        yn   = [](const bool val) -> const char* { return val ? "yes" : "no"; };
      auto        tick = [](const bool val) -> const char* { return val ? "✔" : "✖"; };
      for (const auto& el : m_passElements | std::views::reverse) {
@@ -2286,7 +2546,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
      }
  
      if (!passStructure.empty())
-@@ -389,5 +464,7 @@
+@@ -389,5 +471,7 @@
  }
  
  void CRenderPass::removeAllOfType(const std::string& type) {

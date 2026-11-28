@@ -113,6 +113,16 @@ showed further Close movement and exact, stable wallpaper erasure. The
 scripted Move case hit the worker queue limit and fell back before its
 predecessor check. Held Move/Resize and fade-on coverage remain open.
 
+The stock [held top-left Resize-to-Close run](/var/tmp/hyprimate-scaled-live-and-resize.pFsTqk/cloth/held-resize-fade-0/result.json)
+also passed with fade off: it selected the last accepted Resize serial,
+matched the first Close pose within one RGB code, and erased exactly.
+The fade-on case exhausted the movement worker's queue and lost its
+predecessor before Close. A separate [held Move recording](/var/tmp/hyprimate-cloth-held.4g7mvy/evidence/held-move-fade-0/frames/)
+showed a wallpaper-only frame between the accepted Move and first Close,
+even though the two owning poses matched. The cross-package worker starts
+only after the verified snapshot is bound; its pending interval needs
+the authorized predecessor pose, not a wider image tolerance.
+
 Other scoped evidence includes Paper Flutter/Glide Move and variable
 capture Resize, Swarm Open/Move/fresh and retained Close, Burn window-local
 Open and Close, and Construction Open/Move/Resize/Close with blur
@@ -174,11 +184,11 @@ targeted native Construction regressions passed after the capture, timing and
 artwork fixes. Neither result is a private compositor blur or output-ownership
 receipt.
 
-The [continuation test report](window-continuations.md) now includes
-acquired-buffer retention, same-submission erasure and the first native
-mirror consumption with known stale native backing. Production
-continuations remain disabled; first-ever export, real protected-content
-revocation and other unimplemented host contracts remain unqualified.
+The [continuation test report](window-continuations.md) includes the
+first ext-image-copy request, first native mirror after export,
+protected-window and session-lock repair, and two-output scale and
+rotation repair on the pinned private compositor. These are scoped
+synthetic witnesses; production continuations remain disabled.
 
 ### Display-timestamped evidence on a vkms output
 

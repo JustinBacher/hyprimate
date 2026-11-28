@@ -94,3 +94,8 @@ Use `--lock-after-marker` for the separate real `ext_session_lock_v1`
 transition instead of an owner rule. It uses the same metadata-only
 repair receipts under lock and checks the first ordinary commit after
 the fixture unlocks. Neither policy case launches a capture client.
+
+`--reconfigure-after-marker` also launches no capture client. It verifies
+exact native repair on the changed output after an actual scale and
+rotation rule change, and checks independently committed pixels on the
+unchanged second output before and after the repair.
