@@ -253,9 +253,23 @@ namespace {
         return bounds;
     }
 
+    struct GeometricDeviation {
+        double max_absolute = 0.0;
+        std::uint64_t tick = 0;
+        std::size_t lanes_over_tolerance = 0;
+    };
+
+    void record_deviation(GeometricDeviation &diagnostic, double difference, std::uint64_t tick) {
+        ++diagnostic.lanes_over_tolerance;
+        if (difference > diagnostic.max_absolute) {
+            diagnostic.max_absolute = difference;
+            diagnostic.tick = tick;
+        }
+    }
+
     template <typename T>
     void compare_prefix(const std::vector<T> &expected, const UploadedPrefix &uploaded,
-        std::string_view name, std::uint64_t tick) {
+        std::string_view name, std::uint64_t tick, GeometricDeviation *diagnostic = nullptr) {
         static_assert(sizeof(T) % sizeof(float) == 0);
         const std::size_t expected_bytes = expected.size() * sizeof(T);
         if (uploaded.bytes.size() != expected_bytes) {
@@ -297,17 +311,26 @@ namespace {
             std::memcpy(&expected_value,
                 reinterpret_cast<const std::byte *>(expected.data()) + lane * sizeof(float), sizeof(float));
             std::memcpy(&actual_value, uploaded.bytes.data() + lane * sizeof(float), sizeof(float));
-            if (!std::isfinite(expected_value) || !std::isfinite(actual_value) ||
-                std::abs(expected_value - actual_value) > PREFIX_TOLERANCE) {
+            if (!std::isfinite(expected_value) || !std::isfinite(actual_value)) {
                 fail("tick " + std::to_string(tick) + " " + std::string(name) +
-                    " staged float lane " + std::to_string(lane) + " is nonfinite or differs: native=" +
+                    " staged float lane " + std::to_string(lane) + " is nonfinite: native=" +
                     std::to_string(expected_value) + " uploaded=" + std::to_string(actual_value));
+            }
+            const double difference = std::abs(expected_value - actual_value);
+            if (difference > PREFIX_TOLERANCE) {
+                if (!diagnostic) {
+                    fail("tick " + std::to_string(tick) + " " + std::string(name) +
+                        " staged float lane " + std::to_string(lane) + " differs: native=" +
+                        std::to_string(expected_value) + " uploaded=" + std::to_string(actual_value));
+                }
+                record_deviation(*diagnostic, difference, tick);
             }
         }
     }
 
     void compare_mesh_uploads(const hyprimate::SwarmMeshes<Vertex> &meshes,
-        std::array<GLuint, PROJECT_OUTPUT_NAMES.size()> &buffers, std::uint64_t tick) {
+        std::array<GLuint, PROJECT_OUTPUT_NAMES.size()> &buffers, std::uint64_t tick,
+        GeometricDeviation *diagnostic = nullptr) {
         std::size_t next = 0;
         const auto compare = [&](const auto &expected, std::size_t slot) {
             if (expected.empty()) return;
@@ -320,7 +343,7 @@ namespace {
             require(buffers[slot] == upload.buffer,
                 "tick " + std::to_string(tick) + " uploaded " + std::string(PROJECT_OUTPUT_NAMES[slot]) +
                     " to a different package buffer");
-            compare_prefix(expected, upload, PROJECT_OUTPUT_NAMES[slot], tick);
+            compare_prefix(expected, upload, PROJECT_OUTPUT_NAMES[slot], tick, diagnostic);
         };
         compare(meshes.mask, 0);
         compare(meshes.walking_cut, 1);
@@ -948,9 +971,13 @@ namespace {
             std::array<GLuint, PROJECT_OUTPUT_NAMES.size()> buffers{};
             std::uint64_t tick = 0;
             bool saw_close_sprite = false;
+            const bool report_geometry = scaled_diagnostic && scale == 1.25 &&
+                previous == HYPRIMATE_OPEN && prelude == 64;
+            GeometricDeviation mesh_deviations, bounds_deviations;
 
+            enum class RasterSample { None, Mixed, LateClose };
             const auto project = [&](HyprimateWindowObservationV1 wire, s::Event event,
-                                     unsigned material) {
+                                     RasterSample material) {
                 wire.phase = HYPRIMATE_WINDOW_PROJECT;
                 wire.delta_s = 0;
                 s::Frame frame{};
@@ -973,7 +1000,12 @@ namespace {
                         staged->pose.progress == 0 &&
                         std::ranges::all_of(staged->pose.clip, [](double v) { return v == 0; }),
                     std::string(scenario) + " staged receipt is not exact");
-                compare_box(staged->pose.bounds, padded_native_bounds(native), "Close replay bounds", wire.tick);
+                const double bounds_error = compare_box(staged->pose.bounds, padded_native_bounds(native),
+                    "Close replay bounds", wire.tick, report_geometry ?
+                        std::numeric_limits<double>::infinity() : BOUNDS_TOLERANCE);
+                if (report_geometry && bounds_error > BOUNDS_TOLERANCE)
+                    record_deviation(bounds_deviations, bounds_error, wire.tick);
+                const auto staged_bounds = std::to_array(staged->pose.bounds);
                 hyprimate::SwarmMeshes<Vertex> meshes;
                 const hyprimate::swarm_geometry::Box source_box{0, 0,
                     static_cast<double>(CANVAS_WIDTH), static_cast<double>(CANVAS_HEIGHT)};
@@ -986,17 +1018,20 @@ namespace {
                     require(instance.render_window(source, target, s::WindowDrawMode::Owner, wire.tick, error),
                         std::string(scenario) + " owner render: " + error);
                 }
-                compare_mesh_uploads(meshes, buffers, wire.tick);
-                if (material) {
+                compare_mesh_uploads(meshes, buffers, wire.tick,
+                    report_geometry ? &mesh_deviations : nullptr);
+                if (material != RasterSample::None) {
                     const bool sprite = contains_sprite_art(meshes);
-                    if (event == s::Event::Close && sprite) saw_close_sprite = true;
-                    if (sprite) {
+                    if (event == s::Event::Close && sprite && material == RasterSample::Mixed)
+                        saw_close_sprite = true;
+                    if (sprite && material == RasterSample::Mixed) {
                         compare_raster_frame(native_raster, meshes, source, target, wire.tick, scenario);
                     } else {
                         const auto native_pixels = native_raster.render(
                             source.texture, source.width, source.height, meshes);
                         const auto package_pixels = read_rgba(target.framebuffer, target.width, target.height);
-                        swarm_replay_test::compare_rgba(native_pixels, package_pixels, wire.tick, scenario);
+                        swarm_replay_test::compare_rgba(native_pixels, package_pixels, wire.tick, scenario,
+                            material == RasterSample::Mixed);
                     }
                 }
                 const auto *committed = instance.window_pose(s::WindowPoseSelection::Committed);
@@ -1004,7 +1039,8 @@ namespace {
                         committed->pose.progress == 0 &&
                         std::ranges::all_of(committed->pose.clip, [](double v) { return v == 0; }),
                     std::string(scenario) + " owner did not commit the exact receipt");
-                compare_box(committed->pose.bounds, padded_native_bounds(native), "committed Close bounds", wire.tick);
+                require(std::ranges::equal(committed->pose.bounds, staged_bounds),
+                    std::string(scenario) + " owner committed different bounds from the staged receipt");
                 const auto bytes = instance.statistics().upload_bytes;
                 upload_probe::prefixes.clear();
                 {
@@ -1017,7 +1053,7 @@ namespace {
                     std::string(scenario) + " repeated receipt uploaded again");
             };
 
-            // Cover both interruption phases at scale 1.25 without changing the mesh error envelope.
+            // Cover both Open interruption phases, including the long scaled case.
             if (previous == HYPRIMATE_OPEN) {
                 native.begin(Transition::Open, native_params, EVENT_SEED,
                     {.capture = capture, .body = capture, .screen = screen}, native_all_edges,
@@ -1072,7 +1108,8 @@ namespace {
                     put_box(wire.capture, capture);
                     if (step == 1) wire.rest_capture[0] += 8;
                 }
-                project(wire, previous == HYPRIMATE_OPEN ? s::Event::Open : s::Event::Move, false);
+                project(wire, previous == HYPRIMATE_OPEN ? s::Event::Open : s::Event::Move,
+                    RasterSample::None);
             }
 
             native.begin(Transition::Close, close_params, close_seed,
@@ -1111,9 +1148,21 @@ namespace {
                     break;
                 }
                 require(step < PUBLISHED_TICKS, std::string(scenario) + " missed terminal Close");
-                project(wire, s::Event::Close, step == 0 || step == 24 || step == 48);
+                const auto sample = step == 0 || step == 24 || step == 48 ? RasterSample::Mixed :
+                    report_geometry && step == 80 ? RasterSample::LateClose : RasterSample::None;
+                project(wire, s::Event::Close, sample);
             }
             require(saw_close_sprite, std::string(scenario) + " material samples contained no sprite art");
+            if (report_geometry) {
+                std::printf("scaled diagnostic %s: mesh_max_abs=%.9g tick=%llu lanes_over_%g=%zu "
+                    "bounds_max_abs=%.9g tick=%llu frames_over_%g=%zu\n",
+                    scenario, mesh_deviations.max_absolute,
+                    static_cast<unsigned long long>(mesh_deviations.tick),
+                    static_cast<double>(PREFIX_TOLERANCE), mesh_deviations.lanes_over_tolerance,
+                    bounds_deviations.max_absolute,
+                    static_cast<unsigned long long>(bounds_deviations.tick),
+                    BOUNDS_TOLERANCE, bounds_deviations.lanes_over_tolerance);
+            }
         }
         // Each rejected observation gets its own instance because a guest error faults it.
         if (scale != 1.0) return;
