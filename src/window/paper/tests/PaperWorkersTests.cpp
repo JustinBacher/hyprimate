@@ -12,6 +12,7 @@
 #include <cstring>
 #include <memory>
 #include <new>
+#include <string>
 #include <thread>
 #include <utility>
 
@@ -66,7 +67,18 @@ namespace {
 
     class StderrCapture {
       public:
-        StderrCapture() : m_file(std::tmpfile()) {
+        StderrCapture() {
+            const char *directory = std::getenv("TMPDIR");
+            std::string path = directory && *directory ? directory : "/tmp";
+            path += "/hyprimate-paper-stderr-XXXXXX";
+            const int fd = ::mkstemp(path.data());
+            if (fd < 0) return;
+            if (::unlink(path.c_str()) != 0) {
+                (void)::close(fd);
+                return;
+            }
+            m_file = ::fdopen(fd, "w+");
+            if (!m_file) (void)::close(fd);
             if (!m_file) return;
             m_saved = ::dup(STDERR_FILENO);
             if (m_saved < 0) return;
@@ -85,7 +97,7 @@ namespace {
         }
         bool read(char *buffer, std::size_t capacity, std::size_t &length) {
             if (!m_redirected || !buffer || capacity == 0) return false;
-            std::fflush(stderr);
+            if (std::fflush(stderr) != 0 || std::ferror(stderr)) return false;
             if (std::fseek(m_file, 0, SEEK_END) != 0) return false;
             const long end = std::ftell(m_file);
             if (end < 0 || static_cast<unsigned long>(end) >= capacity) return false;
@@ -342,6 +354,15 @@ int main() {
             "hyprimate: paper worker phase=begin direction=close %s: %s\n",
             seed_text,
             std::bad_alloc{}.what());
+        if (captured && (expected_size <= 0 ||
+                static_cast<std::size_t>(expected_size) >= sizeof(expected) ||
+                static_cast<std::size_t>(expected_size) != diagnostic_size ||
+                std::strcmp(diagnostic, expected) != 0)) {
+            std::fprintf(stderr, "paper worker diagnostic (%zu bytes):", diagnostic_size);
+            for (std::size_t i = 0; i < diagnostic_size; ++i)
+                std::fprintf(stderr, " %02x", static_cast<unsigned char>(diagnostic[i]));
+            std::fputc('\n', stderr);
+        }
         CHECK(capture_ready && started && interrupted && captured);
         CHECK(expected_size > 0 && static_cast<std::size_t>(expected_size) == diagnostic_size);
         CHECK(expected_size > 0 && static_cast<std::size_t>(expected_size) < sizeof(expected) &&
