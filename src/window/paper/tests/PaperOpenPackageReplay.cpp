@@ -595,10 +595,74 @@ void run(const char *manifest, int quality) {
         compared,static_cast<unsigned long long>(last),int(completed));
     material.release(); glDeleteProgram(native_program); glUseProgram(0);
 }
+// Opt-in diagnostic for a known 128M-fuel Close failure. All geometry is
+// generated here; no compositor capture, client image, or recorded job is used.
+void close_fuel_diagnostic(const char *manifest) {
+    auto package=s::load_package(manifest);
+    require(bool(package),package ? "" : package.error());
+    auto values=s::parameter_values(*package,R"({"duration_ms":1400,"simulation_quality":1})");
+    require(bool(values),values ? "" : values.error());
+    w::Module module;
+    constexpr std::array<std::string_view,1> exports{"simulate"};
+    const auto binary=std::as_bytes(std::span{package->wasm.data(),package->wasm.size()});
+    auto prepared=module.prepare(binary,exports,w::ImportProfile::WindowWorkerV3);
+    require(bool(prepared),prepared ? "" : prepared.error());
+    auto reservation=w::StoreReservation::try_acquire();
+    require(bool(reservation),"Close fuel diagnostic reservation unavailable");
+    w::Instance guest;
+    auto initialized=guest.initialize_worker(module,std::move(reservation));
+    require(bool(initialized),initialized ? "" : initialized.error());
+    PaperInteraction model;
+    PaperSurface flat;
+    animation::Step initial{};
+    initial.body=initial.capture={0,0,320,220};
+    (void)model.advance(flat,{},initial);
+    paper_interaction_handoff::Buffer handoff{};
+    constexpr std::uint64_t HANDOFF_SERIAL=37;
+    require(paper_interaction_handoff::encode(flat,HANDOFF_SERIAL,handoff),
+        "Close fuel diagnostic handoff encoding failed");
+    const auto bank=encode(*values);
+    std::vector<std::byte> storage(w::WorkerMaxPayloadBytes);
+    w::WorkerPacket packet{};
+    w::WorkerExchange exchange{};
+    exchange.handoff=handoff;
+    exchange.handoff_bytes=handoff.size();
+    exchange.last_drawn_serial=HANDOFF_SERIAL;
+    exchange.publish_eligible=true;
+    auto o=close_observation(1);
+    o.event_seed=16395720442988922074ULL;
+    o.phase=HYPRIMATE_WINDOW_PROJECT;
+    o.delta_s=0;
+    put(o.body,{100,100,320,220}); put(o.goal_body,{100,100,320,220});
+    put(o.capture,{0,0,320,220}); put(o.rest_capture,{0,0,320,220});
+    HyprimateWindowWorkerJobV1 job{};
+    job.observation=o;
+    for (std::uint64_t serial=1;serial<=400;++serial) {
+        job.serial=serial;
+        job.observation.tick=serial;
+        job.op=serial==1 ? HYPRIMATE_WINDOW_WORKER_BEGIN : HYPRIMATE_WINDOW_WORKER_ADVANCE;
+        job.advance_s=serial==1 ? 0 : 1.0/240;
+        w::ExecutionStatistics stats{};
+        const auto result=guest.run_worker(job,bank,SPECS,packet,storage,&stats,FUEL,&exchange);
+        exchange.handoff={};
+        require(bool(result),"Close fuel diagnostic serial "+std::to_string(serial)+
+            " (expected failure on current guest): "+(result ? "" : result.error()));
+        if (*result==w::WorkerStatus::Complete) {
+            std::printf("Close fuel diagnostic completed at serial %llu\n",
+                static_cast<unsigned long long>(serial));
+            return;
+        }
+    }
+    throw std::runtime_error("Close fuel diagnostic did not complete within 400 quanta");
+}
 }
 int main(int argc, char **argv) try {
+    if (argc==3 && std::string_view(argv[2])=="--close-fuel-diagnostic") {
+        close_fuel_diagnostic(argv[1]);
+        return 0;
+    }
     const bool es30=argc==3 && std::string_view(argv[2])=="--require-es30";
-    if (argc!=2 && !es30) { std::fprintf(stderr,"usage: %s effect.json [--require-es30]\n",argv[0]); return 2; }
+    if (argc!=2 && !es30) { std::fprintf(stderr,"usage: %s effect.json [--require-es30|--close-fuel-diagnostic]\n",argv[0]); return 2; }
     gl_harness::CContext context; if (!context.valid()) return 77;
     GLint major=0,minor=0; glGetIntegerv(GL_MAJOR_VERSION,&major); glGetIntegerv(GL_MINOR_VERSION,&minor);
     std::printf("GL_RENDERER=%s\nGL_VERSION=%s\n",glGetString(GL_RENDERER),glGetString(GL_VERSION));
