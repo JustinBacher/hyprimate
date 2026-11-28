@@ -1438,13 +1438,14 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
                  postProcessFBs[i]->setImageDescription(savedDescriptions[i]);
 --- /dev/null
 +++ b/src/render/PrivateContinuationTest.cpp
-@@ -0,0 +1,270 @@
+@@ -0,0 +1,343 @@
 +#include "PrivateContinuationTest.hpp"
 +
 +#ifdef HYPRLAND_PRIVATE_CONTINUATION_TEST
 +#include "Context.hpp"
 +#include "ContinuationFenceState.hpp"
 +#include "Renderbuffer.hpp"
++#include "Texture.hpp"
 +#include "gl/GLFramebuffer.hpp"
 +#include "../config/ConfigValue.hpp"
 +#include "../desktop/state/WindowState.hpp"
@@ -1492,9 +1493,18 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 +
 +// Initialized before Hyprland replaces WAYLAND_DISPLAY with its own socket.
 +static const bool PRIVATE_LAUNCH = launchIsPrivate();
++static const bool PRIVATE_MIRROR = PRIVATE_LAUNCH && [] {
++    const auto flag = std::getenv("HYPRLAND_PRIVATE_CONTINUATION_MIRROR_TEST");
++    return flag && std::strcmp(flag, "1") == 0;
++}();
 +static SSubmission g_owner{}, g_mirror{}, g_mask{}, g_clean{};
 +static uintptr_t g_mirrorBacking = 0, g_cleanBacking = 0;
 +static bool g_marker = false;
++static SSubmission g_firstCopy{}, g_destination{}, g_destinationSource{};
++static uintptr_t g_firstCopyBacking = 0, g_destinationBacking = 0;
++static WP<ITexture> g_firstCopyTexture;
++static uint64_t g_destinationDigest = 0;
++static bool g_destinationRead = false, g_destinationDone = false;
 +
 +static bool hasArgument(pid_t pid, std::string_view argument) {
 +    if (pid <= 1)
@@ -1571,6 +1581,36 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 +    }
 +    return owners == (requireOwner ? 1U : 0U) && backgrounds == 1;
 +}
++static bool mirrorScene(Monitor::CMonitor* destination) {
++    if (!PRIVATE_MIRROR || !g_firstCopyBacking || !destination || !destination->m_enabled ||
++        destination->m_name != "witness-mirror" || !destination->isMirror() ||
++        !destination->m_output || !destination->m_output->getBackend() ||
++        destination->m_output->getBackend()->type() != Aquamarine::AQ_BACKEND_WAYLAND ||
++        destination->m_scale != 1 || destination->m_transform != 0 ||
++        destination->m_pixelSize.x != 1280 || destination->m_pixelSize.y != 960 ||
++        destination->m_position.x != 0 || destination->m_position.y != 0 ||
++        !State::monitorState() || State::monitorState()->allMonitors().size() != 2)
++        return false;
++    const auto source = destination->m_mirrorOf.lock();
++    return source && scene(source.get()) && source->m_continuationFence && source->resources() &&
++        source->m_continuationFence->cleanCopy() && g_clean.serial > g_firstCopy.serial &&
++        g_clean == source->m_continuationFence->submission() && g_firstCopyTexture &&
++        source->resources()->hasMirrorFB() && source->resources()->getMirrorTexture().get() == g_firstCopyTexture.get() &&
++        g_clean.incarnation == g_firstCopy.incarnation && g_cleanBacking == g_firstCopyBacking;
++}
++
++void Render::Continuation::PrivateTest::mirrorDraw(CRenderContext& ctx, ITexture* texture) {
++    g_destination = {}; g_destinationSource = {}; g_destinationBacking = 0; g_destinationRead = false;
++    const auto destination = ctx.m_data.pMonitor.lock();
++    if (g_destinationDone || !mirrorScene(destination.get()) || !texture ||
++        reinterpret_cast<uintptr_t>(texture) != g_cleanBacking || !destination->m_continuationFence ||
++        !destination->m_continuationFence->active())
++        return;
++    g_destination = destination->m_continuationFence->submission();
++    g_destinationSource = g_clean;
++    g_destinationBacking = reinterpret_cast<uintptr_t>(texture);
++}
++
 +
 +static bool coversMask(const CRegion& damage) {
 +    auto missing = CRegion{400, 168, 32, 16};
@@ -1581,11 +1621,27 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 +void Render::Continuation::PrivateTest::event(const SEvent& e) {
 +    if (!PRIVATE_LAUNCH)
 +        return;
++    auto monitor = e.monitor.lock();
 +    if (e.kind == eEvent::REVOKED) {
-+        g_owner = {}; g_mirror = {}; g_clean = {}; g_mirrorBacking = g_cleanBacking = 0;
++        if (!PRIVATE_MIRROR || !g_firstCopyBacking) {
++            g_owner = {}; g_mirror = {}; g_clean = {}; g_mirrorBacking = g_cleanBacking = 0;
++        }
 +        return;
 +    }
-+    auto monitor = e.monitor.lock();
++    if (PRIVATE_MIRROR && !g_destinationDone && monitor && monitor->m_name == "witness-mirror" && monitor->isMirror() &&
++        e.kind == eEvent::RESULT && e.result == eResult::COMMITTED && g_firstCopyBacking) {
++        g_destinationDone = true;
++        if (e.commitMode == eCommitMode::SYNCHRONOUS && e.submission == g_destination && g_destinationRead &&
++            mirrorScene(monitor.get()) && g_destinationSource == g_clean && g_destinationBacking == g_cleanBacking) {
++            const auto source = monitor->m_mirrorOf.lock();
++            std::fputs(std::format("hyprimate continuation test mirror source={} output={} incarnation={} submission={} epoch={} buffer={} backing={} source_incarnation={} source_submission={} source_epoch={} source_buffer={} marker=0 digest={:016x}\n",
++                source->m_name, monitor->m_name, e.submission.incarnation, e.submission.serial, e.submission.epoch, e.submission.buffer,
++                g_destinationBacking, g_destinationSource.incarnation, g_destinationSource.serial, g_destinationSource.epoch,
++                g_destinationSource.buffer, g_destinationDigest).c_str(), stderr);
++            std::fflush(stderr);
++        }
++        return;
++    }
 +    static bool readyReported = false;
 +    if (!readyReported && e.kind == eEvent::ACQUIRED && e.admitted && scene(monitor.get(), false)) {
 +        std::fputs(std::format("hyprimate continuation test ready output={} submission={}\n", monitor->m_name, e.submission.serial).c_str(), stderr);
@@ -1630,7 +1686,9 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 +
 +void Render::Continuation::PrivateTest::finalOutput(CRenderContext& ctx) {
 +    const auto monitor = ctx.m_data.pMonitor.lock();
-+    if (!scene(monitor.get()) || ctx.m_mode != RENDER_MODE_NORMAL || !ctx.active() || !ctx.m_swapchainAcquired ||
++    const bool destination = PRIVATE_MIRROR && monitor && monitor->m_name == "witness-mirror";
++    if ((destination ? !mirrorScene(monitor.get()) || g_destinationDone : !scene(monitor.get())) ||
++        ctx.m_mode != RENDER_MODE_NORMAL || !ctx.active() || !ctx.m_swapchainAcquired ||
 +        ctx.m_gl.fakeFrame || ctx.readOnlyEffects() || ctx.m_renderingSnapshot || ctx.m_renderingCapture ||
 +        !monitor->m_continuationFence || !monitor->m_continuationFence->active() || !coversMask(ctx.m_data.finalDamage) ||
 +        !ctx.m_currentBuffer || !ctx.m_currentRenderbuffer || !ctx.m_data.outFB || ctx.m_data.currentFB != ctx.m_data.outFB ||
@@ -1681,6 +1739,13 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 +        const unsigned char expected[] = {255, 0, 255, 255};
 +        marker = marker && pixels[i] == expected[i % 4];
 +    }
++    if (destination) {
++        if (!marker && s == g_destination && g_destinationSource == g_clean && g_destinationBacking == g_cleanBacking) {
++            g_destinationDigest = hash;
++            g_destinationRead = true;
++        }
++        return;
++    }
 +    // Owner collection closes at commit; a detached tick uses a subsequent
 +    // acquired buffer of the same output and unchanged exclusion epoch.
 +    if (marker && (!g_owner.serial || g_owner.output != s.output || g_owner.incarnation != s.incarnation ||
@@ -1704,6 +1769,14 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 +    if (!scene(monitor) || !session || !frame || !receipt.backing || receipt.submission != g_clean || receipt.backing != g_cleanBacking)
 +        return;
 +    const auto& s = receipt.submission;
++    if (PRIVATE_MIRROR && !g_firstCopyBacking) {
++        const auto texture = monitor->resources()->getMirrorTexture();
++        if (texture && reinterpret_cast<uintptr_t>(texture.get()) == receipt.backing) {
++            g_firstCopy = s;
++            g_firstCopyBacking = receipt.backing;
++            g_firstCopyTexture = texture;
++        }
++    }
 +    std::fputs(std::format("hyprimate continuation test copy monitor={} output={} incarnation={} submission={} epoch={} buffer={} backing={} session={} frame={}\n",
 +        monitor->m_id, monitor->m_name, s.incarnation, s.serial, s.epoch, s.buffer, receipt.backing, session, frame).c_str(), stderr);
 +    std::fflush(stderr);
@@ -1711,7 +1784,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 +#endif
 --- /dev/null
 +++ b/src/render/PrivateContinuationTest.hpp
-@@ -0,0 +1,23 @@
+@@ -0,0 +1,24 @@
 +#pragma once
 +
 +#ifdef HYPRLAND_PRIVATE_CONTINUATION_TEST
@@ -1730,6 +1803,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 +    void event(const SEvent&);
 +    void mirrorSaved(CRenderContext&);
 +    void finalOutput(CRenderContext&);
++    void mirrorDraw(CRenderContext&, ITexture*);
 +    SCopyReceipt copySource(Monitor::CMonitor*, ITexture*);
 +    bool captureClient(wl_client*);
 +    void copied(Monitor::CMonitor*, const SCopyReceipt&, uint32_t session, uint32_t frame);
@@ -1737,13 +1811,16 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 +#endif
 --- a/src/render/Renderer.cpp
 +++ b/src/render/Renderer.cpp
-@@ -1,4 +1,5 @@
+@@ -1,4 +1,8 @@
  #include "Renderer.hpp"
 +#include "ContinuationFenceState.hpp"
++#ifdef HYPRLAND_PRIVATE_CONTINUATION_TEST
++#include "PrivateContinuationTest.hpp"
++#endif
  #include "../Compositor.hpp"
  #include "../helpers/math/Math.hpp"
  #include <algorithm>
-@@ -757,7 +758,7 @@
+@@ -757,7 +761,7 @@
  
          renderdata.surfaceCounter = 0;
          pWindow->wlSurface()->resource()->breadthfirst(
@@ -1752,7 +1829,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
                  if (!s->m_current.texture)
                      return;
  
-@@ -768,7 +769,11 @@
+@@ -768,7 +772,11 @@
                  renderdata.texture     = s->m_current.texture;
                  renderdata.surface     = s;
                  renderdata.mainSurface = s == pWindow->wlSurface()->resource();
@@ -1765,7 +1842,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
                  renderdata.surfaceCounter++;
              },
              nullptr);
-@@ -799,8 +804,7 @@
+@@ -799,8 +807,7 @@
              CBox blurBox = {renderdata.pos.x - pMonitor->m_position.x, renderdata.pos.y - pMonitor->m_position.y, renderdata.w, renderdata.h};
              blurBox.scale(pMonitor->m_scale).round();
  
@@ -1775,7 +1852,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
                                 .pass                  = std::move(transformedPass),
                                 .window                = pWindow,
                                 .currentBox            = currentBox,
-@@ -815,7 +819,11 @@
+@@ -815,7 +822,11 @@
                                 .standalone            = standalone,
                                 .renderingSnapshot     = ctx.m_renderingSnapshot,
                                 .workspacePresentation = presentation,
@@ -1788,7 +1865,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  
              renderdata.blur = windowBlur;
          }
-@@ -1961,6 +1969,12 @@
+@@ -1961,6 +1972,12 @@
  void IHyprRenderer::abortRender() {
      if (!m_context.active())
          return;
@@ -1801,7 +1878,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  
      if (m_context.m_swapchainAcquired)
          m_context.m_data.pMonitor->m_output->swapchain->rollback();
-@@ -2228,6 +2242,9 @@
+@@ -2228,6 +2245,9 @@
  void IHyprRenderer::renderMirrored(CRenderContext& ctx) {
      auto monitor  = ctx.m_data.pMonitor;
      auto mirrored = monitor->m_mirrorOf;
@@ -1811,7 +1888,17 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  
      // saveBufferForMirror should create it
      if (!mirrored->resources()->hasMirrorFB())
-@@ -2287,6 +2304,14 @@
+@@ -2240,6 +2260,9 @@
+     monbox.y = (monitor->m_transformedSize.y - monbox.h) / 2;
+ 
+     const auto MIRROR_TEX = mirrored->resources()->getMirrorTexture();
++#ifdef HYPRLAND_PRIVATE_CONTINUATION_TEST
++    Continuation::PrivateTest::mirrorDraw(ctx, MIRROR_TEX.get());
++#endif
+ 
+     addPassElement(ctx, makeUnique<CClearPassElement>(CClearPassElement::SClearData{CHyprColor(0, 0, 0, 0)}));
+ 
+@@ -2287,6 +2310,14 @@
          return;
  
      Event::bus()->m_events.render.preChecks.emit(pMonitor);
@@ -1826,7 +1913,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  
      if (Animation::mgr())
          Animation::mgr()->frameTick();
-@@ -2320,7 +2345,7 @@
+@@ -2320,7 +2351,7 @@
  
      // tearing and DS first
      bool       shouldTear              = pMonitor->updateTearing();
@@ -1835,7 +1922,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
      const auto presentationMode =
          shouldTear ? Aquamarine::eOutputPresentationMode::AQ_OUTPUT_PRESENTATION_IMMEDIATE : Aquamarine::eOutputPresentationMode::AQ_OUTPUT_PRESENTATION_VSYNC;
      if (pMonitor->m_output->state->state().presentationMode != presentationMode)
-@@ -2379,6 +2404,9 @@
+@@ -2379,6 +2410,9 @@
      }
  
      const bool                                        ZOOM_DAMAGE_ENTIRE = pMonitor->m_zoomController.shouldDamageEntire(renderOptions.mouseZoomFactor);
@@ -1845,7 +1932,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  
      CRegion                                           damage, finalDamage;
      std::optional<Monitor::CDamageRing::CTransaction> damageTransaction;
-@@ -2402,6 +2430,9 @@
+@@ -2402,6 +2436,9 @@
      auto& ctx = m_context;
      // update damage in renderdata as we modified it
      setDamage(ctx, damage, finalDamage);
@@ -1855,7 +1942,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  
      if (pMonitor->m_forceFullFrames > 0) {
          pMonitor->m_forceFullFrames -= 1;
-@@ -2410,6 +2441,12 @@
+@@ -2410,6 +2447,12 @@
      }
  
      Event::bus()->m_events.render.stage.emit({RENDER_BEGIN, pMonitor, ctx});
@@ -1868,7 +1955,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  
      bool renderCursor = true;
  
-@@ -2489,6 +2526,16 @@
+@@ -2489,6 +2532,16 @@
          frameDamage.add(damage);
  
      Event::bus()->m_events.render.stage.emit({RENDER_POST, pMonitor, std::nullopt});
@@ -1885,7 +1972,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  
      pMonitor->m_output->state->addDamage(frameDamage);
      bool submitted = true;
-@@ -2497,8 +2544,13 @@
+@@ -2497,8 +2550,13 @@
      else {
          if (damageTransaction)
              damageTransaction->commit();
@@ -1900,7 +1987,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  
      if (shouldTear && submitted)
          pMonitor->m_tearingState.busy = true;
-@@ -2749,7 +2801,9 @@
+@@ -2749,7 +2807,9 @@
          .rollbackSwapchain = true,
          .tearing           = pMonitor->m_output->state->state().presentationMode == Aquamarine::AQ_OUTPUT_PRESENTATION_IMMEDIATE,
          .vrr               = pMonitor->m_vrrActive,

@@ -27,6 +27,13 @@ background. This proves first copy on this synthetic single-output
 Wayland scene, not mirror, lock, protected-window changes, asynchronous
 backend commits, multi-output cleanup or display presentation.
 
+The optional [private first-mirror run](/var/tmp/hyprimate-continuation-first-mirror.UisdjK/evidence/patched/observations.json)
+kept the first-copy client parked and then enabled a real native mirror.
+Its first destination commit consumed the exact retained texture from
+the first export, after a new clean source commit. The destination patch
+matched the same exact background digest. This does not show a marker in
+the retained mirror texture, or admission during a dirty submission.
+
 The locked stock 0.57.2
 [private refusal control](/var/tmp/hyprimate-first-export-stock-pinned-short-20261127/stock/observations.json)
 and the [distribution stock control with the same fixture](/var/tmp/hyprimate-first-export-notices.fftqGY/stock-control/stock/observations.json)
@@ -76,8 +83,9 @@ intermediate scene framebuffer is `mainFB`, not the distinct swapchain
 `outFB`. A workspace `DestinationLive` capture is not a normal output
 even when it borrows those scene resources. A missing or culled element
 does not commit a revision. `RENDER_POST` precedes output commit and does
-not prove presentation. The isolated first-copy result does not qualify
-mirror reuse, pending submissions under new protection or production use.
+not prove presentation. The isolated first-copy and post-export mirror
+results do not qualify pending submissions under new protection or
+production use.
 
 The [private Hyprland 0.57.0 probe](/var/tmp/hyprimate-post-windows-target.0sTE4s/host-ordering-static-host/observations.json)
 used the installed build at `0aa6745f705f`, not the repository's locked
