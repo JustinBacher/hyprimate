@@ -43,6 +43,15 @@ recorded metadata only while protected; after release, the first ordinary
 commit (67) had the exact background patch in the new epoch. This tests
 between-submission policy changes, not a change inside a draw or lock.
 
+In the [private session-lock run](/var/tmp/hyprimate-continuation-lock.rkI16Q/evidence/patched/observations.json),
+an actual `ext_session_lock_v1` client locked after the marker-bearing
+submission (87). The owner's `no_screen_share` rule stayed off. Revocation
+and the synchronous full repair (88) both recorded native session-lock
+state; the witness used metadata only until unlock. The first ordinary
+commit (95) then had the exact clean background patch in the new epoch.
+There were no capture requests. This covers a single output and a
+between-submission lock transition, not lock during an in-flight draw.
+
 The locked stock 0.57.2
 [private refusal control](/var/tmp/hyprimate-first-export-stock-pinned-short-20261127/stock/observations.json)
 and the [distribution stock control with the same fixture](/var/tmp/hyprimate-first-export-notices.fftqGY/stock-control/stock/observations.json)

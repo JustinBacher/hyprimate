@@ -90,3 +90,7 @@ launches no capture client: it changes the synthetic owner's
 `no_screen_share` rule, checks the matched native repair receipts while
 protection is active, then checks the exact patch on the first normal
 commit after release.
+Use `--lock-after-marker` for the separate real `ext_session_lock_v1`
+transition instead of an owner rule. It uses the same metadata-only
+repair receipts under lock and checks the first ordinary commit after
+the fixture unlocks. Neither policy case launches a capture client.
