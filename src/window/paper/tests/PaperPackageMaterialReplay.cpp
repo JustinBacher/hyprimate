@@ -160,6 +160,8 @@ void folded_witness(Package package, const Values &values, wasm::WindowWorkerPoo
     std::string wat = R"wat((module
         (import "hyprimate_window_worker_v1" "job" (func $job (param i32) (result i32)))
         (import "hyprimate_window_worker_v1" "result" (func $result (param i32) (result i32)))
+        (import "hyprimate_window_worker_v3" "publication" (func $publication (param i32) (result i32)))
+        (import "hyprimate_window_worker_v3" "stage_handoff" (func $handoff (param i32 i32) (result i32)))
         (import "hyprimate_window_v1" "pose_result" (func $pose (param i32) (result i32)))
         (import "hyprimate_window_v1" "stage_output" (func $stage (param i32 i32 i32) (result i32)))
         (memory (export "memory") 1)
@@ -168,7 +170,15 @@ void folded_witness(Package package, const Values &values, wasm::WindowWorkerPoo
             (i32.or (call $result (i32.const 600))
               (i32.or (call $pose (i32.const 640))
                 (i32.or (call $stage (i32.const 0) (i32.const 1024) (i32.const 15000))
-                  (call $stage (i32.const 1) (i32.const 16384) (i32.const 96)))))))
+                  (i32.or (call $stage (i32.const 1) (i32.const 16384) (i32.const 96))
+                    (i32.or (call $publication (i32.const 17000))
+                      (call $handoff (i32.const 20000) (i32.const )wat";
+    // The synthetic Move worker still has to fulfill the package's v3 handoff
+    // contract, although this isolated rendering witness never consumes it.
+    const auto handoff_bytes = package.window_lifecycle->handoff_bytes.value_or(0);
+    require(handoff_bytes && handoff_bytes <= 65536 - 20000, "fold handoff exceeds fixture memory");
+    wat += std::to_string(handoff_bytes);
+    wat += R"wat()))))))))
     )wat";
     const auto data = [&](unsigned address, auto bytes) {
         constexpr std::string_view hex = "0123456789abcdef";
