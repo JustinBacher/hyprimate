@@ -248,7 +248,7 @@ namespace {
             bounds.h += 4.0;
         } else {
             // The guest keeps ownership of the first all-invisible published frame with an empty draw.
-            bounds = {0.0, 0.0, static_cast<double>(CANVAS_WIDTH), static_cast<double>(CANVAS_HEIGHT)};
+            bounds = {0.0, 0.0, native.size().x, native.size().y};
         }
         return bounds;
     }
@@ -505,12 +505,13 @@ namespace {
 
     void replay_move(s::Program &program, const s::Values &values, const SwarmParams &native_params,
         const NativeAtlas &atlas, NativeRaster &native_raster,
-        const s::Source &source, const s::Target &target);
+        const s::Source &source, const s::Target &target, double scale);
     void replay_close(s::Program &program, std::size_t variation_index, const s::Values &values,
         const SwarmParams &native_params, const NativeAtlas &atlas, NativeRaster &native_raster,
-        const s::Source &source, const s::Target &target);
+        const s::Source &source, const s::Target &target, double scale, bool scaled_diagnostic);
 
-    void run_replay(const std::string &effect_path, const std::string &metadata_path, bool require_es30) {
+    void run_replay(const std::string &effect_path, const std::string &metadata_path,
+        bool require_es30, bool scaled_diagnostic) {
         gl_harness::CContext context(CANVAS_WIDTH, CANVAS_HEIGHT);
         if (!context.valid()) fail("SKIP: no GLES context");
         GLint major = 0, minor = 0;
@@ -534,14 +535,17 @@ namespace {
         std::string error;
         require(program.initialize_window(std::move(*loaded), *defaults, error, eglGetProcAddress),
             "cannot prepare staged Swarm package: " + error);
-        s::Instance instance;
-        require(instance.initialize(program, CANVAS_WIDTH, CANVAS_HEIGHT, error),
-            "cannot initialize staged Swarm instance: " + error);
         ReplayTargets targets;
         const auto source = targets.source();
         const auto target = targets.target();
 
-        constexpr Box goal{300.0, 210.0, static_cast<double>(CANVAS_WIDTH), static_cast<double>(CANVAS_HEIGHT)};
+        for (const double scale : {1.0, 1.25}) {
+        if ((scale == 1.0) == scaled_diagnostic) continue;
+        s::Instance instance;
+        require(instance.initialize(program, CANVAS_WIDTH, CANVAS_HEIGHT, error),
+            "cannot initialize staged Swarm instance: " + error);
+        const Box goal{scale == 1.0 ? 300.0 : 300.8, scale == 1.0 ? 210.0 : 208.8,
+            CANVAS_WIDTH / scale, CANVAS_HEIGHT / scale};
         constexpr Box screen{0.0, 0.0, 1280.0, 960.0};
         constexpr std::array all_edges{Edge::Top, Edge::Bottom, Edge::Left, Edge::Right};
         EdgeSet sides;
@@ -563,6 +567,7 @@ namespace {
         for (std::uint64_t tick = 1; tick <= PUBLISHED_TICKS; ++tick) {
             const double elapsed = static_cast<double>(tick) * FRAME_SECONDS;
             auto wire = observation(tick, elapsed, goal, screen);
+            wire.scale = scale;
 
             // This is one published observation, not one raw solver step. Swarm::advance owns the
             // internal 1/120-second accumulator; the package and native model receive the same delta.
@@ -594,7 +599,7 @@ namespace {
             frame.duration = static_cast<float>(DURATION_SECONDS);
             frame.width = static_cast<float>(CANVAS_WIDTH);
             frame.height = static_cast<float>(CANVAS_HEIGHT);
-            frame.scale = 1.0F;
+            frame.scale = static_cast<float>(scale);
             frame.geometry = {static_cast<float>(goal.x), static_cast<float>(goal.y),
                 static_cast<float>(goal.w), static_cast<float>(goal.h)};
             frame.previous_geometry = frame.geometry;
@@ -651,10 +656,12 @@ namespace {
         require(completed_tick == PUBLISHED_TICKS && projected_ticks == PUBLISHED_TICKS - 1,
             "Swarm replay did not cover all Draw ticks and the exact terminal Complete tick");
         require(glGetError() == GL_NO_ERROR, "GLES error after Swarm package replay");
-        replay_move(program, *defaults, native_params, atlas, native_raster, source, target);
-        replay_close(program, close_variation_index, *defaults, native_params, atlas, native_raster, source, target);
-        std::printf("published_ticks=%u projected=%u complete_tick=%u duration=%.17g max_bounds_error=%.9g\n",
-            PUBLISHED_TICKS, projected_ticks, completed_tick, DURATION_SECONDS, max_bounds_error);
+        replay_move(program, *defaults, native_params, atlas, native_raster, source, target, scale);
+        replay_close(program, close_variation_index, *defaults, native_params, atlas, native_raster,
+            source, target, scale, scaled_diagnostic);
+        std::printf("scale=%.2f published_ticks=%u projected=%u complete_tick=%u duration=%.17g max_bounds_error=%.9g\n",
+            scale, PUBLISHED_TICKS, projected_ticks, completed_tick, DURATION_SECONDS, max_bounds_error);
+        }
     }
     HyprimateWindowObservationV1 move_observation(std::uint64_t tick, const Box &capture,
         const Box *from, bool held, const Box &screen) {
@@ -694,7 +701,7 @@ namespace {
     // status, the padded bounds, and all six mesh uploads against the shared geometry code.
     void replay_move(s::Program &program, const s::Values &values, const SwarmParams &native_params,
         const NativeAtlas &atlas, NativeRaster &native_raster,
-        const s::Source &source, const s::Target &target) {
+        const s::Source &source, const s::Target &target, double scale) {
         s::Instance instance;
         std::string error;
         require(instance.initialize(program, CANVAS_WIDTH, CANVAS_HEIGHT, error),
@@ -702,7 +709,8 @@ namespace {
         constexpr Box screen{0.0, 0.0, 1280.0, 960.0};
         constexpr unsigned HELD_TICKS = 40;
         constexpr unsigned MAX_TICKS = 1200;
-        Box capture{300.0, 210.0, static_cast<double>(CANVAS_WIDTH), static_cast<double>(CANVAS_HEIGHT)};
+        Box capture{scale == 1.0 ? 300.0 : 300.8, scale == 1.0 ? 210.0 : 208.8,
+            CANVAS_WIDTH / scale, CANVAS_HEIGHT / scale};
         Swarm native;
         std::array<GLuint, PROJECT_OUTPUT_NAMES.size()> upload_buffers{};
         unsigned projected_ticks = 0, completed_tick = 0;
@@ -712,10 +720,11 @@ namespace {
             const bool held = tick <= HELD_TICKS;
             const Box previous = capture;
             if (held) {
-                capture.x += (tick % 3 == 0) ? 7.0 : 11.0;
-                capture.y += (tick % 4 == 0) ? -9.0 : 4.0;
+                capture.x += (tick % 3 == 0) ? (scale == 1.0 ? 7.0 : 8.0) : (scale == 1.0 ? 11.0 : 12.0);
+                capture.y += (tick % 4 == 0) ? (scale == 1.0 ? -9.0 : -8.0) : 4.0;
             }
             auto wire = move_observation(tick, capture, held ? &previous : nullptr, held, screen);
+            wire.scale = scale;
             if (tick == 1) {
                 native.begin_movement(native_params, ACQUISITION_SEED,
                     SwarmPlacement{.capture = previous, .body = previous, .screen = screen});
@@ -750,7 +759,7 @@ namespace {
             frame.duration = static_cast<float>(DURATION_SECONDS);
             frame.width = static_cast<float>(CANVAS_WIDTH);
             frame.height = static_cast<float>(CANVAS_HEIGHT);
-            frame.scale = 1.0F;
+            frame.scale = static_cast<float>(scale);
             frame.geometry = {static_cast<float>(capture.x), static_cast<float>(capture.y),
                 static_cast<float>(capture.w), static_cast<float>(capture.h)};
             frame.previous_geometry = {static_cast<float>(previous.x), static_cast<float>(previous.y),
@@ -791,7 +800,7 @@ namespace {
     // Exercise a new Close and Close retained from each supported in-flight route.
     void replay_close(s::Program &program, std::size_t variation_index, const s::Values &values,
         const SwarmParams &native_params, const NativeAtlas &atlas, NativeRaster &native_raster,
-        const s::Source &source, const s::Target &target) {
+        const s::Source &source, const s::Target &target, double scale, bool scaled_diagnostic) {
         constexpr Box screen{0.0, 0.0, 1280.0, 960.0};
         constexpr std::uint64_t close_seed = 0x27c8328a6cb31455ULL;
         constexpr std::uint32_t close_edges = HYPRIMATE_WINDOW_EDGE_SIDES_AVAILABLE |
@@ -808,9 +817,125 @@ namespace {
         auto close_params = native_params;
         close_params.variation = close_values[variation_index].numbers[0];
 
-        constexpr std::array<std::uint32_t, 3> cases{
-            HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT, HYPRIMATE_OPEN, HYPRIMATE_MOVE};
-        for (const auto previous : cases) {
+        if (!scaled_diagnostic) {
+            const Box aligned{300.0, 208.0, CANVAS_WIDTH / 1.25, CANVAS_HEIGHT / 1.25};
+            for (unsigned event : {HYPRIMATE_OPEN, HYPRIMATE_MOVE, HYPRIMATE_CLOSE}) {
+                s::Instance instance;
+                std::string error;
+                require(instance.initialize(program, CANVAS_WIDTH, CANVAS_HEIGHT, error),
+                    "cannot initialize stock scaled denial fixture: " + error);
+                auto wire = event == HYPRIMATE_MOVE
+                    ? move_observation(1, aligned, &aligned, true, screen)
+                    : observation(1, 0, aligned, screen);
+                wire.scale = 1.25;
+                wire.event = event;
+                if (event == HYPRIMATE_CLOSE)
+                    wire.flags = HYPRIMATE_WINDOW_EVENT_ENTRY | HYPRIMATE_WINDOW_DYING;
+                HyprimateWindowStepResultV1 result{};
+                const bool accepted = instance.observe_window(wire, values, result, error,
+                    event == HYPRIMATE_MOVE ? 0 : all_edges);
+                require(!accepted && error.find("status -15") != std::string::npos,
+                    "stock package accepted scaled capture for event " + std::to_string(event) + ": " + error);
+            }
+        }
+
+        {
+            const Box goal{300.0, 208.0, CANVAS_WIDTH / scale, CANVAS_HEIGHT / scale};
+            Box away = goal;
+            away.x += 8;
+            s::Instance instance;
+            std::string error;
+            require(instance.initialize(program, CANVAS_WIDTH, CANVAS_HEIGHT, error),
+                "cannot initialize entry-motion recovery fixture: " + error);
+            auto wire = observation(1, FRAME_SECONDS, goal, screen);
+            wire.scale = scale;
+            wire.motion_flags = HYPRIMATE_WINDOW_MOTION_SAMPLE | HYPRIMATE_WINDOW_TRANSLATED;
+            put_box(wire.motion_from_body, goal);
+            put_box(wire.motion_from_capture, goal);
+            put_box(wire.motion_body, away);
+            put_box(wire.motion_capture, away);
+            wire.sample_s = FRAME_SECONDS;
+            HyprimateWindowStepResultV1 result{};
+            require(instance.observe_window(wire, values, result, error, all_edges) &&
+                    result.status == HYPRIMATE_WINDOW_DRAW,
+                "cannot establish entry-motion recovery fixture: " + error);
+            wire.tick = 2;
+            wire.flags &= ~HYPRIMATE_WINDOW_EVENT_ENTRY;
+            put_box(wire.motion_from_body, away);
+            put_box(wire.motion_from_capture, away);
+            put_box(wire.motion_body, goal);
+            put_box(wire.motion_capture, goal);
+            require(instance.observe_window(wire, values, result, error, all_edges) &&
+                    result.status == HYPRIMATE_WINDOW_DRAW,
+                "cannot restore entry-motion solver placement: " + error);
+            wire = observation(3, 0, goal, screen);
+            wire.scale = scale;
+            wire.event = HYPRIMATE_CLOSE;
+            wire.previous_event = HYPRIMATE_OPEN;
+            wire.flags = HYPRIMATE_WINDOW_DYING | HYPRIMATE_WINDOW_EVENT_ENTRY |
+                HYPRIMATE_WINDOW_RETAINED_EVENT_ENTRY;
+            wire.delta_s = 0;
+            require(instance.observe_window(wire, close_values, result, error, close_edges) &&
+                    result.status == HYPRIMATE_WINDOW_DRAW,
+                "restored entry-motion placement did not retain Close: " + error);
+        }
+
+        if (scale == 1.25) {
+            const Box aligned{300.0, 208.0, CANVAS_WIDTH / scale, CANVAS_HEIGHT / scale};
+            for (unsigned event : {HYPRIMATE_OPEN, HYPRIMATE_MOVE, HYPRIMATE_CLOSE}) {
+                for (unsigned component = 0; component != 4; ++component) {
+                    s::Instance instance;
+                    std::string error;
+                    require(instance.initialize(program, CANVAS_WIDTH, CANVAS_HEIGHT, error),
+                        "cannot initialize scaled geometry denial fixture: " + error);
+                    auto wire = event == HYPRIMATE_MOVE
+                        ? move_observation(1, aligned, &aligned, true, screen)
+                        : observation(1, 0, aligned, screen);
+                    wire.scale = scale;
+                    wire.event = event;
+                    if (event == HYPRIMATE_CLOSE)
+                        wire.flags = HYPRIMATE_WINDOW_EVENT_ENTRY | HYPRIMATE_WINDOW_DYING;
+                    double *capture = event == HYPRIMATE_OPEN ? wire.rest_capture : wire.capture;
+                    capture[component] += 0.4;
+                    HyprimateWindowStepResultV1 result{};
+                    const bool accepted = instance.observe_window(wire, values, result, error,
+                        event == HYPRIMATE_MOVE ? 0 : all_edges);
+                    require(!accepted && error.find("status -15") != std::string::npos,
+                        "nonaligned scaled capture was not denied for event " + std::to_string(event) +
+                            " component " + std::to_string(component) + ": " + error);
+                }
+            }
+            for (bool retained : {false, true}) {
+                s::Instance instance;
+                std::string error;
+                require(instance.initialize(program, CANVAS_WIDTH, CANVAS_HEIGHT, error),
+                    "cannot initialize mixed-scale denial fixture: " + error);
+                auto wire = observation(1, FRAME_SECONDS, aligned, screen);
+                wire.scale = scale;
+                HyprimateWindowStepResultV1 result{};
+                require(instance.observe_window(wire, values, result, error, all_edges) &&
+                        result.status == HYPRIMATE_WINDOW_DRAW,
+                    "cannot establish mixed-scale Open fixture: " + error);
+                wire.tick = 2;
+                wire.scale = 1.0;
+                wire.flags = HYPRIMATE_WINDOW_WORKSPACE_VISIBLE;
+                if (retained) {
+                    wire.event = HYPRIMATE_CLOSE;
+                    wire.previous_event = HYPRIMATE_OPEN;
+                    wire.flags |= HYPRIMATE_WINDOW_EVENT_ENTRY | HYPRIMATE_WINDOW_RETAINED_EVENT_ENTRY;
+                }
+                const bool accepted = instance.observe_window(wire, values, result, error, all_edges);
+                require(!accepted && error.find("status -15") != std::string::npos,
+                    "mixed-scale lifecycle was not denied: " + error);
+            }
+        }
+        constexpr std::array cases{
+            std::pair{static_cast<std::uint32_t>(HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT), 0U},
+            std::pair{static_cast<std::uint32_t>(HYPRIMATE_OPEN), 56U},
+            std::pair{static_cast<std::uint32_t>(HYPRIMATE_MOVE), 20U},
+            std::pair{static_cast<std::uint32_t>(HYPRIMATE_OPEN), 64U}};
+        for (const auto &[previous, prelude] : cases) {
+            if (scale == 1.0 && previous == HYPRIMATE_OPEN && prelude == 56) continue;
             const char *scenario = previous == HYPRIMATE_OPEN ? "Open-to-Close" :
                 previous == HYPRIMATE_MOVE ? "Move-to-Close" : "fresh Close";
             s::Instance instance;
@@ -818,7 +943,8 @@ namespace {
             require(instance.initialize(program, CANVAS_WIDTH, CANVAS_HEIGHT, error),
                 std::string("cannot initialize ") + scenario + ": " + error);
             Swarm native;
-            Box capture{300.0, 210.0, static_cast<double>(CANVAS_WIDTH), static_cast<double>(CANVAS_HEIGHT)};
+            Box capture{scale == 1.0 ? 300.0 : 300.8, scale == 1.0 ? 210.0 : 208.8,
+                CANVAS_WIDTH / scale, CANVAS_HEIGHT / scale};
             std::array<GLuint, PROJECT_OUTPUT_NAMES.size()> buffers{};
             std::uint64_t tick = 0;
             bool saw_close_sprite = false;
@@ -836,7 +962,7 @@ namespace {
                 frame.duration = static_cast<float>(DURATION_SECONDS);
                 frame.width = static_cast<float>(CANVAS_WIDTH);
                 frame.height = static_cast<float>(CANVAS_HEIGHT);
-                frame.scale = 1.0F;
+                frame.scale = static_cast<float>(scale);
                 frame.geometry = {static_cast<float>(capture.x), static_cast<float>(capture.y),
                     static_cast<float>(capture.w), static_cast<float>(capture.h)};
                 frame.previous_geometry = frame.geometry;
@@ -891,7 +1017,7 @@ namespace {
                     std::string(scenario) + " repeated receipt uploaded again");
             };
 
-            const unsigned prelude = previous == HYPRIMATE_OPEN ? 64U : previous == HYPRIMATE_MOVE ? 20U : 0U;
+            // Cover both interruption phases at scale 1.25 without changing the mesh error envelope.
             if (previous == HYPRIMATE_OPEN) {
                 native.begin(Transition::Open, native_params, EVENT_SEED,
                     {.capture = capture, .body = capture, .screen = screen}, native_all_edges,
@@ -902,7 +1028,7 @@ namespace {
                 HyprimateWindowObservationV1 wire{};
                 if (previous == HYPRIMATE_MOVE) {
                     const auto from = capture;
-                    capture.x += 11;
+                    capture.x += scale == 1.0 ? 11 : 12;
                     capture.y += 4;
                     wire = move_observation(tick, capture, &from, true, screen);
                     if (step == 1) native.begin_movement(native_params, ACQUISITION_SEED,
@@ -931,6 +1057,7 @@ namespace {
                     if (wire.motion_flags & HYPRIMATE_WINDOW_MOTION_SAMPLE)
                         native.update_movement({.capture = capture, .body = capture, .screen = screen});
                 }
+                wire.scale = scale;
                 require(native.advance(FRAME_SECONDS, previous == HYPRIMATE_MOVE),
                     std::string(scenario) + " prelude completed before interruption");
                 HyprimateWindowStepResultV1 result{};
@@ -955,6 +1082,7 @@ namespace {
             for (unsigned step = 0; step <= PUBLISHED_TICKS; ++step) {
                 ++tick;
                 auto wire = observation(tick, step * FRAME_SECONDS, capture, screen);
+                wire.scale = scale;
                 wire.event = HYPRIMATE_CLOSE;
                 wire.previous_event = previous;
                 wire.event_seed = close_seed;
@@ -988,8 +1116,9 @@ namespace {
             require(saw_close_sprite, std::string(scenario) + " material samples contained no sprite art");
         }
         // Each rejected observation gets its own instance because a guest error faults it.
+        if (scale != 1.0) return;
         constexpr std::array rejection_status{-15, -15, -16, -18, -12, -19, -17, -10,
-            -11, -13, -14, -20, -12, -12, -12};
+            -11, -13, -14, -20, -12, -12, -12, -19};
         for (std::size_t invalid = 0; invalid != rejection_status.size(); ++invalid) {
             s::Instance instance;
             std::string error;
@@ -1002,7 +1131,7 @@ namespace {
             wire.delta_s = 0;
             auto sides = close_edges;
             if (invalid == 0) wire.capture[0] += 0.5;
-            if (invalid == 1) wire.scale = 2;
+            if (invalid == 1) { wire.scale = 1.25; wire.capture[0] += 0.4; }
             if (invalid == 2) {
                 wire.motion_flags = HYPRIMATE_WINDOW_MOTION_SAMPLE | HYPRIMATE_WINDOW_RESIZED;
                 put_box(wire.motion_from_capture, goal);
@@ -1014,11 +1143,9 @@ namespace {
             if (invalid == 6) sides = 0;
             if (invalid == 7) wire.flags = HYPRIMATE_WINDOW_DYING;
             if (invalid == 8) wire.flags |= HYPRIMATE_WINDOW_RETAINED_EVENT_ENTRY;
-            if (invalid == 4 || invalid == 9 || invalid == 10 || invalid >= 12) {
+            if (invalid == 4 || invalid == 9 || invalid == 10 || (invalid >= 12 && invalid <= 14)) {
                 auto opening = observation(1, FRAME_SECONDS, goal, screen);
-                if (invalid == 14) {
-                    opening.rest_capture[3] = std::nextafter(goal.h, goal.h + 1);
-                }
+                if (invalid == 14) wire.capture[1] = std::nextafter(goal.y, goal.y + 1);
                 HyprimateWindowStepResultV1 opening_result{};
                 require(instance.observe_window(opening, values, opening_result, error, all_edges) &&
                         opening_result.status == HYPRIMATE_WINDOW_DRAW,
@@ -1055,6 +1182,24 @@ namespace {
                 wire.previous_event = HYPRIMATE_OPEN;
                 wire.flags |= HYPRIMATE_WINDOW_RETAINED_EVENT_ENTRY;
             }
+            if (invalid == 15) {
+                auto opening = observation(1, FRAME_SECONDS, goal, screen);
+                Box away = goal;
+                away.x += 10;
+                opening.motion_flags = HYPRIMATE_WINDOW_MOTION_SAMPLE | HYPRIMATE_WINDOW_TRANSLATED;
+                put_box(opening.motion_from_body, goal);
+                put_box(opening.motion_from_capture, goal);
+                put_box(opening.motion_body, away);
+                put_box(opening.motion_capture, away);
+                opening.sample_s = FRAME_SECONDS;
+                HyprimateWindowStepResultV1 opening_result{};
+                require(instance.observe_window(opening, values, opening_result, error, all_edges) &&
+                        opening_result.status == HYPRIMATE_WINDOW_DRAW,
+                    "cannot establish entry-motion Open denial fixture: " + error);
+                wire.tick = 2;
+                wire.previous_event = HYPRIMATE_OPEN;
+                wire.flags |= HYPRIMATE_WINDOW_RETAINED_EVENT_ENTRY;
+            }
             HyprimateWindowStepResultV1 result{};
             require(!instance.observe_window(wire, close_values, result, error, sides),
                 "incompatible Close fixture was accepted: " + std::to_string(invalid));
@@ -1066,14 +1211,24 @@ namespace {
 }  // namespace
 
 int main(int argc, char **argv) try {
-    const bool require_es30 = argc == 4 && std::string_view(argv[3]) == "--require-es30";
-    if ((argc != 3 && !require_es30) || (argc == 4 && !require_es30)) {
+    bool require_es30 = false, scaled_diagnostic = false;
+    for (int i = 3; i < argc; ++i) {
+        const std::string_view option{argv[i]};
+        if (option == "--require-es30" && !require_es30) require_es30 = true;
+        else if (option == "--scaled-diagnostic" && !scaled_diagnostic) scaled_diagnostic = true;
+        else {
+            std::fprintf(stderr, "unknown or repeated option: %s\n", argv[i]);
+            return 2;
+        }
+    }
+    if (argc < 3) {
         std::fprintf(stderr,
-            "usage: %s <staged-effect.json> <atlas-frame-metadata.json> [--require-es30]\n", argv[0]);
+            "usage: %s <staged-effect.json> <atlas-frame-metadata.json> [--require-es30] [--scaled-diagnostic]\n",
+            argv[0]);
         return 2;
     }
     try {
-        run_replay(argv[1], argv[2], require_es30);
+        run_replay(argv[1], argv[2], require_es30, scaled_diagnostic);
     } catch (const std::runtime_error &error) {
         if (std::string_view(error.what()).starts_with("SKIP:")) {
             std::fprintf(stderr, "%s\n", error.what());

@@ -34,10 +34,10 @@ struct State {
     SwarmMeshes<Vertex> meshes;
     std::uint32_t lone_sides = 15;
     std::uint32_t event = HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT;
-    double move_width = 0, move_height = 0;
+    double move_width = 0, move_height = 0, scale = 0;
     Box placement_capture{}, placement_body{}, placement_screen{};
     std::int32_t retention_error = 0;
-    bool begun = false;
+    bool begun = false, open_solver_away = false;
 };
 alignas(State) std::byte state_storage[sizeof(State)];
 State *state;
@@ -47,11 +47,19 @@ bool same_box(const Box &a, const Box &b) {
     return a.x == b.x && a.y == b.y && a.w == b.w && a.h == b.h;
 }
 bool fixed_capture(const HyprimateWindowObservationV1 &observation, const double (&capture)[4]) {
-    const double x = capture[0] - observation.screen[0];
-    const double y = capture[1] - observation.screen[1];
-    return observation.scale == 1.0 && is_usable(box(capture)) &&
-        std::isfinite(x) && std::isfinite(y) && std::floor(x) == x && std::floor(y) == y &&
-        std::floor(capture[2]) == capture[2] && std::floor(capture[3]) == capture[3];
+    const double scale = observation.scale;
+#ifndef HYPRIMATE_SWARM_SCALED_DIAGNOSTIC
+    // The ordinary package remains scale-1 until scaled native/WASM parity is qualified.
+    if (scale != 1.0) return false;
+#endif
+    const double x = (capture[0] - observation.screen[0]) * scale;
+    const double y = (capture[1] - observation.screen[1]) * scale;
+    const double width = capture[2] * scale;
+    const double height = capture[3] * scale;
+    return std::isfinite(scale) && scale > 0 && is_usable(box(capture)) && width > 0 && height > 0 &&
+        std::isfinite(x) && std::isfinite(y) && std::isfinite(width) && std::isfinite(height) &&
+        std::floor(x) == x && std::floor(y) == y &&
+        std::floor(width) == width && std::floor(height) == height;
 }
 void remember_placement(const double (&capture)[4], const double (&body)[4], const double (&screen)[4]) {
     state->placement_capture = box(capture);
@@ -142,6 +150,8 @@ std::int32_t begin_event(const HyprimateWindowObservationV1 &observation) {
     if ((state->begun && (!retained || observation.previous_event != state->event)) ||
         (!state->begun && retained)) return Continuity;
     if (!read_params()) return -1;
+    if (state->begun && observation.scale != state->scale) return CaptureGeometry;
+    if (state->begun && !same_box(box(observation.screen), state->placement_screen)) return ScreenChanged;
     if (observation.event == HYPRIMATE_MOVE) {
         // A retained Open-to-Move changes the native routing, not just the event label.
         if (state->begun) return TransitionMode;
@@ -163,10 +173,12 @@ std::int32_t begin_event(const HyprimateWindowObservationV1 &observation) {
             if (!closing || (state->event != HYPRIMATE_OPEN && state->event != HYPRIMATE_MOVE))
                 return TransitionMode;
             if (state->retention_error) return state->retention_error;
+            if (state->open_solver_away) return OpenMoved;
             if (const auto error = placement_error(observation)) return error;
         }
         if (!(observation.requested_duration_s > 0)) return Duration;
-        if (closing && !fixed_capture(observation, observation.capture)) return CaptureGeometry;
+        if (!fixed_capture(observation, closing ? observation.capture : observation.rest_capture))
+            return CaptureGeometry;
         if (closing && (observation.motion_flags & HYPRIMATE_WINDOW_RESIZED)) return Resize;
         const auto reported = hyprimate_window_edge_sides();
         if (reported < 0) return -1;
@@ -181,6 +193,7 @@ std::int32_t begin_event(const HyprimateWindowObservationV1 &observation) {
         remember_placement(capture, body, observation.screen);
     } else return TransitionMode;
     if (!state->swarm.active()) return ModelInactive;
+    state->scale = observation.scale;
     state->event = observation.event;
     state->begun = true;
     return 0;
@@ -192,6 +205,8 @@ extern "C" HYPRIMATE_ENTRY("observe") std::int32_t observe() {
     if (!state->begun || observation.event != state->event) {
         if (const auto error = begin_event(observation)) return error;
     }
+    if (observation.scale != state->scale) return CaptureGeometry;
+    if (!same_box(box(observation.screen), state->placement_screen)) return ScreenChanged;
     if (observation.event == HYPRIMATE_CLOSE) {
         if (!fixed_capture(observation, observation.capture)) return CaptureGeometry;
         if (const auto error = placement_error(observation)) return error;
@@ -212,6 +227,13 @@ extern "C" HYPRIMATE_ENTRY("observe") std::int32_t observe() {
             // Native Open uses rest_capture only at begin. Later rest changes
             // alone do not move or recut its solver; the Close placement is
             // checked against that original solver placement on entry.
+        }
+        if (observation.motion_flags & HYPRIMATE_WINDOW_MOTION_SAMPLE) {
+            state->swarm.update_movement(
+                {.capture = box(observation.motion_capture), .body = box(observation.motion_body),
+                 .screen = box(observation.screen)});
+            state->open_solver_away = !same_box(box(observation.motion_capture), state->placement_capture) ||
+                !same_box(box(observation.motion_body), state->placement_body);
         }
     }
     if (observation.event == HYPRIMATE_MOVE) {
@@ -247,19 +269,14 @@ extern "C" HYPRIMATE_ENTRY("project") std::int32_t project() {
     HyprimateWindowObservationV1 observation{};
     if (!state || !state->begun || hyprimate_window_observation(&observation) != 0 ||
         observation.event != state->event) return -1;
-    const auto &capture = observation.event == HYPRIMATE_OPEN
-        ? observation.rest_capture : observation.capture;
-    if (observation.event == HYPRIMATE_MOVE && !move_capture(observation, capture)) return -1;
-    const double scale = observation.scale;
-    const double x = (capture[0] - observation.screen[0]) * scale;
-    const double y = (capture[1] - observation.screen[1]) * scale;
-    const double width = capture[2] * scale;
-    const double height = capture[3] * scale;
-    // The authorized source lease does not expose native outward-rounded edge pixels.
-    if (!(scale > 0) || !(width > 0) || !(height > 0) ||
-        !std::isfinite(x) || !std::isfinite(y) || !std::isfinite(width) || !std::isfinite(height) ||
-        std::floor(x) != x || std::floor(y) != y ||
-        std::floor(width) != width || std::floor(height) != height) return -1;
+    // Native projects the current painted capture, not a later rest-only update.
+    const auto &capture = observation.capture;
+    if (observation.scale != state->scale ||
+        !same_box(box(observation.screen), state->placement_screen) ||
+        !fixed_capture(observation, capture) ||
+        (observation.event == HYPRIMATE_MOVE && !move_capture(observation, capture))) return CaptureGeometry;
+    const double width = capture[2] * observation.scale;
+    const double height = capture[3] * observation.scale;
     const swarm_geometry::Box source{0, 0, width, height};
     auto &meshes = state->meshes;
     swarm_geometry::fill(state->swarm, swarm_frames, -0.5 * std::numbers::pi, 1.0,
