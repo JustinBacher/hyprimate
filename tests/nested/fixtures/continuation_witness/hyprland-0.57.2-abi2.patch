@@ -1441,7 +1441,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
                  postProcessFBs[i]->setImageDescription(savedDescriptions[i]);
 --- /dev/null
 +++ b/src/render/PrivateContinuationTest.cpp
-@@ -0,0 +1,423 @@
+@@ -0,0 +1,431 @@
 +#include "PrivateContinuationTest.hpp"
 +
 +#ifdef HYPRLAND_PRIVATE_CONTINUATION_TEST
@@ -1504,6 +1504,11 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 +    const auto flag = std::getenv("HYPRLAND_PRIVATE_CONTINUATION_PROTECT_TEST");
 +    return flag && std::strcmp(flag, "1") == 0;
 +}();
++static const bool PRIVATE_LOCK = PRIVATE_LAUNCH && !PRIVATE_MIRROR && !PRIVATE_PROTECT && [] {
++    const auto flag = std::getenv("HYPRLAND_PRIVATE_CONTINUATION_LOCK_TEST");
++    return flag && std::strcmp(flag, "1") == 0;
++}();
++static const bool PRIVATE_POLICY = PRIVATE_PROTECT || PRIVATE_LOCK;
 +static SSubmission g_owner{}, g_mirror{}, g_mask{}, g_clean{};
 +static uintptr_t g_mirrorBacking = 0, g_cleanBacking = 0;
 +static bool g_marker = false;
@@ -1631,11 +1636,12 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 +}
 +
 +// Metadata only: never inspect a protected surface or framebuffer here.
++// 0: clear, 1: owner no_screen_share, 2: session lock, -1: unexpected policy.
 +static int protectionState() {
 +    if (!Desktop::windowState() || !Desktop::layerState() || !Desktop::fadingOutState() ||
-+        !Desktop::fadingOutState()->fadeouts().empty() ||
-+        (g_pSessionLockManager && g_pSessionLockManager->isSessionLocked()))
++        !Desktop::fadingOutState()->fadeouts().empty())
 +        return -1;
++    const bool locked = g_pSessionLockManager && g_pSessionLockManager->isSessionLocked();
 +    int owners = 0, protectedOwners = 0;
 +    for (const auto& window : Desktop::windowState()->windows()) {
 +        if (!window)
@@ -1652,13 +1658,15 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 +    for (const auto& layer : Desktop::layerState()->layers())
 +        if (layer && layer->m_ruleApplicator && layer->m_ruleApplicator->noScreenShare().valueOrDefault())
 +            return -1;
-+    return owners == 1 ? protectedOwners : -1;
++    if (owners != 1 || (locked && protectedOwners))
++        return -1;
++    return locked ? 2 : protectedOwners;
 +}
 +
 +static void protectionReceipt(const char* kind, Monitor::CMonitor* monitor, const SSubmission& s,
 +                              uint64_t cleanup = 0, const SSubmission& old = {}, int admitted = -1,
 +                              int repair = -1, int mode = -1, int result = -1, int full = -1) {
-+    if (!PRIVATE_PROTECT || !monitor)
++    if (!PRIVATE_POLICY || !monitor)
 +        return;
 +    std::fputs(std::format("hyprimate continuation test protection phase={} output={} incarnation={} submission={} epoch={} output_id={} buffer={} cleanup={} old_incarnation={} old_submission={} old_epoch={} old_output_id={} old_buffer={} protected={} admitted={} repair={} mode={} result={} full={}\n",
 +        kind, monitor->m_name, s.incarnation, s.serial, s.epoch, s.output, s.buffer, cleanup,
@@ -1676,7 +1684,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 +    if (!PRIVATE_LAUNCH)
 +        return;
 +    auto monitor = e.monitor.lock();
-+    if (PRIVATE_PROTECT) {
++    if (PRIVATE_POLICY) {
 +        const char* kind = nullptr;
 +        switch (e.kind) {
 +            case eEvent::REVOKED: kind = "revoked"; break;
@@ -1758,7 +1766,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 +
 +void Render::Continuation::PrivateTest::finalOutput(CRenderContext& ctx) {
 +    const auto monitor = ctx.m_data.pMonitor.lock();
-+    if (PRIVATE_PROTECT && monitor && ctx.m_mode == RENDER_MODE_NORMAL && ctx.active() && ctx.m_swapchainAcquired &&
++    if (PRIVATE_POLICY && monitor && ctx.m_mode == RENDER_MODE_NORMAL && ctx.active() && ctx.m_swapchainAcquired &&
 +        !ctx.m_gl.fakeFrame && !ctx.readOnlyEffects() && !ctx.m_renderingSnapshot && !ctx.m_renderingCapture &&
 +        monitor->m_continuationFence && monitor->m_continuationFence->active()) {
 +        const auto& s = monitor->m_continuationFence->submission();

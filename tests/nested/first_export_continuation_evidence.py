@@ -79,11 +79,13 @@ def wallpaper():
 
 
 class NoCaptureSession(evidence.Session):
-    def __init__(self, runtime, out, plugin, node, *, probe=False, mirror_after_export=False, protect_after_marker=False):
+    def __init__(self, runtime, out, plugin, node, *, probe=False, mirror_after_export=False,
+                 protect_after_marker=False, lock_after_marker=False):
         super().__init__(runtime, out, plugin, node, 'native', es30=False, capture_boot=False)
         self.probe = probe
         self.mirror_after_export = mirror_after_export
         self.protect_after_marker = protect_after_marker
+        self.lock_after_marker = lock_after_marker
         self.env.update(WAYLAND_DEBUG='client', LD_LIBRARY_PATH='/opt/driver-lib:/opt/runtime-lib',
                         __EGL_VENDOR_LIBRARY_FILENAMES='/usr/share/glvnd/egl_vendor.d/10_nvidia.json',
                         GBM_BACKENDS_PATH='/opt/driver-lib/gbm', GSETTINGS_BACKEND='memory')
@@ -99,6 +101,8 @@ class NoCaptureSession(evidence.Session):
                 extra['HYPRLAND_PRIVATE_CONTINUATION_MIRROR_TEST'] = '1'
             if self.protect_after_marker:
                 extra['HYPRLAND_PRIVATE_CONTINUATION_PROTECT_TEST'] = '1'
+            if self.lock_after_marker:
+                extra['HYPRLAND_PRIVATE_CONTINUATION_LOCK_TEST'] = '1'
             kwargs['extra'] = extra
         return super().start(log, argv, **kwargs)
 
@@ -257,23 +261,34 @@ def matching_marker(out, output):
     return dict(owner=owner, candidate=candidate, driver_commit=commits[0], mask=mask, native_commit=commit)
 
 
-def protection_evidence(session, out, owner, marker):
+def protection_evidence(session, out, owner, marker, *, lock_after_marker=False):
     selector = 'address:' + owner['address']
     def prop(value):
         session.hc('eval', 'assert(hl.dispatch(hl.dsp.window.set_prop({prop="no_screen_share",'
                    f'value="{value}",window={json.dumps(selector)}}})).ok)')
+    active_state = '2' if lock_after_marker else '1'
+    lock = None
 
     def receipts():
         return [e for e in rows(out) if e['kind'] == 'test protection' and e['output'] == session.output]
 
     require(session.hc('getprop', selector, 'no_screen_share') == 'false', 'owner was already protected')
-    prop('1')
-    require(session.hc('getprop', selector, 'no_screen_share') == 'true', 'owner protection did not take effect')
-    evidence.until(lambda: any(e['phase'] == 'completed' and e['protected'] == '1'
+    if lock_after_marker:
+        lock = session.start(out / 'session-lock.log',
+                             [sys.executable, str(HERE / 'shader_evidence.py'), '--lock-fixture'],
+                             stdin=subprocess.PIPE, extra={'LD_PRELOAD': 'libgtk4-layer-shell.so.0'})
+        evidence.until(lambda: 'LOCKED' in (out / 'session-lock.log').read_text(errors='replace'), lock)
+        require(lock.poll() is None, 'session lock client exited after LOCKED')
+        require(session.hc('getprop', selector, 'no_screen_share') == 'false',
+                'lock scenario unexpectedly protected the owner')
+    else:
+        prop('1')
+        require(session.hc('getprop', selector, 'no_screen_share') == 'true', 'owner protection did not take effect')
+    evidence.until(lambda: any(e['phase'] == 'completed' and e['protected'] == active_state
                                for e in receipts()), session.hypr)
     events = rows(out)
     traces = [e for e in events if e['kind'] == 'test protection' and e['output'] == session.output]
-    revokes = [e for e in traces if e['phase'] == 'revoked' and e['protected'] == '1']
+    revokes = [e for e in traces if e['phase'] == 'revoked' and e['protected'] == active_state]
     require(len(revokes) == 1, ('missing or ambiguous protected revocation', revokes))
     revoke = revokes[0]
     before_revoke = events[:events.index(revoke)]
@@ -299,11 +314,11 @@ def protection_evidence(session, out, owner, marker):
             ('revocation did not retain output and cleanup debt', revoke, latest))
     protected = events[events.index(revoke):]
     protected_traces = [e for e in protected if e['kind'] == 'test protection' and e['output'] == session.output]
-    completions = [e for e in protected_traces if e['phase'] == 'completed' and e['protected'] == '1']
+    completions = [e for e in protected_traces if e['phase'] == 'completed' and e['protected'] == active_state]
     require(len(completions) == 1, ('missing or ambiguous protected completion', completions))
     complete = completions[0]
     held = protected_traces[:protected_traces.index(complete) + 1]
-    require(all(e['protected'] == '1' for e in held) and
+    require(all(e['protected'] == active_state for e in held) and
             not any(e['phase'] in ('reservation', 'revoked') for e in held[1:]) and
             not any(e['phase'] == 'acquired' and e['admitted'] != '0' for e in held),
             ('unexpected admission, reservation, policy or revocation while protected', held))
@@ -328,9 +343,17 @@ def protection_evidence(session, out, owner, marker):
             held.index(acquired) < held.index(transfer) < held.index(plan) < held.index(finals[0]) <
             held.index(composed) < held.index(result) < held.index(complete),
             ('incomplete protected repair sequence', held))
-    require(session.hc('getprop', selector, 'no_screen_share') == 'true', 'protection released before completion')
-    prop('unset')
-    require(session.hc('getprop', selector, 'no_screen_share') == 'false', 'owner protection did not clear')
+    if lock_after_marker:
+        require(lock.poll() is None, 'session lock client exited before repair completion')
+        require(session.hc('getprop', selector, 'no_screen_share') == 'false',
+                'lock repair involved no_screen_share')
+        lock.stdin.write(b'unlock\n')
+        lock.stdin.flush()
+        require(lock.wait(timeout=5) == 0, 'private session unlock failed')
+    else:
+        require(session.hc('getprop', selector, 'no_screen_share') == 'true', 'protection released before completion')
+        prop('unset')
+        require(session.hc('getprop', selector, 'no_screen_share') == 'false', 'owner protection did not clear')
     # Recovery only: the protected repair above must complete without this repaint.
     session.send('generation', OWNER, generation=1)
     def recovery():
@@ -343,7 +366,7 @@ def protection_evidence(session, out, owner, marker):
                                for e in rows(out)), session.hypr)
     events = rows(out)
     protected_tail = [e for e in events[events.index(complete) + 1:events.index(recovered)]
-                      if e['kind'] == 'test protection' and e['output'] == session.output and e['protected'] == '1']
+                      if e['kind'] == 'test protection' and e['output'] == session.output and e['protected'] == active_state]
     require(not any(e['phase'] in ('reservation', 'revoked') or
                     (e['phase'] == 'acquired' and e['admitted'] != '0') for e in protected_tail),
             ('unexpected protected activity before release', protected_tail))
@@ -362,10 +385,15 @@ def protection_evidence(session, out, owner, marker):
     require(clean_mask['marker'] == '0' and clean_mask['digest'] == mask_digest((*BASE_RGB, 255)) and
             events.index(complete) < events.index(clean_mask) < events.index(recovered) < events.index(clean_commit),
             ('first recovery commit did not contain the exact baseline patch', recovered, clean_mask, clean_commit))
-    return dict(marker=marker, latest_reservation=latest, reserved_marker_mask=mask, reserved_marker_commit=commit,
-                revocation=revoke, acquired=acquired, transfer=transfer, plan=plan, final=finals[0],
-                composed=composed, result=result, completion=complete, recovery=recovered,
-                recovery_mask=clean_mask, recovery_commit=clean_commit)
+    proof = dict(marker=marker, latest_reservation=latest, reserved_marker_mask=mask, reserved_marker_commit=commit,
+                 revocation=revoke, acquired=acquired, transfer=transfer, plan=plan, final=finals[0],
+                 composed=composed, result=result, completion=complete, recovery=recovered,
+                 recovery_mask=clean_mask, recovery_commit=clean_commit)
+    if lock_after_marker:
+        proof['session_lock'] = dict(client='shader_evidence.py --lock-fixture', handshake='LOCKED',
+                                     unlock='stdin unlock', exit_status=lock.returncode,
+                                     native_policy_state=2, owner_no_screen_share=False)
+    return proof
 
 
 def audit_first_capture(out):
@@ -436,7 +464,8 @@ def mirror_evidence(session, out, copy):
                       'lock, protected-content, or physical-presentation proof.')
 
 
-def patched_control(out, plugin, node, manifest, client, stock_file, mirror_after_export=False, protect_after_marker=False):
+def patched_control(out, plugin, node, manifest, client, stock_file, mirror_after_export=False,
+                    protect_after_marker=False, lock_after_marker=False):
     stock = json.loads(stock_file.read_text())
     require(stock.get('kind') == 'stock-no-export-refusal' and stock.get('refusal') == FENCE_UNAVAILABLE and
             stock.get('host_fence_exported') is False and
@@ -452,7 +481,8 @@ def patched_control(out, plugin, node, manifest, client, stock_file, mirror_afte
     runtime.mkdir(mode=0o700)
     with contextlib.nullcontext(str(runtime)) as tmp:
         session = NoCaptureSession(Path(tmp), out, plugin, node, probe=True,
-                                   mirror_after_export=mirror_after_export, protect_after_marker=protect_after_marker)
+                                   mirror_after_export=mirror_after_export, protect_after_marker=protect_after_marker,
+                                   lock_after_marker=lock_after_marker)
         capture = None
         protected_result = None
         try:
@@ -486,16 +516,20 @@ def patched_control(out, plugin, node, manifest, client, stock_file, mirror_afte
             require(int(ready['submission']) < int(marker['owner']['submission']),
                     ('producer ran before native fixture readiness', ready, marker['owner']))
             before = audit_no_capture(out)
-            if protect_after_marker:
-                proof = protection_evidence(session, out, owner, marker)
-                protected_result = dict(kind='protected-repair-after-ordinary-committed-continuation',
+            if protect_after_marker or lock_after_marker:
+                proof = protection_evidence(session, out, owner, marker, lock_after_marker=lock_after_marker)
+                protected_result = dict(kind=('locked-repair-after-ordinary-committed-continuation' if lock_after_marker
+                                              else 'protected-repair-after-ordinary-committed-continuation'),
                     instance=instance, monitor=monitor, owner=owner, version=version, configuration=configuration,
                     protection=proof, no_capture_before_protection=before, no_capture=audit_no_capture(out),
                     expected_baseline_rgb=BASE_RGB, marker_box=MARKER_BOX,
                     host_sha256=evidence.construction.digest(Path('/opt/bin/Hyprland')),
                     plugin_sha256=evidence.construction.digest(plugin), stock_plugin_sha256=stock['plugin_sha256'],
                     stock_observations_sha256=evidence.construction.digest(stock_file),
-                    limitations='Private synthetic single-output protection only; no protected pixels, export, mirror, lock, critical-interval, or physical-presentation proof.')
+                    limitations=('Private synthetic single-output session-lock repair only; no locked pixels, '
+                                 'export, mirror, protected-content, critical-interval, or physical-presentation proof.'
+                                 if lock_after_marker else
+                                 'Private synthetic single-output protection only; no protected pixels, export, mirror, lock, critical-interval, or physical-presentation proof.'))
                 return protected_result
             # Do not even create the ext source/session until the marker's matching commit.
             capture = ParkedCapture(session, client)
@@ -550,7 +584,7 @@ def patched_control(out, plugin, node, manifest, client, stock_file, mirror_afte
             if capture:
                 capture.close()
             session.cleanup()
-            if protect_after_marker:
+            if protect_after_marker or lock_after_marker:
                 after = audit_no_capture(out)
                 if protected_result is not None:
                     protected_result['no_capture_after_cleanup'] = after
@@ -599,12 +633,13 @@ def launch(args):
             'Wasmtime runtime library unavailable')
     require(os.access(args.kwin, os.X_OK) and 'security.capability' not in os.listxattr(args.kwin),
             'KWin must be the uncapped executable copy')
-    require(not (args.mirror_after_export or args.protect_after_marker) or args.mode == 'patched',
+    no_capture_mode = args.protect_after_marker or args.lock_after_marker
+    require(not (args.mirror_after_export or no_capture_mode) or args.mode == 'patched',
             'private continuation extensions require patched mode')
     if args.mode == 'patched':
-        require(args.stock_evidence and (args.client or args.protect_after_marker),
-                'patched mode requires --stock-evidence and, unless protected, --client')
-    require(not args.protect_after_marker or not args.client, 'protected mode cannot include a capture client')
+        require(args.stock_evidence and (args.client or no_capture_mode),
+                'patched mode requires --stock-evidence and, unless no-capture mode, --client')
+    require(not no_capture_mode or not args.client, 'no-capture mode cannot include a capture client')
     common_libs = ':'.join(map(str, (args.driver_libs, args.runtime_lib)))
     roots = nix_roots([args.kwin] + ([args.client] if args.client else []), common_libs)
     roots |= nix_roots([args.hyprland, args.hyprctl, args.plugin], str(args.lib_dir) + ':' + common_libs)
@@ -641,7 +676,7 @@ def launch(args):
             command.extend(('--ro-bind', str(root), str(root)))
     if args.mode == 'patched':
         command.extend(('--ro-bind', str(args.stock_evidence), '/opt/stock.json'))
-        if not args.protect_after_marker:
+        if not no_capture_mode:
             command.extend(('--ro-bind', str(args.client), '/opt/bin/capture-hold-client'))
     command.extend(('--', '/usr/bin/python', '-B', '/opt/nested/first_export_continuation_evidence.py',
                     '--inside-' + args.mode))
@@ -649,6 +684,8 @@ def launch(args):
         command.append('--mirror-after-export')
     if args.protect_after_marker:
         command.append('--protect-after-marker')
+    if args.lock_after_marker:
+        command.append('--lock-after-marker')
     evidence.save(args.output / 'launch.json', dict(command=command,
         host_hyprland_sha256=evidence.construction.digest(args.hyprland),
         host_hyprctl_sha256=evidence.construction.digest(args.hyprctl),
@@ -686,11 +723,13 @@ def main():
                             help='also witness the first private native mirror commit after the first export')
     extensions.add_argument('--protect-after-marker', action='store_true',
                             help='witness protected native repair without any capture client')
+    extensions.add_argument('--lock-after-marker', action='store_true',
+                            help='witness session-lock native repair without any capture client')
     parser.add_argument('--inside-stock', action='store_true', help=argparse.SUPPRESS)
     parser.add_argument('--inside-patched', action='store_true', help=argparse.SUPPRESS)
     parser.add_argument('--wallpaper', action='store_true', help=argparse.SUPPRESS)
     args = parser.parse_args()
-    if (args.mirror_after_export or args.protect_after_marker) and (args.inside_stock or
+    if (args.mirror_after_export or args.protect_after_marker or args.lock_after_marker) and (args.inside_stock or
             (not args.inside_patched and args.mode != 'patched')):
         parser.error('private continuation extensions require patched mode')
     if args.wallpaper:
@@ -704,8 +743,8 @@ def main():
         require(os.getpid() == 1, 'private PID namespace required')
         patched_control(Path('/evidence/patched'), Path('/opt/hyprimate.so'),
                         Path(os.environ['FIRST_EXPORT_RENDER_NODE']), Path('/opt/fixture/effect.json'),
-                        None if args.protect_after_marker else Path('/opt/bin/capture-hold-client'),
-                        Path('/opt/stock.json'), args.mirror_after_export, args.protect_after_marker)
+                        None if args.protect_after_marker or args.lock_after_marker else Path('/opt/bin/capture-hold-client'),
+                        Path('/opt/stock.json'), args.mirror_after_export, args.protect_after_marker, args.lock_after_marker)
     else:
         if any(getattr(args, name) is None for name in
                ('output', 'hyprland', 'hyprctl', 'plugin', 'manifest', 'render_node', 'lib_dir',
