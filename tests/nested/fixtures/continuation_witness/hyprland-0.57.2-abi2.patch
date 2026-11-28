@@ -449,6 +449,37 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
          std::optional<SStagedRender> takeStagedRender();
          eSubmitResult                submit(SFrame&& frame);
          void                         onCommitResult(const Aquamarine::IOutput::SCommitResult& result);
+--- a/src/plugins/PluginAPI.cpp
++++ b/src/plugins/PluginAPI.cpp
+@@ -29,7 +29,7 @@
+         return std::string{v.substr(0, v.find_last_of('.'))};
+     };
+ 
+-    static const std::string ver = std::format("{}_aq_{}_hu_{}_hg_{}_hc_{}_hlg_{}", GIT_COMMIT_HASH, stripPatch(AQUAMARINE_VERSION), stripPatch(HYPRUTILS_VERSION),
++    static const std::string ver = std::format("{}_aq_{}_hu_{}_hg_{}_hc_{}_hlg_{}_hyprimate_continuation_layout_2", GIT_COMMIT_HASH, stripPatch(AQUAMARINE_VERSION), stripPatch(HYPRUTILS_VERSION),
+                                                stripPatch(HYPRGRAPHICS_VERSION), stripPatch(HYPRCURSOR_VERSION), stripPatch(HYPRLANG_VERSION));
+ 
+     return ver.c_str();
+--- a/src/plugins/PluginAPI.hpp
++++ b/src/plugins/PluginAPI.hpp
+@@ -18,7 +18,7 @@
+ 
+ */
+ 
+-#define HYPRLAND_API_VERSION "0.2"
++#define HYPRLAND_API_VERSION "0.2+hyprimate-continuation-layout-2"
+ 
+ #include "../helpers/Color.hpp"
+ #include "HookSystem.hpp"
+@@ -401,7 +401,7 @@
+         return std::string{v.substr(0, v.find_last_of('.'))};
+     };
+ 
+-    static const std::string ver = std::format("{}_aq_{}_hu_{}_hg_{}_hc_{}_hlg_{}", GIT_COMMIT_HASH, stripPatch(AQUAMARINE_VERSION), stripPatch(HYPRUTILS_VERSION),
++    static const std::string ver = std::format("{}_aq_{}_hu_{}_hg_{}_hc_{}_hlg_{}_hyprimate_continuation_layout_2", GIT_COMMIT_HASH, stripPatch(AQUAMARINE_VERSION), stripPatch(HYPRUTILS_VERSION),
+                                                stripPatch(HYPRGRAPHICS_VERSION), stripPatch(HYPRCURSOR_VERSION), stripPatch(HYPRLANG_VERSION));
+ 
+     return ver.c_str();
 --- a/src/plugins/PluginSystem.cpp
 +++ b/src/plugins/PluginSystem.cpp
 @@ -8,6 +8,8 @@
@@ -637,7 +668,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 +SSubmission COutputFence::begin(CRenderContext& ctx) {
 +    const auto output = identity(m_monitor->m_output);
 +    const auto swapchain = m_monitor->m_output ? identity(m_monitor->m_output->swapchain) : 0;
-+    const auto resources = identity(m_monitor->resources().lock());
++    const auto resources = identity(m_monitor->resources());
 +    const auto scene = identity(ctx.sceneResources());
 +    const auto backend = identity(g_pHyprOpenGL);
 +    const auto context = reinterpret_cast<uintptr_t>(eglGetCurrentContext());
@@ -701,7 +732,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 +        m_monitor->m_output && m_monitor->m_enabled && State::monitorState()->contains(m_monitor->m_self.lock()) &&
 +        identity(ctx.m_currentBuffer) == m_submission.buffer && identity(ctx.m_currentRenderbuffer) == m_submission.renderbuffer &&
 +        identity(m_monitor->m_output) == m_submission.output && identity(m_monitor->m_output->swapchain) == m_submission.swapchain &&
-+        identity(m_monitor->resources().lock()) == m_submission.resources && identity(ctx.sceneResources()) == m_submission.scene &&
++        identity(m_monitor->resources()) == m_submission.resources && identity(ctx.sceneResources()) == m_submission.scene &&
 +        identity(g_pHyprOpenGL) == m_submission.backend && identity(ctx.m_data.mainFB) == m_submission.mainFB &&
 +        ctx.m_data.mainFB && identity(ctx.m_data.mainFB->getTexture()) == m_submission.mainColor &&
 +        identity(ctx.m_data.outFB) == m_submission.outFB && ctx.m_data.outFB &&
@@ -717,7 +748,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 +    if (!m_submission.serial || !m_monitor->m_output || !m_monitor->resources())
 +        return false;
 +    const bool same = identity(m_monitor->m_output) == m_output && identity(m_monitor->m_output->swapchain) == m_swapchain &&
-+        identity(m_monitor->resources().lock()) == m_resources && identity(m_monitor->resources()->sceneResources()) == m_scene &&
++        identity(m_monitor->resources()) == m_resources && identity(m_monitor->resources()->sceneResources()) == m_scene &&
 +        identity(g_pHyprOpenGL) == m_backend && reinterpret_cast<uintptr_t>(eglGetCurrentContext()) == m_context &&
 +        m_monitor->m_transformedSize.x == m_width && m_monitor->m_transformedSize.y == m_height &&
 +        m_monitor->m_scale == m_scale && m_monitor->m_transform == m_transform &&
@@ -837,7 +868,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 +    const bool same = m_monitor->m_output && identity(m_monitor->m_output) == m_submission.output &&
 +        identity(m_monitor->m_output->swapchain) == m_submission.swapchain &&
 +        identity(m_monitor->m_output->state->state().buffer) == m_submission.buffer &&
-+        identity(m_monitor->resources().lock()) == m_submission.resources &&
++        identity(m_monitor->resources()) == m_submission.resources &&
 +        identity(m_monitor->m_activeWorkspace) == m_submission.workspace &&
 +        identity(m_monitor->m_activeSpecialWorkspace) == m_submission.specialWorkspace &&
 +        m_monitor->m_transformedSize.x == m_width && m_monitor->m_transformedSize.y == m_height &&
