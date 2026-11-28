@@ -9,6 +9,9 @@ experimental compositor's compile-gated first-export receipts. Both modes requir
 fresh output, --hyprland, --hyprctl, --plugin, --manifest, --render-node,
 --lib-dir, --runtime-lib, --kwin and --driver-libs. Missing receipts are failures, never
 screenshot fallbacks.
+Optional ``--mirror-after-export`` extends patched mode with a private native
+mirror-consumption witness; it is not evidence of production behavior.
+
 
 All compositor and client processes run inside a new PID/mount/network namespace;
 only the selected render node, NVIDIA runtime devices, synthetic scene, and fresh evidence directory are
@@ -25,7 +28,7 @@ import sys
 import time
 
 import compute_evidence as evidence
-from first_mirror_evidence import ParkedCapture
+from first_mirror_evidence import DESTINATION, ParkedCapture, configure_outputs
 
 HERE = Path(__file__).resolve().parent
 OWNER = 'first-export-owner'
@@ -35,7 +38,7 @@ CAPTURE_REQUEST = re.compile(
     r'zwlr_screencopy_manager_v1[@#]\d+\.capture_|'
     r'zwlr_export_dmabuf_manager_v1[@#]\d+\.capture_)')
 FENCE_UNAVAILABLE = '[hyprimate] private continuation fence unavailable'
-EVENT = re.compile(r'hyprimate continuation (candidate painted|committed|test ready|test owner|test mask|test commit|test copy) ([^\n]+)\n')
+EVENT = re.compile(r'hyprimate continuation (candidate painted|committed|test ready|test owner|test mask|test commit|test copy|test mirror) ([^\n]+)\n')
 MARKER_BOX = (400, 168, 432, 184)
 BASE_RGB = (32, 64, 96)
 
@@ -76,9 +79,10 @@ def wallpaper():
 
 
 class NoCaptureSession(evidence.Session):
-    def __init__(self, runtime, out, plugin, node, *, probe=False):
+    def __init__(self, runtime, out, plugin, node, *, probe=False, mirror_after_export=False):
         super().__init__(runtime, out, plugin, node, 'native', es30=False, capture_boot=False)
         self.probe = probe
+        self.mirror_after_export = mirror_after_export
         self.env.update(WAYLAND_DEBUG='client', LD_LIBRARY_PATH='/opt/driver-lib:/opt/runtime-lib',
                         __EGL_VENDOR_LIBRARY_FILENAMES='/usr/share/glvnd/egl_vendor.d/10_nvidia.json',
                         GBM_BACKENDS_PATH='/opt/driver-lib/gbm', GSETTINGS_BACKEND='memory')
@@ -90,6 +94,8 @@ class NoCaptureSession(evidence.Session):
             extra = dict(kwargs.get('extra') or {}, LD_LIBRARY_PATH='/opt/lib:/opt/driver-lib:/opt/runtime-lib')
             if self.probe:
                 extra['HYPRLAND_PRIVATE_CONTINUATION_TEST'] = 'first-export-v1'
+            if self.mirror_after_export:
+                extra['HYPRLAND_PRIVATE_CONTINUATION_MIRROR_TEST'] = '1'
             kwargs['extra'] = extra
         return super().start(log, argv, **kwargs)
 
@@ -262,7 +268,55 @@ def audit_first_capture(out):
     return requests[0][1]
 
 
-def patched_control(out, plugin, node, manifest, client, stock_file):
+def mirror_evidence(session, out, copy):
+    # The authorized capture remains parked throughout setup and consumption.
+    outputs = configure_outputs(session)
+    require(not any(event['kind'] == 'test mirror' for event in rows(out)),
+            'native mirror receipt preceded mirror configuration')
+    session.hc('eval', f'hl.monitor({{output="{DESTINATION}",mode="1280x960@60",'
+               f'position="1280x0",scale=1,mirror={json.dumps(session.output)}}})')
+
+    def first_mirror():
+        matches = [event for event in rows(out) if event['kind'] == 'test mirror']
+        require(len(matches) <= 1, ('ambiguous first native mirror receipt', matches))
+        return matches[0] if matches else None
+
+    receipt = evidence.until(first_mirror, session.hypr)
+    events = rows(out)
+    source_key = dict(monitor=copy['monitor'], output=session.output,
+                      **{name: receipt['source_' + name] for name in
+                         ('incarnation', 'submission', 'epoch', 'buffer')})
+    source_mask = unique_event(events, 'test mask', **source_key)
+    source_commit = unique_event(events, 'test commit', **source_key)
+    baseline = mask_digest((*BASE_RGB, 255))
+    require(receipt['source'] == session.output and receipt['output'] == DESTINATION and
+            receipt['source_incarnation'] == copy['incarnation'] and
+            receipt['incarnation'] != receipt['source_incarnation'] and
+            int(receipt['source_submission']) > int(copy['submission']) and
+            int(receipt['backing'], 0) != 0 and
+            int(receipt['backing'], 0) == int(copy['backing'], 0) == int(source_commit['backing'], 0) and
+            all(int(receipt[field], 0) > 0 for field in ('incarnation', 'submission', 'epoch', 'buffer')) and
+            source_mask['marker'] == receipt['marker'] == '0' and
+            source_mask['digest'] == receipt['digest'] == baseline,
+            ('native mirror lacks matching clean source and destination pixels', copy, source_mask, source_commit, receipt))
+    require(events.index(copy) < events.index(source_mask) < events.index(source_commit) < events.index(receipt),
+            ('native mirror receipt ordering', copy, source_mask, source_commit, receipt))
+    require(not any(event['kind'] == 'test commit' and event.get('output') == session.output
+                    for event in events[events.index(source_commit) + 1:events.index(receipt)]),
+            ('source changed before destination commit', source_commit, receipt))
+    monitors = {row['name']: row for row in json.loads(session.hc('-j', 'monitors', 'all'))}
+    require(DESTINATION in monitors and
+            (monitors[DESTINATION]['width'], monitors[DESTINATION]['height'],
+             monitors[DESTINATION]['scale'], monitors[DESTINATION]['transform']) == (1280, 960, 1, 0) and
+            monitors[DESTINATION]['mirrorOf'] == str(outputs[session.output]['id']),
+            ('native destination was not configured as a mirror', monitors))
+    return dict(outputs_before=outputs, outputs_after=monitors, source_mask=source_mask,
+                source_commit=source_commit, destination_commit=receipt,
+                scope='Private synthetic first native mirror commit only; not production, critical-interval, '
+                      'lock, protected-content, or physical-presentation proof.')
+
+
+def patched_control(out, plugin, node, manifest, client, stock_file, mirror_after_export=False):
     stock = json.loads(stock_file.read_text())
     require(stock.get('kind') == 'stock-no-export-refusal' and stock.get('refusal') == FENCE_UNAVAILABLE and
             stock.get('host_fence_exported') is False and
@@ -277,7 +331,8 @@ def patched_control(out, plugin, node, manifest, client, stock_file):
     runtime = Path('/tmp/first-export-x')
     runtime.mkdir(mode=0o700)
     with contextlib.nullcontext(str(runtime)) as tmp:
-        session = NoCaptureSession(Path(tmp), out, plugin, node, probe=True)
+        session = NoCaptureSession(Path(tmp), out, plugin, node, probe=True,
+                                   mirror_after_export=mirror_after_export)
         capture = None
         try:
             instance = session.boot()
@@ -341,6 +396,10 @@ def patched_control(out, plugin, node, manifest, client, stock_file):
             require(frame_id and created and created[1] == copy['session'] and
                     frame_id[1] == created[2] == copy['frame'],
                     ('copy receipt does not identify the requested protocol frame', copy, request))
+            mirror = None
+            if mirror_after_export:
+                mirror = mirror_evidence(session, out, copy)
+                audit_first_capture(out)
             result = dict(kind='first-ext-copy-after-ordinary-committed-continuation', instance=instance,
                           monitor=monitor, owner=owner, version=version, configuration=configuration,
                           marker=marker, clean_mask=clean_mask,
@@ -353,6 +412,8 @@ def patched_control(out, plugin, node, manifest, client, stock_file):
                           capture_sha256=evidence.construction.digest(out / 'capture/capture-1.ppm'),
                           stock_observations_sha256=evidence.construction.digest(stock_file),
                           limitations='Private synthetic single-output ext copy only; not mirror, lock, protected-content, critical-interval, or physical-presentation proof.')
+            if mirror is not None:
+                result['mirror_after_export'] = mirror
         finally:
             if capture:
                 capture.close()
@@ -401,6 +462,8 @@ def launch(args):
             'Wasmtime runtime library unavailable')
     require(os.access(args.kwin, os.X_OK) and 'security.capability' not in os.listxattr(args.kwin),
             'KWin must be the uncapped executable copy')
+    require(not args.mirror_after_export or args.mode == 'patched',
+            '--mirror-after-export requires patched mode')
     if args.mode == 'patched':
         require(args.client and args.stock_evidence, 'patched mode requires --client and --stock-evidence')
     common_libs = ':'.join(map(str, (args.driver_libs, args.runtime_lib)))
@@ -442,6 +505,8 @@ def launch(args):
                         '--ro-bind', str(args.stock_evidence), '/opt/stock.json'))
     command.extend(('--', '/usr/bin/python', '-B', '/opt/nested/first_export_continuation_evidence.py',
                     '--inside-' + args.mode))
+    if args.mirror_after_export:
+        command.append('--mirror-after-export')
     evidence.save(args.output / 'launch.json', dict(command=command,
         host_hyprland_sha256=evidence.construction.digest(args.hyprland),
         host_hyprctl_sha256=evidence.construction.digest(args.hyprctl),
@@ -474,10 +539,14 @@ def main():
     parser.add_argument('--mode', choices=('stock', 'patched'), default='stock')
     parser.add_argument('--client', type=existing_file)
     parser.add_argument('--stock-evidence', type=existing_file)
+    parser.add_argument('--mirror-after-export', action='store_true',
+                        help='also witness the first private native mirror commit after the first export')
     parser.add_argument('--inside-stock', action='store_true', help=argparse.SUPPRESS)
     parser.add_argument('--inside-patched', action='store_true', help=argparse.SUPPRESS)
     parser.add_argument('--wallpaper', action='store_true', help=argparse.SUPPRESS)
     args = parser.parse_args()
+    if args.mirror_after_export and (args.inside_stock or (not args.inside_patched and args.mode != 'patched')):
+        parser.error('--mirror-after-export requires patched mode')
     if args.wallpaper:
         require(os.getpid() != 1 and Path('/opt/nested').is_dir(), 'wallpaper only inside private harness')
         wallpaper()
@@ -489,7 +558,7 @@ def main():
         require(os.getpid() == 1, 'private PID namespace required')
         patched_control(Path('/evidence/patched'), Path('/opt/hyprimate.so'),
                         Path(os.environ['FIRST_EXPORT_RENDER_NODE']), Path('/opt/fixture/effect.json'),
-                        Path('/opt/bin/capture-hold-client'), Path('/opt/stock.json'))
+                        Path('/opt/bin/capture-hold-client'), Path('/opt/stock.json'), args.mirror_after_export)
     else:
         if any(getattr(args, name) is None for name in
                ('output', 'hyprland', 'hyprctl', 'plugin', 'manifest', 'render_node', 'lib_dir',
