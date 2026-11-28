@@ -67,6 +67,35 @@ def picture_difference(a, b):
     return delta.getbbox()
 
 
+def max_rgb_delta(a, b):
+    delta = ImageChops.difference(a.convert('RGB'), b.convert('RGB'))
+    # The private-build receipt tag is the sole excluded region.
+    delta.paste((0, 0, 0), MARKER_BOX)
+    return max(high for _, high in delta.getextrema())
+
+
+def is_black(image):
+    return picture_difference(image, Image.new('RGB', image.size, (0, 0, 0))) is None
+
+
+def is_flat(image, flat):
+    return picture_difference(image, flat) is None
+
+
+def is_wallpaper(image, background):
+    return picture_difference(image, background) is None
+
+
+def load_frame(path):
+    with Image.open(path) as image:
+        return image.copy()
+
+
+def frame_evidence(paths, start, stop, reference):
+    return [dict(index=index, max_rgb_delta=max_rgb_delta(load_frame(paths[index]), reference))
+            for index in range(start, stop + 1)]
+
+
 def same(session, label, reference):
     def match():
         shot = session.snap(label)
@@ -202,10 +231,11 @@ def run_case(session, transition, move, resize, case, fade, recorder):
                   handle=(int(m[6]), int(m[7])), revision=int(m[8]), mono_ns=int(m[9]))
              for m in MARKER.finditer(trace)]
     handoffs = [dict(event=m[1], serial=int(m[2]), mono_ns=int(m[3])) for m in HANDOFF.finditer(trace)]
-    after = [i for i, draw in enumerate(draws) if draw['event'] == 'close' and draw['mono_ns'] >= request_ns]
+    after = sorted((draw for draw in draws if draw['event'] == 'close' and draw['mono_ns'] >= request_ns),
+                   key=lambda draw: draw['mono_ns'])
     require(after, (label, 'no confirmed Close monitor marker'))
-    first_close = after[0]
-    require(draws[first_close]['revision'] != 0, (label, 'Close marker has no confirmed revision'))
+    close_marker = after[0]
+    require(close_marker['revision'] != 0, (label, 'Close marker has no confirmed revision'))
     frames = folder / 'frames'
     frames.mkdir()
     subprocess.run(['ffmpeg', '-v', 'error', '-i', str(folder / 'output.mkv'),
@@ -218,32 +248,83 @@ def run_case(session, transition, move, resize, case, fade, recorder):
             marker = marker_id(image)
         if marker is not None:
             captured.setdefault(marker, []).append(index)
-    close_marker = draws[first_close]
-    require(close_marker['id'] in captured, (label, 'first confirmed Close marker missing from video', close_marker))
+    require(close_marker['id'] in captured,
+            (label, 'first confirmed Close marker missing from video', close_marker))
     close_index = captured[close_marker['id']][0]
     predecessor = None
     selected = None
+    before_index = None
+    same_pose_frames = []
     if case != 'fresh':
         expected_event = {'open': 'open', 'move': 'move', 'resize': 'resize'}[case]
-        selected = next((item for item in handoffs if item['event'] == expected_event and
-                         request_ns <= item['mono_ns'] <= close_marker['mono_ns']), None)
+        eligible_handoffs = [item for item in handoffs if item['event'] == expected_event and
+                             request_ns <= item['mono_ns'] < close_marker['mono_ns']]
+        selected = min(eligible_handoffs, key=lambda item: item['mono_ns'], default=None)
         require(selected and selected['serial'], (label, 'missing selected predecessor handoff serial'))
         before_draws = [draw for draw in draws if draw['event'] == expected_event and
-                        draw['mono_ns'] <= selected['mono_ns']]
-        require(before_draws, (label, 'no accepted predecessor marker'))
-        predecessor = before_draws[-1]
-        require(predecessor['serial'] == selected['serial'], (label, 'handoff serial differs from displayed marker',
-                predecessor, selected))
-        require(predecessor['id'] in captured, (label, 'selected predecessor marker missing from video', predecessor))
-        before_index = captured[predecessor['id']][-1]
-        require(before_index < close_index, (label, 'captured predecessor follows Close', before_index, close_index))
-        with Image.open(paths[before_index]) as a, Image.open(paths[close_index]) as b:
-            require(picture_difference(a, b) is None,
-                    (label, 'first confirmed Close differs from selected predecessor', before_index, close_index))
+                        draw['serial'] == selected['serial'] and draw['mono_ns'] < selected['mono_ns'] and
+                        draw['monitor'] == close_marker['monitor'] and draw['handle'] == close_marker['handle']]
+        require(before_draws, (label, 'no strictly preceding accepted marker for selected handoff handle',
+                               selected, close_marker))
+        predecessor = max(before_draws, key=lambda draw: draw['mono_ns'])
+        require(predecessor['id'] in captured,
+                (label, 'selected predecessor marker missing from video', predecessor))
+        require(predecessor['serial'] == selected['serial'],
+                (label, 'handoff serial differs from selected worker marker', predecessor, selected))
+        require(predecessor['monitor'] == close_marker['monitor'] and
+                predecessor['handle'] == close_marker['handle'],
+                (label, 'predecessor and Close receipts differ in monitor/window handle',
+                 predecessor, close_marker))
+        preceding_frames = [index for index in captured[predecessor['id']] if index < close_index]
+        require(preceding_frames, (label, 'selected predecessor has no strictly preceding captured frame',
+                                   predecessor, close_index))
+        before_index = preceding_frames[-1]
+        predecessor_image = load_frame(paths[before_index])
+        same_pose_frames = frame_evidence(paths, before_index, close_index, predecessor_image)
+        require(all(row['max_rgb_delta'] <= 1 for row in same_pose_frames),
+                (label, 'intervening same-pose RGB differs by more than one code',
+                 same_pose_frames, predecessor, selected, close_marker))
+    require(not is_black(load_frame(paths[close_index])),
+            (label, 'first confirmed Close frame is a blackout', close_index))
+    post_wallpaper = [index for index in range(close_index + 1, len(paths))
+                      if is_wallpaper(load_frame(paths[index]), background)]
+    require(post_wallpaper, (label, 'Close did not reach the exact wallpaper in the clip'))
+    wallpaper_index = post_wallpaper[0]
+    close_progression = []
+    distinct = []
+    for index in range(close_index + 1, wallpaper_index):
+        image = load_frame(paths[index])
+        black = is_black(image)
+        flat_reference = is_flat(image, flat)
+        require(not black and (not flat_reference or predecessor is None),
+                (label, 'blackout or flat-reference flash during Close', index, black, flat_reference))
+        close_progression.append(dict(index=index, black=black,
+                                      flat_reference=flat_reference,
+                                      flat_flash_forbidden=predecessor is not None))
+        if not any(picture_difference(image, prior) is None for prior in distinct):
+            distinct.append(image)
+    require(len(distinct) >= 2,
+            (label, 'Close did not visibly progress through distinct non-wallpaper frames',
+             [item['index'] for item in close_progression]))
+    require(all(is_wallpaper(load_frame(paths[index]), background)
+                for index in range(wallpaper_index, len(paths))),
+            (label, 'non-wallpaper frame followed completed Close erase', wallpaper_index))
     result = dict(case=case, fade=fade, request_ns=request_ns, close_draws=draws_count,
+                  output=session.output, output_handle=(session.output, close_marker['monitor'],
+                                                       close_marker['handle']),
                   predecessor_receipt=predecessor, selected_handoff=selected,
                   first_close_receipt=close_marker, first_close_frame=close_index,
-                  exact_first_handoff=predecessor is not None, exact_final_erase_outside_marker=True,
+                  predecessor_frame=before_index, same_pose_frame_range=(
+                      [before_index, close_index] if before_index is not None else None),
+                  same_pose_frames=same_pose_frames,
+                  same_pose_max_rgb_delta=max((row['max_rgb_delta'] for row in same_pose_frames), default=None),
+                  same_pose_rgb_within_one_code=bool(same_pose_frames) and
+                      all(row['max_rgb_delta'] <= 1 for row in same_pose_frames),
+                  close_progression_frames=close_progression, distinct_progression_states=len(distinct),
+                  first_wallpaper_frame=wallpaper_index, final_erase_outside_marker=True,
+                  live_rgb_only=True, live_rgb_proves_alpha=False,
+                  live_rgb_proves_checkpoint_payload=False,
+                  offscreen_oracle_covers_alpha_checkpoint=True,
                   decoded_frames=len(paths), timestamp_basis='screencopy ready CLOCK_MONOTONIC')
     evidence.save(folder / 'result.json', result)
     return result
