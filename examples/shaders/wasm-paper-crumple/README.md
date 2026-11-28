@@ -66,6 +66,8 @@ generates a flat 320×220 interaction handoff and advances a Low-quality,
 exhaust the 128M quantum at serial 319; this command intentionally reports the
 failure and exits nonzero until the bounded-work regression is fixed. It needs
 no GL context and contains no captured client data.
+Refitting the clearance tree across unchanged topology did not fix the
+same serial-319 failure. The experimental refit was not adopted.
 
 The strict module imports `hyprimate_math_v1` for native host `sin`, `cos`,
 `exp`, `expm1`, `pow`, `atan2`, and two- and three-argument `hypot`. This
