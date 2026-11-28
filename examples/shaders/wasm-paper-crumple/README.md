@@ -68,6 +68,12 @@ failure and exits nonzero until the bounded-work regression is fixed. It needs
 no GL context and contains no captured client data.
 Refitting the clearance tree across unchanged topology did not fix the
 same serial-319 failure. The experimental refit was not adopted.
+An experiment replacing integrated Close render patches with straight
+triangles eliminated their clearance searches but moved the same trap
+only to [serial 320](/var/tmp/hyprimate-paper-linear.DGRjGK/diagnostic.log).
+The matching WASM symbol table identified the active stack as the
+contact broadphase sweep inside `ContactSolver::resolve_impacts`, not
+mesh reconstruction. The rendering change was not adopted.
 
 The strict module imports `hyprimate_math_v1` for native host `sin`, `cos`,
 `exp`, `expm1`, `pow`, `atan2`, and two- and three-argument `hypot`. This
