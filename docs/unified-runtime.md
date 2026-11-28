@@ -39,15 +39,25 @@ See [WASM authoring](wasm-effects.md) for the manifest, ABI and dynamic topology
 * Captured **native Construction** with blur enabled in the private compositor. [Capture](/tmp/hyprimate-unified-vimZxv/construction-native-baseline/output.mkv) and [checks](/tmp/hyprimate-unified-vimZxv/construction-native-baseline/result.json) cover opening, worker carry, intact resize, regional close and tiled opening. The applicable settled frames matched the native presentation exactly, and the close returned to the tiled background with no changed pixels. This covers a particular blur workload, not every movement variant, privacy case, or compositor timing.
 * [Portable compute evidence](compute-benchmarks.md) distinguishes a true GLES 3.0 offscreen proof from nested compatibility and records the accepted standalone measurements. It cannot substitute for qualification of different effects or for an unchanged GLSL-only A/B.
 
-Collect reference and replacement imagery/motion with the same seed, source, capture policy, size, scale, event, phase and parameters. Include reversals, interruptions, concurrent instances and output changes. For Cloth retain identical tessellation, fixed-step cadence, lighting and contact constraints before comparing settled and dragged front views. Do not use single mid-frame images as evidence of temporal behavior.
+For every migration, compare reference and replacement **in motion** with the
+same source, event, scale, parameters and comparable phases. Use the same
+seed where both routes expose one. Include reversals, interruptions,
+concurrent instances and output changes where applicable. The replacement
+should look and feel like the same effect; it need not reproduce identical
+pixels, meshes, solver trajectories or tessellation. Use numerical deltas
+to find visible regressions, not as standalone visual pass/fail criteria.
+Appearance, direction, layering, characteristic motion and continuity
+matter more than small local raster differences. A single mid-frame image
+does not establish motion parity. Keep authorization, correct ownership,
+fault isolation and cleanup strict regardless of visual tolerance.
 
 Compare private native/candidate builds in alternating runs only in a reserved quiet lane. Gate on a provisional 3% steady-state margin for meaningful end-to-end metrics: the upper bound of a predeclared confidence interval for the paired effect must fit the margin, with absolute timing reported so negligible microsecond changes are not overinterpreted. Record p50/p95/p99 submission and frame/presentation intervals separately; report startup/compilation, CPU simulation, host calls and uploads, GPU timer availability, missed-refresh counts, peak memory and single/concurrent workloads. Insufficient confidence, drift, altered visible workload or a missed-frame/tail regression blocks retirement. Preserve the native style and hold the public configuration cutover while any required migration is unqualified.
 
-**Current scope:** Implement remaining packages and the compositor contracts
-they actually need. Phase-matched replay and private compositor witnesses
-qualify only their recorded routes. Continue paired timing and memory
-measurements, but leave native renderers, defaults and public configuration
-unchanged until the retirement gates pass.
+**Current scope:** Finish the remaining package migrations and the
+compositor contracts they need. Phase-matched replay and private
+compositor checks qualify only the routes exercised. Paired timing,
+efficiency and memory benchmarks and retirement are deferred; keep the
+native renderers selectable and defaults unchanged.
 
 The eventual configuration cutover needs one `style` selector per
 applicable target or event: bundled name or package path. Keep `duration`

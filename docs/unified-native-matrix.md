@@ -4,11 +4,16 @@ This is an inventory of the **existing native implementations**, not a report of
 
 ## Public events and ownership
 
+All migrations target recognizable visual and motion equivalence, not
+identical pixel or solver output. Check the scene and handoff in motion;
+keep source authorization, ownership and cleanup strict. See
+[qualification criteria](unified-runtime.md#references-and-retirement-gates).
+
 The shader package event vocabulary is exactly `open`, `close`, `move`, `resize`, `workspace`, `wallpaper` ([`Package.hpp`](../src/shader/Package.hpp), [`Package.cpp`](../src/shader/Package.cpp)). There is no separate public minimize, restore, focus, or wallpaper-change animation event in that ABI; do not infer support from underlying Hyprland callbacks. Window movement is gated by `window.movement.enabled`, which covers both move and resize; open and close have independent gates. A built-in selected by `window.style` and an independently selected external effect for each of the four window events are different routes. An empty effect or zero effect duration uses the native path. Workspace effects require `workspace.enabled`; `workspace.effect` selects the generic shader route over the selected built-in style, whose curve and capture/HUD policy still matter. Wallpaper has a generic `wallpaper.effect` route, **no separately selectable built-in wallpaper style**; Bubble and Burn do, however, draw native wallpaper-adjacent effects as part of their window styles. See [shader selection and environment](shaders.md#select-effects-independently).
 
 | Public event | Native availability and reference | Lifecycle/qualification requirement |
 |---|---|---|
-| `open` | All eight built-in window styles below have an opening path; subject to eligibility, settings and usable capture. | Map/open owns the current raster; a real independent move/resize can interrupt an exclusive shader opening. Preserve native fade, geometry, capture/blur policy and exact handoff. |
+| `open` | All eight built-in window styles below have an opening path; subject to eligibility, settings and usable capture. | Map/open owns the current raster; a real independent move/resize can interrupt an exclusive shader opening. Preserve native fade, geometry, capture/blur policy and a visually continuous handoff. |
 | `close` | All eight have a close path, but may decline ownership and leave Hyprland's fadeout in charge. | Closing can interrupt opening or motion; acquire the correct retained fadeout, not a stale/reused identity. Fullscreen, protected/locked, unusable geometry or unsupported blur/capture can require native fallback. |
 | `move` | All eight have some movement behavior; see per-style row. | Translation samples and release/settle matter, not just normalized progress. Workspace movement has separate policy. |
 | `resize` | Paper, Smoke, Burn and Construction explicitly react to resize; Liquid, Cloth, Swarm and Bubble trigger their movement on **translation**, not resize alone. Resize may still change their input geometry. Construction's `native` variant explicitly opts out. | A held resize takes precedence over move for independently selected shader events; kind changes interrupt the previous instance. Test anchored edges and simultaneous translation/resize, not just a synthetic scale. |
