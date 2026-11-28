@@ -27,6 +27,15 @@ background. This proves first copy on this synthetic single-output
 Wayland scene, not mirror, lock, protected-window changes, asynchronous
 backend commits, multi-output cleanup or display presentation.
 
+**Asynchronous submission remains blocked.** The pinned Aquamarine
+interface advertises queued commits and can report a canceled result,
+but provides no operation to recall a specific queued commit before a
+late protection or export change becomes effective. A canceled status is
+not a cancellation barrier. While a continuation observer or native
+erase debt exists, the patched coordinator therefore uses synchronous
+commits. Do not qualify asynchronous presentation from a receipt-only
+test or from a synchronous VKMS page flip.
+
 The optional [private first-mirror run](/var/tmp/hyprimate-continuation-first-mirror.UisdjK/evidence/patched/observations.json)
 kept the first-copy client parked and then enabled a real native mirror.
 Its first destination commit consumed the exact retained texture from

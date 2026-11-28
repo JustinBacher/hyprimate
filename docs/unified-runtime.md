@@ -59,15 +59,31 @@ compositor checks qualify only the routes exercised. Paired timing,
 efficiency and memory benchmarks and retirement are deferred; keep the
 native renderers selectable and defaults unchanged.
 
-The eventual configuration cutover needs one `style` selector per
-applicable target or event: bundled name or package path. Keep `duration`
-and `parameters` separate from the selector, and resolve inherited style
-before applying event options. Zero is not one universal behavior today:
-an external window Open/Close at zero falls back to compositor animation;
-an external workspace duration of zero selects the built-in transition;
-wallpaper zero runs continuously. Preserve those target-specific meanings
-when replacing the old selectors and `effect_*` keys. This is a migration
-constraint, not supported syntax yet.
+### Configuration migration contract (not active)
+
+Each window event, workspace transition and wallpaper slot will use
+`style`, `duration` (milliseconds) and `parameters` (a typed object).
+An empty window event `style` inherits the window-wide selection; an
+empty workspace style uses its default, and an empty wallpaper style
+leaves the background unmodified. Event enable flags still gate the
+resolved style. Resolve inheritance and style before choosing the
+style's defaults or applying event-specific options.
+
+| Existing slot key | Key after cutover | Behavior to preserve |
+|---|---|---|
+| `effect` | `style` | Prefer a registered bundled name, otherwise resolve an explicit manifest path. A missing or invalid bundled selection does not fall through to a lookup in the working directory. |
+| `effect_duration` | `duration` | Zero disables an external window Open/Close override in favor of the compositor's animation; for Move/Resize it disables the external slot. Workspace zero uses the default transition. Wallpaper zero runs continuously; a positive duration holds the last frame. |
+| `effect_parameters` | `parameters` | Validate keys and types against the resolved package. The active animation keeps its prepared generation across reload; a failed replacement keeps the last valid selection. |
+
+An explicit manifest path disambiguates a file whose name matches a
+bundled style. Bundled manifests must resolve within the installed
+package root; unqualified names are not a discovery mechanism for
+arbitrary files. The cutover must test empty/inherited styles, name/path
+collisions, invalid event and parameter selections, all zero meanings,
+and failed reloads. Remove the obsolete keys together only after the
+bundled replacements are qualified. Until then, the current documented
+selectors, native defaults and explicitly selected native styles remain
+unchanged.
 
 The window-package matrix distinguishes seeded phase comparisons on
 NVIDIA GLES 3.2 and actual Mesa GLES 3.0 from live lifecycle witnesses on
