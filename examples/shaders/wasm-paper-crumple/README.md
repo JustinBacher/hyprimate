@@ -60,6 +60,13 @@ provides additive `worker_fuel`, `entry_calls`, `inclusive_ns`, `host_ns` and
 transfer counters when a profile pointer is supplied to the worker runtime.
 Fuel exhaustion fails closed; other scenarios must not be assumed qualified.
 
+The opt-in `paper-open-package-replay effect.json --close-fuel-diagnostic`
+generates a flat 320×220 interaction handoff and advances a Low-quality,
+1400 ms Close using seed `16395720442988922074`. The current guest is known to
+exhaust the 128M quantum at serial 319; this command intentionally reports the
+failure and exits nonzero until the bounded-work regression is fixed. It needs
+no GL context and contains no captured client data.
+
 The strict module imports `hyprimate_math_v1` for native host `sin`, `cos`,
 `exp`, `expm1`, `pow`, `atan2`, and two- and three-argument `hypot`. This
 avoids differences between native and WASI library implementations while leaving native solver
