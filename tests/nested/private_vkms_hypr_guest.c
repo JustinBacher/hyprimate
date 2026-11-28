@@ -1,0 +1,55 @@
+/* Minimal VM init. The only host export is the staged read-only runtime. */
+#define _GNU_SOURCE
+#include <fcntl.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <sys/mount.h>
+#include <sys/reboot.h>
+#include <sys/stat.h>
+#include <sys/syscall.h>
+#include <sys/types.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
+static void die(const char *what) {
+    perror(what);
+    fflush(NULL);
+    reboot(RB_POWER_OFF);
+    _exit(1);
+}
+static void load(const char *name) {
+    int fd = open(name, O_RDONLY | O_CLOEXEC);
+    if (fd < 0 || syscall(SYS_finit_module, fd, "", 0)) die(name);
+    close(fd);
+}
+int main(void) {
+    setvbuf(stdout, NULL, _IONBF, 0);
+    mkdir("/proc", 0755); mkdir("/sys", 0755); mkdir("/dev", 0755);
+    mkdir("/mnt", 0755); mkdir("/usr", 0755); mkdir("/tmp", 01777); mkdir("/etc", 0755);
+    if (mount("proc", "/proc", "proc", 0, NULL) || mount("sysfs", "/sys", "sysfs", 0, NULL) ||
+        mount("devtmpfs", "/dev", "devtmpfs", 0, NULL)) die("mount guest filesystems");
+    load("/netfs.ko"); load("/9pnet.ko"); load("/9pnet_virtio.ko"); load("/9p.ko"); load("/vkms.ko");
+    if (mount("runtime", "/mnt", "9p", MS_RDONLY, "trans=virtio,version=9p2000.L") ||
+        mount("/mnt/usr", "/usr", NULL, MS_BIND | MS_RDONLY, NULL)) die("mount staged runtime");
+    symlink("usr/lib", "/lib"); symlink("usr/lib", "/lib64");
+    if (chmod("/dev/dri/card0", 0666) || chmod("/tmp", 01777)) die("guest permissions");
+    FILE *passwd = fopen("/etc/passwd", "w");
+    if (!passwd) die("guest passwd");
+    fputs("root:x:0:0:root:/root:/usr/bin/bash\nguest:x:1000:1000:guest:/tmp/home:/usr/bin/bash\n", passwd);
+    fclose(passwd);
+    if (mkdir("/tmp/home", 0700) || chown("/tmp/home", 1000, 1000) ||
+        mkdir("/tmp/runtime", 0700) || chown("/tmp/runtime", 1000, 1000)) die("guest runtime");
+    pid_t child = fork();
+    if (child < 0) die("fork guest smoke");
+    if (!child) {
+        if (setgid(1000) || setuid(1000)) die("drop guest privileges");
+        execl("/usr/bin/bash", "bash", "/mnt/smoke.sh", NULL);
+        die("start guest smoke");
+    }
+    int status;
+    if (waitpid(child, &status, 0) < 0) die("wait guest smoke");
+    printf("HYPR_GUEST_EXIT %d\n", WIFEXITED(status) ? WEXITSTATUS(status) : 128);
+    fflush(NULL);
+    reboot(RB_POWER_OFF);
+    _exit(0);
+}

@@ -1,0 +1,134 @@
+#!/usr/bin/env python3
+"""Run a scripted Hyprimate presentation-counter smoke test on private guest vkms.
+
+The guest receives only a purpose-built read-only runtime snapshot over 9p;
+no host DRM, home, compositor sockets, input devices or network are exported.
+Results are virtual Mesa/vkms evidence, not physical or NVIDIA qualification,
+and do not run the benchmark's NVIDIA telemetry or paired-control gate.
+"""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess as sp
+import tempfile
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[1]
+
+
+def run(argv, **kwargs):
+    return sp.run([str(x) for x in argv], check=True, **kwargs)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--plugin', type=Path, required=True, help='prebuilt Hyprimate plugin (read-only)')
+    parser.add_argument('--modules', type=Path, default=Path('/usr/lib/modules') / os.uname().release)
+    parser.add_argument('--timeout', type=int, default=120)
+    args = parser.parse_args()
+    if args.timeout <= 0:
+        parser.error('--timeout must be positive')
+    modules = args.modules.resolve(strict=True)
+    kernel = (modules / 'vmlinuz').resolve(strict=True)
+    plugin = args.plugin.resolve(strict=True)
+    output = Path(tempfile.mkdtemp(prefix='hyprimate-hypr-vkms-vm-', dir='/var/tmp'))
+    print(f'Private evidence directory: {output}', flush=True)
+    stage, init = output / 'runtime', output / 'initramfs-root'
+    stage.mkdir(mode=0o700)
+    init.mkdir(mode=0o700)
+
+    def copy(source, destination=None):
+        source = Path(source)
+        destination = stage / str(destination or source).lstrip('/')
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        if not destination.exists():
+            shutil.copy2(source.resolve(strict=True), destination)
+
+    def executable(source, destination=None):
+        copy(source, destination)
+        deps = run(['ldd', source], capture_output=True, text=True).stdout
+        if 'not found' in deps:
+            raise RuntimeError(f'missing dependency for {source}: {deps}')
+        for path in re.findall(r'(?<!\S)(/[^\s]+)\s+\(0x[0-9a-fA-F]+\)', deps):
+            copy(path, '/usr/lib/' + Path(path).name if not path.startswith('/usr/') else None)
+
+    for binary in ('Hyprland', 'hyprctl', 'weston-simple-shm', 'bash', 'cat', 'sleep', 'jq'):
+        executable(Path('/usr/bin') / binary)
+    executable(plugin, '/artifacts/hyprimate.so')
+    for library in ('/usr/lib/libEGL_mesa.so.0', '/usr/lib/gbm/dri_gbm.so',
+                    '/usr/lib/dri/kms_swrast_dri.so', '/usr/lib/dri/swrast_dri.so',
+                    '/usr/lib/dri/vkms_dri.so', *map(str, Path('/usr/lib').glob('libgallium-*.so'))):
+        executable(library)
+    copy('/usr/lib64/ld-linux-x86-64.so.2', '/usr/lib/ld-linux-x86-64.so.2')
+    copy('/usr/share/glvnd/egl_vendor.d/50_mesa.json')
+    shutil.copytree('/usr/share/xkeyboard-config-2', stage / 'usr/share/X11/xkb')
+    shutil.copytree(ROOT / 'examples/shaders/diffusion', stage / 'artifacts/diffusion')
+    copy(HERE / 'private_vkms_hypr_smoke.sh', '/smoke.sh')
+    (stage / 'hyprland.lua').write_text('''hl.monitor({output="",mode="preferred",position="auto",scale=1})
+    hl.config({debug={disable_logs=false},cursor={invisible=true},general={border_size=0},
+      decoration={rounding=0,shadow={enabled=false},blur={enabled=false}},
+      animations={enabled=true},misc={disable_hyprland_logo=true,force_default_wallpaper=0}})
+    hl.animation({leaf="windowsIn",enabled=true,speed=4.1,bezier="default"})
+''')
+    run(['gcc', '-static', '-O2', '-Wall', '-Wextra', HERE / 'private_vkms_hypr_guest.c', '-o', init / 'init'],
+        env=os.environ | {'TMPDIR': str(output)})
+    for name, relative in {
+        'netfs': 'kernel/fs/netfs/netfs.ko.zst', '9pnet': 'kernel/net/9p/9pnet.ko.zst',
+        '9pnet_virtio': 'kernel/net/9p/9pnet_virtio.ko.zst', '9p': 'kernel/fs/9p/9p.ko.zst',
+        'vkms': 'kernel/drivers/gpu/drm/vkms/vkms.ko.zst',
+    }.items():
+        with (init / (name + '.ko')).open('wb') as target:
+            run(['zstd', '-q', '-d', '-c', modules / relative], stdout=target)
+    image = output / 'initramfs.cpio'
+    with image.open('wb') as target:
+        files = run(['find', '.', '-print0'], cwd=init, stdout=sp.PIPE).stdout
+        run(['cpio', '--null', '-o', '--format=newc', '--quiet'], cwd=init, input=files, stdout=target)
+    command = ['qemu-system-x86_64', '-no-user-config', '-nodefaults', '-machine', 'q35,accel=kvm',
+               '-cpu', 'host', '-m', '2048', '-smp', '4', '-nic', 'none', '-display', 'none',
+               '-monitor', 'none', '-serial', 'stdio', '-no-reboot',
+               '-virtfs', f'local,path={stage},mount_tag=runtime,security_model=none,readonly=on',
+               '-kernel', str(kernel), '-initrd', str(image),
+               '-append', 'console=ttyS0 rdinit=/init quiet panic=1']
+    log = output / 'serial.log'
+    try:
+        proc = sp.run(command, stdin=sp.DEVNULL, stdout=sp.PIPE, stderr=sp.STDOUT, timeout=args.timeout)
+        text = proc.stdout.decode(errors='replace')
+    except sp.TimeoutExpired as error:
+        log.write_text((error.stdout or b'').decode(errors='replace'))
+        raise RuntimeError(f'guest timed out; serial log: {log}') from error
+    log.write_text(text)
+    match = re.search(r'^HYPR_PROFILE (\{[^\r\n]*\})', text, re.MULTILINE)
+    if proc.returncode or 'HYPR_GUEST_EXIT 0' not in text or 'HYPR_SMOKE_COMPLETE' not in text or not match:
+        raise RuntimeError(f'virtual compositor smoke failed (QEMU status {proc.returncode}); serial log: {log}')
+    profile = json.loads(match.group(1))
+    (output / 'profile.json').write_text(json.dumps(profile, indent=2) + '\n')
+    rows = [row for row in profile.get('styles', []) if row.get('domain') == 'window'
+            and row.get('style') == 'shader' and row.get('operation') == 'shared'
+            and row.get('drawn_frames', 0) > 0
+            and row.get('presentation_events', 0) > row.get('untimestamped_presentation_events', 0)
+            and row.get('presentation_intervals', {}).get('samples', 0) > 0
+            and row.get('cpu', {}).get('draw', {}).get('thread_cpu', {}).get('samples', 0) > 0]
+    if not rows:
+        raise RuntimeError(f'no shader engine row with timestamped presentation intervals; serial log: {log}')
+    if not re.search(r'Renderer: (?:llvmpipe|softpipe)', text, re.IGNORECASE) or 'DRM driver information: vkms' not in text:
+        raise RuntimeError(f'guest vkms and Mesa software renderer were not verified; serial log: {log}')
+    def digest(path):
+        with path.open('rb') as stream:
+            return hashlib.file_digest(stream, 'sha256').hexdigest()
+
+    result = {'scope': 'private VM, Mesa software renderer and guest vkms; not hardware qualification',
+              'attribution': 'output-wide presentation cadence while the shader style was drawn, not per-image scanout',
+              'plugin_sha256': digest(stage / 'artifacts/hyprimate.so'),
+              'kernel_sha256': digest(kernel),
+              'fixture_sha256': {p.name: digest(p) for p in sorted((stage / 'artifacts/diffusion').iterdir()) if p.is_file()},
+              'profile': profile, 'qualifying_rows': rows, 'qemu_argv': command}
+    (output / 'result.json').write_text(json.dumps(result, indent=2) + '\n')
+    print(f'Virtual scripted effect has timestamped presentation intervals: {output / "result.json"}')
+
+
+if __name__ == '__main__':
+    main()
