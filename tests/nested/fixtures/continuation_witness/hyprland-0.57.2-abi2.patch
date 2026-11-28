@@ -532,7 +532,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
                      break;
 --- /dev/null
 +++ b/src/render/ContinuationFence.cpp
-@@ -0,0 +1,570 @@
+@@ -0,0 +1,573 @@
 +#include "ContinuationFenceState.hpp"
 +#ifdef HYPRLAND_PRIVATE_CONTINUATION_TEST
 +#include "PrivateContinuationTest.hpp"
@@ -816,6 +816,9 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 +    // Debt is incurred before plugin code can touch the framebuffer, including faults.
 +    m_dirty = true;
 +    m_debt = true;
++#ifdef HYPRLAND_PRIVATE_CONTINUATION_TEST
++    PrivateTest::paintReserved(m_monitor, submission);
++#endif
 +    if (m_currentBody) m_bodyPainted = true;
 +    return true;
 +}
@@ -1438,7 +1441,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
                  postProcessFBs[i]->setImageDescription(savedDescriptions[i]);
 --- /dev/null
 +++ b/src/render/PrivateContinuationTest.cpp
-@@ -0,0 +1,343 @@
+@@ -0,0 +1,423 @@
 +#include "PrivateContinuationTest.hpp"
 +
 +#ifdef HYPRLAND_PRIVATE_CONTINUATION_TEST
@@ -1495,6 +1498,10 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 +static const bool PRIVATE_LAUNCH = launchIsPrivate();
 +static const bool PRIVATE_MIRROR = PRIVATE_LAUNCH && [] {
 +    const auto flag = std::getenv("HYPRLAND_PRIVATE_CONTINUATION_MIRROR_TEST");
++    return flag && std::strcmp(flag, "1") == 0;
++}();
++static const bool PRIVATE_PROTECT = PRIVATE_LAUNCH && !PRIVATE_MIRROR && [] {
++    const auto flag = std::getenv("HYPRLAND_PRIVATE_CONTINUATION_PROTECT_TEST");
 +    return flag && std::strcmp(flag, "1") == 0;
 +}();
 +static SSubmission g_owner{}, g_mirror{}, g_mask{}, g_clean{};
@@ -1617,11 +1624,76 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 +    missing.subtract(damage);
 +    return missing.empty();
 +}
++static bool coversOutput(const CRegion& damage) {
++    auto missing = CRegion{0, 0, 1280, 960};
++    missing.subtract(damage);
++    return missing.empty();
++}
++
++// Metadata only: never inspect a protected surface or framebuffer here.
++static int protectionState() {
++    if (!Desktop::windowState() || !Desktop::layerState() || !Desktop::fadingOutState() ||
++        !Desktop::fadingOutState()->fadeouts().empty() ||
++        (g_pSessionLockManager && g_pSessionLockManager->isSessionLocked()))
++        return -1;
++    int owners = 0, protectedOwners = 0;
++    for (const auto& window : Desktop::windowState()->windows()) {
++        if (!window)
++            continue;
++        const bool protectedWindow = window->m_ruleApplicator && window->m_ruleApplicator->noScreenShare().valueOrDefault();
++        const bool owner = window->mapped() && window->metadata().title() == "PaperEvidence-first-export-owner" &&
++            hasArgument(window->backend().pid(), "/opt/nested/paper_scene.py");
++        if (owner) {
++            ++owners;
++            protectedOwners += protectedWindow;
++        } else if (protectedWindow || window->mapped())
++            return -1;
++    }
++    for (const auto& layer : Desktop::layerState()->layers())
++        if (layer && layer->m_ruleApplicator && layer->m_ruleApplicator->noScreenShare().valueOrDefault())
++            return -1;
++    return owners == 1 ? protectedOwners : -1;
++}
++
++static void protectionReceipt(const char* kind, Monitor::CMonitor* monitor, const SSubmission& s,
++                              uint64_t cleanup = 0, const SSubmission& old = {}, int admitted = -1,
++                              int repair = -1, int mode = -1, int result = -1, int full = -1) {
++    if (!PRIVATE_PROTECT || !monitor)
++        return;
++    std::fputs(std::format("hyprimate continuation test protection phase={} output={} incarnation={} submission={} epoch={} output_id={} buffer={} cleanup={} old_incarnation={} old_submission={} old_epoch={} old_output_id={} old_buffer={} protected={} admitted={} repair={} mode={} result={} full={}\n",
++        kind, monitor->m_name, s.incarnation, s.serial, s.epoch, s.output, s.buffer, cleanup,
++        old.incarnation, old.serial, old.epoch, old.output, old.buffer, protectionState(),
++        admitted, repair, mode, result, full).c_str(), stderr);
++    std::fflush(stderr);
++}
++
++void Render::Continuation::PrivateTest::paintReserved(Monitor::CMonitor* monitor, const SSubmission& submission) {
++    protectionReceipt("reservation", monitor, submission);
++}
++
 +
 +void Render::Continuation::PrivateTest::event(const SEvent& e) {
 +    if (!PRIVATE_LAUNCH)
 +        return;
 +    auto monitor = e.monitor.lock();
++    if (PRIVATE_PROTECT) {
++        const char* kind = nullptr;
++        switch (e.kind) {
++            case eEvent::REVOKED: kind = "revoked"; break;
++            case eEvent::ACQUIRED: kind = "acquired"; break;
++            case eEvent::PLAN: kind = "plan"; break;
++            case eEvent::COMPOSED: kind = "composed"; break;
++            case eEvent::RESULT: kind = "result"; break;
++            case eEvent::CLEANUP_TRANSFERRED: kind = "transferred"; break;
++            case eEvent::CLEANUP_COMPLETED: kind = "completed"; break;
++            default: break;
++        }
++        if (kind)
++            protectionReceipt(kind, monitor.get(), e.submission, e.cleanupSerial, e.oldSubmission,
++                              e.admitted, e.fullRepair, static_cast<int>(e.commitMode), static_cast<int>(e.result),
++                              e.kind == eEvent::PLAN && e.context ?
++                                  coversOutput(e.context->m_data.damage) && coversOutput(e.context->m_data.finalDamage) : -1);
++    }
 +    if (e.kind == eEvent::REVOKED) {
 +        if (!PRIVATE_MIRROR || !g_firstCopyBacking) {
 +            g_owner = {}; g_mirror = {}; g_clean = {}; g_mirrorBacking = g_cleanBacking = 0;
@@ -1686,6 +1758,17 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 +
 +void Render::Continuation::PrivateTest::finalOutput(CRenderContext& ctx) {
 +    const auto monitor = ctx.m_data.pMonitor.lock();
++    if (PRIVATE_PROTECT && monitor && ctx.m_mode == RENDER_MODE_NORMAL && ctx.active() && ctx.m_swapchainAcquired &&
++        !ctx.m_gl.fakeFrame && !ctx.readOnlyEffects() && !ctx.m_renderingSnapshot && !ctx.m_renderingCapture &&
++        monitor->m_continuationFence && monitor->m_continuationFence->active()) {
++        const auto& s = monitor->m_continuationFence->submission();
++        const bool same = ctx.m_currentBuffer && ctx.m_currentRenderbuffer && ctx.m_data.outFB &&
++            s.buffer == reinterpret_cast<uintptr_t>(ctx.m_currentBuffer.get()) &&
++            s.renderbuffer == reinterpret_cast<uintptr_t>(ctx.m_currentRenderbuffer.get()) &&
++            s.outFB == reinterpret_cast<uintptr_t>(ctx.m_data.outFB.get()) &&
++            ctx.m_data.currentFB == ctx.m_data.outFB && ctx.m_currentRenderbuffer->getFB() == ctx.m_data.outFB;
++        protectionReceipt("final", monitor.get(), s, 0, {}, -1, -1, same, -1, coversOutput(ctx.m_data.finalDamage));
++    }
 +    const bool destination = PRIVATE_MIRROR && monitor && monitor->m_name == "witness-mirror";
 +    if ((destination ? !mirrorScene(monitor.get()) || g_destinationDone : !scene(monitor.get())) ||
 +        ctx.m_mode != RENDER_MODE_NORMAL || !ctx.active() || !ctx.m_swapchainAcquired ||
@@ -1784,7 +1867,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 +#endif
 --- /dev/null
 +++ b/src/render/PrivateContinuationTest.hpp
-@@ -0,0 +1,24 @@
+@@ -0,0 +1,25 @@
 +#pragma once
 +
 +#ifdef HYPRLAND_PRIVATE_CONTINUATION_TEST
@@ -1801,6 +1884,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 +        uintptr_t backing = 0;
 +    };
 +    void event(const SEvent&);
++    void paintReserved(Monitor::CMonitor*, const SSubmission&);
 +    void mirrorSaved(CRenderContext&);
 +    void finalOutput(CRenderContext&);
 +    void mirrorDraw(CRenderContext&, ITexture*);
