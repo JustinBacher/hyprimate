@@ -61,6 +61,19 @@ commit (95) then had the exact clean background patch in the new epoch.
 There were no capture requests. This covers a single output and a
 between-submission lock transition, not lock during an in-flight draw.
 
+In the [two-output reconfiguration run](/var/tmp/hyprimate-repair-live.mwYQas/reconfigure/patched/observations.json),
+changing one output from scale 1 to 2 and rotating it 180° invalidated
+the committed marker (86). Both invalidation notices carried the same
+old submission and cleanup serial. The matching synchronous repair
+(87) acquired a newer output incarnation, executed full scene and final
+damage, and committed with no magenta pixels and the exact expected
+background at the old and transformed footprints. The second output
+advanced its clean exclusion epoch after the layout notification but
+kept the same output, workspace, and exact full-frame digest across
+independently matched commits (57 and 62); it never inherited paint or
+erase debt. No capture client was launched. This does not cover a native
+state-only commit before the composed repair or every old swapchain buffer.
+
 The locked stock 0.57.2
 [private refusal control](/var/tmp/hyprimate-first-export-stock-pinned-short-20261127/stock/observations.json)
 and the [distribution stock control with the same fixture](/var/tmp/hyprimate-first-export-notices.fftqGY/stock-control/stock/observations.json)

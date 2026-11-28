@@ -11,6 +11,9 @@ fresh output, --hyprland, --hyprctl, --plugin, --manifest, --render-node,
 screenshot fallbacks.
 Optional ``--mirror-after-export`` extends patched mode with a private native
 mirror-consumption witness; it is not evidence of production behavior.
+``--reconfigure-after-marker`` is a separate no-capture, two-output native
+geometry-repair witness; it does not claim that a monitor state-only commit
+or physical presentation is a composed repair.
 
 
 All compositor and client processes run inside a new PID/mount/network namespace;
@@ -23,12 +26,13 @@ import json
 import os
 from pathlib import Path
 import re
+import signal
 import subprocess
 import sys
 import time
 
 import compute_evidence as evidence
-from first_mirror_evidence import DESTINATION, ParkedCapture, configure_outputs
+from first_mirror_evidence import DESTINATION, ParkedCapture, configure_outputs, focus
 
 HERE = Path(__file__).resolve().parent
 OWNER = 'first-export-owner'
@@ -38,7 +42,7 @@ CAPTURE_REQUEST = re.compile(
     r'zwlr_screencopy_manager_v1[@#]\d+\.capture_|'
     r'zwlr_export_dmabuf_manager_v1[@#]\d+\.capture_)')
 FENCE_UNAVAILABLE = '[hyprimate] private continuation fence unavailable'
-EVENT = re.compile(r'hyprimate continuation (candidate painted|committed|test ready|test owner|test mask|test commit|test copy|test mirror|test protection) ([^\n]+)\n')
+EVENT = re.compile(r'hyprimate continuation (candidate painted|committed|test ready|test owner|test mask|test commit|test copy|test mirror|test protection|test reconfigure|test pixels) ([^\n]+)\n')
 MARKER_BOX = (400, 168, 432, 184)
 BASE_RGB = (32, 64, 96)
 
@@ -55,37 +59,58 @@ def require(condition, message):
         raise RuntimeError(message)
 
 
-def wallpaper():
+def wallpaper(output_x=None):
     """An opaque, fixed, synthetic backdrop; it is not an exported baseline."""
     import gi
     gi.require_version('Gtk', '3.0')
+    gi.require_version('Gdk', '3.0')
     gi.require_version('GtkLayerShell', '0.1')
-    from gi.repository import Gtk, GtkLayerShell as Layer
+    from gi.repository import Gdk, GLib, Gtk, GtkLayerShell as Layer
     window = Gtk.Window()
     Layer.init_for_window(window)
+    if output_x is not None:
+        display = Gdk.Display.get_default()
+        matches = [display.get_monitor(i) for i in range(display.get_n_monitors())
+                   if display.get_monitor(i).get_geometry().x == output_x]
+        require(len(matches) == 1, ('cannot identify targeted wallpaper output', output_x, len(matches)))
+        Layer.set_monitor(window, matches[0])
     Layer.set_layer(window, Layer.Layer.BACKGROUND)
     Layer.set_namespace(window, 'burn-evidence')
     for edge in (Layer.Edge.TOP, Layer.Edge.RIGHT, Layer.Edge.BOTTOM, Layer.Edge.LEFT):
         Layer.set_anchor(window, edge, True)
 
     def paint(_window, context):
-        context.set_source_rgb(32 / 255, 64 / 255, 96 / 255)
-        context.paint()
+        if output_x == 1280:
+            width, height = _window.get_allocated_width(), _window.get_allocated_height()
+            for x, y, rgb in ((0, 0, (48, 96, 144)), (1, 0, (96, 48, 16)),
+                              (0, 1, (16, 128, 64)), (1, 1, (192, 160, 32))):
+                context.set_source_rgb(*(value / 255 for value in rgb))
+                context.rectangle(width * x / 2, height * y / 2, width / 2, height / 2)
+                context.fill()
+        else:
+            context.set_source_rgb(32 / 255, 64 / 255, 96 / 255)
+            context.paint()
         return True
 
     window.connect('draw', paint)
+    if output_x is not None:
+        GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGUSR1,
+                             lambda: (window.queue_draw(), True)[1])
+        if output_x == 1280:
+            GLib.timeout_add(250, lambda: (window.queue_draw(), True)[1])
     window.show_all()
     Gtk.main()
 
 
 class NoCaptureSession(evidence.Session):
     def __init__(self, runtime, out, plugin, node, *, probe=False, mirror_after_export=False,
-                 protect_after_marker=False, lock_after_marker=False):
+                 protect_after_marker=False, lock_after_marker=False, reconfigure_after_marker=False):
         super().__init__(runtime, out, plugin, node, 'native', es30=False, capture_boot=False)
         self.probe = probe
         self.mirror_after_export = mirror_after_export
         self.protect_after_marker = protect_after_marker
         self.lock_after_marker = lock_after_marker
+        self.reconfigure_after_marker = reconfigure_after_marker
         self.env.update(WAYLAND_DEBUG='client', LD_LIBRARY_PATH='/opt/driver-lib:/opt/runtime-lib',
                         __EGL_VENDOR_LIBRARY_FILENAMES='/usr/share/glvnd/egl_vendor.d/10_nvidia.json',
                         GBM_BACKENDS_PATH='/opt/driver-lib/gbm', GSETTINGS_BACKEND='memory')
@@ -93,6 +118,8 @@ class NoCaptureSession(evidence.Session):
     def start(self, log, argv, **kwargs):
         if len(argv) >= 3 and str(argv[1]).endswith('/burn_evidence.py') and argv[2] == '--wallpaper':
             argv = [sys.executable, str(HERE / Path(__file__).name), '--wallpaper']
+            if self.reconfigure_after_marker:
+                argv += ['--wallpaper-output', '0']
         if Path(str(argv[0])).name == 'Hyprland':
             extra = dict(kwargs.get('extra') or {}, LD_LIBRARY_PATH='/opt/lib:/opt/driver-lib:/opt/runtime-lib')
             if self.probe:
@@ -103,8 +130,13 @@ class NoCaptureSession(evidence.Session):
                 extra['HYPRLAND_PRIVATE_CONTINUATION_PROTECT_TEST'] = '1'
             if self.lock_after_marker:
                 extra['HYPRLAND_PRIVATE_CONTINUATION_LOCK_TEST'] = '1'
+            if self.reconfigure_after_marker:
+                extra['HYPRLAND_PRIVATE_CONTINUATION_RECONFIGURE_TEST'] = '1'
             kwargs['extra'] = extra
-        return super().start(log, argv, **kwargs)
+        process = super().start(log, argv, **kwargs)
+        if self.reconfigure_after_marker and Path(log).name == 'wallpaper.log':
+            self.wallpaper_process = process
+        return process
 
     def start_hyprland(self, config):
         with config.open('a') as stream:
@@ -259,6 +291,179 @@ def matching_marker(out, output):
             events.index(mask) < events.index(commits[0]),
             ('marker receipt ordering', events))
     return dict(owner=owner, candidate=candidate, driver_commit=commits[0], mask=mask, native_commit=commit)
+
+SUBMISSION_FIELDS = ('incarnation', 'submission', 'epoch', 'output_id', 'swapchain', 'buffer',
+                     'renderbuffer', 'resources', 'scene', 'context', 'backend', 'egl_display',
+                     'egl_context', 'pass', 'main_fb', 'main_color', 'out_fb', 'out_color',
+                     'workspace', 'special_workspace', 'width', 'height', 'scale', 'transform')
+
+# FNV-1a over the four configured opaque 640x480 quadrants in output order.
+SECONDARY_DIGEST = '2f063da76bd02325'
+
+
+def same_submission(left, right):
+    return all(left.get(k) == right.get(k) and left.get(k) is not None for k in SUBMISSION_FIELDS)
+
+def valid_submission(receipt):
+    nonzero = ('incarnation', 'submission', 'epoch', 'output_id', 'swapchain', 'buffer', 'renderbuffer',
+               'resources', 'scene', 'context', 'backend', 'egl_display', 'egl_context', 'pass',
+               'main_fb', 'main_color', 'out_fb', 'workspace')
+    # The acquired scanout renderbuffer has no texture. Match its identity
+    # and native framebuffer; a zero out_color is expected and still paired.
+    return all(int(receipt[field]) > 0 for field in nonzero)
+
+
+def sampled_commit(events, output, *, after=-1):
+    """A readback is evidence only when its own acquired buffer committed."""
+    for pixel in reversed(events[after + 1:]):
+        if (pixel['kind'] != 'test pixels' or pixel['output'] != output or
+                pixel['pattern'] != '1' or pixel['digest'] != SECONDARY_DIGEST):
+            continue
+        paired = [e for e in events if e['kind'] == 'test reconfigure' and e['output'] == output and
+                  same_submission(pixel, e)]
+        acquired = [e for e in paired if e['phase'] == 'acquired']
+        composed = [e for e in paired if e['phase'] == 'composed']
+        result = [e for e in paired if e['phase'] == 'result']
+        if len(acquired) != 1 or len(composed) != 1 or len(result) != 1:
+            continue
+        a, c, r = acquired[0], composed[0], result[0]
+        if (valid_submission(a) and a['admitted'] == '1' and a['repair'] == '0' and c['mode'] == r['mode'] == '1' and
+                r['result'] == '3' and r['commit_id'] == '0' and
+                events.index(a) < events.index(pixel) < events.index(c) < events.index(r) and
+                events.index(pixel) > after):
+            return dict(acquired=a, pixels=pixel, composed=c, result=r)
+    return None
+
+
+def reconfigure_evidence(session, out, owner, marker, outputs, b_before):
+    # This is intentionally the first IPC after the marker's matching commit.
+    session.hc('eval', f'hl.monitor({{output={json.dumps(session.output)},mode="1280x960@60",'
+               'position="0x0",scale=2,transform=2})')
+
+    def applied():
+        current = {m['name']: m for m in json.loads(session.hc('-j', 'monitors'))}
+        if set(current) != {session.output, DESTINATION}:
+            return None
+        a, b = current[session.output], current[DESTINATION]
+        if (a['id'], a['x'], a['y'], a['width'], a['height'], a['scale'], a['transform'], a['mirrorOf']) != (
+                outputs[session.output]['id'], 0, 0, 1280, 960, 2, 2, 'none'):
+            return None
+        if abs(a.get('refreshRate', 0) - 60) > .1:
+            return None
+        if any(b.get(k) != outputs[DESTINATION].get(k) for k in
+               ('id', 'name', 'x', 'y', 'width', 'height', 'refreshRate', 'scale', 'transform', 'mirrorOf', 'activeWorkspace')):
+            return None
+        return current
+
+    applied_outputs = evidence.until(applied, session.hypr)
+    evidence.until(lambda: any(e['kind'] == 'test reconfigure' and e['phase'] == 'completed' and
+                               e['output'] == session.output and int(e['cleanup']) > 0 for e in rows(out)),
+                   session.hypr)
+    events = rows(out)
+    completes = [e for e in events if e['kind'] == 'test reconfigure' and e['phase'] == 'completed' and
+                 e['output'] == session.output and int(e['cleanup']) > 0]
+    require(len(completes) == 1, ('missing or ambiguous geometry repair completion', completes))
+    complete = completes[0]
+    complete_index = events.index(complete)
+    b_after = evidence.until(lambda: sampled_commit(rows(out), DESTINATION, after=complete_index), session.hypr)
+    events = rows(out)
+    a_events = [e for e in events[:events.index(complete) + 1] if e['kind'] == 'test reconfigure' and
+                e['output'] == session.output]
+    marker_index = events.index(marker['native_commit'])
+    revokes = [e for e in a_events if e['phase'] == 'revoked' and int(e['cleanup']) > 0 and
+               events.index(e) > marker_index]
+    require(revokes, 'missing geometry revocation')
+    revoke = revokes[0]
+    old = {k: revoke['old_' + k] for k in SUBMISSION_FIELDS}
+    # The layout notification and the following acquisition can each
+    # invalidate. Both must carry one unchanged outstanding cleanup debt.
+    require(valid_submission(old) and all(
+            same_submission(old, e) and e['admitted'] == '0' and e['cleanup'] == revoke['cleanup'] and
+            all(e['old_' + k] == old[k] for k in SUBMISSION_FIELDS) for e in revokes),
+            ('revocation did not preserve its exact old submission and cleanup debt', revokes))
+    old_key = {k: old[k] for k in ('incarnation', 'submission', 'epoch', 'buffer')}
+    old_key['output'] = session.output
+    old_acquired = unique_event(events[:events.index(revoke)], 'test reconfigure', phase='acquired', **old_key)
+    reservation = unique_event(events[:events.index(revoke)], 'test reconfigure', phase='reservation', **old_key)
+    old_mask = unique_event(events[:events.index(revoke)], 'test mask', **old_key)
+    old_commit = unique_event(events[:events.index(revoke)], 'test commit', **old_key)
+    old_composed = unique_event(events[:events.index(revoke)], 'test reconfigure', phase='composed', **old_key)
+    old_result = unique_event(events[:events.index(revoke)], 'test reconfigure', phase='result', **old_key)
+    require(all(same_submission(e, old) for e in (old_acquired, reservation, old_composed, old_result)) and
+            old_acquired['admitted'] == '1' and old_acquired['repair'] == '0' and
+            old_mask['monitor'] == old_commit['monitor'] == revoke['monitor'] == reservation['monitor'] ==
+            str(outputs[session.output]['id']) and
+            old_mask['marker'] == '1' and old_mask['digest'] == mask_digest((255, 0, 255, 255)) and
+            old_composed['mode'] == old_result['mode'] == '1' and old_composed['commit_id'] == '0' and
+            old_result['result'] == '3' and old_result['commit_id'] == '0' and
+            events.index(old_acquired) < events.index(reservation) < events.index(old_mask) < events.index(old_composed) <
+            events.index(old_result) < events.index(old_commit) < events.index(revoke) and
+            events.index(marker['native_commit']) <= events.index(old_commit),
+            ('revoked submission was not the exact committed reserved marker', old, reservation, old_mask, old_result))
+    require((old['width'], old['height'], old['scale'], old['transform']) == ('1280', '960', '1', '0') and
+            valid_submission(complete) and int(complete['incarnation']) > int(old['incarnation']) and
+            int(complete['epoch']) > int(old['epoch']) and int(complete['submission']) > int(old['submission']) and
+            complete['output_id'] == old['output_id'] and complete['monitor'] == revoke['monitor'] and
+            complete['cleanup'] == revoke['cleanup'] and complete['admitted'] == '0' and complete['repair'] == '1' and
+            complete['mode'] == '1' and complete['result'] == '3' and complete['commit_id'] == '0' and
+            (complete['width'], complete['height'], complete['scale'], complete['transform']) == ('1280', '960', '2', '2') and
+            (complete['x'], complete['y'], complete['logical_w'], complete['logical_h']) == ('0', '0', '640', '480'),
+            ('invalid new geometry repair identity', old, complete))
+    for field in SUBMISSION_FIELDS:
+        require(complete['old_' + field] == old[field], ('cleanup old identity changed', field, revoke, complete))
+    held = events[events.index(revoke):events.index(complete) + 1]
+    require(not any(e['kind'] == 'test reconfigure' and e['output'] == session.output and
+                    (e['phase'] == 'reservation' or (e['phase'] == 'revoked' and e not in revokes) or
+                     (e['phase'] == 'acquired' and e['admitted'] != '0')) for e in held[1:]),
+            ('new admission, paint or cleanup debt before repair', held))
+
+    def one(phase):
+        matches = [e for e in held if e['kind'] == 'test reconfigure' and e['phase'] == phase and
+                   e['output'] == session.output and same_submission(e, complete)]
+        require(len(matches) == 1, ('missing or ambiguous repair phase', phase, matches))
+        return matches[0]
+
+    acquired, transfer, scene, composed, result = (one(p) for p in
+                                                    ('acquired', 'transferred', 'scene', 'composed', 'result'))
+    pixels = [e for e in held if e['kind'] == 'test pixels' and e['output'] == session.output and
+              same_submission(e, complete)]
+    require(len(pixels) == 1, ('missing or ambiguous repair pixels', pixels))
+    pixels = pixels[0]
+    require(acquired['admitted'] == transfer['admitted'] == '0' and acquired['repair'] == transfer['repair'] == '1' and
+            acquired['cleanup'] == transfer['cleanup'] == complete['cleanup'] and
+            all(e['old_' + k] == old[k] for e in (acquired, transfer) for k in SUBMISSION_FIELDS) and
+            scene['full'] == pixels['full'] == '1' and
+            pixels['markers'] == '0' and pixels['background'] == '1' and
+            composed['mode'] == result['mode'] == '1' and result['result'] == '3' and
+            result['commit_id'] == composed['commit_id'] == '0' and
+            events.index(revoke) < events.index(acquired) < events.index(transfer) < events.index(scene) <
+            events.index(pixels) < events.index(composed) < events.index(result) < events.index(complete),
+            ('incomplete acquired-buffer geometry repair', held))
+    before, after = b_before['pixels'], b_after['pixels']
+    secondary = [e for e in events[events.index(b_before['result']) + 1:events.index(b_after['result']) + 1]
+                 if e['kind'] == 'test reconfigure' and e['output'] == DESTINATION]
+    # A general layout notification may revoke a clean admission on B.
+    # It must not route A's paint debt to B or change B's scene identity.
+    require(all(before[k] == after[k] for k in ('monitor', 'output', 'output_id', 'incarnation', 'resources',
+                                                  'scene', 'workspace', 'special_workspace',
+                                                  'width', 'height', 'scale', 'transform', 'digest')) and
+            before['monitor'] == str(outputs[DESTINATION]['id']) and int(after['submission']) > int(before['submission']) and
+            int(after['epoch']) >= int(before['epoch']) and
+            not any(e['phase'] in ('reservation', 'transferred', 'completed') or e['cleanup'] != '0' or
+                    e['repair'] == '1' for e in secondary) and
+            (after['epoch'] == before['epoch'] or any(e['phase'] == 'revoked' for e in secondary)),
+            ('secondary scene identity, pixels, or cleanup debt changed', b_before, b_after, secondary))
+    after_outputs = applied()
+    require(after_outputs is not None, 'output geometry or secondary workspace changed after repair')
+    live = session.lookup(OWNER)
+    require(live and live['address'] == owner['address'] and live['monitor'] == outputs[session.output]['id'] and
+            session.hc('getprop', 'address:' + owner['address'], 'no_screen_share') == 'false',
+            ('public owner changed during repair', live))
+    return dict(before_outputs=outputs, applied_outputs=applied_outputs, after_outputs=after_outputs, marker=marker, old=old,
+                reservation=reservation, old_acquired=old_acquired, old_mask=old_mask, old_composed=old_composed,
+                old_result=old_result, old_commit=old_commit,
+                revocation=revoke, revocations=revokes, acquired=acquired, transfer=transfer, scene=scene, pixels=pixels,
+                composed=composed, result=result, completion=complete, secondary_before=b_before, secondary_after=b_after)
 
 
 def protection_evidence(session, out, owner, marker, *, lock_after_marker=False):
@@ -465,7 +670,7 @@ def mirror_evidence(session, out, copy):
 
 
 def patched_control(out, plugin, node, manifest, client, stock_file, mirror_after_export=False,
-                    protect_after_marker=False, lock_after_marker=False):
+                    protect_after_marker=False, lock_after_marker=False, reconfigure_after_marker=False):
     stock = json.loads(stock_file.read_text())
     require(stock.get('kind') == 'stock-no-export-refusal' and stock.get('refusal') == FENCE_UNAVAILABLE and
             stock.get('host_fence_exported') is False and
@@ -482,7 +687,7 @@ def patched_control(out, plugin, node, manifest, client, stock_file, mirror_afte
     with contextlib.nullcontext(str(runtime)) as tmp:
         session = NoCaptureSession(Path(tmp), out, plugin, node, probe=True,
                                    mirror_after_export=mirror_after_export, protect_after_marker=protect_after_marker,
-                                   lock_after_marker=lock_after_marker)
+                                   lock_after_marker=lock_after_marker, reconfigure_after_marker=reconfigure_after_marker)
         capture = None
         protected_result = None
         try:
@@ -493,6 +698,17 @@ def patched_control(out, plugin, node, manifest, client, stock_file, mirror_afte
             require(monitor['name'] == session.output and monitor['scale'] == 1 and
                     (monitor['x'], monitor['y'], monitor['width'], monitor['height']) == (0, 0, 1280, 960) and
                     monitor.get('transform') == 0, ('unexpected private output', monitor))
+            outputs = b_before = None
+            if reconfigure_after_marker:
+                outputs = configure_outputs(session)
+                require(all(abs(m.get('refreshRate', 0) - 60) <= .1 for m in outputs.values()),
+                        ('private outputs are not at the requested refresh rate', outputs))
+                focus(session, session.output)
+                background_b = session.start(out / 'wallpaper-b.log',
+                                             [sys.executable, str(HERE / Path(__file__).name),
+                                              '--wallpaper', '--wallpaper-output', '1280'])
+                b_before = evidence.until(lambda: sampled_commit(rows(out), DESTINATION), background_b)
+                os.kill(session.wallpaper_process.pid, signal.SIGUSR1)
             require((out / 'hyprland.log').read_text(errors='replace').count(
                 '[hyprimate] private continuation fence installed') == 1, 'experimental fence was not installed')
             configuration = fixture_configuration(session, manifest)
@@ -506,12 +722,29 @@ def patched_control(out, plugin, node, manifest, client, stock_file, mirror_afte
             session.send('open', OWNER, width=240, height=160, construction='light')
             owner = evidence.until(lambda: session.lookup(OWNER), session.scene)
             require(owner['at'] == [160, 160] and owner['size'] == [240, 160] and
+                    (not reconfigure_after_marker or owner['monitor'] == monitor['id']) and
                     session.hc('getprop', 'address:' + owner['address'], 'no_screen_share') == 'false',
                     ('ordinary fixed owner unavailable', owner))
             clients = json.loads(session.hc('-j', 'clients'))
             require(len([item for item in clients if item.get('mapped')]) == 1,
                     ('unexpected mapped window', clients))
             marker = evidence.until(lambda: matching_marker(out, session.output), session.hypr)
+            if reconfigure_after_marker:
+                proof = reconfigure_evidence(session, out, owner, marker, outputs, b_before)
+                ready = unique_event(rows(out), 'test ready', output=session.output)
+                require(int(ready['submission']) < int(marker['owner']['submission']),
+                        ('producer ran before native fixture readiness', ready, marker['owner']))
+                protected_result = dict(kind='reconfigure-repair-after-ordinary-committed-continuation',
+                    instance=instance, monitor=monitor, owner=owner, version=version, configuration=configuration,
+                    reconfiguration=proof, no_capture=audit_no_capture(out), expected_baseline_rgb=BASE_RGB,
+                    marker_box=MARKER_BOX, host_sha256=evidence.construction.digest(Path('/opt/bin/Hyprland')),
+                    plugin_sha256=evidence.construction.digest(plugin), stock_plugin_sha256=stock['plugin_sha256'],
+                    stock_observations_sha256=evidence.construction.digest(stock_file),
+                    fixture_sha256={name: evidence.construction.digest(manifest.parent / name) for name in FIXTURE},
+                    limitations=('Private synthetic two-output composed repair only. The monitor rule may make a '
+                                 'state-only backend commit before repair; this is not proof of that commit, '
+                                 'every old swapchain buffer, export, mirror, protected content or physical presentation.'))
+                return protected_result
             ready = unique_event(rows(out), 'test ready', output=session.output)
             require(int(ready['submission']) < int(marker['owner']['submission']),
                     ('producer ran before native fixture readiness', ready, marker['owner']))
@@ -584,7 +817,7 @@ def patched_control(out, plugin, node, manifest, client, stock_file, mirror_afte
             if capture:
                 capture.close()
             session.cleanup()
-            if protect_after_marker or lock_after_marker:
+            if protect_after_marker or lock_after_marker or reconfigure_after_marker:
                 after = audit_no_capture(out)
                 if protected_result is not None:
                     protected_result['no_capture_after_cleanup'] = after
@@ -633,7 +866,7 @@ def launch(args):
             'Wasmtime runtime library unavailable')
     require(os.access(args.kwin, os.X_OK) and 'security.capability' not in os.listxattr(args.kwin),
             'KWin must be the uncapped executable copy')
-    no_capture_mode = args.protect_after_marker or args.lock_after_marker
+    no_capture_mode = args.protect_after_marker or args.lock_after_marker or args.reconfigure_after_marker
     require(not (args.mirror_after_export or no_capture_mode) or args.mode == 'patched',
             'private continuation extensions require patched mode')
     if args.mode == 'patched':
@@ -686,6 +919,8 @@ def launch(args):
         command.append('--protect-after-marker')
     if args.lock_after_marker:
         command.append('--lock-after-marker')
+    if args.reconfigure_after_marker:
+        command.append('--reconfigure-after-marker')
     evidence.save(args.output / 'launch.json', dict(command=command,
         host_hyprland_sha256=evidence.construction.digest(args.hyprland),
         host_hyprctl_sha256=evidence.construction.digest(args.hyprctl),
@@ -725,16 +960,20 @@ def main():
                             help='witness protected native repair without any capture client')
     extensions.add_argument('--lock-after-marker', action='store_true',
                             help='witness session-lock native repair without any capture client')
+    extensions.add_argument('--reconfigure-after-marker', action='store_true',
+                            help='witness private two-output geometry repair without any capture client')
     parser.add_argument('--inside-stock', action='store_true', help=argparse.SUPPRESS)
     parser.add_argument('--inside-patched', action='store_true', help=argparse.SUPPRESS)
     parser.add_argument('--wallpaper', action='store_true', help=argparse.SUPPRESS)
+    parser.add_argument('--wallpaper-output', type=int, choices=(0, 1280), help=argparse.SUPPRESS)
     args = parser.parse_args()
-    if (args.mirror_after_export or args.protect_after_marker or args.lock_after_marker) and (args.inside_stock or
+    if (args.mirror_after_export or args.protect_after_marker or args.lock_after_marker or
+            args.reconfigure_after_marker) and (args.inside_stock or
             (not args.inside_patched and args.mode != 'patched')):
         parser.error('private continuation extensions require patched mode')
     if args.wallpaper:
         require(os.getpid() != 1 and Path('/opt/nested').is_dir(), 'wallpaper only inside private harness')
-        wallpaper()
+        wallpaper(args.wallpaper_output)
     elif args.inside_stock:
         require(os.getpid() == 1, 'private PID namespace required')
         stock_control(Path('/evidence/stock'), Path('/opt/hyprimate.so'),
@@ -743,8 +982,9 @@ def main():
         require(os.getpid() == 1, 'private PID namespace required')
         patched_control(Path('/evidence/patched'), Path('/opt/hyprimate.so'),
                         Path(os.environ['FIRST_EXPORT_RENDER_NODE']), Path('/opt/fixture/effect.json'),
-                        None if args.protect_after_marker or args.lock_after_marker else Path('/opt/bin/capture-hold-client'),
-                        Path('/opt/stock.json'), args.mirror_after_export, args.protect_after_marker, args.lock_after_marker)
+                        None if args.protect_after_marker or args.lock_after_marker or args.reconfigure_after_marker
+                        else Path('/opt/bin/capture-hold-client'), Path('/opt/stock.json'), args.mirror_after_export,
+                        args.protect_after_marker, args.lock_after_marker, args.reconfigure_after_marker)
     else:
         if any(getattr(args, name) is None for name in
                ('output', 'hyprland', 'hyprctl', 'plugin', 'manifest', 'render_node', 'lib_dir',
