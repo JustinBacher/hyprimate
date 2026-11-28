@@ -134,7 +134,10 @@ Box emit_motion_batch(ConstructionBatch &batch, Box body, Box capture,
     if (stretch && (!stretch->active() || !same_box(stretch->body(), body))) return {};
 
     const Box local{body.x - capture.x, body.y - capture.y, body.w, body.h};
-    if (local.x < 0 || local.y < 0 || right(local) > capture.w || bottom(local) > capture.h) return {};
+    // Compare shared edges in world space: translating to capture-local coordinates
+    // can round a coincident far edge just outside the capture.
+    if (body.x < capture.x || body.y < capture.y || right(body) > right(capture) ||
+        bottom(body) > bottom(capture)) return {};
     Paint paint(batch, local, capture);
     if (carry) paint_carry(paint, *carry, local, capture);
     else paint_stretch(paint, *stretch, capture);

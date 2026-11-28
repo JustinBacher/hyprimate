@@ -308,6 +308,8 @@ void alternate_transport_yields_to_an_intact_resize() {
         const auto frame = site.advance(resize);
         intact_publication(site, frame, resize, true);
         CHECK(site.kind() == MotionSite::Kind::Resize && frame.native_presentation);
+        // Let the newly seeded resize crew arrive before requiring a release tail.
+        for (int i = 0; i < 24; ++i) CHECK(site.advance(resizing(tick(enlarged))).running);
         completes_after_release(site, enlarged);
     }
 }
@@ -483,15 +485,21 @@ void worker_multiplier_keeps_every_motion_variant_running() {
 
 void zero_measurement_does_not_become_a_velocity_sample() {
     const Box moved{HOME.x + 30, HOME.y - 4, HOME.w, HOME.h};
-    auto acquisition = first(HOME, moved);
-    acquisition.elapsed = .5;
-    acquisition.motion->sample_seconds = 0;
-    MotionSite unknown{42};
-    const auto unknown_frame = unknown.advance(acquisition);
-
-    acquisition.motion->sample_seconds = .5;
-    MotionSite measured{42};
-    const auto measured_frame = measured.advance(acquisition);
+    MotionSite unknown{42}, measured{42};
+    CHECK(unknown.advance(first(HOME, moved)).running);
+    CHECK(measured.advance(first(HOME, moved)).running);
+    // The carried face stays at identity until the crew has actually lifted it.
+    for (int i = 0; i < 120; ++i) {
+        CHECK(unknown.advance(tick(moved)).running);
+        CHECK(measured.advance(tick(moved)).running);
+    }
+    const Box next{moved.x + 1, moved.y, moved.w, moved.h};
+    auto observation = first(moved, next);
+    observation.elapsed = .2;
+    observation.motion->sample_seconds = 0;
+    const auto unknown_frame = unknown.advance(observation);
+    observation.motion->sample_seconds = .2;
+    const auto measured_frame = measured.advance(observation);
     CHECK(unknown_frame.running && measured_frame.running);
     bool different_pose = false;
     for (std::size_t i = 0; i < std::min(unknown.batch().count, measured.batch().count); ++i) {

@@ -367,8 +367,8 @@ void ConstructionSite::build(Box body, Box capture, Box work_area, std::uint64_t
     const Box area{work_area.x - capture.x, work_area.y - capture.y, work_area.w, work_area.h};
     // Do not invent client pixels if the capture does not contain its body. A site
     // can straddle outputs but needs enough visible area to stage actual workers.
-    if (!usable(local) || !usable(area) || local.x < 0 || local.y < 0 ||
-        right(local) > capture.w || bottom(local) > capture.h ||
+    if (!usable(local) || !usable(area) || body.x < capture.x || body.y < capture.y ||
+        right(body) > right(capture) || bottom(body) > bottom(capture) ||
         std::min(right(local), right(area)) - std::max(local.x, area.x) < 2 * CREW_HEIGHT ||
         std::min(bottom(local), bottom(area)) - std::max(local.y, area.y) < CREW_HEIGHT) return;
 

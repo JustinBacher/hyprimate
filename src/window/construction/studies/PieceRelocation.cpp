@@ -531,7 +531,7 @@ namespace hyprimate::construction::studies {
     void PieceRelocation::step(Box body, double elapsed, bool held) noexcept {
         const Box previous = m_body;
         if (!usable(body) || !usable(previous) || body.w != previous.w || body.h != previous.h ||
-            !std::isfinite(elapsed) || elapsed < 0 || elapsed >= STALL_SECONDS) {
+            !std::isfinite(elapsed) || elapsed < 0 || elapsed > STALL_SECONDS) {
             m_body = body;
             clear();
             return;

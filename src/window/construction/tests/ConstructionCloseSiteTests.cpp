@@ -416,10 +416,26 @@ void same_face_sliver_is_not_snapped_to_zero_width() {
     CHECK(site.start(body, capture, std::span{&face, 1}, 47, DURATION));
 }
 
+void fractional_shared_capture_edges_stay_renderable() {
+    constexpr Box body{0.43333333333333335, 20.25, 638.3333333333334, 364.5};
+    constexpr Box capture{0.1, 12, body.x + body.w - 0.1, body.y + body.h - 12};
+    constexpr Box area{-100, -100, 1280, 800};
+    const Box clipped{capture.x, capture.y, capture.w - .01, capture.h};
+    CloseSite close;
+    CHECK(close.start(body, capture, std::nullopt, 19, DURATION));
+    CHECK(!close.start(body, clipped, std::nullopt, 19, DURATION));
+    ConstructionSite open;
+    open.build(body, capture, area, 19, DURATION);
+    CHECK(open.active());
+    open.build(body, clipped, area, 19, DURATION);
+    CHECK(!open.active());
+}
+
 
 }  // namespace
 
 int main() {
+    fractional_shared_capture_edges_stay_renderable();
     same_face_sliver_is_not_snapped_to_zero_width();
     enlarged_and_hidden_crew_keep_source_and_damage_bounds();
     complete_capture_animates_with_local_cue_and_contact_dust();

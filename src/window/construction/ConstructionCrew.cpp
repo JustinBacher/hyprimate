@@ -113,9 +113,9 @@ void draw_crew(ConstructionBatch &batch, const CrewCues &c) noexcept {
     const auto far = footfall(beat, false, on_ladder ? .5 : .65, on_ladder ? 4.6 : 7.2);
     const double rooted_x = on_ladder ? 0 : walk_offset(distance, stride);
     const Vec3 far_sole = on_ladder ? ladder_rung(c.ladder, far.progress * 4) + facing(4, 0) :
-        c.floor + facing(6, 0, -2.7) + Vec3{rooted_x + (distance * (1 - far.progress) - rooted_x) * scale, 0, 0};
+        c.floor + facing(6, 0, -2.7) + Vec3{distance * (1 - far.progress) * scale, 0, 0};
     const Vec3 near_sole = on_ladder ? ladder_rung(c.ladder, near.progress * 3) + facing(-4, 0) :
-        c.floor + facing(-6, 0, 2.9) + Vec3{rooted_x + (distance * (1 - near.progress) - rooted_x) * scale, 0, 0};
+        c.floor + facing(-6, 0, 2.9) + Vec3{distance * (1 - near.progress) * scale, 0, 0};
     const Vec3 far_ankle = far_sole + Vec3{0, (-STANDING_ANKLE - far.lift) * scale, 0};
     const Vec3 near_ankle = near_sole + Vec3{0, (-STANDING_ANKLE - near.lift) * scale, 0};
     const Vec3 floor = on_ladder ? mix(far_sole, near_sole, .5) : c.floor;
@@ -137,7 +137,14 @@ void draw_crew(ConstructionBatch &batch, const CrewCues &c) noexcept {
             smoothstep(FASTENER_STRIKE + .018, FASTENER_STRIKE + .055, t) : 0;
     const double lean = 1.5 + twist + (bracing ? 3.5 : 2.6) * grip + 1.3 * latch - 1.3 * hit;
     Vec3 hips = floor + facing(1.5 * grip - 1.6 * hit,
-        -HIP_HEIGHT - .14 * (near.lift + far.lift) + 2.4 * grip + 1.5 * latch) + Vec3{rooted_x, 0, 0};
+        -HIP_HEIGHT - .14 * (near.lift + far.lift) + 2.4 * grip + 1.5 * latch) + Vec3{rooted_x * scale, 0, 0};
+    // Keep a small fitter's body within reach of the fastener in depth instead
+    // of stretching the arm or letting the hammer miss the contact.
+    const double striking = fastening ? smoothstep(PANEL_SEAT, FASTENER_STRIKE, t) *
+        (1 - smoothstep(FASTENER_STRIKE, FASTENER_STRIKE + .10, t)) : 0;
+    const Vec3 strike_wrist = c.near_contact - facing(9.1, 2.6, -1.1);
+    if (striking > 0 && std::abs(strike_wrist.z - hips.z) > (ARM_UPPER + ARM_LOWER) * scale)
+        hips.z += std::clamp(strike_wrist.z - hips.z, -4 * scale, 4 * scale) * striking;
     // Drop the pelvis to keep both authored leg chains inside the reach envelope.
     const double reach = (THIGH_LENGTH + SHIN_LENGTH - .16) * scale;
     const auto reachable_hip = [reach](Vec3 ankle, Vec3 root) {
@@ -162,6 +169,11 @@ void draw_crew(ConstructionBatch &batch, const CrewCues &c) noexcept {
             reach_bias(c.near_contact, near_socket, grip + weld_press);
         torso = unit(torso + nudge, torso) * length(torso);
     }
+    if (striking > 0 && length(strike_wrist - (hips + torso + near_socket)) >
+            (ARM_UPPER + ARM_LOWER - .001) * scale) {
+        const Vec3 toward_contact = unit(strike_wrist - hips - near_socket, torso) * length(torso);
+        torso = unit(mix(torso, toward_contact, striking), torso) * length(torso);
+    }
     const Vec3 neck = hips + torso;
     const Vec3 far_shoulder = neck + far_socket;
     const Vec3 near_shoulder = neck + near_socket;
@@ -177,14 +189,15 @@ void draw_crew(ConstructionBatch &batch, const CrewCues &c) noexcept {
     const Vec3 near_idle = near_shoulder + facing(4.0 + 2.5 * twist, 13.7, 1.0);
     Vec3 far_rest = far_idle, near_rest = near_idle;
     if (on_ladder) {
-        const auto rail_grip = [&](Vec3 shoulder, double side) {
-            const double u = std::clamp((shoulder.y + 5 * scale - c.ladder.base.y) / ladder_axis.y, .12, .98);
+        const auto rail_grip = [&](double side) {
+            const double y = floor.y + (-HIP_HEIGHT - TORSO_HEIGHT + 8) * scale;
+            const double u = std::clamp((y - c.ladder.base.y) / ladder_axis.y, .12, .98);
             return c.ladder.base + ladder_axis * u + facing(side, 0);
         };
-        const Vec3 far_rail = rail_grip(far_shoulder, LADDER_HALF_WIDTH);
-        const Vec3 near_rail = rail_grip(near_shoulder, -LADDER_HALF_WIDTH);
-        far_hand = unit(far_rail - far_shoulder, far_hand);
-        near_hand = unit(near_rail - near_shoulder, near_hand);
+        const Vec3 far_rail = rail_grip(LADDER_HALF_WIDTH);
+        const Vec3 near_rail = rail_grip(-LADDER_HALF_WIDTH);
+        far_hand = {f, 0, 0};
+        near_hand = {-f, 0, 0};
         far_rest = far_rail - far_hand * (GLOVE_REACH * scale);
         near_rest = near_rail - near_hand * (GLOVE_REACH * scale);
     }
@@ -206,7 +219,7 @@ void draw_crew(ConstructionBatch &batch, const CrewCues &c) noexcept {
         constexpr double REBOUND = FASTENER_STRIKE + .03, TUCK = FASTENER_STRIKE + .10;
         if (t < WINDUP) {
             const double wind = smoothstep(PANEL_SEAT, WINDUP, t);
-            near_wrist = mix(near_idle, raised_tip - raised_tool, wind);
+            near_wrist = mix(near_rest, raised_tip - raised_tool, wind);
             tool = mix(tucked_tool, raised_tool, wind);
         } else if (t < FASTENER_STRIKE) {
             const double swing = smoothstep(WINDUP, FASTENER_STRIKE, t);
@@ -216,7 +229,7 @@ void draw_crew(ConstructionBatch &batch, const CrewCues &c) noexcept {
             const double rebound = smoothstep(FASTENER_STRIKE, REBOUND, t);
             const double tuck = smoothstep(REBOUND, TUCK, t);
             tool = mix(mix(striking_tool, raised_tool, rebound), tucked_tool, tuck);
-            near_wrist = mix(mix(c.near_contact, bounced_tip, rebound) - tool, near_idle, tuck);
+            near_wrist = mix(mix(c.near_contact, bounced_tip, rebound) - tool, near_rest, tuck);
         }
     } else if (welding) {
         const Vec3 tucked = unit(facing(.38, -.92, .1), facing(1, 0));

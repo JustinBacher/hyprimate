@@ -93,7 +93,8 @@ bool CloseSite::start(Box body, Box capture, std::optional<std::span<const Const
     m_departure_seconds = m_departure_elapsed = m_departure_distance = 0;
     const Box local = at_capture(body, capture), cap{0, 0, capture.w, capture.h};
     if (!valid_box(body) || !valid_box(capture) || !valid_box(local) || !std::isfinite(seconds) || seconds <= 0 ||
-        local.x < 0 || local.y < 0 || right(local) > cap.w || bottom(local) > cap.h)
+        body.x < capture.x || body.y < capture.y || right(body) > right(capture) ||
+        bottom(body) > bottom(capture))
         return false;
 
     if (currently_visible && currently_visible->empty()) {
