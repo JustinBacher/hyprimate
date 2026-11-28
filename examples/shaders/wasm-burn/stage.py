@@ -36,4 +36,6 @@ vertex = vertex.replace('// NATIVE_COMMON', common.group(1)).replace('// NATIVE_
 (out / 'burn.vert').write_text(vertex)
 (out / 'burn.frag').write_text('in vec2 materialUV, localUV;\nin vec3 surfacePosition, surfaceNormal;\n'
     'in vec4 properties;\nlayout(location=0) out vec4 color;\n' + common.group(1) + body)
+shutil.copyfile(package / 'ground.vert', out / 'ground.vert')
+shutil.copyfile(package / 'ground.frag', out / 'ground.frag')
 shutil.copyfile(package / 'effect.json', out / 'effect.json')

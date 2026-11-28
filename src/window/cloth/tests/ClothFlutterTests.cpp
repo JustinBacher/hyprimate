@@ -16,6 +16,7 @@
 #include "shared/Core.hpp"
 #include "window/cloth/ClothFlutter.hpp"
 #include "window/cloth/ClothPrivate.hpp"
+#include "window/cloth/ClothPlayback.hpp"
 #include "window/cloth/ClothSimulation.hpp"
 #include "window/shared/SheetFrame.hpp"
 
@@ -624,6 +625,8 @@ namespace {
         const unsigned TAIL = HEAD - HEAD % Run::OUTPUT_CAPACITY;
         run->output_head.store(HEAD);
         run->output_tail.store(TAIL);
+        run->output_write_index = HEAD % Run::OUTPUT_CAPACITY;
+        run->output_read_index = TAIL % Run::OUTPUT_CAPACITY;
         run->snapshots.at(TAIL % Run::OUTPUT_CAPACITY).time = 42;
         std::thread worker([&] { cloth_detail::simulate_movement(*run, 0); });
         const auto DEADLINE = std::chrono::steady_clock::now() + std::chrono::seconds(10);
@@ -635,6 +638,22 @@ namespace {
         worker.join();
         CHECK(run->recorded.load() == 2);
         CHECK(run->snapshots.at(TAIL % Run::OUTPUT_CAPACITY).time == 42);
+
+        // The consumer must also walk physical slots across logical counter
+        // rollover, retaining the final two snapshots in order.
+        auto consumer = std::make_unique<Run>();
+        auto playback = std::make_unique<ClothFlutter::MovementPlayback>();
+        consumer->output_tail.store(HEAD);
+        consumer->output_head.store(1);
+        consumer->output_read_index = Run::OUTPUT_CAPACITY - 2;
+        consumer->output_write_index = 0;
+        consumer->snapshots[Run::OUTPUT_CAPACITY - 2].time = 1;
+        consumer->snapshots[Run::OUTPUT_CAPACITY - 1].time = 2;
+        CHECK(cloth_detail::consume_movement(*consumer, *playback, 3));
+        CHECK(playback->a().time == 1);
+        CHECK(playback->b().time == 2);
+        CHECK(consumer->output_tail.load() == 1);
+        CHECK(consumer->output_read_index == 0);
     }
 
     // Live runs never complete a recording. Once their first snapshots are published, this wait

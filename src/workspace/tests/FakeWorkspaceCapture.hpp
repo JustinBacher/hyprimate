@@ -96,6 +96,7 @@ namespace hyprimate::workspace::test {
                     for (std::size_t index = 0; index < PLAN.count; ++index) {
                         boundaries.push_back(PLAN.planes[index]);
                     }
+                    if (features.verify_boundary_copies) session.copied(*boundary, true);
                 } else if (const auto *window = std::get_if<CaptureWindowFacts>(&event);
                     window != nullptr) {
                     const auto PLAN = failed ? CaptureWindowPlan{} : session.window(*window);

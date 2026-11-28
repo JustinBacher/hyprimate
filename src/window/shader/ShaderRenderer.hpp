@@ -29,16 +29,26 @@ namespace hyprimate::shader {
         bool settles_open_alpha() const noexcept;
         static bool accepts_mapped_capture(const Box &capture, double scale) noexcept;
         bool validate_window_capture(const Box &capture, double scale, std::string &error) const;
+        bool set_window_obstacles(const HyprimateWindowWorkerObstaclesV3 &obstacles);
         bool observe_window(const HyprimateWindowObservationV1 &observation, const Values &values,
-            HyprimateWindowStepResultV1 &result, std::string &error, std::uint32_t edge_sides);
+            HyprimateWindowStepResultV1 &result, std::string &error, std::uint32_t edge_sides,
+            const HyprimateWindowOutputLayoutV1 *layout = nullptr);
+        bool observe_window_with_continuations(const HyprimateWindowObservationV1 &observation,
+            const Values &values, HyprimateWindowStepResultV1 &result, ContinuationIngress &ingress,
+            std::string &error, std::uint32_t edge_sides, const HyprimateWindowOutputLayoutV1 *layout = nullptr);
         bool project_window(const HyprimateWindowObservationV1 &observation, const Frame &frame,
             std::string &error);
+        bool project_window_with_continuations(const HyprimateWindowObservationV1 &observation,
+            const Frame &frame, ContinuationIngress &ingress, std::string &error);
         WindowProjectStatus project_worker_window(const HyprimateWindowObservationV1 &observation,
             const Frame &frame, std::string &error);
         bool authorize_worker_window(std::uint64_t tick, wasm::WindowWorkerPool &pool,
             const Box &source_device, std::string &error);
         void revoke_window_worker() noexcept;
         bool suspend_window_worker_for_close() noexcept;
+#ifdef HYPRIMATE_WORKER_RECEIPT_MARKER
+        std::uint64_t drawn_worker_serial() const noexcept;
+#endif
         WindowHandoff take_window_handoff() noexcept;
         bool set_window_handoff(WindowHandoff handoff) noexcept;
         const WindowPose *window_pose(WindowPoseSelection selection) const noexcept;

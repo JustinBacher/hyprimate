@@ -23,6 +23,7 @@
 #include "shared/Core.hpp"
 #include "window/bubble/Bubble.hpp"
 #include "window/bubble/BubbleMaterial.hpp"
+#include "window/bubble/BubblePackage.hpp"
 #include "window/bubble/BubbleMotion.hpp"
 
 namespace {
@@ -618,6 +619,37 @@ namespace {
             }
         }
     }
+    void test_carried_circle_raster_bounds(Fixture &fixture) {
+        constexpr hyprimate::Vec2 SIZE{160, 120};
+        constexpr hyprimate::Vec2 POS{96, 140};
+        hyprimate::Bubble bubble;
+        bubble.seed_motion(0x123456789abcdef0ULL);
+        const hyprimate::BubbleMotionParams params{.strength = 1.5, .microbubbles = 1,
+            .trail = 1, .roundness = 1, .shape = hyprimate::BubbleShape::Circle,
+            .shape_speed = 100, .transparency = 1};
+        for (int tick = 1; tick <= 13; ++tick) {
+            bubble.drive(tick < 13 ? hyprimate::Vec2{4, 1} : hyprimate::Vec2{-3, -.7}, true);
+            bubble.advance(1.0 / 60, SIZE, {-80, -60, 160, 120}, params);
+        }
+        const auto &frame = bubble.frame(SIZE);
+        const auto image = fixture.render(frame, {.image = fixture.window, .backdrop = 0}, POS, SIZE);
+        // This pixel exposed a far-field inverse/AA ghost after the first reversal.
+        CHECK(std::get<3>(at(image, 172, 21)) == 0);
+        hyprimate::bubble_package::Packet packet{};
+        hyprimate::bubble_package::project(bubble, SIZE, 1, packet);
+        std::size_t visible = 0;
+        for (int y = 0; y < HEIGHT; ++y) for (int x = 0; x < WIDTH; ++x) {
+            if (std::get<3>(at(image, x, y)) == 0) continue;
+            ++visible;
+            const double local_x = x + .5 - POS.x;
+            const double local_y = y + .5 - POS.y;
+            CHECK(local_x >= packet.bounds.x - 1 && local_y >= packet.bounds.y - 1 &&
+                local_x <= packet.bounds.x + packet.bounds.w + 1 &&
+                local_y <= packet.bounds.y + packet.bounds.h + 1);
+        }
+        CHECK(visible > 0);
+    }
+
     // A bud swells the drawn outline exactly where the CPU motion model puts it.
     void test_bud(Fixture &fixture) {
         constexpr int W = 160, H = 100;
@@ -944,6 +976,7 @@ int main(int argc, char **argv) {
         test_moving(fixture, {.width = 160, .height = 100}, .35, {.x = 76, .y = 48});
         test_moving(fixture, {.width = 100, .height = 160}, .75, {.x = 46, .y = 74});
         test_moving(fixture, {.width = 150, .height = 90}, .85, {.x = 48, .y = 48});
+        test_carried_circle_raster_bounds(fixture);
         test_bud(fixture);
     }
     return g_failures == 0 ? 0 : 1;

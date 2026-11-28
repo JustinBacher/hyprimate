@@ -12,17 +12,14 @@
 #include "window/cloth/ClothCommon.hpp"
 #include "window/cloth/ClothFlutter.hpp"
 #include "window/cloth/ClothMovementStep.hpp"
+#include "window/cloth/ClothTransitionStep.hpp"
 
 namespace hyprimate {
 
     struct ClothFlutter::Run {
-        struct Float3 {
-            float x, y, z;
-        };
-        struct VertexSample {
-            Float3 position, velocity;
-        };
-        using Frame = std::array<VertexSample, SHEET_GRID_VERTICES>;
+        using Float3 = cloth::Point;
+        using VertexSample = cloth_detail::TransitionSample;
+        using Frame = cloth_detail::TransitionFrame;
         static_assert(std::is_standard_layout_v<Float3> && std::is_standard_layout_v<VertexSample>);
         static_assert(sizeof(Float3) == 3 * sizeof(float) && alignof(Float3) == alignof(float));
         static_assert(offsetof(Float3, x) == 0 && offsetof(Float3, y) == sizeof(float) &&
@@ -50,6 +47,10 @@ namespace hyprimate {
         std::array<Target, INPUT_CAPACITY> targets{};
         std::array<Snapshot, OUTPUT_CAPACITY> snapshots{};
         std::atomic<unsigned> input_head{0}, input_tail{0}, output_head{0}, output_tail{0};
+        // SPSC physical cursors are owned by the worker and playback thread,
+        // respectively. Counter wrap cannot be reduced modulo a non-power-of-two
+        // capacity without aliasing an unread slot.
+        unsigned output_write_index = 0, output_read_index = 0;
         std::atomic<bool> overflow{false};
         Transition kind = Transition::Open;
         Edge edge = Edge::Bottom;
@@ -60,6 +61,12 @@ namespace hyprimate {
         Vec3 travel{};
         int frames = 0;
         SheetGrid start{}, velocity{};
+        // Interrupted closes retain the exact displayed state for startup playback while the
+        // worker solves from the binary32 continuation checkpoint.
+        struct SolverInput {
+            SheetGrid start, velocity;
+        };
+        std::unique_ptr<SolverInput> solver_input;
         // Every six-float position/velocity slot is written once, then published by recorded's
         // release store.
         // NOLINTNEXTLINE(cppcoreguidelines-avoid-c-arrays,modernize-avoid-c-arrays): Recording

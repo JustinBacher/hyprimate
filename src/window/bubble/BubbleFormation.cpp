@@ -112,7 +112,8 @@ namespace hyprimate {
             const double REACH = i == 0 ? 0 : .08 + (.18 * unit_draw(m_random));
             const double ANGLE = 2 * PI_VALUE * unit_draw(m_random);
             m_plumes[i].offset = {.x=REACH * std::cos(ANGLE), .y=REACH * std::sin(ANGLE)};
-            m_plumes[i].spin = (unit_draw(m_random) < .5 ? -1 : 1) * (.5 + unit_draw(m_random));
+            const double DIRECTION = unit_draw(m_random) < .5 ? -1 : 1;
+            m_plumes[i].spin = DIRECTION * (.5 + unit_draw(m_random));
         }
         m_birth_threshold = -std::log(1 - unit_draw(m_random));
         if (m_params.count == 0) {

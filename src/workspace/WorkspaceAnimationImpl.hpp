@@ -79,6 +79,7 @@
 #include "workspace/WorkspaceNativeTiming.hpp"
 #include "workspace/WorkspaceProfiling.hpp"
 #include "workspace/WorkspaceStyleList.hpp"
+#include "workspace/WorkspacePackageScene.hpp"
 #include "workspace/WorkspaceTurn.hpp"
 
 namespace workspace_animation_detail {
@@ -245,6 +246,7 @@ class CWorkspaceAnimation::Impl : public std::enable_shared_from_this<Impl> {
         double base_duration = 0.0;
         hyprimate::workspace::Transition::Curve curve;
         std::unique_ptr<hyprimate::shader::SceneShader> effect;
+        hyprimate::workspace::WorkspacePackageScene package_scene;
         std::uint64_t effect_generation = 0;
         std::uint64_t effect_seed = 0;
         SP<Render::IFramebuffer> presentation;
@@ -556,6 +558,7 @@ class CWorkspaceAnimation::Impl : public std::enable_shared_from_this<Impl> {
     bool m_layered = false;
     bool m_window_planes = false;
     bool m_individual_windows = false;
+    bool m_package_item_scene = false;
     bool m_native_hud = false;
     bool m_package_live_layers = false;
     bool m_uses_previews = false;

@@ -74,7 +74,7 @@ int main(int argc, char **argv) try {
     if (es30 && (major!=3 || minor!=0)) return 77;
     auto loaded=s::load_package(argv[1]); require(bool(loaded),loaded ? "" : loaded.error());
     require(loaded->supports(s::Event::Open) && loaded->supports(s::Event::Close) &&
-        !loaded->supports(s::Event::Move) && !loaded->supports(s::Event::Resize),"unsupported event admitted");
+        loaded->supports(s::Event::Move) && loaded->supports(s::Event::Resize),"Burn events missing");
     require(loaded->window_lifecycle && loaded->window_lifecycle->settle_open_fade,
         "opening fade settlement missing");
     auto defaults=s::parameter_values(*loaded); require(bool(defaults),defaults ? "" : defaults.error());
@@ -424,6 +424,24 @@ int main(int argc, char **argv) try {
         }
         require(projected && terminal,"offscreen close did not finish");
         glDeleteFramebuffers(1,&fbo); glDeleteTextures(1,&color);
+    }
+    for (const auto event : {HYPRIMATE_MOVE, HYPRIMATE_RESIZE}) {
+        s::Instance motion; require(motion.initialize(program,WIDTH,HEIGHT,error),error);
+        auto wire=observation(1); wire.event=event;
+        wire.flags|=HYPRIMATE_WINDOW_MOVEMENT_ENABLED;
+        wire.motion_flags=HYPRIMATE_WINDOW_MOTION_SAMPLE|HYPRIMATE_WINDOW_TRANSLATED;
+        if (event==HYPRIMATE_RESIZE) wire.motion_flags|=HYPRIMATE_WINDOW_RESIZED;
+        put(wire.motion_from_body,CAPTURE); put(wire.motion_from_capture,CAPTURE);
+        put(wire.motion_body,{CAPTURE.x+12,CAPTURE.y+8,CAPTURE.w,CAPTURE.h});
+        put(wire.motion_capture,{CAPTURE.x+12,CAPTURE.y+8,CAPTURE.w,CAPTURE.h});
+        wire.sample_s=DT;
+        HyprimateWindowStepResultV1 step{};
+        require(motion.observe_window(wire,*defaults,step,error),"motion observe: "+error);
+        require(step.status==HYPRIMATE_WINDOW_NATIVE,"motion must leave the client native");
+        wire.tick++; wire.flags&=~HYPRIMATE_WINDOW_EVENT_ENTRY;
+        wire.motion_flags|=HYPRIMATE_WINDOW_WORKSPACE_SHIFTED;
+        require(motion.observe_window(wire,*defaults,step,error),"shifted motion observe: "+error);
+        require(step.status==HYPRIMATE_WINDOW_DECLINE,"workspace displacement must decline");
     }
     require(close_compared>0,"no close frames compared");
     material.release(); glDeleteProgram(native_program);

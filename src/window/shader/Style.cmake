@@ -25,7 +25,7 @@ if(HYPRIMATE_STAGED_SHADER_DIR)
         message(FATAL_ERROR "HYPRIMATE_STAGED_SHADER_DIR requires HYPRIMATE_ENABLE_WASM=ON")
     endif()
     set(staged_shader_count 0)
-    foreach(package wasm-burn wasm-claw wasm-cloth wasm-cloth-resize wasm-construction wasm-liquid
+    foreach(package wasm-burn wasm-claw wasm-cloth wasm-cloth-resize wasm-cloth-transition wasm-construction wasm-liquid
             wasm-paper-crumple wasm-paper-resize wasm-paper-worker wasm-smoke wasm-swarm)
         set(staged "${HYPRIMATE_STAGED_SHADER_DIR}/${package}")
         if(EXISTS "${staged}")
@@ -61,6 +61,7 @@ target_compile_definitions(shader-package PRIVATE HYPRIMATE_BUNDLED_SHADER_DIR="
 target_link_libraries(shader-package PRIVATE PNG::PNG nlohmann_json::nlohmann_json compute-source)
 add_library(shader-gles STATIC
     src/shader/GlesRuntime.cpp
+    src/shader/GlesWindowLifecycle.cpp
     src/shader/GlesState.cpp
     src/shader/GlesProgram.cpp
     src/shader/GlesInstanceStorage.cpp)
@@ -69,6 +70,12 @@ target_link_libraries(shader-gles PUBLIC shader-package compute-gles)
 foreach(target compute-source compute-gles shader-package shader-gles)
     target_compile_options(${target} PRIVATE -frtti $<$<CXX_COMPILER_ID:GNU>:-fno-gnu-unique>)
 endforeach()
+
+option(HYPRIMATE_WORKER_RECEIPT_MARKER "Enable private worker receipt pixels for compositor evidence" OFF)
+if(HYPRIMATE_WORKER_RECEIPT_MARKER)
+    target_compile_definitions(hyprimate PRIVATE HYPRIMATE_WORKER_RECEIPT_MARKER=1)
+    target_compile_definitions(shader-gles PRIVATE HYPRIMATE_WORKER_RECEIPT_MARKER=1)
+endif()
 
 option(HYPRIMATE_ENABLE_WASM "Enable ABI v1 WASM CPU stages with Wasmtime 51" OFF)
 if(HYPRIMATE_ENABLE_WASM)
@@ -89,8 +96,7 @@ if(HYPRIMATE_ENABLE_WASM)
     target_include_directories(shader-wasm SYSTEM PRIVATE "${WASMTIME_INCLUDE_DIR}")
     target_link_libraries(shader-wasm PRIVATE "${WASMTIME_LIBRARY}" ${CMAKE_DL_LIBS} Threads::Threads)
     target_compile_options(shader-wasm PRIVATE $<$<CXX_COMPILER_ID:GNU>:-fno-gnu-unique>)
-    target_sources(shader-gles PRIVATE src/shader/GlesWasm.cpp)
-    target_sources(shader-gles PRIVATE src/shader/GlesWindowLifecycle.cpp)
+    target_sources(shader-gles PRIVATE src/shader/GlesWasm.cpp src/shader/ContinuationConsumer.cpp)
     target_compile_definitions(shader-gles PRIVATE HYPRIMATE_ENABLE_WASM)
     target_link_libraries(shader-gles PRIVATE shader-wasm)
 endif()
@@ -218,15 +224,13 @@ if(BUILD_TESTING)
         find_program(WASM_CLANG NAMES clang REQUIRED)
         find_program(WASM_LD NAMES wasm-ld REQUIRED)
         function(compile_wasm_guest output source)
-            set(abi_header "${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders/hyprimate_wasm_v1.h")
-            set(window_abi_header "${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders/hyprimate_window_v1.h")
-            set(worker_abi_header "${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders/hyprimate_window_worker_v1.h")
             add_custom_command(OUTPUT "${output}"
                 BYPRODUCTS "${output}.o"
                 COMMAND "${WASM_CLANG}" --target=wasm32 -O2 -ffreestanding ${ARGN} -I "${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders"
-                    -c "${source}" -o "${output}.o"
+                    -MMD -MF "${output}.d" -MT "${output}" -c "${source}" -o "${output}.o"
                 COMMAND "${WASM_LD}" --no-entry --export-memory "${output}.o" -o "${output}"
-                DEPENDS "${source}" "${abi_header}" "${window_abi_header}" "${worker_abi_header}"
+                DEPENDS "${source}"
+                DEPFILE "${output}.d"
                 VERBATIM)
         endfunction()
 
@@ -313,6 +317,33 @@ if(BUILD_TESTING)
             "${window_lifecycle_guest}" "${window_worker_guest}" "${window_handoff_guest}" "${window_close_guest}")
         add_test(NAME shader-window-lifecycle-es30-tests COMMAND shader-window-lifecycle-tests
             "${window_lifecycle_guest}" "${window_worker_guest}" "${window_handoff_guest}" "${window_close_guest}" --require-es30)
+        set(continuation_guest "${CMAKE_CURRENT_BINARY_DIR}/shader-continuation.wasm")
+        compile_wasm_guest("${continuation_guest}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/src/shader/tests/ContinuationGuest.c")
+        add_custom_target(shader-continuation-test-guest DEPENDS "${continuation_guest}")
+        add_executable(shader-continuation-tests src/shader/tests/ContinuationRuntimeTests.cpp)
+        add_dependencies(shader-continuation-tests shader-continuation-test-guest)
+        target_link_libraries(shader-continuation-tests PRIVATE shader-gles PkgConfig::TEST_EGL)
+        target_include_directories(shader-continuation-tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/tests")
+        add_test(NAME shader-continuation-tests COMMAND shader-continuation-tests "${continuation_guest}")
+        add_test(NAME shader-continuation-es30-tests COMMAND shader-continuation-tests
+            "${continuation_guest}" --require-es30)
+        add_executable(shader-continuation-consumer-tests src/shader/tests/ContinuationConsumerTests.cpp)
+        add_dependencies(shader-continuation-consumer-tests shader-continuation-test-guest)
+        target_link_libraries(shader-continuation-consumer-tests PRIVATE shader-gles hyprimate-core PkgConfig::TEST_EGL)
+        target_include_directories(shader-continuation-consumer-tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/tests")
+        add_test(NAME shader-continuation-consumer-tests COMMAND shader-continuation-consumer-tests "${continuation_guest}")
+        add_test(NAME shader-continuation-consumer-es30-tests COMMAND shader-continuation-consumer-tests
+            "${continuation_guest}" --require-es30)
+        set_tests_properties(shader-continuation-tests shader-continuation-es30-tests
+            shader-continuation-consumer-tests shader-continuation-consumer-es30-tests PROPERTIES
+            ENVIRONMENT "EGL_PLATFORM=surfaceless" SKIP_RETURN_CODE 77)
+        set_property(TEST shader-continuation-es30-tests shader-continuation-consumer-es30-tests APPEND PROPERTY ENVIRONMENT
+            "MESA_GLES_VERSION_OVERRIDE=3.0" "LIBGL_ALWAYS_SOFTWARE=true")
+        if(SHADER_MESA_EGL_VENDOR_JSON)
+            set_property(TEST shader-continuation-es30-tests shader-continuation-consumer-es30-tests APPEND PROPERTY ENVIRONMENT
+                "__EGL_VENDOR_LIBRARY_FILENAMES=${SHADER_MESA_EGL_VENDOR_JSON}")
+        endif()
         set(window_edge_sides_guest "${CMAKE_CURRENT_BINARY_DIR}/shader-window-edge-sides.wasm")
         compile_wasm_guest("${window_edge_sides_guest}"
             "${CMAKE_CURRENT_SOURCE_DIR}/src/shader/tests/WindowEdgeSidesGuest.c")

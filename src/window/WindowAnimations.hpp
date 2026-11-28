@@ -133,12 +133,15 @@ namespace hyprimate::animation {
             FrameId publication_frame = 0;
             std::size_t stall_count = 0;
             std::uint64_t fadeout = 0;
+            std::uint64_t continuation_event_seed = 0;
             double captured_scale = 1;
             std::array<Clock::time_point, STALL_LIMIT> stalls{};
             Box source_device{};
             Box footprint{};
+            Box native_blur_footprint{};
             Frame current{};
             FadeoutFacts fadeout_info{};
+            std::optional<ContinuationCloseIdentity> continuation_close_owner;
             Place close_place{};
             float captured_alpha = 1;
             Handle handle;
@@ -154,6 +157,7 @@ namespace hyprimate::animation {
             bool preserve_on_reload = false;
             bool allows_close_blur = false;
             bool allows_close_pre_blur = true;
+            bool native_close_blur = false;
             bool window_lifecycle = false;
             bool mapped_failed = false;
             bool open_alpha_settled = false;
@@ -230,6 +234,7 @@ namespace hyprimate::animation {
         static bool close_blur_allowed(const Record &entry, const FadeoutFacts &fadeout);
         bool lifecycle_close_geometry_allowed(const Record &entry, const DyingView &view) const;
         void damage_dying(Record &entry, const DyingView &view);
+        void damage_native_close_blur(Record &entry, const FadeoutFacts *fadeout);
         bool public_close_revoked(Record &entry);
         void frame_dying(Record &entry, const FrameStamp &stamp);
         Port &m_port;
@@ -241,6 +246,9 @@ namespace hyprimate::animation {
         std::vector<std::pair<MonitorId, FrameId>> m_screen_frames;
         mutable std::vector<DyingView> m_views;
         std::uint64_t m_configure_revision = 0;
+        // Continuation authority is revoked even when reload preserves a
+        // pinned animation and its general callback ticket remains valid.
+        std::uint64_t m_continuation_revision = 0;
         std::uint64_t m_tracked_revision = 0;
         std::uint64_t m_seed = 0;
         CallbackLifetime m_callbacks;

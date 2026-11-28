@@ -24,5 +24,5 @@ done
 "$CXX" "${COMMON[@]}" -nostartfiles "${OBJECTS[@]}" -Wl,--no-entry -Wl,--export-memory \
   -Wl,--strip-all -Wl,--gc-sections -Wl,--fatal-warnings -Wl,-z,stack-size=8388608 \
   -Wl,--initial-memory=33554432 -o "$OUT/simulation.wasm"
-cp "$PACKAGE/effect.json" "$PACKAGE/cloth.vert" "$PACKAGE/window.frag" \
-  "$PACKAGE/shade.frag" "$PACKAGE/present.frag" "$OUT/"
+cp "$PACKAGE/effect.json" "$ROOT/examples/shaders/wasm-cloth-resize/cloth.vert" \
+  "$ROOT/examples/shaders/wasm-cloth-resize/cloth.frag" "$OUT/"

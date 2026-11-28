@@ -6,6 +6,7 @@
 
 #include <cstring>
 #include <bit>
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -267,6 +268,154 @@ namespace {
         }
         return {};
     }
+    struct ContinuationTestHost {
+        std::array<std::byte, 8> staged{};
+        std::size_t stages = 0, reads = 0, queries = 0, metadata = 0, geometry = 0, notices = 0;
+    };
+    std::int32_t continuation_host(void *opaque, Operation op, std::uint32_t slot,
+        std::uint32_t, std::span<std::byte> bytes) {
+        auto &host = *static_cast<ContinuationTestHost *>(opaque);
+        if (op == Operation::ContinuationStageRecords) {
+            if (slot || bytes.size() != host.staged.size()) return -1;
+            std::ranges::copy(bytes, host.staged.begin()); ++host.stages; return 0;
+        }
+        if (op == Operation::ContinuationCanStage) { ++host.queries; return slot == 0 ? 1 : 0; }
+        if (op == Operation::ContinuationRecordInfo) {
+            if (slot || bytes.size() != 48) return -1;
+            ++host.metadata; std::ranges::fill(bytes, std::byte{}); return 0;
+        }
+        if (op == Operation::ContinuationRecordCount) return 2;
+        if (op == Operation::ContinuationReadRecords) {
+            if (slot || bytes.size() != host.staged.size()) return -1;
+            std::ranges::copy(host.staged, bytes.begin()); ++host.reads; return 0;
+        }
+        if (op == Operation::ContinuationObserveGeometry) {
+            if (bytes.size() != 120) return -1;
+            ++host.geometry; std::ranges::fill(bytes, std::byte{}); return 0;
+        }
+        if (op == Operation::ContinuationNoticeCount) return 1;
+        if (op == Operation::ContinuationReadNotices) {
+            if (slot || bytes.size() != 40) return -1;
+            ++host.notices; std::ranges::fill(bytes, std::byte{}); return 0;
+        }
+        if (op == Operation::ContinuationFrameResult) return bytes.size() == 32 ? 0 : -1;
+        return -1;
+    }
+    void continuation_import_contract() {
+        constexpr std::array imports{
+            FixtureImport{"hyprimate_continuation_v1", "stage_records", 3},
+            FixtureImport{"hyprimate_continuation_v1", "record_count", 0},
+            FixtureImport{"hyprimate_continuation_v1", "read_records", 3},
+            FixtureImport{"hyprimate_continuation_v1", "frame_result", 1},
+            FixtureImport{"hyprimate_continuation_v1", "can_stage", 1},
+            FixtureImport{"hyprimate_continuation_v1", "record_info", 3},
+            FixtureImport{"hyprimate_continuation_v1", "observe_geometry", 1},
+            FixtureImport{"hyprimate_continuation_v1", "notice_count", 0},
+            FixtureImport{"hyprimate_continuation_v1", "read_notices", 3},
+        };
+        std::array<Bytes, 11> bodies;
+        literal(bodies[0], 128); literal(bodies[0], 42);
+        bodies[0].insert(bodies[0].end(), {0x3a, 0, 0});
+        call(bodies[0], 0, {0, 128, 2});
+        literal(bodies[0], 128); literal(bodies[0], 99);
+        bodies[0].insert(bodies[0].end(), {0x3a, 0, 0}); success(bodies[0]);
+        call(bodies[1], 1, {}); call(bodies[1], 2, {0, 256, 2});
+        call(bodies[1], 3, {512}); call(bodies[1], 5, {0, 1024, 2}); success(bodies[1]);
+        call(bodies[2], 0, {1, 128, 1}); success(bodies[2]);
+        call(bodies[3], 0, {0, 65532, 2}); success(bodies[3]);
+        call(bodies[4], 0, {0, 128, 257}); success(bodies[4]);
+        literal(bodies[5], 0); bodies[5].push_back(0x10); uleb(bodies[5], 4);
+        literal(bodies[6], 0); bodies[6].push_back(0x10); uleb(bodies[6], 4); bodies[6].push_back(0x45);
+        call(bodies[7], 6, {2048}); success(bodies[7]);
+        call(bodies[8], 7, {}); call(bodies[8], 8, {0, 2048, 1}); success(bodies[8]);
+        call(bodies[9], 8, {0, 65520, 1}); success(bodies[9]);
+        call(bodies[10], 8, {0, 2048, 513}); success(bodies[10]);
+        const auto bytes = fixture(imports, bodies);
+        constexpr std::array<std::string_view, 11> exports{"f0", "f1", "f2", "f3", "f4", "f5", "f6", "f7", "f8", "f9", "f10"};
+        Module denied;
+        expect(!denied.prepare(std::as_bytes(std::span(bytes)), exports, ImportProfile::WindowLifecycleV1),
+            "continuation imports require explicit capability");
+        Module module;
+        if (!module.prepare(std::as_bytes(std::span(bytes)), exports, ImportProfile::WindowLifecycleV1, true)) {
+            expect(false, "continuation imports prepare when declared"); return;
+        }
+        Instance instance;
+        if (!instance.initialize(module)) { expect(false, "continuation instance initializes"); return; }
+        Instance detached;
+        if (!detached.initialize_continuation(module)) { expect(false, "fresh consumer Store initializes"); return; }
+        ContinuationTestHost host;
+        const std::array<std::uint16_t, 1> strides{4};
+        const ContinuationInvocation producer{ContinuationPhase::ProducerProject, strides};
+        const ContinuationInvocation consumer{ContinuationPhase::ConsumerUpdate, strides, 4};
+        const ContinuationInvocation observe{ContinuationPhase::ProducerObserve, strides};
+        begin_tick(instance, "continuation");
+        begin_tick(detached, "continuation consumer");
+        expect(instance.run_window(5, continuation_host, &host).has_value() && host.queries == 0,
+            "ordinary lifecycle sees unavailable staging without trapping");
+        expect(instance.run_continuation(6, continuation_host, &host, producer).has_value() && host.queries == 1,
+            "declared producer sees available staging");
+        expect(instance.run_continuation(0, continuation_host, &host, producer).has_value(),
+            "producer stages declared records");
+        expect(host.stages == 1 && host.staged[0] == std::byte{42},
+            "staging copies during the import before guest mutation");
+        expect(!detached.run_continuation(0, continuation_host, &host, consumer),
+            "consumer cannot stage producer records");
+        expect(!instance.run_continuation(1, continuation_host, &host, producer),
+            "producer cannot read consumer records");
+        expect(detached.run_continuation(1, continuation_host, &host, consumer).has_value() &&
+            host.reads == 1 && host.metadata == 1,
+            "consumer record imports are available only during update");
+        expect(instance.run_continuation(7, continuation_host, &host, observe).has_value() && host.geometry == 1,
+            "translated geometry is available in producer Observe");
+        expect(!instance.run_continuation(7, continuation_host, &host, producer),
+            "translated geometry is unavailable in producer Project");
+        expect(detached.run_continuation(8, continuation_host, &host, consumer).has_value() && host.notices == 1,
+            "bounded notices are available during consumer Update");
+        expect(!instance.run_continuation(8, continuation_host, &host, observe),
+            "producer Observe cannot read consumer notices");
+        expect(!detached.run_continuation(9, continuation_host, &host, consumer) &&
+            !detached.run_continuation(10, continuation_host, &host, consumer) && host.notices == 1,
+            "notice range overflow and excessive count never reach host");
+        for (unsigned i = 2; i != 5; ++i)
+            expect(!instance.run_continuation(i, continuation_host, &host, producer),
+                "unknown declaration, invalid pointer and oversized count trap");
+        expect(host.stages == 1, "invalid ranges never reach the host");
+    }
+    void lifecycle_fuel_quantum() {
+        Bytes loop;
+        literal(loop, 0); literal(loop, 5'000'000);
+        loop.insert(loop.end(), {0x36, 2, 0, 0x02, 0x40, 0x03, 0x40});
+        literal(loop, 0); literal(loop, 0);
+        loop.insert(loop.end(), {0x28, 2, 0});
+        literal(loop, 1);
+        loop.insert(loop.end(), {0x6b, 0x36, 2, 0});
+        literal(loop, 0);
+        loop.insert(loop.end(), {0x28, 2, 0, 0x0d, 0, 0x0b, 0x0b});
+        success(loop);
+        const std::array<Bytes, 1> bodies{loop};
+        const auto bytes = fixture({}, bodies);
+        constexpr std::array<std::string_view, 1> exports{"f0"};
+        Module module;
+        if (!module.prepare(std::as_bytes(std::span(bytes)), exports, ImportProfile::WindowLifecycleV1)) {
+            expect(false, "fuel fixture prepares"); return;
+        }
+        Instance standard, extended;
+        if (!standard.initialize(module) || !extended.initialize(module)) {
+            expect(false, "fuel fixture stores initialize"); return;
+        }
+        WindowTestHost host;
+        expect(!standard.begin_tick(0) && !standard.begin_tick(128'000'001),
+            "lifecycle fuel rejects out-of-range budgets");
+        expect(standard.begin_tick().has_value(), "default fuel begins");
+        expect(!standard.run_window(0, window_host, &host), "default fuel traps expensive lifecycle work");
+        expect(extended.begin_tick(128'000'000).has_value(), "declared maximum lifecycle fuel begins");
+        expect(extended.run_window(0, window_host, &host).has_value(),
+            "declared lifecycle fuel executes work exceeding default");
+        bool exhausted = false;
+        for (unsigned i = 0; i < 4 && !exhausted; ++i)
+            exhausted = !extended.run_window(0, window_host, &host);
+        expect(exhausted, "multiple lifecycle exports share one quantum");
+    }
 
     void window_profile_and_leases() {
         constexpr std::array<std::string_view, 1> one_export{"f0"};
@@ -283,6 +432,14 @@ namespace {
             admission("hyprimate_window_v1", field, 1, ImportProfile::Legacy, false, "window record import rejected by legacy");
             admission("hyprimate_window_v1", field, 2, ImportProfile::WindowLifecycleV1, false, "bad window signature rejected");
         }
+        admission("hyprimate_window_v1", "output_layout", 1, ImportProfile::WindowLifecycleV1,
+                  true, "output layout import admitted for synchronous lifecycle");
+        admission("hyprimate_window_v1", "output_layout", 2, ImportProfile::WindowLifecycleV1,
+                  false, "output layout rejects incorrect signature");
+        admission("hyprimate_window_v1", "output_layout", 1, ImportProfile::Legacy,
+                  false, "legacy rejects output layout import");
+        admission("hyprimate_window_v1", "output_layout", 1, ImportProfile::WindowWorkerV3,
+                  false, "worker rejects output layout import");
         admission("hyprimate_window_v1", "stage_output", 3, ImportProfile::WindowLifecycleV1, true, "stage import admitted");
         admission("hyprimate_window_v1", "stage_output", 2, ImportProfile::WindowLifecycleV1, false, "bad stage signature rejected");
         admission("hyprimate_window_v1", "last_promoted_tick", 1, ImportProfile::WindowLifecycleV1,
@@ -484,6 +641,33 @@ namespace {
             admission_as({"hyprimate_window_worker_v3", field, arity},
                          ImportProfile::WindowLifecycleHandoffEdgeSidesV1, stage);
         }
+        admission_as({"hyprimate_window_worker_v3", "obstacles", 1}, ImportProfile::WindowWorkerV3, false);
+        admission_as({"hyprimate_window_worker_v3", "obstacles", 1}, ImportProfile::WindowWorkerV3Obstacles, true);
+        admission_as({"hyprimate_window_worker_v3", "obstacles", 2}, ImportProfile::WindowWorkerV3Obstacles, false);
+        admission_as({"hyprimate_window_worker_v3", "obstacles", 1}, ImportProfile::WindowWorkerResizeV2, false);
+        HyprimateWindowWorkerObstaclesV3 obstacles{};
+        expect(valid_worker_obstacles(obstacles), "empty obstacle snapshot is valid");
+        obstacles.count = 1;
+        obstacles.boxes[0][2] = 1;
+        obstacles.boxes[0][3] = 1;
+        expect(valid_worker_obstacles(obstacles), "one obstacle is valid");
+        obstacles.count = HYPRIMATE_WINDOW_WORKER_MAX_OBSTACLES;
+        for (auto &box : obstacles.boxes) { box[2] = 1; box[3] = 1; }
+        expect(valid_worker_obstacles(obstacles), "32 obstacles are valid");
+        ++obstacles.count;
+        expect(!valid_worker_obstacles(obstacles), "obstacle overflow is rejected");
+        --obstacles.count;
+        obstacles.boxes[3][0] = std::numeric_limits<double>::quiet_NaN();
+        expect(!valid_worker_obstacles(obstacles), "nonfinite obstacle is rejected");
+        obstacles.boxes[3][0] = 0;
+        obstacles.boxes[3][2] = 0;
+        expect(!valid_worker_obstacles(obstacles), "empty obstacle rectangle is rejected");
+        obstacles.boxes[3][2] = 1;
+        obstacles.reserved = 1;
+        expect(!valid_worker_obstacles(obstacles), "reserved obstacle bits are rejected");
+        obstacles = {};
+        obstacles.boxes[31][0] = 1;
+        expect(!valid_worker_obstacles(obstacles), "nonzero unused obstacle slots are rejected");
         for (const auto field : {"job", "result"}) {
             admission_as({"hyprimate_window_worker_v1", field, 1}, ImportProfile::WindowWorkerResizeV2, true);
             admission_as({"hyprimate_window_worker_v1", field, 1}, ImportProfile::WindowWorkerV3, true);
@@ -875,6 +1059,87 @@ namespace {
         expect(!uninitialized.initialize_worker(unprepared, std::move(reservations[0])) &&
                static_cast<bool>(reservations[0]), "failed worker initialization preserves reservation");
     }
+    void worker_v3_obstacle_snapshot() {
+        constexpr std::array<std::string_view, 1> exports{"f0"};
+        const std::array imports{
+            FixtureImport{"hyprimate_window_worker_v1", "job", 1},
+            FixtureImport{"hyprimate_window_worker_v3", "publication", 1},
+            FixtureImport{"hyprimate_window_worker_v3", "obstacles", 1},
+            FixtureImport{"hyprimate_window_v1", "pose_result", 1},
+            FixtureImport{"hyprimate_window_worker_v1", "result", 1}};
+        const auto make_module = [&](std::int32_t address, unsigned count) {
+            Bytes body;
+            call(body, 0, {8});
+            call(body, 1, {600});
+            call(body, 2, {address});
+            const auto check_word = [&](std::int32_t at, std::int32_t expected) {
+                literal(body, at);
+                body.insert(body.end(), {0x28, 2, 0});
+                literal(body, expected);
+                body.insert(body.end(), {0x47, 0x04, 0x40, 0x00, 0x0b});
+            };
+            if (address == 1024) {
+                check_word(address, static_cast<std::int32_t>(count));
+                for (unsigned i = 0; i < count; ++i)
+                    check_word(address + 8 + static_cast<std::int32_t>(i * 32) + 20, 0x3ff00000);
+            }
+            literal(body, 620); literal(body, 0x3ff00000); body.insert(body.end(), {0x36, 2, 0});
+            literal(body, 628); literal(body, 0x3ff00000); body.insert(body.end(), {0x36, 2, 0});
+            call(body, 3, {600});
+            literal(body, 704); literal(body, HYPRIMATE_WINDOW_WORKER_POSE);
+            body.insert(body.end(), {0x36, 2, 0});
+            call(body, 4, {704});
+            success(body);
+            const std::array functions{body};
+            return fixture(imports, functions);
+        };
+        const auto run = [&](std::int32_t address, HyprimateWindowWorkerObstaclesV3 obstacles) {
+            const auto bytes = make_module(address, obstacles.count);
+            Module module;
+            if (!module.prepare(std::as_bytes(std::span(bytes)), exports, ImportProfile::WindowWorkerV3Obstacles))
+                return false;
+            auto reservation = StoreReservation::try_acquire();
+            Instance instance;
+            if (!instance.initialize_worker(module, std::move(reservation))) return false;
+            HyprimateWindowWorkerJobV1 job{};
+            job.op = HYPRIMATE_WINDOW_WORKER_BEGIN; job.serial = 1;
+            auto &observation = job.observation;
+            observation.tick = 1; observation.event = HYPRIMATE_OPEN;
+            observation.previous_event = HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT;
+            observation.phase = HYPRIMATE_WINDOW_PROJECT; observation.scale = 1;
+            observation.flags = HYPRIMATE_WINDOW_OPEN_ENABLED;
+            for (auto *box : {observation.body, observation.capture, observation.goal_body,
+                              observation.rest_capture, observation.screen, observation.work_area}) {
+                box[2] = 32; box[3] = 32;
+            }
+            WorkerExchange exchange{};
+            exchange.obstacles = &obstacles;
+            WorkerPacket packet{};
+            std::array<std::byte, 1> storage{};
+            return instance.run_worker(job, {}, {}, packet, storage, nullptr, FuelPerTick, &exchange).has_value();
+        };
+        for (unsigned count : {0U, 1U, 32U}) {
+            HyprimateWindowWorkerObstaclesV3 obstacles{};
+            obstacles.count = count;
+            for (unsigned i = 0; i < count; ++i) {
+                obstacles.boxes[i][0] = static_cast<double>(i);
+                obstacles.boxes[i][2] = obstacles.boxes[i][3] = 1;
+            }
+            expect(run(1024, obstacles), "declared v3 worker receives complete obstacle snapshot");
+        }
+        HyprimateWindowWorkerObstaclesV3 empty{};
+        expect(!run(1025, empty), "misaligned obstacle destination traps");
+        expect(!run(65000, empty), "out-of-bounds obstacle destination traps");
+        auto invalid = empty;
+        invalid.count = 33;
+        expect(!run(1024, invalid), "worker rejects obstacle count overflow");
+        invalid = empty;
+        invalid.count = 1;
+        invalid.boxes[0][2] = std::numeric_limits<double>::infinity();
+        invalid.boxes[0][3] = 1;
+        expect(!run(1024, invalid), "worker rejects nonfinite obstacle geometry");
+    }
+
     void worker_v3_handoff_is_exact_and_bounded() {
         constexpr std::size_t PayloadBytes = 15080;
         constexpr std::int32_t HandoffAddress = 1024;
@@ -1214,10 +1479,13 @@ int main(int argc, char **argv) {
 
     preparation_rejects_bad_modules(bytes);
     expanded_locals_are_bounded();
+    continuation_import_contract();
+    lifecycle_fuel_quantum();
     window_profile_and_leases();
     edge_sides_import_returns_mask();
     receipt_import_is_bounded();
     worker_profile_and_publication();
+    worker_v3_obstacle_snapshot();
     worker_v3_handoff_is_exact_and_bounded();
     Module module;
     const auto prepared = module.prepare(bytes, GuestExports);

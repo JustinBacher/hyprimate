@@ -9,6 +9,7 @@
 #include <hyprland/src/debug/log/Logger.hpp>
 
 #include "shader/GlesRuntime.hpp"
+#include "perf/WorkerReceiptMarker.hpp"
 #include "window/shared/EdgeFrame.hpp"
 
 using namespace hyprimate;
@@ -97,6 +98,19 @@ namespace {
     bool configure_event(SShaderStyle &state, const Place &place, shader::Event event, bool retained) {
         const auto &selection = state.banks[static_cast<std::size_t>(event)];
         const auto &profile = *selection.program->program.package().window_lifecycle;
+        if (profile.worker_obstacles) {
+            if (place.near.obstacles.size() > HYPRIMATE_WINDOW_WORKER_MAX_OBSTACLES) return false;
+            state.worker_obstacles = {};
+            state.worker_obstacles.count = static_cast<std::uint32_t>(place.near.obstacles.size());
+            for (std::size_t i = 0; i < place.near.obstacles.size(); ++i) {
+                const auto &box = place.near.obstacles[i];
+                state.worker_obstacles.boxes[i][0] = box.x;
+                state.worker_obstacles.boxes[i][1] = box.y;
+                state.worker_obstacles.boxes[i][2] = box.w;
+                state.worker_obstacles.boxes[i][3] = box.h;
+            }
+            if (!wasm::valid_worker_obstacles(state.worker_obstacles)) return false;
+        }
         if (profile.edge_sides && (event == shader::Event::Open || event == shader::Event::Close)) {
             const auto &body = event == shader::Event::Open ? place.goal_body : place.body;
             if (place.near.alone) {
@@ -322,6 +336,16 @@ bool SShaderModule::accepts_motion_sample(const Resources &resources, MotionKind
         (motion && motion->translated);
 }
 
+bool SShaderModule::needs_visible_outputs(const Resources &resources) noexcept {
+    for (const auto index : {MOVE, RESIZE}) {
+        const auto &selection = resources.prepared[index];
+        if (!selection.program || selection.duration <= 0) continue;
+        const auto &profile = selection.program->program.package().window_lifecycle;
+        if (profile && profile->output_layout) return true;
+    }
+    return false;
+}
+
 bool SShaderModule::is_window_lifecycle_selection(const Resources &resources, MotionKind kind) noexcept {
     const auto &program = resources.prepared[motion_index(kind)].program;
     return program && program->program.package().window_lifecycle.has_value();
@@ -364,6 +388,16 @@ bool SShaderModule::can_begin_motion(const Resources &resources, MotionKind kind
     return selection.program && selection.duration > 0 &&
            (!blurred || shader::window_program_supports_blur(selection.program));
 }
+bool SShaderModule::requests_large_sweep(const Resources &resources, MotionKind kind) noexcept {
+    const auto &selection = resources.prepared[motion_index(kind)];
+    if (!selection.program) return false;
+    const auto &package = selection.program->program.package();
+    return package.window_lifecycle && !package.window_lifecycle->worker_version &&
+        std::ranges::any_of(package.continuations, [](const auto &decl) {
+            return !decl.diagnostic_only &&
+                decl.ingress == hyprimate::animation::PublicationKind::ApprovedPrepaintObservation;
+        });
+}
 
 bool SShaderModule::supports_open_blur(const Resources &resources) noexcept {
     return shader::window_program_supports_blur(resources.prepared[OPEN].program);
@@ -375,6 +409,12 @@ bool SShaderModule::mapped_blur_safe(const State &state) noexcept {
 
 bool SShaderModule::close_blur_safe(const State &state) noexcept {
     return mapped_blur_safe(state);
+}
+
+bool SShaderModule::close_uses_native_blur(const State &state) noexcept {
+    if (!uses_window_lifecycle(state) || state.event != shader::Event::Close) return false;
+    const auto &profile = state.banks[static_cast<std::size_t>(state.event)].program->program.package().window_lifecycle;
+    return profile && profile->close_blur == shader::WindowCloseBlur::NativeUnwarped;
 }
 
 bool SShaderModule::begin_motion(State &state, const Place &place, Resources &resources, MotionKind kind) {
@@ -462,6 +502,14 @@ bool SShaderModule::bind_interior_close_source(State &state, const Box &source, 
     return false;
 }
 
+void SShaderModule::prepare_continuation(State &state, shader::ContinuationHost *host,
+    hyprimate::animation::Handle handle) noexcept {
+    if (!host || !state.renderer || state.renderer->uses_window_worker()) return;
+    const auto &program = state.banks[static_cast<std::size_t>(state.event)].program;
+    (void)host->prepare_advance(handle, program, hyprimate::animation::PublicationKind::ApprovedPrepaintObservation);
+    (void)host->prepare_advance(handle, program, hyprimate::animation::PublicationKind::AcceptedOwnerDraw);
+}
+
 namespace {
     HyprimateWindowObservationV1 observe_wire(SShaderStyle &state, const Step &step) {
         HyprimateWindowObservationV1 wire{};
@@ -543,9 +591,72 @@ namespace {
             trace_failure(state.event, error); return {.interrupted = true};
         }
         auto wire = observe_wire(state, step);
+        const auto &profile = state.banks[static_cast<std::size_t>(state.event)].program->program.package().window_lifecycle;
+        if (state.event_entry && profile && profile->worker_obstacles &&
+            !state.renderer->set_window_obstacles(state.worker_obstacles)) {
+            trace_failure(state.event, "invalid worker obstacle snapshot"); return {.interrupted = true};
+        }
+        HyprimateWindowOutputLayoutV1 layout;
+        const HyprimateWindowOutputLayoutV1 *layout_snapshot = nullptr;
+        if (profile && profile->output_layout && motion_event(state.event) && !step.workspace_bypass &&
+            step.visible_output_owner && !step.visible_outputs.empty() &&
+            step.visible_outputs.size() <= HYPRIMATE_WINDOW_MAX_OUTPUTS) {
+            store_box(layout.owner, *step.visible_output_owner);
+            layout.count = static_cast<std::uint32_t>(step.visible_outputs.size());
+            layout.reserved = 0;
+            for (std::size_t i = 0; i < layout.count; ++i)
+                store_box(layout.boxes[i], step.visible_outputs[i]);
+            for (std::size_t i = layout.count; i < HYPRIMATE_WINDOW_MAX_OUTPUTS; ++i)
+                std::fill(std::begin(layout.boxes[i]), std::end(layout.boxes[i]), 0.0);
+            layout_snapshot = &layout;
+        }
         HyprimateWindowStepResultV1 result{};
-        if (!state.renderer->observe_window(wire, state.banks[static_cast<std::size_t>(state.event)].values,
-                result, error, step.workspace_bypass ? 0 : state.edge_sides)) {
+        std::array<hyprimate::animation::StagedContinuation, 8> staged{};
+        std::size_t staged_count = 0;
+        const auto *advance = step.continuation;
+        const auto &program = state.banks[static_cast<std::size_t>(state.event)].program;
+        const auto reservation = advance && advance->host && step.model_frame && step.window &&
+                !state.renderer->uses_window_worker() && !step.workspace_bypass ?
+            advance->host->prepare_advance(advance->handle, program,
+                hyprimate::animation::PublicationKind::ApprovedPrepaintObservation) : std::nullopt;
+        if (advance && advance->host && !state.renderer->uses_window_worker() &&
+            !step.workspace_bypass && !reservation &&
+            std::ranges::any_of(program->program.package().continuations, [](const auto &decl) {
+                return !decl.diagnostic_only &&
+                    decl.ingress == hyprimate::animation::PublicationKind::ApprovedPrepaintObservation;
+            })) {
+            trace_failure(state.event, "continuation observation reservation unavailable");
+            return {.interrupted = true};
+        }
+        bool observed = false;
+        if (reservation && reservation->declarations) {
+            HyprimateContinuationObserveGeometryV1 geometry{};
+            geometry.presentation_offset[0] = step.presentation_offset.x;
+            geometry.presentation_offset[1] = step.presentation_offset.y;
+            const auto translated = [&](const Box &b) {
+                return Box{b.x + step.presentation_offset.x, b.y + step.presentation_offset.y, b.w, b.h};
+            };
+            store_box(geometry.body, translated(step.body));
+            store_box(geometry.capture, translated(step.capture));
+            if (step.motion && !step.motion->workspace_shifted &&
+                (step.motion->translated || step.motion->resized)) {
+                geometry.flags = HYPRIMATE_CONTINUATION_HAS_MOTION;
+                store_box(geometry.from_capture, translated(step.motion->from_capture));
+            }
+            const float progress = state.duration > 0 ? std::clamp(state.window_elapsed / state.duration, 0.0, 1.0) : 0;
+            shader::ContinuationIngress ingress{*advance->host, advance->handle, reservation->producer,
+                reservation->revision, {step.model_frame, advance->first_close ? advance->fadeout : 0},
+                step.window, state.event == shader::Event::Close ? 1.F - progress : progress,
+                staged, 0, step.event_seed, true, reservation->declarations, geometry};
+            observed = state.renderer->observe_window_with_continuations(wire,
+                state.banks[static_cast<std::size_t>(state.event)].values, result, ingress, error,
+                step.workspace_bypass ? 0 : state.edge_sides, layout_snapshot);
+            staged_count = ingress.count;
+        } else {
+            observed = state.renderer->observe_window(wire, state.banks[static_cast<std::size_t>(state.event)].values,
+                result, error, step.workspace_bypass ? 0 : state.edge_sides, layout_snapshot);
+        }
+        if (!observed) {
             trace_failure(state.event, error); return {.interrupted = true};
         }
         state.observation = wire;
@@ -553,11 +664,15 @@ namespace {
         if (result.action == HYPRIMATE_WINDOW_DRIVE)
             effects.drive_body = Box{result.body[0], result.body[1], result.body[2], result.body[3]};
         else if (result.action == HYPRIMATE_WINDOW_RELEASE) effects.release_body = true;
-        if (result.status == HYPRIMATE_WINDOW_COMPLETE) return {};
-        if (result.status == HYPRIMATE_WINDOW_DECLINE) return {.interrupted = true};
+        if (result.status == HYPRIMATE_WINDOW_DECLINE) {
+            if (advance && advance->host) while (staged_count) advance->host->discard_staged(staged[--staged_count]);
+            return {.interrupted = true};
+        }
+        const bool requested = staged_count != 0;
+        if (result.status == HYPRIMATE_WINDOW_COMPLETE) return {.publish_continuation_observation = requested};
         if (result.status == HYPRIMATE_WINDOW_NATIVE || step.workspace_bypass)
-            return {.running = true, .native_presentation = true};
-        return {.running = true};
+            return {.running = true, .native_presentation = true, .publish_continuation_observation = requested};
+        return {.running = true, .publish_continuation_observation = requested};
     }
 }
 
@@ -570,7 +685,9 @@ hyprimate::animation::Frame SShaderModule::initial_close_frame(State &state, con
         Effects effects;
         const auto observed = observe_profile(state, step, effects);
         if (!observed.running || observed.native_presentation) return {.interrupted = true};
-        return project_mapped(state, step, resources);
+        auto projected = project_mapped(state, step, resources);
+        projected.publish_continuation_observation = observed.publish_continuation_observation;
+        return projected;
     } catch (const std::exception &error) {
         trace_failure(shader::Event::Close, error.what());
         return {.interrupted = true};
@@ -586,8 +703,11 @@ hyprimate::animation::Frame SShaderModule::advance(State &state, const Step &ste
             return {.interrupted = true};
         }
         auto result = observe_profile(state, step, effects);
-        if (state.event == shader::Event::Close && result.running && !result.native_presentation)
-            return project_mapped(state, step, resources);
+        if (state.event == shader::Event::Close && result.running && !result.native_presentation) {
+            auto projected = project_mapped(state, step, resources);
+            projected.publish_continuation_observation = result.publish_continuation_observation;
+            return projected;
+        }
         if (state.event == shader::Event::Close && result.native_presentation)
             return {.interrupted = true};
         return result;
@@ -687,10 +807,35 @@ hyprimate::animation::Frame SShaderModule::project_mapped(State &state, const St
                 return {.interrupted = true};
         }
     }
-    if (!state.renderer->project_window(wire, frame, error)) {
+    std::array<hyprimate::animation::StagedContinuation, 8> staged{};
+    const auto *advance = actual.continuation;
+    const auto &program = state.banks[static_cast<std::size_t>(state.event)].program;
+    const auto reservation = advance && advance->host && actual.model_frame && actual.window && !advance->first_close ?
+        advance->host->prepare_advance(advance->handle, program,
+            hyprimate::animation::PublicationKind::AcceptedOwnerDraw) : std::nullopt;
+    if (advance && advance->host && actual.model_frame && actual.window && !advance->first_close && !reservation &&
+        std::ranges::any_of(program->program.package().continuations, [](const auto &decl) {
+            return !decl.diagnostic_only && decl.ingress == hyprimate::animation::PublicationKind::AcceptedOwnerDraw;
+        })) {
+        trace_failure(state.event, "continuation projection reservation unavailable");
+        return {.interrupted = true};
+    }
+    std::size_t staged_count = 0;
+    bool projected = false;
+    if (reservation && reservation->declarations) {
+        const float progress = state.duration > 0 ? std::clamp(state.window_elapsed / state.duration, 0.0, 1.0) : 0;
+        shader::ContinuationIngress ingress{*advance->host, advance->handle, reservation->producer,
+            reservation->revision, {actual.model_frame}, actual.window,
+            state.event == shader::Event::Close ? 1.F - progress : progress,
+            staged, 0, actual.event_seed, true, reservation->declarations};
+        projected = state.renderer->project_window_with_continuations(wire, frame, ingress, error);
+        staged_count = ingress.count;
+    } else projected = state.renderer->project_window(wire, frame, error);
+    if (!projected) {
         trace_failure(state.event, error); return {.interrupted = true};
     }
-    return {.running = true, .bounds = state.renderer->window_bounds(actual.capture)};
+    return {.running = true, .bounds = state.renderer->window_bounds(actual.capture),
+        .publish_continuation_owner = staged_count != 0};
 }
 
 void SShaderModule::prepare_mapped_close(State &state, Resources &resources) noexcept {
@@ -699,10 +844,16 @@ void SShaderModule::prepare_mapped_close(State &state, Resources &resources) noe
     const auto &current = state.banks[static_cast<std::size_t>(state.event)];
     if (state.event == shader::Event::Open && target.program && target.program == current.program &&
         state.renderer->suspend_window_worker_for_close()) {
+#ifdef HYPRIMATE_WORKER_RECEIPT_MARKER
+        perf::worker_receipt::selected(static_cast<std::uint32_t>(state.event), state.renderer->drawn_worker_serial());
+#endif
         state.worker_close_continuation = true;
         return;
     }
     state.close_handoff = state.renderer->take_window_handoff();
+#ifdef HYPRIMATE_WORKER_RECEIPT_MARKER
+    perf::worker_receipt::selected(static_cast<std::uint32_t>(state.event), state.close_handoff.serial);
+#endif
     if (state.renderer->uses_window_worker()) state.renderer->revoke_window_worker();
 }
 

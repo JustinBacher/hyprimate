@@ -1,0 +1,19 @@
+{
+  "version": 2,
+  "events": ["workspace"],
+  "workspace_capture": {"profile": "scene_stack", "timing": "configured", "live_boundary": 0.22, "scene": "planet_hop"},
+  "helpers": ["wide-geometry.glsl"],
+  "textures": {"scene": {"format": "rgba16f", "lifetime": "transient"}},
+  "meshes": {
+    "worlds": {"primitive": "triangles", "count": 8450, "instances": 2, "indices": {"path": "worlds-indices.u32le"}},
+    "preview": {"primitive": "triangles", "count": 8450, "indices": {"path": "worlds-indices.u32le"}},
+    "foreground": {"primitive": "triangles", "count": 4225, "indices": {"path": "foreground-indices.u32le"}}
+  },
+  "passes": [
+    {"name": "night_sky", "phase": "render", "fragment": "wide-sky.frag", "outputs": ["scene"], "clear": true},
+    {"name": "inventory", "phase": "render", "workspace_items": "previews", "vertex": "wide-preview.vert", "fragment": "wide-preview.frag", "mesh": "preview", "outputs": ["scene"], "clear": false, "depth_test": "less_equal", "depth_attachment": {"name": "scene"}, "inputs": {"image": "workspace.item.image", "oldImage": "workspace.item.previous.image"}},
+    {"name": "opaque_worlds", "phase": "render", "vertex": "wide-opaque.vert", "fragment": "wide-planet.frag", "mesh": "worlds", "outputs": ["scene"], "clear": false, "depth_test": "less_equal", "depth_attachment": {"name": "scene", "load": "load"}, "inputs": {"sw": "workspace.source.wallpaper", "spw": "workspace.source.previous.wallpaper", "dw": "workspace.destination.wallpaper", "dpw": "workspace.destination.previous.wallpaper"}},
+    {"name": "foreground_layers", "phase": "render", "workspace_items": "foreground", "vertex": "wide-foreground.vert", "fragment": "wide-foreground.frag", "mesh": "foreground", "outputs": ["scene"], "clear": false, "blend": "premultiplied", "depth_test": "less_equal", "depth_attachment": {"name": "scene", "load": "load", "write": false}, "inputs": {"image": "workspace.item.image", "backdrop": "workspace.item.backdrop", "oldImage": "workspace.item.previous.image", "oldBackdrop": "workspace.item.previous.backdrop"}},
+    {"name": "present", "phase": "render", "fragment": "present.frag", "inputs": {"sceneColor": "scene", "st": "workspace.source.after_shell", "dt": "workspace.destination.after_shell"}, "outputs": ["output"]}
+  ]
+}

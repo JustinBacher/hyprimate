@@ -38,11 +38,16 @@
 #endif
 #include "perf/RuntimeProfiler.hpp"
 #include "shader/hyprland/ShaderWallpaper.hpp"
+#include "window/ContinuationBroker.hpp"
 #include "window/WindowAnimations.hpp"
 #include "window/Profiling.hpp"
 #include "window/hyprland/AnimationCloseRenderer.hpp"
 #include "window/hyprland/AnimationTransformer.hpp"
 #include "window/hyprland/HyprAnimationCanvas.hpp"
+#include "window/hyprland/HyprContinuationOutput.hpp"
+#ifdef HYPRIMATE_CONTINUATION_WITNESS
+#include "window/hyprland/HyprContinuationPresentation.hpp"
+#endif
 #include "window/hyprland/HyprWindowPort.hpp"
 #include "window/hyprland/HyprglassCompat.hpp"
 #include "window/hyprland/StyleTypes.hpp"
@@ -79,11 +84,17 @@ class CPluginRuntime::Impl {
     void render_pre(const PHLMONITOR &monitor);
     void render_stage(const Event::SRenderStageEvent &event);
     void restore_scanout();
+    bool needs_frame(hyprimate::animation::MonitorId monitor) const;
     void notify(const std::string &text) const;
 
     SSharedStyleResources m_shared;
     hyprimate::animation::StyleResources<ProductionStyles> m_resources{m_shared};
     CHyprWindowPort m_port;
+    std::unique_ptr<hyprimate::animation::ContinuationBroker> m_continuation_broker;
+    std::unique_ptr<CHyprContinuationOutput> m_continuation;
+#ifdef HYPRIMATE_CONTINUATION_WITNESS
+    std::unique_ptr<CHyprContinuationPresentation> m_continuation_presentation;
+#endif
     HyprWindowAnimations m_animations{m_port, m_resources, initial_seed()};
     HANDLE m_handle;
     hyprimate::config::SConfigValues m_values;
@@ -108,6 +119,11 @@ class CPluginRuntime::Impl {
 
 CPluginRuntime::Impl::Impl(HANDLE handle) : m_handle(handle) {
     m_port.bind(m_animations);
+#ifdef HYPRIMATE_CONTINUATION_WITNESS
+    m_continuation_broker = std::make_unique<hyprimate::animation::ContinuationBroker>();
+    m_continuation = std::make_unique<CHyprContinuationOutput>(m_handle, m_port, *m_continuation_broker);
+    m_port.bind_continuation(m_continuation.get());
+#endif
     hyprimate::config::registerConfigValues(m_handle, m_values);
     m_config = hyprimate::config::readConfig(m_values);
     if (m_config.enabled && *m_wobble != 0) {
@@ -151,8 +167,8 @@ CPluginRuntime::Impl::Impl(HANDLE handle) : m_handle(handle) {
     m_pre_checks =
         Event::bus()->m_events.render.preChecks.listen([this](const PHLMONITOR &monitor) {
             m_workspace->on_render_pre_checks(monitor);
-            if (!monitor || !m_animations.needs_frame(m_port.monitor_identity(monitor)) ||
-                monitor->m_solitaryClient.expired()) {
+            if (!monitor || monitor->m_solitaryClient.expired() ||
+                !needs_frame(m_port.monitor_identity(monitor))) {
                 return;
             }
             if (std::ranges::none_of(
@@ -162,6 +178,7 @@ CPluginRuntime::Impl::Impl(HANDLE handle) : m_handle(handle) {
             monitor->m_solitaryClient.reset();
         });
     m_monitor_layout = Event::bus()->m_events.monitor.layoutChanged.listen([this] {
+        if (m_continuation) m_continuation->revoke_all();
         m_workspace->clear();
         for (const auto &monitor : State::monitorState()->monitors()) {
             m_animations.monitor_changed(m_port.monitor_identity(monitor));
@@ -170,6 +187,7 @@ CPluginRuntime::Impl::Impl(HANDLE handle) : m_handle(handle) {
     });
     m_monitor_removed =
         Event::bus()->m_events.monitor.preRemoved.listen([this](const PHLMONITOR &monitor) {
+            if (m_continuation) m_continuation->remove_monitor(monitor);
             m_workspace->remove_monitor(monitor);
             m_port.forget_workspace_switch(monitor);
             m_animations.monitor_changed(m_port.monitor_identity(monitor));
@@ -194,6 +212,12 @@ CPluginRuntime::Impl::Impl(HANDLE handle) : m_handle(handle) {
             m_animations.track(PHLWINDOWREF{window});
         }
     }
+#ifdef HYPRIMATE_CONTINUATION_WITNESS
+    m_continuation_presentation = std::make_unique<CHyprContinuationPresentation>(*m_continuation);
+    m_continuation->set_callbacks(m_continuation_presentation.get());
+    const bool installed = m_continuation->install();
+    std::fprintf(stderr, "[hyprimate] private continuation fence %s\n", installed ? "installed" : "unavailable");
+#endif
     m_profiler = std::make_unique<hyprimate::perf::RuntimeProfiler>(m_handle, m_port,
         [this](std::uint64_t monitor) { m_animations.profile_frame_presented(monitor); });
     m_indexed_mesh.emplace();
@@ -206,6 +230,15 @@ CPluginRuntime::Impl::Impl(HANDLE handle) : m_handle(handle) {
 }
 
 CPluginRuntime::Impl::~Impl() {
+    if (m_continuation) m_continuation->shutdown();
+#ifdef HYPRIMATE_CONTINUATION_WITNESS
+    m_continuation->set_callbacks(nullptr);
+    m_continuation_presentation.reset();
+#endif
+    if (m_continuation_broker) {
+        m_port.bind_continuation(nullptr);
+        m_continuation_broker->shutdown();
+    }
 #ifdef HYPRIMATE_DIAGNOSTICS
     {
         // Timestamp-query results are read at teardown so a profiled run reports GPU time of the
@@ -267,6 +300,7 @@ void CPluginRuntime::Impl::notify(const std::string &text) const {
 }
 
 void CPluginRuntime::Impl::configure(bool refresh_effects) {
+    if (m_continuation && (!m_config.enabled || m_inert)) m_continuation->revoke_all();
     m_warm_pending = !m_warmed_style || *m_warmed_style != m_config.style;
     constexpr std::array EVENT_NAMES{"open: ", "close: ", "move: ", "resize: "};
     std::array<std::optional<hyprimate::config::Style>, EVENT_NAMES.size()> event_styles{};
@@ -343,6 +377,7 @@ void CPluginRuntime::Impl::update_inert() {
 }
 
 void CPluginRuntime::Impl::reload() {
+    if (m_continuation) m_continuation->revoke_all();
     const auto started = std::chrono::steady_clock::now();
     m_config = hyprimate::config::readConfig(m_values);
     update_inert();
@@ -367,9 +402,10 @@ void CPluginRuntime::Impl::render_pre(const PHLMONITOR &monitor) {
         if (!m_config.duringWorkspaceSwitch) {
             m_port.update_workspace_switch(monitor, m_workspace->turn_active(monitor));
         }
-        m_animations.frame({.monitor = m_port.monitor_identity(monitor),
-            .frame = ++m_frame,
-            .now = hyprimate::animation::Clock::now()});
+        const hyprimate::animation::FrameStamp stamp{.monitor = m_port.monitor_identity(monitor),
+            .frame = ++m_frame, .now = hyprimate::animation::Clock::now()};
+        if (m_continuation) m_continuation->frame(monitor, stamp);
+        m_animations.frame(stamp);
     }
     m_workspace->on_render_pre(monitor);
 }
@@ -382,6 +418,8 @@ void CPluginRuntime::Impl::render_stage(const Event::SRenderStageEvent &event) {
     if (event.stage == RENDER_POST_WALLPAPER && event.context) {
         CHyprAnimationCanvas canvas{event.context->get(), m_port.canvas_resources()};
         m_animations.before_windows(MONITOR, canvas);
+        if (m_continuation) m_continuation->plan(event.monitor, event.context->get(),
+            hyprimate::shader::ContinuationPlanStage::PostWallpaper);
     } else if (event.stage == RENDER_PRE_WINDOW && event.context) {
         auto &ctx = event.context->get();
         if (const auto WINDOW = ctx.m_data.currentWindow.lock()) {
@@ -397,13 +435,19 @@ void CPluginRuntime::Impl::render_stage(const Event::SRenderStageEvent &event) {
     } else if (event.stage == RENDER_POST_WINDOWS && event.context) {
         CHyprAnimationCanvas canvas{event.context->get(), m_port.canvas_resources()};
         m_animations.after_windows(MONITOR, canvas);
+        if (m_continuation) m_continuation->plan(event.monitor, event.context->get(),
+            hyprimate::shader::ContinuationPlanStage::PostWindows);
     } else if (m_close_available && event.stage == RENDER_BEGIN && event.context) {
         m_close->begin_monitor_frame(event.monitor, event.context->get());
     } else if (m_close_available && event.stage == RENDER_LAST_MOMENT && event.context) {
         m_close->finish_monitor_frame(event.monitor, event.context->get());
-    } else if (event.stage == RENDER_POST && m_animations.needs_frame(MONITOR)) {
+    } else if (event.stage == RENDER_POST && needs_frame(MONITOR)) {
         event.monitor->scheduleFrame(Aquamarine::IOutput::AQ_SCHEDULE_ANIMATION);
     }
+}
+
+bool CPluginRuntime::Impl::needs_frame(hyprimate::animation::MonitorId monitor) const {
+    return m_animations.needs_frame(monitor) || (m_continuation && m_continuation->needs_frame(monitor));
 }
 
 void CPluginRuntime::Impl::restore_scanout() {
@@ -412,7 +456,7 @@ void CPluginRuntime::Impl::restore_scanout() {
         if (!MONITOR) {
             return true;
         }
-        if (m_animations.needs_frame(m_port.monitor_identity(MONITOR))) {
+        if (needs_frame(m_port.monitor_identity(MONITOR))) {
             return false;
         }
         MONITOR->recheckSolitary();

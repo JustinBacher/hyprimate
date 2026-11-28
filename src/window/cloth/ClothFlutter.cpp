@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <cstdint>
 #include <iterator>
+#include <limits>
 #include <memory>
 #include <numbers>
 #include <optional>
@@ -33,10 +34,10 @@ namespace hyprimate {
         using cloth_detail::WorkerAdmission;
         using cloth_detail::mul;
         using cloth_detail::rest_grid;
+        using cloth_detail::valid_box;
         using cloth_detail::sub;
 
         constexpr std::uint64_t BASE_SEED = 0xC1074F1A77E2ULL;
-        constexpr double MAX_INHERITED_SPEED = 50.0;  // Recording's base velocity allowance.
 
         // Live movement displays this far behind the latest target. The worker answers a target
         // only after the compositor posts it, so the snapshot pair around the displayed time must
@@ -74,91 +75,11 @@ namespace hyprimate {
                 MESSAGE);
         }
 
-        // A curtain has enough material across its width to form vertical folds. Integrate
-        // unit-length tangents so gathering spends width in depth without pre-stretching the mesh.
-        // The cloth solve, not a display warp, unfolds this drape.
-        SheetGrid curtain_grid() noexcept {
-            std::array<Vec2, GRID> header{};
-            auto *previous = header.begin();
-            auto *current = std::next(previous);
-            for (int i = 1; i < GRID; ++i, ++previous, ++current) {
-                const double ANGLE = 1.1 * std::sin(10 * std::numbers::pi * (i - .5) / SHEET_CELLS);
-                *current = {
-                    .x = previous->x + (std::cos(ANGLE) / SHEET_CELLS),
-                    .y = previous->y + (std::sin(ANGLE) / SHEET_CELLS),
-                };
-            }
-            SheetGrid out{};
-            auto *vertex = out.begin();
-            for (int j = 0; j < GRID; ++j) {
-                for (const auto &fold : header) {
-                    const double DOWN = static_cast<double>(j) / SHEET_CELLS;
-                    *vertex = {
-                        .x = fold.x - (header.back().x / 2),
-                        .y = -DOWN,
-                        .z = fold.y * smoothstep(0, .18, DOWN),
-                    };
-                    ++vertex;
-                }
-            }
-            return out;
-        }
-        bool valid_box(const Box &box) noexcept {
-            // Logical desktop geometry is far smaller than these bounds. Reject values that cannot
-            // safely pass through float collision geometry and pixel-space projection, even
-            // when the original doubles are finite.
-            return std::isfinite(box.x) && std::isfinite(box.y) && std::isfinite(box.w) &&
-                   std::isfinite(box.h) && std::abs(box.x) <= 1e9 && std::abs(box.y) <= 1e9 &&
-                   box.w >= 1 && box.h >= 1 && box.w <= 1e7 && box.h <= 1e7;
-        }
         bool valid_close_geometry(const std::optional<ClothCloseGeometry> &geometry) noexcept {
             return !geometry ||
                    (valid_box(geometry->screen) &&
                        (geometry->edge == Edge::Top || geometry->edge == Edge::Bottom ||
                            geometry->edge == Edge::Left || geometry->edge == Edge::Right));
-        }
-        void collect_obstacles(std::vector<Box> &out,
-            std::span<const Box> obstacles,
-            const Box &window,
-            Transition kind,
-            Edge edge) {
-            std::vector<std::pair<double, Box>> nearest;
-            for (const Box &obstacle : obstacles) {
-                if (!valid_box(obstacle) ||
-                    (obstacle.x < window.x + window.w && obstacle.x + obstacle.w > window.x &&
-                        obstacle.y < window.y + window.h && obstacle.y + obstacle.h > window.y)) {
-                    continue;
-                }
-                // Leave the closing sheet's exit corridor clear, while retaining adjacent
-                // obstacles.
-                if (kind == Transition::Close) {
-                    const bool OVERLAP_X =
-                        obstacle.x < window.x + window.w && obstacle.x + obstacle.w > window.x;
-                    const bool OVERLAP_Y =
-                        obstacle.y < window.y + window.h && obstacle.y + obstacle.h > window.y;
-                    if ((edge == Edge::Bottom && OVERLAP_X && obstacle.y >= window.y + window.h) ||
-                        (edge == Edge::Top && OVERLAP_X && obstacle.y + obstacle.h <= window.y) ||
-                        (edge == Edge::Left && OVERLAP_Y && obstacle.x + obstacle.w <= window.x) ||
-                        (edge == Edge::Right && OVERLAP_Y && obstacle.x >= window.x + window.w)) {
-                        continue;
-                    }
-                }
-                const double GAP_X = std::max(
-                    {window.x - obstacle.x - obstacle.w, obstacle.x - window.x - window.w, 0.0});
-                const double GAP_Y = std::max(
-                    {window.y - obstacle.y - obstacle.h, obstacle.y - window.y - window.h, 0.0});
-                nearest.push_back({std::hypot(GAP_X, GAP_Y),
-                    {.x = (obstacle.x - window.x - (window.w / 2)) / window.w,
-                        .y = -(obstacle.y + obstacle.h - window.y) / window.h,
-                        .w = obstacle.w / window.w,
-                        .h = obstacle.h / window.h}});
-            }
-            std::ranges::stable_sort(nearest,
-                [](const auto &left, const auto &right) { return left.first < right.first; });
-            for (const auto &obstacle : std::span(nearest).first(
-                     std::min(nearest.size(), static_cast<std::size_t>(MAX_OBSTACLES)))) {
-                out.push_back(obstacle.second);
-            }
         }
         bool sanitize(ClothParams &params) noexcept {
             if (!std::isfinite(params.duration) || params.duration <= 0 ||
@@ -391,70 +312,46 @@ namespace hyprimate {
                 RUN->movement.springiness = m_movement->params.springiness;
             }
             sample_vertices(RUN->start, RUN->velocity);
+            // Preserve the exact displayed startup pose while solving from the binary32
+            // continuation checkpoint shared with package playback.
+            RUN->solver_input = std::make_unique<Run::SolverInput>(RUN->start, RUN->velocity);
+            const auto checkpoint_component = [](double value) {
+                return std::abs(value) <= std::numeric_limits<float>::max()
+                           ? static_cast<double>(static_cast<float>(value))
+                           : value;
+            };
+            for (std::size_t i = 0; i < RUN->start.size(); ++i) {
+                auto &position = RUN->solver_input->start[i];
+                auto &velocity = RUN->solver_input->velocity[i];
+                position = {checkpoint_component(position.x), checkpoint_component(position.y),
+                    checkpoint_component(position.z)};
+                velocity = {checkpoint_component(velocity.x), checkpoint_component(velocity.y),
+                    checkpoint_component(velocity.z)};
+            }
         } else {
             RUN->start = rest_grid();
         }
         if (kind == Transition::Open) {
-            RUN->start = curtain_grid();
+            RUN->start = cloth_detail::curtain_grid();
         } else {
-            const double WIDTH = window.w;
-            const double HEIGHT = window.h;
             RUN->length = 1.4;
-            if (RUN->edge == Edge::Bottom) {
-                RUN->travel.y =
-                    -(std::max(0.0, (RUN->screen.y + RUN->screen.h - window.y) / HEIGHT) + 2.5);
-            }
-            if (RUN->edge == Edge::Top) {
-                RUN->travel.y = std::max(0.0, (window.y - RUN->screen.y) / HEIGHT) + 2.5;
-            }
-            if (RUN->edge == Edge::Left) {
-                RUN->travel.x = -(std::max(0.0, (window.x - RUN->screen.x) / WIDTH) + 2.5);
-            }
-            if (RUN->edge == Edge::Right) {
-                RUN->travel.x =
-                    std::max(0.0, (RUN->screen.x + RUN->screen.w - window.x - WIDTH) / WIDTH) + 2.5;
-            }
+            RUN->travel = cloth_detail::close_travel(window, RUN->screen, RUN->edge);
         }
         RUN->frames = static_cast<int>(std::ceil(RUN->length / STEP_SECONDS)) + 1;
         RUN->length = (RUN->frames - 1) * STEP_SECONDS;
         const double RATE = RUN->length / cloth_params.duration;
-        for (auto &initial_velocity : RUN->velocity) {
-            const double COMPONENT_SCALE =
-                std::max({std::abs(initial_velocity.x),
-                    std::abs(initial_velocity.y),
-                    std::abs(initial_velocity.z)});
-            if (COMPONENT_SCALE > 0) {
-                const Vec3 DIRECTION{.x = initial_velocity.x / COMPONENT_SCALE,
-                    .y = initial_velocity.y / COMPONENT_SCALE,
-                    .z = initial_velocity.z / COMPONENT_SCALE};
-                const double DIRECTION_LENGTH =
-                    std::hypot(DIRECTION.x, DIRECTION.y, DIRECTION.z);
-                const double SCALED_COMPONENT = COMPONENT_SCALE / RATE;
-                if (!std::isfinite(SCALED_COMPONENT) ||
-                    SCALED_COMPONENT > MAX_INHERITED_SPEED / DIRECTION_LENGTH) {
-                    initial_velocity = mul(DIRECTION, MAX_INHERITED_SPEED / DIRECTION_LENGTH);
-                } else {
-                    initial_velocity = mul(initial_velocity, 1 / RATE);
-                }
-            }
-            RUN->max_initial_speed = std::max(RUN->max_initial_speed,
-                std::sqrt((initial_velocity.x * initial_velocity.x) +
-                          (initial_velocity.y * initial_velocity.y) +
-                          (initial_velocity.z * initial_velocity.z)));
+        RUN->max_initial_speed = cloth_detail::scale_inherited_velocity(RUN->velocity, RATE);
+        if (RUN->solver_input) {
+            RUN->max_initial_speed =
+                cloth_detail::scale_inherited_velocity(RUN->solver_input->velocity, RATE);
         }
-        std::uint64_t base = BASE_SEED;
-        std::uint64_t random = seed;
-        const auto DRAW = [&] {
-            const double BASE_DRAW = unit_draw(base);
-            const double RANDOM_DRAW = unit_draw(random);
-            return BASE_DRAW + (cloth_params.variation * (RANDOM_DRAW - BASE_DRAW));
-        };
+        const auto drive = cloth_detail::transition_drive(cloth_params, seed);
         SimInput input;
-        input.flutter = cloth_params.flutter;
-        input.phase_a = 2 * std::numbers::pi * DRAW();
-        input.phase_b = 2 * std::numbers::pi * DRAW();
-        input.freq_a = 9 + (4 * DRAW());
-        collect_obstacles(input.obstacles, obstacles, window, kind, RUN->edge);
+        input.flutter = drive.flutter;
+        input.phase_a = drive.phase_a;
+        input.phase_b = drive.phase_b;
+        input.freq_a = drive.freq_a;
+        cloth_detail::collect_obstacles(input.obstacles, obstacles, window, kind, RUN->edge);
         RUN->outside_frame.store(RUN->frames, std::memory_order_relaxed);
         const auto LEASE = admission.launch_transition(RUN, std::move(input));
         m_run = std::shared_ptr<Run>(LEASE, RUN.get());
@@ -683,15 +580,12 @@ namespace hyprimate {
                        : m_fallback->alpha * (1 - smoothstep(0, FALLBACK_LENGTH, m_fallback_time));
         }
         if (m_phase == Phase::Opening) {
-            return smoothstep(0, 0.08, m_t / m_run->length);
+            return cloth_detail::transition_opacity(Transition::Open, m_t, m_run->length, 1, 0);
         }
         if (m_phase == Phase::Movement) {
             return m_initial_opacity + ((1 - m_initial_opacity) * smoothstep(0, 0.08, m_t));
         }
-        const double OUTSIDE_TIME =
-            m_run->outside_frame.load(std::memory_order_acquire) * STEP_SECONDS;
-        return m_initial_opacity *
-               (1 - smoothstep(
-                        OUTSIDE_TIME, std::max(OUTSIDE_TIME + STEP_SECONDS, m_run->length), m_t));
+        return cloth_detail::transition_opacity(Transition::Close, m_t, m_run->length,
+            m_initial_opacity, m_run->outside_frame.load(std::memory_order_acquire));
     }
 }  // namespace hyprimate

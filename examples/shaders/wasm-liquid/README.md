@@ -14,11 +14,15 @@ WASI_SDK_PATH=/opt/wasi-sdk bash build.sh /tmp/wasm-liquid-package
 
 The script compiles the guest and shared solver, links a freestanding module with no start function, and generates the little-endian topology. It stages the manifest, WASM, indices, vertex shader, and two fragment shaders. The runtime admitted this module without granting WASI or host math imports; the solver math is linked into the module. The authoring sources are not runtime native plugins.
 
-Build Hyprimate with its [optional WASM runtime](../../../docs/wasm-effects.md). Use the staged `effect.json` as an ordinary window opening or movement package. For example, set `window.open.effect` and `window.move.effect` to its absolute path and use positive `effect_duration` values. For retimed opening set `effect_parameters = "{\"natural_timing\":false}"`; otherwise the guest selects the natural physical timing. Keep the native Liquid close selection if you need its recentered drain.
+Build Hyprimate with its [optional WASM runtime](../../../docs/wasm-effects.md). Use the staged `effect.json` as an ordinary window package. For example, set `window.open.effect` and `window.move.effect` to its absolute path and use positive `effect_duration` values. For retimed opening set `effect_parameters = "{\"natural_timing\":false}"`; otherwise the guest selects the natural physical timing. Keep the native Liquid close selection if you need reliable recentered drains on stock Hyprland.
 
 ## Integration limitations
 
-The candidate rendered opening and movement privately on Hyprland and matched the shared native solver's body, bounds and terminal ticks in offscreen replays. See the [qualification report](../../../docs/unified-runtime.md#pre-paint-window-lifecycle-and-liquid). Hyprland v0.57.2 cannot certify transparent exterior samples for ordinary recentered closes; this candidate falls back rather than sampling beyond the authorized crop. It does not expose native blur masks and is not a replacement for native Liquid. Matched full-workload timing and broader visual qualification remain unmeasured.
+The candidate declares native blur-mask replay using the host rounded shape and its own deformed mesh. Stock Hyprland 0.57.0 does not expose the finalized snapshot paint extent, so an off-centre recentered close falls back unless all bilinear taps fit inside the authorized crop. On capable compositor headers the adapter can certify that extent only for the same monitor-sized snapshot, when the paint is inside the crop and no other plugin is loaded. Protected sources remain denied. See the [qualification report](../../../docs/unified-runtime.md#pre-paint-window-lifecycle-and-liquid). This remains an opt-in candidate, not a replacement for native Liquid: matched full-workload timing and broader visual qualification remain unmeasured.
+
+Mapped blur uses the deformed package matte; Close selects the guarded
+`native_unwarped` policy so Hyprland's original pre-blur rectangle is drawn
+before the closing mesh, as with native Liquid.
 
 ## Manual package replay
 
@@ -36,4 +40,4 @@ EGL_PLATFORM=surfaceless MESA_GLES_VERSION_OVERRIDE=3.0 LIBGL_ALWAYS_SOFTWARE=tr
   "$PWD/build/shader-liquid-package-replay" "$PWD/wasm-liquid-package/effect.json" --require-es30
 ```
 
-The replay compares native and guest geometry, terminal ticks, and asymmetric-source RGBA for natural Open, retimed Open, an interrupted Open followed by Close, and translated Move. The Close fixture supplies a synthetic retained image; it does not establish authorization or pixel parity for a real recentered Hyprland fadeout. Repeating a committed render must neither re-upload state nor replay guest host calls. This target does not compile a WASI guest; stage the package separately as shown above.
+The replay compares native and guest geometry, terminal ticks, asymmetric-source RGBA, and warped native blur-shape coverage for natural Open, retimed Open, an interrupted Open followed by Close, and translated Move. For that independent mask oracle it temporarily selects the `posed` Close policy; the production manifest still uses `native_unwarped`. Close uses a synthetic monitor-sized backing with a moving, off-centre subpixel presentation; it does not establish authorization for a real fadeout. Repeating a committed render or replaying a matte must neither re-upload state nor replay guest host calls. This target does not compile a WASI guest; stage the package separately as shown above.

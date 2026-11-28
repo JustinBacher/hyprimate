@@ -92,6 +92,7 @@ if(BUILD_TESTING)
 
     add_executable(bubble-material-tests
         src/window/bubble/tests/BubbleMaterialTests.cpp
+        src/window/bubble/BubblePackage.cpp
         src/window/bubble/BubbleMaterial.cpp
         src/window/bubble/BubbleMaterialMembranes.cpp
         src/window/bubble/BubbleMaterialEffects.cpp)
@@ -111,6 +112,83 @@ if(BUILD_TESTING)
         # shader-gles is declared by the later shader style.
         cmake_language(DEFER CALL target_link_libraries shader-bubble-formation-package-replay PRIVATE
             shader-gles hyprimate-core PkgConfig::TEST_EGL)
+        add_executable(shader-bubble-lifecycle-replay EXCLUDE_FROM_ALL
+            src/window/bubble/tests/BubbleLifecycleReplay.cpp
+            src/window/bubble/BubblePackage.cpp
+            src/window/bubble/BubbleMaterial.cpp
+            src/window/bubble/BubbleMaterialMembranes.cpp
+            src/window/bubble/BubbleMaterialEffects.cpp)
+        add_dependencies(shader-bubble-lifecycle-replay generate-bubble-shaders)
+        target_include_directories(shader-bubble-lifecycle-replay PRIVATE
+            ${CONFIG_GENERATED_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+        cmake_language(DEFER CALL target_link_libraries shader-bubble-lifecycle-replay PRIVATE
+            shader-gles hyprimate-core PkgConfig::TEST_EGL)
+        add_executable(shader-bubble-screen-replay EXCLUDE_FROM_ALL
+            src/window/bubble/tests/BubbleScreenReplay.cpp
+            src/window/bubble/BubbleScreen.cpp)
+        target_include_directories(shader-bubble-screen-replay PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders)
+        cmake_language(DEFER CALL target_link_libraries shader-bubble-screen-replay PRIVATE
+            shader-wasm hyprimate-core)
+        add_executable(shader-bubble-fuel-probe EXCLUDE_FROM_ALL
+            src/window/bubble/tests/BubbleFuelProbe.cpp)
+        cmake_language(DEFER CALL target_link_libraries shader-bubble-fuel-probe PRIVATE shader-wasm)
+        if(EXISTS "${WASI_SDK_PATH}/bin/clang++" AND EXISTS "${WASI_SDK_PATH}/share/wasi-sysroot")
+            # These targets back registered CTest cases, so a normal test build
+            # must produce them whenever the package can be built.
+            set_target_properties(shader-bubble-lifecycle-replay shader-bubble-screen-replay
+                PROPERTIES EXCLUDE_FROM_ALL FALSE)
+            set(bubble_package "${CMAKE_CURRENT_BINARY_DIR}/wasm-bubble")
+            file(GLOB bubble_package_inputs CONFIGURE_DEPENDS
+                "${CMAKE_CURRENT_SOURCE_DIR}/src/window/bubble/*.hpp"
+                "${CMAKE_CURRENT_SOURCE_DIR}/src/window/bubble/*.cpp"
+                "${CMAKE_CURRENT_SOURCE_DIR}/src/window/bubble/shaders/*"
+                "${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders/wasm-bubble/*.cpp"
+                "${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders/wasm-bubble/*.py"
+                "${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders/wasm-bubble/*.sh"
+                "${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders/wasm-bubble/*.json")
+            add_custom_command(
+                OUTPUT "${bubble_package}/simulation.wasm" "${bubble_package}/screen-oracle.wasm"
+                    "${bubble_package}/fuel-probe.wasm"
+                    "${bubble_package}/effect.json" "${bubble_package}/film.rgba16f"
+                    "${bubble_package}/membrane.frag" "${bubble_package}/curl.vert" "${bubble_package}/curl.frag"
+                    "${bubble_package}/microbubble.vert" "${bubble_package}/microbubble.frag"
+                    "${bubble_package}/particle.vert" "${bubble_package}/particle.frag"
+                COMMAND "${CMAKE_COMMAND}" -E env "WASI_SDK_PATH=${WASI_SDK_PATH}"
+                    bash "${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders/wasm-bubble/build.sh" "${bubble_package}"
+                DEPENDS ${bubble_package_inputs}
+                    examples/shaders/hyprimate_window_v1.h examples/shaders/hyprimate_wasm_v1.h
+                    examples/shaders/hyprimate_window_worker_v1.h
+                    examples/shaders/wasm-cxx-no-io.cpp examples/shaders/wasm-bubble-formation/film-table.cpp
+                    src/shared/Core.hpp src/shared/NumericDomain.hpp
+                VERBATIM)
+            add_custom_target(shader-bubble-package DEPENDS
+                "${bubble_package}/simulation.wasm" "${bubble_package}/screen-oracle.wasm"
+                "${bubble_package}/fuel-probe.wasm"
+                "${bubble_package}/effect.json" "${bubble_package}/film.rgba16f"
+                "${bubble_package}/membrane.frag" "${bubble_package}/curl.vert" "${bubble_package}/curl.frag"
+                "${bubble_package}/microbubble.vert" "${bubble_package}/microbubble.frag"
+                "${bubble_package}/particle.vert" "${bubble_package}/particle.frag")
+            add_dependencies(shader-bubble-lifecycle-replay shader-bubble-package)
+            add_dependencies(shader-bubble-screen-replay shader-bubble-package)
+            add_dependencies(shader-bubble-fuel-probe shader-bubble-package)
+            add_test(NAME shader-bubble-lifecycle-replay
+                COMMAND shader-bubble-lifecycle-replay "${bubble_package}/effect.json")
+            add_test(NAME shader-bubble-lifecycle-es30-replay
+                COMMAND shader-bubble-lifecycle-replay "${bubble_package}/effect.json" --require-es30)
+            add_test(NAME shader-bubble-screen-replay
+                COMMAND shader-bubble-screen-replay "${bubble_package}/screen-oracle.wasm")
+            set_tests_properties(shader-bubble-lifecycle-replay shader-bubble-lifecycle-es30-replay
+                PROPERTIES ENVIRONMENT "EGL_PLATFORM=surfaceless")
+            set_property(TEST shader-bubble-lifecycle-es30-replay APPEND PROPERTY ENVIRONMENT
+                "MESA_GLES_VERSION_OVERRIDE=3.0" "LIBGL_ALWAYS_SOFTWARE=true")
+            find_file(BUBBLE_MESA_EGL_VENDOR_JSON 50_mesa.json
+                PATH_SUFFIXES glvnd/egl_vendor.d PATHS /usr/local/share /usr/share)
+            if(BUBBLE_MESA_EGL_VENDOR_JSON)
+                set_property(TEST shader-bubble-lifecycle-es30-replay APPEND PROPERTY ENVIRONMENT
+                    "__EGL_VENDOR_LIBRARY_FILENAMES=${BUBBLE_MESA_EGL_VENDOR_JSON}")
+            endif()
+        endif()
     endif()
     set_tests_properties(bubble-material-tests PROPERTIES ENVIRONMENT "EGL_PLATFORM=surfaceless")
 endif()

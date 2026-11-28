@@ -1,12 +1,14 @@
 {
   "version": 2,
   "events": ["open", "move", "resize", "close"],
+  "blur_mask": true,
   "wasm": {"path": "simulation.wasm", "abi": 1},
   "window_lifecycle": {
     "version": 1,
     "drive_body": true,
     "motion_trigger": "translation",
     "close_placement": "recenter",
+    "close_blur": "native_unwarped",
     "edge_frame": {
       "open": {"bounds": "screen", "fallback": "bottom"},
       "close": {"bounds": "screen", "fallback": "bottom", "side": "auto"}

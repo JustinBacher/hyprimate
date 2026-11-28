@@ -16,9 +16,52 @@ set(CMAKE_INTERPROCEDURAL_OPTIMIZATION OFF)
 option(BUILD_TESTING "Build Hyprimate's development tests" OFF)
 option(HYPRIMATE_DIAGNOSTICS "Enable indexed mesh comparisons and experimental GPU instrumentation" OFF)
 option(HYPRIMATE_CAPTURE_HOLD_CLIENT "Enable the private nested capture witness target" OFF)
+option(HYPRIMATE_CONTINUATION_WITNESS "Enable private continuation presentation evidence" OFF)
 
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(HYPRLAND REQUIRED IMPORTED_TARGET hyprland)
+
+include(CheckCXXSourceCompiles)
+include(CMakePushCheckState)
+function(hyprimate_check_snapshot_paint)
+    cmake_push_check_state(RESET)
+    set(CMAKE_REQUIRED_LIBRARIES PkgConfig::HYPRLAND)
+    set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
+    check_cxx_source_compiles([=[
+        #include <concepts>
+        #include <hyprland/src/desktop/state/WindowFadeout.hpp>
+        #include <hyprland/src/render/Context.hpp>
+        using SnapshotCreate = SP<Desktop::CWindowFadeout> (*)(
+            PHLWINDOW, SP<Render::IFramebuffer>, float, const Desktop::SWindowSnapshotGeometry&,
+            SP<Render::IFramebuffer>);
+        static_assert(requires(Desktop::SWindowSnapshotGeometry& geometry, const Desktop::CWindowFadeout& fadeout,
+                Render::CRenderContext& context) {
+            { geometry.anchor } -> std::same_as<CBox&>;
+            { geometry.paint } -> std::same_as<CBox&>;
+            { fadeout.paintBox() } -> std::same_as<CBox>;
+            static_cast<SnapshotCreate>(&Desktop::CWindowFadeout::create);
+            { context.m_snapshotGeometry } -> std::same_as<Desktop::SWindowSnapshotGeometry*&>;
+        });
+    ]=] HYPRIMATE_HAS_SNAPSHOT_PAINT)
+    cmake_pop_check_state()
+endfunction()
+function(hyprimate_check_continuation_fence)
+    cmake_push_check_state(RESET)
+    set(CMAKE_REQUIRED_LIBRARIES PkgConfig::HYPRLAND)
+    set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
+    check_cxx_source_compiles([=[
+        #include <cstddef>
+        #include <cstdint>
+        #include <hyprland/src/render/ContinuationFence.hpp>
+        static_assert(HYPRLAND_CONTINUATION_FENCE_ABI == 2);
+        using Query = const Render::Continuation::SAPI* (*)(uint32_t, size_t) noexcept;
+        static_assert(static_cast<Query>(&hyprland_continuation_fence) != nullptr);
+    ]=] HYPRIMATE_HAS_CONTINUATION_FENCE)
+    cmake_pop_check_state()
+endfunction()
+hyprimate_check_continuation_fence()
+hyprimate_check_snapshot_paint()
+
 if(BUILD_TESTING)
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
 endif()
@@ -64,6 +107,7 @@ endif()
 # Hyprland-independent core: liquid mesh, edge transition, paper, cloth and swarm models. The plugin and the tests
 # link it.
 add_library(hyprimate-core STATIC
+    src/window/ContinuationBroker.cpp
     src/window/WindowAnimationClock.cpp
     src/window/WindowAnimationGeometry.cpp
     src/window/shared/EdgeFrame.cpp
@@ -85,6 +129,7 @@ add_library(hyprimate SHARED
     src/window/hyprland/HyprWindowIdentity.cpp
     src/window/hyprland/AnimationCloseHooks.cpp
     src/window/hyprland/CloseRenderGuard.cpp
+    src/window/hyprland/HyprContinuationOutput.cpp
     src/window/hyprland/AnimationCloseAssociation.cpp
     src/window/hyprland/HyprWindowPort.cpp
     src/window/hyprland/HyprWindowVisuals.cpp
@@ -105,6 +150,16 @@ add_library(hyprimate SHARED
     src/workspace/WorkspacePreviews.cpp
     src/workspace/WorkspaceStyleDispatch.cpp
 )
+if(BUILD_TESTING AND HYPRIMATE_CONTINUATION_WITNESS)
+    target_sources(hyprimate PRIVATE src/window/hyprland/HyprContinuationPresentation.cpp)
+    target_compile_definitions(hyprimate PRIVATE HYPRIMATE_CONTINUATION_WITNESS=1)
+endif()
+if(HYPRIMATE_HAS_SNAPSHOT_PAINT)
+    target_compile_definitions(hyprimate PRIVATE HYPRIMATE_HAS_SNAPSHOT_PAINT=1)
+endif()
+if(HYPRIMATE_HAS_CONTINUATION_FENCE)
+    target_compile_definitions(hyprimate PRIVATE HYPRIMATE_HAS_CONTINUATION_FENCE=1)
+endif()
 if(HYPRIMATE_DIAGNOSTICS)
     target_sources(hyprimate PRIVATE src/perf/GpuStopwatch.cpp)
     target_compile_definitions(hyprimate PRIVATE HYPRIMATE_DIAGNOSTICS=1)

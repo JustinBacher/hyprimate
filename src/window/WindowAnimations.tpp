@@ -157,6 +157,7 @@ namespace hyprimate::animation {
                     .workspace = observation.workspace,
                     .last_step = {},
                     .pending_since = {},
+                    .continuation_event_seed = seed,
                     .handle = ENTRY_HANDLE,
                     .tracks_mapped_publication = TRACKS_PUBLICATION,
                     .public_mapped_only = PUBLIC_MAPPED_ONLY,
@@ -180,6 +181,10 @@ namespace hyprimate::animation {
         if (entry == nullptr) {
             return;
         }
+        if (why == End::Interrupted) {
+            if constexpr (requires { m_port.interrupt_continuation(handle); })
+                m_port.interrupt_continuation(handle);
+        }
         const auto ORIGIN = entry->origin;
         const auto MONITOR = entry->monitor;
         const auto FADEOUT = entry->fadeout;
@@ -189,6 +194,9 @@ namespace hyprimate::animation {
         const bool BLANK_OPEN = entry->blank_pending_close;
         if (is_usable(entry->footprint)) {
             detail::damage_box(m_port, entry->footprint, entry->window_lifecycle);
+        }
+        if (is_usable(entry->native_blur_footprint)) {
+            detail::damage_box(m_port, entry->native_blur_footprint, entry->window_lifecycle);
         }
         if (PUBLIC_OWNED && (why == End::Interrupted || !is_usable(entry->footprint))) {
             const auto &screen = entry->close_place.screen;
@@ -609,6 +617,7 @@ namespace hyprimate::animation {
     }
     template <class Port, class... Styles>
     void CWindowAnimations<Port, StyleList<Styles...>>::monitor_changed(MonitorId monitor) {
+        ++m_continuation_revision;
         if (needs_frame(monitor)) {
             if (const auto facts = m_port.monitor_facts(monitor)) {
                 m_port.damage(facts->screen);
@@ -649,6 +658,7 @@ namespace hyprimate::animation {
     }
     template <class Port, class... Styles>
     void CWindowAnimations<Port, StyleList<Styles...>>::reset(bool preserve_pinned) {
+        ++m_continuation_revision;
         std::vector<MonitorId> bubble_outputs;
         if (preserve_pinned) {
             (

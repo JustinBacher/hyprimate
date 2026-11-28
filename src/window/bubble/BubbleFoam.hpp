@@ -127,7 +127,12 @@ namespace hyprimate {
         // The budget is fixed until the formation is reset.
         friend class BubbleFormation;
         Film &formation_film(int slot) { return films[static_cast<std::size_t>(slot)]; }
+        // Wake uses only a returned spawn slot or an index below its fixed budget.
+        friend class BubbleWake;
+        Film &wake_film(std::size_t slot) noexcept { return films[slot]; }
+        const Film &wake_film(std::size_t slot) const noexcept { return films[slot]; }
         [[nodiscard]] std::size_t checked_slot(int slot) const;
+        void retire(std::size_t slot) noexcept;
         void interact(double elapsed);
         void meet(double elapsed, BubbleFoamBody &body);
         void coalesce(double elapsed, BubbleFoamBody *body);

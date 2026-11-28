@@ -48,6 +48,7 @@ namespace hyprimate::animation {
                 entry->ownership = CloseStart::Owned;
                 entry->pending_since = now;
                 entry->close_place = detail::place(*observation, {}, ++m_seed);
+                entry->continuation_event_seed = entry->close_place.seed;
                 entry->no_screen_share = observation->no_screen_share;
                 entry->public_close_only = true;
                 entry->window_lifecycle = false;
@@ -122,6 +123,7 @@ namespace hyprimate::animation {
         bool public_only = false;
         bool allows_blur = false;
         bool allows_pre_blur = true;
+        bool native_close_blur = false;
         bool window_lifecycle = false;
         bool recenter = false;
         visit(*handle, [&]<class Style>(auto &slot, auto &resources) {
@@ -134,6 +136,11 @@ namespace hyprimate::animation {
             }
             const perf::CpuScope PROFILE{profile_key(Style::KIND, "close"), perf::Phase::Setup};
             result = Style::close(slot.state, event_place, resources);
+            if constexpr (requires { m_port.continuation_host();
+                                  Style::prepare_continuation(slot.state, m_port.continuation_host(), *handle); }) {
+                if (result == CloseStart::Owned)
+                    Style::prepare_continuation(slot.state, m_port.continuation_host(), *handle);
+            }
             if constexpr (requires { Style::uses_window_lifecycle(slot.state); }) {
                 static_assert(noexcept(Style::uses_window_lifecycle(slot.state)));
                 window_lifecycle = Style::uses_window_lifecycle(slot.state);
@@ -145,6 +152,10 @@ namespace hyprimate::animation {
             allows_blur = Style::DRAWS_UNDER_BLUR;
             if constexpr (requires { Style::close_blur_safe(slot.state); }) {
                 allows_pre_blur = Style::close_blur_safe(slot.state);
+            }
+            if constexpr (requires { Style::close_uses_native_blur(slot.state); }) {
+                static_assert(noexcept(Style::close_uses_native_blur(slot.state)));
+                native_close_blur = window_lifecycle && Style::close_uses_native_blur(slot.state);
             }
         });
         if (result == CloseStart::Declined) {
@@ -163,11 +174,13 @@ namespace hyprimate::animation {
         entry->last_step = now;
         entry->stepped = true;
         entry->close_place = event_place;
+        entry->continuation_event_seed = event_place.seed;
         entry->close_place.near = {};
         entry->no_screen_share = observation->no_screen_share;
         entry->public_close_only = public_only;
         entry->allows_close_blur = allows_blur;
         entry->allows_close_pre_blur = allows_pre_blur;
+        entry->native_close_blur = native_close_blur;
         entry->window_lifecycle = window_lifecycle;
         entry->recenter_close = recenter;
         entry->mapped_failed = false;
@@ -232,7 +245,7 @@ namespace hyprimate::animation {
                     outer.y + outer.h >= inner.y + inner.h;
             };
             if (!encloses({0, 0, fadeout.image_size.x, fadeout.image_size.y}, CROP) ||
-                fadeout.blurred || fadeout.pre_blur ||
+                !close_blur_allowed(*entry, fadeout) ||
                 (proof && (!detail::same_box(proof->source_device, source) ||
                     !encloses(CROP, proof->bounds_device)))) {
                 end(CURRENT_HANDLE, End::Interrupted);
@@ -288,10 +301,20 @@ namespace hyprimate::animation {
             entry->last_step = fadeout.now;
             entry->last_frame = 0;
             entry->stall_count = 0;
-            const auto STEP = detail::dying_step(entry->close_place, entry->source_device,
+            auto STEP = detail::dying_step(entry->close_place, entry->source_device,
                 entry->captured_scale,
                 entry->public_close_only && entry->ownership == CloseStart::Owned,
                 entry->monitor, 0);
+            ContinuationAdvance continuation{};
+            if constexpr (requires { m_port.continuation_host(); m_port.continuation_stamp(entry->monitor); }) {
+                const auto stamp = m_port.continuation_stamp(entry->monitor);
+                continuation = {m_port.continuation_host(), CURRENT_HANDLE, stamp.value_or(FrameStamp{}),
+                    fadeout.fadeout, true};
+                STEP.continuation = &continuation;
+                STEP.model_frame = stamp ? stamp->frame : 0;
+                STEP.window = entry->origin;
+                STEP.event_seed = entry->continuation_event_seed;
+            }
             visit(CURRENT_HANDLE, [&]<class Style>(auto &slot, auto &resources) {
                 if (entry->window_lifecycle && entry->recenter_close) {
                     bool bound = false;
@@ -355,6 +378,7 @@ namespace hyprimate::animation {
         entry->no_screen_share |= observation->no_screen_share || fadeout.no_screen_share;
         entry->fadeout = fadeout.fadeout;
         entry->fadeout_info = fadeout;
+        entry->continuation_close_owner = fadeout.continuation_owner;
         if (entry->window_lifecycle) {
             entry->close_revision = 1;
         }
@@ -395,6 +419,7 @@ namespace hyprimate::animation {
             }
             if (!entry->current.owner_pending) damage_dying(*entry, *initial_view);
         }
+        if (entry->native_close_blur) damage_native_close_blur(*entry, &fadeout);
         m_port.schedule(entry->monitor);
     }
     template <class Port, class... Styles>
@@ -416,7 +441,7 @@ namespace hyprimate::animation {
                     fadeout->image_size.x != entry.fadeout_info.image_size.x ||
                     fadeout->image_size.y != entry.fadeout_info.image_size.y ||
                     !fadeout->image_available || !is_usable(fadeout->native_box) ||
-                    fadeout->blurred || fadeout->pre_blur || fadeout->no_screen_share) {
+                    !close_blur_allowed(entry, *fadeout) || fadeout->no_screen_share) {
                     return false;
                 }
                 if (!entry.awaiting_close_presentation) {
@@ -468,10 +493,32 @@ namespace hyprimate::animation {
         }
     }
     template <class Port, class... Styles>
+    void CWindowAnimations<Port, StyleList<Styles...>>::damage_native_close_blur(
+        Record &entry, const FadeoutFacts *fadeout) {
+        const Box previous = entry.native_blur_footprint;
+        entry.native_blur_footprint = {};
+        if (fadeout && fadeout->alive && fadeout->pre_blur && fadeout->pre_blur_info) {
+            const auto visible = detail::clip_output_bounds(fadeout->pre_blur_info->box, fadeout->image_size);
+            if (is_usable(visible))
+                entry.native_blur_footprint = detail::dying_footprint(
+                    visible, entry.close_place.screen, entry.captured_scale);
+        }
+        if (is_usable(previous) && !detail::same_box(previous, entry.native_blur_footprint))
+            detail::damage_box(m_port, previous, true);
+        if (is_usable(entry.native_blur_footprint))
+            detail::damage_box(m_port, entry.native_blur_footprint, true);
+    }
+    template <class Port, class... Styles>
     bool CWindowAnimations<Port, StyleList<Styles...>>::close_blur_allowed(
         const Record &entry, const FadeoutFacts &fadeout) {
         return (!fadeout.blurred || entry.allows_close_blur) &&
-               (!fadeout.pre_blur || entry.allows_close_pre_blur);
+               (!fadeout.pre_blur || (entry.allows_close_pre_blur &&
+                    (!entry.native_close_blur || (fadeout.pre_blur_info &&
+                        detail::raster_safe(fadeout.pre_blur_info->box, 1) &&
+                        fadeout.pre_blur_info->round >= 0 &&
+                        std::isfinite(fadeout.pre_blur_info->rounding_power) &&
+                        fadeout.pre_blur_info->rounding_power >= 1 &&
+                        std::isfinite(fadeout.pre_blur_info->alpha) && fadeout.pre_blur_info->alpha >= 0))));
     }
     template <class Port, class... Styles>
     bool CWindowAnimations<Port, StyleList<Styles...>>::public_close_revoked(Record &entry) {
@@ -499,12 +546,20 @@ namespace hyprimate::animation {
         }
         const auto fadeout = entry.fadeout ? m_port.fadeout_facts(entry.fadeout) : std::nullopt;
         if (!refresh_fadeout(entry, fadeout)) {
+            if (entry.no_screen_share || (fadeout && fadeout->no_screen_share) || !m_port.session_unlocked()) {
+                if constexpr (requires { m_port.revoke_continuation(CURRENT_HANDLE); })
+                    m_port.revoke_continuation(CURRENT_HANDLE);
+            }
             if (entry.window_lifecycle) interrupt_public_close(CURRENT_HANDLE);
             else end(CURRENT_HANDLE, End::Completed);
             return;
         }
         if (entry.public_close_only && (entry.no_screen_share || !m_port.session_unlocked() ||
             (fadeout && !close_blur_allowed(entry, *fadeout)))) {
+            if (entry.no_screen_share || (fadeout && fadeout->no_screen_share) || !m_port.session_unlocked()) {
+                if constexpr (requires { m_port.revoke_continuation(CURRENT_HANDLE); })
+                    m_port.revoke_continuation(CURRENT_HANDLE);
+            }
             if (entry.life == Life::DyingOwned) {
                 interrupt_public_close(CURRENT_HANDLE);
             } else {
@@ -512,6 +567,8 @@ namespace hyprimate::animation {
             }
             return;
         }
+        if (entry.native_close_blur)
+            damage_native_close_blur(entry, fadeout && fadeout->alive ? &entry.fadeout_info : nullptr);
         if (entry.awaiting_close_presentation) {
             if (!m_policy.during_workspace_switch && m_port.workspace_switch(stamp.monitor)) {
                 // The physical close plane is deliberately absent during the switch.
@@ -522,6 +579,37 @@ namespace hyprimate::animation {
                 STALL_WINDOW_SECONDS) {
                 interrupt_public_close(CURRENT_HANDLE);
                 return;
+            }
+            if constexpr (requires {
+                              m_port.approve_continuation_close_observation(
+                                  CURRENT_HANDLE, FadeoutFacts{}, stamp, ContinuationObservationGeometry{});
+                          }) {
+                if (entry.current.publish_continuation_observation && fadeout && fadeout->alive &&
+                    fadeout->image_available && !fadeout->no_screen_share && entry.continuation_close_owner &&
+                    fadeout->continuation_owner == entry.continuation_close_owner &&
+                    fadeout->monitor == entry.monitor && fadeout->scale == entry.captured_scale &&
+                    fadeout->workspace_bound == entry.fadeout_info.workspace_bound &&
+                    (!fadeout->workspace_bound || fadeout->workspace == entry.workspace) &&
+                    detail::same_box(fadeout->native_box, entry.fadeout_info.native_box) &&
+                    fadeout->image_size.x == entry.fadeout_info.image_size.x &&
+                    fadeout->image_size.y == entry.fadeout_info.image_size.y && m_port.session_unlocked() &&
+                    (m_policy.during_workspace_switch || !m_port.workspace_switch(stamp.monitor)) &&
+                    lifecycle_close_geometry_allowed(entry, dying_view(entry))) {
+                    const auto first = detail::dying_step(entry.close_place, entry.source_device,
+                        entry.captured_scale, true, entry.monitor, 0);
+                    if (detail::finite_box(first.capture) && detail::finite_box(first.body)) {
+                        const auto ticket = callback_ticket();
+                        const auto configure_revision = m_configure_revision;
+                        const auto continuation_revision = m_continuation_revision;
+                        const auto seed = entry.continuation_event_seed;
+                        entry.current.publish_continuation_observation = false;
+                        m_port.approve_continuation_close_observation(CURRENT_HANDLE, *fadeout, stamp,
+                            {.footprint = first.capture, .body = first.body, .capture = first.capture,
+                                .event_seed = seed, .observation_requested = true});
+                        if (!ticket.valid() || m_configure_revision != configure_revision ||
+                            m_continuation_revision != continuation_revision || record(CURRENT_HANDLE) != &entry) return;
+                    }
+                }
             }
             // render.pre precedes pass execution. Neither a frame stamp nor a scratch draw
             // proves that the frozen pose actually reached the owner output.
@@ -539,10 +627,18 @@ namespace hyprimate::animation {
             else end(CURRENT_HANDLE, End::Interrupted);
             return;
         }
-        const auto STEP = detail::dying_step(entry.close_place, entry.source_device,
+        auto STEP = detail::dying_step(entry.close_place, entry.source_device,
             entry.captured_scale,
             entry.public_close_only && entry.ownership == CloseStart::Owned,
             entry.monitor, *ELAPSED);
+        STEP.model_frame = stamp.frame;
+        STEP.window = entry.origin;
+        ContinuationAdvance continuation{};
+        if constexpr (requires { m_port.continuation_host(); }) {
+            continuation = {m_port.continuation_host(), CURRENT_HANDLE, stamp, entry.fadeout, false};
+            STEP.continuation = &continuation;
+        }
+        STEP.event_seed = entry.continuation_event_seed;
         if (is_usable(entry.footprint)) {
             detail::damage_box(m_port, entry.footprint, entry.window_lifecycle);
         }
@@ -573,7 +669,9 @@ namespace hyprimate::animation {
             }
         }
         if (entry.current.running && !entry.current.owner_pending) damage_dying(entry, VIEW);
-        if (!entry.current.running) {
+        const bool TERMINAL_OBSERVATION = !entry.current.running && !entry.current.interrupted &&
+            entry.current.publish_continuation_observation;
+        if (!entry.current.running && !TERMINAL_OBSERVATION) {
             if (entry.window_lifecycle && entry.current.interrupted) {
                 interrupt_public_close(CURRENT_HANDLE);
             } else {
@@ -581,7 +679,66 @@ namespace hyprimate::animation {
             }
             return;
         }
+        const bool OBSERVATION_REQUESTED = entry.current.publish_continuation_observation;
+        const auto FADEOUT_ID = entry.fadeout;
+        const auto REVISION = entry.close_revision;
+        const auto CONTINUATION_REVISION = m_continuation_revision;
+        const auto CONFIGURE_REVISION = m_configure_revision;
+        const auto TICKET = callback_ticket();
         m_port.schedule(stamp.monitor);
+        if (!OBSERVATION_REQUESTED || !TICKET.valid() ||
+            m_continuation_revision != CONTINUATION_REVISION ||
+            m_configure_revision != CONFIGURE_REVISION) {
+            if (TERMINAL_OBSERVATION && TICKET.valid() && record(CURRENT_HANDLE))
+                end(CURRENT_HANDLE, End::Completed);
+            return;
+        }
+        const auto approve = [&] {
+        if constexpr (requires {
+                          m_port.approve_continuation_close_observation(
+                              CURRENT_HANDLE, FadeoutFacts{}, stamp, ContinuationObservationGeometry{});
+                      }) {
+            auto *fresh = record(CURRENT_HANDLE);
+            const auto valid_owner = [&](const ContinuationCloseIdentity &owner) {
+                if (!owner.unambiguous || owner.window != fresh->origin ||
+                    !owner.producer.incarnation || !owner.producer.prepared_generation ||
+                    owner.producer.handle_index != CURRENT_HANDLE.index ||
+                    owner.producer.handle_generation != CURRENT_HANDLE.generation) return false;
+                if (owner.scope.kind == ScopeKind::Pinned)
+                    return fresh->close_place.pinned && owner.scope.workspace == 0;
+                return !fresh->close_place.pinned && owner.scope.workspace != 0 &&
+                    (owner.scope.kind == ScopeKind::Regular || owner.scope.kind == ScopeKind::Special);
+            };
+            const auto facts = m_port.fadeout_facts(FADEOUT_ID);
+            if (!fresh || !fresh->window_lifecycle || fresh->life != Life::DyingOwned ||
+                fresh->ownership != CloseStart::Owned || fresh->fadeout != FADEOUT_ID ||
+                fresh->close_revision != REVISION || fresh->last_frame != stamp.frame ||
+                fresh->current.interrupted || (!fresh->current.running && !TERMINAL_OBSERVATION) || fresh->current.owner_pending ||
+                !facts || !facts->alive || !facts->image_available || facts->no_screen_share ||
+                !fresh->continuation_close_owner || !facts->continuation_owner ||
+                *fresh->continuation_close_owner != *facts->continuation_owner ||
+                !valid_owner(*facts->continuation_owner) ||
+                !m_port.session_unlocked() || facts->monitor != fresh->monitor ||
+                facts->scale != fresh->captured_scale ||
+                facts->workspace_bound != fresh->fadeout_info.workspace_bound ||
+                (facts->workspace_bound && facts->workspace != fresh->workspace) ||
+                !detail::same_box(facts->native_box, fresh->fadeout_info.native_box) ||
+                facts->image_size.x != fresh->fadeout_info.image_size.x ||
+                facts->image_size.y != fresh->fadeout_info.image_size.y ||
+                !close_blur_allowed(*fresh, *facts) ||
+                (!m_policy.during_workspace_switch && m_port.workspace_switch(stamp.monitor)) ||
+                (!lifecycle_close_geometry_allowed(*fresh, dying_view(*fresh)) &&
+                    !(TERMINAL_OBSERVATION && fresh->committed_close))) return;
+            if (!is_usable(STEP.capture) || !std::isfinite(STEP.capture.x + STEP.capture.w) ||
+                !std::isfinite(STEP.capture.y + STEP.capture.h) || !is_usable(STEP.body) ||
+                !std::isfinite(STEP.body.x + STEP.body.w) || !std::isfinite(STEP.body.y + STEP.body.h)) return;
+            m_port.approve_continuation_close_observation(CURRENT_HANDLE, *facts, stamp,
+                ContinuationObservationGeometry{.footprint = STEP.capture, .body = STEP.body, .capture = STEP.capture,
+                    .event_seed = STEP.event_seed, .observation_requested = true, .completed = TERMINAL_OBSERVATION});
+        }
+        };
+        approve();
+        if (TERMINAL_OBSERVATION && TICKET.valid() && record(CURRENT_HANDLE)) end(CURRENT_HANDLE, End::Completed);
     }
     template <class Port, class... Styles>
     std::optional<Handle> CWindowAnimations<Port, StyleList<Styles...>>::pending_for(
@@ -656,6 +813,7 @@ namespace hyprimate::animation {
         if (!expected || expected->revision != pose.revision ||
             !detail::same_box(expected->presentation, pose.presentation) ||
             !detail::same_box(expected->bounds_device, pose.bounds_device) ||
+            expected->pre_blur != pose.pre_blur ||
             (entry->close_interior_only && !close_sampling_interior(entry->source_device, pose.presentation))) {
             return false;
         }
@@ -667,8 +825,8 @@ namespace hyprimate::animation {
                 (facts->workspace_bound && facts->workspace != entry->workspace) ||
                 facts->image_size.x != entry->fadeout_info.image_size.x ||
                 facts->image_size.y != entry->fadeout_info.image_size.y ||
-                !facts->image_available || !is_usable(facts->native_box) || facts->blurred ||
-                facts->pre_blur || facts->no_screen_share) {
+                !facts->image_available || !is_usable(facts->native_box) ||
+                !close_blur_allowed(*entry, *facts) || facts->no_screen_share) {
                 return false;
             }
             if (owner && entry->recenter_close && !entry->awaiting_close_presentation) {
@@ -769,11 +927,13 @@ namespace hyprimate::animation {
             facts.workspace_bound,
             entry.no_screen_share,
             entry.public_close_only,
-            entry.window_lifecycle ? std::optional{ClosePoseReceipt{entry.close_revision, render, staged_bounds}}
+            entry.window_lifecycle ? std::optional{ClosePoseReceipt{entry.close_revision, render, staged_bounds,
+                entry.native_close_blur ? facts.pre_blur_info : std::nullopt}}
                                    : std::nullopt,
             entry.committed_close,
             entry.close_interior_only,
-            entry.current.owner_pending};
+            entry.current.owner_pending,
+            entry.native_close_blur};
     }
     template <class Port, class... Styles>
     std::span<const DyingView> CWindowAnimations<Port, StyleList<Styles...>>::dying_views() const {

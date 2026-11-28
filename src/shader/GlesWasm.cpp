@@ -100,13 +100,15 @@ namespace hyprimate::shader {
 
     bool Instance::Impl::initialize_cpu(std::string &error) {
         auto prepared = std::make_unique<CpuState>();
-        const bool worker = owner->package.window_lifecycle && owner->package.window_lifecycle->worker_version;
+        const bool worker = !continuation && owner->package.window_lifecycle &&
+            owner->package.window_lifecycle->worker_version;
         if (!worker) {
-            if (auto ready = prepared->instance.initialize(*owner->cpu_module); !ready)
-                return fail(error, "WASM instance: " + ready.error());
+            auto ready = continuation ? prepared->instance.initialize_continuation(*owner->cpu_module) :
+                prepared->instance.initialize(*owner->cpu_module);
+            if (!ready) return fail(error, "WASM instance: " + ready.error());
         }
         prepared->values = owner->values;
-        if (owner->package.window_lifecycle) {
+        if (owner->package.window_lifecycle && !continuation) {
             prepared->window = std::make_unique<WindowState>();
             if (worker) prepared->window->worker = std::make_unique<WorkerWindowState>();
             prepared->window->bank = owner->values;
@@ -127,6 +129,7 @@ namespace hyprimate::shader {
             unsigned iteration;
             std::string &error;
             std::uint32_t uploaded = 0;
+            wasm::Host fallback = nullptr;
         } call{*this, pass, time.frame, iteration, error};
         const auto callback = [](void *opaque, wasm::Operation op, std::uint32_t slot,
                                   std::span<std::byte> data) -> std::int32_t {
@@ -262,9 +265,118 @@ namespace hyprimate::shader {
             call.uploaded |= mask;
             return 0;
         };
-        if (auto executed = cpu->instance.run(owner->passes[index].cpu_function, callback, &call,
+        call.fallback = callback;
+        const auto consumer_callback = [](void *opaque, wasm::Operation op, std::uint32_t slot,
+            std::uint32_t, std::span<std::byte> data) -> std::int32_t {
+            auto &call = *static_cast<Call *>(opaque);
+            auto &state = *call.self.continuation_state;
+            const auto &decl = call.self.owner->package.continuations[*call.self.continuation];
+            const auto reject = [&](const char *message) { call.error = message; return -1; };
+            if (op == wasm::Operation::ContinuationScreen) {
+                std::memcpy(data.data(), &state.screen, sizeof state.screen);
+                return 0;
+            }
+            if (op == wasm::Operation::ContinuationOutput) {
+                std::memcpy(data.data(), &state.output, sizeof state.output);
+                return 0;
+            }
+            if (op == wasm::Operation::ContinuationRecordCount) return static_cast<std::int32_t>(state.records);
+            if (op == wasm::Operation::ContinuationNoticeCount) {
+                if (state.unread_records) return reject("notices precede unread records");
+                return static_cast<std::int32_t>(state.notices.size());
+            }
+            if (op == wasm::Operation::ContinuationReadNotices) {
+                if (state.unread_records) return reject("notices precede unread records");
+                const auto requested = data.size() / sizeof(HyprimateContinuationNoticeV1);
+                if (slot > state.notices.size() || requested > state.notices.size() - slot)
+                    return reject("continuation notice range exceeds intake");
+                std::memcpy(data.data(), state.notices.data() + slot, data.size());
+                for (std::size_t i = slot; i < slot + requested; ++i)
+                    if (!state.notice_read[i]) { state.notice_read[i] = true; --state.unread_notices; }
+                return 0;
+            }
+            if (op == wasm::Operation::ContinuationReadRecords || op == wasm::Operation::ContinuationRecordInfo) {
+                const auto stride = decl.limits.stride;
+                const auto requested = op == wasm::Operation::ContinuationRecordInfo ?
+                    data.size() / sizeof(HyprimateContinuationRecordInfoV1) : data.size() / stride;
+                if (slot > state.records || requested > state.records - slot)
+                    return reject("continuation record range exceeds intake");
+                std::size_t first = slot, remaining = requested, destination = 0;
+                for (const auto &input : state.inputs) {
+                    const auto count = input.records.size() / stride;
+                    if (first >= count) { first -= count; continue; }
+                    const auto copied = std::min(remaining, count - first);
+                    if (op == wasm::Operation::ContinuationRecordInfo) {
+                        const HyprimateContinuationRecordInfoV1 info{input.producer_token,
+                            input.progress, input.scope_tag, {0, 0}};
+                        for (std::size_t i = 0; i < copied; ++i)
+                            std::memcpy(data.data() + (destination + i) * sizeof info, &info, sizeof info);
+                    } else {
+                        std::memcpy(data.data() + destination * stride, input.records.data() + first * stride,
+                            copied * stride);
+                    }
+                    destination += copied; remaining -= copied; first = 0;
+                    if (!remaining) {
+                        if (op == wasm::Operation::ContinuationReadRecords)
+                            for (std::size_t i = slot; i < slot + requested; ++i)
+                                if (!state.record_read[i]) { state.record_read[i] = true; --state.unread_records; }
+                        return 0;
+                    }
+                }
+                return reject("continuation record range is incomplete");
+            }
+            if (op == wasm::Operation::ContinuationFrameResult) {
+                if (state.unread_records || state.unread_notices)
+                    return reject("continuation result precedes intake");
+                if (state.result_written || data.size() < sizeof(state.result))
+                    return reject("duplicate or truncated continuation result");
+                HyprimateContinuationFrameResultV1 result{};
+                std::memcpy(&result, data.data(), sizeof result);
+                if (result.version != 1 || result.reserved || result.status > HYPRIMATE_CONTINUATION_COMPLETE ||
+                    result.draw_count > decl.max_draws || result.draw_count > state.draws.size() ||
+                    data.size() != sizeof result + result.draw_count * sizeof(HyprimateContinuationDrawV1))
+                    return reject("invalid continuation result header");
+                const auto valid_rect = [](const float *r) {
+                    return std::isfinite(r[0]) && std::isfinite(r[1]) &&
+                        std::isfinite(r[2]) && std::isfinite(r[3]) && r[2] >= 0 && r[3] >= 0 &&
+                        std::isfinite(r[0] + r[2]) && std::isfinite(r[1] + r[3]);
+                };
+                if (!valid_rect(result.footprint) ||
+                    (result.draw_count && (result.footprint[2] <= 0 || result.footprint[3] <= 0)))
+                    return reject("invalid continuation footprint");
+                for (std::size_t i = 0; i < result.draw_count; ++i) {
+                    HyprimateContinuationDrawV1 draw{};
+                    std::memcpy(&draw, data.data() + sizeof result + i * sizeof draw, sizeof draw);
+                    if (draw.reserved || draw.placement > HYPRIMATE_CONTINUATION_POST_WINDOWS ||
+                        !(decl.limits.placements & (std::uint64_t{1} << draw.placement)) ||
+                        !draw.count || std::uint64_t{draw.first} + draw.count > INT32_MAX ||
+                        (draw.placement == HYPRIMATE_CONTINUATION_UNDER_OWNER ? !draw.producer_token : draw.producer_token != 0) ||
+                        !valid_rect(draw.clip) || draw.clip[2] <= 0 || draw.clip[3] <= 0)
+                        return reject("invalid continuation draw");
+                    state.draws[i] = draw;
+                }
+                state.result = result;
+                state.result_written = true;
+                return 0;
+            }
+            if (op == wasm::Operation::Frame) return reject("legacy frame unavailable to continuation");
+            return call.fallback(opaque, op, slot, data);
+        };
+        std::expected<void, std::string> executed;
+        if (continuation) {
+            const auto stride = owner->package.continuations[*continuation].limits.stride;
+            const wasm::ContinuationInvocation invocation{wasm::ContinuationPhase::ConsumerUpdate,
+                std::span(&stride, 1), static_cast<std::uint16_t>(owner->package.continuations[*continuation].max_draws)};
+            executed = pass.phase == Phase::Update ?
+                cpu->instance.run_continuation(owner->passes[index].cpu_function, consumer_callback, &call,
+                    invocation, wasm_profile ? &wasm_stats : nullptr) :
+                cpu->instance.run_window(owner->passes[index].cpu_function, consumer_callback, &call,
+                    wasm_profile ? &wasm_stats : nullptr);
+        } else {
+            executed = cpu->instance.run(owner->passes[index].cpu_function, callback, &call,
                 wasm_profile ? &wasm_stats : nullptr);
-            !executed) {
+        }
+        if (!executed) {
             error = pass.name + ": " + (error.empty() ? executed.error() : error);
             return false;
         }

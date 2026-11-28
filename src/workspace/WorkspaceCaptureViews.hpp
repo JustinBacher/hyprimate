@@ -13,11 +13,12 @@
 
 namespace hyprimate::workspace {
     // This is the accumulated scene layout, not independent layer images.
-    // In individual-window captures bottom and windows intentionally alias;
-    // such a capture can never provide the window-coverage shader view.
-    inline bool aggregate_endpoint_layout(const WorkspaceCapture &capture, bool history = false) {
+    // Legacy individual captures alias bottom/windows. Scene-stack individual
+    // captures also retain the aggregate boundaries and can lease those views.
+    inline bool aggregate_endpoint_layout(const WorkspaceCapture &capture, bool history = false,
+        bool individual = false) {
         return capture.layered && (history || capture.live_mix == 1.0) &&
-            (!capture.floating || capture.floating->empty()) &&
+            (individual || !capture.floating || capture.floating->empty()) &&
             capture.top.accumulated == capture.composite &&
             capture.windows.backdrop == capture.bottom.accumulated &&
             capture.top.backdrop == capture.windows.accumulated &&
@@ -36,7 +37,7 @@ namespace hyprimate::workspace {
         const SP<Render::IFramebuffer> &presentation, Vector2D extent,
         shader::WorkspaceCaptureProfile profile,
         const SP<Render::IFramebuffer> &live_output = {},
-        const SP<Render::IFramebuffer> &live_current = {}) {
+        const SP<Render::IFramebuffer> &live_current = {}, bool individual = false) {
         using shader::WorkspaceCaptureProfile;
         using shader::WorkspaceView;
         const bool coverage = profile == WorkspaceCaptureProfile::WindowCoverage;
@@ -82,7 +83,7 @@ namespace hyprimate::workspace {
         };
         const auto lease_generation = [&](bool target, bool previous, const WorkspaceCapture &capture) {
             if (stack || coverage) {
-                return aggregate_endpoint_layout(capture, stack) &&
+                return aggregate_endpoint_layout(capture, stack, stack && individual) &&
                     (!stack || (capture.bottom.backdrop == capture.wallpaper &&
                         add(target, previous, WorkspaceView::Wallpaper, capture.wallpaper))) &&
                     add(target, previous, WorkspaceView::BeforeWindows, capture.bottom.accumulated) &&

@@ -2,8 +2,8 @@
 """Witness native and ordinary Liquid package events in a private compositor.
 
 This records visible draws, endpoint images, geometry, and renderer receipts;
-frame counts are not timing or phase-locked parity claims. The pinned
-Hyprland v0.57.2 production recentered close is expected to fail closed.
+frame counts are not timing or phase-locked parity claims. Stock Hyprland
+cannot certify exterior pixels for ordinary off-centre recentered closes.
 """
 import argparse
 import hashlib
@@ -12,7 +12,7 @@ from pathlib import Path
 import sys
 import time
 
-from PIL import Image
+from PIL import Image, ImageChops
 
 import compute_evidence as evidence
 from cube_package_evidence import configure, difference
@@ -44,7 +44,17 @@ def _frames(report, style):
                if row.get('domain') == 'window' and row.get('style') == style)
 
 
-def verify(session, manifest, fixed_close):
+def verify(session, manifest, fixed_close, expect_recentered, blur):
+    if blur:
+        session.hc('eval', 'hl.config({decoration={active_opacity=0.82,inactive_opacity=0.82,'
+                   'rounding=22,blur={enabled=true,size=3,passes=2}}})')
+        for option, expected in (('decoration:blur:enabled', True),
+                                 ('decoration:active_opacity', .82),
+                                 ('decoration:inactive_opacity', .82)):
+            value = json.loads(session.hc('-j', 'getoption', option))
+            actual = value.get('bool', value.get('int')) if isinstance(expected, bool) else value.get('float')
+            if actual is None or abs(actual - expected) > .0001:
+                raise RuntimeError(('blur setting did not stick', option, value))
     time.sleep(1.45)
     session.hc('dismissnotify', '-1')
     background = session.snap('comparison-background')
@@ -99,12 +109,26 @@ def verify(session, manifest, fixed_close):
             raise RuntimeError((mode, 'move did not reach requested geometry', observations))
         closed = stage('close', lambda: session.close(IDENT),
                        (.15, .31, .53, .77), 1.8)
-        if session.lookup(IDENT) or difference(closed, background) > 1:
-            raise RuntimeError((mode, 'close did not return to background', observations))
+        time.sleep(.2)
+        stable = session.snap(f'{mode}-close-erased')
+        endpoint_bbox = ImageChops.difference(
+            closed.convert('RGB'), background.convert('RGB')).getbbox()
+        stable_bbox = ImageChops.difference(
+            stable.convert('RGB'), background.convert('RGB')).getbbox()
+        observations[mode]['close']['erase'] = {
+            'endpoint_difference_bbox': endpoint_bbox,
+            'stable_difference_bbox': stable_bbox,
+        }
+        if session.lookup(IDENT) or endpoint_bbox is not None or stable_bbox is not None:
+            raise RuntimeError((mode, 'close did not exactly erase to the background',
+                                observations[mode]['close']['erase']))
         with session.instance_log.open() as stream:
             stream.seek(log_start)
+            lines = [line.rstrip() for line in stream]
             observations[mode]['fallback_lines'] = [
-                line.rstrip() for line in stream if 'using native fallback' in line]
+                line for line in lines if 'using native fallback' in line]
+            observations[mode]['close_blur_routes'] = [
+                line for line in lines if 'shader close blur queued:' in line]
 
     sheet = Image.new('RGB', (960, 480))
     for row, mode in enumerate(('native', 'package')):
@@ -126,12 +150,44 @@ def verify(session, manifest, fixed_close):
     if native_substitution:
         raise RuntimeError(('ordinary package close unexpectedly used the native Liquid renderer',
                             observations['package']['close']))
-    if fixed_close:
+    if fixed_close or expect_recentered:
         if package_close < 8:
-            raise RuntimeError(('fixed diagnostic close did not draw', observations['package']['close']))
+            raise RuntimeError(('authorized package close did not draw', observations['package']['close']))
     elif package_close != 0:
-        raise RuntimeError(('recentered production close must fail closed',
+        raise RuntimeError(('stock recentered production close must fail closed',
                             observations['package']['close']))
+    if not fixed_close and not expect_recentered and not any(
+            'recentered snapshot exterior is not certified' in line
+            for line in observations['package']['fallback_lines']):
+        raise RuntimeError(('stock recentered denial was not explicitly reported',
+                            observations['package']['fallback_lines']))
+    if blur and (fixed_close or expect_recentered):
+        policy = json.loads(manifest.read_text())['window_lifecycle'].get('close_blur', 'posed')
+        expected = f'shader close blur queued: {policy}'
+        if not any(expected in line for line in observations['package']['close_blur_routes']):
+            raise RuntimeError(('expected close blur route was not queued', expected, observations['package']))
+
+    # Protected windows must never become package sources in any phase.
+    configure_mode(session, manifest, 'package')
+    session.hc('hyprimate:profile', 'start')
+    session.open('protected')
+    time.sleep(1.2)
+    protected = session.lookup('protected')
+    if not protected:
+        raise RuntimeError('protected fixture did not open')
+    protected_rule = session.hc('getprop', 'address:' + protected['address'], 'no_screen_share')
+    if protected_rule != 'true':
+        raise RuntimeError(('protected fixture did not acquire no_screen_share', protected_rule))
+    session.move(protected, 320, 240)
+    time.sleep(1.2)
+    session.close('protected')
+    time.sleep(1.2)
+    protected_profile = json.loads(session.hc('hyprimate:profile', 'stop'))
+    evidence.save(session.out / 'protected-profile.json', protected_profile)
+    if _frames(protected_profile, 'shader'):
+        raise RuntimeError(('protected source unexpectedly reached the package', protected_profile))
+    observations['protected'] = {'shader_frames': _frames(protected_profile, 'shader'),
+                                 'profile': 'protected-profile.json'}
     return observations
 
 
@@ -164,7 +220,16 @@ def main():
                         help='Liquid package manifest (effect.json)')
     parser.add_argument('--expect-fixed-close', action='store_true',
                         help='expect a separately staged fixed-close diagnostic package')
+    parser.add_argument('--expect-recentered-close', action='store_true',
+                        help='expect a capable compositor to admit the recentered close')
+    parser.add_argument('--blur', action='store_true',
+                        help='enable native blur and translucent fixture opacity')
+    parser.add_argument('--runtime-root', type=Path,
+                        help='absolute existing directory for private compositor sockets '
+                             '(default: this run output directory)')
     args = parser.parse_args()
+    if args.expect_fixed_close and args.expect_recentered_close:
+        parser.error('fixed and recentered expectations are mutually exclusive')
     plugin = args.plugin.resolve(strict=True)
     manifest = args.package.resolve(strict=True)
     node = args.render_node.resolve(strict=True)
@@ -177,13 +242,17 @@ def main():
     output = args.output.resolve()
     result = evidence.session_run(
         output, plugin, node, 'native',
-        lambda session: verify(session, manifest, args.expect_fixed_close), compute=False)
+        lambda session: verify(session, manifest, args.expect_fixed_close,
+                               args.expect_recentered_close, args.blur), compute=False,
+        runtime_root=args.runtime_root if args.runtime_root is not None else output)
     result['invocation'] = sys.argv
     result['plugin_sha256'] = _sha256(plugin)
     result['package_artifacts'] = {
         file.name: _sha256(file) for file in sorted(manifest.parent.iterdir()) if file.is_file()}
     result['manifest_path'] = str(manifest)
     result['requested_close_placement'] = 'fixed' if args.expect_fixed_close else 'recenter'
+    result['expect_recentered_close'] = args.expect_recentered_close
+    result['blur_enabled'] = args.blur
     result['png_sha256'] = {
         file.name: _sha256(file) for file in sorted(output.glob('*.png'))}
     evidence.save(output / 'observations.json', result)

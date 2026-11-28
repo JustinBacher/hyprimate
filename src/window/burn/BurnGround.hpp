@@ -68,6 +68,13 @@ class CBurnGround {
         const hyprimate::BurnParams &params,
         const hyprimate::animation::Step &step,
         bool opening = true);
+    // The continuation broker already authorized and resolved this packet to
+    // exactly one output/scope. Do not discover or fan out destinations here.
+    void stamp_routed(const hyprimate::BurnFront &, const hyprimate::BurnParams &,
+        const hyprimate::animation::Step &, bool opening);
+    void release_routed(std::uint64_t seed, hyprimate::animation::WindowId window) noexcept;
+    // Only a fresh output partition may establish its host-derived stream.
+    [[nodiscard]] bool initialize_stream(std::uint64_t seed) noexcept;
     void tick(const ScreenFacts &screen);
     void cancel(std::uint64_t owner) noexcept;
     void clear(std::optional<MonitorId> monitor = std::nullopt) noexcept;
@@ -83,6 +90,7 @@ class CBurnGround {
         std::uint64_t seed = 0;
         double progress = 0;
     };
+    Owner &closing_owner(std::uint64_t seed) noexcept;
     void stamp_area(const hyprimate::BurnFront &front,
         const hyprimate::BurnParams &params,
         const hyprimate::animation::Step &step,
@@ -96,7 +104,12 @@ class CBurnGround {
     void cancel_owner(std::uint64_t seed, hyprimate::animation::WindowId window) noexcept;
     std::array<ScreenFacts, MAX_AREAS> m_screens{};
     Area *area_for(const hyprimate::animation::Step &step);
+#if defined(__wasm32__)
+    // Guest storage is reserved inside the Store; admitting an area never grows its heap.
+    std::array<std::optional<Area>, MAX_AREAS> m_areas;
+#else
     std::array<std::unique_ptr<Area>, MAX_AREAS> m_areas;
+#endif
     std::array<Owner, 256> m_owners{};
     std::size_t m_next_owner = 0;
     std::uint64_t m_rng = 1;

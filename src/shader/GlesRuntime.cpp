@@ -2,6 +2,7 @@
 
 
 #include "compute/Compute.hpp"
+#include "perf/WorkerReceiptMarker.hpp"
 
 #include <algorithm>
 #include <charconv>
@@ -188,6 +189,16 @@ namespace hyprimate::shader {
                 glUniform2fv(u[WorkspaceLiveMix], 1, source.workspace_view_mix.data());
             if (u[WorkspaceSameWallpaper] >= 0)
                 glUniform1i(u[WorkspaceSameWallpaper], source.workspace_same_wallpaper);
+            if (source.workspace_scene) {
+                const auto &scene = *source.workspace_scene;
+                if (u[SceneProjection] >= 0) glUniformMatrix4fv(u[SceneProjection], 1, GL_FALSE, scene.projection.data());
+                if (u[SceneInverse] >= 0) glUniformMatrix4fv(u[SceneInverse], 1, GL_FALSE, scene.inverse.data());
+                if (u[SceneFrom] >= 0) glUniform4fv(u[SceneFrom], 1, scene.from.data());
+                if (u[SceneTo] >= 0) glUniform4fv(u[SceneTo], 1, scene.to.data());
+                if (u[SceneCamera] >= 0) glUniform4fv(u[SceneCamera], 1, scene.camera.data());
+                if (u[SceneOrigin] >= 0) glUniform4fv(u[SceneOrigin], 1, scene.origin.data());
+                if (u[SceneOptions] >= 0) glUniform4fv(u[SceneOptions], 1, scene.options.data());
+            }
             if (source.snapshot_sampling) {
                 const auto &snapshot = *source.snapshot_sampling;
                 if (u[SnapshotBacking] >= 0) glUniform2iv(u[SnapshotBacking], 1, snapshot.backing_size.data());
@@ -275,7 +286,13 @@ namespace hyprimate::shader {
                     (name == env.original || name == env.processed || name == env.state || name == env.disturbances);
             };
             const auto aliases_workspace = [&](GLuint name) {
-                return name != 0 && std::ranges::find(source.workspace_views, name) != source.workspace_views.end();
+                if (!name) return false;
+                if (std::ranges::find(source.workspace_views, name) != source.workspace_views.end()) return true;
+                if (!source.workspace_scene) return false;
+                for (const auto items : {source.workspace_scene->previews, source.workspace_scene->foreground})
+                    for (const auto &item : items)
+                        if (std::ranges::find(item.textures, name) != item.textures.end()) return true;
+                return false;
             };
             if ((target.texture != 0 && target.texture != color) || (color && color == source.texture) ||
                 (color && color == source.destination_texture) ||
@@ -383,26 +400,28 @@ namespace hyprimate::shader {
         return true;
     }
     void Instance::Impl::submit_mesh(
-        const Mesh *mesh, unsigned count, unsigned instances, bool instanced) {
+        const Mesh *mesh, unsigned count, unsigned instances, bool instanced, unsigned first) {
         if (!mesh) {
-            glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(count));
+            glDrawArrays(GL_TRIANGLES, static_cast<GLint>(first), static_cast<GLsizei>(count));
             return;
         }
         const auto primitive = draw_primitive(mesh->primitive);
         if (!mesh->indices.empty() || mesh->index_stream) {
             const auto type = mesh->index_stream && mesh->index_stream->format == IndexFormat::U16 ?
                 GL_UNSIGNED_SHORT : GL_UNSIGNED_INT;
+            const auto offset = reinterpret_cast<const void *>(std::uintptr_t{first} *
+                (type == GL_UNSIGNED_SHORT ? sizeof(std::uint16_t) : sizeof(std::uint32_t)));
             if (instanced) {
                 glDrawElementsInstanced(primitive, static_cast<GLsizei>(count),
-                    type, nullptr, static_cast<GLsizei>(instances));
+                    type, offset, static_cast<GLsizei>(instances));
             } else {
-                glDrawElements(primitive, static_cast<GLsizei>(count), type, nullptr);
+                glDrawElements(primitive, static_cast<GLsizei>(count), type, offset);
             }
         } else if (instanced) {
-            glDrawArraysInstanced(primitive, 0, static_cast<GLsizei>(count),
+            glDrawArraysInstanced(primitive, static_cast<GLint>(first), static_cast<GLsizei>(count),
                 static_cast<GLsizei>(instances));
         } else {
-            glDrawArrays(primitive, 0, static_cast<GLsizei>(count));
+            glDrawArrays(primitive, static_cast<GLint>(first), static_cast<GLsizei>(count));
         }
     }
     bool Instance::Impl::draw(std::size_t index, unsigned iteration, const Timing &time, const Source &source,
@@ -496,6 +515,23 @@ namespace hyprimate::shader {
                     instanced = true;
                 }
             }
+            unsigned draw_first = 0;
+            if (continuation && pass.phase == Phase::Render && final && mesh) {
+                const auto &range = continuation_state->draws[continuation_state->selected];
+                if (range.first > draw_count || range.count > draw_count - range.first)
+                    return fail(error, "continuation draw range exceeds mesh capacity");
+                const unsigned primitive_size = mesh->primitive == Primitive::Triangles ? 3 :
+                    mesh->primitive == Primitive::Lines ? 2 : 1;
+                if (range.first % primitive_size || range.count % primitive_size)
+                    return fail(error, "continuation draw range splits a primitive");
+                draw_first = range.first;
+                draw_count = range.count;
+            }
+            if (continuation && pass.phase == Phase::Render && final && !mesh) {
+                const auto &range = continuation_state->draws[continuation_state->selected];
+                if (!continuation_state->selected_has_mesh_output && (range.first != 0 || range.count != 3))
+                    return fail(error, "fullscreen continuation draw requires its complete triangle");
+            }
             const bool has_draw = draw_count != 0 && draw_instances != 0;
             glUseProgram(gpu.program);
 #ifdef HYPRIMATE_ENABLE_WASM
@@ -588,12 +624,36 @@ namespace hyprimate::shader {
                         owner->color.blend_equations(attachments, GL_MAX);
                     else if (private_blend)
                         owner->color.blend_factors(attachments, pass.blend);
-                    submit_mesh(mesh, draw_count, draw_instances, instanced);
+                    if (pass.workspace_items == WorkspaceItems::None) {
+                        submit_mesh(mesh, draw_count, draw_instances, instanced, draw_first);
+                        submitted_draws = 1;
+                    } else {
+                        const auto &scene = *source.workspace_scene;
+                        const auto items = pass.workspace_items == WorkspaceItems::Previews ?
+                            scene.previews : scene.foreground;
+                        for (const auto &item : items) {
+                            const auto &u = gpu.uniforms;
+                            if (u[ItemTransform] >= 0) glUniformMatrix4fv(u[ItemTransform], 1, GL_FALSE, item.transform.data());
+                            if (u[ItemGeometry] >= 0) glUniform4fv(u[ItemGeometry], 1, item.geometry.data());
+                            if (u[ItemMaterial] >= 0) glUniform4fv(u[ItemMaterial], 1, item.material.data());
+                            if (u[ItemTint] >= 0) glUniform4fv(u[ItemTint], 1, item.tint.data());
+                            for (unsigned unit = 0; unit < gpu.sampler_count; ++unit) {
+                                const auto ref = gpu.samplers[unit];
+                                if (ref.kind != ResourceKind::WorkspaceItem) continue;
+                                const GLuint name = item.textures[ref.index];
+                                glActiveTexture(GL_TEXTURE0 + unit);
+                                glBindTexture(GL_TEXTURE_2D, name);
+                                glBindSampler(unit, item.mipmapped && name ? owner->workspace_mip_sampler : owner->source_sampler);
+                            }
+                            submit_mesh(mesh, draw_count, draw_instances, instanced);
+                            ++submitted_draws;
+                        }
+                    }
                     if (maximum)
                         owner->color.blend_equations(attachments, GL_FUNC_ADD);
                     else if (private_blend)
                         owner->color.blend_factors(attachments, BlendMode::Premultiplied);
-                    submitted_draws = 1;
+                    // Item passes may legitimately submit zero draws.
                 }
             }
             if (!gl_ok(error, "executing native shader pass")) {
@@ -618,7 +678,20 @@ namespace hyprimate::shader {
     bool Instance::Impl::phase(Phase phase, const Timing &frame, const Source &source, const Target &target,
             unsigned &active_blocks, bool &clear_final, std::string &error, std::size_t start_index) {
             const auto &passes = owner->package.passes;
-            for (std::size_t i = start_index; i < passes.size();) {
+            std::size_t begin = continuation ? owner->package.continuations[*continuation].begin : 0U;
+            std::size_t end_index = continuation ? owner->package.continuations[*continuation].end :
+                owner->package.continuations.empty() ? passes.size() : owner->package.continuations.front().begin;
+            if (continuation && phase == Phase::Render) {
+                const auto &decl = owner->package.continuations[*continuation];
+                const auto placement = continuation_state->draws[continuation_state->selected].placement;
+                const auto found = std::find_if(decl.slices.begin(), decl.slices.end(), [&](const auto &slice) {
+                    return static_cast<unsigned>(slice.placement) == placement;
+                });
+                if (found == decl.slices.end()) return fail(error, "undeclared continuation placement");
+                begin = found->begin;
+                end_index = found->end;
+            }
+            for (std::size_t i = std::max<std::size_t>(start_index, begin); i < end_index;) {
                 if (passes[i].phase != phase) { ++i; continue; }
 #ifdef HYPRIMATE_ENABLE_WASM
                 if (!passes[i].cpu.empty()) {
@@ -636,7 +709,7 @@ namespace hyprimate::shader {
 #endif
                 if (!passes[i].kernel.empty()) {
                     std::size_t end = i + 1;
-                    while (end < passes.size() && passes[end].phase == phase && !passes[end].kernel.empty()) ++end;
+                    while (end < end_index && passes[end].phase == phase && !passes[end].kernel.empty()) ++end;
                     compute::Batch batch;
 #ifdef HYPRIMATE_COMPUTE_BENCH_ADAPTER
                     if (!benchmark_cpu)
@@ -703,11 +776,22 @@ namespace hyprimate::shader {
 
     bool Instance::initialize(Program &program, unsigned width, unsigned height, std::string &error,
         std::size_t ancillary_bytes) {
+        return initialize_profile(program, width, height, error, ancillary_bytes, std::nullopt);
+    }
+    bool Instance::initialize_continuation(Program &program, unsigned declaration,
+        unsigned width, unsigned height, std::string &error, std::size_t ancillary_bytes) {
+        if (m_impl) return fail(error, "continuation initialization requires a fresh instance");
+        return initialize_profile(program, width, height, error, ancillary_bytes, declaration);
+    }
+    bool Instance::initialize_profile(Program &program, unsigned width, unsigned height, std::string &error,
+        std::size_t ancillary_bytes, std::optional<unsigned> continuation) {
         error.clear();
         if (!program.m_impl || !program.m_impl->armed) {
             return fail(error, "no prepared GLES shader program");
         }
         const auto &prepared = *program.m_impl;
+        if (continuation && *continuation >= prepared.package.continuations.size())
+            return fail(error, "unknown continuation declaration");
         const bool has_depth = std::ranges::any_of(prepared.package.passes, [](const Pass &pass) {
             return pass.depth_test != DepthTest::Disabled;
         });
@@ -722,13 +806,20 @@ namespace hyprimate::shader {
         }
         if (has_depth && !validate_depth_state(prepared.limits, error)) return false;
         auto asset_budget_bytes = prepared.immutable_asset_bytes;
+        if (continuation) asset_budget_bytes += sizeof(Impl::ContinuationState);
 #ifdef HYPRIMATE_ENABLE_WASM
         if (prepared.cpu_module) {
             asset_budget_bytes += wasm::MemoryBytes;
-            if (prepared.package.window_lifecycle && prepared.package.window_lifecycle->worker_version)
+            if (!continuation && prepared.package.window_lifecycle && prepared.package.window_lifecycle->worker_version)
                 asset_budget_bytes += window_worker_staging_bytes();
-            else if (prepared.package.window_lifecycle && prepared.package.window_lifecycle->handoff_bytes)
-                // A synchronous producer can hold one staged and one drawn payload.
+            if (!continuation && prepared.package.window_lifecycle && prepared.package.window_lifecycle->worker_version &&
+                !prepared.package.continuations.empty()) {
+                asset_budget_bytes += wasm::WindowWorkerContinuationMetadataBytes;
+                for (const auto &declaration : prepared.package.continuations)
+                    asset_budget_bytes += 4ULL * declaration.limits.packet_bytes;
+            }
+            if (!continuation && prepared.package.window_lifecycle && prepared.package.window_lifecycle->handoff_bytes)
+                // Account for incoming/run and committed copies outside the fixed packet storage.
                 asset_budget_bytes += 2 * *prepared.package.window_lifecycle->handoff_bytes;
             // The shared portable field uploader may pad vec2/vec3 through a
             // reusable 1 MiB staging buffer. Reserve that capacity, not bytes/frame.
@@ -736,7 +827,8 @@ namespace hyprimate::shader {
         }
 #endif
         const Extent capture{width, height};
-        if (m_impl && m_impl->owner == program.m_impl && m_impl->capture == capture && !m_impl->faulted) {
+        if (m_impl && m_impl->owner == program.m_impl && m_impl->continuation == continuation &&
+            m_impl->capture == capture && !m_impl->faulted) {
             if (!instance_budget_fits(m_impl->owned_budget_bytes(), asset_budget_bytes, ancillary_bytes)) {
                 return fail(error, "shader instance exceeds its 128 MiB storage budget");
             }
@@ -744,9 +836,11 @@ namespace hyprimate::shader {
             m_impl->ancillary_bytes = ancillary_bytes;
             return true;
         }
-        if (m_impl && m_impl->owner == program.m_impl && prepared.package.window_lifecycle)
+        if (m_impl && m_impl->owner == program.m_impl && m_impl->continuation == continuation &&
+            prepared.package.window_lifecycle)
             return fail(error, "window lifecycle storage cannot be resized");
-        if (m_impl && m_impl->owner == program.m_impl && !m_impl->faulted && capture.bounded() &&
+        if (m_impl && m_impl->owner == program.m_impl && m_impl->continuation == continuation &&
+            !m_impl->faulted && capture.bounded() &&
             m_impl->owner->limits.viewport_fits(width, height)) {
             const auto &textures = m_impl->owner->package.textures;
             bool same_storage = true;
@@ -783,8 +877,10 @@ namespace hyprimate::shader {
         if (integer(GL_TRANSFORM_FEEDBACK_ACTIVE) && !integer(GL_TRANSFORM_FEEDBACK_PAUSED)) {
             return fail(error, "caller transform feedback is active and unpaused");
         }
-        auto instance = std::make_unique<Impl>();
+        auto instance = std::make_shared<Impl>();
         instance->owner = program.m_impl;
+        instance->continuation = continuation;
+        if (continuation) instance->continuation_state = std::make_unique<Impl::ContinuationState>();
         instance->ancillary_bytes = ancillary_bytes;
         instance->asset_budget_bytes = asset_budget_bytes;
         instance->capture = capture;
@@ -862,7 +958,151 @@ namespace hyprimate::shader {
 
     bool Instance::render_source_free(const Target &target, bool advance_simulation,
         std::string &error) {
+        if (m_impl && m_impl->continuation)
+            return fail(error, "continuation replay requires committed host layers");
         return render_impl({}, target, advance_simulation, error, false, WindowDrawMode::Replay, 0, true);
+    }
+
+    bool Instance::update_continuation(const HyprimateContinuationScreenV1 &screen,
+        const HyprimateContinuationOutputV1 &output, std::span<const ContinuationInput> inputs, const Target &scratch,
+        HyprimateContinuationFrameResultV1 &result, std::span<HyprimateContinuationDrawV1> draws,
+        std::string &error, std::span<const HyprimateContinuationNoticeV1> notices) {
+        error.clear();
+        if (!m_impl || !m_impl->continuation || !m_impl->continuation_state ||
+            !m_impl->owner->armed || m_impl->faulted)
+            return fail(error, "no usable continuation consumer");
+        auto &self = *m_impl;
+        auto &state = *self.continuation_state;
+        const auto &decl = self.owner->package.continuations[*self.continuation];
+        if (state.candidate || state.updating || !screen.tick ||
+            (self.have_tick && screen.tick <= self.pending_frame.frame.tick) ||
+            !std::isfinite(screen.elapsed_s) || !std::isfinite(screen.delta_s) ||
+            screen.elapsed_s < 0 || (state.screen.tick && screen.elapsed_s < state.screen.elapsed_s) ||
+            screen.elapsed_s > std::numeric_limits<float>::max() ||
+            screen.delta_s < 0 || screen.delta_s > 0.25 || !screen.width || !screen.height ||
+            screen.width != self.capture.width || screen.height != self.capture.height ||
+            screen.reserved[0] || screen.reserved[1] || draws.size() < decl.max_draws)
+            return fail(error, "invalid or duplicate continuation screen tick");
+        if (!std::isfinite(output.logical[0]) || !std::isfinite(output.logical[1]) ||
+            !std::isfinite(output.logical[2]) || !std::isfinite(output.logical[3]) ||
+            output.logical[2] <= 0 || output.logical[3] <= 0 ||
+            !std::isfinite(output.logical[0] + output.logical[2]) ||
+            !std::isfinite(output.logical[1] + output.logical[3]) ||
+            !std::isfinite(output.scale) || output.scale <= 0 ||
+            (output.special_scope && output.special_scope == output.regular_scope) || !output.stream_seed ||
+            (state.screen.tick && (state.output.stream_seed != output.stream_seed ||
+                state.output.regular_scope != output.regular_scope ||
+                state.output.special_scope != output.special_scope)))
+            return fail(error, "invalid continuation output facts");
+        std::size_t records = 0, bytes = 0;
+        const auto valid_scope = [&](std::uint32_t tag) {
+            if (!tag) return !output.regular_scope && !output.special_scope;
+            return tag == output.regular_scope || tag == output.special_scope;
+        };
+        if (notices.size() > 512) return fail(error, "too many continuation notices");
+        for (const auto &notice : notices) {
+            if (!notice.producer_token || !valid_scope(notice.scope_tag) ||
+                notice.kind > HYPRIMATE_CONTINUATION_INTERRUPTED || notice.reserved ||
+                !std::isfinite(notice.progress) || notice.progress < 0 || notice.progress > 1)
+                return fail(error, "invalid continuation notice");
+        }
+        for (const auto &input : inputs) {
+            if (!input.producer_token || !valid_scope(input.scope_tag) ||
+                !std::isfinite(input.progress) || input.progress < 0 ||
+                input.progress > 1 || input.records.size() % decl.limits.stride)
+                return fail(error, "invalid continuation intake metadata");
+            const auto count = input.records.size() / decl.limits.stride;
+            if (count > decl.limits.tick_records - records ||
+                input.records.size() > decl.limits.tick_bytes - bytes ||
+                !valid_continuation_records(decl, static_cast<std::uint32_t>(count), input.records))
+                return fail(error, "invalid continuation intake packet");
+            records += count;
+            bytes += input.records.size();
+        }
+        if (records > 1024) return fail(error, "too many continuation records");
+        state.screen = screen;
+        state.output = output;
+        state.inputs = inputs;
+        state.records = static_cast<std::uint32_t>(records);
+        state.notices = notices;
+        state.record_read.fill(false);
+        state.notice_read.fill(false);
+        state.unread_records = records;
+        state.unread_notices = notices.size();
+        state.result = {};
+        state.result_written = false;
+        state.accounted.fill(false);
+        state.updating = true;
+        struct ClearInput {
+            Impl::ContinuationState &state;
+            ~ClearInput() { state.inputs = {}; state.notices = {}; state.updating = false; }
+        } clear{state};
+        Frame frame{};
+        frame.tick = screen.tick;
+        frame.elapsed = static_cast<float>(screen.elapsed_s);
+        frame.delta = static_cast<float>(screen.delta_s);
+        frame.width = static_cast<float>(screen.width);
+        frame.height = static_cast<float>(screen.height);
+        self.pending_frame.frame = frame;
+        self.have_tick = self.pending = true;
+        if (!render_impl({}, scratch, true, error, false, WindowDrawMode::Replay, 0, true, true) ||
+            !state.result_written) {
+            self.faulted = true;
+            if (error.empty()) error = "continuation update omitted frame result";
+            return false;
+        }
+        state.candidate = true;
+        result = state.result;
+        std::copy_n(state.draws.begin(), result.draw_count, draws.begin());
+        return true;
+    }
+
+    bool Instance::render_continuation(unsigned draw, const Target &target, std::string &error) {
+        error.clear();
+        if (!m_impl || !m_impl->continuation_state || m_impl->faulted ||
+            !m_impl->continuation_state->candidate || draw >= m_impl->continuation_state->result.draw_count ||
+            m_impl->continuation_state->accounted[draw])
+            return fail(error, "invalid continuation candidate draw");
+        auto &state = *m_impl->continuation_state;
+        state.selected = draw;
+        const auto &decl = m_impl->owner->package.continuations[*m_impl->continuation];
+        const auto slice = std::find_if(decl.slices.begin(), decl.slices.end(), [&](const auto &item) {
+            return static_cast<unsigned>(item.placement) == state.draws[draw].placement;
+        });
+        if (slice == decl.slices.end()) { m_impl->faulted = true; return fail(error, "undeclared placement"); }
+        const auto &passes = m_impl->owner->package.passes;
+        state.selected_has_mesh_output = std::any_of(passes.begin() + slice->begin, passes.begin() + slice->end,
+            [](const Pass &item) {
+                return item.mesh >= 0 && std::ranges::any_of(item.outputs,
+                    [](Ref ref) { return ref.kind == ResourceKind::Output; });
+            });
+        if (!render_impl({}, target, false, error, false, WindowDrawMode::Replay, 0, true)) {
+            m_impl->faulted = true;
+            return false;
+        }
+        state.accounted[draw] = true;
+        return true;
+    }
+    bool Instance::skip_continuation_draw(unsigned draw) noexcept {
+        if (!m_impl || m_impl->faulted || !m_impl->continuation_state ||
+            !m_impl->continuation_state->candidate || draw >= m_impl->continuation_state->result.draw_count ||
+            m_impl->continuation_state->accounted[draw]) return false;
+        m_impl->continuation_state->accounted[draw] = true;
+        return true;
+    }
+    bool Instance::accept_continuation(std::uint64_t tick) noexcept {
+        if (!m_impl || m_impl->faulted || !m_impl->continuation_state ||
+            !m_impl->continuation_state->candidate || tick != m_impl->continuation_state->screen.tick)
+            return false;
+        auto &state = *m_impl->continuation_state;
+        if (!std::all_of(state.accounted.begin(), state.accounted.begin() + state.result.draw_count,
+                [](bool value) { return value; })) return false;
+        state.candidate = false;
+        return true;
+    }
+    void Instance::reject_continuation() noexcept {
+        if (m_impl && m_impl->continuation_state && m_impl->continuation_state->candidate)
+            m_impl->faulted = true;
     }
 
     const WindowPose *Instance::window_pose(WindowPoseSelection selection) const noexcept {
@@ -990,20 +1230,24 @@ namespace hyprimate::shader {
 
     bool Instance::render_impl(const Source &source, const Target &target, bool advance_simulation,
         std::string &error, bool window, WindowDrawMode mode, std::uint64_t expected_tick,
-        bool source_free) {
+        bool source_free, bool update_only) {
         error.clear();
         if (!m_impl || !m_impl->owner->armed || m_impl->faulted) {
             return fail(error, "no usable shader instance");
         }
         auto &instance = *m_impl;
         const auto &program = *instance.owner;
-        if (program.package.window_lifecycle.has_value() != window)
+        if (instance.continuation ? (window || !source_free) : program.package.window_lifecycle.has_value() != window)
             return fail(error, "incompatible shader render route");
-        if (source_free && (!program.source_free || !target.framebuffer || !target.texture ||
+        if (source_free && ((!instance.continuation && !program.source_free) || !target.framebuffer || !target.texture ||
                 target.composite || target.blur_mask || !target.clips.empty()))
             return fail(error, "source-free rendering requires an eligible package and private color target");
         if (!window && target.private_clip)
             return fail(error, "private clip requires window lifecycle rendering");
+        if (window && target.blur_mask &&
+                (!program.package.blur_mask || mode != WindowDrawMode::Replay ||
+                    program.package.window_lifecycle->normalized_worker() || source.snapshot_sampling))
+            return fail(error, "window blur mask requires a declared, read-only private replay");
 #ifdef HYPRIMATE_ENABLE_WASM
         WindowState *window_state = window && instance.cpu ? instance.cpu->window.get() : nullptr;
         bool promote = false;
@@ -1011,7 +1255,7 @@ namespace hyprimate::shader {
         if (window) {
             if (!window_state || !expected_tick || (mode != WindowDrawMode::Owner && mode != WindowDrawMode::Replay))
                 return fail(error, "invalid window draw mode or receipt");
-            const bool normalized = program.package.window_lifecycle->worker_version == 2;
+            const bool normalized = program.package.window_lifecycle->normalized_worker();
             if (normalized && (mode != WindowDrawMode::Owner ||
                     !instance.window_worker_owner_authorized(expected_tick)))
                 return fail(error, "normalized worker requires a current owner authorization");
@@ -1032,6 +1276,9 @@ namespace hyprimate::shader {
                 return fail(error, "window draw receipt is stale");
             }
             const auto &receipt = promote ? window_state->staged : window_state->committed;
+            if (target.blur_mask && receipt.frame.event == Event::Close &&
+                program.package.window_lifecycle->close_blur == WindowCloseBlur::NativeUnwarped)
+                return fail(error, "native unwarped close does not replay a posed blur mask");
             if (target.private_clip.has_value() !=
                 ((receipt.pose.flags & HYPRIMATE_WINDOW_CLIP_PRESENT) != 0))
                 return fail(error, "window target clip does not match its receipt");
@@ -1049,6 +1296,28 @@ namespace hyprimate::shader {
 #endif
         const auto profile = program.package.workspace_capture.profile;
         const bool workspace = profile != WorkspaceCaptureProfile::Legacy;
+        const bool needs_scene = program.package.workspace_capture.scene == WorkspaceScene::PlanetHop;
+        if (needs_scene != (source.workspace_scene != nullptr))
+            return fail(error, "workspace scene inputs do not match package");
+        if (needs_scene) {
+            const auto &scene = *source.workspace_scene;
+            const auto finite = [](const auto &values) {
+                return std::ranges::all_of(values, [](float value) { return std::isfinite(value); });
+            };
+            if (!finite(scene.projection) || !finite(scene.inverse) || !finite(scene.from) ||
+                !finite(scene.to) || !finite(scene.camera) || !finite(scene.origin) ||
+                !finite(scene.options) || scene.previews.size() > 4096 || scene.foreground.size() > 4096)
+                return fail(error, "invalid or excessive workspace scene data");
+            for (const auto items : {scene.previews, scene.foreground}) {
+                for (const auto &item : items) {
+                    if (!finite(item.transform) || !finite(item.geometry) || !finite(item.material) || !finite(item.tint))
+                        return fail(error, "nonfinite workspace scene item");
+                    for (const auto name : item.textures)
+                        if (name && (name == target.texture || instance.owns_texture(name) || !glIsTexture(name)))
+                            return fail(error, "invalid or aliased workspace item texture");
+                }
+            }
+        }
         if (!workspace && !source.workspace_views.empty())
             return fail(error, "legacy packages cannot borrow workspace views");
         if (workspace) {
@@ -1109,7 +1378,7 @@ namespace hyprimate::shader {
                 "compute package cannot run with active EXT_window_rectangles state" :
                 "depth package cannot run with active EXT_window_rectangles state");
         }
-        if ((instance.depth_count != 0 || program.final_depth) &&
+        if ((instance.depth_count != 0 || (window && program.final_depth)) &&
             !validate_depth_state(program.limits, error)) return false;
         if (!window && !advance_simulation && !instance.primed) {
             return fail(error, "read-only shader draw requires a live initialization");
@@ -1133,7 +1402,7 @@ namespace hyprimate::shader {
                     std::int64_t{view->x} + view->width > MAX_COORDINATE ||
                     std::int64_t{view->y} + view->height > MAX_COORDINATE))
             return fail(error, "invalid window receipt viewport");
-        if (window && (!target.framebuffer || !target.texture || target.composite || target.blur_mask ||
+        if (window && (!target.framebuffer || !target.texture || target.composite ||
                 !target.clips.empty() || (target.private_clip &&
                     (target.private_clip->x < target.origin_x || target.private_clip->y < target.origin_y ||
                      target.private_clip->width < (target.final_viewport ? 0 : 1) ||
@@ -1145,7 +1414,7 @@ namespace hyprimate::shader {
             return fail(error, "window lifecycle requires a valid private target and clip");
         if (target.window_scratch && !window)
             return fail(error, "window scratch lease requires lifecycle rendering");
-        if (program.final_depth) {
+        if (window && program.final_depth) {
             if (!target.window_scratch || !target.clear_before_render ||
                 target.window_scratch->ancillary_bytes <
                     std::uint64_t{target.window_scratch->width} * target.window_scratch->height * 4 ||
@@ -1192,7 +1461,7 @@ namespace hyprimate::shader {
             (target.framebuffer != 0 && !glIsFramebuffer(target.framebuffer))) {
             return fail(error, "invalid or aliased borrowed shader texture/framebuffer");
         }
-        if (program.uses_destination &&
+        if (!instance.continuation && program.uses_destination &&
             (!source.destination_texture || source.destination_texture == target.texture ||
                 instance.owns_texture(source.destination_texture) ||
                 !valid_source_uv(source.destination_uv) || !glIsTexture(source.destination_texture))) {
@@ -1248,7 +1517,7 @@ namespace hyprimate::shader {
             if (!instance.validate_target(source, target, error)) {
                 return false;
             }
-            if (program.final_depth &&
+            if (window && program.final_depth &&
                 (attachment(GL_COLOR_ATTACHMENT0, GL_FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE) != GL_TEXTURE ||
                  attachment(GL_COLOR_ATTACHMENT0, GL_FRAMEBUFFER_ATTACHMENT_TEXTURE_LEVEL) != 0 ||
                  attachment(GL_COLOR_ATTACHMENT0, GL_FRAMEBUFFER_ATTACHMENT_TEXTURE_CUBE_MAP_FACE) != 0 ||
@@ -1263,7 +1532,12 @@ namespace hyprimate::shader {
                     for (const auto name : source.workspace_views)
                         if (name) glBindTexture(GL_TEXTURE_2D, name);
                 }
-                if (program.uses_destination) glBindTexture(GL_TEXTURE_2D, source.destination_texture);
+                if (source.workspace_scene)
+                    for (const auto items : {source.workspace_scene->previews, source.workspace_scene->foreground})
+                        for (const auto &item : items)
+                            for (const auto name : item.textures)
+                                if (name) glBindTexture(GL_TEXTURE_2D, name);
+                if (!instance.continuation && program.uses_destination) glBindTexture(GL_TEXTURE_2D, source.destination_texture);
                 if (program.package.environment.used()) {
                     for (auto texture : {source.environment.original, source.environment.processed,
                              source.environment.state, source.environment.disturbances}) {
@@ -1281,7 +1555,7 @@ namespace hyprimate::shader {
 #ifdef HYPRIMATE_ENABLE_WASM
         std::optional<Target> depth_target;
         std::optional<WindowDepthLease> window_depth_lease;
-        if (program.final_depth) {
+        if (window && program.final_depth) {
             const Extent size{target.window_scratch->width, target.window_scratch->height};
             if (!instance.prepare_window_depth(size, error)) return false;
             window_depth_lease.emplace(instance.window_depth.framebuffer, target.texture,
@@ -1334,7 +1608,9 @@ namespace hyprimate::shader {
         if (advance_simulation) {
 #ifdef HYPRIMATE_ENABLE_WASM
             if (live_cpu_update) {
-                if (auto started = instance.cpu->instance.begin_tick(); !started) {
+                const auto fuel = instance.continuation ?
+                    program.package.window_lifecycle->fuel_per_quantum.value_or(wasm::FuelPerTick) : wasm::FuelPerTick;
+                if (auto started = instance.cpu->instance.begin_tick(fuel); !started) {
                     instance.faulted = true;
                     return fail(error, "WASM tick: " + started.error());
                 }
@@ -1367,6 +1643,16 @@ namespace hyprimate::shader {
                 if (!source_free) commit_frame();
             }
         }
+        if (update_only) {
+            scoped_target.reset();
+            guard.reset();
+            if (!gl_ok(error, "restoring caller state after continuation update")) {
+                instance.faulted = true;
+                return false;
+            }
+            if (pending_source_free) commit_frame();
+            return true;
+        }
         if (!guard) {
             guard.emplace(current, program.sampler_count, program.block_count, program.volume_units,
                 false, program.color, program.max_outputs);
@@ -1385,7 +1671,7 @@ namespace hyprimate::shader {
             w.render_values = promote ? &w.staged_values : &w.committed_values;
             const auto &pose = promote ? w.staged : w.committed;
             Timing timing{pose.frame, seed_values(pose.frame.seed)};
-            if (program.package.window_lifecycle->worker_version == 2) {
+            if (program.package.window_lifecycle->normalized_worker()) {
                 timing.frame.width = w.worker->frame.width;
                 timing.frame.height = w.worker->frame.height;
             }
@@ -1411,6 +1697,12 @@ namespace hyprimate::shader {
                 }
                 return false;
             }
+#ifdef HYPRIMATE_WORKER_RECEIPT_MARKER
+            if (mode == WindowDrawMode::Owner && w.worker) {
+                const auto serial = promote && w.worker->pin ? w.worker->pin.serial() : w.worker->committed_serial;
+                perf::worker_receipt::stage(static_cast<std::uint32_t>(pose.frame.event), serial, expected_tick);
+            }
+#endif
             if (promote) {
                 if (w.worker) {
                     for (std::size_t i = 0; i < program.package.meshes.size(); ++i)

@@ -1,4 +1,5 @@
 #include "GlesRuntimePrivate.hpp"
+#include "window/ContinuationBroker.hpp"
 #ifdef HYPRIMATE_ENABLE_WASM
 
 #include <cstdio>
@@ -8,8 +9,8 @@
 
 namespace hyprimate::shader {
     using namespace gles_detail;
-    static_assert(MAX_WORKER_FUEL_PER_QUANTUM == wasm::MaxWorkerFuelPerQuantum,
-        "package and runtime must agree on the worker fuel cap");
+    static_assert(MAX_FUEL_PER_QUANTUM == wasm::MaxWorkerFuelPerQuantum,
+        "package and runtime must agree on the lifecycle fuel cap");
     namespace {
         bool box(const double (&v)[4], bool positive = false) {
             return std::ranges::all_of(v, [](double x) { return std::isfinite(x); }) &&
@@ -94,8 +95,23 @@ namespace hyprimate::shader {
         bool same_box(const double (&a)[4], const double (&b)[4]) {
             return std::equal(std::begin(a), std::end(a), std::begin(b));
         }
+        bool output_layout_ok(const HyprimateWindowOutputLayoutV1 &layout) {
+            if (layout.reserved || !layout.count || layout.count > HYPRIMATE_WINDOW_MAX_OUTPUTS ||
+                !box(layout.owner, true)) return false;
+            bool has_owner = false;
+            for (std::size_t i = 0; i < HYPRIMATE_WINDOW_MAX_OUTPUTS; ++i) {
+                if (i < layout.count) {
+                    if (!box(layout.boxes[i], true)) return false;
+                    has_owner |= same_box(layout.owner, layout.boxes[i]);
+                } else if (!zero_box(layout.boxes[i])) return false;
+            }
+            return has_owner;
+        }
         bool worker_key_ok(const HyprimateWindowObservationV1 &input,
             const HyprimateWindowObservationV1 &original, bool normalized, bool resizable, bool open_at_goal = false) {
+            if (input.event == original.event && (input.event == HYPRIMATE_OPEN || input.event == HYPRIMATE_CLOSE) &&
+                (input.edge != original.edge || !std::ranges::equal(input.edge_frame, original.edge_frame)))
+                return false;
             if (input.event == HYPRIMATE_CLOSE) {
                 return resizable && (input.flags & HYPRIMATE_WINDOW_DYING) &&
                     !(input.flags & HYPRIMATE_WINDOW_WORKSPACE_BYPASS) &&
@@ -117,8 +133,8 @@ namespace hyprimate::shader {
                     (!open_at_goal || (same_box(input.body, original.goal_body) &&
                         same_box(input.capture, input.rest_capture)));
             }
-            if (normalized || (resizable && input.event == HYPRIMATE_RESIZE)) {
-                if (input.event != HYPRIMATE_RESIZE || input.sample_s < 0 ||
+            if (input.event == HYPRIMATE_RESIZE && (normalized || resizable)) {
+                if (input.sample_s < 0 ||
                     !(input.flags & HYPRIMATE_WINDOW_MOVEMENT_ENABLED) ||
                     (input.flags & (HYPRIMATE_WINDOW_RETAINED_EVENT_ENTRY | HYPRIMATE_WINDOW_DYING |
                         HYPRIMATE_WINDOW_WORKSPACE_BYPASS | HYPRIMATE_WINDOW_WORKSPACE_MOVING)) ||
@@ -139,7 +155,7 @@ namespace hyprimate::shader {
                     HYPRIMATE_WINDOW_RESIZE_HELD)) ||
                 (input.motion_flags & (HYPRIMATE_WINDOW_RESIZED | HYPRIMATE_WINDOW_WORKSPACE_SHIFTED)) ||
                 input.acquisition_seed != original.acquisition_seed || input.event_seed != original.event_seed ||
-                input.scale != original.scale || !same_extent(input.body, original.body) ||
+                (normalized && input.scale != 1) || input.scale != original.scale || !same_extent(input.body, original.body) ||
                 !same_extent(input.capture, original.capture) ||
                 !same_extent(input.goal_body, original.goal_body) ||
                 !same_extent(input.rest_capture, original.rest_capture) ||
@@ -184,6 +200,59 @@ namespace hyprimate::shader {
                     return static_cast<std::int32_t>(cpu.window->edge_sides);
                 case wasm::Operation::WindowObservation:
                     std::memcpy(data.data(), &c.observation, sizeof c.observation); return 0;
+                case wasm::Operation::WindowOutputLayout: {
+                    const auto *layout = cpu.window->output_layout;
+                    if (!c.step || c.observation.phase != HYPRIMATE_WINDOW_OBSERVE ||
+                        (c.observation.event != HYPRIMATE_MOVE && c.observation.event != HYPRIMATE_RESIZE) ||
+                        (c.observation.flags & HYPRIMATE_WINDOW_WORKSPACE_BYPASS) ||
+                        !c.self.owner->package.window_lifecycle->output_layout ||
+                        !layout || !cpu.window->output_layout_valid)
+                        return HYPRIMATE_WINDOW_OUTPUT_LAYOUT_UNAVAILABLE;
+                    std::memcpy(data.data(), layout, sizeof *layout);
+                    return HYPRIMATE_WINDOW_OUTPUT_LAYOUT_OK;
+                }
+                case wasm::Operation::ContinuationCanStage:
+                    return cpu.window->continuation_ingress && (c.step || c.pose) && slot < 8 &&
+                        (cpu.window->continuation_ingress->reserved_declarations & (1u << slot)) &&
+                        slot < c.self.owner->package.continuations.size() &&
+                        c.self.owner->package.continuations[slot].ingress == cpu.window->continuation_kind ? 1 : 0;
+                case wasm::Operation::ContinuationObserveGeometry: {
+                    const auto *ingress = cpu.window->continuation_ingress;
+                    if (!ingress || !c.step || !ingress->observe_geometry)
+                        return reject("translated continuation geometry unavailable");
+                    const auto &geometry = *ingress->observe_geometry;
+                    if (geometry.reserved || (geometry.flags & ~HYPRIMATE_CONTINUATION_HAS_MOTION) ||
+                        !std::isfinite(geometry.presentation_offset[0]) ||
+                        !std::isfinite(geometry.presentation_offset[1]) ||
+                        !box(geometry.body, true) || !box(geometry.capture, true) ||
+                        ((geometry.flags & HYPRIMATE_CONTINUATION_HAS_MOTION) ?
+                            !box(geometry.from_capture, true) : !zero_box(geometry.from_capture)))
+                        return reject("invalid translated continuation geometry");
+                    std::memcpy(data.data(), &geometry, sizeof geometry);
+                    return 0;
+                }
+                case wasm::Operation::ContinuationStageRecords: {
+                    auto *ingress = cpu.window->continuation_ingress;
+                    const auto &declarations = c.self.owner->package.continuations;
+                    if (!ingress || slot >= declarations.size() || slot >= 8 ||
+                        !(ingress->reserved_declarations & (1u << slot)) ||
+                        declarations[slot].ingress != cpu.window->continuation_kind ||
+                        ingress->count >= ingress->staged.size())
+                        return reject("undeclared continuation ingress");
+                    const auto &decl = declarations[slot];
+                    const auto count = data.size() / decl.limits.stride;
+                    if (!valid_continuation_records(decl, static_cast<std::uint32_t>(count), data))
+                        return reject("invalid continuation record packet");
+                    for (std::size_t i = 0; i < ingress->count; ++i)
+                        if (ingress->staged[i].declaration == slot)
+                            return reject("duplicate continuation packet");
+                    auto staged = ingress->host.stage_records(ingress->handle, ingress->producer,
+                        static_cast<std::uint8_t>(slot), ingress->revision, ingress->sample,
+                        static_cast<std::uint16_t>(count), data, ingress->window, ingress->progress);
+                    if (!staged) return reject("continuation staging rejected");
+                    ingress->staged[ingress->count++] = *staged;
+                    return 0;
+                }
                 case wasm::Operation::WorkerStageHandoff: {
                     const auto size = c.self.owner->package.window_lifecycle->handoff_bytes;
                     auto &staged = cpu.window->staged_handoff;
@@ -234,14 +303,33 @@ namespace hyprimate::shader {
                 default: return reject("operation unavailable to window lifecycle");
             }
         };
-        if (auto executed = cpu->instance.run_window(owner->passes[index].cpu_function, callback, &call,
-                wasm_profile ? &wasm_stats : nullptr); !executed)
-            return fail(error, pass.name + ": " + (error.empty() ? executed.error() : error));
+        std::array<std::uint16_t, animation::ContinuationBroker::MAX_DECLARATIONS> strides{};
+        const auto &declarations = owner->package.continuations;
+        for (std::size_t i = 0; i < declarations.size(); ++i) strides[i] = declarations[i].limits.stride;
+        const bool staging = cpu->window->continuation_ingress && (step || pose);
+        const wasm::ContinuationInvocation invocation{
+            pose ? wasm::ContinuationPhase::ProducerProject : wasm::ContinuationPhase::ProducerObserve,
+            {strides.data(), declarations.size()}};
+        const auto executed = staging ?
+            cpu->instance.run_continuation(owner->passes[index].cpu_function, callback, &call,
+                invocation, wasm_profile ? &wasm_stats : nullptr) :
+            cpu->instance.run_window(owner->passes[index].cpu_function, callback, &call,
+                wasm_profile ? &wasm_stats : nullptr);
+        if (!executed) return fail(error, pass.name + ": " + (error.empty() ? executed.error() : error));
         if ((step || pose) && !call.result) return fail(error, pass.name + ": missing result");
         if (pose && call.outputs != (std::uint32_t{1} << pass.outputs.size()) - 1)
             return fail(error, pass.name + ": missing staged output");
         if ((call.written & call.required) != call.required)
             return fail(error, pass.name + ": missing required GPU update parameter write");
+        return true;
+    }
+
+    bool Instance::set_window_obstacles(const HyprimateWindowWorkerObstaclesV3 &obstacles) {
+        if (!m_impl || m_impl->faulted || !m_impl->cpu || !m_impl->cpu->window ||
+            !m_impl->owner->package.window_lifecycle ||
+            !m_impl->owner->package.window_lifecycle->worker_obstacles ||
+            !wasm::valid_worker_obstacles(obstacles)) return false;
+        m_impl->cpu->window->obstacles = obstacles;
         return true;
     }
 
@@ -263,12 +351,15 @@ namespace hyprimate::shader {
                 w.observation.event == HYPRIMATE_OPEN;
             const auto &baseline = open && w.worker->lease ? w.worker->pending :
                 w.accepted_tick ? w.observation : input;
+            const auto &edge_rule = open ? profile.open_edge : profile.close_edge;
+            const bool edge_required = (open || closing) && edge_rule && !edge_rule->preferred_parameter;
             const bool valid = observation_ok(input, HYPRIMATE_WINDOW_OBSERVE) &&
                 std::ranges::find(package.events, static_cast<Event>(input.event)) != package.events.end() &&
                 (!w.accepted_tick || input.event == w.observation.event || transition) &&
                 (!w.worker->closing_requested || transition) &&
-                !edge_sides && bank_ok(package, values) && (!w.have_bank || w.bank == values || transition) &&
-                worker_key_ok(input, baseline, profile.worker_version == 2, profile.worker_version == 3,
+                !edge_sides && (!edge_required || input.edge != HYPRIMATE_WINDOW_EDGE_NONE) &&
+                bank_ok(package, values) && (!w.have_bank || w.bank == values || transition) &&
+                worker_key_ok(input, baseline, profile.normalized_worker(), profile.worker_version == 3,
                     open && w.worker->lease) &&
                 (!open || !w.worker->lease || same_box(input.capture, baseline.capture));
             if (!valid || w.worker->completed) {
@@ -315,7 +406,7 @@ namespace hyprimate::shader {
         }
         w.has_stage = false; w.projected = false;
         if (event_changed && input.event == HYPRIMATE_CLOSE) w.has_commit = false;
-        if (auto started = self.cpu->instance.begin_tick(); !started) {
+        if (auto started = self.cpu->instance.begin_tick(profile.fuel_per_quantum.value_or(wasm::FuelPerTick)); !started) {
             self.faulted = true; return fail(error, "WASM window tick: " + started.error());
         }
         w.edge_sides = edge_sides;
@@ -336,6 +427,28 @@ namespace hyprimate::shader {
         if (step.status != HYPRIMATE_WINDOW_DRAW || (input.flags & HYPRIMATE_WINDOW_WORKSPACE_BYPASS))
             w.has_commit = false;
         result = step; return true;
+    }
+
+    bool Instance::observe_window_with_output_layout(const HyprimateWindowObservationV1 &input,
+        const Values &values, HyprimateWindowStepResultV1 &result, std::string &error,
+        const HyprimateWindowOutputLayoutV1 &layout, std::uint32_t edge_sides) {
+        if (!m_impl || !m_impl->cpu || !m_impl->cpu->window)
+            return fail(error, "no usable window lifecycle instance");
+        auto retained = m_impl;
+        auto &window = *retained->cpu->window;
+        if (window.output_layout) return fail(error, "reentrant output layout observation");
+        window.output_layout = &layout;
+        window.output_layout_valid = retained->owner->package.window_lifecycle &&
+            retained->owner->package.window_lifecycle->output_layout &&
+            !retained->owner->package.window_lifecycle->worker_version &&
+            input.phase == HYPRIMATE_WINDOW_OBSERVE &&
+            (input.event == HYPRIMATE_MOVE || input.event == HYPRIMATE_RESIZE) &&
+            !(input.flags & HYPRIMATE_WINDOW_WORKSPACE_BYPASS) && output_layout_ok(layout);
+        struct Guard {
+            WindowState &window;
+            ~Guard() { window.output_layout = nullptr; window.output_layout_valid = false; }
+        } guard{window};
+        return observe_window(input, values, result, error, edge_sides);
     }
 
     bool Instance::project_window(const HyprimateWindowObservationV1 &input, const Frame &frame, std::string &error) {
@@ -382,6 +495,63 @@ namespace hyprimate::shader {
         return self.stage_window_pose(input, frame, pose, error);
     }
 
+    namespace {
+        template<class Call>
+        bool with_continuation_ingress(WindowState &window, ContinuationIngress &ingress,
+            animation::PublicationKind kind, Call &&call, std::string &error) {
+            if (window.continuation_ingress || ingress.count || !ingress.window ||
+                !ingress.revision.value || !ingress.sample.model_frame ||
+                !std::isfinite(ingress.progress) || ingress.progress < 0 || ingress.progress > 1)
+                return fail(error, "invalid or reentrant continuation ingress");
+            window.continuation_ingress = &ingress;
+            window.continuation_kind = kind;
+            struct Guard {
+                WindowState &window;
+                ContinuationIngress &ingress;
+                bool success = false;
+                ~Guard() {
+                    window.continuation_ingress = nullptr;
+                    if (!success)
+                        while (ingress.count) ingress.host.discard_staged(ingress.staged[--ingress.count]);
+                }
+            } guard{window, ingress};
+            guard.success = call();
+            return guard.success;
+        }
+    }
+    bool Instance::observe_window_with_continuations(const HyprimateWindowObservationV1 &input,
+        const Values &values, HyprimateWindowStepResultV1 &result, ContinuationIngress &ingress,
+        std::string &error, std::uint32_t edge_sides, const HyprimateWindowOutputLayoutV1 *layout) {
+        if (!m_impl || !m_impl->cpu || !m_impl->cpu->window ||
+            m_impl->owner->package.continuations.empty() ||
+            m_impl->owner->package.window_lifecycle->worker_version)
+            return fail(error, "no synchronous continuation producer");
+        if (ingress.event_seed != input.event_seed)
+            return fail(error, "continuation observation seed mismatch");
+        const auto retained = m_impl;
+        return with_continuation_ingress(*retained->cpu->window, ingress,
+            animation::PublicationKind::ApprovedPrepaintObservation, [&] {
+                return (layout ? observe_window_with_output_layout(input, values, result, error, *layout, edge_sides) :
+                    observe_window(input, values, result, error, edge_sides)) &&
+                    m_impl == retained && retained->owner->armed && !retained->faulted;
+            }, error);
+    }
+    bool Instance::project_window_with_continuations(const HyprimateWindowObservationV1 &input,
+        const Frame &frame, ContinuationIngress &ingress, std::string &error) {
+        if (!m_impl || !m_impl->cpu || !m_impl->cpu->window ||
+            m_impl->owner->package.continuations.empty() ||
+            m_impl->owner->package.window_lifecycle->worker_version)
+            return fail(error, "no synchronous continuation producer");
+        if (ingress.event_seed != input.event_seed)
+            return fail(error, "continuation projection seed mismatch");
+        const auto retained = m_impl;
+        return with_continuation_ingress(*retained->cpu->window, ingress,
+            animation::PublicationKind::AcceptedOwnerDraw, [&] {
+                return project_window(input, frame, error) &&
+                    m_impl == retained && retained->owner->armed && !retained->faulted;
+            }, error);
+    }
+
     WindowProjectStatus Instance::project_worker_window(const HyprimateWindowObservationV1 &input,
         const Frame &frame, std::string &error) {
         error.clear();
@@ -415,7 +585,7 @@ namespace hyprimate::shader {
             std::begin(observed.previous_presented_body));
         if (!observation_ok(input, HYPRIMATE_WINDOW_PROJECT) || input.delta_s != 0 ||
             !w.accepted_tick || w.projected || std::memcmp(&input, &observed, sizeof input) != 0 ||
-            !worker_key_ok(input, w.observation, self.owner->package.window_lifecycle->worker_version == 2,
+            !worker_key_ok(input, w.observation, self.owner->package.window_lifecycle->normalized_worker(),
                 self.owner->package.window_lifecycle->worker_version == 3, input.event == HYPRIMATE_OPEN) ||
             (input.event == HYPRIMATE_OPEN &&
                 (!same_box(input.capture, w.observation.rest_capture) ||
@@ -509,7 +679,7 @@ namespace hyprimate::shader {
             (!worker.closing_requested && now - worker.progress > std::chrono::milliseconds(250))))
             return reject("worker window made no progress or failed");
         const auto &profile = *self.owner->package.window_lifecycle;
-        if (profile.worker_version == 2 && w.observation.delta_s > 0.05)
+        if (profile.normalized_worker() && w.observation.delta_s > 0.05)
             return reject("worker ADVANCE exceeds maximum delta");
         if (!worker.lease) {
             std::array<HyprimateParameterV1, wasm::WindowWorkerMaxParameters> parameters{};
@@ -529,12 +699,20 @@ namespace hyprimate::shader {
                         static_cast<std::uint32_t>(self.owner->package.buffers[ref.index].bytes), 0};
                 }
             }
+            std::array<wasm::WorkerContinuationSpec, wasm::WorkerMaxContinuations> continuation_specs{};
+            const auto &continuations = self.owner->package.continuations;
+            for (std::size_t i = 0; i < continuations.size(); ++i) {
+                const auto &limits = continuations[i].limits;
+                continuation_specs[i] = {limits.stride, limits.packet_records, limits.packet_bytes};
+            }
             auto lease = pool.admit(self.owner->cpu_module, {parameters.data(), w.bank.size()},
                 {specs.data(), outputs.size()},
-                profile.worker_fuel_per_quantum.value_or(wasm::FuelPerTick),
+                profile.worker_fuel_per_quantum.value_or(profile.fuel_per_quantum.value_or(wasm::FuelPerTick)),
                 profile.handoff_bytes.value_or(0), w.incoming_handoff.bytes, profile.continue_open_to_close,
                 w.incoming_handoff.serial, w.observation.event == HYPRIMATE_MOVE ||
-                    w.observation.event == HYPRIMATE_RESIZE);
+                    w.observation.event == HYPRIMATE_RESIZE,
+                profile.worker_obstacles ? &w.obstacles : nullptr,
+                {continuation_specs.data(), continuations.size()});
             if (!lease) {
                 self.faulted = true; return fail(error, "worker admission: " + std::string(lease.error()));
             }
@@ -568,7 +746,8 @@ namespace hyprimate::shader {
             close.op = HYPRIMATE_WINDOW_WORKER_ADVANCE;
             close.serial = ++worker.serial;
             close.observation = worker.pending;
-            if (!worker.lease.continue_close(close, {parameters.data(), w.bank.size()}, worker.committed_serial))
+            if (!worker.lease.continue_close(close, {parameters.data(), w.bank.size()}, worker.committed_serial,
+                    profile.worker_obstacles ? &w.obstacles : nullptr))
                 return reject("worker Open continuation failed");
             worker.receipts[close.serial % worker.receipts.size()] = {close.serial, worker.frame};
             worker.closing_requested = false;
@@ -658,6 +837,58 @@ namespace hyprimate::shader {
                w.accepted_tick == expected_tick && w.worker->lease.live() &&
                !w.worker->lease.failed();
     }
+    bool Instance::stage_worker_continuations(ContinuationIngress &ingress, std::string &error) {
+        error.clear();
+        if (!m_impl || m_impl->faulted || !m_impl->owner->armed || !m_impl->cpu || !m_impl->cpu->window ||
+            !m_impl->cpu->window->worker || m_impl->owner->package.continuations.empty() ||
+            ingress.count || !ingress.window || !ingress.revision.value || !ingress.sample.model_frame ||
+            !std::isfinite(ingress.progress) || ingress.progress < 0 || ingress.progress > 1)
+            return fail(error, "invalid worker continuation ingress");
+        const auto retained = m_impl;
+        auto &self = *retained;
+        auto &window = *self.cpu->window;
+        auto &worker = *window.worker;
+        if (!window.has_stage || !worker.pin || !self.window_worker_owner_authorized(window.accepted_tick))
+            return fail(error, "worker continuation has no live selected authorization");
+        struct Adoption {
+            ContinuationIngress &ingress;
+            std::uint8_t declaration;
+        };
+        const auto adopt = [](void *opaque, std::uint16_t count, animation::ReservedBlock &&input,
+                               animation::ReservedBlock &recycled) noexcept {
+            auto &call = *static_cast<Adoption *>(opaque);
+            auto &ingress = call.ingress;
+            auto staged = ingress.host.adopt_staged(ingress.handle, ingress.producer, call.declaration,
+                ingress.revision, ingress.sample, count, std::move(input), recycled, ingress.window, ingress.progress);
+            if (!staged) return false;
+            ingress.staged[ingress.count++] = *staged;
+            return true;
+        };
+        for (std::size_t i = 0; i < self.owner->package.continuations.size(); ++i) {
+            if (!worker.pin.packet().continuations[i].bytes) continue;
+            if (i >= 8 || !(ingress.reserved_declarations & (1u << i))) {
+                error = "worker continuation was not reserved";
+                break;
+            }
+            if (ingress.count >= ingress.staged.size()) {
+                error = "worker continuation result capacity exceeded";
+                break;
+            }
+            Adoption call{ingress, static_cast<std::uint8_t>(i)};
+            if (!worker.lease.exchange_continuation(worker.pin, i, adopt, &call) ||
+                m_impl != retained || !self.owner->armed || self.faulted) {
+                error = "worker continuation exchange rejected";
+                break;
+            }
+        }
+        if (!error.empty()) {
+            while (ingress.count) ingress.host.discard_staged(ingress.staged[--ingress.count]);
+            self.faulted = true;
+            self.cancel_window_worker();
+            return false;
+        }
+        return true;
+    }
 
     void Instance::Impl::commit_window_worker() noexcept {
         if (!owner->package.window_lifecycle->worker_version) return;
@@ -687,7 +918,7 @@ namespace hyprimate::shader {
         const auto &package = owner->package;
         const auto &profile = *package.window_lifecycle;
         const auto &outputs = package.passes[profile.project_pass()].outputs;
-        if (profile.worker_version == 2 && pose.flags) {
+        if (profile.normalized_worker() && pose.flags) {
             self.faulted = true; return fail(error, "normalized worker cannot clip its pose");
         }
         const bool worker = profile.worker_version.has_value();
@@ -695,6 +926,7 @@ namespace hyprimate::shader {
             self.faulted = true; return fail(error, "invalid window pose result");
         }
         std::array<std::uint64_t, MAX_BUFFERS> required{};
+        std::array<bool, MAX_BUFFERS> indexed_worker_vertices{};
         std::array<unsigned, MAX_MESHES> index_counts{};
         std::array<std::uint32_t, MAX_MESHES> max_indices{};
         if (worker) {
@@ -731,9 +963,13 @@ namespace hyprimate::shader {
                             count != capacity))) {
                     self.faulted = true; return fail(error, "invalid window mesh draw count");
                 }
-                if (!count || !instances) continue; // No vertex or uniform-block reads.
+                const bool has_draw = count && instances;
+                const bool v3_indexed = profile.worker_version == 3 && mesh->index_stream.has_value();
+                if (!has_draw && !v3_indexed) continue;
                 for (const auto &attr : mesh->attributes) {
                     if (!(compiled.active_attributes & (std::uint32_t{1} << attr.location))) continue;
+                    if (v3_indexed && !attr.divisor) indexed_worker_vertices[attr.buffer.index] = true;
+                    if (!has_draw) continue;
                     const auto last = attr.divisor ? (instances - 1) / attr.divisor :
                         mesh->index_stream && worker ? max_indices[pass.mesh] :
                         mesh->indices.empty() ? count - 1 : self.owner->max_indices[pass.mesh];
@@ -742,6 +978,7 @@ namespace hyprimate::shader {
                     auto &bytes = required[attr.buffer.index];
                     bytes = std::max(bytes, end);
                 }
+                if (!has_draw) continue; // No vertex or uniform-block reads.
             }
             // Reflected std140 block sizes include padding, all of which must be
             // staged as finite float lanes before this render can read the buffer.
@@ -763,7 +1000,8 @@ namespace hyprimate::shader {
             const auto range = w.ranges[slot];
             const auto bytes = worker ? w.worker->pin.output(slot) : std::span<const std::byte>{};
             const auto size = worker ? bytes.size() : range.bytes;
-            if ((profile.worker_version == 2 ? size < required[outputs[slot].index] :
+            const bool excess_coverage = profile.normalized_worker() || indexed_worker_vertices[outputs[slot].index];
+            if ((excess_coverage ? size < required[outputs[slot].index] :
                     required[outputs[slot].index] != size) || (!worker && !range.bytes && range.offset)) {
                 self.faulted = true; return fail(error, "staged output does not match active mesh and block coverage");
             }
@@ -814,4 +1052,24 @@ namespace hyprimate::shader {
         return true;
     }
 }  // namespace hyprimate::shader
+#else
+namespace hyprimate::shader {
+    bool Instance::set_window_obstacles(const HyprimateWindowWorkerObstaclesV3 &) { return false; }
+    bool Instance::observe_window_with_output_layout(const HyprimateWindowObservationV1 &, const Values &,
+        HyprimateWindowStepResultV1 &, std::string &error, const HyprimateWindowOutputLayoutV1 &, std::uint32_t) {
+        error = "this build does not enable the WASM effect runtime"; return false;
+    }
+    bool Instance::observe_window_with_continuations(const HyprimateWindowObservationV1 &, const Values &,
+        HyprimateWindowStepResultV1 &, ContinuationIngress &, std::string &error, std::uint32_t,
+        const HyprimateWindowOutputLayoutV1 *) {
+        error = "this build does not enable the WASM effect runtime"; return false;
+    }
+    bool Instance::project_window_with_continuations(const HyprimateWindowObservationV1 &, const Frame &,
+        ContinuationIngress &, std::string &error) {
+        error = "this build does not enable the WASM effect runtime"; return false;
+    }
+    bool Instance::stage_worker_continuations(ContinuationIngress &, std::string &error) {
+        error = "this build does not enable the WASM effect runtime"; return false;
+    }
+}
 #endif

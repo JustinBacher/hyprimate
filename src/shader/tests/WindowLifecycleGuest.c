@@ -174,3 +174,43 @@ int32_t extent_project(void) { return project_extent(0); }
 
 HYPRIMATE_ENTRY("feedback_project")
 int32_t feedback_project(void) { return project_extent(1); }
+
+/* Test that unavailable does not write the destination, including wrong phases. */
+static int32_t layout_unavailable(void) {
+    HyprimateWindowOutputLayoutV1 layout = {0};
+    layout.owner[0] = 123.0;
+    return hyprimate_window_output_layout(&layout) == HYPRIMATE_WINDOW_OUTPUT_LAYOUT_UNAVAILABLE &&
+        layout.owner[0] == 123.0 && layout.count == 0;
+}
+
+HYPRIMATE_ENTRY("layout_begin")
+int32_t layout_begin(void) { return layout_unavailable() ? begin() : 1; }
+
+HYPRIMATE_ENTRY("layout_observe")
+int32_t layout_observe(void) {
+    HyprimateWindowObservationV1 observation = {0};
+    if (hyprimate_window_observation(&observation) != 0) return 1;
+    if (observation.acquisition_seed == 99) {
+        HyprimateWindowOutputLayoutV1 layout = {0};
+        if (hyprimate_window_output_layout(&layout) != HYPRIMATE_WINDOW_OUTPUT_LAYOUT_OK ||
+            layout.count != 2 || layout.reserved ||
+            layout.owner[0] != -175 || layout.owner[1] != -40 ||
+            layout.owner[2] != 1920 || layout.owner[3] != 1080 ||
+            layout.boxes[0][0] != -175 || layout.boxes[0][1] != -40 ||
+            layout.boxes[0][2] != 1920 || layout.boxes[0][3] != 1080 ||
+            layout.boxes[1][0] != 1745 || layout.boxes[1][1] != 60 ||
+            layout.boxes[1][2] != 1280 || layout.boxes[1][3] != 720) return 1;
+        for (unsigned i = 2; i < HYPRIMATE_WINDOW_MAX_OUTPUTS; ++i)
+            for (unsigned j = 0; j < 4; ++j)
+                if (layout.boxes[i][j] != 0) return 1;
+    } else if (!layout_unavailable()) return 1;
+    ++step_count;
+    HyprimateWindowStepResultV1 result = {0};
+    result.status = HYPRIMATE_WINDOW_DRAW;
+    return hyprimate_window_step_result(&result);
+}
+
+HYPRIMATE_ENTRY("layout_project")
+int32_t layout_project(void) {
+    return layout_unavailable() ? project_buffers(0) : 1;
+}

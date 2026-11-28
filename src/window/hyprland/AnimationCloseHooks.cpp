@@ -13,11 +13,18 @@
 namespace {
     // Symbols are selected by these exact demangled signatures, verified against the installed
     // headers.
+#ifdef HYPRIMATE_HAS_SNAPSHOT_PAINT
+    constexpr const char *CREATE_SIGNATURE =
+        "Desktop::CWindowFadeout::create(Hyprutils::Memory::CSharedPointer<Desktop::View::CWindow>, "
+        "Hyprutils::Memory::CSharedPointer<Render::IFramebuffer>, float, "
+        "Desktop::SWindowSnapshotGeometry const&, Hyprutils::Memory::CSharedPointer<Render::IFramebuffer>)";
+#else
     constexpr const char *CREATE_SIGNATURE =
         "Desktop::CWindowFadeout::create(Hyprutils::Memory::CSharedPointer<Desktop::View::CWindow>,"
         " "
         "Hyprutils::Memory::CSharedPointer<Render::IFramebuffer>, float, "
         "Hyprutils::Memory::CSharedPointer<Render::IFramebuffer>)";
+#endif
     constexpr const char *RENDER_SIGNATURE =
         "Render::IHyprRenderer::renderFadeouts(Render::CRenderContext&, "
         "Hyprutils::Memory::CSharedPointer<Monitor::CMonitor>, "
@@ -29,8 +36,14 @@ namespace {
     constexpr const char *CREATE_NAME = "CWindowFadeout6create";
     constexpr const char *RENDER_NAME = "renderFadeouts";
 
+#ifdef HYPRIMATE_HAS_SNAPSHOT_PAINT
+    using CreateFn = SP<Desktop::CWindowFadeout> (*)(
+        PHLWINDOW, SP<Render::IFramebuffer>, float, const Desktop::SWindowSnapshotGeometry &,
+        SP<Render::IFramebuffer>);
+#else
     using CreateFn = SP<Desktop::CWindowFadeout> (*)(
         PHLWINDOW, SP<Render::IFramebuffer>, float, SP<Render::IFramebuffer>);
+#endif
     using RenderFn = void (*)(Render::IHyprRenderer *,
         Render::CRenderContext &,
         PHLMONITOR,
@@ -61,6 +74,9 @@ namespace {
     SP<Desktop::CWindowFadeout> hook_create(PHLWINDOW window,
         SP<Render::IFramebuffer> snapshot,
         float source_alpha,
+#ifdef HYPRIMATE_HAS_SNAPSHOT_PAINT
+        const Desktop::SWindowSnapshotGeometry &geometry,
+#endif
         SP<Render::IFramebuffer> workspace_snapshot) {
         auto *self = active_renderer();
         if (self == nullptr) {
@@ -80,10 +96,18 @@ namespace {
         // ignoring a moved-from slot.
         // NOLINTNEXTLINE(performance-unnecessary-value-param): Pinned host releases both by-value
         // snapshot slots after the call.
+#ifdef HYPRIMATE_HAS_SNAPSHOT_PAINT
+        auto created = original(window, snapshot, source_alpha, geometry, workspace_snapshot);
+#else
         auto created = original(window, snapshot, source_alpha, workspace_snapshot);
+#endif
         if (CALLBACK.valid() && PENDING && self == active_renderer()) {
             try {
+#ifdef HYPRIMATE_HAS_SNAPSHOT_PAINT
+                self->on_fadeout_created(window, created, *PENDING, geometry);
+#else
                 self->on_fadeout_created(window, created, *PENDING);
+#endif
             } catch (...) {
                 // Association is best effort; return the already-created native fadeout intact.
                 return created;
@@ -137,6 +161,8 @@ bool CAnimationCloseRenderer::install(std::string &error) {
     const void *render_address =
         exact_symbol(HyprlandAPI::findFunctionsByName(m_handle, RENDER_NAME), RENDER_SIGNATURE);
     if ((create_address == nullptr) || (render_address == nullptr)) {
+        LOG(Log::WARN, "[hyprimate] close hook signatures unavailable: create={} render={}",
+            create_address != nullptr, render_address != nullptr);
         error = "close symbols not found by exact signature";
         return false;
     }

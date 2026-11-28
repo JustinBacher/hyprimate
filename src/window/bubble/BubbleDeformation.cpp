@@ -80,8 +80,8 @@ namespace hyprimate {
                 1.25);
             const double PHI = std::atan2(NORMALIZED.y, NORMALIZED.x);
             double radial = 0;
-            const auto *cosine = deformation.wave_cos.begin();
-            const auto *sine = deformation.wave_sin.begin();
+            const auto *cosine = deformation.wave_cos.data();
+            const auto *sine = deformation.wave_sin.data();
             for (const double MODE : MODES) {
                 radial += (*cosine++ * std::cos(MODE * PHI)) + (*sine++ * std::sin(MODE * PHI));
             }

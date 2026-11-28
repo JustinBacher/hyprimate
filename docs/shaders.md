@@ -63,8 +63,8 @@ cmake --install build
 ```
 
 The optional staging directory may contain `wasm-burn`, `wasm-claw`, `wasm-cloth`,
-`wasm-cloth-resize`, `wasm-construction`, `wasm-liquid`, `wasm-paper-resize`, `wasm-paper-worker`,
-`wasm-smoke`, and `wasm-swarm`; each present directory
+`wasm-cloth-resize`, `wasm-cloth-transition`, `wasm-construction`, `wasm-liquid`,
+`wasm-paper-resize`, `wasm-paper-worker`, `wasm-smoke`, and `wasm-swarm`; each present directory
 must be a complete output of its respective build script, including
 `effect.json`, `simulation.wasm`, and all referenced assets. They install
 under those names, e.g. `bundled:wasm-cloth`. Staging requires the WASM runtime
@@ -88,6 +88,10 @@ The separate `wasm-cloth-resize` package is an opt-in Resize worker. Select
 empty selector keeps native Cloth. It is scoped to isolated, unblurred,
 scale-1 mapped captures and translated acquisition. A denied selected package
 returns compositor presentation rather than reacquiring native Cloth.
+`wasm-cloth-transition` is the matching experimental Open and Close worker;
+select it separately for those events. Its matching Move and Resize packages
+can transfer a bounded drawn-pose checkpoint when Close interrupts them. See
+the package README for the pending qualification requirements.
 For example, select `bundled:wasm-construction/effect-crew-carry` for the
 named unblurred Construction Move package. Choose event selectors separately;
 installing a package does not change any native style or event default.
@@ -198,9 +202,10 @@ duration in native timing mode.
 The compositor can decline a pair if capture authority, layout or color
 compatibility is lost. The two layered profiles are not allowed during incompatible
 special-workspace effects. Protected content, lock, and capture/snapshot
-restrictions still apply. Nothing in the manifest grants access to other
-outputs, individual windows, stale scene resources, or readback. See
-[Cube](../examples/shaders/cube/effect.json) and
+restrictions still apply. Ordinary capture profiles do not grant access to
+other outputs, individual windows, stale scene resources, or readback.
+The experimental Planet-specific scene contract below is a limited exception.
+See [Cube](../examples/shaders/cube/effect.json) and
 [Lava](../examples/shaders/lava/README.md) for real package uses.
 
 ### Layered scene stacks
@@ -212,6 +217,10 @@ stages. The names are `workspace.source.wallpaper`, `workspace.source.before_win
 `workspace.source.after_windows` and `workspace.source.after_shell`, and likewise
 for `destination`. Wallpaper is the actual approved background capture,
 with its original RGBA; it is not independently sampled from a wallpaper daemon.
+For Planet scene items in floating-window mode, the individual window
+boundaries reset coverage during traversal: `after_windows` retains the
+accumulated RGB backdrop but its alpha is not aggregate window coverage.
+Use the foreground item pairs rather than peeling that plane as one window layer.
 
 The stage contribution is premultiplied. Given adjacent samples, recover
 it with `vec4(max(accum.rgb - backdrop.rgb * (1.0 - accum.a), vec3(0)), accum.a)`.
@@ -251,6 +260,42 @@ under `scene_stack`. History consumes the normal capture budget; an invalid
 or over-budget stack declines rather than reducing capture quality or
 reusing stale images. The [scene stack example](../examples/shaders/workspace-stack/effect.json)
 visualizes the stages without WASM or compute.
+
+### Experimental Planet Hop scene items
+
+A `scene_stack` package may request `"scene": "planet_hop"` to use the
+selected Planet Hop style's scene options and its retained workspace inventory.
+This is a Planet-specific contract, not a general-purpose scene graph. It
+requires `style="planet_hop"`; HUD mode additionally requires `live_layers`,
+and the non-HUD manifest cannot request it. Authorization remains tied to the
+current output, endpoint receipts and inventory owners, and is rechecked
+before display. Protected content, output changes and failed capture revoke
+the presentation. Preview images retain the existing one-preview-capture per
+output frame and two-million-texel journey budget.
+
+Raster render passes can declare `"workspace_items": "previews"` or
+`"workspace_items": "foreground"` to draw once per corresponding item.
+They must preserve their color target (`"clear": false`) and may bind
+`workspace.item.image`, `workspace.item.backdrop`,
+`workspace.item.previous.image` and `workspace.item.previous.backdrop`;
+missing item textures are zero and must only be sampled when present.
+The runtime supplies the item uniforms `hypr_item_transform` (mat4) and
+`hypr_item_geometry`, `hypr_item_material`, `hypr_item_tint` (vec4).
+The foreground material contains kind (bottom 0, window surface 1, floating
+window 2, top 3), current-generation mix, opacity, and endpoint index.
+Floating geometry contains the normalized image rectangle and transform.
+Preview geometry contains the relative center and radius; its material contains
+owner aspect, Y rotation, current-generation mix, and placement modulo three.
+Preview tint holds RGB tint and an image-presence bitmask in its fourth lane.
+
+Scene render passes also receive `hypr_scene_projection` and
+`hypr_scene_inverse` matrices, `hypr_scene_from` and `hypr_scene_to`
+(relative center and curvature), `hypr_scene_camera` (camera position and
+envelope), `hypr_scene_origin` (world origin and travel progress), and
+`hypr_scene_options` (radius, coverage, rotation limit, elevation). The
+[wide Planet manifests](../examples/shaders/planet-hop/effect-wide.json)
+show the ordered preview, opaque and foreground passes sharing named private
+depth. This experimental route is not a native renderer retirement claim.
 
 ## Optional portable compute
 
@@ -445,6 +490,21 @@ the window requires blur. Blur is not inferred from color alpha. Custom
 vertex deformation and expanded bounds work only if the package draws matching
 coverage and declares sufficient bounds. Native policy may further restrict
 blur, and protected content never becomes a shader source.
+
+Window lifecycle packages may use this same contract. Their optional
+`window_lifecycle.blur_source` is `"shape"` by default; `"window_alpha"`
+instead supplies the isolated client color raster during mapped matte replay,
+so the shader can derive coverage from its alpha. A posed closing matte
+receives the host's rounded shape, not the retained color snapshot. The
+package must explicitly declare `"blur_mask": true` and write its desired
+coverage to red; neither source option infers coverage from color output.
+`window_lifecycle.close_blur` defaults to `"posed"`; `"native_unwarped"`
+instead requests the host's unwarped pre-blur rectangle before the closing
+package draw, without a close matte replay. Either explicit value requires a
+Close event and `blur_mask: true`. Mapped blur remains posed. Matte rendering
+replays the committed pose without guest calls or updates. Normalized workers
+do not support matte replay. Native blur policy and source privacy checks still
+apply.
 
 ## Minimal package
 

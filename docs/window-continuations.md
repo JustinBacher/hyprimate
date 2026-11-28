@@ -1,6 +1,39 @@
 # Design: detached window-effect presentation
 
 This is a design for Bubble and Burn, not a supported manifest feature. Their native renderers remain the references. It does not authorize an effect to sample any part of the compositor at the point where it draws.
+The bounded broker and synchronous producer ingress are implementation groundwork,
+not production display authorization. Stock Hyprland 0.57.0 and the locked
+0.57.2 lack the exclusion fence through final copy and submission. Production
+builds leave the adapter uninstalled. The private `BUILD_TESTING=ON`,
+`HYPRIMATE_CONTINUATION_WITNESS=ON` build additionally requires an opt-in
+Hyprland fence ABI 2 at runtime. That build probes only ordinary source-free
+accepted-owner PostWindows placement; it does not authorize BODY, sampled
+wallpaper, lower-scene refraction or the Burn observation route. Diagnostic-only
+declarations never acquire native authority. No native renderer or default
+selection has changed.
+
+The [fixture and pinned patch](../tests/nested/fixtures/continuation_witness/)
+document the private build and the separate stock-refusal and first-export
+checks. Both hardware GLES and actual Mesa GLES 3.0 pass the synthetic
+fixture's isolated consumer test.
+
+The [private patched Hyprland 0.57.2 run](/var/tmp/hyprimate-first-export-oriented.VkA8mI/patched/patched/observations.json)
+accepted the synthetic window's draw at submission 56. Submission 57
+committed all 512 magenta pixels in the independently placed output
+patch. The first ext-image-copy request came after that commit and used
+the matching clean backing of submission 60, after the exclusion epoch
+advanced from 6 to 8. The exported patch exactly matched the opaque
+background. This proves first copy on this synthetic single-output
+Wayland scene, not mirror, lock, protected-window changes, asynchronous
+backend commits, multi-output cleanup or display presentation.
+
+The locked stock 0.57.2
+[private refusal control](/var/tmp/hyprimate-first-export-stock-pinned-short-20261127/stock/observations.json)
+and the [distribution stock control with the same fixture](/var/tmp/hyprimate-first-export-notices.fftqGY/stock-control/stock/observations.json)
+reported the missing fence and recorded no detached candidate, commit or
+capture request. The experimental patch changes native C++ object layouts
+and therefore has a distinct plugin API version and hash. Never substitute
+stock layouts or a header-only overlay for the complete patched SDK.
 
 ## One ordinary package, separate ownership
 
@@ -43,8 +76,8 @@ intermediate scene framebuffer is `mainFB`, not the distinct swapchain
 `outFB`. A workspace `DestinationLive` capture is not a normal output
 even when it borrows those scene resources. A missing or culled element
 does not commit a revision. `RENDER_POST` precedes output commit and does
-not prove presentation. Keep the route disabled until the first export
-or mirror frame is known not to leak stale continuation pixels.
+not prove presentation. The isolated first-copy result does not qualify
+mirror reuse, pending submissions under new protection or production use.
 
 The [private Hyprland 0.57.0 probe](/var/tmp/hyprimate-post-windows-target.0sTE4s/host-ordering-static-host/observations.json)
 used the installed build at `0aa6745f705f`, not the repository's locked
@@ -154,6 +187,18 @@ refraction needs a different lower-scene lease cropped at the owner's
 z-position, with validated UV/provenance and protection. It is not an input
 to the detached simulation. Neither lease follows from a screenshot of the
 live monitor or a GLSL UV clamp.
+
+The two inputs can share a bounded crop primitive, not an admission rule.
+Burn needs an executed checkpoint after Background roots and fadeouts,
+before Bottom-layer composition. Bubble needs a checkpoint before the
+matching owner's dim, decorations, blur and body, then a borrow scoped to
+its later color transform (never its matte). `RENDER_POST_WALLPAPER` and
+`RENDER_PRE_WINDOW` currently construct passes, and ABI 2 `BODY` executes
+too late for material sampling. Full damage alone is insufficient: pass
+occlusion can still omit pixels behind an opaque owner. A positive lease
+must prove that every filter tap was freshly populated in the actual
+working color encoding and that the sampled layer cannot survive the
+acquired submission.
 
 ## Safety and evidence gates
 

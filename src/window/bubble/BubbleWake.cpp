@@ -75,7 +75,7 @@ namespace hyprimate {
         }
         Strand *current = strand(point.strand);
         if (current == nullptr) {
-            auto *const FREE =
+            const auto FREE =
                 std::ranges::find_if(strands, [](const Strand &item) { return item.count == 0; });
             if (FREE == strands.end()) {
                 return false;
@@ -152,7 +152,7 @@ namespace hyprimate {
             return false;
         }
         // The same bubble as was drawn on the window: its film pattern, its outline still ringing.
-        auto &film = foam.film(SLOT);
+        auto &film = foam.wake_film(static_cast<std::size_t>(SLOT));
         film.seed = std::clamp(micro.seed, 0.0, 1.0);
         film.phase = 0;
         film.flow = micro.flow;
@@ -233,12 +233,10 @@ namespace hyprimate {
                 if (node.cut == 0 && !node.provisional && !dry(node)) {
                     node.cut = .01;
                     if (unit_draw(random) < .35) {
-                        foam.spawn(node.position,
-                            node.velocity,
-                            1.5 + (2.5 * unit_draw(random)),
-                            node.thickness,
-                            .4,
-                            .25 + (.5 * unit_draw(random)));
+                        // Function argument evaluation order differs across native and WASI.
+                        const double radius = 1.5 + (2.5 * unit_draw(random));
+                        const double life = .25 + (.5 * unit_draw(random));
+                        foam.spawn(node.position, node.velocity, radius, node.thickness, .4, life);
                     }
                 }
             }
@@ -272,7 +270,7 @@ namespace hyprimate {
         const double SNAP = std::exp(-DELTA_TIME / .05);
         for (std::size_t i = 0; i < necks.size(); ++i) {
             auto &neck = necks[i];
-            const auto &film = foam.film(static_cast<int>(i));
+            const auto &film = foam.wake_film(i);
             if (!film.live) {
                 neck = {};
                 continue;
@@ -308,7 +306,7 @@ namespace hyprimate {
             }
         }
         for (std::size_t i = 0; i < foam.capacity(); ++i) {
-            const auto &film = foam.film(static_cast<int>(i));
+            const auto &film = foam.wake_film(i);
             if (!film.live) {
                 continue;
             }

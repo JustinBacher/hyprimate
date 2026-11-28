@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <numbers>
 
 #include "BurnGroundPrivate.hpp"
 
@@ -44,7 +45,7 @@ CBurnGround::Area *CBurnGround::area_for(const animation::Step &step) {
     const auto WORKSPACE = step.pinned ? 0 : step.workspace;
     for (auto &area : m_areas) {
         if (area && area->monitor == step.monitor && area->workspace == WORKSPACE) {
-            return area.get();
+            return &*area;
         }
     }
     auto slot =
@@ -58,7 +59,11 @@ CBurnGround::Area *CBurnGround::area_for(const animation::Step &step) {
         return nullptr;
     }
     if (!*slot) {
+#if defined(__wasm32__)
+        slot->emplace();
+#else
         *slot = std::make_unique<Area>();
+#endif
     }
     // Reusable slots are already inactive: no cells, particles or openings remain.
     (*slot)->clock_started = false;
@@ -72,7 +77,29 @@ CBurnGround::Area *CBurnGround::area_for(const animation::Step &step) {
             break;
         }
     }
-    return slot->get();
+    return &**slot;
+}
+CBurnGround::Owner &CBurnGround::closing_owner(std::uint64_t seed) noexcept {
+    const auto found = std::find_if(m_owners.begin(), m_owners.end(),
+        [seed](const Owner &item) { return item.seed == seed; });
+    if (found != m_owners.end() && seed) return *found;
+    auto &fresh = m_owners[m_next_owner++ % m_owners.size()];
+    fresh = {seed, 1};
+    return fresh;
+}
+void CBurnGround::stamp_routed(
+    const BurnFront &front, const BurnParams &params, const animation::Step &step, bool opening) {
+    auto *owner = front.closing ? &closing_owner(front.seed) : nullptr;
+    stamp_area(front, params, step, opening, owner ? owner->progress : 0);
+    if (owner) owner->progress = std::clamp(front.progress, 0.0, 1.0);
+}
+void CBurnGround::release_routed(std::uint64_t seed, animation::WindowId window) noexcept {
+    cancel_owner(seed, window);
+}
+bool CBurnGround::initialize_stream(std::uint64_t seed) noexcept {
+    if (!seed || std::ranges::any_of(m_areas, [](const auto &area) { return bool(area); })) return false;
+    m_rng = seed;
+    return true;
 }
 void CBurnGround::stamp(
     const BurnFront &front, const BurnParams &params, const animation::Step &step, bool opening) {
@@ -94,18 +121,8 @@ void CBurnGround::stamp(
     }
     // Only the closing front consumes progress intervals. Movement-only
     // acquisitions must not recycle the closing owners' history slots.
-    auto owner = m_owners.end();
-    if (front.closing) {
-        owner = std::find_if(m_owners.begin(), m_owners.end(), [&](const Owner &item) {
-            return item.seed == front.seed;
-        });
-        if (owner == m_owners.end() || front.seed == 0) {
-            owner =
-                m_owners.begin() + static_cast<std::ptrdiff_t>(m_next_owner++ % m_owners.size());
-            *owner = {front.seed, 1};
-        }
-    }
-    const double PREVIOUS = front.closing ? owner->progress : 0;
+    auto *owner = front.closing ? &closing_owner(front.seed) : nullptr;
+    const double PREVIOUS = owner ? owner->progress : 0;
     stamp_area(front, params, step, opening, PREVIOUS);
     for (const auto &screen : m_screens) {
         if (!screen.enabled || screen.monitor == 0 || screen.monitor == step.monitor) {
@@ -122,7 +139,7 @@ void CBurnGround::stamp(
         target.workspace = SPECIAL ? screen.special_workspace : screen.workspace;
         stamp_area(front, params, target, opening, PREVIOUS);
     }
-    if (front.closing) owner->progress = std::clamp(front.progress, 0.0, 1.0);
+    if (owner) owner->progress = std::clamp(front.progress, 0.0, 1.0);
 }
 void CBurnGround::stamp_area(const BurnFront &front,
     const BurnParams &params,

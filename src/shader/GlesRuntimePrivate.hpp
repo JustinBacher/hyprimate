@@ -111,7 +111,7 @@ namespace hyprimate::shader::gles_detail {
     inline bool linear_host_image(ResourceKind kind) noexcept {
         return kind == ResourceKind::Source || kind == ResourceKind::Destination ||
                kind == ResourceKind::Original || kind == ResourceKind::Processed ||
-               kind == ResourceKind::WorkspaceView;
+               kind == ResourceKind::WorkspaceView || kind == ResourceKind::WorkspaceItem;
     }
 
     inline GLuint environmental_texture(
@@ -173,6 +173,8 @@ namespace hyprimate::shader::gles_detail {
         SnapshotBacking,
         SnapshotCropOrigin,
         SnapshotRect,
+        SceneProjection, SceneInverse, SceneFrom, SceneTo, SceneCamera, SceneOrigin, SceneOptions,
+        ItemTransform, ItemGeometry, ItemMaterial, ItemTint,
         UniformCount
     };
 
@@ -305,7 +307,7 @@ namespace hyprimate::shader {
 #ifdef HYPRIMATE_COMPUTE_BENCH_ADAPTER
         std::optional<compute::fixture::Workload> benchmark_workload;
 #endif
-        GLuint source_sampler = 0;
+        GLuint source_sampler = 0, workspace_mip_sampler = 0;
         unsigned sampler_count = 0, block_count = 0, max_outputs = 1;
         std::uint32_t volume_units = 0;
         unsigned workspace_view_mask = 0;
@@ -368,8 +370,13 @@ namespace hyprimate::shader {
         std::array<unsigned, MAX_MESHES> staged_index_counts{};
         WindowPose staged, committed;
         HyprimateWindowObservationV1 observation{};
+        HyprimateWindowWorkerObstaclesV3 obstacles{};
         WindowHandoff staged_handoff, committed_handoff, incoming_handoff;
         HyprimateWindowStepResultV1 step{};
+        const HyprimateWindowOutputLayoutV1 *output_layout = nullptr;
+        bool output_layout_valid = false;
+        ContinuationIngress *continuation_ingress = nullptr;
+        animation::PublicationKind continuation_kind = animation::PublicationKind::AcceptedOwnerDraw;
         std::uint64_t accepted_tick = 0;
         std::unique_ptr<WorkerWindowState> worker;
         std::uint32_t edge_sides = 0;
@@ -385,6 +392,22 @@ namespace hyprimate::shader {
 
     struct Instance::Impl {
         std::shared_ptr<Program::Impl> owner;
+        std::optional<unsigned> continuation;
+        struct ContinuationState {
+            HyprimateContinuationScreenV1 screen{};
+            HyprimateContinuationOutputV1 output{};
+            HyprimateContinuationFrameResultV1 result{};
+            std::array<HyprimateContinuationDrawV1, 256> draws{};
+            std::array<bool, 256> accounted{};
+            std::span<const ContinuationInput> inputs{};
+            std::span<const HyprimateContinuationNoticeV1> notices{};
+            std::array<bool, 1024> record_read{};
+            std::array<bool, 512> notice_read{};
+            std::size_t unread_records = 0, unread_notices = 0;
+            std::uint32_t records = 0, selected = 0;
+            bool updating = false, result_written = false, candidate = false, selected_has_mesh_output = false;
+        };
+        std::unique_ptr<ContinuationState> continuation_state;
         gles_detail::Extent capture;
         Statistics stats;
         std::size_t ancillary_bytes = 0;
@@ -457,7 +480,8 @@ namespace hyprimate::shader {
         }
         bool owns_texture(GLuint name) const;
         bool validate_target(const Source &source, const Target &target, std::string &error) const;
-        static void submit_mesh(const Mesh *mesh, unsigned count, unsigned instances, bool instanced);
+        static void submit_mesh(const Mesh *mesh, unsigned count, unsigned instances, bool instanced,
+            unsigned first = 0);
         bool draw(std::size_t index,
             unsigned iteration,
             const gles_detail::Timing &time,

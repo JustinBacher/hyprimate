@@ -15,29 +15,23 @@
     "version": 1,
     "drive_body": false,
     "motion_trigger": "translation",
-    "worker": {"version": 1, "fuel_per_quantum": 128000000}
+    "worker": {"version": 3, "normalized": true, "fuel_per_quantum": 128000000},
+    "handoff_bytes": 78008
   },
   "buffers": {
-    "vertices": {"bytes": 225792},
-    "material": {"bytes": 32}
+    "vertices": {"bytes": 129960},
+    "material": {"bytes": 16}
   },
   "meshes": {
-    "cloth": {
-      "primitive": "triangles",
-      "count": 18816,
+    "cloth": {"primitive": "triangles", "count": 6498,
+      "index_stream": {"format": "u16", "capacity": 18816},
       "attributes": [
-        {"location": 0, "buffer": "vertices", "components": 3, "stride": 12, "offset": 0}
-      ]
-    }
-  },
-  "textures": {
-    "window_layer": {"format": "rgba8", "padding": [64, 64], "lifetime": "transient", "filter": "nearest"},
-    "shade_layer": {"format": "rgba8", "padding": [64, 64], "lifetime": "transient", "filter": "nearest"}
+        {"location": 0, "buffer": "vertices", "components": 2, "stride": 20, "offset": 0},
+        {"location": 1, "buffer": "vertices", "components": 3, "stride": 20, "offset": 8}
+      ]}
   },
   "passes": [
-    {"name": "simulate", "phase": "update", "cpu": "simulate", "outputs": ["vertices", "material"]},
-    {"name": "window_layer", "mesh": "cloth", "vertex": "cloth.vert", "fragment": "window.frag", "blocks": {"ClothMaterial": "material"}, "outputs": ["window_layer"]},
-    {"name": "shade_layer", "mesh": "cloth", "vertex": "cloth.vert", "fragment": "shade.frag", "blocks": {"ClothMaterial": "material"}, "outputs": ["shade_layer"]},
-    {"name": "present", "fragment": "present.frag", "inputs": {"windowLayer": "window_layer", "shadeLayer": "shade_layer"}, "blocks": {"ClothMaterial": "material"}, "outputs": ["output"]}
+    {"name": "simulate", "phase": "update", "cpu": "simulate", "outputs": ["vertices", "mesh.cloth.indices", "material"]},
+    {"name": "present", "mesh": "cloth", "vertex": "cloth.vert", "fragment": "cloth.frag", "blocks": {"ClothMaterial": "material"}, "outputs": ["output"]}
   ]
 }

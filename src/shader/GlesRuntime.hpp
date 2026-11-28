@@ -14,7 +14,9 @@
 #include "../compute/Compute.hpp"
 #include "../wasm/WasmRuntime.hpp"
 #include "Package.hpp"
+#include "ContinuationHost.hpp"
 #include "WindowLifecycle.hpp"
+#include "../../examples/shaders/hyprimate_continuation_v1.h"
 
 namespace hyprimate::wasm { class WindowWorkerPool; }
 
@@ -39,6 +41,27 @@ namespace hyprimate::shader {
         std::vector<std::byte> bytes;
         std::uint64_t serial{};
     };
+    struct ContinuationIngress {
+        ContinuationHost &host;
+        animation::Handle handle;
+        animation::ProducerKey producer;
+        animation::OwnerRevision revision;
+        animation::ProducerSample sample;
+        animation::WindowId window = 0;
+        float progress = 0;
+        std::span<animation::StagedContinuation> staged;
+        std::size_t count = 0;
+        std::uint64_t event_seed = 0; // Trusted model observation, never guest-derived.
+        bool event_seed_certified = false; // Zero is a valid certified seed.
+        std::uint8_t reserved_declarations = 0;
+        std::optional<HyprimateContinuationObserveGeometryV1> observe_geometry;
+    };
+    struct ContinuationInput {
+        std::uint64_t producer_token = 0;
+        float progress = 0;
+        std::uint32_t scope_tag = 0;
+        std::span<const std::byte> records;
+    };
     using Interaction = std::array<std::array<float, 4>, 4>;
     struct EnvironmentInputs {
         GLuint original = 0, processed = 0, state = 0, disturbances = 0;
@@ -49,6 +72,18 @@ namespace hyprimate::shader {
     struct IsolatedSnapshotSampling {
         std::array<GLint, 2> backing_size{}, crop_origin{};
         std::array<float, 4> presentation{};
+    };
+    struct WorkspaceSceneItem {
+        // Current image/backdrop, previous image/backdrop. Zero denotes an absent image.
+        std::array<GLuint, 4> textures{};
+        std::array<float, 16> transform{};
+        std::array<float, 4> geometry{}, material{}, tint{};
+        bool mipmapped = false;
+    };
+    struct WorkspaceSceneInputs {
+        std::array<float, 16> projection{}, inverse{};
+        std::array<float, 4> from{}, to{}, camera{}, origin{}, options{};
+        std::span<const WorkspaceSceneItem> previews{}, foreground{};
     };
     struct Source {
         GLuint texture = 0;
@@ -63,6 +98,7 @@ namespace hyprimate::shader {
         std::span<const GLuint> workspace_views{};
         std::array<float, 2> workspace_view_mix{1.F, 1.F};
         bool workspace_same_wallpaper = false;
+        const WorkspaceSceneInputs *workspace_scene = nullptr;
         std::optional<IsolatedSnapshotSampling> snapshot_sampling{};
     };
     struct Clip {
@@ -164,6 +200,19 @@ namespace hyprimate::shader {
         // reserves the shared instance budget for retained host-owned targets.
         bool initialize(Program &program, unsigned width, unsigned height, std::string &error,
             std::size_t ancillary_bytes = 0);
+        // Declaration-scoped consumer: allocates fresh mutable resources and a fresh Store.
+        bool initialize_continuation(Program &program, unsigned declaration,
+            unsigned width, unsigned height, std::string &error, std::size_t ancillary_bytes = 0);
+        // Update once into a private candidate; input spans are borrowed only
+        // during this call. The host supplies a private scratch target.
+        bool update_continuation(const HyprimateContinuationScreenV1 &screen,
+            const HyprimateContinuationOutputV1 &output, std::span<const ContinuationInput> inputs, const Target &scratch,
+            HyprimateContinuationFrameResultV1 &result, std::span<HyprimateContinuationDrawV1> draws,
+            std::string &error, std::span<const HyprimateContinuationNoticeV1> notices = {});
+        bool render_continuation(unsigned draw, const Target &target, std::string &error);
+        bool skip_continuation_draw(unsigned draw) noexcept;
+        bool accept_continuation(std::uint64_t tick) noexcept;
+        void reject_continuation() noexcept;
         // Admission for host targets, including private instance storage
         // and any reserved CPU or shared asset capacity.
         bool fits_ancillary(std::uint64_t retained, std::uint64_t additional = 0) const noexcept;
@@ -181,14 +230,28 @@ namespace hyprimate::shader {
         // Explicit private rendering without any borrowed source images. Only
         // eligible prepared packages can use this route.
         bool render_source_free(const Target &target, bool advance_simulation, std::string &error);
+        bool set_window_obstacles(const HyprimateWindowWorkerObstaclesV3 &obstacles);
         bool observe_window(const HyprimateWindowObservationV1 &input, const Values &event_values,
             HyprimateWindowStepResultV1 &result, std::string &error, std::uint32_t edge_sides = 0);
+        // Borrows the exact event snapshot only for this synchronous Observe.
+        bool observe_window_with_output_layout(const HyprimateWindowObservationV1 &input, const Values &event_values,
+            HyprimateWindowStepResultV1 &result, std::string &error, const HyprimateWindowOutputLayoutV1 &layout,
+            std::uint32_t edge_sides = 0);
+        bool observe_window_with_continuations(const HyprimateWindowObservationV1 &input,
+            const Values &event_values, HyprimateWindowStepResultV1 &result,
+            ContinuationIngress &ingress, std::string &error, std::uint32_t edge_sides = 0,
+            const HyprimateWindowOutputLayoutV1 *layout = nullptr);
         bool project_window(const HyprimateWindowObservationV1 &input, const Frame &frame,
             std::string &error);
+        bool project_window_with_continuations(const HyprimateWindowObservationV1 &input,
+            const Frame &frame, ContinuationIngress &ingress, std::string &error);
         WindowProjectStatus project_worker_window(const HyprimateWindowObservationV1 &input,
             const Frame &frame, std::string &error);
         bool authorize_worker_window(std::uint64_t expected_tick, wasm::WindowWorkerPool &pool,
             std::string &error);
+        // Transfers worker-owned sidebands only from a live authorized selected
+        // packet; records remain private until compositor approval.
+        bool stage_worker_continuations(ContinuationIngress &ingress, std::string &error);
         void revoke_window_worker() noexcept;
         bool suspend_window_worker_for_close() noexcept;
         bool set_window_handoff(std::span<const std::byte> bytes, std::uint64_t producer_serial);
@@ -214,9 +277,11 @@ namespace hyprimate::shader {
 #endif
       private:
         struct Impl;
-        std::unique_ptr<Impl> m_impl;
+        std::shared_ptr<Impl> m_impl;
+        bool initialize_profile(Program &program, unsigned width, unsigned height, std::string &error,
+            std::size_t ancillary_bytes, std::optional<unsigned> continuation);
         bool render_impl(const Source &source, const Target &target, bool advance_simulation,
             std::string &error, bool window, WindowDrawMode mode, std::uint64_t expected_tick,
-            bool source_free = false);
+            bool source_free = false, bool update_only = false);
     };
 }  // namespace hyprimate::shader

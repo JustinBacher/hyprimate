@@ -12,6 +12,7 @@
 #include <limits>
 #include <memory>
 #include <new>
+#include <string>
 #include <string_view>
 #include <system_error>
 #include <thread>
@@ -131,6 +132,7 @@ namespace {
     struct Attempt {
         unsigned allocations = 0;
         unsigned fail_at = 0;
+        std::size_t fail_size = 0;
         unsigned outstanding = 0;  // Protected by Tracker::mutex.
         void *first_allocation = nullptr;  // Protected by Tracker::mutex.
         bool first_freed = false;  // Protected by Tracker::mutex.
@@ -176,7 +178,8 @@ namespace {
         if (OWNER == nullptr && size >= MIN_RECORDING_BYTES) {
             OWNER = s_recording_tracker.load(std::memory_order_acquire);
         }
-        if (OWNER != nullptr && ++OWNER->allocations == OWNER->fail_at) {
+        if (OWNER != nullptr && (++OWNER->allocations == OWNER->fail_at ||
+                                    (OWNER->fail_size != 0 && size == OWNER->fail_size))) {
             OWNER->injected = true;
             throw std::bad_alloc();
         }
@@ -513,7 +516,23 @@ namespace {
     class StderrCapture {
       public:
         StderrCapture() {
-            if (m_file && std::fflush(stderr) == 0) {
+            const char *directory = std::getenv("TMPDIR");
+            std::string path = directory && *directory ? directory : "/tmp";
+            path += "/hyprimate-cloth-stderr-XXXXXX";
+            const int FD = ::mkstemp(path.data());
+            if (FD < 0) {
+                return;
+            }
+            if (::unlink(path.c_str()) != 0) {
+                (void)::close(FD);
+                return;
+            }
+            m_file = ::fdopen(FD, "w+");
+            if (!m_file) {
+                (void)::close(FD);
+                return;
+            }
+            if (std::fflush(stderr) == 0 && !std::ferror(stderr)) {
                 m_saved = ::dup(STDERR_FILENO);
                 m_redirected = m_saved >= 0 && ::dup2(::fileno(m_file), STDERR_FILENO) >= 0;
             }
@@ -537,7 +556,8 @@ namespace {
 
         [[nodiscard]] bool matches(std::string_view expected) const {
             std::array<char, 256> buffer{};
-            if (!m_redirected || expected.size() >= buffer.size() || std::fflush(stderr) != 0) {
+            if (!m_redirected || expected.size() >= buffer.size() || std::fflush(stderr) != 0 ||
+                std::ferror(stderr)) {
                 return false;
             }
             const auto SIZE = ::pread(::fileno(m_file), buffer.data(), expected.size() + 1, 0);
@@ -546,7 +566,7 @@ namespace {
         }
 
       private:
-        std::FILE *const m_file = std::tmpfile();
+        std::FILE *m_file = nullptr;
         int m_saved = -1;
         bool m_redirected = false;
     };
@@ -673,6 +693,23 @@ namespace {
             ready && attempt.injected && !cloth.active() && wait_for_reclamation(attempt) == 0;
         cloth.begin_movement({}, 2, WINDOW);
         return FAILED_SAFELY && cloth.wait_for_snapshots(2);
+    }
+
+    bool interrupted_close_allocation_failure() {
+        ClothFlutter cloth;
+        cloth.begin_movement({}, 1, WINDOW);
+        if (!cloth.wait_for_snapshots(2)) {
+            return false;
+        }
+        Attempt attempt;
+        attempt.fail_size = sizeof(ClothFlutter::Run::SolverInput);
+        current_attempt() = &attempt;
+        cloth.begin(Transition::Close, {}, 2, WINDOW, {});
+        current_attempt() = nullptr;
+        const bool FAILED_SAFELY =
+            attempt.injected && !cloth.active() && wait_for_reclamation(attempt) == 0;
+        cloth.begin(Transition::Close, {}, 3, WINDOW, {});
+        return FAILED_SAFELY && cloth.wait_for_recording();
     }
 
     struct Launch {
@@ -880,6 +917,10 @@ int main() {
     }
     if (!invalid_sample_preserves_published_prefix()) {
         std::fputs("cloth recording rejection did not preserve its published prefix\n", stderr);
+        passed = false;
+    }
+    if (!interrupted_close_allocation_failure()) {
+        std::fputs("interrupted cloth close allocation failure/retry failed\n", stderr);
         passed = false;
     }
     // Filling 16 slots establishes capacity; reaping the first run leaves one free slot.

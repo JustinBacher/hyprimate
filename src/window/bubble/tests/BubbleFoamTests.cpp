@@ -144,6 +144,10 @@ namespace {
         foam.film(B).into = C;
         foam.step(.01, {}, nullptr);
         CHECK(foam.film(A).live && !foam.film(B).live);
+        CHECK(foam.film(A).into == -1);
+        const double TOTAL = (2 * std::pow(.05, 3)) + std::pow(.001, 3);
+        CHECK(std::abs(std::pow(foam.film(A).radius, 3) +
+            std::pow(foam.film(C).radius, 3) - TOTAL) < 1e-15);
         const int REPLACEMENT = foam.spawn({.x = 3, .y = 0}, {}, .05, 600, 1, 10);
         CHECK(REPLACEMENT == B);
         const double BEFORE = foam.film(REPLACEMENT).radius;
@@ -195,6 +199,7 @@ namespace {
 
 int main() {
     foam_coalescence_conserves_volume();
+    foam_films_rupture_independently();
     foam_rejects_invalid_slots();
     foam_coincident_contact_matches_separated_contact();
     foam_neck_drain_is_scale_independent();

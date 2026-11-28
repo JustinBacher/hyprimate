@@ -46,26 +46,18 @@ cover native blur or compositor capture. Recentered close cannot yet be
 authorized on the pinned compositor, and the native implementation
 remains selected by name.
 
-The [Cloth worker candidate](../examples/shaders/wasm-cloth/) covers
-integral, scale-1 translated Move with fixed capture dimensions. Its
-seeded replay compared 63 published poses against the native stepper on
-NVIDIA GLES and Mesa GLES 3.0, with exact position, quantized shade,
-bounds and alpha values. An asymmetric-source raster comparison at the
-same poses, with shading enabled and disabled, differed by at most 2/255
-per common-pixel channel and at most two coverage-edge pixels per frame.
-Completion reached the package one worker publication after the native
-reference. A private NVIDIA compositor run
-exercised held translation, reversal, release and flat handoff; those
-live screenshots are not phase-matched pixel parity. The separate
-[normalized Resize worker](../examples/shaders/wasm-cloth-resize/) covers
-translated Resize with changing fractional extents at scale 1. It reprojects
-and relights the delayed pose against the currently authorized capture. Its
-changing-aspect oracle passed on both GLES contexts with shading off/on and
-nonzero shine, and the private top-left reversal witness reached the outer
-transformer with a different receipt/source extent, visible current client
-pixels, exact flat handoff, and fail-closed source denial. Size-only Resize
-does not start native Cloth or either worker. Open/Close remain native;
-Move worker v1 retains its fixed-extent receipt contract.
+The opt-in Cloth packages now share the native solver for
+[Move](../examples/shaders/wasm-cloth/),
+[Resize](../examples/shaders/wasm-cloth-resize/), and
+[Open/Close](../examples/shaders/wasm-cloth-transition/). Motion publishes a
+bounded Cloth-owned checkpoint with the successfully drawn pose and velocity;
+Open-to-Close retains the last drawn checkpoint rather than speculative work.
+Open/Close use the shared gathered-curtain and screen-edge transition solver,
+including the bounded obstacle snapshot. Native selections remain the default.
+Previous NVIDIA/Mesa Move and Resize replays and private lifecycle witnesses
+apply to their earlier worker builds, not these revised v3 packages. New
+seeded pose/RGBA, failure-bound, and private lifecycle qualification is still
+required before claiming parity or retirement.
 
 The [Paper worker candidate](../examples/shaders/wasm-paper-worker/)
 verified fixed-size Flutter and Glide movement, exact native positions and
@@ -129,9 +121,13 @@ per-stage coverage and bounded refresh history for each endpoint.
 already contains the bottom shell, which Planet Hop lights and positions
 independently from the wallpaper. Named private depth supports the native
 opaque/body and read-only foreground ordering. The live-layer variant matches
-stationary HUD for focused surface and fading windows. Wider layouts,
-individually anchored floating windows and inactive preview inventory still
-need separate capture capabilities; the focused scene stack cannot supply them.
+stationary HUD for focused surface and fading windows. The Planet scene/item
+path additionally has phase-locked native/package replay for wider layouts,
+anchored windows and visible inactive previews on NVIDIA GLES 3.2 and Mesa
+GLES 3.0. Private Hyprland witnesses cover all three layouts and monitor HUD,
+including output removal, queued navigation and late protection denial.
+Full material and performance parity remain separate gates; retain the
+native renderer.
 
 ## Timing, state, safety and candidate design
 

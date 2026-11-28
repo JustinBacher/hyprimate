@@ -11,6 +11,15 @@ copy can still claim it after the original playback is superseded; dropping
 the last playback or stopping the runtime closes the claim. Cancellation that
 wins this race is silent. A new run can retry.
 
+Interrupted closes preserve the exact displayed pose while their worker starts
+from the binary32 position and velocity checkpoint used by package handoff.
+This keeps native and package transition solves aligned without changing the
+first displayed close frame.
+
+The package shader also clamps interpolated sheet UVs to the mesh boundary,
+matching the native clamp-to-edge sampler when rasterization rounds a boundary
+coordinate just outside the sheet.
+
 ## Frozen baseline
 
 The tracked `cloth-reference.csv.gz` records the accepted whole-mesh CPU

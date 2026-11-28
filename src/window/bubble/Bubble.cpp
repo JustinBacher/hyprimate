@@ -178,8 +178,12 @@ namespace hyprimate {
             START_WINDOW.visibility = 1;
         }
         const double MATERIAL_SEED = FROM_OPENING ? START_SEED : unit_draw(seed);
-        const double SPOT_X = (.16 + (.12 * unit_draw(seed))) * (unit_draw(seed) < .5 ? -1 : 1);
-        const double SPOT_Y = (.12 + (.12 * unit_draw(seed))) * (unit_draw(seed) < .5 ? -1 : 1);
+        // Sequence draws explicitly: evaluating two stateful draws as operands of one
+        // multiplication is unsequenced and differs between native and WASI compilers.
+        const double SPOT_X_MAGNITUDE = .16 + (.12 * unit_draw(seed));
+        const double SPOT_X = SPOT_X_MAGNITUDE * (unit_draw(seed) < .5 ? -1 : 1);
+        const double SPOT_Y_MAGNITUDE = .12 + (.12 * unit_draw(seed));
+        const double SPOT_Y = SPOT_Y_MAGNITUDE * (unit_draw(seed) < .5 ? -1 : 1);
         m_close_window = direction == Transition::Close ? START_WINDOW : BubbleSurface{};
         m_close_from_opening = direction == Transition::Close && FROM_OPENING;
         m_close_motion_frozen = direction == Transition::Close && FREEZE_MOTION;

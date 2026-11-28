@@ -4,9 +4,9 @@
 #include <vector>
 
 #include "window/cloth/ClothFlutter.hpp"
+#include "window/cloth/ClothTransitionStep.hpp"
 
 namespace hyprimate::cloth_detail {
-    inline constexpr int MAX_OBSTACLES = 32;
 
     struct SimInput {
         std::vector<Box> obstacles;

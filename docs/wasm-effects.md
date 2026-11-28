@@ -106,6 +106,14 @@ to observe or act on geometry before the compositor plans the frame.
 It is available to ordinary v2 packages declaring `open`, `move`, `resize`,
 or `close`. It is not required for WASM or for window shaders in general.
 
+Synchronous lifecycle exports share one 32-million-fuel budget per tick,
+including Initialize, Observe and Project. Set
+`"window_lifecycle": {"version": 1, "fuel_per_quantum": N}` to request
+an integer budget from 1 through 128 million. Zero, fractional and larger
+values reject the package; exhaustion traps and retires the instance.
+The host-call and transfer limits remain shared and unchanged. This is a
+fuel ceiling, not a wall-time guarantee.
+
 The schedule begins with one CPU `initialize` pass followed by two CPU
 `update` passes. Their exports are initialize, observe, and project in
 that order. Only project stages buffers and updates declared parameters.
@@ -226,15 +234,34 @@ record with its Project tick. At the next Observe, adopt it only if
 Close entry or workspace bypass may revoke replay without forgetting
 which tick actually advanced the GPU.
 
-On Hyprland v0.57.2 a native snapshot can include overlays and popups and
-does not expose a finalized paint extent. A recentered close is therefore
-denied unless its entire bilinear footprint fits inside the authorized
-isolated crop. Fixed crops still use ordinary close admission. No profile
-is allowed to sample the monitor snapshot directly.
+Stock Hyprland 0.57.0 does not expose a finalized snapshot paint extent. A
+recentered close is denied unless its entire bilinear footprint fits inside
+the authorized isolated crop. Fixed crops still use ordinary close admission.
+When compositor headers provide the snapshot geometry, paint accessor and
+snapshot-context identity, Hyprimate checks the exact create ABI at build
+time and can certify the finalized paint extent for that same monitor
+snapshot. Exterior transparency is admitted only when that extent fits the
+isolated crop, the backing and original geometry agree, and Hyprimate is the
+only loaded plugin:
+the patched host can otherwise include a plugin's desktop-derived backdrop.
+Unproven cases fall back; no profile samples the monitor snapshot directly.
+
+For native blur a lifecycle package can declare `"blur_mask": true` and
+optionally set `window_lifecycle.blur_source` to `"shape"` (default) or
+`"window_alpha"`. The latter provides the isolated mapped color source during
+matte replay. A posed closing replay receives the host rounded body shape.
+Shaders choose their coverage via `hypr_blur_mask` and output it in red.
+`window_lifecycle.close_blur` selects `"posed"` (default) or
+`"native_unwarped"`. The latter draws the host's native pre-blur rectangle
+before the package Close without a closing matte replay; it tracks and erases
+the previous and current blur footprints. Either explicit policy requires a
+Close event and `blur_mask: true`. Mapped matte replay uses the committed pose
+and does not run guest updates. Normalized workers cannot replay blur masks.
+Blur capability does not override native policy or protected-source denial.
 
 The [Liquid candidate](../examples/shaders/wasm-liquid/) demonstrates the
-profile with reproducible WASM builds. It is not a replacement for native
-Liquid in every event or a qualification of production recentered closing.
+profile with reproducible WASM builds. It remains an opt-in candidate rather
+than a qualified replacement for native Liquid.
 
 ### First-owner texture storage and optional stepping
 
@@ -362,7 +389,7 @@ publication is fenced until an owner draw acknowledges it; transparent Open
 preparation does not wait for an acknowledgment.
 
 `"handoff_bytes": N` in `window_lifecycle` opts into a bounded opaque handoff
-of exactly N bytes (1 through 16384). An opted-in Move/Resize worker calls
+of exactly N bytes (1 through 81920). An opted-in Move/Resize worker calls
 `hyprimate_window_worker_v3.stage_handoff(ptr, N)` with each pose; an ordinary
 Resize lifecycle calls the same import during Project. Only the handoff paired
 with a successful owner draw is retained, under that worker serial or Project
@@ -376,19 +403,42 @@ silently become a flat Close. See
 [`hyprimate_window_worker_v3.h`](../examples/shaders/hyprimate_window_worker_v3.h)
 for the wire declarations.
 
+A v3 motion worker may declare `"normalized": true` inside `worker`. It uses
+the v2 normalized current-capture owner route: translated acquisition,
+scale-1 isolated sources, one clear-first final indexed mesh pass, and no
+read-only replay. Version 2 remains implicitly normalized; existing v3 workers
+without this opt-in retain their original fixed-extent semantics.
+
+A v3 Open or Close worker may declare the usual `edge_frame` rules. Its
+observation receives the host-resolved `edge` and `edge_frame`, including the
+configured fallback and the compositor's neighbor/origin policy. The resolved
+edge remains stable through each event; workers must reject an absent required
+edge rather than guess an exit.
+
+`"obstacles": true` inside a v3 `worker` grants the optional
+`hyprimate_window_worker_v3.obstacles` import. It copies a fixed-size,
+8-byte-aligned `HyprimateWindowWorkerObstaclesV3`: a count, zero reserved word,
+and up to 32 `(x, y, width, height)` logical-desktop rectangles, with unused
+slots zero. It carries no window identity or pixels. Each event receives its
+own snapshot, including an interrupted Open-to-Close continuation. Overflow,
+nonfinite values, invalid sizes and nonzero padding are rejected. The import is
+unavailable unless declared and does not change on read-only rendering.
+
 No native objects, graphics calls, files or host-created guest threads are exposed.
 
 Each admitted run has one independent store and one ordered lane in a
 pool of at most four host workers. The limits include 32 queued jobs,
 50 ms of queued **integration** work, 16 declared outputs and a
 256 KiB packet budget including metadata. The GLES instance reserves
-1.125 MiB for the mailbox and adapter in addition to guest memory.
+1.125 MiB for the mailbox and adapter in addition to guest memory, plus
+twice the declared handoff size for retained incoming and committed copies.
 Reservation and ownership limits apply across worker runs. Fuel and
 host-call limits apply per worker quantum. A worker quantum gets 32
-million fuel units unless the manifest declares
-`"worker": {"version": 1, "fuel_per_quantum": N}`, an integer from 1 to
-128 million (a host maximum; larger, zero, fractional or non-integer
-values reject the package). Declare what the step measurably needs plus
+million fuel units by default. The lifecycle-level `fuel_per_quantum`
+also applies to workers; a nested
+`"worker": {"version": 1, "fuel_per_quantum": N}` overrides it.
+Both accept integers from 1 through 128 million; zero, fractional and larger values reject.
+Declare what the step measurably needs plus
 headroom; an exhausted quantum traps and retires only that effect. The
 same budget applies to BEGIN and every ADVANCE. On the reference machine
 a trivial loop exhausted the 128 million maximum in about 7 ms, and
@@ -415,20 +465,46 @@ See the [Paper movement example](../examples/shaders/wasm-paper-worker/)
 and the opt-in [Paper Open package](../examples/shaders/wasm-paper-crumple/).
 
 
-The opt-in [`wasm-cloth-resize`](../examples/shaders/wasm-cloth-resize/)
-uses a distinct normalized worker v2 profile: Resize only, translated
-acquisition, scale-1 isolated captures, a single clear-first final mesh pass,
-and current-capture projection. It retains ordered target segments under
-bounded integration debt. It does not change v1 Move semantics. On a
-strong-settings reversal and settle replay, the maximum observed two-step
-quantum consumed 108,948,666 fuel; the configured 128 million is a cap, not
-a measurement or frame-time guarantee.
+The opt-in [`wasm-cloth-resize`](../examples/shaders/wasm-cloth-resize/) and
+[`wasm-cloth`](../examples/shaders/wasm-cloth/) packages use v3 normalized
+motion with Cloth-owned drawn-pose handoffs. Resize retains ordered target
+segments under bounded integration debt. Earlier v2 Resize fuel measurements
+do not qualify the v3 build; its fuel and presentation costs need new evidence.
+
+## Continuation declarations (not production-admitted)
+
+A manifest v2 lifecycle package may declare a `continuations` array. Each
+version-1 declaration has an `id`, an `ingress` of `accepted_owner_draw` or
+`approved_prepaint_observation`, record `stride`, `lanes`, `packet_records`,
+`packet_bytes`, `tick_records`, `tick_bytes`, consumer pass `begin` and `end`,
+`max_draws`, and placement `slices`. A lane specifies a four-byte aligned
+`offset` and `type` (`f32`, `i32`, `u32`, or `zero`); integer lanes can also
+declare both `min` and `max`. Slices name `begin` and `end` passes and one of
+`post_wallpaper`, `under_owner`, or `post_windows`. Pass endpoints are inclusive.
+The consumer pass group is a source-free suffix, distinct from the ordinary
+window-lifecycle group. Optional `diagnostic_only: true` marks a declaration
+for private testing, not compositor admission.
+
+The opt-in `hyprimate_continuation_v1` imports are declared in
+[`hyprimate_continuation_v1.h`](../examples/shaders/hyprimate_continuation_v1.h).
+Producers can query availability and stage bounded, typed records; eligible
+Observe calls can also read host-certified translated geometry. Each consumer
+has a separate Store, receives bounded record and metadata batches followed by
+bounded progress/completion/interruption notices, and submits a bounded result.
+It must read every record before notices and every notice before the result.
+The output's scope tags and nonzero stream seed stay fixed for the life of
+its Store. Regular and special tags are nonzero when present; both tags zero
+denotes the output-wide pinned partition, whose records and notices carry
+tag zero. The seed is not derived from hidden records. No guest pointer survives an import. A rejected
+candidate retires its Store; replay composites only an already committed,
+host-owned layer. The compositor must certify all identities and placement
+facts before admission. Stock Hyprland continuation admission remains disabled.
 
 ## Budgets and failure handling
 
 * Per store: 32 MiB of guest linear memory, 512 KiB of Wasmtime execution stack, at most one store instance, one memory and one table (up to 4,096 elements). A package's own linker reserve for the guest C stack is inside linear memory, not the execution-stack limit. At most 16 admitted stores and 16 prepared modules. Compilation is serialized; preflight caps functions, body bytes and expanded local declarations. Compilation is not hard-deadline scheduled.
-* Per live tick including first initialization: 32 million fuel units, 64 imports, 8 MiB transferred through imports. These are admission/work limits, not a frame-time guarantee. A failed stage retires the affected runtime state rather than replaying partial output or rolling back guest memory. Active installations remain subject to the existing renderer's eligibility and fallback policy.
-* No guest filesystem, network, clock, device, process, WASI, native function pointers or thread capabilities. WASM packages are still **trusted GPU programs**: driver compilation, draws, and even bounded uploads can stall. WASM fuel neither meters GL nor guarantees a deadline. Only the opt-in fixed-size Move worker profile runs guest work asynchronously; other CPU stages run synchronously.
+* Per live tick including first initialization: 32 million fuel units by default (bounded lifecycle overrides are described above), 64 imports, 8 MiB transferred through imports. These are admission/work limits, not a frame-time guarantee. A failed stage retires the affected runtime state rather than replaying partial output or rolling back guest memory. Active installations remain subject to the existing renderer's eligibility and fallback policy.
+* No guest filesystem, network, clock, device, process, WASI, native function pointers or thread capabilities. WASM packages are still **trusted GPU programs**: driver compilation, draws, and even bounded uploads can stall. WASM fuel neither meters GL nor guarantees a deadline. The opt-in window-worker profiles run guest work asynchronously; other CPU stages run synchronously.
 * Wasmtime's shared library stays mapped for the life of the compositor once used: Wasmtime installs process-wide trap handlers and has no C API to remove them safely. Keeping only the dependency mapped preserves its bounds-check mitigations. Unloading Hyprimate still releases its engine, modules, instances and GPU resources; restart the compositor to replace the Wasmtime library.
 * The GLES instance's 128 MiB admission includes mutable storage, a guest memory reserve, ancillary buffers supplied by adapters, and reserved shared assets for WASM packages. The portable compute device keeps its existing pool limits. This is not yet a global budget for all resources across all packages or outputs.
 

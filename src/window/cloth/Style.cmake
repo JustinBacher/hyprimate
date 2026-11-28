@@ -2,6 +2,7 @@ target_sources(hyprimate-core PRIVATE
     src/window/cloth/ClothFlutter.cpp
     src/window/cloth/ClothWorkers.cpp
     src/window/cloth/ClothMovementStep.cpp
+    src/window/cloth/ClothTransitionStep.cpp
     src/window/cloth/ClothRecording.cpp
     src/window/cloth/ClothPlayback.cpp
     src/window/cloth/ClothSimulation.cpp
@@ -16,6 +17,7 @@ set_source_files_properties(
     src/window/cloth/ClothFlutter.cpp
     src/window/cloth/ClothWorkers.cpp
     src/window/cloth/ClothMovementStep.cpp
+    src/window/cloth/ClothTransitionStep.cpp
     src/window/cloth/ClothRecording.cpp
     src/window/cloth/ClothPlayback.cpp
     src/window/cloth/ClothSimulation.cpp
@@ -49,6 +51,11 @@ if(BUILD_TESTING)
     target_include_directories(cloth-solver-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
     add_test(NAME cloth-solver-tests COMMAND cloth-solver-tests)
 
+    add_executable(cloth-handoff-tests src/window/cloth/tests/ClothHandoffTests.cpp)
+    target_link_libraries(cloth-handoff-tests PRIVATE hyprimate-core)
+    target_include_directories(cloth-handoff-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+    add_test(NAME cloth-handoff-tests COMMAND cloth-handoff-tests)
+
     add_executable(cloth-replay EXCLUDE_FROM_ALL src/window/cloth/tests/ClothReplay.cpp)
     if(HYPRIMATE_ENABLE_WASM)
         add_executable(shader-cloth-package-replay EXCLUDE_FROM_ALL
@@ -58,6 +65,17 @@ if(BUILD_TESTING)
         target_link_options(shader-cloth-package-replay PRIVATE "LINKER:--wrap=glBufferSubData")
         target_include_directories(shader-cloth-package-replay PRIVATE
             ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+        add_executable(shader-cloth-transition-replay EXCLUDE_FROM_ALL
+            src/window/cloth/tests/ClothTransitionPackageReplay.cpp)
+        cmake_language(DEFER CALL target_link_libraries shader-cloth-transition-replay PRIVATE
+            shader-gles hyprimate-core PkgConfig::TEST_EGL nlohmann_json::nlohmann_json)
+        target_link_options(shader-cloth-transition-replay PRIVATE "LINKER:--wrap=glBufferSubData")
+        target_include_directories(shader-cloth-transition-replay PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+        add_executable(shader-cloth-transition-fuel EXCLUDE_FROM_ALL
+            src/window/cloth/tests/ClothTransitionFuel.cpp)
+        cmake_language(DEFER CALL target_link_libraries shader-cloth-transition-fuel PRIVATE
+            shader-wasm hyprimate-core)
+        target_include_directories(shader-cloth-transition-fuel PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
         add_executable(shader-cloth-resize-fuel EXCLUDE_FROM_ALL
             src/window/cloth/tests/ClothResizeFuel.cpp)
         cmake_language(DEFER CALL target_link_libraries shader-cloth-resize-fuel PRIVATE shader-wasm)

@@ -38,7 +38,8 @@ namespace hyprimate::shader {
         // capture slots. The caller owns capture provenance and final display.
         bool render_workspace(Render::CRenderContext &ctx, std::span<const GLuint> views,
             const SP<Render::IFramebuffer> &presentation, std::string &error,
-            std::array<float, 2> view_mix = {1.F, 1.F}, bool same_wallpaper = false);
+            std::array<float, 2> view_mix = {1.F, 1.F}, bool same_wallpaper = false,
+            const WorkspaceSceneInputs *scene = nullptr);
 
       private:
         struct Impl;

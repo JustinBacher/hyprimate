@@ -974,9 +974,15 @@ namespace {
         std::optional<CBox> crop;
         const auto BOUNDARY = [&](const SP<Render::IFramebuffer> &target,
                                   std::optional<CBox> region = std::nullopt) {
+            const auto *capture = manager->m_package_item_scene ?
+                WorkspaceCaptureScope::current_session(ctx) : nullptr;
+            if (manager->m_package_item_scene && !capture) {
+                entry->capture_failed = true;
+                return;
+            }
             Render::IHyprRenderer::addPassElement(ctx,
                 makeUnique<CWorkspaceWallpaperPass>(
-                    target, entry->wallpaper_captured, &entry->capture_failed, true, region));
+                    target, entry->wallpaper_captured, &entry->capture_failed, true, region, capture));
         };
         const auto PLAN = entry->capture_policy.window(facts);
         if (PLAN.crop.has_value()) {
@@ -1291,6 +1297,9 @@ namespace {
                         owner_pin->burn_window_planes_allowed(m_monitor) &&
                         workspace_on_output(turn->source().workspace.lock(), m_monitor) &&
                         workspace_on_output(turn->destination().workspace.lock(), m_monitor) &&
+                        (!owner_pin->m_package_item_scene || !owner_pin->m_uses_previews ||
+                            (m_frame.neighbors && turn->previews_current(owner_pin->m_inventory_revision,
+                                CWorkspaceAnimation::Impl::InventoryPort::owns))) &&
                         (!AUTHORED || (entry->presentation == m_frame.presentation &&
                             entry->source_frame.composite == entry->source &&
                             entry->destination_frame.composite == entry->destination &&
@@ -1312,10 +1321,15 @@ namespace {
                             m_frame.source_view.mix);
                         destination_view = stack_view_capture(entry->destination_frame, entry->destination_blend,
                             m_frame.destination_view.mix);
+                    if (owner_pin->m_package_item_scene &&
+                        (!owner_pin->prepare_frame(*entry, TurnKind::SourceIsolated, source_view,
+                            m_frame.source_view.mix) ||
+                         !owner_pin->prepare_frame(*entry, TurnKind::DestinationLive, destination_view,
+                            m_frame.destination_view.mix))) return false;
                     }
                     views = hyprimate::workspace::lease_workspace_views(source_view,
                         destination_view, entry->presentation, m_monitor->m_transformedSize, profile,
-                        ctx.m_data.outFB, ctx.m_data.currentFB);
+                        ctx.m_data.outFB, ctx.m_data.currentFB, owner_pin->m_package_item_scene);
                     if (!views) return false;
                     if (profile == WorkspaceCaptureProfile::Composite) {
                         source_texture = (*views)[workspace_view_index(false, WorkspaceView::Composite)];
@@ -1373,15 +1387,41 @@ namespace {
                         const OpaqueEndpointSamples endpoints{{source_texture, destination_texture}};
                         drawn = entry->effect->render_workspace(ctx, *views, entry->presentation, error);
                     } else if (profile == WorkspaceCaptureProfile::SceneStack) {
+                        const hyprimate::shader::WorkspaceSceneInputs *scene = nullptr;
+                        if (owner_pin->m_package_item_scene) {
+                            const auto native_texture = [](const SP<Render::IFramebuffer> &fb) {
+                                const auto tex = fb ? fb->getTexture() : nullptr;
+                                return tex ? tex->m_texID : 0U;
+                            };
+                            hyprimate::workspace::WorkspaceFrame scene_frame{
+                                .source = source_view, .destination = destination_view,
+                                .presentation = entry->presentation, .neighbors = m_frame.neighbors,
+                                .native_hud = m_live_layers, .source_view = {}, .destination_view = {}};
+                            const GLuint live_output = native_texture(ctx.m_data.outFB);
+                            const GLuint live_current = native_texture(ctx.m_data.currentFB);
+                            bool prepared = false;
+                            owner_pin->m_styles.for_each([&]<class Style>(const auto &resources) {
+                                if (Style::KIND != owner_pin->m_style_kind) return;
+                                if constexpr (requires {
+                                    Style::prepare_package_scene(resources, entry->package_scene,
+                                        scene_frame, sample.progress, live_output, live_current);
+                                }) {
+                                    prepared = Style::prepare_package_scene(resources, entry->package_scene,
+                                        scene_frame, sample.progress, live_output, live_current);
+                                }
+                            });
+                            if (!prepared || !authorized()) return false;
+                            scene = &entry->package_scene.inputs;
+                        }
                         drawn = entry->effect->render_workspace(ctx, *views, entry->presentation, error,
-                            {m_frame.source_view.mix, m_frame.destination_view.mix}, m_matching_wallpaper);
+                            {m_frame.source_view.mix, m_frame.destination_view.mix}, m_matching_wallpaper, scene);
                     } else {
                         drawn = entry->effect->render_workspace(ctx, *views, entry->presentation, error);
                     }
                     if (drawn) {
                         const auto rechecked = hyprimate::workspace::lease_workspace_views(source_view,
                             destination_view, entry->presentation, m_monitor->m_transformedSize, profile,
-                            ctx.m_data.outFB, ctx.m_data.currentFB);
+                            ctx.m_data.outFB, ctx.m_data.currentFB, owner_pin->m_package_item_scene);
                         drawn = authorized() && rechecked == views &&
                             (!m_live_layers || (live_layer_context(ctx) && g_pHyprRenderer &&
                                 g_pHyprRenderer->glBackend())) && DISPLAY();
@@ -2919,7 +2959,7 @@ std::uint64_t CWorkspaceAnimation::Impl::queue(
             }
             return hyprimate::workspace::lease_workspace_views(source, destination,
                 entry->presentation, monitor->m_transformedSize, m_capture_profile,
-                ctx.m_data.outFB, ctx.m_data.currentFB).has_value();
+                ctx.m_data.outFB, ctx.m_data.currentFB, m_package_item_scene).has_value();
         }
         return prepare_frame(*entry,
                    TurnKind::SourceIsolated,

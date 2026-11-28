@@ -2,6 +2,8 @@
 
 #include <array>
 #include <cstdlib>
+#include <bit>
+#include <limits>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -680,6 +682,89 @@ void cpu_stages() {
     bad["buffers"]["geometry"]["bytes"] = 47;
     check(!f.load(bad), "CPU uploads require whole aligned buffers");
 }
+void continuation_manifest() {
+    Fixture f;
+    f.file("simulation.wasm", std::string("\0asm\1\0\0\0", 8));
+    f.file("owned.frag", "layout(location=0) out vec4 color; void main(){color=vec4(1.0);}");
+    Json manifest{
+        {"version", 2}, {"wasm", {{"path", "simulation.wasm"}, {"abi", 1}}},
+        {"window_lifecycle", {{"version", 1}}},
+        {"passes", Json::array({
+            {{"name", "first"}, {"phase", "initialize"}, {"cpu", "initialize"}},
+            {{"name", "observe"}, {"phase", "update"}, {"cpu", "observe"}},
+            {{"name", "project"}, {"phase", "update"}, {"cpu", "project"}},
+            {{"name", "draw"}, {"phase", "render"}, {"fragment", "simple.frag"}, {"outputs", {"output"}}},
+            {{"name", "consumer_init"}, {"phase", "initialize"}, {"cpu", "consumer_init"}},
+            {{"name", "consumer_update"}, {"phase", "update"}, {"cpu", "consumer_update"}},
+            {{"name", "consumer_draw"}, {"phase", "render"}, {"fragment", "owned.frag"}, {"outputs", {"output"}}},
+        })},
+        {"continuations", Json::array({{
+            {"version", 1}, {"id", "marks"}, {"ingress", "accepted_owner_draw"},
+            {"stride", 8}, {"lanes", Json::array({
+                {{"offset", 0}, {"type", "f32"}},
+                {{"offset", 4}, {"type", "u32"}, {"min", 0}, {"max", 3}},
+            })},
+            {"packet_records", 2}, {"packet_bytes", 16}, {"tick_records", 4}, {"tick_bytes", 32},
+            {"begin", "consumer_init"}, {"end", "consumer_draw"}, {"max_draws", 4},
+            {"slices", Json::array({{{"placement", "post_windows"},
+                {"begin", "consumer_draw"}, {"end", "consumer_draw"}}})},
+        }})},
+    };
+    auto loaded = f.load(manifest);
+    check(bool(loaded), "valid continuation declaration");
+    check(loaded->continuations.size() == 1 && loaded->continuations[0].limits.stride == 8,
+        "continuation layout retained");
+    auto diagnostic = manifest;
+    diagnostic["continuations"][0]["diagnostic_only"] = true;
+    const auto diagnostic_package = f.load(diagnostic);
+    check(diagnostic_package && diagnostic_package->continuations[0].diagnostic_only,
+        "diagnostic-only declaration parses");
+    check(diagnostic_package && *diagnostic_package != *loaded,
+        "diagnostic eligibility participates in generation equality");
+    diagnostic["continuations"][0]["diagnostic_only"] = 1;
+    check(!f.load(diagnostic), "diagnostic-only requires a boolean");
+    auto changed = *loaded;
+    changed.continuations[0].max_draws++;
+    check(changed != *loaded, "continuation declarations participate in equality");
+    auto bad = manifest;
+    bad["continuations"][0]["lanes"][1]["offset"] = 0;
+    check(!f.load(bad), "overlapping lanes rejected");
+    bad = manifest; bad["continuations"][0]["lanes"][0]["type"] = "f64";
+    check(!f.load(bad), "unknown lane type rejected");
+    bad = manifest; bad["continuations"][0]["lanes"][0]["min"] = 0;
+    check(!f.load(bad), "partial bounds rejected");
+    bad = manifest; bad["continuations"][0]["packet_bytes"] = 15;
+    check(!f.load(bad), "packet capacity cannot hold declared record count");
+    bad = manifest; bad["continuations"][0]["tick_records"] = 1025;
+    check(!f.load(bad), "tick record ceiling enforced");
+    bad = manifest; bad["continuations"][0]["stride"] = 65536;
+    check(!f.load(bad), "stride overflow rejected");
+    bad = manifest; bad["continuations"][0]["ingress"] = "native_fallback";
+    check(!f.load(bad), "undeclared ingress rejected");
+    bad = manifest; bad["continuations"][0]["slices"][0]["placement"] = "popup";
+    check(!f.load(bad), "unsupported placement rejected");
+    bad = manifest; bad["continuations"][0]["begin"] = "missing";
+    check(!f.load(bad), "unknown pass rejected");
+    bad = manifest; bad["passes"][6]["fragment"] = "simple.frag";
+    check(!f.load(bad), "consumer cannot borrow a window source");
+    bad = manifest; bad["continuations"][0]["reserved"] = 0;
+    check(!f.load(bad), "unknown declaration fields rejected");
+    changed = *loaded; changed.continuations[0].lanes[1].minimum = -1;
+    check(!validate_package(changed), "programmatic unsigned bound rejected");
+    changed = *loaded; changed.continuations[0].limits.placements = 0;
+    std::array<std::uint32_t, 4> words{std::bit_cast<std::uint32_t>(1.0F), 2,
+        std::bit_cast<std::uint32_t>(-1.0F), 3};
+    const auto bytes = std::as_bytes(std::span(words));
+    check(valid_continuation_records(loaded->continuations[0], 2, bytes), "typed records accepted");
+    check(!valid_continuation_records(loaded->continuations[0], 3, bytes), "record count rejected");
+    words[0] = std::bit_cast<std::uint32_t>(std::numeric_limits<float>::quiet_NaN());
+    check(!valid_continuation_records(loaded->continuations[0], 2, bytes), "NaN record rejected");
+    words[0] = std::bit_cast<std::uint32_t>(std::numeric_limits<float>::infinity());
+    check(!valid_continuation_records(loaded->continuations[0], 2, bytes), "infinite record rejected");
+    words[0] = std::bit_cast<std::uint32_t>(1.0F); words[1] = 4;
+    check(!valid_continuation_records(loaded->continuations[0], 2, bytes), "enum outside range rejected");
+    check(!validate_package(changed), "programmatic placement mask checked");
+}
 void window_lifecycle_manifest() {
     Fixture f;
     f.file("simulation.wasm", std::string("\0asm\1\0\0\0", 8));
@@ -701,6 +786,39 @@ void window_lifecycle_manifest() {
         })},
     };
     auto loaded = f.load(manifest);
+    check(loaded && !loaded->window_lifecycle->fuel_per_quantum, "lifecycle fuel defaults to runtime limit");
+    auto layout_manifest = manifest;
+    layout_manifest["window_lifecycle"]["output_layout"] = true;
+    const auto layout_package = f.load(layout_manifest);
+    check(layout_package && layout_package->window_lifecycle->output_layout,
+        "synchronous motion output layout parses");
+    layout_manifest["window_lifecycle"]["output_layout"] = "true";
+    check(!f.load(layout_manifest), "output layout requires a boolean");
+    layout_manifest["window_lifecycle"]["output_layout"] = true;
+    layout_manifest["events"] = {"open", "close"};
+    check(!f.load(layout_manifest), "output layout requires motion event");
+    if (layout_package) {
+        auto invalid = *layout_package;
+        invalid.window_lifecycle->worker_version = 3;
+        check(!validate_package(invalid), "worker output layout rejected");
+    }
+    auto fuel_manifest = manifest;
+    fuel_manifest["window_lifecycle"]["fuel_per_quantum"] = 128'000'000;
+    const auto fuel_package = f.load(fuel_manifest);
+    check(fuel_package && fuel_package->window_lifecycle->fuel_per_quantum == 128'000'000,
+        "lifecycle fuel quantum parses at the ceiling");
+    check(fuel_package && loaded && *fuel_package != *loaded, "fuel quantum participates in generation equality");
+    for (const Json &value : {Json(0), Json(128'000'001), Json(-1), Json(1.5), Json("32000000")}) {
+        fuel_manifest["window_lifecycle"]["fuel_per_quantum"] = value;
+        check(!f.load(fuel_manifest), "invalid lifecycle fuel quantum rejected");
+    }
+    if (fuel_package) {
+        auto invalid_fuel = *fuel_package;
+        invalid_fuel.window_lifecycle->fuel_per_quantum = 0;
+        check(!validate_package(invalid_fuel), "programmatic zero lifecycle fuel rejected");
+        invalid_fuel.window_lifecycle->fuel_per_quantum = 128'000'001;
+        check(!validate_package(invalid_fuel), "programmatic excessive lifecycle fuel rejected");
+    }
     auto output_depth = manifest;
     output_depth["passes"][3]["depth_test"] = "less_equal";
     auto depth_package = f.load(output_depth);
@@ -853,7 +971,55 @@ void window_lifecycle_manifest() {
     check(!f.load(invalid), "close edge frame requires close");
     invalid = manifest;
     invalid["blur_mask"] = true;
-    check(!f.load(invalid), "profile rejects blur mask");
+    auto matte = f.load(invalid);
+    check(matte && !matte->window_lifecycle->blur_source, "lifecycle blur defaults to shape");
+    invalid["window_lifecycle"]["blur_source"] = "window_alpha";
+    matte = f.load(invalid);
+    check(matte && matte->window_lifecycle->blur_source == WindowBlurSource::WindowAlpha,
+        "lifecycle window alpha blur source parsed");
+    invalid["window_lifecycle"]["blur_source"] = "shape";
+    matte = f.load(invalid);
+    check(matte && matte->window_lifecycle->blur_source == WindowBlurSource::Shape,
+        "lifecycle shape blur source parsed");
+    if (matte) {
+        auto bad_matte = *matte;
+        bad_matte.blur_mask = false;
+        check(!validate_package(bad_matte), "programmatic lifecycle blur source requires a mask");
+        bad_matte = *matte;
+        bad_matte.window_lifecycle->blur_source = static_cast<WindowBlurSource>(99);
+        check(!validate_package(bad_matte), "programmatic unknown lifecycle blur source rejected");
+    }
+    invalid["window_lifecycle"]["blur_source"] = "backdrop";
+    check(!f.load(invalid), "unrecognized lifecycle blur source rejected");
+    invalid["window_lifecycle"]["blur_source"] = "window_alpha";
+    invalid["blur_mask"] = false;
+    check(!f.load(invalid), "lifecycle blur source requires blur mask");
+    invalid = manifest;
+    invalid["blur_mask"] = true;
+    matte = f.load(invalid);
+    check(matte && !matte->window_lifecycle->close_blur, "lifecycle close blur defaults to posed");
+    invalid["window_lifecycle"]["close_blur"] = "native_unwarped";
+    matte = f.load(invalid);
+    check(matte && matte->window_lifecycle->close_blur == WindowCloseBlur::NativeUnwarped,
+        "native unwarped close blur parsed");
+    invalid["window_lifecycle"]["close_blur"] = "posed";
+    matte = f.load(invalid);
+    check(matte && matte->window_lifecycle->close_blur == WindowCloseBlur::Posed,
+        "posed close blur parsed");
+    if (matte) {
+        auto bad_matte = *matte;
+        bad_matte.window_lifecycle->close_blur = static_cast<WindowCloseBlur>(99);
+        check(!validate_package(bad_matte), "programmatic unknown close blur policy rejected");
+    }
+    invalid["window_lifecycle"]["close_blur"] = "native_unwarped";
+    invalid["blur_mask"] = false;
+    check(!f.load(invalid), "close blur policy requires a blur mask");
+    invalid["blur_mask"] = true;
+    invalid["window_lifecycle"] = {{"version", 1}, {"close_blur", "native_unwarped"}};
+    invalid["events"] = {"open"};
+    check(!f.load(invalid), "close blur policy requires a close event");
+    invalid["window_lifecycle"]["close_blur"] = "unrecognized";
+    check(!f.load(invalid), "unrecognized close blur policy rejected");
     invalid = manifest;
     invalid["bounds"] = {0, 0, 0, 0};
     check(!f.load(invalid), "profile rejects explicit bounds");
@@ -1117,6 +1283,42 @@ void window_worker_contract() {
     resize_worker["events"] = {"resize"};
     resize_worker["window_lifecycle"]["worker"]["version"] = 2;
     check(bool(f.load(resize_worker)), "normalized resize worker contract accepted");
+    const auto implicit_v2 = f.load(resize_worker);
+    check(implicit_v2 && implicit_v2->window_lifecycle->normalized_worker(),
+        "v2 remains implicitly normalized");
+    auto v3_motion = indexed_worker;
+    v3_motion["window_lifecycle"]["worker"]["version"] = 3;
+    auto legacy_v3 = f.load(v3_motion);
+    check(legacy_v3 && !legacy_v3->window_lifecycle->normalized_worker(),
+        "v3 defaults to the legacy fixed-extent renderer");
+    v3_motion["window_lifecycle"]["worker"]["normalized"] = true;
+    for (const char *event : {"move", "resize"}) {
+        v3_motion["events"] = {event};
+        const auto normalized_v3 = f.load(v3_motion);
+        check(normalized_v3 && normalized_v3->window_lifecycle->normalized_worker(),
+            "explicit v3 normalized motion is accepted");
+    }
+    auto bad_normalized = v3_motion;
+    bad_normalized["events"] = {"close"};
+    check(!f.load(bad_normalized), "normalized v3 rejects Close");
+    bad_normalized = v3_motion;
+    bad_normalized["window_lifecycle"]["worker"]["version"] = 2;
+    check(!f.load(bad_normalized), "explicit normalized option rejects v2");
+    bad_normalized = v3_motion;
+    bad_normalized["meshes"]["triangles"].erase("index_stream");
+    check(!f.load(bad_normalized), "normalized v3 requires a streamed indexed mesh");
+    auto obstacle_worker = v3_motion;
+    obstacle_worker["window_lifecycle"]["worker"]["obstacles"] = true;
+    check(bool(f.load(obstacle_worker)), "v3 worker admits declared geometry-only obstacles");
+    obstacle_worker["window_lifecycle"]["worker"]["version"] = 1;
+    obstacle_worker["window_lifecycle"]["worker"].erase("normalized");
+    obstacle_worker["events"] = {"move"};
+    check(!f.load(obstacle_worker), "v1 rejects declared worker obstacles");
+    auto maximum_handoff = v3_motion;
+    maximum_handoff["window_lifecycle"]["handoff_bytes"] = 80 * 1024;
+    check(bool(f.load(maximum_handoff)), "v3 producer admits bounded 80 KiB handoff");
+    maximum_handoff["window_lifecycle"]["handoff_bytes"] = 80 * 1024 + 1;
+    check(!f.load(maximum_handoff), "v3 rejects handoffs exceeding 80 KiB");
     auto invalid_resize = resize_worker;
     invalid_resize["window_lifecycle"]["motion_trigger"] = "selected";
     check(!f.load(invalid_resize), "normalized worker requires translation");
@@ -1587,6 +1789,7 @@ int main() {
         environment_contracts();
         compute_fields_and_kernels();
         cpu_stages();
+        continuation_manifest();
         window_lifecycle_manifest();
         window_worker_contract();
         window_lifecycle_material_contract();

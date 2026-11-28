@@ -44,35 +44,55 @@ Collect reference and replacement imagery/motion with the same seed, source, cap
 Compare private native/candidate builds in alternating runs only in a reserved quiet lane. Gate on a provisional 3% steady-state margin for meaningful end-to-end metrics: the upper bound of a predeclared confidence interval for the paired effect must fit the margin, with absolute timing reported so negligible microsecond changes are not overinterpreted. Record p50/p95/p99 submission and frame/presentation intervals separately; report startup/compilation, CPU simulation, host calls and uploads, GPU timer availability, missed-refresh counts, peak memory and single/concurrent workloads. Insufficient confidence, drift, altered visible workload or a missed-frame/tail regression blocks retirement. Preserve the native style and hold the public configuration cutover while any required migration is unqualified.
 
 **Current scope:** Implement remaining packages and the compositor contracts
-they actually need. Native renderers and defaults remain unchanged. Use
-phase-matched visual comparisons and private compositor lifecycle checks;
-retirement, configuration cutover, and further paired timing or efficiency
-benchmarks are deferred.
+they actually need. Phase-matched replay and private compositor witnesses
+qualify only their recorded routes. Continue paired timing and memory
+measurements, but leave native renderers, defaults and public configuration
+unchanged until the retirement gates pass.
+
+The eventual configuration cutover needs one `style` selector per
+applicable target or event: bundled name or package path. Keep `duration`
+and `parameters` separate from the selector, and resolve inherited style
+before applying event options. Zero is not one universal behavior today:
+an external window Open/Close at zero falls back to compositor animation;
+an external workspace duration of zero selects the built-in transition;
+wallpaper zero runs continuously. Preserve those target-specific meanings
+when replacing the old selectors and `effect_*` keys. This is a migration
+constraint, not supported syntax yet.
 
 The window-package matrix distinguishes seeded phase comparisons on
 NVIDIA GLES 3.2 and actual Mesa GLES 3.0 from live lifecycle witnesses on
-private NVIDIA Hyprland 0.57.0. Current scoped windows include fixed-size
-Cloth Move and normalized fractional-extent Cloth Resize; Paper Flutter/Glide
-Move and variable-capture Resize; Swarm
-Open, Move and fresh/retained Close; Burn's window-local Open and
-fresh/retained Close; and Construction's unblurred Open, Crew Carry,
-anchored EdgeStretch Resize and fresh Close.
-Bubble formation matches native private composition, but has no production
-output lease. Mesa nested initialization failed before plugin load; all
-live claims here are NVIDIA only and not verification on the 0.57.2 pin.
+private NVIDIA Hyprland 0.57.0. Current Cloth v3 replays cover Move, Resize
+and Open to Close on both drivers; the live interrupted Open handoff still
+differs by 1/255 at 3,900 pixels and does not meet the exact witness.
+A [read-only private diagnostic](/var/tmp/hyprimate-cloth-diag.JHMk74/layer-dump/)
+found byte-identical 444×304 source FBOs at another selected handoff,
+but 21 of the 404×264 precomposite layer pixels still differed by one
+RGB unit with identical alpha. That isolates a remaining difference to
+the effect render, not the source bytes. The experimental sampler did not
+meet exact parity and is not enabled.
+In the [lossless live Open-to-Close sequence](/var/tmp/hyprimate-cloth-live.KO50IN/witness/open-fade-0/frames/),
+frames 45–48 contain no RGB change above one code outside the receipt marker;
+46–48 are identical there. Frame 49 shows the ensuing Close movement. This
+supports a one-code visual tolerance for matching poses, not a general
+handoff qualification. The live sequence does not prove exact alpha,
+Move/Resize interruptions, or fade-on behavior.
+Other scoped evidence includes Paper Flutter/Glide Move and variable
+capture Resize, Swarm Open/Move/fresh and retained Close, Burn window-local
+Open and Close, and Construction Open/Move/Resize/Close with blur
+configured for all three transports. The private live Construction check
+does not cover changing pre-blur opacity. Bubble's detached material lacks
+a qualified production output lease. These are not live checks of the
+0.57.2 pin.
 
-The opt-in [normalized Cloth Resize package](../examples/shaders/wasm-cloth-resize/)
-uses the shared movement solver and reprojects each delayed normalized pose at
-the currently authorized capture, including fractional origins and extents.
-Changing-aspect replays pass on NVIDIA GLES 3.2 and actual Mesa GLES 3.0 with
-shading off/on and nonzero shine, including one committed serial redrawn at a
-second extent without another upload. The private witness
-`tests/nested/cloth_resize_evidence.py` observed current client pixels and
-outside deformation, mismatched receipt/source extents reaching the outer
-transformer, exact flat handoff, and no raster after source denial. Size-only
-grabs do not acquire this translation-triggered worker. Its largest measured
-strong-settings two-step job used 108,948,666 of the declared 128M fuel; this
-is neither a general input bound nor a frame-time guarantee.
+The opt-in [Cloth Move](../examples/shaders/wasm-cloth/) and
+[Resize](../examples/shaders/wasm-cloth-resize/) packages use normalized v3
+workers and publish the rendered pose, velocity and alpha in a Cloth-specific
+handoff. The [Open/Close worker](../examples/shaders/wasm-cloth-transition/)
+shares native stepping and playback, resolves its exit edge at event admission,
+and consumes either a drawn motion handoff or its own last-drawn Open
+checkpoint. No native default has changed. New cross-backend pose/RGBA,
+fuel/fault, and private NVIDIA lifecycle evidence is required for the revised
+workers; earlier v1/v2 measurements are historical, not qualification of v3.
 
 The opt-in [Paper crumple package](../examples/shaders/wasm-paper-crumple/)
 uses worker v3 with transparent Open preparation, last-successfully-drawn Open
@@ -103,6 +123,20 @@ elapsed beyond the cap while preserving accepted slices. Overload stretches the
 effect; other faults or a lack of progress can still retire it. Cadence parity
 under load is not yet established.
 
+The [Burn diagnostic ground replay](../examples/shaders/wasm-burn/) matched
+the native RGBA8 field, ordered opening records and debris on both GLES
+drivers. Two independent Stores replayed an approved diagonal Move/Resize
+sweep over both output origins using separate seeded streams; the replay also
+covered interruption and terminal healing. The current window-local package
+matched 140 Open and 928 Close frames on each driver. The diagnostic does not
+sample wallpaper or authorize detached paint.
+
+The revised Construction unified replay passed on both GLES drivers for the
+scenarios it admits, including regional Close and event handoffs. Seven
+targeted native Construction regressions passed after the capture, timing and
+artwork fixes. Neither result is a private compositor blur or output-ownership
+receipt.
+
 The [continuation test report](window-continuations.md) now includes
 acquired-buffer retention, same-submission erasure and the first native
 mirror consumption with known stale native backing. Production
@@ -125,6 +159,30 @@ is running allowed the desktop compositor to claim it. The paired Cube runs capt
 observation. The NVIDIA-rendered variant did not produce frames: without the shim,
 Aquamarine could not initialize a secondary renderer for vkms, and with it Hyprland
 could not obtain an output renderbuffer.
+
+When the host card is busy, the private KVM harness needs no host DRM device
+or compositor socket:
+
+```sh
+python tests/nested/private_vkms_evidence.py --timeout 30
+python tests/nested/private_vkms_hypr_evidence.py --plugin /path/to/hyprimate.so --timeout 110
+```
+
+The [direct probe](/var/tmp/hyprimate-vkms-vm-_57kja95/result.json) recorded
+12 monotonic guest-kernel flips. The [private Hyprland run](/var/tmp/hyprimate-hypr-vkms-vm-50izha4r/result.json)
+recorded 97 diffusion shader draws, 96 timestamped presentations, zero
+unstamped presentations and 95 interval samples using Mesa llvmpipe and
+guest vkms. Aquamarine emitted renderer-state errors; the retained log
+records them. These timestamps measure concurrent output-wide cadence,
+not per-image scanout or the paired hardware retirement gate.
+
+The [private Cube preflight](/var/tmp/hyprimate-hypr-vkms-vm-rl3n7n67/cube-results.json)
+used the same plugin and two mapped clients in both fresh compositors. It
+recorded 340 native Cube draws and 323 package shader draws, with 336 and 319
+timestamped intervals, respectively, and no untimestamped events. An earlier
+preflight had no workspace draw receipts because the guest did not provide
+the shell and `nm` needed for Hyprland's workspace hook lookup. The preflight
+checks route attribution only; it does not compare timing or memory.
 
 ## Observed verification for this milestone
 
@@ -605,10 +663,55 @@ each direction, with moving world pixels outside the panels and exact
 settled output. Run the same harness with `--hud`.
 
 The tested GLES 3.0 driver supports the private RGBA32F and RGBA16F formats;
-GLES 3.0 alone does not guarantee them. Wider layouts, floating individual
-windows, previews, animated HUD blur and popups, minimum-hardware
-equivalence and controlled end-to-end performance are not qualified.
-Retain native Planet Hop.
+GLES 3.0 alone does not guarantee them. Full material configurations,
+animated HUD blur and popups, minimum-hardware equivalence and controlled
+end-to-end performance remain unqualified. Retain native Planet Hop.
+
+The separate `effect-wide.json` and `effect-wide-live-layers.json` candidates
+request an experimental Planet scene/item extension to `scene_stack`: it
+retains individual window capture pairs alongside the aggregate boundaries and
+borrows the existing turn inventory for previews. It requires the Planet Hop
+native style settings and private named depth. The normal candidate draws
+world/fading overlays and the live-layer candidate requires HUD mode.
+
+The expanded native/package replay passed on NVIDIA GLES 3.2 (615.78.08,
+RTX 5060 Ti) and Mesa llvmpipe GLES 3.0 (26.2.5), using both directions,
+reversed phase order, monitor/all/solar-system camera paths, shell-free HUD
+and synthetic floating capture pairs. Each layout includes an assertion that
+preview pixels actually change an interior frame. These are 160×100
+phase-locked comparisons; optional material configurations and end-to-end
+performance require separate evidence.
+
+The [private Hyprland 0.57.0 monitor witness](/var/tmp/hyprimate-planet-warm-retry.95iF5l/monitor/observations.json)
+exercised native and package routes for surface/floating/fade windows with
+world and fading overlays, outbound and reverse, two private outputs and
+inactive inventory. It recorded 43–46 draws per sampled leg and exact
+settled endpoints. A secondary output was removed after 15% turn progress;
+the destination client region remained pixel-exact after recovery. A separate
+reversal produced decreasing presented progress, ten history-bearing frames
+(eight with an intermediate mix), and a third request produced a new queued
+leg. The [late protection witness](/var/tmp/hyprimate-planet-witness.dOzxUP/protected/observations.json)
+recorded 21 prior shader frames, zero scene-stack presentations after same-frame
+`no_screen_share` revocation, six black work-buffer samples and native wallpaper
+recovery. This output-removal witness does not prove full-frame equivalence:
+the wallpaper layer migrated when the output disappeared.
+
+Private NVIDIA Hyprland 0.57.0 runs also exercised the same matrix for
+[`all`](/var/tmp/hyprimate-planet-warm-retry.95iF5l/all/observations.json) and
+[`solar_system`](/var/tmp/hyprimate-planet-warm-retry.95iF5l/solar_system/observations.json),
+and [monitor HUD](/var/tmp/hyprimate-planet-layouts.xCns0j/monitor-hud/observations.json)
+with surface/floating/fade windows. The HUD run repainted stationary top and
+bottom layers during both directions. These compositor samples establish
+ownership, moving intermediate pixels and exact settled endpoints, not
+phase-matched intermediate native/package equivalence. Each run removed a
+secondary output, recovered the exact destination client region, reversed,
+blended refreshed endpoint history and queued a third destination.
+Separate same-frame protection witnesses for
+[`all`](/var/tmp/hyprimate-planet-qualified.0VRqHd/all-protected/observations.json)
+and [`solar_system`](/var/tmp/hyprimate-planet-qualified.0VRqHd/solar_system-protected/observations.json)
+recorded 21 and 22 prior authored frames respectively, no subsequent
+scene-stack presentations, six black work-buffer samples, and exact native
+wallpaper recovery.
 
 ```sh
 cmake --build build --target planet-package-tests
@@ -668,6 +771,48 @@ native Liquid recenter behavior. The independent affine sampling fixture
 also checked backing-edge clamp, a fractional transparent crop tap, and
 invalid crop rejection on both GLES contexts.
 
+The updated seeded, phase-locked replay also uses a 192×128 transparent
+backing with a 96×64 asymmetric source crop at (37,25), presented off
+centre through moving subpixel positions near (45,30). It compares native and
+package blur-shape replay at each pose as well as color and terminal ticks,
+without rerunning guest calls or uploads for a matte. For this diagnostic
+Close uses the posed matte; the production package selects native_unwarped.
+On NVIDIA GLES 3.2, the 53 synthetic Close frames had one aggregate coverage
+difference and at most 1/255 color and alpha error; the 80/58/71/49 matte
+frames had no coverage differences and at most 1/255 RGB error. Mesa GLES 3.0
+had three aggregate Close coverage differences, at most 1/255 color and
+alpha error, and at most four aggregate matte coverage differences in one
+sequence with RGB error at most 1/255.
+[NVIDIA](/var/tmp/hyprimate-liquid-completion.LWQt71/replay-nvidia-current.log)
+and [Mesa](/var/tmp/hyprimate-liquid-completion.LWQt71/replay-mesa-current.log).
+These are synthetic framebuffer comparisons, not native compositor blur
+quality, presentation timing, or a proof that a real snapshot is authorized.
+
+A private stock Hyprland 0.57.0 NVIDIA RTX 5070 Ti witness enabled blur,
+22-pixel rounding and 0.82 opacity. The production recentered package drew
+66 Open and 53 Move frames but no Close frames and explicitly reported the
+uncertified snapshot exterior. Separate fixed-placement diagnostics drew
+54 package Close frames each and reported the selected `posed` or
+`native_unwarped` blur route. Both close endpoint and later stable images
+were pixel-identical to the background; the protected-source control drew
+zero shader frames in each run.
+[Stock recenter](/var/tmp/hyprimate-liquid-completion.LWQt71/stock-recenter-blur/observations.json),
+[fixed posed](/var/tmp/hyprimate-liquid-completion.LWQt71/stock-fixed-posed/observations.json),
+[fixed native blur](/var/tmp/hyprimate-liquid-completion.LWQt71/stock-fixed-native-recovered/observations.json).
+These private request-timed runs establish routing and exact erase, not
+phase-locked compositor-blur parity or performance qualification.
+
+A private capable Hyprland 0.57.0 build with matching plugin and the same
+NVIDIA hardware rendered 54 off-centre recentered package Close frames for
+each of the `native_unwarped` and diagnostic `posed` policies. Both runs
+certified the snapshot paint within the isolated 444×304 crop, recorded their
+requested blur route, restored the background exactly in terminal and later
+stable RGB captures, and drew zero shader frames for the protected control.
+[Native blur](/var/tmp/hyprimate-liquid-completion.LWQt71/capable-recenter-after-fix/observations.json)
+and [posed matte](/var/tmp/hyprimate-liquid-completion.LWQt71/capable-recenter-posed/observations.json).
+This witnesses that specific capable-host path, not stock recentered support
+or the broader visual and performance retirement gates.
+
 The same single-instance diagnostic captured CPU scopes, material GPU
 queries, and time between draw submissions. Values are median / p95 /
 p99 in milliseconds:
@@ -690,13 +835,23 @@ reproduce the open/move and close-admission observations in a fresh private
 output directory:
 
 ```sh
-/usr/bin/python tests/nested/liquid_package_evidence.py /tmp/liquid-private \
+TMPDIR=/var/tmp/hyprimate-compiler-tmp /usr/bin/python tests/nested/liquid_package_evidence.py /var/tmp/liquid-private \
   --plugin build/hyprimate.so --render-node /dev/dri/renderD128 \
-  --package /absolute/path/to/staged/effect.json
+  --package /absolute/path/to/staged/effect.json --runtime-root /var/tmp
 ```
 
 For a separate copy with fixed close placement, pass that manifest and
-`--expect-fixed-close`; it does not change the production package.
+`--expect-fixed-close`; it does not change the production package. Add
+`--blur` to test with native blur, rounding, and 0.82 opacity. A private
+capable compositor with its matching plugin can instead be tested with
+`--expect-recentered-close`; select its executable through `PATH` and never
+load that plugin into a compositor built against different headers. These
+private runs also require a `no_screen_share` control to produce zero shader
+draws and check both the terminal close image and a later stable image for
+pixel-exact RGB restoration to the background.
+`--runtime-root` must be an absolute existing directory; use a short path
+because Hyprland's Unix socket includes its long instance signature. The
+runner creates and removes its own unique `hc.*` child there.
 
 After the shared viewport/replay change, the same
 [private Liquid regression](/var/tmp/hyprimate-liquid-mapped-viewport.Pwe6GQ/evidence/observations.json)
@@ -735,12 +890,16 @@ presentation intervals, and this covers opening only.
   --manifest /absolute/path/to/staged/effect.json --output /tmp/liquid-paired
 ```
 
-On the pinned Hyprland v0.57.2, ordinary off-centre recentered closes still
-need a certified final paint extent to reproduce native sampling; the
-package must leave those closes native rather than assume transparent
-pixels outside the authorized crop. Keep native Liquid until live
-behavior, visual comparison and matched end-to-end performance qualify
-the package. Offscreen draw counts and upload volume are not timings.
+Stock Hyprland 0.57.0 cannot certify the final paint extent for an
+off-centre recentered close; such closes fall back unless every bilinear tap
+stays inside the isolated crop. Hyprimate can use the optional patched
+compositor's snapshot paint contract only with an exact build-time ABI
+match, a verified monitor backing and paint inside the crop, and no other
+loaded plugin that could supply desktop-derived backdrop. The package now
+declares a native blur-mask replay; this does not override privacy or native
+blur policy. Keep native Liquid until live behavior, visual comparison and
+matched end-to-end performance qualify the package. Offscreen draw counts
+and upload volume are not timings.
 
 ## Host opening fade admission
 
@@ -875,8 +1034,12 @@ EGL_PLATFORM=surfaceless build/smoke-package-replay --package /tmp/smoke-package
   --package /tmp/smoke-package/effect.json
 ```
 
-The native renderer remains active by name pending scaled and concurrent
-workloads, workspace capture comparison, and matched end-to-end performance.
+A later [private two-window run](/var/tmp/hyprimate-smoke-concurrent.UxG6kX)
+observed owning shader draws and exact first source-interior and terminal
+wallpaper erase at both 1.0 and 1.25 output scale, with no fallback. This
+witness does not attribute both windows' last displayed poses to exact
+Close successors. Workspace capture and matched end-to-end performance
+still gate native retirement.
 
 ### Paired Smoke timing
 

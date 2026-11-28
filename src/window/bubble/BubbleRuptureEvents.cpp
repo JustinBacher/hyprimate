@@ -19,8 +19,8 @@ namespace hyprimate::detail {
                     entry.key.hole_count == surface.hole_count &&
                     entry.key.half_size.x == surface.half_size.x &&
                     entry.key.half_size.y == surface.half_size.y;
-        const auto *cached = entry.key.holes.begin();
-        const auto *current = surface.holes.begin();
+        const auto *cached = entry.key.holes.data();
+        const auto *current = surface.holes.data();
         for (std::size_t i = 0; same && i < HOLE_COUNT; ++i) {
             const auto &cached_hole = *cached++;
             const auto &current_hole = *current++;
@@ -88,8 +88,8 @@ namespace hyprimate::detail {
                 }
             }
         }
-        const auto *first_hole_it = surface.holes.begin();
-        auto *merge = entry.merges.begin();
+        const auto *first_hole_it = surface.holes.data();
+        auto *merge = entry.merges.data();
         for (std::size_t i = 0; i < HOLE_COUNT; ++i, ++first_hole_it) {
             const auto *second_hole_it = first_hole_it;
             ++second_hole_it;
@@ -146,7 +146,7 @@ namespace hyprimate::detail {
                     continue;
                 }
                 bool consumed = false;
-                const auto *hole_it = surface.holes.begin();
+                const auto *hole_it = surface.holes.data();
                 for (std::size_t k = 0; k < HOLE_COUNT; ++k, ++hole_it) {
                     if (k == i || k == j || end_time <= hole_it->start) {
                         continue;

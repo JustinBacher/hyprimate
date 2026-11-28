@@ -1,0 +1,295 @@
+#include "HyprContinuationPresentation.hpp"
+
+#include <cmath>
+#include <cstdio>
+#include <limits>
+#include <string>
+
+#include "gl/CompositorContext.hpp"
+#include "shader/ContinuationConsumer.hpp"
+#include "shader/hyprland/HyprShaderProgram.hpp"
+#include "window/hyprland/HyprContinuationOutput.hpp"
+
+using namespace hyprimate;
+using namespace hyprimate::animation;
+using namespace hyprimate::shader;
+
+namespace {
+    bool valid_witness(const SubmissionWitness &w) noexcept {
+        return w.output.monitor && w.output.incarnation && w.serial && w.model_frame && w.exclusion_epoch &&
+            w.physical_output && w.swapchain && w.buffer && w.renderbuffer && w.regular_workspace &&
+            w.scene_resources && w.context && w.backend && w.egl_owner && w.primary_pass &&
+            w.main_fb && w.main_color && w.out_fb && w.width && w.height && w.transform <= 7 &&
+            std::isfinite(w.logical_x) && std::isfinite(w.logical_y) &&
+            std::isfinite(w.logical_width) && std::isfinite(w.logical_height) &&
+            std::isfinite(w.logical_x + w.logical_width) && std::isfinite(w.logical_y + w.logical_height) &&
+            std::isfinite(w.scale) && w.scale > 0 && w.logical_width > 0 && w.logical_height > 0 &&
+            w.time != Clock::time_point{};
+    }
+
+    bool visible(const ScopedContinuation &s, const SubmissionWitness &w) noexcept {
+        return s.key.output == w.output && s.key.prepared_generation &&
+            ((s.scope.kind == ScopeKind::Pinned && !s.scope.workspace) ||
+             (s.scope.kind == ScopeKind::Regular && s.scope.workspace && s.scope.workspace == w.regular_workspace) ||
+             (s.scope.kind == ScopeKind::Special && s.scope.workspace && s.scope.workspace == w.special_workspace));
+    }
+}
+
+CHyprContinuationPresentation::Scope::Scope(
+    CHyprContinuationOutput &output, ScopedContinuation scope, std::shared_ptr<WindowProgram> p)
+    : id(scope), program(std::move(p)), consumer(output, scope) {}
+
+struct CHyprContinuationPresentation::Dispatch {
+    CHyprContinuationPresentation &self;
+    explicit Dispatch(CHyprContinuationPresentation &driver) noexcept : self(driver) { ++self.m_dispatch_depth; }
+    ~Dispatch() {
+        if (!--self.m_dispatch_depth) self.drain();
+    }
+};
+
+CHyprContinuationPresentation::CHyprContinuationPresentation(CHyprContinuationOutput &output) noexcept
+    : m_output(output) {}
+
+CHyprContinuationPresentation::~CHyprContinuationPresentation() {
+    Dispatch dispatch{*this};
+    m_stopping = true;
+    for (auto &s : m_scopes) if (s) {
+        if (auto *submission = find_output(s->id.key.output.monitor);
+            submission && submission->witness.output == s->id.key.output)
+            submission->clean = true;
+        retire(*s);
+    }
+}
+
+bool CHyprContinuationPresentation::supports(const ContinuationDeclaration &d) const noexcept {
+    constexpr auto post = std::uint64_t{1} << static_cast<unsigned>(ContinuationPlacement::PostWindows);
+    // Prepared declarations have already passed PackageValidation's isolation checks:
+    // continuation passes cannot read compositor images or workspace items.
+    return d.version == 1 && !d.diagnostic_only && d.ingress == PublicationKind::AcceptedOwnerDraw &&
+        d.limits.placements == post && d.slices.size() == 1 &&
+        d.slices.front().placement == ContinuationPlacement::PostWindows;
+}
+
+CHyprContinuationPresentation::Submission *CHyprContinuationPresentation::find_output(std::uint64_t monitor) noexcept {
+    for (auto &s : m_submissions) if (s.phase != Phase::Idle && s.witness.output.monitor == monitor) return &s;
+    return nullptr;
+}
+CHyprContinuationPresentation::Submission *CHyprContinuationPresentation::find_submission(const SubmissionWitness &w) noexcept {
+    auto *s = find_output(w.output.monitor);
+    return s && s->witness == w ? s : nullptr;
+}
+bool CHyprContinuationPresentation::has_scope(OutputEpoch output) const noexcept {
+    for (const auto &s : m_scopes) if (s && !s->drop && s->id.key.output == output) return true;
+    return false;
+}
+void CHyprContinuationPresentation::retire(Scope &s) noexcept {
+    if (s.drop) return;
+    s.drop = true;
+    const gl::ScopedCompositorContext context{*s.program->owner};
+    if (context) s.consumer.retire();
+    else s.consumer.abandon();
+}
+bool CHyprContinuationPresentation::retire_output(OutputEpoch output) noexcept {
+    bool found = false;
+    for (auto &s : m_scopes) if (s && !s->drop && s->id.key.output == output) {
+        found = true;
+        retire(*s);
+    }
+    return found;
+}
+void CHyprContinuationPresentation::drain() noexcept {
+    if (m_dispatch_depth) return;
+    // retire_scope and require_clean can synchronously revoke the output. Retain
+    // every Scope until all nested driver and consumer calls have returned.
+    ++m_dispatch_depth;
+    for (;;) {
+        bool removed = false;
+        for (auto &s : m_scopes) if (s && s->drop) {
+            auto old = std::move(s);
+            const gl::ScopedCompositorContext context{*old->program->owner};
+            if (!context) old->consumer.abandon();
+            old.reset();
+            removed = true;
+        }
+        bool cleaned = false;
+        for (auto &s : m_submissions) if (s.clean) {
+            s.clean = false;
+            if (valid_witness(s.witness)) m_output.require_clean(s.witness);
+            cleaned = true;
+        }
+        if (!removed && !cleaned) break;
+    }
+    for (auto &s : m_submissions) if (s.phase == Phase::Revoked) s = {};
+    --m_dispatch_depth;
+}
+
+void CHyprContinuationPresentation::on_acquired(const SubmissionWitness &w, Admission admission) noexcept {
+    Dispatch dispatch{*this};
+    if (m_stopping || !valid_witness(w) || !admission.fence_available ||
+        admission.collect == admission.full_repair) return;
+    auto *slot = find_output(w.output.monitor);
+    if (slot && slot->phase != Phase::Revoked) {
+        if (slot->witness == w) return;
+        // A new admission cannot inherit an unfinished transaction or an old epoch.
+        if (slot->phase != Phase::Settled) {
+            retire_output(slot->witness.output);
+            slot->clean = true;
+            return;
+        }
+        if (slot->witness.output != w.output) retire_output(slot->witness.output);
+    }
+    if (!slot) for (auto &candidate : m_submissions) if (candidate.phase == Phase::Idle) { slot = &candidate; break; }
+    if (!slot) return;
+    *slot = {.witness = w, .phase = admission.collect ? Phase::Acquired : Phase::Revoked};
+}
+
+void CHyprContinuationPresentation::on_plan(const SubmissionWitness &w, ContinuationPlanStage stage) noexcept {
+    Dispatch dispatch{*this};
+    auto *submission = find_submission(w);
+    if (m_stopping || !submission || submission->phase != Phase::Acquired || stage != ContinuationPlanStage::PostWindows)
+        return;
+    submission->phase = Phase::Planned;
+    std::array<CHyprContinuationOutput::ReadyScope, MAX_SCOPES> ready{};
+    const auto count = m_output.ready_scopes(w, ready);
+    if (count > ready.size()) { retire_output(w.output); submission->clean = true; return; }
+    for (std::size_t i = 0; i < count; ++i) {
+        auto &r = ready[i];
+        if (!visible(r.scope, w) || !r.program || !r.program->owner) {
+            retire_output(w.output); submission->clean = true; return;
+        }
+        const auto &declarations = r.program->program.package().continuations;
+        if (r.scope.key.declaration >= declarations.size() || !supports(declarations[r.scope.key.declaration])) {
+            retire_output(w.output);
+            submission->clean = true;
+            return;
+        }
+        for (std::size_t j = 0; j < i; ++j) if (ready[j].scope == r.scope) {
+            retire_output(w.output); submission->clean = true; return;
+        }
+    }
+    for (std::size_t i = 0; i < count; ++i) {
+        if (submission->phase != Phase::Planned) return;
+        auto &r = ready[i];
+        Scope *scope = nullptr;
+        for (auto &s : m_scopes) if (s && !s->drop && s->id == r.scope) { scope = s.get(); break; }
+        if (scope && scope->program != r.program) { retire(*scope); submission->clean = true; return; }
+        if (!scope) {
+            for (auto &s : m_scopes) if (!s) {
+                try { s = std::make_unique<Scope>(m_output, r.scope, r.program); }
+                catch (...) { submission->clean = true; return; }
+                scope = s.get();
+                break;
+            }
+        }
+        if (!scope) { submission->clean = true; return; }
+        scope->witness = w;
+        scope->attempted = true;
+        scope->composed = scope->drawn = false;
+        scope->token = 0;
+        const gl::ScopedCompositorContext context{*scope->program->owner};
+        if (!context) { retire(*scope); submission->clean = true; return; }
+        try {
+            std::string error;
+            if (!scope->consumer.begin(scope->program->program, w, true, error) || scope->drop) {
+                retire(*scope); submission->clean = true; return;
+            }
+            if (m_next_token == std::numeric_limits<std::uint64_t>::max()) {
+                retire(*scope); submission->clean = true; return;
+            }
+            scope->token = ++m_next_token;
+            if (!scope->consumer.plan(ContinuationConsumer::Paint::Candidate, w,
+                    ContinuationPlacement::PostWindows, scope->token)) scope->token = 0;
+            if (scope->consumer.retired()) { retire(*scope); submission->clean = true; return; }
+        } catch (...) {
+            retire(*scope); submission->clean = true; return;
+        }
+    }
+}
+
+void CHyprContinuationPresentation::on_body(const SubmissionWitness &, WindowId) noexcept {}
+
+void CHyprContinuationPresentation::on_draw(const SubmissionWitness &w, std::uint64_t token,
+    std::span<const Box>) noexcept {
+    Dispatch dispatch{*this};
+    auto *submission = find_submission(w);
+    if (!submission || submission->phase != Phase::Planned || !token) return;
+    for (auto &item : m_scopes) {
+        auto *s = item.get();
+        if (!s || s->drop || !s->attempted || s->witness != w || s->token != token || s->drawn) continue;
+        s->drawn = true;
+        const gl::ScopedCompositorContext context{*s->program->owner};
+        bool painted = false;
+        if (context) try {
+            painted = s->consumer.draw(ContinuationConsumer::Paint::Candidate, w, ContinuationPlacement::PostWindows, token);
+        } catch (...) {}
+        if (!painted || s->drop) { retire(*s); submission->clean = true; return; }
+        if (!s->reported_draw) {
+            std::fprintf(stderr, "hyprimate continuation candidate painted output=%llu incarnation=%llu submission=%llu token=%llu generation=%llu declaration=%u\n",
+                static_cast<unsigned long long>(w.output.monitor), static_cast<unsigned long long>(w.output.incarnation),
+                static_cast<unsigned long long>(w.serial), static_cast<unsigned long long>(token),
+                static_cast<unsigned long long>(s->id.key.prepared_generation), unsigned(s->id.key.declaration));
+            s->reported_draw = true;
+        }
+        return;
+    }
+}
+
+void CHyprContinuationPresentation::on_composed(const CompositionReceipt &receipt) noexcept {
+    Dispatch dispatch{*this};
+    auto *submission = find_submission(receipt.witness);
+    if (!submission || (submission->phase != Phase::Planned && submission->phase != Phase::Acquired)) return;
+    submission->phase = Phase::Composed;
+    submission->commit_id = receipt.commit_id;
+    for (auto &s : m_scopes) if (s && !s->drop && s->attempted && s->witness == receipt.witness)
+        s->composed = s->consumer.composed(receipt);
+}
+void CHyprContinuationPresentation::on_queued(const SubmissionWitness &w, std::uint64_t id) noexcept {
+    Dispatch dispatch{*this};
+    auto *submission = find_submission(w);
+    if (!submission || submission->phase != Phase::Composed || submission->commit_id || !id) return;
+    submission->commit_id = id;
+    for (auto &s : m_scopes) if (s && !s->drop && s->attempted && s->witness == w && s->composed)
+        if (!s->consumer.commit_queued(w, id)) s->composed = false;
+}
+void CHyprContinuationPresentation::on_result(const CommitReceipt &receipt) noexcept {
+    Dispatch dispatch{*this};
+    auto *submission = find_submission(receipt.witness);
+    if (!submission || submission->phase != Phase::Composed || !submission->commit_id ||
+        *submission->commit_id != receipt.commit_id) return;
+    bool failed = false, terminal = false;
+    for (auto &s : m_scopes) {
+        if (submission->phase != Phase::Composed) return;
+        if (!s || s->drop || !s->attempted || s->witness != receipt.witness) continue;
+        const auto revision = m_output.committed_revision(s->id, receipt);
+        const gl::ScopedCompositorContext context{*s->program->owner};
+        const bool promoted = context && s->consumer.result(receipt, revision);
+        if (!promoted || s->drop) {
+            retire(*s);
+            failed = true;
+            continue;
+        }
+        s->attempted = false;
+        if (!s->reported_commit) {
+            std::fprintf(stderr, "hyprimate continuation committed output=%llu incarnation=%llu submission=%llu revision=%llu generation=%llu declaration=%u\n",
+                static_cast<unsigned long long>(receipt.witness.output.monitor),
+                static_cast<unsigned long long>(receipt.witness.output.incarnation),
+                static_cast<unsigned long long>(receipt.witness.serial),
+                static_cast<unsigned long long>(revision->value),
+                static_cast<unsigned long long>(s->id.key.prepared_generation), unsigned(s->id.key.declaration));
+            s->reported_commit = true;
+        }
+        if (!m_output.retained_work(s->id)) { retire(*s); terminal = true; }
+    }
+    if (submission->phase != Phase::Composed) return;
+    if (failed || (terminal && !has_scope(receipt.witness.output))) submission->clean = true;
+    submission->phase = Phase::Settled;
+}
+void CHyprContinuationPresentation::on_revoked(const SubmissionWitness &w) noexcept {
+    Dispatch dispatch{*this};
+    if (!valid_witness(w)) return;
+    retire_output(w.output);
+    if (auto *submission = find_output(w.output.monitor); submission && submission->witness.output == w.output) {
+        submission->phase = Phase::Revoked;
+        submission->clean = false;
+    }
+}

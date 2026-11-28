@@ -18,8 +18,8 @@ namespace hyprimate {
 
     double bubble_hole_boundary(const BubbleHole &hole, double phi) {
         double factor = 1;
-        const auto *amplitude = hole.amplitude.begin();
-        const auto *phase = hole.phase.begin();
+        const auto *amplitude = hole.amplitude.data();
+        const auto *phase = hole.phase.data();
         for (const auto MODE : K_BUBBLE_RIM_MODES) {
             factor += *amplitude++ * std::cos((MODE * phi) + *phase++);
         }

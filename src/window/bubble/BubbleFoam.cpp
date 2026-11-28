@@ -25,6 +25,8 @@ namespace hyprimate {
         constexpr double K_HARD_OVERLAP = .35;
         // Rates per unit time: neck flow during coalescence and a ruptured film's retraction.
         constexpr double K_NECK_RATE = 45, K_BURST_RATE = 20;
+        // A vanishing neck remnant is relative to its receiver, not to the owner's units.
+        constexpr double K_LAST_NECK_RATIO = .08;
         // n = 2 shape oscillator of a small film: frequency and damping ratio.
         constexpr double K_SHAPE_FREQUENCY = 55, K_SHAPE_DAMPING = .35;
     }
@@ -128,16 +130,20 @@ namespace hyprimate {
         if (slot < 0 || static_cast<std::size_t>(slot) >= budget) {
             return {};
         }
-        auto &film = films[static_cast<std::size_t>(slot)];
-        const Film TAKEN = film;
-        film = {};
-        // Coalescences into it now have nowhere to go; their films stay intact.
-        for (auto &other : films) {
-            if (other.into == slot) {
-                other.into = -1;
+        const auto index = static_cast<std::size_t>(slot);
+        const Film TAKEN = films[index];
+        retire(index);
+        return TAKEN;
+    }
+
+    void BubbleFoam::retire(std::size_t slot) noexcept {
+        films[slot] = {};
+        // No surviving donor may address this slot after it is reused.
+        for (std::size_t index = 0; index < budget; ++index) {
+            if (films[index].into == static_cast<int>(slot)) {
+                films[index].into = -1;
             }
         }
-        return TAKEN;
     }
 
     void BubbleFoam::scale(Vec2 axis) {
@@ -187,13 +193,22 @@ namespace hyprimate {
                     continue;
                 }
                 const Vec2 DELTA = sub(second.position, first.position);
+                // Even attraction cannot reach twice the sum of positive radii.
+                // This conservative axis test skips only provably disjoint pairs;
+                // it leaves contact order and every surviving calculation unchanged.
+                const double FAR = 2 * (first.radius + second.radius);
+                if (first.radius >= 0 && second.radius >= 0 &&
+                    (std::abs(DELTA.x) > FAR || std::abs(DELTA.y) > FAR)) {
+                    continue;
+                }
                 const double DISTANCE = length(DELTA);
                 const double SMALL = std::min(first.radius, second.radius);
                 const double OVERLAP = first.radius + second.radius - DISTANCE;
-                if (OVERLAP <= -.6 * SMALL || DISTANCE < 1e-9) {
+                if (OVERLAP <= -.6 * SMALL) {
                     continue;
                 }
-                const Vec2 NORMAL = mul(DELTA, 1 / DISTANCE);
+                // As with body contact, choose a stable axis at coincident centres.
+                const Vec2 NORMAL = DISTANCE >= 1e-9 ? mul(DELTA, 1 / DISTANCE) : Vec2{.x=1, .y=0};
                 // Wetted area sets the share of a contact each film takes.
                 const double MASS_FIRST = first.radius * first.radius;
                 const double MASS_SECOND = second.radius * second.radius;
@@ -309,13 +324,14 @@ namespace hyprimate {
                 continue;
             }
             const double VOLUME = film.radius * film.radius * film.radius;
-            // The neck widens as it drains; the last droplet-sized remnant goes all at once.
-            double moved = std::cbrt(VOLUME * (1 - FLOW_RATE)) < .004 ? VOLUME : VOLUME * FLOW_RATE;
+            double moved = VOLUME * FLOW_RATE;
             if (film.into == INTO_BODY) {
                 if (body == nullptr) {
                     film.into = -1;
                     continue;
                 }
+                const double cutoff = K_LAST_NECK_RATIO * film.target;
+                if (VOLUME - moved < cutoff * cutoff * cutoff) moved = VOLUME;
                 // The body is a flattened film: it receives projected area. A body that has filled
                 // its space cannot take more; the film stays a separate bubble.
                 const double AREA = PI_VALUE * film.radius * film.radius * (moved / VOLUME);
@@ -341,6 +357,13 @@ namespace hyprimate {
                     film.into = -1;
                     continue;
                 }
+                // A film already draining cannot be a stable recipient for another neck.
+                if (recipient.into != -1) {
+                    film.into = -1;
+                    continue;
+                }
+                const double cutoff = K_LAST_NECK_RATIO * recipient.radius;
+                if (VOLUME - moved < cutoff * cutoff * cutoff) moved = VOLUME;
                 const double RECIPIENT_VOLUME = recipient.radius * recipient.radius * recipient.radius;
                 // Momentum and air both pass through the neck; the drained film is drawn in.
                 recipient.velocity = mul(add(mul(recipient.velocity, RECIPIENT_VOLUME), mul(film.velocity, moved)), 1 / (RECIPIENT_VOLUME + moved));
@@ -356,8 +379,8 @@ namespace hyprimate {
             }
             const double REMAINING = std::max(0.0, VOLUME - moved);
             film.radius = std::cbrt(REMAINING);
-            if (film.radius < .0015) {
-                film = {};
+            if (REMAINING == 0) {
+                retire(i);
             }
         }
     }
@@ -376,14 +399,18 @@ namespace hyprimate {
         coalesce(elapsed, body);
         const double DRAG = 1 - std::exp(-K_DRAG * params.damping * elapsed);
         const Vec2 RISE{.x=0, .y=-.05 * params.buoyancy};
-        for (auto &film : films) {
+        for (std::size_t index = 0; index < budget; ++index) {
+            auto &film = films[index];
             if (!film.live) {
                 continue;
             }
             film.age += elapsed;
             if (film.surfacing < 1) {
                 film.surfacing = std::min(1.0, film.surfacing + (film.surface_rate * elapsed));
-                film.radius = std::max(film.radius, film.target * (.3 + (.7 * smoothstep(0, 1, film.surfacing))));
+                // The surfacing envelope must not replenish air already draining through a neck.
+                if (film.into == -1) {
+                    film.radius = std::max(film.radius, film.target * (.3 + (.7 * smoothstep(0, 1, film.surfacing))));
+                }
             }
             if (film.fed) {
                 film.life = std::max(film.life, film.age + .05);
@@ -391,7 +418,7 @@ namespace hyprimate {
             if (film.burst > 0 || (film.age >= film.life && film.into == -1)) {
                 film.burst += elapsed * K_BURST_RATE;
                 if (film.burst >= 1) {
-                    film = {};
+                    retire(index);
                     continue;
                 }
             }

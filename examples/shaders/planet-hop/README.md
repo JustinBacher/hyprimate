@@ -47,13 +47,31 @@ Regenerate the checked-in topology with `python3 generate-indices.py`.
 
 The frame texture requires RGBA32F color-renderability. The scene texture uses RGBA16F and premultiplied blending; a driver may require float color-buffer/blend support (including `GL_EXT_color_buffer_float` and/or `GL_EXT_float_blend`) for those operations. GLES 3.0 shader-language support alone does not guarantee these formats or blending; the runtime's format/capability checks may decline the package even when its GLSL links on GLES 3.0.
 
-Neither manifest implements floating individual windows, monitor/all/solar-system
-layouts, or workspace previews. Use the native style for those modes; a normal
-authored capture lease is not assured for floating or wide layouts. HUD blur and
-popup behavior are host replay capabilities, not shader-drawn layers, and need
-their own live compositor evidence for this package. A runtime failure in an
-already queued authored turn does not authorize borrowing another capture or
-running another renderer over that target.
+The separate `effect-wide.json` and `effect-wide-live-layers.json` manifests
+are experimental scene-stack candidates for `monitor`, `all`, `solar_system`
+and individually captured floating windows. They are **not yet fully qualified**;
+use the native style until the remaining material and performance gates pass.
+The live-layer variant must be selected for native
+HUD replay; the ordinary variant uses world or fading overlays. Both require
+`style="planet_hop"` and take layout and window modes from the native options.
+An already queued authored turn cannot borrow another capture or run another
+renderer over that target after failure.
+
+Wide manifests reuse the workspace inventory and named private depth rather than
+capturing a separate scene per pass. The inventory schedules at most one preview
+capture per output per frame and caps preview storage at 2,097,152 texels.
+Individual floating windows retain their own anchors and current/previous
+backdrop pairs. Output ownership and screen-sharing protection are rechecked
+before presentation; failure revokes the borrowed scene instead of showing a
+stale frame.
+
+For a private NVIDIA Hyprland 0.57.0 witness, run
+`tests/nested/planet_wide_evidence.py OUTPUT --plugin PLUGIN --render-node NODE --layout monitor`
+(or `all`/`solar_system`; add `--hud` with the live-layer variant). The
+separate `planet_wide_revocation_evidence.py` takes the same plugin, node and
+layout plus `--probe` pointing to the matching test-only revocation plugin.
+These scripts start isolated nested compositors; they do not exercise the live
+desktop.
 
 The [qualification report](../../../docs/unified-runtime.md#focused-planet-hop-package)
 records phase-matched render comparisons for all ordinary and HUD modes on

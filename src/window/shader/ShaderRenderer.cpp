@@ -28,6 +28,7 @@
 
 #include "shader/GlesRuntime.hpp"
 #include "shader/hyprland/HyprEnvironment.hpp"
+#include "window/shader/ShaderReceiptViewport.hpp"
 
 namespace hyprimate::shader {
     namespace {
@@ -173,7 +174,7 @@ namespace hyprimate::shader {
 
     bool WindowRenderer::uses_normalized_worker() const noexcept {
         const auto &profile = m_impl->program->program.package().window_lifecycle;
-        return profile && profile->worker_version == 2;
+        return profile && profile->normalized_worker();
     }
 
     bool WindowRenderer::settles_open_alpha() const noexcept {
@@ -194,15 +195,31 @@ namespace hyprimate::shader {
         return true;
     }
 
+    bool WindowRenderer::set_window_obstacles(const HyprimateWindowWorkerObstaclesV3 &obstacles) {
+        return m_impl->size && m_impl->instance.set_window_obstacles(obstacles);
+    }
+
     bool WindowRenderer::observe_window(const HyprimateWindowObservationV1 &observation,
         const Values &values, HyprimateWindowStepResultV1 &result, std::string &error,
-        std::uint32_t edge_sides) {
-        return m_impl->size && m_impl->instance.observe_window(observation, values, result, error, edge_sides);
+        std::uint32_t edge_sides, const HyprimateWindowOutputLayoutV1 *layout) {
+        return m_impl->size && (layout ?
+            m_impl->instance.observe_window_with_output_layout(observation, values, result, error, *layout, edge_sides) :
+            m_impl->instance.observe_window(observation, values, result, error, edge_sides));
+    }
+    bool WindowRenderer::observe_window_with_continuations(const HyprimateWindowObservationV1 &observation,
+        const Values &values, HyprimateWindowStepResultV1 &result, ContinuationIngress &ingress,
+        std::string &error, std::uint32_t edge_sides, const HyprimateWindowOutputLayoutV1 *layout) {
+        return m_impl->size && m_impl->instance.observe_window_with_continuations(
+            observation, values, result, ingress, error, edge_sides, layout);
     }
 
     bool WindowRenderer::project_window(const HyprimateWindowObservationV1 &observation,
         const Frame &frame, std::string &error) {
         return m_impl->size && m_impl->instance.project_window(observation, frame, error);
+    }
+    bool WindowRenderer::project_window_with_continuations(const HyprimateWindowObservationV1 &observation,
+        const Frame &frame, ContinuationIngress &ingress, std::string &error) {
+        return m_impl->size && m_impl->instance.project_window_with_continuations(observation, frame, ingress, error);
     }
 
     WindowProjectStatus WindowRenderer::project_worker_window(const HyprimateWindowObservationV1 &observation,
@@ -242,6 +259,11 @@ namespace hyprimate::shader {
     bool WindowRenderer::suspend_window_worker_for_close() noexcept {
         return m_impl->instance.suspend_window_worker_for_close();
     }
+#ifdef HYPRIMATE_WORKER_RECEIPT_MARKER
+    std::uint64_t WindowRenderer::drawn_worker_serial() const noexcept {
+        return m_impl->instance.window_worker_serial(false);
+    }
+#endif
 
     WindowHandoff WindowRenderer::take_window_handoff() noexcept {
         return m_impl->instance.take_window_handoff();
@@ -490,6 +512,8 @@ namespace hyprimate::shader {
         }
         const bool matte = draw.canvas->blur_mask();
         if (matte && !supports_blur()) return fail(error, "package does not declare a blur mask");
+        const auto &lifecycle = m_impl->program->program.package().window_lifecycle;
+        const auto worker_version = lifecycle ? lifecycle->worker_version.value_or(0) : 0;
         const bool profile = uses_window_lifecycle();
         const bool live = draw.real_pass && !draw.canvas->captures_pixels() && !matte;
         const bool physical_owner = live && draw.canvas->pass() == animation::PassKind::Live;
@@ -503,7 +527,7 @@ namespace hyprimate::shader {
                 !same_box(draw.source, m_impl->worker_source) || draw.scale != 1))
             return fail(error, "normalized worker source differs from authorized placement");
         if (profile) {
-            if (matte || draw.includes_desktop_pixels)
+            if (draw.includes_desktop_pixels)
                 return fail(error, "window lifecycle source is not isolated");
             if (physical_owner && (!std::isfinite(draw.scale) || draw.scale != m_impl->initial_scale))
                 return fail(error, "window lifecycle owner scale changed");
@@ -557,9 +581,19 @@ namespace hyprimate::shader {
                 return fail(error, "incompatible mapped window raster extent");
             }
             source = {image->m_texID, size->width, size->height, relative(draw.source, backing)};
+            if (mapped_worker_isolated_sampling(profile, worker_version, matte)) {
+                source.snapshot_sampling = IsolatedSnapshotSampling{
+                    .backing_size = {static_cast<GLint>(size->width), static_cast<GLint>(size->height)},
+                    .crop_origin = {0, 0},
+                    .presentation = {static_cast<float>(draw.source.x - backing.x),
+                        static_cast<float>(draw.source.y - backing.y),
+                        static_cast<float>(draw.source.w), static_cast<float>(draw.source.h)}};
+            }
         }
         Image mapped_shape;
-        if (matte) {
+        const bool window_alpha_matte = matte && profile && !closing &&
+            lifecycle->blur_source == WindowBlurSource::WindowAlpha;
+        if (matte && !window_alpha_matte) {
             const auto box = draw.canvas->blur_box();
             if (box.empty()) return fail(error, "missing native blur geometry");
             auto &shape = closing ? m_impl->close_matte : mapped_shape;
@@ -615,6 +649,7 @@ namespace hyprimate::shader {
                 if (closing) m_impl->close_matte_box = box;
             }
             source.texture = shape->getTexture()->m_texID;
+            source.snapshot_sampling.reset();
         }
 
         Box pose_source = draw.source;
@@ -635,10 +670,9 @@ namespace hyprimate::shader {
         if (!output_size) return fail(error, "shader output dimensions exceed limits");
         auto domain = relative(canvas, pose_source);
         std::optional<Clip> viewport;
-        if (profile && !closing) {
-            // The compositor can plan a clipped union of poses. Keep that
-            // exact framebuffer and render the selected pose through a
-            // canonical viewport, so pending extents never affect its math.
+        if (canonical_receipt_viewport(profile, closing, worker_version)) {
+            // A selected pose keeps the same raster domain across mapped and
+            // v3 worker Close even when their backing canvases differ.
             const auto &bounds = pose->pose.bounds;
             const auto selected_bounds = normalized ?
                 Box{pose_source.w * (0.5 + bounds[0]) - 4, pose_source.h * (0.5 + bounds[1]) - 4,
@@ -657,7 +691,7 @@ namespace hyprimate::shader {
                 return value >= std::numeric_limits<GLint>::min() && value <= std::numeric_limits<GLint>::max();
             };
             if (!raster || !coord(x) || !coord(y))
-                return fail(error, "mapped window receipt viewport exceeds limits");
+                return fail(error, "window receipt viewport exceeds limits");
             domain = relative(receipt, pose_source);
             viewport = Clip{static_cast<GLint>(x), static_cast<GLint>(y),
                 static_cast<GLsizei>(raster->width), static_cast<GLsizei>(raster->height)};

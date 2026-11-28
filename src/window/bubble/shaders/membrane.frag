@@ -133,8 +133,29 @@ vec4 membrane(Membrane s, vec2 logical, bool background) {
     vec2 drawn=p;
     float valid=1.0;
     if (deformed) {
-        p=motionSource(s,p);
-        valid=step(length(motionPoint(s,p)-drawn),1.5);
+        // Keep derivative evaluation below in uniform control flow: an early
+        // return in a fragment quad makes fwidth undefined on its neighbours.
+        // Outside the forward envelope no film point can map to this pixel.
+        vec2 boundHalf=max(max(s.halfSize,abs(s.extent)),vec2(1.0));
+        vec2 roundExtent=roundHalf(s);
+        float dragReach=length(s.drag);
+        float roundReach=1.0+2.0*max(max(-s.round,s.round-1.0),0.0);
+        float reach=(length(boundHalf)*roundReach+
+            32.0+4.0*max(size.x/sourceSize.x,size.y/sourceSize.y))*
+            (1.0+.35*dragReach/max(1.0,min(roundExtent.x,roundExtent.y)))+1.3*dragReach;
+        for (int i=0;i<4;i++)
+            reach+=2.0*length(vec2(s.waveCos[i],s.waveSin[i]))+abs(s.buds[i].z);
+        if (length(drawn-s.carry)<=reach) {
+            p=motionSource(s,p);
+            bool finiteSource=!any(isnan(p)) && !any(isinf(p));
+            if (!finiteSource) p=vec2(0);
+            vec2 mapped=motionPoint(s,p);
+            bool finiteMapped=!any(isnan(mapped)) && !any(isinf(mapped));
+            valid=finiteSource && finiteMapped ? step(length(mapped-drawn),1.5) : 0.0;
+        } else {
+            p=vec2(0);
+            valid=0.0;
+        }
     }
     vec2 h=max(s.halfSize,vec2(.001));
     float corner=clamp(s.corner,0.0,min(h.x,h.y));

@@ -57,7 +57,13 @@ namespace hyprimate::shader {
             {"hypr_workspace_same_wallpaper", GL_BOOL},
             {"hypr_snapshot_backing", GL_INT_VEC2},
             {"hypr_snapshot_crop_origin", GL_INT_VEC2},
-            {"hypr_snapshot_rect", GL_FLOAT_VEC4}}};
+            {"hypr_snapshot_rect", GL_FLOAT_VEC4},
+            {"hypr_scene_projection", GL_FLOAT_MAT4}, {"hypr_scene_inverse", GL_FLOAT_MAT4},
+            {"hypr_scene_from", GL_FLOAT_VEC4}, {"hypr_scene_to", GL_FLOAT_VEC4},
+            {"hypr_scene_camera", GL_FLOAT_VEC4}, {"hypr_scene_origin", GL_FLOAT_VEC4},
+            {"hypr_scene_options", GL_FLOAT_VEC4}, {"hypr_item_transform", GL_FLOAT_MAT4},
+            {"hypr_item_geometry", GL_FLOAT_VEC4}, {"hypr_item_material", GL_FLOAT_VEC4},
+            {"hypr_item_tint", GL_FLOAT_VEC4}}};
         constexpr std::array<GLenum, 6> VALUE_TYPES{
             GL_FLOAT, GL_INT, GL_BOOL, GL_FLOAT_VEC2, GL_FLOAT_VEC3, GL_FLOAT_VEC4};
         unsigned float_columns(GLenum type) {
@@ -120,8 +126,17 @@ namespace hyprimate::shader {
                 helpers += "uniform highp vec2 hypr_workspace_live_mix;\n"
                            "uniform bool hypr_workspace_same_wallpaper;\n";
             }
+            if (package.workspace_capture.scene == WorkspaceScene::PlanetHop &&
+                pass.phase == Phase::Render && !pass.transform_feedback) {
+                helpers += "uniform highp mat4 hypr_scene_projection, hypr_scene_inverse;\n"
+                           "uniform highp vec4 hypr_scene_from, hypr_scene_to, hypr_scene_camera, "
+                           "hypr_scene_origin, hypr_scene_options;\n"
+                           "uniform highp mat4 hypr_item_transform;\n"
+                           "uniform highp vec4 hypr_item_geometry, hypr_item_material, hypr_item_tint;\n";
+            }
             for (const auto &input : pass.inputs) {
-                if (input.resource.kind == ResourceKind::WorkspaceView) {
+                if (input.resource.kind == ResourceKind::WorkspaceView ||
+                    input.resource.kind == ResourceKind::WorkspaceItem) {
                     helpers += "uniform highp sampler2D ";
                     helpers += input.name;
                     helpers += ";\n";
@@ -356,8 +371,13 @@ namespace hyprimate::shader {
                         (package.workspace_capture.profile != WorkspaceCaptureProfile::SceneStack ||
                          pass.phase != Phase::Render || pass.transform_feedback))
                         return fail(error, "workspace metadata requires a scene_stack raster render pass");
-                    if (builtin >= BUILTINS.begin() + SnapshotBacking && !package.window_lifecycle)
+                    if (builtin >= BUILTINS.begin() + SnapshotBacking &&
+                        builtin <= BUILTINS.begin() + SnapshotRect && !package.window_lifecycle)
                         return fail(error, "snapshot sampling uniforms require window lifecycle");
+                    if (builtin >= BUILTINS.begin() + SceneProjection &&
+                        (package.workspace_capture.scene != WorkspaceScene::PlanetHop ||
+                         pass.phase != Phase::Render || pass.transform_feedback))
+                        return fail(error, "scene uniforms require a workspace scene raster pass");
                     gpu.uniforms[static_cast<std::size_t>(builtin - BUILTINS.begin())] = location;
                     continue;
                 }
@@ -765,6 +785,7 @@ namespace hyprimate::shader {
         glDeleteTextures(static_cast<GLsizei>(assets.size()), assets.data());
         glDeleteBuffers(static_cast<GLsizei>(elements.size()), elements.data());
         if (source_sampler != 0) glDeleteSamplers(1, &source_sampler);
+        if (workspace_mip_sampler != 0) glDeleteSamplers(1, &workspace_mip_sampler);
     }
     bool Program::Impl::prepare(const Values &values, GlResolver resolver,
         compute::GlResolver compute_resolver, compute::Backend backend, std::string &error) {
@@ -804,7 +825,9 @@ namespace hyprimate::shader {
                 exports[count++] = spec.passes[i].cpu;
             }
             const auto import_profile = spec.window_lifecycle ?
-                (spec.window_lifecycle->worker_version == 3 ? wasm::ImportProfile::WindowWorkerV3 :
+                (spec.window_lifecycle->worker_version == 3 ?
+                    (spec.window_lifecycle->worker_obstacles ? wasm::ImportProfile::WindowWorkerV3Obstacles :
+                        wasm::ImportProfile::WindowWorkerV3) :
                     spec.window_lifecycle->worker_version == 2 ? wasm::ImportProfile::WindowWorkerResizeV2 :
                     spec.window_lifecycle->worker_version ? wasm::ImportProfile::WindowWorkerV1 :
                     spec.window_lifecycle->handoff_bytes ?
@@ -813,7 +836,7 @@ namespace hyprimate::shader {
                     spec.window_lifecycle->edge_sides ? wasm::ImportProfile::WindowLifecycleEdgeSidesV1 :
                     wasm::ImportProfile::WindowLifecycleV1) : wasm::ImportProfile::Legacy;
             if (auto ready = cpu_module->prepare(std::as_bytes(std::span(spec.wasm)),
-                    {exports.data(), count}, import_profile); !ready)
+                    {exports.data(), count}, import_profile, !spec.continuations.empty()); !ready)
                 return fail(error, "WASM module: " + ready.error());
 #else
             return fail(error, "this build does not enable the WASM effect runtime");
@@ -1072,6 +1095,13 @@ namespace hyprimate::shader {
             glSamplerParameteri(source_sampler, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
             glSamplerParameteri(source_sampler, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
         }
+        if (package.workspace_capture.scene == WorkspaceScene::PlanetHop) {
+            glGenSamplers(1, &workspace_mip_sampler);
+            glSamplerParameteri(workspace_mip_sampler, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+            glSamplerParameteri(workspace_mip_sampler, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+            glSamplerParameteri(workspace_mip_sampler, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+            glSamplerParameteri(workspace_mip_sampler, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        }
         return gl_ok(error, "uploading immutable shader resources");
     }
     Program::Program() = default;
@@ -1100,6 +1130,8 @@ namespace hyprimate::shader {
         if (const auto valid = validate_package(package); !valid) {
             return fail(error, valid.error());
         }
+        // Offscreen/profile preparation is safe without a compositor adapter. Production
+        // admission remains owned by the host bridge, which is not installed by default.
         if (const auto valid = validate_values(package, values); !valid) {
             return fail(error, valid.error());
         }

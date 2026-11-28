@@ -1,6 +1,7 @@
 #include <bit>
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <limits>
 #include <regex>
 #include <set>
@@ -11,6 +12,7 @@
 
 #include "PackageValidationPrivate.hpp"
 #include "wasm/WasmRuntime.hpp"
+#include "window/ContinuationBroker.hpp"
 
 namespace hyprimate::shader::package_detail {
     [[noreturn]] void fail(const std::string &message) {
@@ -414,6 +416,10 @@ namespace hyprimate::shader::package_detail {
             "live_boundary requires a scene_stack number in [0,1]");
         require(!capture.live_layers || capture.profile == WorkspaceCaptureProfile::SceneStack,
             "live_layers requires scene_stack");
+        require(capture.scene == WorkspaceScene::None ||
+                    (capture.scene == WorkspaceScene::PlanetHop &&
+                        capture.profile == WorkspaceCaptureProfile::SceneStack),
+            "workspace scene requires scene_stack");
         if (capture.profile != WorkspaceCaptureProfile::Legacy) {
             require(p.version == 2 && events.size() == 1 && events.contains(Event::Workspace) &&
                         !env.used() && env.channel.empty() && env.settle_ms == 0 && !p.blur_mask &&
@@ -449,13 +455,97 @@ namespace hyprimate::shader::package_detail {
         require(p.version == SPEC_VERSION || p.version == 2, "unsupported package version");
         require(p.wasm.size() <= wasm::MaxModuleBytes, "WASM module exceeds 512 KiB");
         if (!p.wasm.empty()) require(p.version == 2, "WASM requires manifest version 2");
+        using animation::ContinuationBroker;
+        using animation::RecordLaneKind;
+        require(p.continuations.size() <= ContinuationBroker::MAX_DECLARATIONS,
+            "too many continuation declarations");
+        const std::size_t ordinary_end = p.continuations.empty() ? p.passes.size() : p.continuations.front().begin;
+        require(p.continuations.empty() || (p.version == 2 && p.window_lifecycle && !p.wasm.empty() &&
+                    (!p.window_lifecycle->worker_version || p.window_lifecycle->worker_version == 3) &&
+                    ordinary_end > 0 && ordinary_end <= p.passes.size()),
+            "continuations require a window lifecycle, WASM and v3 when using a worker");
+        std::set<std::string> continuation_ids;
+        std::size_t next = ordinary_end;
+        for (const auto &decl : p.continuations) {
+            label(decl.id);
+            require(decl.version == 1 && continuation_ids.insert(decl.id).second &&
+                        (decl.ingress == animation::PublicationKind::AcceptedOwnerDraw ||
+                         decl.ingress == animation::PublicationKind::ApprovedPrepaintObservation),
+                "invalid continuation version, id or ingress");
+            const auto &l = decl.limits;
+            require(l.stride && l.stride % 4 == 0 && l.stride / 4 == decl.lanes.size() &&
+                        !decl.lanes.empty() && decl.lanes.size() <= ContinuationBroker::MAX_LANES &&
+                        l.packet_records && l.packet_records <= ContinuationBroker::MAX_PACKET_RECORDS &&
+                        l.tick_records >= l.packet_records && l.tick_records <= ContinuationBroker::MAX_TICK_RECORDS &&
+                        l.packet_bytes <= ContinuationBroker::MAX_PACKET_BYTES &&
+                        l.tick_bytes <= ContinuationBroker::MAX_TICK_BYTES &&
+                        std::size_t(l.stride) * l.packet_records <= l.packet_bytes &&
+                        std::size_t(l.stride) * l.tick_records <= l.tick_bytes &&
+                        decl.max_draws && decl.max_draws <= ContinuationBroker::MAX_PACKET_RECORDS,
+                "invalid continuation record or tick limits");
+            std::array<bool, ContinuationBroker::MAX_LANES> seen{};
+            for (const auto &lane : decl.lanes) {
+                require(lane.offset % 4 == 0 && lane.offset / 4 < decl.lanes.size() &&
+                            !seen[lane.offset / 4] && lane.kind >= RecordLaneKind::F32 &&
+                            lane.kind <= RecordLaneKind::Zero,
+                    "invalid or overlapping continuation lane");
+                seen[lane.offset / 4] = true;
+                require((lane.constrained || (lane.minimum == 0 && lane.maximum == 0)) &&
+                            (!lane.constrained || ((lane.kind == RecordLaneKind::I32 || lane.kind == RecordLaneKind::U32) &&
+                                lane.minimum <= lane.maximum &&
+                                lane.minimum >= (lane.kind == RecordLaneKind::I32 ? INT32_MIN : 0) &&
+                                lane.maximum <= (lane.kind == RecordLaneKind::I32 ? INT32_MAX : INT64_C(4294967295)))),
+                    "invalid continuation lane bounds");
+            }
+            require(decl.begin == next && decl.begin < decl.end && decl.end <= p.passes.size(),
+                "continuation pass groups must be disjoint contiguous suffixes");
+            next = decl.end;
+            bool initialize = false, update = false, render = false;
+            for (std::size_t i = decl.begin; i < decl.end; ++i) {
+                const auto &pass = p.passes[i];
+                initialize |= pass.phase == Phase::Initialize;
+                update |= pass.phase == Phase::Update && !pass.cpu.empty();
+                render |= pass.phase == Phase::Render;
+                require(!shader_pass_uses_borrowed_images(pass) &&
+                            std::ranges::none_of(pass.inputs, [](const Binding &binding) {
+                                return binding.resource.kind != ResourceKind::Texture &&
+                                    binding.resource.kind != ResourceKind::Field;
+                            }) && pass.workspace_items == WorkspaceItems::None,
+                    "continuation pass cannot access borrowed images");
+            }
+            require(initialize && update && render, "continuation requires initialize, CPU update and render");
+            std::uint64_t placements = 0;
+            std::size_t render_begin = decl.begin;
+            while (render_begin < decl.end && p.passes[render_begin].phase != Phase::Render) ++render_begin;
+            std::size_t slice_next = render_begin;
+            require(!decl.slices.empty() && decl.slices.size() <= 3, "invalid continuation slices");
+            for (const auto &slice : decl.slices) {
+                require(slice.placement >= ContinuationPlacement::PostWallpaper &&
+                            slice.placement <= ContinuationPlacement::PostWindows &&
+                            slice.begin == slice_next && slice.begin < slice.end && slice.end <= decl.end,
+                    "invalid continuation placement slice");
+                const auto bit = std::uint64_t{1} << static_cast<unsigned>(slice.placement);
+                require(!(placements & bit), "duplicate continuation placement");
+                placements |= bit;
+                for (auto i = slice.begin; i < slice.end; ++i)
+                    require(p.passes[i].phase == Phase::Render, "placement contains non-render pass");
+                require(std::ranges::any_of(std::span(p.passes).subspan(slice.begin, slice.end - slice.begin),
+                    [](const Pass &pass) { return std::ranges::any_of(pass.outputs,
+                        [](Ref ref) { return ref.kind == ResourceKind::Output; }); }),
+                    "placement must write output");
+                slice_next = slice.end;
+            }
+            require(slice_next == decl.end && placements == l.placements,
+                "continuation placement mask or coverage mismatch");
+        }
+        require(next == p.passes.size(), "unclaimed continuation passes");
         const bool has_cpu = std::ranges::any_of(p.passes, [](const Pass &pass) {
             return !pass.cpu.empty();
         });
         require(p.wasm.empty() || has_cpu, "WASM module requires a CPU pass");
         if (p.window_lifecycle) {
             const auto &profile = *p.window_lifecycle;
-            require(p.passes.size() >= (profile.worker_version ? 2U : 4U),
+            require(ordinary_end >= (profile.worker_version ? 2U : 4U),
                 "window_lifecycle requires project and render passes");
             if (profile.gpu_update) {
                 const auto &options = *profile.gpu_update;
@@ -506,6 +596,9 @@ namespace hyprimate::shader::package_detail {
             require(p.version == 2 && profile.version == 1 && !p.wasm.empty() &&
                         (!profile.worker_version || (*profile.worker_version >= 1 && *profile.worker_version <= 3)),
                 "window_lifecycle requires manifest v2, profile v1 and WASM");
+            require(!profile.fuel_per_quantum ||
+                        (*profile.fuel_per_quantum >= 1 && *profile.fuel_per_quantum <= MAX_FUEL_PER_QUANTUM),
+                "window fuel_per_quantum must be between 1 and 128000000");
             require(profile.motion_trigger == WindowMotionTrigger::Selected ||
                         profile.motion_trigger == WindowMotionTrigger::Translation,
                 "invalid window motion trigger");
@@ -539,9 +632,19 @@ namespace hyprimate::shader::package_detail {
             require(events.size() <= 4 && !events.contains(Event::Workspace) &&
                         !events.contains(Event::Wallpaper) && !env.used() && env.channel.empty() &&
                         env.settle_ms == 0 && capture.profile == WorkspaceCaptureProfile::Legacy &&
-                        !p.blur_mask && std::ranges::all_of(p.bounds, [](float b) { return b == 0; }),
+                        std::ranges::all_of(p.bounds, [](float b) { return b == 0; }),
                 "window_lifecycle cannot combine with workspace, environment or legacy bounds");
-            require(!profile.handoff_bytes || (*profile.handoff_bytes <= 16 * 1024 &&
+            require(!profile.blur_source || (p.blur_mask &&
+                        (*profile.blur_source == WindowBlurSource::Shape ||
+                            *profile.blur_source == WindowBlurSource::WindowAlpha)),
+                "window_lifecycle blur_source requires a declared blur mask");
+            require(!profile.close_blur || (p.blur_mask && events.contains(Event::Close) &&
+                        (*profile.close_blur == WindowCloseBlur::Posed ||
+                            *profile.close_blur == WindowCloseBlur::NativeUnwarped)),
+                "window_lifecycle close_blur requires a declared close event and blur mask");
+            require(!p.blur_mask || !profile.normalized_worker(),
+                "normalized worker lifecycle cannot replay a blur mask");
+            require(!profile.handoff_bytes || (*profile.handoff_bytes <= wasm::WorkerMaxHandoffBytes &&
                         *profile.handoff_bytes > 0 && (!profile.worker_version || profile.worker_version == 3) &&
                         (events.contains(Event::Move) || events.contains(Event::Resize) || events.contains(Event::Close))),
                 "handoff_bytes requires a bounded motion or close handoff and worker v3");
@@ -549,9 +652,14 @@ namespace hyprimate::shader::package_detail {
                         (profile.worker_version == 3 && events.size() == 2 &&
                             events.contains(Event::Open) && events.contains(Event::Close)),
                 "Open continuation requires a v3 Open and Close worker");
+            require(!profile.worker_obstacles || profile.worker_version == 3,
+                "worker obstacles require worker v3");
+            require(!profile.output_layout || (!profile.worker_version &&
+                        (events.contains(Event::Move) || events.contains(Event::Resize))),
+                "output_layout requires synchronous Move or Resize lifecycle");
             if (profile.worker_version) {
                 const bool v3 = *profile.worker_version == 3;
-                const bool normalized = *profile.worker_version == 2;
+                const bool normalized = profile.normalized_worker();
                 const bool open = !normalized && events.contains(Event::Open);
                 const bool valid_v3_events = v3 &&
                     ((events.size() == 1 && (events.contains(Event::Move) || events.contains(Event::Resize) ||
@@ -563,28 +671,39 @@ namespace hyprimate::shader::package_detail {
                                 events.contains(normalized ? Event::Resize : Event::Move) &&
                                 !profile.drive_body && !profile.settle_open_fade))) &&
                             profile.close_placement == WindowClosePlacement::Fixed &&
-                            !profile.open_edge && !profile.close_edge && !profile.edge_sides &&
+                            (v3 || (!profile.open_edge && !profile.close_edge)) && !profile.edge_sides &&
                             !profile.gpu_update && p.fields.empty(),
                     "unsupported worker lifecycle event combination or legacy features");
+                require(!profile.worker_normalized ||
+                            (v3 && events.size() == 1 &&
+                                (events.contains(Event::Move) || events.contains(Event::Resize))),
+                    "normalized v3 worker requires a single motion event");
+                if (profile.worker_normalized) {
+                    require(ordinary_end == 2 && p.passes[1].mesh >= 0 &&
+                                static_cast<std::size_t>(p.passes[1].mesh) < p.meshes.size() &&
+                                p.meshes[static_cast<std::size_t>(p.passes[1].mesh)].index_stream,
+                        "normalized v3 worker requires an indexed mesh");
+                }
                 if (normalized) {
                     require(profile.motion_trigger == WindowMotionTrigger::Translation && p.textures.empty() &&
-                                p.passes.size() == 2 && p.passes[1].phase == Phase::Render &&
+                                ordinary_end == 2 && p.passes[1].phase == Phase::Render &&
                                 p.passes[1].mesh >= 0 && p.passes[1].clear &&
                                 p.passes[1].blend == BlendMode::None && !p.passes[1].depth_attachment &&
                                 p.passes[1].depth_test == DepthTest::Disabled && p.passes[1].inputs.empty() &&
                                 p.passes[1].outputs.size() == 1 &&
                                 p.passes[1].outputs[0].kind == ResourceKind::Output,
-                        "normalized resize worker requires one clear-first private final mesh pass");
+                        "normalized worker requires one clear-first private final mesh pass");
                 }
                 require(!profile.worker_fuel_per_quantum ||
                             (*profile.worker_fuel_per_quantum >= 1 &&
                              *profile.worker_fuel_per_quantum <= MAX_WORKER_FUEL_PER_QUANTUM),
                     "worker fuel_per_quantum must be between 1 and 128000000");
             } else {
+                require(!profile.worker_normalized, "normalized requires a v3 worker");
                 require(!profile.worker_fuel_per_quantum,
                     "worker fuel_per_quantum requires a worker lifecycle");
             }
-            require(p.passes.size() >= (profile.worker_version ? 2U : 4U),
+            require(ordinary_end >= (profile.worker_version ? 2U : 4U),
                 "window_lifecycle requires project and render passes");
             require(std::ranges::all_of(p.buffers, [](const Buffer &buffer) {
                         return buffer.lifetime == Lifetime::Persistent && !buffer.ping_pong;
@@ -785,6 +904,10 @@ namespace hyprimate::shader::package_detail {
                         "workspace view does not match capture profile");
                     break;
                 }
+                case ResourceKind::WorkspaceItem:
+                    require(capture.scene == WorkspaceScene::PlanetHop && ref.index < 4,
+                        "invalid workspace item ref");
+                    break;
                 default:
                     fail("invalid resource kind");
             }
@@ -923,7 +1046,7 @@ namespace hyprimate::shader::package_detail {
                        });
             };
             bool presented = false, kernel_update = false;
-            for (std::size_t i = profile.raster_begin(); i < p.passes.size(); ++i) {
+            for (std::size_t i = profile.raster_begin(); i < ordinary_end; ++i) {
                 const auto &pass = p.passes[i];
                 if (pass.phase == Phase::Update) {
                     if (pass.compute) {
@@ -968,7 +1091,7 @@ namespace hyprimate::shader::package_detail {
             if (profile.gpu_update) {
                 bool update_tail = false;
                 bool group_written = false;
-                for (const auto &pass : p.passes) {
+                for (const auto &pass : std::span(p.passes).first(ordinary_end)) {
                     if (pass.phase == Phase::Update && pass.compute) update_tail = true;
                     if (pass.phase == Phase::Update && pass.cpu.empty() && !pass.compute &&
                         !pass.transform_feedback && !pass.depth_attachment &&
@@ -1003,9 +1126,29 @@ namespace hyprimate::shader::package_detail {
         bool workspace_view_used = false;
         std::set<std::pair<ResourceKind, unsigned>> produced;
         std::array<bool, MAX_MESHES> index_producers{};
+        std::array<bool, MAX_MESHES> any_index_producer{};
         std::array<std::string_view, MAX_PASSES> cleared_depth{};
         unsigned cleared_depth_count = 0;
-        for (const auto &pass : p.passes) {
+        for (std::size_t pass_index = 0; pass_index < p.passes.size(); ++pass_index) {
+            const auto &pass = p.passes[pass_index];
+            if (std::ranges::any_of(p.continuations, [&](const ContinuationDeclaration &decl) {
+                    return decl.begin == pass_index;
+                })) {
+                require(presentation, "execution profile requires render output");
+                phase = Phase::Initialize;
+                produced.clear();
+                cleared_depth_count = 0;
+                index_producers.fill(false);
+                presentation = false;
+            }
+            if (std::ranges::any_of(p.continuations, [&](const ContinuationDeclaration &decl) {
+                    return std::ranges::any_of(decl.slices, [&](const ContinuationSlice &slice) {
+                        return slice.begin == pass_index;
+                    });
+                })) {
+                produced.clear();
+                cleared_depth_count = 0;
+            }
             label(pass.name);
             require(pass_names.insert(pass.name).second, "duplicate pass name");
             require(pass.phase >= Phase::Initialize && pass.phase <= Phase::Render &&
@@ -1018,7 +1161,14 @@ namespace hyprimate::shader::package_detail {
             }
             const bool cpu_pass = !pass.cpu.empty();
             const bool compute_pass = pass.compute;
-            const bool lifecycle_output = p.window_lifecycle && pass.phase == Phase::Render &&
+            require(pass.workspace_items >= WorkspaceItems::None &&
+                        pass.workspace_items <= WorkspaceItems::Foreground &&
+                        (pass.workspace_items == WorkspaceItems::None ||
+                            (capture.scene == WorkspaceScene::PlanetHop &&
+                             pass.phase == Phase::Render && !compute_pass && !cpu_pass &&
+                             !pass.transform_feedback && pass.iterations == 1 && !pass.clear)),
+                "workspace items require an uncleared scene raster render pass");
+            const bool lifecycle_output = p.window_lifecycle && pass_index < ordinary_end && pass.phase == Phase::Render &&
                 pass.outputs.size() == 1 && pass.outputs.front() == Ref{ResourceKind::Output, 0, Side::Single};
             require(pass.blend >= BlendMode::None && pass.blend <= BlendMode::DestinationOver,
                 "invalid blend mode");
@@ -1164,9 +1314,12 @@ namespace hyprimate::shader::package_detail {
                 require(binding.resource.kind == ResourceKind::Source ||
                             binding.resource.kind == ResourceKind::Texture ||
                             binding.resource.kind == ResourceKind::Field ||
-                            binding.resource.kind == ResourceKind::WorkspaceView,
-                    "sampler requires a texture or field");
-                if (binding.resource.kind == ResourceKind::WorkspaceView) {
+                            binding.resource.kind == ResourceKind::WorkspaceView ||
+                            (binding.resource.kind == ResourceKind::WorkspaceItem &&
+                                pass.workspace_items != WorkspaceItems::None),
+                    "sampler requires a texture, field, or workspace item");
+                if (binding.resource.kind == ResourceKind::WorkspaceView ||
+                    binding.resource.kind == ResourceKind::WorkspaceItem) {
                     require(pass.phase == Phase::Render && !compute_pass && !cpu_pass && !pass.transform_feedback,
                         "workspace views require raster render inputs");
                     workspace_view_used = true;
@@ -1294,13 +1447,14 @@ namespace hyprimate::shader::package_detail {
                     if (read.kind == write.kind && read.index == write.index)
                         require(read.side == Side::Read && write.side == Side::Write,
                             "resource feedback requires opposite ping sides");
-                if (write.kind == ResourceKind::MeshIndices) index_producers[write.index] = true;
+                if (write.kind == ResourceKind::MeshIndices)
+                    index_producers[write.index] = any_index_producer[write.index] = true;
             }
             // A pass's own writes do not satisfy its first iteration's dependencies.
             produced.insert(outputs.begin(), outputs.end());
         }
         for (std::size_t i = 0; i < p.meshes.size(); ++i)
-            require(!p.meshes[i].index_stream || index_producers[i],
+            require(!p.meshes[i].index_stream || any_index_producer[i],
                 "mesh index stream requires a CPU producer");
         require(presentation, "package requires a render pass writing output");
         require(capture.profile == WorkspaceCaptureProfile::Legacy || workspace_view_used,
@@ -1309,6 +1463,38 @@ namespace hyprimate::shader::package_detail {
 }  // namespace hyprimate::shader::package_detail
 namespace hyprimate::shader {
     using namespace package_detail;
+    bool valid_continuation_records(const ContinuationDeclaration &decl, std::uint32_t count,
+        std::span<const std::byte> bytes) noexcept {
+        const auto &l = decl.limits;
+        if (!count || count > l.packet_records || !l.stride || l.stride % 4 ||
+            decl.lanes.size() != l.stride / 4 ||
+            count > l.packet_bytes / l.stride || bytes.size() != std::size_t(count) * l.stride)
+            return false;
+        for (std::size_t i = 0; i < count; ++i) {
+            for (const auto &lane : decl.lanes) {
+                if (lane.offset % 4 || lane.offset > l.stride - 4) return false;
+                std::uint32_t bits;
+                std::memcpy(&bits, bytes.data() + i * l.stride + lane.offset, sizeof bits);
+                switch (lane.kind) {
+                    case animation::RecordLaneKind::F32:
+                        if (!std::isfinite(std::bit_cast<float>(bits)) || lane.constrained) return false;
+                        break;
+                    case animation::RecordLaneKind::Zero:
+                        if (bits || lane.constrained) return false;
+                        break;
+                    case animation::RecordLaneKind::I32:
+                    case animation::RecordLaneKind::U32: {
+                        const std::int64_t value = lane.kind == animation::RecordLaneKind::I32 ?
+                            std::bit_cast<std::int32_t>(bits) : std::int64_t(bits);
+                        if (lane.constrained && (value < lane.minimum || value > lane.maximum)) return false;
+                        break;
+                    }
+                    default: return false;
+                }
+            }
+        }
+        return true;
+    }
     std::expected<void, std::string> validate_package(const Package &package) {
         try {
             validate(package);

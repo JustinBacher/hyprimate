@@ -6,6 +6,7 @@
 #include "shared/StyleSettingsCache.hpp"
 #include "workspace/WorkspaceFrame.hpp"
 #include "workspace/planet_hop/PlanetCurves.hpp"
+#include "workspace/planet_hop/PlanetPackageScene.hpp"
 #include "workspace/planet_hop/PlanetRenderer.hpp"
 #include "workspace/planet_hop/PlanetScene.hpp"
 
@@ -165,6 +166,16 @@ namespace hyprimate::workspace {
         }
         static bool needs_individual_windows(const Resources &resources) {
             return resources.settings.prepared.render.window_mode == 1;
+        }
+        static bool supports_package_scene(
+            const Resources &resources, shader::WorkspaceScene scene, bool live_layers) {
+            return scene == shader::WorkspaceScene::PlanetHop &&
+                   uses_native_hud(resources) == live_layers;
+        }
+        static bool prepare_package_scene(const Resources &resources, WorkspacePackageScene &storage,
+            const WorkspaceFrame &frame, double progress, GLuint live_output, GLuint live_current) {
+            return PlanetPackageScene::prepare(storage, frame, resources.settings.prepared,
+                progress, live_output, live_current);
         }
     };
 }  // namespace hyprimate::workspace
