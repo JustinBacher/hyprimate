@@ -34,6 +34,15 @@ the first export, after a new clean source commit. The destination patch
 matched the same exact background digest. This does not show a marker in
 the retained mirror texture, or admission during a dirty submission.
 
+The separate [protected-window run](/var/tmp/hyprimate-continuation-protected.ZSQTqB/evidence/patched/observations.json)
+issued no capture request. A real `no_screen_share` change revoked the
+continuation after the last marker-bearing submission (61). The same
+cleanup serial transferred to and completed with a synchronous full
+repair commit (62) while protection was still active. The witness
+recorded metadata only while protected; after release, the first ordinary
+commit (67) had the exact background patch in the new epoch. This tests
+between-submission policy changes, not a change inside a draw or lock.
+
 The locked stock 0.57.2
 [private refusal control](/var/tmp/hyprimate-first-export-stock-pinned-short-20261127/stock/observations.json)
 and the [distribution stock control with the same fixture](/var/tmp/hyprimate-first-export-notices.fftqGY/stock-control/stock/observations.json)

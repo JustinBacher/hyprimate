@@ -83,3 +83,10 @@ later submission of the same output and exclusion epoch as an accepted
 owner draw. The client does not request capture until that marker's
 full-patch digest and exact buffer commit have both been observed.
 A successful object build or the offscreen test is not first-export proof.
+
+`--mirror-after-export` keeps that client parked and then verifies the
+first native mirror destination commit. `--protect-after-marker` instead
+launches no capture client: it changes the synthetic owner's
+`no_screen_share` rule, checks the matched native repair receipts while
+protection is active, then checks the exact patch on the first normal
+commit after release.
