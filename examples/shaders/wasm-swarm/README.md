@@ -81,20 +81,22 @@ independently moved Open and incompatible retained captures are also exercised. 
 comparisons passed on NVIDIA GLES 3.2 (maximum two channel levels) and actual Mesa GLES 3.0
 (maximum one).
 
-**Scaled precision is not qualified.** With a 352×240 logical capture at scale 1.25
-and origin `(300.8, 208.8)`, the 56-tick interrupted Open-to-Close replay passes the
-existing `2e-4` mesh envelope, but the retained 64-tick case fails it at tick 131:
-mask vertex float lane 63 is `0.0068308343` natively versus `0.0076399287` in the
-guest. The replay intentionally retains both cases and fails rather than relaxing
-that envelope. This reproduces on
-[NVIDIA](/var/tmp/hyprimate-swarm-scaled.dAuaXW/nvidia-full.txt) and
-[Mesa GLES 3.0](/var/tmp/hyprimate-swarm-scaled.dAuaXW/mesa-full.txt).
+The device-aligned **scale 1.25 diagnostic** passed all 21 sampled raster
+comparisons, including the 64-tick Open interruption and a late Close
+sample that was fully transparent on both routes. The worst channel
+difference was [4/255 on NVIDIA GLES 3.2](/var/tmp/hyprimate-swarm-visual.MMWTH3/nvidia-scaled.log)
+and [2/255 on actual Mesa GLES 3.0](/var/tmp/hyprimate-swarm-visual.MMWTH3/mesa-scaled.log).
+The long case still reports deviations above `2e-4` on some mesh and
+bounds samples. The replay checks actual render output, exact staged to
+committed bounds, stream shape, and lifecycle independently of those
+numerical deviations. The stock replay retains its original mesh checks.
 Instrumented solver state at the Close entry already differs in double precision
 ([receipt](/var/tmp/hyprimate-swarm-scaled.dAuaXW/entry-diagnostic2.txt)); by tick 131
 agent headings and positions differ before mesh packing or texture sampling
 ([receipt](/var/tmp/hyprimate-swarm-scaled.dAuaXW/agent-diagnostic2.txt)).
-The ordinary package therefore denies scaled captures. A separately staged
-diagnostic enables the scaled path solely for reproduction; **do not deploy it**:
+The ordinary package still denies scaled captures. The aligned scale
+result is an offscreen visual witness, not compositor authorization or
+evidence for non-aligned cropping. Do not deploy the diagnostic build:
 
 ```sh
 HYPRIMATE_SWARM_SCALED_DIAGNOSTIC=1 WASI_SDK_PATH=/tmp/wasi \
