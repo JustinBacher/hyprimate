@@ -531,10 +531,10 @@ namespace {
         const s::Source &source, const s::Target &target, double scale);
     void replay_close(s::Program &program, std::size_t variation_index, const s::Values &values,
         const SwarmParams &native_params, const NativeAtlas &atlas, NativeRaster &native_raster,
-        const s::Source &source, const s::Target &target, double scale, bool scaled_diagnostic);
+        const s::Source &source, const s::Target &target, double scale);
 
     void run_replay(const std::string &effect_path, const std::string &metadata_path,
-        bool require_es30, bool scaled_diagnostic) {
+        bool require_es30) {
         gl_harness::CContext context(CANVAS_WIDTH, CANVAS_HEIGHT);
         if (!context.valid()) fail("SKIP: no GLES context");
         GLint major = 0, minor = 0;
@@ -563,7 +563,6 @@ namespace {
         const auto target = targets.target();
 
         for (const double scale : {1.0, 1.25}) {
-        if ((scale == 1.0) == scaled_diagnostic) continue;
         s::Instance instance;
         require(instance.initialize(program, CANVAS_WIDTH, CANVAS_HEIGHT, error),
             "cannot initialize staged Swarm instance: " + error);
@@ -681,7 +680,7 @@ namespace {
         require(glGetError() == GL_NO_ERROR, "GLES error after Swarm package replay");
         replay_move(program, *defaults, native_params, atlas, native_raster, source, target, scale);
         replay_close(program, close_variation_index, *defaults, native_params, atlas, native_raster,
-            source, target, scale, scaled_diagnostic);
+            source, target, scale);
         std::printf("scale=%.2f published_ticks=%u projected=%u complete_tick=%u duration=%.17g max_bounds_error=%.9g\n",
             scale, PUBLISHED_TICKS, projected_ticks, completed_tick, DURATION_SECONDS, max_bounds_error);
         }
@@ -823,7 +822,7 @@ namespace {
     // Exercise a new Close and Close retained from each supported in-flight route.
     void replay_close(s::Program &program, std::size_t variation_index, const s::Values &values,
         const SwarmParams &native_params, const NativeAtlas &atlas, NativeRaster &native_raster,
-        const s::Source &source, const s::Target &target, double scale, bool scaled_diagnostic) {
+        const s::Source &source, const s::Target &target, double scale) {
         constexpr Box screen{0.0, 0.0, 1280.0, 960.0};
         constexpr std::uint64_t close_seed = 0x27c8328a6cb31455ULL;
         constexpr std::uint32_t close_edges = HYPRIMATE_WINDOW_EDGE_SIDES_AVAILABLE |
@@ -839,28 +838,6 @@ namespace {
         close_values[variation_index].numbers[0] = 0.2F;
         auto close_params = native_params;
         close_params.variation = close_values[variation_index].numbers[0];
-
-        if (!scaled_diagnostic) {
-            const Box aligned{300.0, 208.0, CANVAS_WIDTH / 1.25, CANVAS_HEIGHT / 1.25};
-            for (unsigned event : {HYPRIMATE_OPEN, HYPRIMATE_MOVE, HYPRIMATE_CLOSE}) {
-                s::Instance instance;
-                std::string error;
-                require(instance.initialize(program, CANVAS_WIDTH, CANVAS_HEIGHT, error),
-                    "cannot initialize stock scaled denial fixture: " + error);
-                auto wire = event == HYPRIMATE_MOVE
-                    ? move_observation(1, aligned, &aligned, true, screen)
-                    : observation(1, 0, aligned, screen);
-                wire.scale = 1.25;
-                wire.event = event;
-                if (event == HYPRIMATE_CLOSE)
-                    wire.flags = HYPRIMATE_WINDOW_EVENT_ENTRY | HYPRIMATE_WINDOW_DYING;
-                HyprimateWindowStepResultV1 result{};
-                const bool accepted = instance.observe_window(wire, values, result, error,
-                    event == HYPRIMATE_MOVE ? 0 : all_edges);
-                require(!accepted && error.find("status -15") != std::string::npos,
-                    "stock package accepted scaled capture for event " + std::to_string(event) + ": " + error);
-            }
-        }
 
         {
             const Box goal{300.0, 208.0, CANVAS_WIDTH / scale, CANVAS_HEIGHT / scale};
@@ -971,8 +948,7 @@ namespace {
             std::array<GLuint, PROJECT_OUTPUT_NAMES.size()> buffers{};
             std::uint64_t tick = 0;
             bool saw_close_sprite = false;
-            const bool report_geometry = scaled_diagnostic && scale == 1.25 &&
-                previous == HYPRIMATE_OPEN && prelude == 64;
+            const bool report_geometry = scale == 1.25 && previous == HYPRIMATE_OPEN && prelude == 64;
             GeometricDeviation mesh_deviations, bounds_deviations;
 
             enum class RasterSample { None, Mixed, LateClose };
@@ -1260,11 +1236,10 @@ namespace {
 }  // namespace
 
 int main(int argc, char **argv) try {
-    bool require_es30 = false, scaled_diagnostic = false;
+    bool require_es30 = false;
     for (int i = 3; i < argc; ++i) {
         const std::string_view option{argv[i]};
         if (option == "--require-es30" && !require_es30) require_es30 = true;
-        else if (option == "--scaled-diagnostic" && !scaled_diagnostic) scaled_diagnostic = true;
         else {
             std::fprintf(stderr, "unknown or repeated option: %s\n", argv[i]);
             return 2;
@@ -1272,12 +1247,12 @@ int main(int argc, char **argv) try {
     }
     if (argc < 3) {
         std::fprintf(stderr,
-            "usage: %s <staged-effect.json> <atlas-frame-metadata.json> [--require-es30] [--scaled-diagnostic]\n",
+            "usage: %s <staged-effect.json> <atlas-frame-metadata.json> [--require-es30]\n",
             argv[0]);
         return 2;
     }
     try {
-        run_replay(argv[1], argv[2], require_es30, scaled_diagnostic);
+        run_replay(argv[1], argv[2], require_es30);
     } catch (const std::runtime_error &error) {
         if (std::string_view(error.what()).starts_with("SKIP:")) {
             std::fprintf(stderr, "%s\n", error.what());

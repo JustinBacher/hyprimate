@@ -52,11 +52,31 @@ def profile(session, command):
     return json.loads(session.hc('hyprimate:profile', command))
 
 
-def verify(session, manifest):
-    monitor = session.monitor()
-    require((monitor['width'], monitor['height'], monitor['scale'], monitor['transform']) == (1280, 960, 1, 0),
-            ('expected integral private output', monitor))
+def verify(session, manifest, scale):
+    session.hc('eval', 'hl.monitor({output=' + json.dumps(session.output) +
+               f',mode="1280x960@60",position="0x0",scale={scale}}})')
+    monitor = evidence.until(
+        lambda: (m := session.monitor()) and abs(m['scale'] - scale) < .001 and m,
+        session.hypr)
+    require(monitor['width'] == 1280 and monitor['height'] == 960 and
+            abs(monitor['scale'] - scale) < .001 and monitor['transform'] == 0,
+            ('expected 1280x960 output at requested scale', monitor))
+    # Hyprland's zero-border full window box still extends two logical
+    # pixels on each side. Align that capture, not just the client body.
+    padding = 2
+    home = ORIGIN
+    if scale == 1.25:
+        home = tuple(value + padding for value in ORIGIN)
+        session.hc('eval', 'hl.window_rule({name="swarm-capture-alignment",'
+                   'match={title="^PaperEvidence-(swarm-close-reference|protected)$"},'
+                   f'move="{home[0]} {home[1]}"}})')
+        aligned = (*(value - padding for value in home), *(size + 2 * padding for size in SIZE), 24, 12)
+        require(all(value % 4 == 0 for value in aligned),
+                ('full capture and Move sweep must be device aligned', aligned))
+    physical = lambda value: round(value * scale)
     background = stable_wallpaper(session)
+    require(background.size == (1280, 960),
+            ('expected physical screenshot dimensions', background.size))
     cases = ('fresh', 'open', 'move', 'protected') if manifest else ('fresh', 'open', 'move')
     modes = [('native', None)] + ([('package', manifest)] if manifest else [])
     observations = {}
@@ -72,7 +92,7 @@ def verify(session, manifest):
             session.hc('hyprimate:profile', 'start')
             before_open = time.monotonic()
             client = session.open(ident, image=True)
-            require(tuple(client['at']) == ORIGIN and tuple(client['size']) == SIZE,
+            require(tuple(client['at']) == home and tuple(client['size']) == SIZE,
                     (prefix, 'unexpected client geometry', client))
             if case == 'protected':
                 require(session.hc('getprop', 'address:' + client['address'], 'no_screen_share') == 'true',
@@ -80,17 +100,25 @@ def verify(session, manifest):
             if case == 'move':
                 time.sleep(.6)
                 for index in range(1, 11):
-                    session.move(client, ORIGIN[0] + 24 * index, ORIGIN[1] + 12 * index)
+                    x, y = home[0] + 24 * index, home[1] + 12 * index
+                    require(scale != 1.25 or (x - padding) % 4 == (y - padding) % 4 == 0,
+                            (prefix, 'Move step is not device aligned', x, y))
+                    session.move(client, x, y)
                     time.sleep(.022)
                 moved = session.lookup(ident)
-                require(moved and moved['at'] == [ORIGIN[0] + 240, ORIGIN[1] + 120],
+                require(moved and moved['at'] == [home[0] + 240, home[1] + 120],
                         (prefix, 'translation did not reach fixture target', moved))
                 origin = tuple(moved['at'])
             else:
-                origin = ORIGIN
+                origin = home
                 delay = .56 if case == 'open' else .65
                 time.sleep(max(0, before_open + delay - time.monotonic()))
-            source_box = (*origin, origin[0] + SIZE[0], origin[1] + SIZE[1])
+            source_box = tuple(physical(value) for value in
+                               (origin[0], origin[1], origin[0] + SIZE[0], origin[1] + SIZE[1]))
+            capture_edges = (origin[0] - padding, origin[1] - padding,
+                             origin[0] + SIZE[0] + padding, origin[1] + SIZE[1] + padding)
+            require(all(value * scale == round(value * scale) for value in capture_edges),
+                    (prefix, 'source region is not device aligned', origin, SIZE, scale))
             prior_draws = 0
             if case in ('open', 'move'):
                 prior = session.snap(prefix + '-before-close')
@@ -142,21 +170,21 @@ def verify(session, manifest):
                                         fallback_lines=fallback, source_box=source_box)
     return dict(observations=observations, version=json.loads(session.hc('-j', 'version')),
                 scope='Private lifecycle and visual footprint; seeds and phases not matched.')
-
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('output', type=Path)
     parser.add_argument('--plugin', type=Path, required=True)
     parser.add_argument('--render-node', type=Path, required=True)
     parser.add_argument('--package', type=Path, help='Staged Swarm package; omit for a native control')
+    parser.add_argument('--scale', type=float, choices=(1, 1.25), default=1,
+                        help='private monitor scale; 1.25 is device aligned for this fixture')
     args = parser.parse_args()
     plugin = args.plugin.resolve(strict=True)
     node = args.render_node.resolve(strict=True)
     manifest = args.package.resolve(strict=True) if args.package else None
     require(node.is_char_device(), 'render-node must be an actual DRM character device')
     result = evidence.session_run(args.output.resolve(), plugin, node, 'native',
-                                  lambda session: verify(session, manifest))
+                                  lambda session: verify(session, manifest, args.scale))
     result['plugin_sha256'] = evidence.construction.digest(plugin)
     if manifest:
         result['package_sha256'] = evidence.construction.digest(manifest)
@@ -166,3 +194,5 @@ def main():
 
 if __name__ == '__main__':
     main()
+
+
