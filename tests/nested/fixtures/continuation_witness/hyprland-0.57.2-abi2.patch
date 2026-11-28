@@ -532,7 +532,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
                      break;
 --- /dev/null
 +++ b/src/render/ContinuationFence.cpp
-@@ -0,0 +1,552 @@
+@@ -0,0 +1,570 @@
 +#include "ContinuationFenceState.hpp"
 +#ifdef HYPRLAND_PRIVATE_CONTINUATION_TEST
 +#include "PrivateContinuationTest.hpp"
@@ -571,6 +571,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 +static SPassOwner g_passOwner;
 +static unsigned g_callbackDepth = 0;
 +static CPassExecutionScope* g_passExecution = nullptr;
++static CColorOwnerScope* g_colorOwnerScope = nullptr;
 +
 +CPassExecutionScope::CPassExecutionScope(CRenderContext& ctx, const CRenderPass& pass) :
 +    m_previous(g_passExecution), m_context(ctx), m_pass(pass) { g_passExecution = this; }
@@ -578,6 +579,21 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 +void CPassExecutionScope::nativeBody(const IPassElement* element) { m_body = element; }
 +bool CPassExecutionScope::ownsBody(CRenderContext& ctx, const IPassElement& element) {
 +    return g_passExecution && &g_passExecution->m_context == &ctx && &g_passExecution->m_pass == &ctx.m_pass && g_passExecution->m_body == &element;
++}
++
++CColorOwnerScope::CColorOwnerScope(CRenderContext& ctx, const IPassElement& element, const PHLWINDOWREF& owner) :
++    m_previous(g_colorOwnerScope), m_context(ctx), m_element(element), m_owner(owner) {
++    const auto monitor = ctx.m_data.pMonitor.lock();
++    if (monitor && monitor->m_continuationFence && monitor->m_continuationFence->active() &&
++        CPassExecutionScope::ownsBody(ctx, element) && !ctx.m_renderingSnapshot && !ctx.m_renderingCapture)
++        m_submission = monitor->m_continuationFence->submission();
++    g_colorOwnerScope = this;
++}
++CColorOwnerScope::~CColorOwnerScope() { g_colorOwnerScope = m_previous; }
++bool CColorOwnerScope::matches(CRenderContext& ctx, const PHLWINDOWREF& owner, const SSubmission& submission) {
++    return g_colorOwnerScope && &g_colorOwnerScope->m_context == &ctx && owner && g_colorOwnerScope->m_owner == owner &&
++        submission.serial && submission == g_colorOwnerScope->m_submission &&
++        CPassExecutionScope::ownsBody(ctx, g_colorOwnerScope->m_element);
 +}
 +
 +CPassOwnerScope::CPassOwnerScope(void* plugin, uint64_t generation) noexcept : m_previous(g_passOwner) {
@@ -805,8 +821,10 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 +}
 +
 +bool COutputFence::stageOwner(void* plugin, CRenderContext& ctx, const PHLWINDOWREF& owner, uint64_t token) {
-+    if (plugin != g_plugin || !token || !owner || !owner->effects().transformers()->hasOwner(plugin, g_generation) ||
-+        !eligible(ctx) || ctx.m_data.currentWindow != owner)
++    const auto passOwner = currentPassOwner();
++    if (plugin != g_plugin || !token || !owner || passOwner.plugin != plugin || passOwner.generation != g_generation ||
++        !owner->effects().transformers()->hasOwner(plugin, g_generation) || !CColorOwnerScope::matches(ctx, owner, m_submission) ||
++        &ctx != reinterpret_cast<CRenderContext*>(m_submission.context) || !eligible(ctx))
 +        return false;
 +    m_stagedOwner = owner; m_stagedPlugin = plugin; m_stagedToken = token;
 +    return true;
@@ -1162,7 +1180,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 +extern "C" __attribute__((visibility("default"))) const Render::Continuation::SAPI* hyprland_continuation_fence(uint32_t abi, size_t size) noexcept;
 --- /dev/null
 +++ b/src/render/ContinuationFenceState.hpp
-@@ -0,0 +1,106 @@
+@@ -0,0 +1,121 @@
 +#pragma once
 +
 +#include "ContinuationFence.hpp"
@@ -1249,6 +1267,21 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 +        const IPassElement* m_body = nullptr;
 +    };
 +
++    // Authority exists only while the actual outer native window's color
++    // transformer runs; nested source rendering and the matte have none.
++    class CColorOwnerScope {
++      public:
++        CColorOwnerScope(CRenderContext&, const IPassElement&, const PHLWINDOWREF&);
++        ~CColorOwnerScope();
++        static bool matches(CRenderContext&, const PHLWINDOWREF&, const SSubmission&);
++      private:
++        CColorOwnerScope* m_previous;
++        CRenderContext& m_context;
++        const IPassElement& m_element;
++        PHLWINDOWREF m_owner;
++        SSubmission m_submission;
++    };
++
 +    struct SPassOwner {
 +        void* plugin = nullptr;
 +        uint64_t generation = 0;
@@ -1312,7 +1345,19 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  
      const auto      PWINDOW           = element->m_data.window.lock();
      bool            applyTransformers = PWINDOW && !element->m_data.standalone && !element->m_data.renderingSnapshot;
-@@ -843,7 +863,13 @@
+@@ -752,7 +772,10 @@
+         element->m_data.pass->render(ctx, CANVASDAMAGE);
+ 
+         renderData.renderModif = {};
+-        last                   = transformWindowFB({.framebuffer = fb, .box = SOURCECANVAS});
++        {
++            Continuation::CColorOwnerScope colorOwner(ctx, *element, element->m_data.window);
++            last = transformWindowFB({.framebuffer = fb, .box = SOURCECANVAS});
++        }
+     }
+ 
+     SP<IFramebuffer>     blurAlphaMatteFB;
+@@ -843,7 +866,13 @@
      }
  
      (void)blurAlphaMatteFB;
