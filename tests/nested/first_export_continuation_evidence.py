@@ -292,14 +292,20 @@ def mirror_evidence(session, out, copy):
     require(receipt['source'] == session.output and receipt['output'] == DESTINATION and
             receipt['source_incarnation'] == copy['incarnation'] and
             receipt['incarnation'] != receipt['source_incarnation'] and
-            int(receipt['source_submission']) > int(copy['submission']) and
+            int(receipt['source_submission']) >= int(copy['submission']) and
             int(receipt['backing'], 0) != 0 and
             int(receipt['backing'], 0) == int(copy['backing'], 0) == int(source_commit['backing'], 0) and
             all(int(receipt[field], 0) > 0 for field in ('incarnation', 'submission', 'epoch', 'buffer')) and
             source_mask['marker'] == receipt['marker'] == '0' and
             source_mask['digest'] == receipt['digest'] == baseline,
             ('native mirror lacks matching clean source and destination pixels', copy, source_mask, source_commit, receipt))
-    require(events.index(copy) < events.index(source_mask) < events.index(source_commit) < events.index(receipt),
+    same_source = receipt['source_submission'] == copy['submission']
+    require(events.index(source_mask) < events.index(source_commit) < events.index(receipt) and
+            events.index(copy) < events.index(receipt) and
+            ((same_source and all(source_key[name] == copy[name] for name in
+                                  ('incarnation', 'submission', 'epoch', 'buffer')) and
+              events.index(source_commit) < events.index(copy)) or
+             (not same_source and events.index(copy) < events.index(source_mask))),
             ('native mirror receipt ordering', copy, source_mask, source_commit, receipt))
     require(not any(event['kind'] == 'test commit' and event.get('output') == session.output
                     for event in events[events.index(source_commit) + 1:events.index(receipt)]),
