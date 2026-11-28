@@ -32,6 +32,7 @@ int main(void) {
     if (mount("runtime", "/mnt", "9p", MS_RDONLY, "trans=virtio,version=9p2000.L") ||
         mount("/mnt/usr", "/usr", NULL, MS_BIND | MS_RDONLY, NULL)) die("mount staged runtime");
     symlink("usr/lib", "/lib"); symlink("usr/lib", "/lib64");
+    if (mkdir("/bin", 0755) || symlink("/usr/bin/bash", "/bin/sh")) die("guest shell");
     if (chmod("/dev/dri/card0", 0666) || chmod("/tmp", 01777)) die("guest permissions");
     FILE *passwd = fopen("/etc/passwd", "w");
     if (!passwd) die("guest passwd");
