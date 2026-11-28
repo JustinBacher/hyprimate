@@ -48,10 +48,6 @@ bool same_box(const Box &a, const Box &b) {
 }
 bool fixed_capture(const HyprimateWindowObservationV1 &observation, const double (&capture)[4]) {
     const double scale = observation.scale;
-#ifndef HYPRIMATE_SWARM_SCALED_DIAGNOSTIC
-    // The ordinary package remains scale-1 until scaled native/WASM parity is qualified.
-    if (scale != 1.0) return false;
-#endif
     const double x = (capture[0] - observation.screen[0]) * scale;
     const double y = (capture[1] - observation.screen[1]) * scale;
     const double width = capture[2] * scale;

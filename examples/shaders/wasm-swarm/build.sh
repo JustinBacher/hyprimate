@@ -20,12 +20,6 @@ COMMON=(--target=wasm32-wasi --sysroot="$WASI_SDK_PATH/share/wasi-sysroot" -std=
     -fno-exceptions -fno-rtti -fno-threadsafe-statics -ffreestanding
     -D'_LIBCPP_VERBOSE_ABORT(...)=(__builtin_trap())'
     -I"$ROOT/src" -I"$ROOT/examples/shaders" -I"$ASSETS")
-case "${HYPRIMATE_SWARM_SCALED_DIAGNOSTIC:-0}" in
-    0) ;;
-    1) COMMON+=(-DHYPRIMATE_SWARM_SCALED_DIAGNOSTIC=1)
-       echo "warning: building unqualified scaled Swarm diagnostic; do not deploy" >&2 ;;
-    *) echo "HYPRIMATE_SWARM_SCALED_DIAGNOSTIC must be 0 or 1" >&2; exit 2 ;;
-esac
 SOURCES=(
     "$PACKAGE/simulation.cpp"
     "$ROOT/examples/shaders/wasm-cxx-no-io.cpp"

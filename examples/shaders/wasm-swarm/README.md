@@ -15,7 +15,7 @@ The default sprite is `src/window/swarm/sprites/spider.png`; pass an explicit sh
 
 ## Qualification boundary
 
-The host exposes the authorized Open and Close edge masks and lifecycle acquisition/event facts. Close starts from native seeded formation or retains an active Open or Move when the same package instance is retained. Retained Close requires the final capture, body and screen to match the last supported solver placement exactly. As in native Swarm, a later rest-only change without a motion sample does not relayout the solver. A pre-drive entry motion is applied to the solver; if it ends away from the driven placement, a subsequent goal-ending sample must restore that placement before retained Close. Independent later motion away from that placement or a resize sample also invalidates the handoff. The ordinary Open, Move and Close paths require scale 1 and an exactly device-aligned capture origin and extent; a changed scale or screen is rejected. Resize and other event handoffs are not implemented. Move remains qualified only for translation (below).
+The host exposes the authorized Open and Close edge masks and lifecycle acquisition/event facts. Close starts from native seeded formation or retains an active Open or Move when the same package instance is retained. Retained Close requires the final capture, body and screen to match the last supported solver placement exactly. As in native Swarm, a later rest-only change without a motion sample does not relayout the solver. A pre-drive entry motion is applied to the solver; if it ends away from the driven placement, a subsequent goal-ending sample must restore that placement before retained Close. Independent later motion away from that placement or a resize sample also invalidates the handoff. The ordinary Open, Move and Close paths require an exactly device-aligned capture origin and extent at a finite positive scale; a changed scale or screen is rejected. Resize and other event handoffs are not implemented. Move remains qualified only for translation (below).
 
 A remaining source-interface boundary prevents claiming universal pixel parity. Native Swarm uses the current paint box in device coordinates, rounds each layer edge outward, and samples that rectangle relative to the physical image origin and size. The ordinary shader helper instead exposes the authorized `draw.source` viewport and returns transparent black outside its normalized domain. For an unaligned paint box, parity would require the host to attest the exact device-space paint box, outward crop and image origin, and positively authorize every extra edge texel (including in a retained Close snapshot); the current lifecycle observation does not provide that proof. The package therefore rejects unaligned origins or extents rather than guessing or bypassing `hypr_sample_source`. Workspace/floating offsets and output transforms are also not established by guest arithmetic. This candidate is scoped to an independently authenticated device-aligned acquisition with those offsets absent, not arbitrary fractional-edge or mixed-output placement.
 
@@ -73,39 +73,35 @@ bank, and a restricted top/left edge mask. It compares every published mesh,
 bounds and receipt, including the zero-delta entry, the exact completion tick,
 receipt invalidation and repeated owner/replay draws. The Open prelude includes
 goal-ending motion samples and a rest-only change. Entry and intermediate RGBA frames
-are compared with the independent native raster. The stock replay exercises scale 1
-and verifies that device-aligned scale 1.25 is denied. The separately built scaled
-diagnostic covers 1.25, including fresh and retained Close and both 56- and 64-tick
-Open interruptions. Nonaligned scaled edges, scale changes, resizes, edge-less,
-independently moved Open and incompatible retained captures are also exercised. The historical nine scale-1 Close raster
+are compared with the independent native raster. The stock replay exercises scales 1
+and 1.25 with the same package, including fresh and retained Close and both 56- and
+64-tick Open interruptions at 1.25. Nonaligned scaled edges, scale changes, resizes,
+edge-less, independently moved Open and incompatible retained captures are also exercised. The historical nine scale-1 Close raster
 comparisons passed on NVIDIA GLES 3.2 (maximum two channel levels) and actual Mesa GLES 3.0
 (maximum one).
 
-The device-aligned **scale 1.25 diagnostic** passed all 21 sampled raster
-comparisons, including the 64-tick Open interruption and a late Close
-sample that was fully transparent on both routes. The worst channel
-difference was [4/255 on NVIDIA GLES 3.2](/var/tmp/hyprimate-swarm-visual.MMWTH3/nvidia-scaled.log)
-and [2/255 on actual Mesa GLES 3.0](/var/tmp/hyprimate-swarm-visual.MMWTH3/mesa-scaled.log).
+The current package passed all 21 sampled device-aligned **scale 1.25**
+raster comparisons, including the 64-tick Open interruption and a late
+Close sample fully transparent on both routes. The worst channel
+difference was [4/255 on NVIDIA GLES 3.2](/var/tmp/hyprimate-swarm-aligned-pkg.PJajxD/nvidia.log)
+and [2/255 on actual Mesa GLES 3.0](/var/tmp/hyprimate-swarm-aligned-pkg.PJajxD/mesa.log).
 The long case still reports deviations above `2e-4` on some mesh and
 bounds samples. The replay checks actual render output, exact staged to
 committed bounds, stream shape, and lifecycle independently of those
-numerical deviations. The stock replay retains its original mesh checks.
+numerical deviations. Other cases retain their original mesh checks.
 Instrumented solver state at the Close entry already differs in double precision
 ([receipt](/var/tmp/hyprimate-swarm-scaled.dAuaXW/entry-diagnostic2.txt)); by tick 131
 agent headings and positions differ before mesh packing or texture sampling
 ([receipt](/var/tmp/hyprimate-swarm-scaled.dAuaXW/agent-diagnostic2.txt)).
-The ordinary package still denies scaled captures. The aligned scale
-result is an offscreen visual witness, not compositor authorization or
-evidence for non-aligned cropping. Do not deploy the diagnostic build:
-
-```sh
-HYPRIMATE_SWARM_SCALED_DIAGNOSTIC=1 WASI_SDK_PATH=/tmp/wasi \
-  TMPDIR=/var/tmp/hyprimate-compiler-tmp bash examples/shaders/wasm-swarm/build.sh \
-  /var/tmp/wasm-swarm-scaled-diagnostic '' /var/tmp/swarm-scaled-frames.json
-EGL_PLATFORM=surfaceless build/shader-swarm-package-replay \
-  /var/tmp/wasm-swarm-scaled-diagnostic/effect.json /var/tmp/swarm-scaled-frames.json \
-  --scaled-diagnostic
-```
+These offscreen results do not establish non-aligned cropping.
+The same ordinary package also passed private NVIDIA Hyprland at
+[scale 1](/var/tmp/hyprimate-repair-live.mwYQas/swarm-1/observations.json)
+and [aligned scale 1.25](/var/tmp/hyprimate-repair-live.mwYQas/swarm-1.25/observations.json).
+Fresh Close and Close retained from Open or Move each produced 85
+shader draws per scale, with exact wallpaper restoration and no
+fallback. The protected controls produced no shader draws or source
+acquisition. The fractional fixture aligns the full window capture
+including Hyprland's two-pixel padding, not just the client body.
 
 The [frozen trace](/var/tmp/hyprimate-swarm-scaled.dAuaXW/step-trace-full.txt)
 records native and guest state for all agents at each published tick 62–131.
@@ -155,7 +151,7 @@ After the coordinate correction, private NVIDIA
 and [Move](/var/tmp/hyprimate-swarm-parity.YcNtTv/live-move/observations.json)
 passed again. The private nested Mesa lane failed EGL display
 initialization before plugin load; GLES 3.0 parity is offscreen only.
-Resize, unaligned placement, workspace motion and live scaled presentation are not qualified.
+Resize, unaligned placement, workspace motion and arbitrary scaled presentation are not qualified.
 
 ## Close: live retained-source handoff
 
@@ -171,4 +167,5 @@ sequence drew 85 owning Close frames, including dispersal outside the removed
 window, and erased exactly to the settled wallpaper with no substitution.
 The protected-window control had no retained-source copy or shader Close draw.
 This is an integral unblurred single-output witness, not proof of arbitrary
-fadeout capture, protection changes after acquisition, or scaled placement.
+fadeout capture or protection changes after acquisition. The aligned scale 1.25
+witness above covers the same Close routes on a private NVIDIA output.
