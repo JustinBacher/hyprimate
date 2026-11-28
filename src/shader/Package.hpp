@@ -8,9 +8,11 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <span>
 #include <vector>
 
 #include "../compute/Types.hpp"
+#include "../window/ContinuationFacts.hpp"
 
 namespace hyprimate::shader {
     inline constexpr unsigned SPEC_VERSION = 1;
@@ -28,16 +30,21 @@ namespace hyprimate::shader {
     enum class Side { Single, Read, Write };
     enum class WorkspaceCaptureProfile { Legacy, Composite, WindowCoverage, SceneStack };
     enum class WorkspaceCaptureTiming { Configured, Native };
+    enum class WorkspaceScene { None, PlanetHop };
+    enum class WorkspaceItems { None, Previews, Foreground };
     struct WorkspaceCaptureOptions {
         WorkspaceCaptureProfile profile = WorkspaceCaptureProfile::Legacy;
         WorkspaceCaptureTiming timing = WorkspaceCaptureTiming::Configured;
         double live_boundary = 1.0;
         bool live_layers = false;
+        WorkspaceScene scene = WorkspaceScene::None;
         bool operator==(const WorkspaceCaptureOptions &) const = default;
     };
     enum class WorkspaceView { Composite, BeforeWindows, AfterWindows, AfterShell, Wallpaper, Count };
     enum class WindowMotionTrigger { Selected, Translation };
     enum class WindowClosePlacement { Fixed, Recenter };
+    enum class WindowBlurSource { Shape, WindowAlpha };
+    enum class WindowCloseBlur { Posed, NativeUnwarped };
     enum class WindowEdge { Top, Bottom, Left, Right };
     enum class WindowEdgeBounds { Screen, WorkArea };
     enum class WindowCloseSide { Auto, Nearest, Origin, Top, Bottom, Left, Right };
@@ -53,22 +60,32 @@ namespace hyprimate::shader {
         std::optional<unsigned> run_parameter;
         bool operator==(const WindowGpuUpdate &) const = default;
     };
-    // Host maximum for a worker quantum's declared fuel. It must equal wasm::MaxWorkerFuelPerQuantum,
-    // which GlesWindowLifecycle.cpp asserts.
-    inline constexpr std::uint64_t MAX_WORKER_FUEL_PER_QUANTUM = 128'000'000;
+    // Shared ceiling for lifecycle and worker fuel quanta.
+    inline constexpr std::uint64_t MAX_FUEL_PER_QUANTUM = 128'000'000;
+    inline constexpr std::uint64_t MAX_WORKER_FUEL_PER_QUANTUM = MAX_FUEL_PER_QUANTUM;
     struct WindowLifecycle {
         unsigned version = 1;
         bool drive_body = false;
         bool settle_open_fade = false;
         WindowMotionTrigger motion_trigger = WindowMotionTrigger::Selected;
         WindowClosePlacement close_placement = WindowClosePlacement::Fixed;
+        std::optional<WindowBlurSource> blur_source;
+        std::optional<WindowCloseBlur> close_blur;
         std::optional<WindowEdgeFrame> open_edge, close_edge;
         bool edge_sides = false;
+        bool output_layout = false;
         std::optional<WindowGpuUpdate> gpu_update;
         std::optional<unsigned> worker_version;
+        std::optional<std::uint64_t> fuel_per_quantum;
         std::optional<std::uint64_t> worker_fuel_per_quantum;
         std::optional<unsigned> handoff_bytes;
         bool continue_open_to_close = false;
+        // Version 2 always uses normalized geometry; version 3 opts in per worker.
+        bool worker_normalized = false;
+        bool worker_obstacles = false;
+        constexpr bool normalized_worker() const noexcept {
+            return worker_version == 2 || (worker_version == 3 && worker_normalized);
+        }
         constexpr unsigned project_pass() const noexcept { return worker_version ? 0 : 2; }
         constexpr unsigned raster_begin() const noexcept { return project_pass() + 1; }
         bool operator==(const WindowLifecycle &) const = default;
@@ -93,7 +110,7 @@ namespace hyprimate::shader {
         return profile == WorkspaceCaptureProfile::WindowCoverage &&
             plane >= WorkspaceView::BeforeWindows && plane <= WorkspaceView::AfterShell;
     }
-    enum class ResourceKind { Source, Output, Texture, Buffer, Field, Destination, Original, Processed, EnvironmentState, Disturbances, WorkspaceView, MeshIndices };
+    enum class ResourceKind { Source, Output, Texture, Buffer, Field, Destination, Original, Processed, EnvironmentState, Disturbances, WorkspaceView, MeshIndices, WorkspaceItem };
     struct Ref {
         ResourceKind kind = ResourceKind::Source;
         std::uint16_t index = 0;
@@ -189,6 +206,7 @@ namespace hyprimate::shader {
         bool compute = false;
         std::vector<Binding> inputs, blocks;
         std::vector<Ref> outputs;
+        WorkspaceItems workspace_items = WorkspaceItems::None;
         std::vector<std::string> varyings;
         Ref feedback;
         int mesh = -1;
@@ -211,6 +229,24 @@ namespace hyprimate::shader {
             return original || processed || interactions || publish || sample_state || state || emit;
         }
     };
+    enum class ContinuationPlacement : std::uint8_t { PostWallpaper, UnderOwner, PostWindows };
+    struct ContinuationSlice {
+        ContinuationPlacement placement{};
+        unsigned begin = 0, end = 0; // Half-open indices in Package::passes.
+        bool operator==(const ContinuationSlice &) const = default;
+    };
+    struct ContinuationDeclaration {
+        unsigned version = 1;
+        std::string id;
+        bool diagnostic_only = false;
+        animation::PublicationKind ingress = animation::PublicationKind::AcceptedOwnerDraw;
+        animation::ContinuationLimits limits;
+        std::vector<animation::RecordLane> lanes;
+        unsigned begin = 0, end = 0; // Half-open, isolated Initialize/Update/Render group.
+        unsigned max_draws = 0;
+        std::vector<ContinuationSlice> slices;
+        bool operator==(const ContinuationDeclaration &) const = default;
+    };
     struct Package {
         unsigned version = SPEC_VERSION;
         std::string wasm;
@@ -228,6 +264,7 @@ namespace hyprimate::shader {
         std::vector<Pass> passes;
         WorkspaceCaptureOptions workspace_capture;
         std::optional<WindowLifecycle> window_lifecycle;
+        std::vector<ContinuationDeclaration> continuations;
         bool operator==(const Package &) const = default;
         bool supports(Event event) const noexcept;
     };
@@ -239,6 +276,9 @@ namespace hyprimate::shader {
     std::expected<void, std::string> validate_values(const Package &package, const Values &values);
     // Also validates programmatically constructed packages used by developer tooling.
     std::expected<void, std::string> validate_package(const Package &package);
+    // The declaration must have passed validate_package. No guest memory is retained.
+    bool valid_continuation_records(const ContinuationDeclaration &, std::uint32_t count,
+        std::span<const std::byte> bytes) noexcept;
     // Bodies omit #version and injected uniforms. Fragment hypr_uv is injected;
     // custom vertices supply it. Includes zero-based hypr_iteration and hypr_iterations.
     std::string shader_source(const Package &package, std::string_view body, bool vertex,

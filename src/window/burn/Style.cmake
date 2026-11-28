@@ -22,6 +22,11 @@ if(BUILD_TESTING)
         target_link_libraries(burn-${target}-tests PRIVATE hyprimate-core)
         add_test(NAME burn-${target}-tests COMMAND burn-${target}-tests)
     endforeach()
+    add_executable(burn-ground-routed-tests src/window/burn/tests/BurnGroundRoutedTests.cpp)
+    target_include_directories(burn-ground-routed-tests PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders")
+    target_link_libraries(burn-ground-routed-tests PRIVATE hyprimate-core)
+    add_test(NAME burn-ground-routed-tests COMMAND burn-ground-routed-tests)
 
     add_executable(burn-material-tests
         src/window/burn/tests/BurnMaterialTests.cpp
@@ -41,5 +46,12 @@ if(BUILD_TESTING)
             shader-gles hyprimate-core PkgConfig::TEST_EGL)
         target_include_directories(shader-burn-package-replay PRIVATE
             "${CMAKE_CURRENT_SOURCE_DIR}/tests")
+        add_executable(shader-burn-ground-package-replay EXCLUDE_FROM_ALL
+            src/window/burn/tests/BurnGroundPackageReplay.cpp)
+        cmake_language(DEFER CALL target_link_libraries shader-burn-ground-package-replay PRIVATE
+            shader-gles hyprimate-core PkgConfig::TEST_EGL)
+        target_include_directories(shader-burn-ground-package-replay PRIVATE
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests"
+            "${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders")
     endif()
 endif()

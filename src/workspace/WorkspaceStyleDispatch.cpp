@@ -112,10 +112,12 @@ void CWorkspaceAnimation::Impl::configure(
         ? &hyprimate::shader::scene_workspace_capture(*m_effect_program) : nullptr;
     const auto profile = capture ? capture->profile : WorkspaceCaptureProfile::Legacy;
     const bool LIVE_LAYERS = profile == WorkspaceCaptureProfile::SceneStack && capture->live_layers;
+    const bool ITEM_SCENE = capture && capture->scene != hyprimate::shader::WorkspaceScene::None;
     const bool CAPTURE_POLICY_CHANGED = profile != m_capture_profile ||
-                                        LIVE_LAYERS != m_package_live_layers;
+        LIVE_LAYERS != m_package_live_layers || ITEM_SCENE != m_package_item_scene;
     m_capture_profile = profile;
     m_package_live_layers = LIVE_LAYERS;
+    m_package_item_scene = ITEM_SCENE;
     const bool AUTHORED = profile != WorkspaceCaptureProfile::Legacy;
     m_package_native_timing = AUTHORED && capture->timing == WorkspaceCaptureTiming::Native;
     if (m_package_native_timing) m_package_timing.update();
@@ -154,18 +156,23 @@ void CWorkspaceAnimation::Impl::configure(
             // no longer complete under the native configuration and must fall back.
             expire_unlatched_turns();
         }
-        m_travel = AUTHORED ? nullptr : Style::travel(resources);
+        m_travel = !AUTHORED || ITEM_SCENE ? Style::travel(resources) : nullptr;
         m_max_frame_gap = hyprimate::STALL_SECONDS;
         if constexpr (requires { Style::max_frame_gap(resources); }) {
             if (!AUTHORED) m_max_frame_gap = std::max(m_max_frame_gap, Style::max_frame_gap(resources));
         }
-        m_individual_windows = !AUTHORED && Style::needs_individual_windows(resources);
+        m_individual_windows = (!AUTHORED || ITEM_SCENE) && Style::needs_individual_windows(resources);
         m_native_hud = !AUTHORED && Style::uses_native_hud(resources);
-        m_uses_previews = !AUTHORED && settings.enabled && Style::uses_workspace_previews(resources);
+        m_uses_previews = (!AUTHORED || ITEM_SCENE) && settings.enabled && Style::uses_workspace_previews(resources);
         if (!m_uses_previews) {
             m_observed.clear();
         }
-        const bool SUPPORTED =
+        bool scene_supported = !ITEM_SCENE;
+        if constexpr (requires { Style::supports_package_scene(resources, capture->scene, LIVE_LAYERS); }) {
+            if (ITEM_SCENE)
+                scene_supported = Style::supports_package_scene(resources, capture->scene, LIVE_LAYERS);
+        }
+        const bool SUPPORTED = scene_supported &&
             (!m_individual_windows || m_window_hook) && (!replays_layers() || m_layer_hook);
         if (ENABLED && !SUPPORTED && m_settings_changed) {
             HyprlandAPI::addNotification(m_handle,

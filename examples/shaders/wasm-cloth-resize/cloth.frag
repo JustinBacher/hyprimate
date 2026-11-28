@@ -11,6 +11,8 @@ void main() {
     float texel = 128.0 + shade_coord * 127.0;
     float lower = floor(texel);
     vec4 shade = mix(ramp(lower), ramp(lower + 1.0), fract(texel));
-    vec4 window_color = hypr_sample_source(hypr_uv) * cloth_alpha;
+    // Raster interpolation can round a boundary UV just outside the sheet. Native texture
+    // sampling clamps that edge; avoid treating the rounded value as an exterior sample.
+    vec4 window_color = hypr_sample_source(clamp(hypr_uv, vec2(0.0), vec2(1.0))) * cloth_alpha;
     color = vec4(shade.rgb * window_color.a + window_color.rgb * (1.0 - shade.a), window_color.a);
 }

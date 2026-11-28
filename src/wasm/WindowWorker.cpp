@@ -8,6 +8,7 @@
 #include <new>
 #include <thread>
 #include <utility>
+#include <vector>
 
 #ifdef HYPRIMATE_WORKER_TEST_HOOK
 void hyprimate_worker_after_status_load();
@@ -32,6 +33,9 @@ namespace hyprimate::wasm {
         struct OutputStorage {
             // Only the ranges sealed in a Ready packet are initialized and visible.
             std::array<Payload, OutputCount> payloads;
+        };
+        struct Sidebands {
+            std::array<std::array<std::vector<std::byte>, WorkerMaxContinuations>, OutputCount> buffers;
         };
 
         struct StagingLimit {};
@@ -106,14 +110,17 @@ namespace hyprimate::wasm {
         std::unique_ptr<OutputStorage> storage; // Allocated once on the lane; retained by pins.
         std::array<HyprimateParameterV1, WindowWorkerMaxParameters> parameters{};
         std::array<WorkerOutputSpec, WorkerMaxOutputs> specs{};
+        std::unique_ptr<Sidebands> sidebands;
+        std::array<WorkerContinuationSpec, WorkerMaxContinuations> continuation_specs{};
+        std::size_t continuation_count{};
         std::size_t parameter_count{}, output_count{};
-        std::array<std::byte, WorkerMaxHandoffBytes> handoff{};
-        std::size_t handoff_size{};
+        std::vector<std::byte> handoff;
         std::uint32_t handoff_bytes{};
         bool continuation{};
         Input close_input{};
         std::array<HyprimateParameterV1, WindowWorkerMaxParameters> close_parameters{};
         std::size_t close_parameter_count{};
+        HyprimateWindowWorkerObstaclesV3 obstacles{}, close_obstacles{};
         std::atomic<bool> close_pending{};
         std::atomic<bool> suspended{};
         std::atomic<std::uint64_t> drawn_serial{};
@@ -236,13 +243,19 @@ namespace hyprimate::wasm {
                                     std::copy_n(item->close_parameters.begin(), item->close_parameter_count,
                                         item->parameters.begin());
                                     item->parameter_count = item->close_parameter_count;
+                                    item->obstacles = item->close_obstacles;
                                 }
+                                std::array<std::span<std::byte>, WorkerMaxContinuations> continuation_buffers{};
+                                for (std::size_t i = 0; i < item->continuation_count; ++i)
+                                    continuation_buffers[i] = item->sidebands->buffers[output - item->slots.data()][i];
                                 WorkerExchange exchange{
-                                    .handoff = {item->handoff.data(), item->handoff_size},
+                                    .handoff = item->handoff,
                                     .handoff_bytes = item->handoff_bytes,
                                     .last_drawn_serial = item->drawn_serial.load(std::memory_order_acquire),
                                     .publish_eligible = input.publish,
-                                    .open_to_close = closing};
+                                    .open_to_close = closing, .obstacles = &item->obstacles,
+                                    .continuation_specs = {item->continuation_specs.data(), item->continuation_count},
+                                    .continuation_buffers = {continuation_buffers.data(), item->continuation_count}};
                                 ran = true;
                                 const auto result = item->instance->run_worker(job,
                                     std::span(item->parameters.data(), item->parameter_count),
@@ -349,12 +362,21 @@ namespace hyprimate::wasm {
         std::shared_ptr<const Module> module, std::span<const HyprimateParameterV1> parameters,
         std::span<const WorkerOutputSpec> output_specs, std::uint64_t fuel_per_quantum,
         std::uint32_t handoff_bytes, std::span<const std::byte> handoff, bool continuation,
-        std::uint64_t handoff_serial, bool produces_handoff) {
+        std::uint64_t handoff_serial, bool produces_handoff,
+        const HyprimateWindowWorkerObstaclesV3 *obstacles,
+        std::span<const WorkerContinuationSpec> continuations) {
         if (!state_ || state_->stopped || !module || parameters.size() > WindowWorkerMaxParameters ||
             !valid_worker_output_specs(output_specs) || fuel_per_quantum == 0 ||
             fuel_per_quantum > MaxWorkerFuelPerQuantum || handoff_bytes > WorkerMaxHandoffBytes ||
-            (!handoff.empty() && handoff.size() != handoff_bytes) || (handoff.empty() != (handoff_serial == 0)))
+            (!handoff.empty() && handoff.size() != handoff_bytes) || (handoff.empty() != (handoff_serial == 0)) ||
+            (obstacles && !valid_worker_obstacles(*obstacles)))
             return std::unexpected("invalid worker admission");
+        if (continuations.size() > WorkerMaxContinuations) return std::unexpected("too many continuation declarations");
+        for (const auto &spec : continuations)
+            if (!spec.stride || spec.stride % 4 || spec.stride > 256 || !spec.records ||
+                spec.records > 256 || !spec.bytes || spec.bytes > 65536 ||
+                std::uint64_t{spec.stride} * spec.records > spec.bytes)
+                return std::unexpected("invalid continuation reservation");
         if (produces_handoff) {
             std::size_t available = WorkerMaxPayloadBytes - handoff_bytes;
             for (const auto& spec : output_specs) {
@@ -382,12 +404,23 @@ namespace hyprimate::wasm {
             std::copy(output_specs.begin(), output_specs.end(), run->specs.begin());
             run->parameter_count = parameters.size();
             run->output_count = output_specs.size();
+            std::copy(continuations.begin(), continuations.end(), run->continuation_specs.begin());
+            run->continuation_count = continuations.size();
+            if (!continuations.empty()) {
+                run->sidebands = std::make_unique<Sidebands>();
+                for (auto &slot : run->sidebands->buffers)
+                    for (std::size_t i = 0; i < continuations.size(); ++i) {
+                        slot[i].resize(continuations[i].bytes);
+                        if (slot[i].capacity() != continuations[i].bytes)
+                            return std::unexpected("worker continuation allocation has unexpected capacity");
+                    }
+            }
             run->fuel_per_quantum = fuel_per_quantum;
             run->handoff_bytes = handoff_bytes;
-            run->handoff_size = handoff.size();
-            std::copy(handoff.begin(), handoff.end(), run->handoff.begin());
+            run->handoff.assign(handoff.begin(), handoff.end());
             run->continuation = continuation;
             run->drawn_serial.store(handoff_serial, std::memory_order_relaxed);
+            if (obstacles) run->obstacles = *obstacles;
             auto& registration = lane.runs[empty];
             registration.owner = run;
             registration.ready.store(run.get(), std::memory_order_release);
@@ -420,6 +453,51 @@ namespace hyprimate::wasm {
     bool WindowWorkerPool::Lease::failed() const noexcept {
         return run_ && run_->status.load(std::memory_order_acquire) == Run::Status::Fault;
     }
+    bool WindowWorkerPool::Lease::exchange_continuation(Pin &pin, std::size_t declaration,
+        Adopt adopt, void *context) noexcept {
+        if (!run_ || pin.run_ != run_ || !adopt || !live() || failed() ||
+            pin.slot_ != run_->selected || declaration >= run_->continuation_count)
+            return false;
+        const auto retained = run_;
+        auto &slot = retained->slots[pin.slot_];
+        auto &record = slot.packet.continuations[declaration];
+        auto &storage = retained->sidebands->buffers[pin.slot_][declaration];
+        const auto &spec = retained->continuation_specs[declaration];
+        if (slot.state.load(std::memory_order_acquire) != Run::SlotState::Ready ||
+            !record.bytes || !record.records || storage.size() != spec.bytes ||
+            record.bytes > storage.size()) return false;
+        const auto index = pin.slot_;
+        ++slot.pins;
+        ++retained->pin_count;
+        struct HeldSlot {
+            std::shared_ptr<Run> run;
+            std::size_t index;
+            ~HeldSlot() {
+                auto &slot = run->slots[index];
+                --slot.pins;
+                --run->pin_count;
+                if (!slot.pins && (run->selected != index || run->revoked.load(std::memory_order_acquire))) {
+                    slot.state.store(Run::SlotState::Free, std::memory_order_release);
+                    run->wake->notify();
+                }
+            }
+        } held{retained, index};
+        animation::ReservedBlock input(std::move(storage), record.bytes), recycled;
+        const bool accepted = adopt(context, record.records, std::move(input), recycled);
+        if (!recycled || recycled.storage_size() != spec.bytes || recycled.capacity() != spec.bytes) {
+            retained->revoked.store(true, std::memory_order_release);
+            retained->wake->notify();
+            return false;
+        }
+        storage = std::move(recycled).release();
+        if (!accepted || retained->revoked.load(std::memory_order_acquire)) {
+            retained->revoked.store(true, std::memory_order_release);
+            retained->wake->notify();
+            return false;
+        }
+        record = {};
+        return true;
+    }
     void WindowWorkerPool::Lease::acknowledge(std::uint64_t serial) noexcept {
         if (!run_ || !live() || failed() || !serial || run_->selected >= OutputCount ||
             serial < run_->fence_ack.load(std::memory_order_acquire) ||
@@ -439,16 +517,19 @@ namespace hyprimate::wasm {
         run_->wake->notify();
     }
     bool WindowWorkerPool::Lease::continue_close(const HyprimateWindowWorkerJobV1& job,
-        std::span<const HyprimateParameterV1> parameters, std::uint64_t last_drawn) noexcept {
+        std::span<const HyprimateParameterV1> parameters, std::uint64_t last_drawn,
+        const HyprimateWindowWorkerObstaclesV3 *obstacles) noexcept {
         if (!run_ || !run_->continuation || !live() || failed() || !last_drawn ||
             last_drawn != run_->drawn_serial.load(std::memory_order_acquire) ||
             run_->close_serial || job.serial <= run_->last_serial || job.reserved ||
             job.op != HYPRIMATE_WINDOW_WORKER_ADVANCE || job.advance_s != 0 ||
-            job.observation.event != HYPRIMATE_CLOSE || parameters.size() > WindowWorkerMaxParameters)
+            job.observation.event != HYPRIMATE_CLOSE || parameters.size() > WindowWorkerMaxParameters ||
+            (obstacles && !valid_worker_obstacles(*obstacles)))
             return false;
         run_->close_input = {job, run_->offered_advance, true};
         std::copy(parameters.begin(), parameters.end(), run_->close_parameters.begin());
         run_->close_parameter_count = parameters.size();
+        run_->close_obstacles = obstacles ? *obstacles : HyprimateWindowWorkerObstaclesV3{};
         run_->close_serial = run_->last_serial = job.serial;
         run_->selected = OutputCount;
         for (auto& slot : run_->slots)

@@ -22,6 +22,7 @@
 #include "gl/NativeFramebuffer.hpp"
 #include "window/WindowAnimations.hpp"
 #include "perf/GpuTimer.hpp"
+#include "perf/WorkerReceiptMarker.hpp"
 #include "perf/Diagnostics.hpp"
 #include "workspace/WorkspaceCaptureScope.hpp"
 
@@ -246,7 +247,16 @@ void CAnimationTransformer::preWindowRender(CRenderContext &ctx, CSurfacePassEle
     IHyprRenderer::addPassElement(ctx, makeUnique<CContentSourcePass>(m_content_source, pass,
         blur_box, !data || data->dontRound ? 0 : std::max(data->rounding - 1, 0),
         data ? data->roundingPower : 2, parent.get()));
-    if (parent) { ctx.m_pass.add(std::move(parent)); }
+    if (parent) {
+        // The capable compositor routes ordinary additions into the current
+        // composition group; this marker must remain on the outer pass.
+        []<class Pass>(Pass &outer, auto marker) {
+            if constexpr (requires { outer.addUnowned(std::move(marker)); })
+                outer.addUnowned(std::move(marker));
+            else
+                outer.add(std::move(marker));
+        }(ctx.m_pass, std::move(parent));
+    }
 }
 
 bool CAnimationTransformer::active() const {
@@ -395,7 +405,15 @@ SWindowTransformBuffer CAnimationTransformer::transform(CRenderContext &ctx,
         m_content_source.matte_result_box = CANVAS;
     }
     if (TRANSFORMED && !BLUR_MASK && !canvas.captures_pixels()) {
+        if (SHADER && !DRAW.includes_desktop_pixels)
+            m_port.stage_continuation_owner(m_handle, m_window, ctx);
         m_animations.profile_transformed(m_handle, DRAW.monitor);
+#ifdef HYPRIMATE_WORKER_RECEIPT_MARKER
+        if (SHADER && ctx.m_mode == Render::RENDER_MODE_NORMAL && !ctx.m_renderingSnapshot &&
+            !ctx.m_renderingCapture && !ctx.readOnlyEffects() &&
+            !WorkspaceCaptureScope::for_context(ctx) && !WorkspaceCaptureScope::is_destination_live(ctx))
+            hyprimate::perf::worker_receipt::accept(m_handle.index, m_handle.generation, DRAW.monitor, 0, false);
+#endif
     }
     if (SHADER && TRANSFORMED && !BLUR_MASK && !canvas.captures_pixels() &&
         std::getenv("HYPRIMATE_CLOTH_RESIZE_TRACE"))

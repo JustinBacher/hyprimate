@@ -19,6 +19,13 @@ WindowId CHyprWindowPort::identity(const WindowRef &ref) const {
     m_windows.push_back({.id = IDENTITY, .object = ref});
     return IDENTITY;
 }
+std::optional<Observation> CHyprWindowPort::observe_id(WindowId id) const {
+    if (!id) return std::nullopt;
+    for (const auto &item : m_windows) {
+        if (item.id == id && !item.object.expired()) return observe(item.object);
+    }
+    return std::nullopt;
+}
 MonitorId CHyprWindowPort::monitor_identity(const PHLMONITOR &monitor) const {
     if (!monitor) {
         return 0;

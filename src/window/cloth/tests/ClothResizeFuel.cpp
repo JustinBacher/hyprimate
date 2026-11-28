@@ -1,4 +1,4 @@
-// Actual v2 worker exports, measured before considering host profile admission.
+// Actual v3 worker exports, measured before considering host profile admission.
 #include <array>
 #include <bit>
 #include <cstddef>
@@ -17,7 +17,7 @@ int main(int argc, char **argv) {
     std::vector<char> bytes{std::istreambuf_iterator<char>(stream), {}};
     constexpr std::array<std::string_view, 1> exports{"simulate"};
     Module module;
-    if (auto r = module.prepare(std::as_bytes(std::span(bytes)), exports, ImportProfile::WindowWorkerResizeV2); !r) {
+    if (auto r = module.prepare(std::as_bytes(std::span(bytes)), exports, ImportProfile::WindowWorkerV3); !r) {
         std::cerr << r.error() << '\n'; return 1;
     }
     Instance instance;
@@ -36,6 +36,8 @@ int main(int argc, char **argv) {
         WorkerOutputSpec{WorkerOutputFormat::U16, 37632, 6498},
         WorkerOutputSpec{WorkerOutputFormat::F32, 16, 0}};
     std::vector<std::byte> storage(WorkerMaxPayloadBytes);
+    WorkerExchange exchange{};
+    exchange.handoff_bytes = 78008;
     HyprimateWindowWorkerJobV1 job{};
     job.op = HYPRIMATE_WINDOW_WORKER_BEGIN; job.serial = 1;
     auto &o = job.observation;
@@ -68,7 +70,8 @@ int main(int argc, char **argv) {
             for (unsigned i = 0; i < 4; ++i) o.capture[i] = o.body[i] = o.motion_capture[i];
         }
         ExecutionStatistics stats{};
-        auto result = instance.run_worker(job, parameters, specs, packet, storage, &stats, MaxWorkerFuelPerQuantum);
+        auto result = instance.run_worker(job, parameters, specs, packet, storage, &stats,
+            MaxWorkerFuelPerQuantum, &exchange);
         std::cout << (tick == 0 ? "BEGIN" : "ADVANCE") << " tick=" << tick << " steps=" << steps
                   << " fuel=" << stats.worker_fuel << '\n';
         if (!result) { std::cerr << "tick=" << tick << ": " << result.error() << '\n'; return 1; }

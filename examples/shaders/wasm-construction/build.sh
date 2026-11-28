@@ -23,7 +23,10 @@ SOURCES=("$PACKAGE/simulation.cpp" "$ROOT/examples/shaders/wasm-cxx-no-io.cpp"
     "$ROOT/src/window/construction/ConstructionCraneArt.cpp" "$ROOT/src/window/construction/ConstructionPieceArt.cpp"
     "$ROOT/src/window/construction/studies/IntactTransport.cpp" "$ROOT/src/window/construction/studies/IntactTransportCarry.cpp"
     "$ROOT/src/window/construction/studies/IntactTransportCrane.cpp" "$ROOT/src/window/construction/studies/EdgeStretch.cpp"
-    "$ROOT/src/window/construction/studies/PieceRelocation.cpp")
+    "$ROOT/src/window/construction/studies/PieceRelocation.cpp"
+    "$ROOT/src/window/construction/ConstructionCloseSite.cpp"
+    "$ROOT/src/window/construction/ConstructionCloseSource.cpp" "$ROOT/src/window/construction/ConstructionCloseArt.cpp"
+    "$ROOT/src/window/construction/studies/RegionalClose.cpp" "$ROOT/src/window/construction/studies/RegionalCloseMesh.cpp")
 OBJECTS=()
 for i in "${!SOURCES[@]}"; do
     object="$WORK/$i.o"
@@ -31,14 +34,4 @@ for i in "${!SOURCES[@]}"; do
     OBJECTS+=("$object")
 done
 "$CXX" "${COMMON[@]}" -nostartfiles "${OBJECTS[@]}" -Wl,--no-entry -Wl,--export-memory -Wl,--strip-all -o "$OUT/simulation.wasm"
-CLOSE_SOURCES=("$PACKAGE/close.cpp" "$ROOT/src/window/construction/ConstructionCloseSite.cpp"
-    "$ROOT/src/window/construction/ConstructionCloseSource.cpp" "$ROOT/src/window/construction/ConstructionCloseArt.cpp"
-    "$ROOT/src/window/construction/studies/RegionalClose.cpp" "$ROOT/src/window/construction/studies/RegionalCloseMesh.cpp")
-CLOSE_OBJECTS=("$WORK/1.o")
-for i in "${!CLOSE_SOURCES[@]}"; do
-    object="$WORK/close-$i.o"
-    "$CXX" "${COMMON[@]}" -c "${CLOSE_SOURCES[$i]}" -o "$object"
-    CLOSE_OBJECTS+=("$object")
-done
-"$CXX" "${COMMON[@]}" -nostartfiles "${CLOSE_OBJECTS[@]}" -Wl,--no-entry -Wl,--export-memory -Wl,--strip-all -o "$OUT/close.wasm"
 cp "$PACKAGE"/effect*.json "$PACKAGE"/*.vert "$PACKAGE"/*.frag "$OUT/"

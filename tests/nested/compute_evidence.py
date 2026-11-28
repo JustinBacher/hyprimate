@@ -222,8 +222,9 @@ def matched_interval(left, right):
 class Session(construction.Session):
     REQUIRE_NODE_LINE = True
 
-    def __init__(self, runtime, out, plugin, node, route, *, cpu=False, es30=False, cpu_affinity=None):
-        super().__init__(runtime, out, plugin, None)
+    def __init__(self, runtime, out, plugin, node, route, *, cpu=False, es30=False,
+                 cpu_affinity=None, capture_boot=True):
+        super().__init__(runtime, out, plugin, None, capture_boot=capture_boot)
         self.route, self.cpu, self.es30 = route, cpu, es30
         self.cpu_affinity = cpu_affinity
         self.env['KWIN_RENDER_NODES'] = str(node)
@@ -254,6 +255,10 @@ class Session(construction.Session):
 
     def boot(self):
         instance = super().boot()
+        if not self.instance_log.exists():
+            debug_log = self.instance_log.with_name('hyprlandd.log')
+            if debug_log.is_file():
+                self.instance_log = debug_log
         self.plugin_loaded = True
         save(self.out / 'cpu-affinity.json', dict(
             requested=self.cpu_affinity, actual=sorted(os.sched_getaffinity(self.hypr_pid))))
@@ -424,9 +429,14 @@ class DrmSession(Session):
         return False
 
 
-def session_run(out, plugin, node, route, fn, *, cpu=False, es30=False, compute=False, cpu_affinity=None):
+def session_run(out, plugin, node, route, fn, *, cpu=False, es30=False, compute=False,
+                cpu_affinity=None, runtime_root=None):
     out.mkdir(parents=True)
-    with tempfile.TemporaryDirectory(prefix='hc.', dir='/tmp') as temp:
+    root = Path(runtime_root if runtime_root is not None else
+                os.environ.get('HYPRIMATE_EVIDENCE_RUNTIME_ROOT', '/tmp'))
+    if not root.is_absolute() or not root.is_dir():
+        raise ValueError(f'private runtime root must be an absolute existing directory: {root}')
+    with tempfile.TemporaryDirectory(prefix='hc.', dir=root) as temp:
         backend = os.environ.get('HYPRIMATE_EVIDENCE_BACKEND', 'nested-wayland')
         if backend not in ('nested-wayland', 'drm-vkms'):
             raise RuntimeError(('unknown HYPRIMATE_EVIDENCE_BACKEND', backend))

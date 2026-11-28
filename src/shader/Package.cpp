@@ -1,6 +1,7 @@
 #include "Package.hpp"
 #include "PackageValidationPrivate.hpp"
 #include "wasm/WasmRuntime.hpp"
+#include "window/ContinuationBroker.hpp"
 
 #include <algorithm>
 #include <bit>
@@ -180,6 +181,13 @@ Value value(const Json &json, ValueType type) {
 Ref reference(const Package &package, const Json &json) {
     auto name = text(json);
     if (name == "source") return {ResourceKind::Source, 0, Side::Single};
+    if (package.workspace_capture.scene == WorkspaceScene::PlanetHop) {
+        constexpr std::array<std::string_view, 4> items{
+            "workspace.item.image", "workspace.item.backdrop",
+            "workspace.item.previous.image", "workspace.item.previous.backdrop"};
+        for (std::size_t i = 0; i < items.size(); ++i)
+            if (name == items[i]) return {ResourceKind::WorkspaceItem, static_cast<std::uint16_t>(i), Side::Single};
+    }
     if (name == "output") return {ResourceKind::Output, 0, Side::Single};
     if (package.workspace_capture.profile != WorkspaceCaptureProfile::Legacy) {
         constexpr std::array<std::string_view, WORKSPACE_VIEW_PLANES> views{
@@ -517,10 +525,13 @@ void passes(Package &package, const Json &root, const std::filesystem::path &bas
     }
     array(root.at("passes"),MAX_PASSES);
     for (const auto &json : root.at("passes")) {
-        fields(json, {"name","phase","vertex","fragment","kernel","cpu","parameters","inputs","blocks","outputs","mesh","feedback","iterations","blend","clear","depth_test","depth_attachment"});
+        fields(json, {"name","phase","vertex","fragment","kernel","cpu","parameters","inputs","blocks","outputs","mesh","feedback","iterations","blend","clear","depth_test","depth_attachment","workspace_items"});
         Pass pass; pass.name=text(json.at("name"));
         if (json.contains("phase")) pass.phase=choice<Phase>(json.at("phase"),{{"initialize",Phase::Initialize},{"update",Phase::Update},{"render",Phase::Render}});
         const bool compute_pass = json.contains("kernel");
+        if (json.contains("workspace_items"))
+            pass.workspace_items = choice<WorkspaceItems>(json.at("workspace_items"),
+                {{"previews", WorkspaceItems::Previews}, {"foreground", WorkspaceItems::Foreground}});
         require(!compute_pass || (!json.contains("vertex") && !json.contains("fragment") &&
                     !json.contains("blocks") && !json.contains("mesh") && !json.contains("feedback") &&
                     !json.contains("blend") && !json.contains("clear")),
@@ -634,22 +645,32 @@ WindowEdgeFrame window_edge_frame(const Package &package, const Json &json, bool
 }
 void window_lifecycle(Package &package, const Json &json) {
     fields(json, {"version", "drive_body", "settle_open_fade", "motion_trigger", "close_placement",
-        "edge_frame", "edge_sides", "gpu_update", "worker", "handoff_bytes"});
+        "blur_source", "close_blur", "edge_frame", "edge_sides", "output_layout", "gpu_update", "worker", "handoff_bytes",
+        "fuel_per_quantum"});
     require(package.version == 2, "window_lifecycle requires manifest version 2");
     WindowLifecycle profile;
+    if (json.contains("fuel_per_quantum"))
+        profile.fuel_per_quantum = natural(json.at("fuel_per_quantum"), 1, MAX_FUEL_PER_QUANTUM);
     profile.version = static_cast<unsigned>(natural(json.at("version"), 1, 1));
     if (json.contains("drive_body")) profile.drive_body = boolean(json.at("drive_body"));
     if (json.contains("settle_open_fade"))
         profile.settle_open_fade = boolean(json.at("settle_open_fade"));
     if (json.contains("edge_sides")) profile.edge_sides = boolean(json.at("edge_sides"));
+    if (json.contains("output_layout")) profile.output_layout = boolean(json.at("output_layout"));
     if (json.contains("handoff_bytes"))
-        profile.handoff_bytes = natural(json.at("handoff_bytes"), 1, 16 * 1024);
+        profile.handoff_bytes = natural(json.at("handoff_bytes"), 1, wasm::WorkerMaxHandoffBytes);
     if (json.contains("motion_trigger"))
         profile.motion_trigger = choice<WindowMotionTrigger>(json.at("motion_trigger"),
             {{"selected", WindowMotionTrigger::Selected}, {"translation", WindowMotionTrigger::Translation}});
     if (json.contains("close_placement"))
         profile.close_placement = choice<WindowClosePlacement>(json.at("close_placement"),
             {{"fixed", WindowClosePlacement::Fixed}, {"recenter", WindowClosePlacement::Recenter}});
+    if (json.contains("blur_source"))
+        profile.blur_source = choice<WindowBlurSource>(json.at("blur_source"),
+            {{"shape", WindowBlurSource::Shape}, {"window_alpha", WindowBlurSource::WindowAlpha}});
+    if (json.contains("close_blur"))
+        profile.close_blur = choice<WindowCloseBlur>(json.at("close_blur"),
+            {{"posed", WindowCloseBlur::Posed}, {"native_unwarped", WindowCloseBlur::NativeUnwarped}});
     if (json.contains("edge_frame")) {
         const auto &edges = json.at("edge_frame");
         fields(edges, {"open", "close"});
@@ -658,8 +679,12 @@ void window_lifecycle(Package &package, const Json &json) {
     }
     if (json.contains("worker")) {
         const auto &worker = json.at("worker");
-        fields(worker, {"version", "fuel_per_quantum", "continue_open_to_close"});
+        fields(worker, {"version", "fuel_per_quantum", "continue_open_to_close", "normalized", "obstacles"});
         profile.worker_version = natural(worker.at("version"), 1, 3);
+        if (worker.contains("normalized"))
+            profile.worker_normalized = boolean(worker.at("normalized"));
+        if (worker.contains("obstacles"))
+            profile.worker_obstacles = boolean(worker.at("obstacles"));
         if (worker.contains("continue_open_to_close"))
             profile.continue_open_to_close = boolean(worker.at("continue_open_to_close"));
         if (worker.contains("fuel_per_quantum")) {
@@ -691,6 +716,76 @@ void window_lifecycle(Package &package, const Json &json) {
     }
     package.window_lifecycle = std::move(profile);
 }
+void continuations(Package &package, const Json &json) {
+    using namespace animation;
+    array(json, ContinuationBroker::MAX_DECLARATIONS);
+    require(!json.empty(), "continuations must not be empty");
+    const auto index = [&](const Json &value) -> unsigned {
+        const auto name = text(value);
+        const auto it = std::find_if(package.passes.begin(), package.passes.end(),
+            [&](const Pass &pass) { return pass.name == name; });
+        require(it != package.passes.end(), "unknown continuation pass: " + name);
+        return static_cast<unsigned>(it - package.passes.begin());
+    };
+    const auto signed_integer = [](const Json &value) -> std::int64_t {
+        require(value.is_number_integer(), "expected integer lane bound");
+        if (value.is_number_unsigned())
+            require(value.get<std::uint64_t>() <= std::uint64_t{UINT32_MAX}, "lane bound overflow");
+        return value.get<std::int64_t>();
+    };
+    for (const auto &item : json) {
+        fields(item, {"version", "id", "ingress", "stride", "lanes", "packet_records",
+            "packet_bytes", "tick_records", "tick_bytes", "begin", "end", "max_draws", "slices",
+            "diagnostic_only"});
+        ContinuationDeclaration declaration;
+        declaration.version = natural(item.at("version"), 1, 1);
+        declaration.id = text(item.at("id"));
+        if (item.contains("diagnostic_only"))
+            declaration.diagnostic_only = boolean(item.at("diagnostic_only"));
+        declaration.ingress = choice<PublicationKind>(item.at("ingress"),
+            {{"accepted_owner_draw", PublicationKind::AcceptedOwnerDraw},
+             {"approved_prepaint_observation", PublicationKind::ApprovedPrepaintObservation}});
+        auto &limits = declaration.limits;
+        limits.stride = natural(item.at("stride"), 4, ContinuationBroker::MAX_LANES * 4);
+        limits.packet_records = natural(item.at("packet_records"), 1, ContinuationBroker::MAX_PACKET_RECORDS);
+        limits.packet_bytes = natural(item.at("packet_bytes"), 1, ContinuationBroker::MAX_PACKET_BYTES);
+        limits.tick_records = natural(item.at("tick_records"), 1, ContinuationBroker::MAX_TICK_RECORDS);
+        limits.tick_bytes = natural(item.at("tick_bytes"), 1, ContinuationBroker::MAX_TICK_BYTES);
+        declaration.begin = index(item.at("begin"));
+        declaration.end = index(item.at("end")) + 1;
+        declaration.max_draws = natural(item.at("max_draws"), 1, ContinuationBroker::MAX_PACKET_RECORDS);
+        array(item.at("lanes"), ContinuationBroker::MAX_LANES);
+        for (const auto &lane : item.at("lanes")) {
+            fields(lane, {"offset", "type", "min", "max"});
+            RecordLane value;
+            value.offset = natural(lane.at("offset"), 0, ContinuationBroker::MAX_LANES * 4 - 4);
+            value.kind = choice<RecordLaneKind>(lane.at("type"),
+                {{"f32", RecordLaneKind::F32}, {"i32", RecordLaneKind::I32},
+                 {"u32", RecordLaneKind::U32}, {"zero", RecordLaneKind::Zero}});
+            require(lane.contains("min") == lane.contains("max"), "lane bounds require min and max");
+            if (lane.contains("min")) {
+                value.constrained = true;
+                value.minimum = signed_integer(lane.at("min"));
+                value.maximum = signed_integer(lane.at("max"));
+            }
+            declaration.lanes.push_back(value);
+        }
+        array(item.at("slices"), 3);
+        for (const auto &slice : item.at("slices")) {
+            fields(slice, {"placement", "begin", "end"});
+            ContinuationSlice value;
+            value.placement = choice<ContinuationPlacement>(slice.at("placement"),
+                {{"post_wallpaper", ContinuationPlacement::PostWallpaper},
+                 {"under_owner", ContinuationPlacement::UnderOwner},
+                 {"post_windows", ContinuationPlacement::PostWindows}});
+            value.begin = index(slice.at("begin"));
+            value.end = index(slice.at("end")) + 1;
+            limits.placements |= std::uint64_t{1} << static_cast<unsigned>(value.placement);
+            declaration.slices.push_back(value);
+        }
+        package.continuations.push_back(std::move(declaration));
+    }
+}
 } // namespace
 
 bool Package::supports(Event event) const noexcept {
@@ -700,7 +795,7 @@ std::expected<Package,std::string> load_package(const std::string &path) {
     try {
         Package package; const auto file=std::filesystem::absolute(expand(path)).lexically_normal();package.path=file.string();
         const auto root=parse(read_file(file,65536));
-        fields(root, {"version","events","bounds","blur_mask","helpers","parameters","textures","fields","buffers","meshes","fragment","passes","environment","wasm","workspace_capture","window_lifecycle"});
+        fields(root, {"version","events","bounds","blur_mask","helpers","parameters","textures","fields","buffers","meshes","fragment","passes","environment","wasm","workspace_capture","window_lifecycle","continuations"});
         package.version = natural(root.at("version"),SPEC_VERSION,2);
         if (root.contains("wasm")) {
             const auto &wasm = root.at("wasm");
@@ -715,14 +810,12 @@ std::expected<Package,std::string> load_package(const std::string &path) {
             for(const auto &e:root.at("events"))package.events.push_back(choice<Event>(e,{{"open",Event::Open},{"close",Event::Close},{"move",Event::Move},{"resize",Event::Resize},{"workspace",Event::Workspace},{"wallpaper",Event::Wallpaper}}));
         }
         if (root.contains("window_lifecycle")) {
-            require(!root.contains("bounds") &&
-                        (!root.contains("blur_mask") || !boolean(root.at("blur_mask"))) &&
-                        !root.contains("environment"),
-                "window_lifecycle cannot declare bounds, blur mask or environment");
+            require(!root.contains("bounds") && !root.contains("environment"),
+                "window_lifecycle cannot declare bounds or environment");
         }
         if (root.contains("workspace_capture")) {
             const auto &capture = root.at("workspace_capture");
-            fields(capture, {"profile", "timing", "live_boundary", "live_layers"});
+            fields(capture, {"profile", "timing", "live_boundary", "live_layers", "scene"});
             require(!root.contains("bounds") && !root.contains("blur_mask") && !root.contains("environment"),
                 "workspace capture cannot specify bounds, blur mask or environment");
             package.workspace_capture.profile = choice<WorkspaceCaptureProfile>(capture.at("profile"),
@@ -743,6 +836,9 @@ std::expected<Package,std::string> load_package(const std::string &path) {
                     "live_layers requires scene_stack");
                 package.workspace_capture.live_layers = boolean(capture.at("live_layers"));
             }
+            if (capture.contains("scene"))
+                package.workspace_capture.scene = choice<WorkspaceScene>(capture.at("scene"),
+                    {{"planet_hop", WorkspaceScene::PlanetHop}});
         }
         if(root.contains("bounds")) {array(root.at("bounds"),4);require(root.at("bounds").size()==4,"bounds requires four fractions");for(unsigned i=0;i<4;++i)package.bounds[i]=number(root.at("bounds")[i]);}
         if (root.contains("blur_mask")) package.blur_mask = root.at("blur_mask").get<bool>();
@@ -763,6 +859,8 @@ std::expected<Package,std::string> load_package(const std::string &path) {
         resources(package, root, file.parent_path());
         meshes(package, root, file.parent_path());
         passes(package, root, file.parent_path());
+        if (root.contains("continuations"))
+            continuations(package, root.at("continuations"));
         if (root.contains("environment")) {
             const auto &e = root.at("environment");
             fields(e,{"original","processed","interactions","publish","settle_ms","channel","state","sample_state","emit"});

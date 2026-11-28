@@ -111,7 +111,7 @@ namespace hyprimate {
             return false;
         }
         const double OWN_RANK = 1 - FRACTION;
-        const auto *radius = sheet.radii.begin();
+        const auto *radius = sheet.radii.data();
         for (std::size_t i = 0; i < std::min(surface.hole_count, K_BUBBLE_HOLES); ++i, ++radius) {
             if (i == sheet.hole || *radius <= 0) {
                 continue;
@@ -222,8 +222,8 @@ namespace hyprimate {
         std::size_t total = 0;
         const auto INSERT = [&](const BurstEvent &event) {
             const auto CANDIDATE = CANDIDATE_FOR(event);
-            auto *cursor = std::next(candidates.begin(), static_cast<std::ptrdiff_t>(total++));
-            while (cursor != candidates.begin()) {
+            auto *cursor = std::next(candidates.data(), static_cast<std::ptrdiff_t>(total++));
+            while (cursor != candidates.data()) {
                 auto *const PREVIOUS = std::prev(cursor);
                 if (PREVIOUS->birth > CANDIDATE.birth ||
                     (PREVIOUS->birth == CANDIDATE.birth &&
@@ -265,8 +265,8 @@ namespace hyprimate {
                 continue;
             }
             sheet.phi = phi;
-            auto *radius = sheet.radii.begin();
-            auto *onset = sheet.onsets.begin();
+            auto *radius = sheet.radii.data();
+            auto *onset = sheet.onsets.data();
             for (const auto &hole : std::span(surface.holes).first(HOLE_COUNT)) {
                 *radius = radius_at(surface, hole, sheet.birth);
                 ++radius;
@@ -302,7 +302,7 @@ namespace hyprimate {
                     }
                 }
                 bool valid = bubble_sheet_contains(surface, sheet, MATERIAL_POINT);
-                const auto *radius = sheet.radii.begin();
+                const auto *radius = sheet.radii.data();
                 for (std::size_t i = 0; i < HOLE_COUNT && valid; ++i, ++radius) {
                     if (i == SOURCE || *radius <= 0) {
                         continue;

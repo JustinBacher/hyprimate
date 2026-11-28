@@ -71,8 +71,9 @@ constexpr float ALPHA_TOLERANCE = 1.0e-6F;
 constexpr int RGBA_CHANNEL_TOLERANCE = 2;
 constexpr std::size_t EDGE_COVERAGE_TOLERANCE = 8;
 constexpr std::size_t RGBA_BYTES = static_cast<std::size_t>(WIDTH) * HEIGHT * 4;
-constexpr std::size_t VERTEX_BYTES = SHEET_TRIANGLES * 3 * 3 * sizeof(float);
-constexpr std::size_t MATERIAL_BYTES = 8 * sizeof(float);
+constexpr std::size_t VERTEX_BYTES = 2 * SHEET_GRID_VERTICES * 5 * sizeof(float);
+constexpr std::size_t INDEX_BYTES = SHEET_TRIANGLES * 3 * sizeof(std::uint16_t);
+constexpr std::size_t MATERIAL_BYTES = 4 * sizeof(float);
 
 void require(bool ok, const std::string &message) {
     if (!ok) throw std::runtime_error(message);
@@ -263,6 +264,7 @@ class NativeSheetRenderer {
     }
 
     ~NativeSheetRenderer() {
+        glUseProgram(0);
         glDeleteTextures(1, &m_ramp_texture);
         glDeleteBuffers(1, &m_vbo);
         glDeleteVertexArrays(1, &m_vao);
@@ -400,14 +402,36 @@ struct NativePose {
     std::array<double, 4> bounds{};
     float alpha = 0;
     float lit = 0;
+    double width = WIDTH, height = HEIGHT;
 };
 
 NativePose native_pose(
-    const ClothFlutter &native, const ClothMovementParams &params, SheetFrame &frame) {
-    native.frame({WIDTH, HEIGHT}, frame);
+    const ClothFlutter &native, const ClothMovementParams &params, SheetFrame &frame,
+    double width = WIDTH, double height = HEIGHT) {
+    native.frame({width, height}, frame);
     NativePose pose;
+    pose.width = width;
+    pose.height = height;
     pose.vertices.reserve(SHEET_TRIANGLES * 9);
-    for (const std::size_t triangle : frame.order) {
+    // The handoff canonicalizes each sampled position to binary32 before
+    // depth sorting. Use that order solely for structural corner matching;
+    // native frame positions, shading and the independent pixel oracle below
+    // remain untouched, so pose and RGBA tolerances are unchanged.
+    auto order = frame.order;
+    if (native.active()) {
+        SheetGrid positions, velocities;
+        native.sample_vertices(positions, velocities);
+        for (auto &position : positions) position.z = static_cast<float>(position.z);
+        std::ranges::sort(order, [&](std::uint16_t a, std::uint16_t b) {
+            const auto depth = [&](std::uint16_t triangle) {
+                const auto &c = sheet_triangle(triangle);
+                return (positions[c[0]].z + positions[c[1]].z + positions[c[2]].z) / 3.0;
+            };
+            const double left = depth(a), right = depth(b);
+            return left != right ? left < right : a < b;
+        });
+    }
+    for (const std::size_t triangle : order) {
         const auto &corners = sheet_triangle(triangle);
         for (std::size_t c = 0; c < corners.size(); ++c) {
             const std::size_t id = corners[c];
@@ -418,10 +442,10 @@ NativePose native_pose(
             pose.vertices.push_back(static_cast<float>(id + (4096 * static_cast<std::size_t>(q))));
         }
     }
-    const double min_x = WIDTH * (0.5 + frame.min_position.x);
-    const double min_y = HEIGHT * (0.5 + frame.min_position.y);
-    const double max_x = WIDTH * (0.5 + frame.max_position.x);
-    const double max_y = HEIGHT * (0.5 + frame.max_position.y);
+    const double min_x = width * (0.5 + frame.min_position.x);
+    const double min_y = height * (0.5 + frame.min_position.y);
+    const double max_x = width * (0.5 + frame.max_position.x);
+    const double max_y = height * (0.5 + frame.max_position.y);
     pose.bounds = {min_x - 4, min_y - 4, std::max(1.0, max_x - min_x) + 8,
         std::max(1.0, max_y - min_y) + 8};
     pose.alpha = static_cast<float>(native.opacity());
@@ -448,42 +472,54 @@ struct Errors {
     int shade_steps = 0;
 };
 
-// Lanes are (x, y, id + 4096 * shade step). The shade step may differ by one where the two
-// builds' last-bit rounding straddles a quantization boundary; the vertex id must not.
+// V3 uses indexed two-sided normals rather than the old duplicated shade stream.
+// Reconstruct the same projected corner order, vertex IDs, lighting and bounds.
 void compare_pose(const NativePose &expected, const std::array<double, 4> &bounds,
     std::uint64_t tick, Errors &errors) {
-    const probe::Upload &vertices = upload_of(VERTEX_BYTES);
+    const auto &vertices = upload_of(VERTEX_BYTES);
+    const auto &indices = upload_of(INDEX_BYTES);
+    const auto &material = upload_of(MATERIAL_BYTES);
     const std::string where = "tick " + std::to_string(tick);
-    for (std::size_t i = 0; i < expected.vertices.size(); ++i) {
-        const float actual = float_at(vertices, i);
-        const float wanted = expected.vertices[i];
-        require(std::isfinite(actual), where + " non-finite vertex lane " + std::to_string(i));
-        if (i % 3 < 2) {
-            const float error = std::abs(actual - wanted);
+    const float shading = float_at(material, 1), shine = float_at(material, 2);
+    const float light_length = std::sqrt(.35F * .35F + .55F * .55F + .76F * .76F);
+    const float lx = -.35F / light_length, ly = -.55F / light_length, lz = .76F / light_length;
+    const float depth = std::sqrt(static_cast<float>(expected.width * expected.height));
+    for (std::size_t corner = 0; corner < SHEET_TRIANGLES * 3; ++corner) {
+        std::uint16_t id = 0;
+        std::memcpy(&id, indices.bytes.data() + corner * sizeof(id), sizeof(id));
+        const int wanted = static_cast<int>(std::lround(expected.vertices[corner * 3 + 2]));
+        require(id % SHEET_GRID_VERTICES == static_cast<unsigned>(wanted & 4095),
+            where + " indexed vertex order mismatch at corner " + std::to_string(corner));
+        for (std::size_t axis = 0; axis < 2; ++axis) {
+            const float actual = float_at(vertices, id * 5 + axis);
+            const float error = std::abs(actual - expected.vertices[corner * 3 + axis]);
             errors.position = std::max(errors.position, error);
-            require(error <= POSITION_TOLERANCE,
-                where + " position mismatch at lane " + std::to_string(i) +
-                    ": package=" + std::to_string(actual) + " native=" + std::to_string(wanted));
-            continue;
+            require(std::isfinite(actual) && error <= POSITION_TOLERANCE, where + " position mismatch");
         }
-        const int got = static_cast<int>(std::lround(actual));
-        const int want = static_cast<int>(std::lround(wanted));
-        const int steps = std::abs((got >> 12) - (want >> 12));
+        const float nx = float_at(vertices, id * 5 + 2) * static_cast<float>(expected.height) * depth;
+        const float ny = float_at(vertices, id * 5 + 3) * static_cast<float>(expected.width) * depth;
+        const float nz = float_at(vertices, id * 5 + 4) * static_cast<float>(expected.width * expected.height);
+        const float length = std::sqrt(nx * nx + ny * ny + nz * nz);
+        float shade = 0;
+        if (length >= 1e-12F && shading > 0) {
+            const float diff = (nx * lx + ny * ly + nz * lz) / length - lz;
+            shade = std::clamp((diff >= 0 ? diff / (1 - lz) : diff / (1 + lz)) * 1.8F * shading, -1.F, 1.F);
+            if (shade > 0) shade *= shine;
+        }
+        const int got = static_cast<int>(std::lround((shade + 1.F) * 1023.5F));
+        const int steps = std::abs(got - (wanted >> 12));
         errors.shade_steps = std::max(errors.shade_steps, steps);
-        require((got & 4095) == (want & 4095) && steps <= 1,
-            where + " vertex/shade mismatch at lane " + std::to_string(i) +
-                ": package=" + std::to_string(got) + " native=" + std::to_string(want));
+        require(steps <= 1, where + " shade mismatch at corner " + std::to_string(corner));
     }
-    const probe::Upload &material = upload_of(MATERIAL_BYTES);
-    errors.alpha = std::max(errors.alpha, std::abs(float_at(material, 2) - expected.alpha));
-    require(errors.alpha <= ALPHA_TOLERANCE, where + " opacity mismatch: package=" +
-                std::to_string(float_at(material, 2)) + " native=" + std::to_string(expected.alpha));
-    require(float_at(material, 3) == expected.lit, where + " lit flag mismatch");
-    for (std::size_t i = 0; i < 4; ++i) {
-        errors.bounds = std::max(errors.bounds, std::abs(bounds[i] - expected.bounds[i]));
-    }
-    require(errors.bounds <= BOUNDS_TOLERANCE,
-        where + " bounds mismatch (max error " + std::to_string(errors.bounds) + ")");
+    errors.alpha = std::max(errors.alpha, std::abs(float_at(material, 0) - expected.alpha));
+    require(errors.alpha <= ALPHA_TOLERANCE, where + " opacity mismatch");
+    require((shading > 0 ? 1.F : 0.F) == expected.lit, where + " lit flag mismatch");
+    const std::array<double, 4> pixel_bounds{
+        expected.width * (.5 + bounds[0]) - 4, expected.height * (.5 + bounds[1]) - 4,
+        std::max(1.0, expected.width * bounds[2]) + 8, std::max(1.0, expected.height * bounds[3]) + 8};
+    for (std::size_t i = 0; i < 4; ++i)
+        errors.bounds = std::max(errors.bounds, std::abs(pixel_bounds[i] - expected.bounds[i]));
+    require(errors.bounds <= BOUNDS_TOLERANCE, where + " bounds mismatch");
 }
 struct RenderErrors {
     int max_channel_error = 0;
@@ -498,11 +534,20 @@ void compare_rgba(const std::vector<std::uint8_t> &native,
     const std::string where = "tick " + std::to_string(tick) +
                               (shaded ? " shaded" : " unshaded");
     std::size_t edge_pixels = 0;
+    std::size_t native_only = 0, package_only = 0, first_edge = 0;
     bool native_visible = false;
     for (std::size_t pixel = 0; pixel < RGBA_BYTES / 4; ++pixel) {
         const std::size_t offset = pixel * 4;
         native_visible = native_visible || native[offset + 3] != 0;
-        if ((native[offset + 3] == 0) != (package[offset + 3] == 0)) {
+        // At a fading edge, 0 versus 1 or 2 alpha units is a channel-rounding
+        // difference, not evidence that a triangle is geometrically missing.
+        // Keep the existing channel tolerance for those samples and the
+        // existing coverage tolerance for perceptible coverage differences.
+        if ((native[offset + 3] == 0) != (package[offset + 3] == 0) &&
+            std::max(native[offset + 3], package[offset + 3]) > RGBA_CHANNEL_TOLERANCE) {
+            if (!edge_pixels) first_edge = pixel;
+            if (native[offset + 3]) ++native_only;
+            else ++package_only;
             ++edge_pixels;
             continue;
         }
@@ -520,7 +565,11 @@ void compare_rgba(const std::vector<std::uint8_t> &native,
     if (native_visible) ++errors.visible_frames;
     errors.max_edge_pixels = std::max(errors.max_edge_pixels, edge_pixels);
     require(edge_pixels <= EDGE_COVERAGE_TOLERANCE,
-        where + " coverage-edge mismatch: " + std::to_string(edge_pixels) + " pixels");
+        where + " coverage-edge mismatch: " + std::to_string(edge_pixels) + " pixels (native-only=" +
+        std::to_string(native_only) + ", package-only=" + std::to_string(package_only) +
+        ", first pixel=(" + std::to_string(first_edge % WIDTH) + "," + std::to_string(first_edge / WIDTH) +
+        "), alpha native=" + std::to_string(native[first_edge * 4 + 3]) +
+        ", package=" + std::to_string(package[first_edge * 4 + 3]) + ")");
 }
 
 void run(const char *manifest, bool require_es30, bool shading_enabled) {
@@ -661,7 +710,7 @@ void run(const char *manifest, bool require_es30, bool shading_enabled) {
         probe::capture = true;
         const bool replayed = instance.render_window(source, target, s::WindowDrawMode::Replay, tick, error);
         probe::capture = false;
-        require(replayed && probe::uploads.empty(), "read-only replay uploaded or failed: " + error);
+        require(!replayed && probe::uploads.empty(), "normalized worker accepted read-only replay");
 
         read_rgba(targets.framebuffer, package_pixels);
         const NativePose &native_pose_for_tick = native_poses[worker_tick];

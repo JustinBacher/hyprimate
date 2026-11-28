@@ -15,6 +15,9 @@
 #include "gl/NativeResource.hpp"
 #include "window/WindowAnimationPort.hpp"
 
+class CHyprContinuationOutput;
+namespace Render { class IWindowTransformer; class CRenderContext; }
+
 class CHyprWindowPort {
   public:
     using WindowRef = PHLWINDOWREF;
@@ -43,6 +46,19 @@ class CHyprWindowPort {
         hyprimate::animation::FrameId frame = 0;
     };
     void bind(HyprWindowAnimations &module);
+    void interrupt_continuation(hyprimate::animation::Handle) noexcept;
+    void revoke_continuation(hyprimate::animation::Handle) noexcept;
+    void bind_continuation(CHyprContinuationOutput *output) noexcept;
+    [[nodiscard]] hyprimate::shader::ContinuationHost *continuation_host() const noexcept;
+    [[nodiscard]] std::optional<hyprimate::animation::FrameStamp> continuation_stamp(
+        hyprimate::animation::MonitorId) const noexcept;
+    void approve_continuation_observation(hyprimate::animation::Handle,
+        const hyprimate::animation::Observation &, const hyprimate::animation::FrameStamp &,
+        const hyprimate::animation::ContinuationObservationGeometry &);
+    void approve_continuation_close_observation(hyprimate::animation::Handle,
+        const hyprimate::animation::FadeoutFacts &, const hyprimate::animation::FrameStamp &,
+        const hyprimate::animation::ContinuationObservationGeometry &);
+    void stage_continuation_owner(hyprimate::animation::Handle, const WindowRef &, Render::CRenderContext &);
     [[nodiscard]] hyprimate::animation::WindowId identity(const WindowRef &ref) const;
     [[nodiscard]] static bool window_alive(const WindowRef &window) {
         return !window.expired();
@@ -52,8 +68,13 @@ class CHyprWindowPort {
         const PHLWORKSPACE &workspace) const;
     [[nodiscard]] std::uint64_t register_fadeout(const SP<Desktop::CWindowFadeout> &fadeout);
     [[nodiscard]] std::uint64_t fadeout_identity(const SP<Desktop::IFadeout> &fadeout) const;
+    [[nodiscard]] std::optional<hyprimate::animation::ContinuationCloseIdentity> associate_continuation_fadeout(
+        std::uint64_t fadeout, hyprimate::animation::Handle, hyprimate::animation::WindowId,
+        const hyprimate::animation::Place &, const RetainedImage &);
     [[nodiscard]] std::optional<hyprimate::animation::Observation> observe(
         const WindowRef &ref) const;
+    [[nodiscard]] std::optional<hyprimate::animation::Observation> observe_id(
+        hyprimate::animation::WindowId id) const;
     [[nodiscard]] static bool mapped_blur_required(const WindowRef &ref);
     [[nodiscard]] static bool session_unlocked();
     [[nodiscard]] bool tail_source_allowed(
@@ -117,7 +138,13 @@ class CHyprWindowPort {
     mutable std::vector<Identity<PHLWINDOWREF>> m_windows;
     mutable std::vector<Identity<PHLMONITORREF>> m_monitors;
     mutable std::vector<Identity<PHLWORKSPACEREF>> m_workspaces;
-    std::vector<Identity<WP<Desktop::IFadeout>>> m_fadeouts;
+    struct FadeoutIdentity {
+        std::uint64_t id;
+        WP<Desktop::IFadeout> object;
+        WP<Render::IFramebuffer> continuation_image;
+        std::optional<hyprimate::animation::ContinuationCloseIdentity> continuation_owner;
+    };
+    std::vector<FadeoutIdentity> m_fadeouts;
     mutable std::uint64_t m_next_window = 1, m_next_monitor = 1, m_next_workspace = 1;
     std::uint64_t m_next_fadeout = 1;
     std::vector<Visual> m_visuals;
@@ -126,4 +153,5 @@ class CHyprWindowPort {
     std::vector<hyprimate::animation::MonitorId> m_overlapping;
     std::vector<std::uint64_t> m_suppressed;
     HyprWindowAnimations *m_module = nullptr;
+    CHyprContinuationOutput *m_continuation = nullptr;
 };

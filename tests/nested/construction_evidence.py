@@ -68,8 +68,9 @@ def stop(p, sig=signal.SIGTERM):
 class Session:
     OUTPUT_PREFIX = 'WAYLAND-'
 
-    def __init__(self, runtime, out, plugin, recorder):
+    def __init__(self, runtime, out, plugin, recorder, *, capture_boot=True):
         self.runtime, self.out, self.plugin, self.recorder = runtime, out, plugin, recorder
+        self.capture_boot = capture_boot
         self.processes, self.cases = [], []
         home = runtime / 'home'
         home.mkdir()
@@ -157,7 +158,8 @@ hl.animation({leaf="fade",enabled=false})
         monitor = until(lambda: next((m for m in json.loads(self.hc('-j', 'monitors'))
                         if m['name'].startswith(self.OUTPUT_PREFIX) and m['width'] > 0), None), self.hypr)
         self.output = monitor['name']
-        sp.run(['grim', '-o', self.output, self.out/'first-native-frame.png'], env=self.env, check=True, timeout=10)
+        if self.capture_boot:
+            sp.run(['grim', '-o', self.output, self.out/'first-native-frame.png'], env=self.env, check=True, timeout=10)
         self.hc('plugin', 'load', str(self.plugin))
         self.hc('dismissnotify', '-1')
         bg = self.start(self.out/'wallpaper.log', [sys.executable, HERE/'burn_evidence.py', '--wallpaper'])

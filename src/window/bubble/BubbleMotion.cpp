@@ -93,8 +93,8 @@ namespace hyprimate {
         }
         m_shape.drag = soften(m_lag, drag_limit());
         const double CAP = std::clamp(.035 * reference(), 1.0, 24.0);
-        auto *cosine = m_shape.wave_cos.begin();
-        auto *sine = m_shape.wave_sin.begin();
+        auto *cosine = m_shape.wave_cos.data();
+        auto *sine = m_shape.wave_sin.data();
         for (const Vec2 SHAPE_WAVE : m_wave) {
             const Vec2 WAVE = soften(SHAPE_WAVE, CAP);
             *cosine = WAVE.x;
@@ -130,7 +130,7 @@ namespace hyprimate {
         // The bubbles pressing hardest on the film swell it; the rest are too small to show.
         std::array<BubbleBud, K_BUBBLE_MICRO_CAPACITY> buds{};
         // NOLINTNEXTLINE(misc-const-correctness): The cursor writes each bud below.
-        auto *next_bud = buds.begin();
+        auto *next_bud = buds.data();
         for (const auto &attached : std::span(m_attached).first(m_attached_count)) {
             *next_bud++ = bud(attached);
         }
@@ -258,7 +258,7 @@ namespace hyprimate {
 
         double wave_rest = 0;
         double wave_rate = 0;
-        const auto *rate = m_wave_rate.begin();
+        const auto *rate = m_wave_rate.data();
         for (const Vec2 SHAPE_WAVE : m_wave) {
             wave_rest = std::max(wave_rest, length(SHAPE_WAVE));
             wave_rate = std::max(wave_rate, length(*rate++));
@@ -312,11 +312,11 @@ namespace hyprimate {
         constexpr std::array<double, 4> GAIN{8.0, 21.0, 30.0, 40.0};
         constexpr std::array<double, 4> GUST{150.0, 340.0, 460.0, 520.0};
         const double TIME = m_clock + m_substep;
-        const auto *mode = MODES.begin();
-        const auto *gain = GAIN.begin();
-        const auto *gust = GUST.begin();
-        const auto *phase = m_phase.begin();
-        auto *rate = m_wave_rate.begin();
+        const auto *mode = MODES.data();
+        const auto *gain = GAIN.data();
+        const auto *gust = GUST.data();
+        const auto *phase = m_phase.data();
+        auto *rate = m_wave_rate.data();
         std::size_t wave_index = 0;
         for (auto &wave : m_wave) {
             const double MODE = *mode++;

@@ -24,6 +24,7 @@
 #include <hyprland/src/workspace/HLWorkspace.hpp>
 
 #include "AnimationTransformer.hpp"
+#include "HyprContinuationOutput.hpp"
 #include "HyprWindowPort.hpp"
 #include "StyleTypes.hpp"
 #include "WindowAnimationPass.hpp"
@@ -43,6 +44,55 @@ namespace {
 
 void CHyprWindowPort::bind(HyprWindowAnimations &module) {
     m_module = &module;
+}
+void CHyprWindowPort::bind_continuation(CHyprContinuationOutput *output) noexcept {
+    m_continuation = output;
+}
+hyprimate::shader::ContinuationHost *CHyprWindowPort::continuation_host() const noexcept {
+    return m_continuation && m_continuation->installed() ? m_continuation : nullptr;
+}
+std::optional<FrameStamp> CHyprWindowPort::continuation_stamp(MonitorId monitor) const noexcept {
+    return m_continuation ? m_continuation->last_stamp(monitor) : std::nullopt;
+}
+void CHyprWindowPort::interrupt_continuation(Handle handle) noexcept {
+    if (m_continuation) m_continuation->interrupt_handle(handle);
+}
+void CHyprWindowPort::revoke_continuation(Handle handle) noexcept {
+    if (m_continuation) m_continuation->revoke_handle(handle);
+}
+void CHyprWindowPort::approve_continuation_observation(Handle handle, const Observation &observation,
+    const FrameStamp &stamp, const ContinuationObservationGeometry &geometry) {
+    if (m_continuation) m_continuation->approve_observation(handle, observation, stamp, geometry);
+}
+void CHyprWindowPort::approve_continuation_close_observation(Handle handle, const FadeoutFacts &facts,
+    const FrameStamp &stamp, const ContinuationObservationGeometry &geometry) {
+    if (m_continuation) m_continuation->approve_close_observation(handle, facts, stamp, geometry);
+}
+void CHyprWindowPort::stage_continuation_owner(Handle handle, const WindowRef &window, Render::CRenderContext &ctx) {
+    if (m_continuation) m_continuation->stage_owner(handle, window, ctx);
+}
+std::optional<ContinuationCloseIdentity> CHyprWindowPort::associate_continuation_fadeout(
+    std::uint64_t fadeout, Handle handle, WindowId window, const Place &place, const RetainedImage &image) {
+    if (!m_continuation || !session_unlocked() || !fadeout || !window || !image) return std::nullopt;
+    auto found = std::ranges::find_if(m_fadeouts, [fadeout](const auto &item) { return item.id == fadeout; });
+    if (found == m_fadeouts.end()) return std::nullopt;
+    const auto native = found->object.lock();
+    const auto output = monitor_facts(place.monitor);
+    if (!native || native->done() || native->source().noScreenShare || !output ||
+        monitor_identity(native->monitor().lock()) != place.monitor ||
+        native->framebuffer(Render::eSceneMode::MONITOR) != image ||
+        native->source().pinned != place.pinned ||
+        (native->workspace() && workspace_identity(native->workspace().lock()) != place.workspace)) return std::nullopt;
+    ScopeKey scope{};
+    if (place.pinned) scope = {ScopeKind::Pinned, 0};
+    else if (place.workspace && place.workspace == output->special_workspace) scope = {ScopeKind::Special, place.workspace};
+    else if (place.workspace && place.workspace == output->workspace) scope = {ScopeKind::Regular, place.workspace};
+    else return std::nullopt;
+    const auto owner = m_continuation->close_identity(handle, window, scope);
+    if (!owner || (found->continuation_owner && *found->continuation_owner != *owner)) return std::nullopt;
+    found->continuation_image = WP<Render::IFramebuffer>{image};
+    found->continuation_owner = *owner;
+    return owner;
 }
 
 void CHyprWindowPort::update_workspace_switch(const PHLMONITOR &monitor, bool plugin_turn) {
@@ -206,7 +256,12 @@ void CHyprWindowPort::ensure_transformer(const WindowRef &ref, Handle handle) {
         existing->mark_detached();
         list->removeInactive();
     }
-    list->emplace<CAnimationTransformer>(ref, *m_module, *this, handle);
+    auto *transformer = list->emplace<CAnimationTransformer>(ref, *m_module, *this, handle);
+    if (m_continuation && !m_continuation->tag_transformer(ref, transformer)) {
+        m_continuation->revoke_handle(handle);
+        transformer->mark_detached();
+        list->removeInactive();
+    }
 }
 void CHyprWindowPort::detach_transformer(const WindowRef &ref) {
     if (const auto WINDOW = ref.lock()) {
@@ -340,10 +395,20 @@ std::optional<FadeoutFacts> CHyprWindowPort::fadeout_facts(std::uint64_t fadeout
         facts.scale = MONITOR ? MONITOR->m_scale : 1;
         facts.alpha = FADEOUT->alpha();
         facts.alive = !FADEOUT->done();
-        facts.blurred = FADEOUT->effects().textureBlur.enabled;
+        const auto EFFECTS = FADEOUT->effects();
+        facts.blurred = EFFECTS.textureBlur.enabled;
         facts.image_available = static_cast<bool>(TEXTURE);
         facts.no_screen_share = FADEOUT->source().noScreenShare;
-        facts.pre_blur = FADEOUT->effects().preBlur.has_value();
+        facts.pre_blur = EFFECTS.preBlur.has_value();
+        if (EFFECTS.preBlur) {
+            const auto &blur = *EFFECTS.preBlur;
+            facts.pre_blur_info = ClosePreBlur{.box = box_of(blur.box), .round = blur.round,
+                .rounding_power = blur.roundingPower, .xray = blur.xray, .alpha = blur.alpha};
+        }
+        if (item.continuation_owner && item.continuation_image.lock() == IMAGE && IMAGE &&
+            (item.continuation_owner->scope.kind == ScopeKind::Pinned) == FADEOUT->source().pinned &&
+            !facts.no_screen_share && facts.alive && facts.image_available)
+            facts.continuation_owner = item.continuation_owner;
         return facts;
     }
     return std::nullopt;
@@ -390,7 +455,9 @@ std::span<const hyprimate::Box> CHyprWindowPort::visible_outputs(hyprimate::Vec2
         auto box = box_of(monitor->logicalBox());
         box.x -= presentation_offset.x;
         box.y -= presentation_offset.y;
-        if (hyprimate::is_usable(box)) { m_visible_outputs.push_back(box); }
+        // Preserve unusable entries so a consumer requiring a complete certified
+        // inventory can decline it rather than treating a partial list as complete.
+        m_visible_outputs.push_back(box);
     }
     return m_visible_outputs;
 }

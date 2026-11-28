@@ -93,6 +93,20 @@ namespace hyprimate::workspace::test::capture_plan_tests {
                std::vector<CapturePlane>{
                    CapturePlane::Wallpaper, CapturePlane::Bottom, CapturePlane::Windows}));
         CHECK(capture_plane_layout(aggregate.port.capture_scene.features).separate_windows);
+
+        // Scene-stack individual capture keeps the aggregate boundary in the
+        // same native traversal while also retaining each cropped window.
+        Fixture stack;
+        stack.port.capture_scene.features.strict_boundaries = true;
+        stack.port.capture_scene.features.verify_boundary_copies = true;
+        stack.port.capture_scene.events = scene.events;
+        CHECK(stack.stage());
+        CHECK(stack.port.capture_scene.crops.size() == 2);
+        CHECK(stack.port.capture_scene.native_window_draws == 2);
+        const auto STACK_LAYOUT = capture_plane_layout(stack.port.capture_scene.features);
+        CHECK(STACK_LAYOUT.separate_windows && !STACK_LAYOUT.separate_top_backdrop);
+        CHECK((stack.port.capture_scene.boundaries == std::vector<CapturePlane>{
+            CapturePlane::Wallpaper, CapturePlane::Bottom, CapturePlane::Windows}));
     }
 
     inline void popup_selection_and_hud() {

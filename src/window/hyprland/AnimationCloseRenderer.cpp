@@ -7,6 +7,7 @@
 #include <utility>
 #include <vector>
 
+#include <hyprland/src/debug/log/Logger.hpp>
 #include <hyprland/src/desktop/DesktopTypes.hpp>
 #include <hyprland/src/desktop/state/Fadeout.hpp>
 #include <hyprland/src/desktop/state/FadingOutState.hpp>
@@ -368,9 +369,20 @@ void CAnimationCloseRenderer::draw_item(
             return;
         }
         if (IMAGE && IMAGE->getTexture()) {
-            const auto EFFECTS = item.fadeout && !FOUND->public_close_only ?
-                item.fadeout->effects() : Desktop::SFadeoutRenderEffects{};
-            const auto BLUR = FOUND->public_close_only && RECORD != m_records.end() ?
+            const bool NATIVE_BLUR = FOUND->public_close_only && FOUND->native_close_blur;
+            Desktop::SFadeoutRenderEffects EFFECTS;
+            if (item.fadeout && !FOUND->public_close_only) {
+                EFFECTS = item.fadeout->effects();
+            } else if (item.fadeout && NATIVE_BLUR && guard.pose && guard.pose->pre_blur) {
+                // Replay the blur parameters belonging to this exact candidate or
+                // committed pose, not a newer native fadeout observation.
+                const auto &blur = *guard.pose->pre_blur;
+                EFFECTS.preBlur = Desktop::SFadeoutPreBlur{
+                    .box = {blur.box.x, blur.box.y, blur.box.w, blur.box.h},
+                    .round = blur.round, .roundingPower = blur.rounding_power,
+                    .xray = blur.xray, .alpha = blur.alpha};
+            }
+            const auto BLUR = FOUND->public_close_only && !NATIVE_BLUR && RECORD != m_records.end() ?
                 RECORD->blur : std::optional<Desktop::SFadeoutPreBlur>{};
             // Package output follows the visible part of the effect. A fixed-size
             // canvas keeps one work-buffer extent while the box slides across an
@@ -406,12 +418,19 @@ void CAnimationCloseRenderer::draw_item(
                     .blur_alpha = BLUR ? BLUR->alpha : 1.F,
                     .close_guard = guard});
             }, [&] {
-                if (!FOUND->public_close_only) { native.draw_backdrop(EFFECTS, guard); }
+                if (!FOUND->public_close_only || NATIVE_BLUR) { native.draw_backdrop(EFFECTS, guard); }
             }, SUBMIT);
             if (FOUND->public_close_only && QUEUED && guard.renderer.valid() && guard.model.valid() &&
                 physical_monitor(ctx, monitor)) {
                 const auto RECORD = std::ranges::find(m_records, item.fadeout_id, &Record::fadeout);
-                if (RECORD != m_records.end()) { RECORD->awaiting_physical_queue = false; }
+                if (RECORD != m_records.end()) {
+                    RECORD->awaiting_physical_queue = false;
+                    if (!RECORD->close_blur_reported && (NATIVE_BLUR ? EFFECTS.preBlur.has_value() : BLUR.has_value())) {
+                        RECORD->close_blur_reported = true;
+                        LOG(Log::DEBUG, "[hyprimate] shader close blur queued: {}",
+                            NATIVE_BLUR ? "native_unwarped" : "posed");
+                    }
+                }
             }
             return;
         }

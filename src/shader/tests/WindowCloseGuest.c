@@ -13,6 +13,7 @@ static const float colors[24] = {
     1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
     1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
 };
+static const uint16_t indices[6] = {0, 1, 2, 3, 4, 5};
 static uint32_t close_started;
 static uint8_t handoff[15080];
 
@@ -46,6 +47,8 @@ int32_t worker(void) {
         hyprimate_worker_stage_handoff(handoff, sizeof handoff) != 0) return 1;
     HyprimateWindowWorkerResultV1 result = {0};
     result.status = HYPRIMATE_WINDOW_WORKER_POSE;
+    if (job.observation.acquisition_seed == UINT64_C(0x6a09e667f3bcc909) &&
+        hyprimate_window_stage_output(2, indices, sizeof indices) != 0) return 1;
     if (hyprimate_window_pose_result(&pose) != 0 ||
         hyprimate_window_stage_output(0, positions, sizeof positions) != 0 ||
         hyprimate_window_stage_output(1, colors, sizeof colors) != 0 ||

@@ -129,8 +129,8 @@ namespace hyprimate {
                                 : Vec3{.x = COS_PHI, .y = SIN_PHI, .z = 0};
                 double corrugation = 0;
                 double current_corrugation = 0;
-                const auto *phase = hole.phase.begin();
-                const auto *amplitude = hole.amplitude.begin();
+                const auto *phase = hole.phase.data();
+                const auto *amplitude = hole.amplitude.data();
                 std::size_t rim_mode = 0;
                 for (const auto MODE : K_BUBBLE_RIM_MODES) {
                     const double WAVE = std::cos((MODE * PHI) + *phase++);
@@ -206,7 +206,7 @@ namespace hyprimate {
                                                                 .y = ROOT.y / surface.half_size.x,
                                                                 .z = ROOT.z / surface.half_size.x,}
                                                           : ROOT;
-                        const auto *prior_hole = surface.holes.begin();
+                        const auto *prior_hole = surface.holes.data();
                         for (std::size_t other = 0;
                             on_film && other < std::min(surface.hole_count, K_BUBBLE_HOLES);
                             ++other, ++prior_hole) {
@@ -441,7 +441,7 @@ namespace hyprimate {
                                                                  .y = TAIL_BASE.y / surface.half_size.x,
                                                                  .z = TAIL_BASE.z / surface.half_size.x,}
                                                            : TAIL_BASE;
-                    const auto *prior_hole = surface.holes.begin();
+                    const auto *prior_hole = surface.holes.data();
                     for (std::size_t other = 0;
                         tail_on_film && other < std::min(surface.hole_count, K_BUBBLE_HOLES);
                         ++other, ++prior_hole) {
@@ -562,8 +562,8 @@ namespace hyprimate {
                         entry.key.hole_count == surface.hole_count &&
                         entry.key.half_size.x == surface.half_size.x &&
                         entry.key.half_size.y == surface.half_size.y;
-            const auto *cached = entry.key.holes.begin();
-            const auto *current = surface.holes.begin();
+            const auto *cached = entry.key.holes.data();
+            const auto *current = surface.holes.data();
             for (std::size_t i = 0; same && i < HOLE_COUNT; ++i) {
                 const auto &cached_hole = *cached++;
                 const auto &current_hole = *current++;

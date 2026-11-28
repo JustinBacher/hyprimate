@@ -24,6 +24,13 @@ vec4 client_pixel() {
     return mix(top, bottom, t.y);
 }
 void main() {
+    if (hypr_blur_mask) {
+        if (surface != 1) discard;
+        vec4 sample_value = client_pixel();
+        float coverage = sample_value.r;
+        color = vec4(coverage);
+        return;
+    }
     if (surface == 1) color = client_pixel();
     else if (surface == 2) color = textureLod(atlas, material_uv, 0.0) * tint;
     else if (surface == 3) {

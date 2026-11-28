@@ -62,6 +62,23 @@ typedef struct {
     double presented_body[4], previous_presented_body[4];
 } HyprimateWindowObservationV1;
 
+/* Opt in with window_lifecycle.output_layout: true (synchronous lifecycle
+ * with Move or Resize). Rectangles are x, y, width, height in adjusted logical
+ * coordinates shared with observation body and capture. Available only during
+ * mapped Move/Resize Observe; a return of 1 means unavailable and leaves the
+ * destination untouched. Unused boxes and reserved are zero. No output
+ * identifiers or native handles are exposed. */
+#define HYPRIMATE_WINDOW_MAX_OUTPUTS 32
+typedef struct {
+    double owner[4];
+    uint32_t count, reserved;
+    double boxes[HYPRIMATE_WINDOW_MAX_OUTPUTS][4];
+} HyprimateWindowOutputLayoutV1;
+
+enum HyprimateWindowOutputLayoutStatusV1 {
+    HYPRIMATE_WINDOW_OUTPUT_LAYOUT_OK = 0, HYPRIMATE_WINDOW_OUTPUT_LAYOUT_UNAVAILABLE = 1
+};
+
 typedef struct {
     uint32_t status, action, reserved[2];
     double body[4];
@@ -88,6 +105,10 @@ HYPRIMATE_WINDOW_ASSERT(offsetof(HyprimateWindowObservationV1, body) == 96, "obs
 HYPRIMATE_WINDOW_ASSERT(offsetof(HyprimateWindowObservationV1, pointer) == 416, "observation pointer offset");
 HYPRIMATE_WINDOW_ASSERT(offsetof(HyprimateWindowObservationV1, edge_frame) == 432, "observation edge offset");
 HYPRIMATE_WINDOW_ASSERT(offsetof(HyprimateWindowObservationV1, presented_body) == 480, "observation presented offset");
+HYPRIMATE_WINDOW_ASSERT(sizeof(HyprimateWindowOutputLayoutV1) == 1064, "output layout wire size");
+HYPRIMATE_WINDOW_ASSERT(HYPRIMATE_WINDOW_ALIGNOF(HyprimateWindowOutputLayoutV1) == 8, "output layout alignment");
+HYPRIMATE_WINDOW_ASSERT(offsetof(HyprimateWindowOutputLayoutV1, count) == 32, "output layout count offset");
+HYPRIMATE_WINDOW_ASSERT(offsetof(HyprimateWindowOutputLayoutV1, boxes) == 40, "output layout boxes offset");
 HYPRIMATE_WINDOW_ASSERT(sizeof(HyprimateWindowStepResultV1) == 48, "step wire size");
 HYPRIMATE_WINDOW_ASSERT(HYPRIMATE_WINDOW_ALIGNOF(HyprimateWindowStepResultV1) == 8, "step alignment");
 HYPRIMATE_WINDOW_ASSERT(offsetof(HyprimateWindowStepResultV1, body) == 16, "step body offset");
@@ -106,6 +127,7 @@ int32_t hyprimate_window_pose_result(const HyprimateWindowPoseResultV1 *result) 
 int32_t hyprimate_window_stage_output(uint32_t slot, const void *data, uint32_t bytes) HYPRIMATE_WINDOW_IMPORT("stage_output");
 int32_t hyprimate_window_last_promoted_tick(uint64_t *tick) HYPRIMATE_WINDOW_IMPORT("last_promoted_tick");
 int32_t hyprimate_window_edge_sides(void) HYPRIMATE_WINDOW_IMPORT("edge_sides");
+int32_t hyprimate_window_output_layout(HyprimateWindowOutputLayoutV1 *layout) HYPRIMATE_WINDOW_IMPORT("output_layout");
 #undef HYPRIMATE_WINDOW_IMPORT
 #endif
 

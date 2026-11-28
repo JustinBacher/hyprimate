@@ -1,0 +1,503 @@
+#!/usr/bin/env python3
+"""Private first ext-copy continuation witness and independent stock refusal.
+
+Run ``--mode stock`` first with a stock compositor, matching witness-enabled
+plugin, and staged ordinary package. It makes no capture and requires explicit
+fence unavailability. Then ``--mode patched --client <capture-hold-client>
+--stock-evidence <stock-output>/stock/observations.json`` additionally needs the
+experimental compositor's compile-gated first-export receipts. Both modes require
+fresh output, --hyprland, --hyprctl, --plugin, --manifest, --render-node,
+--lib-dir, --runtime-lib, --kwin and --driver-libs. Missing receipts are failures, never
+screenshot fallbacks.
+
+All compositor and client processes run inside a new PID/mount/network namespace;
+only the selected render node, NVIDIA runtime devices, synthetic scene, and fresh evidence directory are
+exposed. This must not be run against the user's compositor or workspace.
+"""
+import argparse
+import contextlib
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import time
+
+import compute_evidence as evidence
+from first_mirror_evidence import ParkedCapture
+
+HERE = Path(__file__).resolve().parent
+OWNER = 'first-export-owner'
+FIXTURE = ('effect.json', 'witness.wasm', 'foreground.frag', 'marker.vert', 'marker.frag')
+CAPTURE_REQUEST = re.compile(
+    r'(?:ext_image_copy_capture_frame_v1[@#]\d+\.capture\(|'
+    r'zwlr_screencopy_manager_v1[@#]\d+\.capture_|'
+    r'zwlr_export_dmabuf_manager_v1[@#]\d+\.capture_)')
+FENCE_UNAVAILABLE = '[hyprimate] private continuation fence unavailable'
+EVENT = re.compile(r'hyprimate continuation (candidate painted|committed|test ready|test owner|test mask|test commit|test copy) ([^\n]+)\n')
+MARKER_BOX = (400, 168, 432, 184)
+BASE_RGB = (32, 64, 96)
+
+
+def mask_digest(rgba):
+    value = 0xcbf29ce484222325
+    for byte in bytes(rgba) * (32 * 16):
+        value = ((value ^ byte) * 0x100000001b3) & 0xffffffffffffffff
+    return f'{value:016x}'
+
+
+def require(condition, message):
+    if not condition:
+        raise RuntimeError(message)
+
+
+def wallpaper():
+    """An opaque, fixed, synthetic backdrop; it is not an exported baseline."""
+    import gi
+    gi.require_version('Gtk', '3.0')
+    gi.require_version('GtkLayerShell', '0.1')
+    from gi.repository import Gtk, GtkLayerShell as Layer
+    window = Gtk.Window()
+    Layer.init_for_window(window)
+    Layer.set_layer(window, Layer.Layer.BACKGROUND)
+    Layer.set_namespace(window, 'burn-evidence')
+    for edge in (Layer.Edge.TOP, Layer.Edge.RIGHT, Layer.Edge.BOTTOM, Layer.Edge.LEFT):
+        Layer.set_anchor(window, edge, True)
+
+    def paint(_window, context):
+        context.set_source_rgb(32 / 255, 64 / 255, 96 / 255)
+        context.paint()
+        return True
+
+    window.connect('draw', paint)
+    window.show_all()
+    Gtk.main()
+
+
+class NoCaptureSession(evidence.Session):
+    def __init__(self, runtime, out, plugin, node, *, probe=False):
+        super().__init__(runtime, out, plugin, node, 'native', es30=False, capture_boot=False)
+        self.probe = probe
+        self.env.update(WAYLAND_DEBUG='client', LD_LIBRARY_PATH='/opt/driver-lib:/opt/runtime-lib',
+                        __EGL_VENDOR_LIBRARY_FILENAMES='/usr/share/glvnd/egl_vendor.d/10_nvidia.json',
+                        GBM_BACKENDS_PATH='/opt/driver-lib/gbm', GSETTINGS_BACKEND='memory')
+
+    def start(self, log, argv, **kwargs):
+        if len(argv) >= 3 and str(argv[1]).endswith('/burn_evidence.py') and argv[2] == '--wallpaper':
+            argv = [sys.executable, str(HERE / Path(__file__).name), '--wallpaper']
+        if Path(str(argv[0])).name == 'Hyprland':
+            extra = dict(kwargs.get('extra') or {}, LD_LIBRARY_PATH='/opt/lib:/opt/driver-lib:/opt/runtime-lib')
+            if self.probe:
+                extra['HYPRLAND_PRIVATE_CONTINUATION_TEST'] = 'first-export-v1'
+            kwargs['extra'] = extra
+        return super().start(log, argv, **kwargs)
+
+    def start_hyprland(self, config):
+        with config.open('a') as stream:
+            stream.write('\nhl.window_rule({name="first-export-owner",'
+                         'match={title="^PaperEvidence-first-export-owner$"},'
+                         'float=true,move="160 160"})\n')
+        return super().start_hyprland(config)
+
+    def hc(self, *args):
+        try:
+            return super().hc(*args)
+        except subprocess.CalledProcessError as error:
+            # The private compositor may still be compiling initial shaders.
+            # The existing bounded monitor-discovery loop must not treat an IPC
+            # read timeout as a ready monitor; all later IPC failures are fatal.
+            if args == ('-j', 'monitors') and not self.plugin_loaded and error.returncode == 6:
+                with (self.out / 'startup-ipc.log').open('a') as stream:
+                    stream.write(str(error.output) + '\n')
+                return '[]'
+            raise
+
+
+def audit_no_capture(out):
+    requests = []
+    for path in out.glob('*.log'):
+        for line in path.read_text(errors='replace').splitlines():
+            if CAPTURE_REQUEST.search(line):
+                requests.append((path.name, line))
+    files = [str(p.relative_to(out)) for p in out.rglob('*') if p.is_file() and
+             (p.suffix.lower() in ('.png', '.ppm', '.jpg', '.mkv', '.mp4') or
+              p.name.startswith('capture-'))]
+    require(not requests and not files, ('unexpected capture in no-export control', requests, files))
+    return {'capture_requests': 0, 'capture_files': 0,
+            'scope': 'WAYLAND_DEBUG client logs of all harness-launched Wayland processes and output files'}
+
+
+def fixture_configuration(session, manifest):
+    session.effect(manifest, 2000)
+    session.hc('eval', 'hl.config({plugin={hyprimate={window={close={enabled=false}}}}})')
+    expected = {
+        'enabled': True, 'style': 'liquid', 'movement:enabled': False,
+        'open:enabled': True, 'open:effect': str(manifest), 'open:effect_duration': 2000,
+        'close:enabled': False,
+    }
+    observed = {}
+    for suffix, wanted in expected.items():
+        option = 'plugin:hyprimate:window:' + suffix
+        value = json.loads(session.hc('getoption', '-j', option))
+        actual = value.get('str') if isinstance(wanted, str) else (
+            value.get('bool', value.get('int')) if isinstance(wanted, bool) else
+            value.get('int', value.get('float')))
+        require(actual == wanted, ('fixture setting did not stick', option, wanted, value))
+        observed[option] = value
+    return observed
+
+
+def stock_control(out, plugin, node, manifest):
+    out.mkdir(mode=0o700)
+    symbols = subprocess.run(['/usr/bin/nm', '-D', '--defined-only', '/opt/bin/Hyprland'],
+                             capture_output=True, text=True, check=True).stdout
+    require(not re.search(r'\bhyprland_continuation_fence(?:@\S+)?$', symbols, re.MULTILINE),
+            'stock control host exports the experimental fence')
+    runtime = Path('/tmp/first-export-x')
+    runtime.mkdir(mode=0o700)
+    with contextlib.nullcontext(str(runtime)) as tmp:
+        session = NoCaptureSession(Path(tmp), out, plugin, node)
+        try:
+            instance = session.boot()
+            monitor = session.monitor()
+            require(monitor['scale'] == 1 and monitor['width'] == 1280 and monitor['height'] == 960 and
+                    monitor.get('transform') == 0,
+                    ('unexpected private output geometry', monitor))
+            session.effect(manifest, 2000)
+            session.hc('eval', 'hl.config({plugin={hyprimate={window={close={enabled=false}}}}})')
+            session.send('open', OWNER, width=240, height=160, construction='light')
+            owner = evidence.until(lambda: session.lookup(OWNER), session.scene)
+            require(owner['at'] == [160, 160] and owner['size'] == [240, 160],
+                    ('fixture owner geometry changed', owner))
+            protection = session.hc('getprop', 'address:' + owner['address'], 'no_screen_share')
+            require(protection == 'false', ('owner is not an ordinary public window', protection))
+            time.sleep(2.4)
+            require(session.lookup(OWNER) and session.hypr.poll() is None, 'private owner or compositor disappeared')
+            text = (out / 'hyprland.log').read_text(errors='replace')
+            require(text.count(FENCE_UNAVAILABLE) == 1, ('missing explicit stock fence refusal', text))
+            require('hyprimate continuation candidate painted' not in text and
+                    'hyprimate continuation committed' not in text,
+                    'stock host emitted a continuation draw or commit')
+            audit = audit_no_capture(out)
+            result = dict(kind='stock-no-export-refusal', instance=instance, monitor=monitor,
+                          owner=owner, effective_no_screen_share=protection,
+                          refusal=FENCE_UNAVAILABLE, no_capture=audit,
+                          host_sha256=evidence.construction.digest(Path('/opt/bin/Hyprland')),
+                          host_fence_exported=False,
+                          manifest_sha256=evidence.construction.digest(manifest),
+                          fixture_sha256={name: evidence.construction.digest(manifest.parent / name) for name in FIXTURE},
+                          plugin_sha256=evidence.construction.digest(plugin),
+                          limitations='Fence unavailability and no continuation receipts only; not a visual marker, first-export, mirror, lock, protected-content, or critical-interval proof.')
+        finally:
+            session.cleanup()
+        result['no_capture_after_cleanup'] = audit_no_capture(out)
+    evidence.save(out / 'observations.json', result)
+    return result
+
+
+def rows(out):
+    text = (out / 'hyprland.log').read_text(errors='replace')
+    result = []
+    for match in EVENT.finditer(text):
+        fields = dict(word.split('=', 1) for word in match[2].split() if '=' in word)
+        result.append(dict(kind=match[1], **fields))
+    return result
+
+
+def unique_event(events, kind, **fields):
+    matches = [event for event in events if event['kind'] == kind and
+               all(event.get(key) == str(value) for key, value in fields.items())]
+    require(len(matches) == 1, ('missing or ambiguous continuation receipt', kind, fields, matches))
+    return matches[0]
+
+
+def matching_marker(out, output):
+    events = rows(out)
+    candidates = [event for event in events if event['kind'] == 'candidate painted']
+    if not candidates:
+        return None
+    require(len(candidates) == 1, ('ambiguous candidate', candidates))
+    candidate = candidates[0]
+    key = {name: candidate[name] for name in ('incarnation', 'submission')}
+    commits = [event for event in events if event['kind'] == 'committed' and
+               all(event.get(name) == candidate[name] for name in
+                   ('output', 'incarnation', 'submission', 'generation', 'declaration'))]
+    masks = [event for event in events if event['kind'] == 'test mask' and
+             event.get('output') == output and all(event.get(k) == v for k, v in key.items())]
+    native = [event for event in events if event['kind'] == 'test commit' and
+              event.get('output') == output and all(event.get(k) == v for k, v in key.items())]
+    if not commits or not masks or not native:
+        return None
+    require(len(commits) == len(masks) == len(native) == 1,
+            ('ambiguous matching marker receipts', candidate, commits, masks, native))
+    mask, commit = masks[0], native[0]
+    require(mask['marker'] == '1' and mask['digest'] == mask_digest((255, 0, 255, 255)),
+            ('same-submission readback was not the complete marker', mask))
+    require(all(mask.get(k) == commit.get(k) and mask.get(k) for k in
+                ('monitor', 'output', 'incarnation', 'submission', 'epoch', 'buffer')) and
+            int(mask['epoch']) > 0 and int(mask['buffer'], 0) != 0,
+            ('marker mask was not from the committed buffer', mask, commit))
+    owner = unique_event(events, 'test owner', output=output, monitor=mask['monitor'],
+                         incarnation=mask['incarnation'], epoch=mask['epoch'])
+    require(int(owner['submission']) < int(mask['submission']) and int(owner['buffer'], 0) != 0 and
+            events.index(owner) < events.index(candidate), ('marker preceded owner collection', owner, mask))
+    require(events.index(candidate) < events.index(mask) < events.index(commit) and
+            events.index(mask) < events.index(commits[0]),
+            ('marker receipt ordering', events))
+    return dict(owner=owner, candidate=candidate, driver_commit=commits[0], mask=mask, native_commit=commit)
+
+
+def audit_first_capture(out):
+    requests = []
+    for path in out.glob('*.log'):
+        requests.extend((path.name, line) for line in path.read_text(errors='replace').splitlines()
+                        if CAPTURE_REQUEST.search(line))
+    require(len(requests) == 1 and requests[0][0] == 'parked-capture.log',
+            ('expected exactly one capture request from the parked client', requests))
+    files = sorted(str(p.relative_to(out)) for p in out.rglob('*') if p.is_file() and
+                   (p.suffix.lower() in ('.png', '.ppm', '.jpg', '.mkv', '.mp4') or
+                    p.name.startswith('capture-')))
+    require(files == ['capture/capture-1.ppm'], ('unexpected capture evidence files', files))
+    return requests[0][1]
+
+
+def patched_control(out, plugin, node, manifest, client, stock_file):
+    stock = json.loads(stock_file.read_text())
+    require(stock.get('kind') == 'stock-no-export-refusal' and stock.get('refusal') == FENCE_UNAVAILABLE and
+            stock.get('host_fence_exported') is False and
+            stock.get('no_capture', {}).get('capture_requests') == 0 and
+            stock.get('no_capture', {}).get('capture_files') == 0 and
+            stock.get('no_capture_after_cleanup', {}).get('capture_requests') == 0 and
+            stock.get('no_capture_after_cleanup', {}).get('capture_files') == 0 and
+            stock.get('fixture_sha256') == {name: evidence.construction.digest(manifest.parent / name)
+                                            for name in FIXTURE},
+            'missing matching independent stock no-export refusal')
+    out.mkdir(mode=0o700)
+    runtime = Path('/tmp/first-export-x')
+    runtime.mkdir(mode=0o700)
+    with contextlib.nullcontext(str(runtime)) as tmp:
+        session = NoCaptureSession(Path(tmp), out, plugin, node, probe=True)
+        capture = None
+        try:
+            instance = session.boot()
+            monitors = json.loads(session.hc('-j', 'monitors'))
+            require(len(monitors) == 1, ('expected exactly one private output', monitors))
+            monitor = monitors[0]
+            require(monitor['name'] == session.output and monitor['scale'] == 1 and
+                    (monitor['x'], monitor['y'], monitor['width'], monitor['height']) == (0, 0, 1280, 960) and
+                    monitor.get('transform') == 0, ('unexpected private output', monitor))
+            require((out / 'hyprland.log').read_text(errors='replace').count(
+                '[hyprimate] private continuation fence installed') == 1, 'experimental fence was not installed')
+            configuration = fixture_configuration(session, manifest)
+            version = json.loads(session.hc('-j', 'version'))
+            evidence.save(out / 'fixture-configuration.json', dict(version=version, options=configuration))
+            audit_no_capture(out)
+            # Wait for an admitted native traversal of just the synthetic wallpaper.
+            # Boot completion alone does not establish continuation eligibility.
+            evidence.until(lambda: any(e['kind'] == 'test ready' and e['output'] == session.output
+                                       for e in rows(out)), session.hypr)
+            session.send('open', OWNER, width=240, height=160, construction='light')
+            owner = evidence.until(lambda: session.lookup(OWNER), session.scene)
+            require(owner['at'] == [160, 160] and owner['size'] == [240, 160] and
+                    session.hc('getprop', 'address:' + owner['address'], 'no_screen_share') == 'false',
+                    ('ordinary fixed owner unavailable', owner))
+            clients = json.loads(session.hc('-j', 'clients'))
+            require(len([item for item in clients if item.get('mapped')]) == 1,
+                    ('unexpected mapped window', clients))
+            marker = evidence.until(lambda: matching_marker(out, session.output), session.hypr)
+            ready = unique_event(rows(out), 'test ready', output=session.output)
+            require(int(ready['submission']) < int(marker['owner']['submission']),
+                    ('producer ran before native fixture readiness', ready, marker['owner']))
+            before = audit_no_capture(out)
+            # Do not even create the ext source/session until the marker's matching commit.
+            capture = ParkedCapture(session, client)
+            requested_ns = time.monotonic_ns()
+            image = capture.capture()
+            ready_ns = time.monotonic_ns()
+            require(image.crop(MARKER_BOX).tobytes() == bytes(BASE_RGB) * (32 * 16),
+                    'first exported marker patch differs from the independently specified opaque background')
+            events = rows(out)
+            copies = [event for event in events if event['kind'] == 'test copy']
+            require(len(copies) == 1, ('missing or duplicate first-copy receipt', copies))
+            copy = copies[0]
+            key = {name: copy[name] for name in ('monitor', 'output', 'incarnation', 'submission', 'epoch', 'buffer')}
+            clean_mask = unique_event(events, 'test mask', **key)
+            clean_commit = unique_event(events, 'test commit', **key)
+            require(copy['output'] == session.output and copy['monitor'] == marker['mask']['monitor'] and
+                    copy['incarnation'] == marker['mask']['incarnation'] and
+                    int(copy['epoch']) > int(marker['mask']['epoch']) and
+                    int(copy['backing'], 0) != 0 and copy['backing'] == clean_commit['backing'] and
+                    clean_mask['marker'] == '0' and clean_mask['digest'] == mask_digest((*BASE_RGB, 255)),
+                    ('first-copy source lacks matching independently clean committed mask', copy, clean_mask, clean_commit))
+            require(events.index(marker['native_commit']) < events.index(clean_mask) <
+                    events.index(clean_commit) < events.index(copy),
+                    ('copy did not follow marker and clean source commits', events))
+            request = audit_first_capture(out)
+            log = (out / 'parked-capture.log').read_text(errors='replace')
+            frame_id = re.search(r'ext_image_copy_capture_frame_v1[@#](\d+)\.capture\(', request)
+            created = re.search(r'ext_image_copy_capture_session_v1[@#](\d+)\.create_frame\('
+                                r'[^\n]*ext_image_copy_capture_frame_v1[@#](\d+)', log)
+            require(frame_id and created and created[1] == copy['session'] and
+                    frame_id[1] == created[2] == copy['frame'],
+                    ('copy receipt does not identify the requested protocol frame', copy, request))
+            result = dict(kind='first-ext-copy-after-ordinary-committed-continuation', instance=instance,
+                          monitor=monitor, owner=owner, version=version, configuration=configuration,
+                          marker=marker, clean_mask=clean_mask,
+                          clean_commit=clean_commit, first_copy=copy, protocol_request=request,
+                          request_interval_monotonic_ns=[requested_ns, ready_ns], no_capture_before_request=before,
+                          expected_baseline_rgb=BASE_RGB, marker_box=MARKER_BOX,
+                          host_sha256=evidence.construction.digest(Path('/opt/bin/Hyprland')),
+                          plugin_sha256=evidence.construction.digest(plugin),
+                          stock_plugin_sha256=stock['plugin_sha256'],
+                          capture_sha256=evidence.construction.digest(out / 'capture/capture-1.ppm'),
+                          stock_observations_sha256=evidence.construction.digest(stock_file),
+                          limitations='Private synthetic single-output ext copy only; not mirror, lock, protected-content, critical-interval, or physical-presentation proof.')
+        finally:
+            if capture:
+                capture.close()
+            session.cleanup()
+        audit_first_capture(out)
+    evidence.save(out / 'observations.json', result)
+    return result
+
+
+def existing_file(value):
+    path = Path(value).resolve(strict=True)
+    if not path.is_file():
+        raise argparse.ArgumentTypeError(f'not a file: {path}')
+    return path
+
+
+def nix_roots(paths, library_path):
+    """Mount the resolved ELF dependencies and interpreter, not the host store."""
+    roots = set()
+    for binary in paths:
+        result = subprocess.run(['/usr/bin/ldd', str(binary)], capture_output=True, text=True,
+                                env=dict(os.environ, LD_LIBRARY_PATH=library_path))
+        require(result.returncode == 0 and 'not found' not in result.stdout,
+                ('cannot resolve ELF dependencies', str(binary), result.stdout, result.stderr))
+        for name in re.findall(r'/nix/store/[^\s()]+', str(binary) + '\n' + result.stdout):
+            path = Path(name)
+            for item in (path, path.resolve(strict=True)):
+                if item.is_relative_to('/nix/store') and len(item.parts) >= 4:
+                    roots.add(Path(*item.parts[:4]))
+    require(all(root.is_dir() for root in roots), ('missing Nix ELF dependency', sorted(map(str, roots))))
+    return roots
+
+
+def launch(args):
+    require(not args.output.exists(), 'output directory must not exist')
+    require(args.render_node.is_char_device() and args.render_node.parent == Path('/dev/dri') and
+            re.fullmatch(r'renderD\d+', args.render_node.name), 'expected a DRM render character device')
+    guest_node = '/dev/dri/' + args.render_node.name
+    require(args.manifest.name == 'effect.json', 'expected staged effect.json')
+    for name in FIXTURE:
+        require((args.manifest.parent / name).is_file(), ('missing staged fixture asset', name))
+    require(args.lib_dir.is_dir(), 'library directory does not exist')
+    require(args.driver_libs.is_dir() and (args.driver_libs / 'libEGL_nvidia.so.0').is_file() and
+            (args.driver_libs / 'gbm').is_dir(), 'matching NVIDIA userspace libraries unavailable')
+    require(args.runtime_lib.is_dir() and (args.runtime_lib / 'libwasmtime.so').is_file(),
+            'Wasmtime runtime library unavailable')
+    require(os.access(args.kwin, os.X_OK) and 'security.capability' not in os.listxattr(args.kwin),
+            'KWin must be the uncapped executable copy')
+    if args.mode == 'patched':
+        require(args.client and args.stock_evidence, 'patched mode requires --client and --stock-evidence')
+    common_libs = ':'.join(map(str, (args.driver_libs, args.runtime_lib)))
+    roots = nix_roots([args.kwin] + ([args.client] if args.client else []), common_libs)
+    roots |= nix_roots([args.hyprland, args.hyprctl, args.plugin], str(args.lib_dir) + ':' + common_libs)
+    for root in args.nix_store_root:
+        require(root.parent == Path('/nix/store') and root.is_dir(), ('invalid Nix store root', root))
+        roots.add(root)
+    args.output.mkdir(mode=0o700, parents=True)
+    command = ['/usr/bin/env', '-i', '/usr/bin/bwrap', '--unshare-all', '--as-pid-1',
+               '--new-session', '--die-with-parent', '--ro-bind', '/usr', '/usr',
+               '--symlink', 'usr/lib', '/lib', '--symlink', 'usr/lib', '/lib64',
+               '--symlink', 'usr/bin', '/bin', '--ro-bind', '/etc', '/etc',
+               '--ro-bind', '/sys', '/sys', '--proc', '/proc', '--dev', '/dev',
+               '--dir', '/dev/dri', '--dev-bind', str(args.render_node), guest_node,
+               '--dev-bind-try', '/dev/nvidiactl', '/dev/nvidiactl',
+               '--dev-bind-try', '/dev/nvidia0', '/dev/nvidia0',
+               '--dev-bind-try', '/dev/nvidia1', '/dev/nvidia1',
+               '--dev-bind-try', '/dev/nvidia-uvm', '/dev/nvidia-uvm',
+               '--tmpfs', '/tmp', '--tmpfs', '/run', '--ro-bind-try', '/run/udev/data', '/run/udev/data',
+               '--dir', '/opt/bin', '--ro-bind', str(args.hyprland), '/opt/bin/Hyprland',
+               '--ro-bind', str(args.hyprctl), '/opt/bin/hyprctl',
+               '--ro-bind', str(args.kwin), '/opt/bin/kwin_wayland',
+               '--ro-bind', str(args.driver_libs), '/opt/driver-lib',
+               '--ro-bind', str(args.lib_dir), '/opt/lib',
+               '--ro-bind', str(args.runtime_lib), '/opt/runtime-lib',
+               '--ro-bind', str(HERE), '/opt/nested', '--ro-bind', str(args.plugin), '/opt/hyprimate.so',
+               '--ro-bind', str(args.manifest.parent), '/opt/fixture',
+               '--bind', str(args.output), '/evidence', '--chdir', '/tmp',
+               '--setenv', 'PATH', '/opt/bin:/usr/bin', '--setenv', 'LANG', 'C.UTF-8',
+               '--setenv', 'LD_LIBRARY_PATH', '/opt/driver-lib:/opt/runtime-lib', '--setenv', 'HOME', '/tmp',
+               '--setenv', 'FIRST_EXPORT_RENDER_NODE', guest_node]
+    if roots:
+        command.extend(('--dir', '/nix', '--dir', '/nix/store'))
+        for root in sorted(roots):
+            command.extend(('--ro-bind', str(root), str(root)))
+    if args.mode == 'patched':
+        command.extend(('--ro-bind', str(args.client), '/opt/bin/capture-hold-client',
+                        '--ro-bind', str(args.stock_evidence), '/opt/stock.json'))
+    command.extend(('--', '/usr/bin/python', '-B', '/opt/nested/first_export_continuation_evidence.py',
+                    '--inside-' + args.mode))
+    evidence.save(args.output / 'launch.json', dict(command=command,
+        host_hyprland_sha256=evidence.construction.digest(args.hyprland),
+        host_hyprctl_sha256=evidence.construction.digest(args.hyprctl),
+        kwin_sha256=evidence.construction.digest(args.kwin),
+        driver_egl_sha256=evidence.construction.digest(args.driver_libs / 'libEGL_nvidia.so.0'),
+        wasmtime_sha256=evidence.construction.digest(args.runtime_lib / 'libwasmtime.so'),
+        nix_store_roots=sorted(map(str, roots)),
+        plugin_sha256=evidence.construction.digest(args.plugin),
+        fixture_sha256={name: evidence.construction.digest(args.manifest.parent / name) for name in FIXTURE},
+        client_sha256=evidence.construction.digest(args.client) if args.client else None,
+        stock_observations_sha256=evidence.construction.digest(args.stock_evidence) if args.stock_evidence else None))
+    completed = subprocess.run(command, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    (args.output / 'launch.log').write_text(completed.stdout)
+    require(completed.returncode == 0, ('private ' + args.mode + ' run failed', completed.returncode,
+                                       str(args.output / 'launch.log')))
+    print(f'{args.mode} evidence: {args.output / args.mode / "observations.json"}')
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('output', nargs='?', type=lambda p: Path(p).absolute())
+    for flag in ('hyprland', 'hyprctl', 'plugin', 'manifest', 'render-node', 'kwin'):
+        parser.add_argument('--' + flag, type=existing_file if flag != 'render-node' else
+                            lambda p: Path(p).resolve(strict=True))
+    parser.add_argument('--lib-dir', type=lambda p: Path(p).resolve(strict=True))
+    parser.add_argument('--runtime-lib', type=lambda p: Path(p).resolve(strict=True))
+    parser.add_argument('--nix-store-root', action='append', default=[],
+                        type=lambda p: Path(p).resolve(strict=True))
+    parser.add_argument('--driver-libs', type=lambda p: Path(p).resolve(strict=True))
+    parser.add_argument('--mode', choices=('stock', 'patched'), default='stock')
+    parser.add_argument('--client', type=existing_file)
+    parser.add_argument('--stock-evidence', type=existing_file)
+    parser.add_argument('--inside-stock', action='store_true', help=argparse.SUPPRESS)
+    parser.add_argument('--inside-patched', action='store_true', help=argparse.SUPPRESS)
+    parser.add_argument('--wallpaper', action='store_true', help=argparse.SUPPRESS)
+    args = parser.parse_args()
+    if args.wallpaper:
+        require(os.getpid() != 1 and Path('/opt/nested').is_dir(), 'wallpaper only inside private harness')
+        wallpaper()
+    elif args.inside_stock:
+        require(os.getpid() == 1, 'private PID namespace required')
+        stock_control(Path('/evidence/stock'), Path('/opt/hyprimate.so'),
+                      Path(os.environ['FIRST_EXPORT_RENDER_NODE']), Path('/opt/fixture/effect.json'))
+    elif args.inside_patched:
+        require(os.getpid() == 1, 'private PID namespace required')
+        patched_control(Path('/evidence/patched'), Path('/opt/hyprimate.so'),
+                        Path(os.environ['FIRST_EXPORT_RENDER_NODE']), Path('/opt/fixture/effect.json'),
+                        Path('/opt/bin/capture-hold-client'), Path('/opt/stock.json'))
+    else:
+        if any(getattr(args, name) is None for name in
+               ('output', 'hyprland', 'hyprctl', 'plugin', 'manifest', 'render_node', 'lib_dir',
+                'runtime_lib', 'kwin', 'driver_libs')):
+            parser.error('output, --hyprland, --hyprctl, --plugin, --manifest, --render-node, --lib-dir, '
+                         '--runtime-lib, --kwin and --driver-libs are required')
+        launch(args)
+
+
+if __name__ == '__main__':
+    main()

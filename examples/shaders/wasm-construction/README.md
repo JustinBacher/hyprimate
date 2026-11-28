@@ -1,16 +1,47 @@
-# Construction Open, crew-carry Move, EdgeStretch Resize and fresh Close packages
+# Construction lifecycle packages
 
-These opt-in window-lifecycle packages use the native Construction simulations and the original Construction atlas, premultiplied before filtering exactly as in the native material. Project stages bounded native-order geometry. Native Construction remains selectable and is the reference; native selectors and defaults are unchanged.
+These opt-in window-lifecycle packages use the native Construction simulations
+and original premultiplied atlas. Native selectors and defaults remain unchanged.
+`effect.json`, `effect-crew-carry.json`, `effect-resize.json` and
+`effect-close.json` select individual events. Select `effect-unified.json` for
+each event to retain one Construction guest across Open, Move, Resize and Close.
+The `transport` integer is `0` for native Move/Resize opt-out, `1` for
+`crew_carry` (default), `2` for `crane`, and `3` for `piece_by_piece`.
+Crane and Piece by Piece Move opt in to the host-provided adjusted owner and
+complete visible-output inventory, and use the same culling gates as native
+MotionSite. Their Resize still uses the native intact stretch. Configure the
+same transport and worker size on each event. Selecting a shader
+does not change `window.movement.options.construction.variant`.
 
-`effect.json` admits unblurred mapped Open only. It uses the native `ConstructionSite` and `ConstructionCrew` seeded schedule and panel cuts, drives the body to the opening goal on entry, releases it on the following step, and declines a changed body, capture, screen, work area or scale. The seated interval requests native presentation rather than drawing a flattened identity image.
+Open uses `ConstructionSite`; Move and Resize use `MotionSite`; Close uses
+`CloseSite` and `RegionalClose`. Artwork and the print use the native ordered
+packet and premultiplied material. The package requests native presentation on
+an identity frame. Open snaps to its goal, then releases placement; capture
+reframing must still enclose the body and have integral device-pixel edges.
+Coincident body and capture edges are compared in world coordinates, so
+fractional capture origins do not spuriously reject a shared edge. Captures
+that actually exclude part of the body still decline.
 
-`effect-crew-carry.json` explicitly selects native `crew_carry` for translated Move; it does not change the native transport selector or claim to represent the default, crane, piece relocation or stretch. It advances the native `MotionSite` and intact transport with the observation's acquisition seed, motion samples, hold and release timing, using the current isolated window image as the intact source. Native identity intervals are presented directly. It admits fresh same-size moves with unchanged capture insets, fixed integral output scale and integral device-pixel capture edges; resize, workspace shifts, retained event handoffs, capture reframing, changed screen/work area and blurred or desktop-containing input are declined. Placement stays under the compositor's control throughout and the carried face settles back into its current wall/window alignment.
+Workspace shifts, changed scope, invalid timing and unsupported capture geometry
+remain admission gates. Alternate Move variants require the authorized layout;
+missing or invalid layout fails closed. Native `MotionSite` checks all visible
+outputs in the workspace/floating-offset-adjusted coordinate frame.
+Fresh Close requires a full, on-screen, integral scale-1 capture. Retained
+regional Close requires the immediately preceding projected pose to have been
+promoted by the physical owner at the same body and capture; it reconstructs
+the visible faces and departing workers, never guesses source pixels, and
+declines an attached crane. Native-seated, unpromoted, or stale publications
+are not claimed as retained regional Close.
 
-`effect-resize.json` admits fresh unblurred fixed-output Resize and advances the native `MotionSite`'s `EdgeStretch`, including anchored growth, shrink, reversal, holds and release. The intact client quad uses the current isolated capture and its current dimensions; the native crew and shadows are drawn in native order. An identity batch requests native presentation, including when `worker_size` is zero. Integral device-pixel capture edges and an integral output scale are required. Workspace shifts, output/work-area changes, move grabs, retained entries and previous Move/Open/Close handoffs are declined; this package does not transfer state from another prepared manifest. The compositor retains placement and supplies the current capture on each frame.
-
-`effect-close.json` admits fresh unblurred Close only, with no prior lifecycle event or retained handoff. It uses native `CloseSite` and `RegionalClose`, the event seed, duration and worker size. It stages the source-ordered expanded triangle prefix followed by the native crew, dust and flash quads, with the body-centered native perspective and premultiplied source-over blending; it does not depth-test. Only scale 1, integral capture edges and a complete on-screen retained crop at unchanged body, capture, screen and work area are admitted. Fractional, partly clipped, reframed, retained-event and blurred cases are not covered; unsupported Close falls back to the compositor fadeout, not native Construction.
-
-The mapped packages use the existing host's isolated mapped source policy. Close uses the fixed authorized retained source. Authorized read-only capture replay uses the committed pose without advancing it; this is not a separate matte lease and does not qualify blurred output.
+All manifests declare lifecycle blur using the generic `shape` source:
+the native rounded matte is warped by client geometry, while Construction art
+is excluded. Close uses the same rounded source-space body mask. The owner
+pose is replayed without advancing it, and capture authorization remains with
+the host. Exact matte equivalence and compositor admission require the generic
+lifecycle blur route, not a Construction-specific continuation API.
+Public retained Close associates its pre-blur box, alpha and rounding once;
+offscreen source-space matte replay does not prove parity for dynamically
+changing pre-blur properties during a real compositor Close.
 
 ## Build and stage
 
@@ -18,24 +49,36 @@ The mapped packages use the existing host's isolated mapped source policy. Close
 WASI_SDK_PATH=/opt/wasi-sdk bash examples/shaders/wasm-construction/build.sh /tmp/wasm-construction-package
 ```
 
-The script requires a host C++ compiler and libpng. It stages all four manifests, their WASI guests, and a premultiplied copy of the tracked `src/window/construction/art/construction.png` without modifying the original. The guests link the tracked native simulations, with no new host imports.
+The script requires a host C++ compiler and libpng. It stages the manifests,
+one WASI guest, and a premultiplied copy of the tracked atlas. The guest links
+the tracked native simulations and imports the public lifecycle output layout.
 
 ## Native comparison
 
-With a WASM-enabled build, the offscreen replay loads all four manifests and exercises phase-matched native and package material, the asymmetric translucent client, atlas bytes, pose bounds, placement/release, carry pickup, reversal, held pause, release and completion. Resize compares the current, dynamically sized decorated capture and ordered crew across anchored growth, shrink and reversal, checks native identity handoff and unsupported observations, and replays a committed image while a later pose is staged. Close compares native indexed geometry and ordered effects with expanded package triangles, checks fold and overlapping artwork, terminal status, invalid observations, and replay of the previous committed image while the next pose is staged:
+The offscreen replay compares seeded native and package poses, asymmetric RGBA
+material and atlas, ordered artwork, bounds, lifecycle status and invalid
+observations. It covers fresh and retained Close, carry, resize, native
+Move/Resize opt-out, and alternate Move with authorized and rejected layouts.
+Geometry and `shape` blur comparisons exercise shader replay; they do not prove
+compositor admission or dynamic pre-blur property parity:
 
 ```sh
 cmake --build build --target shader-construction-package-replay
-EGL_PLATFORM=surfaceless build/shader-construction-package-replay /tmp/wasm-construction-package/effect.json
+EGL_PLATFORM=surfaceless build/shader-construction-package-replay /tmp/wasm-construction-package/effect-unified.json
 EGL_PLATFORM=surfaceless LIBGL_ALWAYS_SOFTWARE=true MESA_GLES_VERSION_OVERRIDE=3.0 \
-  build/shader-construction-package-replay /tmp/wasm-construction-package/effect.json --require-es30
+  build/shader-construction-package-replay /tmp/wasm-construction-package/effect-unified.json --require-es30
 ```
 
-All four variants passed same-driver comparisons on NVIDIA GLES 3.2
-and actual Mesa GLES 3.0. Raster comparisons cover scale 1; Open scale 2
-admission is exercised separately.
+The current unified guest passed on NVIDIA GLES 3.2 and actual Mesa GLES
+3.0, including the native `shape` matte comparisons. The
+[private NVIDIA Hyprland 0.57.0 runs](/var/tmp/hyprimate-construction-live.7u4tGK)
+showed owning shader Open, Move, Resize and Close draws with blur enabled for
+all three transport modes, and exact final wallpaper erase. Reproduce with
+`tests/nested/construction_package_blur_evidence.py --transport MODE` and the
+unified manifest. This verifies lifecycle ownership under blur configuration,
+not dynamically changing pre-blur properties.
 
-The [private Open run](/var/tmp/hyprimate-final-live.sxxzml/construction/observations.json)
+Earlier, the [private Open run](/var/tmp/hyprimate-final-live.sxxzml/construction/observations.json)
 settled to the exact flat source, denied protected Open, and unloaded during
 an active package draw without changing the resulting native image.
 The [private Crew Carry run](/var/tmp/hyprimate-construction-carry-live.Azk6mv/evidence/observations.json)
@@ -52,4 +95,7 @@ Use the Open harness with `--close` to reproduce. The
 witnessed supporting crew on both anchored resize legs, aligned print and
 pixel-exact settle and erase. Reproduce with
 `tests/nested/window_resize_lifecycle_evidence.py --style construction`.
-These checks do not qualify blurred or retained Construction transitions.
+These historical checks predate the unified guest and do not qualify its
+blurred, alternate-transport or retained transitions. Persistent wallpaper
+damage, detached debris, and independently timed output tails belong to the
+shared continuation broker and are not represented by this window package.

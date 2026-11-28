@@ -11,6 +11,7 @@
 #include "HyprAnimationCanvas.hpp"
 #include "HyprWindowPort.hpp"
 #include "StyleTypes.hpp"
+#include "perf/WorkerReceiptMarker.hpp"
 #include "window/WindowAnimations.hpp"
 
 using namespace hyprimate::animation;
@@ -25,10 +26,17 @@ void CloseRenderGuard::physical_failure(Render::CRenderContext &ctx) const {
 void CloseRenderGuard::physical_presented(Render::CRenderContext &ctx, bool submitted) const {
     if (public_close_only && handle && renderer.valid() && model.valid() && physical_monitor(ctx, monitor)) {
         if (pose) {
-            if (!submitted || !pose_is_owner || !valid(ctx) ||
-                !animations->confirm_lifecycle_close_presented(*handle, fadeout, pose->revision, Clock::now())) {
+            const bool confirmed = submitted && pose_is_owner && valid(ctx) &&
+                animations->confirm_lifecycle_close_presented(*handle, fadeout, pose->revision, Clock::now());
+            if (!confirmed) {
                 physical_failure(ctx);
             }
+#ifdef HYPRIMATE_WORKER_RECEIPT_MARKER
+            else {
+                hyprimate::perf::worker_receipt::accept(handle->index, handle->generation,
+                    port->monitor_identity(monitor), pose->revision, true);
+            }
+#endif
         } else {
             animations->confirm_public_close_presented(*handle, Clock::now(), submitted);
         }
@@ -95,6 +103,7 @@ bool CloseRenderGuard::valid(Render::CRenderContext &ctx, bool require_native) c
                     expected->revision == pose->revision &&
                     same_box(expected->presentation, pose->presentation) &&
                     same_box(expected->bounds_device, pose->bounds_device) &&
+                    expected->pre_blur == pose->pre_blur &&
                     (!view.interior_only || close_sampling_interior(view.source_device, pose->presentation)) &&
                     animations->lifecycle_close_receipt_valid(*handle, fadeout, *pose, pose_is_owner);
             }

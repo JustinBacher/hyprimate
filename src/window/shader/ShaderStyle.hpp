@@ -31,6 +31,7 @@ struct SShaderStyle {
     bool failed = false;
     std::array<SShaderSelection, 4> banks{};
     HyprimateWindowObservationV1 observation{};
+    HyprimateWindowWorkerObstaclesV3 worker_obstacles{};
     std::optional<hyprimate::EdgeFrame> edge_frame{};
     std::optional<hyprimate::Edge> opening_edge{};
     hyprimate::animation::MonitorId monitor = 0;
@@ -90,6 +91,8 @@ struct SShaderModule {
         std::array<Request, EVENT_COUNT> requests, bool force);
     static bool can_begin_motion(const Resources &resources, hyprimate::animation::MotionKind kind,
         bool blurred) noexcept;
+    static bool requests_large_sweep(const Resources &, hyprimate::animation::MotionKind) noexcept;
+    static bool needs_visible_outputs(const Resources &resources) noexcept;
     static bool uses_window_lifecycle(const State &state) noexcept;
     static bool settles_open_alpha(const State &state, const Resources &resources) noexcept;
     static bool accepts_mapped_capture(const hyprimate::Box &capture, double scale) noexcept;
@@ -105,7 +108,10 @@ struct SShaderModule {
     static bool supports_open_blur(const Resources &resources) noexcept;
     static bool mapped_blur_safe(const State &state) noexcept;
     static bool close_blur_safe(const State &state) noexcept;
+    static bool close_uses_native_blur(const State &state) noexcept;
     static Prepared prepare_settings(const Settings &settings);
+    static void prepare_continuation(State &, hyprimate::shader::ContinuationHost *,
+        hyprimate::animation::Handle) noexcept;
     static State start(const Resources &resources, std::uint64_t seed);
     static bool open(State &state, const hyprimate::animation::Place &place, Resources &resources,
         hyprimate::animation::Effects &effects);

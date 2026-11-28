@@ -1,0 +1,470 @@
+#include "ContinuationConsumer.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <limits>
+
+namespace hyprimate::shader {
+    namespace {
+        constexpr std::uint64_t bit(ContinuationPlacement p) noexcept {
+            return std::uint64_t{1} << static_cast<unsigned>(p);
+        }
+        bool valid_placement(ContinuationPlacement p) noexcept {
+            return static_cast<unsigned>(p) <= static_cast<unsigned>(ContinuationPlacement::PostWindows);
+        }
+        bool same_rect(const ContinuationRect &a, const ContinuationRect &b) noexcept {
+            return a.x == b.x && a.y == b.y && a.width == b.width && a.height == b.height;
+        }
+        bool same_geometry(const ContinuationGeometry &a, const ContinuationGeometry &b) noexcept {
+            return same_rect(a.destination, b.destination) && same_rect(a.clip, b.clip) &&
+                a.u0 == b.u0 && a.v0 == b.v0 && a.u1 == b.u1 && a.v1 == b.v1;
+        }
+        ContinuationGeometry full_geometry(const animation::SubmissionWitness &w) noexcept {
+            ContinuationGeometry result;
+            result.destination = result.clip = {0, 0, w.width, w.height};
+            return result;
+        }
+        // Restrict each draw to both its declared clip and the frame footprint.
+        // The host performs this clip again at composition, including damage.
+        bool clipped_geometry(const animation::SubmissionWitness &w, const float *clip,
+            const float *footprint, ContinuationGeometry &geometry) noexcept {
+            const double x = std::max({0.0, double(clip[0]), double(footprint[0])});
+            const double y = std::max({0.0, double(clip[1]), double(footprint[1])});
+            const double r = std::min({double(w.width), double(clip[0]) + clip[2],
+                double(footprint[0]) + footprint[2]});
+            const double b = std::min({double(w.height), double(clip[1]) + clip[3],
+                double(footprint[1]) + footprint[3]});
+            if (!(r > x && b > y)) return false;
+            geometry = full_geometry(w);
+            const auto left = static_cast<std::uint32_t>(std::floor(x));
+            const auto top = static_cast<std::uint32_t>(std::floor(y));
+            const auto right = static_cast<std::uint32_t>(std::ceil(r));
+            const auto bottom = static_cast<std::uint32_t>(std::ceil(b));
+            geometry.clip = {static_cast<std::int32_t>(left), static_cast<std::int32_t>(top),
+                right - left, bottom - top};
+            return true;
+        }
+    }
+
+    // Public operations reject nested dispatch. A revocation during any host
+    // call is deferred until the borrowed layer/packet callback has returned.
+    struct ContinuationConsumer::Call {
+        ContinuationConsumer &self;
+        bool entered;
+        explicit Call(ContinuationConsumer &s) noexcept : self(s), entered(!s.m_busy && !s.retired()) {
+            if (entered) s.m_busy = true;
+        }
+        ~Call() {
+            if (!entered) return;
+            self.m_busy = false;
+            if (self.m_revoke) self.retire_now();
+        }
+        explicit operator bool() const noexcept { return entered; }
+    };
+
+    ContinuationConsumer::ContinuationConsumer(ContinuationHost &host, animation::ScopedContinuation scope)
+        : m_host(host), m_scope(scope) {}
+    ContinuationConsumer::~ContinuationConsumer() { retire(); }
+
+    bool ContinuationConsumer::matching(const animation::SubmissionWitness &w) const noexcept {
+        return m_tick && w == m_witness && w.output == m_scope.key.output && w.serial == m_tick->submission;
+    }
+
+    std::optional<ContinuationLayer> ContinuationConsumer::lease(std::uint64_t token,
+        const ContinuationGeometry &geometry) {
+        const std::uint64_t bytes = std::uint64_t{m_witness.width} * m_witness.height * 4;
+        if (!m_instance.fits_ancillary(m_bytes, bytes)) return std::nullopt;
+        auto layer = m_host.acquire_layer(m_witness, m_scope, m_tick->revision,
+            token, m_witness.width, m_witness.height, geometry);
+        if (!layer) return std::nullopt;
+        if (m_revoke || !layer->lease || layer->generation != m_scope.key.prepared_generation ||
+            layer->context_owner != m_witness.context || layer->revision != m_tick->revision ||
+            layer->placement != token || layer->width != m_witness.width || layer->height != m_witness.height ||
+            layer->state != ContinuationLayerState::Candidate || !same_geometry(layer->geometry, geometry)) {
+            m_host.release_layer(*layer);
+            return std::nullopt;
+        }
+        m_bytes += bytes;
+        return layer;
+    }
+
+    void ContinuationConsumer::release_layers(Layers &layers) noexcept {
+        for (std::size_t i = 0; i < layers.count; ++i) if (layers.draws[i].layer) {
+            const auto &layer = *layers.draws[i].layer;
+            const std::uint64_t bytes = std::uint64_t{layer.width} * layer.height * 4;
+            m_host.release_layer(layer);
+            m_bytes -= bytes;
+            layers.draws[i].layer.reset();
+        }
+        layers.count = 0;
+        layers.revision = {};
+    }
+
+    void ContinuationConsumer::retire_now() noexcept {
+        if (m_retired) return;
+        m_retired = true;
+        m_revoke = false;
+        if (m_tick) {
+            m_instance.reject_continuation();
+            m_host.reject_screen(*m_tick, m_witness);
+        }
+        m_host.retire_scope(m_scope);
+        release_layers(m_layers[0]);
+        release_layers(m_layers[1]);
+        m_tick.reset();
+        if (m_abandon) m_instance.abandon();
+        else m_instance.release();
+    }
+    void ContinuationConsumer::retire() noexcept {
+        if (m_retired) return;
+        if (m_busy) { m_revoke = true; return; }
+        retire_now();
+    }
+    void ContinuationConsumer::abandon() noexcept {
+        m_abandon = true;
+        if (m_busy) { m_revoke = true; return; }
+        retire_now();
+    }
+
+    bool ContinuationConsumer::update(Program &program, const ContinuationTarget &target,
+        const ContinuationOutputFacts &facts, HyprimateContinuationFrameResultV1 &result,
+        std::span<HyprimateContinuationDrawV1> draws, std::string &error) {
+        if (!target.framebuffer || !target.texture || target.width != m_witness.width ||
+            target.height != m_witness.height) return false;
+        if (!m_initialized) {
+            if (!m_instance.initialize_continuation(program, m_scope.key.declaration,
+                    m_witness.width, m_witness.height, error, m_bytes)) return false;
+            m_initialized = true;
+        }
+        const auto &tick = *m_tick;
+        std::array<ContinuationInput, animation::ContinuationBroker::MAX_PRODUCERS> inputs{};
+        std::array<HyprimateContinuationNoticeV1, 2 * animation::ContinuationBroker::MAX_PRODUCERS> notices{};
+        if (tick.packets > inputs.size() || tick.notices > notices.size()) return false;
+        std::uint32_t scope_tag = 0;
+        switch (m_scope.scope.kind) {
+            case animation::ScopeKind::Regular:
+                if (!facts.regular_scope || facts.special_scope) return false;
+                scope_tag = facts.regular_scope; break;
+            case animation::ScopeKind::Special:
+                if (facts.regular_scope || !facts.special_scope) return false;
+                scope_tag = facts.special_scope; break;
+            case animation::ScopeKind::Pinned:
+                if (facts.regular_scope || facts.special_scope) return false;
+                break;
+            default: return false;
+        }
+        const auto &decl = program.package().continuations[m_scope.key.declaration];
+        std::array<std::size_t, animation::ContinuationBroker::MAX_PRODUCERS> packet_sizes{};
+        for (std::size_t i = 0; i < tick.packets; ++i) {
+            const auto packet = m_host.packet(tick, i);
+            if (m_revoke || !packet || packet->producer.prepared_generation != m_scope.key.prepared_generation)
+                return false;
+            const auto token = m_host.resolve_producer_token(m_scope, packet->producer);
+            if (m_revoke || !token || !*token ||
+                packet->bytes != std::size_t{packet->records} * decl.limits.stride) return false;
+            packet_sizes[i] = packet->bytes;
+            inputs[i] = {*token, packet->progress, scope_tag, {}};
+        }
+        for (std::size_t i = 0; i < tick.notices; ++i) {
+            const auto notice = m_host.notice(tick, i);
+            if (m_revoke || !notice || notice->declaration != m_scope.key.declaration || notice->scope != m_scope.scope ||
+                notice->producer.prepared_generation != m_scope.key.prepared_generation) return false;
+            const auto token = m_host.resolve_producer_token(m_scope, notice->producer);
+            if (m_revoke || !token || !*token) return false;
+            notices[i] = {*token, notice->revision.value, notice->event_seed, scope_tag,
+                static_cast<std::uint32_t>(notice->kind), notice->progress, 0};
+        }
+        const HyprimateContinuationScreenV1 screen{tick.revision.value, m_elapsed + tick.elapsed,
+            tick.elapsed, m_witness.width, m_witness.height, {0, 0}};
+        const HyprimateContinuationOutputV1 output{{facts.logical.x, facts.logical.y, facts.logical.w, facts.logical.h},
+            facts.scale, facts.regular_scope, facts.special_scope, facts.stream_seed};
+        const Target scratch{.framebuffer = target.framebuffer, .texture = target.texture,
+            .width = target.width, .height = target.height, .clear_before_render = true};
+        struct Borrow {
+            ContinuationConsumer &self;
+            std::span<ContinuationInput> inputs;
+            std::span<const std::size_t> sizes;
+            std::span<const HyprimateContinuationNoticeV1> notices;
+            const HyprimateContinuationScreenV1 &screen;
+            const HyprimateContinuationOutputV1 &output;
+            const Target &scratch;
+            HyprimateContinuationFrameResultV1 &result;
+            std::span<HyprimateContinuationDrawV1> draws;
+            std::string &error;
+            bool invoked = false, ok = false;
+            static bool read(void *opaque, std::span<const animation::ContinuationPacketBytes> packets) noexcept {
+                auto &b = *static_cast<Borrow *>(opaque);
+                if (b.invoked || b.self.m_revoke || packets.size() != b.inputs.size()) return false;
+                b.invoked = true;
+                for (std::size_t i = 0; i < packets.size(); ++i) {
+                    if (packets[i].size() != b.sizes[i]) return false;
+                    b.inputs[i].records = packets[i];
+                }
+                try {
+                    b.ok = b.self.m_instance.update_continuation(b.screen, b.output, b.inputs, b.scratch,
+                        b.result, b.draws, b.error, b.notices);
+                } catch (...) { return false; }
+                return b.ok && !b.self.m_revoke;
+            }
+        } borrow{*this, {inputs.data(), tick.packets}, {packet_sizes.data(), tick.packets},
+            {notices.data(), tick.notices}, screen, output, scratch, result, draws, error};
+        if (m_revoke || !m_host.with_packet_bytes(tick, &Borrow::read, &borrow) ||
+            !borrow.invoked || !borrow.ok || m_revoke) return false;
+        m_elapsed = screen.elapsed_s;
+        return true;
+    }
+
+    bool ContinuationConsumer::begin(Program &program, const animation::SubmissionWitness &w,
+        bool visible, std::string &error) {
+        Call call(*this);
+        if (!call) return false;
+        if (m_tick) return false;
+        if (w.output != m_scope.key.output || !m_scope.key.prepared_generation ||
+            m_scope.key.declaration >= program.package().continuations.size() || !w.width || !w.height ||
+            w.width > compute::MAX_EXTENT || w.height > compute::MAX_EXTENT) return false;
+        const auto facts = m_host.output_facts(m_scope, w);
+        if (!facts || m_revoke) return false;
+        m_tick = m_host.begin_output_tick(m_scope, w, w.time, visible);
+        if (!m_tick) return false;
+        m_witness = w;
+        m_accepted = m_composed = false; m_commit_id.reset(); m_placements = m_accounted = 0;
+        auto &layers = candidate();
+        release_layers(layers);
+        if (m_revoke) return false;
+        layers.revision = m_tick->revision;
+        auto scratch = lease(0, full_geometry(w));
+        if (!scratch || m_revoke) { retire(); return false; }
+        HyprimateContinuationFrameResultV1 result{};
+        std::array<HyprimateContinuationDrawV1, MAX_DRAWS> draws{};
+        struct UpdateCall {
+            ContinuationConsumer &self; Program &program; const ContinuationOutputFacts &facts;
+            HyprimateContinuationFrameResultV1 &result; std::span<HyprimateContinuationDrawV1> draws;
+            std::string &error; bool invoked = false, ok = false;
+            static bool run(void *opaque, const ContinuationTarget &target) noexcept {
+                auto &c = *static_cast<UpdateCall *>(opaque);
+                if (c.invoked) return false;
+                c.invoked = true;
+                try { return c.ok = c.self.update(c.program, target, c.facts, c.result, c.draws, c.error); }
+                catch (...) { return false; }
+            }
+        } state{*this, program, *facts, result, draws, error};
+        const bool updated = m_host.with_layer_target(w, *scratch, &UpdateCall::run, &state);
+        m_host.release_layer(*scratch);
+        m_bytes -= std::uint64_t{scratch->width} * scratch->height * 4;
+        if (!updated || !state.invoked || !state.ok || m_revoke || result.draw_count > MAX_DRAWS) {
+            retire(); return false;
+        }
+        layers.count = result.draw_count;
+        for (std::size_t i = 0; i < layers.count; ++i) {
+            const auto &d = draws[i];
+            auto &item = layers.draws[i];
+            item = {};
+            item.placement = static_cast<ContinuationPlacement>(d.placement);
+            item.producer = d.producer_token;
+            // Empty intersections require an explicit host skip, not an invented receipt.
+            clipped_geometry(w, d.clip, result.footprint, item.geometry);
+            if (visible) m_placements |= bit(item.placement);
+        }
+        const animation::ScreenMaterial material{m_placements,
+            {result.footprint[0], result.footprint[1], result.footprint[2], result.footprint[3]},
+            result.status == HYPRIMATE_CONTINUATION_RUNNING};
+        if (!m_host.stage_screen(*m_tick, material) || m_revoke) { retire(); return false; }
+        if (!visible) {
+            for (std::size_t i = 0; i < layers.count; ++i) {
+                if (!m_instance.skip_continuation_draw(i)) { retire(); return false; }
+                layers.draws[i].done = true;
+            }
+        }
+        if (!account()) { retire(); return false; }
+        return !m_revoke;
+    }
+
+    bool ContinuationConsumer::account() noexcept {
+        auto &layers = candidate();
+        for (unsigned p = 0; p <= static_cast<unsigned>(ContinuationPlacement::PostWindows); ++p) {
+            const auto mask = std::uint64_t{1} << p;
+            if (!(m_placements & mask) || (m_accounted & mask)) continue;
+            bool all = true, painted = false;
+            for (std::size_t i = 0; i < layers.count; ++i) if (bit(layers.draws[i].placement) == mask) {
+                all &= layers.draws[i].done;
+                painted |= layers.draws[i].layer.has_value();
+            }
+            if (all) {
+                if (!m_host.account_placement(*m_tick, m_witness, mask, painted ?
+                        animation::PlacementResult::Composited : animation::PlacementResult::Skipped) || m_revoke)
+                    return false;
+                m_accounted |= mask;
+            }
+        }
+        if (!m_accepted && m_accounted == m_placements) {
+            if (!m_host.accept_screen_draw(*m_tick, m_witness) || m_revoke) return false;
+            m_accepted = true;
+        }
+        return true;
+    }
+
+    ContinuationConsumer::Layers *ContinuationConsumer::select(Paint mode,
+        const animation::SubmissionWitness &w) noexcept {
+        if (mode == Paint::Candidate) return matching(w) && !m_composed ? &candidate() : nullptr;
+        if (mode != Paint::Replay || m_tick || w.output != m_scope.key.output) return nullptr;
+        const auto revision = m_host.replay(m_scope, w);
+        if (!revision || m_revoke || revision->revision != committed().revision || !committed().revision.value)
+            return nullptr;
+        if (m_replay_witness != w) {
+            m_replay_witness = w;
+            for (std::size_t i = 0; i < committed().count; ++i) committed().draws[i].done = false;
+        }
+        return &committed();
+    }
+
+    bool ContinuationConsumer::plan(Paint mode, const animation::SubmissionWitness &w,
+        ContinuationPlacement placement, std::uint64_t token) noexcept {
+        Call call(*this);
+        if (!call || !valid_placement(placement) || placement == ContinuationPlacement::UnderOwner || !token)
+            return false;
+        auto *layers = select(mode, w);
+        if (!layers) return false;
+        bool any = false;
+        for (std::size_t i = 0; i < layers->count; ++i)
+            any |= layers->draws[i].placement == placement &&
+                (mode == Paint::Candidate ? !layers->draws[i].done : layers->draws[i].layer.has_value());
+        const auto stage = placement == ContinuationPlacement::PostWallpaper ?
+            ContinuationPlanStage::PostWallpaper : ContinuationPlanStage::PostWindows;
+        return any && m_host.queue(w, stage, token) && !m_revoke;
+    }
+
+    bool ContinuationConsumer::raster(Draw &item, unsigned index, std::uint64_t token) {
+        if (!item.geometry.clip.width || !item.geometry.clip.height) return false;
+        auto layer = lease(token, item.geometry);
+        if (!layer) return false;
+        struct RenderCall {
+            ContinuationConsumer &self; unsigned index; std::string error; bool invoked = false, ok = false;
+            static bool run(void *opaque, const ContinuationTarget &target) noexcept {
+                auto &c = *static_cast<RenderCall *>(opaque);
+                if (c.invoked || !target.framebuffer || !target.texture || target.width != c.self.m_witness.width ||
+                    target.height != c.self.m_witness.height) return false;
+                c.invoked = true;
+                try {
+                    const Target private_target{.framebuffer = target.framebuffer, .texture = target.texture,
+                        .width = target.width, .height = target.height, .clear_before_render = true};
+                    return c.ok = c.self.m_instance.render_continuation(c.index, private_target, c.error);
+                } catch (...) { return false; }
+            }
+        } state{*this, index, {}};
+        const bool rendered = m_host.with_layer_target(m_witness, *layer, &RenderCall::run, &state);
+        if (!rendered || !state.invoked || !state.ok || m_revoke) {
+            m_host.release_layer(*layer);
+            m_bytes -= std::uint64_t{layer->width} * layer->height * 4;
+            return false;
+        }
+        item.layer = std::move(layer);
+        return true;
+    }
+
+    bool ContinuationConsumer::paint(Paint mode, Layers &layers, const animation::SubmissionWitness &w,
+        ContinuationPlacement placement, std::span<const std::uint64_t> producers, std::uint64_t token,
+        animation::WindowId body) {
+        bool found = false;
+        for (std::size_t i = 0; i < layers.count; ++i) {
+            auto &d = layers.draws[i];
+            if (d.placement != placement || d.done ||
+                (placement == ContinuationPlacement::UnderOwner &&
+                    std::find(producers.begin(), producers.end(), d.producer) == producers.end()) ||
+                (mode == Paint::Replay && !d.layer)) continue;
+            found = true;
+            if ((mode == Paint::Candidate && !raster(d, static_cast<unsigned>(i), token)) || m_revoke ||
+                !m_host.begin_paint(w, token, *d.layer) || m_revoke) {
+                retire();
+                return false;
+            }
+            d.done = true;
+        }
+        if (found && body && (!m_host.accept_body(w, body) || m_revoke)) {
+            retire();
+            return false;
+        }
+        if (mode == Paint::Candidate && found && !account()) { retire(); return false; }
+        return found && !m_revoke;
+    }
+
+    bool ContinuationConsumer::draw(Paint mode, const animation::SubmissionWitness &w,
+        ContinuationPlacement placement, std::uint64_t token) {
+        Call call(*this);
+        if (!call || !valid_placement(placement) || placement == ContinuationPlacement::UnderOwner || !token)
+            return false;
+        auto *layers = select(mode, w);
+        return layers && paint(mode, *layers, w, placement, {}, token);
+    }
+    bool ContinuationConsumer::body(Paint mode, const animation::SubmissionWitness &w,
+        animation::WindowId window, std::uint64_t token) {
+        Call call(*this);
+        if (!call || !window || !token) return false;
+        auto *layers = select(mode, w);
+        if (!layers) return false;
+        std::array<std::uint64_t, animation::ContinuationBroker::MAX_PRODUCERS> producers{};
+        const auto count = m_host.resolve_body_tokens(w, window, producers);
+        if (!count || *count > producers.size() || !*count || m_revoke) return false;
+        return paint(mode, *layers, w, ContinuationPlacement::UnderOwner,
+            {producers.data(), *count}, token, window);
+    }
+    bool ContinuationConsumer::fallback(Paint mode, const animation::SubmissionWitness &w,
+        std::uint64_t producer, std::uint64_t token) {
+        Call call(*this);
+        if (!call || !producer || !token) return false;
+        auto *layers = select(mode, w);
+        return layers && paint(mode, *layers, w, ContinuationPlacement::UnderOwner, {&producer, 1}, token);
+    }
+    bool ContinuationConsumer::skip(const animation::SubmissionWitness &w,
+        ContinuationPlacement placement, std::uint64_t producer) noexcept {
+        Call call(*this);
+        if (!call || !matching(w) || !valid_placement(placement) || m_composed ||
+            (placement != ContinuationPlacement::UnderOwner && producer)) return false;
+        bool found = false;
+        auto &layers = candidate();
+        for (std::size_t i = 0; i < layers.count; ++i) {
+            auto &d = layers.draws[i];
+            if (d.done || d.placement != placement || (producer && producer != d.producer)) continue;
+            if (!m_instance.skip_continuation_draw(i)) { retire(); return false; }
+            d.done = found = true;
+        }
+        if (found && !account()) { retire(); return false; }
+        return found && !m_revoke;
+    }
+
+    bool ContinuationConsumer::composed(const animation::CompositionReceipt &receipt) noexcept {
+        Call call(*this);
+        if (!call || !matching(receipt.witness) || !m_accepted || m_composed) return false;
+        m_composed = true;
+        m_commit_id = receipt.commit_id;
+        return true;
+    }
+    bool ContinuationConsumer::commit_queued(const animation::SubmissionWitness &w, std::uint64_t id) noexcept {
+        Call call(*this);
+        if (!call || !matching(w) || !m_composed || m_commit_id || !id) return false;
+        m_commit_id = id;
+        return true;
+    }
+    bool ContinuationConsumer::result(const animation::CommitReceipt &receipt,
+        std::optional<animation::ScreenRevision> broker_committed) noexcept {
+        Call call(*this);
+        if (!call || !matching(receipt.witness) || !m_composed || !m_commit_id ||
+            receipt.commit_id != *m_commit_id) return false;
+        if (!receipt.success || !broker_committed || *broker_committed != m_tick->revision) {
+            retire(); return false;
+        }
+        auto &layers = candidate();
+        for (std::size_t i = 0; i < layers.count; ++i) if (layers.draws[i].layer) {
+            if (!m_host.promote_layer(m_witness, *layers.draws[i].layer) || m_revoke) {
+                retire(); return false;
+            }
+            layers.draws[i].layer->state = ContinuationLayerState::Committed;
+        }
+        if (!m_instance.accept_continuation(m_tick->revision.value) || m_revoke) { retire(); return false; }
+        release_layers(committed());
+        if (m_revoke) return false;
+        m_committed = 1 - m_committed;
+        m_tick.reset(); m_commit_id.reset(); m_accepted = m_composed = false;
+        m_replay_witness = {};
+        return true;
+    }
+} // namespace hyprimate::shader

@@ -21,9 +21,11 @@
 #include <numbers>
 #include <optional>
 
+#include "hyprimate_window_worker_v3.h"
 #include "hyprimate_window_worker_v1.h"
 #include "hyprimate_wasm_v1.h"
 #include "window/cloth/ClothMovementStep.hpp"
+#include "window/cloth/ClothHandoff.hpp"
 #include "window/shared/SheetFrame.hpp"
 
 namespace {
@@ -75,17 +77,12 @@ struct Model {
     // Job bookkeeping.
     std::uint64_t serial = 0;
     double width = 0, height = 0;
-#ifndef HYPRIMATE_CLOTH_RESIZE
-    std::array<float, VERTICES * 3> vertices{};
-#endif
-#ifdef HYPRIMATE_CLOTH_RESIZE
     NormalizedSheet normalized{};
+    handoff::Buffer checkpoint{};
+#ifdef HYPRIMATE_CLOTH_RESIZE
     std::array<MovementTarget, 32> debt{};
     unsigned debt_head = 0, debt_tail = 0;
     bool debt_failure = false;
-#endif
-#ifndef HYPRIMATE_CLOTH_RESIZE
-    std::array<float, 8> material{};
 #endif
 
     Snapshot &a() { return pair[1 - newest]; }
@@ -425,17 +422,16 @@ bool advance(double elapsed) {
     return m.moving;
 }
 
-// ClothPlayback.cpp: ClothFlutter::frame, then the shared sheet mesh layout: positions in
-// capture-size units and a per-corner shade, in back-to-front triangle order. Shade is
-// quantized to 1/1023.5 and packed with the grid vertex id into the third float,
-// `id + 4096 * q` (< 2^23, exactly representable).
+// Project the binary32 checkpoint pose using the shared normalized sheet layout.
 bool project(const HyprimateWindowObservationV1 &observation) {
     Model &m = *model;
     const Box capture = box(observation.capture);
-#ifdef HYPRIMATE_CLOTH_RESIZE
     if (!finite_box(capture)) return false;
     SheetGrid world{}, velocity{};
     sample_vertices(world, velocity);
+    const float alpha = static_cast<float>(opacity());
+    if (!handoff::encode(world, velocity, alpha,
+            static_cast<float>(m.params.springiness), m.serial, m.checkpoint)) return false;
     for (auto &position : world) position = {position.x, -position.y - 0.5, position.z};
     project_normalized_sheet(world, m.normalized);
     HyprimateWindowPoseResultV1 pose{};
@@ -444,52 +440,12 @@ bool project(const HyprimateWindowObservationV1 &observation) {
     pose.bounds[2] = m.normalized.max_position.x - pose.bounds[0];
     pose.bounds[3] = m.normalized.max_position.y - pose.bounds[1];
     if (hyprimate_window_pose_result(&pose) != 0) return false;
-    const std::array<float, 4> material{static_cast<float>(opacity()),
+    const std::array<float, 4> material{alpha,
         static_cast<float>(m.params.shading), static_cast<float>(m.params.shine), 0.F};
     return hyprimate_window_stage_output(0, m.normalized.vertices.data(), sizeof(m.normalized.vertices)) == 0 &&
            hyprimate_window_stage_output(1, m.normalized.indices.data(), sizeof(m.normalized.indices)) == 0 &&
-           hyprimate_window_stage_output(2, material.data(), sizeof(material)) == 0;
-#else
-    if (!finite_box(capture) || capture.w != m.width || capture.h != m.height) return false;
-    SheetGrid world{}, velocity{};
-    sample_vertices(world, velocity);
-    const double length_scale = std::sqrt(m.width * m.height);
-    for (auto &position : world) {
-        position = {position.x * m.width, (-position.y * m.height) - (m.height / 2),
-            position.z * length_scale};
-    }
-    SheetFrame frame;
-    project_sheet(world, {m.width, m.height}, m.params.shading, frame, m.params.shine);
-    std::size_t out = 0;
-    for (std::size_t k = 0; k < SHEET_TRIANGLES; ++k) {
-        const std::size_t triangle = frame.order[k];
-        const auto &corners = sheet_triangle(triangle);
-        for (std::size_t c = 0; c < corners.size(); ++c) {
-            const std::size_t id = corners[c];
-            const float shade = std::clamp(frame.shade[triangle][c], -1.F, 1.F);
-            const auto q = static_cast<int>(std::lround((shade + 1.F) * SHADE_STEPS));
-            m.vertices[out++] = static_cast<float>(frame.position[id].x);
-            m.vertices[out++] = static_cast<float>(frame.position[id].y);
-            m.vertices[out++] = static_cast<float>(id + (4096 * static_cast<std::size_t>(q)));
-        }
-    }
-    // ClothLiveStyle.cpp bounds().
-    const double min_x = m.width * (0.5 + frame.min_position.x);
-    const double min_y = m.height * (0.5 + frame.min_position.y);
-    const double max_x = m.width * (0.5 + frame.max_position.x);
-    const double max_y = m.height * (0.5 + frame.max_position.y);
-    HyprimateWindowPoseResultV1 pose{};
-    pose.bounds[0] = min_x - 4;
-    pose.bounds[1] = min_y - 4;
-    pose.bounds[2] = std::max(1.0, max_x - min_x) + 8;
-    pose.bounds[3] = std::max(1.0, max_y - min_y) + 8;
-    if (hyprimate_window_pose_result(&pose) != 0) return false;
-    m.material = {static_cast<float>(m.width), static_cast<float>(m.height),
-        static_cast<float>(opacity()), m.params.shading > 0 ? 1.F : 0.F, 32.F,
-        static_cast<float>(m.params.shading), static_cast<float>(m.params.shine), 0.F};
-    return hyprimate_window_stage_output(0, m.vertices.data(), OUTPUT_BYTES) == 0 &&
-           hyprimate_window_stage_output(1, m.material.data(), sizeof(m.material)) == 0;
-#endif
+           hyprimate_window_stage_output(2, material.data(), sizeof(material)) == 0 &&
+           hyprimate_worker_stage_handoff(m.checkpoint.data(), m.checkpoint.size()) == 0;
 }
 
 constexpr std::uint32_t TRANSLATED = HYPRIMATE_WINDOW_MOTION_SAMPLE | HYPRIMATE_WINDOW_TRANSLATED;
@@ -500,6 +456,9 @@ extern "C" HYPRIMATE_ENTRY("simulate") std::int32_t simulate() {
     if (hyprimate_worker_job(&job) != 0 || job.reserved != 0 || !std::isfinite(job.advance_s) ||
         job.advance_s < 0 || job.advance_s > 0.05 || job.observation.delta_s != 0) return -1;
     const auto &observation = job.observation;
+    HyprimateWindowWorkerPublicationV3 publication{};
+    if (hyprimate_worker_publication(&publication) != 0 || publication.reserved ||
+        publication.open_to_close || publication.publish_eligible > 1) return -1;
     const Box capture = box(observation.capture);
     ClothMovementParams params{};
     if (!read_params(params) || !sanitize(params)) return -1;

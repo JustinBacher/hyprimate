@@ -1,0 +1,130 @@
+#pragma once
+
+#include <cstdint>
+#include <memory>
+
+#include <hyprland/src/desktop/DesktopTypes.hpp>
+
+#include "window/ContinuationBroker.hpp"
+#include "window/WindowAnimationPort.hpp"
+
+namespace Render {
+    class CRenderContext;
+    class IWindowTransformer;
+}
+class CHyprWindowPort;
+
+#include "shader/ContinuationHost.hpp"
+// Compositor-thread adapter. Merely constructing it probes capability; it does
+// not subscribe or authorize detached paint. Consumers install explicitly only
+// after their prepared producer/consumer generation is ready.
+class CHyprContinuationOutput : public hyprimate::shader::ContinuationHost {
+  public:
+    CHyprContinuationOutput(void *plugin, CHyprWindowPort &port,
+        hyprimate::animation::ContinuationBroker &broker);
+    ~CHyprContinuationOutput();
+    CHyprContinuationOutput(const CHyprContinuationOutput &) = delete;
+    CHyprContinuationOutput &operator=(const CHyprContinuationOutput &) = delete;
+
+    [[nodiscard]] bool capable() const noexcept;
+    [[nodiscard]] bool installed() const noexcept;
+    [[nodiscard]] bool install() noexcept;
+    void set_callbacks(hyprimate::shader::ContinuationCallbacks *callbacks) noexcept;
+    void shutdown() noexcept;
+    void revoke_all() noexcept;
+    void revoke_handle(hyprimate::animation::Handle) noexcept;
+    void interrupt_handle(hyprimate::animation::Handle) noexcept;
+    void retire_generation(std::uint64_t generation) noexcept;
+    void frame(const PHLMONITOR &, const hyprimate::animation::FrameStamp &) noexcept;
+    void plan(const PHLMONITOR &, Render::CRenderContext &,
+        hyprimate::shader::ContinuationPlanStage) noexcept;
+    void invalidate(const PHLMONITORREF & = {}) noexcept;
+    void remove_monitor(const PHLMONITOR &) noexcept;
+    [[nodiscard]] bool needs_frame(hyprimate::animation::MonitorId) const noexcept;
+    [[nodiscard]] std::optional<hyprimate::animation::FrameStamp> last_stamp(
+        hyprimate::animation::MonitorId) const noexcept;
+    struct ReadyScope {
+        hyprimate::animation::ScopedContinuation scope;
+        std::shared_ptr<hyprimate::shader::WindowProgram> program;
+    };
+    // Bounded snapshot; a count greater than the supplied span is a failure.
+    [[nodiscard]] std::size_t ready_scopes(const hyprimate::animation::SubmissionWitness &,
+        std::span<ReadyScope>) const noexcept;
+    [[nodiscard]] bool retained_work(const hyprimate::animation::ScopedContinuation &) const noexcept;
+    [[nodiscard]] std::optional<hyprimate::animation::ScreenRevision> committed_revision(
+        const hyprimate::animation::ScopedContinuation &, const hyprimate::animation::CommitReceipt &) const noexcept;
+    void require_clean(const hyprimate::animation::SubmissionWitness &) noexcept;
+    [[nodiscard]] std::optional<hyprimate::shader::ContinuationReservation> prepare_advance(
+        hyprimate::animation::Handle, const std::shared_ptr<hyprimate::shader::WindowProgram> &,
+        hyprimate::animation::PublicationKind) noexcept override;
+    [[nodiscard]] bool reserve_producer(hyprimate::animation::Handle,
+        hyprimate::animation::ProducerKey, std::uint8_t) noexcept override;
+    [[nodiscard]] bool reserve_scope(const hyprimate::animation::ScopedContinuation &) noexcept override;
+    [[nodiscard]] std::optional<hyprimate::animation::StagedContinuation> stage_records(hyprimate::animation::Handle, hyprimate::animation::ProducerKey,
+        std::uint8_t declaration, hyprimate::animation::OwnerRevision,
+        hyprimate::animation::ProducerSample, std::uint16_t count, std::span<const std::byte>,
+        hyprimate::animation::WindowId, float progress) noexcept;
+    [[nodiscard]] std::optional<hyprimate::animation::StagedContinuation> adopt_staged(
+        hyprimate::animation::Handle, hyprimate::animation::ProducerKey, std::uint8_t declaration,
+        hyprimate::animation::OwnerRevision, hyprimate::animation::ProducerSample, std::uint16_t count,
+        hyprimate::animation::ReservedBlock &&input, hyprimate::animation::ReservedBlock &recycled,
+        hyprimate::animation::WindowId, float progress) noexcept;
+    bool discard_staged(const hyprimate::animation::StagedContinuation &) noexcept override;
+    bool publish_notice(const hyprimate::animation::ProducerNotice &) noexcept override;
+    bool seal_collection(const hyprimate::animation::SubmissionWitness &) noexcept override;
+    std::optional<hyprimate::animation::ScreenTick> begin_output_tick(const hyprimate::animation::ScopedContinuation &,
+        const hyprimate::animation::SubmissionWitness &, hyprimate::animation::Clock::time_point, bool) noexcept override;
+    std::optional<std::uint64_t> resolve_producer_token(const hyprimate::animation::ScopedContinuation &,
+        hyprimate::animation::ProducerKey) const noexcept override;
+    std::optional<std::size_t> resolve_body_tokens(const hyprimate::animation::SubmissionWitness &,
+        hyprimate::animation::WindowId, std::span<std::uint64_t>) const noexcept override;
+    std::optional<hyprimate::shader::ContinuationOutputFacts> output_facts(const hyprimate::animation::ScopedContinuation &,
+        const hyprimate::animation::SubmissionWitness &) const noexcept override;
+    std::optional<hyprimate::animation::ContinuationPacket> packet(const hyprimate::animation::ScreenTick &, std::size_t) const noexcept override;
+    bool with_packet_bytes(const hyprimate::animation::ScreenTick &,
+        hyprimate::animation::ContinuationPacketReader, void *) const noexcept override;
+    std::optional<hyprimate::animation::ProducerNotice> notice(const hyprimate::animation::ScreenTick &, std::size_t) const noexcept override;
+    bool stage_screen(const hyprimate::animation::ScreenTick &, const hyprimate::animation::ScreenMaterial &) noexcept override;
+    bool account_placement(const hyprimate::animation::ScreenTick &, const hyprimate::animation::SubmissionWitness &,
+        std::uint64_t, hyprimate::animation::PlacementResult) noexcept override;
+    bool accept_screen_draw(const hyprimate::animation::ScreenTick &, const hyprimate::animation::SubmissionWitness &) noexcept override;
+    bool reject_screen(const hyprimate::animation::ScreenTick &, const hyprimate::animation::SubmissionWitness &) noexcept override;
+    std::optional<hyprimate::animation::CommittedScreen> replay(const hyprimate::animation::ScopedContinuation &,
+        const hyprimate::animation::SubmissionWitness &) const noexcept override;
+    void retire_scope(const hyprimate::animation::ScopedContinuation &) noexcept override;
+    bool with_post_wallpaper(const hyprimate::animation::SubmissionWitness &, const hyprimate::shader::PostWallpaperRequest &,
+        hyprimate::shader::PostWallpaperRender, void *) noexcept override;
+    bool queue(const hyprimate::animation::SubmissionWitness &, hyprimate::shader::ContinuationPlanStage,
+        std::uint64_t) noexcept override;
+    std::optional<hyprimate::shader::ContinuationLayer> acquire_layer(const hyprimate::animation::SubmissionWitness &,
+        const hyprimate::animation::ScopedContinuation &, hyprimate::animation::ScreenRevision, std::uint64_t, std::uint32_t, std::uint32_t,
+        const hyprimate::shader::ContinuationGeometry &) noexcept override;
+    bool with_layer_target(const hyprimate::animation::SubmissionWitness &, const hyprimate::shader::ContinuationLayer &,
+        hyprimate::shader::ContinuationRender, void *) noexcept override;
+    bool promote_layer(const hyprimate::animation::SubmissionWitness &, const hyprimate::shader::ContinuationLayer &) noexcept override;
+    void release_layer(const hyprimate::shader::ContinuationLayer &) noexcept override;
+    bool begin_paint(const hyprimate::animation::SubmissionWitness &, std::uint64_t,
+        const hyprimate::shader::ContinuationLayer &) noexcept override;
+    bool accept_body(const hyprimate::animation::SubmissionWitness &, hyprimate::animation::WindowId) noexcept override;
+
+    // The caller first stages real typed bytes in the broker. This binds its
+    // returned value to one model handle and one physical producer frame.
+    [[nodiscard]] bool remember_staged(hyprimate::animation::Handle,
+        const hyprimate::animation::StagedContinuation &,
+        const hyprimate::animation::ProducerSample &, hyprimate::animation::WindowId, float progress) noexcept;
+    void approve_observation(hyprimate::animation::Handle,
+        const hyprimate::animation::Observation &, const hyprimate::animation::FrameStamp &,
+        const hyprimate::animation::ContinuationObservationGeometry &) noexcept;
+    void approve_close_observation(hyprimate::animation::Handle,
+        const hyprimate::animation::FadeoutFacts &, const hyprimate::animation::FrameStamp &,
+        const hyprimate::animation::ContinuationObservationGeometry &) noexcept;
+    [[nodiscard]] std::optional<hyprimate::animation::ContinuationCloseIdentity> close_identity(
+        hyprimate::animation::Handle, hyprimate::animation::WindowId,
+        hyprimate::animation::ScopeKey) const noexcept;
+    [[nodiscard]] bool tag_transformer(const PHLWINDOWREF &, Render::IWindowTransformer *) noexcept;
+    void stage_owner(hyprimate::animation::Handle, const PHLWINDOWREF &, Render::CRenderContext &) noexcept;
+
+  private:
+    struct Impl;
+    std::unique_ptr<Impl> m;
+};

@@ -42,7 +42,11 @@ class CAnimationCloseRenderer {
     void finish_monitor_frame(const PHLMONITOR &monitor, Render::CRenderContext &ctx);
     void on_fadeout_created(const PHLWINDOW &window,
         const SP<Desktop::CWindowFadeout> &created,
-        hyprimate::animation::Handle pending);
+        hyprimate::animation::Handle pending
+#ifdef HYPRIMATE_HAS_SNAPSHOT_PAINT
+        , const Desktop::SWindowSnapshotGeometry &geometry
+#endif
+    );
     [[nodiscard]] bool has_record_for(const PHLMONITOR &monitor,
         Desktop::eFadeoutPlane plane,
         const PHLWORKSPACE &workspace) const;
@@ -70,6 +74,10 @@ class CAnimationCloseRenderer {
         hyprimate::Box screen;
         hyprimate::Vec2 extent;
         std::uint32_t transform = 0;
+#ifdef HYPRIMATE_HAS_SNAPSHOT_PAINT
+        const Desktop::SWindowSnapshotGeometry *geometry = nullptr;
+        bool isolated = false;
+#endif
     };
     struct Record {
         std::uint64_t fadeout = 0;
@@ -83,6 +91,7 @@ class CAnimationCloseRenderer {
         WP<Render::IFramebuffer> producer;
         std::uint32_t transform = 0;
         bool awaiting_physical_queue = false;
+        bool close_blur_reported = false;
         std::optional<Desktop::SFadeoutPreBlur> blur;
         // Keep a prepublished association through reentrant pruning, but not past either owner.
         hyprimate::animation::CallbackLifetime::Ticket binding_renderer, binding_model;

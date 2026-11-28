@@ -181,7 +181,7 @@ namespace {
                 percentile(50), percentile(95), percentile(99));
         }
         if (wasm_profile) {
-            const auto [entries, host_calls, transfer_bytes, inclusive_ns, host_ns] =
+            const auto [entries, host_calls, transfer_bytes, inclusive_ns, host_ns, worker_fuel] =
                 instance.wasm_statistics();
             // Residual includes engine-boundary/runtime overhead and instrumentation;
             // it is not pure guest execution time.
@@ -189,11 +189,12 @@ namespace {
             const double divisor = static_cast<double>(entries);
             std::printf("\"wasm_profile\":true,\"wasm_entry_calls\":%llu,"
                         "\"wasm_host_calls\":%llu,\"wasm_transfer_bytes\":%llu,"
-                        "\"wasm_mean_inclusive_us_per_entry\":%.3f,"
+                        "\"wasm_worker_fuel\":%llu,\"wasm_mean_inclusive_us_per_entry\":%.3f,"
                         "\"wasm_mean_host_us_per_entry\":%.3f,"
                         "\"wasm_mean_guest_plus_bridge_us_per_entry\":%.3f,",
                 static_cast<unsigned long long>(entries), static_cast<unsigned long long>(host_calls),
                 static_cast<unsigned long long>(transfer_bytes),
+                static_cast<unsigned long long>(worker_fuel),
                 entries ? inclusive_ns / divisor / 1000.0 : 0.0,
                 entries ? host_ns / divisor / 1000.0 : 0.0,
                 entries ? guest_bridge_ns / divisor / 1000.0 : 0.0);

@@ -67,7 +67,9 @@ namespace hyprimate::cloth_detail {
             m_settings.gravity = static_cast<float>(-GRAVITY * movement.gravity);
             auto positions = m_solver.positions();
             auto velocities = m_solver.velocities();
-            if (!m_pocket && movement.springiness > 0) {
+            if (movement.springiness <= 0) {
+                m_pocket.reset();
+            } else if (!m_pocket) {
                 m_pocket.emplace(pocket_from(positions, velocities));
             }
             while (m_time + STEP_SECONDS <= target.time + 1e-10 && !stopped()) {

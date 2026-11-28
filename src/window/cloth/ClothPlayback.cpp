@@ -25,31 +25,30 @@ namespace hyprimate {
         using cloth_detail::rest_grid;
         using cloth_detail::sub;
 
-        constexpr double SETTLE_FROM = 0.84;
-        double smooth_derivative(double start, double end, double value) noexcept {
-            const double PROGRESS = std::clamp((value - start) / (end - start), 0.0, 1.0);
-            return 6 * PROGRESS * (1 - PROGRESS) / (end - start);
-        }
     }  // namespace
 
     bool cloth_detail::consume_movement(
         Run &run, ClothFlutter::MovementPlayback &playback, double wanted) noexcept {
         const unsigned START = run.output_tail.load(std::memory_order_relaxed);
         unsigned tail = START;
+        const unsigned START_INDEX = run.output_read_index;
+        unsigned index = START_INDEX;
         const unsigned HEAD = run.output_head.load(std::memory_order_acquire);
         const bool PROGRESSED = tail != HEAD && playback.b().time < wanted;
         double newest_time = playback.b().time;
         for (; tail != HEAD && newest_time < wanted; ++tail) {
-            newest_time = run.snapshots.at(tail % Run::OUTPUT_CAPACITY).time;
+            newest_time = run.snapshots.at(index).time;
+            index = (index + 1) % Run::OUTPUT_CAPACITY;
         }
         const unsigned CONSUMED = tail - START;
         if (CONSUMED == 1) {
             playback.newest = 1 - playback.newest;
-            playback.b() = run.snapshots.at(START % Run::OUTPUT_CAPACITY);
+            playback.b() = run.snapshots.at(START_INDEX);
         } else if (CONSUMED > 1) {
-            playback.a() = run.snapshots.at((tail - 2) % Run::OUTPUT_CAPACITY);
-            playback.b() = run.snapshots.at((tail - 1) % Run::OUTPUT_CAPACITY);
+            playback.a() = run.snapshots.at((index + Run::OUTPUT_CAPACITY - 2) % Run::OUTPUT_CAPACITY);
+            playback.b() = run.snapshots.at((index + Run::OUTPUT_CAPACITY - 1) % Run::OUTPUT_CAPACITY);
         }
+        run.output_read_index = index;
         run.output_tail.store(tail, std::memory_order_release);
         playback.time =
             std::min(wanted, playback.b().time);  // a starved worker holds the newest pose
@@ -58,72 +57,14 @@ namespace hyprimate {
 
     void ClothFlutter::Run::sample(
         SheetGrid &positions, double time_seconds, SheetGrid &velocities) const noexcept {
-        const int COUNT = recorded.load(std::memory_order_acquire);
-        if (COUNT < 2) {
+        const int count = recorded.load(std::memory_order_acquire);
+        if (count < 2) {
             positions = start;
             velocities = velocity;
             return;
         }
-        const double FRAME_POS =
-            std::clamp(time_seconds / STEP_SECONDS, 0.0, static_cast<double>(COUNT - 1));
-        const int FRAME_BEFORE = std::min(static_cast<int>(FRAME_POS), COUNT - 2);
-        const double FRACTION = FRAME_POS - FRAME_BEFORE;
-        const double FRACTION_SQUARED = FRACTION * FRACTION;
-        const double FRACTION_CUBED = FRACTION_SQUARED * FRACTION;
-        const double H00 = (2 * FRACTION_CUBED) - (3 * FRACTION_SQUARED) + 1;
-        const double H10 = FRACTION_CUBED - (2 * FRACTION_SQUARED) + FRACTION;
-        const double H01 = (-2 * FRACTION_CUBED) + (3 * FRACTION_SQUARED);
-        const double H11 = FRACTION_CUBED - FRACTION_SQUARED;
-        const double D00 = ((6 * FRACTION_SQUARED) - (6 * FRACTION)) / STEP_SECONDS;
-        const double D10 = (3 * FRACTION_SQUARED) - (4 * FRACTION) + 1;
-        const double D01 = ((-6 * FRACTION_SQUARED) + (6 * FRACTION)) / STEP_SECONDS;
-        const double D11 = (3 * FRACTION_SQUARED) - (2 * FRACTION);
-        const std::span<const Frame> PUBLISHED(samples.get(), static_cast<std::size_t>(COUNT));
-        const auto FRAME_BEFORE_ITER = std::next(PUBLISHED.begin(), FRAME_BEFORE);
-        const auto *before = FRAME_BEFORE_ITER->begin();
-        const auto *after = std::next(FRAME_BEFORE_ITER)->begin();
-        auto *velocity = velocities.begin();
-        std::size_t vertex_index = 0;
-        for (Vec3 &position : positions) {
-            const auto &sample_before = *before++;
-            const auto &sample_after = *after++;
-            Vec3 &current_velocity = *velocity;
-            ++velocity;
-            const Vec3 POS_BEFORE{
-                .x = sample_before.position.x,
-                .y = sample_before.position.y,
-                .z = sample_before.position.z,
-            };
-            const Vec3 VEL_BEFORE{
-                .x = sample_before.velocity.x,
-                .y = sample_before.velocity.y,
-                .z = sample_before.velocity.z,
-            };
-            const Vec3 POS_AFTER{
-                .x = sample_after.position.x,
-                .y = sample_after.position.y,
-                .z = sample_after.position.z,
-            };
-            const Vec3 VEL_AFTER{
-                .x = sample_after.velocity.x,
-                .y = sample_after.velocity.y,
-                .z = sample_after.velocity.z,
-            };
-            if (vertex_index++ < GRID) {
-                // Interpolation between solved pocket positions cannot overshoot an end stop or
-                // reorder samples.
-                position = lerp(POS_BEFORE, POS_AFTER, FRACTION);
-                current_velocity = lerp(VEL_BEFORE, VEL_AFTER, FRACTION);
-                continue;
-            }
-            position = add(add(mul(POS_BEFORE, H00), mul(VEL_BEFORE, H10 * STEP_SECONDS)),
-                add(mul(POS_AFTER, H01), mul(VEL_AFTER, H11 * STEP_SECONDS)));
-            current_velocity = add(add(mul(POS_BEFORE, D00), mul(VEL_BEFORE, D10)),
-                add(mul(POS_AFTER, D01), mul(VEL_AFTER, D11)));
-            const double EXTRA =
-                std::clamp(time_seconds - ((COUNT - 1) * STEP_SECONDS), 0.0, STEP_SECONDS);
-            position = add(position, mul(current_velocity, EXTRA));
-        }
+        cloth_detail::sample_transition(
+            {samples.get(), static_cast<std::size_t>(count)}, time_seconds, positions, velocities);
     }
 
     void ClothFlutter::sample_vertices(SheetGrid &positions, SheetGrid &velocities) const noexcept {
@@ -226,26 +167,14 @@ namespace hyprimate {
         }
         m_run->sample(positions, m_t, velocities);
         if (m_phase == Phase::Opening) {
-            const double SETTLE_BLEND = smoothstep(SETTLE_FROM, 1, m_t / m_run->length);
-            const double SETTLE_RATE =
-                smooth_derivative(SETTLE_FROM, 1, m_t / m_run->length) / m_run->length;
-            const auto REST = rest_grid();
-            auto *velocity = velocities.begin();
-            const auto *rest = REST.begin();
-            for (Vec3 &position : positions) {
-                *velocity =
-                    add(mul(*velocity, 1 - SETTLE_BLEND), mul(sub(*rest, position), SETTLE_RATE));
-                position = lerp(position, *rest, SETTLE_BLEND);
-                ++velocity;
-                ++rest;
-            }
+            cloth_detail::settle_open(positions, velocities, m_t, m_run->length);
         }
         for (auto &speed : velocities) {
             speed = m_transition_held ? Vec3{} : mul(speed, m_rate);
         }
     }
     bool ClothFlutter::wait_for_recording(double timeout_seconds) const noexcept {
-        if (!m_run || !std::isfinite(timeout_seconds) || timeout_seconds < 0) {
+        if (!m_run || m_run->live || !std::isfinite(timeout_seconds) || timeout_seconds < 0) {
             return false;
         }
         const auto DEADLINE =
@@ -280,6 +209,10 @@ namespace hyprimate {
         const double HEIGHT = std::isfinite(size.y) && size.y > 0 ? size.y : 1;
         const double LENGTH_SCALE = std::sqrt(WIDTH * HEIGHT);
         for (auto &position : world) {
+            // Worker checkpoints retain binary32 samples; use the identical
+            // sampled pose for native and package projection.
+            position = {static_cast<float>(position.x), static_cast<float>(position.y),
+                static_cast<float>(position.z)};
             position = {
                 .x = position.x * WIDTH,
                 .y = (-position.y * HEIGHT) - (HEIGHT / 2),

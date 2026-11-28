@@ -18,17 +18,29 @@ typedef struct {
     uint64_t last_drawn_serial, reserved;
 } HyprimateWindowWorkerPublicationV3;
 
+/* Snapshot at event admission, in logical desktop coordinates. Only rectangles
+ * are exposed: no window identities or client pixels. Unused slots are zero. */
+#define HYPRIMATE_WINDOW_WORKER_MAX_OBSTACLES 32
+typedef struct {
+    uint32_t count, reserved;
+    double boxes[HYPRIMATE_WINDOW_WORKER_MAX_OBSTACLES][4];
+} HyprimateWindowWorkerObstaclesV3;
+
 #ifdef __cplusplus
 static_assert(sizeof(HyprimateWindowWorkerPublicationV3) == 24, "worker publication size");
 static_assert(offsetof(HyprimateWindowWorkerPublicationV3, last_drawn_serial) == 8, "worker publication serial offset");
+static_assert(sizeof(HyprimateWindowWorkerObstaclesV3) == 1032, "worker obstacle size");
 #else
 _Static_assert(sizeof(HyprimateWindowWorkerPublicationV3) == 24, "worker publication size");
 _Static_assert(offsetof(HyprimateWindowWorkerPublicationV3, last_drawn_serial) == 8, "worker publication serial offset");
+_Static_assert(sizeof(HyprimateWindowWorkerObstaclesV3) == 1032, "worker obstacle size");
 #endif
 
 #if defined(__wasm32__)
 #define HYPRIMATE_WORKER_V3_IMPORT(name) __attribute__((import_module("hyprimate_window_worker_v3"), import_name(name)))
 int32_t hyprimate_worker_publication(HyprimateWindowWorkerPublicationV3 *publication) HYPRIMATE_WORKER_V3_IMPORT("publication");
+/* Available only when the v3 worker manifest declares obstacles: true. */
+int32_t hyprimate_worker_obstacles(HyprimateWindowWorkerObstaclesV3 *obstacles) HYPRIMATE_WORKER_V3_IMPORT("obstacles");
 /* The handoff is bounded geometry/state only; it must not contain client pixels.
  * The host binds it to the same serial/tick as the successfully drawn POSE.
  * read_handoff returns 1 when no previous handoff exists, 0 on success, and a

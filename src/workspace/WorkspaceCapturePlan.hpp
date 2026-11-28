@@ -167,8 +167,8 @@ namespace hyprimate::workspace {
 
     constexpr CaptureLayout capture_plane_layout(CaptureFeatures features) {
         return {.layered = features.layered,
-            .separate_windows = features.layered && !features.individual,
-            .separate_top_backdrop = features.layered && features.individual};
+            .separate_windows = features.layered && (!features.individual || features.verify_boundary_copies),
+            .separate_top_backdrop = features.layered && features.individual && !features.verify_boundary_copies};
     }
 
     enum class CaptureBoundary { Wallpaper, BeforeWindows, AfterWindows };
@@ -250,10 +250,10 @@ namespace hyprimate::workspace {
                     m_failed = true;
                 }
             } else if (m_features.layered && boundary == CaptureBoundary::AfterWindows) {
-                if (!m_features.individual) {
+                if (!m_features.individual || m_features.verify_boundary_copies) {
                     ADD(CapturePlane::Windows);
                 }
-                if (m_features.individual) {
+                if (m_features.individual && !m_features.verify_boundary_copies) {
                     ADD(CapturePlane::TopBackdrop);
                 }
                 m_post_windows_seen = true;

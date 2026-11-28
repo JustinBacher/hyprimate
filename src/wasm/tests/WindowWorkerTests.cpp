@@ -13,6 +13,7 @@
 #include <thread>
 
 using namespace hyprimate::wasm;
+namespace animation = hyprimate::animation;
 using namespace std::chrono_literals;
 namespace {
     // 1 arms the lane, 2 holds it after the status load, 3 releases it.
@@ -172,6 +173,70 @@ namespace {
         return value;
     }
     constexpr std::array capacities{WorkerOutputSpec{WorkerOutputFormat::F32, 4, 0}};
+    void continuation_sideband_exchange() {
+        constexpr std::string_view wat = R"wat(
+          (module
+            (import "hyprimate_window_worker_v1" "job" (func $job (param i32) (result i32)))
+            (import "hyprimate_window_worker_v1" "result" (func $result (param i32) (result i32)))
+            (import "hyprimate_window_worker_v3" "publication" (func $publication (param i32) (result i32)))
+            (import "hyprimate_window_v1" "pose_result" (func $pose (param i32) (result i32)))
+            (import "hyprimate_window_v1" "stage_output" (func $stage (param i32 i32 i32) (result i32)))
+            (import "hyprimate_continuation_v1" "stage_records" (func $records (param i32 i32 i32) (result i32)))
+            (memory (export "memory") 1)
+            (func (export "run") (result i32)
+              (drop (call $job (i32.const 8)))
+              (drop (call $publication (i32.const 800)))
+              (i32.store (i32.const 900) (i32.const 42))
+              (drop (call $records (i32.const 0) (i32.const 900) (i32.const 1)))
+              (i32.store (i32.const 900) (i32.const 99))
+              (i32.store (i32.const 620) (i32.const 1072693248))
+              (i32.store (i32.const 628) (i32.const 1072693248))
+              (drop (call $pose (i32.const 600)))
+              (drop (call $stage (i32.const 0) (i32.const 900) (i32.const 4)))
+              (i32.store (i32.const 704) (i32.const 1))
+              (drop (call $result (i32.const 704)))
+              (i32.const 0)))
+        )wat";
+        wasm_byte_vec_t binary{};
+        if (auto *error = wasmtime_wat2wasm(wat.data(), wat.size(), &binary)) {
+            wasmtime_error_delete(error); expect(false, "compile continuation worker"); return;
+        }
+        auto program = std::make_shared<Module>();
+        constexpr std::array<std::string_view, 1> exports{"run"};
+        const auto prepared = program->prepare(std::as_bytes(std::span(binary.data, binary.size)), exports,
+            ImportProfile::WindowWorkerV3, true);
+        wasm_byte_vec_delete(&binary);
+        if (!prepared) { expect(false, "prepare continuation worker"); return; }
+        WindowWorkerPool pool(1);
+        constexpr std::array specs{WorkerContinuationSpec{4, 4, 16}};
+        auto lease = pool.admit(program, {}, capacities, FuelPerTick, 0, {}, false, 0, false, nullptr, specs);
+        if (!lease) { expect(false, "admit continuation sidebands"); return; }
+        expect(lease->offer(job(1, true)) == WindowWorkerPool::Offer::Accepted, "offer continuation worker");
+        if (!await([&] { return lease->sample_ready() || lease->failed(); }) || lease->failed()) {
+            expect(false, "continuation worker publishes"); return;
+        }
+        auto pin = lease->select(lease->sample_ready());
+        struct Exchange {
+            std::vector<std::byte> spare = std::vector<std::byte>(16);
+            animation::ReservedBlock saved;
+        } exchange;
+        const auto adopt = [](void *opaque, std::uint16_t count, animation::ReservedBlock &&input,
+                              animation::ReservedBlock &recycled) noexcept {
+            auto &exchange = *static_cast<Exchange *>(opaque);
+            if (count != 1 || input.bytes().size() != 4 ||
+                input.bytes()[0] != std::byte{42} || input.storage_size() != 16) return false;
+            exchange.saved = std::move(input);
+            recycled = animation::ReservedBlock(std::move(exchange.spare), 0);
+            return true;
+        };
+        expect(bool(pin) && lease->exchange_continuation(pin, 0, adopt, &exchange),
+            "worker transfers preallocated sideband and receives recycled storage");
+        expect(bool(exchange.saved) && exchange.saved.bytes()[0] == std::byte{42},
+            "guest mutation after staging cannot change adopted data");
+        expect(!lease->exchange_continuation(pin, 0, adopt, &exchange), "sideband is transferred once");
+        lease->cancel();
+        expect(!lease->exchange_continuation(pin, 0, adopt, &exchange), "revoked pin cannot authorize adoption");
+    }
 
     void typed_outputs_and_admission() {
         constexpr std::string_view wat = R"wat(
@@ -929,6 +994,7 @@ int main() {
     open_close_continuation_preserves_acknowledged_draw();
     close_after_active_status_load();
     fuel_per_quantum();
+    continuation_sideband_exchange();
     auto program = module();
     if (program) {
         coherent_credit_and_frame_budget(program);

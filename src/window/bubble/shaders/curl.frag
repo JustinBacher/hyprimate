@@ -72,16 +72,26 @@ bool containsMask(Mask mask, vec3 material, float R) {
 }
 #include "soap.glsl"
 void main() {
-    if (boundaryRadius<=0.0 || (sheet.spherical!=0 && boundaryRadius>=3.14159265359)) discard;
     float R=min(sheet.halfSize.x,sheet.halfSize.y);
     vec2 p=sheet.spherical!=0 ? materialPoint.xy*R : materialPoint.xy;
     float sd=boxDistance(p,sheet.halfSize,clamp(sheet.corner,0.0,R));
     float coverage=1.0-smoothstep(-max(fwidth(sd),.5),max(fwidth(sd),.5),sd);
-    float ownPhi, ownDist;
-    coordinates(sheet.holes[holeIndex],materialPoint,R,ownPhi,ownDist);
-    float ownBoundary=sheet.holes[holeIndex].radius*(sheet.spherical!=0 ? R : 1.0)*
-        (1.0+dot(sheet.holes[holeIndex].amplitude,cos(vec4(3,5,9,14)*ownPhi+sheet.holes[holeIndex].phase)));
-    float ownWidth=peelWidth(ownBoundary,R);
+    // Derivatives must be evaluated before per-fragment discards and before
+    // branching on holeIndex; otherwise neighbouring lanes in a quad are
+    // undefined and identical native/package geometry can shade differently.
+    float phis[4], distances[4], boundaries[4], widths[4], antialias[4];
+    for (int i=0;i<4;i++) {
+        if (i>=sheet.holeCount) break;
+        Hole h=sheet.holes[i];
+        coordinates(h,materialPoint,R,phis[i],distances[i]);
+        boundaries[i]=h.radius*(sheet.spherical!=0 ? R : 1.0)*
+            (1.0+dot(h.amplitude,cos(vec4(3,5,9,14)*phis[i]+h.phase)));
+        widths[i]=peelWidth(boundaries[i],R);
+        antialias[i]=max(fwidth(distances[i]-boundaries[i]),.35);
+    }
+    if (boundaryRadius<=0.0 || (sheet.spherical!=0 && boundaryRadius>=3.14159265359)) discard;
+    float ownPhi=phis[holeIndex], ownDist=distances[holeIndex];
+    float ownBoundary=boundaries[holeIndex], ownWidth=widths[holeIndex];
     if (ownWidth<=0.0) discard;
     float ownRank=(ownDist-ownBoundary)/ownWidth;
     if (sheetMode!=0) {
@@ -99,13 +109,10 @@ void main() {
         if (i>=sheet.holeCount) break;
         if (i==holeIndex) continue;
         Hole h=sheet.holes[i];
-        float phi, dist;
-        coordinates(h,materialPoint,R,phi,dist);
-        float boundary=h.radius*(sheet.spherical!=0 ? R : 1.0)*(1.0+dot(h.amplitude,cos(vec4(3,5,9,14)*phi+h.phase)));
-        float d=dist-boundary, aa=max(fwidth(d),.35);
+        float boundary=boundaries[i], d=distances[i]-boundary, aa=antialias[i];
         if (sheet.spherical!=0 && boundary>=3.14159265359*R) discard;
-        float width=peelWidth(boundary,R);
-        float rank=(dist-boundary)/max(width,.00001);
+        float width=widths[i];
+        float rank=d/max(width,.00001);
         if (h.radius>0.0 && width>0.0 && rank>=0.0 && rank<=1.0 &&
             (rank<ownRank || (rank==ownRank && i<holeIndex))) discard;
         if (h.radius>0.0) coverage*=smoothstep(-aa,aa,d);

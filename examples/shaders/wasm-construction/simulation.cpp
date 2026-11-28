@@ -8,27 +8,47 @@
 #include <optional>
 
 #include "hyprimate_window_v1.h"
-#include "window/WindowAnimationFacts.hpp"
-#include "window/construction/ConstructionSite.hpp"
+#include "window/construction/ConstructionCloseSite.hpp"
 #include "window/construction/ConstructionMotionSite.hpp"
+#include "window/construction/ConstructionPublication.hpp"
+#include "window/construction/ConstructionSite.hpp"
 
 using namespace hyprimate;
 
 namespace {
-enum Parameter : std::uint32_t { Count, Geometry, WorkerSize };
+using construction::MotionSite;
+using construction::TransportVariant;
+using CloseMesh = construction::studies::RegionalClose::Frame;
+enum Parameter : std::uint32_t { Count, Geometry, Identity, MeshCount, Transport, WorkerSize };
 struct Instance {
     std::array<float, 4> origin, u, v, uv, tint;
 };
-static_assert(sizeof(Instance) == 80);
+struct Vertex {
+    std::array<float, 3> position;
+    std::array<float, 2> source;
+};
+static_assert(sizeof(Instance) == 80 && sizeof(Vertex) == 20);
+struct Close {
+    construction::CloseSite site;
+    CloseMesh mesh;
+    ConstructionBatch effects;
+    std::array<Vertex, CloseMesh::MAX_TRIANGLES * 3> vertices;
+    Close() noexcept {}
+};
 struct State {
-    ConstructionSite site;
+    std::optional<ConstructionSite> open;
+    std::optional<MotionSite> motion;
+    std::optional<Close> close;
     std::array<Instance, 512> instances;
-    std::optional<construction::MotionSite> motion;
-    animation::Frame motion_frame{};
+    animation::Frame frame{};
     Box body{}, capture{}, screen{}, work_area{};
     double scale = 0;
-    bool begun = false, driven = false;
+    float worker_size = 0;
+    TransportVariant transport = TransportVariant::Native;
+    bool driven = false;
     std::uint32_t event = HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT;
+    std::uint32_t previous_event = HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT;
+    std::uint64_t acquisition_seed = 0, observed_tick = 0, projected_tick = 0;
 };
 alignas(State) std::byte storage[sizeof(State)];
 State *state;
@@ -48,20 +68,43 @@ bool fixed(const HyprimateWindowObservationV1 &o, Box capture) {
         std::isfinite(w) && std::isfinite(h) &&
         std::floor(x) == x && std::floor(y) == y && std::floor(w) == w && std::floor(h) == h;
 }
-bool identity(const ConstructionBatch &b, Box capture) {
-    if (b.count != 1) return false;
-    const auto &q = b.quads[0];
-    const float w = static_cast<float>(capture.w), h = static_cast<float>(capture.h);
-    return q.surface == ConstructionSurface::Client && q.origin == std::array{0.f, 0.f, 0.f} &&
-        q.u == std::array{w, 0.f, 0.f} && q.v == std::array{0.f, h, 0.f} &&
-        q.uv == std::array{0.f, 0.f, w, h} &&
-        q.tint == std::array<unsigned char, 4>{255, 255, 255, 255};
+bool encloses(Box outer, Box inner) {
+    return inner.x >= outer.x && inner.y >= outer.y &&
+        inner.x + inner.w <= outer.x + outer.w && inner.y + inner.h <= outer.y + outer.h;
 }
 bool same_size(Box a, Box b) { return a.w == b.w && a.h == b.h; }
 bool same_insets(Box body, Box capture, Box old_body, Box old_capture) {
     return same_size(body, old_body) && same_size(capture, old_capture) &&
         std::abs((body.x - capture.x) - (old_body.x - old_capture.x)) <= 1e-7 &&
         std::abs((body.y - capture.y) - (old_body.y - old_capture.y)) <= 1e-7;
+}
+bool mapped_motion(std::uint32_t event) { return event == HYPRIMATE_MOVE || event == HYPRIMATE_RESIZE; }
+bool same_scope(const HyprimateWindowObservationV1 &o) {
+    return o.acquisition_seed == state->acquisition_seed && o.scale == state->scale &&
+        same(box(o.screen), state->screen) && same(box(o.work_area), state->work_area);
+}
+std::optional<float> worker_size() {
+    HyprimateParameterV1 worker{};
+    if (hyprimate_parameter(WorkerSize, &worker) != 0 || worker.type != HYPRIMATE_FLOAT)
+        return std::nullopt;
+    const auto value = std::bit_cast<float>(worker.words[0]);
+    if (!std::isfinite(value) || value < 0 || value > 2) return std::nullopt;
+    return value;
+}
+std::optional<TransportVariant> transport() {
+    HyprimateParameterV1 parameter{};
+    if (hyprimate_parameter(Transport, &parameter) != 0 || parameter.type != HYPRIMATE_INT)
+        return std::nullopt;
+    switch (parameter.words[0]) {
+        case 0: return TransportVariant::Native;
+        case 1: return TransportVariant::CrewCarry;
+        case 2: return TransportVariant::Crane;
+        case 3: return TransportVariant::PieceByPiece;
+        default: return std::nullopt;
+    }
+}
+const ConstructionBatch &mapped_batch() {
+    return state->open ? state->open->batch() : state->motion->batch();
 }
 animation::Step motion_step(const HyprimateWindowObservationV1 &o) {
     animation::Step step{};
@@ -90,6 +133,27 @@ animation::Step motion_step(const HyprimateWindowObservationV1 &o) {
     }
     return step;
 }
+bool advance_alternate(animation::Step &step, animation::Frame &frame) {
+    HyprimateWindowOutputLayoutV1 layout;
+    if (hyprimate_window_output_layout(&layout) != 0 || layout.reserved ||
+        !layout.count || layout.count > HYPRIMATE_WINDOW_MAX_OUTPUTS) return false;
+    const auto owner = box(layout.owner);
+    if (!is_usable(owner)) return false;
+    std::array<Box, HYPRIMATE_WINDOW_MAX_OUTPUTS> outputs;
+    bool found_owner = false;
+    for (std::size_t i = 0; i < layout.count; ++i) {
+        outputs[i] = box(layout.boxes[i]);
+        if (!is_usable(outputs[i])) return false;
+        found_owner |= outputs[i].x == owner.x && outputs[i].y == owner.y &&
+            outputs[i].w == owner.w && outputs[i].h == owner.h;
+    }
+    if (!found_owner) return false;
+    step.visible_output_owner = owner;
+    step.visible_outputs = std::span(outputs).first(layout.count);
+    frame = state->motion->advance(step);
+    return !frame.interrupted;
+}
+
 int set_int(std::uint32_t slot, std::uint32_t n) {
     const HyprimateParameterV1 value{HYPRIMATE_INT, 0, {n, 0, 0, 0}};
     return hyprimate_set_parameter(slot, &value);
@@ -98,7 +162,172 @@ int set_geometry(float x, float y, float focal) {
     const HyprimateParameterV1 value{HYPRIMATE_VEC4, 0,
         {std::bit_cast<std::uint32_t>(x), std::bit_cast<std::uint32_t>(y),
          std::bit_cast<std::uint32_t>(focal), 0}};
-    return hyprimate_set_parameter(1, &value);
+    return hyprimate_set_parameter(Geometry, &value);
+}
+int stage_quads(const ConstructionBatch &batch, unsigned slot) {
+    if (batch.overflow || batch.count > state->instances.size()) return -1;
+    for (std::size_t i = 0; i < batch.count; ++i) {
+        const auto &q = batch.quads[i]; auto &v = state->instances[i];
+        v.origin = {q.origin[0], q.origin[1], q.origin[2], static_cast<float>(q.surface)};
+        v.u = {q.u[0], q.u[1], q.u[2], 0};
+        v.v = {q.v[0], q.v[1], q.v[2], 0};
+        v.uv = q.uv;
+        for (unsigned c = 0; c < 4; ++c) v.tint[c] = q.tint[c] / 255.f;
+    }
+    return hyprimate_window_stage_output(slot, batch.count ? state->instances.data() : nullptr,
+        static_cast<std::uint32_t>(batch.count * sizeof(Instance))) ||
+        set_int(Count, static_cast<std::uint32_t>(batch.count));
+}
+
+bool start_close(const HyprimateWindowObservationV1 &o, Box body, Box capture, bool retained) {
+    const auto size = worker_size();
+    if (!size) return false;
+    const Box crop{0, 0, capture.w, capture.h};
+    const ConstructionBatch *batch = nullptr;
+    construction::Publication publication;
+    std::optional<std::span<const ConstructionQuad>> visible;
+    if (retained) {
+        std::uint64_t promoted = 0;
+        if (hyprimate_window_last_promoted_tick(&promoted) != 0 || !promoted ||
+            promoted != state->observed_tick || promoted != state->projected_tick ||
+            !same(body, state->body) || !same(capture, state->capture) ||
+            (state->motion && state->motion->kind() == MotionSite::Kind::Crane))
+            return false;
+        batch = &mapped_batch();
+        publication.remember(*batch, body, capture, crop);
+        if (!publication.known) return false;
+        visible = std::span(publication.faces).first(publication.count);
+    }
+    auto &close = state->close.emplace().site;
+    if (!close.start(body, capture, visible, o.event_seed, o.requested_duration_s, *size) ||
+        (batch && !close.depart(*batch)) || !close.can_capture(crop, o.scale)) return false;
+    state->open.reset();
+    state->motion.reset();
+    return true;
+}
+
+bool observe_close(const HyprimateWindowObservationV1 &o, Box body, Box capture,
+    bool entry, bool retained, animation::Frame &frame) {
+    if (!(o.flags & HYPRIMATE_WINDOW_DYING) || o.scale != 1 ||
+        !fixed(o, capture) || !encloses(box(o.screen), capture)) return false;
+    if (entry ? !start_close(o, body, capture, retained) :
+            (!same(body, state->body) || !same(capture, state->capture))) return false;
+    frame = state->close->site.advance({.elapsed = o.delta_s, .body = body, .capture = capture,
+        .screen = box(o.screen), .dying = true});
+    return !frame.interrupted;
+}
+
+bool observe_motion(const HyprimateWindowObservationV1 &o, Box body, Box capture,
+    bool entry, bool retained, animation::Frame &frame) {
+    const bool resize = o.event == HYPRIMATE_RESIZE;
+    auto step = motion_step(o);
+    if (!step.movement_enabled || !step.workspace_visible || !fixed(o, capture) ||
+        (o.motion_flags & HYPRIMATE_WINDOW_WORKSPACE_SHIFTED) ||
+        (!resize && (step.resize_held || (o.motion_flags & HYPRIMATE_WINDOW_RESIZED))) ||
+        (resize && step.held && !step.resize_held)) return false;
+    if (entry) {
+        const auto size = worker_size();
+        const auto variant = transport();
+        if (!size || !variant) return false;
+        if (state->motion && (!retained || *variant != state->transport || *size != state->worker_size))
+            return false;
+        state->open.reset();
+        state->transport = *variant;
+        if (*variant == TransportVariant::Native) return true;
+        if (!state->motion) {
+            if (!step.motion || !MotionSite::admits(*step.motion) ||
+                !fixed(o, step.motion->from_capture) ||
+                (resize ? (!(o.motion_flags & HYPRIMATE_WINDOW_RESIZED) ||
+                    same_size(step.motion->from_body, step.motion->body)) :
+                    !same_insets(body, capture, step.motion->from_body, step.motion->from_capture))) return false;
+            state->motion.emplace(o.acquisition_seed, *variant, *size);
+            state->worker_size = *size;
+        }
+    } else if (!state->motion) {
+        return state->transport == TransportVariant::Native;
+    }
+    if (!resize && !entry && !same_insets(body, capture, state->body, state->capture)) return false;
+    if (!resize && (state->transport == TransportVariant::Crane ||
+            state->transport == TransportVariant::PieceByPiece))
+        return advance_alternate(step, frame);
+    frame = state->motion->advance(step);
+    return !frame.interrupted;
+}
+
+bool observe_open(const HyprimateWindowObservationV1 &o, bool entry, Box &body, Box &capture,
+    animation::Frame &frame, HyprimateWindowStepResultV1 &result) {
+    if (!(o.flags & HYPRIMATE_WINDOW_OPEN_ENABLED)) return false;
+    if (entry) {
+        const auto size = worker_size();
+        body = box(o.goal_body); capture = box(o.rest_capture);
+        if (!size || !fixed(o, capture) || !encloses(capture, body)) return false;
+        state->motion.reset();
+        state->open.emplace().build(body, capture, box(o.work_area),
+            o.event_seed, o.requested_duration_s, *size);
+        if (!state->open->active()) return false;
+    } else if (!same(body, state->body) || !fixed(o, capture) || !encloses(capture, body)) {
+        return false;
+    }
+    auto &site = *state->open;
+    site.step({.elapsed = o.delta_s, .capture = capture});
+    const auto &batch = site.batch();
+    if (batch.overflow) return false;
+    frame = {.running = site.active(), .bounds = site.bounds(),
+        .native_presentation = site.active() && construction::is_capture_identity(batch, capture)};
+    if (entry && frame.running && !frame.native_presentation) {
+        result.action = HYPRIMATE_WINDOW_DRIVE;
+        std::copy(std::begin(o.goal_body), std::end(o.goal_body), std::begin(result.body));
+        state->driven = true;
+    }
+    return true;
+}
+
+bool project_close(unsigned &identity, unsigned &count) {
+    auto &close = *state->close;
+    if (!close.site.emit({0, 0, state->capture.w, state->capture.h}, close.mesh, close.effects))
+        return false;
+    const auto faces = close.mesh.source_faces();
+    const auto vertices = close.mesh.source_vertices();
+    if (faces.size() * 3 > close.vertices.size()) return false;
+    identity = 1;
+    for (const auto &v : vertices)
+        identity &= v.position.x == v.source.x && v.position.y == v.source.y && v.position.z == 0;
+    for (const auto &face : faces) for (const auto index : face) {
+        if (index >= vertices.size()) return false;
+        const auto &v = vertices[index];
+        close.vertices[count++] = {{float(v.position.x), float(v.position.y), float(v.position.z)},
+            {float(v.source.x), float(v.source.y)}};
+    }
+    return hyprimate_window_stage_output(0, count ? close.vertices.data() : nullptr,
+        static_cast<std::uint32_t>(count * sizeof(Vertex))) == 0;
+}
+
+int project_pose(bool mesh) {
+    HyprimateWindowObservationV1 o{};
+    if (!state || hyprimate_window_observation(&o) != 0 || o.tick != state->observed_tick ||
+        o.event != state->event || !same_scope(o) || !state->frame.running ||
+        state->frame.native_presentation || !fixed(o, box(o.capture)) ||
+        !same(box(o.body), state->body) || !same(box(o.capture), state->capture)) return -1;
+    const bool closing = o.event == HYPRIMATE_CLOSE;
+    if (closing && !mesh) return -1;
+    if (mesh) {
+        unsigned on_grid = 0, count = 0;
+        if (closing ? !project_close(on_grid, count) :
+                hyprimate_window_stage_output(0, nullptr, 0) != 0) return -1;
+        if (set_int(Identity, on_grid) || set_int(MeshCount, count)) return -1;
+    }
+    const auto &batch = closing ? state->close->effects : mapped_batch();
+    const auto bounds = state->frame.bounds;
+    HyprimateWindowPoseResultV1 pose{};
+    pose.bounds[0] = bounds.x; pose.bounds[1] = bounds.y;
+    pose.bounds[2] = bounds.w; pose.bounds[3] = bounds.h;
+    const float px = static_cast<float>(state->body.x - state->capture.x + state->body.w * .5);
+    const float py = static_cast<float>(state->body.y - state->capture.y + state->body.h * .5);
+    const float focal = static_cast<float>(1.0 / (4 * std::max({state->body.w, state->body.h, 64.0})));
+    if (stage_quads(batch, mesh ? 1 : 0) || set_geometry(px, py, focal) ||
+        hyprimate_window_pose_result(&pose)) return -1;
+    state->projected_tick = o.tick;
+    return 0;
 }
 }
 
@@ -110,118 +339,50 @@ extern "C" HYPRIMATE_ENTRY("begin") std::int32_t begin() {
 extern "C" HYPRIMATE_ENTRY("observe") std::int32_t observe() {
     HyprimateWindowObservationV1 o{};
     if (!state || hyprimate_window_observation(&o) != 0 ||
-        (o.event != HYPRIMATE_OPEN && o.event != HYPRIMATE_MOVE && o.event != HYPRIMATE_RESIZE) ||
-        (o.flags & (HYPRIMATE_WINDOW_DYING | HYPRIMATE_WINDOW_STALLED))) return -1;
-    if (o.event == HYPRIMATE_MOVE || o.event == HYPRIMATE_RESIZE) {
-        const bool entry = o.flags & HYPRIMATE_WINDOW_EVENT_ENTRY;
-        const Box body = box(o.body), capture = box(o.capture);
-        const bool resize = o.event == HYPRIMATE_RESIZE;
-        if (!(o.flags & HYPRIMATE_WINDOW_MOVEMENT_ENABLED) ||
-            !(o.flags & HYPRIMATE_WINDOW_WORKSPACE_VISIBLE) ||
-            (o.flags & (HYPRIMATE_WINDOW_WORKSPACE_MOVING | HYPRIMATE_WINDOW_WORKSPACE_BYPASS)) ||
-            (o.motion_flags & HYPRIMATE_WINDOW_WORKSPACE_SHIFTED) ||
-            (!resize && ((o.flags & HYPRIMATE_WINDOW_RESIZE_HELD) ||
-                (o.motion_flags & HYPRIMATE_WINDOW_RESIZED))) ||
-            (resize && (o.flags & HYPRIMATE_WINDOW_MOVE_HELD) &&
-                !(o.flags & HYPRIMATE_WINDOW_RESIZE_HELD)) ||
-            !fixed(o, capture) || !is_usable(body) || !is_usable(box(o.screen)) ||
-            !is_usable(box(o.work_area))) return -1;
-        auto step = motion_step(o);
-        if (!state->begun) {
-            HyprimateParameterV1 worker{};
-            if (!entry || (o.flags & HYPRIMATE_WINDOW_RETAINED_EVENT_ENTRY) || !step.motion ||
-                (resize && o.previous_event != HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT) ||
-                !construction::MotionSite::admits(*step.motion) ||
-                (resize ? (!(o.motion_flags & HYPRIMATE_WINDOW_RESIZED) ||
-                    same_size(step.motion->from_body, step.motion->body) ||
-                    !fixed(o, step.motion->from_capture)) :
-                    !same_insets(body, capture, step.motion->from_body, step.motion->from_capture)) ||
-                hyprimate_parameter(WorkerSize, &worker) != 0 || worker.type != HYPRIMATE_FLOAT) return -1;
-            const float size = std::bit_cast<float>(worker.words[0]);
-            if (!std::isfinite(size) || size < 0 || size > 2) return -1;
-            state->motion.emplace(o.acquisition_seed, construction::TransportVariant::CrewCarry, size);
-            state->scale = o.scale; state->screen = box(o.screen); state->work_area = box(o.work_area);
-            state->event = o.event; state->begun = true;
-        } else if (entry || state->event != o.event || o.scale != state->scale ||
-            !same(box(o.screen), state->screen) || !same(box(o.work_area), state->work_area) ||
-            (!resize && !same_insets(body, capture, state->body, state->capture))) return -1;
-        state->motion_frame = state->motion->advance(step);
-        if (state->motion_frame.interrupted ||
-            (state->motion_frame.running && state->motion->kind() !=
-                (resize ? construction::MotionSite::Kind::Resize : construction::MotionSite::Kind::Carry)))
-            return -1;
-        state->body = body; state->capture = capture;
-        HyprimateWindowStepResultV1 result{};
-        result.status = !state->motion_frame.running ? HYPRIMATE_WINDOW_COMPLETE :
-            state->motion_frame.native_presentation ? HYPRIMATE_WINDOW_NATIVE : HYPRIMATE_WINDOW_DRAW;
-        return hyprimate_window_step_result(&result);
-    }
-    if (!(o.flags & HYPRIMATE_WINDOW_OPEN_ENABLED)) return -1;
+        (o.flags & (HYPRIMATE_WINDOW_STALLED | HYPRIMATE_WINDOW_WORKSPACE_MOVING |
+            HYPRIMATE_WINDOW_WORKSPACE_BYPASS)) || o.delta_s > STALL_SECONDS) return -1;
     const bool entry = o.flags & HYPRIMATE_WINDOW_EVENT_ENTRY;
-    if (!state->begun) {
-        HyprimateParameterV1 worker{};
-        if (!entry || (o.flags & HYPRIMATE_WINDOW_RETAINED_EVENT_ENTRY) ||
-            !fixed(o, box(o.rest_capture)) || hyprimate_parameter(WorkerSize, &worker) != 0 ||
-            worker.type != HYPRIMATE_FLOAT) return -1;
-        const float size = std::bit_cast<float>(worker.words[0]);
-        if (!std::isfinite(size) || size < 0 || size > 2) return -1;
-        state->body = box(o.goal_body); state->capture = box(o.rest_capture);
-        state->scale = o.scale;
-        state->screen = box(o.screen); state->work_area = box(o.work_area);
-        state->site.build(state->body, state->capture, state->work_area,
-            o.event_seed, o.requested_duration_s, size);
-        if (!state->site.active()) return -1;
-        state->event = o.event;
-        state->begun = true;
-    } else if (state->event != o.event || entry || o.scale != state->scale || !fixed(o, box(o.capture)) || !same(box(o.body), state->body) ||
-        !same(box(o.capture), state->capture) || !same(box(o.screen), state->screen) ||
-        !same(box(o.work_area), state->work_area)) return -1;
-
-    animation::Step step{};
-    step.elapsed = o.delta_s;
-    step.capture = state->capture;
-    state->site.step(step);
-    const auto &batch = state->site.batch();
-    if (batch.overflow) return -1;
+    const bool retained = o.flags & HYPRIMATE_WINDOW_RETAINED_EVENT_ENTRY;
+    const bool fresh = state->event == HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT;
+    if (fresh ? (!entry || retained || o.previous_event != HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT) :
+            (!same_scope(o) || (entry ? (!retained || o.previous_event != state->event ||
+                o.event == state->event || state->event == HYPRIMATE_CLOSE || o.event == HYPRIMATE_OPEN) :
+                (retained || o.event != state->event || o.previous_event != state->previous_event))))
+        return -1;
+    Box body = box(o.body), capture = box(o.capture);
+    animation::Frame frame{};
     HyprimateWindowStepResultV1 result{};
-    result.status = !state->site.active() ? HYPRIMATE_WINDOW_COMPLETE :
-        identity(batch, state->capture) ? HYPRIMATE_WINDOW_NATIVE : HYPRIMATE_WINDOW_DRAW;
-    if (entry && state->site.active()) {
-        result.action = HYPRIMATE_WINDOW_DRIVE;
-        for (unsigned i = 0; i < 4; ++i) result.body[i] = o.goal_body[i];
-        state->driven = true;
-    } else if (state->driven) {
-        result.action = HYPRIMATE_WINDOW_RELEASE;
-        state->driven = false;
+    if (o.event == HYPRIMATE_CLOSE) {
+        if (!observe_close(o, body, capture, entry, retained, frame)) return -1;
+    } else {
+        if (o.flags & HYPRIMATE_WINDOW_DYING) return -1;
+        if (mapped_motion(o.event)) {
+            if (!observe_motion(o, body, capture, entry, retained, frame)) return -1;
+        } else if (o.event != HYPRIMATE_OPEN || !observe_open(o, entry, body, capture, frame, result)) {
+            return -1;
+        }
+        if (state->driven && result.action != HYPRIMATE_WINDOW_DRIVE) {
+            result.action = HYPRIMATE_WINDOW_RELEASE;
+            state->driven = false;
+        }
     }
-    return hyprimate_window_step_result(&result);
+    result.status = !frame.running ? HYPRIMATE_WINDOW_COMPLETE :
+        frame.native_presentation ? HYPRIMATE_WINDOW_NATIVE : HYPRIMATE_WINDOW_DRAW;
+    if (hyprimate_window_step_result(&result)) return -1;
+    if (fresh) {
+        state->acquisition_seed = o.acquisition_seed;
+        state->scale = o.scale;
+        state->screen = box(o.screen);
+        state->work_area = box(o.work_area);
+    }
+    state->event = o.event;
+    state->previous_event = o.previous_event;
+    state->observed_tick = o.tick;
+    state->body = body;
+    state->capture = capture;
+    state->frame = frame;
+    return 0;
 }
 
-extern "C" HYPRIMATE_ENTRY("project") std::int32_t project() {
-    HyprimateWindowObservationV1 o{};
-    if (!state || !state->begun || hyprimate_window_observation(&o) != 0 ||
-        o.event != state->event || o.scale != state->scale || !fixed(o, box(o.capture)) ||
-        !same(box(o.body), state->body) || !same(box(o.capture), state->capture) ||
-        !same(box(o.screen), state->screen) || !same(box(o.work_area), state->work_area)) return -1;
-    const auto &batch = o.event == HYPRIMATE_OPEN ? state->site.batch() : state->motion->batch();
-    if (batch.overflow || batch.count > state->instances.size()) return -1;
-    for (std::size_t i = 0; i < batch.count; ++i) {
-        const auto &q = batch.quads[i]; auto &v = state->instances[i];
-        v.origin = {q.origin[0], q.origin[1], q.origin[2], static_cast<float>(q.surface)};
-        v.u = {q.u[0], q.u[1], q.u[2], 0};
-        v.v = {q.v[0], q.v[1], q.v[2], 0};
-        v.uv = q.uv;
-        for (unsigned c = 0; c < 4; ++c) v.tint[c] = q.tint[c] / 255.f;
-    }
-    const auto bounds = o.event == HYPRIMATE_OPEN ? state->site.bounds() : state->motion_frame.bounds;
-    HyprimateWindowPoseResultV1 pose{};
-    pose.bounds[0] = bounds.x; pose.bounds[1] = bounds.y;
-    pose.bounds[2] = bounds.w; pose.bounds[3] = bounds.h;
-    const float px = static_cast<float>(state->body.x - state->capture.x + state->body.w * .5);
-    const float py = static_cast<float>(state->body.y - state->capture.y + state->body.h * .5);
-    const float focal = static_cast<float>(1.0 / (4 * std::max({state->body.w, state->body.h, 64.0})));
-    return hyprimate_window_stage_output(0, batch.count ? state->instances.data() : nullptr,
-            static_cast<std::uint32_t>(batch.count * sizeof(Instance))) ||
-        set_int(0, static_cast<std::uint32_t>(batch.count)) || set_geometry(px, py, focal) ||
-        hyprimate_window_pose_result(&pose);
-}
+extern "C" HYPRIMATE_ENTRY("project") std::int32_t project() { return project_pose(true); }
+extern "C" HYPRIMATE_ENTRY("project_mapped") std::int32_t project_mapped() { return project_pose(false); }

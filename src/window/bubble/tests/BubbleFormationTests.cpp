@@ -447,7 +447,9 @@ namespace {
         Bubble bubble;
         bubble.begin(Transition::Open, BubbleDuration{1}, INPUT_SEED, SIZE);
         const auto initial = bubble.formation_sample();
-        CHECK(initial.seed != INPUT_SEED);
+        auto expected_seed = INPUT_SEED;
+        for (int draw = 0; draw < 5; ++draw) static_cast<void>(splitmix64(expected_seed));
+        CHECK(initial.seed == expected_seed);
         CHECK(initial.size.x == SIZE.x && initial.size.y == SIZE.y && initial.step == 0);
         BubbleFormation guest;
         guest.begin(initial.size, initial.seed);

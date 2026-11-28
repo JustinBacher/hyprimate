@@ -1438,7 +1438,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
                  postProcessFBs[i]->setImageDescription(savedDescriptions[i]);
 --- /dev/null
 +++ b/src/render/PrivateContinuationTest.cpp
-@@ -0,0 +1,251 @@
+@@ -0,0 +1,270 @@
 +#include "PrivateContinuationTest.hpp"
 +
 +#ifdef HYPRLAND_PRIVATE_CONTINUATION_TEST
@@ -1522,7 +1522,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 +    return n > 0 && std::string_view(exe.data(), n) == "/opt/bin/capture-hold-client";
 +}
 +
-+static bool scene(Monitor::CMonitor* monitor) {
++static bool scene(Monitor::CMonitor* monitor, bool requireOwner = true) {
 +    if (!PRIVATE_LAUNCH || !monitor || !State::monitorState() || State::monitorState()->monitors().size() != 1 ||
 +        State::monitorState()->monitors().front().get() != monitor || !monitor->m_enabled || monitor->isMirror() ||
 +        !monitor->m_output || !monitor->m_output->getBackend() || monitor->m_output->getBackend()->type() != Aquamarine::AQ_BACKEND_WAYLAND ||
@@ -1547,8 +1547,13 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 +        if (window->metadata().title() != "PaperEvidence-first-export-owner" || !hasArgument(window->backend().pid(), "/opt/nested/paper_scene.py") || !window->m_ruleApplicator ||
 +            window->m_ruleApplicator->noScreenShare().valueOrDefault())
 +            return false;
-+        const auto box = window->geometricBox(Desktop::View::IGeometric::GEOMETRIC_CURRENT);
-+        if (box.x != 160 || box.y != 160 || box.w != 240 || box.h != 160)
++        // The native Open must actually animate. Its body may be inset, but
++        // the entire body must stay in the fixed scene, outside the mask.
++        const auto goal = window->geometricBox(Desktop::View::IGeometric::GEOMETRIC_GOAL);
++        const auto body = window->geometricBox(Desktop::View::IGeometric::GEOMETRIC_CURRENT);
++        if (goal.x != 160 || goal.y != 160 || goal.w != 240 || goal.h != 160 ||
++            !(body.w > 0 && body.h > 0 && body.x >= goal.x && body.y >= goal.y &&
++              body.x + body.w <= goal.x + goal.w && body.y + body.h <= goal.y + goal.h))
 +            return false;
 +        ++owners;
 +    }
@@ -1564,7 +1569,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 +            return false;
 +        ++backgrounds;
 +    }
-+    return owners == 1 && backgrounds == 1;
++    return owners == (requireOwner ? 1U : 0U) && backgrounds == 1;
 +}
 +
 +static bool coversMask(const CRegion& damage) {
@@ -1577,14 +1582,25 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 +    if (!PRIVATE_LAUNCH)
 +        return;
 +    if (e.kind == eEvent::REVOKED) {
-+        g_mirror = {}; g_clean = {}; g_mirrorBacking = g_cleanBacking = 0;
++        g_owner = {}; g_mirror = {}; g_clean = {}; g_mirrorBacking = g_cleanBacking = 0;
 +        return;
 +    }
 +    auto monitor = e.monitor.lock();
++    static bool readyReported = false;
++    if (!readyReported && e.kind == eEvent::ACQUIRED && e.admitted && scene(monitor.get(), false)) {
++        std::fputs(std::format("hyprimate continuation test ready output={} submission={}\n", monitor->m_name, e.submission.serial).c_str(), stderr);
++        std::fflush(stderr);
++        readyReported = true;
++    }
 +    if (!scene(monitor.get()))
 +        return;
-+    if (e.kind == eEvent::OWNER_ACCEPTED && e.owner && e.owner->metadata().title() == "PaperEvidence-first-export-owner")
++    if (e.kind == eEvent::OWNER_ACCEPTED && e.owner && e.owner->metadata().title() == "PaperEvidence-first-export-owner" &&
++        (!g_owner.serial || g_owner.incarnation != e.submission.incarnation || g_owner.epoch != e.submission.epoch)) {
 +        g_owner = e.submission;
++        std::fputs(std::format("hyprimate continuation test owner monitor={} output={} incarnation={} submission={} epoch={} buffer={}\n",
++            monitor->m_id, monitor->m_name, e.submission.incarnation, e.submission.serial, e.submission.epoch, e.submission.buffer).c_str(), stderr);
++        std::fflush(stderr);
++    }
 +    if (e.kind != eEvent::RESULT || e.result != eResult::COMMITTED || e.submission != g_mask)
 +        return;
 +    const uintptr_t backing = e.submission == g_mirror ? g_mirrorBacking : 0;
@@ -1621,13 +1637,14 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 +        ctx.m_currentRenderbuffer->getFB() != ctx.m_data.outFB)
 +        return;
 +    const auto& s = monitor->m_continuationFence->submission();
-+    if (s.buffer != reinterpret_cast<uintptr_t>(ctx.m_currentBuffer.get()) || s.outFB != reinterpret_cast<uintptr_t>(ctx.m_data.outFB.get()))
++    if (s.buffer != reinterpret_cast<uintptr_t>(ctx.m_currentBuffer.get()) || s.outFB != reinterpret_cast<uintptr_t>(ctx.m_data.outFB.get()) ||
++        s.renderbuffer != reinterpret_cast<uintptr_t>(ctx.m_currentRenderbuffer.get()))
 +        return;
 +    auto fb = dynamic_cast<GL::CGLFramebuffer*>(ctx.m_data.outFB.get());
 +    GLint draw = 0, read = 0, packBuffer = 0, alignment = 0, row = 0, skipPixels = 0, skipRows = 0;
 +    glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &draw);
 +    glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &read);
-+    if (!fb || !fb->isAllocated() || !fb->getFBID() || static_cast<GLuint>(draw) != fb->getFBID() ||
++    if (!fb || !ctx.m_currentRenderbuffer->good() || !fb->getFBID() || static_cast<GLuint>(draw) != fb->getFBID() ||
 +        glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
 +        return;
 +    if (glGetError() != GL_NO_ERROR)
@@ -1647,7 +1664,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 +    glPixelStorei(GL_PACK_SKIP_ROWS, 0);
 +    std::array<unsigned char, 32 * 16 * 4> pixels{};
 +    if (readBuffer == GL_COLOR_ATTACHMENT0)
-+        glReadPixels(400, 960 - 168 - 16, 32, 16, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
++        glReadPixels(400, 168, 32, 16, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
 +    const bool readOk = readBuffer == GL_COLOR_ATTACHMENT0 && glGetError() == GL_NO_ERROR;
 +    glPixelStorei(GL_PACK_ALIGNMENT, alignment);
 +    glPixelStorei(GL_PACK_ROW_LENGTH, row);
@@ -1664,8 +1681,10 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 +        const unsigned char expected[] = {255, 0, 255, 255};
 +        marker = marker && pixels[i] == expected[i % 4];
 +    }
-+    // A magenta patch is attributed only to an accepted native owner record.
-+    if (marker && g_owner != s)
++    // Owner collection closes at commit; a detached tick uses a subsequent
++    // acquired buffer of the same output and unchanged exclusion epoch.
++    if (marker && (!g_owner.serial || g_owner.output != s.output || g_owner.incarnation != s.incarnation ||
++                   g_owner.epoch != s.epoch || g_owner.serial >= s.serial))
 +        return;
 +    g_mask = s; g_marker = marker;
 +    std::fputs(std::format("hyprimate continuation test mask monitor={} output={} incarnation={} submission={} epoch={} buffer={} marker={} digest={:016x}\n",

@@ -139,7 +139,8 @@ namespace hyprimate::shader {
     }
 
     bool SceneShader::render_workspace(Render::CRenderContext &ctx, std::span<const GLuint> views,
-        const Image &presentation, std::string &error, std::array<float, 2> view_mix, bool same_wallpaper) {
+        const Image &presentation, std::string &error, std::array<float, 2> view_mix, bool same_wallpaper,
+        const WorkspaceSceneInputs *scene) {
         auto &state = *m_impl;
         auto &prepared = *state.program->prepared;
         const auto monitor = ctx.m_data.pMonitor.lock();
@@ -167,7 +168,8 @@ namespace hyprimate::shader {
         }
         state.instance.advance(state.frame);
         const Source source{.width = size->width, .height = size->height, .workspace_views = views,
-            .workspace_view_mix = view_mix, .workspace_same_wallpaper = same_wallpaper};
+            .workspace_view_mix = view_mix, .workspace_same_wallpaper = same_wallpaper,
+            .workspace_scene = scene};
         return state.instance.render(source, *target, true, error);
     }
 

@@ -1,8 +1,9 @@
 #pragma once
 
-#include "../../examples/shaders/hyprimate_window_worker_v1.h"
+#include "../../examples/shaders/hyprimate_window_worker_v3.h"
 
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
@@ -44,14 +45,26 @@ namespace hyprimate::wasm {
 
     enum class Operation { Frame, Parameter, SetParameter, OutputInfo, Upload, UploadIndices,
                            WindowObservation, WindowStepResult, WindowPoseResult, WindowStageOutput,
-                           WindowLastPromotedTick, WindowEdgeSides, WorkerJob, WorkerResult,
-                           WorkerPublication, WorkerStageHandoff, WorkerReadHandoff };
+                           WindowLastPromotedTick, WindowEdgeSides, WindowOutputLayout, WorkerJob, WorkerResult,
+                           WorkerPublication, WorkerStageHandoff, WorkerReadHandoff, WorkerObstacles,
+                           ContinuationStageRecords, ContinuationRecordCount, ContinuationReadRecords,
+                           ContinuationFrameResult, ContinuationScreen, ContinuationOutput,
+                           ContinuationRecordInfo, ContinuationCanStage, ContinuationObserveGeometry,
+                           ContinuationNoticeCount, ContinuationReadNotices };
     enum class ImportProfile { Legacy, WindowLifecycleV1, WindowLifecycleEdgeSidesV1,
                                WindowLifecycleHandoffV1, WindowLifecycleHandoffEdgeSidesV1,
-                               WindowWorkerV1, WindowWorkerResizeV2, WindowWorkerV3, PaperOpenFiberProbe };
+                               WindowWorkerV1, WindowWorkerResizeV2, WindowWorkerV3,
+                               WindowWorkerV3Obstacles, PaperOpenFiberProbe };
     using Host = std::int32_t (*)(void*, Operation, std::uint32_t slot, std::span<std::byte>);
     using WindowHost = std::int32_t (*)(void*, Operation, std::uint32_t slot, std::uint32_t offset,
                                         std::span<std::byte>);
+    enum class ContinuationPhase { ProducerObserve, ProducerProject, ConsumerUpdate };
+    struct ContinuationInvocation {
+        ContinuationPhase phase;
+        // Producer selects by declaration; consumer uses element zero.
+        std::span<const std::uint16_t> strides;
+        std::uint16_t max_draws = 0;
+    };
     using ReadRange = std::expected<void, std::string> (*)(void*, std::span<const std::byte>);
 
     inline constexpr std::size_t WorkerMaxOutputs = 16;
@@ -61,21 +74,44 @@ namespace hyprimate::wasm {
         WorkerOutputFormat format = WorkerOutputFormat::F32;
         std::uint32_t bytes{}, vertices{};
     };
+    inline constexpr std::size_t WorkerMaxContinuations = 8;
+    struct WorkerContinuationSpec {
+        std::uint16_t stride = 0, records = 0;
+        std::uint32_t bytes = 0;
+    };
     enum class WorkerStatus { Pose, Complete };
     struct WorkerPacket {
+        struct Continuation { std::uint32_t bytes{}; std::uint16_t records{}; };
         struct Output { std::uint32_t end{}, max_index{}; };
         HyprimateWindowPoseResultV1 pose{};
         std::array<Output, WorkerMaxOutputs> outputs{};
         std::uint32_t output_count{};
+        std::array<Continuation, WorkerMaxContinuations> continuations{};
         std::uint32_t handoff_end{};
     };
-    inline constexpr std::size_t WorkerMaxHandoffBytes = 16 * 1024;
+    inline constexpr std::size_t WorkerMaxHandoffBytes = 80 * 1024;
+    inline bool valid_worker_obstacles(const HyprimateWindowWorkerObstaclesV3 &value) noexcept {
+        if (value.reserved || value.count > HYPRIMATE_WINDOW_WORKER_MAX_OBSTACLES) return false;
+        for (std::size_t i = 0; i < HYPRIMATE_WINDOW_WORKER_MAX_OBSTACLES; ++i) {
+            const auto &box = value.boxes[i];
+            if (i >= value.count) {
+                for (double lane : box) if (lane != 0) return false;
+            } else if (!std::isfinite(box[0]) || !std::isfinite(box[1]) ||
+                !std::isfinite(box[2]) || !std::isfinite(box[3]) ||
+                std::abs(box[0]) > 1e9 || std::abs(box[1]) > 1e9 ||
+                box[2] < 1 || box[3] < 1 || box[2] > 1e7 || box[3] > 1e7) return false;
+        }
+        return true;
+    }
     struct WorkerExchange {
         std::span<const std::byte> handoff;
         std::uint32_t handoff_bytes{};
         std::uint64_t last_drawn_serial{};
         bool publish_eligible = true;
         bool open_to_close = false;
+        const HyprimateWindowWorkerObstaclesV3 *obstacles = nullptr;
+        std::span<const WorkerContinuationSpec> continuation_specs;
+        std::span<std::span<std::byte>> continuation_buffers;
     };
     // Reserve space for the host publication slot's receipt and pin metadata.
     inline constexpr std::size_t WorkerMaxPayloadBytes = WorkerMaxPacketBytes - sizeof(WorkerPacket) - 64;
@@ -106,7 +142,8 @@ namespace hyprimate::wasm {
         Module& operator=(const Module&) = delete;
 
         [[nodiscard]] std::expected<void, std::string> prepare(std::span<const std::byte> bytes,
-            std::span<const std::string_view> exports, ImportProfile profile = ImportProfile::Legacy);
+            std::span<const std::string_view> exports, ImportProfile profile = ImportProfile::Legacy,
+            bool continuations = false);
 
       private:
         struct Impl;
@@ -122,6 +159,8 @@ namespace hyprimate::wasm {
         Instance& operator=(const Instance&) = delete;
 
         [[nodiscard]] std::expected<void, std::string> initialize(const Module& module);
+        // Fresh ordinary consumer Store, independent of any worker producer.
+        [[nodiscard]] std::expected<void, std::string> initialize_continuation(const Module& module);
         [[nodiscard]] std::expected<void, std::string> initialize_worker(const Module& module, StoreReservation&& reservation);
         // Exclusively owned by one lane. The caller provides a reserved packet
         // buffer; no borrowed guest memory escapes. Any error permanently faults
@@ -144,11 +183,15 @@ namespace hyprimate::wasm {
         [[nodiscard]] std::expected<FiberPoll, std::string> poll_paper_fiber();
         [[nodiscard]] std::expected<void, std::string> cancel_paper_fiber();
         [[nodiscard]] std::expected<std::uint64_t, std::string> paper_fuel_consumed() const;
-        [[nodiscard]] std::expected<void, std::string> begin_tick();
+        [[nodiscard]] std::expected<void, std::string> begin_tick(std::uint64_t fuel = FuelPerTick);
         [[nodiscard]] std::expected<void, std::string> run(std::size_t export_index, Host host, void* context,
                                                            ExecutionStatistics* profile = nullptr);
         [[nodiscard]] std::expected<void, std::string> run_window(std::size_t export_index, WindowHost host, void* context,
                                                                   ExecutionStatistics* profile = nullptr);
+        // The selected phase grants only its continuation imports for this call.
+        [[nodiscard]] std::expected<void, std::string> run_continuation(std::size_t export_index,
+            WindowHost host, void* context, const ContinuationInvocation &invocation,
+            ExecutionStatistics* profile = nullptr);
         // Borrow a subrange staged by the last successful window export, against current memory.
         // The callback is synchronous; Store operations and guest calls are rejected until it returns.
         // Staged bytes were already metered. A subsequent invocation or begin_tick invalidates them.

@@ -436,7 +436,7 @@ bool CWorkspaceAnimation::Impl::begin_refresh(
         // Transfer the sealed generation to history; write the next capture
         // directly into a complete, budgeted replacement bank. No clone blits.
         if (m_leasing_workspace_views || blend.stale || !live.shader_receipt ||
-            !hyprimate::workspace::aggregate_endpoint_layout(live) ||
+            !hyprimate::workspace::aggregate_endpoint_layout(live, false, m_package_item_scene) ||
             live.bottom.backdrop != live.wallpaper) return false;
         hyprimate::workspace::WorkspaceCapture candidate{};
         const auto DISCARD = [&] {

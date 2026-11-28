@@ -6,6 +6,8 @@
 #include <span>
 
 #include "hyprimate_window_v1.h"
+#include "hyprimate_continuation_v1.h"
+#include "ground_record.hpp"
 #include "window/burn/BurnDynamics.hpp"
 #include "window/burn/BurnParticleGeometry.hpp"
 
@@ -13,8 +15,8 @@ using namespace hyprimate;
 namespace {
 // Input and Project parameter slots are sorted independently by name.
 enum Input : std::uint32_t { Closing, Consume, Curl, DebrisDirection, EmberDensity,
-    FragmentDensity, GravityStrength, MaterialCurl, ParticleCount, SeedPhase, Threshold,
-    Variation, WindDirection, WindStrength };
+    FragmentDensity, GravityStrength, HealingDuration, MaterialCurl, ParticleCount, ScorchLifetime,
+    SeedPhase, SmokeDensity, Threshold, Variation, WindDirection, WindStrength };
 enum Project : std::uint32_t { OutClosing, OutCurl, OutCount, OutSeed, OutThreshold };
 struct Vertex { float x, y, z, u, v, local_u, local_v, nx, ny, nz, kind, heat, opacity, age; };
 constexpr std::size_t GRID = 96;
@@ -70,12 +72,47 @@ bool read_params(double duration) {
         !integer(DebrisDirection, direction) || direction > 3 ||
         !number(Curl, params.curl) || !number(EmberDensity, params.ember_density) ||
         !number(FragmentDensity, params.fragment_density) || !number(GravityStrength, params.gravity_strength) ||
-        !number(Variation, params.variation) || !number(WindDirection, params.wind_direction) ||
-        !number(WindStrength, params.wind_strength)) return false;
+        !number(HealingDuration, params.healing_duration) || !number(ScorchLifetime, params.scorch_lifetime) ||
+        !number(SmokeDensity, params.smoke_density) || !number(Variation, params.variation) ||
+        !number(WindDirection, params.wind_direction) || !number(WindStrength, params.wind_strength)) return false;
     params.duration = duration;
     params.consume = consume != 0;
     params.direction = static_cast<BurnDirection>(direction);
     return true;
+}
+bool stage_ground(const HyprimateWindowObservationV1 &o, const BurnFront &front) {
+    if (!hyprimate_continuation_can_stage(0)) return true;
+    if ((o.flags & (HYPRIMATE_WINDOW_STALLED | HYPRIMATE_WINDOW_WORKSPACE_BYPASS |
+            HYPRIMATE_WINDOW_WORKSPACE_MOVING)) || !(o.flags & HYPRIMATE_WINDOW_WORKSPACE_VISIBLE))
+        return true; // Continue the window timeline, but stage no observation.
+    HyprimateContinuationObserveGeometryV1 geometry{};
+    if (hyprimate_continuation_observe_geometry(&geometry)) return false;
+    BurnGroundRecord r{};
+    r.event = o.event; r.flags = o.flags; r.motion_flags = o.motion_flags;
+    r.seed_lo = static_cast<std::uint32_t>(front.seed);
+    r.seed_hi = static_cast<std::uint32_t>(front.seed >> 32);
+    const auto copy = [&](float *to, const double *from) {
+        for (unsigned i = 0; i < 4; ++i)
+            to[i] = static_cast<float>(from[i] + (i < 2 ? geometry.presentation_offset[i] : 0));
+    };
+    const double capture[] = {front.capture.x, front.capture.y, front.capture.w, front.capture.h};
+    copy(r.capture, capture);
+    if (o.motion_flags & HYPRIMATE_WINDOW_MOTION_SAMPLE) {
+        copy(r.from_capture, o.motion_from_capture);
+        copy(r.to_capture, o.motion_capture);
+    }
+    r.progress = static_cast<float>(front.progress);
+    r.sample_s = static_cast<float>(o.sample_s); r.elapsed_s = static_cast<float>(o.delta_s);
+    r.variation = static_cast<float>(params.variation); r.front_width = static_cast<float>(params.front_width);
+    r.fragment_density = static_cast<float>(params.fragment_density);
+    r.smoke_density = static_cast<float>(params.smoke_density);
+    r.ember_density = static_cast<float>(params.ember_density);
+    r.wind_direction = static_cast<float>(params.wind_direction);
+    r.wind_strength = static_cast<float>(params.wind_strength);
+    r.gravity_strength = static_cast<float>(params.gravity_strength);
+    r.scorch_lifetime = static_cast<float>(params.scorch_lifetime);
+    r.healing_duration = static_cast<float>(params.healing_duration);
+    return hyprimate_continuation_stage_records(0, &r, 1) == 0;
 }
 }
 
@@ -85,14 +122,31 @@ extern "C" HYPRIMATE_ENTRY("begin") std::int32_t begin() {
 }
 extern "C" HYPRIMATE_ENTRY("observe") std::int32_t observe() {
     HyprimateWindowObservationV1 o{};
-    if (hyprimate_window_observation(&o) != 0 ||
-        (o.event != HYPRIMATE_OPEN && o.event != HYPRIMATE_CLOSE)) return -1;
+    if (hyprimate_window_observation(&o) != 0 || o.event > HYPRIMATE_RESIZE) return -1;
+    if (o.event == HYPRIMATE_MOVE || o.event == HYPRIMATE_RESIZE) {
+        if (!(o.flags & HYPRIMATE_WINDOW_MOVEMENT_ENABLED) ||
+            (o.flags & (HYPRIMATE_WINDOW_DYING | HYPRIMATE_WINDOW_STALLED |
+                HYPRIMATE_WINDOW_WORKSPACE_BYPASS | HYPRIMATE_WINDOW_WORKSPACE_MOVING)) ||
+            !(o.flags & HYPRIMATE_WINDOW_WORKSPACE_VISIBLE) ||
+            (o.motion_flags & HYPRIMATE_WINDOW_WORKSPACE_SHIFTED)) {
+            HyprimateWindowStepResultV1 result{}; result.status = HYPRIMATE_WINDOW_DECLINE;
+            return hyprimate_window_step_result(&result);
+        }
+        if (!read_params(o.requested_duration_s)) return -1;
+        const BurnFront front{box(o.capture), 1, false, o.acquisition_seed};
+        event = o.event;
+        if (!stage_ground(o, front)) return -1;
+        HyprimateWindowStepResultV1 result{}; result.status = HYPRIMATE_WINDOW_NATIVE;
+        return hyprimate_window_step_result(&result);
+    }
     const bool entry = o.flags & HYPRIMATE_WINDOW_EVENT_ENTRY;
     const bool retained = o.flags & HYPRIMATE_WINDOW_RETAINED_EVENT_ENTRY;
     if (!begun || o.event != event) {
         if (!entry || !read_params(o.requested_duration_s)) return -1;
         if (!begun) {
-            if (retained) return -1;
+            if (retained && (o.event != HYPRIMATE_CLOSE ||
+                    (event != HYPRIMATE_MOVE && event != HYPRIMATE_RESIZE) ||
+                    o.previous_event != event)) return -1;
             original = o.event == HYPRIMATE_OPEN ? box(o.rest_capture) : box(o.capture);
             screen = box(o.screen);
             if (!fixed(o, original)) return -1;
@@ -136,6 +190,7 @@ extern "C" HYPRIMATE_ENTRY("observe") std::int32_t observe() {
         result.action = HYPRIMATE_WINDOW_DRIVE;
         std::copy(std::begin(o.goal_body), std::end(o.goal_body), result.body);
     }
+    if (!stage_ground(o, simulation.front())) return -1;
     return hyprimate_window_step_result(&result);
 }
 extern "C" HYPRIMATE_ENTRY("project") std::int32_t project() {

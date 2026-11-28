@@ -2,10 +2,14 @@
   "version": 2,
   "events": ["move"],
   "wasm": {"path": "simulation.wasm", "abi": 1},
-  "window_lifecycle": {"version": 1, "motion_trigger": "translation"},
+  "blur_mask": true,
+  "window_lifecycle": {"version": 1, "motion_trigger": "translation", "blur_source": "shape", "output_layout": true},
   "parameters": {
     "count": {"type": "int", "default": 0, "min": 0, "max": 512},
     "geometry": {"type": "vec4", "default": [0, 0, 0, 0]},
+    "identity": {"type": "int", "default": 0, "min": 0, "max": 1},
+    "mesh_count": {"type": "int", "default": 0, "min": 0, "max": 33456},
+    "transport": {"type": "int", "default": 1, "min": 0, "max": 3},
     "worker_size": {"type": "float", "default": 1, "min": 0, "max": 2}
   },
   "textures": {"atlas": {"path": "atlas.png", "filter": "linear"}},
@@ -23,7 +27,7 @@
   "passes": [
     {"name": "begin", "phase": "initialize", "cpu": "begin"},
     {"name": "observe", "phase": "update", "cpu": "observe"},
-    {"name": "project", "phase": "update", "cpu": "project", "outputs": ["quads"], "parameters": ["count", "geometry"]},
+    {"name": "project", "phase": "update", "cpu": "project_mapped", "outputs": ["quads"], "parameters": ["count", "geometry"]},
     {"name": "construction", "vertex": "construction.vert", "fragment": "construction.frag", "mesh": "quads", "inputs": {"atlas": "atlas"}, "outputs": ["output"], "blend": "premultiplied"}
   ]
 }

@@ -1,19 +1,21 @@
 {
   "version": 2,
   "events": ["close"],
-  "wasm": {"path": "close.wasm", "abi": 1},
-  "window_lifecycle": {"version": 1},
+  "wasm": {"path": "simulation.wasm", "abi": 1},
+  "blur_mask": true,
+  "window_lifecycle": {"version": 1, "blur_source": "shape"},
   "parameters": {
     "count": {"type": "int", "default": 0, "min": 0, "max": 512},
     "geometry": {"type": "vec4", "default": [0, 0, 0, 0]},
     "identity": {"type": "int", "default": 0, "min": 0, "max": 1},
-    "mesh_count": {"type": "int", "default": 0, "min": 0, "max": 1344},
+    "mesh_count": {"type": "int", "default": 0, "min": 0, "max": 33456},
+    "transport": {"type": "int", "default": 1, "min": 0, "max": 3},
     "worker_size": {"type": "float", "default": 1, "min": 0, "max": 2}
   },
   "textures": {"atlas": {"path": "atlas.png", "filter": "linear"}},
-  "buffers": {"mesh": {"bytes": 26880}, "quads": {"bytes": 40960}},
+  "buffers": {"mesh": {"bytes": 669120}, "quads": {"bytes": 40960}},
   "meshes": {
-    "print": {"primitive": "triangles", "count": 1344, "draw_count": "mesh_count", "attributes": [
+    "print": {"primitive": "triangles", "count": 33456, "draw_count": "mesh_count", "attributes": [
       {"location": 0, "buffer": "mesh", "components": 3, "stride": 20, "offset": 0},
       {"location": 1, "buffer": "mesh", "components": 2, "stride": 20, "offset": 12}
     ]},

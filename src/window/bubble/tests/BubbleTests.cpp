@@ -226,6 +226,22 @@ namespace {
             first_bubble.bounds({.x = std::numeric_limits<double>::infinity(), .y = 2});
         CHECK(INVALID.w == 0 && INVALID.h == 0);
     }
+    void seeded_rupture_draw_order() {
+        for (std::uint64_t input = 0; input < 64; ++input) {
+            auto random = input;
+            const double material = unit_draw(random);
+            const double x_magnitude = .16 + (.12 * unit_draw(random));
+            const double x = x_magnitude * (unit_draw(random) < .5 ? -1 : 1);
+            const double y_magnitude = .12 + (.12 * unit_draw(random));
+            const double y = y_magnitude * (unit_draw(random) < .5 ? -1 : 1);
+            Bubble bubble;
+            bubble.begin(Transition::Close, BubbleDuration{1}, input, SIZE);
+            const auto &frame = bubble.frame(SIZE);
+            CHECK(frame.seed == material);
+            CHECK(frame.window.holes[0].centre.x == x * SIZE.x * .5);
+            CHECK(frame.window.holes[0].centre.y == -std::abs(y) * SIZE.y * .5);
+        }
+    }
     void numeric_duration_and_resize_frames_are_finite() {
         const double INF = std::numeric_limits<double>::infinity();
         const double NAN_VALUE = std::numeric_limits<double>::quiet_NaN();
@@ -262,6 +278,7 @@ int main() {
     bounds_contain_the_surfaces();
     wide_windows_keep_tight_vertical_bounds();
     deterministic_and_invalid_input();
+    seeded_rupture_draw_order();
     numeric_duration_and_resize_frames_are_finite();
     return g_failures == 0 ? 0 : 1;
 }

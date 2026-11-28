@@ -14,7 +14,8 @@ CXX="$WASI_SDK_PATH/bin/clang++"
 COMMON=(--target=wasm32-wasi --sysroot="$WASI_SDK_PATH/share/wasi-sysroot" -std=c++23 -O2 -DNDEBUG
     -fno-exceptions -fno-rtti -fno-threadsafe-statics -ffreestanding
     -I"$ROOT/src" -I"$ROOT/examples/shaders")
-SOURCES=("$PACKAGE/simulation.cpp" "$ROOT/src/window/burn/BurnDynamics.cpp")
+SOURCES=("$PACKAGE/simulation.cpp" "$PACKAGE/ground.cpp" "$ROOT/src/window/burn/BurnDynamics.cpp"
+    "$ROOT/src/window/burn/BurnGround.cpp" "$ROOT/src/window/burn/BurnGroundMovement.cpp")
 OBJECTS=()
 for i in "${!SOURCES[@]}"; do
     object="$WORK/$i.o"

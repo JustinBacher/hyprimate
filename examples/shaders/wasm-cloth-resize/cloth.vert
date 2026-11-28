@@ -20,6 +20,8 @@ void main() {
         shade_coord = shade > 0.0 ? shade * cloth_material.z : shade;
     }
     cloth_alpha = cloth_material.x;
-    vec2 clip = 2.0 * ((cloth_position + 0.5 - hypr_domain.xy) / hypr_domain.zw) - 1.0;
+    // Match the native sheet's pixel-space rounding before clip conversion.
+    vec2 pixel = size * (vec2(0.5) + cloth_position);
+    vec2 clip = 2.0 * ((pixel - size * hypr_domain.xy) / (size * hypr_domain.zw)) - 1.0;
     gl_Position = vec4(clip, 0.0, 1.0);
 }

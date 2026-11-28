@@ -1,6 +1,6 @@
 {
   "version": 2,
-  "events": ["open", "close"],
+  "events": ["open", "close", "move", "resize"],
   "wasm": {"path": "simulation.wasm", "abi": 1},
   "window_lifecycle": {"version": 1, "drive_body": true, "settle_open_fade": true},
   "parameters": {
@@ -11,28 +11,64 @@
     "ember_density": {"type": "float", "default": 0.65, "min": 0, "max": 2},
     "fragment_density": {"type": "float", "default": 0.55, "min": 0, "max": 2},
     "gravity_strength": {"type": "float", "default": 300, "min": 0, "max": 1800},
+    "healing_duration": {"type": "float", "default": 1.8, "min": 0.001, "max": 60},
     "material_curl": {"type": "float", "default": 0, "min": 0, "max": 1},
     "particle_count": {"type": "int", "default": 0, "min": 0, "max": 64512},
+    "scorch_lifetime": {"type": "float", "default": 1.4, "min": 0, "max": 60},
     "seed_phase": {"type": "float", "default": 0, "min": 0, "max": 54},
+    "smoke_density": {"type": "float", "default": 0.22, "min": 0, "max": 2},
     "threshold": {"type": "float", "default": 0, "min": 0, "max": 1},
     "variation": {"type": "float", "default": 0.7, "min": 0, "max": 1},
     "wind_direction": {"type": "float", "default": 0, "min": 0, "max": 360},
     "wind_strength": {"type": "float", "default": 100, "min": 0, "max": 1000}
   },
-  "buffers": {"vertices": {"bytes": 3612672}},
+  "buffers": {"vertices": {"bytes": 3612672}, "ground_vertices": {"bytes": 1769472}},
   "meshes": {"material": {"primitive": "triangles", "count": 64512, "draw_count": "particle_count", "attributes": [
     {"location": 0, "buffer": "vertices", "components": 3, "stride": 56, "offset": 0},
     {"location": 1, "buffer": "vertices", "components": 2, "stride": 56, "offset": 12},
     {"location": 2, "buffer": "vertices", "components": 2, "stride": 56, "offset": 20},
     {"location": 3, "buffer": "vertices", "components": 3, "stride": 56, "offset": 28},
     {"location": 4, "buffer": "vertices", "components": 4, "stride": 56, "offset": 40}
-  ]}},
+  ]},
+    "ground_field": {"primitive": "triangles", "count": 73728, "attributes": [
+      {"location": 0, "buffer": "ground_vertices", "components": 2, "stride": 24},
+      {"location": 1, "buffer": "ground_vertices", "components": 4, "stride": 24, "offset": 8}
+    ]}
+  },
   "passes": [
     {"name": "begin", "phase": "initialize", "cpu": "begin"},
     {"name": "observe", "phase": "update", "cpu": "observe"},
     {"name": "project", "phase": "update", "cpu": "project", "outputs": ["vertices"],
       "parameters": ["closing", "material_curl", "particle_count", "seed_phase", "threshold"]},
     {"name": "material", "phase": "render", "vertex": "burn.vert", "fragment": "burn.frag",
-      "mesh": "material", "blend": "premultiplied", "depth_test": "less_equal", "outputs": ["output"]}
-  ]
+      "mesh": "material", "blend": "premultiplied", "depth_test": "less_equal", "outputs": ["output"]},
+    {"name": "ground_begin", "phase": "initialize", "cpu": "ground_begin"},
+    {"name": "ground_update", "phase": "update", "cpu": "ground_update", "outputs": ["ground_vertices"]},
+    {"name": "ground_field", "phase": "render", "vertex": "ground.vert", "fragment": "ground.frag",
+      "mesh": "ground_field", "outputs": ["output"]}
+  ],
+  "continuations": [{
+    "version": 1, "id": "burn_ground_oracle", "ingress": "approved_prepaint_observation", "diagnostic_only": true,
+    "stride": 120, "packet_records": 1, "packet_bytes": 120, "tick_records": 256, "tick_bytes": 30720,
+    "begin": "ground_begin", "end": "ground_field", "max_draws": 2,
+    "slices": [{"placement": "post_wallpaper", "begin": "ground_field", "end": "ground_field"}],
+    "lanes": [
+      {"offset": 0, "type": "u32", "min": 0, "max": 3},
+      {"offset": 4, "type": "u32"}, {"offset": 8, "type": "u32"},
+      {"offset": 12, "type": "u32"}, {"offset": 16, "type": "u32"},
+      {"offset": 20, "type": "f32"}, {"offset": 24, "type": "f32"},
+      {"offset": 28, "type": "f32"}, {"offset": 32, "type": "f32"},
+      {"offset": 36, "type": "f32"}, {"offset": 40, "type": "f32"},
+      {"offset": 44, "type": "f32"}, {"offset": 48, "type": "f32"},
+      {"offset": 52, "type": "f32"}, {"offset": 56, "type": "f32"},
+      {"offset": 60, "type": "f32"}, {"offset": 64, "type": "f32"},
+      {"offset": 68, "type": "f32"}, {"offset": 72, "type": "f32"},
+      {"offset": 76, "type": "f32"}, {"offset": 80, "type": "f32"},
+      {"offset": 84, "type": "f32"}, {"offset": 88, "type": "f32"},
+      {"offset": 92, "type": "f32"}, {"offset": 96, "type": "f32"},
+      {"offset": 100, "type": "f32"}, {"offset": 104, "type": "f32"},
+      {"offset": 108, "type": "f32"}, {"offset": 112, "type": "f32"},
+      {"offset": 116, "type": "f32"}
+    ]
+  }]
 }

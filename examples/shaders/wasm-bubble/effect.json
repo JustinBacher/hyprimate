@@ -1,0 +1,58 @@
+{
+  "version": 2,
+  "events": ["open", "move", "close"],
+  "wasm": {"path": "simulation.wasm", "abi": 1},
+  "window_lifecycle": {"version": 1, "drive_body": true, "settle_open_fade": true, "motion_trigger": "translation", "close_placement": "fixed", "fuel_per_quantum": 128000000},
+  "parameters": {
+    "curl_count": {"type": "int", "default": 0, "min": 0, "max": 152064},
+    "formation_count": {"type": "int", "default": 0, "min": 0, "max": 161},
+    "micro_count": {"type": "int", "default": 0, "min": 0, "max": 12},
+    "movement_microbubbles": {"type": "float", "default": 0.5, "min": 0, "max": 1},
+    "movement_roundness": {"type": "float", "default": 1, "min": 0, "max": 1},
+    "movement_shape": {"type": "int", "default": 0, "min": 0, "max": 2},
+    "movement_shape_speed": {"type": "float", "default": 1200, "min": 100, "max": 6000},
+    "movement_strength": {"type": "float", "default": 0.65, "min": 0, "max": 1.5},
+    "movement_trail": {"type": "float", "default": 0.5, "min": 0, "max": 1},
+    "movement_transparency": {"type": "float", "default": 0.88, "min": 0, "max": 1},
+    "open_birth_rate": {"type": "float", "default": 1, "min": 0.25, "max": 2},
+    "open_buoyancy": {"type": "float", "default": 1, "min": 0, "max": 2},
+    "open_count": {"type": "int", "default": 140, "min": 0, "max": 160},
+    "open_damping": {"type": "float", "default": 1, "min": 0.5, "max": 2},
+    "open_growth_variation": {"type": "float", "default": 0.6, "min": 0, "max": 1},
+    "open_interaction": {"type": "float", "default": 1, "min": 0.25, "max": 2},
+    "open_linger": {"type": "float", "default": 0.5, "min": 0, "max": 1},
+    "open_size_variation": {"type": "float", "default": 0.75, "min": 0, "max": 1},
+    "particle_count": {"type": "int", "default": 0, "min": 0, "max": 768}
+  },
+  "textures": {"film": {"path": "film.rgba16f", "raw": {"width": 512, "height": 32, "format": "rgba16f"}, "filter": "linear"}},
+  "buffers": {
+    "surfaces": {"bytes": 896}, "curls": {"bytes": 2448},
+    "formation": {"bytes": 10304}, "micro": {"bytes": 768}, "particles": {"bytes": 24576}
+  },
+  "meshes": {
+    "curl": {"primitive": "triangles", "count": 152064, "draw_count": "curl_count", "attributes": []},
+    "formation": {"primitive": "triangles", "count": 3, "instances": 161, "draw_instances": "formation_count", "attributes": [
+      {"location": 0, "buffer": "formation", "components": 4, "stride": 64, "divisor": 1},
+      {"location": 1, "buffer": "formation", "components": 4, "stride": 64, "offset": 16, "divisor": 1},
+      {"location": 2, "buffer": "formation", "components": 4, "stride": 64, "offset": 32, "divisor": 1},
+      {"location": 3, "buffer": "formation", "components": 4, "stride": 64, "offset": 48, "divisor": 1}]},
+    "micro": {"primitive": "triangles", "count": 3, "instances": 12, "draw_instances": "micro_count", "attributes": [
+      {"location": 0, "buffer": "micro", "components": 4, "stride": 64, "divisor": 1},
+      {"location": 1, "buffer": "micro", "components": 4, "stride": 64, "offset": 16, "divisor": 1},
+      {"location": 2, "buffer": "micro", "components": 4, "stride": 64, "offset": 32, "divisor": 1},
+      {"location": 3, "buffer": "micro", "components": 4, "stride": 64, "offset": 48, "divisor": 1}]},
+    "particles": {"primitive": "triangles", "count": 3, "instances": 768, "draw_instances": "particle_count", "attributes": [
+      {"location": 0, "buffer": "particles", "components": 4, "stride": 32, "divisor": 1},
+      {"location": 1, "buffer": "particles", "components": 4, "stride": 32, "offset": 16, "divisor": 1}]}
+  },
+  "passes": [
+    {"name": "begin", "phase": "initialize", "cpu": "begin"},
+    {"name": "observe", "phase": "update", "cpu": "observe"},
+    {"name": "project", "phase": "update", "cpu": "project", "outputs": ["surfaces", "curls", "formation", "micro", "particles"], "parameters": ["curl_count", "formation_count", "micro_count", "particle_count"]},
+    {"name": "membrane", "fragment": "membrane.frag", "inputs": {"filmLut": "film"}, "blocks": {"BubbleSurfaces": "surfaces"}, "outputs": ["output"]},
+    {"name": "formation", "vertex": "microbubble.vert", "fragment": "microbubble.frag", "inputs": {"filmLut": "film"}, "mesh": "formation", "blend": "destination_over", "clear": false, "outputs": ["output"]},
+    {"name": "curl", "vertex": "curl.vert", "fragment": "curl.frag", "inputs": {"filmLut": "film"}, "blocks": {"BubbleSurfaces": "surfaces", "BubbleCurls": "curls"}, "mesh": "curl", "blend": "premultiplied", "clear": false, "outputs": ["output"]},
+    {"name": "particles", "vertex": "particle.vert", "fragment": "particle.frag", "mesh": "particles", "blend": "premultiplied", "clear": false, "outputs": ["output"]},
+    {"name": "micro", "vertex": "microbubble.vert", "fragment": "microbubble.frag", "inputs": {"filmLut": "film"}, "mesh": "micro", "blend": "premultiplied", "clear": false, "outputs": ["output"]}
+  ]
+}

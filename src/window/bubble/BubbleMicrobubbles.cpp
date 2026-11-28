@@ -158,7 +158,7 @@ namespace hyprimate {
         const Vec2 HALF = bubble_round_half({.x = m_size.x * .5, .y = m_size.y * .5}, m_shape);
         const double THETA =
             std::atan2(FOOT.y / std::max(HALF.y, 1.0), FOOT.x / std::max(HALF.x, 1.0));
-        auto *rate = m_wave_rate.begin();
+        auto *rate = m_wave_rate.data();
         std::size_t index = 0;
         for (const double MODE : MODES) {
             const double AMPLITUDE =
@@ -180,7 +180,7 @@ namespace hyprimate {
         const double SLOW = m_speed < 80 ? 1 : 0;
         std::size_t kept = 0;
         // NOLINTNEXTLINE(misc-const-correctness): The cursor writes retained bubbles below.
-        auto *destination = m_attached.begin();
+        auto *destination = m_attached.data();
         for (const auto &current : std::span(m_attached).first(m_attached_count)) {
             auto attached = current;
             attached.age += elapsed;

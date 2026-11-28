@@ -18,6 +18,7 @@ namespace hyprimate::animation {
     using MonitorId = std::uint64_t;
     using WorkspaceId = std::uint64_t;
     using FrameId = std::uint64_t;
+    struct ContinuationAdvance;
 
     struct Policy {
         config::Style style{};
@@ -79,6 +80,10 @@ namespace hyprimate::animation {
         bool fullscreen = false;
         std::optional<MotionGeometry> motion_geometry{};
         bool workspace_bypass = false;  // Advance an existing timeline without a drawable pose.
+        FrameId model_frame = 0;
+        std::uint64_t event_seed = 0;
+        Vec2 presentation_offset{};
+        const ContinuationAdvance *continuation = nullptr; // Borrowed only for this style call.
     };
     struct Effects {
         std::optional<Box> drive_body;
@@ -98,6 +103,10 @@ namespace hyprimate::animation {
         // Post-apply validation must succeed before an asynchronous style can
         // hand the projected observation to its CPU worker.
         bool publish_projected_work = false;
+        // An explicit request, independent of native presentation or worker publication.
+        // The host may approve it only after its final ownership/privacy rechecks.
+        bool publish_continuation_observation = false;
+        bool publish_continuation_owner = false; // Private Project data; still needs a final body receipt.
     };
     enum class CloseStart : std::uint8_t { Owned, Native, Declined };
     enum class PassKind : std::uint8_t { Live, WorkspaceSource, Inert };

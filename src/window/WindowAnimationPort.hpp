@@ -6,7 +6,10 @@
 #include <span>
 #include <utility>
 
+#include "ContinuationFacts.hpp"
 #include "WindowAnimationEntry.hpp"
+
+namespace hyprimate::shader { class ContinuationHost; }
 
 namespace hyprimate::animation {
     struct Observation {
@@ -44,7 +47,14 @@ namespace hyprimate::animation {
         FrameId frame = 0;
         Clock::time_point now;
     };
-    // Certified by the stock snapshot adapter for the associated framebuffer.
+    struct ContinuationAdvance {
+        shader::ContinuationHost *host = nullptr;
+        Handle handle{};
+        FrameStamp stamp{};
+        std::uint64_t fadeout = 0;
+        bool first_close = false;
+    };
+    // Certified for the associated framebuffer by a capable snapshot adapter.
     // Both boxes use the original backing's device pixels, with top-left origin.
     struct CloseSnapshotPaint {
         Box source_device;
@@ -80,6 +90,27 @@ namespace hyprimate::animation {
         return std::floor(MIN_X) >= LEFT && std::floor(MIN_Y) >= TOP &&
             std::floor(MAX_X) + 1 < RIGHT && std::floor(MAX_Y) + 1 < BOTTOM;
     }
+    struct ClosePreBlur {
+        Box box;
+        int round = 0;
+        float rounding_power = 2;
+        bool xray = false;
+        float alpha = 1;
+        bool operator==(const ClosePreBlur &other) const noexcept {
+            return box.x == other.box.x && box.y == other.box.y && box.w == other.box.w &&
+                box.h == other.box.h && round == other.round && rounding_power == other.rounding_power &&
+                xray == other.xray && alpha == other.alpha;
+        }
+    };
+    // Host-certified, value-only retained association. Missing or ambiguous
+    // identities grant no detached publication authority.
+    struct ContinuationCloseIdentity {
+        ScopeKey scope;
+        ProducerKey producer;
+        WindowId window = 0;
+        bool unambiguous = false;
+        bool operator==(const ContinuationCloseIdentity &) const = default;
+    };
     struct FadeoutFacts {
         Clock::time_point now;
         std::uint64_t fadeout = 0;
@@ -94,6 +125,20 @@ namespace hyprimate::animation {
         bool no_screen_share = false;
         bool pre_blur = false;
         std::optional<CloseSnapshotPaint> snapshot_paint;
+        std::optional<ClosePreBlur> pre_blur_info;
+        std::optional<ContinuationCloseIdentity> continuation_owner;
+    };
+    // Derived by the model from validated host observations, never guest data.
+    // footprint is world-logical; presentation_offset maps STEP capture coordinates
+    // into that space for a consumer that receives those original coordinates.
+    struct ContinuationObservationGeometry {
+        Box footprint;
+        Vec2 presentation_offset;
+        Box body, capture, from_capture;
+        std::uint64_t event_seed = 0;
+        bool has_motion = false;
+        bool observation_requested = false, owner_requested = false;
+        bool completed = false;
     };
     struct PendingPublicClose {
         Place place;
@@ -106,6 +151,7 @@ namespace hyprimate::animation {
         std::uint64_t revision = 0;
         Box presentation;
         Box bounds_device;
+        std::optional<ClosePreBlur> pre_blur;
     };
     struct DyingView {
         Handle handle;
@@ -123,7 +169,14 @@ namespace hyprimate::animation {
         std::optional<ClosePoseReceipt> committed;
         bool interior_only = false;
         bool owner_pending = false;
+        bool native_close_blur = false;
     };
+    // Optional Port callbacks, deliberately not part of the mandatory concept:
+    // approve_continuation_observation(Handle, Observation, FrameStamp, geometry) and
+    // approve_continuation_close_observation(Handle, FadeoutFacts, FrameStamp, geometry).
+    // These signal model-side prepaint validation only. The Port must still
+    // independently validate/stamp broker routes and the compositor fence.
+    // An absent callback grants no continuation authority.
     template <class P>
     concept WindowPort = requires(P &port,
         const P &constant,

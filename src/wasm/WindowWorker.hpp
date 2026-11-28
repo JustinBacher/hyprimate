@@ -1,12 +1,16 @@
 #pragma once
+#include <vector>
 
 #include "wasm/WasmRuntime.hpp"
+#include "window/ContinuationFacts.hpp"
 
 namespace hyprimate::wasm {
     inline constexpr std::size_t WindowWorkerMaxParameters = 64;
     inline constexpr std::size_t WindowWorkerStagingBytes = std::size_t{9} * 128 * 1024;
     // Includes the adapter's bounded handoff copies as well as receipt metadata.
     inline constexpr std::size_t WindowWorkerAdapterBytes = 64 * 1024;
+    inline constexpr std::size_t WindowWorkerContinuationMetadataBytes =
+        4 * WorkerMaxContinuations * sizeof(std::vector<std::byte>);
 
     // One pool per plugin lifetime; only its lanes touch Stores. Admission, offers,
     // cutoff selection, pin release and revocation all run on one compositor thread.
@@ -72,13 +76,20 @@ namespace hyprimate::wasm {
             // At most two live pins per lease; a missed cutoff or pin limit returns empty.
             [[nodiscard]] Pin select(std::uint64_t cutoff) noexcept;
             [[nodiscard]] bool failed() const noexcept;
+            // Exchange a selected packet's exclusively owned sideband with the
+            // broker synchronously. A live lease is required; a Pin is not authority.
+            using Adopt = bool (*)(void *, std::uint16_t, animation::ReservedBlock &&,
+                animation::ReservedBlock &) noexcept;
+            [[nodiscard]] bool exchange_continuation(Pin &, std::size_t declaration,
+                Adopt, void *) noexcept;
             // Owner draw acknowledgment, never a queued or read-only draw.
             void acknowledge(std::uint64_t serial) noexcept;
             void suspend_for_close() noexcept;
             // Revoke the mapped authorization and replace queued Open work with
             // one Close quantum in the same lane-owned instance.
             [[nodiscard]] bool continue_close(const HyprimateWindowWorkerJobV1& job,
-                std::span<const HyprimateParameterV1> parameters, std::uint64_t last_drawn) noexcept;
+                std::span<const HyprimateParameterV1> parameters, std::uint64_t last_drawn,
+                const HyprimateWindowWorkerObstaclesV3 *obstacles = nullptr) noexcept;
             // Live means authoritative; COMPLETE and Fault are separate run states.
             [[nodiscard]] bool live() const noexcept;
             void cancel() noexcept;
@@ -105,7 +116,9 @@ namespace hyprimate::wasm {
             std::span<const HyprimateParameterV1> parameters, std::span<const WorkerOutputSpec> output_specs,
             std::uint64_t fuel_per_quantum = FuelPerTick, std::uint32_t handoff_bytes = 0,
             std::span<const std::byte> handoff = {}, bool continuation = false,
-            std::uint64_t handoff_serial = 0, bool produces_handoff = false);
+            std::uint64_t handoff_serial = 0, bool produces_handoff = false,
+            const HyprimateWindowWorkerObstaclesV3 *obstacles = nullptr,
+            std::span<const WorkerContinuationSpec> continuations = {});
         void stop() noexcept; // Shutdown only; revokes all runs and joins the lanes.
 
       private:
