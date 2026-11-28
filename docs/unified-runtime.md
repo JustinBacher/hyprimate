@@ -61,9 +61,9 @@ constraint, not supported syntax yet.
 
 The window-package matrix distinguishes seeded phase comparisons on
 NVIDIA GLES 3.2 and actual Mesa GLES 3.0 from live lifecycle witnesses on
-private NVIDIA Hyprland 0.57.0. Current Cloth v3 replays cover Move, Resize
-and Open to Close on both drivers; the live interrupted Open handoff still
-differs by 1/255 at 3,900 pixels and does not meet the exact witness.
+private NVIDIA Hyprland. Current Cloth v3 replays cover Move, Resize and
+Open to Close on both drivers. An earlier live 0.57.0 Open handoff differed
+by 1/255 at 3,900 pixels and failed its byte-exact check.
 A [read-only private diagnostic](/var/tmp/hyprimate-cloth-diag.JHMk74/layer-dump/)
 found byte-identical 444×304 source FBOs at another selected handoff,
 but 21 of the 404×264 precomposite layer pixels still differed by one
@@ -76,6 +76,17 @@ frames 45–48 contain no RGB change above one code outside the receipt marker;
 supports a one-code visual tolerance for matching poses, not a general
 handoff qualification. The live sequence does not prove exact alpha,
 Move/Resize interruptions, or fade-on behavior.
+
+The newer stock Hyprland 0.57.2 run passed
+[fresh Close](/var/tmp/hyprimate-cloth-visual-attributed.o50Zni/evidence/fresh-fade-0/result.json)
+and [interrupted Open-to-Close](/var/tmp/hyprimate-cloth-visual-attributed.o50Zni/evidence/open-fade-0/result.json)
+with fade off. The interrupted case matched the last accepted Open worker
+serial on the same owner; every intervening frame and the first accepted
+Close stayed within one RGB code outside the receipt marker. Both cases
+showed further Close movement and exact, stable wallpaper erasure. The
+scripted Move case hit the worker queue limit and fell back before its
+predecessor check. Held Move/Resize and fade-on coverage remain open.
+
 Other scoped evidence includes Paper Flutter/Glide Move and variable
 capture Resize, Swarm Open/Move/fresh and retained Close, Burn window-local
 Open and Close, and Construction Open/Move/Resize/Close with blur
