@@ -110,7 +110,7 @@ namespace {
             check(paper && paper->supports(Event::Open), "installed Paper worker exposes Open");
             check(paper && paper->window_lifecycle &&
                       paper->window_lifecycle->worker_version == 3 &&
-                      paper->window_lifecycle->handoff_bytes == paper_interaction_handoff::V3Bytes &&
+                      paper->window_lifecycle->handoff_bytes == hyprimate::paper_interaction_handoff::V3Bytes &&
                       paper->window_lifecycle->continue_open_to_close,
                   "installed Paper selector retains its handoff worker contract");
         }
