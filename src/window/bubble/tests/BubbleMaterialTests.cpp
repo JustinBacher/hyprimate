@@ -22,6 +22,7 @@
 #include "bubble_shaders_generated.hpp"
 #include "shared/Core.hpp"
 #include "window/bubble/Bubble.hpp"
+#include "window/bubble/BubbleCurl.hpp"
 #include "window/bubble/BubbleMaterial.hpp"
 #include "window/bubble/BubblePackage.hpp"
 #include "window/bubble/BubbleMotion.hpp"
@@ -202,6 +203,145 @@ namespace {
     const Pixel &at(const Image &image, int column, int row) {
         return image[(row * WIDTH) + column];
     }
+
+    // Transform feedback observes the production-generated curl vertex shader directly. The
+    // selected vertices exercise each tangent branch with fractional peel samples; the CPU peel
+    // geometry supplies the independent reference.
+    void test_curl_shader_geometry() {
+        const GLuint VERTEX =
+            gl_harness::detail::compile(GL_VERTEX_SHADER, bubble_shader::CURL_VERTEX.data());
+        const GLuint FRAGMENT =
+            gl_harness::detail::compile(GL_FRAGMENT_SHADER, bubble_shader::CURL_FRAGMENT.data());
+        CHECK(VERTEX != 0 && FRAGMENT != 0);
+        if (VERTEX == 0 || FRAGMENT == 0) {
+            if (VERTEX != 0) glDeleteShader(VERTEX);
+            if (FRAGMENT != 0) glDeleteShader(FRAGMENT);
+            return;
+        }
+        const GLuint PROGRAM = glCreateProgram();
+        glAttachShader(PROGRAM, VERTEX);
+        glAttachShader(PROGRAM, FRAGMENT);
+        constexpr std::array<const GLchar *, 4> VARYINGS{
+            "gl_Position", "rootPoint", "materialPoint", "roll"};
+        glTransformFeedbackVaryings(PROGRAM, VARYINGS.size(), VARYINGS.data(), GL_INTERLEAVED_ATTRIBS);
+        glLinkProgram(PROGRAM);
+        glDeleteShader(VERTEX);
+        glDeleteShader(FRAGMENT);
+        GLint LINKED = 0;
+        glGetProgramiv(PROGRAM, GL_LINK_STATUS, &LINKED);
+        CHECK(LINKED != 0);
+        if (LINKED == 0) {
+            std::array<char, 4096> log{};
+            glGetProgramInfoLog(PROGRAM, log.size(), nullptr, log.data());
+            std::fprintf(stderr, "curl transform feedback program: %s\n", log.data());
+            glDeleteProgram(PROGRAM);
+            return;
+        }
+
+        struct Capture {
+            std::array<float, 4> clip;
+            std::array<float, 2> root;
+            std::array<float, 3> material;
+            float roll;
+        };
+        GLuint vao = 0, buffer = 0, feedback = 0;
+        glGenVertexArrays(1, &vao);
+        glGenBuffers(1, &buffer);
+        glGenTransformFeedbacks(1, &feedback);
+        glBindVertexArray(vao);
+        glBindBuffer(GL_TRANSFORM_FEEDBACK_BUFFER, buffer);
+        glBufferData(GL_TRANSFORM_FEEDBACK_BUFFER, sizeof(Capture), nullptr, GL_STREAM_READ);
+        glBindTransformFeedback(GL_TRANSFORM_FEEDBACK, feedback);
+        glBindBufferBase(GL_TRANSFORM_FEEDBACK_BUFFER, 0, buffer);
+        glUseProgram(PROGRAM);
+        const auto SET2 = [&](const char *name, float x, float y) {
+            glUniform2f(glGetUniformLocation(PROGRAM, name), x, y);
+        };
+        const auto SET3 = [&](const char *name, float x, float y, float z) {
+            glUniform3f(glGetUniformLocation(PROGRAM, name), x, y, z);
+        };
+        SET2("size", 400, 400);
+        SET2("canvas", 400, 400);
+        SET2("origin", 0, 0);
+        SET2("sourcePos", 0, 0);
+        SET2("sourceSize", 400, 400);
+        glUniform1i(glGetUniformLocation(PROGRAM, "sheetMode"), 1);
+        glUniform1i(glGetUniformLocation(PROGRAM, "sheetHole"), 0);
+        SET3("pivot", 13, -17, 9);
+        SET3("axis", 0, 0, 1);
+        SET3("translation", 4, 5, -2);
+        glUniform1f(glGetUniformLocation(PROGRAM, "rotation"), .43F);
+        glUniform1f(glGetUniformLocation(PROGRAM, "shrink"), .67F);
+
+        const auto CLOSE = [](double first, double second) {
+            return std::abs(first - second) < 3e-4;
+        };
+        for (const bool spherical : {false, true}) {
+            hyprimate::BubbleSurface surface{};
+            surface.half_size = {.x = 200, .y = 180};
+            surface.spherical = spherical;
+            surface.aureole = .81;
+            auto &hole = surface.holes[0];
+            hole.centre = spherical
+                              ? hyprimate::Vec3{.x = .6, .y = .3, .z = std::sqrt(.55)}
+                              : hyprimate::Vec3{.x = 7, .y = -11, .z = 0};
+            hole.radius = spherical ? .32 : 43;
+            hole.amplitude = {.011, .007, .004, .002};
+            hole.phase = {.4, 1.3, 2.2, -.7};
+            glUniform2f(glGetUniformLocation(PROGRAM, "sheet.halfSize"), 200, 180);
+            glUniform1i(glGetUniformLocation(PROGRAM, "sheet.spherical"), spherical);
+            glUniform1f(glGetUniformLocation(PROGRAM, "sheet.aureole"), .81F);
+            SET3("sheet.holes[0].centre", hole.centre.x, hole.centre.y, hole.centre.z);
+            glUniform1f(glGetUniformLocation(PROGRAM, "sheet.holes[0].radius"), hole.radius);
+            glUniform4f(glGetUniformLocation(PROGRAM, "sheet.holes[0].amplitude"),
+                hole.amplitude[0], hole.amplitude[1], hole.amplitude[2], hole.amplitude[3]);
+            glUniform4f(glGetUniformLocation(PROGRAM, "sheet.holes[0].phase"),
+                hole.phase[0], hole.phase[1], hole.phase[2], hole.phase[3]);
+            glEnable(GL_RASTERIZER_DISCARD);
+            for (const int x : {7, 55}) {
+                for (const int y : {4, 8}) {
+                    const int vertex = ((x * 12) + y) * 6;
+                    const double phi = (2 * std::numbers::pi * x) / 96;
+                    const double fraction = static_cast<double>(y) / 12;
+                    const auto CPU = hyprimate::bubble_peel_sample(surface, hole, phi, fraction);
+                    const auto ROOT = hyprimate::bubble_peel_sample(surface, hole, phi, 0);
+                    const double px = CPU.position.x - 13;
+                    const double py = CPU.position.y + 17;
+                    const double rotated_x = (px * std::cos(.43)) - (py * std::sin(.43));
+                    const double rotated_y = (px * std::sin(.43)) + (py * std::cos(.43));
+                    const double world_x = 13 + 4 + (.67 * rotated_x);
+                    const double world_y = -17 + 5 + (.67 * rotated_y);
+                    glBindBuffer(GL_TRANSFORM_FEEDBACK_BUFFER, buffer);
+                    glBeginTransformFeedback(GL_POINTS);
+                    glDrawArrays(GL_POINTS, vertex, 1);
+                    glEndTransformFeedback();
+                    Capture gpu{};
+                    const auto *captured = static_cast<const Capture *>(
+                        glMapBufferRange(GL_TRANSFORM_FEEDBACK_BUFFER, 0, sizeof(Capture), GL_MAP_READ_BIT));
+                    CHECK(captured != nullptr);
+                    if (captured != nullptr) {
+                        gpu = *captured;
+                        glUnmapBuffer(GL_TRANSFORM_FEEDBACK_BUFFER);
+                    }
+                    CHECK(CLOSE(gpu.clip[0], world_x / 200));
+                    CHECK(CLOSE(gpu.clip[1], world_y / 200));
+                    CHECK(CLOSE(gpu.root[0], ROOT.position.x));
+                    CHECK(CLOSE(gpu.root[1], ROOT.position.y));
+                    CHECK(CLOSE(gpu.roll, fraction));
+                }
+            }
+        }
+        glDisable(GL_RASTERIZER_DISCARD);
+        glBindTransformFeedback(GL_TRANSFORM_FEEDBACK, 0);
+        glBindVertexArray(0);
+        glDeleteTransformFeedbacks(1, &feedback);
+        glDeleteBuffers(1, &buffer);
+        glDeleteVertexArrays(1, &vao);
+        glUseProgram(0);
+        glDeleteProgram(PROGRAM);
+        CHECK(glGetError() == GL_NO_ERROR);
+    }
+
 
     // The material must upload every generated sheet, including the last mask. Compare the
     // attached curl with and without that uploaded mask, keeping all other uniforms unchanged.
@@ -962,6 +1102,7 @@ int main(int argc, char **argv) {
             minor);
         return 1;
     }
+    test_curl_shader_geometry();
     {
         Fixture fixture;
         test_allocation_retry(fixture);
