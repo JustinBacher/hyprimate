@@ -1,5 +1,7 @@
 # Brief B — Paper crumple extension
 
+> **Status: completed (2026-12-01).** All five acceptance criteria are met on NVIDIA GLES 3.2 and Mesa GLES 3.0; see [Outcome](#outcome) for results and the user-approved deviations from this brief's scope.
+
 **Agent:** `intern-developer` — test matrix execution plus a small handoff edit. Clear contract, no open design decisions.
 
 **Subagents to spawn (via `task`):**
@@ -97,3 +99,23 @@ For each of the following, produce evidence on **both** NVIDIA GLES 3.2 and Mesa
 2. Updated `docs/unified-runtime.md` — Paper section: update qualification status.
 3. New capture directories with observations JSON and contact sheets.
 4. If runtime changes are needed (fractional scaling, unified handoff), commit them with clear messages referencing this brief.
+
+## Outcome
+
+Completed 2026-12-01 in `b7589b7`, `85d379f`, `79a1e09` and a follow-up README/Resize commit. Current results live in the Paper sections of [unified-native-matrix.md](../unified-native-matrix.md) and [unified-runtime.md](../unified-runtime.md).
+
+| Criterion | Result |
+|---|---|
+| 1. Quality | High qualified for seeds 1–10 on both backends after raising the package limit to 1,006 faces (native High topology bound) and adding a safe final flattening phase to the native solver. |
+| 2. Scale | 0.75× and 1.5× qualified for crumple Open/Close (Low, seed 41) on both backends. The cross-package Move/Resize→Close bridge remains scale 1. |
+| 3. Seeds | Low, Medium and High seeds 1–10 match native per serial on both backends. |
+| 4. Move/Resize handoff | Unified PIH1 v3 handoff (geometry + solver snapshot); Move↔Resize continue bit-for-bit; Move→Close and Resize→Close qualified offscreen and live. |
+| 5. Stock presentation | Interrupted Open→Close and Move→Close pass live on stock (best-effort) and patched (exact) Hyprland, fade on and off, with no flat frame. |
+
+Deviations from this brief, approved by the user during the session:
+
+- The native Paper solver changed (out of scope above): `PaperInteraction` snapshot/restore and the High final flattening phase. Trajectories that completed before are bit-identical.
+- A generic presentation-checkpoint API for every window-worker package (stock best-effort present pairing, exact receipts on a patched host), cooperative worker fuel continuation with an overload stretch policy, and a private Hyprland scene-receipt patch (`tests/nested/fixtures/continuation_witness/hyprland-0.57.2-scene-receipt.patch`, transition aid only).
+- A shared-libm cutover for throughput was tried and reverted after a rendered-artifact check; only the inline three-argument `hypot` was kept.
+
+Remaining gaps: Close cadence under CPU load (WASM ≈1.7× native per slice, and native itself exceeds the real-time slice late in Close), native blur, and fractional scale across the cross-package bridge.
