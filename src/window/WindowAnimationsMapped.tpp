@@ -59,18 +59,18 @@ namespace hyprimate::animation {
         m_warps = &flight;
         const auto TICKET = callback_ticket();
         const auto *owner = tracked(id);
-        const auto HANDLE = owner ? owner->handle : std::nullopt;
+        const auto CURRENT_HANDLE = owner ? owner->handle : std::nullopt;
         const bool RESTORING = owner == nullptr || !owner->driven;
         const auto continuing = [&] {
             if (!TICKET.valid()) return false;
             const auto *current = tracked(id);
             if (RESTORING) {
                 return current == nullptr || (current->incarnation == incarnation &&
-                    !current->driven && (!current->handle || current->handle == HANDLE));
+                    !current->driven && (!current->handle || current->handle == CURRENT_HANDLE));
             }
-            const auto *entry = HANDLE ? record(*HANDLE) : nullptr;
+            const auto *entry = CURRENT_HANDLE ? record(*CURRENT_HANDLE) : nullptr;
             return current != nullptr && current->incarnation == incarnation &&
-                current->handle == HANDLE && current->driven &&
+                current->handle == CURRENT_HANDLE && current->driven &&
                 entry != nullptr && entry->life == Life::Mapped;
         };
         try {
@@ -107,12 +107,12 @@ namespace hyprimate::animation {
             const auto pending = std::find_if(m_entries.begin(), m_entries.end(),
                 [](const auto &entry) { return entry.warp_end.has_value(); });
             if (pending == m_entries.end()) break;
-            const auto HANDLE = pending->handle;
+            const auto CURRENT_HANDLE = pending->handle;
             const auto WHY = *pending->warp_end;
             const auto ORIGIN = pending->origin;
             pending->ending = false;
             pending->warp_end.reset();
-            end(HANDLE, WHY);
+            end(CURRENT_HANDLE, WHY);
             if (!TICKET.alive()) return;
             const auto *current = tracked(ORIGIN);
             if (current != nullptr && current->expired && !current->handle) unmap(ORIGIN);
@@ -143,7 +143,7 @@ namespace hyprimate::animation {
         const auto ID = tracked_window.id;
         const auto INCARNATION = tracked_window.incarnation;
         const auto LAST_WARP = tracked_window.last_warp;
-        const auto HANDLE = tracked_window.handle;
+        const auto CURRENT_HANDLE = tracked_window.handle;
         auto goal = tracked_window.goal;
         // A warp can synchronously re-enter release through unmap or close.
         tracked_window.driven = false;
@@ -167,7 +167,7 @@ namespace hyprimate::animation {
         }
         if (outermost != nullptr) {
             outermost->restore = goal;
-            outermost->restore_handle = HANDLE;
+            outermost->restore_handle = CURRENT_HANDLE;
             return;
         }
         warp_body(WINDOW, ID, INCARNATION, goal);
@@ -224,7 +224,7 @@ namespace hyprimate::animation {
         }
         const auto ID = tracked_window.id;
         const auto INCARNATION = tracked_window.incarnation;
-        const auto HANDLE = tracked_window.handle;
+        const auto CURRENT_HANDLE = tracked_window.handle;
         const auto WINDOW = tracked_window.window;
         const auto CONFIGURE_REVISION = m_configure_revision;
         const auto TICKET = callback_ticket();
@@ -234,9 +234,9 @@ namespace hyprimate::animation {
         const auto current = [&]() -> Tracked * {
             if (!unchanged()) return nullptr;
             auto *window = tracked(ID);
-            const auto *entry = HANDLE ? record(*HANDLE) : nullptr;
+            const auto *entry = CURRENT_HANDLE ? record(*CURRENT_HANDLE) : nullptr;
             return window != nullptr && window->incarnation == INCARNATION &&
-                           window->handle == HANDLE && entry != nullptr && entry->life == Life::Mapped
+                           window->handle == CURRENT_HANDLE && entry != nullptr && entry->life == Life::Mapped
                        ? window : nullptr;
         };
         if (tracked_window.driven &&
@@ -568,18 +568,18 @@ namespace hyprimate::animation {
         Tracked &window, Record &entry, const Observation &observation) {
         const auto ID = window.id;
         const auto INCARNATION = window.incarnation;
-        const auto HANDLE = entry.handle;
+        const auto CURRENT_HANDLE = entry.handle;
         const auto WINDOW = window.window;
         const auto current_window = [&]() -> Tracked * {
             auto *current = tracked(ID);
             return current != nullptr && current->incarnation == INCARNATION &&
-                           current->handle == HANDLE ? current : nullptr;
+                           current->handle == CURRENT_HANDLE ? current : nullptr;
         };
         // Effects may change body and capture; presentation and the next baseline use the reread.
         auto after = entry.window_lifecycle ? std::optional<Observation>{observation}
                                             : m_port.observe(WINDOW);
         auto *current = current_window();
-        auto *recorded = record(HANDLE);
+        auto *recorded = record(CURRENT_HANDLE);
         if (current == nullptr || recorded == nullptr || recorded->life != Life::Mapped) return;
         if (after) current->previous = *after;
         const auto &presented = after ? *after : observation;
@@ -594,24 +594,24 @@ namespace hyprimate::animation {
         const auto FOOTPRINT = recorded->footprint;
         if (is_usable(FOOTPRINT)) detail::damage_box(m_port, FOOTPRINT, recorded->window_lifecycle);
         current = current_window();
-        recorded = record(HANDLE);
+        recorded = record(CURRENT_HANDLE);
         if (current == nullptr || recorded == nullptr || recorded->life != Life::Mapped) return;
         if (!recorded->current.running) {
             if (recorded->mapped_motion && recorded->current.interrupted) {
                 current->rejected_motion = recorded->mapped_motion;
             }
-            end(HANDLE, recorded->current.interrupted ? End::Interrupted : End::Completed);
+            end(CURRENT_HANDLE, recorded->current.interrupted ? End::Interrupted : End::Completed);
             return;
         }
         if (recorded->current.native_presentation) {
-            detach_transformer(WINDOW, HANDLE);
+            detach_transformer(WINDOW, CURRENT_HANDLE);
         } else {
-            m_port.ensure_transformer(WINDOW, HANDLE);
+            m_port.ensure_transformer(WINDOW, CURRENT_HANDLE);
         }
-        recorded = record(HANDLE);
+        recorded = record(CURRENT_HANDLE);
         if (current_window() == nullptr || recorded == nullptr || recorded->life != Life::Mapped) return;
         if (!recorded->window_lifecycle) m_port.damage_window(WINDOW);
-        recorded = record(HANDLE);
+        recorded = record(CURRENT_HANDLE);
         if (current_window() == nullptr || recorded == nullptr || recorded->life != Life::Mapped) return;
         for (const auto MONITOR : m_port.monitors_overlapping(FOOTPRINT)) {
             m_port.schedule(MONITOR);
