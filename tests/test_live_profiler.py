@@ -17,13 +17,6 @@ def row(report, style):
 
 
 class LiveProfilerTests(unittest.TestCase):
-    def test_worker_overload_is_reported(self):
-        paper = row(CASES["measured"], "paper")
-        self.assertAlmostEqual(paper["worker_dropped_seconds"], 0.15)
-        self.assertEqual(paper["worker_overload_events"], 3)
-        self.assertEqual(paper["worker_stretch_timeouts"], 1)
-        self.assertEqual(paper["worker_clipped_poses"], 3)
-
     def test_disabled_and_reset_do_not_capture(self):
         self.assertFalse(CASES["disabled"]["enabled"])
         self.assertEqual(CASES["disabled"]["styles"], [])

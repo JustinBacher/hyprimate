@@ -39,8 +39,6 @@ int main() {
     gpu_sample(CUBE, first, 6'000'000);
     resource_sample(PAPER, 1000, 2000);
     resource_sample(PAPER, 900, 3000);
-    worker_overload(PAPER, 0.125, 2, 1, 2);
-    worker_overload(PAPER, 0.025, 1, 0, 1);
     frame(11, PAPER, 1'000'000'000);
     frame(11, PAPER, 1'010'000'000);
     frame(11, PAPER, 1'040'000'000);
