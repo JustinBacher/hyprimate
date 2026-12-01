@@ -26,6 +26,8 @@ namespace hyprimate::animation::test {
             return pass_kind;
         }
         bool rendering_capture = false, rendering_snapshot = false;
+        bool rendering_matte = false;
+        [[nodiscard]] bool blur_mask() const { return rendering_matte; }
         bool destination_live = false;
         [[nodiscard]] bool captures_pixels() const {
             return destination_live || rendering_capture || rendering_snapshot ||
