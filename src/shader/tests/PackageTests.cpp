@@ -222,17 +222,17 @@ void mutable_texture_extents() {
               parsed->textures[0].size.padding == std::array<unsigned, 2>{2, 0},
         "v2 mutable texture sizing is stored per axis");
     auto padded = package;
-    padded["textures"]["large"] = {{"padding", {64, 0}}};
+    padded["textures"]["large"] = {{"padding", {128, 0}}};
     auto padded_parsed = f.load(padded);
     check(padded_parsed && padded_parsed->textures[0].size.scale ==
                                 std::array<float, 2>{1, 1} &&
-              padded_parsed->textures[0].size.padding == std::array<unsigned, 2>{64, 0},
+              padded_parsed->textures[0].size.padding == std::array<unsigned, 2>{128, 0},
         "padding permits implicit unit scale and the inclusive maximum");
     for (const auto &invalid : {
              Json{{"scale", {2.01, 1.0}}},
              Json{{"scale", {0.0, 1.0}}},
              Json{{"scale", {1.0}}},
-             Json{{"padding", {65, 0}}},
+             Json{{"padding", {129, 0}}},
              Json{{"padding", {1.5, 0}}},
              Json{{"padding", {-1, 0}}},
              Json{{"width", 4}, {"height", 2}, {"padding", {1, 0}}}}) {
@@ -1246,7 +1246,7 @@ void window_worker_contract() {
     auto handoff_worker = worker;
     handoff_worker["window_lifecycle"]["worker"]["version"] = 3;
     handoff_worker["window_lifecycle"]["handoff_bytes"] = 16'384;
-    handoff_worker["buffers"]["positions"]["bytes"] = 256'000;
+    handoff_worker["buffers"]["positions"]["bytes"] = hyprimate::wasm::WorkerMaxPayloadBytes - 16'384 + 4;
     for (const char *event : {"move", "resize"}) {
         handoff_worker["events"] = {event};
         check(!f.load(handoff_worker), "v3 producer output and handoff must fit packet");
@@ -1256,10 +1256,10 @@ void window_worker_contract() {
         check(bool(exact), "v3 producer accepts exact output and handoff packet capacity");
         if (exact) {
             auto package = *exact;
-            package.buffers[0].bytes = 256'000;
+            package.buffers[0].bytes = hyprimate::wasm::WorkerMaxPayloadBytes - 16'384 + 4;
             check(!validate_package(package), "programmatic v3 producer rejects excess handoff capacity");
         }
-        handoff_worker["buffers"]["positions"]["bytes"] = 256'000;
+        handoff_worker["buffers"]["positions"]["bytes"] = hyprimate::wasm::WorkerMaxPayloadBytes - 16'384 + 4;
     }
     handoff_worker["events"] = {"close"};
     const auto close_consumer = f.load(handoff_worker);
@@ -1271,6 +1271,24 @@ void window_worker_contract() {
     const auto continuation_consumer = f.load(handoff_worker);
     check(bool(continuation_consumer) && bool(validate_package(*continuation_consumer)),
         "v3 Open-to-Close consumer does not reserve outgoing handoff capacity");
+    auto checkpoints = handoff_worker;
+    checkpoints["buffers"]["positions"]["bytes"] = 4;
+    checkpoints["window_lifecycle"]["presentation_checkpoints"] = 8;
+    const auto checkpoint_package = f.load(checkpoints);
+    check(checkpoint_package && checkpoint_package->window_lifecycle->presentation_checkpoints == 8,
+        "v3 presentation checkpoint capacity parses");
+    for (const Json &value : {Json(0), Json(1), Json(2), Json(9), Json(-1), Json(1.5), Json("8")}) {
+        checkpoints["window_lifecycle"]["presentation_checkpoints"] = value;
+        check(!f.load(checkpoints), "invalid presentation checkpoint capacity rejected");
+    }
+    checkpoints["window_lifecycle"]["presentation_checkpoints"] = 3;
+    checkpoints["window_lifecycle"]["worker"]["version"] = 1;
+    check(!f.load(checkpoints), "presentation checkpoints require v3");
+    if (checkpoint_package) {
+        auto invalid_checkpoint = *checkpoint_package;
+        invalid_checkpoint.window_lifecycle->presentation_checkpoints = 9;
+        check(!validate_package(invalid_checkpoint), "programmatic invalid checkpoint capacity rejected");
+    }
     auto indexed_worker = worker;
     indexed_worker["meshes"]["triangles"] = {
         {"primitive", "triangles"}, {"count", 3},

@@ -654,6 +654,10 @@ namespace hyprimate::shader::package_detail {
                 "Open continuation requires a v3 Open and Close worker");
             require(!profile.worker_obstacles || profile.worker_version == 3,
                 "worker obstacles require worker v3");
+            require(!profile.presentation_checkpoints ||
+                        (profile.worker_version == 3 && *profile.presentation_checkpoints >= 3 &&
+                         *profile.presentation_checkpoints <= 8),
+                "presentation_checkpoints requires worker v3 and a capacity between 3 and 8");
             require(!profile.output_layout || (!profile.worker_version &&
                         (events.contains(Event::Move) || events.contains(Event::Resize))),
                 "output_layout requires synchronous Move or Resize lifecycle");
@@ -760,7 +764,7 @@ namespace hyprimate::shader::package_detail {
                             (p.version == 2 || scale <= 1);
                     }) &&
                         std::ranges::all_of(t.size.padding, [&](unsigned padding) {
-                            return padding <= 64 && (p.version == 2 || padding == 0);
+                            return padding <= 128 && (p.version == 2 || padding == 0);
                         }) &&
                         (t.size.width == 0) == (t.size.height == 0) &&
                         t.size.width <= 4096 && t.size.height <= 4096,
@@ -995,7 +999,7 @@ namespace hyprimate::shader::package_detail {
                             !project.compute && project.outputs.size() <= wasm::WorkerMaxOutputs,
                     "worker requires one parameter-free CPU Update quantum and bounded outputs");
                 std::size_t staged_bytes = profile.worker_version == 3 &&
-                    (events.contains(Event::Move) || events.contains(Event::Resize)) ?
+                    (events.contains(Event::Move) || events.contains(Event::Resize) || profile.presentation_checkpoints) ?
                     profile.handoff_bytes.value_or(0) : 0;
                 for (const auto ref : project.outputs) {
                     std::size_t output_bytes = 0;

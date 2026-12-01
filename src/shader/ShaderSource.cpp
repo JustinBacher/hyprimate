@@ -30,6 +30,11 @@ vec4 hypr_unpremultiply(vec4 c) { return vec4(c.a > 0.0 ? c.rgb / c.a : vec3(0.0
 )";
         if (package.window_lifecycle || package.workspace_capture.profile != WorkspaceCaptureProfile::Legacy)
             source += "precision highp sampler2D;\n";
+        if (package.window_lifecycle)
+            source += R"(uniform vec4 hypr_window_body, hypr_window_goal_body;
+uniform vec2 hypr_window_cursor, hypr_drag_velocity;
+uniform bool hypr_window_cursor_valid, hypr_drag_velocity_valid;
+)";
         if (package.workspace_capture.profile == WorkspaceCaptureProfile::Legacy) {
             source += R"(uniform sampler2D hypr_source, hypr_destination;
 )";

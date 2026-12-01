@@ -185,6 +185,12 @@ namespace hyprimate::shader {
             if (u[Held] >= 0) glUniform1i(u[Held], f.held);
             if (u[Settling] >= 0) glUniform1i(u[Settling], f.settling);
             if (u[BlurMask] >= 0) glUniform1i(u[BlurMask], blur_mask);
+            if (u[WindowBody] >= 0) glUniform4fv(u[WindowBody], 1, f.window_body.data());
+            if (u[WindowGoalBody] >= 0) glUniform4fv(u[WindowGoalBody], 1, f.window_goal_body.data());
+            if (u[WindowCursor] >= 0) glUniform2fv(u[WindowCursor], 1, f.window_cursor.data());
+            if (u[WindowCursorValid] >= 0) glUniform1i(u[WindowCursorValid], f.window_cursor_valid);
+            if (u[DragVelocity] >= 0) glUniform2fv(u[DragVelocity], 1, f.drag_velocity.data());
+            if (u[DragVelocityValid] >= 0) glUniform1i(u[DragVelocityValid], f.drag_velocity_valid);
             if (u[WorkspaceLiveMix] >= 0)
                 glUniform2fv(u[WorkspaceLiveMix], 1, source.workspace_view_mix.data());
             if (u[WorkspaceSameWallpaper] >= 0)
@@ -222,13 +228,6 @@ namespace hyprimate::shader {
             if (u[InteractionCount] >= 0) glUniform1i(u[InteractionCount], static_cast<GLint>(env.interactions.size()));
         }
 
-#ifdef HYPRIMATE_ENABLE_WASM
-        const Values &gpu_values(const CpuState *cpu, const Values &defaults) {
-            if (!cpu) return defaults;
-            if (cpu->window && cpu->window->render_values) return *cpu->window->render_values;
-            return cpu->values;
-        }
-#endif
 
         compute::ParameterValue parameter_value(const Parameter &parameter, const Value &value) {
             compute::ParameterValue result;
@@ -364,7 +363,8 @@ namespace hyprimate::shader {
         std::array<compute::ParameterValue, MAX_PARAMETERS + 6> parameters{};
         std::size_t count = 0;
 #ifdef HYPRIMATE_ENABLE_WASM
-        const auto &values = gpu_values(cpu.get(), owner->values);
+        const auto &values = time.raster_values ? *time.raster_values :
+            cpu ? cpu->values : owner->values;
 #else
         const auto &values = owner->values;
 #endif
@@ -499,7 +499,8 @@ namespace hyprimate::shader {
             unsigned draw_instances = mesh ? mesh->instances : 1U;
             bool instanced = mesh && mesh->instances != 1;
 #ifdef HYPRIMATE_ENABLE_WASM
-            const auto &draw_values = gpu_values(cpu.get(), owner->values);
+            const auto &draw_values = time.raster_values ? *time.raster_values :
+                cpu ? cpu->values : owner->values;
 #else
             const auto &draw_values = owner->values;
 #endif
@@ -786,6 +787,8 @@ namespace hyprimate::shader {
     bool Instance::initialize_profile(Program &program, unsigned width, unsigned height, std::string &error,
         std::size_t ancillary_bytes, std::optional<unsigned> continuation) {
         error.clear();
+        if (m_impl && m_impl->is_retired_window())
+            return fail(error, "retired window instance cannot be reinitialized");
         if (!program.m_impl || !program.m_impl->armed) {
             return fail(error, "no prepared GLES shader program");
         }
@@ -811,16 +814,19 @@ namespace hyprimate::shader {
         if (prepared.cpu_module) {
             asset_budget_bytes += wasm::MemoryBytes;
             if (!continuation && prepared.package.window_lifecycle && prepared.package.window_lifecycle->worker_version)
-                asset_budget_bytes += window_worker_staging_bytes();
+                asset_budget_bytes += window_worker_staging_bytes() + wasm::WindowWorkerFiberStackBytes;
             if (!continuation && prepared.package.window_lifecycle && prepared.package.window_lifecycle->worker_version &&
                 !prepared.package.continuations.empty()) {
                 asset_budget_bytes += wasm::WindowWorkerContinuationMetadataBytes;
                 for (const auto &declaration : prepared.package.continuations)
                     asset_budget_bytes += 4ULL * declaration.limits.packet_bytes;
             }
-            if (!continuation && prepared.package.window_lifecycle && prepared.package.window_lifecycle->handoff_bytes)
-                // Account for incoming/run and committed copies outside the fixed packet storage.
-                asset_budget_bytes += 2 * *prepared.package.window_lifecycle->handoff_bytes;
+            if (!continuation && prepared.package.window_lifecycle && prepared.package.window_lifecycle->handoff_bytes) {
+                // Reserve incoming, scratch, legacy receipts and presentation checkpoints.
+                const auto &profile = *prepared.package.window_lifecycle;
+                asset_budget_bytes += (6 + profile.presentation_checkpoints.value_or(0)) *
+                    *profile.handoff_bytes;
+            }
             // The shared portable field uploader may pad vec2/vec3 through a
             // reusable 1 MiB staging buffer. Reserve that capacity, not bytes/frame.
             if (prepared.compute_device) asset_budget_bytes += 1024 * 1024;
@@ -1105,6 +1111,17 @@ namespace hyprimate::shader {
             m_impl->faulted = true;
     }
 
+    const WindowPose *Instance::retired_window_pose(std::uint64_t serial) const noexcept {
+#ifdef HYPRIMATE_ENABLE_WASM
+        if (m_impl && m_impl->armed && m_impl->owner->armed && !m_impl->faulted &&
+            m_impl->retired_window && serial && m_impl->retired_window->serial == serial)
+            return &m_impl->retired_window->pose;
+#else
+        (void)serial;
+#endif
+        return nullptr;
+    }
+
     const WindowPose *Instance::window_pose(WindowPoseSelection selection) const noexcept {
 #ifdef HYPRIMATE_ENABLE_WASM
         if (!m_impl || !m_impl->owner->armed || m_impl->faulted || !m_impl->cpu || !m_impl->cpu->window)
@@ -1137,7 +1154,9 @@ namespace hyprimate::shader {
         if (!m_impl || !m_impl->cpu || !m_impl->cpu->window || m_impl->faulted ||
             !m_impl->owner->package.window_lifecycle->handoff_bytes ||
             m_impl->owner->package.window_lifecycle->worker_version != 3 ||
-            !m_impl->owner->package.supports(Event::Close) ||
+            !(m_impl->owner->package.supports(Event::Close) ||
+              m_impl->owner->package.supports(Event::Move) ||
+              m_impl->owner->package.supports(Event::Resize)) ||
             m_impl->cpu->window->accepted_tick ||
             bytes.size() != *m_impl->owner->package.window_lifecycle->handoff_bytes || !producer_serial)
             return false;
@@ -1156,10 +1175,19 @@ namespace hyprimate::shader {
 #ifdef HYPRIMATE_ENABLE_WASM
         if (m_impl && !m_impl->faulted && m_impl->cpu && m_impl->cpu->window) {
             auto &w = *m_impl->cpu->window;
-            if (!w.has_commit || (w.worker && (!w.worker->lease.live() || w.worker->lease.failed()))) {
-                w.committed_handoff = {};
+            if (w.worker && (!w.worker->lease.live() || w.worker->lease.failed())) {
+                w.scene_handoff = {};
                 return {};
             }
+            if (w.worker && m_impl->owner->package.window_lifecycle &&
+                m_impl->owner->package.window_lifecycle->presentation_checkpoints) {
+                const auto *selected = w.worker->presentation.select_continuation();
+                if (!selected || selected->handoff.empty()) return {};
+                try { return {.bytes = selected->handoff, .serial = selected->serial}; }
+                catch (...) { return {}; }
+            }
+            if (w.worker) return std::exchange(w.scene_handoff, {});
+            if (!w.has_commit) { w.committed_handoff = {}; return {}; }
             return std::exchange(w.committed_handoff, {});
         }
 #endif
@@ -1172,6 +1200,56 @@ namespace hyprimate::shader {
         return render_impl(source, target, false, error, true, mode, expected_tick);
     }
 
+    bool Instance::render_window_pair(const Source &source, const Target &color, WindowDrawMode mode,
+        std::uint64_t expected_tick, const WindowMatteTarget *matte, std::string &error) {
+        if (color.blur_mask) return fail(error, "window pair requires a color target");
+        if (!matte) return render_window(source, color, mode, expected_tick, error);
+
+        const auto *pose = mode == WindowDrawMode::Owner ? window_pose(WindowPoseSelection::Staged) : nullptr;
+        if (!pose) pose = window_pose(WindowPoseSelection::Committed);
+        if (!pose || pose->tick != expected_tick)
+            return fail(error, "window pair has no exact selected pose");
+        const auto &package = m_impl->owner->package;
+        const auto &profile = *package.window_lifecycle;
+        const bool closing = pose->frame.event == Event::Close;
+        if (!package.blur_mask || profile.normalized_worker() ||
+                (closing && profile.close_blur != WindowCloseBlur::Posed))
+            return fail(error, "selected window pose does not support a posed matte");
+        const bool shape = closing || profile.blur_source == WindowBlurSource::Shape;
+        if (source.snapshot_sampling || shape != (matte->shape != nullptr) ||
+                !matte->framebuffer || !matte->texture ||
+                matte->framebuffer == color.framebuffer || matte->texture == color.texture ||
+                matte->texture == source.texture ||
+                (matte->shape && (matte->shape->texture == color.texture ||
+                    matte->shape->texture == source.texture || matte->shape->snapshot_sampling ||
+                    matte->shape->width != source.width || matte->shape->height != source.height ||
+                    matte->shape->uv != source.uv)))
+            return fail(error, "invalid private window matte lease");
+
+        auto mask = color;
+        mask.framebuffer = matte->framebuffer;
+        mask.texture = matte->texture;
+        mask.blur_mask = true;
+        mask.submitted = nullptr;
+        if (!render_window(source, color, mode, expected_tick, error)) return false;
+        if (!shape) return render_window(source, mask, WindowDrawMode::Replay, expected_tick, error);
+
+        // Change only the primary sampler to the host's pre-approved shape.
+        // A matte cannot introduce a second destination, environment or view.
+        auto mask_source = source;
+        mask_source.texture = matte->shape->texture;
+        mask_source.snapshot_sampling.reset();
+        return render_window(mask_source, mask, WindowDrawMode::Replay, expected_tick, error);
+    }
+    bool Instance::render_retired_window(const Source &source, const Target &target,
+        std::uint64_t serial, unsigned width, unsigned height, std::string &error) {
+        if (!retired_window_pose(serial)) return fail(error, "invalid retired window serial");
+        if (!width || !height) return fail(error, "invalid retired presentation extent");
+        return render_impl(source, target, false, error, true, WindowDrawMode::Replay, serial,
+            false, false, width, height);
+    }
+
+
     void Instance::revoke_window_worker() noexcept {
 #ifdef HYPRIMATE_ENABLE_WASM
         if (m_impl && m_impl->cpu && m_impl->cpu->window && m_impl->cpu->window->worker) {
@@ -1180,6 +1258,144 @@ namespace hyprimate::shader {
         }
 #endif
     }
+    void Instance::note_owner_frame(std::uint64_t monitor, std::uint64_t frame) noexcept {
+#ifdef HYPRIMATE_ENABLE_WASM
+        if (!m_impl || !m_impl->cpu || !m_impl->cpu->window ||
+            !m_impl->owner->package.window_lifecycle ||
+            !m_impl->owner->package.window_lifecycle->presentation_checkpoints) return;
+        auto *worker = m_impl->cpu->window->worker.get();
+        if (!worker || !worker->lease.live() || !worker->presentation.advance_owner_frame(monitor, frame)) return;
+        const auto *confirmed = worker->presentation.select_continuation();
+        const auto floor = worker->presentation.retain_from_serial();
+        worker->lease.set_presentation_serials(confirmed ? confirmed->serial : 0, 0,
+            floor ? floor : worker->committed_serial);
+#else
+        (void)monitor; (void)frame;
+#endif
+    }
+    bool Instance::note_owner_draw(std::uint64_t serial, std::uint64_t monitor, std::uint64_t frame) noexcept {
+#ifdef HYPRIMATE_ENABLE_WASM
+        if (!m_impl || !m_impl->cpu || !m_impl->cpu->window ||
+            !m_impl->owner->package.window_lifecycle) return false;
+        auto &window = *m_impl->cpu->window;
+        const auto &profile = *m_impl->owner->package.window_lifecycle;
+        if (!profile.presentation_checkpoints || !window.worker ||
+            serial != window.worker->committed_serial || !window.worker->lease.live()) return false;
+        const bool motion = window.committed.frame.event == Event::Move ||
+            window.committed.frame.event == Event::Resize;
+        if (profile.handoff_bytes && (motion || !window.committed_handoff.bytes.empty()) &&
+            (window.committed_handoff.serial != serial ||
+                window.committed_handoff.bytes.size() != *profile.handoff_bytes)) return false;
+        try {
+            auto &worker = *window.worker;
+            const bool noted = worker.presentation.note_owner_draw(serial, monitor, frame,
+                window.committed_handoff.bytes, *profile.presentation_checkpoints);
+            const auto *confirmed = worker.presentation.select_continuation();
+            worker.lease.set_presentation_serials(confirmed ? confirmed->serial : 0, 0,
+                worker.presentation.retain_from_serial());
+            return noted;
+        } catch (...) { return false; }
+#else
+        (void)serial; (void)monitor; (void)frame;
+        return false;
+#endif
+    }
+    bool Instance::confirm_presented(std::uint64_t serial, std::uint64_t monitor, std::uint64_t frame,
+        PresentationProvenance provenance) noexcept {
+#ifdef HYPRIMATE_ENABLE_WASM
+        if (!m_impl || !m_impl->cpu || !m_impl->cpu->window ||
+            !m_impl->owner->package.window_lifecycle ||
+            !m_impl->owner->package.window_lifecycle->presentation_checkpoints) return false;
+        auto *worker = m_impl->cpu->window->worker.get();
+        if (!worker || !worker->lease.live() ||
+            !worker->presentation.confirm_presented(serial, monitor, frame, provenance)) return false;
+        const auto *selected = worker->presentation.select_continuation();
+        worker->lease.set_presentation_serials(selected ? selected->serial : 0, 0,
+            worker->presentation.retain_from_serial());
+        return true;
+#else
+        (void)serial; (void)monitor; (void)frame; (void)provenance;
+        return false;
+#endif
+    }
+    void Instance::discard_pending_presentation(std::uint64_t serial, std::uint64_t monitor,
+        std::uint64_t frame) noexcept {
+#ifdef HYPRIMATE_ENABLE_WASM
+        if (m_impl && m_impl->cpu && m_impl->cpu->window && m_impl->cpu->window->worker)
+            m_impl->cpu->window->worker->presentation.discard_pending(serial, monitor, frame);
+#else
+        (void)serial; (void)monitor; (void)frame;
+#endif
+    }
+    std::uint64_t Instance::select_continuation() const noexcept {
+#ifdef HYPRIMATE_ENABLE_WASM
+        if (!m_impl || !m_impl->cpu || !m_impl->cpu->window ||
+            !m_impl->owner->package.window_lifecycle ||
+            !m_impl->owner->package.window_lifecycle->presentation_checkpoints) return 0;
+        const auto *worker = m_impl->cpu->window->worker.get();
+        const auto *selected = worker ? worker->presentation.select_continuation() : nullptr;
+        if (!selected) return 0;
+#ifdef HYPRIMATE_WORKER_RECEIPT_MARKER
+        if (perf::worker_receipt::enabled())
+            std::fprintf(stderr, "[hyprimate] window worker continuation provenance=%s serial=%llu monitor=%llu frame=%llu\n",
+                selected->provenance == PresentationProvenance::Exact ? "exact" : "best-effort",
+                static_cast<unsigned long long>(selected->serial),
+                static_cast<unsigned long long>(selected->monitor),
+                static_cast<unsigned long long>(selected->frame));
+#endif
+        return selected->serial;
+#else
+        return 0;
+#endif
+    }
+
+    bool Instance::accept_window_worker_raster(std::uint64_t serial) noexcept {
+#ifdef HYPRIMATE_ENABLE_WASM
+        if (!serial || !m_impl || m_impl->faulted || !m_impl->owner->armed ||
+            !m_impl->cpu || !m_impl->cpu->window) return false;
+        auto &window = *m_impl->cpu->window;
+        auto *worker = window.worker.get();
+        if (!worker || !window.has_commit || worker->completed || worker->closing_requested ||
+            !worker->lease.live() || worker->lease.failed() ||
+            serial > worker->committed_serial || serial <= worker->accepted_serial)
+            return false;
+        const auto matches = [&](const WindowHandoff &handoff) {
+            return handoff.serial == serial && !handoff.bytes.empty();
+        };
+        const WindowHandoff *checkpoint = matches(window.committed_handoff) ? &window.committed_handoff : nullptr;
+        for (const auto &receipt : window.handoff_receipts)
+            if (!checkpoint && matches(receipt.handoff)) checkpoint = &receipt.handoff;
+        const bool motion_checkpoint = window.committed.frame.event == Event::Move ||
+            window.committed.frame.event == Event::Resize;
+        if (motion_checkpoint && m_impl->owner->package.window_lifecycle->handoff_bytes && !checkpoint)
+            return false;
+        WindowHandoff accepted;
+        if (checkpoint) {
+            try { accepted = *checkpoint; }
+            catch (...) { return false; }
+        }
+        worker->lease.acknowledge_scene(serial);
+        worker->accepted_serial = serial;
+        if (checkpoint) window.scene_handoff = std::move(accepted);
+        return true;
+#else
+        (void)serial;
+        return false;
+#endif
+    }
+
+#ifdef HYPRIMATE_ENABLE_WASM
+    static void suspend_open_worker_for_close(WindowState &window) noexcept {
+        auto &worker = *window.worker;
+        worker.pending_authorization = false;
+        worker.authorized_tick = 0;
+        worker.pin = {};
+        worker.closing_requested = true;
+        worker.lease.suspend_for_close();
+        window.has_stage = false;
+    }
+#endif
+
     bool Instance::suspend_window_worker_for_close() noexcept {
 #ifdef HYPRIMATE_ENABLE_WASM
         if (!m_impl || m_impl->faulted || !m_impl->cpu || !m_impl->cpu->window ||
@@ -1187,17 +1403,38 @@ namespace hyprimate::shader {
             return false;
         auto &w = *m_impl->cpu->window;
         if (!w.worker || !w.worker->lease.live() || w.worker->lease.failed() ||
-            !w.worker->committed_serial || w.observation.event != HYPRIMATE_OPEN)
+            !w.worker->committed_serial || w.worker->accepted_serial != w.worker->committed_serial ||
+            w.observation.event != HYPRIMATE_OPEN)
             return false;
-        auto &worker = *w.worker;
-        worker.pending_authorization = false;
-        worker.authorized_tick = 0;
-        worker.pin = {};
-        worker.closing_requested = true;
-        worker.lease.suspend_for_close();
-        w.has_stage = false;
+        suspend_open_worker_for_close(w);
         return true;
 #else
+        return false;
+#endif
+    }
+
+    bool Instance::suspend_window_worker_for_drawn_close(std::uint64_t serial) noexcept {
+#ifdef HYPRIMATE_ENABLE_WASM
+        if (!serial || !m_impl || !m_impl->armed || m_impl->faulted || !m_impl->owner->armed ||
+            !m_impl->cpu || !m_impl->cpu->window) return false;
+        const auto &profile = m_impl->owner->package.window_lifecycle;
+        if (!profile || !profile->continue_open_to_close) return false;
+        auto &window = *m_impl->cpu->window;
+        auto *worker = window.worker.get();
+        if (!worker || !window.has_commit || window.committed.frame.event != Event::Open ||
+            window.observation.event != HYPRIMATE_OPEN ||
+            worker->completed || worker->closing_requested || !worker->lease.live() || worker->lease.failed())
+            return false;
+        if (profile->presentation_checkpoints) {
+            const auto *checkpoint = worker->presentation.select_continuation();
+            if (!checkpoint || checkpoint->serial != serial) return false;
+            worker->accepted_serial = serial;
+            worker->lease.set_presentation_serials(serial, serial, worker->presentation.retain_from_serial());
+        } else if (worker->committed_serial != serial) return false;
+        suspend_open_worker_for_close(window);
+        return true;
+#else
+        (void)serial;
         return false;
 #endif
     }
@@ -1230,13 +1467,16 @@ namespace hyprimate::shader {
 
     bool Instance::render_impl(const Source &source, const Target &target, bool advance_simulation,
         std::string &error, bool window, WindowDrawMode mode, std::uint64_t expected_tick,
-        bool source_free, bool update_only) {
+        bool source_free, bool update_only, unsigned retired_width, unsigned retired_height) {
         error.clear();
         if (!m_impl || !m_impl->owner->armed || m_impl->faulted) {
             return fail(error, "no usable shader instance");
         }
         auto &instance = *m_impl;
         const auto &program = *instance.owner;
+        const bool retired = retired_width != 0 && retired_height != 0;
+        if (instance.is_retired_window() != retired)
+            return fail(error, "retired window requires its dedicated draw route");
         if (instance.continuation ? (window || !source_free) : program.package.window_lifecycle.has_value() != window)
             return fail(error, "incompatible shader render route");
         if (source_free && ((!instance.continuation && !program.source_free) || !target.framebuffer || !target.texture ||
@@ -1252,7 +1492,32 @@ namespace hyprimate::shader {
         WindowState *window_state = window && instance.cpu ? instance.cpu->window.get() : nullptr;
         bool promote = false;
         bool step_window_update = false;
-        if (window) {
+        if (retired) {
+            const auto &saved = *instance.retired_window;
+            const auto &receipt = saved.pose;
+            if (!window || expected_tick != saved.serial || !Extent{retired_width, retired_height}.bounded() ||
+                (!program.package.window_lifecycle->normalized_worker() &&
+                    (receipt.frame.scale != 1.F || receipt.frame.width != static_cast<float>(retired_width) ||
+                     receipt.frame.height != static_cast<float>(retired_height))) ||
+                target.blur_mask || !target.window_scratch || !target.clear_before_render ||
+                target.window_scratch->ancillary_bytes <
+                    std::uint64_t{target.window_scratch->width} * target.window_scratch->height * 4 ||
+                std::uint64_t{target.origin_x < 0 ? 0U : static_cast<unsigned>(target.origin_x)} +
+                    target.width > target.window_scratch->width ||
+                std::uint64_t{target.origin_y < 0 ? 0U : static_cast<unsigned>(target.origin_y)} +
+                    target.height > target.window_scratch->height ||
+                !fits_window_output(target.window_scratch->width, target.window_scratch->height,
+                    target.window_scratch->ancillary_bytes) ||
+                source.destination_texture || source.environment.original || source.environment.processed ||
+                source.environment.state || source.environment.disturbances ||
+                !source.environment.interactions.empty() || !source.workspace_views.empty() ||
+                source.workspace_scene)
+                return fail(error, "invalid retired window presentation or scratch lease");
+            if (target.private_clip.has_value() !=
+                ((receipt.pose.flags & HYPRIMATE_WINDOW_CLIP_PRESENT) != 0))
+                return fail(error, "retired window target clip does not match its receipt");
+        }
+        if (window && !retired) {
             if (!window_state || !expected_tick || (mode != WindowDrawMode::Owner && mode != WindowDrawMode::Replay))
                 return fail(error, "invalid window draw mode or receipt");
             const bool normalized = program.package.window_lifecycle->normalized_worker();
@@ -1660,6 +1925,21 @@ namespace hyprimate::shader {
             scoped_target->select();
         }
 #ifdef HYPRIMATE_ENABLE_WASM
+        if (window && retired) {
+            const auto &saved = *instance.retired_window;
+            Timing timing{saved.pose.frame, seed_values(saved.pose.frame.seed)};
+            timing.raster_values = &saved.values;
+            if (program.package.window_lifecycle->normalized_worker()) {
+                timing.frame.width = static_cast<float>(retired_width);
+                timing.frame.height = static_cast<float>(retired_height);
+                timing.frame.scale = 1.F;
+            }
+            const bool drawn = instance.draw(program.package.window_lifecycle->raster_begin(), 0,
+                timing, source, target, active_blocks, clear_final, error);
+            scoped_target.reset();
+            guard.reset();
+            return drawn && gl_ok(error, "restoring caller state after retired window draw");
+        }
         if (window) {
             auto &w = *window_state;
             if ((step_window_compute && !gl_ok(error, "preparing window compute update")) ||
@@ -1668,9 +1948,9 @@ namespace hyprimate::shader {
                 instance.cancel_window_worker();
                 return false;
             }
-            w.render_values = promote ? &w.staged_values : &w.committed_values;
             const auto &pose = promote ? w.staged : w.committed;
             Timing timing{pose.frame, seed_values(pose.frame.seed)};
+            timing.raster_values = promote ? &w.staged_values : &w.committed_values;
             if (program.package.window_lifecycle->normalized_worker()) {
                 timing.frame.width = w.worker->frame.width;
                 timing.frame.height = w.worker->frame.height;
@@ -1679,7 +1959,6 @@ namespace hyprimate::shader {
             const auto raster_begin = program.package.window_lifecycle->raster_begin();
             if (step_window_update && !instance.phase(Phase::Update, timing, source, target,
                     active_blocks, clear_final, error, raster_begin)) {
-                w.render_values = nullptr;
                 instance.faulted = true;
                 instance.cancel_window_worker();
                 return false;
@@ -1687,7 +1966,6 @@ namespace hyprimate::shader {
             const bool drawn = instance.phase(Phase::Render, timing, source,
                 depth_target ? *depth_target : target,
                 active_blocks, clear_final, error, raster_begin);
-            w.render_values = nullptr;
             scoped_target.reset();
             guard.reset();
             if (!drawn || !gl_ok(error, "restoring caller state after window draw")) {
@@ -1716,6 +1994,11 @@ namespace hyprimate::shader {
                 if (w.worker && w.worker->pin) {
                     const auto handoff = w.worker->pin.handoff();
                     try {
+                        if (w.committed_handoff.serial > w.worker->accepted_serial) {
+                            w.handoff_receipts[w.next_handoff_receipt].handoff =
+                                std::move(w.committed_handoff);
+                            w.next_handoff_receipt = (w.next_handoff_receipt + 1) % w.handoff_receipts.size();
+                        } else w.committed_handoff = {};
                         w.committed_handoff.bytes.assign(handoff.begin(), handoff.end());
                         w.committed_handoff.serial = handoff.empty() ? 0 : w.worker->pin.serial();
                     } catch (...) {

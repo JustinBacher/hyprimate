@@ -46,6 +46,7 @@ void CAnimationCloseRenderer::note_monitor_snapshot(
         return receipt.pending == *PENDING || receipt.producer.expired() ||
             !m_animations.pending_public_close(receipt.pending);
     });
+    if (EXPECTED->drawn_worker_close && m_port.mapped_blur_required(PHLWINDOWREF{window})) return;
     if (m_snapshots.size() >= 16) { return; }
 
     // Stock makeSnapshotFB renders the monitor presentation (not workspace-neutral
@@ -111,6 +112,7 @@ void CAnimationCloseRenderer::on_fadeout_created(
         if (!SNAPSHOT || !MONITOR || SNAPSHOT->monitor.lock() != MONITOR ||
             !same_box(SNAPSHOT->screen, monitor_box(MONITOR)) ||
             SNAPSHOT->transform != static_cast<std::uint32_t>(MONITOR->m_transform) ||
+            SNAPSHOT->transform != EXPECTED->place.output_transform ||
             !same_extent(MONITOR->m_transformedSize, SNAPSHOT->extent) ||
             SNAPSHOT->producer.lock() != IMAGE || !usable_monitor_image(IMAGE, SNAPSHOT->extent) ||
             !CConstructionRenderer::supports_snapshot(*IMAGE) ||
@@ -141,9 +143,11 @@ void CAnimationCloseRenderer::on_fadeout_created(
             g_pPluginSystem && g_pPluginSystem->pluginCount() == 1 &&
             g_pPluginSystem->getPluginByHandle(m_handle) && same_box(anchor, observed_anchor) &&
             same_box(paint, native_bounds) && hyprimate::is_usable(paint)) {
-            facts.snapshot_paint = CloseSnapshotPaint{EXPECTED->source_device,
-                {paint.x * EXPECTED->scale, paint.y * EXPECTED->scale,
-                    paint.w * EXPECTED->scale, paint.h * EXPECTED->scale}};
+            facts.snapshot_paint = m_port.certify_snapshot_paint(FADEOUT, IMAGE,
+                CloseSnapshotPaint{EXPECTED->source_device,
+                    {paint.x * EXPECTED->scale, paint.y * EXPECTED->scale,
+                        paint.w * EXPECTED->scale, paint.h * EXPECTED->scale}},
+                native_bounds, facts);
         }
 #endif
         if (EXPECTED->window_lifecycle && EXPECTED->recenter_close && !facts.snapshot_paint) {
@@ -175,7 +179,6 @@ void CAnimationCloseRenderer::on_fadeout_created(
             .no_screen_share = created->source().noScreenShare,
             .producer = verified_producer,
             .transform = verified_transform,
-            .blur = created->effects().preBlur,
             .binding_renderer = CALLBACK,
             .binding_model = MODEL});
     }

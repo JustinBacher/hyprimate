@@ -2,7 +2,9 @@
 #include "window/ContinuationBroker.hpp"
 #ifdef HYPRIMATE_ENABLE_WASM
 
+#include <atomic>
 #include <cstdio>
+#include <cfloat>
 #include <cstdlib>
 #include <cstring>
 #include <ranges>
@@ -12,6 +14,16 @@ namespace hyprimate::shader {
     static_assert(MAX_FUEL_PER_QUANTUM == wasm::MaxWorkerFuelPerQuantum,
         "package and runtime must agree on the lifecycle fuel cap");
     namespace {
+        void report_worker_overload() noexcept {
+            using Clock = std::chrono::steady_clock;
+            const auto stamp = std::chrono::duration_cast<std::chrono::nanoseconds>(
+                Clock::now().time_since_epoch()).count();
+            static std::atomic<std::int64_t> next{};
+            auto deadline = next.load(std::memory_order_relaxed);
+            if (stamp >= deadline && next.compare_exchange_strong(deadline, stamp + 5'000'000'000LL,
+                    std::memory_order_relaxed, std::memory_order_relaxed))
+                std::fprintf(stderr, "[hyprimate] window worker overloaded; animation time is stretching\n");
+        }
         bool box(const double (&v)[4], bool positive = false) {
             return std::ranges::all_of(v, [](double x) { return std::isfinite(x); }) &&
                 (!positive || (v[2] > 0 && v[3] > 0 &&
@@ -88,6 +100,35 @@ namespace hyprimate::shader {
                 finite(f.pointer_x) && finite(f.pointer_y) && finite(f.direction) &&
                 std::ranges::all_of(f.geometry, finite) &&
                 std::ranges::all_of(f.previous_geometry, finite) && std::ranges::all_of(f.velocity, finite);
+        }
+        bool project_frame(Frame &frame, const HyprimateWindowObservationV1 &input, unsigned demand) {
+            const auto fits = [](double value) { return std::abs(value) <= FLT_MAX; };
+            std::ranges::copy(input.capture, frame.window_capture.begin());
+            const auto demands = [demand](Uniform uniform) { return (demand & window_input_bit(uniform)) != 0; };
+            if (demands(WindowBody)) {
+                if (!std::ranges::all_of(input.body, fits)) return false;
+                std::ranges::copy(input.body, frame.window_body.begin());
+            }
+            if (demands(WindowGoalBody)) {
+                if (!std::ranges::all_of(input.goal_body, fits)) return false;
+                std::ranges::copy(input.goal_body, frame.window_goal_body.begin());
+            }
+            double xy[2];
+            if (demands(WindowCursor) || demands(WindowCursorValid)) {
+                frame.window_cursor = {};
+                frame.window_cursor_valid = hyprimate_window_local_cursor(&input, xy) &&
+                    fits(xy[0]) && fits(xy[1]);
+                if (demands(WindowCursor) && frame.window_cursor_valid)
+                    frame.window_cursor = {static_cast<float>(xy[0]), static_cast<float>(xy[1])};
+            }
+            if (demands(DragVelocity) || demands(DragVelocityValid)) {
+                frame.drag_velocity = {};
+                frame.drag_velocity_valid = hyprimate_window_drag_velocity(&input, xy) &&
+                    fits(xy[0]) && fits(xy[1]);
+                if (demands(DragVelocity) && frame.drag_velocity_valid)
+                    frame.drag_velocity = {static_cast<float>(xy[0]), static_cast<float>(xy[1])};
+            }
+            return true;
         }
         bool same_extent(const double (&a)[4], const double (&b)[4]) {
             return a[2] == b[2] && a[3] == b[3];
@@ -470,6 +511,9 @@ namespace hyprimate::shader {
             frame.tick != input.tick || static_cast<std::uint32_t>(frame.event) != input.event ||
             !frame_ok(frame))
             return fail(error, "invalid or duplicate window projection");
+        auto projected_frame = frame;
+        if (!project_frame(projected_frame, input, self.owner->window_input_demand))
+            return fail(error, "window bounds exceed GLSL range");
         w.has_stage = false; w.projected = true;
         w.staged_handoff.bytes.clear();
         w.staged_handoff.serial = 0;
@@ -492,7 +536,7 @@ namespace hyprimate::shader {
             self.faulted = true;
             return fail(error, "missing window handoff");
         }
-        return self.stage_window_pose(input, frame, pose, error);
+        return self.stage_window_pose(input, projected_frame, pose, error);
     }
 
     namespace {
@@ -595,10 +639,26 @@ namespace hyprimate::shader {
             frame.width != static_cast<float>(input.capture[2]) ||
             frame.height != static_cast<float>(input.capture[3]) || frame.scale != static_cast<float>(input.scale))
             return reject("invalid or incompatible worker window projection");
-        w.projected = true; w.has_stage = false;
-        worker.pending = input; worker.frame = frame; worker.pending_authorization = true;
+        auto projected_frame = frame;
+        if (!project_frame(projected_frame, input, self.owner->window_input_demand))
+            return reject("window bounds exceed GLSL range");
         if (worker.lease && (!worker.lease.live() || worker.lease.failed()))
             return reject("worker window lease was revoked or execution failed");
+        if ((input.event == HYPRIMATE_OPEN || input.event == HYPRIMATE_CLOSE) &&
+            WorkerAdvanceBacklog::timed_out(input.event_elapsed_s, input.requested_duration_s)) {
+            ++self.stats.worker_stretch_timeouts;
+            std::fprintf(stderr, "[hyprimate] window worker reached stretch ceiling; completing %s\n",
+                input.event == HYPRIMATE_OPEN ? "Open" : "Close");
+            worker.completed = true;
+            worker.pending_authorization = false;
+            worker.motion_backlog.clear();
+            w.has_commit = false;
+            worker.pin = {};
+            worker.lease.cancel();
+            return WindowProjectStatus::Complete;
+        }
+        w.projected = true; w.has_stage = false;
+        worker.pending = input; worker.frame = projected_frame; worker.pending_authorization = true;
         // A new Close snapshot may only texture the old Open geometry at the
         // same capture extent. The guest's drawn checkpoint remains valid even
         // when there is no compatible old geometry to raster while Close waits.
@@ -618,10 +678,16 @@ namespace hyprimate::shader {
             }
             if (selected.status() == wasm::WorkerStatus::Complete) {
                 worker.completed = true; worker.pending_authorization = false;
+                worker.motion_backlog.clear();
                 w.has_commit = false;
                 worker.pin = {}; worker.lease.cancel();
                 return WindowProjectStatus::Complete;
             }
+            const bool motion = input.event == HYPRIMATE_MOVE || input.event == HYPRIMATE_RESIZE;
+            if (motion && !self.owner->package.window_lifecycle->normalized_worker() &&
+                !motion_pose_current(input.tick, receipt.frame.tick, receipt.frame.window_capture,
+                    input.capture, input.event == HYPRIMATE_RESIZE))
+                return w.has_commit ? WindowProjectStatus::Committed : WindowProjectStatus::Awaiting;
             if (input.event == HYPRIMATE_OPEN) {
                 if (selected.packet().pose.progress == 0) return WindowProjectStatus::Awaiting;
                 worker.open_ready = true;
@@ -710,18 +776,21 @@ namespace hyprimate::shader {
                 profile.worker_fuel_per_quantum.value_or(profile.fuel_per_quantum.value_or(wasm::FuelPerTick)),
                 profile.handoff_bytes.value_or(0), w.incoming_handoff.bytes, profile.continue_open_to_close,
                 w.incoming_handoff.serial, w.observation.event == HYPRIMATE_MOVE ||
-                    w.observation.event == HYPRIMATE_RESIZE,
+                    w.observation.event == HYPRIMATE_RESIZE ||
+                    (profile.presentation_checkpoints && profile.handoff_bytes),
                 profile.worker_obstacles ? &w.obstacles : nullptr,
                 {continuation_specs.data(), continuations.size()});
             if (!lease) {
                 self.faulted = true; return fail(error, "worker admission: " + std::string(lease.error()));
             }
             worker.lease = std::move(*lease);
+            if (profile.presentation_checkpoints) worker.lease.set_presentation_serials(0, 0, 0);
             w.incoming_handoff = {};
             worker.progress = now;
             HyprimateWindowWorkerJobV1 begin{};
             begin.op = HYPRIMATE_WINDOW_WORKER_BEGIN; begin.serial = ++worker.serial;
             begin.observation = worker.pending;
+            if (profile.worker_version == 3) begin.observation.delta_s = 0;
             if (begin.observation.event == HYPRIMATE_MOVE &&
                 (begin.observation.motion_flags & HYPRIMATE_WINDOW_MOTION_SAMPLE)) {
                 std::copy(std::begin(begin.observation.motion_from_body), std::end(begin.observation.motion_from_body),
@@ -746,33 +815,114 @@ namespace hyprimate::shader {
             close.op = HYPRIMATE_WINDOW_WORKER_ADVANCE;
             close.serial = ++worker.serial;
             close.observation = worker.pending;
-            if (!worker.lease.continue_close(close, {parameters.data(), w.bank.size()}, worker.committed_serial,
+            if (profile.worker_version == 3) close.observation.delta_s = 0;
+            if (!worker.lease.continue_close(close, {parameters.data(), w.bank.size()}, worker.accepted_serial,
                     profile.worker_obstacles ? &w.obstacles : nullptr))
                 return reject("worker Open continuation failed");
             worker.receipts[close.serial % worker.receipts.size()] = {close.serial, worker.frame};
             worker.closing_requested = false;
             worker.open_preparation.reset();
-            worker.open_backlog = 0;
+            // The transition invocation is necessarily zero-delta. Keep this
+            // Close observation's elapsed time for the following offers.
+            worker.open_backlog = {};
+            (void)worker.open_backlog.observe(w.observation.delta_s);
             worker.progress = now;
+            worker.authorized_tick = expected_tick;
+            return true;
+        }
+        const bool bounded_motion = profile.worker_version == 3 && profile.normalized_worker() &&
+            self.owner->package.continuations.empty() &&
+            (worker.pending.event == HYPRIMATE_MOVE || worker.pending.event == HYPRIMATE_RESIZE);
+        if (bounded_motion) {
+            // Match the lane's additional Resize identity check before a
+            // superseded observation can be dropped without reaching the lane.
+            const bool valid_resize_previous = worker.pending.event != HYPRIMATE_RESIZE ||
+                worker.pending.previous_event == HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT ||
+                worker.pending.previous_event == HYPRIMATE_RESIZE;
+            if (worker.motion_backlog.count && !valid_resize_previous)
+                return reject("invalid worker Resize previous event");
+
+            using Offer = wasm::WindowWorkerPool::Offer;
+            auto &backlog = worker.motion_backlog;
+            const auto held = worker.pending.flags & (HYPRIMATE_WINDOW_MOVE_HELD | HYPRIMATE_WINDOW_RESIZE_HELD);
+            const bool edge = held != backlog.held;
+            const bool sample = worker.pending.motion_flags & HYPRIMATE_WINDOW_MOTION_SAMPLE;
+            constexpr double DEFERRED_SLICE = 1.0 / 60.0;
+            const auto defer = [&](WorkerWindowState::MotionAdvance &record) {
+                record = {worker.pending, worker.frame, std::min(w.observation.delta_s, DEFERRED_SLICE), edge};
+            };
+            const bool waiting = backlog.count != 0;
+            bool retain_current = true;
+            if (waiting && !edge) {
+                auto &last = backlog.at(backlog.count - 1);
+                if (!sample) {
+                    // Stationary ticks must not erase an undelivered endpoint.
+                    retain_current = false;
+                } else if (!last.held_edge) {
+                    defer(last);
+                    retain_current = false;
+                }
+            }
+
+            const auto *next = waiting ? &backlog.at(0) : nullptr;
+            HyprimateWindowWorkerJobV1 advance{
+                .op = HYPRIMATE_WINDOW_WORKER_ADVANCE,
+                .reserved = 0,
+                .serial = worker.serial + 1,
+                .advance_s = next ? next->advance_s : w.observation.delta_s,
+                .observation = next ? next->observation : worker.pending,
+            };
+            if (profile.worker_version == 3) advance.observation.delta_s = 0;
+            const auto offered = worker.lease.offer(advance);
+            if (offered == Offer::Retired && !worker.lease.failed()) {
+                // COMPLETE may have been published after project sampled its cutoff.
+                backlog.clear();
+                worker.authorized_tick = expected_tick;
+                return true;
+            }
+            if (offered == Offer::Accepted) {
+                worker.serial = advance.serial;
+                worker.receipts[advance.serial % worker.receipts.size()] =
+                    {advance.serial, next ? next->frame : worker.frame};
+                if (next) backlog.pop();
+                else retain_current = false;
+            } else if (offered != Offer::Full && offered != Offer::AdvanceLimit) {
+                return reject("worker ADVANCE offer failed or exceeded queued motion limit");
+            } else if (!valid_resize_previous) {
+                return reject("invalid worker Resize previous event");
+            }
+            if (retain_current) {
+                if (backlog.count == backlog.records.size())
+                    return reject("worker motion backlog cannot preserve gesture order");
+                defer(backlog.at(backlog.count++));
+            }
+            backlog.held = held;
             worker.authorized_tick = expected_tick;
             return true;
         }
         HyprimateWindowWorkerJobV1 advance{};
         advance.op = HYPRIMATE_WINDOW_WORKER_ADVANCE;
         advance.observation = worker.pending;
+        if (profile.worker_version == 3) advance.observation.delta_s = 0;
         const bool open = worker.pending.event == HYPRIMATE_OPEN;
-        const bool close = profile.worker_version == 3 && worker.pending.event == HYPRIMATE_CLOSE;
-        constexpr double OPEN_BACKLOG_LIMIT = 0.05;
+        const bool close = worker.pending.event == HYPRIMATE_CLOSE;
         if (open || close) {
-            // Count elapsed once, even when an offer must be retried. Already
-            // accepted work and the unsent preparation quantum stay ordered.
-            worker.open_backlog = std::min(OPEN_BACKLOG_LIMIT, worker.open_backlog + w.observation.delta_s);
+            // Account each observation once, including while an offer is retried.
+            const double dropped = worker.open_backlog.observe(w.observation.delta_s);
+            if (dropped > 0) {
+                self.stats.worker_dropped_seconds += dropped;
+                ++self.stats.worker_overload_events;
+                if (!worker.overload_reported) {
+                    report_worker_overload();
+                    worker.overload_reported = true;
+                }
+            }
         }
         if ((close || (open && worker.open_ready)) && !worker.open_preparation) {
-            constexpr double OPEN_SLICE = 1.0 / 240.0;
+            constexpr double OPEN_SLICE = WorkerAdvanceBacklog::Slice;
             std::array<HyprimateWindowWorkerJobV1, 12> batch;
             std::size_t count = 0;
-            double remaining = worker.open_backlog;
+            double remaining = worker.open_backlog.seconds;
             do {
                 advance.serial = worker.serial + count + 1;
                 advance.advance_s = std::min(remaining, OPEN_SLICE);
@@ -792,13 +942,22 @@ namespace hyprimate::shader {
             for (std::size_t i = 0; i < offered.accepted; ++i) {
                 worker.serial = batch[i].serial;
                 worker.receipts[worker.serial % worker.receipts.size()] = {worker.serial, worker.frame};
-                worker.open_backlog = std::max(0.0, worker.open_backlog - batch[i].advance_s);
+                worker.open_backlog.accepted(batch[i].advance_s);
             }
-            if (worker.open_backlog < 1e-12) worker.open_backlog = 0;
+            if (worker.open_backlog.seconds < 1e-12) worker.open_backlog.seconds = 0;
+            static const bool trace_timing = std::getenv("HYPRIMATE_WORKER_TIMING_TRACE") != nullptr;
+            if (trace_timing) {
+                double accepted = 0;
+                for (std::size_t i = 0; i < offered.accepted; ++i) accepted += batch[i].advance_s;
+                std::fprintf(stderr, "[hyprimate] worker-advance tick=%llu elapsed=%.9g accepted=%.9g debt=%.9g jobs=%zu\n",
+                    static_cast<unsigned long long>(expected_tick), w.observation.delta_s, accepted,
+                    worker.open_backlog.seconds, offered.accepted);
+            }
         } else {
             advance.serial = worker.serial + 1;
             if (open && !worker.open_preparation)
-                worker.open_preparation.emplace(worker.pending, worker.frame, worker.open_backlog);
+                worker.open_preparation.emplace(worker.pending, worker.frame,
+                    std::min(worker.open_backlog.seconds, WorkerAdvanceBacklog::PreparationSlice));
             if (worker.open_preparation) {
                 advance.observation = worker.open_preparation->observation;
                 advance.advance_s = worker.open_preparation->advance_s;
@@ -820,7 +979,7 @@ namespace hyprimate::shader {
             worker.serial = advance.serial;
             if (worker.open_preparation) {
                 worker.receipts[advance.serial % worker.receipts.size()] = {advance.serial, worker.open_preparation->frame};
-                worker.open_backlog = std::max(0.0, worker.open_backlog - advance.advance_s);
+                worker.open_backlog.accepted(advance.advance_s);
                 worker.open_preparation.reset();
             } else {
                 worker.receipts[advance.serial % worker.receipts.size()] = {advance.serial, worker.frame};
@@ -891,10 +1050,22 @@ namespace hyprimate::shader {
     }
 
     void Instance::Impl::commit_window_worker() noexcept {
+        // This consumes the selected packet after a private scratch raster.
+        // Scene acceptance is a separate, explicit serial gate.
         if (!owner->package.window_lifecycle->worker_version) return;
         auto &worker = *cpu->window->worker;
         if (!worker.pin) return;
         worker.committed_serial = worker.pin.serial();
+        if (owner->package.window_lifecycle->presentation_checkpoints) {
+            // A private owner raster may never qualify for a presentation
+            // receipt. Keep every still-selectable checkpoint, but allow the
+            // guest to discard older scratch-only draws even before the host
+            // admits this draw to the presentation tracker.
+            const auto *confirmed = worker.presentation.select_continuation();
+            const auto floor = worker.presentation.retain_from_serial();
+            worker.lease.set_presentation_serials(confirmed ? confirmed->serial : 0, 0,
+                floor ? std::min(floor, worker.committed_serial) : worker.committed_serial);
+        }
         worker.pin = {};
         worker.lease.acknowledge(worker.committed_serial);
     }
@@ -903,12 +1074,59 @@ namespace hyprimate::shader {
         if (!cpu || !cpu->window || !owner->package.window_lifecycle->worker_version) return;
         cpu->window->staged_handoff = {};
         cpu->window->committed_handoff = {};
+        cpu->window->scene_handoff = {};
         cpu->window->incoming_handoff = {};
+        cpu->window->handoff_receipts = {};
         auto &worker = *cpu->window->worker;
         worker.pending_authorization = false;
         worker.authorized_tick = 0;
+        worker.motion_backlog.clear();
         worker.pin = {};
         worker.lease.cancel();
+    }
+
+    WindowHandoff Instance::retire_window_worker_for_close(std::uint64_t accepted_serial) noexcept {
+        // A retained Impl can be executing a host continuation callback with
+        // live borrows into the CPU state that retirement would destroy.
+        if (!accepted_serial || !m_impl || m_impl.use_count() != 1 || !m_impl->armed ||
+            !m_impl->owner->armed || m_impl->faulted || !m_impl->cpu || !m_impl->cpu->window)
+            return {};
+        auto &instance = *m_impl;
+        const auto &program = *instance.owner;
+        const auto &package = program.package;
+        const auto &profile = *package.window_lifecycle;
+        auto &window = *instance.cpu->window;
+        const auto &worker = window.worker;
+        const auto event = window.committed.frame.event;
+        if (profile.worker_version != 3 || !profile.handoff_bytes || !window.has_commit ||
+            (event != Event::Move && event != Event::Resize) || !worker || worker->completed ||
+            worker->closing_requested || !worker->lease.live() || worker->lease.failed() ||
+            worker->committed_serial != accepted_serial || worker->accepted_serial != accepted_serial ||
+            window.committed_handoff.serial != accepted_serial ||
+            window.committed_handoff.bytes.size() != *profile.handoff_bytes)
+            return {};
+
+        // No prior source pixels may survive in this instance. A single native
+        // pass to the borrowed target leaves only CPU-authored mesh/block data
+        // and immutable package assets; no private color/depth or compute state.
+        const auto raster = profile.raster_begin();
+        if (package.passes.size() != raster + 1 || program.compute_device || program.has_feedback ||
+            program.uses_destination || std::ranges::any_of(package.textures,
+                [](const Texture &texture) { return texture.image.empty(); }))
+            return {};
+        const auto &pass = package.passes[raster];
+        if (pass.phase != Phase::Render || !pass.cpu.empty() || pass.compute || !pass.kernel.empty() ||
+            pass.transform_feedback || pass.iterations != 1 || pass.depth_test != DepthTest::Disabled ||
+            pass.workspace_items != WorkspaceItems::None || pass.outputs.size() != 1 ||
+            pass.outputs.front().kind != ResourceKind::Output)
+            return {};
+
+        auto handoff = std::move(window.committed_handoff);
+        instance.cancel_window_worker();
+        instance.retired_window.emplace(Impl::RetiredWindowRaster{
+            accepted_serial, window.committed, std::move(window.committed_values)});
+        instance.cpu.reset();
+        return handoff;
     }
 
     bool Instance::Impl::stage_window_pose(const HyprimateWindowObservationV1 &input, const Frame &frame,
@@ -925,6 +1143,7 @@ namespace hyprimate::shader {
         if (!pose_ok(pose) || (worker && (!w.worker->pin || w.worker->pin.packet().output_count != outputs.size()))) {
             self.faulted = true; return fail(error, "invalid window pose result");
         }
+        if (worker && (pose.flags & HYPRIMATE_WINDOW_CLIP_PRESENT)) ++self.stats.worker_clipped_poses;
         std::array<std::uint64_t, MAX_BUFFERS> required{};
         std::array<bool, MAX_BUFFERS> indexed_worker_vertices{};
         std::array<unsigned, MAX_MESHES> index_counts{};
@@ -1054,6 +1273,7 @@ namespace hyprimate::shader {
 }  // namespace hyprimate::shader
 #else
 namespace hyprimate::shader {
+    WindowHandoff Instance::retire_window_worker_for_close(std::uint64_t) noexcept { return {}; }
     bool Instance::set_window_obstacles(const HyprimateWindowWorkerObstaclesV3 &) { return false; }
     bool Instance::observe_window_with_output_layout(const HyprimateWindowObservationV1 &, const Values &,
         HyprimateWindowStepResultV1 &, std::string &error, const HyprimateWindowOutputLayoutV1 &, std::uint32_t) {

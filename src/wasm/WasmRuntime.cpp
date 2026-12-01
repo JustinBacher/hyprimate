@@ -141,6 +141,9 @@ namespace hyprimate::wasm {
                 wasm_config_t* config = wasm_config_new();
                 if (!config) { error = "Wasmtime configuration allocation failed"; return; }
                 wasmtime_config_consume_fuel_set(config, true);
+#ifdef WASMTIME_FEATURE_ASYNC
+                wasmtime_config_async_stack_size_set(config, std::size_t{2} * 1024 * 1024);
+#endif
                 wasmtime_config_max_wasm_stack_set(config, StackBytes);
                 wasmtime_config_wasm_simd_set(config, true);
                 wasmtime_config_wasm_memory64_set(config, false);
@@ -150,7 +153,6 @@ namespace hyprimate::wasm {
                 wasmtime_config_wasm_threads_set(config, false);
 #endif
                 wasmtime_config_shared_memory_set(config, false);
-                wasmtime_config_gc_support_set(config, false);
 #ifdef WASMTIME_FEATURE_GC
                 wasmtime_config_wasm_gc_set(config, false);
 #endif
@@ -324,7 +326,7 @@ namespace hyprimate::wasm {
 
             wasm_valkind_t kind() const noexcept { return math == MathOperation::None ? WASM_I32 : WASM_F64; }
         };
-        constexpr std::array<ImportSpec, 38> ImportSpecs{{
+        constexpr std::array<ImportSpec, 39> ImportSpecs{{
             {ImportModule, "frame", 1, Operation::Frame, true, false},
             {ImportModule, "parameter", 2, Operation::Parameter, true, true},
             {ImportModule, "set_parameter", 2, Operation::SetParameter, true, true},
@@ -341,6 +343,7 @@ namespace hyprimate::wasm {
             {WorkerImportModule, "job", 1, Operation::WorkerJob, false, false},
             {WorkerImportModule, "result", 1, Operation::WorkerResult, false, false},
             {WorkerV3ImportModule, "publication", 1, Operation::WorkerPublication, false, false},
+            {WorkerV3ImportModule, "scene_serial", 1, Operation::WorkerSceneSerial, false, false},
             {WorkerV3ImportModule, "stage_handoff", 2, Operation::WorkerStageHandoff, false, false},
             {WorkerV3ImportModule, "read_handoff", 2, Operation::WorkerReadHandoff, false, false},
             {WorkerV3ImportModule, "obstacles", 1, Operation::WorkerObstacles, false, false},
@@ -509,6 +512,32 @@ namespace hyprimate::wasm {
             std::array<HyprimateParameterV1, 64> worker_parameters{};
             std::size_t worker_parameter_count{};
         };
+        struct WorkerCall {
+            HyprimateWindowWorkerJobV1 job{};
+            std::span<const HyprimateParameterV1> parameters;
+            std::span<const WorkerOutputSpec> specs;
+            const WorkerExchange* exchange{};
+            InstanceState::StagedRange handoff{};
+            bool read_publication{}, wrote_handoff{}, read_handoff{};
+            HyprimateWindowPoseResultV1 pose{};
+            HyprimateWindowWorkerResultV1 result{};
+            std::array<InstanceState::StagedRange, WorkerMaxOutputs> ranges{};
+            std::array<WorkerPacket::Continuation, WorkerMaxContinuations> continuations{};
+            std::uint32_t outputs{};
+            bool read_job{}, wrote_result{}, wrote_pose{};
+        };
+        struct WorkerInvocation {
+            WorkerCall call;
+            std::array<std::uint16_t, WorkerMaxContinuations> continuation_strides{};
+            ContinuationInvocation continuation{};
+            WorkerPacket* packet{};
+            std::span<std::byte> storage;
+            std::chrono::steady_clock::time_point deadline{};
+            std::uint64_t fuel_limit{};
+            ExecutionStatistics* profile{};
+            std::size_t calls_before{}, transferred_before{};
+            std::chrono::steady_clock::time_point started{};
+        };
 
         struct CallbackBinding { InstanceState* state; const ImportSpec* spec; };
 
@@ -544,8 +573,11 @@ namespace hyprimate::wasm {
                 return callback_trap("Math callback requires an active worker quantum or Paper probe call");
             if (!args || !results || nargs != binding.spec->arity || nresults != 1)
                 return callback_trap("Invalid math callback arguments");
-            const auto limit = state.import_profile == ImportProfile::PaperOpenFiberProbe
+            std::size_t limit = state.import_profile == ImportProfile::PaperOpenFiberProbe
                 ? PaperProbeMathCallsPerInvocation : WorkerMathCallsPerQuantum;
+#ifdef WASMTIME_FEATURE_ASYNC
+            if (worker_profile(state.import_profile)) limit *= 16;
+#endif
             if (state.math_calls >= limit)
                 return callback_trap("Math call budget exceeded");
             ++state.math_calls;
@@ -620,7 +652,8 @@ namespace hyprimate::wasm {
                                 operation == Operation::WindowLastPromotedTick || operation == Operation::WindowOutputLayout ||
                                 operation == Operation::WorkerJob ||
                                 operation == Operation::WorkerResult || operation == Operation::WorkerPublication ||
-                                operation == Operation::WorkerObstacles || operation == Operation::ContinuationFrameResult ||
+                                operation == Operation::WorkerObstacles || operation == Operation::WorkerSceneSerial ||
+                                operation == Operation::ContinuationFrameResult ||
                                 operation == Operation::ContinuationScreen || operation == Operation::ContinuationOutput ||
                                 operation == Operation::ContinuationObserveGeometry;
             const std::size_t required_args = edge_sides || count_records ? 0 : record ? 1 :
@@ -657,7 +690,10 @@ namespace hyprimate::wasm {
                     operation == Operation::WindowPoseResult ? WindowPoseResultBytes :
                     operation == Operation::WorkerJob ? sizeof(HyprimateWindowWorkerJobV1) :
                     operation == Operation::WorkerResult ? sizeof(HyprimateWindowWorkerResultV1) :
-                    operation == Operation::WorkerPublication ? 24 :
+                    operation == Operation::WorkerPublication ?
+                        (static_cast<WorkerCall*>(state->host_context)->exchange &&
+                         static_cast<WorkerCall*>(state->host_context)->exchange->presentation_checkpoints ? 48 : 24) :
+                    operation == Operation::WorkerSceneSerial ? sizeof(std::uint64_t) :
                     operation == Operation::ContinuationFrameResult ? sizeof(HyprimateContinuationFrameResultV1) :
                     operation == Operation::ContinuationScreen ? sizeof(HyprimateContinuationScreenV1) :
                     operation == Operation::ContinuationOutput ? sizeof(HyprimateContinuationOutputV1) :
@@ -775,6 +811,7 @@ namespace hyprimate::wasm {
         wasmtime_error_t* fiber_error{};
         std::thread::id fiber_thread{};
 #endif
+        std::unique_ptr<WorkerInvocation> worker;
         std::uint64_t fiber_budget{};
         bool fiber_budget_started{}, fiber_faulted{}, fiber_cancelled{};
         bool initialized{};
@@ -1163,6 +1200,7 @@ namespace hyprimate::wasm {
         state.staged_count = 0;
         state.busy = true;
         const auto calls_before = profile ? state.calls : 0;
+        const auto math_calls_before = profile ? state.math_calls : 0;
         const auto transferred_before = profile ? state.transferred : 0;
         state.host = host;
         state.window_host = window_host;
@@ -1185,6 +1223,7 @@ namespace hyprimate::wasm {
         if (profile) {
             profile->entry_calls += 1;
             profile->host_calls += static_cast<std::uint64_t>(state.calls - calls_before);
+            profile->math_calls += static_cast<std::uint64_t>(state.math_calls - math_calls_before);
             profile->transfer_bytes += static_cast<std::uint64_t>(state.transferred - transferred_before);
             profile->inclusive_ns += elapsed_ns(start, SteadyClock::now());
         }
@@ -1284,7 +1323,8 @@ namespace hyprimate::wasm {
                     !std::ranges::equal(v.body, v.goal_body) || !std::ranges::equal(v.capture, v.rest_capture)))
                 return false;
             if (resize_job && ((v.previous_event != HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT &&
-                                v.previous_event != HYPRIMATE_RESIZE) ||
+                                v.previous_event != HYPRIMATE_RESIZE &&
+                                !(v3 && v.previous_event == HYPRIMATE_MOVE)) ||
                     (v.flags & (HYPRIMATE_WINDOW_RETAINED_EVENT_ENTRY |
                     HYPRIMATE_WINDOW_WORKSPACE_MOVING)) ||
                     (v.motion_flags & HYPRIMATE_WINDOW_WORKSPACE_SHIFTED) || (resize && v.scale != 1) ||
@@ -1303,20 +1343,6 @@ namespace hyprimate::wasm {
                 pose.clip[1] >= pose.bounds[1] && pose.clip[0] + pose.clip[2] <= pose.bounds[0] + pose.bounds[2] &&
                 pose.clip[1] + pose.clip[3] <= pose.bounds[1] + pose.bounds[3];
         }
-        struct WorkerCall {
-            const HyprimateWindowWorkerJobV1& job;
-            std::span<const HyprimateParameterV1> parameters;
-            std::span<const WorkerOutputSpec> specs;
-            const WorkerExchange* exchange{};
-            InstanceState::StagedRange handoff{};
-            bool read_publication{}, wrote_handoff{}, read_handoff{};
-            HyprimateWindowPoseResultV1 pose{};
-            HyprimateWindowWorkerResultV1 result{};
-            std::array<InstanceState::StagedRange, WorkerMaxOutputs> ranges{};
-            std::array<WorkerPacket::Continuation, WorkerMaxContinuations> continuations{};
-            std::uint32_t outputs{};
-            bool read_job{}, wrote_result{}, wrote_pose{};
-        };
         std::int32_t worker_callback(void* opaque, Operation op, std::uint32_t slot,
                                      std::uint32_t offset, std::span<std::byte> data) {
             auto& call = *static_cast<WorkerCall*>(opaque);
@@ -1355,9 +1381,18 @@ namespace hyprimate::wasm {
                     std::memcpy(data.data() + 4, &transition, 4);
                     std::memcpy(data.data() + 8, &call.exchange->last_drawn_serial, 8);
                     std::memcpy(data.data() + 16, &zero, 8);
+                    if (call.exchange->presentation_checkpoints) {
+                        std::memcpy(data.data() + 24, &call.exchange->confirmed_serial, 8);
+                        std::memcpy(data.data() + 32, &call.exchange->rollback_serial, 8);
+                        std::memcpy(data.data() + 40, &call.exchange->retain_from_serial, 8);
+                    }
                     call.read_publication = true;
                     return 0;
                 }
+                case Operation::WorkerSceneSerial:
+                    if (!call.exchange) return -1;
+                    std::memcpy(data.data(), &call.exchange->scene_serial, sizeof(std::uint64_t));
+                    return 0;
                 case Operation::WorkerObstacles:
                     if (!call.exchange || !call.exchange->obstacles) return -1;
                     std::memcpy(data.data(), call.exchange->obstacles, sizeof(HyprimateWindowWorkerObstaclesV3));
@@ -1365,14 +1400,18 @@ namespace hyprimate::wasm {
                 case Operation::WorkerStageHandoff:
                     if (!call.exchange || !call.exchange->handoff_bytes || call.wrote_handoff ||
                         data.size() != call.exchange->handoff_bytes ||
-                        (call.job.observation.event != HYPRIMATE_MOVE && call.job.observation.event != HYPRIMATE_RESIZE))
+                        (!call.exchange->presentation_checkpoints &&
+                         call.job.observation.event != HYPRIMATE_MOVE && call.job.observation.event != HYPRIMATE_RESIZE))
                         return -1;
                     call.handoff = {offset, static_cast<std::uint32_t>(data.size())};
                     call.wrote_handoff = true;
                     return 0;
                 case Operation::WorkerReadHandoff:
                     if (!call.exchange || !call.exchange->handoff_bytes || call.read_handoff ||
-                        call.job.op != HYPRIMATE_WINDOW_WORKER_BEGIN || call.job.observation.event != HYPRIMATE_CLOSE ||
+                        call.job.op != HYPRIMATE_WINDOW_WORKER_BEGIN ||
+                        (call.job.observation.event != HYPRIMATE_CLOSE &&
+                         call.job.observation.event != HYPRIMATE_MOVE &&
+                         call.job.observation.event != HYPRIMATE_RESIZE) ||
                         data.size() != call.exchange->handoff_bytes) return -1;
                     call.read_handoff = true;
                     if (call.exchange->handoff.empty()) return 1;
@@ -1426,152 +1465,254 @@ namespace hyprimate::wasm {
         if (!impl_ || !impl_->initialized || impl_->state.consumer_store || !worker_profile(impl_->state.import_profile))
             return std::unexpected("Worker instance is not initialized");
         auto& state = impl_->state;
-        if (state.busy) return std::unexpected("Instance Store is already in use");
-        if (state.worker_faulted || (state.worker_complete &&
+#ifdef WASMTIME_FEATURE_ASYNC
+        const bool resuming = impl_->worker && impl_->future;
+#else
+        const bool resuming = false;
+#endif
+        if (state.busy && !resuming) return std::unexpected("Instance Store is already in use");
+        if (!resuming && (state.worker_faulted || (state.worker_complete &&
             !(worker_v3_profile(state.import_profile) && exchange && exchange->open_to_close &&
-              state.worker_identity.event == HYPRIMATE_OPEN && job.observation.event == HYPRIMATE_CLOSE)))
+              state.worker_identity.event == HYPRIMATE_OPEN && job.observation.event == HYPRIMATE_CLOSE))))
             return std::unexpected("Worker is no longer runnable");
         const auto fault = [&](std::string message) -> std::expected<WorkerStatus, std::string> {
-            state.worker_faulted = true;
+#ifdef WASMTIME_FEATURE_ASYNC
+            if (impl_->future) {
+                if (impl_->fiber_thread != std::this_thread::get_id()) std::terminate();
+                wasmtime_call_future_delete(impl_->future);
+                impl_->future = nullptr;
+            }
+            if (impl_->fiber_trap) {
+                wasm_trap_delete(impl_->fiber_trap);
+                impl_->fiber_trap = nullptr;
+            }
+            if (impl_->fiber_error) {
+                wasmtime_error_delete(impl_->fiber_error);
+                impl_->fiber_error = nullptr;
+            }
+#endif
+            state.busy = false;
             state.tick_active = false;
             state.readable = false;
+            state.window_host = nullptr;
+            state.host_context = nullptr;
+            state.host_ns = nullptr;
+            state.continuation = nullptr;
+            impl_->worker.reset();
+            state.worker_faulted = true;
             return std::unexpected(std::move(message));
         };
-        if (fuel_per_quantum == 0 || fuel_per_quantum > MaxWorkerFuelPerQuantum)
-            return fault("Invalid worker fuel quantum");
         const bool v3 = worker_v3_profile(state.import_profile);
-        const bool resize = state.import_profile == ImportProfile::WindowWorkerResizeV2;
-        const bool resize_job = resize || (v3 && job.observation.event == HYPRIMATE_RESIZE);
-        const bool transition = v3 && exchange && exchange->open_to_close && state.worker_started &&
-            state.worker_identity.event == HYPRIMATE_OPEN && job.observation.event == HYPRIMATE_CLOSE &&
-            exchange->last_drawn_serial && job.advance_s == 0;
-        if ((v3 && (!exchange || exchange->handoff_bytes > WorkerMaxHandoffBytes ||
-                    (exchange->open_to_close && !transition) ||
-                    (!exchange->handoff.empty() && exchange->handoff.size() != exchange->handoff_bytes))) ||
-            job.reserved || !job.serial || job.serial <= state.worker_serial || !std::isfinite(job.advance_s) ||
-            job.advance_s < 0 || job.advance_s > 0.05 || !worker_observation_ok(job.observation, resize, v3) ||
-            (state.worker_started && job.observation.event != state.worker_identity.event && !transition) ||
-            (!state.worker_started ? (job.op != HYPRIMATE_WINDOW_WORKER_BEGIN || job.advance_s != 0) :
-                                     job.op != HYPRIMATE_WINDOW_WORKER_ADVANCE))
-            return fault("Invalid worker job");
-        if (state.import_profile == ImportProfile::WindowWorkerV3Obstacles &&
-            (!exchange->obstacles || !valid_worker_obstacles(*exchange->obstacles)))
-            return fault("Invalid worker obstacles");
-        if (!valid_worker_output_specs(output_specs) || parameters.size() > 64)
-            return fault("Invalid worker metadata");
-        for (const auto& parameter : parameters) {
-            if (parameter.reserved || parameter.type > HYPRIMATE_VEC4) return fault("Invalid worker parameter");
-            const auto lanes = parameter.type == HYPRIMATE_VEC2 ? 2u : parameter.type == HYPRIMATE_VEC3 ? 3u :
-                parameter.type == HYPRIMATE_VEC4 ? 4u : 1u;
-            if (parameter.type == HYPRIMATE_BOOL && parameter.words[0] > 1) return fault("Invalid worker boolean");
-            if (parameter.type != HYPRIMATE_INT && parameter.type != HYPRIMATE_BOOL)
-                for (unsigned i = 0; i < lanes; ++i) {
-                    float value; std::memcpy(&value, &parameter.words[i], sizeof value);
-                    if (!std::isfinite(value)) return fault("Invalid worker parameter");
+        std::expected<void, std::string> executed;
+        if (!resuming) {
+            if (fuel_per_quantum == 0 || fuel_per_quantum > MaxWorkerFuelPerQuantum)
+                return fault("Invalid worker fuel quantum");
+            const bool resize = state.import_profile == ImportProfile::WindowWorkerResizeV2;
+            const bool resize_job = resize || (v3 && job.observation.event == HYPRIMATE_RESIZE);
+            const bool transition = v3 && exchange && exchange->open_to_close && state.worker_started &&
+                state.worker_identity.event == HYPRIMATE_OPEN && job.observation.event == HYPRIMATE_CLOSE &&
+                (exchange->presentation_checkpoints ? exchange->rollback_serial : exchange->scene_serial) &&
+                job.advance_s == 0;
+            if ((v3 && (!exchange || exchange->handoff_bytes > WorkerMaxHandoffBytes ||
+                        (exchange->open_to_close && !transition) ||
+                        (!exchange->handoff.empty() && exchange->handoff.size() != exchange->handoff_bytes))) ||
+                job.reserved || !job.serial || job.serial <= state.worker_serial || !std::isfinite(job.advance_s) ||
+                job.advance_s < 0 || job.advance_s > 0.05 || !worker_observation_ok(job.observation, resize, v3) ||
+                (state.worker_started && job.observation.event != state.worker_identity.event && !transition) ||
+                (!state.worker_started ? (job.op != HYPRIMATE_WINDOW_WORKER_BEGIN || job.advance_s != 0) :
+                                         job.op != HYPRIMATE_WINDOW_WORKER_ADVANCE))
+                return fault("Invalid worker job");
+            if (state.import_profile == ImportProfile::WindowWorkerV3Obstacles &&
+                (!exchange->obstacles || !valid_worker_obstacles(*exchange->obstacles)))
+                return fault("Invalid worker obstacles");
+            if (!valid_worker_output_specs(output_specs) || parameters.size() > 64)
+                return fault("Invalid worker metadata");
+            for (const auto& parameter : parameters) {
+                if (parameter.reserved || parameter.type > HYPRIMATE_VEC4) return fault("Invalid worker parameter");
+                const auto lanes = parameter.type == HYPRIMATE_VEC2 ? 2u : parameter.type == HYPRIMATE_VEC3 ? 3u :
+                    parameter.type == HYPRIMATE_VEC4 ? 4u : 1u;
+                if (parameter.type == HYPRIMATE_BOOL && parameter.words[0] > 1) return fault("Invalid worker boolean");
+                if (parameter.type != HYPRIMATE_INT && parameter.type != HYPRIMATE_BOOL)
+                    for (unsigned i = 0; i < lanes; ++i) {
+                        float value; std::memcpy(&value, &parameter.words[i], sizeof value);
+                        if (!std::isfinite(value)) return fault("Invalid worker parameter");
+                    }
+                for (unsigned i = lanes; i < 4; ++i)
+                    if (parameter.words[i]) return fault("Invalid worker parameter padding");
+            }
+            if (transition) state.worker_identity = job.observation;
+            if (transition) state.worker_complete = false;
+            if (!state.worker_started) state.worker_identity.event = job.observation.event;
+            if (resize_job || job.observation.event == HYPRIMATE_OPEN) {
+                const auto &o = job.observation;
+                if (!state.worker_started) {
+                    constexpr auto translated = HYPRIMATE_WINDOW_MOTION_SAMPLE | HYPRIMATE_WINDOW_TRANSLATED;
+                    if (!v3 && resize && (o.motion_flags & translated) != translated)
+                        return fault("Resize worker requires translated acquisition");
+                    state.worker_identity = o;
+                    state.worker_parameter_count = parameters.size();
+                    std::copy(parameters.begin(), parameters.end(), state.worker_parameters.begin());
+                } else {
+                    const auto &id = state.worker_identity;
+                    if (o.acquisition_seed != id.acquisition_seed || o.event_seed != id.event_seed ||
+                        o.scale != id.scale || !std::equal(std::begin(o.screen), std::end(o.screen), std::begin(id.screen)) ||
+                        !std::equal(std::begin(o.work_area), std::end(o.work_area), std::begin(id.work_area)) ||
+                        (!resize_job && (!std::ranges::equal(o.goal_body, id.goal_body) ||
+                            !std::ranges::equal(o.capture, id.capture))) ||
+                        parameters.size() != state.worker_parameter_count ||
+                        (!parameters.empty() && std::memcmp(parameters.data(), state.worker_parameters.data(),
+                            parameters.size_bytes()) != 0))
+                        return fault(resize_job ? "Incompatible resize worker identity" : "Incompatible open worker identity");
                 }
-            for (unsigned i = lanes; i < 4; ++i)
-                if (parameter.words[i]) return fault("Invalid worker parameter padding");
-        }
-        if (transition) state.worker_identity = job.observation;
-        if (transition) state.worker_complete = false;
-        if (!state.worker_started) state.worker_identity.event = job.observation.event;
-        if (resize_job || job.observation.event == HYPRIMATE_OPEN) {
-            const auto &o = job.observation;
-            if (!state.worker_started) {
-                constexpr auto translated = HYPRIMATE_WINDOW_MOTION_SAMPLE | HYPRIMATE_WINDOW_TRANSLATED;
-                if (!v3 && resize && (o.motion_flags & translated) != translated)
-                    return fault("Resize worker requires translated acquisition");
-                state.worker_identity = o;
-                state.worker_parameter_count = parameters.size();
-                std::copy(parameters.begin(), parameters.end(), state.worker_parameters.begin());
-            } else {
-                const auto &id = state.worker_identity;
-                if (o.acquisition_seed != id.acquisition_seed || o.event_seed != id.event_seed ||
-                    o.scale != id.scale || !std::equal(std::begin(o.screen), std::end(o.screen), std::begin(id.screen)) ||
-                    !std::equal(std::begin(o.work_area), std::end(o.work_area), std::begin(id.work_area)) ||
-                    (!resize_job && (!std::ranges::equal(o.goal_body, id.goal_body) ||
-                        !std::ranges::equal(o.capture, id.capture))) ||
-                    parameters.size() != state.worker_parameter_count ||
-                    (!parameters.empty() && std::memcmp(parameters.data(), state.worker_parameters.data(),
-                        parameters.size_bytes()) != 0))
-                    return fault(resize_job ? "Incompatible resize worker identity" : "Incompatible open worker identity");
             }
-        }
-        if (auto* error = wasmtime_context_set_fuel(state.context, fuel_per_quantum))
-            return fault(error_message(error));
-        state.calls = 0;
-        state.math_calls = 0;
-        state.transferred = 0;
-        state.staged_count = 0;
-        state.tick_active = true;
-        WorkerCall call{job, parameters, output_specs, exchange};
-        std::array<std::uint16_t, WorkerMaxContinuations> continuation_strides{};
-        if (exchange && !exchange->continuation_specs.empty()) {
-            if (!v3 || !state.continuation_enabled ||
-                exchange->continuation_specs.size() > WorkerMaxContinuations ||
-                exchange->continuation_specs.size() != exchange->continuation_buffers.size())
-                return fault("Invalid worker continuation admission");
-            for (std::size_t i = 0; i < exchange->continuation_specs.size(); ++i) {
-                const auto &spec = exchange->continuation_specs[i];
-                if (!spec.stride || spec.stride % 4 || spec.stride > 256 || !spec.records ||
-                    spec.records > 256 || !spec.bytes || spec.bytes > 65536 ||
-                    std::uint64_t{spec.stride} * spec.records > spec.bytes ||
-                    exchange->continuation_buffers[i].size() < spec.bytes)
-                    return fault("Invalid worker continuation reservation");
-                continuation_strides[i] = spec.stride;
+            constexpr std::uint64_t MaxWorkerQuanta = 16;
+            if (fuel_per_quantum > std::numeric_limits<std::uint64_t>::max() / MaxWorkerQuanta)
+                return fault("Worker fuel budget overflow");
+            auto pending = std::make_unique<WorkerInvocation>();
+            pending->call.job = job;
+            pending->call.parameters = parameters;
+            pending->call.specs = output_specs;
+            pending->call.exchange = exchange;
+            pending->packet = &packet;
+            pending->storage = storage;
+            pending->fuel_limit = fuel_per_quantum * MaxWorkerQuanta;
+            pending->profile = profile;
+            pending->calls_before = state.calls;
+            pending->transferred_before = state.transferred;
+            pending->started = profile ? SteadyClock::now() : SteadyClock::time_point{};
+            if (exchange && !exchange->continuation_specs.empty()) {
+                if (!v3 || !state.continuation_enabled ||
+                    exchange->continuation_specs.size() > WorkerMaxContinuations ||
+                    exchange->continuation_specs.size() != exchange->continuation_buffers.size())
+                    return fault("Invalid worker continuation admission");
+                for (std::size_t i = 0; i < exchange->continuation_specs.size(); ++i) {
+                    const auto &spec = exchange->continuation_specs[i];
+                    if (!spec.stride || spec.stride % 4 || spec.stride > 256 || !spec.records ||
+                        spec.records > 256 || !spec.bytes || spec.bytes > 65536 ||
+                        std::uint64_t{spec.stride} * spec.records > spec.bytes ||
+                        exchange->continuation_buffers[i].size() < spec.bytes)
+                        return fault("Invalid worker continuation reservation");
+                    pending->continuation_strides[i] = spec.stride;
+                }
             }
+            pending->continuation = {ContinuationPhase::ProducerProject,
+                {pending->continuation_strides.data(), exchange ? exchange->continuation_specs.size() : 0}};
+            impl_->worker = std::move(pending);
+            state.continuation = impl_->worker->continuation.strides.empty() ? nullptr : &impl_->worker->continuation;
+            if (auto* error = wasmtime_context_fuel_async_yield_interval(state.context, fuel_per_quantum))
+                return fault(error_message(error));
+            if (auto* error = wasmtime_context_set_fuel(state.context, impl_->worker->fuel_limit))
+                return fault(error_message(error));
+            state.calls = 0;
+            state.math_calls = 0;
+            state.transferred = 0;
+            state.staged_count = 0;
+            state.tick_active = state.busy = true;
+            state.window_host = worker_callback;
+            state.host_context = &impl_->worker->call;
+            state.host_ns = profile ? &profile->host_ns : nullptr;
+#ifdef WASMTIME_FEATURE_ASYNC
+            impl_->fiber_thread = std::this_thread::get_id();
+            impl_->fiber_result = {};
+            impl_->fiber_trap = nullptr;
+            impl_->fiber_error = nullptr;
+            impl_->worker->deadline = SteadyClock::now() + std::chrono::milliseconds{750};
+            impl_->future = wasmtime_func_call_async(state.context, &state.functions[0], nullptr, 0,
+                &impl_->fiber_result, 1, &impl_->fiber_trap, &impl_->fiber_error);
+            if (!impl_->future) return fault("Wasmtime async worker call allocation failed");
+#else
+            executed = invoke(state, 0, nullptr, worker_callback, &impl_->worker->call, profile, true);
+#endif
         }
-        const ContinuationInvocation continuation_invocation{ContinuationPhase::ProducerProject,
-            {continuation_strides.data(), exchange ? exchange->continuation_specs.size() : 0}};
-        state.continuation = continuation_invocation.strides.empty() ? nullptr : &continuation_invocation;
-        struct ResetContinuation {
-            InstanceState &state;
-            ~ResetContinuation() { state.continuation = nullptr; }
-        } reset_continuation{state};
-        auto executed = invoke(state, 0, nullptr, worker_callback, &call, profile, true);
+#ifdef WASMTIME_FEATURE_ASYNC
+        if (impl_->fiber_thread != std::this_thread::get_id())
+            return fault("Worker future must be polled on its owning lane");
+        if (SteadyClock::now() >= impl_->worker->deadline)
+            return fault("Worker wall deadline exceeded");
+        if (!wasmtime_call_future_poll(impl_->future)) return WorkerStatus::Pending;
+        wasmtime_call_future_delete(impl_->future);
+        impl_->future = nullptr;
+        state.busy = false;
+        state.window_host = nullptr;
+        state.host_context = nullptr;
+        state.host_ns = nullptr;
+        if (impl_->worker->profile) {
+            auto* stats = impl_->worker->profile;
+            stats->entry_calls += 1;
+            stats->host_calls += static_cast<std::uint64_t>(state.calls - impl_->worker->calls_before);
+            stats->math_calls += static_cast<std::uint64_t>(state.math_calls);
+            stats->transfer_bytes += static_cast<std::uint64_t>(state.transferred - impl_->worker->transferred_before);
+            stats->inclusive_ns += elapsed_ns(impl_->worker->started, SteadyClock::now());
+        }
+        if (impl_->fiber_error) {
+            const auto message = error_message(std::exchange(impl_->fiber_error, nullptr));
+            return fault(message);
+        }
+        if (impl_->fiber_trap) {
+            const auto message = trap_message(std::exchange(impl_->fiber_trap, nullptr));
+            return fault(message);
+        }
+        if (impl_->fiber_result.kind != WASMTIME_I32 || impl_->fiber_result.of.i32 != 0) {
+            wasmtime_val_unroot(&impl_->fiber_result);
+            return fault("WebAssembly worker entry point failed");
+        }
+        wasmtime_val_unroot(&impl_->fiber_result);
+#endif
+        auto& call = impl_->worker->call;
+        const auto& active_job = call.job;
+        const auto active_exchange = call.exchange;
+        const auto active_specs = call.specs;
+        const auto active_storage = impl_->worker->storage;
+        auto& active_packet = *impl_->worker->packet;
         if (profile) {
             std::uint64_t remaining{};
             if (auto* error = wasmtime_context_get_fuel(state.context, &remaining))
                 return fault(error_message(error));
-            if (remaining > fuel_per_quantum) return fault("Invalid worker fuel balance");
-            profile->worker_fuel += fuel_per_quantum - remaining;
+            if (remaining > impl_->worker->fuel_limit) return fault("Invalid worker fuel balance");
+            profile->worker_fuel += impl_->worker->fuel_limit - remaining;
         }
         if (!executed) return fault(executed.error());
         state.tick_active = false;
         state.readable = false;
-        if (!call.read_job || !call.wrote_result || (v3 && !call.read_publication))
+        struct ClearContinuation {
+            InstanceState& state;
+            ~ClearContinuation() { state.continuation = nullptr; }
+        } clear_continuation{state};
+        const bool worker_v3 = worker_v3_profile(state.import_profile);
+        if (!call.read_job || !call.wrote_result || (worker_v3 && !call.read_publication))
             return fault("Missing worker job, publication or result");
-        if (v3 && job.op == HYPRIMATE_WINDOW_WORKER_BEGIN &&
-            job.observation.event == HYPRIMATE_CLOSE && !exchange->handoff.empty() && !call.read_handoff)
+        if (worker_v3 && active_job.op == HYPRIMATE_WINDOW_WORKER_BEGIN &&
+            active_job.observation.event == HYPRIMATE_CLOSE && !active_exchange->handoff.empty() && !call.read_handoff)
             return fault("Close worker did not read its handoff");
         if (call.result.status == HYPRIMATE_WINDOW_WORKER_COMPLETE) {
             if (call.wrote_pose || call.outputs || call.wrote_handoff ||
                 std::ranges::any_of(call.continuations, [](const auto &v) { return v.bytes != 0; }))
                 return fault("Complete worker returned pose data");
             state.worker_started = true;
-            state.worker_serial = job.serial;
+            state.worker_serial = active_job.serial;
             state.worker_complete = true;
+            impl_->worker.reset();
             return WorkerStatus::Complete;
         }
-        const auto expected = (std::uint32_t{1} << output_specs.size()) - 1;
+        const auto expected = (std::uint32_t{1} << active_specs.size()) - 1;
         if (!call.wrote_pose || call.outputs != expected) return fault("Incomplete worker pose");
-        if (v3 && exchange->handoff_bytes &&
-            (job.observation.event == HYPRIMATE_MOVE || job.observation.event == HYPRIMATE_RESIZE) &&
+        if (worker_v3 && active_exchange->handoff_bytes &&
+            (active_job.observation.event == HYPRIMATE_MOVE || active_job.observation.event == HYPRIMATE_RESIZE) &&
             !call.wrote_handoff) return fault("Missing worker handoff");
         WorkerPacket candidate{};
         candidate.pose = call.pose;
-        candidate.output_count = static_cast<std::uint32_t>(output_specs.size());
+        candidate.output_count = static_cast<std::uint32_t>(active_specs.size());
         candidate.continuations = call.continuations;
         const auto memory_size = wasmtime_memory_data_size(state.context, &state.memory);
         const auto* base = wasmtime_memory_data(state.context, &state.memory);
         std::size_t used{};
-        for (std::size_t slot = 0; slot < output_specs.size(); ++slot) {
+        for (std::size_t slot = 0; slot < active_specs.size(); ++slot) {
             const auto range = call.ranges[slot];
-            if (range.size > WorkerMaxPayloadBytes - used || range.size > storage.size() - used ||
+            if (range.size > WorkerMaxPayloadBytes - used || range.size > active_storage.size() - used ||
                 range.offset > memory_size || range.size > memory_size - range.offset || (range.size && !base))
                 return fault("Worker output packet exceeds bounds");
             const auto* source = range.size ? base + range.offset : nullptr;
-            const auto& spec = output_specs[slot];
+            const auto& spec = active_specs[slot];
             std::uint32_t maximum = 0;
             const auto width = spec.format == WorkerOutputFormat::U16 ? 2u : 4u;
             for (std::size_t at = 0; at < range.size; at += width) {
@@ -1586,23 +1727,63 @@ namespace hyprimate::wasm {
                     if (value > maximum) maximum = value;
                 }
             }
-            if (range.size) std::memcpy(storage.data() + used, source, range.size);
+            if (range.size) std::memcpy(active_storage.data() + used, source, range.size);
             used += range.size;
             candidate.outputs[slot] = {static_cast<std::uint32_t>(used), maximum};
         }
         if (call.wrote_handoff) {
             const auto range = call.handoff;
-            if (range.size > WorkerMaxPayloadBytes - used || range.size > storage.size() - used ||
+            if (range.size > WorkerMaxPayloadBytes - used || range.size > active_storage.size() - used ||
                 range.offset > memory_size || range.size > memory_size - range.offset || !base)
                 return fault("Worker handoff exceeds packet bounds");
-            std::memcpy(storage.data() + used, base + range.offset, range.size);
+            std::memcpy(active_storage.data() + used, base + range.offset, range.size);
             used += range.size;
         }
         candidate.handoff_end = static_cast<std::uint32_t>(used);
-        packet = candidate;
+        active_packet = candidate;
         state.worker_started = true;
-        state.worker_serial = job.serial;
+        state.worker_serial = active_job.serial;
+        impl_->worker.reset();
         return WorkerStatus::Pose;
+    }
+
+    bool Instance::worker_pending() const noexcept {
+#ifdef WASMTIME_FEATURE_ASYNC
+        return impl_ && impl_->worker && impl_->future;
+#else
+        return false;
+#endif
+    }
+
+    std::expected<void, std::string> Instance::cancel_worker() noexcept {
+        if (!impl_) return {};
+        auto& state = impl_->state;
+#ifdef WASMTIME_FEATURE_ASYNC
+        if (impl_->future) {
+            if (impl_->fiber_thread != std::this_thread::get_id())
+                return std::unexpected("Worker future must be cancelled on its owning lane");
+            wasmtime_call_future_delete(impl_->future);
+            impl_->future = nullptr;
+        }
+        if (impl_->fiber_trap) {
+            wasm_trap_delete(impl_->fiber_trap);
+            impl_->fiber_trap = nullptr;
+        }
+        if (impl_->fiber_error) {
+            wasmtime_error_delete(impl_->fiber_error);
+            impl_->fiber_error = nullptr;
+        }
+#endif
+        state.busy = false;
+        state.tick_active = false;
+        state.readable = false;
+        state.staged_count = 0;
+        state.window_host = nullptr;
+        state.host_context = nullptr;
+        state.host_ns = nullptr;
+        state.continuation = nullptr;
+        impl_->worker.reset();
+        return {};
     }
 
     std::expected<void, std::string> Instance::with_read_range(std::uint32_t offset, std::uint32_t size,

@@ -24,6 +24,7 @@ namespace hyprimate::animation {
         bool workspace_visible = true, workspace_moving = false, pinned = false;
         bool no_screen_share = false;
         bool resize_held = false;
+        std::uint32_t output_transform = 0;
     };
     template <class Canvas>
     struct RetainedFrame {
@@ -146,12 +147,18 @@ namespace hyprimate::animation {
         double scale = 1;
         bool window_lifecycle = false;
         bool recenter_close = false;
+        bool drawn_worker_close = false;
     };
     struct ClosePoseReceipt {
         std::uint64_t revision = 0;
         Box presentation;
         Box bounds_device;
         std::optional<ClosePreBlur> pre_blur;
+    };
+    struct CloseBridgeReceipt {
+        std::uint64_t serial = 0;
+        FrameId frame = 0;
+        Box presentation, bounds_device;
     };
     struct DyingView {
         Handle handle;
@@ -170,6 +177,7 @@ namespace hyprimate::animation {
         bool interior_only = false;
         bool owner_pending = false;
         bool native_close_blur = false;
+        std::optional<CloseBridgeReceipt> bridge;
     };
     // Optional Port callbacks, deliberately not part of the mandatory concept:
     // approve_continuation_observation(Handle, Observation, FrameStamp, geometry) and

@@ -24,6 +24,7 @@
 #include <hyprland/src/workspace/HLWorkspace.hpp>
 
 #include "AnimationTransformer.hpp"
+#include "AnimationCloseRendererPrivate.hpp"
 #include "HyprContinuationOutput.hpp"
 #include "HyprWindowPort.hpp"
 #include "StyleTypes.hpp"
@@ -94,6 +95,26 @@ std::optional<ContinuationCloseIdentity> CHyprWindowPort::associate_continuation
     found->continuation_owner = *owner;
     return owner;
 }
+#ifdef HYPRIMATE_HAS_SNAPSHOT_PAINT
+std::optional<CloseSnapshotPaint> CHyprWindowPort::certify_snapshot_paint(std::uint64_t fadeout,
+    const RetainedImage &image, const CloseSnapshotPaint &proof, const hyprimate::Box &native_paint,
+    const FadeoutFacts &facts) {
+    const auto found = std::ranges::find(m_fadeouts, fadeout, &FadeoutIdentity::id);
+    if (found == m_fadeouts.end()) return std::nullopt;
+    const auto native = found->object.lock();
+    const auto monitor = native ? native->monitor().lock() : nullptr;
+    const auto texture = image ? image->getTexture() : nullptr;
+    if (!monitor || !texture || !texture->m_texID || !facts.alive || facts.no_screen_share ||
+        native->framebuffer(Render::eSceneMode::MONITOR) != image) return std::nullopt;
+
+    found->snapshot_paint = SnapshotPaint{.proof = proof, .image = image, .texture = texture,
+        .native_paint = native_paint, .screen = box_of(monitor->logicalBox()),
+        .extent = facts.image_size, .monitor = facts.monitor, .workspace = facts.workspace,
+        .scale = facts.scale, .texture_name = texture->m_texID,
+        .transform = static_cast<std::uint32_t>(monitor->m_transform), .pinned = native->source().pinned};
+    return proof;
+}
+#endif
 
 void CHyprWindowPort::update_workspace_switch(const PHLMONITOR &monitor, bool plugin_turn) {
     if (!monitor) {
@@ -144,7 +165,7 @@ void CHyprWindowPort::forget_workspace_switch(const PHLMONITOR &monitor) {
 std::optional<Observation> CHyprWindowPort::observe(const WindowRef &ref) const {
     // Hyprutils weak locking retains the control block; the analyzer cannot model its counters.
     const auto WINDOW = ref.lock();  // NOLINT(clang-analyzer-cplusplus.NewDelete)
-    if (!WINDOW) {
+    if (!WINDOW || !WINDOW->m_ruleApplicator) {
         return std::nullopt;
     }
     const auto MONITOR = WINDOW->m_monitor.lock();
@@ -168,6 +189,7 @@ std::optional<Observation> CHyprWindowPort::observe(const WindowRef &ref) const 
     result.workspace_offset = vec_of(PRESENTATION.workspaceOffset);
     result.floating_offset = vec_of(PRESENTATION.floatingOffset);
     result.scale = MONITOR->m_scale;
+    result.output_transform = static_cast<std::uint32_t>(MONITOR->m_transform);
     result.mapped = WINDOW->mapped();
     result.fullscreen = Fullscreen::controller()->isFullscreen(WINDOW);
     result.hidden = WINDOW->isHidden();
@@ -189,7 +211,7 @@ std::optional<Observation> CHyprWindowPort::observe(const WindowRef &ref) const 
 }
 bool CHyprWindowPort::mapped_blur_required(const WindowRef &ref) {
     const auto WINDOW = ref.lock();
-    return !WINDOW || !WINDOW->mapped() || !WINDOW->wlSurface() ||
+    return !WINDOW || !WINDOW->mapped() || !WINDOW->m_ruleApplicator || !WINDOW->wlSurface() ||
            WINDOW->shouldBlur(WINDOW->presentation().renderPresentation(Render::eSceneMode::MONITOR));
 }
 bool CHyprWindowPort::session_unlocked() {
@@ -198,7 +220,7 @@ bool CHyprWindowPort::session_unlocked() {
 bool CHyprWindowPort::tail_source_allowed(
     const WindowRef &ref, WindowId expected, bool capture) const {
     const auto WINDOW = ref.lock();
-    if (!session_unlocked() || !WINDOW || !WINDOW->mapped() ||
+    if (!session_unlocked() || !WINDOW || !WINDOW->mapped() || !WINDOW->m_ruleApplicator ||
         (capture && WINDOW->m_ruleApplicator->noScreenShare().valueOrDefault())) {
         return false;
     }
@@ -409,6 +431,22 @@ std::optional<FadeoutFacts> CHyprWindowPort::fadeout_facts(std::uint64_t fadeout
             (item.continuation_owner->scope.kind == ScopeKind::Pinned) == FADEOUT->source().pinned &&
             !facts.no_screen_share && facts.alive && facts.image_available)
             facts.continuation_owner = item.continuation_owner;
+#ifdef HYPRIMATE_HAS_SNAPSHOT_PAINT
+        if (const auto &paint = item.snapshot_paint; paint && MONITOR && TEXTURE &&
+            facts.alive && !facts.no_screen_share && session_unlocked() &&
+            facts.monitor == paint->monitor && facts.workspace == paint->workspace &&
+            facts.scale == paint->scale && FADEOUT->source().pinned == paint->pinned &&
+            static_cast<std::uint32_t>(MONITOR->m_transform) == paint->transform &&
+            close_detail::same_box(box_of(MONITOR->logicalBox()), paint->screen) &&
+            close_detail::same_extent(MONITOR->m_transformedSize, paint->extent) &&
+            paint->image.lock() == IMAGE && paint->texture.lock() == TEXTURE &&
+            TEXTURE->m_texID == paint->texture_name &&
+            close_detail::usable_monitor_image(IMAGE, paint->extent)) {
+            const auto native = dynamicPointerCast<Desktop::CWindowFadeout>(FADEOUT);
+            if (native && close_detail::same_box(box_of(native->paintBox()), paint->native_paint))
+                facts.snapshot_paint = paint->proof;
+        }
+#endif
         return facts;
     }
     return std::nullopt;

@@ -1,4 +1,5 @@
 #include "wasm/WindowWorker.hpp"
+#include "shader/GlesWorkerAdvance.hpp"
 
 #include <wasmtime.h>
 
@@ -91,8 +92,11 @@ namespace {
               (import "hyprimate_window_v1" "stage_output" (func $stage (param i32 i32 i32) (result i32)))
               (memory (export "memory") 1)
               (func (export "run") (result i32)
+                (local $spin i64)
                 (drop (call $job (i32.const 8)))
+                (i64.store (i32.const 624) (i64.const 12345))
                 (drop (call $publication (i32.const 600)))
+                (if (i64.ne (i64.load (i32.const 624)) (i64.const 12345)) (then unreachable))
                 (if (i32.eq (i32.load (i32.const 56)) (i32.const 0))
                   (then
                     (i32.store (i32.const 800)
@@ -109,6 +113,12 @@ namespace {
                         (i32.store (i32.const 704) (i32.const 1))))
                     (drop (call $result (i32.const 704))))
                   (else
+                    ;; Force Close itself to resume across fuel quanta.
+                    (block $done
+                      (loop $spin_loop
+                        (br_if $done (i64.ge_u (local.get $spin) (i64.const 4000000)))
+                        (local.set $spin (i64.add (local.get $spin) (i64.const 1)))
+                        (br $spin_loop)))
                     (if (i32.ne (i32.load (i32.const 56)) (i32.const 1)) (then unreachable))
                     (if (i32.ne (i32.load (i32.const 604)) (i32.const 1)) (then unreachable))
                     (if (i64.eq (i64.load (i32.const 16)) (i64.const 7))
@@ -287,7 +297,7 @@ namespace {
         if (exact_run) exact_run->cancel();
         expect(!pool.admit(program, {}, over), "pool rejects aggregate excess");
         constexpr std::uint32_t handoff_size = 16'384;
-        const std::array too_large_with_handoff{WorkerOutputSpec{WorkerOutputFormat::F32, 256'000, 0}};
+        const std::array too_large_with_handoff{WorkerOutputSpec{WorkerOutputFormat::F32, cap - handoff_size + 4, 0}};
         expect(!pool.admit(program, {}, too_large_with_handoff, FuelPerTick, handoff_size, {}, false, 0, true),
                "producer rejects output capacity plus handoff beyond packet budget");
         const std::array producer_exact{WorkerOutputSpec{WorkerOutputFormat::F32, cap - handoff_size, 0}};
@@ -295,6 +305,7 @@ namespace {
         expect(bool(producer), "producer accepts output and handoff at exact packet budget");
         if (producer) producer->cancel();
         auto consumer = pool.admit(program, {}, too_large_with_handoff, FuelPerTick, handoff_size);
+        if (!consumer) std::cerr << "consumer admission: " << consumer.error() << '\n';
         expect(bool(consumer), "consumer does not reserve handoff in output packet");
         if (consumer) consumer->cancel();
         const std::array malformed{WorkerOutputSpec{WorkerOutputFormat::U16, 3, 3}};
@@ -303,6 +314,7 @@ namespace {
                          WorkerOutputSpec{WorkerOutputFormat::F32, 4, 0},
                          WorkerOutputSpec{WorkerOutputFormat::U32, 4, 65537}};
         auto run = pool.admit(program, {}, specs);
+        if (!run) std::cerr << "typed specs admission: " << run.error() << '\n';
         expect(bool(run), "pool admits typed specs");
         if (!run) return;
         specs[0] = {WorkerOutputFormat::F32, 4, 0}; // admission owns the original
@@ -645,6 +657,77 @@ namespace {
         exercise({1, 2, 4, 5}, true, true);  // Regression after an unpublished ready pose.
         exercise({1, 2, 3, 4, 5}, false, false); // Move retains its existing progress contract.
     }
+    void presentation_checkpoints() {
+        constexpr std::string_view wat = R"wat(
+          (module
+            (import "hyprimate_window_worker_v1" "job" (func $job (param i32) (result i32)))
+            (import "hyprimate_window_worker_v1" "result" (func $result (param i32) (result i32)))
+            (import "hyprimate_window_worker_v3" "publication" (func $publication (param i32) (result i32)))
+            (import "hyprimate_window_v1" "pose_result" (func $pose (param i32) (result i32)))
+            (import "hyprimate_window_v1" "stage_output" (func $stage (param i32 i32 i32) (result i32)))
+            (memory (export "memory") 1)
+            (func (export "run") (result i32)
+              (drop (call $job (i32.const 8)))
+              (drop (call $publication (i32.const 800)))
+              (if (i32.eq (i32.load (i32.const 804)) (i32.const 1))
+                (then
+                  (if (i64.ne (i64.load (i32.const 824)) (i64.const 1)) (then unreachable))
+                  (if (i64.ne (i64.load (i32.const 840)) (i64.const 5)) (then unreachable))
+                  (if (i32.eqz (i32.load (i32.add (i32.const 1000)
+                          (i32.mul (i32.wrap_i64 (i64.load (i32.const 832))) (i32.const 4)))))
+                    (then (return (i32.const -1)))))
+                (else
+                  (i32.store (i32.add (i32.const 1000)
+                    (i32.mul (i32.wrap_i64 (i64.load (i32.const 16))) (i32.const 4))) (i32.const 1))))
+              (i32.store (i32.const 620) (i32.const 1072693248))
+              (i32.store (i32.const 628) (i32.const 1072693248))
+              (i32.store (i32.const 664) (i32.const 1065353216))
+              (drop (call $pose (i32.const 600)))
+              (i32.store (i32.const 712) (i32.const 1065353216))
+              (drop (call $stage (i32.const 0) (i32.const 712) (i32.const 4)))
+              (i32.store (i32.const 704) (i32.const 1))
+              (drop (call $result (i32.const 704)))
+              (i32.const 0)))
+        )wat";
+        wasm_byte_vec_t binary{};
+        if (auto *error = wasmtime_wat2wasm(wat.data(), wat.size(), &binary)) {
+            wasmtime_error_delete(error); expect(false, "compile presentation checkpoint guest"); return;
+        }
+        auto program = std::make_shared<Module>();
+        constexpr std::array<std::string_view, 1> exports{"run"};
+        const auto prepared = program->prepare(std::as_bytes(std::span(binary.data, binary.size)),
+            exports, ImportProfile::WindowWorkerV3);
+        wasm_byte_vec_delete(&binary);
+        if (!prepared) { expect(false, "prepare presentation checkpoint guest"); return; }
+        WindowWorkerPool pool(1);
+        for (const std::uint64_t rollback : {1, 2}) {
+            auto run = pool.admit(program, {}, capacities, FuelPerTick, 16, {}, true, 0, true);
+            if (!run) { expect(false, "admit checkpoint worker"); continue; }
+            run->set_presentation_serials(0, 0, 0);
+            expect(run->offer(open_job(1, true)) == WindowWorkerPool::Offer::Accepted, "offer checkpoint Open");
+            if (!await([&] { return run->failed() || run->sample_ready(); }) || run->failed()) {
+                expect(false, "checkpoint Open ready"); continue;
+            }
+            auto pin = run->select(run->sample_ready());
+            if (!pin) { expect(false, "select checkpoint Open"); continue; }
+            run->acknowledge(1);
+            pin = {};
+            run->set_presentation_serials(1, rollback, 5);
+            auto close = job(3);
+            close.observation.event = HYPRIMATE_CLOSE;
+            close.observation.previous_event = HYPRIMATE_OPEN;
+            close.observation.flags |= HYPRIMATE_WINDOW_DYING;
+            run->suspend_for_close();
+            if (!run->continue_close(close, {}, rollback)) { expect(false, "admit checkpoint Close"); continue; }
+            const bool done = await([&] {
+                if (run->failed()) return true;
+                auto result = run->select(run->sample_ready());
+                return result && result.serial() == 3;
+            });
+            expect(done && run->failed() == (rollback == 2),
+                "retained rollback succeeds and missing rollback faults");
+        }
+    }
     void open_close_continuation_preserves_acknowledged_draw() {
         const auto program = open_close_continuation_module();
         if (!program) return;
@@ -660,7 +743,10 @@ namespace {
             auto pin = run.select(run.sample_ready());
             expect(bool(pin) && pin.serial() == 1 && pin.status() == WorkerStatus::Pose,
                    "first Open owner pose is selectable");
-            if (pin) run.acknowledge(pin.serial());
+            if (pin) {
+                run.acknowledge(pin.serial());
+                run.acknowledge_scene(pin.serial());
+            }
             return bool(pin);
         };
         const auto finish_close = [&](WindowWorkerPool::Lease &run, std::uint64_t serial,
@@ -731,7 +817,10 @@ namespace {
                    !monotonic->failed(), "newer owner pose is published");
             auto newer = monotonic->select(monotonic->sample_ready());
             expect(bool(newer) && newer.serial() == 2, "pin the newer owner pose");
-            if (newer) monotonic->acknowledge(newer.serial());
+            if (newer) {
+                monotonic->acknowledge(newer.serial());
+                monotonic->acknowledge_scene(newer.serial());
+            }
             newer = {};
             auto stale = monotonic->select(1);
             expect(bool(stale) && stale.serial() == 1, "reselect older cutoff after newer draw");
@@ -758,6 +847,7 @@ namespace {
         expect(bool(pin), "race Open pose selected");
         if (!pin) return;
         run->acknowledge(pin.serial());
+        run->acknowledge_scene(pin.serial());
         pin = {};
 
         status_load_gate.store(1, std::memory_order_release);
@@ -940,21 +1030,83 @@ namespace {
         expect(prepared.has_value(), "prepare spin fixture");
         return prepared ? result : nullptr;
     }
+    void elapsed_backlog_policy() {
+        using hyprimate::shader::gles_detail::WorkerAdvanceBacklog;
+        WorkerAdvanceBacklog backlog;
+        expect(backlog.observe(0.04) == 0, "elapsed under cap is retained");
+        const double dropped = backlog.observe(0.04);
+        expect(dropped > 0.029 && dropped < 0.031 && backlog.seconds == 0.05,
+               "excess elapsed is counted and bounded");
+        backlog.accepted(0.025);
+        expect(backlog.seconds > 0.024 && backlog.seconds < 0.026,
+               "only accepted advance removes debt");
+        expect(backlog.observe(0.01) == 0 && backlog.seconds > 0.034,
+               "drained debt permits later catch-up");
+        expect(!WorkerAdvanceBacklog::timed_out(20.0, 5.0) &&
+               WorkerAdvanceBacklog::timed_out(20.001, 5.0) &&
+               !WorkerAdvanceBacklog::timed_out(100.0, 0.0),
+               "stretch ceiling is strict and requires a positive duration");
+    }
+
+    void two_lane_fairness() {
+        auto heavy_program = spin_module();
+        auto light_program = module();
+        if (!heavy_program || !light_program) return;
+        WindowWorkerPool pool(2);
+        auto heavy = pool.admit(heavy_program, {}, capacities, 4'000'000);
+        auto light = pool.admit(light_program, {}, capacities);
+        expect(bool(heavy) && bool(light), "admit heavy and light runs on two lanes");
+        if (!heavy || !light) return;
+        expect(heavy->offer(job(99, true)) == WindowWorkerPool::Offer::Accepted,
+               "queue hostile heavy invocation");
+        expect(light->offer(job(1, true)) == WindowWorkerPool::Offer::Accepted,
+               "queue light invocation on second lane");
+        expect(await([&] { return light->failed() || light->sample_ready(); }) && !light->failed(),
+               "heavy lane cannot prevent light lane from publishing");
+        auto pin = light->select(light->sample_ready());
+        expect(bool(pin) && pin.serial() == 1, "light lane publishes correct output");
+        heavy->cancel();
+        light->cancel();
+    }
+
 
     void fuel_per_quantum() {
         const auto program = spin_module();
         if (!program) return;
-        WindowWorkerPool pool(2);
+        WindowWorkerPool pool(1);
         expect(!pool.admit(program, {}, capacities, 0), "zero fuel quantum is rejected");
         expect(!pool.admit(program, {}, capacities, MaxWorkerFuelPerQuantum + 1),
                "a quantum above the host maximum is rejected");
 
-        auto standard = pool.admit(program, {}, capacities);
-        expect(bool(standard), "admit with the default quantum");
+        auto standard = pool.admit(program, {}, capacities, 4'000'000);
+        expect(bool(standard), "admit with a small worker fuel quantum");
         if (!standard) return;
-        expect(standard->offer(job(4, true)) == WindowWorkerPool::Offer::Accepted, "queue costly begin");
-        expect(await([&] { return standard->failed() || standard->sample_ready(); }) && standard->failed(),
-               "the default 32M quantum cannot run a 40M-fuel step");
+        expect(standard->offer(job(1, true)) == WindowWorkerPool::Offer::Accepted, "queue initial drawn pose");
+        expect(await([&] { return standard->failed() || standard->sample_ready(); }) && !standard->failed(),
+               "initial drawn pose is ready before expensive continuation");
+        auto drawn_pin = standard->select(standard->sample_ready());
+        expect(bool(drawn_pin) && drawn_pin.serial() == 1, "pin the last drawn checkpoint");
+        expect(standard->offer(job(4)) == WindowWorkerPool::Offer::Accepted, "queue costly advancement");
+        auto peer_program = module();
+        auto same_lane_peer = pool.admit(peer_program, {}, capacities);
+        expect(bool(same_lane_peer), "admit a same-lane peer during pending worker fuel");
+        if (same_lane_peer) {
+            expect(same_lane_peer->offer(job(1, true)) == WindowWorkerPool::Offer::Accepted,
+                   "queue peer while expensive worker yields");
+            expect(await([&] { return same_lane_peer->failed() || same_lane_peer->sample_ready(); }) &&
+                       !same_lane_peer->failed(),
+                   "same lane services peer between fuel quanta");
+            expect(standard->sample_ready() == 1 && drawn_pin.serial() == 1,
+                   "pending worker leaves the last drawn checkpoint selected");
+            auto peer_pin = same_lane_peer->select(same_lane_peer->sample_ready());
+            expect(bool(peer_pin) && peer_pin.serial() == 1, "same-lane peer publishes its completed result");
+            same_lane_peer->cancel();
+        }
+        expect(await([&] { return standard->failed() || standard->sample_ready() > 1; }) && !standard->failed(),
+               "worker continues across fuel quanta to finish a 40M-fuel step");
+        auto standard_pin = standard->select(standard->sample_ready());
+        expect(bool(standard_pin) && standard_pin.serial() == 4,
+               "continued worker publishes only its completed result");
         standard->cancel();
 
         auto declared = pool.admit(program, {}, capacities, MaxWorkerFuelPerQuantum);
@@ -967,8 +1119,8 @@ namespace {
         expect(bool(pin) && pin.serial() == 4, "the declared-quantum result is selectable");
         declared->cancel();
 
-        // Hostile: an unbounded loop traps at the maximum declared budget and retires only its own
-        // lease; a peer lane keeps producing.
+        // Hostile: a bounded async invocation faults at its wall deadline or
+        // total fuel cap and retires only its own lease; a peer lane keeps producing.
         auto peer = pool.admit(program, {}, capacities);
         auto hostile = pool.admit(program, {}, capacities, MaxWorkerFuelPerQuantum);
         expect(bool(peer) && bool(hostile), "admit peer and hostile runs");
@@ -989,9 +1141,12 @@ namespace {
 }
 
 int main() {
+    elapsed_backlog_policy();
+    two_lane_fairness();
     typed_outputs_and_admission();
     open_readiness_checks_coalesced_poses();
     open_close_continuation_preserves_acknowledged_draw();
+    presentation_checkpoints();
     close_after_active_status_load();
     fuel_per_quantum();
     continuation_sideband_exchange();

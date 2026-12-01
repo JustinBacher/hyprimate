@@ -1,8 +1,10 @@
 #include <cmath>
 #include <cstdlib>
+#include <optional>
 #include <format>
 #include <utility>
 
+#include <aquamarine/output/Output.hpp>
 #include <hyprland/src/debug/log/Logger.hpp>
 #include <hyprland/src/desktop/view/window/Window.hpp>
 #include <hyprland/src/desktop/view/window/WindowEffectsController.hpp>
@@ -16,6 +18,7 @@
 #include <hyprland/src/render/transformer/TransformerList.hpp>
 
 #include "AnimationTransformer.hpp"
+#include "AnimationCloseRendererPrivate.hpp"
 #include "HyprAnimationCanvas.hpp"
 #include "HyprWindowPort.hpp"
 #include "StyleTypes.hpp"
@@ -23,6 +26,7 @@
 #include "window/WindowAnimations.hpp"
 #include "perf/GpuTimer.hpp"
 #include "perf/WorkerReceiptMarker.hpp"
+#include "shader/PresentationTracker.hpp"
 #include "perf/Diagnostics.hpp"
 #include "workspace/WorkspaceCaptureScope.hpp"
 
@@ -71,12 +75,11 @@ bool construction_source_fits(const Desktop::View::CWindow &window) {
 // depending on call order, and remains valid through preceding transformers.
 class CAnimationTransformer::CContentSourcePass final : public IPassElement {
   public:
-    CContentSourcePass(ContentSource &source, CRenderPass &pass, CBox blur_box,
-        double rounding, double rounding_power, CContentSourcePass *parent = nullptr,
-        const std::string *outer_name = nullptr)
-        : m_source(source), m_pass(pass), m_blur_box(blur_box), m_rounding(rounding),
-          m_rounding_power(rounding_power), m_next(source.passes), m_peer(parent),
-          m_outer_name(outer_name) {
+    CContentSourcePass(ContentSource &source, CRenderPass &pass, CBox blur_box = {},
+        bool requires_blur = false, CContentSourcePass *parent = nullptr,
+        const std::string *outer_name = nullptr, PHLWINDOWREF owner = {})
+        : m_source(source), m_pass(pass), m_blur_box(blur_box), m_next(source.passes),
+          m_peer(parent), m_outer_name(outer_name), m_owner(std::move(owner)), m_requires_blur(requires_blur) {
         if (parent) { parent->m_peer = this; }
         if (m_next) { m_next->m_previous = this; }
         source.passes = this;
@@ -88,7 +91,6 @@ class CAnimationTransformer::CContentSourcePass final : public IPassElement {
             m_source.receipt = nullptr;
             m_source.context = nullptr;
             m_source.framebuffer.reset();
-            m_source.shader_matte.reset();
         }
         if (m_previous) { m_previous->m_next = m_next; }
         else { m_source.passes = m_next; }
@@ -120,10 +122,7 @@ class CAnimationTransformer::CContentSourcePass final : public IPassElement {
         m_source.framebuffer = ctx.m_data.currentFB;
         m_source.context = &ctx;
         m_source.receipt = this;
-        m_source.shader_matte.reset();
-        m_source.blur_box = m_blur_box;
-        m_source.rounding = m_rounding;
-        m_source.rounding_power = m_rounding_power;
+        m_source.requires_blur = m_requires_blur;
         return {};
     }
     bool needsLiveBlur(CRenderContext &) override { return false; }
@@ -135,6 +134,9 @@ class CAnimationTransformer::CContentSourcePass final : public IPassElement {
         return m_outer_name ? m_outer_name->c_str() : nested_name().c_str();
     }
     void remove() { m_pass.removeAllOfType(m_outer_name ? *m_outer_name : nested_name()); }
+    bool matches_owner(const PHLWINDOW &window) const {
+        return window && m_owner.lock() == window;
+    }
 
     std::optional<UnderlayTarget> underlay_target(CRenderContext &ctx, const SP<IFramebuffer> &target) {
         if (!m_peer || m_armed_context != &ctx || !target ||
@@ -163,18 +165,26 @@ class CAnimationTransformer::CContentSourcePass final : public IPassElement {
     ContentSource &m_source;
     CRenderPass &m_pass;
     const CBox m_blur_box;
-    const double m_rounding, m_rounding_power;
     CContentSourcePass *m_next = nullptr, *m_previous = nullptr;
     CContentSourcePass *m_peer;
     const std::string *m_outer_name;
+    PHLWINDOWREF m_owner;
     CRenderContext *m_armed_context = nullptr;
     WP<IFramebuffer> m_target;
     SP<IFramebuffer> m_underlay;
+    const bool m_requires_blur;
 };
 
 CAnimationTransformer::CAnimationTransformer(
     PHLWINDOWREF window, HyprWindowAnimations &animations, CHyprWindowPort &port, Handle handle)
     : m_window(std::move(window)), m_animations(animations), m_port(port), m_handle(handle) {
+#if defined(HYPRIMATE_WORKER_RECEIPT_MARKER) && !defined(HYPRLAND_TRANSFORM_SCENE_RECEIPT_ABI)
+    if (hyprimate::perf::worker_receipt::enabled()) {
+        static bool reported = false;
+        if (!std::exchange(reported, true))
+            std::fprintf(stderr, "[hyprimate] window worker scene receipt unavailable: stock transformer ABI\n");
+    }
+#endif
 }
 
 CAnimationTransformer::~CAnimationTransformer() {
@@ -182,6 +192,59 @@ CAnimationTransformer::~CAnimationTransformer() {
     // plugin vtables before the transformer (or the plugin library) is destroyed.
     while (m_content_source.passes) { m_content_source.passes->remove(); }
 }
+
+#ifndef HYPRLAND_TRANSFORM_SCENE_RECEIPT_ABI
+void CAnimationTransformer::stock_best_effort_draw(
+    const PHLMONITOR &monitor, std::uint64_t serial, std::uint64_t frame) {
+    if (!monitor || !monitor->m_output || !serial || !frame) return;
+    if (m_present_monitor.lock() != monitor) {
+        m_present_listener.reset();
+        m_pending_present = {};
+        m_present_monitor = monitor;
+        const PHLMONITORREF weak{monitor};
+        m_present_listener = monitor->m_output->events.present.listen(
+            [this, weak](const Aquamarine::IOutput::SPresentEvent &event) {
+                const auto output = weak.lock();
+                const auto pending = std::exchange(m_pending_present, {});
+                const auto monitor_id = output ? m_port.monitor_identity(output) : 0;
+                for (const auto &draw : pending) {
+                    if (!draw.serial) continue;
+                    try {
+                        const bool confirmed = output && event.presented && !m_detached &&
+                            draw.monitor == monitor_id && m_animations.confirm_mapped_worker_best_effort(
+                                m_handle, draw.serial, draw.monitor, draw.frame);
+#ifdef HYPRIMATE_WORKER_RECEIPT_MARKER
+                        if (confirmed && hyprimate::perf::worker_receipt::enabled()) {
+                            std::fprintf(stderr, "[hyprimate] window worker best-effort-present serial=%llu monitor=%llu frame=%llu\n",
+                                static_cast<unsigned long long>(draw.serial),
+                                static_cast<unsigned long long>(draw.monitor),
+                                static_cast<unsigned long long>(draw.frame));
+                            if (draw.marker.valid) {
+                                hyprimate::perf::worker_receipt::staged = draw.marker;
+                                hyprimate::perf::worker_receipt::accept(
+                                    m_handle.index, m_handle.generation, draw.monitor, 0, false);
+                            }
+                        }
+#else
+                        (void)confirmed;
+#endif
+                        m_animations.discard_mapped_worker_presentation(
+                            m_handle, draw.serial, draw.monitor, draw.frame);
+                    } catch (...) {}
+                }
+            });
+    }
+    for (auto &pending : m_pending_present) {
+        if (!pending.serial) {
+            pending = {.serial = serial, .monitor = m_port.monitor_identity(monitor), .frame = frame};
+#ifdef HYPRIMATE_WORKER_RECEIPT_MARKER
+            pending.marker = hyprimate::perf::worker_receipt::staged;
+#endif
+            return;
+        }
+    }
+}
+#endif
 
 void CAnimationTransformer::prepare_window_underlay(const PHLWINDOW &window, CRenderContext &ctx) {
     if (ctx.m_mode != RENDER_MODE_NORMAL || &IHyprRenderer::currentPass(ctx) != &ctx.m_pass ||
@@ -234,19 +297,16 @@ void CAnimationTransformer::preWindowRender(CRenderContext &ctx, CSurfacePassEle
                 m_underlay_pass_name = std::format("hyprimate-window-underlay-{}", static_cast<const void *>(this));
             }
             parent = makeUnique<CContentSourcePass>(
-                m_content_source, ctx.m_pass, raster, 0, 2, nullptr, &m_underlay_pass_name);
+                m_content_source, ctx.m_pass, raster, false, nullptr, &m_underlay_pass_name);
         }
     }
     if (!needs_receipt && !parent) { return; }
-    CBox blur_box;
-    if (m_handle.style == hyprimate::config::Style::Shader && data && data->pWindow &&
-        data->pMonitor && data->pWindow->shouldBlur(data->workspacePresentation)) {
-        const auto position = data->pos - data->pMonitor->m_position;
-        blur_box = CBox{position.x, position.y, data->w, data->h}.scale(data->pMonitor->m_scale).round();
-    }
+    const bool requires_blur = m_handle.style == hyprimate::config::Style::Shader && data &&
+        data->pWindow && data->pWindow->shouldBlur(data->workspacePresentation);
+    const PHLWINDOWREF owner = data && data->pWindow == m_window.lock()
+        ? PHLWINDOWREF{data->pWindow} : PHLWINDOWREF{};
     IHyprRenderer::addPassElement(ctx, makeUnique<CContentSourcePass>(m_content_source, pass,
-        blur_box, !data || data->dontRound ? 0 : std::max(data->rounding - 1, 0),
-        data ? data->roundingPower : 2, parent.get()));
+        CBox{}, requires_blur, parent.get(), nullptr, owner));
     if (parent) {
         // The capable compositor routes ordinary additions into the current
         // composition group; this marker must remain on the outer pass.
@@ -266,6 +326,7 @@ bool CAnimationTransformer::active() const {
     const auto WINDOW = m_window.lock();
     const auto frame = m_animations.view(m_handle);
     return WINDOW && frame && frame->running && !frame->native_presentation &&
+        (m_handle.style != hyprimate::config::Style::Shader || !m_port.mapped_blur_required(m_window)) &&
         (m_handle.style != hyprimate::config::Style::Construction || construction_source_fits(*WINDOW));
 }
 
@@ -284,6 +345,47 @@ CBox CAnimationTransformer::sourceBoxForOutput(
     const CBox &output_box, const CBox &input_box) const {
     return active() ? input_box : output_box.intersection(input_box);
 }
+void CAnimationTransformer::onSceneComposite(CRenderContext &ctx, const SWindowTransformBuffer &result) noexcept {
+    const auto candidate = std::exchange(m_scene_candidate, std::nullopt);
+    const auto monitor = ctx.m_data.pMonitor.lock();
+    if (!candidate || !monitor || candidate->context != &ctx || !result.success ||
+        !result.framebuffer || !result.framebuffer->getTexture() ||
+        candidate->output.lock() != result.framebuffer ||
+        result.framebuffer->getTexture()->m_texID != candidate->output_texture ||
+        to_cbox(candidate->canvas_box) != result.box ||
+        !hyprimate::animation::close_detail::bridge_physical_monitor(ctx, monitor) ||
+        m_port.monitor_identity(monitor) != candidate->monitor ||
+        static_cast<std::uint32_t>(monitor->m_transform) != candidate->transform ||
+        monitor->m_scale != candidate->scale ||
+        monitor->m_transformedSize.x != candidate->output_extent.x ||
+        monitor->m_transformedSize.y != candidate->output_extent.y ||
+        !m_port.session_unlocked()) return;
+    const auto input = candidate->input.lock();
+    if (!input || !input->getTexture() || input->getTexture()->m_texID != candidate->input_texture)
+        return;
+    CHyprAnimationCanvas canvas{ctx, m_port.canvas_resources()};
+    const Draw<CHyprAnimationCanvas> draw{.canvas = &canvas, .image = &input,
+        .source = candidate->source, .output = candidate->output_box, .canvas_box = candidate->canvas_box,
+        .image_origin = candidate->image_origin, .image_size = candidate->image_size,
+        .scale = candidate->scale, .real_pass = true, .monitor = candidate->monitor,
+        .window = candidate->raster.window, .frame = candidate->raster.frame,
+        .worker_raster_serial = candidate->raster.serial, .output_transform = candidate->transform};
+    try {
+        const bool promoted = m_animations.confirm_mapped_worker_presented(m_handle, draw);
+#ifdef HYPRIMATE_WORKER_RECEIPT_MARKER
+        if (promoted && candidate->marker.valid) {
+            hyprimate::perf::worker_receipt::staged = candidate->marker;
+            hyprimate::perf::worker_receipt::accept(m_handle.index, m_handle.generation, draw.monitor, 0, false);
+        }
+#endif
+#ifndef HYPRIMATE_WORKER_RECEIPT_MARKER
+        (void)promoted;
+#endif
+    } catch (...) {
+        // A receipt is optional; never propagate through the native render pass.
+    }
+}
+
 
 SWindowTransformBuffer CAnimationTransformer::transform(CRenderContext &ctx,
     const SWindowTransformBuffer &input,
@@ -348,16 +450,20 @@ SWindowTransformBuffer CAnimationTransformer::transform(CRenderContext &ctx,
     const bool BLUR_MASK = CONTENT_RECEIPT &&
         (m_content_source.context != &ctx ||
             m_content_source.framebuffer.lock() != ctx.m_data.currentFB);
-    if (SHADER && BLUR_MASK) {
-        auto matte = std::exchange(m_content_source.shader_matte, {});
-        if (matte && m_content_source.context == &ctx && m_content_source.matte_result_box == CANVAS) {
-            return {.framebuffer = std::move(matte), .box = CANVAS};
-        }
+    // A host matte callback is not proof that its color and matte will be
+    // consumed together. Return the native rasters on both callbacks instead.
+    if (SHADER && (BLUR_MASK || m_content_source.requires_blur)) {
+        if (!BLUR_MASK) m_scene_candidate.reset();
         return {.framebuffer = input.framebuffer, .box = input.box, .success = false};
     }
+    m_scene_candidate.reset();
+#ifdef HYPRIMATE_WORKER_RECEIPT_MARKER
+    if (SHADER) hyprimate::perf::worker_receipt::staged = {};
+#endif
     CHyprAnimationCanvas canvas{ctx, m_port.canvas_resources(), BLUR_MASK};
     const hyprimate::perf::GpuScope GPU_PROFILE{profile_key(m_handle.style)};
     HYPRIMATE_GPU_STOPWATCH("style.outer");
+    MappedWorkerRaster worker_raster;
     const Draw<CHyprAnimationCanvas> DRAW{.canvas = &canvas,
         .image = &input.framebuffer,
         .source = to_box(SOURCE),
@@ -369,10 +475,24 @@ SWindowTransformBuffer CAnimationTransformer::transform(CRenderContext &ctx,
         .real_pass = !BLUR_MASK,
         .monitor = m_port.monitor_identity(context.monitor.lock()),
         .includes_desktop_pixels = m_content_source.includes_underlay &&
-            m_content_source.context == &ctx && m_content_source.framebuffer.lock() == ctx.m_data.currentFB};
+            m_content_source.context == &ctx && m_content_source.framebuffer.lock() == ctx.m_data.currentFB,
+        .worker_raster = &worker_raster,
+        .output_transform = static_cast<std::uint32_t>(context.monitor->m_transform)};
+#ifdef HYPRIMATE_DIAGNOSTICS
+    std::optional<hyprimate::smoke_evidence::Scope> evidence_scope;
+    if (SHADER && hyprimate::smoke_evidence::enabled() &&
+        ctx.m_mode == Render::RENDER_MODE_NORMAL && !ctx.m_renderingSnapshot &&
+        !ctx.m_renderingCapture && !ctx.readOnlyEffects() &&
+        !WorkspaceCaptureScope::for_context(ctx) && !WorkspaceCaptureScope::is_destination_live(ctx) &&
+        hyprimate::smoke_evidence::frame(DRAW.monitor, &ctx))
+        evidence_scope.emplace();
+#endif
     if (!m_animations.draw(m_handle, DRAW)) {
         return {.framebuffer = input.framebuffer, .box = input.box, .success = false};
     }
+#ifdef HYPRIMATE_WORKER_RECEIPT_MARKER
+    const auto worker_marker = hyprimate::perf::worker_receipt::staged;
+#endif
     const bool TRANSFORMED = canvas.layer() != nullptr;
     if (!canvas.layer()) {
         canvas.layer() = hyprimate::gl::get_work_buffer(ctx, CANVAS.size());
@@ -388,31 +508,71 @@ SWindowTransformBuffer CAnimationTransformer::transform(CRenderContext &ctx,
         g_pHyprRenderer->setProjectionType(ctx, Render::RPT_EXPORT);
         g_pHyprRenderer->draw(ctx, CClearPassElement::SClearData{CHyprColor(0, 0, 0, 0)});
     }
-    // Stock 0.57 publishes color before calling the transformer on its matte.
-    // Stage our own matching native geometry now: any allocation or shader error
-    // returns *both* original rasters instead of publishing a blur-less silhouette.
-    if (SHADER && !m_content_source.blur_box.empty()) {
-        CHyprAnimationCanvas matte{ctx, m_port.canvas_resources(), true,
-            m_content_source.rounding, m_content_source.rounding_power};
-        matte.set_blur_box(m_content_source.blur_box);
-        auto mask_draw = DRAW;
-        mask_draw.canvas = &matte;
-        mask_draw.real_pass = false;
-        if (!m_animations.draw(m_handle, mask_draw) || !matte.layer()) {
-            return {.framebuffer = input.framebuffer, .box = input.box, .success = false};
-        }
-        m_content_source.shader_matte = std::move(matte.layer());
-        m_content_source.matte_result_box = CANVAS;
+    // Stock invokes this inside the nested source pass: renderingTransformedSource
+    // is intentionally true here. The private draw neither proves the later scene
+    // composite/output commit nor pixel parity with the eventual close snapshot.
+    const auto monitor = context.monitor.lock();
+    if (SHADER && TRANSFORMED && input.success && !BLUR_MASK && !DRAW.includes_desktop_pixels &&
+        worker_raster.serial && m_content_source.receipt && m_content_source.context == &ctx &&
+        m_content_source.receipt->matches_owner(m_window.lock()) &&
+        m_content_source.framebuffer.lock() == ctx.m_data.currentFB &&
+        input.framebuffer == ctx.m_data.currentFB && context.inputBox == context.currentBox &&
+        input.box.size() == SIZE &&
+        hyprimate::animation::close_detail::physical_monitor(ctx, monitor) &&
+        !monitor->isMirror() && ctx.m_swapchainAcquired && !ctx.m_gl.fakeFrame &&
+        !ctx.m_gl.applyFinalShader && ctx.m_data.mouseZoomFactor == 1.F &&
+        !(ctx.m_data.renderModif.enabled && !ctx.m_data.renderModif.modifs.empty()) &&
+        hyprimate::shader::PresentationTracker::monitor_draw_eligible(
+            canvas.captures_pixels(), CHyprAnimationCanvas::exports_output(ctx)) &&
+        !canvas.workspace_switch() && m_port.session_unlocked()) {
+        auto drawn = DRAW;
+        drawn.window = worker_raster.window;
+        drawn.frame = worker_raster.frame;
+        drawn.worker_raster_serial = worker_raster.serial;
+        try {
+            if (m_animations.confirm_mapped_worker_drawn(m_handle, drawn)) {
+#ifndef HYPRLAND_TRANSFORM_SCENE_RECEIPT_ABI
+                stock_best_effort_draw(monitor, drawn.worker_raster_serial, drawn.frame);
+#endif
+            }
+        } catch (...) {}
+    }
+    // This is only a candidate. Native Hyprland must report the final color
+    // composite; a successful transformed work buffer is not scene acceptance.
+    if (SHADER && TRANSFORMED && !BLUR_MASK && !DRAW.includes_desktop_pixels && worker_raster.serial &&
+        hyprimate::animation::close_detail::physical_monitor(ctx, context.monitor.lock()) &&
+        m_port.session_unlocked()) {
+        m_scene_candidate = MappedSceneCandidate{.input = input.framebuffer, .output = canvas.layer(),
+            .context = &ctx, .source = DRAW.source, .output_box = DRAW.output,
+            .canvas_box = DRAW.canvas_box, .image_origin = DRAW.image_origin,
+            .image_size = DRAW.image_size, .monitor = DRAW.monitor, .scale = DRAW.scale, .raster = worker_raster,
+            .transform = DRAW.output_transform,
+            .output_extent = {.x = context.monitor->m_transformedSize.x, .y = context.monitor->m_transformedSize.y},
+            .input_texture = input.framebuffer->getTexture()->m_texID,
+            .output_texture = canvas.layer()->getTexture()->m_texID
+#ifdef HYPRIMATE_WORKER_RECEIPT_MARKER
+            , .marker = worker_marker
+#endif
+        };
     }
     if (TRANSFORMED && !BLUR_MASK && !canvas.captures_pixels()) {
         if (SHADER && !DRAW.includes_desktop_pixels)
             m_port.stage_continuation_owner(m_handle, m_window, ctx);
         m_animations.profile_transformed(m_handle, DRAW.monitor);
-#ifdef HYPRIMATE_WORKER_RECEIPT_MARKER
-        if (SHADER && ctx.m_mode == Render::RENDER_MODE_NORMAL && !ctx.m_renderingSnapshot &&
-            !ctx.m_renderingCapture && !ctx.readOnlyEffects() &&
-            !WorkspaceCaptureScope::for_context(ctx) && !WorkspaceCaptureScope::is_destination_live(ctx))
-            hyprimate::perf::worker_receipt::accept(m_handle.index, m_handle.generation, DRAW.monitor, 0, false);
+#ifdef HYPRIMATE_DIAGNOSTICS
+        if (evidence_scope && evidence_scope->raster.valid) {
+            const auto &r = evidence_scope->raster;
+            const auto window = m_window.lock();
+            std::fprintf(stderr, "[hyprimate] smoke-evidence mapped window=%llu address=%p handle=%u:%u renderer=%p context=%p monitor=%llu frame=%llu output=%llu event=%u tick=%llu acquisition=%llu source=%.17g,%.17g,%.17g,%.17g bounds=%.17g,%.17g,%.17g,%.17g\n",
+                static_cast<unsigned long long>(r.window), window ? static_cast<void *>(window.get()) : nullptr,
+                m_handle.index, m_handle.generation, const_cast<void *>(r.renderer), static_cast<void *>(&ctx),
+                static_cast<unsigned long long>(r.monitor),
+                static_cast<unsigned long long>(r.model_frame),
+                static_cast<unsigned long long>(hyprimate::smoke_evidence::frame(r.monitor, &ctx)), r.event,
+                static_cast<unsigned long long>(r.tick), static_cast<unsigned long long>(r.acquisition),
+                r.source.x, r.source.y, r.source.w, r.source.h,
+                r.bounds.x, r.bounds.y, r.bounds.w, r.bounds.h);
+        }
 #endif
     }
     if (SHADER && TRANSFORMED && !BLUR_MASK && !canvas.captures_pixels() &&

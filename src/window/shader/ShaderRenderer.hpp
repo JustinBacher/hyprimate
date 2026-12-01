@@ -46,6 +46,20 @@ namespace hyprimate::shader {
             const Box &source_device, std::string &error);
         void revoke_window_worker() noexcept;
         bool suspend_window_worker_for_close() noexcept;
+        bool suspend_window_worker_for_drawn_close(std::uint64_t serial) noexcept;
+        bool accept_window_worker_raster(std::uint64_t serial) noexcept;
+        bool note_owner_draw(std::uint64_t serial, std::uint64_t monitor, std::uint64_t frame) noexcept;
+        bool confirm_presented(std::uint64_t serial, std::uint64_t monitor, std::uint64_t frame,
+            PresentationProvenance provenance) noexcept;
+        void discard_pending_presentation(std::uint64_t serial, std::uint64_t monitor, std::uint64_t frame) noexcept;
+        std::uint64_t select_continuation() const noexcept;
+        std::uint64_t committed_worker_serial() const noexcept;
+        WindowHandoff retire_window_worker_for_close(std::uint64_t serial) noexcept;
+        const WindowPose *retired_window_pose(std::uint64_t serial) const noexcept;
+        Box retired_window_bounds(std::uint64_t serial, const Box &capture) const noexcept;
+        bool bridge_eligible() const noexcept;
+        bool draw_close_bridge(const animation::Draw<CHyprAnimationCanvas> &draw,
+            WindowRenderer &predecessor, std::string &error);
 #ifdef HYPRIMATE_WORKER_RECEIPT_MARKER
         std::uint64_t drawn_worker_serial() const noexcept;
 #endif
@@ -61,7 +75,8 @@ namespace hyprimate::shader {
         bool bind_interior_close_source(const Box &source, Vec2 backing_size,
             const CHyprAnimationCanvas::Image &image, std::string &error);
         void advance(const Frame &frame) noexcept;
-        bool draw(const animation::Draw<CHyprAnimationCanvas> &draw, bool closing, std::string &error);
+        bool draw(const animation::Draw<CHyprAnimationCanvas> &draw, bool closing, std::string &error,
+            WindowRenderer *predecessor = nullptr);
 
       private:
         struct Impl;

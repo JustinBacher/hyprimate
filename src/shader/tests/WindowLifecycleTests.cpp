@@ -1,5 +1,6 @@
 // Raw GLES transaction proof for the opt-in window-lifecycle WASM profile.
 #include "shader/GlesRuntime.hpp"
+#include "window/paper/PaperInteractionHandoff.hpp"
 #include "wasm/WindowWorker.hpp"
 #include "window/shader/ShaderReceiptViewport.hpp"
 
@@ -8,6 +9,7 @@
 #include <GLES3/gl3.h>
 
 #include <algorithm>
+#include <atomic>
 #include <array>
 #include <chrono>
 #include <cmath>
@@ -24,6 +26,19 @@
 #include "../../../examples/shaders/hyprimate_window_v1.h"
 #include "Check.hpp"
 #include "GlHarness.hpp"
+namespace {
+    // The lifecycle executable links the same test-only lane hook as the pool
+    // tests, so queue saturation never depends on guest speed.
+    std::atomic<int> worker_lane_gate{};
+}
+
+void hyprimate_worker_after_status_load() {
+    int armed = 1;
+    if (!worker_lane_gate.compare_exchange_strong(armed, 2, std::memory_order_acq_rel)) return;
+    worker_lane_gate.notify_all();
+    worker_lane_gate.wait(2, std::memory_order_acquire);
+}
+
 
 namespace upload_probe {
     unsigned calls = 0;
@@ -465,6 +480,7 @@ namespace {
         // receipt frame; readiness is observed from the staged frame, not inferred
         // from a sleep duration or the compositor tick that selected it.
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds{200};
+        std::this_thread::sleep_for(std::chrono::milliseconds{16});
         do {
             ++tick;
             const auto status = project_worker(instance, worker_observation(tick, seed), values, error);
@@ -477,7 +493,7 @@ namespace {
                 CHECK(staged && staged->tick == tick);
                 if (staged && staged->frame.tick == expected_frame_tick) return true;
             }
-            std::this_thread::sleep_for(std::chrono::milliseconds{1});
+            std::this_thread::sleep_for(std::chrono::milliseconds{16});
         } while (std::chrono::steady_clock::now() < deadline);
         std::fprintf(stderr, "worker did not expose receipt frame %llu\n",
             static_cast<unsigned long long>(expected_frame_tick));
@@ -1373,6 +1389,85 @@ namespace {
         CHECK(pixel_is(cropped.pixel(20, 15), OLD_PIXEL, "viewport cannot write right of physical target"));
     }
 
+    void lifecycle_input_projection(const std::string &wasm, SourceImage &source) {
+        auto package = make_package(wasm);
+        package.passes.back().fragment = R"(
+            in highp vec4 vertex_tint;
+            layout(location = 0) out highp vec4 color;
+            void main() {
+                color = vec4(hypr_window_body.x / 16.0, hypr_window_goal_body.x / 32.0,
+                    hypr_window_cursor_valid && hypr_drag_velocity_valid ?
+                        (hypr_window_cursor.x + hypr_drag_velocity.x) / 32.0 : 0.0, 1.0)
+                    * vertex_tint.a;
+            }
+        )";
+        const auto values = parameter_values(package);
+        std::string error;
+        Program program;
+        CHECK(values && program.initialize_window(std::move(package), *values, error, eglGetProcAddress));
+        Instance instance;
+        TargetImage target(32, 32);
+        if (!values || !target.valid || !instance.initialize(program, 32, 32, error)) {
+            CHECK(false);
+            return;
+        }
+        auto first = observation(1, Event::Open);
+        first.body[0] = 4;
+        first.goal_body[0] = 16;
+        first.pointer[0] = 12;
+        first.motion_flags = HYPRIMATE_WINDOW_MOTION_SAMPLE;
+        std::copy(std::begin(first.body), std::end(first.body), std::begin(first.motion_from_body));
+        std::copy(std::begin(first.body), std::end(first.body), std::begin(first.motion_body));
+        std::copy(std::begin(first.capture), std::end(first.capture), std::begin(first.motion_from_capture));
+        std::copy(std::begin(first.capture), std::end(first.capture), std::begin(first.motion_capture));
+        first.motion_body[0] += 4;
+        first.sample_s = .5;
+        double xy[2]{};
+        CHECK(hyprimate_window_local_cursor(&first, xy) && xy[0] == 8);
+        CHECK(hyprimate_window_drag_velocity(&first, xy) && xy[0] == 8);
+        CHECK(observe_project(instance, first, *values, error));
+        CHECK(render(instance, source, target, WindowDrawMode::Owner, 1, error));
+        CHECK(pixel_is(target.pixel(8, 16), {64, 128, 128, 255}, "Project inputs reach raster"));
+        auto second = observation(2, Event::Move);
+        second.flags &= ~HYPRIMATE_WINDOW_POINTER_VALID;
+        second.pointer[0] = second.pointer[1] = 0;
+        second.sample_s = .5;
+        CHECK(!hyprimate_window_local_cursor(&second, xy) && xy[0] == 0 && xy[1] == 0);
+        CHECK(hyprimate_window_drag_velocity(&second, xy) && xy[0] == 0 && xy[1] == 0);
+        second.sample_s = 0;
+        CHECK(!hyprimate_window_drag_velocity(&second, xy) && xy[0] == 0 && xy[1] == 0);
+        CHECK(observe_project(instance, second, *values, error));
+        CHECK(render(instance, source, target, WindowDrawMode::Replay, 1, error));
+        CHECK(pixel_is(target.pixel(8, 16), {64, 128, 128, 255}, "replay retains Project inputs"));
+        CHECK(render(instance, source, target, WindowDrawMode::Owner, 2, error));
+        CHECK(pixel_is(target.pixel(16, 16), {0, 0, 0, 255}, "missing inputs stay invalid and zero"));
+        auto validity_package = make_package(wasm);
+        validity_package.passes.back().fragment = R"(
+            in highp vec4 vertex_tint;
+            layout(location = 0) out highp vec4 color;
+            void main() {
+                color = vec4(hypr_window_cursor_valid ? 1.0 : 0.0,
+                    hypr_drag_velocity_valid ? 1.0 : 0.0, 0.0, 1.0) * vertex_tint.a;
+            }
+        )";
+        Program validity_program;
+        CHECK(validity_program.initialize_window(std::move(validity_package), *values, error, eglGetProcAddress));
+        Instance validity;
+        CHECK(validity.initialize(validity_program, 32, 32, error));
+        CHECK(observe_project(validity, first, *values, error));
+        CHECK(render(validity, source, target, WindowDrawMode::Owner, 1, error));
+        CHECK(pixel_is(target.pixel(8, 16), {255, 255, 0, 255}, "validity-only uniforms request inputs"));
+        auto unused_package = make_package(wasm);
+        Program unused_program;
+        CHECK(unused_program.initialize_window(std::move(unused_package), *values, error, eglGetProcAddress));
+        Instance unused;
+        CHECK(unused.initialize(unused_program, 32, 32, error));
+        CHECK(observe_project(unused, first, *values, error));
+        const auto *unused_pose = unused.window_pose(WindowPoseSelection::Staged);
+        CHECK(unused_pose && unused_pose->frame.window_body[0] == 0 &&
+            !unused_pose->frame.window_cursor_valid && !unused_pose->frame.drag_velocity_valid);
+    }
+
     void clipped_receipt_point_raster(const std::string &wasm, SourceImage &source) {
         auto package = make_package(wasm);
         package.meshes[0].primitive = Primitive::Points;
@@ -1861,6 +1956,22 @@ namespace {
         CHECK(denied.project_worker_window(wrong_project, frame, error) == WindowProjectStatus::Error);
         CHECK(!denied.authorize_worker_window(1, *pool, error));
         CHECK(denied.window_pose(WindowPoseSelection::Committed) == nullptr);
+        Instance timed_out;
+        CHECK(timed_out.initialize(program, 32, 32, error));
+        auto overdue = entry;
+        overdue.event_elapsed_s = overdue.requested_duration_s * 4 + 0.001;
+        CHECK(timed_out.observe_window(overdue, *values, step, error));
+        auto overdue_project = overdue;
+        overdue_project.phase = HYPRIMATE_WINDOW_PROJECT;
+        overdue_project.delta_s = 0;
+        std::copy(std::begin(overdue.goal_body), std::end(overdue.goal_body), std::begin(overdue_project.body));
+        std::copy(std::begin(overdue.rest_capture), std::end(overdue.rest_capture), std::begin(overdue_project.capture));
+        auto overdue_frame = worker_frame(overdue_project);
+        overdue_frame.event = Event::Open;
+        CHECK(timed_out.project_worker_window(overdue_project, overdue_frame, error) == WindowProjectStatus::Complete);
+        CHECK(timed_out.statistics().worker_stretch_timeouts == 1);
+        CHECK(timed_out.window_pose(WindowPoseSelection::Committed) == nullptr);
+
 
         Instance at_goal;
         CHECK(at_goal.initialize(program, 32, 32, error));
@@ -2451,12 +2562,20 @@ namespace {
     }
 
     void v3_worker_move_resize_admission(const std::string &worker_wasm) {
+        const std::array<double, 4> old_capture{100, 100, 32, 32};
+        const double fixed_near[4]{100, 100, 40, 40};
+        const double fixed_far[4]{92, 92, 40, 40};
+        const double shifted[4]{101, 101, 40, 40};
+        CHECK(motion_pose_current(10, 7, old_capture, fixed_near, true));
+        CHECK(motion_pose_current(10, 7, old_capture, fixed_far, true));
+        CHECK(!motion_pose_current(10, 6, old_capture, fixed_near, true));
+        CHECK(!motion_pose_current(10, 9, old_capture, shifted, true));
         for (const auto [event, handoff] : {std::pair{Event::Move, false}, std::pair{Event::Resize, false},
                                            std::pair{Event::Move, true}}) {
             auto package = make_worker_package(worker_wasm);
             package.events = {event};
             package.window_lifecycle->worker_version = 3;
-            if (handoff) package.window_lifecycle->handoff_bytes = 15080;
+            if (handoff) package.window_lifecycle->handoff_bytes = hyprimate::paper_interaction_handoff::Bytes;
             const auto values = parameter_values(package);
             CHECK(values.has_value());
             if (!values) continue;
@@ -2472,6 +2591,7 @@ namespace {
             CHECK(target.valid && pool && instance.initialize(program, 32, 32, error));
             if (!target.valid || !pool) continue;
             bool drawn = false;
+            std::uint64_t drawn_tick = 0;
             for (std::uint64_t tick = 1; tick <= 30 && !drawn; ++tick) {
                 const auto width = event == Event::Resize && tick > 1 ? 40u : 32u;
                 auto input = observation(tick, event, handoff ? 0xface1234u : ACQUISITION_SEED,
@@ -2493,16 +2613,45 @@ namespace {
                 CHECK(status != WindowProjectStatus::Error && status != WindowProjectStatus::Complete);
                 CHECK(instance.authorize_worker_window(tick, *pool, error));
                 if (status == WindowProjectStatus::Staged) {
+                    const auto *pose = instance.window_pose(WindowPoseSelection::Staged);
+                    CHECK(pose && tick >= pose->frame.tick && tick - pose->frame.tick <= 3);
                     CHECK(render(instance, source, target, WindowDrawMode::Owner, tick, error));
                     if (handoff) {
                         instance.revoke_window_worker();
                         CHECK(instance.take_window_handoff().bytes.empty());
                     }
+                    drawn_tick = tick;
                     drawn = true;
                 }
                 std::this_thread::sleep_for(std::chrono::milliseconds{2});
             }
             CHECK(drawn);
+            if (drawn && event == Event::Resize && !handoff) {
+                const auto *committed = instance.window_pose(WindowPoseSelection::Committed);
+                const auto retained_pixel = target.pixel(16, 16);
+                const auto retained_uploads = upload_probe::calls;
+                std::this_thread::sleep_for(std::chrono::milliseconds{16});
+                CHECK(committed && committed->tick == drawn_tick);
+                auto input = observation(drawn_tick + 4, event, ACQUISITION_SEED, EVENT_SEED, 40, 32);
+                input.previous_event = HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT;
+                input.flags |= HYPRIMATE_WINDOW_MOVEMENT_ENABLED;
+                input.screen[2] = input.work_area[2] = 32;
+                input.motion_flags |= HYPRIMATE_WINDOW_RESIZED;
+                input.motion_from_body[2] = input.motion_from_capture[2] = 32;
+                HyprimateWindowStepResultV1 step{};
+                CHECK(instance.observe_window(input, *values, step, error));
+                input.phase = HYPRIMATE_WINDOW_PROJECT;
+                input.delta_s = 0;
+                auto frame = worker_frame(input);
+                frame.event = event;
+                const auto status = instance.project_worker_window(input, frame, error);
+                CHECK(status == WindowProjectStatus::Committed);
+                CHECK(instance.authorize_worker_window(input.tick, *pool, error));
+                CHECK(instance.window_pose(WindowPoseSelection::Staged) == nullptr);
+                CHECK(render(instance, source, target, WindowDrawMode::Replay, drawn_tick, error));
+                CHECK(upload_probe::calls == retained_uploads);
+                CHECK(target.pixel(16, 16) == retained_pixel);
+            }
         }
     }
 
@@ -2551,6 +2700,168 @@ namespace {
                 std::this_thread::sleep_for(std::chrono::milliseconds{2});
             }
             CHECK(drawn);
+        }
+    }
+
+    void v3_motion_backpressure(const std::string &wasm) {
+        for (const auto event : {Event::Move, Event::Resize}) {
+            for (const bool full : {false, true}) for (unsigned outcome = 0; outcome < 4; ++outcome) {
+                auto package = make_indexed_worker_package(wasm);
+                package.events = {event};
+                package.window_lifecycle->worker_version = 3;
+                package.window_lifecycle->worker_normalized = outcome != 3;
+                package.window_lifecycle->motion_trigger = WindowMotionTrigger::Translation;
+                package.passes.back().fragment = R"(
+                    in highp vec4 vertex_tint;
+                    layout(location = 0) out highp vec4 color;
+                    void main() { color = vec4(vertex_tint.r, hypr_size.x / 64.0, 0.0, 1.0); }
+                )";
+                const auto values = parameter_values(package);
+                CHECK(values.has_value());
+                if (!values) continue;
+                Program program;
+                Instance instance;
+                SourceImage source;
+                TargetImage target(32, 32);
+                auto pool = std::make_shared<hyprimate::wasm::WindowWorkerPool>(1);
+                std::string error;
+                CHECK(program.initialize_window(std::move(package), *values, error, eglGetProcAddress));
+                CHECK(target.valid && instance.initialize(program, 32, 32, error));
+                if (g_failures) continue;
+                struct ReleaseGate {
+                    ~ReleaseGate() {
+                        worker_lane_gate.store(3, std::memory_order_release);
+                        worker_lane_gate.notify_all();
+                    }
+                } release_gate;
+                const auto held_flag = event == Event::Move ? HYPRIMATE_WINDOW_MOVE_HELD :
+                    HYPRIMATE_WINDOW_RESIZE_HELD;
+                const std::uint64_t seed = UINT64_C(0x725192c0) |
+                    (event == Event::Resize ? 1u : 0u) | (full ? 2u : 0u);
+                auto submit = [&](std::uint64_t tick, double delta, bool held, bool sample, unsigned width) {
+                    auto input = observation(tick, event, seed, EVENT_SEED, width, 32);
+                    input.previous_event = HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT;
+                    input.flags |= HYPRIMATE_WINDOW_MOVEMENT_ENABLED | (held ? held_flag : 0);
+                    input.delta_s = delta;
+                    input.screen[2] = input.work_area[2] = 32;
+                    if (!sample) {
+                        input.motion_flags = 0;
+                        std::fill(std::begin(input.motion_from_body), std::end(input.motion_from_body), 0);
+                        std::fill(std::begin(input.motion_from_capture), std::end(input.motion_from_capture), 0);
+                        std::fill(std::begin(input.motion_body), std::end(input.motion_body), 0);
+                        std::fill(std::begin(input.motion_capture), std::end(input.motion_capture), 0);
+                    } else {
+                        input.motion_body[0] = input.motion_capture[0] = tick == 101 ? 10 : 2;
+                    }
+                    HyprimateWindowStepResultV1 step{};
+                    if (!instance.observe_window(input, *values, step, error)) {
+                        CHECK(false);
+                        return WindowProjectStatus::Error;
+                    }
+                    auto frame = worker_frame(input);
+                    frame.event = event;
+                    input.phase = HYPRIMATE_WINDOW_PROJECT;
+                    input.delta_s = 0;
+                    const auto status = instance.project_worker_window(input, frame, error);
+                    CHECK(status != WindowProjectStatus::Error && status != WindowProjectStatus::Complete);
+                    return status;
+                };
+                auto status = submit(1, 0, true, false, 32);
+                CHECK(status == WindowProjectStatus::Awaiting);
+                CHECK(instance.authorize_worker_window(1, *pool, error));
+                std::uint64_t tick = 1;
+                const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(200);
+                do {
+                    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+                    status = submit(++tick, 0, true, false, 32);
+                    if (status == WindowProjectStatus::Staged) break;
+                    CHECK(instance.authorize_worker_window(tick, *pool, error));
+                } while (tick < 40 && std::chrono::steady_clock::now() < deadline);
+                CHECK(status == WindowProjectStatus::Staged);
+                if (status != WindowProjectStatus::Staged) continue;
+                worker_lane_gate.store(1, std::memory_order_release);
+                CHECK(instance.authorize_worker_window(tick, *pool, error));
+                const auto gate_deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(100);
+                while (worker_lane_gate.load(std::memory_order_acquire) != 2 &&
+                    std::chrono::steady_clock::now() < gate_deadline)
+                    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+                CHECK(worker_lane_gate.load(std::memory_order_acquire) == 2);
+                if (worker_lane_gate.load(std::memory_order_acquire) != 2) continue;
+                CHECK(render(instance, source, target, WindowDrawMode::Owner, tick, error));
+                bool rejected = false;
+                for (unsigned filler = 0; filler < (full ? 40u : 4u); ++filler) {
+                    ++tick;
+                    status = submit(tick, full ? 0 : 0.04, true, false, 32);
+                    const bool authorized = instance.authorize_worker_window(tick, *pool, error);
+                    if (outcome == 3 && !authorized) {
+                        rejected = true;
+                        break;
+                    }
+                    CHECK(authorized);
+                    if (status == WindowProjectStatus::Staged ||
+                        (outcome != 3 && status == WindowProjectStatus::Committed))
+                        CHECK(render(instance, source, target, WindowDrawMode::Owner, tick, error));
+                    if (!full && filler == 3) break;
+                }
+                if (outcome == 3) {
+                    CHECK(rejected);
+                    continue;
+                }
+                const auto serial = instance.window_worker_serial(false);
+                CHECK(serial != 0);
+                const auto uploads = upload_probe::calls;
+                const unsigned width = event == Event::Resize ? 40 : 32;
+                for (std::uint64_t current = 100; current <= 104; ++current) {
+                    status = submit(current, 0.04, current != 103, current <= 101, width);
+                    CHECK(status == WindowProjectStatus::Committed);
+                    CHECK(instance.authorize_worker_window(current, *pool, error));
+                    CHECK(render(instance, source, target, WindowDrawMode::Owner, current, error));
+                    CHECK(instance.window_worker_serial(false) == serial);
+                    CHECK(upload_probe::calls == uploads);
+                }
+                CHECK(pixel_is(target.pixel(16, 16),
+                    {51, static_cast<std::uint8_t>(width == 40 ? 159 : 128), 0, 255},
+                    "pressure redraw uses current normalized extent"));
+                if (outcome == 1) {
+                    status = submit(105, 0.04, false, false, width);
+                    CHECK(status == WindowProjectStatus::Committed);
+                    CHECK(!instance.authorize_worker_window(105, *pool, error));
+                    CHECK(!render(instance, source, target, WindowDrawMode::Owner, 105, error));
+                    continue;
+                }
+                if (outcome == 2) {
+                    instance.revoke_window_worker();
+                    CHECK(!render(instance, source, target, WindowDrawMode::Owner, 104, error));
+                    CHECK(!instance.authorize_worker_window(105, *pool, error));
+                    continue;
+                }
+                worker_lane_gate.store(3, std::memory_order_release);
+                worker_lane_gate.notify_all();
+                bool received = false;
+                const auto recovery_deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(200);
+                for (std::uint64_t current = 105; current < 200 &&
+                    std::chrono::steady_clock::now() < recovery_deadline; ++current) {
+                    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+                    status = submit(current, 0, true, false, width);
+                    if (status == WindowProjectStatus::Error) break;
+                    CHECK(instance.authorize_worker_window(current, *pool, error));
+                    if (status == WindowProjectStatus::Staged) {
+                        const auto *pose = instance.window_pose(WindowPoseSelection::Staged);
+                        const auto receipt = pose ? pose->frame.tick : 0;
+                        CHECK(render(instance, source, target, WindowDrawMode::Owner, current, error));
+                        if (receipt == 104) {
+                            CHECK(pixel_is(target.pixel(16, 16),
+                                {204, static_cast<std::uint8_t>(width == 40 ? 159 : 128), 0, 255},
+                                "deferred endpoint and ordered edges reached the guest"));
+                            received = true;
+                            break;
+                        }
+                    }
+                }
+                CHECK(received);
+                instance.revoke_window_worker();
+                CHECK(!instance.authorize_worker_window(200, *pool, error));
+            }
         }
     }
 
@@ -2675,6 +2986,7 @@ namespace {
         }
         CHECK(open_draw_tick != 0);
         if (!open_draw_tick) return;
+        CHECK(instance.accept_window_worker_raster(instance.window_worker_serial(false)));
         CHECK(instance.suspend_window_worker_for_close());
 
         const auto make_close_observation = [](std::uint64_t tick) {
@@ -2816,10 +3128,282 @@ namespace {
                         "posed close replays its mask"));
                 } else {
                     CHECK(!instance.render_window(source.source, matte, WindowDrawMode::Replay, 2, error));
+                    TargetImage denied_matte(32, 32);
+                    const WindowMatteTarget request{denied_matte.target.framebuffer, denied_matte.target.texture};
+                    const auto before = instance.statistics().render_passes;
+                    CHECK(!instance.render_window_pair(source.source, target.target,
+                        WindowDrawMode::Replay, 2, &request, error));
+                    CHECK(instance.statistics().render_passes == before);
                 }
             }
         }
     }
+    void lifecycle_blur_pair_pose(const std::string &wasm) {
+        for (const float scale : {1.F, 1.25F}) {
+            const unsigned extent = static_cast<unsigned>(32.F * scale);
+            auto package = make_package(wasm);
+            package.blur_mask = true;
+            package.window_lifecycle->blur_source = WindowBlurSource::Shape;
+            package.window_lifecycle->close_blur = WindowCloseBlur::Posed;
+            package.passes.back().vertex = R"(
+                in highp vec2 position;
+                in highp vec4 vertex_color;
+                out highp vec2 hypr_uv;
+                out highp vec4 vertex_tint;
+                void main() {
+                    vec2 warped = position;
+                    warped.x += 0.24 * position.y;
+                    gl_Position = vec4(warped, 0.0, 1.0);
+                    hypr_uv = position * 0.5 + 0.5;
+                    vertex_tint = vertex_color;
+                }
+            )";
+            package.passes.back().fragment = R"(
+                in highp vec4 vertex_tint;
+                layout(location = 0) out highp vec4 color;
+                void main() {
+                    if (hypr_event == 1 && hypr_elapsed >= hypr_duration) {
+                        color = vec4(0.0);
+                        return;
+                    }
+                    vec4 sampled = hypr_sample_source(hypr_uv);
+                    color = hypr_blur_mask
+                        ? vec4(sampled.r) * vertex_tint
+                        : (abs(hypr_uv.y - 0.5) < 0.06 ? vec4(0.0) : sampled * vertex_tint);
+                }
+            )";
+            const auto values = parameter_values(package);
+            CHECK(values.has_value());
+            if (!values) continue;
+            std::string error;
+            Program program;
+            const bool prepared = program.initialize_window(std::move(package), *values,
+                error, eglGetProcAddress);
+            if (!prepared) std::fprintf(stderr, "prepare paired lifecycle blur: %s\n", error.c_str());
+            CHECK(prepared);
+            if (!prepared) continue;
+            Instance instance;
+            CHECK(instance.initialize(program, extent, extent, error));
+            instance.profile_wasm(true);
+            SourceImage color_source;
+            color_source.set({88, 36, 20, 96});
+            SourceImage shape_source;
+            shape_source.set({255, 255, 255, 255});
+            TargetImage color(extent, extent), matte(extent, extent);
+            CHECK(color.valid && matte.valid);
+            if (!color.valid || !matte.valid) continue;
+            const WindowMatteTarget pair_matte{
+                matte.target.framebuffer, matte.target.texture, &shape_source.source};
+            auto input_for = [&](std::uint64_t tick, Event event,
+                                 std::array<double, 4> body) {
+                auto input = observation(tick, event, ACQUISITION_SEED, EVENT_SEED,
+                    32, 32);
+                input.scale = scale;
+                const auto assign = [&](double *to) {
+                    std::copy(body.begin(), body.end(), to);
+                };
+                assign(input.body);
+                assign(input.goal_body);
+                if (tick > 1) {
+                    assign(input.motion_from_body);
+                    assign(input.motion_body);
+                }
+                input.flags |= HYPRIMATE_WINDOW_POINTER_VALID;
+                if (event == Event::Close)
+                    input.flags |= HYPRIMATE_WINDOW_DYING | HYPRIMATE_WINDOW_EVENT_ENTRY;
+                return input;
+            };
+            auto raster_pair = [&](WindowDrawMode mode, std::uint64_t tick) {
+                return instance.render_window_pair(color_source.source, color.target,
+                    mode, tick, &pair_matte, error);
+            };
+
+            // The high-contrast backdrop below belongs only to this CPU oracle;
+            // neither it nor a native compositor receipt is supplied to GLES.
+            std::fprintf(stderr,
+                "paired blur oracle scale %.2f: synthetic alternating backdrop only; "
+                "no physical native receipt is read\n", scale);
+            const auto red = bank(1.F, 0.F, 0.F);
+            CHECK(observe_project(instance, input_for(1, Event::Open,
+                {4.0, 4.0, 24.0, 24.0}), red, error));
+            // An opted-in package incurs only a color raster without a host request.
+            matte.fill(OLD_PIXEL);
+            const auto render_count = instance.statistics().render_passes;
+            CHECK(instance.render_window_pair(color_source.source, color.target,
+                WindowDrawMode::Owner, 1, nullptr, error));
+            CHECK(instance.statistics().render_passes == render_count + 1);
+            CHECK(pixel_is(matte.pixel(8, 8), OLD_PIXEL, "unrequested matte is untouched"));
+            const auto color_uploads = instance.statistics().upload_bytes;
+            const auto color_calls = instance.wasm_statistics().host_calls;
+            color.fill(OLD_PIXEL);
+            matte.fill(OLD_PIXEL);
+            CHECK(raster_pair(WindowDrawMode::Replay, 1));
+            CHECK(instance.statistics().render_passes == render_count + 3);
+            CHECK(instance.statistics().upload_bytes == color_uploads);
+            CHECK(instance.wasm_statistics().host_calls == color_calls);
+
+            const auto initial_stats = instance.statistics();
+            const auto initial_guest = instance.wasm_statistics();
+            const auto replay_ghost_x = std::min(extent - 1,
+                static_cast<unsigned>(8.0 * scale));
+            const auto replay_ghost_y = std::min(extent - 1,
+                static_cast<unsigned>(16.0 * scale));
+            CHECK(matte.pixel(static_cast<int>(replay_ghost_x),
+                static_cast<int>(replay_ghost_y))[0] > 8);
+            auto close = input_for(2, Event::Close, {11.0, 8.0, 16.0, 19.0});
+            CHECK(observe_project(instance, close, bank(0.F, 1.F, 0.F), error));
+            const auto pending_close = instance.window_pose(WindowPoseSelection::Staged);
+            CHECK(pending_close && pending_close->tick == 2);
+            // The retained Close source is a different lease. Neither the old
+            // mapped pose nor the staged Close is authorized for mask replay.
+            const auto staged_passes = instance.statistics().render_passes;
+            const auto staged_guest = instance.wasm_statistics();
+            const unsigned staged_uploads = upload_probe::calls;
+            CHECK(!raster_pair(WindowDrawMode::Replay, 1));
+            CHECK(!raster_pair(WindowDrawMode::Replay, 2));
+            CHECK(instance.statistics().render_passes == staged_passes);
+            CHECK(instance.window_pose(WindowPoseSelection::Staged) == pending_close);
+            color.fill(OLD_PIXEL);
+            matte.fill(OLD_PIXEL);
+            CHECK(raster_pair(WindowDrawMode::Owner, 2));
+            const auto committed_close = instance.window_pose(WindowPoseSelection::Committed);
+            CHECK(committed_close && committed_close->tick == 2 &&
+                committed_close->frame.event == Event::Close);
+            CHECK(instance.statistics().upload_bytes > initial_stats.upload_bytes);
+            CHECK(instance.wasm_statistics().host_calls > initial_guest.host_calls);
+            CHECK(instance.wasm_statistics().host_calls == staged_guest.host_calls);
+            CHECK(upload_probe::calls == staged_uploads + 2);
+
+            std::array<unsigned, 4> color_bounds{extent, extent, 0, 0};
+            std::array<unsigned, 4> matte_bounds{extent, extent, 0, 0};
+            std::size_t covered = 0, shape_covered = 0, glass_pixels = 0;
+            std::size_t non_rectangular = 0;
+            for (unsigned y = 0; y < extent; ++y) {
+                for (unsigned x = 0; x < extent; ++x) {
+                    const auto c = color.pixel(static_cast<int>(x), static_cast<int>(y));
+                    const auto m = matte.pixel(static_cast<int>(x), static_cast<int>(y));
+                    const bool c_covered = c[3] > 8;
+                    const bool m_covered = m[0] > 8;
+                    CHECK(!c_covered || m_covered);
+                    if (m_covered && !c_covered) {
+                        CHECK(std::abs(static_cast<double>(y) + .5 - extent / 2.0) < extent * .065);
+                        ++glass_pixels;
+                    }
+                    if (c_covered) {
+                        ++covered;
+                        color_bounds[0] = std::min(color_bounds[0], x);
+                        color_bounds[1] = std::min(color_bounds[1], y);
+                        color_bounds[2] = std::max(color_bounds[2], x);
+                        color_bounds[3] = std::max(color_bounds[3], y);
+                    }
+                    if (m_covered) {
+                        ++shape_covered;
+                        matte_bounds[0] = std::min(matte_bounds[0], x);
+                        matte_bounds[1] = std::min(matte_bounds[1], y);
+                        matte_bounds[2] = std::max(matte_bounds[2], x);
+                        matte_bounds[3] = std::max(matte_bounds[3], y);
+                    }
+                    const double ny = 2 * (static_cast<double>(y) + .5) / extent - 1;
+                    const double nx = 2 * (static_cast<double>(x) + .5) / extent - 1 - .24 * ny;
+                    const double margin = 2.0 / extent;
+                    if (std::abs(nx) > .4 + margin || std::abs(ny) > .6 + margin) {
+                        CHECK(c == Pixel{} && m == Pixel{});
+                    } else if (std::abs(nx) < .4 - margin && std::abs(ny) < .6 - margin) {
+                        CHECK(m_covered);
+                    }
+                }
+            }
+            for (unsigned y = color_bounds[1] + 1; y < color_bounds[3]; ++y) {
+                for (unsigned x = color_bounds[0] + 1; x < color_bounds[2]; ++x) {
+                    if ((x + y) % 7 == 0 &&
+                        color.pixel(static_cast<int>(x), static_cast<int>(y))[3] == 0)
+                        ++non_rectangular;
+                }
+            }
+            CHECK(covered > 0 && glass_pixels > 0 && shape_covered == covered + glass_pixels);
+            CHECK(color_bounds == matte_bounds);
+            CHECK(non_rectangular > 0);
+
+            // The backdrop is deterministic, alternating high/low contrast. The
+            // test oracle applies synthetic reduced contrast through the matte;
+            // production only produced the color and shape attachments above.
+            const auto backdrop = [](unsigned x, unsigned y) {
+                const std::uint8_t value = ((x + y) & 1U) ? 232 : 24;
+                return Pixel{value, value, value, 255};
+            };
+            const auto center_x = (color_bounds[0] + color_bounds[2]) / 2;
+            const auto center_y = (color_bounds[1] + color_bounds[3]) / 2;
+            const auto glass = color.pixel(static_cast<int>(center_x), static_cast<int>(center_y));
+            const auto shape = matte.pixel(static_cast<int>(center_x), static_cast<int>(center_y));
+            const auto background = backdrop(center_x, center_y);
+            const auto synthetic_blur = static_cast<std::uint8_t>(
+                (unsigned(backdrop(center_x, center_y)[0]) +
+                    unsigned(backdrop(center_x + 1, center_y)[0])) / 2);
+            const auto composed = static_cast<std::uint8_t>(
+                (unsigned(shape[0]) * synthetic_blur +
+                    unsigned(255 - shape[0]) * background[0]) / 255);
+            CHECK(pixel_is(glass, {0, 0, 0, 0}, "transparent glass has only blur coverage"));
+            CHECK(std::abs(static_cast<int>(composed) - static_cast<int>(background[0])) > 20);
+            CHECK(std::abs(static_cast<int>(composed) - static_cast<int>(synthetic_blur)) < 8);
+            const auto old_x = std::min(extent - 1,
+                static_cast<unsigned>(8.0 * scale));
+            const auto old_y = std::min(extent - 1,
+                static_cast<unsigned>(16.0 * scale));
+            CHECK(pixel_is(color.pixel(static_cast<int>(old_x), static_cast<int>(old_y)),
+                {0, 0, 0, 0}, "Close raster erases the earlier ghost footprint"));
+            CHECK(pixel_is(matte.pixel(static_cast<int>(old_x), static_cast<int>(old_y)),
+                {0, 0, 0, 0}, "Close matte erases the earlier ghost footprint"));
+
+            auto invalid_source = color_source.source;
+            invalid_source.snapshot_sampling = IsolatedSnapshotSampling{
+                .backing_size = {1, 1}, .crop_origin = {0, 0},
+                .presentation = {0, 0, 1, 1}};
+            color.fill(OLD_PIXEL);
+            matte.fill(OLD_PIXEL);
+            CHECK(!instance.render_window_pair(invalid_source, color.target,
+                WindowDrawMode::Replay, 2, &pair_matte, error));
+            CHECK(pixel_is(color.pixel(static_cast<int>(center_x), static_cast<int>(center_y)),
+                OLD_PIXEL, "combined snapshot lease cannot be paired"));
+            CHECK(pixel_is(matte.pixel(static_cast<int>(center_x), static_cast<int>(center_y)),
+                OLD_PIXEL, "denied combined snapshot leaves matte untouched"));
+            CHECK(!instance.render_window_pair(color_source.source, color.target,
+                WindowDrawMode::Replay, 3, &pair_matte, error));
+            auto absent_shape = pair_matte;
+            absent_shape.shape = nullptr;
+            CHECK(!instance.render_window_pair(color_source.source, color.target,
+                WindowDrawMode::Replay, 2, &absent_shape, error));
+            auto aliased_pair = pair_matte;
+            aliased_pair.texture = color.target.texture;
+            CHECK(!instance.render_window_pair(color_source.source, color.target,
+                WindowDrawMode::Replay, 2, &aliased_pair, error));
+            CHECK(pixel_is(color.pixel(static_cast<int>(center_x), static_cast<int>(center_y)),
+                OLD_PIXEL, "aliased private pair cannot be presented"));
+            CHECK(pixel_is(matte.pixel(static_cast<int>(center_x), static_cast<int>(center_y)),
+                OLD_PIXEL, "aliased pair denial leaves matte untouched"));
+            CHECK(pixel_is(color.pixel(static_cast<int>(center_x), static_cast<int>(center_y)),
+                OLD_PIXEL, "denied stale or absent pair leaves color unpresented"));
+            CHECK(pixel_is(matte.pixel(static_cast<int>(center_x), static_cast<int>(center_y)),
+                OLD_PIXEL, "denied stale or absent pair leaves matte unpresented"));
+
+            // Rasterize the terminal pose into already occupied attachments.
+            // Missing either clear would leave the underlying checkerboard altered.
+            auto finished = input_for(3, Event::Close, {11.0, 8.0, 16.0, 19.0});
+            finished.event_elapsed_s = finished.requested_duration_s;
+            finished.previous_event = HYPRIMATE_CLOSE;
+            CHECK(observe_project(instance, finished, bank(0.F, 1.F, 0.F), error));
+            color.target.private_clip = Clip{0, 0, static_cast<GLsizei>(extent / 2),
+                static_cast<GLsizei>(extent)};
+            CHECK(raster_pair(WindowDrawMode::Owner, 3));
+            for (unsigned y = 0; y < extent; ++y)
+                for (unsigned x = 0; x < extent; ++x) {
+                    CHECK(color.pixel(static_cast<int>(x), static_cast<int>(y)) == Pixel{});
+                    CHECK(matte.pixel(static_cast<int>(x), static_cast<int>(y)) == Pixel{});
+                }
+            instance.release();
+            CHECK(!raster_pair(WindowDrawMode::Replay, 3));
+        }
+    }
+
 
     void lifecycle_output_layout(const std::string &wasm) {
         auto exercise = [&](bool declared, Event event, const HyprimateWindowOutputLayoutV1 *layout,
@@ -3123,12 +3707,14 @@ namespace {
         CHECK(glGetError() == GL_NO_ERROR);
         lifecycle_output_layout(wasm);
         lifecycle_blur_replay(wasm);
+        lifecycle_blur_pair_pose(wasm);
         lifecycle_private_intermediates(wasm);
         lifecycle_output_depth(wasm, source);
         lifecycle_block_destination_over(wasm);
         snapshot_affine(wasm, source, healthy_target);
         canonical_receipt_policy();
         cropped_receipt_viewport(wasm, source);
+        lifecycle_input_projection(wasm, source);
         clipped_receipt_point_raster(wasm, source);
         owned_update_tail(wasm, source, healthy_target);
         owned_field_feedback(wasm, source, healthy_target, backend);
@@ -3138,6 +3724,7 @@ namespace {
         open_worker_preparation_backpressure(worker_wasm);
         v3_worker_move_resize_admission(close_wasm);
         v3_normalized_indexed_motion(close_wasm);
+        v3_motion_backpressure(close_wasm);
         v3_worker_edge_admission(close_wasm);
         v3_worker_obstacle_admission(close_wasm);
         v3_open_close_host_adapter(close_wasm, backend);

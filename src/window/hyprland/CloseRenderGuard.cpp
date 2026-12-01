@@ -13,21 +13,58 @@
 #include "StyleTypes.hpp"
 #include "perf/WorkerReceiptMarker.hpp"
 #include "window/WindowAnimations.hpp"
+#include "window/shader/SmokeEvidence.hpp"
 
 using namespace hyprimate::animation;
 using namespace hyprimate::animation::close_detail;
 
+bool CloseRenderGuard::bridge_current() const {
+    if (!bridge || !handle || !renderer.valid() || !model.valid()) return false;
+    const auto view = animations->dying_view_for(fadeout);
+    return view && view->handle == *handle && view->bridge &&
+        view->bridge->serial == bridge->serial && view->bridge->frame == bridge->frame;
+}
+
 void CloseRenderGuard::physical_failure(Render::CRenderContext &ctx) const {
-    if (public_close_only && handle && renderer.valid() && model.valid() && physical_monitor(ctx, monitor)) {
+    if (public_close_only && handle && renderer.valid() && model.valid() &&
+        (!bridge || (bridge_physical_monitor(ctx, monitor) && bridge_current())) &&
+        physical_monitor(ctx, monitor)) {
         animations->interrupt_public_close(*handle);
     }
 }
 
 void CloseRenderGuard::physical_presented(Render::CRenderContext &ctx, bool submitted) const {
+    if (bridge) {
+        if (submitted && bridge_current() && bridge_physical_monitor(ctx, monitor) && valid(ctx))
+            animations->confirm_close_bridge_presented(*handle, fadeout, *bridge);
+        else if (!submitted)
+            physical_failure(ctx);
+        return;
+    }
     if (public_close_only && handle && renderer.valid() && model.valid() && physical_monitor(ctx, monitor)) {
         if (pose) {
             const bool confirmed = submitted && pose_is_owner && valid(ctx) &&
                 animations->confirm_lifecycle_close_presented(*handle, fadeout, pose->revision, Clock::now());
+#ifdef HYPRIMATE_DIAGNOSTICS
+            if (confirmed && hyprimate::smoke_evidence::enabled() &&
+                hyprimate::smoke_evidence::frame(port->monitor_identity(monitor), &ctx)) {
+                const auto *scope = hyprimate::smoke_evidence::current;
+                if (scope && scope->raster.valid) {
+                    const auto &r = scope->raster;
+                    std::fprintf(stderr, "[hyprimate] smoke-evidence close window=%llu handle=%u:%u renderer=%p context=%p monitor=%llu frame=%llu output=%llu event=%u tick=%llu acquisition=%llu fadeout=%llu revision=%llu source=%.17g,%.17g,%.17g,%.17g bounds=%.17g,%.17g,%.17g,%.17g\n",
+                        static_cast<unsigned long long>(r.window), handle->index, handle->generation,
+                        const_cast<void *>(r.renderer), static_cast<void *>(&ctx),
+                        static_cast<unsigned long long>(r.monitor),
+                        static_cast<unsigned long long>(r.model_frame),
+                        static_cast<unsigned long long>(hyprimate::smoke_evidence::frame(r.monitor, &ctx)), r.event,
+                        static_cast<unsigned long long>(r.tick), static_cast<unsigned long long>(r.acquisition),
+                        static_cast<unsigned long long>(fadeout),
+                        static_cast<unsigned long long>(pose->revision),
+                        snapshot_source.x, snapshot_source.y, snapshot_source.w, snapshot_source.h,
+                        pose->bounds_device.x, pose->bounds_device.y, pose->bounds_device.w, pose->bounds_device.h);
+                }
+            }
+#endif
             if (!confirmed) {
                 physical_failure(ctx);
             }
@@ -45,6 +82,8 @@ void CloseRenderGuard::physical_presented(Render::CRenderContext &ctx, bool subm
 
 bool CloseRenderGuard::valid(Render::CRenderContext &ctx, bool require_native) const {
     if (!renderer.valid() || !model.valid()) { return false; }
+    // An obsolete queued bridge must not revoke a newer real Close.
+    if (bridge && (!bridge_physical_monitor(ctx, monitor) || !bridge_current())) return false;
     const auto deny = [&] {
         if (!require_native) { physical_failure(ctx); }
         return false;
@@ -69,7 +108,7 @@ bool CloseRenderGuard::valid(Render::CRenderContext &ctx, bool require_native) c
         if (public_close_only && (WORKSPACE != workspace || !supported_close_effects(native->effects()))) {
             return deny();
         }
-        if (pose && native->framebuffer(Render::eSceneMode::MONITOR) != snapshot) {
+        if ((pose || bridge) && native->framebuffer(Render::eSceneMode::MONITOR) != snapshot) {
             return deny();
         }
     }
@@ -92,6 +131,17 @@ bool CloseRenderGuard::valid(Render::CRenderContext &ctx, bool require_native) c
                     view.workspace != port->workspace_identity(workspace)))) {
                 return false;
             }
+            if (bridge) {
+                return NATIVE_LIVE && native && native->source().type == Desktop::eFadeoutSource::WINDOW &&
+                    !native->effects().preBlur && !native->effects().textureBlur.enabled &&
+                    snapshot && snapshot_texture != 0 && snapshot->getTexture() &&
+                    snapshot->getTexture()->m_texID == snapshot_texture &&
+                    usable_monitor_image(snapshot, view.image_size) &&
+                    port->fadeout_image(*handle) == snapshot &&
+                    static_cast<std::uint32_t>(monitor->m_transform) == monitor_transform &&
+                    same_box(view.source_device, snapshot_source) &&
+                    animations->close_bridge_receipt_valid(*handle, fadeout, *bridge);
+            }
             if (pose) {
                 const auto &expected = pose_is_owner ? view.staged : view.committed;
                 return snapshot && snapshot_texture != 0 && snapshot->getTexture() &&
@@ -107,7 +157,13 @@ bool CloseRenderGuard::valid(Render::CRenderContext &ctx, bool require_native) c
                     (!view.interior_only || close_sampling_interior(view.source_device, pose->presentation)) &&
                     animations->lifecycle_close_receipt_valid(*handle, fadeout, *pose, pose_is_owner);
             }
-            return !view.staged;
+            return !view.staged && (!snapshot ||
+                (snapshot_texture != 0 && snapshot->getTexture() &&
+                    snapshot->getTexture()->m_texID == snapshot_texture &&
+                    port->fadeout_image(*handle) == snapshot &&
+                    static_cast<std::uint32_t>(monitor->m_transform) == monitor_transform &&
+                    same_box(view.source_device, snapshot_source) &&
+                    usable_monitor_image(snapshot, view.image_size)));
         });
     return ALLOWED_ASSOCIATION || deny();
 }

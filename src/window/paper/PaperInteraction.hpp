@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <array>
 
 #include "PaperSurface.hpp"
@@ -29,6 +30,19 @@ namespace hyprimate {
     // projection is needed only where independently driven folds cross.
     class PaperInteraction {
       public:
+        struct ResponseSnapshot {
+            double drive = 0, value = 0;
+        };
+        struct Snapshot {
+            std::uint32_t version = 1;
+            std::array<ResponseSnapshot, 4> grow{}, shrink{};
+            std::array<ResponseSnapshot, 2> velocity{}, acceleration{};
+            Vec2 previous_velocity{};
+            double phase = 0;
+            bool initialized = false;
+        };
+        [[nodiscard]] Snapshot snapshot() const;
+        [[nodiscard]] bool restore(const Snapshot &);
         bool advance(PaperSurface &, const PaperInteractionParams &, const animation::Step &);
         // Samples the same piecewise-linear triangles uploaded by the renderer.
         // Precondition: surface is an interaction_mesh produced by this class.

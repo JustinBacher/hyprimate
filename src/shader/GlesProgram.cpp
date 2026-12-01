@@ -58,6 +58,9 @@ namespace hyprimate::shader {
             {"hypr_snapshot_backing", GL_INT_VEC2},
             {"hypr_snapshot_crop_origin", GL_INT_VEC2},
             {"hypr_snapshot_rect", GL_FLOAT_VEC4},
+            {"hypr_window_body", GL_FLOAT_VEC4}, {"hypr_window_goal_body", GL_FLOAT_VEC4},
+            {"hypr_window_cursor", GL_FLOAT_VEC2}, {"hypr_window_cursor_valid", GL_BOOL},
+            {"hypr_drag_velocity", GL_FLOAT_VEC2}, {"hypr_drag_velocity_valid", GL_BOOL},
             {"hypr_scene_projection", GL_FLOAT_MAT4}, {"hypr_scene_inverse", GL_FLOAT_MAT4},
             {"hypr_scene_from", GL_FLOAT_VEC4}, {"hypr_scene_to", GL_FLOAT_VEC4},
             {"hypr_scene_camera", GL_FLOAT_VEC4}, {"hypr_scene_origin", GL_FLOAT_VEC4},
@@ -372,8 +375,8 @@ namespace hyprimate::shader {
                          pass.phase != Phase::Render || pass.transform_feedback))
                         return fail(error, "workspace metadata requires a scene_stack raster render pass");
                     if (builtin >= BUILTINS.begin() + SnapshotBacking &&
-                        builtin <= BUILTINS.begin() + SnapshotRect && !package.window_lifecycle)
-                        return fail(error, "snapshot sampling uniforms require window lifecycle");
+                        builtin <= BUILTINS.begin() + DragVelocityValid && !package.window_lifecycle)
+                        return fail(error, "window input and snapshot uniforms require window lifecycle");
                     if (builtin >= BUILTINS.begin() + SceneProjection &&
                         (package.workspace_capture.scene != WorkspaceScene::PlanetHop ||
                          pass.phase != Phase::Render || pass.transform_feedback))
@@ -943,6 +946,8 @@ namespace hyprimate::shader {
                 error = pass.name + ": " + error;
                 return false;
             }
+            for (std::size_t field = WindowBody; field <= DragVelocityValid; ++field)
+                if (gpu.uniforms[field] >= 0) window_input_demand |= window_input_bit(static_cast<Uniform>(field));
             sampler_count = std::max(sampler_count, gpu.sampler_count);
             block_count = std::max(block_count, gpu.block_count);
             max_outputs = std::max(max_outputs, static_cast<unsigned>(pass.outputs.size()));

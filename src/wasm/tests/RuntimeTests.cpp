@@ -1,4 +1,5 @@
 #include "wasm/WasmRuntime.hpp"
+#include "window/paper/PaperInteractionHandoff.hpp"
 #include "hyprimate_wasm_v1.h"
 #include "hyprimate_window_v1.h"
 
@@ -1141,7 +1142,7 @@ namespace {
     }
 
     void worker_v3_handoff_is_exact_and_bounded() {
-        constexpr std::size_t PayloadBytes = 15080;
+        constexpr std::size_t PayloadBytes = paper_interaction_handoff::V3Bytes;
         constexpr std::int32_t HandoffAddress = 1024;
         constexpr std::array<std::string_view, 1> exports{"f0"};
         const std::array<WorkerOutputSpec, 1> specs{WorkerOutputSpec{WorkerOutputFormat::F32, 4, 0}};

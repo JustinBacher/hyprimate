@@ -7,6 +7,7 @@
 #include "gl/IndexedMesh.hpp"
 #include "gl/NativeFramebuffer.hpp"
 #include "gl/Storage.hpp"
+#include "shader/PresentationTracker.hpp"
 #include "perf/Diagnostics.hpp"
 #include "workspace/WorkspaceCaptureScope.hpp"
 
@@ -28,10 +29,10 @@ PassKind CHyprAnimationCanvas::pass() const {
 bool CHyprAnimationCanvas::captures_pixels() const {
     // Both workspace scopes target retained framebuffers. DestinationLive still
     // uses PassKind::Live for normal animation bookkeeping, not privacy authority.
-    return context().m_renderingCapture || context().m_renderingSnapshot ||
-           context().readOnlyEffects() ||
-           WorkspaceCaptureScope::for_context(context()) != nullptr ||
-           WorkspaceCaptureScope::is_destination_live(context());
+    return hyprimate::shader::PresentationTracker::capture_target(
+        context().m_renderingCapture, context().m_renderingSnapshot, context().readOnlyEffects(),
+        WorkspaceCaptureScope::for_context(context()) != nullptr,
+        WorkspaceCaptureScope::is_destination_live(context()));
 }
 
 bool CHyprAnimationCanvas::exports_output(const Render::CRenderContext &ctx) {

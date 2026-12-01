@@ -6,7 +6,10 @@
 
 namespace hyprimate::wasm {
     inline constexpr std::size_t WindowWorkerMaxParameters = 64;
-    inline constexpr std::size_t WindowWorkerStagingBytes = std::size_t{9} * 128 * 1024;
+    // One Wasmtime async fiber stack is reserved for each admitted worker.
+    inline constexpr std::size_t WindowWorkerFiberStackBytes = std::size_t{2} * 1024 * 1024;
+    inline constexpr std::size_t WindowWorkerStagingBytes =
+        WindowWorkerFiberStackBytes + std::size_t{17} * 128 * 1024;
     // Includes the adapter's bounded handoff copies as well as receipt metadata.
     inline constexpr std::size_t WindowWorkerAdapterBytes = 64 * 1024;
     inline constexpr std::size_t WindowWorkerContinuationMetadataBytes =
@@ -84,11 +87,18 @@ namespace hyprimate::wasm {
                 Adopt, void *) noexcept;
             // Owner draw acknowledgment, never a queued or read-only draw.
             void acknowledge(std::uint64_t serial) noexcept;
+            // Call only for an authenticated scene receipt. A later scratch
+            // acknowledgment does not replace this serial.
+            void acknowledge_scene(std::uint64_t serial) noexcept;
+            // Enable presentation publications before the first offer; confirmed
+            // persists, while rollback is supplied only to the next Close job.
+            void set_presentation_serials(std::uint64_t confirmed_serial, std::uint64_t rollback_serial,
+                std::uint64_t retain_from_serial) noexcept;
             void suspend_for_close() noexcept;
             // Revoke the mapped authorization and replace queued Open work with
             // one Close quantum in the same lane-owned instance.
             [[nodiscard]] bool continue_close(const HyprimateWindowWorkerJobV1& job,
-                std::span<const HyprimateParameterV1> parameters, std::uint64_t last_drawn,
+                std::span<const HyprimateParameterV1> parameters, std::uint64_t scene_serial,
                 const HyprimateWindowWorkerObstaclesV3 *obstacles = nullptr) noexcept;
             // Live means authoritative; COMPLETE and Fault are separate run states.
             [[nodiscard]] bool live() const noexcept;

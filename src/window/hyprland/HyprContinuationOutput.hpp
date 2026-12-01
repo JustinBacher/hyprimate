@@ -12,6 +12,7 @@ namespace Render {
     class CRenderContext;
     class IWindowTransformer;
 }
+class CHyprContinuationPresentation;
 class CHyprWindowPort;
 
 #include "shader/ContinuationHost.hpp"
@@ -125,6 +126,11 @@ class CHyprContinuationOutput : public hyprimate::shader::ContinuationHost {
     void stage_owner(hyprimate::animation::Handle, const PHLWINDOWREF &, Render::CRenderContext &) noexcept;
 
   private:
+    friend class CHyprContinuationPresentation;
+    [[nodiscard]] bool body_witness() const noexcept;
+    [[nodiscard]] bool plan_body(const hyprimate::animation::SubmissionWitness &,
+        const hyprimate::animation::ScopedContinuation &, std::uint64_t) noexcept;
+
     struct Impl;
     std::unique_ptr<Impl> m;
 };

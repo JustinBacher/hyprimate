@@ -5,6 +5,19 @@
 #include "window/paper/PaperContact.hpp"
 #include "window/paper/PaperTopology.hpp"
 
+#ifdef HYPRIMATE_PAPER_CONTACT_METER
+#include "window/paper/tests/PaperContactMeter.hpp"
+#define PAPER_METER(category, amount) \
+    do { if (!contact_meter::debit(contact_meter::category, (amount))) return; } while (false)
+#define PAPER_METER_BOOL(category, amount) \
+    do { if (!contact_meter::debit(contact_meter::category, (amount))) return false; } while (false)
+#define PAPER_METER_CUT() do { if (contact_meter::receipt.cut) return; } while (false)
+#else
+#define PAPER_METER(category, amount) do { } while (false)
+#define PAPER_METER_BOOL(category, amount) do { } while (false)
+#define PAPER_METER_CUT() do { } while (false)
+#endif
+
 namespace hyprimate::paper {
     namespace {
         Vec3 add(Vec3 a, Vec3 b) {
@@ -161,6 +174,7 @@ namespace hyprimate::paper {
             const unsigned b_begin = vf ? 1U : 2U;
             double t = 0;
             for (unsigned iteration = 0; iteration < 160; ++iteration) {
+                PAPER_METER_BOOL(Ccd, 1);
                 for (unsigned i = 0; i < 4; ++i) x[i] = add(start[i], mul(movement[i], t));
                 witness = vf ? vertex_face(x) : edges(x);
                 const double distance = length(witness.delta);
@@ -284,6 +298,8 @@ namespace hyprimate::paper {
     }
 
     void ContactSolver::broadphase(const Topology &mesh, double thickness) {
+        PAPER_METER(Bounds, mesh.nodes.size() + mesh.faces.size() + edges_.size() +
+                mesh.nodes.size() + mesh.faces.size());
         bounds_.clear();
         features_.clear();
         node_bounds_.resize(mesh.nodes.size());
@@ -347,6 +363,15 @@ namespace hyprimate::paper {
         // Sweep actual features, not face pairs expanded into 15 redundant tests.
         // Each VF and each unordered EE candidate is emitted exactly once.
         const auto sweep = [&](bool vf) {
+#ifdef HYPRIMATE_PAPER_CONTACT_METER
+            if (contact_meter::receipt.active && !contact_meter::receipt.cut) {
+                contact_meter::receipt.sweep = vf ? 1 : 2;
+                if (vf) ++contact_meter::receipt.vf_sweeps;
+                else ++contact_meter::receipt.ee_sweeps;
+            }
+#endif
+            PAPER_METER(Bounds, bounds_.size());
+            PAPER_METER(Sort, contact_meter::sort_charge(bounds_.size()));
             if (bounds_.empty()) return;
             Vec3 span{}, lo = bounds_[0].lo, hi = bounds_[0].hi;
             for (const auto &box : bounds_) {
@@ -364,14 +389,19 @@ namespace hyprimate::paper {
                 return axis == 0 ? p.x : (axis == 1 ? p.y : p.z);
             };
             std::sort(bounds_.begin(), bounds_.end(), [&](const Bounds &a, const Bounds &b) {
+#ifdef HYPRIMATE_PAPER_CONTACT_METER
+                if (contact_meter::receipt.active) ++contact_meter::receipt.comparisons;
+#endif
                 const double x = coordinate(a.lo), y = coordinate(b.lo);
                 return x == y ? a.face < b.face : x < y;
             });
             active_.clear();
             for (std::uint32_t i = 0; i < bounds_.size(); ++i) {
+                PAPER_METER(Prune, active_.size());
                 const auto &a = bounds_[i];
                 std::erase_if(
                     active_, [&](auto j) { return coordinate(bounds_[j].hi) < coordinate(a.lo); });
+                PAPER_METER(Candidate, active_.size());
                 for (const auto j : active_) {
                     const auto &b = bounds_[j];
                     if (vf && ((a.face ^ b.face) & vertex_bit) == 0) continue;
@@ -411,6 +441,7 @@ namespace hyprimate::paper {
             }
         };
         sweep(true);
+        PAPER_METER_CUT();
         bounds_.clear();
         for (std::uint32_t e = 0; e < edges_.size(); ++e) {
             auto box = node_bounds_[edges_[e][0]];
@@ -449,21 +480,37 @@ namespace hyprimate::paper {
     }
 
     void ContactSolver::resolve_impacts(Topology &mesh, double thickness) {
+#ifdef HYPRIMATE_PAPER_CONTACT_METER
+        const contact_meter::Scope meter_scope(mesh.nodes.size(), mesh.faces.size(), edges_.size());
+#endif
         const double core = thickness * 0.001;
         // Resolve newly discovered hard-core impacts by removing only closing
         // normal motion. Tangential and separating wing motion remains free.
         for (unsigned refinement = 0; refinement < 8; ++refinement) {
+#ifdef HYPRIMATE_PAPER_CONTACT_METER
+            if (!contact_meter::receipt.cut) {
+                contact_meter::receipt.phase = 1;
+                contact_meter::receipt.iteration = refinement;
+                contact_meter::receipt.sweep = 0;
+            }
+#endif
             broadphase(mesh, core);
+            PAPER_METER_CUT();
             bool found = false, corrected = false;
             for (const auto &feature : features_) {
+#ifdef HYPRIMATE_PAPER_CONTACT_METER
+                contact_meter::receipt.sweep = 0;
+#endif
+                PAPER_METER(Residual, 1);
                 const std::array<std::uint32_t, 4> index{
                     feature[1], feature[2], feature[3], feature[4]};
                 Witness witness;
                 Vec3 normal;
                 double radius = 0, impact = 1;
-                if (!residual_impact(
-                        mesh, index, feature[0] == 0, thickness, witness, normal, radius, impact))
-                    continue;
+                const bool impact_found = residual_impact(
+                    mesh, index, feature[0] == 0, thickness, witness, normal, radius, impact);
+                PAPER_METER_CUT();
+                if (!impact_found) continue;
                 found = true;
                 Vec3 relative{};
                 double mass = 0;
@@ -497,6 +544,7 @@ namespace hyprimate::paper {
         auto &mass = impact_mass_;
         auto &fixed = impact_fixed_;
         goal.resize(count);
+        PAPER_METER(Update, count * 6);
         transport.resize(count);
         parent.resize(count);
         fraction.assign(count, 1);
@@ -507,7 +555,13 @@ namespace hyprimate::paper {
             goal[i] = mesh.nodes[i].x;
         }
         const auto root = [&](std::uint32_t i) {
+#ifdef HYPRIMATE_PAPER_CONTACT_METER
+            if (!contact_meter::debit(contact_meter::Root)) return i;
+#endif
             while (parent[i] != i) {
+#ifdef HYPRIMATE_PAPER_CONTACT_METER
+                if (!contact_meter::debit(contact_meter::Root)) return i;
+#endif
                 parent[i] = parent[parent[i]];
                 i = parent[i];
             }
@@ -517,27 +571,45 @@ namespace hyprimate::paper {
         // boundary. Conflicting prescriptions may remain unresolved, so keep the
         // iteration bound even after a component has reached zero fraction.
         for (std::size_t iteration = 0; iteration <= count * 2; ++iteration) {
+#ifdef HYPRIMATE_PAPER_CONTACT_METER
+            if (!contact_meter::receipt.cut) {
+                contact_meter::receipt.phase = 2;
+                contact_meter::receipt.iteration = static_cast<std::uint32_t>(iteration);
+                contact_meter::receipt.sweep = 0;
+            }
+#endif
             broadphase(mesh, core);
+            PAPER_METER_CUT();
             bool changed = false;
             for (const auto &feature : features_) {
+#ifdef HYPRIMATE_PAPER_CONTACT_METER
+                contact_meter::receipt.sweep = 0;
+#endif
                 const std::array<std::uint32_t, 4> index{
                     feature[1], feature[2], feature[3], feature[4]};
                 const auto first = root(index[0]);
+                PAPER_METER_CUT();
                 bool internal = fraction[first] == 0 && fixed[first] != 2;
-                for (const auto i : index) internal = internal && root(i) == first;
+                for (const auto i : index) {
+                    internal = internal && root(i) == first;
+                    PAPER_METER_CUT();
+                }
                 // A rigidly translated feature pair has exactly its initial
                 // relative trajectory; it cannot introduce an intersection.
                 if (internal) continue;
+                PAPER_METER(Residual, 1);
                 Witness witness;
                 Vec3 normal;
                 double radius = 0, impact = 1;
-                if (!residual_impact(
-                        mesh, index, feature[0] == 0, thickness, witness, normal, radius, impact))
-                    continue;
+                const bool impact_found = residual_impact(
+                    mesh, index, feature[0] == 0, thickness, witness, normal, radius, impact);
+                PAPER_METER_CUT();
+                if (!impact_found) continue;
                 auto merged = first;
                 bool previously_limited = false, joining = false;
                 for (const auto i : index) {
                     const auto component = root(i);
+                    PAPER_METER_CUT();
                     merged = std::min(merged, component);
                     joining = joining || component != first;
                     previously_limited = previously_limited || fraction[component] < 1;
@@ -545,7 +617,11 @@ namespace hyprimate::paper {
                 const double next_fraction = previously_limited ? 0 : impact * 0.9999;
                 for (const auto i : index) protected_[i] = 1;
                 if (!joining && fraction[merged] == next_fraction) continue;
-                for (const auto i : index) parent[root(i)] = merged;
+                for (const auto i : index) {
+                    const auto component = root(i);
+                    PAPER_METER_CUT();
+                    parent[component] = merged;
+                }
                 fraction[merged] = next_fraction;
                 // The merged component's prescribed frame is not known until
                 // it is recomputed below; do not treat it as rigid in this pass.
@@ -553,11 +629,13 @@ namespace hyprimate::paper {
                 changed = true;
             }
             if (!changed) return;
+            PAPER_METER(Update, count * 6);
             std::fill(transport.begin(), transport.end(), Vec3{});
             std::fill(mass.begin(), mass.end(), 0);
             std::fill(fixed.begin(), fixed.end(), 0);
             for (std::uint32_t i = 0; i < count; ++i) {
                 const auto component = root(i);
+                PAPER_METER_CUT();
                 if (fraction[component] == 1) continue;
                 const auto movement = sub(goal[i], mesh.nodes[i].prev);
                 if (mesh.nodes[i].inv_mass <= 0) {
@@ -584,6 +662,7 @@ namespace hyprimate::paper {
             }
             for (std::uint32_t i = 0; i < count; ++i) {
                 const auto component = root(i);
+                PAPER_METER_CUT();
                 const auto common = transport[component];
                 // Prescribed trajectories are immutable, even when the group
                 // cannot be made rigid. Only movable nodes are limited.
@@ -601,7 +680,8 @@ namespace hyprimate::paper {
         double thickness,
         double friction,
         void (*elasticity)(void *),
-        void *context) {
+        void *context,
+        Quality quality) {
         if (!(thickness > 0) || !std::isfinite(thickness)) {
             for (auto &node : mesh.nodes) node.contact = false;
             return;
@@ -621,7 +701,9 @@ namespace hyprimate::paper {
         protected_.assign(mesh.nodes.size(), 0);
         // Refresh acceleration after projection too: corrections can introduce a
         // contact outside the original swept boxes. No all-pairs solver sweep.
-        const unsigned passes = elasticity ? 5U : 3U;
+        const bool compact = quality == Quality::Compact;
+        const unsigned passes = compact ? 2U : (elasticity ? 5U : 3U);
+        const unsigned iterations = compact ? 8U : 16U;
         bool saw_contacts = false;
         for (unsigned pass = 0; pass < passes; ++pass) {
             broadphase(mesh, thickness);
@@ -630,7 +712,7 @@ namespace hyprimate::paper {
             if (contacts_.empty()) break;
             bool changed = false;
             const double tolerance_squared = thickness * thickness * 1e-6;
-            for (unsigned iteration = 0; iteration < 16; ++iteration) {
+            for (unsigned iteration = 0; iteration < iterations; ++iteration) {
                 double largest = 0;
                 for (auto &contact : contacts_) {
                     Vec3 relative{};
@@ -664,11 +746,12 @@ namespace hyprimate::paper {
                 if (largest <= tolerance_squared) break;
             }
             if (!changed) break;
-            if (elasticity && pass < 2) elasticity(context);
+            if (elasticity && pass < (compact ? 1U : 2U)) elasticity(context);
         }
         // A converged nearest tip can hide a later swing of the other
         // vertices. Guard every discovered contact, not only large corrections.
         if (saw_contacts) resolve_impacts(mesh, thickness);
+        PAPER_METER_CUT();
         // Unique edge witnesses do not carry an incident face's third vertex.
         // Recover the entire contacting patch before protecting its neighbors.
         for (const auto &face : mesh.faces) {

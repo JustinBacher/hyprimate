@@ -117,7 +117,9 @@
   "window_lifecycle": {
     "version": 1,
     "drive_body": false,
-    "handoff_bytes": 15080
+    "handoff_bytes": 15304,
+    "presentation_checkpoints": 8,
+    "worker": {"version": 3}
   },
   "buffers": {
     "positions": {
@@ -170,23 +172,10 @@
   },
   "passes": [
     {
-      "name": "begin",
-      "phase": "initialize",
-      "cpu": "begin"
-    },
-    {
-      "name": "observe",
+      "name": "simulate",
       "phase": "update",
-      "cpu": "observe"
-    },
-    {
-      "name": "project",
-      "phase": "update",
-      "cpu": "project",
-      "outputs": [
-        "positions",
-        "material"
-      ]
+      "cpu": "simulate",
+      "outputs": ["positions", "material"]
     },
     {
       "name": "shadow_depth",

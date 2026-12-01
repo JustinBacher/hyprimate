@@ -16,19 +16,18 @@
 #include <hyprland/src/render/Renderer.hpp>
 #include <hyprland/src/render/SceneResources.hpp>
 #include <hyprland/src/render/gl/GLFramebuffer.hpp>
-#include <hyprland/src/render/pass/ClearPassElement.hpp>
-#include <hyprland/src/render/pass/RectPassElement.hpp>
 #include <hyprland/src/render/transformer/Transformer.hpp>
 
 #include "gl/CompositorContext.hpp"
 #include "gl/NativeFramebuffer.hpp"
-#include "gl/NativeResource.hpp"
+#include "perf/LiveProfiler.hpp"
 #include "shader/hyprland/HyprShaderProgram.hpp"
 #include "shader/hyprland/HyprShaderTarget.hpp"
 
 #include "shader/GlesRuntime.hpp"
 #include "shader/hyprland/HyprEnvironment.hpp"
 #include "window/shader/ShaderReceiptViewport.hpp"
+#include "window/shader/SmokeEvidence.hpp"
 
 namespace hyprimate::shader {
     namespace {
@@ -57,6 +56,14 @@ namespace hyprimate::shader {
         bool fail(std::string &error, const char *message) {
             error = message;
             return false;
+        }
+
+        void profile_worker_overload(const Statistics &before, const Statistics &after, Event event) noexcept {
+            perf::worker_overload({perf::Domain::Window, "shader", event == Event::Close ? "close" : "open"},
+                after.worker_dropped_seconds - before.worker_dropped_seconds,
+                after.worker_overload_events - before.worker_overload_events,
+                after.worker_stretch_timeouts - before.worker_stretch_timeouts,
+                after.worker_clipped_poses - before.worker_clipped_poses);
         }
 
         std::uint64_t image_bytes(unsigned width, unsigned height, unsigned bytes_per_pixel) {
@@ -112,6 +119,8 @@ namespace hyprimate::shader {
         Box worker_source{};
         std::uint64_t worker_source_tick = 0;
         double worker_capture_width = 0, worker_capture_height = 0;
+        double worker_capture_x = 0, worker_capture_y = 0;
+        Event worker_event = Event::Open;
         // Only individual source identity is retained, never a second ownership
         // reference to the host's snapshot. Its lease is owned by the window port.
         const Render::IFramebuffer *close_image = nullptr;
@@ -119,11 +128,9 @@ namespace hyprimate::shader {
         std::optional<Extent> close_backing_size;
         Box close_box{};
         Source close_source{};
-        Image close_matte;
         bool close_interior_only = false;
-        std::uint64_t close_copy_bytes = 0, close_matte_bytes = 0;
+        std::uint64_t close_copy_bytes = 0;
         WindowHandoff pending_handoff;
-        CBox close_matte_box{};
         bool direct_reported = false;
     };
 
@@ -145,11 +152,9 @@ namespace hyprimate::shader {
         const gl::ScopedCompositorContext context{owner};
         if (context) {
             m_impl->instance.release();
-            m_impl->close_matte.reset();
             if (m_impl->close_copy) glDeleteTextures(1, &m_impl->close_copy);
         } else {
             m_impl->instance.abandon();
-            gl::release_native(m_impl->close_matte, owner);
         }
     }
 
@@ -224,7 +229,12 @@ namespace hyprimate::shader {
 
     WindowProjectStatus WindowRenderer::project_worker_window(const HyprimateWindowObservationV1 &observation,
         const Frame &frame, std::string &error) {
+        const auto before = m_impl->instance.statistics();
         const auto status = m_impl->instance.project_worker_window(observation, frame, error);
+        m_impl->worker_event = frame.event;
+        m_impl->worker_capture_x = observation.capture[0];
+        m_impl->worker_capture_y = observation.capture[1];
+        profile_worker_overload(before, m_impl->instance.statistics(), frame.event);
         if (uses_normalized_worker() && status != WindowProjectStatus::Error) {
             m_impl->worker_capture_width = observation.capture[2];
             m_impl->worker_capture_height = observation.capture[3];
@@ -247,7 +257,10 @@ namespace hyprimate::shader {
                 return false;
             }
         }
-        if (!m_impl->instance.authorize_worker_window(tick, pool, error)) return false;
+        const auto before = m_impl->instance.statistics();
+        const bool authorized = m_impl->instance.authorize_worker_window(tick, pool, error);
+        profile_worker_overload(before, m_impl->instance.statistics(), m_impl->worker_event);
+        if (!authorized) return false;
         m_impl->worker_source = source_device;
         m_impl->worker_source_tick = tick;
         return true;
@@ -259,6 +272,56 @@ namespace hyprimate::shader {
     bool WindowRenderer::suspend_window_worker_for_close() noexcept {
         return m_impl->instance.suspend_window_worker_for_close();
     }
+    bool WindowRenderer::suspend_window_worker_for_drawn_close(std::uint64_t serial) noexcept {
+        return m_impl->instance.suspend_window_worker_for_drawn_close(serial);
+    }
+    bool WindowRenderer::accept_window_worker_raster(std::uint64_t serial) noexcept {
+        return m_impl->instance.accept_window_worker_raster(serial);
+    }
+    bool WindowRenderer::note_owner_draw(std::uint64_t serial, std::uint64_t monitor, std::uint64_t frame) noexcept {
+        return m_impl->instance.note_owner_draw(serial, monitor, frame);
+    }
+    bool WindowRenderer::confirm_presented(std::uint64_t serial, std::uint64_t monitor, std::uint64_t frame,
+        PresentationProvenance provenance) noexcept {
+        return m_impl->instance.confirm_presented(serial, monitor, frame, provenance);
+    }
+    void WindowRenderer::discard_pending_presentation(std::uint64_t serial, std::uint64_t monitor,
+        std::uint64_t frame) noexcept {
+        m_impl->instance.discard_pending_presentation(serial, monitor, frame);
+    }
+    std::uint64_t WindowRenderer::select_continuation() const noexcept {
+        return m_impl->instance.select_continuation();
+    }
+    std::uint64_t WindowRenderer::committed_worker_serial() const noexcept {
+        return m_impl->instance.window_worker_serial(false);
+    }
+
+    WindowHandoff WindowRenderer::retire_window_worker_for_close(std::uint64_t serial) noexcept {
+        return m_impl->instance.retire_window_worker_for_close(serial);
+    }
+
+    const WindowPose *WindowRenderer::retired_window_pose(std::uint64_t serial) const noexcept {
+        return m_impl->instance.retired_window_pose(serial);
+    }
+
+    bool WindowRenderer::bridge_eligible() const noexcept {
+        return !m_impl->program->program.package().environment.used();
+    }
+
+    Box WindowRenderer::retired_window_bounds(std::uint64_t serial, const Box &capture) const noexcept {
+        const auto *pose = retired_window_pose(serial);
+        if (!pose) return {};
+        const auto &v = pose->pose.bounds;
+        if (!uses_normalized_worker()) return {v[0], v[1], v[2], v[3]};
+        return {capture.w * (0.5 + v[0]) - 4, capture.h * (0.5 + v[1]) - 4,
+            std::max(1.0, capture.w * v[2]) + 8, std::max(1.0, capture.h * v[3]) + 8};
+    }
+
+    bool WindowRenderer::draw_close_bridge(const animation::Draw<CHyprAnimationCanvas> &draw,
+        WindowRenderer &predecessor, std::string &error) {
+        return this->draw(draw, true, error, &predecessor);
+    }
+
 #ifdef HYPRIMATE_WORKER_RECEIPT_MARKER
     std::uint64_t WindowRenderer::drawn_worker_serial() const noexcept {
         return m_impl->instance.window_worker_serial(false);
@@ -286,7 +349,11 @@ namespace hyprimate::shader {
         const auto *committed = window_pose(WindowPoseSelection::Committed);
         const auto box = [&](const WindowPose &pose) {
             const auto &v = pose.pose.bounds;
-            if (!uses_normalized_worker()) return Box{v[0], v[1], v[2], v[3]};
+            if (!uses_normalized_worker()) {
+                const bool resized_worker = uses_window_worker() && pose.frame.event == Event::Resize;
+                return Box{v[0] + (resized_worker ? pose.frame.window_capture[0] - capture.x : 0),
+                    v[1] + (resized_worker ? pose.frame.window_capture[1] - capture.y : 0), v[2], v[3]};
+            }
             return Box{capture.w * (0.5 + v[0]) - 4, capture.h * (0.5 + v[1]) - 4,
                 std::max(1.0, capture.w * v[2]) + 8, std::max(1.0, capture.h * v[3]) + 8};
         };
@@ -316,9 +383,8 @@ namespace hyprimate::shader {
         if (!context) return fail(error, "compositor GLES context changed");
         const auto start = Clock::now();
         const bool first = !m_impl->size;
-        const auto ancillary_bytes = m_impl->close_copy_bytes + m_impl->close_matte_bytes;
-        if (!m_impl->instance.initialize(m_impl->program->program, size->width, size->height, error,
-                ancillary_bytes)) {
+        if (!m_impl->instance.initialize(m_impl->program->program, size->width, size->height,
+                error, m_impl->close_copy_bytes)) {
             return false;
         }
         if (!m_impl->pending_handoff.bytes.empty()) {
@@ -378,8 +444,7 @@ namespace hyprimate::shader {
             if (!cropped || !(right > left && bottom > top))
                 return fail(error, "close crop exceeds native shader limits");
             const auto copy_storage_bytes = image_bytes(cropped->width, cropped->height, fp16 ? 8U : 4U);
-            if (!m_impl->instance.fits_ancillary(
-                    m_impl->close_copy_bytes + m_impl->close_matte_bytes, copy_storage_bytes))
+            if (!m_impl->instance.fits_ancillary(m_impl->close_copy_bytes, copy_storage_bytes))
                 return fail(error, "close crop exceeds native shader storage budget");
 
             GLboolean feedback_active = GL_FALSE, feedback_paused = GL_FALSE;
@@ -494,7 +559,7 @@ namespace hyprimate::shader {
     }
 
     bool WindowRenderer::draw(const animation::Draw<CHyprAnimationCanvas> &draw, bool closing,
-        std::string &error) {
+        std::string &error, WindowRenderer *predecessor) {
         if (!draw.canvas || !draw.image || !*draw.image || !g_pHyprRenderer ||
             !m_impl->program->owner->ensure_current() || !is_usable(draw.source) ||
             !is_usable(draw.canvas_box)) {
@@ -510,20 +575,25 @@ namespace hyprimate::shader {
             !ctx.shouldRenderContent(false)) {
             return fail(error, "unsupported framebuffer source for native shader");
         }
-        const bool matte = draw.canvas->blur_mask();
-        if (matte && !supports_blur()) return fail(error, "package does not declare a blur mask");
+        if (draw.canvas->blur_mask()) return fail(error, "native adapter cannot accept a posed pair");
         const auto &lifecycle = m_impl->program->program.package().window_lifecycle;
         const auto worker_version = lifecycle ? lifecycle->worker_version.value_or(0) : 0;
         const bool profile = uses_window_lifecycle();
-        const bool live = draw.real_pass && !draw.canvas->captures_pixels() && !matte;
+        const bool live = draw.real_pass && !draw.canvas->captures_pixels();
         const bool physical_owner = live && draw.canvas->pass() == animation::PassKind::Live;
+        const bool bridge = predecessor != nullptr;
+        if (bridge && (!closing || !draw.close_bridge_serial || !physical_owner ||
+                draw.includes_desktop_pixels || draw.scale != 1 || m_impl->close_source.snapshot_sampling ||
+                !same_box(draw.source, m_impl->close_box) || !predecessor->bridge_eligible() ||
+                std::floor(draw.source.w) != draw.source.w || std::floor(draw.source.h) != draw.source.h))
+            return fail(error, "invalid retired window bridge presentation");
         const WindowPose *pose = nullptr;
         bool staged = false;
         WindowDrawMode mode = WindowDrawMode::Replay;
-        const bool normalized = uses_normalized_worker();
+        const bool normalized = bridge ? predecessor->uses_normalized_worker() : uses_normalized_worker();
         if (normalized && !physical_owner)
             return fail(error, "normalized worker permits only the physical owner");
-        if (normalized && (m_impl->worker_source_tick == 0 ||
+        if (normalized && !bridge && (m_impl->worker_source_tick == 0 ||
                 !same_box(draw.source, m_impl->worker_source) || draw.scale != 1))
             return fail(error, "normalized worker source differs from authorized placement");
         if (profile) {
@@ -532,11 +602,12 @@ namespace hyprimate::shader {
             if (physical_owner && (!std::isfinite(draw.scale) || draw.scale != m_impl->initial_scale))
                 return fail(error, "window lifecycle owner scale changed");
             if (physical_owner) {
-                pose = window_pose(WindowPoseSelection::Staged);
-                staged = pose != nullptr;
+                pose = bridge ? predecessor->retired_window_pose(draw.close_bridge_serial) :
+                    window_pose(WindowPoseSelection::Staged);
+                staged = !bridge && pose != nullptr;
                 if (staged || !uses_window_worker() || normalized) mode = WindowDrawMode::Owner;
             }
-            if (!pose) pose = window_pose(WindowPoseSelection::Committed);
+            if (!pose && !bridge) pose = window_pose(WindowPoseSelection::Committed);
             if (!pose) return fail(error, "no authorized window lifecycle pose");
         }
         const Render::GL::CFramebufferBindingGuard bindings{g_pHyprRenderer->glBackend()};
@@ -581,7 +652,7 @@ namespace hyprimate::shader {
                 return fail(error, "incompatible mapped window raster extent");
             }
             source = {image->m_texID, size->width, size->height, relative(draw.source, backing)};
-            if (mapped_worker_isolated_sampling(profile, worker_version, matte)) {
+            if (mapped_worker_isolated_sampling(profile, worker_version, false)) {
                 source.snapshot_sampling = IsolatedSnapshotSampling{
                     .backing_size = {static_cast<GLint>(size->width), static_cast<GLint>(size->height)},
                     .crop_origin = {0, 0},
@@ -590,70 +661,19 @@ namespace hyprimate::shader {
                         static_cast<float>(draw.source.w), static_cast<float>(draw.source.h)}};
             }
         }
-        Image mapped_shape;
-        const bool window_alpha_matte = matte && profile && !closing &&
-            lifecycle->blur_source == WindowBlurSource::WindowAlpha;
-        if (matte && !window_alpha_matte) {
-            const auto box = draw.canvas->blur_box();
-            if (box.empty()) return fail(error, "missing native blur geometry");
-            auto &shape = closing ? m_impl->close_matte : mapped_shape;
-            if (!shape || box != m_impl->close_matte_box) {
-                const Render::GL::CFramebufferBindingGuard mask_bindings{g_pHyprRenderer->glBackend()};
-                const auto mask_state = ctx.saveDrawState();
-                if (!shape && closing) {
-                    const auto matte_bytes = image_bytes(source.width, source.height, 4);
-                    if (!m_impl->instance.fits_ancillary(
-                            m_impl->close_copy_bytes + m_impl->close_matte_bytes, matte_bytes)) {
-                        return fail(error, "closing source and blur geometry exceed shader storage budget");
-                    }
-                    auto owned = g_pHyprRenderer->createFB("hyprimate closing blur geometry");
-                    if (!owned || !gl::allocate_framebuffer(*owned, static_cast<int>(source.width),
-                            static_cast<int>(source.height), DRM_FORMAT_ABGR8888)) {
-                        return fail(error, "cannot allocate closing blur geometry");
-                    }
-                    m_impl->close_matte_bytes = matte_bytes;
-                    shape = std::move(owned);
-                } else if (!closing) {
-                    const auto mapped_bytes = image_bytes(source.width, source.height,
-                        input->m_drmFormat == DRM_FORMAT_ABGR16161616F ? 8U : 4U);
-                    if (!m_impl->instance.fits_ancillary(
-                            m_impl->close_copy_bytes + m_impl->close_matte_bytes, mapped_bytes))
-                        return fail(error, "window blur work buffer and simulation exceed the storage budget");
-                    shape = gl::get_work_buffer(ctx, image->m_size);
-                }
-                if (!shape || shape == input || shape == ctx.m_data.currentFB ||
-                    !shape->getTexture() || shape->getMirrorTexture()) {
-                    return fail(error, "cannot isolate shader blur geometry");
-                }
-                g_pHyprRenderer->bindFB(ctx, shape);
-                ctx.m_data.fbSize = shape->m_size;
-                ctx.m_data.damage = CRegion{CBox{{}, shape->m_size}};
-                ctx.m_data.clipBox = {};
-                ctx.m_data.renderModif = {};
-                ctx.m_data.transformDamage = false;
-                g_pHyprRenderer->setProjectionType(ctx, Render::RPT_EXPORT);
-                const Vector2D origin{draw.source.x - double(source.uv[0]) * source.width,
-                    draw.source.y - double(source.uv[1]) * source.height};
-                g_pHyprRenderer->draw(ctx, CClearPassElement::SClearData{CHyprColor(0, 0, 0, 1)});
-                CRectPassElement::SRectData rect{};
-                rect.box = box.copy().translate(-origin);
-                rect.color = CHyprColor(1, 1, 1, 1);
-                rect.round = static_cast<int>(draw.canvas->mask_rounding());
-                rect.roundingPower = static_cast<float>(draw.canvas->mask_rounding_power());
-                g_pHyprRenderer->draw(ctx, rect, ctx.m_data.damage);
-                if (glGetError() != GL_NO_ERROR) {
-                    shape.reset();
-                    if (closing) m_impl->close_matte_bytes = 0;
-                    return fail(error, "native shader blur geometry draw failed");
-                }
-                if (closing) m_impl->close_matte_box = box;
-            }
-            source.texture = shape->getTexture()->m_texID;
-            source.snapshot_sampling.reset();
-        }
-
         Box pose_source = draw.source;
-        if (profile && !closing && !staged && !normalized) {
+        const bool worker_motion = profile && !closing && !normalized && uses_window_worker() &&
+            (pose->frame.event == Event::Move || pose->frame.event == Event::Resize);
+        if (worker_motion) {
+            // The pose and its vertices use the receipt's capture extent; the
+            // current isolated image is sampled over its complete normalized UV.
+            if (pose->frame.event == Event::Resize) {
+                pose_source.x += (pose->frame.window_capture[0] - m_impl->worker_capture_x) * draw.scale;
+                pose_source.y += (pose->frame.window_capture[1] - m_impl->worker_capture_y) * draw.scale;
+            }
+            pose_source.w = pose->frame.width * draw.scale;
+            pose_source.h = pose->frame.height * draw.scale;
+        } else if (profile && !closing && !staged && !normalized) {
             pose_source.w = pose->frame.width * draw.scale;
             pose_source.h = pose->frame.height * draw.scale;
             const Box backing{draw.image_origin.x, draw.image_origin.y, image->m_size.x, image->m_size.y};
@@ -670,7 +690,7 @@ namespace hyprimate::shader {
         if (!output_size) return fail(error, "shader output dimensions exceed limits");
         auto domain = relative(canvas, pose_source);
         std::optional<Clip> viewport;
-        if (canonical_receipt_viewport(profile, closing, worker_version)) {
+        if (bridge || canonical_receipt_viewport(profile, closing, worker_version)) {
             // A selected pose keeps the same raster domain across mapped and
             // v3 worker Close even when their backing canvases differ.
             const auto &bounds = pose->pose.bounds;
@@ -697,17 +717,17 @@ namespace hyprimate::shader {
                 static_cast<GLsizei>(raster->width), static_cast<GLsizei>(raster->height)};
         }
         const auto &request = m_impl->program->program.package().environment;
-        if (request.used() && draw.canvas->captures_pixels()) {
+        if (!bridge && request.used() && draw.canvas->captures_pixels()) {
             return fail(error, "environment-aware window presentation is not available in a workspace capture");
         }
         WindowEnvironment environment;
-        if (request.used()) {
+        if (!bridge && request.used()) {
             environment = window_environment(ctx, request,
                 {float(draw.source.x), float(draw.source.y), float(draw.source.w), float(draw.source.h)});
             source.environment = environment.inputs;
         }
         const auto emit = [&] {
-            if (live && request.emit) {
+            if (!bridge && live && request.emit) {
                 emit_environment(ctx, request, draw.window, m_impl->instance.exported_texture(*request.emit));
             }
         };
@@ -731,9 +751,8 @@ namespace hyprimate::shader {
             }
         }
         const auto bytes_per_pixel = input->m_drmFormat == DRM_FORMAT_ABGR16161616F ? 8U : 4U;
-        const auto mapped_bytes = mapped_shape ? image_bytes(source.width, source.height, bytes_per_pixel) : 0U;
         const auto target_bytes = image_bytes(output_size->width, output_size->height, bytes_per_pixel);
-        const auto ancillary = m_impl->close_copy_bytes + m_impl->close_matte_bytes + mapped_bytes + target_bytes;
+        const auto ancillary = m_impl->close_copy_bytes + target_bytes;
         if (profile ? !m_impl->instance.fits_window_output(
                           output_size->width, output_size->height, ancillary) :
                       !m_impl->instance.fits_ancillary(ancillary))
@@ -750,7 +769,7 @@ namespace hyprimate::shader {
         } else {
             layer = gl::get_work_buffer(ctx, size);
         }
-        auto target = private_target(layer, *output_size, domain, matte);
+        auto target = private_target(layer, *output_size, domain);
         if (!target || layer == input || layer == ctx.m_data.currentFB) {
             return fail(error, "no independent compositor work framebuffer for shader output");
         }
@@ -767,10 +786,13 @@ namespace hyprimate::shader {
                 format == DRM_FORMAT_ARGB16161616F || format == DRM_FORMAT_XRGB16161616F ||
                 format == DRM_FORMAT_ABGR16161616 || format == DRM_FORMAT_XBGR16161616 ||
                 format == DRM_FORMAT_ARGB16161616 || format == DRM_FORMAT_XRGB16161616;
-            const auto actual_ancillary = m_impl->close_copy_bytes + m_impl->close_matte_bytes + mapped_bytes +
+            const auto actual_ancillary = m_impl->close_copy_bytes +
                 image_bytes(output_size->width, output_size->height, wide ? 8U : 4U);
             if (!m_impl->instance.fits_window_output(output_size->width, output_size->height, actual_ancillary))
                 return fail(error, "window work buffer and depth exceed the shader storage budget");
+            if (bridge && !predecessor->m_impl->instance.fits_window_output(
+                    output_size->width, output_size->height, actual_ancillary))
+                return fail(error, "retired window output exceeds shader storage budget");
             target->window_scratch = WindowScratch{output_size->width, output_size->height, actual_ancillary};
             if (pose->pose.flags & HYPRIMATE_WINDOW_CLIP_PRESENT) {
                 const auto &clip = pose->pose.clip;
@@ -789,13 +811,29 @@ namespace hyprimate::shader {
                     static_cast<GLsizei>(right - left), static_cast<GLsizei>(bottom - top)};
             }
             const auto receipt_tick = normalized ? m_impl->worker_source_tick : pose->tick;
-            if (!m_impl->instance.render_window(source, *target, mode, receipt_tick, error)) return false;
-            if (!closing && physical_owner && staged && pose->frame.event == Event::Open &&
+            if (!bridge && !closing && physical_owner && uses_window_worker())
+                m_impl->instance.note_owner_frame(draw.monitor, draw.frame);
+            if (bridge) {
+                if (!predecessor->m_impl->instance.render_retired_window(source, *target,
+                        draw.close_bridge_serial, static_cast<unsigned>(draw.source.w),
+                        static_cast<unsigned>(draw.source.h), error)) return false;
+            } else if (!m_impl->instance.render_window_pair(source, *target, mode, receipt_tick, nullptr, error)) return false;
+#ifdef HYPRIMATE_DIAGNOSTICS
+            if (!bridge && smoke_evidence::enabled() && smoke_evidence::current && physical_owner &&
+                !uses_window_worker()) {
+                smoke_evidence::raster({.renderer = this, .window = draw.window,
+                    .monitor = draw.monitor, .model_frame = draw.frame, .tick = receipt_tick,
+                    .acquisition = pose->frame.seed,
+                    .event = static_cast<unsigned>(pose->frame.event), .source = draw.source,
+                    .bounds = draw.output, .valid = true});
+            }
+#endif
+            if (!bridge && !closing && physical_owner && staged && pose->frame.event == Event::Open &&
                 uses_window_worker())
                 LOG(Log::DEBUG, "[hyprimate] shader worker open pose serial={} tick={} capture={}x{}",
                     m_impl->instance.window_worker_serial(false), receipt_tick,
                     static_cast<int>(pose->frame.width), static_cast<int>(pose->frame.height));
-            if (normalized && std::getenv("HYPRIMATE_CLOTH_RESIZE_TRACE"))
+            if (!bridge && normalized && std::getenv("HYPRIMATE_CLOTH_RESIZE_TRACE"))
                 LOG(Log::INFO, "[hyprimate] cloth resize raster tick={} serial={} receipt={}x{} source={},{},{},{}",
                     receipt_tick, m_impl->instance.window_worker_serial(false), pose->frame.width, pose->frame.height,
                     draw.source.x, draw.source.y, draw.source.w, draw.source.h);

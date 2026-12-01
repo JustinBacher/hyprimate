@@ -900,8 +900,7 @@ namespace {
             if (duration > 0.001) CHECK(std::abs(radius(halfway) - radius(packet)) > 1e-7);
 
             run(model, duration * 0.5);
-            // A completed opening is the public evidence that flat_and_quiet()
-            // succeeded; bound extra settling time so an inverted schedule fails.
+            // Bound extra settling time so an inverted schedule fails.
             for (unsigned i = 0; i < 20 && model.active(); ++i) run(model, 0.01);
             std::printf("[paper] short-opening duration=%g active=%d\n", duration, model.active());
             CHECK(!model.active());
@@ -943,6 +942,37 @@ namespace {
         CHECK(!b.active());
     }
 
+    void test_contact_constrained_open_completion() {
+        PaperParams params;
+        params.duration = 0.6;
+        params.simulation_quality = PaperQuality::High;
+        // Package parameters cross the worker ABI as floats.
+        params.crumpliness = 0.6F;
+        params.shading = 0.7F;
+        params.fold_density = 0.55F;
+        params.paper_stiffness = 0.72F;
+        params.crumple_size = 0.18F;
+        params.rotation_intensity = 0.22F;
+        params.unfold_tension = 0.62F;
+        params.settling = 0.45F;
+        params.crease_persistence = 0.62F;
+        params.inertia = 0.45F;
+        constexpr Vec2 size{320, 240};
+        for (const std::uint64_t seed : {5, 6, 7, 9, 10}) {
+            PaperCrumple model;
+            model.begin(Transition::Open, params, seed, size);
+            unsigned tick = 0;
+            for (; tick < 1200 && model.active(); ++tick) {
+                model.advance(1.0 / 240);
+                if (tick == 30) CHECK(model.active());
+            }
+            CHECK(!model.active() && !model.closed());
+            CHECK(tick < 1200);
+            const auto surface = frame(model);
+            identity(surface);
+        }
+    }
+
 }  // namespace
 
 int main() {
@@ -961,5 +991,6 @@ int main() {
     test_late_material_fold_progression();
     test_opening_tool_reach_and_dwell();
     test_short_opening_schedule();
+    test_contact_constrained_open_completion();
     return g_failures == 0 ? 0 : 1;
 }

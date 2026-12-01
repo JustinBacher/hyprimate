@@ -277,6 +277,11 @@ namespace hyprimate::animation {
                 (open_override && (current->handle.style != OPEN_KIND || current->mapped_motion)) ||
                 (window.exclusive_open_goal && independent_motion(*window.exclusive_open_goal) &&
                     base_moves() && !(PROFILE && (!eligible_motion || compatible_handoff)))) {
+#ifdef HYPRIMATE_DIAGNOSTICS
+                if (PROFILE && observation.no_screen_share && smoke_evidence::enabled())
+                    std::fprintf(stderr, "[hyprimate] smoke-evidence denied window=%llu handle=%u:%u reason=protected\n",
+                        static_cast<unsigned long long>(window.id), current->handle.index, current->handle.generation);
+#endif
                 const bool REREAD = window.driven;
                 end(current->handle, End::Interrupted);
                 if (REREAD) {
@@ -454,6 +459,11 @@ namespace hyprimate::animation {
                     observation->scale != active->captured_scale ||
                     !public_mapped_source_allowed(window, *observation) ||
                     (!active->allows_mapped_blur && m_port.mapped_blur_required(window.window)))) {
+#ifdef HYPRIMATE_DIAGNOSTICS
+                if (observation->no_screen_share && smoke_evidence::enabled())
+                    std::fprintf(stderr, "[hyprimate] smoke-evidence denied window=%llu handle=%u:%u reason=protected\n",
+                        static_cast<unsigned long long>(window.id), active->handle.index, active->handle.generation);
+#endif
                 if (observation->no_screen_share || !m_port.session_unlocked()) {
                     if constexpr (requires { m_port.revoke_continuation(active->handle); })
                         m_port.revoke_continuation(active->handle);
@@ -541,6 +551,11 @@ namespace hyprimate::animation {
                 !owner_output_allowed(*observation) ||
                 !public_mapped_source_allowed(window, *observation) ||
                 (!entry->allows_mapped_blur && m_port.mapped_blur_required(window.window)))) {
+#ifdef HYPRIMATE_DIAGNOSTICS
+            if (observation->no_screen_share && smoke_evidence::enabled())
+                std::fprintf(stderr, "[hyprimate] smoke-evidence denied window=%llu handle=%u:%u reason=protected\n",
+                    static_cast<unsigned long long>(window.id), CURRENT_HANDLE.index, CURRENT_HANDLE.generation);
+#endif
             if (observation->no_screen_share || !m_port.session_unlocked()) {
                 if constexpr (requires { m_port.revoke_continuation(CURRENT_HANDLE); })
                     m_port.revoke_continuation(CURRENT_HANDLE);
@@ -663,6 +678,14 @@ namespace hyprimate::animation {
         // observation request when a later projection replaces the Frame.
         const bool OBSERVATION_REQUESTED = entry->current.publish_continuation_observation;
         const bool OBSERVATION_NATIVE_INTERVAL = entry->current.native_presentation;
+#ifdef HYPRIMATE_DIAGNOSTICS
+        if (LIFECYCLE && smoke_evidence::enabled() &&
+            (WORKSPACE_BYPASS || OBSERVATION_NATIVE_INTERVAL)) {
+            std::fprintf(stderr, "[hyprimate] smoke-evidence bypass window=%llu handle=%u:%u frame=%llu\n",
+                static_cast<unsigned long long>(window.id), CURRENT_HANDLE.index, CURRENT_HANDLE.generation,
+                static_cast<unsigned long long>(stamp.frame));
+        }
+#endif
         if (HAD_TAIL && !entry->current.tail) {
             m_port.release_mapped_image(CURRENT_HANDLE);
         }

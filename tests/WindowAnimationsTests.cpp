@@ -50,6 +50,9 @@ namespace {
         bool worker_lease = false;
         bool recenter = false;
         bool native_close_blur = false;
+        int bridge_releases = 0, mapped_presentations = 0;
+        std::uint64_t drawn_open_serial = 0, prepared_drawn_close_serial = 0;
+        std::uint64_t confirmed_open_serial = 0;
     };
     struct Log {
         int opens = 0, closes = 0, ends = 0, prepares = 0;
@@ -444,7 +447,9 @@ namespace {
         bool recenter_close = false;
         bool native_close_blur = false;
         bool close_owner_pending = false;
+        std::uint64_t close_bridge_serial = 0;
         bool worker_enabled = false;
+        bool drawn_close_requested = true;
         int worker_revocations = 0;
         std::vector<int> *events = nullptr;
         bool require_translation = true, allow_handoff = true, running = true;
@@ -505,6 +510,33 @@ namespace {
         static bool accepts_mapped_capture(const Box &, double) noexcept {
             return true;
         }
+        static bool confirm_mapped_worker_presented(State &state, const Draw<FakeCanvas> &) noexcept {
+            ++state.mapped_presentations;
+            return true;
+        }
+        static bool uses_drawn_open_close(const State &state) noexcept {
+            return state.lifecycle_open_entry;
+        }
+        static bool requests_drawn_open_close(const Resources &resources) noexcept {
+            return resources.lifecycle.drawn_close_requested;
+        }
+        static bool confirm_mapped_worker_drawn(State &state, const Draw<FakeCanvas> &draw) noexcept {
+            state.drawn_open_serial = draw.worker_raster_serial;
+            return true;
+        }
+        static bool confirm_mapped_worker_best_effort(State &state, std::uint64_t serial,
+            MonitorId, FrameId) noexcept {
+            state.confirmed_open_serial = serial;
+            return true;
+        }
+        static std::uint64_t select_mapped_worker_continuation(const State &state) noexcept {
+            return state.confirmed_open_serial;
+        }
+        static bool prepare_drawn_mapped_close(State &state, Resources &, std::uint64_t serial) noexcept {
+            state.prepared_drawn_close_serial = serial;
+            return serial != 0 && serial == state.drawn_open_serial;
+        }
+        static void release_close_bridge(State &state) noexcept { ++state.bridge_releases; }
         static void invalidate_mapped_publication(State &, Resources &) noexcept = delete;
         static bool draw(State &state, const Draw<FakeCanvas> &draw, Resources &resources) {
             resources.lifecycle.draws.push_back({.source = draw.source,
@@ -530,7 +562,8 @@ namespace {
                 .native_presentation = probe.native_presentation,
                 .owner_pending = step.dying && probe.close_owner_pending,
                 .publish_projected_work = step.dying && probe.close_owner_pending,
-                .publish_continuation_observation = probe.continuation_observation};
+                .publish_continuation_observation = probe.continuation_observation,
+                .close_bridge_serial = step.dying && probe.close_owner_pending ? probe.close_bridge_serial : 0};
         }
         static Frame project_mapped(State &, const Step &step, Resources &resources) {
             auto &probe = resources.lifecycle;
@@ -561,6 +594,8 @@ namespace {
         }
     };
     struct LifecyclePort : FakeWindowPort {
+        bool allow_drawn_worker_close = false;
+        bool supports_drawn_worker_close() const noexcept { return allow_drawn_worker_close; }
         std::vector<Box> warped_bodies;
         std::vector<int> ordered_events;
         std::function<void(WindowRef)> after_warp;
@@ -4210,8 +4245,10 @@ namespace {
     }
 
     void mapped_worker_pending_owner_cancels_to_blank_close() {
-        for (const bool ACCEPT_CAPTURE : {false, true}) {
+        for (const auto &[BEST_EFFORT, ACCEPT_CAPTURE] :
+            {std::pair{false, false}, {false, true}, {true, false}, {true, true}}) {
             LifecycleFixture fixture;
+            fixture.port.allow_drawn_worker_close = BEST_EFFORT;
             // Blank-close ownership requires the host's snapshot hook even
             // when the ordinary closing animation is disabled.
             fixture.policy.close_available = true;
@@ -4472,6 +4509,74 @@ namespace {
         }
     }
 
+    void drawn_open_close_is_scoped_to_the_unchanged_public_owner() {
+        enum class Change { None, Capture, Protection, Blur, UnrelatedClose };
+        for (const auto change : {Change::None, Change::Capture, Change::Protection, Change::Blur,
+                 Change::UnrelatedClose}) {
+            LifecycleFixture fixture;
+            fixture.policy.closing = fixture.policy.close_available = true;
+            fixture.module.configure(fixture.policy);
+            fixture.window();
+            fixture.probe().worker_enabled = fixture.probe().publish_projected_work = true;
+            fixture.frame();
+            const auto handle = fixture.handle();
+            auto &observation = fixture.port.windows.at(1);
+            FakeCanvas canvas;
+            FakeCanvas::Image image{.id = 89};
+            const Draw<FakeCanvas> owner{.canvas = &canvas, .image = &image,
+                .source = detail::source_device(observation), .real_pass = true, .monitor = 1,
+                .window = 1, .frame = fixture.frame_a, .worker_raster_serial = 17};
+            CHECK(fixture.module.draw(handle, owner));
+            CHECK(!fixture.module.confirm_mapped_worker_drawn(handle, owner)); // Exact capability is preferred.
+            fixture.port.allow_drawn_worker_close = true;
+            CHECK(fixture.module.confirm_mapped_worker_drawn(handle, owner));
+            CHECK(!fixture.module.confirm_mapped_worker_best_effort(handle, 17, 2, fixture.frame_a));
+            observation.no_screen_share = true;
+            CHECK(!fixture.module.confirm_mapped_worker_best_effort(handle, 17, 1, fixture.frame_a));
+            observation.no_screen_share = false;
+            CHECK(fixture.module.confirm_mapped_worker_best_effort(handle, 17, 1, fixture.frame_a));
+            auto future = owner;
+            ++future.worker_raster_serial;
+            auto stale = handle;
+            ++stale.generation;
+            CHECK(!fixture.module.confirm_mapped_worker_drawn(stale, future));
+            auto wrong = future;
+            wrong.source.x += 1;
+            CHECK(!fixture.module.confirm_mapped_worker_drawn(handle, wrong));
+            wrong = future;
+            wrong.monitor = 2;
+            CHECK(!fixture.module.confirm_mapped_worker_drawn(handle, wrong));
+            canvas.rendering_capture = true;
+            CHECK(!fixture.module.confirm_mapped_worker_drawn(handle, future));
+            canvas.rendering_capture = false;
+            canvas.rendering_matte = true;
+            CHECK(!fixture.module.confirm_mapped_worker_drawn(handle, future));
+            canvas.rendering_matte = false;
+            fixture.port.blurred_windows.insert(1);
+            CHECK(!fixture.module.confirm_mapped_worker_drawn(handle, future));
+            fixture.port.blurred_windows.erase(1);
+            observation.no_screen_share = true;
+            CHECK(!fixture.module.confirm_mapped_worker_drawn(handle, future));
+            observation.no_screen_share = false;
+            CHECK(fixture.state(handle)->drawn_open_serial == 17);
+            CHECK(fixture.state(handle)->mapped_presentations == 0);
+
+            if (change == Change::Capture) observation.capture.w += 1;
+            if (change == Change::Protection) observation.no_screen_share = true;
+            if (change == Change::Blur) fixture.port.blurred_windows.insert(1);
+            if (change == Change::UnrelatedClose) fixture.probe().drawn_close_requested = false;
+            fixture.module.close(1, fixture.port.now);
+            const auto pending = fixture.module.pending_for(1);
+            CHECK(pending.has_value() == (change == Change::None || change == Change::UnrelatedClose));
+            if (pending) {
+                CHECK(fixture.module.pending_public_close(*pending).has_value());
+                CHECK((*pending == handle) == (change == Change::None));
+                CHECK(fixture.state(*pending)->prepared_drawn_close_serial ==
+                    (change == Change::None ? 17U : 0U));
+            }
+        }
+    }
+
     void mapped_worker_close_pending_pose_keeps_public_footprint() {
         LifecycleFixture fixture;
         fixture.policy.closing = true;
@@ -4488,9 +4593,31 @@ namespace {
             .image = &image,
             .source = detail::source_device(fixture.port.windows.at(1)),
             .real_pass = true,
-            .monitor = 1};
+            .monitor = 1,
+            .window = 1,
+            .frame = fixture.frame_a,
+            .worker_raster_serial = 17};
         CHECK(fixture.module.draw(handle, owner));
+        fixture.module.confirm_mapped_worker_presented(handle, owner);
+        CHECK(fixture.state(handle)->mapped_presentations == 1);
+        auto rejected_owner = owner;
+        rejected_owner.monitor = 2;
+        fixture.module.confirm_mapped_worker_presented(handle, rejected_owner);
+        rejected_owner = owner;
+        rejected_owner.frame++;
+        fixture.module.confirm_mapped_worker_presented(handle, rejected_owner);
+        rejected_owner = owner;
+        rejected_owner.window++;
+        fixture.module.confirm_mapped_worker_presented(handle, rejected_owner);
+        rejected_owner = owner;
+        rejected_owner.output_transform = 1;
+        fixture.module.confirm_mapped_worker_presented(handle, rejected_owner);
+        canvas.rendering_capture = true;
+        fixture.module.confirm_mapped_worker_presented(handle, owner);
+        canvas.rendering_capture = false;
+        CHECK(fixture.state(handle)->mapped_presentations == 1);
         fixture.probe().close_owner_pending = true;
+        fixture.probe().close_bridge_serial = 123;
         fixture.log().initial_close = {.running = true,
             .bounds = {.x = 10, .y = 12, .w = 40, .h = 30},
             .owner_pending = true,
@@ -4515,12 +4642,42 @@ namespace {
             ++close_approvals;
         };
         fixture.module.bind_fadeout(1, fade, image);
-        fixture.frame();
-        const auto pending = fixture.module.dying_view_for(fade.fadeout);
-        CHECK(pending && pending->owner_pending && !pending->committed);
+        std::optional<CloseBridgeReceipt> previous;
+        for (int frame = 0; frame < 2; ++frame) {
+            fixture.port.damage_log.clear();
+            const auto authorizations = fixture.probe().authorizations;
+            fixture.frame();
+            const auto pending = fixture.module.dying_view_for(fade.fadeout);
+            CHECK(pending && pending->owner_pending && pending->bridge && !pending->staged && !pending->committed);
+            if (!pending || !pending->bridge) return;
+            const auto bridge = *pending->bridge;
+            CHECK(bridge.serial == 123 && bridge.frame == fixture.frame_a);
+            CHECK(damaged(fixture, bridge.bounds_device));
+            CHECK(fixture.probe().authorizations == authorizations + 1);
+            CHECK(fixture.module.close_bridge_receipt_valid(handle, fade.fadeout, bridge));
+            Draw<FakeCanvas> bridge_draw{.canvas = &canvas, .image = &image,
+                .source = bridge.presentation, .real_pass = true, .monitor = 1,
+                .frame = bridge.frame, .close_bridge_serial = bridge.serial};
+            auto other = bridge_draw;
+            other.monitor = 2;
+            CHECK(!fixture.module.draw(handle, other));
+            canvas.rendering_capture = true;
+            CHECK(!fixture.module.draw(handle, bridge_draw));
+            canvas.rendering_capture = false;
+            CHECK(fixture.module.active(handle));
+            CHECK(fixture.module.draw(handle, bridge_draw));
+            CHECK(fixture.module.confirm_close_bridge_presented(handle, fade.fadeout, bridge));
+            CHECK(!fixture.module.confirm_close_bridge_presented(handle, fade.fadeout, bridge));
+            CHECK(!fixture.module.confirm_lifecycle_close_presented(handle, fade.fadeout, 1, fixture.port.now));
+            if (previous) {
+                CHECK(!fixture.module.close_bridge_receipt_valid(handle, fade.fadeout, *previous));
+                CHECK(!fixture.module.confirm_close_bridge_presented(handle, fade.fadeout, *previous));
+            }
+            previous = bridge;
+            CHECK(close_approvals == 0);
+        }
         CHECK(fixture.module.suppresses(fade.fadeout));
         CHECK(fixture.port.suppressed.contains(fade.fadeout));
-        CHECK(close_approvals == 0);
         fixture.port.windows.erase(1);
         fixture.probe().close_owner_pending = false;
         fixture.frame();
@@ -4528,9 +4685,16 @@ namespace {
         const auto visible = fixture.module.dying_view_for(fade.fadeout);
         CHECK(visible && visible->staged && !visible->owner_pending);
         if (!visible || !visible->staged) return;
+        CHECK(previous && !fixture.module.close_bridge_receipt_valid(handle, fade.fadeout, *previous));
+        CHECK(previous && !fixture.module.confirm_close_bridge_presented(handle, fade.fadeout, *previous));
+        CHECK(fixture.module.active(handle));
         const auto drawn = visible->staged->bounds_device;
         CHECK(fixture.module.confirm_lifecycle_close_presented(
             handle, fade.fadeout, visible->staged->revision, fixture.port.now));
+        CHECK(fixture.state(handle)->bridge_releases == 1);
+        CHECK(fixture.module.confirm_lifecycle_close_presented(
+            handle, fade.fadeout, visible->staged->revision, fixture.port.now));
+        CHECK(fixture.state(handle)->bridge_releases == 1);
         fixture.port.damage_log.clear();
         fixture.probe().advance_bounds = {.x = 200, .y = 200, .w = 20, .h = 20};
         fixture.probe().running = false;
@@ -4540,6 +4704,45 @@ namespace {
         CHECK(std::ranges::all_of(fixture.port.damage_log, [&drawn](const Box &box) {
             return detail::same_box(box, drawn);
         }));
+        // A current owner pass must fail closed on changed proof or privacy.
+        for (int denial = 0; denial < 3; ++denial) {
+            LifecycleFixture denied;
+            denied.policy.closing = true;
+            denied.policy.close_available = true;
+            denied.module.configure(denied.policy);
+            denied.window();
+            denied.probe().worker_enabled = true;
+            denied.probe().publish_projected_work = true;
+            denied.frame();
+            const auto h = denied.handle();
+            denied.probe().close_owner_pending = true;
+            denied.probe().close_bridge_serial = 123;
+            denied.log().initial_close = {.running = true, .bounds = {10, 12, 40, 30},
+                .owner_pending = true, .publish_projected_work = true};
+            denied.module.close(1, denied.port.now);
+            FadeoutFacts f{.now = denied.port.now, .fadeout = 90, .monitor = 1, .workspace = 1,
+                .native_box = {95, 95, 110, 90}, .image_size = {800, 600}, .scale = 1,
+                .alpha = 1, .alive = true, .image_available = true};
+            denied.port.fadeouts.emplace(f.fadeout, f);
+            denied.module.bind_fadeout(1, f, image);
+            denied.frame();
+            const auto pending = denied.module.dying_view_for(f.fadeout);
+            CHECK(pending && pending->bridge);
+            if (!pending || !pending->bridge) continue;
+            const auto bridge = *pending->bridge;
+            Draw<FakeCanvas> request{.canvas = &canvas, .image = &image,
+                .source = bridge.presentation, .real_pass = true, .monitor = 1,
+                .frame = bridge.frame, .close_bridge_serial = bridge.serial};
+            if (denial == 0) denied.port.fadeouts.at(f.fadeout).image_size.x += 1;
+            if (denial == 1) denied.port.fadeouts.at(f.fadeout).no_screen_share = true;
+            if (denial == 2) denied.port.unlocked = false;
+            const auto before = canvas.draws.size();
+            CHECK(!denied.module.draw(h, request));
+            CHECK(canvas.draws.size() == before);
+            CHECK(!denied.module.active(h));
+            CHECK(!denied.module.suppresses(f.fadeout));
+            CHECK(!denied.port.suppressed.contains(f.fadeout));
+        }
     }
 
     void mapped_worker_source_denial_revokes_without_destroying_the_draw() {
@@ -6034,6 +6237,7 @@ int main() try {
     lifecycle_close_blur_obeys_declared_capability();
     lifecycle_recentered_close_requires_certified_paint();
     lifecycle_native_close_blur_damages_old_new_and_terminal_boxes();
+    drawn_open_close_is_scoped_to_the_unchanged_public_owner();
     mapped_worker_close_pending_pose_keeps_public_footprint();
     mapped_worker_workspace_handoff_revokes_without_reauthorization();
     mapped_worker_readonly_replay_rejects_changed_owner_without_revoking();

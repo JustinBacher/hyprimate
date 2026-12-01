@@ -20,16 +20,16 @@
     "unfold_tension": {"type": "float", "default": 0.62, "min": 0.0, "max": 1.0},
     "variation": {"type": "float", "default": 0.5, "min": 0.0, "max": 1.0}
   },
-  "window_lifecycle": {"version": 1, "drive_body": true, "settle_open_fade": true, "handoff_bytes": 15080,
+  "window_lifecycle": {"version": 1, "drive_body": true, "settle_open_fade": true, "handoff_bytes": 15304, "presentation_checkpoints": 8,
     "worker": {"version": 3, "continue_open_to_close": true, "fuel_per_quantum": 128000000}},
   "buffers": {
-    "positions": {"bytes": 245760},
+    "positions": {"bytes": 386304},
     "material": {"bytes": 96}
   },
   "meshes": {
     "sheet": {
-      "primitive": "triangles", "count": 7680,
-      "index_stream": {"format": "u16", "capacity": 7680},
+      "primitive": "triangles", "count": 12072,
+      "index_stream": {"format": "u16", "capacity": 12072},
       "attributes": [
         {"location": 0, "buffer": "positions", "components": 3, "stride": 32, "offset": 0},
         {"location": 1, "buffer": "positions", "components": 3, "stride": 32, "offset": 20},
@@ -38,8 +38,8 @@
     }
   },
   "textures": {
-    "light_depth_packed": {"format": "rgba8", "padding": [64, 64], "lifetime": "transient", "filter": "nearest"},
-    "sheet_color": {"format": "rgba8", "padding": [64, 64], "lifetime": "transient", "filter": "nearest"}
+    "light_depth_packed": {"format": "rgba8", "padding": [128, 128], "lifetime": "transient", "filter": "nearest"},
+    "sheet_color": {"format": "rgba8", "padding": [128, 128], "lifetime": "transient", "filter": "nearest"}
   },
   "passes": [
     {"name": "simulate", "phase": "update", "cpu": "simulate", "outputs": ["positions", "material", "mesh.sheet.indices"]},

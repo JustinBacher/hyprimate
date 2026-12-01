@@ -347,8 +347,8 @@ void resources(Package &package, const Json &root, const std::filesystem::path &
                 const auto &padding = json.at("padding");
                 require(package.version == 2 && padding.is_array() && padding.size() == 2,
                     "texture padding requires version 2 and two values");
-                t.size.padding = {static_cast<unsigned>(natural(padding.at(0), 0, 64)),
-                    static_cast<unsigned>(natural(padding.at(1), 0, 64))};
+                t.size.padding = {static_cast<unsigned>(natural(padding.at(0), 0, 128)),
+                    static_cast<unsigned>(natural(padding.at(1), 0, 128))};
             }
             require((!json.contains("scale") && !json.contains("padding")) ||
                         (!json.contains("width") && !json.contains("height")),
@@ -646,7 +646,7 @@ WindowEdgeFrame window_edge_frame(const Package &package, const Json &json, bool
 void window_lifecycle(Package &package, const Json &json) {
     fields(json, {"version", "drive_body", "settle_open_fade", "motion_trigger", "close_placement",
         "blur_source", "close_blur", "edge_frame", "edge_sides", "output_layout", "gpu_update", "worker", "handoff_bytes",
-        "fuel_per_quantum"});
+        "fuel_per_quantum", "presentation_checkpoints"});
     require(package.version == 2, "window_lifecycle requires manifest version 2");
     WindowLifecycle profile;
     if (json.contains("fuel_per_quantum"))
@@ -659,6 +659,8 @@ void window_lifecycle(Package &package, const Json &json) {
     if (json.contains("output_layout")) profile.output_layout = boolean(json.at("output_layout"));
     if (json.contains("handoff_bytes"))
         profile.handoff_bytes = natural(json.at("handoff_bytes"), 1, wasm::WorkerMaxHandoffBytes);
+    if (json.contains("presentation_checkpoints"))
+        profile.presentation_checkpoints = natural(json.at("presentation_checkpoints"), 3, 8);
     if (json.contains("motion_trigger"))
         profile.motion_trigger = choice<WindowMotionTrigger>(json.at("motion_trigger"),
             {{"selected", WindowMotionTrigger::Selected}, {"translation", WindowMotionTrigger::Translation}});
