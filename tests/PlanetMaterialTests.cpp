@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <array>
 #include <bit>
 #include <cmath>
@@ -237,6 +238,76 @@ namespace {
         CHECK(glGetError() == GL_NO_ERROR);
     }
 
+    // Mesh and HUD captures must independently recover old/live premultiplied
+    // content before history blending, including clamping and opaque captures.
+    void capture_path_parity(GLuint mesh, GLuint quad) {
+        for (const GLuint program : {mesh, quad}) {
+            glUseProgram(program);
+            image_uniforms(program);
+            integer(program, "previousImage", 3);
+            integer(program, "previousBackdrop", 2);
+            matrix(program, "viewProjection", IDENTITY4);
+        }
+        glUseProgram(mesh);
+        scalar(mesh, "curvature", 0);
+        scalar(mesh, "endpointEnvelope", 0);
+        scalar(mesh, "elevation", 0);
+        integer(mesh, "parametricMesh", 0);
+        integer(mesh, "uDepthEnabled", 0);
+        integer(mesh, "layer", 0);
+        glUseProgram(quad);
+        auto model = IDENTITY4;
+        model[0] = 2;
+        model[5] = 2;
+        matrix(quad, "model", model);
+        glUniform4f(glGetUniformLocation(quad, "imageRect"), 0, 0, 1, 1);
+        scalar(quad, "mixAmount", 0);
+
+        constexpr Pixel LIVE{120, 80, 40, 128}, OLD{80, 100, 120, 64};
+        constexpr Pixel BACKDROP{20, 40, 60, 255}, WHITE{255, 255, 255, 255};
+        const auto recover = [](const Pixel &image, const Pixel &background, bool reconstruct) {
+            std::array<double, 4> result{};
+            for (std::size_t channel = 0; channel < result.size(); ++channel) {
+                result[channel] = image[channel];
+                if (channel < 3 && reconstruct) {
+                    result[channel] = std::max(0.0, result[channel] -
+                        background[channel] * (1.0 - image[3] / 255.0));
+                }
+            }
+            return result;
+        };
+        for (const bool reconstruct : {false, true}) {
+            for (const bool previous : {false, true}) {
+                for (const float mix : {-0.2F, 0.0F, 0.3F, 1.0F, 1.2F}) {
+                    for (const bool opaque : {false, true}) {
+                        const auto live = recover(LIVE, BACKDROP, reconstruct);
+                        const auto old = recover(OLD, WHITE, previous);
+                        const double blend = std::clamp<double>(mix, 0, 1);
+                        Pixel expected{};
+                        for (std::size_t channel = 0; channel < expected.size(); ++channel) {
+                            const double value = channel == 3 && opaque ? 255.0 :
+                                old[channel] * (1.0 - blend) + live[channel] * blend;
+                            expected[channel] = static_cast<std::uint8_t>(std::lround(value * 0.75));
+                        }
+                        for (const GLuint program : {mesh, quad}) {
+                            glUseProgram(program);
+                            integer(program, "reconstructLayer", reconstruct);
+                            integer(program, "previousReconstruct", previous);
+                            scalar(program, "liveMix", mix);
+                            scalar(program, "opacity", 0.75F);
+                            integer(program, program == mesh ? "opaqueCapture" : "forceOpaque", opaque);
+                            glClearColor(0.02F, 0.04F, 0.06F, 0.08F);
+                            glClear(GL_COLOR_BUFFER_BIT);
+                            glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+                            near(read(), expected);
+                        }
+                    }
+                }
+            }
+        }
+        CHECK(glGetError() == GL_NO_ERROR);
+    }
+
     void endpoint_and_reconstruction(GLuint mesh, GLuint quad) {
         const GLuint IMAGE = texture({120, 80, 40, 128}, 0);
         const GLuint BACKDROP = texture({20, 40, 60, 255}, 1);
@@ -307,6 +378,7 @@ namespace {
         check_mesh_silhouette(mesh);
         check_clouds_and_indirect_light(mesh);
         check_hud_reconstruction(quad);
+        capture_path_parity(mesh, quad);
         glDeleteBuffers(1, &vbo);
         glDeleteVertexArrays(1, &vao);
         const std::array TEXTURES{IMAGE, BACKDROP, DEPTH, SECONDARY};
