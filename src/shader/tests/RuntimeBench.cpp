@@ -181,7 +181,7 @@ namespace {
                 percentile(50), percentile(95), percentile(99));
         }
         if (wasm_profile) {
-            const auto [entries, host_calls, transfer_bytes, inclusive_ns, host_ns, worker_fuel] =
+            const auto [entries, host_calls, math_calls, transfer_bytes, inclusive_ns, host_ns, worker_fuel] =
                 instance.wasm_statistics();
             // Residual includes engine-boundary/runtime overhead and instrumentation;
             // it is not pure guest execution time.
