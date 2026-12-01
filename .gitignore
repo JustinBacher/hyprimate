@@ -2,6 +2,7 @@
 /build/
 **/build/
 /cmake-build-*/
+/build-wasm/
 
 # Generated benchmark and profiler output
 /.benchmarks/
