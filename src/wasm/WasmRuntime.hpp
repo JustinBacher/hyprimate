@@ -25,6 +25,7 @@ namespace hyprimate::wasm {
     inline constexpr std::uint64_t FuelPerTick = 32'000'000;
     inline constexpr std::uint64_t MaxWorkerFuelPerQuantum = 128'000'000;
     inline constexpr std::size_t HostCallsPerTick = 64;
+    inline constexpr std::size_t LifecycleMathCallsPerTick = std::size_t{1} << 21;
     inline constexpr std::size_t WorkerMathCallsPerQuantum = 131'072;
     // One worker invocation may resume across at most this many fuel quanta.
     inline constexpr std::uint64_t MaxWorkerQuanta = 16;

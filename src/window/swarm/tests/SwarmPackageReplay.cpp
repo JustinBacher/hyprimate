@@ -565,7 +565,7 @@ namespace {
 
     void replay_move(s::Program &program, const s::Values &values, const SwarmParams &native_params,
         const NativeAtlas &atlas, NativeRaster &native_raster,
-        const s::Source &source, const s::Target &target, double scale);
+        const s::Source &source, const s::Target &target, double scale, bool catchup = false);
     void replay_close(s::Program &program, std::size_t variation_index, const s::Values &values,
         const SwarmParams &native_params, const NativeAtlas &atlas, NativeRaster &native_raster,
         const s::Source &source, const s::Target &target, double scale);
@@ -743,6 +743,8 @@ namespace {
             std::printf("population=%d field_instances_min=%zu field_instances_max=%zu zero_body_frames=%zu\n",
                 population, min_bodies, max_bodies, zero_body_frames);
         }
+        if (population == 400)
+            replay_move(program, fixture_values, fixture_params, atlas, native_raster, source, target, scale, true);
         require(glGetError() == GL_NO_ERROR, "GLES error after Swarm package replay");
         if (!population && !grown) {
             replay_move(program, *defaults, native_params, atlas, native_raster, source, target, scale);
@@ -791,13 +793,14 @@ namespace {
     // status, the padded bounds, and all six mesh uploads against the shared geometry code.
     void replay_move(s::Program &program, const s::Values &values, const SwarmParams &native_params,
         const NativeAtlas &atlas, NativeRaster &native_raster,
-        const s::Source &source, const s::Target &target, double scale) {
+        const s::Source &source, const s::Target &target, double scale, bool catchup) {
         s::Instance instance;
         std::string error;
         require(instance.initialize(program, CANVAS_WIDTH, CANVAS_HEIGHT, error),
             "cannot initialize staged Swarm Move instance: " + error);
+        if (catchup) instance.profile_wasm(true);
         constexpr Box screen{0.0, 0.0, 1280.0, 960.0};
-        constexpr unsigned HELD_TICKS = 40;
+        const unsigned held_ticks = catchup ? 4 : 40;
         constexpr unsigned MAX_TICKS = 1200;
         Box capture{300.0 / scale, 210.0 / scale,
             CANVAS_WIDTH / scale, CANVAS_HEIGHT / scale};
@@ -806,15 +809,23 @@ namespace {
         unsigned projected_ticks = 0, completed_tick = 0;
         double max_bounds_error = 0;
         bool saw_move_raster = false;
+        double elapsed = 0.0;
+        std::uint64_t max_math_calls = 0;
 
         for (std::uint64_t tick = 1; tick <= MAX_TICKS; ++tick) {
-            const bool held = tick <= HELD_TICKS;
+            const auto math_before = instance.wasm_statistics().math_calls;
+            const bool held = tick <= held_ticks;
+            const double delta = catchup ? (tick % 2 ? 0.125 : 0.25) : FRAME_SECONDS;
+            elapsed += delta;
             const Box previous = capture;
             if (held) {
                 capture.x = (std::round(capture.x * scale) + (tick % 3 == 0 ? 15.0 : 30.0)) / scale;
                 capture.y = (std::round(capture.y * scale) + (tick % 4 == 0 ? -15.0 : 15.0)) / scale;
             }
             auto wire = move_observation(tick, capture, held ? &previous : nullptr, held, screen);
+            wire.delta_s = delta;
+            wire.event_elapsed_s = elapsed;
+            if (held) wire.sample_s = delta;
             wire.scale = scale;
             if (tick == 1) {
                 native.begin_movement(native_params, ACQUISITION_SEED,
@@ -825,16 +836,21 @@ namespace {
                 native.update_movement(SwarmPlacement{.capture = capture, .body = capture, .screen = screen});
             }
             native.set_movement_params(native_params);
-            const bool native_active = native.advance(FRAME_SECONDS, held);
+            const bool native_active = native.advance(delta, held);
 
             HyprimateWindowStepResultV1 result{};
-            require(instance.observe_window(wire, values, result, error),
-                "observe Move tick " + std::to_string(tick) + ": " + error);
+            if (!instance.observe_window(wire, values, result, error))
+                fail("observe Move tick " + std::to_string(tick) + " math_calls=" +
+                    std::to_string(instance.wasm_statistics().math_calls - math_before) + ": " + error);
+            const auto record_math = [&] {
+                max_math_calls = std::max(max_math_calls, instance.wasm_statistics().math_calls - math_before);
+            };
             require(result.status == (native_active ? HYPRIMATE_WINDOW_DRAW : HYPRIMATE_WINDOW_COMPLETE),
                 "Move Draw/Complete status differs at tick " + std::to_string(tick));
             require(result.action == HYPRIMATE_WINDOW_ACTION_NONE,
                 "Move tick " + std::to_string(tick) + " unexpectedly drove or released the body");
             if (!native_active) {
+                if (catchup) record_math();
                 completed_tick = static_cast<unsigned>(tick);
                 break;
             }
@@ -846,7 +862,7 @@ namespace {
             frame.seed = ACQUISITION_SEED;
             frame.event = s::Event::Move;
             frame.elapsed = static_cast<float>(wire.event_elapsed_s);
-            frame.delta = static_cast<float>(FRAME_SECONDS);
+            frame.delta = static_cast<float>(delta);
             frame.duration = static_cast<float>(DURATION_SECONDS);
             frame.width = static_cast<float>(capture.w);
             frame.height = static_cast<float>(capture.h);
@@ -855,8 +871,10 @@ namespace {
                 static_cast<float>(capture.w), static_cast<float>(capture.h)};
             frame.previous_geometry = {static_cast<float>(previous.x), static_cast<float>(previous.y),
                 static_cast<float>(previous.w), static_cast<float>(previous.h)};
-            require(instance.project_window(wire, frame, error),
-                "project Move tick " + std::to_string(tick) + ": " + error);
+            if (!instance.project_window(wire, frame, error))
+                fail("project Move tick " + std::to_string(tick) + " math_calls=" +
+                    std::to_string(instance.wasm_statistics().math_calls - math_before) + ": " + error);
+            if (catchup) record_math();
             const auto *staged = instance.window_pose(s::WindowPoseSelection::Staged);
             require(staged && staged->tick == tick,
                 "projected Swarm Move pose does not belong to tick " + std::to_string(tick));
@@ -876,17 +894,19 @@ namespace {
                     "owner render Move tick " + std::to_string(tick) + ": " + error);
             }
             compare_mesh_uploads(meshes, upload_buffers, tick);
-            if (std::ranges::find(MOVE_RASTER_TICKS, tick) != MOVE_RASTER_TICKS.end()) {
+            if ((!catchup && std::ranges::find(MOVE_RASTER_TICKS, tick) != MOVE_RASTER_TICKS.end()) ||
+                (catchup && (tick == 3 || tick == 5))) {
                 saw_move_raster |= compare_raster_frame(native_raster, meshes, source, target, tick, "translated Move");
             }
             ++projected_ticks;
         }
-        require(completed_tick > HELD_TICKS && projected_ticks + 1 == completed_tick,
+        require(completed_tick > held_ticks && projected_ticks + 1 == completed_tick,
             "native Swarm Move never regrouped, or the package did not complete with it");
         require(saw_move_raster, "Move samples did not exercise mixed sprite raster");
         require(glGetError() == GL_NO_ERROR, "GLES error after Swarm Move replay");
-        std::printf("move_projected=%u move_complete_tick=%u held_ticks=%u move_max_bounds_error=%.9g\n",
-            projected_ticks, completed_tick, HELD_TICKS, max_bounds_error);
+        std::printf("move_projected=%u move_complete_tick=%u held_ticks=%u catchup=%d max_math_calls=%llu move_max_bounds_error=%.9g\n",
+            projected_ticks, completed_tick, held_ticks, catchup,
+            static_cast<unsigned long long>(max_math_calls), max_bounds_error);
     }
 
     // Exercise a new Close and Close retained from each supported in-flight route.

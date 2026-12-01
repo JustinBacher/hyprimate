@@ -62,7 +62,6 @@ namespace hyprimate::wasm {
         constexpr std::string_view WorkerV3ImportModule = "hyprimate_window_worker_v3";
         constexpr std::string_view ContinuationImportModule = "hyprimate_continuation_v1";
         constexpr std::string_view MathImportModule = "hyprimate_math_v1";
-        constexpr std::size_t LifecycleMathCallsPerTick = 131'072;
         // The private fiber witness advances four 1/240s solver steps per call.
         constexpr std::size_t PaperProbeMathCallsPerInvocation = 4 * WorkerMathCallsPerQuantum;
 

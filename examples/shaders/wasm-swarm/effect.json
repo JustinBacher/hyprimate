@@ -2,7 +2,7 @@
   "version": 2,
   "events": ["open", "close", "move"],
   "wasm": {"path": "simulation.wasm", "abi": 1},
-  "window_lifecycle": {"version": 1, "edge_sides": true, "drive_body": true, "motion_trigger": "translation"},
+  "window_lifecycle": {"version": 1, "edge_sides": true, "drive_body": true, "motion_trigger": "translation", "fuel_per_quantum": 128000000},
   "parameters": {
     "body_count": {"type": "int", "default": 0, "min": 0, "max": 400},
     "cohesion": {"type": "float", "default": 0.5, "min": 0, "max": 1},

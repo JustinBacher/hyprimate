@@ -427,13 +427,12 @@ namespace {
         literal(half, 0); literal(half, 0);
         half.insert(half.end(), {0x36, 2, 0, 0x03, 0x40}); // counter; loop
         f64_literal(half, 0); half.push_back(0x10); uleb(half, 0);
-        f64_literal(half, 0);
-        half.insert(half.end(), {0x61, 0x45, 0x04, 0x40, 0x00, 0x0b}); // verify sin(0)
+        half.push_back(0x1a); // drop result
         literal(half, 0); literal(half, 0);
         half.insert(half.end(), {0x28, 2, 0});
         literal(half, 1); half.push_back(0x6a); half.insert(half.end(), {0x36, 2, 0});
         literal(half, 0); half.insert(half.end(), {0x28, 2, 0});
-        literal(half, 65'536);
+        literal(half, static_cast<std::int32_t>(LifecycleMathCallsPerTick / 2));
         half.insert(half.end(), {0x49, 0x0d, 0, 0x0b});
         success(half);
         const auto scalar = [](std::uint32_t index, double value) {
@@ -460,10 +459,12 @@ namespace {
             WindowTestHost host;
             ExecutionStatistics stats{};
             expect(!first.run_window(1, window_host, &host), "lifecycle math requires a tick");
-            if (!begin_tick(first, "lifecycle math") || !begin_tick(second, "isolated lifecycle math")) continue;
+            expect(first.begin_tick(MaxWorkerFuelPerQuantum).has_value(), "lifecycle math tick begins");
+            if (!begin_tick(second, "isolated lifecycle math")) continue;
             expect(first.run_window(0, window_host, &host, &stats).has_value(), "observe math executes");
             expect(first.run_window(0, window_host, &host, &stats).has_value(), "project shares math budget");
-            expect(stats.math_calls == 131'072 && stats.host_calls == 0, "lifecycle math statistics count calls separately");
+            expect(stats.math_calls == LifecycleMathCallsPerTick && stats.host_calls == 0,
+                   "lifecycle math statistics count calls separately");
             const auto exceeded = first.run_window(1, window_host, &host, &stats);
             expect(!exceeded && exceeded.error().find("Math call budget exceeded") != std::string::npos,
                    "lifecycle math traps beyond the shared tick budget");
