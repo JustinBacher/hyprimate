@@ -8,6 +8,7 @@
 #include "perf/Diagnostics.hpp"
 #include "WindowAnimationClock.hpp"
 #include "WindowAnimationGeometry.hpp"
+#include "window/shader/SmokeEvidence.hpp"
 
 namespace hyprimate::animation {
     namespace detail {
@@ -171,6 +172,7 @@ namespace hyprimate::animation {
                 throw;
             }
             tracked_window.handle = ENTRY_HANDLE;
+            tracked_window.interrupted_drawn_open.reset();
             result = ENTRY_HANDLE;
         });
         return result;
@@ -191,6 +193,14 @@ namespace hyprimate::animation {
         const auto OWNERSHIP = entry->ownership;
         const auto LIFE = entry->life;
         const bool PUBLIC_OWNED = entry->public_close_only && LIFE == Life::DyingOwned;
+#ifdef HYPRIMATE_DIAGNOSTICS
+        if (smoke_evidence::enabled() && entry->window_lifecycle) {
+            std::fprintf(stderr, "[hyprimate] smoke-evidence end window=%llu handle=%u:%u monitor=%llu fadeout=%llu life=%u ownership=%u why=%u\n",
+                static_cast<unsigned long long>(ORIGIN), handle.index, handle.generation,
+                static_cast<unsigned long long>(MONITOR), static_cast<unsigned long long>(FADEOUT),
+                static_cast<unsigned>(LIFE), static_cast<unsigned>(OWNERSHIP), static_cast<unsigned>(why));
+        }
+#endif
         const bool BLANK_OPEN = entry->blank_pending_close;
         if (is_usable(entry->footprint)) {
             detail::damage_box(m_port, entry->footprint, entry->window_lifecycle);
@@ -211,6 +221,17 @@ namespace hyprimate::animation {
             }
         }
         if (auto *window = tracked(ORIGIN); window != nullptr && window->handle == handle) {
+            if constexpr (requires { m_port.supports_drawn_worker_close(); }) {
+                if (LIFE == Life::Mapped && m_port.supports_drawn_worker_close()) {
+                    visit(handle, [&]<class Style>(auto &slot, auto &) {
+                        if constexpr (requires { Style::uses_drawn_open_close(slot.state); }) {
+                            if (Style::uses_drawn_open_close(slot.state))
+                                window->interrupted_drawn_open = why == End::Interrupted
+                                    ? std::optional{handle.style} : std::nullopt;
+                        }
+                    });
+                }
+            }
             release_drive(*window);
             m_port.detach_transformer(window->window);
             window->handle.reset();

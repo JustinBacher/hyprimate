@@ -45,6 +45,7 @@ namespace hyprimate::animation {
         bool pinned = false;
         double scale = 1;
         bool fullscreen = false;
+        std::uint32_t output_transform = 0;
     };
     struct Motion {
         Box from_body, from_capture, body, capture;
@@ -107,6 +108,8 @@ namespace hyprimate::animation {
         // The host may approve it only after its final ownership/privacy rechecks.
         bool publish_continuation_observation = false;
         bool publish_continuation_owner = false; // Private Project data; still needs a final body receipt.
+        // Host-only retired predecessor, valid only while an async Close is pending.
+        std::uint64_t close_bridge_serial = 0;
     };
     enum class CloseStart : std::uint8_t { Owned, Native, Declined };
     enum class PassKind : std::uint8_t { Live, WorkspaceSource, Inert };
@@ -153,6 +156,16 @@ namespace hyprimate::animation {
         float opacity = 1;
         std::optional<Box> clip;
     };
+    // Identity of the successful private raster, not an output-commit receipt.
+    struct MappedWorkerRaster {
+        std::uint64_t serial = 0;
+        FrameId frame = 0;
+        WindowId window = 0;
+        MonitorId monitor = 0;
+        Box source{};
+        double scale = 0;
+        std::uint32_t output_transform = 0;
+    };
     template <class Canvas>
     struct Draw {
         // Non-null borrows; the canvas and image handle outlive this synchronous draw.
@@ -169,6 +182,10 @@ namespace hyprimate::animation {
         FrameId frame = 0;
         // A compositor backdrop effect may contribute pixels that cannot be replayed in captures.
         bool includes_desktop_pixels = false;
+        std::uint64_t close_bridge_serial = 0;
+        MappedWorkerRaster *worker_raster = nullptr;
+        std::uint64_t worker_raster_serial = 0;
+        std::uint32_t output_transform = 0;
     };
     struct ScreenFacts {
         MonitorId monitor = 0;

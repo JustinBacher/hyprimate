@@ -4,11 +4,16 @@
 #include <atomic>
 #include <chrono>
 #include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <ctime>
 #include <limits>
 #include <new>
 #include <thread>
 #include <utility>
 #include <vector>
+
+#include "perf/WorkerReceiptMarker.hpp"
 
 #ifdef HYPRIMATE_WORKER_TEST_HOOK
 void hyprimate_worker_after_status_load();
@@ -48,8 +53,8 @@ namespace hyprimate::wasm {
             T* allocate(std::size_t n) {
                 // allocate_shared rebinds T to its combined Run and control block.
                 // Leave room for the shared wake and allocation overhead as well.
-                constexpr auto metadataBudget =
-                    WindowWorkerStagingBytes - sizeof(OutputStorage) - WindowWorkerAdapterBytes - 1024;
+                constexpr auto metadataBudget = WindowWorkerStagingBytes - sizeof(OutputStorage) -
+                    WindowWorkerFiberStackBytes - WindowWorkerAdapterBytes - 1024;
                 static_assert(sizeof(T) <= metadataBudget, "worker mailbox exceeds its reserved staging envelope");
                 if (n > metadataBudget / sizeof(T)) throw std::bad_alloc{};
                 if (!reserve_staging()) throw StagingLimit{};
@@ -124,6 +129,9 @@ namespace hyprimate::wasm {
         std::atomic<bool> close_pending{};
         std::atomic<bool> suspended{};
         std::atomic<std::uint64_t> drawn_serial{};
+        std::atomic<std::uint64_t> scene_serial{};
+        std::atomic<std::uint64_t> confirmed_serial{}, rollback_serial{}, retain_from_serial{};
+        std::atomic<bool> presentation_checkpoints{};
         std::atomic<std::uint64_t> fence_ack{};
         std::uint64_t fence_serial{}; // Lane only.
         std::uint64_t close_serial{}; // Consumer only.
@@ -139,6 +147,11 @@ namespace hyprimate::wasm {
         bool open_ready{}; // Lane only; includes poses coalesced out of publication.
         std::uint64_t fuel_per_quantum = FuelPerTick;
         std::size_t selected{OutputCount}; // Consumer only.
+        std::size_t active_slot{OutputCount}; // Lane only while a future is suspended.
+        bool pending{}; // Lane only.
+        bool pending_close{}; // The suspended invocation belongs to the Close transition.
+        WorkerExchange exchange{}; // Stable through every poll of the invocation.
+        std::array<std::span<std::byte>, WorkerMaxContinuations> continuation_buffers{};
         unsigned pin_count{}; // Consumer only.
     };
 
@@ -203,28 +216,49 @@ namespace hyprimate::wasm {
                             item->fence_ack.load(std::memory_order_acquire) < item->fence_serial) continue;
                         const auto read = item->input_read.load(std::memory_order_relaxed);
                         if (!closing && read == item->input_write.load(std::memory_order_acquire)) continue;
+                        if (closing && item->pending && !item->pending_close) {
+                            const auto active = item->active_slot;
+                            const auto cancelled = item->instance->cancel_worker();
+                            if (!cancelled) {
+                                item->status.store(Run::Status::Fault, std::memory_order_release);
+                                continue;
+                            }
+                            item->pending = false;
+                            item->active_slot = OutputCount;
+                            if (active < OutputCount)
+                                item->slots[active].state.store(Run::SlotState::Free, std::memory_order_release);
+                        }
                         Run::Slot* output = nullptr;
-                        for (auto& slot : item->slots) {
-                            auto free = Run::SlotState::Free;
-                            if (slot.state.compare_exchange_strong(free, Run::SlotState::Writing,
-                                    std::memory_order_acquire, std::memory_order_relaxed)) {
-                                output = &slot;
-                                break;
+                        if (item->pending && item->active_slot < OutputCount) {
+                            output = &item->slots[item->active_slot];
+                        } else {
+                            for (auto& slot : item->slots) {
+                                auto free = Run::SlotState::Free;
+                                if (slot.state.compare_exchange_strong(free, Run::SlotState::Writing,
+                                        std::memory_order_acquire, std::memory_order_relaxed)) {
+                                    output = &slot;
+                                    break;
+                                }
                             }
                         }
                         if (!output) continue;
+                        const auto& input = closing ? item->close_input : item->inputs[read % InputCount];
+                        const auto& job = input.job;
                         cursor = (index + 1) % MaxRuns;
-                        const auto deadline = last_start + StartSpacing;
-                        if (Clock::now() < deadline) std::this_thread::sleep_until(deadline);
+                        // A resumed invocation has already consumed its start slot.
+                        // Round-robin after each quantum still bounds peer latency.
+                        if (!item->pending) {
+                            const auto deadline = last_start + StartSpacing;
+                            if (Clock::now() < deadline) std::this_thread::sleep_until(deadline);
+                        }
                         if (stopping.load(std::memory_order_acquire) || item->revoked.load(std::memory_order_acquire)) {
                             output->state.store(Run::SlotState::Free, std::memory_order_release);
                             did_work = true;
                             break;
                         }
-                        const auto& input = closing ? item->close_input : item->inputs[read % InputCount];
-                        const auto& job = input.job;
                         bool publish = false;
                         bool ran = false;
+                        bool yielded = false;
                         try {
                             if (!item->instance) {
                                 item->instance = std::make_unique<Instance>();
@@ -235,38 +269,90 @@ namespace hyprimate::wasm {
                             if (item->status.load(std::memory_order_relaxed) == Run::Status::Active &&
                                 !item->revoked.load(std::memory_order_acquire) &&
                                 !stopping.load(std::memory_order_acquire)) {
-                                // Count actual starts; initialization time cannot bank credits.
-                                const auto start_deadline = last_start + StartSpacing;
-                                if (Clock::now() < start_deadline) std::this_thread::sleep_until(start_deadline);
-                                last_start = Clock::now();
+                                // Initialization cannot bank credits; resumptions do not
+                                // start a new invocation and must not consume a start slot.
+                                if (!item->pending) {
+                                    const auto start_deadline = last_start + StartSpacing;
+                                    if (Clock::now() < start_deadline) std::this_thread::sleep_until(start_deadline);
+                                    last_start = Clock::now();
+                                }
                                 if (closing) {
                                     std::copy_n(item->close_parameters.begin(), item->close_parameter_count,
                                         item->parameters.begin());
                                     item->parameter_count = item->close_parameter_count;
                                     item->obstacles = item->close_obstacles;
                                 }
-                                std::array<std::span<std::byte>, WorkerMaxContinuations> continuation_buffers{};
-                                for (std::size_t i = 0; i < item->continuation_count; ++i)
-                                    continuation_buffers[i] = item->sidebands->buffers[output - item->slots.data()][i];
-                                WorkerExchange exchange{
-                                    .handoff = item->handoff,
-                                    .handoff_bytes = item->handoff_bytes,
-                                    .last_drawn_serial = item->drawn_serial.load(std::memory_order_acquire),
-                                    .publish_eligible = input.publish,
-                                    .open_to_close = closing, .obstacles = &item->obstacles,
-                                    .continuation_specs = {item->continuation_specs.data(), item->continuation_count},
-                                    .continuation_buffers = {continuation_buffers.data(), item->continuation_count}};
+                                if (!item->pending) {
+                                    for (std::size_t i = 0; i < item->continuation_count; ++i)
+                                        item->continuation_buffers[i] =
+                                            item->sidebands->buffers[output - item->slots.data()][i];
+                                    item->exchange = {
+                                        .handoff = item->handoff,
+                                        .handoff_bytes = item->handoff_bytes,
+                                        .last_drawn_serial = item->drawn_serial.load(std::memory_order_acquire),
+                                        .scene_serial = item->scene_serial.load(std::memory_order_acquire),
+                                        .confirmed_serial = item->confirmed_serial.load(std::memory_order_acquire),
+                                        .rollback_serial = closing ? item->rollback_serial.exchange(0, std::memory_order_acq_rel) : 0,
+                                        .retain_from_serial = item->retain_from_serial.load(std::memory_order_acquire),
+                                        .presentation_checkpoints = item->presentation_checkpoints.load(std::memory_order_acquire),
+                                        .publish_eligible = input.publish,
+                                        .open_to_close = closing, .obstacles = &item->obstacles,
+                                        .continuation_specs = {item->continuation_specs.data(), item->continuation_count},
+                                        .continuation_buffers = {item->continuation_buffers.data(), item->continuation_count}};
+                                }
                                 ran = true;
+                                static const bool trace_timing = std::getenv("HYPRIMATE_WORKER_TIMING_TRACE") != nullptr;
+                                const auto poll_start = trace_timing ? Clock::now() : Clock::time_point{};
+                                const bool resumed = item->pending;
+                                timespec cpu_start{};
+                                if (trace_timing) clock_gettime(CLOCK_THREAD_CPUTIME_ID, &cpu_start);
                                 const auto result = item->instance->run_worker(job,
                                     std::span(item->parameters.data(), item->parameter_count),
                                     std::span(item->specs.data(), item->output_count),
                                     output->packet, item->storage->payloads[output - item->slots.data()],
-                                    nullptr, item->fuel_per_quantum, &exchange);
+                                    nullptr, item->fuel_per_quantum, &item->exchange);
+                                if (trace_timing) {
+                                    const auto poll_end = Clock::now();
+                                    timespec cpu_end{};
+                                    clock_gettime(CLOCK_THREAD_CPUTIME_ID, &cpu_end);
+                                    const auto cpu_ns = (cpu_end.tv_sec - cpu_start.tv_sec) * 1'000'000'000LL +
+                                        cpu_end.tv_nsec - cpu_start.tv_nsec;
+                                    std::fprintf(stderr, "[hyprimate] worker-poll serial=%llu resume=%d start_ns=%lld elapsed_ns=%lld cpu_ns=%lld pending=%d\n",
+                                        static_cast<unsigned long long>(job.serial), int(resumed),
+                                        static_cast<long long>(std::chrono::duration_cast<std::chrono::nanoseconds>(poll_start.time_since_epoch()).count()),
+                                        static_cast<long long>(std::chrono::duration_cast<std::chrono::nanoseconds>(poll_end - poll_start).count()),
+                                        static_cast<long long>(cpu_ns), int(result && *result == WorkerStatus::Pending));
+                                }
+                                yielded = result && *result == WorkerStatus::Pending;
+                                if (yielded) {
+                                    item->pending_close = closing;
+                                    item->pending = true;
+                                    item->active_slot = static_cast<std::size_t>(output - item->slots.data());
+                                    did_work = true;
+                                    break;
+                                }
+                                item->pending = false;
+                                item->pending_close = false;
+                                item->active_slot = OutputCount;
                                 const bool open_pose = result && *result == WorkerStatus::Pose &&
                                     job.observation.event == HYPRIMATE_OPEN;
                                 const float progress = output->packet.pose.progress;
                                 if (!result || (open_pose && ((progress != 0 && progress != 1) ||
                                                               (item->open_ready && progress != 1)))) {
+#ifdef HYPRIMATE_WORKER_RECEIPT_MARKER
+                                    if (!result && perf::worker_receipt::enabled()) {
+                                        const auto &o = job.observation;
+                                        std::fprintf(stderr,
+                                            "[hyprimate] window worker fault event=%s seed=%llu serial=%llu "
+                                            "source=%.0fx%.0f duration_s=%.9g prior=%llu reason=%s\n",
+                                            perf::worker_receipt::event_name(o.event),
+                                            static_cast<unsigned long long>(o.event_seed),
+                                            static_cast<unsigned long long>(job.serial),
+                                            o.capture[2], o.capture[3], o.requested_duration_s,
+                                            static_cast<unsigned long long>(item->exchange.last_drawn_serial),
+                                            result.error().c_str());
+                                    }
+#endif
                                     item->status.store(Run::Status::Fault, std::memory_order_release);
                                 } else if (!item->revoked.load(std::memory_order_acquire) &&
                                            !stopping.load(std::memory_order_acquire) &&
@@ -300,10 +386,10 @@ namespace hyprimate::wasm {
                         }
                         // Ready/frontier must expose the reclaimed queue slot and
                         // integration credit via the one SPSC retirement index.
-                        if (closing && ran) {
+                        if (!yielded && closing && ran) {
                             item->input_read.store(item->input_write.load(std::memory_order_acquire), std::memory_order_release);
                             item->close_pending.store(false, std::memory_order_release);
-                        } else if (!closing) item->input_read.store(read + 1, std::memory_order_release);
+                        } else if (!yielded && !closing) item->input_read.store(read + 1, std::memory_order_release);
                         if (publish && output->status == WorkerStatus::Complete) {
                             auto active = Run::Status::Active;
                             publish = item->status.compare_exchange_strong(active, Run::Status::Complete,
@@ -420,6 +506,7 @@ namespace hyprimate::wasm {
             run->handoff.assign(handoff.begin(), handoff.end());
             run->continuation = continuation;
             run->drawn_serial.store(handoff_serial, std::memory_order_relaxed);
+            run->scene_serial.store(handoff_serial, std::memory_order_relaxed);
             if (obstacles) run->obstacles = *obstacles;
             auto& registration = lane.runs[empty];
             registration.owner = run;
@@ -507,6 +594,21 @@ namespace hyprimate::wasm {
         run_->fence_ack.store(serial, std::memory_order_release);
         run_->wake->notify();
     }
+    void WindowWorkerPool::Lease::acknowledge_scene(std::uint64_t serial) noexcept {
+        if (!run_ || !live() || failed() || !serial ||
+            serial > run_->drawn_serial.load(std::memory_order_acquire) ||
+            serial <= run_->scene_serial.load(std::memory_order_acquire)) return;
+        run_->scene_serial.store(serial, std::memory_order_release);
+        run_->wake->notify();
+    }
+    void WindowWorkerPool::Lease::set_presentation_serials(std::uint64_t confirmed_serial,
+        std::uint64_t rollback_serial, std::uint64_t retain_from_serial) noexcept {
+        if (!run_) return;
+        run_->confirmed_serial.store(confirmed_serial, std::memory_order_release);
+        run_->rollback_serial.store(rollback_serial, std::memory_order_release);
+        run_->retain_from_serial.store(retain_from_serial, std::memory_order_release);
+        run_->presentation_checkpoints.store(true, std::memory_order_release);
+    }
     void WindowWorkerPool::Lease::suspend_for_close() noexcept {
         if (!run_ || !run_->continuation) return;
         run_->suspended.store(true, std::memory_order_release);
@@ -517,10 +619,12 @@ namespace hyprimate::wasm {
         run_->wake->notify();
     }
     bool WindowWorkerPool::Lease::continue_close(const HyprimateWindowWorkerJobV1& job,
-        std::span<const HyprimateParameterV1> parameters, std::uint64_t last_drawn,
+        std::span<const HyprimateParameterV1> parameters, std::uint64_t scene_serial,
         const HyprimateWindowWorkerObstaclesV3 *obstacles) noexcept {
-        if (!run_ || !run_->continuation || !live() || failed() || !last_drawn ||
-            last_drawn != run_->drawn_serial.load(std::memory_order_acquire) ||
+        if (!run_ || !run_->continuation || !live() || failed() || !scene_serial ||
+            (run_->presentation_checkpoints.load(std::memory_order_acquire) ?
+                scene_serial != run_->rollback_serial.load(std::memory_order_acquire) :
+                scene_serial != run_->scene_serial.load(std::memory_order_acquire)) ||
             run_->close_serial || job.serial <= run_->last_serial || job.reserved ||
             job.op != HYPRIMATE_WINDOW_WORKER_ADVANCE || job.advance_s != 0 ||
             job.observation.event != HYPRIMATE_CLOSE || parameters.size() > WindowWorkerMaxParameters ||

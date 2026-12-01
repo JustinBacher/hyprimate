@@ -8,6 +8,7 @@
 
 #include <hyprland/src/desktop/DesktopTypes.hpp>
 #include <hyprland/src/desktop/state/WindowFadeout.hpp>
+#include <hyprland/src/render/transformer/Transformer.hpp>
 
 #include "HyprAnimationCanvas.hpp"
 #include "HyprWindowAnimations.hpp"
@@ -29,6 +30,9 @@ class CHyprWindowPort {
     }
     void update_workspace_switch(const PHLMONITOR &monitor, bool plugin_turn);
     [[nodiscard]] bool workspace_switch(hyprimate::animation::MonitorId monitor) const;
+    [[nodiscard]] static constexpr bool supports_drawn_worker_close() noexcept {
+        return true;
+    }
     void forget_workspace_switch(const PHLMONITOR &monitor);
     struct VisualCache {
         ~VisualCache() {
@@ -71,6 +75,11 @@ class CHyprWindowPort {
     [[nodiscard]] std::optional<hyprimate::animation::ContinuationCloseIdentity> associate_continuation_fadeout(
         std::uint64_t fadeout, hyprimate::animation::Handle, hyprimate::animation::WindowId,
         const hyprimate::animation::Place &, const RetainedImage &);
+#ifdef HYPRIMATE_HAS_SNAPSHOT_PAINT
+    [[nodiscard]] std::optional<hyprimate::animation::CloseSnapshotPaint> certify_snapshot_paint(
+        std::uint64_t fadeout, const RetainedImage &, const hyprimate::animation::CloseSnapshotPaint &,
+        const hyprimate::Box &native_paint, const hyprimate::animation::FadeoutFacts &);
+#endif
     [[nodiscard]] std::optional<hyprimate::animation::Observation> observe(
         const WindowRef &ref) const;
     [[nodiscard]] std::optional<hyprimate::animation::Observation> observe_id(
@@ -138,11 +147,28 @@ class CHyprWindowPort {
     mutable std::vector<Identity<PHLWINDOWREF>> m_windows;
     mutable std::vector<Identity<PHLMONITORREF>> m_monitors;
     mutable std::vector<Identity<PHLWORKSPACEREF>> m_workspaces;
+#ifdef HYPRIMATE_HAS_SNAPSHOT_PAINT
+    struct SnapshotPaint {
+        hyprimate::animation::CloseSnapshotPaint proof;
+        WP<Render::IFramebuffer> image;
+        WP<Render::ITexture> texture;
+        hyprimate::Box native_paint, screen;
+        hyprimate::Vec2 extent;
+        hyprimate::animation::MonitorId monitor;
+        hyprimate::animation::WorkspaceId workspace;
+        double scale;
+        std::uint32_t texture_name, transform;
+        bool pinned;
+    };
+#endif
     struct FadeoutIdentity {
         std::uint64_t id;
         WP<Desktop::IFadeout> object;
         WP<Render::IFramebuffer> continuation_image;
         std::optional<hyprimate::animation::ContinuationCloseIdentity> continuation_owner;
+#ifdef HYPRIMATE_HAS_SNAPSHOT_PAINT
+        std::optional<SnapshotPaint> snapshot_paint;
+#endif
     };
     std::vector<FadeoutIdentity> m_fadeouts;
     mutable std::uint64_t m_next_window = 1, m_next_monitor = 1, m_next_workspace = 1;

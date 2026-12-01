@@ -11,6 +11,7 @@
 #include "shader/GlesRuntime.hpp"
 #include "perf/WorkerReceiptMarker.hpp"
 #include "window/shared/EdgeFrame.hpp"
+#include "window/shader/SmokeEvidence.hpp"
 
 using namespace hyprimate;
 using namespace hyprimate::animation;
@@ -167,11 +168,12 @@ namespace {
     }
 
     bool begin(SShaderStyle &state, const Place &place, const SShaderModule::Settings &settings,
-        shader::Event event) try {
+        shader::Event event, shader::WindowHandoff handoff = {}) try {
         const auto &selection = settings[static_cast<std::size_t>(event)];
         if (!selection.program || selection.duration <= 0 || !is_usable(place.capture)) return false;
         const bool profile = selection.program->program.package().window_lifecycle.has_value();
         auto renderer = std::make_unique<shader::WindowRenderer>(selection.program);
+        if (!handoff.bytes.empty() && !renderer->set_window_handoff(std::move(handoff))) return false;
         std::string error;
         const auto &initial_capture = profile && event == shader::Event::Open &&
             selection.program->program.package().window_lifecycle->worker_version
@@ -284,11 +286,12 @@ std::array<std::string, SShaderModule::EVENT_COUNT> SShaderModule::refresh(Resou
             }
             if (candidate.program) {
                 next[i] = {std::move(candidate.program), std::move(candidate.values),
-                    static_cast<float>(request.duration * 0.001), true};
+                    static_cast<float>(request.duration * 0.001), true, candidate.bundled_paper_crumple};
             } else {
                 // A failed reload must not replace a valid program or its duration.
                 // An invalid first request still directs this event to native fallback.
                 next[i].selected = true;
+                next[i].request_valid = false;
             }
         }
         resources.requested[i] = std::move(request);
@@ -357,11 +360,13 @@ bool SShaderModule::can_handoff_motion(const State &state, MotionKind kind,
     const auto index = motion_index(kind);
     const auto &target = state.banks[index];
     const auto &current = state.banks[static_cast<std::size_t>(state.event)];
-    if (!target.program || target.duration <= 0 || target.program != current.program ||
-        target.program != resources.prepared[index].program || resources.prepared[index].duration <= 0)
-        return false;
-    const auto &profile = *target.program->program.package().window_lifecycle;
-    return !require_sample || profile.motion_trigger != shader::WindowMotionTrigger::Translation ||
+    if (!target.program || target.duration <= 0 || target.program != resources.prepared[index].program ||
+        resources.prepared[index].duration <= 0) return false;
+    const auto &from = current.program->program.package().window_lifecycle;
+    const auto &to = target.program->program.package().window_lifecycle;
+    if (!from || !to || from->worker_version != 3 || to->worker_version != 3 ||
+        !from->handoff_bytes || from->handoff_bytes != to->handoff_bytes) return false;
+    return !require_sample || to->motion_trigger != shader::WindowMotionTrigger::Translation ||
         (motion && motion->translated);
 }
 
@@ -385,8 +390,8 @@ bool SShaderModule::recenter_close(const State &state) noexcept {
 }
 bool SShaderModule::can_begin_motion(const Resources &resources, MotionKind kind, bool blurred) noexcept {
     const auto &selection = resources.prepared[motion_index(kind)];
-    return selection.program && selection.duration > 0 &&
-           (!blurred || shader::window_program_supports_blur(selection.program));
+    // The Hyprland adapter cannot accept an exact posed color/matte pair.
+    return selection.program && selection.duration > 0 && !blurred;
 }
 bool SShaderModule::requests_large_sweep(const Resources &resources, MotionKind kind) noexcept {
     const auto &selection = resources.prepared[motion_index(kind)];
@@ -399,16 +404,17 @@ bool SShaderModule::requests_large_sweep(const Resources &resources, MotionKind 
         });
 }
 
-bool SShaderModule::supports_open_blur(const Resources &resources) noexcept {
-    return shader::window_program_supports_blur(resources.prepared[OPEN].program);
+bool SShaderModule::supports_open_blur(const Resources &) noexcept {
+    return false;
 }
 
-bool SShaderModule::mapped_blur_safe(const State &state) noexcept {
-    return state.renderer && state.renderer->supports_blur();
+bool SShaderModule::mapped_blur_safe(const State &) noexcept {
+    return false;
 }
 
 bool SShaderModule::close_blur_safe(const State &state) noexcept {
-    return mapped_blur_safe(state);
+    // This is an explicit native presentation policy, not a fallback matte.
+    return close_uses_native_blur(state) && state.renderer && state.renderer->supports_blur();
 }
 
 bool SShaderModule::close_uses_native_blur(const State &state) noexcept {
@@ -419,34 +425,67 @@ bool SShaderModule::close_uses_native_blur(const State &state) noexcept {
 
 bool SShaderModule::begin_motion(State &state, const Place &place, Resources &resources, MotionKind kind) {
     const auto INDEX = motion_index(kind);
+    if (!state.renderer) return begin(state, place, resources.prepared, EVENTS[INDEX]);
     if (uses_window_lifecycle(state) && state.banks[INDEX].program == resources.prepared[INDEX].program &&
         state.banks[INDEX].program == state.banks[static_cast<std::size_t>(state.event)].program &&
         state.banks[INDEX].duration > 0) {
         return configure_event(state, place, EVENTS[INDEX], true);
     }
-    return begin(state, place, resources.prepared, EVENTS[INDEX]);
+    auto handoff = state.renderer && uses_window_lifecycle(state) ?
+        state.renderer->take_window_handoff() : shader::WindowHandoff{};
+    if (handoff.bytes.empty()) return false;
+    return begin(state, place, resources.prepared, EVENTS[INDEX], std::move(handoff));
 }
+
+bool SShaderModule::uses_drawn_open_close(const State &state) noexcept {
+    if (state.event != shader::Event::Open || !state.renderer || !state.renderer->uses_window_worker() ||
+        !state.banks[OPEN].program) return false;
+    const auto &profile = state.banks[OPEN].program->program.package().window_lifecycle;
+    return profile && profile->presentation_checkpoints && profile->continue_open_to_close;
+}
+bool SShaderModule::requests_drawn_open_close(const Resources &resources) noexcept {
+    const auto &target = resources.prepared[CLOSE];
+    if (!target.program) return target.bundled_paper_crumple;
+    const auto &profile = target.program->program.package().window_lifecycle;
+    return profile && profile->presentation_checkpoints && profile->continue_open_to_close;
+}
+
 
 CloseStart SShaderModule::close(State &state, const Place &place, Resources &resources) {
     if (uses_window_lifecycle(state) && can_retain_close(state, resources)) {
         const auto previous = state.event;
         const auto &target = state.banks[CLOSE];
-        if (target.program == state.banks[static_cast<std::size_t>(previous)].program) {
-            if (state.renderer->uses_window_worker() && previous == shader::Event::Open &&
-                !state.worker_close_continuation) {
-                state.blank_close = true;
-                return CloseStart::Owned;
-            }
+        if (state.renderer->uses_window_worker() &&
+                ((!state.accepted_worker_serial && !(state.worker_close_continuation && state.drawn_worker_serial)) ||
+                    (state.accepted_worker_serial && (state.accepted_worker_monitor != place.monitor ||
+                    state.accepted_worker_workspace != place.workspace || state.accepted_worker_scale != place.scale ||
+                    state.accepted_worker_transform != place.output_transform))))
+            return CloseStart::Declined;
+        if (previous == shader::Event::Open && target.program == state.banks[OPEN].program) {
+            if (state.renderer->uses_window_worker() &&
+                (previous != shader::Event::Open || !state.worker_close_continuation))
+                return CloseStart::Declined;
             return configure_event(state, place, EVENTS[CLOSE], true) ? CloseStart::Owned : CloseStart::Declined;
         }
         auto handoff = std::move(state.close_handoff);
-        if (handoff.bytes.empty()) {
-            state.blank_close = true;
-            return CloseStart::Owned;
-        }
+        auto predecessor = state.worker_retired_for_close ? std::move(state.renderer) : nullptr;
+        const auto accepted_serial = state.accepted_worker_serial;
+        const auto accepted_source = state.accepted_worker_source;
+        const auto accepted_monitor = state.accepted_worker_monitor;
+        const auto accepted_workspace = state.accepted_worker_workspace;
+        const auto accepted_scale = state.accepted_worker_scale;
+        const auto accepted_transform = state.accepted_worker_transform;
+        if (handoff.bytes.empty()) return CloseStart::Declined;
         if (!begin(state, place, resources.prepared, EVENTS[CLOSE]) ||
             !state.renderer->set_window_handoff(std::move(handoff)))
             return CloseStart::Declined;
+        state.close_bridge = std::move(predecessor);
+        state.accepted_worker_serial = accepted_serial;
+        state.accepted_worker_source = accepted_source;
+        state.accepted_worker_monitor = accepted_monitor;
+        state.accepted_worker_workspace = accepted_workspace;
+        state.accepted_worker_scale = accepted_scale;
+        state.accepted_worker_transform = accepted_transform;
         state.previous_event = static_cast<std::uint32_t>(previous);
         return CloseStart::Owned;
     }
@@ -465,7 +504,11 @@ bool SShaderModule::bind_close_source(State &state, const Box &source,
                 return false;
             }
         }
-        if (state.renderer && state.renderer->bind_close_source(source, image, error)) return true;
+        if (state.renderer && state.renderer->bind_close_source(source, image, error)) {
+            const auto &capture = state.observation.capture;
+            state.bridge_source_bound = source.w == capture[2] && source.h == capture[3];
+            return true;
+        }
         trace_failure(shader::Event::Close, error);
     } catch (const std::exception &error) {
         trace_failure(shader::Event::Close, error.what());
@@ -628,6 +671,19 @@ namespace {
             trace_failure(state.event, "continuation observation reservation unavailable");
             return {.interrupted = true};
         }
+#ifdef HYPRIMATE_DIAGNOSTICS
+        if (smoke_evidence::enabled() && state.event == shader::Event::Close && state.event_entry) {
+            const auto *committed = state.renderer->window_pose(shader::WindowPoseSelection::Committed);
+            std::fprintf(stderr, "[hyprimate] smoke-evidence entry renderer=%p window=%llu handle=%u:%u monitor=%llu frame=%llu tick=%llu incoming=%llu acquisition=%llu previous=%u retained=%u fadeout=%llu\n",
+                static_cast<void *>(state.renderer.get()), static_cast<unsigned long long>(step.window),
+                advance ? advance->handle.index : 0, advance ? advance->handle.generation : 0,
+                static_cast<unsigned long long>(step.monitor), static_cast<unsigned long long>(step.model_frame),
+                static_cast<unsigned long long>(committed ? committed->tick : 0),
+                static_cast<unsigned long long>(wire.tick), static_cast<unsigned long long>(wire.acquisition_seed),
+                state.previous_event, state.retained_entry ? 1U : 0U,
+                static_cast<unsigned long long>(advance ? advance->fadeout : 0));
+        }
+#endif
         bool observed = false;
         if (reservation && reservation->declarations) {
             HyprimateContinuationObserveGeometryV1 geometry{};
@@ -790,9 +846,32 @@ hyprimate::animation::Frame SShaderModule::project_mapped(State &state, const St
                     return {.running = true, .bounds = {0, 0, actual.capture.w, actual.capture.h},
                         .owner_pending = true, .publish_projected_work = true};
                 }
-                if (state.event == shader::Event::Close)
+                if (state.event == shader::Event::Close) {
+                    const Box source{(actual.capture.x + actual.presentation_offset.x - actual.screen.x) * actual.scale,
+                        (actual.capture.y + actual.presentation_offset.y - actual.screen.y) * actual.scale,
+                        actual.capture.w * actual.scale, actual.capture.h * actual.scale};
+                    const auto &accepted = state.accepted_worker_source;
+                    const bool same_anchor = source.x == accepted.x && source.y == accepted.y;
+                    const bool same_extent = source.w == accepted.w && source.h == accepted.h;
+                    const bool compatible = state.close_bridge && state.bridge_source_bound &&
+                        state.accepted_worker_serial && state.accepted_worker_monitor == actual.monitor &&
+                        state.accepted_worker_workspace == actual.workspace && !actual.workspace_bypass &&
+                        state.accepted_worker_scale == 1 && actual.scale == 1 && same_anchor &&
+                        (state.close_bridge->uses_normalized_worker() || same_extent) &&
+                        std::floor(source.w) == source.w && std::floor(source.h) == source.h;
+                    if (compatible) {
+                        const auto *pose = state.close_bridge->retired_window_pose(state.accepted_worker_serial);
+                        const bool fixed_geometry = pose && (state.close_bridge->uses_normalized_worker() ||
+                            (pose->frame.width == accepted.w && pose->frame.height == accepted.h));
+                        const auto bounds = fixed_geometry ? state.close_bridge->retired_window_bounds(
+                            state.accepted_worker_serial, actual.capture) : Box{};
+                        if (is_usable(bounds))
+                            return {.running = true, .bounds = bounds, .owner_pending = true,
+                                .publish_projected_work = true, .close_bridge_serial = state.accepted_worker_serial};
+                    }
                     return {.running = true, .bounds = {0, 0, actual.capture.w, actual.capture.h},
                         .owner_pending = true, .publish_projected_work = true};
+                }
                 return {.running = true, .bounds = {0, 0, actual.capture.w, actual.capture.h},
                     .native_presentation = true, .publish_projected_work = true};
             case shader::WindowProjectStatus::Staged:
@@ -843,6 +922,8 @@ void SShaderModule::prepare_mapped_close(State &state, Resources &resources) noe
     const auto &target = resources.prepared[CLOSE];
     const auto &current = state.banks[static_cast<std::size_t>(state.event)];
     if (state.event == shader::Event::Open && target.program && target.program == current.program &&
+        state.accepted_worker_serial &&
+        state.accepted_worker_serial == state.renderer->committed_worker_serial() &&
         state.renderer->suspend_window_worker_for_close()) {
 #ifdef HYPRIMATE_WORKER_RECEIPT_MARKER
         perf::worker_receipt::selected(static_cast<std::uint32_t>(state.event), state.renderer->drawn_worker_serial());
@@ -850,16 +931,158 @@ void SShaderModule::prepare_mapped_close(State &state, Resources &resources) noe
         state.worker_close_continuation = true;
         return;
     }
+    if (motion_event(state.event) && target.program &&
+        can_retain_close(state, resources) && state.renderer->uses_window_worker()) {
+        const auto &profile = current.program->program.package().window_lifecycle;
+        const auto selected = profile && profile->presentation_checkpoints
+            ? state.renderer->select_continuation() : state.accepted_worker_serial;
+        if (selected && selected == state.accepted_worker_serial) {
+            state.close_handoff = state.renderer->take_window_handoff();
+            if (state.close_handoff.serial == selected && !state.close_handoff.bytes.empty()) {
+#ifdef HYPRIMATE_WORKER_RECEIPT_MARKER
+                perf::worker_receipt::selected(static_cast<std::uint32_t>(state.event), selected);
+#endif
+                return;
+            }
+        }
+#ifdef HYPRIMATE_WORKER_RECEIPT_MARKER
+        if (perf::worker_receipt::enabled())
+            std::fprintf(stderr, "[hyprimate] window worker cross-package refused accepted=%llu candidate=%llu\n",
+                static_cast<unsigned long long>(state.accepted_worker_serial),
+                static_cast<unsigned long long>(state.candidate_worker_serial));
+#endif
+        state.close_handoff = {};
+        state.renderer->revoke_window_worker();
+        return;
+    }
+    if (state.renderer->uses_window_worker()) {
+        // A scratch checkpoint is not scene acceptance.
+        state.close_handoff = {};
+        state.renderer->revoke_window_worker();
+        return;
+    }
+    if (target.program && target.program != current.program) {
+        const auto &profile = target.program->program.package().window_lifecycle;
+        if (profile && profile->worker_version) {
+            // Synchronous scratch has no exact native scene receipt suitable
+            // for inheriting a worker Close checkpoint.
+            state.close_handoff = {};
+            return;
+        }
+    }
     state.close_handoff = state.renderer->take_window_handoff();
 #ifdef HYPRIMATE_WORKER_RECEIPT_MARKER
     perf::worker_receipt::selected(static_cast<std::uint32_t>(state.event), state.close_handoff.serial);
 #endif
-    if (state.renderer->uses_window_worker()) state.renderer->revoke_window_worker();
+}
+
+bool SShaderModule::confirm_mapped_worker_drawn(State &state,
+    const Draw<CHyprAnimationCanvas> &draw) noexcept {
+    const auto &candidate = state.candidate_worker_raster;
+    if (!state.renderer || !state.renderer->uses_window_worker() || !candidate.serial ||
+        candidate.serial != draw.worker_raster_serial ||
+        candidate.serial != state.renderer->committed_worker_serial() ||
+        candidate.frame != draw.frame || candidate.window != draw.window ||
+        candidate.monitor != draw.monitor || candidate.scale != draw.scale ||
+        candidate.output_transform != draw.output_transform ||
+        candidate.source.x != draw.source.x || candidate.source.y != draw.source.y ||
+        candidate.source.w != draw.source.w || candidate.source.h != draw.source.h)
+        return false;
+    if (!state.renderer->note_owner_draw(candidate.serial, candidate.monitor, candidate.frame)) return false;
+    state.presentation_rasters[state.next_presentation_raster] = candidate;
+    state.next_presentation_raster = (state.next_presentation_raster + 1) % state.presentation_rasters.size();
+    state.drawn_worker_serial = candidate.serial;
+    return true;
+}
+
+bool SShaderModule::confirm_mapped_worker_best_effort(State &state, std::uint64_t serial,
+    MonitorId monitor, FrameId frame) noexcept {
+    if (!state.renderer) return false;
+    const auto &current = state.candidate_worker_raster;
+    for (const auto &raster : state.presentation_rasters) {
+        if (raster.serial != serial || raster.monitor != monitor || raster.frame != frame ||
+            raster.source.x != current.source.x || raster.source.y != current.source.y ||
+            raster.source.w != current.source.w || raster.source.h != current.source.h ||
+            raster.scale != current.scale || raster.output_transform != current.output_transform) continue;
+        if (!state.renderer->confirm_presented(serial, monitor, frame,
+                shader::PresentationProvenance::BestEffort)) return false;
+        state.accepted_worker_serial = serial;
+        state.accepted_worker_source = raster.source;
+        state.accepted_worker_monitor = monitor;
+        state.accepted_worker_workspace = state.workspace;
+        state.accepted_worker_scale = raster.scale;
+        state.accepted_worker_transform = raster.output_transform;
+        return true;
+    }
+    return false;
+}
+void SShaderModule::discard_mapped_worker_presentation(State &state, std::uint64_t serial,
+    MonitorId monitor, FrameId frame) noexcept {
+    if (state.renderer) state.renderer->discard_pending_presentation(serial, monitor, frame);
+}
+std::uint64_t SShaderModule::select_mapped_worker_continuation(const State &state) noexcept {
+    return state.renderer ? state.renderer->select_continuation() : 0;
+}
+
+bool SShaderModule::prepare_drawn_mapped_close(State &state, Resources &resources,
+    std::uint64_t serial) noexcept {
+    const auto &target = resources.prepared[CLOSE];
+    if (!uses_drawn_open_close(state) || !serial || serial != state.renderer->select_continuation() ||
+        !target.request_valid || target.duration <= 0 ||
+        !state.banks[CLOSE].request_valid ||
+        target.program != state.banks[OPEN].program ||
+        !resources.requested[CLOSE] || resources.requested[CLOSE]->path.empty() ||
+        resources.requested[CLOSE]->duration <= 0 ||
+        !state.renderer->suspend_window_worker_for_drawn_close(serial)) {
+        revoke_mapped_worker(state, resources);
+        return false;
+    }
+#ifdef HYPRIMATE_WORKER_RECEIPT_MARKER
+    perf::worker_receipt::selected(static_cast<std::uint32_t>(state.event), serial);
+#endif
+    state.worker_close_continuation = true;
+    return true;
+}
+
+bool SShaderModule::confirm_mapped_worker_presented(State &state,
+    const Draw<CHyprAnimationCanvas> &draw) noexcept {
+    const auto &candidate = state.candidate_worker_raster;
+    if (!state.renderer || !state.renderer->uses_window_worker() ||
+        !candidate.serial || candidate.serial != draw.worker_raster_serial ||
+        candidate.frame != draw.frame || candidate.window != draw.window ||
+        candidate.monitor != draw.monitor || candidate.scale != draw.scale ||
+        candidate.output_transform != draw.output_transform ||
+        candidate.source.x != draw.source.x || candidate.source.y != draw.source.y ||
+        candidate.source.w != draw.source.w || candidate.source.h != draw.source.h) return false;
+    const auto &current = state.banks[static_cast<std::size_t>(state.event)];
+    const auto *profile = current.program ? &current.program->program.package().window_lifecycle : nullptr;
+    const bool opted_in = profile && *profile && (*profile)->presentation_checkpoints;
+    const bool exact = opted_in && state.renderer->confirm_presented(candidate.serial, candidate.monitor,
+        candidate.frame, shader::PresentationProvenance::Exact);
+    const bool legacy = state.renderer->accept_window_worker_raster(candidate.serial);
+    if (opted_in ? !exact : !legacy) return false;
+    state.accepted_worker_serial = candidate.serial;
+    state.candidate_worker_serial = 0;
+    state.candidate_worker_raster = {};
+    state.accepted_worker_source = draw.source;
+    state.accepted_worker_monitor = draw.monitor;
+    state.accepted_worker_workspace = state.workspace;
+    state.accepted_worker_scale = draw.scale;
+    state.accepted_worker_transform = draw.output_transform;
+    return true;
+}
+
+void SShaderModule::release_close_bridge(State &state) noexcept {
+    state.close_bridge.reset();
+    state.accepted_worker_serial = 0;
+    state.bridge_source_bound = false;
 }
 
 void SShaderModule::revoke_mapped_worker(State &state, Resources &) noexcept {
     state.close_handoff = {};
+    state.drawn_worker_serial = 0;
     state.worker_close_continuation = false;
+    release_close_bridge(state);
     if (state.renderer && state.renderer->uses_window_worker()) state.renderer->revoke_window_worker();
 }
 
@@ -884,7 +1107,21 @@ bool SShaderModule::draw(State &state, const Draw<CHyprAnimationCanvas> &draw, R
     const bool live = draw.real_pass && !draw.canvas->captures_pixels() && !draw.canvas->blur_mask();
     try {
         std::string error;
-        if (state.renderer->draw(draw, state.event == shader::Event::Close, error)) return true;
+        if (draw.close_bridge_serial) {
+            if (state.event != shader::Event::Close || !state.close_bridge ||
+                draw.close_bridge_serial != state.accepted_worker_serial || !state.bridge_source_bound)
+                return false;
+            if (state.renderer->draw_close_bridge(draw, *state.close_bridge, error)) return true;
+        } else if (state.renderer->draw(draw, state.event == shader::Event::Close, error)) {
+            if (live && state.event != shader::Event::Close && state.renderer->uses_window_worker()) {
+                state.candidate_worker_serial = state.renderer->committed_worker_serial();
+                state.candidate_worker_raster = {.serial = state.candidate_worker_serial,
+                    .frame = draw.frame, .window = draw.window, .monitor = draw.monitor,
+                    .source = draw.source, .scale = draw.scale, .output_transform = draw.output_transform};
+                if (draw.worker_raster) *draw.worker_raster = state.candidate_worker_raster;
+            }
+            return true;
+        }
         if (live) trace_failure(state.event, error);
     } catch (const std::exception &error) {
         if (live) trace_failure(state.event, error.what());
@@ -896,4 +1133,5 @@ bool SShaderModule::draw(State &state, const Draw<CHyprAnimationCanvas> &draw, R
 
 void SShaderModule::end(State &state, Resources &, End) noexcept {
     state.renderer.reset();
+    state.close_bridge.reset();
 }

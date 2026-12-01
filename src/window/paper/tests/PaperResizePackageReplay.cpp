@@ -1,3 +1,4 @@
+#include <bit>
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -7,17 +8,23 @@
 #include <string>
 #include <string_view>
 #include <vector>
+#include <chrono>
+#include <thread>
+#include <span>
 
 #include "GlHarness.hpp"
 #include "shader/GlesRuntime.hpp"
+#include "wasm/WindowWorker.hpp"
 #include "window/paper/PaperBounds.hpp"
 #include "window/paper/PaperInteraction.hpp"
+#include "window/paper/PaperInteractionHandoff.hpp"
 #include "window/paper/PaperMaterial.hpp"
 #include "window/paper/PaperShaders.hpp"
 
 namespace {
 using namespace hyprimate;
 namespace s = hyprimate::shader;
+namespace w = hyprimate::wasm;
 constexpr int PAD = 32;
 constexpr double DT = 1.0 / 60.0;
 using Pixel = std::array<unsigned char, 4>;
@@ -76,7 +83,8 @@ void compare(const std::vector<Pixel> &a, const std::vector<Pixel> &b, unsigned 
 void run(const char *manifest, bool custom) {
     auto package=s::load_package(manifest); require(bool(package),package ? "" : package.error());
     require(package->supports(s::Event::Resize) && !package->supports(s::Event::Move) &&
-        package->window_lifecycle && !package->window_lifecycle->worker_version,"wrong package profile");
+        package->window_lifecycle && package->window_lifecycle->worker_version==3,
+        "wrong package profile");
     auto values=s::parameter_values(*package, custom ?
         R"({"move_style":1,"glide_friction":0.35,"resize_fold_intensity":0.8,"resize_curl_intensity":0.7,"resize_crease_density":0.3,"stiffness":0.4,"inertia":0.6,"settle_damping":0.7,"shading":0.55})" : "{}");
     require(bool(values),values ? "" : values.error());
@@ -84,6 +92,7 @@ void run(const char *manifest, bool custom) {
     require(program.initialize_window(std::move(*package),*values,error,eglGetProcAddress),error);
     s::Instance instance; require(instance.initialize(program,320,240,error),error);
     instance.profile_wasm(true);
+    wasm::WindowWorkerPool pool{2};
     const GLuint native_program=gl_harness::build_program(paper_shader::VERTEX,paper_shader::FRAGMENT);
     CPaperMaterial material; require(material.initialize(native_program),"native material initialization");
     PaperInteraction solver; PaperSurface surface; PaperInteractionParams params{};
@@ -99,7 +108,10 @@ void run(const char *manifest, bool custom) {
     constexpr std::array<Box,8> trace{{{100,100,320,240},{100,100,335,250},
         {90,100,354,260},{90,95,328,244},{100,105,310,228},{100,105,342,249},
         {100,105,360,260},{100,105,350,255}}};
-    unsigned held=0,released=0; bool complete=false;
+    std::vector<PaperSurface> references(301);
+    std::vector<Box> captures(301);
+    unsigned held=0,released=0,draws=0; bool complete=false;
+    std::uint64_t native_completion_tick=0,worker_completion_tick=0;
     for (std::uint64_t tick=1;tick<=300;++tick) {
         const auto previous=trace[std::min<std::size_t>(tick-1,trace.size()-1)];
         const auto body=trace[std::min<std::size_t>(tick,trace.size()-1)];
@@ -109,8 +121,17 @@ void run(const char *manifest, bool custom) {
         if (moving) step.motion=animation::Motion{.from_body=previous,.from_capture=old_capture,
             .body=body,.capture=capture,.translated=previous.x!=body.x || previous.y!=body.y,
             .resized=true,.capture_changed=true,.sample_seconds=DT};
-        const bool active=solver.advance(surface,params,step);
+        // BEGIN initializes the worker before its first sampled ADVANCE on this tick.
+        if (tick==1) {
+            auto initial=step;
+            initial.elapsed=0; initial.motion.reset();
+            solver.advance(surface,params,initial);
+        }
+        const bool native_active=solver.advance(surface,params,step);
+        const bool active=tick==1 || native_active;
+        if (!active && !native_completion_tick) native_completion_tick=tick;
         surface.shading=custom ? .55F : .7F;
+        references[tick]=surface; captures[tick]=capture;
         HyprimateWindowObservationV1 o{};
         o.tick=tick; o.acquisition_seed=37; o.event_seed=41; o.event=HYPRIMATE_RESIZE;
         o.previous_event=tick==1 ? HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT : std::uint32_t{HYPRIMATE_RESIZE};
@@ -127,60 +148,126 @@ void run(const char *manifest, bool custom) {
         }
         HyprimateWindowStepResultV1 result{};
         require(instance.observe_window(o,*values,result,error),"observe: "+error);
-        require(result.status==(active ? HYPRIMATE_WINDOW_DRAW : HYPRIMATE_WINDOW_COMPLETE),"completion differs");
-        if (!active) { complete=true; require(!instance.window_pose(s::WindowPoseSelection::Committed),
-            "completion retained committed pose"); break; }
+        require(result.status==HYPRIMATE_WINDOW_DRAW || result.status==HYPRIMATE_WINDOW_COMPLETE,
+            "invalid worker observation status at tick "+std::to_string(tick));
         o.phase=HYPRIMATE_WINDOW_PROJECT; o.delta_s=0;
         const s::Frame frame{.tick=tick,.event=s::Event::Resize,.elapsed=float(tick*DT),.delta=float(DT),
             .duration=1,.width=float(body.w),.height=float(body.h),.scale=1};
-        require(instance.project_window(o,frame,error),"project: "+error);
-        const auto *pose=instance.window_pose(s::WindowPoseSelection::Staged);
-        require(pose && pose->tick==tick,"missing staged pose");
-        const auto bounds=paper_bounds(surface,capture);
-        const std::array expected{bounds.x,bounds.y,bounds.w,bounds.h};
-        for (unsigned i=0;i<4;++i) require(std::abs(expected[i]-pose->pose.bounds[i])<.002,"bounds mismatch");
-        const int w=int(body.w),h=int(body.h),cw=w+2*PAD,ch=h+2*PAD;
-        const Image source_image(w,h,specimen(w,h)), reference(cw,ch), candidate(cw,ch);
-        const s::Source source{.texture=source_image.texture,.width=unsigned(w),.height=unsigned(h)};
-        const s::Target target{.framebuffer=candidate.fbo,.texture=candidate.texture,.width=unsigned(cw),
-            .height=unsigned(ch),.domain={-float(PAD)/w,-float(PAD)/h,float(cw)/w,float(ch)/h},
-            .clear_before_render=true};
-        require(instance.render_window(source,target,s::WindowDrawMode::Owner,tick,error),"owner: "+error);
-        const auto pixels=candidate.pixels();
-        const SPaperTarget placement{.canvas={double(cw),double(ch)},.origin={-PAD,-PAD},
-            .source=capture,.texture_size={double(w),double(h)},.output_top_first=true};
-        require(material.draw(surface,placement,source.texture,reference.fbo),"native render");
-        compare(reference.pixels(),pixels,static_cast<unsigned>(tick));
-        const auto before=instance.statistics().upload_bytes, calls=instance.wasm_statistics().host_calls;
-        require(instance.render_window(source,target,s::WindowDrawMode::Replay,tick,error),"replay: "+error);
-        require(instance.statistics().upload_bytes==before && instance.wasm_statistics().host_calls==calls,
-            "replay advanced guest or uploaded state");
-        require(pixels==candidate.pixels(),"replay changed committed image");
+        const auto status=instance.project_worker_window(o,frame,error);
+        require(status!=s::WindowProjectStatus::Error,
+            "project tick "+std::to_string(tick)+": "+error);
+        if (status==s::WindowProjectStatus::Complete) {
+            complete=true; worker_completion_tick=tick;
+            require(!instance.window_pose(s::WindowPoseSelection::Committed),
+                "completion retained committed pose"); break;
+        }
+        require(instance.authorize_worker_window(tick,pool,error),"authorize: "+error);
+        if (status==s::WindowProjectStatus::Staged) {
+            const auto *pose=instance.window_pose(s::WindowPoseSelection::Staged);
+            require(pose && pose->frame.tick>0 && pose->frame.tick<references.size(),
+                "missing staged pose provenance");
+            const auto selected_tick=pose->frame.tick;
+            const auto selected_capture=captures[selected_tick];
+            const auto &native_surface=references[selected_tick];
+            const auto native_bounds=paper_bounds(native_surface,selected_capture);
+            const std::array expected{native_bounds.x,native_bounds.y,native_bounds.w,native_bounds.h};
+            const int w=int(selected_capture.w),h=int(selected_capture.h),cw=w+2*PAD,ch=h+2*PAD;
+            const Image source_image(w,h,specimen(w,h)), reference(cw,ch), candidate(cw,ch);
+            const s::Source source{.texture=source_image.texture,.width=unsigned(w),.height=unsigned(h)};
+            const s::Target target{.framebuffer=candidate.fbo,.texture=candidate.texture,.width=unsigned(cw),
+                .height=unsigned(ch),.domain={-float(PAD)/w,-float(PAD)/h,float(cw)/w,float(ch)/h},
+                .clear_before_render=true};
+            require(instance.render_window(source,target,s::WindowDrawMode::Owner,tick,error),"owner: "+error);
+            const auto pixels=candidate.pixels();
+            const SPaperTarget placement{.canvas={double(cw),double(ch)},.origin={-PAD,-PAD},
+                .source=selected_capture,.texture_size={double(w),double(h)},.output_top_first=true};
+            require(material.draw(native_surface,placement,source.texture,reference.fbo),"native render");
+            const auto serial=instance.window_worker_serial(false);
+            require(serial && instance.accept_window_worker_raster(serial),"scene receipt rejected");
+            compare(reference.pixels(),pixels,static_cast<unsigned>(selected_tick));
+            for (unsigned i=0;i<4;++i)
+                require(std::abs(expected[i]-pose->pose.bounds[i])<.002,
+                    "bounds mismatch tick="+std::to_string(selected_tick)+" component="+std::to_string(i)+
+                    " native="+std::to_string(expected[i])+" worker="+std::to_string(pose->pose.bounds[i]));
+            const auto before=instance.statistics().upload_bytes, calls=instance.wasm_statistics().host_calls;
+            require(instance.render_window(source,target,s::WindowDrawMode::Replay,tick,error),"replay: "+error);
+            require(instance.statistics().upload_bytes==before && instance.wasm_statistics().host_calls==calls,
+                "replay advanced guest or uploaded state");
+            require(pixels==candidate.pixels(),"replay changed committed image");
+            ++draws;
+        }
         if (moving) ++held; else ++released;
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
     }
-    require(held==7 && released>=10 && complete,"missing held resize or release completion");
+    const auto completion_skew=native_completion_tick>worker_completion_tick ?
+        native_completion_tick-worker_completion_tick : worker_completion_tick-native_completion_tick;
+    require(held==7 && released>=10 && complete && draws>0 && native_completion_tick &&
+        worker_completion_tick && completion_skew<=1,
+        "missing resize phases or completion outside one queued tick");
     material.release(); glDeleteProgram(native_program); glUseProgram(0);
-    s::Instance invalid; require(invalid.initialize(program,320,240,error),error);
+    w::Module module;
+    constexpr std::array<std::string_view,1> exports{"simulate"};
+    const auto binary=std::as_bytes(std::span{program.package().wasm.data(),program.package().wasm.size()});
+    const auto prepared=module.prepare(binary,exports,w::ImportProfile::WindowWorkerV3);
+    require(bool(prepared),prepared ? "" : prepared.error());
+    const auto worker_rejects=[&](HyprimateWindowObservationV1 observation) {
+        std::vector<HyprimateParameterV1> bank;
+        for (const auto &value : *values) {
+            HyprimateParameterV1 parameter{};
+            if (value.type==s::ValueType::Int) {
+                parameter.type=HYPRIMATE_INT;
+                parameter.words[0]=static_cast<std::uint32_t>(value.integer);
+            } else {
+                parameter.type=HYPRIMATE_FLOAT;
+                parameter.words[0]=std::bit_cast<std::uint32_t>(value.numbers[0]);
+            }
+            bank.push_back(parameter);
+        }
+        auto reservation=w::StoreReservation::try_acquire();
+        require(bool(reservation),"invalid Resize worker reservation unavailable");
+        w::Instance guest;
+        require(bool(guest.initialize_worker(module,std::move(reservation))),
+            "invalid Resize worker initialization failed");
+        constexpr std::array specs{w::WorkerOutputSpec{w::WorkerOutputFormat::F32,15000,0},
+            w::WorkerOutputSpec{w::WorkerOutputFormat::F32,96,0}};
+        std::vector<std::byte> storage(w::WorkerMaxPayloadBytes);
+        w::WorkerPacket packet{};
+        w::WorkerExchange exchange{};
+        exchange.handoff_bytes=paper_interaction_handoff::V3Bytes;
+        exchange.publish_eligible=true;
+        HyprimateWindowWorkerJobV1 job{};
+        job.op=HYPRIMATE_WINDOW_WORKER_BEGIN; job.serial=1;
+        observation.phase=HYPRIMATE_WINDOW_PROJECT; observation.delta_s=0;
+        job.observation=observation;
+        auto result=guest.run_worker(job,bank,specs,packet,storage,nullptr,
+            w::MaxWorkerFuelPerQuantum,&exchange);
+        while (result && *result==w::WorkerStatus::Pending) {
+            std::this_thread::yield();
+            result=guest.run_worker(job,bank,specs,packet,storage,nullptr,
+                w::MaxWorkerFuelPerQuantum,&exchange);
+        }
+        return !result && packet.output_count==0;
+    };
     HyprimateWindowObservationV1 o{}; o.tick=1; o.event=HYPRIMATE_RESIZE;
-    o.previous_event=HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT; o.phase=HYPRIMATE_WINDOW_OBSERVE;
+    o.previous_event=HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT; o.phase=HYPRIMATE_WINDOW_PROJECT;
     o.flags=HYPRIMATE_WINDOW_EVENT_ENTRY|HYPRIMATE_WINDOW_MOVEMENT_ENABLED;
-    o.delta_s=DT; o.requested_duration_s=1; o.scale=1.25;
+    o.delta_s=0; o.requested_duration_s=1; o.scale=1;
     put(o.body,trace[0]); put(o.capture,{0,0,320,240}); put(o.goal_body,trace[0]);
     put(o.rest_capture,{0,0,320,240}); put(o.screen,{0,0,1280,960}); put(o.work_area,{0,0,1280,960});
+    auto invalid=o; invalid.scale=1.25;
+    require(worker_rejects(invalid),"Resize guest accepted fractional scale");
+    invalid=o; put(invalid.capture,{0,0,961,240});
+    require(worker_rejects(invalid),"Resize guest accepted oversized capture");
+    invalid=o; put(invalid.capture,{.5,0,320,240});
+    require(worker_rejects(invalid),"Resize guest accepted fractional capture");
     HyprimateWindowStepResultV1 rejected{};
-    require(!invalid.observe_window(o,*values,rejected,error),"fractional scale accepted");
-    s::Instance oversized; require(oversized.initialize(program,320,240,error),error);
-    o.scale=1; put(o.capture,{0,0,961,240});
-    require(!oversized.observe_window(o,*values,rejected,error),"oversized capture accepted");
-    s::Instance fractional; require(fractional.initialize(program,320,240,error),error);
-    put(o.capture,{0.5,0,320,240});
-    require(!fractional.observe_window(o,*values,rejected,error),"fractional capture accepted");
     s::Instance bad_project; require(bad_project.initialize(program,320,240,error),error);
     put(o.capture,{0,0,335,250}); put(o.body,trace[1]);
     o.motion_flags=HYPRIMATE_WINDOW_MOTION_SAMPLE|HYPRIMATE_WINDOW_RESIZED|
         HYPRIMATE_WINDOW_CAPTURE_CHANGED;
     o.sample_s=DT; put(o.motion_from_body,trace[0]); put(o.motion_from_capture,{0,0,320,240});
     put(o.motion_body,trace[1]); put(o.motion_capture,{0,0,335,250});
+    o.phase=HYPRIMATE_WINDOW_OBSERVE; o.delta_s=DT;
     require(bad_project.observe_window(o,*values,rejected,error) && rejected.status==HYPRIMATE_WINDOW_DRAW,
         "valid resize observation rejected: "+error);
     o.phase=HYPRIMATE_WINDOW_PROJECT; o.delta_s=0; put(o.capture,{0,0,961,250});

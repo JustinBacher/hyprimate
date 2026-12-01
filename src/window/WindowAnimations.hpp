@@ -77,6 +77,17 @@ namespace hyprimate::animation {
             Handle handle, std::uint64_t fadeout, std::uint64_t revision, Clock::time_point now);
         bool lifecycle_close_receipt_valid(
             Handle handle, std::uint64_t fadeout, const ClosePoseReceipt &pose, bool owner);
+        bool close_bridge_receipt_valid(
+            Handle handle, std::uint64_t fadeout, const CloseBridgeReceipt &bridge);
+        bool confirm_close_bridge_presented(
+            Handle handle, std::uint64_t fadeout, const CloseBridgeReceipt &bridge);
+        bool confirm_mapped_worker_presented(Handle handle, const Draw<Canvas> &draw);
+        // Best-effort private draw checkpoint; never compositor acceptance.
+        bool confirm_mapped_worker_drawn(Handle handle, const Draw<Canvas> &draw);
+        bool confirm_mapped_worker_best_effort(Handle handle, std::uint64_t serial,
+            MonitorId monitor, FrameId frame);
+        void discard_mapped_worker_presentation(Handle handle, std::uint64_t serial,
+            MonitorId monitor, FrameId frame);
         std::span<const DyingView> dying_views() const;
         // Allocation-free value lookup for reentrant close-renderer collection.
         std::optional<DyingView> dying_view_for(std::uint64_t fadeout) const;
@@ -119,6 +130,7 @@ namespace hyprimate::animation {
             bool opening_seen = false;
             bool expired = false;
             bool driven = false;
+            std::optional<config::Style> interrupted_drawn_open;
             bool workspace_movement = false;
             bool tail_capture_valid = false;
             Box tail_capture{};
@@ -137,6 +149,8 @@ namespace hyprimate::animation {
             double captured_scale = 1;
             std::array<Clock::time_point, STALL_LIMIT> stalls{};
             Box source_device{};
+            std::optional<Observation> drawn_worker_place;
+            std::uint64_t drawn_worker_serial = 0;
             Box footprint{};
             Box native_blur_footprint{};
             Frame current{};
@@ -165,10 +179,12 @@ namespace hyprimate::animation {
             bool open_visible_pose = false;
             bool blank_pending_close = false;
             bool recenter_close = false;
+            bool drawn_worker_close = false;
             bool close_interior_only = false;
             std::optional<MotionKind> pending_lifecycle_motion{};
             std::uint64_t close_revision = 0;
             std::optional<ClosePoseReceipt> committed_close{};
+            FrameId close_bridge_presented_frame = 0;
             bool retained_no_screen_share = false;
             MonitorId profile_monitor = 0;
             std::uint64_t profile_generation = 0;
@@ -216,6 +232,8 @@ namespace hyprimate::animation {
         void end(Handle handle, End why);
         void reset(bool preserve_pinned);
         bool public_mapped_source_allowed(const Tracked &window, const Observation &observation) const;
+        bool mapped_worker_draw_valid(Handle handle, const Draw<Canvas> &draw,
+            Observation *observation = nullptr) const;
         void release_drive(Tracked &tracked);
         bool apply(Tracked &tracked, const Observation &observation, const Effects &effects);
         void tick_screens(const FrameStamp &stamp);

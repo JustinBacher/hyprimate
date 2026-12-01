@@ -29,6 +29,7 @@ struct CloseRenderGuard {
     std::optional<hyprimate::animation::Handle> handle;
     SP<Render::IFramebuffer> snapshot{};
     std::optional<hyprimate::animation::ClosePoseReceipt> pose{};
+    std::optional<hyprimate::animation::CloseBridgeReceipt> bridge{};
     hyprimate::Box snapshot_source{};
     std::uint32_t monitor_transform = 0;
     std::uint32_t snapshot_texture = 0;
@@ -36,6 +37,7 @@ struct CloseRenderGuard {
     bool no_screen_share = false;
     bool public_close_only = false;
     bool native_workspace_fallback = false;
+    [[nodiscard]] bool bridge_current() const;
     [[nodiscard]] bool valid(Render::CRenderContext &ctx, bool require_native = false) const;
     void physical_failure(Render::CRenderContext &ctx) const;
     void physical_presented(Render::CRenderContext &ctx, bool submitted) const;

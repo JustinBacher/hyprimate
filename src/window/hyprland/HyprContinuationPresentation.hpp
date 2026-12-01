@@ -9,7 +9,7 @@
 
 class CHyprContinuationOutput;
 
-// Compositor-thread driver for the source-free PostWindows qualification profile.
+// Compositor-thread driver for the private source-free continuation witness.
 // The output owns callback registration and must outlive this driver.
 class CHyprContinuationPresentation final : public hyprimate::shader::ContinuationCallbacks {
   public:

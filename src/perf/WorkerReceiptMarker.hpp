@@ -16,9 +16,15 @@ namespace hyprimate::perf::worker_receipt {
     };
     inline thread_local Receipt staged{}, accepted{};
     inline thread_local std::uint32_t next_marker = 0;
+    inline thread_local Receipt dual_accepted[2]{};
+    inline thread_local std::uint64_t next_batch = 0;
     inline bool enabled() noexcept {
         static const bool ENABLED = std::getenv("HYPRIMATE_WINDOW_WORKER_RECEIPT_TRACE") != nullptr;
         return ENABLED;
+    }
+    inline bool dual_enabled() noexcept {
+        static const bool ENABLED = std::getenv("HYPRIMATE_WINDOW_WORKER_RECEIPT_DUAL") != nullptr;
+        return enabled() && ENABLED;
     }
     inline const char *event_name(std::uint32_t event) noexcept {
         switch (event) {
@@ -48,13 +54,30 @@ namespace hyprimate::perf::worker_receipt {
     inline void accept(std::uint32_t index, std::uint32_t generation,
         std::uint64_t monitor, std::uint64_t revision, bool close) noexcept {
         if (!enabled() || !staged.valid || (staged.event == 1) != close) return;
-        accepted = staged;
-        accepted.index = index;
-        accepted.generation = generation;
-        accepted.monitor = monitor;
-        accepted.revision = revision;
+        Receipt *target = &accepted;
+        if (dual_enabled()) {
+            target = nullptr;
+            for (auto &entry : dual_accepted) {
+                if (entry.valid && entry.monitor == monitor &&
+                    entry.index == index && entry.generation == generation) {
+                    target = &entry;
+                    break;
+                }
+                if (!entry.valid && !target) target = &entry;
+            }
+            // The private fixture has two owners. Never misattribute a third.
+            if (!target) {
+                staged.valid = false;
+                return;
+            }
+        }
+        *target = staged;
+        target->index = index;
+        target->generation = generation;
+        target->monitor = monitor;
+        target->revision = revision;
         if (++next_marker == 0) ++next_marker;
-        accepted.marker = next_marker;
+        target->marker = next_marker;
         staged.valid = false;
     }
     inline Receipt consume(std::uint64_t monitor) noexcept {
@@ -62,6 +85,16 @@ namespace hyprimate::perf::worker_receipt {
         const auto result = accepted;
         accepted.valid = false;
         return result;
+    }
+    inline void consume_dual(std::uint64_t monitor, Receipt (&receipts)[2]) noexcept {
+        for (auto &entry : dual_accepted) {
+            if (entry.valid && entry.monitor == monitor) {
+                const unsigned slot = receipts[0].valid ? 1 : 0;
+                receipts[slot] = entry;
+            }
+            // Entries belong to the draw pass just completed, not a later frame.
+            entry.valid = false;
+        }
     }
 }
 #endif

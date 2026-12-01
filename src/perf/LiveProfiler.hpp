@@ -58,4 +58,7 @@ namespace hyprimate::perf {
         std::uint64_t session) noexcept;
     void gpu_sample(Key key, std::uint64_t session, std::uint64_t elapsed_ns) noexcept;
     void gpu_dropped(std::uint64_t session) noexcept;
+    // Add deltas from a worker instance during the current profiling session.
+    void worker_overload(Key key, double dropped_seconds, std::uint64_t overload_events,
+        std::uint64_t stretch_timeouts, std::uint64_t clipped_poses) noexcept;
 }  // namespace hyprimate::perf

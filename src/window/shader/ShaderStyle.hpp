@@ -18,11 +18,26 @@ struct SShaderSelection {
     hyprimate::shader::Values values;
     float duration = 0;
     bool selected = false;
+    bool bundled_paper_crumple = false;
+    bool request_valid = true;
     bool operator==(const SShaderSelection &) const = default;
 };
 
 struct SShaderStyle {
     std::unique_ptr<hyprimate::shader::WindowRenderer> renderer;
+    std::unique_ptr<hyprimate::shader::WindowRenderer> close_bridge;
+    std::uint64_t accepted_worker_serial = 0;
+    std::uint64_t candidate_worker_serial = 0;
+    hyprimate::animation::MappedWorkerRaster candidate_worker_raster{};
+    std::array<hyprimate::animation::MappedWorkerRaster, 8> presentation_rasters{};
+    std::size_t next_presentation_raster = 0;
+    std::uint64_t drawn_worker_serial = 0;
+    hyprimate::Box accepted_worker_source{};
+    hyprimate::animation::MonitorId accepted_worker_monitor = 0;
+    hyprimate::animation::WorkspaceId accepted_worker_workspace = 0;
+    double accepted_worker_scale = 0;
+    std::uint32_t accepted_worker_transform = 0;
+    bool bridge_source_bound = false, worker_retired_for_close = false;
     std::uint64_t tick = 0, seed = 0;
     float elapsed = 0, duration = 0, settle_elapsed = 0;
     float pointer_x = 0.5F, pointer_y = 0.5F;
@@ -134,6 +149,19 @@ struct SShaderModule {
         const hyprimate::animation::Step &actual, Resources &resources);
     static void revoke_mapped_worker(State &state, Resources &resources) noexcept;
     static void prepare_mapped_close(State &state, Resources &resources) noexcept;
+    static bool uses_drawn_open_close(const State &state) noexcept;
+    static bool requests_drawn_open_close(const Resources &resources) noexcept;
+    static bool confirm_mapped_worker_drawn(State &state,
+        const hyprimate::animation::Draw<CHyprAnimationCanvas> &draw) noexcept;
+    static bool confirm_mapped_worker_best_effort(State &state, std::uint64_t serial,
+        hyprimate::animation::MonitorId monitor, hyprimate::animation::FrameId frame) noexcept;
+    static void discard_mapped_worker_presentation(State &state, std::uint64_t serial,
+        hyprimate::animation::MonitorId monitor, hyprimate::animation::FrameId frame) noexcept;
+    static std::uint64_t select_mapped_worker_continuation(const State &state) noexcept;
+    static bool prepare_drawn_mapped_close(State &state, Resources &resources, std::uint64_t serial) noexcept;
+    static bool confirm_mapped_worker_presented(State &state,
+        const hyprimate::animation::Draw<CHyprAnimationCanvas> &draw) noexcept;
+    static void release_close_bridge(State &state) noexcept;
     static bool authorize_projected_mapped(State &state, Resources &resources, const hyprimate::Box &source_device);
     static bool draw(State &state, const hyprimate::animation::Draw<CHyprAnimationCanvas> &draw,
         Resources &resources);

@@ -79,6 +79,7 @@ namespace hyprimate::shader {
         std::optional<std::uint64_t> fuel_per_quantum;
         std::optional<std::uint64_t> worker_fuel_per_quantum;
         std::optional<unsigned> handoff_bytes;
+        std::optional<unsigned> presentation_checkpoints;
         bool continue_open_to_close = false;
         // Version 2 always uses normalized geometry; version 3 opts in per worker.
         bool worker_normalized = false;

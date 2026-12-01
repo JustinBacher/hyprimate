@@ -28,14 +28,15 @@ namespace hyprimate::wasm {
     inline constexpr std::size_t WorkerMathCallsPerQuantum = 131'072;
     inline constexpr std::size_t TransferBytesPerTick = std::size_t{8} * 1024 * 1024;
 
-    // Additive measurements for calls made with a non-null profile pointer. host_calls and
-    // transfer_bytes are deltas from the bounded data callback counters, excluding scalar math.
-    // inclusive_ns covers only the Wasmtime function call; host_ns covers data callback validation
-    // and native handling, including failures, but not the separately bounded scalar math calls.
+    // Additive measurements for calls made with a non-null profile pointer.
+    // host_calls and transfer_bytes exclude scalar math; math_calls counts it.
+    // inclusive_ns covers the Wasmtime function call and host_ns covers data
+    // callback validation and handling, but not separately bounded scalar math.
     // Their difference is not pure guest time.
     struct ExecutionStatistics {
         std::uint64_t entry_calls{};
         std::uint64_t host_calls{};
+        std::uint64_t math_calls{};
         std::uint64_t transfer_bytes{};
         std::uint64_t inclusive_ns{};
         std::uint64_t host_ns{};
@@ -46,7 +47,7 @@ namespace hyprimate::wasm {
     enum class Operation { Frame, Parameter, SetParameter, OutputInfo, Upload, UploadIndices,
                            WindowObservation, WindowStepResult, WindowPoseResult, WindowStageOutput,
                            WindowLastPromotedTick, WindowEdgeSides, WindowOutputLayout, WorkerJob, WorkerResult,
-                           WorkerPublication, WorkerStageHandoff, WorkerReadHandoff, WorkerObstacles,
+                           WorkerPublication, WorkerSceneSerial, WorkerStageHandoff, WorkerReadHandoff, WorkerObstacles,
                            ContinuationStageRecords, ContinuationRecordCount, ContinuationReadRecords,
                            ContinuationFrameResult, ContinuationScreen, ContinuationOutput,
                            ContinuationRecordInfo, ContinuationCanStage, ContinuationObserveGeometry,
@@ -68,7 +69,7 @@ namespace hyprimate::wasm {
     using ReadRange = std::expected<void, std::string> (*)(void*, std::span<const std::byte>);
 
     inline constexpr std::size_t WorkerMaxOutputs = 16;
-    inline constexpr std::size_t WorkerMaxPacketBytes = 256 * 1024;
+    inline constexpr std::size_t WorkerMaxPacketBytes = 512 * 1024;
     enum class WorkerOutputFormat { F32, U16, U32 };
     struct WorkerOutputSpec {
         WorkerOutputFormat format = WorkerOutputFormat::F32;
@@ -79,7 +80,7 @@ namespace hyprimate::wasm {
         std::uint16_t stride = 0, records = 0;
         std::uint32_t bytes = 0;
     };
-    enum class WorkerStatus { Pose, Complete };
+    enum class WorkerStatus { Pending, Pose, Complete };
     struct WorkerPacket {
         struct Continuation { std::uint32_t bytes{}; std::uint16_t records{}; };
         struct Output { std::uint32_t end{}, max_index{}; };
@@ -107,6 +108,9 @@ namespace hyprimate::wasm {
         std::span<const std::byte> handoff;
         std::uint32_t handoff_bytes{};
         std::uint64_t last_drawn_serial{};
+        std::uint64_t scene_serial{};
+        std::uint64_t confirmed_serial{}, rollback_serial{}, retain_from_serial{};
+        bool presentation_checkpoints = false;
         bool publish_eligible = true;
         bool open_to_close = false;
         const HyprimateWindowWorkerObstaclesV3 *obstacles = nullptr;
@@ -162,14 +166,16 @@ namespace hyprimate::wasm {
         // Fresh ordinary consumer Store, independent of any worker producer.
         [[nodiscard]] std::expected<void, std::string> initialize_continuation(const Module& module);
         [[nodiscard]] std::expected<void, std::string> initialize_worker(const Module& module, StoreReservation&& reservation);
-        // Exclusively owned by one lane. The caller provides a reserved packet
-        // buffer; no borrowed guest memory escapes. Any error permanently faults
-        // the worker instance, and packet is cleared.
+        // Exclusively owned by one lane. Pending retains the same invocation;
+        // poll it again on that lane. No borrowed guest memory escapes. Errors
+        // fault the worker; explicit cancellation discards output without faulting it.
         [[nodiscard]] std::expected<WorkerStatus, std::string> run_worker(
             const HyprimateWindowWorkerJobV1& job, std::span<const HyprimateParameterV1> parameters,
             std::span<const WorkerOutputSpec> output_specs, WorkerPacket& packet,
             std::span<std::byte> storage, ExecutionStatistics* profile = nullptr,
             std::uint64_t fuel_per_quantum = FuelPerTick, const WorkerExchange* exchange = nullptr);
+        [[nodiscard]] bool worker_pending() const noexcept;
+        [[nodiscard]] std::expected<void, std::string> cancel_worker() noexcept;
         // Private numerical probe only. A budget is granted once for the entire
         // activation; pending polls never refill it. The callback context must
         // outlive the future, which must be polled, cancelled and destroyed on

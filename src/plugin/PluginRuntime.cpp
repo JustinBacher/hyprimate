@@ -41,6 +41,7 @@
 #include "window/ContinuationBroker.hpp"
 #include "window/WindowAnimations.hpp"
 #include "window/Profiling.hpp"
+#include "window/shader/SmokeEvidence.hpp"
 #include "window/hyprland/AnimationCloseRenderer.hpp"
 #include "window/hyprland/AnimationTransformer.hpp"
 #include "window/hyprland/HyprAnimationCanvas.hpp"
@@ -119,6 +120,10 @@ class CPluginRuntime::Impl {
 
 CPluginRuntime::Impl::Impl(HANDLE handle) : m_handle(handle) {
     m_port.bind(m_animations);
+#ifdef HYPRIMATE_DIAGNOSTICS
+    if (hyprimate::smoke_evidence::enabled())
+        std::fprintf(stderr, "[hyprimate] smoke-evidence ready\n");
+#endif
 #ifdef HYPRIMATE_CONTINUATION_WITNESS
     m_continuation_broker = std::make_unique<hyprimate::animation::ContinuationBroker>();
     m_continuation = std::make_unique<CHyprContinuationOutput>(m_handle, m_port, *m_continuation_broker);
@@ -309,6 +314,11 @@ void CPluginRuntime::Impl::configure(bool refresh_effects) {
             const auto errors = Style::refresh(resources, Style::requests(m_config), refresh_effects);
             for (std::size_t index = 0; index < errors.size(); ++index) {
                 if (!errors[index].empty()) {
+#ifdef HYPRIMATE_DIAGNOSTICS
+                    if (hyprimate::smoke_evidence::enabled())
+                        std::fprintf(stderr, "[hyprimate] external effect %s%s\n",
+                            EVENT_NAMES[index], errors[index].c_str());
+#endif
                     notify(std::string{"[hyprimate] external effect "} +
                         EVENT_NAMES[index] + errors[index]);
                 }
@@ -404,6 +414,10 @@ void CPluginRuntime::Impl::render_pre(const PHLMONITOR &monitor) {
         }
         const hyprimate::animation::FrameStamp stamp{.monitor = m_port.monitor_identity(monitor),
             .frame = ++m_frame, .now = hyprimate::animation::Clock::now()};
+#ifdef HYPRIMATE_DIAGNOSTICS
+        if (hyprimate::smoke_evidence::enabled())
+            hyprimate::smoke_evidence::prepare(stamp.monitor, stamp.frame);
+#endif
         if (m_continuation) m_continuation->frame(monitor, stamp);
         m_animations.frame(stamp);
     }
@@ -411,10 +425,31 @@ void CPluginRuntime::Impl::render_pre(const PHLMONITOR &monitor) {
 }
 
 void CPluginRuntime::Impl::render_stage(const Event::SRenderStageEvent &event) {
+#ifdef HYPRIMATE_DIAGNOSTICS
+    if (!event.monitor && event.stage == RENDER_POST && hyprimate::smoke_evidence::enabled())
+        hyprimate::smoke_evidence::clear();
+#endif
     if (!event.monitor) {
         return;
     }
     const auto MONITOR = m_port.monitor_identity(event.monitor);
+#ifdef HYPRIMATE_DIAGNOSTICS
+    if (hyprimate::smoke_evidence::enabled()) {
+        if (event.stage == RENDER_BEGIN) {
+            const void *context = nullptr;
+            if (event.context) {
+                auto &ctx = event.context->get();
+                if (ctx.active() && ctx.m_mode == Render::RENDER_MODE_NORMAL &&
+                    !ctx.m_renderingSnapshot && !ctx.m_renderingCapture && !ctx.readOnlyEffects() &&
+                    ctx.m_data.pMonitor.lock() == event.monitor)
+                    context = &ctx;
+            }
+            hyprimate::smoke_evidence::begin(MONITOR, context);
+        } else if (event.stage == RENDER_POST) {
+            hyprimate::smoke_evidence::end(MONITOR);
+        }
+    }
+#endif
     if (event.stage == RENDER_POST_WALLPAPER && event.context) {
         CHyprAnimationCanvas canvas{event.context->get(), m_port.canvas_resources()};
         m_animations.before_windows(MONITOR, canvas);

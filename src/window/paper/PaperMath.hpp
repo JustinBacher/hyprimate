@@ -26,10 +26,16 @@ namespace hyprimate::paper::math {
 #endif
 
     inline double hypot(double x, double y, double z) {
-#ifdef __wasi__
-        return hyprimate_math_hypot3(x, y, z);
-#else
-        return std::hypot(x, y, z);
-#endif
+        // Match the scaled three-dimensional norm on both targets without
+        // crossing the guest/host boundary for every constraint evaluation.
+        x = std::abs(x);
+        y = std::abs(y);
+        z = std::abs(z);
+        const double scale = x < y ? (y < z ? z : y) : (x < z ? z : x);
+        if (scale == 0)
+            return 0;
+        return scale * std::sqrt((x / scale) * (x / scale) +
+                                 (y / scale) * (y / scale) +
+                                 (z / scale) * (z / scale));
     }
 }

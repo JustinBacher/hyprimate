@@ -43,8 +43,6 @@ class CHyprAnimationCanvas {
     [[nodiscard]] bool direct_allowed() const { return m_allow_direct; }
     void direct_presented() { m_direct_presented = true; }
     [[nodiscard]] bool presented_directly() const { return m_direct_presented; }
-    void set_blur_box(const CBox &box) { m_blur_box = box; }
-    [[nodiscard]] const CBox &blur_box() const { return m_blur_box; }
     // True when mesh generators should emit indexed window meshes for this process.
     [[nodiscard]] static bool indexed_meshes();
     bool submit_mesh(const hyprimate::animation::Mesh<Vertex> &mesh,
@@ -74,6 +72,5 @@ class CHyprAnimationCanvas {
     bool m_blur_mask = false;
     double m_mask_rounding = 0;
     double m_mask_rounding_power = 2;
-    CBox m_blur_box{};
     bool m_allow_direct = false, m_direct_presented = false;
 };

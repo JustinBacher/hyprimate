@@ -34,6 +34,8 @@ namespace hyprimate::shader {
     struct WindowSelection {
         std::shared_ptr<WindowProgram> program;
         Values values;
+        // Provenance belongs to this resolved selection, not the structural generation.
+        bool bundled_paper_crumple = false;
     };
     WindowSelection prepare_window_selection(Event event, const std::string &path,
         const std::string &parameters, std::string &error);

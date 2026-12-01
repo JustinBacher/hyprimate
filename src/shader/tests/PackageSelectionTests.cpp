@@ -1,6 +1,8 @@
 #include "shader/Package.hpp"
 #include "shader/PackageSelection.hpp"
+#include "window/paper/PaperInteractionHandoff.hpp"
 
+#include <array>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -39,6 +41,8 @@ namespace {
         std::ofstream(fixture.directory / "outside.json") << "{}";
         auto plain = resolve_package_selection("~/my/effect.json", root);
         check(plain && *plain == "~/my/effect.json", "ordinary paths pass through");
+        auto unqualified = resolve_package_selection("sample", root);
+        check(unqualified && *unqualified == "sample", "unqualified paths do not select bundled packages");
         auto standard = resolve_package_selection("bundled:sample", root);
         check(standard && fs::path(*standard) == fs::canonical(root / "sample" / "effect.json"), "default manifest");
         auto variant = resolve_package_selection("bundled:sample/alternate", root);
@@ -89,6 +93,15 @@ namespace {
             check(bool(path), "event selector resolution");
             const auto package = load_package(*path);
             check(package && package->supports(event), "installed selector supports its event");
+            if (event == Event::Open) {
+                check(!package->supports(Event::Move), "Fade cannot be selected for Move");
+                const auto tint = parameter_values(*package, R"({"tint":[0.25,0.5,0.75]})");
+                check(tint && tint->size() == 1 &&
+                          tint->front().numbers == std::array<float, 4>{0.25F, 0.5F, 0.75F, 0.F},
+                      "bundled Fade uses the selected manifest's typed tint");
+                check(!parameter_values(*package, R"({"tint":[0.25,0.5]})"),
+                      "bundled Fade rejects a malformed tint rather than using its default");
+            }
         }
         const auto paper_path = resolve_package_selection("bundled:wasm-paper-crumple", root);
         check(bool(paper_path) == paper_staged, "Paper selector matches explicit staging");
@@ -97,7 +110,7 @@ namespace {
             check(paper && paper->supports(Event::Open), "installed Paper worker exposes Open");
             check(paper && paper->window_lifecycle &&
                       paper->window_lifecycle->worker_version == 3 &&
-                      paper->window_lifecycle->handoff_bytes == 15080 &&
+                      paper->window_lifecycle->handoff_bytes == paper_interaction_handoff::V3Bytes &&
                       paper->window_lifecycle->continue_open_to_close,
                   "installed Paper selector retains its handoff worker contract");
         }

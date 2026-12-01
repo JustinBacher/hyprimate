@@ -16,6 +16,7 @@
 #include "Package.hpp"
 #include "ContinuationHost.hpp"
 #include "WindowLifecycle.hpp"
+#include "PresentationTracker.hpp"
 #include "../../examples/shaders/hyprimate_continuation_v1.h"
 
 namespace hyprimate::wasm { class WindowWorkerPool; }
@@ -31,6 +32,11 @@ namespace hyprimate::shader {
         std::array<float, 4> geometry{}, previous_geometry{}, velocity{};
         float direction = 0;
         bool held = false, settling = false;
+        // Only Project populates these; selected worker frames carry their own input.
+        std::array<float, 4> window_body{}, window_goal_body{};
+        std::array<double, 4> window_capture{};
+        std::array<float, 2> window_cursor{}, drag_velocity{};
+        bool window_cursor_valid = false, drag_velocity_valid = false;
     };
     struct WindowPose {
         std::uint64_t tick = 0;
@@ -140,11 +146,19 @@ namespace hyprimate::shader {
         // Required for window lifecycle output depth. No host attachment is changed.
         std::optional<WindowScratch> window_scratch{};
     };
+    struct WindowMatteTarget {
+        GLuint framebuffer = 0, texture = 0;
+        // Borrowed host shape for Shape or posed Close, never the backdrop.
+        // Mapped WindowAlpha reuses the isolated color source instead.
+        const Source *shape = nullptr;
+    };
     struct Statistics {
         std::uint64_t allocations = 0, allocated_bytes = 0;
         std::uint64_t update_passes = 0, render_passes = 0, draws = 0;
         std::uint64_t initialize_passes = 0;
         std::uint64_t upload_bytes = 0, copy_bytes = 0;
+        double worker_dropped_seconds = 0;
+        std::uint64_t worker_overload_events = 0, worker_stretch_timeouts = 0, worker_clipped_poses = 0;
     };
     using GlProc = void (GL_APIENTRYP)();
     using GlResolver = GlProc (*)(const char *);
@@ -253,7 +267,30 @@ namespace hyprimate::shader {
         // packet; records remain private until compositor approval.
         bool stage_worker_continuations(ContinuationIngress &ingress, std::string &error);
         void revoke_window_worker() noexcept;
+        // Scene acceptance is separate from the successful private raster.
+        // Opt-in presentation checkpoints distinguish exact compositor receipts
+        // from stock-host best-effort output presentation.
+        void note_owner_frame(std::uint64_t monitor, std::uint64_t frame) noexcept;
+        bool note_owner_draw(std::uint64_t serial, std::uint64_t monitor, std::uint64_t frame) noexcept;
+        bool confirm_presented(std::uint64_t serial, std::uint64_t monitor, std::uint64_t frame,
+            PresentationProvenance provenance) noexcept;
+        void discard_pending_presentation(std::uint64_t serial, std::uint64_t monitor, std::uint64_t frame) noexcept;
+        std::uint64_t select_continuation() const noexcept;
+        bool accept_window_worker_raster(std::uint64_t serial) noexcept;
         bool suspend_window_worker_for_close() noexcept;
+        // The host independently validated this private Open draw for a best-effort Close.
+        // This neither grants scene acceptance nor consumes a newer worker packet.
+        bool suspend_window_worker_for_drawn_close(std::uint64_t serial) noexcept;
+        // A matching compositor-accepted motion serial transfers its checkpoint
+        // and irreversibly retires this instance to raster-only use until release.
+        // Failure leaves the ordinary take/revoke path intact.
+        WindowHandoff retire_window_worker_for_close(std::uint64_t accepted_serial) noexcept;
+        const WindowPose *retired_window_pose(std::uint64_t serial) const noexcept;
+        // The host lends its proven isolated Close source for this call only.
+        // Supply the physical presentation extent (not texture backing size)
+        // and a private color target with its actual window_scratch budget.
+        bool render_retired_window(const Source &source, const Target &target, std::uint64_t serial,
+            unsigned presentation_width, unsigned presentation_height, std::string &error);
         bool set_window_handoff(std::span<const std::byte> bytes, std::uint64_t producer_serial);
         WindowHandoff take_window_handoff() noexcept;
         const WindowPose *window_pose(WindowPoseSelection selection) const noexcept;
@@ -261,6 +298,12 @@ namespace hyprimate::shader {
         std::uint64_t window_worker_serial(bool staged) const noexcept;
         bool render_window(const Source &source, const Target &target, WindowDrawMode mode,
             std::uint64_t expected_tick, std::string &error);
+        // Render one private candidate, using the same pose and target geometry
+        // for both outputs. A null matte means the host did not request blur.
+        // Failure invalidates the entire candidate, even if color was rasterized.
+        // Success does not authorize source pixels or grant scene acceptance.
+        bool render_window_pair(const Source &source, const Target &color, WindowDrawMode mode,
+            std::uint64_t expected_tick, const WindowMatteTarget *matte, std::string &error);
         // Borrowed until this instance is advanced, resized, or destroyed.
         GLuint exported_texture(Ref resource) const noexcept;
         void release() noexcept;
@@ -282,6 +325,7 @@ namespace hyprimate::shader {
             std::size_t ancillary_bytes, std::optional<unsigned> continuation);
         bool render_impl(const Source &source, const Target &target, bool advance_simulation,
             std::string &error, bool window, WindowDrawMode mode, std::uint64_t expected_tick,
-            bool source_free = false, bool update_only = false);
+            bool source_free = false, bool update_only = false,
+            unsigned retired_width = 0, unsigned retired_height = 0);
     };
 }  // namespace hyprimate::shader

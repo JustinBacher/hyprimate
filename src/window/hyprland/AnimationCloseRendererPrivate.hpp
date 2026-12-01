@@ -8,6 +8,7 @@
 namespace hyprimate::animation::close_detail {
     bool capture_or_replay(const Render::CRenderContext &ctx);
     bool physical_monitor(const Render::CRenderContext &ctx, const PHLMONITOR &monitor);
+    bool bridge_physical_monitor(const Render::CRenderContext &ctx, const PHLMONITOR &monitor);
     bool supported_close_effects(const Desktop::SFadeoutRenderEffects &effects);
     bool same_box(const hyprimate::Box &a, const hyprimate::Box &b);
     hyprimate::Box monitor_box(const PHLMONITOR &monitor);

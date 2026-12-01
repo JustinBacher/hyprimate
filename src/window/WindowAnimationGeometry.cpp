@@ -61,7 +61,8 @@ namespace hyprimate::animation::detail {
             .workspace = observation.workspace,
             .pinned = observation.pinned,
             .scale = observation.scale,
-            .fullscreen = observation.fullscreen};
+            .fullscreen = observation.fullscreen,
+            .output_transform = observation.output_transform};
     }
 
     Step dying_step(const Place &place, Box source_device, double captured_scale,

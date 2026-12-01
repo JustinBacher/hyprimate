@@ -1,5 +1,6 @@
 #pragma once
 
+#include "GlesWorkerAdvance.hpp"
 #include <algorithm>
 #include <array>
 #include <chrono>
@@ -13,6 +14,7 @@
 
 #include "../compute/Compute.hpp"
 #include "GlesState.hpp"
+#include "PresentationTracker.hpp"
 #include "../wasm/WasmRuntime.hpp"
 #ifdef HYPRIMATE_ENABLE_WASM
 #include "../wasm/WindowWorker.hpp"
@@ -173,10 +175,16 @@ namespace hyprimate::shader::gles_detail {
         SnapshotBacking,
         SnapshotCropOrigin,
         SnapshotRect,
+        WindowBody, WindowGoalBody, WindowCursor, WindowCursorValid, DragVelocity, DragVelocityValid,
         SceneProjection, SceneInverse, SceneFrom, SceneTo, SceneCamera, SceneOrigin, SceneOptions,
         ItemTransform, ItemGeometry, ItemMaterial, ItemTint,
         UniformCount
     };
+
+    // Reflected lifecycle input bits are ordered with their uniform locations.
+    constexpr unsigned window_input_bit(Uniform uniform) noexcept {
+        return 1U << (uniform - WindowBody);
+    }
 
     struct Block {
         Ref buffer;
@@ -275,6 +283,7 @@ namespace hyprimate::shader::gles_detail {
         Frame frame;
         std::array<float, 4> seed = seed_values(0);
 #ifdef HYPRIMATE_ENABLE_WASM
+        const Values *raster_values = nullptr;
         const std::array<unsigned, MAX_MESHES> *staged_index_counts = nullptr;
 #endif
     };
@@ -311,6 +320,7 @@ namespace hyprimate::shader {
         unsigned sampler_count = 0, block_count = 0, max_outputs = 1;
         std::uint32_t volume_units = 0;
         unsigned workspace_view_mask = 0;
+        std::uint8_t window_input_demand = 0;
         bool has_feedback = false, samples_borrowed_target = false, blends_final = false,
              has_custom_blend = false, armed = true;
         unsigned final_draws = 0;
@@ -341,17 +351,40 @@ namespace hyprimate::shader {
             Frame frame;
             double advance_s;
         };
+        struct MotionAdvance {
+            HyprimateWindowObservationV1 observation;
+            Frame frame;
+            double advance_s;
+            bool held_edge;
+        };
+        struct MotionBacklog {
+            std::array<MotionAdvance, 3> records;
+            std::size_t head = 0, count = 0;
+            std::uint32_t held = 0; // Last source-authorized observation, not last offer.
+
+            MotionAdvance &at(std::size_t offset) noexcept {
+                return records[(head + offset) % records.size()];
+            }
+            void pop() noexcept {
+                head = (head + 1) % records.size();
+                --count;
+            }
+            void clear() noexcept { head = count = held = 0; }
+        };
         // 32 queued jobs, four outputs, a running job and a held consumer pin.
         std::array<Receipt, 64> receipts{};
         wasm::WindowWorkerPool::Lease lease;
         wasm::WindowWorkerPool::Pin pin;
         HyprimateWindowObservationV1 pending{};
         Frame frame{};
-        std::uint64_t serial = 0, committed_serial = 0, seen_serial = 0, authorized_tick = 0;
+        std::uint64_t serial = 0, committed_serial = 0, accepted_serial = 0, seen_serial = 0, authorized_tick = 0;
         std::optional<OpenPreparation> open_preparation;
-        double open_backlog = 0;
+        MotionBacklog motion_backlog;
+        gles_detail::WorkerAdvanceBacklog open_backlog;
         std::chrono::steady_clock::time_point progress{};
+        bool overload_reported = false;
         bool pending_authorization = false, completed = false, open_ready = false, closing_requested = false;
+        PresentationTracker presentation;
     };
     static_assert(sizeof(WorkerWindowState) <= wasm::WindowWorkerAdapterBytes,
         "worker adapter exceeds its reserved staging envelope");
@@ -365,13 +398,17 @@ namespace hyprimate::shader {
             std::uint32_t offset = 0, bytes = 0;
         };
         Values bank, staged_values, committed_values;
-        const Values *render_values = nullptr;
         std::array<Range, MAX_BUFFERS> ranges{};
         std::array<unsigned, MAX_MESHES> staged_index_counts{};
         WindowPose staged, committed;
         HyprimateWindowObservationV1 observation{};
         HyprimateWindowWorkerObstaclesV3 obstacles{};
-        WindowHandoff staged_handoff, committed_handoff, incoming_handoff;
+        struct HandoffReceipt {
+            WindowHandoff handoff;
+        };
+        std::array<HandoffReceipt, 3> handoff_receipts{};
+        std::size_t next_handoff_receipt = 0;
+        WindowHandoff staged_handoff, committed_handoff, scene_handoff, incoming_handoff;
         HyprimateWindowStepResultV1 step{};
         const HyprimateWindowOutputLayoutV1 *output_layout = nullptr;
         bool output_layout_valid = false;
@@ -423,6 +460,12 @@ namespace hyprimate::shader {
         bool wasm_profile = false;
 #ifdef HYPRIMATE_ENABLE_WASM
         std::unique_ptr<CpuState> cpu;
+        struct RetiredWindowRaster {
+            std::uint64_t serial;
+            WindowPose pose;
+            Values values;
+        };
+        std::optional<RetiredWindowRaster> retired_window;
         bool initialize_cpu(std::string &error);
         bool run_cpu(std::size_t index, unsigned iteration,
             const gles_detail::Timing &time, std::string &error);
@@ -458,6 +501,14 @@ namespace hyprimate::shader {
         gles_detail::Timing pending_frame, committed_frame;
         bool have_tick = false, pending = false, primed = false, faulted = false, armed = true;
         bool index_stream_needs_tick = false;
+
+        bool is_retired_window() const noexcept {
+#ifdef HYPRIMATE_ENABLE_WASM
+            return retired_window.has_value();
+#else
+            return false;
+#endif
+        }
 
         ~Impl();
         bool size_storage(std::string &error);

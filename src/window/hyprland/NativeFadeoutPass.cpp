@@ -20,11 +20,13 @@ namespace {
     class CGuardedClosePass final : public Native {
       public:
         template <class Data>
-        CGuardedClosePass(Data &&data, CloseRenderGuard guard, Render::CRenderContext &ctx)
-            : Native(std::forward<Data>(data)), m_guard(std::move(guard)), m_context(ctx) {
+        CGuardedClosePass(Data &&data, CloseRenderGuard guard, Render::CRenderContext &ctx,
+            bool require_native = true)
+            : Native(std::forward<Data>(data)), m_guard(std::move(guard)), m_context(ctx),
+              m_require_native(require_native) {
         }
         ePassElementType type() override {
-            return m_guard.valid(m_context.get(), true) ? Native::type() : EK_CUSTOM;
+            return m_guard.valid(m_context.get(), m_require_native) ? Native::type() : EK_CUSTOM;
         }
         const char *passName() override {
             return "hyprimate-native-close";
@@ -42,6 +44,7 @@ namespace {
       private:
         CloseRenderGuard m_guard;
         std::reference_wrapper<Render::CRenderContext> m_context;
+        bool m_require_native;
     };
 }  // namespace
 
@@ -98,4 +101,16 @@ UP<IPassElement> CNativeFadeoutPass::prepare_texture(const Desktop::IFadeout &fa
     data.blockBlurOptimization = effects.textureBlur.blockBlurOptimization;
 
     return makeUnique<CGuardedClosePass<CTexPassElement>>(std::move(data), guard, m_ctx.get());
+}
+
+UP<IPassElement> CNativeFadeoutPass::prepare_snapshot_hold(
+    const Desktop::IFadeout &fadeout, const SP<Render::ITexture> &tex, const CloseRenderGuard &guard) {
+    CTexPassElement::SRenderData data;
+    data.tex = tex;
+    data.box = fadeout.renderBox();
+    data.a = 1.F;
+    data.damage = damage();
+
+    return makeUnique<CGuardedClosePass<CTexPassElement>>(
+        std::move(data), guard, m_ctx.get(), false);
 }

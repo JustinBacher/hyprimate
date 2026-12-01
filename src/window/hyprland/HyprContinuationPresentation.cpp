@@ -62,12 +62,14 @@ CHyprContinuationPresentation::~CHyprContinuationPresentation() {
 }
 
 bool CHyprContinuationPresentation::supports(const ContinuationDeclaration &d) const noexcept {
-    constexpr auto post = std::uint64_t{1} << static_cast<unsigned>(ContinuationPlacement::PostWindows);
+    const bool body = m_output.body_witness();
+    const auto placement = body ? ContinuationPlacement::UnderOwner : ContinuationPlacement::PostWindows;
+    const auto bit = std::uint64_t{1} << static_cast<unsigned>(placement);
     // Prepared declarations have already passed PackageValidation's isolation checks:
     // continuation passes cannot read compositor images or workspace items.
     return d.version == 1 && !d.diagnostic_only && d.ingress == PublicationKind::AcceptedOwnerDraw &&
-        d.limits.placements == post && d.slices.size() == 1 &&
-        d.slices.front().placement == ContinuationPlacement::PostWindows;
+        d.limits.placements == bit && d.slices.size() == 1 &&
+        d.slices.front().placement == placement && (!body || d.max_draws == 1);
 }
 
 CHyprContinuationPresentation::Submission *CHyprContinuationPresentation::find_output(std::uint64_t monitor) noexcept {
@@ -151,7 +153,13 @@ void CHyprContinuationPresentation::on_plan(const SubmissionWitness &w, Continua
     submission->phase = Phase::Planned;
     std::array<CHyprContinuationOutput::ReadyScope, MAX_SCOPES> ready{};
     const auto count = m_output.ready_scopes(w, ready);
-    if (count > ready.size()) { retire_output(w.output); submission->clean = true; return; }
+    const bool body = m_output.body_witness();
+    if (count > ready.size() || (body && count > 1)) {
+        if (body) std::fprintf(stderr, "hyprimate continuation body denied output=%llu incarnation=%llu submission=%llu exclusion=%llu reason=ambiguous_scope\n",
+            static_cast<unsigned long long>(w.output.monitor), static_cast<unsigned long long>(w.output.incarnation),
+            static_cast<unsigned long long>(w.serial), static_cast<unsigned long long>(w.exclusion_epoch));
+        retire_output(w.output); submission->clean = true; return;
+    }
     for (std::size_t i = 0; i < count; ++i) {
         auto &r = ready[i];
         if (!visible(r.scope, w) || !r.program || !r.program->owner) {
@@ -197,8 +205,12 @@ void CHyprContinuationPresentation::on_plan(const SubmissionWitness &w, Continua
                 retire(*scope); submission->clean = true; return;
             }
             scope->token = ++m_next_token;
-            if (!scope->consumer.plan(ContinuationConsumer::Paint::Candidate, w,
-                    ContinuationPlacement::PostWindows, scope->token)) scope->token = 0;
+            if (body) {
+                if (!m_output.plan_body(w, scope->id, scope->token)) {
+                    retire(*scope); submission->clean = true; return;
+                }
+            } else if (!scope->consumer.plan(ContinuationConsumer::Paint::Candidate, w,
+                           ContinuationPlacement::PostWindows, scope->token)) scope->token = 0;
             if (scope->consumer.retired()) { retire(*scope); submission->clean = true; return; }
         } catch (...) {
             retire(*scope); submission->clean = true; return;
@@ -206,13 +218,29 @@ void CHyprContinuationPresentation::on_plan(const SubmissionWitness &w, Continua
     }
 }
 
-void CHyprContinuationPresentation::on_body(const SubmissionWitness &, WindowId) noexcept {}
+void CHyprContinuationPresentation::on_body(const SubmissionWitness &w, WindowId owner) noexcept {
+    Dispatch dispatch{*this};
+    auto *submission = find_submission(w);
+    if (!m_output.body_witness() || !submission || submission->phase != Phase::Planned) return;
+    // The output only dispatches its one authorized physical BODY opportunity.
+    for (auto &s : m_scopes) {
+        if (!s || s->drop || !s->attempted || s->witness != w || !s->token || s->drawn) continue;
+        const gl::CurrentCompositorContext context;
+        bool painted = false;
+        if (context && s->program->owner->ensure_current(context)) try {
+            painted = s->consumer.body(ContinuationConsumer::Paint::Candidate, w, owner, s->token);
+        } catch (...) {}
+        if (!painted || s->drop) { retire(*s); submission->clean = true; return; }
+        s->drawn = true;
+        return;
+    }
+}
 
 void CHyprContinuationPresentation::on_draw(const SubmissionWitness &w, std::uint64_t token,
     std::span<const Box>) noexcept {
     Dispatch dispatch{*this};
     auto *submission = find_submission(w);
-    if (!submission || submission->phase != Phase::Planned || !token) return;
+    if (m_output.body_witness() || !submission || submission->phase != Phase::Planned || !token) return;
     for (auto &item : m_scopes) {
         auto *s = item.get();
         if (!s || s->drop || !s->attempted || s->witness != w || s->token != token || s->drawn) continue;
@@ -269,7 +297,16 @@ void CHyprContinuationPresentation::on_result(const CommitReceipt &receipt) noex
             continue;
         }
         s->attempted = false;
-        if (!s->reported_commit) {
+        if (m_output.body_witness()) {
+            std::fprintf(stderr, "hyprimate continuation body committed output=%llu incarnation=%llu submission=%llu exclusion=%llu token=%llu revision=%llu generation=%llu declaration=%u commit_id=%llu\n",
+                static_cast<unsigned long long>(receipt.witness.output.monitor),
+                static_cast<unsigned long long>(receipt.witness.output.incarnation),
+                static_cast<unsigned long long>(receipt.witness.serial),
+                static_cast<unsigned long long>(receipt.witness.exclusion_epoch),
+                static_cast<unsigned long long>(s->token), static_cast<unsigned long long>(revision->value),
+                static_cast<unsigned long long>(s->id.key.prepared_generation), unsigned(s->id.key.declaration),
+                static_cast<unsigned long long>(receipt.commit_id));
+        } else if (!s->reported_commit) {
             std::fprintf(stderr, "hyprimate continuation committed output=%llu incarnation=%llu submission=%llu revision=%llu generation=%llu declaration=%u\n",
                 static_cast<unsigned long long>(receipt.witness.output.monitor),
                 static_cast<unsigned long long>(receipt.witness.output.incarnation),

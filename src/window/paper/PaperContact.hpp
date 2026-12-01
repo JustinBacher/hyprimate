@@ -13,6 +13,8 @@ namespace hyprimate::paper {
     // indices live only within solve(); remeshing between calls is always safe.
     class ContactSolver {
       public:
+        enum class Quality { Standard, Compact };
+
         // Optional elastic projection is interleaved between changed contact
         // passes. It may modify x only: no remeshing, prev or mass changes.
         // Fresh swept discovery always follows it; final projection is contact.
@@ -20,7 +22,8 @@ namespace hyprimate::paper {
             double thickness,
             double friction,
             void (*elasticity)(void *) = nullptr,
-            void *context = nullptr);
+            void *context = nullptr,
+            Quality quality = Quality::Standard);
         void reset();
 
       private:

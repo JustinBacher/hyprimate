@@ -397,6 +397,90 @@ namespace {
         invalid.points[0].position.x = std::numeric_limits<double>::quiet_NaN();
         CHECK(!handoff::encode(invalid, 42, wire));
     }
+    bool same_bits(const PaperSurface &first, const PaperSurface &second) {
+        if (first.points.size() != second.points.size()) return false;
+        for (std::size_t i = 0; i < first.points.size(); ++i)
+            if (std::memcmp(&first.points[i].position, &second.points[i].position, sizeof(Vec3)) != 0)
+                return false;
+        return true;
+    }
+    void interaction_snapshot_continuation() {
+        using namespace paper_interaction_handoff;
+        for (const auto style : {PaperMoveStyle::Flutter, PaperMoveStyle::Glide}) {
+            Harness source({100, 100, 320, 240});
+            source.params.style = style;
+            source.params.resize.fold_intensity = 0.8;
+            for (unsigned i = 0; i < 12; ++i) {
+                auto body = source.step.body;
+                body.x += 5 + i;
+                body.w += i % 3 == 0 ? 4 : 0;
+                CHECK(source.move(body));
+            }
+            const auto state = source.interaction.snapshot();
+            V3Buffer wire{};
+            CHECK(encode(source.surface, 72, state, wire));
+            PaperSurface restored_surface;
+            std::optional<PaperInteraction::Snapshot> restored_state;
+            CHECK(decode(wire, 72, restored_surface, restored_state));
+            CHECK(restored_state.has_value());
+            PaperInteraction resumed;
+            CHECK(resumed.restore(*restored_state));
+            auto original_surface = source.surface;
+            auto original_step = source.step;
+            for (unsigned i = 0; i < 40; ++i) {
+                Motion motion{};
+                motion.from_body = motion.from_capture = original_step.body;
+                auto body = original_step.body;
+                body.y += (i % 2 ? -2 : 3);
+                motion.body = motion.capture = body;
+                motion.translated = true;
+                motion.sample_seconds = 1.0 / 60;
+                original_step.body = original_step.capture = body;
+                original_step.motion = motion;
+                original_step.elapsed = 1.0 / 60;
+                const auto resumed_step = original_step;
+                source.interaction.advance(original_surface, source.params, original_step);
+                resumed.advance(restored_surface, source.params, resumed_step);
+                CHECK(same_bits(original_surface, restored_surface));
+            }
+        }
+        Harness source;
+        auto body = source.step.body;
+        body.w += 16; body.h -= 8;
+        source.move(body);
+        Buffer v2{};
+        CHECK(encode(source.surface, 73, v2));
+        PaperSurface decoded;
+        std::optional<PaperInteraction::Snapshot> absent;
+        CHECK(decode(v2, 73, decoded, absent));
+        CHECK(!absent.has_value());
+
+        auto invalid = source.interaction.snapshot();
+        invalid.grow[0].drive = std::numeric_limits<double>::infinity();
+        CHECK(!source.interaction.restore(invalid));
+        invalid = source.interaction.snapshot();
+        invalid.phase = 100;
+        CHECK(!source.interaction.restore(invalid));
+        invalid = source.interaction.snapshot();
+        invalid.version = 2;
+        CHECK(!source.interaction.restore(invalid));
+        V3Buffer malformed{};
+        CHECK(encode(source.surface, 74, source.interaction.snapshot(), malformed));
+        malformed[4] = std::byte{9};
+        CHECK(!decode(malformed, 74, decoded, absent));
+        malformed[4] = std::byte{3};
+        CHECK(!decode(std::span(malformed).first(malformed.size() - 1), 74, decoded, absent));
+        const double not_finite = std::numeric_limits<double>::infinity();
+        std::memcpy(malformed.data() + Bytes + 4, &not_finite, sizeof not_finite);
+        const auto hash = detail::checksum(std::span(malformed).first(V3Bytes - 8));
+        std::memcpy(malformed.data() + V3Bytes - 8, &hash, sizeof hash);
+        CHECK(!decode(malformed, 74, decoded, absent));
+        std::uint32_t wrong_state_version = 2;
+        std::memcpy(malformed.data() + Bytes - 8, &wrong_state_version, sizeof wrong_state_version);
+        const auto wrong_version_hash = detail::checksum(std::span(malformed).first(V3Bytes - 8));
+        std::memcpy(malformed.data() + V3Bytes - 8, &wrong_version_hash, sizeof wrong_version_hash);
+        CHECK(!decode(malformed, 74, decoded, absent));
+    }
     void parameter_boundaries() {
         for (const double value : {0.0, 1.0}) {
             Harness test;
@@ -425,5 +509,6 @@ int main() {
     timing_rebasing_deadband_and_sampling();
     parameter_boundaries();
     interaction_handoff();
+    interaction_snapshot_continuation();
     return g_failures != 0;
 }

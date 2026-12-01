@@ -30,32 +30,49 @@ namespace hyprimate::perf {
         constexpr const char *PRESENTATION_PASS = "hyprimate-profile-presentation";
 #ifdef HYPRIMATE_WORKER_RECEIPT_MARKER
         void paint_worker_receipt(Render::CRenderContext &ctx, std::uint64_t monitor) {
-            const auto receipt = worker_receipt::consume(monitor);
-            if (!receipt.valid || !ctx.m_data.currentFB || !g_pHyprRenderer) return;
+            const bool dual = worker_receipt::dual_enabled();
+            worker_receipt::Receipt receipts[2]{};
+            if (dual) worker_receipt::consume_dual(monitor, receipts);
+            else receipts[0] = worker_receipt::consume(monitor);
+            if (!receipts[0].valid || !ctx.m_data.currentFB || !g_pHyprRenderer) return;
+            const auto batch = dual ? ++worker_receipt::next_batch : 0;
             const auto saved = ctx.saveDrawState();
-            ctx.m_data.damage = CRegion{4.0, 4.0, 40.0, 24.0};
+            ctx.m_data.damage = CRegion{4.0, 4.0, dual ? 80.0 : 40.0, 24.0};
             ctx.m_data.clipBox = {};
             ctx.m_data.renderModif = {};
             ctx.m_data.transformDamage = false;
             g_pHyprRenderer->setProjectionType(ctx, Render::RPT_MONITOR);
             CRectPassElement::SRectData rect{};
-            rect.box = {4, 4, 40, 24};
-            rect.color = CHyprColor(0, 0, 0, 1);
-            g_pHyprRenderer->draw(ctx, rect, ctx.m_data.damage);
-            rect.color = CHyprColor(1, 1, 1, 1);
-            for (unsigned bit = 0; bit < 32; ++bit) {
-                if ((receipt.marker & (std::uint32_t{1} << bit)) == 0) continue;
-                rect.box = {8.0 + 4.0 * (bit % 8), 8.0 + 4.0 * (bit / 8), 4, 4};
+            for (unsigned slot = 0; slot < (dual ? 2u : 1u); ++slot) {
+                const auto &receipt = receipts[slot];
+                const double x = 4.0 + 40.0 * slot;
+                rect.box = {x, 4, 40, 24};
+                rect.color = CHyprColor(0, 0, 0, 1);
                 g_pHyprRenderer->draw(ctx, rect, ctx.m_data.damage);
+                if (!receipt.valid) continue;
+                rect.color = CHyprColor(1, 1, 1, 1);
+                for (unsigned bit = 0; bit < 32; ++bit) {
+                    if ((receipt.marker & (std::uint32_t{1} << bit)) == 0) continue;
+                    rect.box = {x + 4.0 + 4.0 * (bit % 8), 8.0 + 4.0 * (bit / 8), 4, 4};
+                    g_pHyprRenderer->draw(ctx, rect, ctx.m_data.damage);
+                }
+                if (glGetError() != GL_NO_ERROR) return;
+                const auto now = std::chrono::steady_clock::now().time_since_epoch();
+                const auto ns = std::chrono::duration_cast<std::chrono::nanoseconds>(now).count();
+                if (dual)
+                    std::fprintf(stderr, "[hyprimate] window worker marker id=%u event=%s serial=%llu tick=%llu monitor=%llu handle=%u:%u revision=%llu mono_ns=%lld batch=%llu slot=%u\n",
+                        receipt.marker, worker_receipt::event_name(receipt.event),
+                        static_cast<unsigned long long>(receipt.serial), static_cast<unsigned long long>(receipt.tick),
+                        static_cast<unsigned long long>(receipt.monitor), receipt.index, receipt.generation,
+                        static_cast<unsigned long long>(receipt.revision), static_cast<long long>(ns),
+                        static_cast<unsigned long long>(batch), slot);
+                else
+                    std::fprintf(stderr, "[hyprimate] window worker marker id=%u event=%s serial=%llu tick=%llu monitor=%llu handle=%u:%u revision=%llu mono_ns=%lld\n",
+                        receipt.marker, worker_receipt::event_name(receipt.event),
+                        static_cast<unsigned long long>(receipt.serial), static_cast<unsigned long long>(receipt.tick),
+                        static_cast<unsigned long long>(receipt.monitor), receipt.index, receipt.generation,
+                        static_cast<unsigned long long>(receipt.revision), static_cast<long long>(ns));
             }
-            if (glGetError() != GL_NO_ERROR) return;
-            const auto now = std::chrono::steady_clock::now().time_since_epoch();
-            const auto ns = std::chrono::duration_cast<std::chrono::nanoseconds>(now).count();
-            std::fprintf(stderr, "[hyprimate] window worker marker id=%u event=%s serial=%llu tick=%llu monitor=%llu handle=%u:%u revision=%llu mono_ns=%lld\n",
-                receipt.marker, worker_receipt::event_name(receipt.event),
-                static_cast<unsigned long long>(receipt.serial), static_cast<unsigned long long>(receipt.tick),
-                static_cast<unsigned long long>(receipt.monitor), receipt.index, receipt.generation,
-                static_cast<unsigned long long>(receipt.revision), static_cast<long long>(ns));
         }
 #endif
 

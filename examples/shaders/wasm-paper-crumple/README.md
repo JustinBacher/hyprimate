@@ -10,10 +10,10 @@ When a transparent Open is closed before its first visible pose, the host
 revokes its worker and attempts a verified blank Close instead of creating
 a fresh sheet. This requires the compositor's Close hooks and an eligible
 public snapshot/fadeout; unavailable or rejected snapshot proof is not
-claimed to provide a no-flash guarantee. A visible Open continues in the same
-guest from its last successfully drawn solver checkpoint. Fresh Close starts
-from a flat capture. Close after the ordinary Move or Resize package consumes
-the last successfully drawn interaction grid, so it does not restart flat.
+claimed to provide a no-flash guarantee. An eligible visible Open continues in
+the same guest instead of starting a flat sheet. Fresh Close starts flat.
+Move and Resize use a separate checkpoint format and are not part of stock
+Open-to-Close support.
 
 ## Worker contract
 
@@ -43,14 +43,18 @@ even without elapsed time; do not invent elapsed or publish partially completed
 work. No new worker status or yield ABI is assumed. A preparation tick is a
 bound on tick *count*, not on its cost.
 
-Visible Open poses use a single-unacknowledged-publication fence. On Close the
-host discards speculative Open jobs and sends a zero-delta Close ADVANCE with
-the Close parameter bank and the last successfully drawn Open serial. The guest
-restores that exact solver checkpoint before reversing. Fresh Close uses a flat
-initial sheet. An interaction-seeded Close reads one validated handoff during
-BEGIN and starts from that displayed grid and shadow; if an opted-in interrupted
-motion has no successfully drawn handoff, the package does not substitute a flat
-Close. A pending Close draws no native or flat substitute before authorization.
+Visible Open poses use a single-unacknowledged-publication fence. Close sends
+the selected Open serial and the Close parameter bank in a zero-delta ADVANCE.
+The guest restores that solver checkpoint before reversing. Where available,
+the exact owning-scene acceptance callback remains authoritative.
+
+On stock Hyprland, the installed Paper Crumple package may instead continue
+from the last eligible Open raster returned by its owning window's normal
+color transform. This is best effort: the transform may not have been
+composited or presented. A ready worker result, scratch-only draw, or matte
+replay is not eligible. The owner, source, output and capture geometry must
+still match, and Close still requires its own authorized snapshot without an
+unsupported blur pair. Otherwise the interrupted Close falls back natively.
 
 The package declares 128,000,000 fuel per invocation, the current worker
 maximum. This is a hard limit, not a guarantee for every input or seed.
@@ -62,10 +66,14 @@ Fuel exhaustion fails closed; other scenarios must not be assumed qualified.
 
 The opt-in `paper-open-package-replay effect.json --close-fuel-diagnostic`
 generates a flat 320×220 interaction handoff and advances a Low-quality,
-1400 ms Close using seed `16395720442988922074`. The current guest is known to
-exhaust the 128M quantum at serial 319; this command intentionally reports the
-failure and exits nonzero until the bounded-work regression is fixed. It needs
-no GL context and contains no captured client data.
+1400 ms Close using seed `16395720442988922074`. The original guest exhausted
+the 128M quantum at serial 319. With the fade-only solver policy, this case
+completes at serial 337 and peaks at 93,949,268 fuel at serial 297. The
+diagnostic requires no GL context and contains no captured client data.
+Opaque Close and all of Open still use the original contact solver. During
+Close's existing final fade, the WASI build budgets fewer thickness-contact
+passes while retaining hard-core continuous collision detection. The native
+solver and the point in the transition where opacity falls are unchanged.
 Refitting the clearance tree across unchanged topology did not fix the
 same serial-319 failure. The experimental refit was not adopted.
 An experiment replacing integrated Close render patches with straight
@@ -93,10 +101,15 @@ little-endian `f64` samples on the canonical 25×25 interaction UV grid. UVs and
 faces are implicit; the record contains no client pixels or native pointers.
 Version 2 preserves the uniform nonzero crease produced by Resize. The consumer
 validates exact size/version/checksum, source serial, finite bounded geometry,
-dimensions and material ranges before constructing a `PaperSurface`. The host
-treats the record as opaque and retains it only after the matching owner draw
-succeeds. Crumple consumes this sideband but does not reserve it in its render
-packet, whose declared outputs remain within the existing 256 KiB limit.
+dimensions and material ranges before constructing a `PaperSurface`. The
+record is opaque to the host; a valid payload does not prove its source
+pose reached the scene. Paper Move's private color/depth targets prevent it
+from serving as the current source-free single-pass worker bridge. Paper Resize
+projects synchronously; it has no comparable worker checkpoint and its capture
+can change. The stock Open-to-Close rule changes neither route. The standalone
+fixtures supply synthetic predecessors; they do not grant native scene
+authority. Crumple consumes this sideband without reserving it in its 256 KiB
+render packet.
 
 ## Geometry and material
 
@@ -117,28 +130,69 @@ light-depth, desktop-shadow, sheet shade and presentation material.
 
 ## Qualification
 
-The seeded native-versus-package replay passed for both explicit Low and Medium
-quality on NVIDIA GLES 3.2 and actual Mesa GLES 3.0. Each quality compared 35
-published poses under the original mean/local pixel limits; native and package
-both completed at serial 202. The oracle validates packet structure and compares
-rendered output rather than requiring pairwise-identical adaptive triangulations.
-It also checks transparent preparation, readiness, bounded backlog, exact flat
-completion, replay without another upload, and fuel-exhaustion denial. The Close
-path additionally passed fresh-flat and interaction-seeded raster comparisons at
-the original pixel limits on both backends, exact completion/erasure, direct
-Open checkpoint reversal, and malformed, truncated and wrong-serial PIH1 v2
-rejection. The PIH1 interaction suite passed exact nonzero-crease round-trip and
-nonuniform-crease rejection.
+The seeded native-versus-package Open replay passed for both explicit Low and
+Medium quality on NVIDIA GLES 3.2 and actual Mesa GLES 3.0. Each quality
+compared 35 published poses under the original mean/local pixel limits; native
+and package both completed at serial 202. The oracle validates packet structure
+and compares rendered output rather than requiring pairwise-identical adaptive
+triangulations. It also checks transparent preparation, readiness, bounded
+backlog, exact flat completion, replay without another upload, and
+fuel-exhaustion denial. Close checks retain packet validation, exact completion
+and erasure, direct Open checkpoint reversal, and malformed, truncated and
+wrong-serial PIH1 v2 rejection. The PIH1 interaction suite passed exact
+nonzero-crease round-trip and nonuniform-crease rejection.
 
-`tests/nested/window_open_lifecycle_evidence.py --style paper` passed on private
-NVIDIA Hyprland 0.57.0 with fade enabled and disabled: the printed sheet visibly
+Close raster parity is phase-aware: while native opacity is fully opaque, the
+existing strict mean/local pixel oracle is unchanged. Once native opacity
+starts fading, both images are composited over the same contrasting checker
+before comparison. The silhouette uses alpha at half the native opacity. At
+least 95% of covered pixels across both silhouettes must be within 5% of
+the native fold's longest dimension of the other silhouette (minimum two
+pixels). Their centroids may differ by at most the same 5% (minimum one
+pixel), and the visible area may differ by at most 25%. These bounds allow
+local fold edges to change without accepting a missing or displaced sheet.
+The color check compares average RGB in 4×4 tiles fully inside both
+silhouettes, or shared pixels for remnants smaller than a tile. The largest
+channel error per tile must average at most 12/255; its 95th percentile
+must be at most 48/255. This catches broad recoloring without requiring
+individual crease highlights to land on the same pixels.
+
+`paper-open-package-replay effect.json --close-visual-evidence <existing-dir>`
+also writes native-left/candidate-right PPM pairs for each native-fade sample
+and prints raw RGBA difference statistics. Those raw figures are diagnostic,
+not a pass criterion; the same phase-aware visual oracle still gates the run.
+In the paired Low/Medium fresh/bent captures on NVIDIA GLES 3.2 and Mesa GLES
+3.0, visual inspection found the same recognizable printed folds, with small
+silhouette/contact divergence only during the existing fade. The captured
+results do not establish every seed, size, parameter, High quality, blurred
+path, or loaded-machine cadence.
+
+`paper-open-package-replay effect.json --concurrent-close` drives two Low-quality
+interrupted Close instances in the same two-lane worker pool. Their synthetic
+handoffs carry different serials, and different printed sources let the native
+raster checks catch a cross-owner mix-up. The replay requires overlap, a
+survivor draw after the first owner retires, exact erasure for both owners,
+and post-retirement draw denial. The measured per-quantum fuel in the
+matching reference runs peaked at 71,855,614 out of 128,000,000. The offscreen
+test passed on NVIDIA GLES 3.2 and Mesa GLES 3.0; it does not prove a compositor
+receipt or production cadence.
+
+`paper-open-package-replay effect.json --best-effort-close` exercises the
+same-instance Open-to-Close rollback offscreen with synthetic input and a
+real WASM worker. It compares the reversal with the earlier drawn fold
+while a different, newer pose is ready but undrawn, then checks motion and
+erasure. It does not exercise the stock Hyprland transformer, fadeout
+association, or physical presentation.
+
+Earlier, `tests/nested/window_open_lifecycle_evidence.py --style paper` passed
+on private NVIDIA Hyprland 0.57.0 with fade enabled and disabled: the printed sheet visibly
 folded, the final client matched exactly, erasure was exact, and Close during
 transparent preparation left only the wallpaper. Pop-in goal sizing and source
 placement are covered by that witness. These checks do not establish every seed,
 size, parameter, High quality, blurred path, or loaded-machine cadence.
 
-`tests/nested/paper_close_package_evidence.py` also passed on private NVIDIA
-Hyprland 0.57.0 for fresh Close, visible-Open reversal, continuously active Move
+Before the exact scene-acceptance gate, `tests/nested/paper_close_package_evidence.py`
+also passed on private NVIDIA Hyprland 0.57.0 for fresh Close, visible-Open reversal, continuously active Move
 and continuously active Resize, each with fade on and off. Lossless screencopy
 frames showed the printed folded sheet without a flat intermediate for the
 interrupted cases, followed by exact wallpaper erasure and no native fallback.

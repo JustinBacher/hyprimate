@@ -59,34 +59,114 @@ bounded Cloth-owned checkpoint with the successfully drawn pose and velocity;
 Open-to-Close retains the last drawn checkpoint rather than speculative work.
 Open/Close use the shared gathered-curtain and screen-edge transition solver,
 including the bounded obstacle snapshot. Native selections remain the default.
-Previous NVIDIA/Mesa Move and Resize replays and private lifecycle witnesses
-apply to their earlier worker builds, not these revised v3 packages. New
-seeded pose/RGBA, failure-bound, and private lifecycle qualification is still
-required before claiming parity or retirement.
+Qualification remains incomplete. On actual Mesa GLES 3.0, the v3 transition
+replay passed interrupted Open, Move and Resize handoff tracks and synthetic
+held-fade Move/Resize-to-Close comparisons, including exact bridge, first Close
+and erasure in the latter ([logs](/tmp/hyprimate-cloth-v3-mesa-20261129-NVKpwc/)).
+These are offscreen, truncated or fixed-opacity cases, not live fade or
+scene-acceptance witnesses. The full replay failed its fresh Close silhouette
+comparison ([log](/tmp/hyprimate-cloth-v3-mesa-20261129-NVKpwc/replay-transition-staged.log)).
+Strict Move/Resize raster parity, actual-Cloth fault isolation, and current
+private lifecycle qualification remain open; retain the native implementation.
+On a fresh private NVIDIA build, standalone Move and Resize witnesses passed,
+as did fresh Close with fade off. Fade-on fresh Close and the interrupted
+Open, Move and Resize Close cases failed or timed out; motion-to-Close runs
+did not establish a scene-accepted predecessor. See the
+[case logs and captures](/tmp/hyprimate-cloth-v3-nvidia-20261130T021115Z.C1fCSL/resume/).
 
-The [Paper worker candidate](../examples/shaders/wasm-paper-worker/)
-verified fixed-size Flutter and Glide movement, exact native positions and
-normals, and upright print during live movement and reversal.
-Phase-matched RGBA frames were checked on NVIDIA GLES 3.2 and actual
-Mesa GLES 3.0: Flutter, default Glide and tuned Glide, with independent
-desktop shadow and self-shadow witnesses. This Move worker still does not
-handle Open, Close or changing capture size.
-A separate [Paper Resize package](../examples/shaders/wasm-paper-resize/)
-uses the synchronous lifecycle with matched native rendering on both GLES
-contexts and exact live handoff after anchored growth and reversal.
-Move and Resize do not transfer state to each other. Their v3 producers do
-publish the last successfully drawn PIH1 v2 grid for the separate
-[Paper crumple Open/Close package](../examples/shaders/wasm-paper-crumple/).
-That package also continues visible Open from the exact acknowledged solver
-checkpoint and starts fresh Close flat; an interrupted bent effect never falls
-back to a flat Close. Its scoped Low/Medium Open raster parity and native-default
-limits are recorded in [the runtime report](unified-runtime.md). Fresh-flat and
-interaction-seeded Close passed the original raster limits on both GLES backends,
-with exact erasure and malformed/wrong-serial handoff rejection. The private
-60 Hz lossless-video witness passed fresh, visible-Open, active-Move and
-active-Resize Close with fade on/off, no interrupted flat frame, exact wallpaper
-erase and no native fallback. High quality,
-native blur, fractional/scaled capture and every seed remain unqualified.
+The opt-in [Paper crumple package](../examples/shaders/wasm-paper-crumple/)
+continues the native solver across worker invocations. `PaperInteraction`
+has versioned snapshot/restore; restored continuation is bitwise-equal to
+uninterrupted execution
+([implementation](../src/window/paper/PaperInteraction.hpp)). PIH1 v3
+carries v2 geometry plus a solver snapshot (15,304 bytes); v2 remains
+decodable
+([format](../src/window/paper/PaperInteractionHandoff.hpp)). Move and
+Resize publish and consume v3, and Resize uses the worker lifecycle.
+
+The opt-in manifest `window_lifecycle: "presentation_checkpoints"` (3–8)
+provides generic frame confirmation for any window-worker package. The
+host pairs each successful owner draw's serial, monitor and frame with that
+monitor's next present; capture, snapshot, read-only and workspace passes,
+and privacy-blocked draws never confirm. A monitor pass also copied for
+screencopy/mirroring is still presented and confirmable. It retains at most
+N checkpoints. On interrupted Close or handoff, it uses the newest confirmed
+checkpoint no more than two frames older than the latest draw, otherwise
+fails closed without restarting flat. Patched-host exact scene receipts are
+authoritative; stock-host confirmation is best-effort. Paper crumple, Move
+and Resize opt in. See the [generic lifecycle contract](wasm-effects.md).
+
+The crumple package allows 1,006 faces (native High topology bound
+`2·520−2−32`), 12,072 vertices and a 512 KiB worker packet. It pads the
+capture by 64 px per side (128 px total cap); poses beyond that padding are
+clipped and counted, not faulted. This handles a seeded 444×304 fresh Close
+that previously overhung by 32.04 px. Across the 180-run matrix, native
+overhang maxima were L/T/R/B 16.4/28.2/13.5/20.9 px
+([measurements](../build/paper-regression-hunt/overhang.log)).
+
+Workers cooperatively continue each lane with 128M fuel per quantum, at
+most 16 quanta, a 750 ms deadline and an accounted 2 MiB fiber stack.
+The guest is built `-O3` with WASM SIMD. Resumptions are not spaced like new
+jobs: the host keeps at most 50 ms of unsent time, dropping and counting
+excess (live profiler counter and rate-limited log). If wall time exceeds
+4× requested duration, the host completes to native Open or erased Close,
+not a fault. Publication occurs only when the worker returns; Close cancels
+a pending invocation while preserving its last drawn checkpoint
+([worker runtime](../src/wasm/)).
+
+The replay matrix
+([observations](../build/paper-brief-b-q5/replay/observations.json)) used NVIDIA RTX 5060 Ti
+GLES 3.2 and Mesa llvmpipe GLES 3.0. Low, Medium and High seeds 1–10
+all exited 0 on both backends (60/60); native and package completion
+serials match: 202, except High seeds 1, 5, 6, 7, 9 and 10 at 243 after
+flattening. Maximum faces were 467 (limit 1,006).
+Low seed 41 Open and fresh/interaction Close raster replay passed at scales
+0.75 and 1.5 on both backends
+([fractional observations](../build/paper-brief-b-fractional/observations.json)).
+Cross-package fractional scale remains open. Motion handoff/replay evidence
+and malformed v3 rejection are recorded in
+([handoff logs](../build/paper-brief-b-handoff/)).
+
+Native High settling now has a safe final flattening phase in the shared
+native/WASM solver ([implementation](../src/window/paper/PaperCrumple.*)).
+It starts only after nominal Open end and 50 ms of consecutive quiet,
+contact-constrained ticks with current and previous poses within 0.25 px
+of rest and both projections passing the existing safety check. It blends
+to rest over 125 ms, safety-checking each candidate before commit; a
+rejected candidate returns to physical solving, and reversal clears the
+phase. Same-math traces are bitwise identical in cases that do not enter
+it. Instrumented entry measured 0.10–0.21 px displacement, 0.04–0.27 rad
+hinge and at most 0.22 px/s; safety held at every blend step
+([instrumentation](../build/paper-brief-b-flatten/instrument/)).
+
+Live witnesses
+([witness](../build/paper-brief-b-q5/witness/)) passed interrupted
+Open→Close and Move→Close, stock and patched, at fade 0 and 1: all eight
+cases passed with zero flat intermediate frames. Patched provenance is
+exact (Open serials 420/419, Move 112/79); stock provenance is best-effort
+(Open 424/256, Move 77/76). Fresh Close and Resize→Close were not rerun in
+this round; their last passes are in
+([prior witnesses](../build/paper-brief-b-q3/)).
+The patched Hyprland aid is private, not upstream
+([patches](../tests/nested/fixtures/continuation_witness/)).
+
+The inline shared 3D hypot reduced math imports per slice from 51,755 to
+7,617; matched late-Close WASM cost fell from 11.3 to 7.9 ms/slice, versus
+about 4.7 ms native. A full shared-libm plus contact-loop cutover reached
+6.3 ms/slice and exact native/guest parity but was reverted: rendered
+visual proxies exceeded the old-math range (max edge strain 0.49 versus
+0.33 for Low seed 41 Open; residual hinge 0.239 rad for High seed 1 Open)
+([visual evidence](../build/paper-brief-b-throughput/visual/)). Fuel
+metering remains enabled (~11% cost). Paced fresh 5-second Close measured
+7.28 seconds in an earlier quieter single run and 10.5–14.6 seconds over
+three runs at load average ~12; timing is load-dependent
+([paced runs](../build/paper-brief-b-q5/paced/)). Close still stretches
+because native late-Close slices also exceed the 4.17 ms real-time budget.
+Close cadence under CPU load (WASM about 1.7× native), native blur and
+cross-package fractional scale remain open. `paper-crumple-tests` has
+failed since before this work: git HEAD and the current tree both show
+1,576 failed checks with the same failure-message distribution. Native
+Paper and default selections remain unchanged.
 The [Swarm candidate](../examples/shaders/wasm-swarm/)
 verified integral fixed capture and the exact settled endpoint. Seeded
 standalone replay additionally matched 95 published Open poses and, for a

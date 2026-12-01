@@ -184,7 +184,7 @@ new event supplies a separate seed and parameter bank. The profile keeps
 | Import | Contract |
 |---|---|
 | `observation(ptr)` | 544 bytes. Zeroed absent fields, monotonic tick, clocks in seconds, authorized body/capture/goal/edge facts and raw motion. Project receives actual post-placement geometry, the same tick, and zero solver delta. |
-| `last_promoted_tick(ptr)` | Optional eight-byte read. Returns zero before the first successful owner publication, otherwise that instance's most recently promoted tick. It is not replay permission or a display timestamp. |
+| `last_promoted_tick(ptr)` | Optional eight-byte read. Returns zero before the first successful owner scratch raster, otherwise that instance's most recently promoted tick. It is not replay permission, scene acceptance, or a display timestamp. |
 | `edge_sides()` | Optional zero-argument mask. Bit 0 is `AVAILABLE`; bits 1–4 correspond to the four `HyprimateWindowEdgeV1` values. Bit 5 is `ALONE`, in which case no direction bits are set and the package may choose its own configured sides. Only opted-in modules may import this function. It returns zero without eligible Open/Close data, including Move, Resize, and workspace bypass. |
 | `step_result(ptr)` | 48 bytes, once in observe. Decline, draw, native presentation, or completion; a permitted open may drive or release the body. Invalid or unbounded requests do not change the compositor window. |
 | `pose_result(ptr)` | 72 bytes, once in project. Capture-local logical bounds, optional finite clip inside them, and progress. To stage an intentionally invisible pose, use a positive admitted damage box and zero draw counts. |
@@ -255,13 +255,62 @@ Shaders choose their coverage via `hypr_blur_mask` and output it in red.
 `"native_unwarped"`. The latter draws the host's native pre-blur rectangle
 before the package Close without a closing matte replay; it tracks and erases
 the previous and current blur footprints. Either explicit policy requires a
-Close event and `blur_mask: true`. Mapped matte replay uses the committed pose
-and does not run guest updates. Normalized workers cannot replay blur masks.
+Close event and `blur_mask: true`. A requested posed matte reuses the selected
+color pose without stepping WASM or uploading geometry. Normalized workers
+cannot replay blur masks. Stock Hyprland cannot confirm the exact pair and uses
+native presentation for posed blur instead; see [Native blur](shaders.md#native-blur).
 Blur capability does not override native policy or protected-source denial.
 
 The [Liquid candidate](../examples/shaders/wasm-liquid/) demonstrates the
 profile with reproducible WASM builds. It remains an opt-in candidate rather
 than a qualified replacement for native Liquid.
+
+### Window coordinate and input contract
+
+Body, goal body, capture, rest capture, screen and work-area boxes use
+logical pixels as `(x, y, width, height)`. Axes run right and down;
+rectangles cover `[x, x + width) × [y, y + height)`. The body is the
+client extent; the capture can start outside it and include approved
+decoration margins. `goal_body` is the target, not the current placement;
+`rest_capture` carries those margins to the goal. Do not assume that either
+capture starts at the body origin.
+
+Window-local points subtract `body.xy`; capture-local points subtract
+`capture.xy`. Capture UVs also divide by `capture.zw`. For mapped windows,
+body/capture and raw motion use the adapter's unoffset logical placement
+basis. The adapter applies the workspace and floating presentation offsets
+to reach the scene. For a retained Close it reconstructs the logical boxes
+from the authorized snapshot placement. When the presented-geometry flag
+is set, `presented_body` and `previous_presented_body` already include the
+presentation offsets. Do not add those offsets again.
+
+The event-time `pointer` is available only with `POINTER_VALID` and is
+expressed in the same basis as `body`, not as UVs or a global pointer
+stream. Raw motion boxes require `MOTION_SAMPLE`; `sample_s` is the
+observation interval, which can differ from the solver delta. A held Move
+or Resize can be stationary, so the held flag alone does not supply a
+velocity sample. Valid zero coordinates and zero velocity are distinct
+from unavailable inputs.
+
+`hyprimate_window_local_cursor()` and `hyprimate_window_drag_velocity()`
+are C helpers over the same v1 observation; they derive the values only
+when called by the guest and do not add imports or change the wire layout.
+Each returns nonzero for a valid two-component
+result and zeros the result when unavailable. The cursor is relative to
+the current body in logical pixels, without clamping to its bounds. Drag
+velocity is `(motion_body.xy - motion_from_body.xy) / sample_s` in logical
+pixels per second for a valid motion sample. It is not a pointer velocity
+or the legacy presented-geometry rate.
+
+Convert scene-logical coordinates to output-local device coordinates by
+subtracting the output's logical origin and multiplying by its scale
+once. A transform belongs at the adapter's device-to-buffer boundary:
+project all rectangle corners using the output's actual transform, then
+round the low edges down and the high edges up for conservative pixel
+coverage. Do not round widths and origins separately or apply an output
+transform again to an already transformed target. For sampling, the host
+certifies the actual capture mapping; outward-rounded coverage does not
+authorize additional source texels.
 
 ### First-owner texture storage and optional stepping
 
@@ -373,10 +422,17 @@ The internal Paper fiber test profile uses the same imports with a separate
 524,288-call limit per invocation (its witness advances four solver steps at
 once); it is not an authorable package profile.
 
-For fresh Open, the host retains unsent integration time up to 50 ms and
-discards only new elapsed beyond that cap; already accepted slices remain ordered.
-Preparation retries one pending quantum at a time when the lane is full or its
-queued integration budget is exhausted.
+For time-driven Open and Close workers, the host retains up to 50 ms of
+unsent integration time and retries accepted-prefix batches in order, using
+steps no larger than 1/240 second after preparation. Preparation retries one
+pending quantum at a time, with at most 50 ms per quantum. Excess elapsed
+time is dropped under sustained load, stretching the effect; a one-time log
+and live profiler counters report the discarded seconds and overload events.
+If elapsed time exceeds four times the requested duration, the host completes
+the event without a worker fault: Open restores the native window and Close
+erases the effect. The profiler separately counts these stretch timeouts.
+Queued integration is separately limited to 50 ms. Move and Resize retain
+their gesture-order backpressure rules.
 
 Worker v3 adds an opt-in Close continuation contract. A package declaring
 `"worker": {"version": 3, "continue_open_to_close": true}` must declare both
@@ -387,6 +443,26 @@ receives a zero-delta Close ADVANCE with the Close parameter bank and a
 must restore that exact checkpoint before changing direction. A visible
 publication is fenced until an owner draw acknowledges it; transparent Open
 preparation does not wait for an acknowledgment.
+
+Window worker v3 packages may opt into presentation checkpoints with
+`"presentation_checkpoints": N` in `window_lifecycle`, where N is 3 through 8.
+The extended publication record (advertised by
+`HYPRIMATE_WINDOW_WORKER_PRESENTATION`) supplies `confirmed_serial`, the newest
+confirmed owner draw, and `rollback_serial`, nonzero only for the job starting
+a continuation. The guest must restore exactly that serial or return -1. Keep
+up to N drawn checkpoints keyed by job serial and retain any pending candidate
+separately until `last_drawn_serial` acknowledges it. Prefer discarding
+checkpoints older than `retain_from_serial`; zero means no known safe eviction.
+If capacity is exhausted, drawing may continue, but a rollback to any discarded
+checkpoint must fail rather than restore a different one. Confirmation is exact
+with scene receipts and best-effort on stock Hyprland. The host selects only a
+confirmed checkpoint no more than two frames behind the latest draw; otherwise
+continuation fails closed. Packages without the field keep the original v3
+publication layout and behavior.
+
+An opted-in worker may also stage an opaque handoff for Open or Close poses.
+When provided, the host retains those bytes with the corresponding owner draw
+checkpoint. A continuation can instead rely on its guest-held checkpoint.
 
 `"handoff_bytes": N` in `window_lifecycle` opts into a bounded opaque handoff
 of exactly N bytes (1 through 81920). An opted-in Move/Resize worker calls
@@ -438,15 +514,14 @@ million fuel units by default. The lifecycle-level `fuel_per_quantum`
 also applies to workers; a nested
 `"worker": {"version": 1, "fuel_per_quantum": N}` overrides it.
 Both accept integers from 1 through 128 million; zero, fractional and larger values reject.
-Declare what the step measurably needs plus
-headroom; an exhausted quantum traps and retires only that effect. The
-same budget applies to BEGIN and every ADVANCE. On the reference machine
-a trivial loop exhausted the 128 million maximum in about 7 ms, and
-SIMD-heavy solver code consumed about 8 million units per millisecond,
-so wall time per quantum depends on the instruction mix and is not
-guaranteed. Overload, invalid output,
-traps, or prolonged lack of progress retire the effect; they do not
-block the compositor or retry lost inputs.
+Declare what the step measurably needs plus headroom. An invocation can
+continue across at most 16 quanta and has a 750 ms wall deadline; exhausting
+either limit retires only that effect. The lane schedules one quantum per run
+in round-robin order. New invocations are spaced by at least 2.083334 ms;
+continuations do not incur another start delay. The same budget applies to
+BEGIN and every ADVANCE. Wall time per quantum depends on the instruction mix
+and is not guaranteed. Invalid output, traps, or prolonged lack of progress retire
+the effect rather than block the compositor.
 
 The owning compositor frame samples the latest ready serial before
 offering work. Until a pose is available Move presents the native window.
@@ -456,11 +531,44 @@ readiness (`0` or `1`, never returning to `0` once ready), including poses
 not published by a batch. Close before the first visible pose cancels the
 worker and uses verified blank-close suppression without solver handoff.
 That suppression survives config refresh until the native fadeout ends.
-After a pose is available only a successful owning draw commits it
-and its uploads, including the active index counts. A replay uses the
-committed geometry without submitting work, uploading indices, or
-selecting a new result. Moving to an incompatible capture,
-losing source authorization, cancellation or unload revokes the lease.
+A successful owning raster commits geometry and uploads inside the shader
+runtime, including active index counts. Replay uses that scratch-committed
+geometry without submitting work, uploading indices or selecting a newer
+result. It cannot mint scene acceptance. Incompatible capture, lost source
+authorization, cancellation or unload revokes the lease.
+
+Keep four boundaries separate:
+
+1. **Worker ready:** the mailbox published a validated packet.
+2. **Scratch raster:** the shader runtime rendered a selected packet into its
+   authorized target. Its committed serial and `last_promoted_tick` describe
+   this runtime step, not a compositor receipt.
+3. **Scene accepted:** an eligible native post-composite callback confirms the
+   exact owner generation, source, output, frame and pose serial actually
+   drawn into the owning scene. Capture and replay cannot confirm it.
+4. **Output committed:** a compositor/backend commit result for that output
+   submission; scene acceptance alone says nothing about this result or scanout.
+
+Receipt-dependent Close inherits only the exact scene-accepted checkpoint.
+If newer scratch work replaced the sole usable raster/checkpoint, refuse
+the handoff rather than use it as a substitute. Stock Hyprland does not
+provide the final owning-scene callback required by this route. Ordinary
+rendering remains available; interrupted Close requiring that proof fails
+closed. A truly previsible Open can still take the separate blank-Close path.
+
+For normalized v3 Move and Resize without continuation declarations, queue
+or integration-credit pressure alone does not revoke a verified current
+source. The host can redraw the latest authorized scratch pose at the current
+extent without uploading it again; before a pose exists it keeps native presentation.
+It retains at most three unsent observations with their original frame context,
+each capped at 1/60 s of integration, and offers at most one ADVANCE per owner
+tick without catch-up. A newer real target can replace an unsent continuous
+target within the same gesture phase; stationary observations do not erase a
+pending target. Press and release remain ordered. If the bound cannot preserve
+that order, the effect retires. Deferred inputs neither extend the 250 ms
+progress deadline nor transfer to Close; only exact scene acceptance can
+authorize a receipt-dependent handoff.
+
 See the [Paper movement example](../examples/shaders/wasm-paper-worker/)
 and the opt-in [Paper Open package](../examples/shaders/wasm-paper-crumple/).
 

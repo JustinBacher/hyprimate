@@ -122,6 +122,55 @@ namespace hyprimate {
         if (target == 0 && std::max(std::abs(drive), std::abs(value)) < 1e-6) drive = value = 0;
     }
 
+    PaperInteraction::Snapshot PaperInteraction::snapshot() const {
+        Snapshot state;
+        const auto copy = [](const auto &source, auto &destination) {
+            for (std::size_t i = 0; i < source.size(); ++i)
+                destination[i] = {source[i].drive, source[i].value};
+        };
+        copy(m_grow, state.grow);
+        copy(m_shrink, state.shrink);
+        copy(m_velocity, state.velocity);
+        copy(m_acceleration, state.acceleration);
+        state.previous_velocity = m_previous_velocity;
+        state.phase = m_phase;
+        state.initialized = m_initialized;
+        return state;
+    }
+
+    bool PaperInteraction::restore(const Snapshot &state) {
+        constexpr double LIMIT = 6.0;
+        const auto valid = [=](const auto &values) {
+            for (const auto &value : values)
+                if (!std::isfinite(value.drive) || std::abs(value.drive) > LIMIT ||
+                    !std::isfinite(value.value) || std::abs(value.value) > LIMIT)
+                    return false;
+            return true;
+        };
+        if (state.version != 1 || !valid(state.grow) || !valid(state.shrink) ||
+            !valid(state.velocity) || !valid(state.acceleration) ||
+            !std::isfinite(state.previous_velocity.x) ||
+            std::abs(state.previous_velocity.x) > LIMIT ||
+            !std::isfinite(state.previous_velocity.y) ||
+            std::abs(state.previous_velocity.y) > LIMIT ||
+            !std::isfinite(state.phase) || state.phase < 0 || state.phase >= 2 * PI)
+            return false;
+        const auto copy = [](const auto &source, auto &destination) {
+            for (std::size_t i = 0; i < source.size(); ++i) {
+                destination[i].drive = source[i].drive;
+                destination[i].value = source[i].value;
+            }
+        };
+        copy(state.grow, m_grow);
+        copy(state.shrink, m_shrink);
+        copy(state.velocity, m_velocity);
+        copy(state.acceleration, m_acceleration);
+        m_previous_velocity = state.previous_velocity;
+        m_phase = state.phase;
+        m_initialized = state.initialized;
+        return true;
+    }
+
     void PaperInteraction::mesh(PaperSurface &surface) {
         surface.interaction_mesh = true;
         surface.points.resize(COUNT);

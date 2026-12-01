@@ -15,7 +15,8 @@
     "version": 1,
     "drive_body": false,
     "motion_trigger": "translation",
-    "handoff_bytes": 15080,
+    "handoff_bytes": 15304,
+    "presentation_checkpoints": 8,
     "worker": {"version": 3}
   },
   "buffers": {

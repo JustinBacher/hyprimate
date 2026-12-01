@@ -58,6 +58,7 @@ namespace hyprimate {
 
       private:
         enum class Phase : std::uint8_t { Flat, PreparingOpen, Opening, Closing, Closed };
+        enum class OpenRest : std::uint8_t { Moving, Flat, ContactBent };
         struct Grip {
             Vec2 uv;
             double start, angle, lift, strength;
@@ -87,9 +88,11 @@ namespace hyprimate {
         void project_bends(double support_gap);
         double previous_hinge_angle(std::size_t index);
         void flatten();
-        bool flat_projection_safe(bool previous = false) const;
+        void finish_open();
+        bool step_open_flatten();
+        bool flat_projection_safe(bool previous = false, const Vec3 *candidate = nullptr) const;
         double flat_error_pixels(bool previous = false) const;
-        bool flat_and_quiet() const;
+        OpenRest open_rest() const;
         Vec3 rest(Vec2 uv) const noexcept;
         Vec3 force(const paper::Node &) const noexcept;
         double opacity() const noexcept;
@@ -103,6 +106,7 @@ namespace hyprimate {
         std::array<Jaw, 16> m_jaws{};
         Phase m_phase = Phase::Flat;
         unsigned m_open_steps_left = 0;
+        unsigned m_open_quiet_ticks = 0, m_open_flatten_ticks = 0;
         double m_fraction = 0, m_previous_fraction = 0, m_accumulator = 0;
         double m_step = 1.0 / 240.0;
         // Opening platen starts at the packet's height plus flap headroom.
@@ -114,6 +118,7 @@ namespace hyprimate {
         // Closing hand compliance is driven by material strain.
         std::vector<double> m_grip_compliance;
         std::vector<double> m_previous_angles;
+        std::vector<Vec3> m_open_flatten_candidate;
         mutable std::vector<std::pair<std::uint64_t, float>> m_crease_scratch;
     };
 

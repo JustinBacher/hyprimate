@@ -146,17 +146,49 @@ if(BUILD_TESTING)
                 shader-gles shader-wasm hyprimate-core PkgConfig::TEST_EGL)
             target_include_directories(paper-open-package-replay PRIVATE
                 "${CMAKE_CURRENT_SOURCE_DIR}/tests")
+            add_executable(paper-close-pacing-replay src/window/paper/tests/PaperClosePacingReplay.cpp)
+            add_dependencies(paper-close-pacing-replay paper-open-package-guest)
+            cmake_language(DEFER CALL target_link_libraries paper-close-pacing-replay PRIVATE
+                shader-gles shader-wasm hyprimate-core PkgConfig::TEST_EGL)
+            target_include_directories(paper-close-pacing-replay PRIVATE
+                "${CMAKE_CURRENT_SOURCE_DIR}/tests")
+            add_executable(paper-close-cost src/window/paper/tests/PaperCloseCost.cpp
+                src/window/paper/PaperCrumple.cpp src/window/paper/PaperRenderMesh.cpp)
+            target_compile_definitions(paper-close-cost PRIVATE HYPRIMATE_PAPER_COMPACT_CLOSE_CONTACT)
+            add_dependencies(paper-close-cost paper-open-package-guest)
+            cmake_language(DEFER CALL target_link_libraries paper-close-cost PRIVATE
+                shader-gles shader-wasm hyprimate-core)
             add_test(NAME paper-open-package-replay COMMAND paper-open-package-replay
                 "${paper_open_package}/effect.json")
+            add_test(NAME paper-fresh-close-seeded-replay COMMAND paper-open-package-replay
+                "${paper_open_package}/effect.json" --fresh-close-probe 444 304 5000 627572290321419751)
+            set_tests_properties(paper-fresh-close-seeded-replay PROPERTIES TIMEOUT 120 LABELS "opt-in;paper-close")
             add_test(NAME paper-open-package-es30-replay COMMAND paper-open-package-replay
                 "${paper_open_package}/effect.json" --require-es30)
+            add_test(NAME paper-open-best-effort-close-replay COMMAND paper-open-package-replay
+                "${paper_open_package}/effect.json" --best-effort-close)
+            add_test(NAME paper-open-best-effort-close-es30-replay COMMAND paper-open-package-replay
+                "${paper_open_package}/effect.json" --best-effort-close --require-es30)
+            add_test(NAME paper-concurrent-close-replay COMMAND paper-open-package-replay
+                "${paper_open_package}/effect.json" --concurrent-close)
+            add_test(NAME paper-concurrent-close-es30-replay COMMAND paper-open-package-replay
+                "${paper_open_package}/effect.json" --concurrent-close --require-es30)
+            set_tests_properties(paper-concurrent-close-replay paper-concurrent-close-es30-replay PROPERTIES
+                TIMEOUT 90 SKIP_RETURN_CODE 77 LABELS "opt-in;paper-close"
+                ENVIRONMENT "EGL_PLATFORM=surfaceless;LP_NUM_THREADS=2")
             set_tests_properties(paper-open-package-replay paper-open-package-es30-replay PROPERTIES
                 TIMEOUT 1200 SKIP_RETURN_CODE 77 LABELS "opt-in;paper-open"
                 ENVIRONMENT "EGL_PLATFORM=surfaceless")
-            set_property(TEST paper-open-package-es30-replay APPEND PROPERTY ENVIRONMENT
+            set_tests_properties(paper-open-best-effort-close-replay
+                paper-open-best-effort-close-es30-replay PROPERTIES
+                TIMEOUT 90 SKIP_RETURN_CODE 77 LABELS "opt-in;paper-open;paper-close"
+                ENVIRONMENT "EGL_PLATFORM=surfaceless;LP_NUM_THREADS=2")
+            set_property(TEST paper-open-package-es30-replay paper-concurrent-close-es30-replay
+                paper-open-best-effort-close-es30-replay APPEND PROPERTY ENVIRONMENT
                 "MESA_GLES_VERSION_OVERRIDE=3.0;LIBGL_ALWAYS_SOFTWARE=true")
             if(SHADER_MESA_EGL_VENDOR_JSON)
-                set_property(TEST paper-open-package-es30-replay APPEND PROPERTY ENVIRONMENT
+                set_property(TEST paper-open-package-es30-replay paper-concurrent-close-es30-replay
+                    paper-open-best-effort-close-es30-replay APPEND PROPERTY ENVIRONMENT
                     "__EGL_VENDOR_LIBRARY_FILENAMES=${SHADER_MESA_EGL_VENDOR_JSON}")
             endif()
         endif()

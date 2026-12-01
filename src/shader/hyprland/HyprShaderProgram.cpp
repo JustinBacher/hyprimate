@@ -1,11 +1,13 @@
 #include "shader/hyprland/HyprShaderProgram.hpp"
 
 #include "shader/PackageSelection.hpp"
+#include "window/paper/PaperInteractionHandoff.hpp"
 
 #include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cstdlib>
+#include <filesystem>
 #include <memory>
 #include <utility>
 #include <vector>
@@ -76,6 +78,25 @@ namespace hyprimate::shader {
         else program.abandon();
     }
 
+    static bool installed_paper_crumple(const Package &package) {
+        const auto &profile = package.window_lifecycle;
+        if (!profile || profile->worker_version != 3 || !profile->continue_open_to_close ||
+            profile->handoff_bytes != paper_interaction_handoff::V3Bytes || profile->normalized_worker() ||
+            profile->close_placement != WindowClosePlacement::Fixed || package.blur_mask)
+            return false;
+        const auto bundled = resolve_package_selection("bundled:wasm-paper-crumple");
+        if (!bundled) return false;
+        const std::filesystem::path selected{package.path}, installed{*bundled};
+        if (selected == installed) return true;
+        std::error_code error;
+        const auto manifest = std::filesystem::canonical(selected, error);
+        if (error || manifest != installed) return false;
+        // load_package resolves assets relative to the selected manifest's
+        // directory. A file-only symlink could point at different assets.
+        const auto directory = std::filesystem::canonical(selected.parent_path(), error);
+        return !error && directory == installed.parent_path();
+    }
+
     static WindowSelection prepare_selection(Event event, const std::string &path,
         const std::string &parameters, std::string &error, bool allow_window_profile) {
         const auto start = Clock::now();
@@ -104,6 +125,7 @@ namespace hyprimate::shader {
             return {};
         }
         const auto parsed = Clock::now();
+        const bool bundled_paper_crumple = profile && installed_paper_crumple(*package);
         // Path is diagnostic metadata, not part of the prepared GPU generation.
         package->path.clear();
         const auto backend = compute_backend(*package, error);
@@ -121,7 +143,7 @@ namespace hyprimate::shader {
                 old->program.package() == *package) {
                 LOG(Log::DEBUG, "[hyprimate] shader preparation parse_us={} gpu_us=0 reused=true",
                     micros(start, parsed));
-                return {std::move(old), std::move(*values)};
+                return {std::move(old), std::move(*values), bundled_paper_crumple};
             }
         }
         auto program = std::make_shared<WindowProgram>();
@@ -154,7 +176,7 @@ namespace hyprimate::shader {
         }
         LOG(Log::DEBUG, "[hyprimate] shader preparation parse_us={} gpu_us={} reused=false",
             micros(start, parsed), micros(parsed));
-        return {std::move(program), std::move(*values)};
+        return {std::move(program), std::move(*values), bundled_paper_crumple};
     }
 
     std::shared_ptr<WindowProgram> prepare_window_program(Event event, const std::string &path,

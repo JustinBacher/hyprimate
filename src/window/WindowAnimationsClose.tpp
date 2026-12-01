@@ -13,6 +13,13 @@ namespace hyprimate::animation {
         if (window == nullptr) {
             return;
         }
+        const auto KIND = m_policy.close_style.value_or(m_policy.style);
+        bool paper_close_request = true;
+        selected(KIND, [&]<class Style>(auto &resources) {
+            if constexpr (requires { Style::requests_drawn_open_close(resources); })
+                paper_close_request = Style::requests_drawn_open_close(resources);
+        });
+        if (!window->handle && window->interrupted_drawn_open == KIND && paper_close_request) return;
         if (window->handle) {
             const auto *existing = record(*window->handle);
             if (existing != nullptr && existing->life != Life::Mapped) {
@@ -20,6 +27,29 @@ namespace hyprimate::animation {
             }
         }
         auto observation = m_port.observe(window->window);
+        bool drawn_open = false;
+        if constexpr (requires { m_port.supports_drawn_worker_close(); }) {
+            if (m_port.supports_drawn_worker_close() && window->handle) {
+                visit(*window->handle, [&]<class Style>(auto &slot, auto &) {
+                    if constexpr (requires { Style::uses_drawn_open_close(slot.state); })
+                        drawn_open = Style::uses_drawn_open_close(slot.state);
+                });
+            }
+        }
+        const bool drawn_handoff = drawn_open && window->handle &&
+            window->handle->style == KIND && paper_close_request;
+        const auto *mapped = window->handle ? record(*window->handle) : nullptr;
+        const bool paper_blank = drawn_open && mapped && mapped->open_pending_owned &&
+            !mapped->open_visible_pose && !mapped->mapped_failed;
+        // Even a blank Open must not take over a protected or blurred snapshot.
+        if ((drawn_handoff || paper_blank) && (!m_policy.enabled || m_policy.inert ||
+                !m_policy.close_available || !observation || !window->previous ||
+                !public_mapped_source_allowed(*window, *observation) ||
+                m_port.mapped_blur_required(window->window) ||
+                m_port.workspace_switch(observation->monitor) || observation->workspace_moving)) {
+            end(*window->handle, End::Interrupted);
+            return;
+        }
         // A transparent Open has already replaced the client. Cancel its
         // worker before snapshot capture, then own only a verified blank
         // fadeout; never start a fresh native flat-sheet close.
@@ -38,7 +68,9 @@ namespace hyprimate::animation {
                 release_drive(*window);
                 observation = m_port.observe(window->window);
                 if (!observation || !observation->mapped || observation->fullscreen ||
-                    !is_usable(observation->capture) || !is_usable(observation->body)) {
+                    !is_usable(observation->capture) || !is_usable(observation->body) ||
+                    (drawn_open && (!public_mapped_source_allowed(*window, *observation) ||
+                        m_port.mapped_blur_required(window->window)))) {
                     end(*window->handle, End::Interrupted);
                     return;
                 }
@@ -54,14 +86,58 @@ namespace hyprimate::animation {
                 entry->window_lifecycle = false;
                 entry->blank_pending_close = true;
                 entry->captured_scale = observation->scale;
+                entry->drawn_worker_close = drawn_open;
                 entry->source_device = detail::source_device(*observation);
                 entry->current = {};
                 m_port.detach_transformer(window->window);
                 return;
             }
+            if (entry && drawn_handoff) {
+                if (!m_policy.closing) {
+                    end(*window->handle, End::Interrupted);
+                    return;
+                }
+                const auto &saved = entry->drawn_worker_place;
+                const auto output = observation ? m_port.monitor_facts(observation->monitor) : std::nullopt;
+                const auto same_place = [&](const Observation &a, const Observation &b) {
+                    return a.window == b.window && a.monitor == b.monitor && a.workspace == b.workspace &&
+                        a.scale == b.scale && a.output_transform == b.output_transform &&
+                        a.pinned == b.pinned && detail::same_box(a.body, b.body) &&
+                        detail::same_box(a.capture, b.capture) && detail::same_box(a.screen, b.screen) &&
+                        detail::same_box(detail::source_device(a), detail::source_device(b));
+                };
+
+                bool prepared = false;
+                std::uint64_t selected_serial = 0;
+                visit(*window->handle, [&]<class Style>(auto &slot, auto &) {
+                    if constexpr (requires { Style::select_mapped_worker_continuation(slot.state); })
+                        selected_serial = Style::select_mapped_worker_continuation(slot.state);
+                });
+                if (!entry->mapped_failed && entry->life == Life::Mapped && entry->current.running &&
+                    !entry->current.owner_pending && !entry->current.native_presentation &&
+                    observation && saved && window->previous &&
+                    selected_serial && output && output->monitor == observation->monitor &&
+                    output->scale == observation->scale && detail::same_box(output->screen, observation->screen) &&
+                    same_place(*saved, *observation) && same_place(*saved, *window->previous) &&
+                    m_port.identity(window->window) == entry->origin &&
+                    public_mapped_source_allowed(*window, *observation) &&
+                    !m_port.mapped_blur_required(window->window)) {
+                    visit(*window->handle, [&]<class Style>(auto &slot, auto &resources) {
+                        if constexpr (requires { Style::prepare_drawn_mapped_close(
+                                                  slot.state, resources, selected_serial); })
+                            prepared = Style::prepare_drawn_mapped_close(
+                                slot.state, resources, selected_serial);
+                    });
+                }
+                if (!prepared) {
+                    end(*window->handle, End::Interrupted);
+                    return;
+                }
+                entry->drawn_worker_close = true;
+            }
             // Immediate revocation is required even when a subsequent native
             // close is selected or an in-flight draw delays destruction.
-            if (entry && entry->window_lifecycle) {
+            if (entry && entry->window_lifecycle && !drawn_handoff) {
                 visit(*window->handle, []<class Style>(auto &slot, auto &resources) {
                     if constexpr (requires { Style::prepare_mapped_close(slot.state, resources); })
                         Style::prepare_mapped_close(slot.state, resources);
@@ -79,8 +155,8 @@ namespace hyprimate::animation {
             }
             return;
         }
-        const auto KIND = m_policy.close_style.value_or(m_policy.style);
         bool retain = !window->handle || window->handle->style == KIND;
+        if (drawn_open && !drawn_handoff) retain = false;
         if (window->handle) {
             const auto *existing = record(*window->handle);
             if (existing && existing->window_lifecycle && existing->mapped_failed) retain = false;
@@ -92,6 +168,10 @@ namespace hyprimate::animation {
                     retain = Style::can_retain_close(slot.state, resources);
                 }
             });
+        }
+        if (drawn_handoff && !retain) {
+            end(*window->handle, End::Interrupted);
+            return;
         }
         if (!retain && window->handle) {
             end(*window->handle, End::Interrupted);
@@ -211,6 +291,13 @@ namespace hyprimate::animation {
                     return item.fadeout != 0 && item.fadeout == fadeout.fadeout;
                 }) ||
             std::ranges::find(m_tombstones, fadeout.fadeout, &FadeoutTombstone::fadeout) != m_tombstones.end();
+        if (entry->drawn_worker_close &&
+            (!observation || observation->no_screen_share || fadeout.no_screen_share ||
+                observation->output_transform != entry->close_place.output_transform ||
+                observation->workspace != entry->workspace || fadeout.blurred || fadeout.pre_blur)) {
+            end(CURRENT_HANDLE, End::Interrupted);
+            return;
+        }
         if (!observation || observation->monitor != entry->monitor ||
             fadeout.monitor != entry->monitor ||
             (entry->public_close_only &&
@@ -434,6 +521,8 @@ namespace hyprimate::animation {
         }
         if (fadeout && fadeout->alive) {
             if (entry.window_lifecycle) {
+                const auto &old_proof = entry.fadeout_info.snapshot_paint;
+                const auto &new_proof = fadeout->snapshot_paint;
                 if (fadeout->fadeout != entry.fadeout || fadeout->monitor != entry.monitor ||
                     fadeout->scale != entry.captured_scale ||
                     fadeout->workspace_bound != entry.fadeout_info.workspace_bound ||
@@ -441,6 +530,10 @@ namespace hyprimate::animation {
                     fadeout->image_size.x != entry.fadeout_info.image_size.x ||
                     fadeout->image_size.y != entry.fadeout_info.image_size.y ||
                     !fadeout->image_available || !is_usable(fadeout->native_box) ||
+                    (entry.current.owner_pending && entry.current.close_bridge_serial &&
+                        (bool(old_proof) != bool(new_proof) ||
+                            (old_proof && (!detail::same_box(old_proof->source_device, new_proof->source_device) ||
+                                !detail::same_box(old_proof->bounds_device, new_proof->bounds_device))))) ||
                     !close_blur_allowed(entry, *fadeout) || fadeout->no_screen_share) {
                     return false;
                 }
@@ -460,8 +553,9 @@ namespace hyprimate::animation {
     template <class Port, class... Styles>
     bool CWindowAnimations<Port, StyleList<Styles...>>::lifecycle_close_geometry_allowed(
         const Record &entry, const DyingView &view) const {
-        if (!view.staged) return false;
-        const auto visible = detail::clip_output_bounds(view.staged->bounds_device, view.image_size);
+        if (!view.staged && !view.bridge) return false;
+        const auto visible = detail::clip_output_bounds(
+            view.bridge ? view.bridge->bounds_device : view.staged->bounds_device, view.image_size);
         if (!is_usable(visible) ||
             std::round(visible.x + visible.w) <= std::round(visible.x) ||
             std::round(visible.y + visible.h) <= std::round(visible.y)) {
@@ -657,6 +751,11 @@ namespace hyprimate::animation {
             }
         });
         const auto VIEW = dying_view(entry);
+        if (entry.window_lifecycle && entry.current.running && entry.current.owner_pending && VIEW.bridge &&
+            !lifecycle_close_geometry_allowed(entry, VIEW)) {
+            interrupt_public_close(CURRENT_HANDLE);
+            return;
+        }
         if (entry.window_lifecycle && entry.current.running && !entry.current.owner_pending) {
             if (!lifecycle_close_geometry_allowed(entry, VIEW)) {
                 interrupt_public_close(CURRENT_HANDLE);
@@ -668,7 +767,8 @@ namespace hyprimate::animation {
                 entry.last_step = stamp.now;
             }
         }
-        if (entry.current.running && !entry.current.owner_pending) damage_dying(entry, VIEW);
+        if (entry.current.running && (!entry.current.owner_pending || VIEW.bridge))
+            damage_dying(entry, VIEW);
         const bool TERMINAL_OBSERVATION = !entry.current.running && !entry.current.interrupted &&
             entry.current.publish_continuation_observation;
         if (!entry.current.running && !TERMINAL_OBSERVATION) {
@@ -759,7 +859,7 @@ namespace hyprimate::animation {
             return std::nullopt;
         }
         return PendingPublicClose{entry->close_place, entry->source_device, entry->captured_scale,
-            entry->window_lifecycle, entry->recenter_close};
+            entry->window_lifecycle, entry->recenter_close, entry->drawn_worker_close};
     }
     template <class Port, class... Styles>
     void CWindowAnimations<Port, StyleList<Styles...>>::interrupt_public_close(Handle handle) {
@@ -799,6 +899,47 @@ namespace hyprimate::animation {
         }
         entry->awaiting_close_presentation = false;
         entry->last_step = now;
+    }
+    template <class Port, class... Styles>
+    bool CWindowAnimations<Port, StyleList<Styles...>>::close_bridge_receipt_valid(
+        Handle handle, std::uint64_t fadeout, const CloseBridgeReceipt &bridge) {
+        auto *entry = record(handle);
+        if (!entry || !entry->window_lifecycle || entry->life != Life::DyingOwned ||
+            entry->ownership != CloseStart::Owned || entry->fadeout != fadeout ||
+            !entry->current.running || !entry->current.owner_pending || public_close_revoked(*entry) ||
+            (!m_policy.during_workspace_switch && m_port.workspace_switch(entry->monitor))) return false;
+        const auto view = dying_view(*entry);
+        if (!view.bridge || !bridge.serial || !bridge.frame ||
+            view.bridge->serial != bridge.serial || view.bridge->frame != bridge.frame ||
+            !detail::same_box(view.bridge->presentation, bridge.presentation) ||
+            !detail::same_box(view.bridge->bounds_device, bridge.bounds_device) ||
+            !lifecycle_close_geometry_allowed(*entry, view) ||
+            (entry->close_interior_only && !close_sampling_interior(entry->source_device, bridge.presentation)))
+            return false;
+        const auto facts = m_port.fadeout_facts(fadeout);
+        if (!facts || !facts->alive || !facts->image_available || facts->fadeout != fadeout ||
+            facts->no_screen_share || facts->blurred || facts->pre_blur ||
+            facts->monitor != entry->monitor || facts->scale != entry->captured_scale ||
+            facts->workspace_bound != entry->fadeout_info.workspace_bound ||
+            (facts->workspace_bound && facts->workspace != entry->workspace) ||
+            facts->image_size.x != entry->fadeout_info.image_size.x ||
+            facts->image_size.y != entry->fadeout_info.image_size.y ||
+            !detail::same_box(facts->native_box, entry->fadeout_info.native_box) ||
+            !close_blur_allowed(*entry, *facts)) return false;
+        const auto &old_proof = entry->fadeout_info.snapshot_paint;
+        const auto &new_proof = facts->snapshot_paint;
+        return bool(old_proof) == bool(new_proof) &&
+            (!old_proof || (detail::same_box(old_proof->source_device, new_proof->source_device) &&
+                detail::same_box(old_proof->bounds_device, new_proof->bounds_device)));
+    }
+    template <class Port, class... Styles>
+    bool CWindowAnimations<Port, StyleList<Styles...>>::confirm_close_bridge_presented(
+        Handle handle, std::uint64_t fadeout, const CloseBridgeReceipt &bridge) {
+        if (!close_bridge_receipt_valid(handle, fadeout, bridge)) return false;
+        auto *entry = record(handle);
+        if (!entry || entry->close_bridge_presented_frame == bridge.frame) return false;
+        entry->close_bridge_presented_frame = bridge.frame;
+        return true;
     }
     template <class Port, class... Styles>
     bool CWindowAnimations<Port, StyleList<Styles...>>::lifecycle_close_receipt_valid(
@@ -850,6 +991,14 @@ namespace hyprimate::animation {
         const auto view = dying_view(*entry);
         if (!view.staged || view.staged->revision != revision) {
             return false;
+        }
+        if (!entry->committed_close) {
+            visit(handle, []<class Style>(auto &slot, auto &) {
+                if constexpr (requires { Style::release_close_bridge(slot.state); }) {
+                    static_assert(noexcept(Style::release_close_bridge(slot.state)));
+                    Style::release_close_bridge(slot.state);
+                }
+            });
         }
         entry->committed_close = view.staged;
         if (entry->awaiting_close_presentation) {
@@ -927,13 +1076,20 @@ namespace hyprimate::animation {
             facts.workspace_bound,
             entry.no_screen_share,
             entry.public_close_only,
-            entry.window_lifecycle ? std::optional{ClosePoseReceipt{entry.close_revision, render, staged_bounds,
-                entry.native_close_blur ? facts.pre_blur_info : std::nullopt}}
-                                   : std::nullopt,
+            entry.window_lifecycle && entry.current.running && !entry.current.owner_pending
+                ? std::optional{ClosePoseReceipt{entry.close_revision, render, staged_bounds,
+                    entry.native_close_blur ? facts.pre_blur_info : std::nullopt}}
+                : std::nullopt,
             entry.committed_close,
             entry.close_interior_only,
             entry.current.owner_pending,
-            entry.native_close_blur};
+            entry.native_close_blur,
+            entry.window_lifecycle && entry.life == Life::DyingOwned && entry.current.running &&
+                    entry.current.owner_pending && entry.current.close_bridge_serial && entry.last_frame &&
+                    is_usable(BOUNDS) && !facts.blurred && !facts.pre_blur
+                ? std::optional{CloseBridgeReceipt{entry.current.close_bridge_serial, entry.last_frame,
+                    render, staged_bounds}}
+                : std::nullopt};
     }
     template <class Port, class... Styles>
     std::span<const DyingView> CWindowAnimations<Port, StyleList<Styles...>>::dying_views() const {

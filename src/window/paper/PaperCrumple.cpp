@@ -12,6 +12,11 @@ namespace hyprimate {
     namespace {
 
         constexpr double STEP = 1.0 / 240.0;
+        // Allow transient contacts to clear before replacing physical relaxation
+        // with a C1 blend. Cover the same simulated time at every Open step size.
+        constexpr double OPEN_FLATTEN_DWELL = 0.05;
+        constexpr double OPEN_FLATTEN_DURATION = 0.125;
+        constexpr double CLOSE_FADE_START = 0.88;
         constexpr double PI = std::numbers::pi;
         constexpr std::uint32_t BOUNDARY = std::numeric_limits<std::uint32_t>::max();
         double thickness(const PaperParams &params) {
@@ -251,6 +256,7 @@ namespace hyprimate {
     }
 
     void PaperCrumple::start_transition(Transition transition) {
+        m_open_quiet_ticks = m_open_flatten_ticks = 0;
         if (transition == Transition::Open) {
             double height = 0;
             for (auto &node : m_topology.nodes) {
@@ -638,7 +644,15 @@ namespace hyprimate {
                 auto &model = *static_cast<PaperCrumple *>(context);
                 for (unsigned i = 0; i < 32; ++i) model.project_strain();
             },
-            this);
+            this,
+#ifdef HYPRIMATE_PAPER_COMPACT_CLOSE_CONTACT
+            m_phase == Phase::Closing && m_previous_fraction >= CLOSE_FADE_START
+                ? paper::ContactSolver::Quality::Compact
+                : paper::ContactSolver::Quality::Standard
+#else
+            paper::ContactSolver::Quality::Standard
+#endif
+        );
         for (std::size_t index = 0; index < m_topology.hinges.size(); ++index) {
             auto &h = m_topology.hinges[index];
             if (h.d == BOUNDARY) continue;
@@ -692,10 +706,58 @@ namespace hyprimate {
             node.contact = false;
         }
     }
-    bool PaperCrumple::flat_projection_safe(bool previous) const {
+    void PaperCrumple::finish_open() {
+        flatten();
+        m_fraction = 0;
+        m_open_quiet_ticks = m_open_flatten_ticks = 0;
+        m_phase = Phase::Flat;
+    }
+
+    bool PaperCrumple::step_open_flatten() {
+        const auto ticks = static_cast<unsigned>(std::ceil(OPEN_FLATTEN_DURATION / m_step));
+        const unsigned next = m_open_flatten_ticks + 1;
+        // The remaining displacement after a smoothstep at t is
+        // (1-t)^2*(1+2*t). Take the ratio to blend from the last safe pose.
+        const auto remaining = [ticks](unsigned tick) {
+            const double t = static_cast<double>(tick) / ticks;
+            return (1 - t) * (1 - t) * (1 + 2 * t);
+        };
+        const double weight = remaining(next) / remaining(m_open_flatten_ticks);
+        auto &nodes = m_topology.nodes;
+        m_open_flatten_candidate.resize(nodes.size());
+        for (std::size_t i = 0; i < nodes.size(); ++i) {
+            const auto target = rest(nodes[i].uv);
+            m_open_flatten_candidate[i] = add(target, mul(sub(nodes[i].x, target), weight));
+        }
+        // Both endpoints of the displayed interpolation must be strongly
+        // monotone. The current endpoint was checked before it was committed.
+        if (!flat_projection_safe(false, m_open_flatten_candidate.data())) {
+            m_open_quiet_ticks = m_open_flatten_ticks = 0;
+            return false;
+        }
+        if (next == ticks) {
+            finish_open();
+            return true;
+        }
+        for (std::size_t i = 0; i < nodes.size(); ++i) {
+            auto &node = nodes[i];
+            node.prev = node.x;
+            node.x = m_open_flatten_candidate[i];
+            node.velocity = mul(sub(node.x, node.prev), 1 / m_step);
+        }
+        ++m_tick;
+        m_open_flatten_ticks = next;
+        return true;
+    }
+
+    bool PaperCrumple::flat_projection_safe(bool previous, const Vec3 *candidate) const {
         // Positive-definite symmetric XY/material Jacobians imply global strong
         // monotonicity on the convex UV rectangle. Convex interpolation to the
         // identity stays injective. Ordinary physical updates still use full CCD.
+        const auto position = [&](std::uint32_t index) {
+            const auto &node = m_topology.nodes[index];
+            return candidate ? candidate[index] : previous ? node.prev : node.x;
+        };
         for (const auto &face : m_topology.faces) {
             const auto &a = m_topology.nodes[face.v[0]];
             const auto &b = m_topology.nodes[face.v[1]];
@@ -704,9 +766,9 @@ namespace hyprimate {
             const Vec2 v{(c.uv.x - a.uv.x) * m_material.x, (c.uv.y - a.uv.y) * m_material.y};
             const double det = u.x * v.y - v.x * u.y;
             if (std::abs(det) < 1e-16) return false;
-            const Vec3 pa = previous ? a.prev : a.x;
-            const Vec3 x = sub(previous ? b.prev : b.x, pa);
-            const Vec3 y = sub(previous ? c.prev : c.x, pa);
+            const Vec3 pa = position(face.v[0]);
+            const Vec3 x = sub(position(face.v[1]), pa);
+            const Vec3 y = sub(position(face.v[2]), pa);
             const double xx = (x.x * v.y - y.x * u.y) / det;
             const double yy = (y.y * u.x - x.y * v.x) / det;
             const double xy = 0.5 * ((y.x * u.x - x.x * v.x) + (x.y * v.y - y.y * u.y)) / det;
@@ -728,38 +790,37 @@ namespace hyprimate {
         }
         return error;
     }
-    bool PaperCrumple::flat_and_quiet() const {
+    PaperCrumple::OpenRest PaperCrumple::open_rest() const {
         if (flat_error_pixels() > 0.25 || flat_error_pixels(true) > 0.25 ||
             !flat_projection_safe() || !flat_projection_safe(true))
-            return false;
+            return OpenRest::Moving;
         const double sx = m_output_size.x / m_material.x;
         const double sy = m_output_size.y / m_material.y;
         const double sz = std::sqrt(sx) * std::sqrt(sy);
+        bool contact = false;
         for (const auto &node : m_topology.nodes) {
             const Vec3 v = mul(sub(node.x, node.prev), 1 / m_step);
             // Less than .05 px of motion over a 120 Hz presentation interval.
-            if (paper::math::hypot(v.x * sx, v.y * sy, v.z * sz) > 6) return false;
+            if (paper::math::hypot(v.x * sx, v.y * sy, v.z * sz) > 6) return OpenRest::Moving;
+            contact |= node.contact;
         }
+        bool bent = false;
         for (const auto &h : m_topology.hinges) {
             if (h.d == BOUNDARY) continue;
             const double current = angle(m_topology, h);
             const double previous = angle(m_topology, h, true);
-            if (std::abs(current) > 0.01 || std::abs(previous) > 0.01 ||
-                std::abs(wrap(current - previous)) / m_step > 0.1)
-                return false;
+            if (std::abs(wrap(current - previous)) / m_step > 0.1) return OpenRest::Moving;
+            bent |= std::abs(current) > 0.01 || std::abs(previous) > 0.01;
+            if (bent && !contact) return OpenRest::Moving;
         }
-        return true;
+        return bent ? OpenRest::ContactBent : OpenRest::Flat;
     }
 
     bool PaperCrumple::advance(double seconds) {
         if (!active()) return false;
         if (!std::isfinite(seconds) || seconds < 0 || seconds > STALL_WINDOW_SECONDS) {
             if (m_phase == Phase::Opening) {
-                if (flat_and_quiet()) {
-                    flatten();
-                    m_fraction = 0;
-                    m_phase = Phase::Flat;
-                }
+                if (!m_open_flatten_ticks && open_rest() == OpenRest::Flat) finish_open();
             } else {
                 m_fraction = 1;
                 m_phase = Phase::Closed;
@@ -772,6 +833,7 @@ namespace hyprimate {
         m_accumulator += std::min(seconds, 1.0 / 30.0);
         while (active() && m_accumulator + 1e-12 >= m_step) {
             m_accumulator = std::max(0.0, m_accumulator - m_step);
+            if (m_open_flatten_ticks && step_open_flatten()) continue;
             const bool closing = m_phase == Phase::Closing;
             m_previous_fraction = m_fraction;
             m_fraction =
@@ -780,10 +842,15 @@ namespace hyprimate {
             if (closing && m_fraction >= 1 - 1e-12) {
                 m_fraction = 1;
                 m_phase = Phase::Closed;
-            } else if (!closing && m_fraction <= 1e-12 && flat_and_quiet()) {
-                flatten();
-                m_fraction = 0;
-                m_phase = Phase::Flat;
+            } else if (!closing && m_fraction <= 1e-12) {
+                const auto settled = open_rest();
+                if (settled == OpenRest::Flat) {
+                    finish_open();
+                } else if (settled == OpenRest::ContactBent) {
+                    if (++m_open_quiet_ticks * m_step >= OPEN_FLATTEN_DWELL) step_open_flatten();
+                } else {
+                    m_open_quiet_ticks = 0;
+                }
             }
         }
         return active();
@@ -800,7 +867,7 @@ namespace hyprimate {
             active() ? m_previous_fraction + (m_fraction - m_previous_fraction) *
                                                  std::clamp(m_accumulator / m_step, 0.0, 1.0)
                      : m_fraction;
-        return 1 - smoothstep(0.88, 1, fraction);
+        return 1 - smoothstep(CLOSE_FADE_START, 1, fraction);
     }
 
     void PaperCrumple::frame(PaperSurface &out) const {
@@ -868,6 +935,7 @@ namespace hyprimate {
         m_contacts.reset();
         m_fraction = m_previous_fraction = m_accumulator = 0;
         m_open_steps_left = 0;
+        m_open_quiet_ticks = m_open_flatten_ticks = 0;
         m_phase = Phase::Flat;
     }
 

@@ -68,6 +68,8 @@ namespace hyprimate::perf {
             std::uint64_t estimated_missed_refreshes = 0;
             std::uint64_t rss_min = std::numeric_limits<std::uint64_t>::max(), rss_max = 0;
             std::uint64_t known_cpu_peak = 0, known_gpu_peak = 0, resource_samples = 0;
+            double worker_dropped_seconds = 0;
+            std::uint64_t worker_overload_events = 0, worker_stretch_timeouts = 0, worker_clipped_poses = 0;
         };
         struct Monitor {
             std::uint64_t id = 0, frame = 0;
@@ -337,6 +339,19 @@ namespace hyprimate::perf {
         row.known_gpu_peak = std::max(row.known_gpu_peak, gpu_bytes);
         ++row.resource_samples;
     }
+    void worker_overload(Key key, double dropped_seconds, std::uint64_t overload_events,
+        std::uint64_t stretch_timeouts, std::uint64_t clipped_poses) noexcept {
+        if (!enabled() || (!overload_events && !stretch_timeouts && !clipped_poses)) return;
+        std::lock_guard lock(mutex);
+        if (!enabled() || !state) return;
+        const auto index = row_for(*state, key);
+        if (index == ROWS) return;
+        auto &row = state->rows[index];
+        row.worker_dropped_seconds += dropped_seconds;
+        row.worker_overload_events += overload_events;
+        row.worker_stretch_timeouts += stretch_timeouts;
+        row.worker_clipped_poses += clipped_poses;
+    }
     void gpu_sample(Key key, std::uint64_t session, std::uint64_t elapsed_ns) noexcept {
         if (!enabled()) return;
         std::lock_guard lock(mutex);
@@ -427,6 +442,10 @@ namespace hyprimate::perf {
                 << ",\"late_draw_intervals\":" << row.late_draws
                 << ",\"late_presentation_intervals\":" << row.late_presentations
                 << ",\"estimated_missed_refreshes\":" << row.estimated_missed_refreshes
+                << ",\"worker_dropped_seconds\":" << row.worker_dropped_seconds
+                << ",\"worker_overload_events\":" << row.worker_overload_events
+                << ",\"worker_stretch_timeouts\":" << row.worker_stretch_timeouts
+                << ",\"worker_clipped_poses\":" << row.worker_clipped_poses
                 << ",\"memory\":{\"process_rss_observed_min_bytes\":";
             if (row.rss_min == std::numeric_limits<std::uint64_t>::max()) out << "null";
             else out << row.rss_min;
