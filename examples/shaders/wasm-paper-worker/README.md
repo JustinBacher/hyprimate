@@ -12,13 +12,18 @@ are private; the only borrowed image is the authorized window source.
 The light-depth pass packs depth to RGBA8 for sampling on both GLES
 contexts. `shading` is an optional float parameter in `[0,1]`.
 
-Worker v3 also stages the 15,080-byte PIH1 v2 geometry-only handoff with each
-pose. The host promotes it only when that serial's owner draw succeeds, allowing
-`wasm-paper-crumple` to seed Close from the last displayed bent grid and uniform
-interaction crease. The sideband is bounded separately from the render packet;
-it contains no client pixels. A failed, coalesced or revoked draw does not
-promote its handoff. This package remains Move-only; the separate crumple
-package consumes the record for Close.
+Worker v3 also stages the 15,304-byte PIH1 v3 handoff with each pose: the
+displayed grid, uniform interaction crease and a `PaperInteraction` solver
+snapshot. The package opts in to presentation checkpoints
+(`"presentation_checkpoints": 8`); the guest keeps up to eight snapshot/handoff
+pairs keyed by published serial, restores exactly the one named by
+`rollback_serial`, and drops those older than `retain_from_serial`. The host
+hands the selected displayed pose to a following Paper Resize, which continues
+bit-for-bit without a jump, or to `wasm-paper-crumple` for Close. Selection is
+an exact scene receipt on the patched private Hyprland host and best-effort
+present pairing on stock Hyprland. A fresh Move with no predecessor starts
+normally. The sideband is bounded separately from the render packet and
+contains no client pixels.
 
 `move_style` selects Flutter (`0`, the default) or Glide (`1`). Glide
 accepts `glide_friction` (default `0.6`), `glide_corner_lift` (`0.25`),
@@ -30,9 +35,9 @@ These are package parameters, not automatic reads of native Paper settings.
 Parameters are fixed for the lifetime of a worker. Other movement and
 material settings use native defaults.
 
-This Move-only candidate accepts integral scale-1 geometry whose padded
+This candidate accepts integral scale-1 geometry whose padded
 width and height are at most 1,024 pixels, not every native Paper
-window. It does not implement opening, closing, resize, or native blur.
+window. It does not implement opening, closing, or native blur.
 Glide's native shadow separation is applied by the shared model to the
 surface's desktop shadow strength; opacity, thickness, shading, geometry
 normals, and shadow strength are carried into the same material block used

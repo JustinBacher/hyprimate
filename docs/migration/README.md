@@ -8,7 +8,7 @@ Sessions A–H can run in parallel. Session I (retirement and config migration) 
 | Brief | Scope | Depends on |
 |---|---|---|
 | [A — Cloth v3 qualification](cloth-v3-qualification.md) | Open/Close/Move/Resize for the v3 Cloth worker packages | None |
-| [B — Paper crumple extension](paper-crumple-extension.md) | Scale, quality, seed coverage for Paper Open/Close; Move/Resize state handoff | None |
+| [B — Paper crumple extension](paper-crumple-extension.md) | Scale, quality, seed coverage for Paper Open/Close; Move/Resize state handoff — **completed**, see the brief's Outcome | None |
 | [C — Swarm full event coverage](swarm-full-coverage.md) | Resize, fractional/scaled placement, workspace motion, RNG continuity across interruptions | None |
 | [D — Bubble integration gaps](bubble-integration-gaps.md) | Production output lease, mapped refraction sampling, wake/vestige independent clocks | None |
 | [E — Smoke retirement gate](smoke-retirement-gate.md) | Workspace capture, scaled/concurrent workloads, end-to-end cost | None |

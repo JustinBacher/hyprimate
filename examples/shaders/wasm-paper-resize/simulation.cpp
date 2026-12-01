@@ -149,12 +149,21 @@ bool project(const HyprimateWindowObservationV1 &observation) {
         static_cast<float>(shape), static_cast<float>(1 / shape)};
     material.words = block;
     const Box bounds = paper_bounds(state->surface, capture);
-    if (!is_usable(bounds) || bounds.x < -32 || bounds.y < -32 ||
-        bounds.x + bounds.w > capture.w + 32 || bounds.y + bounds.h > capture.h + 32)
-        return false;
+    if (!is_usable(bounds)) return false;
+    // The fixed 1024×1024 surfaces hold the capture plus 32 pixels per side
+    // (960 + 2·32); geometry beyond that is already clipped by the framebuffer.
+    constexpr double padding = 32;
+    const double left = std::clamp(bounds.x, -padding, capture.w + padding - 1);
+    const double top = std::clamp(bounds.y, -padding, capture.h + padding - 1);
+    const double edge = std::clamp(bounds.x + bounds.w, left + 1, capture.w + padding);
+    const double bottom = std::clamp(bounds.y + bounds.h, top + 1, capture.h + padding);
     HyprimateWindowPoseResultV1 pose{};
-    pose.bounds[0] = bounds.x; pose.bounds[1] = bounds.y;
-    pose.bounds[2] = bounds.w; pose.bounds[3] = bounds.h;
+    pose.bounds[0] = left; pose.bounds[1] = top;
+    pose.bounds[2] = edge - left; pose.bounds[3] = bottom - top;
+    if (left != bounds.x || top != bounds.y || edge != bounds.x + bounds.w || bottom != bounds.y + bounds.h) {
+        pose.flags = HYPRIMATE_WINDOW_CLIP_PRESENT;
+        std::copy(std::begin(pose.bounds), std::end(pose.bounds), std::begin(pose.clip));
+    }
     return hyprimate_window_stage_output(0, vertices.data(), sizeof(vertices)) == 0 &&
            hyprimate_window_stage_output(1, &material, sizeof(material)) == 0 &&
            hyprimate_window_pose_result(&pose) == 0 &&

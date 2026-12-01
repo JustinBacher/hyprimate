@@ -1,10 +1,9 @@
 # Paper Resize package
 
-This ordinary window-lifecycle Resize package uses the native `PaperInteraction`
+This ordinary worker v3 Resize package uses the native `PaperInteraction`
 implementation, including its measured motion interval, bounded integration,
 stall handling, edge loads, movement response, and exact settle boundary. It
-accepts changing capture sizes throughout the gesture. It does not alter the
-fixed-size Paper Move worker or use the worker ABI. Native Paper remains
+accepts changing capture sizes throughout the gesture. Native Paper remains
 selectable; selecting this package is optional.
 
 The guest emits the native 25×25 grid, area-weighted normals, material and
@@ -14,21 +13,31 @@ of capture does not recreate the lifecycle instance. The shadow vertex and
 material shaders use only the current padded subrectangle; presentation clips to
 that subrectangle. No desktop image is sampled.
 
-The `hyprimate_window_worker_v3.stage_handoff` lifecycle import publishes the
-same 15,080-byte PIH1 v2 record as Paper Move during Project, including the
-displayed serial and uniform Resize crease. Only a successful owner-tick draw
-promotes it for the separate crumple Close consumer. Coalesced, failed or
-revoked poses do not replace the last drawn record. This does not make Resize a
-worker package or change its fuel contract; the handoff is bounded geometry, not
-a client image.
+Each pose stages the 15,304-byte PIH1 v3 handoff: the displayed grid, uniform
+Resize crease and a `PaperInteraction` solver snapshot. The package opts in to
+presentation checkpoints (`"presentation_checkpoints": 8`): the guest keeps up
+to eight snapshot/handoff pairs keyed by published serial, restores exactly the
+one named by `rollback_serial`, and drops those older than `retain_from_serial`.
+The host hands the selected displayed pose to a following Paper Move (which
+continues bit-for-bit without a jump) or to the crumple Close. Selection is an
+exact scene receipt on the patched private Hyprland host and best-effort
+present pairing on stock Hyprland; see [the worker ABI](../../../docs/wasm-effects.md).
+The handoff is bounded geometry and solver state, not a client image.
+
+Because the worker runs asynchronously, a pose may have been projected for a
+slightly older capture size. The host draws such a pose in its own projected
+box, sampling the current window source, when it is at most three frames old
+and shares the live resize anchor; otherwise it re-renders the last committed
+pose. It never falls back to the native animation mid-gesture or shows a flat
+sheet.
 
 Supported inputs are integral, scale-1 body and capture boxes, each 1–960 pixels
 in both dimensions with coordinates between -1,000,000 and +1,000,000. Every
-box in a motion sample must meet the same limits. Project also rejects a pose
-whose conservative Paper bounds do not fit the capture plus 32 pixels on each
-side. Invalid or unsupported input fails before publishing a pose, rather than
-clipping it into an apparently valid result. This bounded package does not claim
-fractional placement, other scales, native blur, or Open/Close/Move support.
+box in a motion sample must meet the same limits. Unsupported input fails before
+publishing a pose. Conservative Paper bounds beyond the 32-pixel padding of the
+fixed 1024×1024 surfaces are clipped (`HYPRIMATE_WINDOW_CLIP_PRESENT`) rather
+than failing the worker. This package does not claim fractional placement,
+other scales, native blur, or Open/Close support.
 The compositor's other lifecycle, source, output and resource limits still apply.
 
 The float parameters `stiffness`, `inertia`, `settle_damping`, `shading`,
@@ -54,12 +63,13 @@ To require actual Mesa GLES 3.0, additionally set
 vendor as appropriate, and append `--require-es30`. The offscreen replay compares
 native and package RGBA at the same observation/Project phase through held growth,
 shrinkage, translation and release, using changing source dimensions and alpha
-holes. It exercises default and custom settings, conservative bounds, committed
-replay without guest execution or upload, and the exact completion boundary.
-The replay passed both NVIDIA GLES 3.2 and actual Mesa GLES 3.0 with the
-same native and package completion boundary in each parameter set. The
-ordinary lifecycle's per-tick fuel limit is unchanged; exceeding it fails
-closed.
+holes. The native reference models the worker's BEGIN initialization followed
+by the first sampled ADVANCE, and each staged pose is compared at its own tick
+and capture. It exercises default and custom settings, conservative bounds,
+unsupported-geometry rejection and the exact completion boundary. The replay
+passes on NVIDIA GLES 3.2 and actual Mesa GLES 3.0 with the same native and
+package completion boundary in each parameter set. Move↔Resize continuation is
+covered by `paper-open-package-replay`.
 
 ```sh
 python tests/nested/window_resize_lifecycle_evidence.py /tmp/paper-resize-live --style paper \
@@ -67,8 +77,10 @@ python tests/nested/window_resize_lifecycle_evidence.py /tmp/paper-resize-live -
   --manifest /tmp/wasm-paper-resize-package/effect.json
 ```
 
-In the [private NVIDIA run](/var/tmp/hyprimate-paper-planet-live.hrOMPR/paper/observations.json),
-the package made 92 owning draws during anchored 440×300 → 520×356 → 440×300
-resize. Both legs showed deformed, upright printed content and the output
-matched the flat native client exactly at settle and the wallpaper after erase.
-This is a compositor lifecycle witness, not phase-matched live pixel parity.
+The [private NVIDIA run](/var/tmp/hyprimate-paper-planet-live.hrOMPR/paper/observations.json)
+predates the worker conversion: the synchronous package then made 92 owning
+draws during anchored 440×300 → 520×356 → 440×300 resize, with deformed,
+upright printed content and exact settle and erase. With the worker package,
+Resize→Close passed live on stock and patched Hyprland with fade on and off
+(`build/paper-brief-b-q3/witness-motion-final/`). These are compositor
+lifecycle witnesses, not phase-matched live pixel parity.
