@@ -4,6 +4,7 @@
 The native and package runs use independent production seeds; screenshots are
 lifecycle witnesses, not phase-matched parity comparisons.
 """
+from contextlib import contextmanager
 import argparse
 import json
 from pathlib import Path
@@ -64,12 +65,38 @@ def resize_only(session, client, size):
                           tuple(item['size']) == size and item, session.hypr)
 
 
-def move_sweep(session, client, start):
-    for index in range(1, 11):
-        session.move(client, start[0] + 24 * index, start[1] + 12 * index)
-        time.sleep(.022)
-    return evidence.until(lambda: (item := session.lookup(IDENT)) and
-                          item['at'] == [start[0] + 240, start[1] + 120] and item, session.hypr)
+@contextmanager
+def held_move(session, name):
+    trace = []
+    session.hc('eval', 'hl.unbind("mouse:272"); hl.bind("mouse:272",hl.dsp.window.drag(),{mouse=true})')
+    try:
+        with socket.socket(socket.AF_UNIX) as sock:
+            socket_peer = peer(sock, session.runtime / session.env['WAYLAND_DISPLAY'], session.hypr_pid)
+            pointer = HeldPointer(sock, (1280, 960), trace)
+            pointer.connect()
+            try:
+                start = (ORIGIN[0] + SIZE[0] // 2, ORIGIN[1] + SIZE[1] // 2)
+                pointer.move(start)
+                time.sleep(.08)
+                pointer.button(True)
+                pointer.segment((start[0] + 240, start[1] + 120), .25)
+                evidence.until(lambda: (item := session.lookup(IDENT)) and
+                               tuple(item['at']) == (ORIGIN[0] + 240, ORIGIN[1] + 120) and item,
+                               session.hypr)
+                yield pointer, socket_peer, trace
+            finally:
+                pointer.close()
+    finally:
+        session.hc('eval', 'hl.unbind("mouse:272")')
+        evidence.save(session.out / (name + '-pointer.json'), trace)
+
+
+def held_geometry(session, client, location, size, trace):
+    trace.append(dict(kind='geometry', mono_ns=time.monotonic_ns(), at=location, size=size))
+    item = geometry(session, client, location, size)
+    trace.append(dict(kind='geometry-observed', mono_ns=time.monotonic_ns(),
+                      at=item['at'], size=item['size']))
+    return item
 
 
 def active(session, name, background, route):
@@ -123,14 +150,17 @@ def verify(session, manifest):
         time.sleep(.6)
         configure_move(session, package)
         profile(session, 'start')
-        move_sweep(session, client, ORIGIN)
-        before = active(session, mode + '-move-before-resize', background, route)
-        # Resize and translate together while the prior Move owner is active.
-        geometry(session, client, TARGET, RESIZED)
-        after = active(session, mode + '-move-after-resize', background, route)
-        # Issue only a resize dispatcher here: do not synthesize another Move.
-        resize_only(session, client, SMALLER)
-        resize_sample = active(session, mode + '-move-resize-only', background, route)
+        with held_move(session, mode + '-move') as (pointer, move_peer, trace):
+            before = active(session, mode + '-move-before-resize', background, route)
+            # Coalesce resize and translation while the real Move grab remains held.
+            held_geometry(session, client, TARGET, RESIZED, trace)
+            after = active(session, mode + '-move-after-resize', background, route)
+            # Preserve the authoritative top-left while changing only the size.
+            current = session.lookup(IDENT)
+            require(current and current['address'] == client['address'], 'resize fixture disappeared')
+            held_geometry(session, client, tuple(current['at']), SMALLER, trace)
+            resize_sample = active(session, mode + '-move-resize-only', background, route)
+            pointer.button(False)
         time.sleep(2)
         settled = session.snap(mode + '-resized-settled')
         time.sleep(.15)
@@ -152,11 +182,12 @@ def verify(session, manifest):
         time.sleep(.6)
         configure_events(session, package, 'move')
         profile(session, 'start')
-        move_sweep(session, client, ORIGIN)
-        close_before = active(session, mode + '-close-before-resize', background, route)
-        geometry(session, client, TARGET, RESIZED)
-        close_after = active(session, mode + '-close-after-resize', background, route)
-        session.close(IDENT)
+        with held_move(session, mode + '-close') as (pointer, close_peer, trace):
+            close_before = active(session, mode + '-close-before-resize', background, route)
+            held_geometry(session, client, TARGET, RESIZED, trace)
+            close_after = active(session, mode + '-close-after-resize', background, route)
+            trace.append(dict(kind='close', mono_ns=time.monotonic_ns()))
+            session.close(IDENT)
         samples = []
         started = time.monotonic()
         box = (TARGET[0] - 2, TARGET[1] - 2, TARGET[0] + RESIZED[0] + 2, TARGET[1] + RESIZED[1] + 2)
@@ -177,6 +208,7 @@ def verify(session, manifest):
                         ('fallback' in line.lower() or 'denied' in line.lower())]
         require(not fallback, (mode, 'fallback or denied', fallback))
         observations[mode] = dict(resting_resize=resting_geometry, resting_move_draws=resting_draws,
+                                  move_peer=move_peer, close_peer=close_peer,
                                   move_before_resize=before, move_after_resize=after,
                                   move_resize_only=resize_sample,
                                   close_before_resize=close_before, close_after_resize=close_after,

@@ -43,10 +43,10 @@ def save(path, value):
     path.write_text(json.dumps(value, indent=2, sort_keys=True) + '\n')
 
 
-def fixture_geometry(session, scale, size, titles):
+def fixture_geometry(session, scale, size, titles, output_size=None):
     # 1280 / .75 and 1280 / 1.5 are nonintegral logical widths,
     # which Hyprland rejects. Keep both axes integral at those scales.
-    width, height = (1284, 960) if scale in (.75, 1.5) else (1280, 960)
+    width, height = output_size or ((1284, 960) if scale in (.75, 1.5) else (1280, 960))
     session.hc('eval', 'hl.monitor({output=' + json.dumps(session.output) +
                f',mode="{width}x{height}@60",position="0x0",scale={scale}}})')
     monitor = evidence.until(lambda: (m := session.monitor()) and abs(m['scale'] - scale) < .001 and m,
@@ -186,8 +186,8 @@ def profile_open(session, mode, route, background, source, home, size, scale):
     return result
 
 
-def verify(session, manifest, scale=1, size=SIZE):
-    monitor, home = fixture_geometry(session, scale, size, (IDENT,))
+def verify(session, manifest, scale=1, size=SIZE, output_size=None):
+    monitor, home = fixture_geometry(session, scale, size, (IDENT,), output_size)
 
     session.hc('eval', 'hl.animation({leaf="windowsMove",enabled=false})')
     configure(session, 'workspace={enabled=false},window={enabled=true,style="swarm",'
@@ -238,10 +238,14 @@ def main():
                         help='staged ordinary Swarm Open effect manifest (effect.json)')
     parser.add_argument('--scale', type=float, choices=(.75, 1, 1.25, 1.5), default=1)
     parser.add_argument('--size', type=int, nargs=2, metavar=('W', 'H'), default=SIZE)
+    parser.add_argument('--output-size', type=int, nargs=2, metavar=('W', 'H'),
+                        help='physical output mode supported by the private backend')
     parser.add_argument('--es30', action='store_true')
     args = parser.parse_args()
     if min(args.size) <= 0:
         parser.error('size must be positive')
+    if args.output_size and min(args.output_size) <= 0:
+        parser.error('output size must be positive')
     plugin = args.plugin.resolve(strict=True)
     node = args.render_node.resolve(strict=True)
     manifest = args.package.resolve(strict=True)
@@ -249,7 +253,8 @@ def main():
         parser.error('expected a DRM render character device and Swarm package manifest')
     out = args.output.resolve()
     result = evidence.session_run(
-        out, plugin, node, 'native', lambda session: verify(session, manifest, args.scale, tuple(args.size)),
+        out, plugin, node, 'native',
+        lambda session: verify(session, manifest, args.scale, tuple(args.size), args.output_size),
         compute=False, es30=args.es30)
     result['plugin_sha256'] = evidence.construction.digest(plugin)
     result['manifest_path'] = str(manifest)

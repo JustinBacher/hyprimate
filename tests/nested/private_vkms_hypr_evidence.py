@@ -14,6 +14,7 @@ The timestamps are output-wide, not exact-image commits. Mesa software/vkms
 is not the NVIDIA or physical-display retirement gate; host interference
 is uncontrolled even when the cooperative timing lock is held.
 """
+import ast
 import argparse
 import hashlib
 import json
@@ -23,6 +24,7 @@ import re
 import shutil
 import subprocess as sp
 import tempfile
+import sysconfig
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
@@ -42,8 +44,16 @@ def main():
                       help='run the preregistered solid Cube paired workload instead of smoke')
     mode.add_argument('--cube-preflight', action='store_true',
                       help='check one native and one package route without a comparison')
+    mode.add_argument('--swarm', action='store_true', help='run the private Swarm capture workload')
+    mode.add_argument('--swarm-case', choices=('open-075', 'close-075', 'open-150', 'close-150',
+                                                'move-100', 'resize-100'),
+                      help='run one Swarm case for staging diagnostics')
+    parser.add_argument('--swarm-package', type=Path, help='ordinary Swarm package effect.json')
     args = parser.parse_args()
     cube = args.cube_pairs or args.cube_preflight
+    swarm = args.swarm or args.swarm_case is not None
+    if swarm and not args.swarm_package:
+        parser.error('--swarm-package is required for Swarm workloads')
     if args.timeout <= 0:
         parser.error('--timeout must be positive')
     modules = args.modules.resolve(strict=True)
@@ -84,7 +94,65 @@ def main():
     if cube:
         shutil.copytree(ROOT / 'examples/shaders/cube', stage / 'artifacts/cube')
         (stage / 'cube-mode').write_text('preflight\n' if args.cube_preflight else 'pairs\n')
-    copy(HERE / ('private_vkms_cube_pairs.sh' if cube else 'private_vkms_hypr_smoke.sh'), '/smoke.sh')
+    if swarm:
+        package = args.swarm_package.resolve(strict=True)
+        shutil.copytree(package.parent, stage / 'artifacts/swarm')
+        (stage / 'swarm-mode').write_text((args.swarm_case or 'all') + '\n')
+        copy(HERE / 'private_vkms_swarm_guest.py', '/private_vkms_swarm_guest.py')
+        # Follow only imports between local evidence scripts; never export the checkout.
+        pending = ['swarm_open_evidence', 'swarm_close_evidence', 'swarm_move_evidence',
+                   'swarm_resize_evidence', 'paper_scene']
+        seen = set()
+        while pending:
+            name = pending.pop()
+            source = HERE / (name + '.py')
+            if name in seen or not source.is_file():
+                continue
+            seen.add(name)
+            copy(source, '/project/tests/nested/' + source.name)
+            for node in ast.walk(ast.parse(source.read_text())):
+                if isinstance(node, ast.Import):
+                    pending.extend(alias.name.split('.')[0] for alias in node.names)
+                elif isinstance(node, ast.ImportFrom) and node.module:
+                    pending.append(node.module.split('.')[0])
+        copy(HERE / 'hyprland.lua', '/project/tests/nested/hyprland.lua')
+        for binary in ('python', 'grim'):
+            executable(Path('/usr/bin') / binary)
+        stdlib = Path(sysconfig.get_path('stdlib'))
+        target = stage / str(stdlib).lstrip('/')
+        shutil.copytree(stdlib, target, ignore=shutil.ignore_patterns(
+            'site-packages', '__pycache__', 'test', 'tests', 'idlelib', 'tkinter', 'turtledemo',
+            'ensurepip', 'venv'))
+        site = stdlib / 'site-packages'
+        for name in ('gi', 'cairo', 'PIL', 'numpy', 'numpy.libs'):
+            if (site / name).exists():
+                shutil.copytree(site / name, target / 'site-packages' / name,
+                                ignore=shutil.ignore_patterns('__pycache__', 'tests', 'test'))
+        for library in list(stdlib.joinpath('lib-dynload').glob('*.so')) + [
+                p for name in ('gi', 'cairo', 'PIL', 'numpy', 'numpy.libs')
+                if (site / name).exists() for p in (site / name).rglob('*.so')]:
+            deps = sp.run(['ldd', str(library)], capture_output=True, text=True).stdout
+            for path in re.findall(r'(?<!\S)(/[^\s]+)\s+\(0x[0-9a-fA-F]+\)', deps):
+                if path.startswith('/usr/lib/') and '/site-packages/' not in path:
+                    copy(path)
+        for library in ('libgtk-3.so.0', 'libgtk-layer-shell.so.0'):
+            executable('/usr/lib/' + library)
+        for name in ('Atk-1.0', 'GLib-2.0', 'GLibUnix-2.0', 'GObject-2.0', 'Gio-2.0', 'GioUnix-2.0', 'GModule-2.0',
+                     'Gdk-3.0', 'GdkPixbuf-2.0', 'Gtk-3.0', 'GtkLayerShell-0.1',
+                     'Pango-1.0', 'PangoCairo-1.0', 'PangoFT2-1.0', 'HarfBuzz-0.0',
+                     'cairo-1.0', 'fontconfig-2.0', 'freetype2-2.0', 'xlib-2.0'):
+            copy('/usr/lib/girepository-1.0/' + name + '.typelib')
+        for path in ('/etc/fonts', '/usr/share/fontconfig', '/usr/share/fonts/cantarell',
+                     '/usr/share/glib-2.0/schemas', '/usr/lib/gtk-3.0'):
+            shutil.copytree(path, stage / path.lstrip('/'), symlinks=True)
+        for library in (stage / 'usr/lib/gtk-3.0').rglob('*.so'):
+            original = Path('/') / library.relative_to(stage)
+            executable(original)
+        evidence_output = output / 'evidence'
+        evidence_output.mkdir(mode=0o700)
+    script = ('private_vkms_swarm_guest.sh' if swarm else
+              'private_vkms_cube_pairs.sh' if cube else 'private_vkms_hypr_smoke.sh')
+    copy(HERE / script, '/smoke.sh')
     (stage / 'hyprland.lua').write_text('''hl.monitor({output="",mode="preferred",position="auto",scale=1})
     hl.config({debug={disable_logs=false},cursor={invisible=true},general={border_size=0},
       decoration={rounding=0,shadow={enabled=false},blur={enabled=false}},
@@ -110,6 +178,19 @@ def main():
                '-virtfs', f'local,path={stage},mount_tag=runtime,security_model=none,readonly=on',
                '-kernel', str(kernel), '-initrd', str(image),
                '-append', 'console=ttyS0 rdinit=/init quiet panic=1']
+    if swarm:
+        command[command.index('-kernel'):command.index('-kernel')] = [
+            '-virtfs', f'local,path={evidence_output},mount_tag=evidence,security_model=none']
+        def sha256(path):
+            with path.open('rb') as stream:
+                return hashlib.file_digest(stream, 'sha256').hexdigest()
+        sources = [stage / 'artifacts/hyprimate.so', stage / 'private_vkms_swarm_guest.py',
+                   stage / 'smoke.sh', *sorted((stage / 'artifacts/swarm').rglob('*')),
+                   *sorted((stage / 'project/tests/nested').glob('*.py'))]
+        provenance = {'scope': 'private KVM guest, Mesa software GLES 3.0 and vkms; not hardware evidence',
+                      'kernel_sha256': sha256(kernel), 'qemu_argv': command,
+                      'staged_sha256': {str(p.relative_to(stage)): sha256(p) for p in sources if p.is_file()}}
+        (evidence_output / 'provenance.json').write_text(json.dumps(provenance, indent=2) + '\n')
     if cube:
         def digest_file(path):
             with path.open('rb') as stream:
@@ -151,9 +232,30 @@ def main():
                 pass  # The partial result is deliberately inconclusive on timeout.
         raise RuntimeError(f'guest timed out; serial log: {log}') from error
     log.write_text(text)
+    if swarm:
+        from PIL import Image, ImageDraw
+        for folder in sorted(p for p in evidence_output.iterdir() if p.is_dir()):
+            images = sorted(folder.glob('*.png'))
+            if not images:
+                continue
+            width, height = 320, 240
+            sheet = Image.new('RGB', (width * 3, (height + 24) * ((len(images) + 2) // 3)), 'white')
+            draw = ImageDraw.Draw(sheet)
+            for index, path in enumerate(images):
+                with Image.open(path) as image:
+                    image.thumbnail((width, height))
+                    x, y = index % 3 * width, index // 3 * (height + 24)
+                    sheet.paste(image.convert('RGB'), (x, y))
+                draw.text((x + 2, y + height + 2), path.stem, fill='black')
+            sheet.save(folder / 'contact-sheet.png')
     if cube:
         from private_vkms_cube_report import report
         report(output, stage, kernel, command, proc.returncode, text)
+        return
+    if swarm:
+        if proc.returncode or 'HYPR_GUEST_EXIT 0' not in text or 'HYPR_SWARM_COMPLETE' not in text:
+            raise RuntimeError(f'Swarm workload failed; evidence: {evidence_output}; serial log: {log}')
+        print(f'Private Swarm captures: {evidence_output}')
         return
     match = re.search(r'^HYPR_PROFILE (\{[^\r\n]*\})', text, re.MULTILINE)
     if proc.returncode or 'HYPR_GUEST_EXIT 0' not in text or 'HYPR_SMOKE_COMPLETE' not in text or not match:

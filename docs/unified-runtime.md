@@ -616,7 +616,33 @@ Its steering functions use the bounded native scalar-math imports: local
 WASI libm differences had amplified into different crowd interactions.
 The [math ABI](wasm-effects.md#window-worker-profile-v1) admits the same
 pure operations to synchronous lifecycle calls, with a shared
-131,072-call limit per tick and finite argument/result checks.
+2,097,152-call limit per tick and finite argument/result checks. Swarm
+explicitly requests the existing 128-million lifecycle fuel ceiling; the
+runtime default remains 32 million and worker budgets are unchanged.
+The [NVIDIA catch-up replay](/var/tmp/hyprimate-swarm-live-gaps.vCExIw/catchup-probe.log)
+and [Mesa catch-up replay](/var/tmp/hyprimate-swarm-live-gaps.vCExIw/replay-mesa.log)
+also compare 400-agent held/released Move at alternating 0.125/0.25-second
+deltas. Both pass with zero bounds error and a measured peak of 1,004,976
+math calls in one Observe/Project tick. This accommodates bounded catch-up
+work; it is not a solver optimization or a real-time performance claim.
+
+The guest build enables standard WebAssembly SIMD with `-msimd128`;
+the host already admits this feature. It enables neither fast-math nor
+relaxed SIMD, and scalar host-math imports remain scalar. The
+[SIMD NVIDIA replay](/var/tmp/hyprimate-swarm-live-gaps.vCExIw/replay-simd-nvidia/)
+and [SIMD Mesa replay](/var/tmp/hyprimate-swarm-live-gaps.vCExIw/replay-simd-mesa/)
+each pass 129 paired raster samples with the same mesh, bounds, status and
+RGBA checks. The current SIMD guest also passes private Mesa
+[held Move/Resize](/var/tmp/hyprimate-hypr-vkms-vm-5mvms6ce/evidence/summary.json)
+and [0.75× Close](/var/tmp/hyprimate-hypr-vkms-vm-qcyxovh9/evidence/summary.json),
+including interrupted and protected controls. This is compatibility/parity
+evidence, not a measured SIMD speedup.
+
+An [additional concurrent VM trial](/var/tmp/hyprimate-hypr-vkms-vm-z6ac3sdc/evidence/close-075/)
+failed its native Open-to-Move outside-pixel assertion before reaching the
+package route. The serial rerun above passed; the failed trial does not
+establish whether native completion or host contention caused the missing
+pose. It remains preserved rather than attributed to SIMD or omitted.
 
 The [final-router private NVIDIA captures](/var/tmp/hyprimate-swarm-full.EyqHjp/nvidia-private/observations.json)
 verify that resize alone starts no Move owner, active resize stays
@@ -628,17 +654,28 @@ Separate physical 0.75×/1.5× Open and 1.5× Close captures passed with the
 preceding plugin build; the index records those artifact hashes separately.
 
 Private compositor captures are a separate lifecycle witness, not seeded
-frame parity. The Mesa private compositor could not start: Hyprland 0.57.2
-failed EGL device/display initialization on the NVIDIA render node before
-loading the plugin, and no vkms device was available. The
-[failed-session observations](/var/tmp/hyprimate-swarm-full.EyqHjp/mesa-private-observations.json)
-record that boundary; the successful llvmpipe replay above is not presented
-as a private Mesa session.
-The [private NVIDIA 0.75× native Close control](/var/tmp/hyprimate-swarm-full.EyqHjp/nvidia-private/close-.75-final/) also drew only wallpaper
-despite recording native Close draws, so that live paired sub-case is not
-qualified. Its failure remains distinct from the successful seeded
-fractional Close raster replay; no native renderer change was made to
-force a comparison.
+frame parity. The [private Mesa run](/var/tmp/hyprimate-hypr-vkms-vm-izu9yu15/evidence/summary.json)
+passes all six cases: Open and Close at 0.75×/1.5×, and Move and Resize at
+1×, including interrupted Close and protected-source controls. The actual
+compositor reports GLES 3.0 llvmpipe on guest VKMS. Fractional cases use the
+available 1920×1440 mode. The isolated KVM guest exports neither host DRM
+nor input devices or networking; only its staged runtime is mounted
+read-only and its evidence directory writable.
+[Provenance and staged hashes](/var/tmp/hyprimate-hypr-vkms-vm-izu9yu15/evidence/provenance.json)
+accompany physical-pixel captures and contact sheets. This is software
+compositor evidence, not Mesa hardware or presentation-timing qualification.
+Reproduce it with `tests/nested/private_vkms_hypr_evidence.py --swarm
+--plugin PLUGIN --swarm-package EFFECT_JSON --timeout 450`.
+
+The [private NVIDIA 0.75× Close rerun](/var/tmp/hyprimate-swarm-live-gaps.vCExIw/nvidia-close-075-final/)
+now passes both native and package controls. Native Swarm keeps the captured
+window's placement when sampling the monitor-sized fadeout snapshot,
+instead of recentering that crop outside the client at fractional scale.
+The [held-Move resize rerun](/var/tmp/hyprimate-swarm-live-gaps.vCExIw/nvidia-resize-final/observations.json)
+also passes on NVIDIA and Mesa: a real Move grab remains held through
+growth/shrink, so slow capture cannot let the control naturally dock before
+the active-resize sample. Both tracks retain the exact flat/erase and
+no-fallback assertions. The native solver and artwork remain unchanged.
 
 ## Swarm window rendering contract
 

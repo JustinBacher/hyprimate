@@ -316,9 +316,12 @@ class Session(construction.Session):
     def verify_device(self, hardware=True):
         log = self.instance_log.read_text(errors='replace')
         device = [line for line in log.splitlines() if re.search(r'Got node|eglDeviceFromDRMFD|\b(?:Vendor|Renderer|GL version):', line)]
-        gpu = sp.run(['nvidia-smi', 'pmon', '-c', '1'], text=True, capture_output=True)
+        gpu = sp.run(['nvidia-smi', 'pmon', '-c', '1'], text=True, capture_output=True) if hardware else None
+        if not hardware:
+            device.extend(line for line in log.splitlines()
+                          if re.search(r'\bUsing: OpenGL ES ', line))
         result = dict(requested_node=str(self.node), lines=device, hardware=hardware,
-                      nvidia_smi_processes=gpu.stdout + gpu.stderr)
+                      nvidia_smi_processes=gpu.stdout + gpu.stderr if gpu else None)
         if hardware and (gpu.returncode or not re.search(
                 rf'^\s*\d+\s+{self.hypr_pid}\s+', gpu.stdout, re.MULTILINE)):
             raise RuntimeError(('nested compositor PID not attributed to an NVIDIA GPU', result))
@@ -330,6 +333,8 @@ class Session(construction.Session):
                 raise RuntimeError(('nested hardware renderer not verified', result))
         elif not any('Renderer:' in line and ('llvmpipe' in line.lower() or 'softpipe' in line.lower()) for line in device):
             raise RuntimeError(('constrained software renderer not verified', result))
+        elif not any(re.search(r'\bUsing: OpenGL ES 3\.0(?:\s|$)', line) for line in device):
+            raise RuntimeError(('constrained GLES 3.0 context not verified', result))
         return result
 
     def snap(self, name):

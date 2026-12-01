@@ -28,9 +28,21 @@ int main(void) {
     mkdir("/mnt", 0755); mkdir("/usr", 0755); mkdir("/tmp", 01777); mkdir("/etc", 0755);
     if (mount("proc", "/proc", "proc", 0, NULL) || mount("sysfs", "/sys", "sysfs", 0, NULL) ||
         mount("devtmpfs", "/dev", "devtmpfs", 0, NULL)) die("mount guest filesystems");
+    mkdir("/dev/shm", 01777);
+    if (mount("tmpfs", "/dev/shm", "tmpfs", 0, "mode=1777")) die("mount shared memory");
+    mkdir("/dev/input", 0755);
+    if (mount("tmpfs", "/dev/input", "tmpfs", 0, "mode=0755")) die("isolate guest input");
     load("/netfs.ko"); load("/9pnet.ko"); load("/9pnet_virtio.ko"); load("/9p.ko"); load("/vkms.ko");
     if (mount("runtime", "/mnt", "9p", MS_RDONLY, "trans=virtio,version=9p2000.L") ||
         mount("/mnt/usr", "/usr", NULL, MS_BIND | MS_RDONLY, NULL)) die("mount staged runtime");
+    if (!access("/mnt/swarm-mode", F_OK)) {
+        mkdir("/evidence", 0755);
+        mkdir("/etc/fonts", 0755);
+        if (mount("evidence", "/evidence", "9p", 0, "trans=virtio,version=9p2000.L"))
+            die("mount evidence export");
+        if (mount("/mnt/etc/fonts", "/etc/fonts", NULL, MS_BIND | MS_RDONLY, NULL))
+            die("mount staged fonts");
+    }
     symlink("usr/lib", "/lib"); symlink("usr/lib", "/lib64");
     if (mkdir("/bin", 0755) || symlink("/usr/bin/bash", "/bin/sh")) die("guest shell");
     if (chmod("/dev/dri/card0", 0666) || chmod("/tmp", 01777)) die("guest permissions");
