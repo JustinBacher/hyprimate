@@ -324,7 +324,7 @@ bool CAnimationTransformer::active() const {
         return false;
     }
     const auto WINDOW = m_window.lock();
-    const auto frame = m_animations.view(m_handle);
+    const auto frame = m_animations.mapped_view(m_handle);
     return WINDOW && frame && frame->running && !frame->native_presentation &&
         (m_handle.style != hyprimate::config::Style::Shader || !m_port.mapped_blur_required(m_window)) &&
         (m_handle.style != hyprimate::config::Style::Construction || construction_source_fits(*WINDOW));

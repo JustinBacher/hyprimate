@@ -253,9 +253,11 @@ Neighbourhood CHyprWindowPort::neighbourhood(const WindowRef &ref) {
         .alone = alone,
         .cursor = vec_of(g_pInputManager->getMouseCoordsInternal())};
 }
-void CHyprWindowPort::warp_body(const WindowRef &ref, const hyprimate::Box &box) {
-    if (const auto WINDOW = ref.lock()) {
+void CHyprWindowPort::warp_body(
+    const WindowRef &ref, const hyprimate::Box &box, BodyWarpGuard continuing) {
+    if (const auto WINDOW = ref.lock(); WINDOW && continuing()) {
         WINDOW->positionAnimation()->setValueAndWarp(Vector2D{box.x, box.y});
+        if (!continuing()) return;
         WINDOW->sizeAnimation()->setValueAndWarp(Vector2D{box.w, box.h});
     }
 }
@@ -285,10 +287,11 @@ void CHyprWindowPort::ensure_transformer(const WindowRef &ref, Handle handle) {
         list->removeInactive();
     }
 }
-void CHyprWindowPort::detach_transformer(const WindowRef &ref) {
+void CHyprWindowPort::detach_transformer(const WindowRef &ref, Handle handle) {
     if (const auto WINDOW = ref.lock()) {
         const auto &list = WINDOW->effects().transformers();
-        if (auto *transformer = list->get<CAnimationTransformer>()) {
+        if (auto *transformer = list->get<CAnimationTransformer>();
+            transformer != nullptr && transformer->handle() == handle) {
             transformer->mark_detached();
             list->removeInactive();
         }

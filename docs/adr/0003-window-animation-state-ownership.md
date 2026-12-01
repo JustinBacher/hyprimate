@@ -7,7 +7,25 @@ its reported goal. Keep the layout goal separate from the last presented box.
 Replace it only when Hyprland reports a different goal, and derive the resting
 capture from that layout goal so the opening still lands at full size.
 
+The native mapped transformer is eligible only while its exact handle is still
+mapped; a pending close must not participate in transform planning. Physical
+detach checks that exact handle, so an old retirement cannot remove a newer
+generation. A workspace capture requested from a native geometry-write callback
+is incomplete rather than a snapshot of a partially applied body. Close
+snapshots are a separate, synchronous handoff and do not use this gate.
+
+Position and size are separate callback boundaries. Closing or retiring the
+driven handle stops the remaining geometry writes and alpha settlement.
+Physical retirement and transformer detach wait until the geometry callback
+returns, including retirement of a different window, because native animation
+updates share one manager. Layout restoration never adopts a half-written goal.
+
 A renderer callback can end a close while its Style is still drawing. The module invalidates the handle immediately, but releases the Style state and visual buffers only after the last draw borrowing them returns. A queued close rechecks the fadeout identity and suppression at submission; it cannot draw a replacement that reused the same slot.
+
+The Style interface passes mutable state to both `advance` and `close`. Deferring
+destruction protects that state during an update, but does not by itself make a
+synchronous close from inside the same mutable update borrow a supported Style
+operation. Supporting that case would require a cooperative Style contract.
 
 On a plane with a plugin-owned or suppressed close, Hyprimate handles native siblings individually, even beyond the inline batch capacity. It prepares each close's content before submitting dim or blur. If an optional effect cannot be allocated, the authorized content can still draw; no pass already handed to the renderer is replayed. A persistent content allocation failure skips that close, not its siblings.
 

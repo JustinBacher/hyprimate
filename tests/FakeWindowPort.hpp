@@ -1,6 +1,7 @@
 #pragma once
 
 #include <algorithm>
+#include <functional>
 #include <map>
 #include <functional>
 #include <optional>
@@ -144,6 +145,11 @@ namespace hyprimate::animation::test {
                    observation->mapped && (!capture || !observation->no_screen_share);
         }
         std::vector<int> *lifecycle_events = nullptr;
+        enum class WarpPart { Position, Size };
+        std::function<void(WindowRef, WarpPart)> during_warp_part;
+        std::function<void(WindowRef)> during_warp;
+        std::function<void(WindowRef)> during_detach;
+        int warp_depth = 0, maximum_warp_depth = 0;
 
         Clock::time_point advance(double seconds) {
             now +=
@@ -166,15 +172,33 @@ namespace hyprimate::animation::test {
         static Neighbourhood neighbourhood(WindowRef /*window*/) {
             return {};
         }
-        void warp_body(WindowRef window, const Box &box) {
-            auto &obs = windows.at(window);
-            const auto OLD = obs.body;
-            obs.capture = {.x = box.x + obs.capture.x - OLD.x,
-                .y = box.y + obs.capture.y - OLD.y,
-                .w = box.w + obs.capture.w - OLD.w,
-                .h = box.h + obs.capture.h - OLD.h};
-            obs.body = box;
-            obs.goal_body = box;
+        void warp_body(WindowRef window, const Box &box, BodyWarpGuard continuing) {
+            if (!continuing()) return;
+            ++warp_depth;
+            maximum_warp_depth = std::max(maximum_warp_depth, warp_depth);
+            if (lifecycle_events != nullptr) lifecycle_events->push_back(9);
+            if (auto it = windows.find(window); it != windows.end()) {
+                auto &obs = it->second;
+                obs.capture.x += box.x - obs.body.x;
+                obs.capture.y += box.y - obs.body.y;
+                obs.body.x = obs.goal_body.x = box.x;
+                obs.body.y = obs.goal_body.y = box.y;
+                if (during_warp_part) during_warp_part(window, WarpPart::Position);
+            }
+            if (!continuing()) {
+                --warp_depth;
+                return;
+            }
+            if (auto it = windows.find(window); it != windows.end()) {
+                auto &obs = it->second;
+                obs.capture.w += box.w - obs.body.w;
+                obs.capture.h += box.h - obs.body.h;
+                obs.body.w = obs.goal_body.w = box.w;
+                obs.body.h = obs.goal_body.h = box.h;
+                if (during_warp_part) during_warp_part(window, WarpPart::Size);
+            }
+            if (during_warp) during_warp(window);
+            --warp_depth;
         }
         void settle_open_alpha(WindowRef window) {
             alpha_settled.push_back(window);
@@ -182,12 +206,15 @@ namespace hyprimate::animation::test {
         void ensure_transformer(WindowRef window, Handle handle) {
             transformers.insert_or_assign(window, handle);
         }
-        void detach_transformer(WindowRef window) {
-            transformers.erase(window);
+        void detach_transformer(WindowRef window, Handle handle) {
+            const auto transformer = transformers.find(window);
+            if (transformer == transformers.end() || transformer->second != handle) return;
+            transformers.erase(transformer);
             detached.push_back(window);
             if (lifecycle_events != nullptr) {
                 lifecycle_events->push_back(6);
             }
+            if (during_detach) during_detach(window);
         }
         void damage(const Box &box) {
             damage_log.push_back(box);

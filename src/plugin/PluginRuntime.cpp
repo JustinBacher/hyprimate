@@ -143,9 +143,8 @@ CPluginRuntime::Impl::Impl(HANDLE handle) : m_handle(handle) {
     }
     m_workspace = std::make_unique<CWorkspaceAnimation>(m_handle);
     m_workspace->set_prepare_capture([this](const PHLMONITOR &monitor) {
-        if (!m_config.duringWorkspaceSwitch && monitor) {
-            m_animations.prepare_workspace_capture(m_port.monitor_identity(monitor));
-        }
+        return !monitor ||
+               m_animations.prepare_workspace_capture(m_port.monitor_identity(monitor));
     });
     error.clear();
     if (!m_workspace->install(error)) {
