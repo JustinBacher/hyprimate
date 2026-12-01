@@ -370,6 +370,27 @@ bool SShaderModule::can_handoff_motion(const State &state, MotionKind kind,
         (motion && motion->translated);
 }
 
+bool SShaderModule::retain_move_during_resize(const State &state, const Resources &) noexcept {
+    if (state.event != shader::Event::Move || !uses_window_lifecycle(state)) return false;
+    const auto &selection = state.banks[MOVE];
+    if (!selection.program) return false;
+    const auto &profile = selection.program->program.package().window_lifecycle;
+    return profile && !profile->worker_version &&
+        profile->motion_trigger == shader::WindowMotionTrigger::Translation;
+}
+
+bool SShaderModule::retain_open_during_motion(const State &state, const Resources &resources) noexcept {
+    if (state.event != shader::Event::Open || !uses_window_lifecycle(state)) return false;
+    const auto &open = state.banks[OPEN];
+    const auto &move = state.banks[MOVE];
+    if (!open.program || open.program != move.program ||
+        move.program != resources.prepared[MOVE].program || move.duration <= 0 ||
+        resources.prepared[MOVE].duration <= 0) return false;
+    const auto &profile = open.program->program.package().window_lifecycle;
+    return profile && !profile->worker_version &&
+        profile->motion_trigger == shader::WindowMotionTrigger::Translation;
+}
+
 bool SShaderModule::can_retain_close(const State &state, const Resources &resources) noexcept {
     if (!uses_window_lifecycle(state)) return true;
     const auto &target = state.banks[CLOSE];
@@ -461,9 +482,10 @@ CloseStart SShaderModule::close(State &state, const Place &place, Resources &res
                     state.accepted_worker_workspace != place.workspace || state.accepted_worker_scale != place.scale ||
                     state.accepted_worker_transform != place.output_transform))))
             return CloseStart::Declined;
-        if (previous == shader::Event::Open && target.program == state.banks[OPEN].program) {
-            if (state.renderer->uses_window_worker() &&
-                (previous != shader::Event::Open || !state.worker_close_continuation))
+        // Synchronous motion and Close share one Store; no worker handoff is needed.
+        if (target.program == state.banks[static_cast<std::size_t>(previous)].program &&
+            (!state.renderer->uses_window_worker() || previous == shader::Event::Open)) {
+            if (state.renderer->uses_window_worker() && !state.worker_close_continuation)
                 return CloseStart::Declined;
             return configure_event(state, place, EVENTS[CLOSE], true) ? CloseStart::Owned : CloseStart::Declined;
         }

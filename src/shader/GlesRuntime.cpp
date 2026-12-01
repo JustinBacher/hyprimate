@@ -1820,6 +1820,19 @@ namespace hyprimate::shader {
 #ifdef HYPRIMATE_ENABLE_WASM
         std::optional<Target> depth_target;
         std::optional<WindowDepthLease> window_depth_lease;
+        if (promote && !program.package.window_lifecycle->worker_version) {
+            const double width = std::ceil(window_state->staged_capture_pixels[0]);
+            const double height = std::ceil(window_state->staged_capture_pixels[1]);
+            if (!std::isfinite(width) || !std::isfinite(height) ||
+                width < 1 || height < 1 || width > MAX_EXTENT || height > MAX_EXTENT)
+                return fail(error, "capture dimensions exceed the GLES/bounded extent");
+            const auto *scratch = program.final_depth ? &*target.window_scratch : nullptr;
+            if (!instance.resize_window_raster(
+                    {static_cast<unsigned>(width), static_cast<unsigned>(height)}, error,
+                    scratch ? scratch->ancillary_bytes : 0,
+                    scratch ? Extent{scratch->width, scratch->height} : Extent{}))
+                return false;
+        }
         if (window && program.final_depth) {
             const Extent size{target.window_scratch->width, target.window_scratch->height};
             if (!instance.prepare_window_depth(size, error)) return false;

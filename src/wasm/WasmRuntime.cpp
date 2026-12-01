@@ -62,6 +62,7 @@ namespace hyprimate::wasm {
         constexpr std::string_view WorkerV3ImportModule = "hyprimate_window_worker_v3";
         constexpr std::string_view ContinuationImportModule = "hyprimate_continuation_v1";
         constexpr std::string_view MathImportModule = "hyprimate_math_v1";
+        constexpr std::size_t LifecycleMathCallsPerTick = 131'072;
         // The private fiber witness advances four 1/240s solver steps per call.
         constexpr std::size_t PaperProbeMathCallsPerInvocation = 4 * WorkerMathCallsPerQuantum;
 
@@ -392,7 +393,8 @@ namespace hyprimate::wasm {
             // the active host callback still rejects it in producer-only phases.
             if (continuations && spec.legacy && spec.operation != Operation::Frame) return true;
             if (spec.math != MathOperation::None)
-                return worker_profile(profile) || profile == ImportProfile::PaperOpenFiberProbe;
+                return lifecycle_profile(profile) || worker_profile(profile) ||
+                    profile == ImportProfile::PaperOpenFiberProbe;
             if (spec.module == WorkerV3ImportModule) {
                 if (spec.operation == Operation::WorkerObstacles)
                     return profile == ImportProfile::WindowWorkerV3Obstacles;
@@ -569,12 +571,14 @@ namespace hyprimate::wasm {
             const auto& binding = *static_cast<const CallbackBinding*>(environment);
             auto& state = *binding.state;
             if (!state.tick_active || !state.busy ||
-                (!worker_profile(state.import_profile) && state.import_profile != ImportProfile::PaperOpenFiberProbe))
-                return callback_trap("Math callback requires an active worker quantum or Paper probe call");
+                (!lifecycle_profile(state.import_profile) && !worker_profile(state.import_profile) &&
+                 state.import_profile != ImportProfile::PaperOpenFiberProbe))
+                return callback_trap("Math callback requires an active lifecycle, worker, or Paper probe call");
             if (!args || !results || nargs != binding.spec->arity || nresults != 1)
                 return callback_trap("Invalid math callback arguments");
             std::size_t limit = state.import_profile == ImportProfile::PaperOpenFiberProbe
-                ? PaperProbeMathCallsPerInvocation : WorkerMathCallsPerQuantum;
+                ? PaperProbeMathCallsPerInvocation : lifecycle_profile(state.import_profile)
+                ? LifecycleMathCallsPerTick : WorkerMathCallsPerQuantum;
 #ifdef WASMTIME_FEATURE_ASYNC
             if (worker_profile(state.import_profile)) limit *= MaxWorkerQuanta;
 #endif
@@ -1176,6 +1180,7 @@ namespace hyprimate::wasm {
         wasmtime_error_t* error = wasmtime_context_set_fuel(impl_->state.context, fuel);
         if (error) return std::unexpected(error_message(error));
         impl_->state.calls = 0;
+        impl_->state.math_calls = 0;
         impl_->state.transferred = 0;
         impl_->state.host = nullptr;
         impl_->state.window_host = nullptr;

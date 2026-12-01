@@ -355,6 +355,17 @@ namespace hyprimate::animation {
                     !(window.previous && window.previous->layout_animated)));
         };
         auto *current = window.handle ? record(*window.handle) : nullptr;
+        bool retain_open_motion = false;
+        if (current && current->window_lifecycle && !current->mapped_motion && active_motion &&
+            m_policy.move_style == current->handle.style &&
+            (*active_motion == MotionKind::Move || !m_policy.resize_style)) {
+            visit(current->handle, [&]<class Style>(auto &slot, auto &resources) {
+                if constexpr (requires { Style::retain_open_during_motion(slot.state, resources); }) {
+                    retain_open_motion = Style::retain_open_during_motion(slot.state, resources);
+                }
+            });
+            if (retain_open_motion) active_motion.reset();
+        }
         if (!active_motion && current && current->window_lifecycle && !window.driven) {
             active_motion = current->pending_lifecycle_motion;
         }
@@ -424,7 +435,8 @@ namespace hyprimate::animation {
                 (MOTION_HANDOFF && !KEEP_OPEN && !HANDOFF) ||
                 (open_override && (current->handle.style != OPEN_KIND || current->mapped_motion)) ||
                 (window.exclusive_open_goal && independent_motion(*window.exclusive_open_goal) &&
-                    base_moves() && !(PROFILE && (!eligible_motion || compatible_handoff)))) {
+                    base_moves() && !retain_open_motion &&
+                    !(PROFILE && (!eligible_motion || compatible_handoff)))) {
 #ifdef HYPRIMATE_DIAGNOSTICS
                 if (PROFILE && observation.no_screen_share && smoke_evidence::enabled())
                     std::fprintf(stderr, "[hyprimate] smoke-evidence denied window=%llu handle=%u:%u reason=protected\n",
@@ -712,7 +724,19 @@ namespace hyprimate::animation {
                     std::chrono::duration<double>(stamp.now - window.previous_sample).count();
             }
         }
-        const auto ACTIVE_MOTION = motion_kind(window, bypass_sample ? *bypass_sample : *observation, motion);
+        auto ACTIVE_MOTION = motion_kind(window, bypass_sample ? *bypass_sample : *observation, motion);
+        if (ACTIVE_MOTION == MotionKind::Resize && !m_policy.resize_style && window.handle) {
+            const auto *entry = record(*window.handle);
+            if (entry && entry->window_lifecycle && entry->mapped_motion == MotionKind::Move) {
+                bool retain = false;
+                visit(entry->handle, [&]<class Style>(auto &slot, auto &resources) {
+                    if constexpr (requires { Style::retain_move_during_resize(slot.state, resources); }) {
+                        retain = Style::retain_move_during_resize(slot.state, resources);
+                    }
+                });
+                if (retain) ACTIVE_MOTION = MotionKind::Move;
+            }
+        }
         window.previous_sample = stamp.now;
         window.workspace_movement = WORKSPACE_MOVEMENT;
         begin_mapped(window, observation, motion, ACTIVE_MOTION);

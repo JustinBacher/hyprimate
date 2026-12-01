@@ -1232,6 +1232,7 @@ namespace hyprimate::shader {
             }
         }
         if (worker) w.staged_index_counts = index_counts;
+        w.staged_capture_pixels = {input.capture[2] * input.scale, input.capture[3] * input.scale};
         w.staged = {input.tick, pose, frame};
         w.staged.frame.progress = pose.progress;
         w.staged_values = self.cpu->values; w.has_stage = true;

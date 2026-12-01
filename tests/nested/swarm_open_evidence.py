@@ -9,9 +9,10 @@ import argparse
 import json
 from pathlib import Path
 import re
+import subprocess
 import time
 
-from PIL import ImageChops
+from PIL import Image, ImageChops
 
 import compute_evidence as evidence
 from cube_package_evidence import configure, difference
@@ -40,6 +41,40 @@ SWARM_OPTIONS = {
 
 def save(path, value):
     path.write_text(json.dumps(value, indent=2, sort_keys=True) + '\n')
+
+
+def fixture_geometry(session, scale, size, titles):
+    # 1280 / .75 and 1280 / 1.5 are nonintegral logical widths,
+    # which Hyprland rejects. Keep both axes integral at those scales.
+    width, height = (1284, 960) if scale in (.75, 1.5) else (1280, 960)
+    session.hc('eval', 'hl.monitor({output=' + json.dumps(session.output) +
+               f',mode="{width}x{height}@60",position="0x0",scale={scale}}})')
+    monitor = evidence.until(lambda: (m := session.monitor()) and abs(m['scale'] - scale) < .001 and m,
+                             session.hypr)
+    if (monitor['width'], monitor['height'], monitor['transform']) != (width, height, 0):
+        raise RuntimeError(('unexpected output', monitor))
+    def physical_snap(name):
+        path = session.out / (name + '.png')
+        subprocess.run(['grim', '-l', '1', '-s', str(scale), '-o', session.output, path],
+                       env=session.env, check=True, timeout=10)
+        with Image.open(path) as image:
+            return image.convert('RGB')
+
+    session.snap = physical_snap
+    home = (98, 98) if scale in (.75, 1.25) else ORIGIN
+    edges = (home[0] - 2, home[1] - 2, home[0] + size[0] + 2, home[1] + size[1] + 2)
+    if any(value * scale != round(value * scale) for value in edges):
+        raise ValueError(('full capture must be device aligned', home, size, scale, edges))
+    if home != ORIGIN:
+        session.hc('eval', 'hl.window_rule({name="swarm-capture-alignment",match={title=' +
+                   json.dumps('^PaperEvidence-(' + '|'.join(titles) + ')$') +
+                   f'}},move="{home[0]} {home[1]}"}})')
+    return monitor, home
+
+
+def open_fixture(session, ident, size):
+    session.send('open', ident, width=size[0], height=size[1], construction='light', image=True)
+    return evidence.until(lambda: session.lookup(ident), session.scene)
 
 
 def configure_mode(session, manifest):
@@ -87,11 +122,12 @@ def stable_wallpaper(session):
     return evidence.until(settled, session.hypr)
 
 
-def profile_open(session, mode, route, background, source):
-    source_box = (*ORIGIN, ORIGIN[0] + SIZE[0], ORIGIN[1] + SIZE[1])
+def profile_open(session, mode, route, background, source, home, size, scale):
+    source_box = tuple(round(value * scale) for value in
+                       (home[0] - 2, home[1] - 2, home[0] + size[0] + 2, home[1] + size[1] + 2))
     session.hc('hyprimate:profile', 'start')
     started = time.monotonic()
-    session.open(IDENT, image=True)
+    open_fixture(session, IDENT, size)
 
     samples = []
     for index, offset in enumerate(SAMPLE_OFFSETS, 1):
@@ -108,7 +144,7 @@ def profile_open(session, mode, route, background, source):
     endpoint = session.snap(f'{mode}-open-settled')
     client = session.lookup(IDENT)
     actual_geometry = {'at': client['at'], 'size': client['size']} if client else None
-    if not client or tuple(client['at']) != ORIGIN or tuple(client['size']) != SIZE:
+    if not client or tuple(client['at']) != home or tuple(client['size']) != size:
         raise RuntimeError((mode, 'client capture/goal placement mismatch', actual_geometry))
     report = json.loads(session.hc('hyprimate:profile', 'stop'))
     evidence.save(session.out / f'{mode}-open-profile.json', report)
@@ -150,21 +186,17 @@ def profile_open(session, mode, route, background, source):
     return result
 
 
-def verify(session, manifest):
-    # Keep the actual output physical (scale 1), integral, and fixed at the
-    # existing 1280x960 origin; nested-session boot records the monitor/backend.
-    monitor = session.monitor()
-    if monitor['width'] != 1280 or monitor['height'] != 960 or monitor['scale'] != 1:
-        raise RuntimeError(('expected physical 1280x960 output at scale 1', monitor))
+def verify(session, manifest, scale=1, size=SIZE):
+    monitor, home = fixture_geometry(session, scale, size, (IDENT,))
 
     session.hc('eval', 'hl.animation({leaf="windowsMove",enabled=false})')
     configure(session, 'workspace={enabled=false},window={enabled=true,style="swarm",'
               'movement={enabled=false},open={enabled=false},close={enabled=false},'
               'move={effect="",effect_duration=0},resize={effect="",effect_duration=0}}')
     background = stable_wallpaper(session)
-    source_client = session.open(IDENT, image=True)
+    source_client = open_fixture(session, IDENT, size)
     geometry = {'at': source_client['at'], 'size': source_client['size']}
-    if tuple(source_client['at']) != ORIGIN or tuple(source_client['size']) != SIZE:
+    if tuple(source_client['at']) != home or tuple(source_client['size']) != size:
         raise RuntimeError(('flat source placement mismatch', geometry))
     time.sleep(.6)
     source = session.snap('flat-source-endpoint')
@@ -178,7 +210,7 @@ def verify(session, manifest):
     for mode, package in (('native', None), ('open-package', manifest)):
         configure_mode(session, package)
         observations[mode] = profile_open(
-            session, mode, 'swarm' if package is None else 'shader', background, source)
+            session, mode, 'swarm' if package is None else 'shader', background, source, home, size, scale)
         session.close(IDENT)
         if session.lookup(IDENT):
             raise RuntimeError((mode, 'fixture remained mapped after evidence capture'))
@@ -204,7 +236,12 @@ def main():
     parser.add_argument('--render-node', required=True, type=Path)
     parser.add_argument('--package', required=True, type=Path,
                         help='staged ordinary Swarm Open effect manifest (effect.json)')
+    parser.add_argument('--scale', type=float, choices=(.75, 1, 1.25, 1.5), default=1)
+    parser.add_argument('--size', type=int, nargs=2, metavar=('W', 'H'), default=SIZE)
+    parser.add_argument('--es30', action='store_true')
     args = parser.parse_args()
+    if min(args.size) <= 0:
+        parser.error('size must be positive')
     plugin = args.plugin.resolve(strict=True)
     node = args.render_node.resolve(strict=True)
     manifest = args.package.resolve(strict=True)
@@ -212,7 +249,8 @@ def main():
         parser.error('expected a DRM render character device and Swarm package manifest')
     out = args.output.resolve()
     result = evidence.session_run(
-        out, plugin, node, 'native', lambda session: verify(session, manifest), compute=False)
+        out, plugin, node, 'native', lambda session: verify(session, manifest, args.scale, tuple(args.size)),
+        compute=False, es30=args.es30)
     result['plugin_sha256'] = evidence.construction.digest(plugin)
     result['manifest_path'] = str(manifest)
     result['package_artifacts'] = {

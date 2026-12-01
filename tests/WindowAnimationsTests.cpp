@@ -457,6 +457,8 @@ namespace {
         int worker_revocations = 0;
         std::vector<int> *events = nullptr;
         bool require_translation = true, allow_handoff = true, running = true;
+        bool retain_resize = false;
+        bool retain_open_motion = false;
     };
     struct LifecycleStyle : TestStyle<config::Style::Shader> {
         using Base = TestStyle<config::Style::Shader>;
@@ -506,6 +508,12 @@ namespace {
         static bool can_handoff_motion(const State &, MotionKind, const std::optional<Motion> &,
             const Resources &resources, bool) noexcept {
             return resources.lifecycle.allow_handoff;
+        }
+        static bool retain_move_during_resize(const State &, const Resources &resources) noexcept {
+            return resources.lifecycle.retain_resize && !resources.lifecycle.worker_enabled;
+        }
+        static bool retain_open_during_motion(const State &, const Resources &resources) noexcept {
+            return resources.lifecycle.retain_open_motion && !resources.lifecycle.worker_enabled;
         }
         static bool begin_motion(State &, const Place &, Resources &resources, MotionKind kind) {
             resources.lifecycle.motions_started.push_back(kind);
@@ -3681,6 +3689,120 @@ namespace {
         CHECK(fixture.probe().projected.size() == 1);
     }
 
+    void mapped_translation_move_retains_resize_samples_without_override() {
+        LifecycleFixture fixture;
+        fixture.policy.opening = false;
+        fixture.policy.open_style.reset();
+        fixture.policy.resize_style.reset();
+        fixture.module.configure(fixture.policy);
+        fixture.probe().retain_resize = true;
+        fixture.window(1, 1, false);
+        fixture.frame();
+        auto &window = fixture.port.windows.at(1);
+
+        window.body.w += 10;
+        window.capture.w += 10;
+        window.goal_body.w += 10;
+        fixture.frame();
+        CHECK(!fixture.port.transformers.contains(1));
+
+        window.body.x += 8;
+        window.capture.x += 8;
+        window.goal_body.x += 8;
+        fixture.frame();
+        const auto owner = fixture.handle();
+        CHECK(fixture.probe().motions_started == std::vector<MotionKind>{MotionKind::Move});
+
+        window.resize_held = true;
+        window.body.w += 5;
+        window.capture.w += 5;
+        window.goal_body.w += 5;
+        fixture.frame();
+        CHECK(fixture.handle() == owner && fixture.module.active(owner));
+        CHECK(fixture.probe().observed.back().motion && fixture.probe().observed.back().motion->resized);
+        CHECK(fixture.probe().observed.back().motion_geometry->active);
+
+        window.body.x -= 3;
+        window.capture.x -= 3;
+        window.goal_body.x -= 3;
+        window.body.w += 3;
+        window.capture.w += 3;
+        window.goal_body.w += 3;
+        fixture.frame();
+        CHECK(fixture.handle() == owner);
+        CHECK(fixture.probe().observed.back().motion && fixture.probe().observed.back().motion->translated &&
+            fixture.probe().observed.back().motion->resized);
+        CHECK(fixture.probe().observed.back().motion_geometry->active);
+
+        window.resize_held = false;
+        window.body.x += 4;
+        window.capture.x += 4;
+        window.goal_body.x += 4;
+        fixture.frame();
+        CHECK(fixture.handle() == owner);
+        CHECK(fixture.probe().starts == 1);
+        CHECK(fixture.probe().motions_started == std::vector<MotionKind>{MotionKind::Move});
+    }
+
+    void mapped_translation_move_yields_to_selected_resize_and_worker_policy() {
+        for (const bool worker : {false, true}) {
+            LifecycleFixture fixture;
+            fixture.policy.opening = false;
+            fixture.policy.open_style.reset();
+            if (worker) fixture.policy.resize_style.reset();
+            fixture.module.configure(fixture.policy);
+            fixture.probe().retain_resize = true;
+            fixture.probe().worker_enabled = worker;
+            fixture.probe().allow_handoff = false;
+            fixture.window(1, 1, false);
+            fixture.frame();
+            auto &window = fixture.port.windows.at(1);
+            window.body.x += 8;
+            window.capture.x += 8;
+            fixture.frame();
+            const auto owner = fixture.handle();
+            window.body.x -= 2;
+            window.capture.x -= 2;
+            window.body.w += 2;
+            window.capture.w += 2;
+            fixture.frame();
+            CHECK(!fixture.module.active(owner));
+            if (!worker) {
+                CHECK(fixture.handle() != owner);
+                CHECK(fixture.probe().motions_started.back() == MotionKind::Resize);
+            }
+        }
+    }
+
+    void mapped_translation_open_continues_motion_until_close() {
+        LifecycleFixture fixture;
+        fixture.policy.resize_style.reset();
+        fixture.policy.closing = true;
+        fixture.policy.close_available = true;
+        fixture.module.configure(fixture.policy);
+        fixture.probe().retain_open_motion = true;
+        fixture.window();
+        fixture.frame();
+        const auto owner = fixture.handle();
+        auto &window = fixture.port.windows.at(1);
+        window.held = true;
+        window.body.x += 8;
+        window.capture.x += 8;
+        fixture.frame();
+        CHECK(fixture.handle() == owner && fixture.module.active(owner));
+        CHECK(fixture.probe().observed.back().motion && fixture.probe().observed.back().motion->translated);
+        window.held = false;
+        window.resize_held = true;
+        window.body.w += 5;
+        window.capture.w += 5;
+        fixture.frame();
+        CHECK(fixture.handle() == owner);
+        CHECK(fixture.probe().observed.back().motion && fixture.probe().observed.back().motion->resized);
+        CHECK(fixture.probe().motions_started.empty());
+        fixture.module.close(1, fixture.port.now);
+        CHECK(fixture.resources.get<LifecycleStyle>().log.close_seed != 0);
+    }
+
     void mapped_lifecycle_open_handoff_waits_for_drive_release() {
         LifecycleFixture fixture;
         fixture.window();
@@ -6599,6 +6721,9 @@ int main() try {
     nested_close_draw_keeps_outer_state_and_visuals();
     close_submission_rechecks_model_suppression();
     mapped_lifecycle_motion_requires_raw_translation();
+    mapped_translation_move_retains_resize_samples_without_override();
+    mapped_translation_move_yields_to_selected_resize_and_worker_policy();
+    mapped_translation_open_continues_motion_until_close();
     mapped_lifecycle_open_handoff_waits_for_drive_release();
     mapped_lifecycle_projects_the_reread_decorated_capture();
     mapped_lifecycle_native_presentation_schedules_a_continuation();

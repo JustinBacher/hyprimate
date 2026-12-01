@@ -118,6 +118,8 @@ struct SShaderModule {
     static bool can_handoff_motion(const State &state, hyprimate::animation::MotionKind kind,
         const std::optional<hyprimate::animation::Motion> &motion, const Resources &resources,
         bool require_sample) noexcept;
+    static bool retain_move_during_resize(const State &state, const Resources &resources) noexcept;
+    static bool retain_open_during_motion(const State &state, const Resources &resources) noexcept;
     static bool can_retain_close(const State &state, const Resources &resources) noexcept;
     static bool recenter_close(const State &state) noexcept;
     static bool supports_open_blur(const Resources &resources) noexcept;

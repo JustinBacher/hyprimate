@@ -301,6 +301,135 @@ namespace hyprimate::shader {
         }
         return gl_ok(error, "zeroing persistent texture");
     }
+    bool Instance::Impl::resize_window_raster(Extent size, std::string &error,
+        std::uint64_t scratch_bytes, Extent depth_size) {
+        if (size == capture) return true;
+        if (!size.bounded() || !owner->limits.viewport_fits(size.width, size.height))
+            return fail(error, "capture dimensions exceed the GLES/bounded extent");
+        const auto &package = owner->package;
+        std::uint32_t changed = 0, outputs = 0;
+        for (std::size_t i = 0; i < package.fields.size(); ++i) {
+            const auto &desc = package.fields[i];
+            if (!desc.scale) continue;
+            const auto next = texture_extent(Size{.scale = {*desc.scale, *desc.scale}}, size);
+            const auto domain = fields[i].descriptor.domain;
+            if (next.width != domain.x || next.height != domain.y)
+                return fail(error, "window lifecycle storage cannot be resized");
+        }
+        std::uint64_t old_bytes = 0, new_bytes = 0;
+        std::array<Extent, MAX_TEXTURES> sizes{};
+        for (std::size_t i = 0; i < package.textures.size(); ++i) {
+            const auto &desc = package.textures[i];
+            if (!desc.image.empty() || desc.first_owner_extent) continue;
+            const auto next = texture_extent(desc.size, size);
+            if (next == textures[i].size) continue;
+            if (desc.lifetime != Lifetime::Transient || desc.ping_pong ||
+                !fields.empty() || !owner->compute_kernels.empty() || first_owner.textures)
+                return fail(error, "window lifecycle storage cannot be resized");
+            if (!next.bounded() || next.width > static_cast<unsigned>(owner->limits.texture) ||
+                next.height > static_cast<unsigned>(owner->limits.texture))
+                return fail(error, "texture dimensions exceed the GLES/bounded extent: " + desc.name);
+            sizes[i] = next;
+            changed |= std::uint32_t{1} << i;
+            const auto pixel_bytes = pixel_format(desc.format).bytes;
+            old_bytes += std::uint64_t{textures[i].size.width} * textures[i].size.height * pixel_bytes;
+            new_bytes += std::uint64_t{next.width} * next.height * pixel_bytes;
+        }
+        if (!changed) return true;
+        const auto changed_texture = [&](Ref ref) {
+            return ref.kind == ResourceKind::Texture && (changed & (std::uint32_t{1} << ref.index));
+        };
+        for (const auto &pass : package.passes) {
+            if (pass.phase == Phase::Render) continue;
+            if (std::ranges::any_of(pass.outputs, changed_texture) ||
+                std::ranges::any_of(pass.inputs, [&](const Binding &binding) {
+                    return changed_texture(binding.resource);
+                }))
+                return fail(error, "window lifecycle storage cannot be resized");
+        }
+        for (std::size_t i = 0; i < package.passes.size(); ++i) {
+            const auto &pass = package.passes[i];
+            if (pass.outputs.empty() || pass.outputs.front().kind != ResourceKind::Texture) continue;
+            bool affected = false;
+            for (const auto ref : pass.outputs) affected |= (changed & (std::uint32_t{1} << ref.index)) != 0;
+            if (!affected) continue;
+            if (framebuffers[i].depth_index != MAX_PASSES)
+                return fail(error, "window lifecycle storage cannot be resized");
+            const auto output_size = [&](Ref ref) {
+                return (changed & (std::uint32_t{1} << ref.index)) ? sizes[ref.index] : textures[ref.index].size;
+            };
+            const auto extent = output_size(pass.outputs.front());
+            if (!owner->limits.viewport_fits(extent.width, extent.height) ||
+                std::ranges::any_of(pass.outputs, [&](Ref ref) { return output_size(ref) != extent; }))
+                return fail(error, "incompatible GLES output dimensions: " + pass.name);
+            outputs |= std::uint32_t{1} << i;
+        }
+        const auto retained = owned_budget_bytes() - old_bytes;
+        if (retained > MAX_INSTANCE_BYTES || new_bytes > MAX_INSTANCE_BYTES - retained ||
+            asset_budget_bytes > MAX_INSTANCE_BYTES - retained - new_bytes ||
+            ancillary_bytes > MAX_INSTANCE_BYTES - retained - new_bytes - asset_budget_bytes)
+            return fail(error, "shader instance exceeds its 128 MiB storage budget");
+        if (scratch_bytes) {
+            const auto depth = WindowOutputDepth::bytes(depth_size);
+            const auto current_depth = WindowOutputDepth::bytes(window_depth.size);
+            const auto without_depth = retained - current_depth;
+            if (depth > MAX_INSTANCE_BYTES || without_depth > MAX_INSTANCE_BYTES - depth ||
+                new_bytes > MAX_INSTANCE_BYTES - without_depth - depth ||
+                asset_budget_bytes > MAX_INSTANCE_BYTES - without_depth - depth - new_bytes ||
+                scratch_bytes > MAX_INSTANCE_BYTES - without_depth - depth - new_bytes - asset_budget_bytes)
+                return fail(error, "shader instance exceeds its 128 MiB storage budget");
+        }
+
+        struct Candidate {
+            std::array<TexturePair, MAX_TEXTURES> textures;
+            std::array<DrawFramebuffer, MAX_PASSES> framebuffers{};
+            std::uint32_t changed, outputs;
+            ~Candidate() {
+                for (auto mask = outputs; mask; mask &= mask - 1) {
+                    const auto name = framebuffers[std::countr_zero(mask)].name;
+                    if (name) glDeleteFramebuffers(1, &name);
+                }
+                for (auto mask = changed; mask; mask &= mask - 1) {
+                    const auto name = textures[std::countr_zero(mask)].names[0];
+                    if (name) glDeleteTextures(1, &name);
+                }
+            }
+        } candidate{textures, {}, changed, outputs};
+        for (auto mask = changed; mask; mask &= mask - 1)
+            candidate.textures[std::countr_zero(mask)] = {};
+        {
+            PrepareState saved(owner->color);
+            for (auto mask = changed; mask; mask &= mask - 1) {
+                const auto i = std::countr_zero(mask);
+                auto &pair = candidate.textures[i];
+                pair.size = sizes[i];
+                texture_storage(pair.names[0], package.textures[i], pair.size);
+                if (!gl_ok(error, "allocating resized window texture")) return false;
+                if (!pair.names[0]) return fail(error, "cannot create resized window texture");
+            }
+            for (auto mask = outputs; mask; mask &= mask - 1) {
+                const auto i = std::countr_zero(mask);
+                auto &fbo = candidate.framebuffers[i];
+                fbo.size = candidate.textures[package.passes[i].outputs.front().index].size;
+                if (!prepare_framebuffer(fbo, package.passes[i], candidate.textures, error)) return false;
+            }
+            if (!gl_ok(error, "preparing resized window storage")) return false;
+        }
+        if (!gl_ok(error, "restoring caller state after window resize")) return false;
+        for (auto mask = outputs; mask; mask &= mask - 1) {
+            const auto i = std::countr_zero(mask);
+            std::swap(framebuffers[i], candidate.framebuffers[i]);
+        }
+        for (auto mask = changed; mask; mask &= mask - 1) {
+            const auto i = std::countr_zero(mask);
+            std::swap(textures[i], candidate.textures[i]);
+            count_storage(stats, std::size_t{sizes[i].width} * sizes[i].height *
+                pixel_format(package.textures[i].format).bytes);
+        }
+        retired_raster_bytes += old_bytes;
+        capture = size;
+        return true;
+    }
     bool Instance::Impl::allocate_first_owner(Extent size, std::string &error) {
         if (!size.bounded() || size.width > static_cast<unsigned>(owner->limits.texture) ||
             size.height > static_cast<unsigned>(owner->limits.texture) ||

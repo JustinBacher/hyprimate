@@ -22,8 +22,8 @@ enum Parameter : std::uint32_t {
 // These statuses identify the unsupported contract at the failing observation.
 enum Rejection : std::int32_t {
     TransitionMode = -10, Continuity = -11, CaptureChanged = -12, BodyChanged = -13,
-    ScreenChanged = -14, CaptureGeometry = -15, Resize = -16, EdgeUnavailable = -17,
-    EdgeEmpty = -18, OpenMoved = -19, OpenResized = -20,
+    ScreenChanged = -14, CaptureGeometry = -15, EdgeUnavailable = -17,
+    EdgeEmpty = -18,
     Duration = -22, ModelInactive = -23
 };
 struct Vertex { float x, y, u, v; };
@@ -34,10 +34,9 @@ struct State {
     SwarmMeshes<Vertex> meshes;
     std::uint32_t lone_sides = 15;
     std::uint32_t event = HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT;
-    double move_width = 0, move_height = 0, scale = 0;
+    double scale = 0;
     Box placement_capture{}, placement_body{}, placement_screen{};
-    std::int32_t retention_error = 0;
-    bool begun = false, open_solver_away = false;
+    bool begun = false;
 };
 alignas(State) std::byte state_storage[sizeof(State)];
 State *state;
@@ -67,10 +66,6 @@ std::int32_t placement_error(const HyprimateWindowObservationV1 &observation) {
     if (!same_box(box(observation.body), state->placement_body)) return BodyChanged;
     if (!same_box(box(observation.screen), state->placement_screen)) return ScreenChanged;
     return 0;
-}
-bool move_capture(const HyprimateWindowObservationV1 &observation, const double (&capture)[4]) {
-    return fixed_capture(observation, capture) &&
-        capture[2] == state->move_width && capture[3] == state->move_height;
 }
 bool parameter(std::uint32_t index, std::uint32_t type, HyprimateParameterV1 &value) {
     return hyprimate_parameter(index, &value) == 0 && value.type == type;
@@ -151,14 +146,11 @@ std::int32_t begin_event(const HyprimateWindowObservationV1 &observation) {
     if (observation.event == HYPRIMATE_MOVE) {
         // A retained Open-to-Move changes the native routing, not just the event label.
         if (state->begun) return TransitionMode;
-        state->move_width = observation.capture[2];
-        state->move_height = observation.capture[3];
         constexpr auto translated = HYPRIMATE_WINDOW_MOTION_SAMPLE | HYPRIMATE_WINDOW_TRANSLATED;
         if ((observation.motion_flags & translated) != translated) return TransitionMode;
-        if (observation.motion_flags & HYPRIMATE_WINDOW_RESIZED) return Resize;
-        if (!move_capture(observation, observation.capture) ||
-            !move_capture(observation, observation.motion_from_capture) ||
-            !move_capture(observation, observation.motion_capture)) return CaptureGeometry;
+        if (!fixed_capture(observation, observation.capture) ||
+            !fixed_capture(observation, observation.motion_from_capture) ||
+            !fixed_capture(observation, observation.motion_capture)) return CaptureGeometry;
         state->swarm.begin_movement(state->params, observation.acquisition_seed,
             {.capture = box(observation.motion_from_capture), .body = box(observation.motion_from_body),
              .screen = box(observation.screen)});
@@ -168,14 +160,11 @@ std::int32_t begin_event(const HyprimateWindowObservationV1 &observation) {
         if (state->begun) {
             if (!closing || (state->event != HYPRIMATE_OPEN && state->event != HYPRIMATE_MOVE))
                 return TransitionMode;
-            if (state->retention_error) return state->retention_error;
-            if (state->open_solver_away) return OpenMoved;
             if (const auto error = placement_error(observation)) return error;
         }
         if (!(observation.requested_duration_s > 0)) return Duration;
         if (!fixed_capture(observation, closing ? observation.capture : observation.rest_capture))
             return CaptureGeometry;
-        if (closing && (observation.motion_flags & HYPRIMATE_WINDOW_RESIZED)) return Resize;
         const auto reported = hyprimate_window_edge_sides();
         if (reported < 0) return -1;
         if (!(reported & HYPRIMATE_WINDOW_EDGE_SIDES_AVAILABLE)) return EdgeUnavailable;
@@ -206,30 +195,17 @@ extern "C" HYPRIMATE_ENTRY("observe") std::int32_t observe() {
     if (observation.event == HYPRIMATE_CLOSE) {
         if (!fixed_capture(observation, observation.capture)) return CaptureGeometry;
         if (const auto error = placement_error(observation)) return error;
-        if (observation.motion_flags & HYPRIMATE_WINDOW_RESIZED) return Resize;
     }
     if (observation.event == HYPRIMATE_OPEN) {
-        // The entry observation precedes the host's DRIVE and can include native
-        // opening motion. A later sample ending at our driven placement can be
-        // the resulting warp, not a new solver movement.
-        const bool entry = observation.flags & HYPRIMATE_WINDOW_EVENT_ENTRY;
-        const bool moved_away = (observation.motion_flags & HYPRIMATE_WINDOW_MOTION_SAMPLE) &&
-            !entry && (!same_box(box(observation.motion_capture), state->placement_capture) ||
-                !same_box(box(observation.motion_body), state->placement_body));
-        if (!state->retention_error) {
-            if (observation.motion_flags & HYPRIMATE_WINDOW_RESIZED && !entry)
-                state->retention_error = OpenResized;
-            else if (moved_away) state->retention_error = OpenMoved;
-            // Native Open uses rest_capture only at begin. Later rest changes
-            // alone do not move or recut its solver; the Close placement is
-            // checked against that original solver placement on entry.
-        }
+        // Native keeps the Open solver while motion re-cuts its tile homes.
+        // Rest-only updates do not move it; retained Close must still match
+        // the last sampled solver placement.
         if (observation.motion_flags & HYPRIMATE_WINDOW_MOTION_SAMPLE) {
+            if (!fixed_capture(observation, observation.motion_capture)) return CaptureGeometry;
             state->swarm.update_movement(
                 {.capture = box(observation.motion_capture), .body = box(observation.motion_body),
                  .screen = box(observation.screen)});
-            state->open_solver_away = !same_box(box(observation.motion_capture), state->placement_capture) ||
-                !same_box(box(observation.motion_body), state->placement_body);
+            remember_placement(observation.motion_capture, observation.motion_body, observation.screen);
         }
     }
     if (observation.event == HYPRIMATE_MOVE) {
@@ -238,11 +214,10 @@ extern "C" HYPRIMATE_ENTRY("observe") std::int32_t observe() {
             result.status = HYPRIMATE_WINDOW_COMPLETE;
             return hyprimate_window_step_result(&result);
         }
-        if (!move_capture(observation, observation.capture)) return CaptureGeometry;
+        if (!fixed_capture(observation, observation.capture)) return CaptureGeometry;
         if (observation.motion_flags & HYPRIMATE_WINDOW_MOTION_SAMPLE) {
-            if (observation.motion_flags & HYPRIMATE_WINDOW_RESIZED) return Resize;
-            if (!move_capture(observation, observation.motion_from_capture) ||
-                !move_capture(observation, observation.motion_capture)) return CaptureGeometry;
+            if (!fixed_capture(observation, observation.motion_from_capture) ||
+                !fixed_capture(observation, observation.motion_capture)) return CaptureGeometry;
             state->swarm.update_movement(
                 {.capture = box(observation.motion_capture), .body = box(observation.motion_body),
                  .screen = box(observation.screen)});
@@ -251,7 +226,8 @@ extern "C" HYPRIMATE_ENTRY("observe") std::int32_t observe() {
         state->swarm.set_movement_params(state->params);
     }
     const bool active = state->swarm.advance(observation.delta_s,
-        observation.event == HYPRIMATE_MOVE && (observation.flags & HYPRIMATE_WINDOW_MOVE_HELD));
+        (observation.flags & HYPRIMATE_WINDOW_MOVEMENT_ENABLED) &&
+        (observation.flags & HYPRIMATE_WINDOW_MOVE_HELD));
     HyprimateWindowStepResultV1 result{};
     result.status = active ? HYPRIMATE_WINDOW_DRAW : HYPRIMATE_WINDOW_COMPLETE;
     if (active && observation.event == HYPRIMATE_OPEN && (observation.flags & HYPRIMATE_WINDOW_EVENT_ENTRY)) {
@@ -269,8 +245,7 @@ extern "C" HYPRIMATE_ENTRY("project") std::int32_t project() {
     const auto &capture = observation.capture;
     if (observation.scale != state->scale ||
         !same_box(box(observation.screen), state->placement_screen) ||
-        !fixed_capture(observation, capture) ||
-        (observation.event == HYPRIMATE_MOVE && !move_capture(observation, capture))) return CaptureGeometry;
+        !fixed_capture(observation, capture)) return CaptureGeometry;
     const double width = capture[2] * observation.scale;
     const double height = capture[3] * observation.scale;
     const swarm_geometry::Box source{0, 0, width, height};

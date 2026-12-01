@@ -9,7 +9,8 @@ from PIL import ImageChops
 
 import compute_evidence as evidence
 from cube_package_evidence import configure
-from swarm_open_evidence import ORIGIN, SIZE, SWARM_OPTIONS, changed_pixels_outside, stable_wallpaper
+from swarm_open_evidence import (SIZE, SWARM_OPTIONS, changed_pixels_outside,
+                                 fixture_geometry, open_fixture, stable_wallpaper)
 
 
 DURATION_MS = 1400
@@ -25,19 +26,19 @@ def configure_events(session, manifest, prior):
     settings = ('workspace={enabled=false},window={enabled=true,style="swarm",'
                 'options={swarm={sprite="spider",count=250,speed=1400,stagger=0.6,cohesion=0.5,'
                 'separation=0.5,agility=0.5,settling=0.5,wander=0.5,variation=0.5}},'
-                f'movement={{enabled={str(prior == "move").lower()}}},')
+                f'movement={{enabled={str(prior in ("move", "open-move")).lower()}}},')
     params = json.dumps(json.dumps(SWARM_OPTIONS))
 
     def select(enabled):
         path = json.dumps(str(manifest)) if enabled and manifest else '""'
         return f'effect={path},effect_duration={DURATION_MS},effect_parameters={params}'
 
-    opening = str(prior == 'open').lower()
+    opening = str(prior in ('open', 'open-move')).lower()
     options = 'options={swarm={duration=' + str(DURATION_MS) + '}}'
     configure(session, settings +
-              f'open={{enabled={opening},{options},{select(prior == "open")}}},'
+              f'open={{enabled={opening},{options},{select(prior in ("open", "open-move"))}}},'
               f'close={{enabled=true,{options},{select(True)}}},'
-              f'move={{{select(prior == "move")}}},resize={{effect=""}}' + '}')
+              f'move={{{select(prior in ("move", "open-move"))}}},resize={{effect=""}}' + '}')
     session.hc('eval', 'hl.animation({leaf="windowsMove",enabled=false}); '
                'hl.animation({leaf="fade",enabled=false})')
 
@@ -49,35 +50,18 @@ def count_frames(report, operation, route):
 
 
 def profile(session, command):
-    return json.loads(session.hc('hyprimate:profile', command))
+    result = session.hc('hyprimate:profile', command)
+    return result if command == 'start' else json.loads(result)
 
 
-def verify(session, manifest, scale):
-    session.hc('eval', 'hl.monitor({output=' + json.dumps(session.output) +
-               f',mode="1280x960@60",position="0x0",scale={scale}}})')
-    monitor = evidence.until(
-        lambda: (m := session.monitor()) and abs(m['scale'] - scale) < .001 and m,
-        session.hypr)
-    require(monitor['width'] == 1280 and monitor['height'] == 960 and
-            abs(monitor['scale'] - scale) < .001 and monitor['transform'] == 0,
-            ('expected 1280x960 output at requested scale', monitor))
-    # Hyprland's zero-border full window box still extends two logical
-    # pixels on each side. Align that capture, not just the client body.
+def verify(session, manifest, scale, size=SIZE):
+    monitor, home = fixture_geometry(session, scale, size, (IDENT, 'protected'))
     padding = 2
-    home = ORIGIN
-    if scale == 1.25:
-        home = tuple(value + padding for value in ORIGIN)
-        session.hc('eval', 'hl.window_rule({name="swarm-capture-alignment",'
-                   'match={title="^PaperEvidence-(swarm-close-reference|protected)$"},'
-                   f'move="{home[0]} {home[1]}"}})')
-        aligned = (*(value - padding for value in home), *(size + 2 * padding for size in SIZE), 24, 12)
-        require(all(value % 4 == 0 for value in aligned),
-                ('full capture and Move sweep must be device aligned', aligned))
     physical = lambda value: round(value * scale)
     background = stable_wallpaper(session)
-    require(background.size == (1280, 960),
-            ('expected physical screenshot dimensions', background.size))
-    cases = ('fresh', 'open', 'move', 'protected') if manifest else ('fresh', 'open', 'move')
+    require(background.size == (monitor['width'], monitor['height']),
+            ('expected physical screenshot dimensions', background.size, monitor))
+    cases = ('fresh', 'open', 'open-move', 'move', 'protected') if manifest else ('fresh', 'open', 'open-move', 'move')
     modes = [('native', None)] + ([('package', manifest)] if manifest else [])
     observations = {}
     for mode, package in modes:
@@ -91,17 +75,23 @@ def verify(session, manifest, scale):
             log_start = session.instance_log.stat().st_size
             session.hc('hyprimate:profile', 'start')
             before_open = time.monotonic()
-            client = session.open(ident, image=True)
-            require(tuple(client['at']) == home and tuple(client['size']) == SIZE,
+            client = open_fixture(session, ident, size)
+            require(tuple(client['at']) == home and tuple(client['size']) == size,
                     (prefix, 'unexpected client geometry', client))
             if case == 'protected':
                 require(session.hc('getprop', 'address:' + client['address'], 'no_screen_share') == 'true',
                         'protected Close control did not carry native protection')
-            if case == 'move':
-                time.sleep(.6)
+            open_draws_before_move = 0
+            if case in ('move', 'open-move'):
+                delay = .3 if case == 'open-move' else .6
+                time.sleep(max(0, before_open + delay - time.monotonic()))
+                if case == 'open-move':
+                    before_move_report = profile(session, 'report')
+                    open_draws_before_move = sum(count_frames(before_move_report, op, route)
+                                                 for op in ('open', 'shared'))
                 for index in range(1, 11):
                     x, y = home[0] + 24 * index, home[1] + 12 * index
-                    require(scale != 1.25 or (x - padding) % 4 == (y - padding) % 4 == 0,
+                    require(all(value * scale == round(value * scale) for value in (x - padding, y - padding)),
                             (prefix, 'Move step is not device aligned', x, y))
                     session.move(client, x, y)
                     time.sleep(.022)
@@ -114,17 +104,23 @@ def verify(session, manifest, scale):
                 delay = .56 if case == 'open' else .65
                 time.sleep(max(0, before_open + delay - time.monotonic()))
             source_box = tuple(physical(value) for value in
-                               (origin[0], origin[1], origin[0] + SIZE[0], origin[1] + SIZE[1]))
+                               (origin[0] - padding, origin[1] - padding,
+                                origin[0] + size[0] + padding, origin[1] + size[1] + padding))
             capture_edges = (origin[0] - padding, origin[1] - padding,
-                             origin[0] + SIZE[0] + padding, origin[1] + SIZE[1] + padding)
+                             origin[0] + size[0] + padding, origin[1] + size[1] + padding)
             require(all(value * scale == round(value * scale) for value in capture_edges),
-                    (prefix, 'source region is not device aligned', origin, SIZE, scale))
+                    (prefix, 'source region is not device aligned', origin, size, scale))
             prior_draws = 0
-            if case in ('open', 'move'):
+            if case in ('open', 'open-move', 'move'):
                 prior = session.snap(prefix + '-before-close')
                 outside = changed_pixels_outside(prior, background, source_box)
                 prior_report = profile(session, 'report')
-                prior_draws = sum(count_frames(prior_report, op, route) for op in ('open', 'move', 'shared'))
+                operations = ('open', 'shared') if case == 'open-move' else ('open', 'move', 'shared')
+                prior_draws = sum(count_frames(prior_report, op, route) for op in operations)
+                if case == 'open-move':
+                    require(prior_draws > open_draws_before_move,
+                            (prefix, 'no selected Open/shared draws during movement',
+                             open_draws_before_move, prior_draws))
                 require(outside > 10 and prior_draws > 0,
                         (prefix, 'no active mapped Swarm before interruption', outside, prior_draws))
 
@@ -168,7 +164,7 @@ def verify(session, manifest, scale):
             observations[prefix] = dict(prior_draws=prior_draws, close_draws=drawn,
                                         outside_pixels=outside, exact_final_erase=True,
                                         fallback_lines=fallback, source_box=source_box)
-    return dict(observations=observations, version=json.loads(session.hc('-j', 'version')),
+    return dict(observations=observations, output=monitor, version=json.loads(session.hc('-j', 'version')),
                 scope='Private lifecycle and visual footprint; seeds and phases not matched.')
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
@@ -176,15 +172,19 @@ def main():
     parser.add_argument('--plugin', type=Path, required=True)
     parser.add_argument('--render-node', type=Path, required=True)
     parser.add_argument('--package', type=Path, help='Staged Swarm package; omit for a native control')
-    parser.add_argument('--scale', type=float, choices=(1, 1.25), default=1,
-                        help='private monitor scale; 1.25 is device aligned for this fixture')
+    parser.add_argument('--scale', type=float, choices=(.75, 1, 1.25, 1.5), default=1)
+    parser.add_argument('--size', type=int, nargs=2, metavar=('W', 'H'), default=SIZE)
+    parser.add_argument('--es30', action='store_true')
     args = parser.parse_args()
+    if min(args.size) <= 0:
+        parser.error('size must be positive')
     plugin = args.plugin.resolve(strict=True)
     node = args.render_node.resolve(strict=True)
     manifest = args.package.resolve(strict=True) if args.package else None
     require(node.is_char_device(), 'render-node must be an actual DRM character device')
     result = evidence.session_run(args.output.resolve(), plugin, node, 'native',
-                                  lambda session: verify(session, manifest, args.scale))
+                                  lambda session: verify(session, manifest, args.scale, tuple(args.size)),
+                                  es30=args.es30)
     result['plugin_sha256'] = evidence.construction.digest(plugin)
     if manifest:
         result['package_sha256'] = evidence.construction.digest(manifest)
