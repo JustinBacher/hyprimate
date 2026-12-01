@@ -32,7 +32,7 @@ Each row describes the normal built-in path, not a universal guarantee for every
 | **Liquid** — open edge pop, close edge drain/splash, translated move; resize-only not a motion trigger. | CPU `LiquidMesh` tracks translation, spring/viscosity/inertia and settling; `EdgeTransition` chooses screen/work-area and origin/nearest edges. No portable GPU simulation is used. | Deformable window mesh and edge liquid/splash, with screen geometry and neighbouring-window placement; [`LiquidLiveStyle.cpp`](../src/window/liquid/LiquidLiveStyle.cpp), [`LiquidMesh.cpp`](../src/window/liquid/LiquidMesh.cpp), [`EdgeTransition.cpp`](../src/window/liquid/EdgeTransition.cpp), [`LiquidPose.cpp`](../src/window/liquid/LiquidPose.cpp). | Reproduce deformation, first/last window edge selection and splash outside capture, plus interrupted open→motion→close and zero-strength native fallback. A field-backed solver is a candidate only if transfer and visual results justify it. |
 | **Cloth** — gathered opening, curtain exit, translated movement; resize-only not a movement trigger. | CPU cloth physics, fixed-step playback and worker publication; drag, gravity, flutter, collision and settling carry state. No portable GPU simulation. | Textured deformable sheet, folds/shading and screen-edge exit; [`ClothSimulation.cpp`](../src/window/cloth/ClothSimulation.cpp), [`ClothWorkers.cpp`](../src/window/cloth/ClothWorkers.cpp), [`ClothPlayback.cpp`](../src/window/cloth/ClothPlayback.cpp), [`SheetRenderer.cpp`](../src/window/shared/SheetRenderer.cpp). | A parallel field/constraint solver would need fixed-step, contacts, publication, edge and interruption equivalence, not merely a displaced quad. [`ClothReplay.md`](../src/window/cloth/tests/ClothReplay.md) describes displayed-state replay limits. |
 | **Paper** — physical open/crumple close, live move **and** resize (`flutter`/`glide` and resize controls). | CPU worker solves stateful sheet folds, contacts and plastic bends; publishes completed poses, retaining state through reversal. No portable GPU simulation. | Depth-tested printed sheet with self-occlusion and directional shadow/light map; distinct live/scratch renderers; [`PaperLiveStyle.cpp`](../src/window/paper/PaperLiveStyle.cpp), [`PaperRenderMesh.cpp`](../src/window/paper/PaperRenderMesh.cpp), [`PaperMaterial.cpp`](../src/window/paper/PaperMaterial.cpp), [`PaperWorkers.hpp`](../src/window/paper/PaperWorkers.hpp). | Dense contact, topology, hidden preparation, worker cancellation, original UV orientation, shadowing and exact flat handoff exceed a simple fragment port; qualify fixed seeds, transitions and overload. Historical measurements and a detected long hold are in [Paper investigation](paper-crumpling-investigation.md), not proof of present parity. |
-| **Swarm** — agents assemble/disperse on open/close and loosen/reform during translation; resize-only not a movement trigger. | CPU seeded flock, spatial interaction and tile homes; fixed 1/120 s steering, up to 400 agents; held drag can wander until release. No portable GPU simulation. | Capture tiled among agents plus instanced creature sprite artwork; embedded sprite assets and optional surface presentation; [`Swarm.hpp`](../src/window/swarm/Swarm.hpp), [`Swarm.cpp`](../src/window/swarm/Swarm.cpp), [`SwarmRenderer.cpp`](../src/window/swarm/SwarmRenderer.cpp), [`SwarmSpriteLoader.cpp`](../src/window/swarm/SwarmSpriteLoader.cpp). | Portable independent agent updates are plausible, but neighbourhood interactions, deterministic seeds, crowd avoidance, sprite assets, edges and same-frame client pixels need an explicit design and measured comparison. |
+| **Swarm** — agents assemble/disperse on open/close and loosen/reform during translation; resize-only not a movement trigger. | CPU seeded flock, spatial interaction and tile homes; fixed 1/120 s steering, up to 400 agents; held drag can wander until release. No portable GPU simulation. | Capture tiled among agents plus instanced creature sprite artwork; embedded sprite assets and optional surface presentation; [`Swarm.hpp`](../src/window/swarm/Swarm.hpp), [`Swarm.cpp`](../src/window/swarm/Swarm.cpp), [`SwarmRenderer.cpp`](../src/window/swarm/SwarmRenderer.cpp), [`SwarmSpriteLoader.cpp`](../src/window/swarm/SwarmSpriteLoader.cpp). | Ordinary package replay covers Open, translated Move, active resize and retained Close at device-aligned fractional scales, including bounded populations. See the qualification below and the [ordered rendering contract](unified-runtime.md#swarm-window-rendering-contract). Unaligned source crops, workspace-window tail interaction and comparative performance remain separate gates; retain native selection. |
 | **Bubble** — formation/inflation open, rupture close, translated motion with trails; resize-only not a motion trigger. | CPU seeded membrane/formation, rupture events, particles, moving wakes and vestiges; no portable GPU simulation. | Multiple membrane/curl/film and instanced droplet/microbubble draws, plus wallpaper wake/vestige under or around windows; [`BubbleFormation.cpp`](../src/window/bubble/BubbleFormation.cpp), [`BubbleDebris.cpp`](../src/window/bubble/BubbleDebris.cpp), [`BubbleRenderer.cpp`](../src/window/bubble/BubbleRenderer.cpp), [`BubbleWake.cpp`](../src/window/bubble/BubbleWake.cpp), [`BubbleWallpaper.cpp`](../src/window/bubble/BubbleWallpaper.cpp). | Requires independent lifetime and ordering of shell, window, torn film, droplets and persistent wake; preserve interruptions and bounds. Candidate fields/particles do not by themselves provide the screen-layer or event coupling. |
 | **Smoke** — open condensation, close dispersal, move and resize with reforming/wisps. | CPU `Smoke` controls seeded transit, mass, velocity and lifetime; **GPU raster fluid simulation** uses persistent intermediate textures/passes, distinct from portable compute. | Fluid/material and source compositing over a bounded larger-than-window domain; [`Smoke.hpp`](../src/window/smoke/Smoke.hpp), [`SmokeLiveStyle.cpp`](../src/window/smoke/SmokeLiveStyle.cpp), [`SmokeMaterial.cpp`](../src/window/smoke/SmokeMaterial.cpp), [`SmokeRenderer.cpp`](../src/window/smoke/SmokeRenderer.cpp), [`shaders/`](../src/window/smoke/shaders/). | Map existing texture feedback and resolution, injection, advection/decay, source masks and trailing lifetime before considering field kernels. Preserve the captured source on close interruption and compare on both compute backends, not just the terminal image. |
 | **Burn** — opening ignition, close `curl`/`consume`, moving/resizing wallpaper damage. | CPU front and detached debris plus independent per-output/workspace 96×64 damage/heat areas (maximum eight); healing and debris have their own clocks. No portable GPU simulation. | Depth-tested curling textured sheet, fragments, smoke/embers and under-window wallpaper ground passes; relies on rendered background and compatible retained fadeout, not per-flake snapshots. [`BurnDynamics.cpp`](../src/window/burn/BurnDynamics.cpp), [`BurnGround.hpp`](../src/window/burn/BurnGround.hpp), [`BurnGroundDraw.cpp`](../src/window/burn/BurnGroundDraw.cpp), [`BurnRenderer.cpp`](../src/window/burn/BurnRenderer.cpp); [Burn behavior](burn.md). | Needs screen-scoped state, background sampling and damage across workspace/output, occlusion/order, bounded residency and distinct burn/heal lifetimes. A generic per-window shader alone is insufficient. Test workspace switch, resize, long drag gaps, blur/protection and unload. |
@@ -167,19 +167,38 @@ cross-package fractional scale remain open. `paper-crumple-tests` has
 failed since before this work: git HEAD and the current tree both show
 1,576 failed checks with the same failure-message distribution. Native
 Paper and default selections remain unchanged.
-The [Swarm candidate](../examples/shaders/wasm-swarm/)
-verified integral fixed capture and the exact settled endpoint. Seeded
-standalone replay additionally matched 95 published Open poses and, for a
-40-tick held translation followed by release, 139 Move poses with natural
-regrouping on the same tick, on NVIDIA GLES and actual Mesa GLES 3.0.
-Eight phase-matched raster samples used the original spider atlas and a
-premultiplied asymmetric client. The worst channel deltas were 5/255 on
-NVIDIA and 1/255 on Mesa. Private Open and held-pointer Move runs exercised
-visible assembly/deformation and exact settled endpoints with no fallback.
-Fresh and retained Open/Move-to-Close additionally matched native meshes and
-sampled frames on both drivers. The private Close witness reached exact
-erase and refused protected source acquisition. Resize, fractional/scaled
-placement and workspace motion remain outside this qualification.
+The [Swarm candidate](../examples/shaders/wasm-swarm/) has same-seed,
+same-driver native/package replay for Open, translated Move, fresh Close,
+and Close interrupted from Open or Move. Coverage includes capture growth
+and shrinkage during motion, tile re-layout without a new population,
+and Open motion followed by Close. Native keeps the Open solver during
+that motion; a new Move event must not restart its formation.
+
+The [NVIDIA GLES 3.2 replay](/var/tmp/hyprimate-swarm-full.EyqHjp/replay-native-math-nvidia/)
+and [actual Mesa GLES 3.0 replay](/var/tmp/hyprimate-swarm-full.EyqHjp/replay-native-math-mesa/)
+cover device-aligned scales **0.75, 1, 1.25 and 1.5**. Each owning pose
+compares all six uploaded mesh prefixes, padded bounds and Draw/Complete
+status; sampled frames compare premultiplied asymmetric source pixels and
+the original spider atlas. The guest uses bounded native scalar-math
+imports to avoid accumulated WASI/native-libm steering differences, without
+changing the native solver. Interrupted Close trajectories are checked
+against the retained native solver and distinguished from a rebuilt control.
+Field draw probes cover populations **1, 17 and 400**, including zero-body
+and partial-body draws rather than drawing backing capacity.
+
+Resize alone still starts no native Swarm movement; resizing an active
+Open or Move re-cuts its tile homes. There is no separate Swarm Resize
+effect or native workspace style to port. Workspace transition alone must
+not spawn agents; optional window tails during a workspace switch remain
+outside this qualification. Unaligned device-space source crops and monitor
+scale changes within one lifecycle remain unsupported. The exact texture,
+layer order and blend factors are documented in the
+[runtime contract](unified-runtime.md#swarm-window-rendering-contract).
+Private-compositor limits (Mesa startup and the NVIDIA 0.75× native Close
+control) are recorded separately in the
+[qualification report](unified-runtime.md#swarm-full-event-qualification);
+the successful replay is not a claim that those live witnesses passed.
+No native renderer is retired and no comparative performance claim is made.
 
 ## Native workspace styles
 
@@ -239,18 +258,17 @@ native renderer.
   the current pose into close, relocates the presentation over an authorized
   fadeout and settles on physical state rather than a mandatory fixed timer.
   Host-side placement must remain separately authorized from sampling.
-* **Swarm** also needs continuous agents and RNG state across an interrupted
-  open-to-close transition, and exact docking after translation. Its
-  source-over tiles, additive material and destination-alpha sprite passes
-  need a rendering contract as well as bounded instancing.
-  Native projection now shares the Hyprland-free
+* **Swarm** preserves its agents and RNG across sampled Open motion,
+  active Move resize and retained Close; replay also checks natural regrouping
+  and exact docking after translation. The
+  [rendering contract](unified-runtime.md#swarm-window-rendering-contract)
+  specifies source-over pieces, additive standing fields, destination-alpha
+  masking, bounded instancing and the native `2 × rounded width + 2` layer.
+  Native projection and the package share
   [`SwarmGeometry.hpp`](../src/window/swarm/SwarmGeometry.hpp)
-  implementation without copying vertex streams. The native path
-  [rendered Open, translated Move, and interrupted Close](/var/tmp/hyprimate-swarm-geometry.kOZ9c4/native/)
-  after extraction. This is a native renderer check, not package parity.
-  The Open port still needs to publish exact texture, mesh, and blend
-  stages, including the native `2 × rounded width + 2` layer and its
-  standing-half field; the edge-set ABI supplies its seeded spawn sides.
+  without copying vertex streams. The edge-set ABI supplies seeded spawn
+  and departure sides. Remaining source-crop, workspace-tail and timing
+  limits are listed in the qualification above.
 * **Bubble** can reuse its native 512×32 thin-film table as an ordinary
   [RGBA16F asset](unified-runtime.md#half-float-material-tables). Its window
   material needs bulk Project-owned uniform blocks and exact

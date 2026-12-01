@@ -1,6 +1,6 @@
 # Unified effect runtime: qualification milestones
 
-The [native capability and migration matrix](unified-native-matrix.md) lists the references to preserve. The package runtime supports WASM CPU stages, portable compute, private depth, dynamic geometry and authorized workspace capture. Cube, Lava, no-HUD Rotation, focused Planet Hop, scoped Liquid and Smoke, integral Swarm Open and translated Move, and worker-backed Cloth and Paper movement have ordinary package candidates. Public style selection and the native renderers are unchanged; no native effect is qualified for retirement yet.
+The [native capability and migration matrix](unified-native-matrix.md) lists the references to preserve. The package runtime supports WASM CPU stages, portable compute, private depth, dynamic geometry and authorized workspace capture. Cube, Lava, no-HUD Rotation, focused Planet Hop, scoped Liquid and Smoke, device-aligned Swarm Open/Move/active resize/Close, and worker-backed Cloth and Paper movement have ordinary package candidates. Public style selection and the native renderers are unchanged; no native effect is qualified for retirement yet.
 
 ```mermaid
 flowchart LR
@@ -18,7 +18,7 @@ flowchart LR
 * **One schedule.** The version 2 CPU stage extends the existing phase order. It publishes typed parameters, complete buffers and compute fields, or a validated index-stream prefix. Rendering uses the existing GLES meshes and raster stages. Portable dispatch, hazards, backend selection and field sampling stay in the compute library; WASM sees no GL object names and cannot request readback. Version 1 and GLSL-only content do not instantiate WASM.
 * **One owner per instance.** The prepared GLES program generation holds the immutable compiled module. Each instance owns its store, parameters, declared mutable GPU resources and current phase state. Synchronous CPU output bytes are borrowed through the host call. The opt-in [worker profile](wasm-effects.md#window-worker-profile-v1) instead seals a bounded packet and leaves upload and commit to the compositor. Ping-pong swaps occur after a producing invocation succeeds. There is no guest-memory snapshot.
 * **Live versus replay.** Initialization and update consume only a live authorization. Duplicate or older ticks are ignored; replay skips the entire simulation schedule and uses committed frame uniforms, parameters and resources. A fault after a write is **not** rolled back by copying buffers or guest memory; the whole effect instance becomes unusable. A new successful allocation may replace it. Existing compositor adapters remain responsible for source authorization, protected content, fallback and keeping an already-submitted host target from being drawn over on failure.
-* **Resize and retirement.** Keeping the same resolved resource extents preserves the instance. A storage-changing resize or context replacement uses a fresh instance; release destroys the store without a guest callback. Workspace and wallpaper still use the existing target-specific authorization and capture policies. No package can opt into more resources based on its installation path.
+* **Resize and retirement.** Keeping the same resolved resource extents preserves the instance. Ordinary storage-changing resize or context replacement uses a fresh instance; release destroys the store without a guest callback. Synchronous window lifecycles can resize transient raster textures on an owning draw without replacing their WASM store or dynamic buffers. The extent comes from the projected capture and scale, not rounded frame uniforms; replay keeps committed storage. Persistent histories, worker profiles and compute-dependent storage do not gain a generic state-preserving resize path. Workspace and wallpaper still use the existing target-specific authorization and capture policies. No package can opt into more resources based on its installation path.
 * **GL lifetime.** GPU objects remain owned and retired on the active GLES context as before. Typed uploads reuse portable field storage; generated vertex/instance buffers use a restored generic GLES buffer binding. Guest callbacks cannot issue arbitrary GL commands. No normal-path readback, filesystem read, or shader/module compilation occurs during a tick.
 
 See [WASM authoring](wasm-effects.md) for the manifest, ABI and dynamic topology, and [depth-tested geometry](shaders.md#depth-tested-geometry) for package-owned private depth. Remaining gaps in the matrix include richer depth/layering and window lifecycle, additional authorized scene inputs, and environment publication. The worker packages cover fixed-size translation, a normalized Resize profile, and scoped Paper Open; they do not replace all native Cloth or Paper paths.
@@ -576,6 +576,124 @@ cover both widths, topology changes at constant index count, an empty
 upload, replay, out-of-range values, independent instances and transfer
 accounting. A private nested NVIDIA Hyprland run observed the same
 left/right/empty sequence in [presented frames](/tmp/hyprimate-unified-vimZxv/wasm-indexed-qualified/).
+
+## Swarm full event qualification
+
+The [NVIDIA GLES 3.2 evidence](/var/tmp/hyprimate-swarm-full.EyqHjp/replay-native-math-nvidia/)
+and [Mesa GLES 3.0 evidence](/var/tmp/hyprimate-swarm-full.EyqHjp/replay-native-math-mesa/)
+contain **127 paired raster samples per driver**, observations JSON and
+contact sheets. The NVIDIA renderer was RTX 5060 Ti; the actual Mesa 3.0
+context was llvmpipe. Maximum channel differences were **5/255** and
+**2/255**, respectively, within the unchanged 5/255 RGBA bound.
+Every published pose compares all six mesh prefixes with the unchanged
+`2e-4` float tolerance, padded logical bounds and native Draw/Complete
+status. Padded-bounds differences were zero; there is no scaled diagnostic
+waiver.
+
+Seeded cases cover scales **0.75, 1, 1.25 and 1.5**, initial captures
+**440×300 and 520×356**, and active growth/shrink through **520×356 and
+400×270** physical pixels. They exercise simultaneous translation/resize,
+resize-only samples during active Move, natural regrouping, exact docking,
+fresh Close, and Close after sampled Open motion or Move resize.
+Future seeded meshes and departure choices match the retained native
+solver and differ from a rebuilt control; this verifies position, velocity
+and RNG continuity observationally, without exporting private RNG state.
+The original native solver and sprite assets are unchanged.
+
+Actual field draw probes verify populations **1, 17 and 400**: observed
+instance maxima equal those populations, with zero-body frames in each
+track and no draw beyond the 400-agent declaration. Growth/shrink keeps
+the same WASM store and dynamic buffers while replacing only transient
+raster storage on the owning draw. Focused lifecycle tests also cover
+replay, duplicate ownership, allocation failure, Store progress and caller
+GL bindings.
+
+Reproduce the seeded comparison with
+`shader-swarm-package-replay EFFECT_JSON ATLAS_METADATA --output DIRECTORY`;
+use `--require-es30` in an actual Mesa GLES 3.0 context. Build the guest with
+`examples/shaders/wasm-swarm/build.sh`, which also stages the native atlas.
+Its steering functions use the bounded native scalar-math imports: local
+WASI libm differences had amplified into different crowd interactions.
+The [math ABI](wasm-effects.md#window-worker-profile-v1) admits the same
+pure operations to synchronous lifecycle calls, with a shared
+131,072-call limit per tick and finite argument/result checks.
+
+The [final-router private NVIDIA captures](/var/tmp/hyprimate-swarm-full.EyqHjp/nvidia-private/observations.json)
+verify that resize alone starts no Move owner, active resize stays
+package-owned, and release hands back the exact flat client. Both native
+and package runs erase exactly after resized Move-to-Close, with no fallback.
+The [520×356 Close run](/var/tmp/hyprimate-swarm-full.EyqHjp/nvidia-private/close-router-final/)
+also covers Open→partial Move→Close and protected source refusal.
+Separate physical 0.75×/1.5× Open and 1.5× Close captures passed with the
+preceding plugin build; the index records those artifact hashes separately.
+
+Private compositor captures are a separate lifecycle witness, not seeded
+frame parity. The Mesa private compositor could not start: Hyprland 0.57.2
+failed EGL device/display initialization on the NVIDIA render node before
+loading the plugin, and no vkms device was available. The
+[failed-session observations](/var/tmp/hyprimate-swarm-full.EyqHjp/mesa-private-observations.json)
+record that boundary; the successful llvmpipe replay above is not presented
+as a private Mesa session.
+The [private NVIDIA 0.75× native Close control](/var/tmp/hyprimate-swarm-full.EyqHjp/nvidia-private/close-.75-final/) also drew only wallpaper
+despite recording native Close draws, so that live paired sub-case is not
+qualified. Its failure remains distinct from the successful seeded
+fractional Close raster replay; no native renderer change was made to
+force a comparison.
+
+## Swarm window rendering contract
+
+The [Swarm package](../examples/shaders/wasm-swarm/effect.json) is a window
+Open/Close/translated-Move candidate, not a workspace effect. Native
+[`SSwarmModule::moves`](../src/window/swarm/SwarmLiveStyle.cpp) requires
+translation to start movement. Once Open or Move is active, motion samples
+also re-cut tile homes after resize; they do not rebuild the population or
+reseed its RNG. Motion during Open keeps the Open solver, rather than starting
+a new Move event. Retained Close continues that solver at its last sampled
+capture/body placement. A rest-only geometry change is not a motion sample.
+Without an explicit Resize selection, active synchronous translation
+lifecycles keep their Move owner while processing resize samples. An
+independently selected Resize effect still takes precedence; workers retain
+their existing event/handoff rules.
+
+The ordered stages reproduce
+[`SwarmRenderer.cpp`](../src/window/swarm/SwarmRenderer.cpp) and
+[`SwarmSurface.cpp`](../src/window/swarm/SwarmSurface.cpp):
+
+| Stage | Target and blend equation |
+|---|---|
+| Silhouette mask | Clear transparent RGBA8 layer; overwrite with atlas silhouettes, blending disabled. |
+| Walking disc cuts | Same layer, no clear; destination-in: `0 × source + source-alpha × destination`. |
+| Standing field | Clear RGBA16F field; additive `source + destination`, one four-vertex strip per active standing body. |
+| Surface filter | Overwrite RGBA8 smooth layer; retain walking half and derive standing coverage from the field and rounded window boundary. |
+| Composition seed | Copy smooth layer into RGBA8 composed layer, without blending. |
+| Standing creatures | No clear; premultiplied source-over: `source + (1 − source-alpha) × destination`. |
+| Window source | No clear; source-in: `destination-alpha × source + 0 × destination`. |
+| Final pieces | Premultiplied source-over onto the authorized output; tile UVs address the composed layer. |
+
+All blend equations apply to RGB and alpha with additive blend equations.
+The source and Cairo-generated sprite atlas contain premultiplied RGBA.
+The atlas uses linear filtering and eight measured creature frames plus two
+shape cells; the source may be an authorized 8-bit or half-float capture.
+For a device-space source rectangle, round its edges outward to a layer
+of width `2 × rounded-width + 2` and rounded height. The two-pixel gap
+separates walking and standing halves; the standing field has only the
+rounded source width and height. The final composed lookup is linear and
+clamped to active half-texel bounds, not unused backing texels.
+
+The package admits only capture edges aligned to device pixels at a fixed
+monitor scale. A fractional monitor scale is not itself a rejection.
+Unaligned paint boxes still need an attested device-space crop and sampling
+contract; accepting their normalized UVs would not establish native parity.
+The declared field maximum is 400 instances, with a five-float/20-byte
+body record. Each published pose supplies its actual body count and finite
+mesh prefixes, including empty prefixes; backing capacity is not a draw count.
+
+Swarm does not implement a native workspace event and the package does not
+declare one. A workspace transition alone must not spawn a new flock.
+The controller's optional `during_workspace_switch` policy and native
+window tails are distinct from a workspace style; they do not establish
+package workspace-motion parity. Existing workspace selection and capture
+policy remain unchanged.
 
 ## Private raster blending
 
