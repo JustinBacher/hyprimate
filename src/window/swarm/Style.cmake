@@ -83,7 +83,8 @@ if(BUILD_TESTING)
         # shader-gles and nlohmann_json are declared by the later shader style.
         cmake_language(DEFER CALL target_link_libraries shader-swarm-package-replay PRIVATE
             shader-gles hyprimate-core swarm-sprite-assets PkgConfig::TEST_EGL nlohmann_json::nlohmann_json)
-        target_link_options(shader-swarm-package-replay PRIVATE "LINKER:--wrap=glBufferSubData")
+        target_link_options(shader-swarm-package-replay PRIVATE
+            "LINKER:--wrap=glBufferSubData" "LINKER:--wrap=glDrawArraysInstanced")
         target_compile_definitions(shader-swarm-package-replay PRIVATE
             SWARM_TEST_SPRITE_DIR="${swarm_default_sprite_dir}")
         target_include_directories(shader-swarm-package-replay PRIVATE

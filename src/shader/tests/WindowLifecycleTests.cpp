@@ -3476,6 +3476,93 @@ namespace {
         exercise(true, Event::Move, &invalid, false);
     }
 
+    void lifecycle_transient_resize(const std::string &wasm) {
+        auto package = make_package(wasm);
+        Texture scratch;
+        scratch.name = "scratch";
+        scratch.lifetime = Lifetime::Transient;
+        package.textures.push_back(scratch);
+        Pass raster;
+        raster.name = "scratch_raster";
+        raster.phase = Phase::Render;
+        raster.vertex = package.passes.back().vertex;
+        raster.mesh = 0;
+        raster.fragment = R"(
+            in highp vec4 vertex_tint;
+            layout(location = 0) out highp vec4 color;
+            void main() { color = vec4(hypr_target_size / 255.0, vertex_tint.r * 0.001, 1.0); }
+        )";
+        raster.outputs = {{ResourceKind::Texture, 0, Side::Single}};
+        raster.clear = true;
+        auto &present = package.passes.back();
+        present.vertex = default_vertex();
+        present.mesh = -1;
+        present.fragment = R"(
+            uniform highp sampler2D scratch_input;
+            layout(location = 0) out highp vec4 color;
+            void main() { color = texture(scratch_input, hypr_uv); }
+        )";
+        present.inputs = {{"scratch_input", {ResourceKind::Texture, 0, Side::Single}}};
+        package.passes.insert(package.passes.end() - 1, raster);
+        const auto values = parameter_values(package);
+        CHECK(values.has_value());
+        if (!values) return;
+        Program program;
+        Instance instance;
+        std::string error;
+        const bool prepared = program.initialize_window(std::move(package), *values, error, eglGetProcAddress);
+        CHECK(prepared);
+        if (!prepared) return;
+        CHECK(instance.initialize(program, 32, 32, error));
+        SourceImage source;
+        TargetImage initial(32, 32), grown(48, 24), shrunk(16, 20);
+        CHECK(initial.valid && grown.valid && shrunk.valid);
+        if (!initial.valid || !grown.valid || !shrunk.valid) return;
+        CHECK(observe_project(instance, observation(1, Event::Open), *values, error));
+        CHECK(render(instance, source, initial, WindowDrawMode::Owner, 1, error));
+        CHECK(pixel_is(initial.pixel(8, 16), {32, 32, 0, 255}, "initial private extent"));
+        CHECK(observe_project(instance, observation(2, Event::Move, ACQUISITION_SEED, EVENT_SEED, 48, 24),
+            *values, error));
+        const auto before = instance.statistics();
+        CHECK(render(instance, source, grown, WindowDrawMode::Replay, 1, error));
+        CHECK(pixel_is(grown.pixel(12, 12), {32, 32, 0, 255}, "replay retains committed private extent"));
+        CHECK(instance.statistics().allocations == before.allocations);
+        texture_probe::fail_next = true;
+        CHECK(!instance.render_window(source.source, grown.target, WindowDrawMode::Owner, 2, error));
+        CHECK(!texture_probe::fail_next);
+        CHECK(instance.window_pose(WindowPoseSelection::Committed)->tick == 1);
+        CHECK(render(instance, source, initial, WindowDrawMode::Replay, 1, error));
+        CHECK(pixel_is(initial.pixel(8, 16), {32, 32, 0, 255}, "failed resize preserves committed storage"));
+        GLint framebuffer = 0, texture = 0, active = 0;
+        glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &framebuffer);
+        glGetIntegerv(GL_ACTIVE_TEXTURE, &active);
+        glGetIntegerv(GL_TEXTURE_BINDING_2D, &texture);
+        CHECK(render(instance, source, grown, WindowDrawMode::Owner, 2, error));
+        GLint after = 0;
+        glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &after);
+        CHECK(after == framebuffer);
+        glGetIntegerv(GL_ACTIVE_TEXTURE, &after);
+        CHECK(after == active);
+        glGetIntegerv(GL_TEXTURE_BINDING_2D, &after);
+        CHECK(after == texture);
+        CHECK(pixel_is(grown.pixel(24, 12), {48, 24, 0, 255}, "grown private extent"));
+        const auto *pose = instance.window_pose(WindowPoseSelection::Committed);
+        CHECK(pose && std::abs(pose->pose.progress -
+            expected_progress(initial_rng(ACQUISITION_SEED, EVENT_SEED), 2)) < 0.0001F);
+        const auto allocated = instance.statistics().allocations;
+        CHECK(render(instance, source, grown, WindowDrawMode::Owner, 2, error));
+        CHECK(instance.statistics().allocations == allocated);
+        CHECK(observe_project(instance, observation(3, Event::Move, ACQUISITION_SEED, EVENT_SEED, 16, 20),
+            *values, error));
+        shrunk.target.private_clip = Clip{0, 0, 16, 20};
+        CHECK(render(instance, source, shrunk, WindowDrawMode::Owner, 3, error));
+        CHECK(pixel_is(shrunk.pixel(8, 10), {16, 20, 0, 255}, "shrunk private extent"));
+        pose = instance.window_pose(WindowPoseSelection::Committed);
+        CHECK(pose && std::abs(pose->pose.progress -
+            expected_progress(initial_rng(ACQUISITION_SEED, EVENT_SEED), 3)) < 0.0001F);
+        CHECK(instance.statistics().initialize_passes == 1);
+    }
+
     bool run(const std::string &guest_path, const std::string &worker_guest_path,
         const std::string &handoff_guest_path, const std::string &close_guest_path,
         hyprimate::compute::Backend backend) {
@@ -3709,6 +3796,7 @@ namespace {
         lifecycle_blur_replay(wasm);
         lifecycle_blur_pair_pose(wasm);
         lifecycle_private_intermediates(wasm);
+        lifecycle_transient_resize(wasm);
         lifecycle_output_depth(wasm, source);
         lifecycle_block_destination_over(wasm);
         snapshot_affine(wasm, source, healthy_target);

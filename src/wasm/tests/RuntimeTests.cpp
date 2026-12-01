@@ -418,6 +418,64 @@ namespace {
         expect(exhausted, "multiple lifecycle exports share one quantum");
     }
 
+    void lifecycle_math_is_bounded_per_tick() {
+        constexpr std::array imports{
+            FixtureImport{"hyprimate_math_v1", "sin", 1, 1},
+            FixtureImport{"hyprimate_math_v1", "exp", 1, 1},
+        };
+        Bytes half;
+        literal(half, 0); literal(half, 0);
+        half.insert(half.end(), {0x36, 2, 0, 0x03, 0x40}); // counter; loop
+        f64_literal(half, 0); half.push_back(0x10); uleb(half, 0);
+        f64_literal(half, 0);
+        half.insert(half.end(), {0x61, 0x45, 0x04, 0x40, 0x00, 0x0b}); // verify sin(0)
+        literal(half, 0); literal(half, 0);
+        half.insert(half.end(), {0x28, 2, 0});
+        literal(half, 1); half.push_back(0x6a); half.insert(half.end(), {0x36, 2, 0});
+        literal(half, 0); half.insert(half.end(), {0x28, 2, 0});
+        literal(half, 65'536);
+        half.insert(half.end(), {0x49, 0x0d, 0, 0x0b});
+        success(half);
+        const auto scalar = [](std::uint32_t index, double value) {
+            Bytes body;
+            f64_literal(body, value); body.push_back(0x10); uleb(body, index);
+            body.push_back(0x1a); success(body);
+            return body;
+        };
+        const std::array bodies{half, scalar(0, 0), scalar(0, std::numeric_limits<double>::infinity()),
+                                scalar(1, 1000)};
+        const auto bytes = fixture(imports, bodies);
+        constexpr std::array<std::string_view, 4> exports{"f0", "f1", "f2", "f3"};
+        for (const auto profile : {ImportProfile::WindowLifecycleV1, ImportProfile::WindowLifecycleEdgeSidesV1,
+                                   ImportProfile::WindowLifecycleHandoffV1,
+                                   ImportProfile::WindowLifecycleHandoffEdgeSidesV1}) {
+            Module module;
+            if (!module.prepare(std::as_bytes(std::span(bytes)), exports, profile)) {
+                expect(false, "lifecycle math fixture prepares"); continue;
+            }
+            Instance first, second;
+            if (!first.initialize(module) || !second.initialize(module)) {
+                expect(false, "lifecycle math stores initialize"); continue;
+            }
+            WindowTestHost host;
+            ExecutionStatistics stats{};
+            expect(!first.run_window(1, window_host, &host), "lifecycle math requires a tick");
+            if (!begin_tick(first, "lifecycle math") || !begin_tick(second, "isolated lifecycle math")) continue;
+            expect(first.run_window(0, window_host, &host, &stats).has_value(), "observe math executes");
+            expect(first.run_window(0, window_host, &host, &stats).has_value(), "project shares math budget");
+            expect(stats.math_calls == 131'072 && stats.host_calls == 0, "lifecycle math statistics count calls separately");
+            const auto exceeded = first.run_window(1, window_host, &host, &stats);
+            expect(!exceeded && exceeded.error().find("Math call budget exceeded") != std::string::npos,
+                   "lifecycle math traps beyond the shared tick budget");
+            expect(second.run_window(1, window_host, &host).has_value(), "math quota is isolated per store");
+            if (begin_tick(first, "reset lifecycle math")) {
+                expect(first.run_window(1, window_host, &host).has_value(), "begin_tick resets math quota");
+                expect(!first.run_window(2, window_host, &host), "lifecycle math rejects non-finite input");
+                expect(!first.run_window(3, window_host, &host), "lifecycle math rejects non-finite result");
+            }
+        }
+    }
+
     void window_profile_and_leases() {
         constexpr std::array<std::string_view, 1> one_export{"f0"};
         const std::array<Bytes, 1> noop{Bytes{0x41, 0}};
@@ -674,7 +732,7 @@ namespace {
             admission_as({"hyprimate_window_worker_v1", field, 1}, ImportProfile::WindowWorkerV3, true);
         }
 
-        // Scalar math is available only to workers and the private Paper probe, with exact f64 signatures.
+        // Scalar math is available to lifecycle and worker profiles and the private Paper probe, with exact f64 signatures.
         for (const auto field : {"sin", "cos", "exp", "expm1", "atan2", "hypot", "hypot3", "pow"}) {
             const auto arity = field == std::string_view("hypot3") ? 3U :
                 field == std::string_view("atan2") || field == std::string_view("hypot") ||
@@ -683,12 +741,13 @@ namespace {
                 const std::array math_import{FixtureImport{"hyprimate_math_v1", field, arity, signature}};
                 const auto math_bytes = fixture(math_import, noop);
                 for (auto profile : {ImportProfile::Legacy, ImportProfile::WindowLifecycleV1,
-                                     ImportProfile::PaperOpenFiberProbe, ImportProfile::WindowWorkerV1,
-                                     ImportProfile::WindowWorkerResizeV2, ImportProfile::WindowWorkerV3}) {
+                                     ImportProfile::WindowLifecycleEdgeSidesV1, ImportProfile::WindowLifecycleHandoffV1,
+                                     ImportProfile::WindowLifecycleHandoffEdgeSidesV1, ImportProfile::PaperOpenFiberProbe,
+                                     ImportProfile::WindowWorkerV1, ImportProfile::WindowWorkerResizeV2,
+                                     ImportProfile::WindowWorkerV3, ImportProfile::WindowWorkerV3Obstacles}) {
                     Module candidate;
                     const bool accepted = signature == 1 &&
-                        (profile == ImportProfile::WindowWorkerV1 || profile == ImportProfile::WindowWorkerResizeV2 ||
-                         profile == ImportProfile::WindowWorkerV3
+                        (profile != ImportProfile::Legacy && profile != ImportProfile::PaperOpenFiberProbe
 #ifdef WASMTIME_FEATURE_ASYNC
                          || profile == ImportProfile::PaperOpenFiberProbe
 #endif
@@ -699,9 +758,11 @@ namespace {
             }
             const std::array wrong_arity{FixtureImport{"hyprimate_math_v1", field, arity == 1 ? 2U : 1U, 1}};
             const auto math_bytes = fixture(wrong_arity, noop);
-            Module candidate;
-            expect(!candidate.prepare(std::as_bytes(std::span(math_bytes)), exports, ImportProfile::WindowWorkerV1),
-                   "math wrong arity rejected");
+            for (const auto profile : {ImportProfile::WindowLifecycleV1, ImportProfile::WindowWorkerV1}) {
+                Module candidate;
+                expect(!candidate.prepare(std::as_bytes(std::span(math_bytes)), exports, profile),
+                       "math wrong arity rejected");
+            }
         }
 
         constexpr std::array imports{
@@ -1484,6 +1545,7 @@ int main(int argc, char **argv) {
     preparation_rejects_bad_modules(bytes);
     expanded_locals_are_bounded();
     continuation_import_contract();
+    lifecycle_math_is_bounded_per_tick();
     lifecycle_fuel_quantum();
     window_profile_and_leases();
     edge_sides_import_returns_mask();

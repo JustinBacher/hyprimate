@@ -401,6 +401,7 @@ namespace hyprimate::shader {
         std::array<Range, MAX_BUFFERS> ranges{};
         std::array<unsigned, MAX_MESHES> staged_index_counts{};
         WindowPose staged, committed;
+        std::array<double, 2> staged_capture_pixels{};
         HyprimateWindowObservationV1 observation{};
         HyprimateWindowWorkerObstaclesV3 obstacles{};
         struct HandoffReceipt {
@@ -449,6 +450,7 @@ namespace hyprimate::shader {
         Statistics stats;
         std::size_t ancillary_bytes = 0;
         std::uint64_t asset_budget_bytes = 0;
+        std::uint64_t retired_raster_bytes = 0;
         struct FirstOwnerStorage {
             std::uint64_t reserved_bytes = 0;
             std::uint32_t textures = 0, framebuffers = 0;
@@ -524,9 +526,11 @@ namespace hyprimate::shader {
             gles_detail::PixelFormat format, gles_detail::Extent size, std::string &error);
         bool allocate(std::string &error);
         bool allocate_first_owner(gles_detail::Extent extent, std::string &error);
+        bool resize_window_raster(gles_detail::Extent extent, std::string &error,
+            std::uint64_t scratch_bytes = 0, gles_detail::Extent depth_size = {});
         bool prepare_window_depth(gles_detail::Extent size, std::string &error);
         std::uint64_t owned_budget_bytes() const noexcept {
-            return stats.allocated_bytes - window_depth.allocated +
+            return stats.allocated_bytes - retired_raster_bytes - window_depth.allocated +
                 WindowOutputDepth::bytes(window_depth.size) + first_owner.reserved_bytes;
         }
         bool owns_texture(GLuint name) const;

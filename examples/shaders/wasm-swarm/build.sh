@@ -22,6 +22,7 @@ COMMON=(--target=wasm32-wasi --sysroot="$WASI_SDK_PATH/share/wasi-sysroot" -std=
     -I"$ROOT/src" -I"$ROOT/examples/shaders" -I"$ASSETS")
 SOURCES=(
     "$PACKAGE/simulation.cpp"
+    "$PACKAGE/math.cpp"
     "$ROOT/examples/shaders/wasm-cxx-no-io.cpp"
     "$ROOT/src/window/swarm/Swarm.cpp"
     "$ROOT/src/window/swarm/SwarmStep.cpp"

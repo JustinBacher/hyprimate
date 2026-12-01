@@ -406,18 +406,19 @@ The worker validates and copies the final ranges into a bounded mailbox.
 The compositor borrows the private packet only while staging its owning
 draw. `COMPLETE` is terminal and carries no pose or outputs.
 `hyprimate_v1.parameter` reads the immutable acquisition parameter bank.
-Optional scalar math imports are also available to worker profiles only:
+Optional scalar math imports are also available to window lifecycle and worker profiles:
 `hyprimate_math_v1.sin`, `cos`, `exp`, and `expm1` have type `(f64) -> f64`;
 `atan2`, `hypot`, and `pow` have type `(f64, f64) -> f64`; and `hypot3` has
 type `(f64, f64, f64) -> f64`. `atan2` takes `y, x`. The host uses its
 native C++ `std` math functions, including the three-argument `std::hypot`;
 results can therefore vary between host platforms. All arguments and results
 must be finite. The functions access no guest memory and expose no mutable
-state. They share a separate limit of 131,072 calls per worker quantum,
-independent of the ordinary host-call and transfer budgets; exceeding it or
-producing a non-finite value traps and retires the worker. These imports are
-not available to legacy or lifecycle profiles. Guest declarations are in
-`examples/shaders/hyprimate_math_v1.h`.
+state. They share a separate limit of 131,072 calls per lifecycle tick (shared
+across its observe and project calls), or 131,072 calls per worker quantum,
+independent of the ordinary host-call and transfer budgets. Exceeding the
+limit or producing a non-finite value traps the call; a worker trap retires
+the worker. These imports are not available to legacy profiles. Guest
+declarations are in `examples/shaders/hyprimate_math_v1.h`.
 The internal Paper fiber test profile uses the same imports with a separate
 524,288-call limit per invocation (its witness advances four solver steps at
 once); it is not an authorable package profile.
