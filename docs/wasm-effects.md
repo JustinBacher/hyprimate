@@ -413,8 +413,8 @@ type `(f64, f64, f64) -> f64`. `atan2` takes `y, x`. The host uses its
 native C++ `std` math functions, including the three-argument `std::hypot`;
 results can therefore vary between host platforms. All arguments and results
 must be finite. The functions access no guest memory and expose no mutable
-state. They share a separate limit of 131,072 calls per lifecycle tick (shared
-across its observe and project calls), or 131,072 calls per worker quantum,
+state. They share a separate limit of 2,097,152 calls per lifecycle tick (shared
+across Initialize, Observe and Project), or 131,072 calls per worker quantum,
 independent of the ordinary host-call and transfer budgets. Exceeding the
 limit or producing a non-finite value traps the call; a worker trap retires
 the worker. These imports are not available to legacy profiles. Guest
