@@ -44,7 +44,9 @@ struct SSwarmModule {
         return config.swarm;
     }
     static constexpr auto KIND = hyprimate::config::Style::Swarm;
-    static constexpr bool FIXED_CLOSE_PLACEMENT = false;
+    // The monitor-sized fadeout snapshot must be sampled at the captured window,
+    // not recentered inside the monitor-sized native render box.
+    static constexpr bool FIXED_CLOSE_PLACEMENT = true;
     static constexpr bool DRAWS_UNDER_BLUR = false;
     static Prepared prepare_settings(const Settings &settings);
     static State start(const Resources &resources, std::uint64_t seed);
