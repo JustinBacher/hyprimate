@@ -56,7 +56,7 @@ namespace hyprimate::animation {
             WindowId window_id, const FadeoutFacts &fadeout, Port::RetainedImage image);
         void frame(const FrameStamp &stamp);
         // Restore plugin-driven bodies before capturing either endpoint of a turn.
-        void prepare_workspace_capture(MonitorId monitor);
+        bool prepare_workspace_capture(MonitorId monitor);
         void before_window(
             WindowId window_id, Canvas &canvas, MonitorId render_monitor = 0, FrameId render_frame = 0);
         void before_windows(MonitorId monitor, Canvas &canvas);
@@ -66,6 +66,7 @@ namespace hyprimate::animation {
         void reload();
         bool active(Handle handle) const;
         std::optional<Frame> view(Handle handle) const;
+        std::optional<Frame> mapped_view(Handle handle) const;
         std::optional<Handle> pending_for(WindowId window_id) const;
         // Frozen placement for checking the snapshot producer before retaining pixels.
         std::optional<PendingPublicClose> pending_public_close(Handle handle) const;
@@ -120,6 +121,7 @@ namespace hyprimate::animation {
         struct Tracked {
             Port::WindowRef window;
             WindowId id = 0;
+            std::uint64_t incarnation = 0;
             std::optional<Observation> previous;
             Clock::time_point previous_sample{};
             std::optional<Handle> handle;
@@ -138,6 +140,7 @@ namespace hyprimate::animation {
         };
         struct Record {
             WindowId origin = 0;
+            std::uint64_t serial = 0;
             MonitorId monitor = 0;
             WorkspaceId workspace = 0;
             Clock::time_point last_step, pending_since;
@@ -189,6 +192,8 @@ namespace hyprimate::animation {
             MonitorId profile_monitor = 0;
             std::uint64_t profile_generation = 0;
             std::optional<MotionKind> mapped_motion{};
+            bool ending = false;
+            std::optional<End> warp_end;
         };
         struct FadeoutTombstone {
             std::uint64_t fadeout;
@@ -201,6 +206,8 @@ namespace hyprimate::animation {
         template <class Function>
         bool selected(config::Style kind, Function &&function);
         Tracked *tracked(WindowId window_id);
+        template <class Function>
+        void for_each_entry_reverse(Function &&function);
         const Tracked *tracked(WindowId window_id) const;
         Record *record(Handle handle);
         const Record *record(Handle handle) const;
@@ -227,6 +234,19 @@ namespace hyprimate::animation {
             std::optional<End> deferred;
         };
         void finish_draw(InFlightDraw &flight);
+        struct InFlightWarp {
+            Port::WindowRef window;
+            WindowId id;
+            std::uint64_t incarnation;
+            InFlightWarp *previous;
+            std::optional<Box> restore;
+            std::optional<Handle> restore_handle;
+            std::vector<std::pair<typename Port::WindowRef, Handle>> detaches;
+        };
+        void warp_body(const Port::WindowRef &window, WindowId id,
+            std::uint64_t incarnation, const Box &box);
+        void finish_warp(InFlightWarp &flight);
+        void detach_transformer(const Port::WindowRef &window, Handle handle);
         std::optional<Handle> acquire(
             Tracked &tracked, const Observation &observation, std::uint64_t seed, config::Style kind);
         void end(Handle handle, End why);
@@ -269,8 +289,11 @@ namespace hyprimate::animation {
         std::uint64_t m_continuation_revision = 0;
         std::uint64_t m_tracked_revision = 0;
         std::uint64_t m_seed = 0;
+        std::uint64_t m_next_incarnation = 0;
+        std::uint64_t m_next_record = 0;
         CallbackLifetime m_callbacks;
         InFlightDraw *m_draws = nullptr;
+        InFlightWarp *m_warps = nullptr;
     };
 }  // namespace hyprimate::animation
 

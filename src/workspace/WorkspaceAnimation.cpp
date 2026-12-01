@@ -2231,10 +2231,8 @@ bool CWorkspaceAnimation::Impl::capture(MonitorState &entry,
             target == entry.source ? entry.source_wallpaper : entry.destination_wallpaper;
     }
     const ScopedCapture CAPTURE_SCOPE{m_capture_depth};
-    if (prepare_capture) {
-        prepare_capture(monitor);
-    }
-    const bool CAPTURED = hyprimate::workspace::capture_workspace(*g_pHyprRenderer,
+    const bool READY = !prepare_capture || prepare_capture(monitor);
+    const bool CAPTURED = READY && hyprimate::workspace::capture_workspace(*g_pHyprRenderer,
         m_begin_render,
         monitor,
         target,
@@ -3121,7 +3119,7 @@ bool CWorkspaceAnimation::turn_active(const PHLMONITOR &monitor) const {
     const auto *turn = m_impl->turn(monitor);
     return turn && turn->active();
 }
-void CWorkspaceAnimation::set_prepare_capture(std::function<void(const PHLMONITOR &)> callback) {
+void CWorkspaceAnimation::set_prepare_capture(std::function<bool(const PHLMONITOR &)> callback) {
     m_impl->prepare_capture = std::move(callback);
 }
 void CWorkspaceAnimation::remove_monitor(const PHLMONITOR &monitor) {

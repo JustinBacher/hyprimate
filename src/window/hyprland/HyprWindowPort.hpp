@@ -89,10 +89,11 @@ class CHyprWindowPort {
     [[nodiscard]] bool tail_source_allowed(
         const WindowRef &window, hyprimate::animation::WindowId expected, bool capture) const;
     hyprimate::animation::Neighbourhood neighbourhood(const WindowRef &ref);
-    static void warp_body(const WindowRef &ref, const hyprimate::Box &box);
+    static void warp_body(const WindowRef &ref, const hyprimate::Box &box,
+        hyprimate::animation::BodyWarpGuard continuing);
     static void settle_open_alpha(const WindowRef &ref);
     void ensure_transformer(const WindowRef &ref, hyprimate::animation::Handle handle);
-    static void detach_transformer(const WindowRef &ref);
+    static void detach_transformer(const WindowRef &ref, hyprimate::animation::Handle handle);
     static void damage(const hyprimate::Box &box);
     static void damage_profile(const hyprimate::Box &box);
     static void damage_window(const WindowRef &ref);

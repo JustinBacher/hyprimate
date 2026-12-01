@@ -86,6 +86,7 @@ namespace {
         Publication closed_publication = Publication::Unknown;
         std::optional<CropProof> reject_crop{};
         std::function<void()> during_draw;
+        std::function<void(WindowId)> during_advance;
         double drawn_speed = 0;
         bool accepts_resize = false;
         bool bind_succeeds = true;
@@ -146,6 +147,9 @@ namespace {
             State &state, const Step &step, Resources &resources, Effects &effects) {
             resources.log.events.push_back(2);
             resources.log.steps.push_back(step);
+            const std::weak_ptr<int> LIFETIME = state.lifetime;
+            if (resources.log.during_advance) resources.log.during_advance(step.window);
+            CHECK(!LIFETIME.expired());
             state.progress += step.elapsed * resources.prepared.speed;
             effects.drive_body = resources.log.drive;
             effects.release_body = resources.log.release;
@@ -600,10 +604,10 @@ namespace {
         std::vector<int> ordered_events;
         std::function<void(WindowRef)> after_warp;
 
-        void warp_body(WindowRef window, const Box &box) {
+        void warp_body(WindowRef window, const Box &box, BodyWarpGuard continuing) {
             ordered_events.push_back(2);
             warped_bodies.push_back(box);
-            FakeWindowPort::warp_body(window, box);
+            FakeWindowPort::warp_body(window, box, continuing);
             if (after_warp) after_warp(window);
         }
         void settle_open_alpha(WindowRef window) {
@@ -6106,6 +6110,372 @@ namespace {
         CHECK(f.complete(next));
         CHECK(f.broker.producer_ready(f.producer, 0) == true);
     }
+    void reentrant_unmap_during_advance_preserves_other_window() {
+        Fixture fixture;
+        fixture.window(1);
+        fixture.window(2);
+        fixture.frame(1);
+        const auto FIRST = fixture.handle(1);
+        const auto SECOND = fixture.handle(2);
+        const auto STEPS = fixture.log().steps.size();
+        bool called = false;
+        fixture.log().during_advance = [&](WindowId id) {
+            if (id == 1 && !called) {
+                called = true;
+                fixture.module.unmap(1);
+            }
+        };
+        fixture.frame(1);
+        CHECK(called);
+        CHECK(!fixture.module.active(FIRST));
+        CHECK(fixture.module.active(SECOND));
+        CHECK(fixture.log().ends == 1);
+        CHECK(fixture.log().steps.size() == STEPS + 2);
+        fixture.log().during_advance = {};
+    }
+
+    void reentrant_warp_and_detach_release_once() {
+        Fixture fixture;
+        fixture.window(1);
+        fixture.window(2);
+        fixture.frame(1);
+        const auto FIRST = fixture.handle(1);
+        const auto SECOND = fixture.handle(2);
+        fixture.log().drive = Box{.x = 120, .y = 100, .w = 100, .h = 80};
+        fixture.log().events.clear();
+        fixture.port.lifecycle_events = &fixture.log().events;
+        int warps = 0;
+        int detaches = 0;
+        fixture.port.during_warp = [&](WindowId id) {
+            if (id == 1 && ++warps == 1) {
+                fixture.window(3);
+                fixture.module.unmap(1);
+                CHECK(!fixture.module.active(FIRST));
+                CHECK(fixture.log().ends == 0);
+                CHECK(detaches == 0);
+                CHECK(fixture.port.windows.at(1).body.x == 120);
+            }
+        };
+        fixture.port.during_detach = [&](WindowId id) {
+            if (id == 1) {
+                ++detaches;
+                fixture.module.unmap(1);
+            }
+        };
+        fixture.frame(1);
+        CHECK(warps == 2);
+        CHECK(fixture.port.maximum_warp_depth == 1);
+        CHECK(detaches == 1);
+        CHECK(!fixture.module.active(FIRST));
+        CHECK(fixture.module.active(SECOND));
+        CHECK(fixture.log().ends == 1);
+        CHECK(fixture.port.windows.at(1).body.x == 100);
+        const auto FIRST_WARP = std::find(fixture.log().events.begin(), fixture.log().events.end(), 9);
+        const auto RESTORE = FIRST_WARP == fixture.log().events.end() ? FIRST_WARP :
+            std::find(FIRST_WARP + 1, fixture.log().events.end(), 9);
+        const auto DETACH = std::find(fixture.log().events.begin(), fixture.log().events.end(), 6);
+        const auto END = std::find(fixture.log().events.begin(), fixture.log().events.end(), 7);
+        const auto RELEASE = std::find(fixture.log().events.begin(), fixture.log().events.end(), 8);
+        CHECK(FIRST_WARP != fixture.log().events.end());
+        CHECK(RESTORE != fixture.log().events.end());
+        CHECK(DETACH != fixture.log().events.end());
+        CHECK(END != fixture.log().events.end());
+        CHECK(RELEASE != fixture.log().events.end());
+        CHECK(FIRST_WARP < RESTORE && RESTORE < DETACH && DETACH < END && END < RELEASE);
+        fixture.port.lifecycle_events = nullptr;
+        fixture.port.during_warp = {};
+        fixture.port.during_detach = {};
+        fixture.frame(1);
+        CHECK(fixture.module.active(SECOND));
+        CHECK(fixture.module.active(fixture.handle(3)));
+    }
+
+    void close_during_warp_keeps_synchronous_association() {
+        Fixture fixture;
+        fixture.window(1);
+        fixture.window(2);
+        fixture.frame(1);
+        const auto FIRST = fixture.handle(1);
+        const auto SECOND = fixture.handle(2);
+        CHECK(fixture.module.mapped_view(FIRST).has_value());
+        fixture.log().drive = Box{.x = 120, .y = 100, .w = 100, .h = 80};
+        bool called = false;
+        fixture.port.during_warp = [&](WindowId id) {
+            if (id != 1 || called) return;
+            called = true;
+            fixture.module.close(1, fixture.port.now);
+            CHECK(fixture.module.pending_for(1) == FIRST);
+            CHECK(!fixture.module.mapped_view(FIRST));
+            CHECK(!fixture.module.prepare_workspace_capture(1));
+            fixture.module.bind_fadeout(1, fixture.fade(912), {.id = 1});
+            CHECK(fixture.module.suppresses(912));
+            CHECK(fixture.port.windows.at(1).body.x == 120);
+        };
+        fixture.frame(1);
+        CHECK(called);
+        CHECK(fixture.module.active(FIRST));
+        CHECK(fixture.module.active(SECOND));
+        CHECK(fixture.module.suppresses(912));
+        CHECK(fixture.log().ends == 0);
+        CHECK(fixture.port.maximum_warp_depth == 1);
+        CHECK(fixture.port.windows.at(1).body.x == 100);
+        fixture.port.during_warp = {};
+    }
+
+    void close_after_unmap_inside_warp_keeps_snapshot_association() {
+        Fixture fixture;
+        fixture.window(1);
+        fixture.frame(1);
+        const auto FIRST = fixture.handle();
+        fixture.log().drive = Box{.x = 120, .y = 100, .w = 100, .h = 80};
+        bool called = false;
+        fixture.port.during_warp = [&](WindowId id) {
+            if (id != 1 || called) return;
+            called = true;
+            fixture.module.unmap(1);
+            CHECK(!fixture.module.active(FIRST));
+            fixture.module.close(1, fixture.port.now);
+            const auto pending = fixture.module.pending_for(1);
+            CHECK(pending && *pending != FIRST);
+            fixture.module.bind_fadeout(1, fixture.fade(913), {.id = 1});
+            CHECK(fixture.module.suppresses(913));
+        };
+        fixture.frame(1);
+        CHECK(called);
+        CHECK(!fixture.module.active(FIRST));
+        CHECK(fixture.module.suppresses(913));
+        CHECK(fixture.log().ends == 1);
+        CHECK(fixture.port.maximum_warp_depth == 1);
+        CHECK(fixture.port.windows.at(1).body.x == 100);
+        fixture.port.during_warp = {};
+    }
+
+    void close_during_detach_keeps_pending_generation() {
+        Fixture fixture;
+        fixture.window(1);
+        fixture.window(2);
+        fixture.frame(1);
+        const auto FIRST = fixture.handle(1);
+        const auto SECOND = fixture.handle(2);
+        fixture.log().native_presentation = true;
+        bool called = false;
+        fixture.port.during_detach = [&](WindowId id) {
+            if (id != 1 || called) return;
+            called = true;
+            fixture.module.close(1, fixture.port.now);
+            CHECK(fixture.module.pending_for(1) == FIRST);
+        };
+        fixture.frame(1);
+        CHECK(called);
+        CHECK(fixture.module.pending_for(1) == FIRST);
+        CHECK(fixture.module.active(SECOND));
+        CHECK(fixture.log().ends == 0);
+        fixture.port.during_detach = {};
+    }
+
+    void reacquire_during_release_keeps_new_generation() {
+        Fixture fixture;
+        fixture.window(1);
+        fixture.frame(1);
+        const auto FIRST = fixture.handle();
+        fixture.log().drive = Box{.x = 120, .y = 100, .w = 100, .h = 80};
+        fixture.frame(1);
+        bool called = false;
+        fixture.port.during_warp = [&](WindowId id) {
+            if (id == 1 && !called) {
+                called = true;
+                fixture.module.close(1, fixture.port.now);
+            }
+        };
+        fixture.module.unmap(1);
+        const auto PENDING = fixture.module.pending_for(1);
+        CHECK(called);
+        CHECK(!fixture.module.active(FIRST));
+        CHECK(PENDING && *PENDING != FIRST);
+        CHECK(PENDING && fixture.module.active(*PENDING));
+        CHECK(fixture.log().ends == 1);
+        fixture.port.during_warp = {};
+    }
+    void position_callback_close_override_uses_new_generation() {
+        Fixture fixture;
+        fixture.window(1);
+        fixture.frame(1);
+        const auto FIRST = fixture.handle();
+        fixture.policy.close_style = Other::KIND;
+        fixture.module.configure(fixture.policy);
+        fixture.log().drive = Box{.x = 120, .y = 110, .w = 60, .h = 40};
+        bool closed = false;
+        fixture.port.during_warp_part = [&](WindowId id, FakeWindowPort::WarpPart part) {
+            if (id != 1 || part != FakeWindowPort::WarpPart::Position || closed) return;
+            closed = true;
+            fixture.module.close(1, fixture.port.now);
+            const auto pending = fixture.module.pending_for(1);
+            CHECK(pending && *pending != FIRST && pending->style == Other::KIND);
+            CHECK(!fixture.module.active(FIRST));
+            fixture.module.bind_fadeout(1, fixture.fade(916), {.id = 1});
+            CHECK(fixture.module.suppresses(916));
+        };
+        fixture.frame(1);
+        CHECK(closed);
+        CHECK(!fixture.module.active(FIRST));
+        CHECK(fixture.module.suppresses(916));
+        CHECK(fixture.log().ends == 1);
+        CHECK(fixture.port.maximum_warp_depth == 1);
+        fixture.port.during_warp_part = {};
+    }
+
+    void position_callback_unmap_stops_stale_size() {
+        Fixture fixture;
+        fixture.window(1);
+        fixture.frame(1);
+        const auto FIRST = fixture.handle();
+        fixture.log().drive = Box{.x = 120, .y = 110, .w = 60, .h = 40};
+        fixture.log().alpha = true;
+        bool unmapped = false;
+        bool stale_size = false;
+        fixture.port.during_warp_part = [&](WindowId id, FakeWindowPort::WarpPart part) {
+            if (id != 1) return;
+            if (part == FakeWindowPort::WarpPart::Size) {
+                stale_size |= fixture.port.windows.at(1).body.w == 60;
+            } else if (!unmapped) {
+                unmapped = true;
+                fixture.module.unmap(1);
+                CHECK(!fixture.module.active(FIRST));
+            }
+        };
+        fixture.frame(1);
+        CHECK(unmapped);
+        CHECK(!stale_size);
+        CHECK(fixture.port.alpha_settled.empty());
+        CHECK(fixture.port.maximum_warp_depth == 1);
+        CHECK(fixture.log().ends == 1);
+        CHECK(fixture.port.windows.at(1).body.w == 100);
+        fixture.port.during_warp_part = {};
+    }
+
+    void position_callback_cross_window_retirement_waits() {
+        Fixture fixture;
+        fixture.window(1);
+        fixture.window(2);
+        fixture.frame(1);
+        const auto FIRST = fixture.handle(1);
+        const auto SECOND = fixture.handle(2);
+        fixture.log().drive = Box{.x = 120, .y = 110, .w = 60, .h = 40};
+        fixture.frame(1);
+        fixture.port.detached.clear();
+        bool called = false;
+        fixture.port.during_warp_part = [&](WindowId id, FakeWindowPort::WarpPart part) {
+            if (id != 1 || part != FakeWindowPort::WarpPart::Position || called) return;
+            called = true;
+            fixture.module.unmap(2);
+            CHECK(!fixture.module.active(SECOND));
+            CHECK(fixture.port.maximum_warp_depth == 1);
+            CHECK(fixture.port.detached.empty());
+        };
+        fixture.frame(1);
+        CHECK(called);
+        CHECK(fixture.port.maximum_warp_depth == 1);
+        CHECK(fixture.module.active(FIRST));
+        CHECK(!fixture.module.active(SECOND));
+        CHECK(fixture.port.windows.at(2).body.x == 100);
+        fixture.port.during_warp_part = {};
+    }
+
+    void size_callback_close_stops_alpha() {
+        Fixture fixture;
+        fixture.window(1);
+        fixture.frame(1);
+        const auto FIRST = fixture.handle();
+        fixture.log().drive = Box{.x = 120, .y = 110, .w = 60, .h = 40};
+        fixture.log().alpha = true;
+        bool closed = false;
+        fixture.port.during_warp_part = [&](WindowId id, FakeWindowPort::WarpPart part) {
+            if (id != 1 || part != FakeWindowPort::WarpPart::Size || closed) return;
+            closed = true;
+            CHECK(fixture.port.windows.at(1).body.w == 60);
+            fixture.module.close(1, fixture.port.now);
+            CHECK(fixture.module.pending_for(1) == FIRST);
+            fixture.module.bind_fadeout(1, fixture.fade(915), {.id = 1});
+            CHECK(fixture.module.suppresses(915));
+        };
+        fixture.frame(1);
+        CHECK(closed);
+        CHECK(fixture.port.alpha_settled.empty());
+        CHECK(fixture.port.maximum_warp_depth == 1);
+        CHECK(fixture.port.windows.at(1).body.w == 100);
+        fixture.port.during_warp_part = {};
+    }
+
+    void position_callback_close_stops_stale_size() {
+        Fixture fixture;
+        fixture.window(1);
+        fixture.frame(1);
+        const auto FIRST = fixture.handle();
+        fixture.log().drive = Box{.x = 120, .y = 110, .w = 60, .h = 40};
+        fixture.log().alpha = true;
+        fixture.port.detached.clear();
+        bool closed = false;
+        int stale_size_writes = 0;
+        fixture.port.during_warp_part = [&](WindowId id, FakeWindowPort::WarpPart part) {
+            if (id != 1) return;
+            if (part == FakeWindowPort::WarpPart::Size) {
+                if (fixture.port.windows.at(1).body.w == 60) ++stale_size_writes;
+                return;
+            }
+            if (closed) return;
+            closed = true;
+            CHECK(fixture.port.windows.at(1).body.x == 120);
+            CHECK(fixture.port.windows.at(1).body.w == 100);
+            fixture.module.close(1, fixture.port.now);
+            CHECK(fixture.module.pending_for(1) == FIRST);
+            CHECK(fixture.port.detached.empty());
+            fixture.module.bind_fadeout(1, fixture.fade(914), {.id = 1});
+            CHECK(fixture.module.suppresses(914));
+            CHECK(fixture.port.detached.empty());
+        };
+        fixture.frame(1);
+        CHECK(closed);
+        CHECK(stale_size_writes == 0);
+        CHECK(fixture.port.alpha_settled.empty());
+        CHECK(fixture.port.maximum_warp_depth == 1);
+        CHECK(fixture.port.detached.size() == 1);
+        CHECK(fixture.port.windows.at(1).body.w == 100);
+        fixture.port.during_warp_part = {};
+    }
+
+    void native_warp_reentrant_frame_waits() {
+        Fixture fixture;
+        fixture.window(1);
+        fixture.window(2);
+        fixture.frame(1);
+        fixture.log().drive = Box{.x = 120, .y = 110, .w = 90, .h = 70};
+        bool called = false;
+        fixture.port.during_warp = [&](WindowId id) {
+            if (id != 1 || called) return;
+            called = true;
+            const auto STEPS = fixture.log().steps.size();
+            fixture.frame(1);
+            CHECK(fixture.log().steps.size() == STEPS);
+            CHECK(fixture.port.maximum_warp_depth == 1);
+        };
+        fixture.frame(1);
+        CHECK(called);
+        CHECK(fixture.port.maximum_warp_depth == 1);
+        fixture.port.during_warp = {};
+    }
+
+    void stale_transformer_detach_preserves_replacement() {
+        FakeWindowPort port;
+        const Handle OLD{config::Style::Paper, 3, 1};
+        const Handle REPLACEMENT{config::Style::Paper, 3, 2};
+        port.ensure_transformer(1, REPLACEMENT);
+        port.detach_transformer(1, OLD);
+        CHECK(port.transformers.at(1) == REPLACEMENT);
+        CHECK(port.detached.empty());
+        port.detach_transformer(1, REPLACEMENT);
+        CHECK(!port.transformers.contains(1));
+        CHECK(port.detached.size() == 1);
+    }
 
 }  // namespace
 int main() try {
@@ -6136,6 +6506,19 @@ int main() try {
     continuation_observation_requires_explicit_final_approval();
     continuation_owner_does_not_approve_an_unsettled_observation();
     continuation_reentrant_settlement_and_reload_deny();
+    position_callback_close_override_uses_new_generation();
+    position_callback_unmap_stops_stale_size();
+    position_callback_cross_window_retirement_waits();
+    size_callback_close_stops_alpha();
+    position_callback_close_stops_stale_size();
+    native_warp_reentrant_frame_waits();
+    stale_transformer_detach_preserves_replacement();
+    reentrant_unmap_during_advance_preserves_other_window();
+    close_after_unmap_inside_warp_keeps_snapshot_association();
+    reentrant_warp_and_detach_release_once();
+    reacquire_during_release_keeps_new_generation();
+    close_during_warp_keeps_synchronous_association();
+    close_during_detach_keeps_pending_generation();
     opening_override_pins_settings_and_yields_to_native_movement();
     opening_override_yields_to_a_single_drag_sample();
     motion_overrides_preserve_samples_and_pin_the_active_generation();

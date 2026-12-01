@@ -53,41 +53,166 @@ namespace hyprimate::animation {
     }  // namespace detail
 
     template <class Port, class... Styles>
+    void CWindowAnimations<Port, StyleList<Styles...>>::warp_body(
+        const Port::WindowRef &window, WindowId id, std::uint64_t incarnation, const Box &box) {
+        InFlightWarp flight{.window = window, .id = id, .incarnation = incarnation, .previous = m_warps};
+        m_warps = &flight;
+        const auto TICKET = callback_ticket();
+        const auto *owner = tracked(id);
+        const auto HANDLE = owner ? owner->handle : std::nullopt;
+        const bool RESTORING = owner == nullptr || !owner->driven;
+        const auto continuing = [&] {
+            if (!TICKET.valid()) return false;
+            const auto *current = tracked(id);
+            if (RESTORING) {
+                return current == nullptr || (current->incarnation == incarnation &&
+                    !current->driven && (!current->handle || current->handle == HANDLE));
+            }
+            const auto *entry = HANDLE ? record(*HANDLE) : nullptr;
+            return current != nullptr && current->incarnation == incarnation &&
+                current->handle == HANDLE && current->driven &&
+                entry != nullptr && entry->life == Life::Mapped;
+        };
+        try {
+            m_port.warp_body(window, box, {.state = &continuing, .check = [](const void *state) {
+                return (*static_cast<const decltype(continuing) *>(state))();
+            }});
+        } catch (...) {
+            if (TICKET.alive()) {
+                m_warps = flight.previous;
+                finish_warp(flight);
+            }
+            throw;
+        }
+        if (TICKET.alive()) {
+            m_warps = flight.previous;
+            finish_warp(flight);
+        }
+    }
+    template <class Port, class... Styles>
+    void CWindowAnimations<Port, StyleList<Styles...>>::finish_warp(InFlightWarp &flight) {
+        const auto TICKET = callback_ticket();
+        if (flight.restore) {
+            const auto *current = tracked(flight.id);
+            if (current == nullptr ||
+                (current->incarnation == flight.incarnation && !current->driven &&
+                    (!current->handle || current->handle == flight.restore_handle))) {
+                warp_body(flight.window, flight.id, flight.incarnation, *flight.restore);
+                if (!TICKET.alive()) return;
+                m_port.damage_window(flight.window);
+            }
+        }
+        if (!TICKET.alive() || m_warps != nullptr) return;
+        for (;;) {
+            const auto pending = std::find_if(m_entries.begin(), m_entries.end(),
+                [](const auto &entry) { return entry.warp_end.has_value(); });
+            if (pending == m_entries.end()) break;
+            const auto HANDLE = pending->handle;
+            const auto WHY = *pending->warp_end;
+            const auto ORIGIN = pending->origin;
+            pending->ending = false;
+            pending->warp_end.reset();
+            end(HANDLE, WHY);
+            if (!TICKET.alive()) return;
+            const auto *current = tracked(ORIGIN);
+            if (current != nullptr && current->expired && !current->handle) unmap(ORIGIN);
+            if (!TICKET.alive()) return;
+        }
+        for (const auto &[window, handle] : flight.detaches) {
+            m_port.detach_transformer(window, handle);
+            if (!TICKET.alive()) return;
+        }
+    }
+    template <class Port, class... Styles>
+    void CWindowAnimations<Port, StyleList<Styles...>>::detach_transformer(
+        const Port::WindowRef &window, Handle handle) {
+        if (m_warps == nullptr) {
+            m_port.detach_transformer(window, handle);
+            return;
+        }
+        auto *outermost = m_warps;
+        while (outermost->previous != nullptr) outermost = outermost->previous;
+        outermost->detaches.emplace_back(window, handle);
+    }
+    template <class Port, class... Styles>
     void CWindowAnimations<Port, StyleList<Styles...>>::release_drive(Tracked &tracked_window) {
         if (!tracked_window.driven) {
             return;
         }
-        const auto OBSERVED = m_port.observe(tracked_window.window);
-        if (!OBSERVED && !m_port.window_alive(tracked_window.window)) {
-            tracked_window.driven = false;
+        const auto WINDOW = tracked_window.window;
+        const auto ID = tracked_window.id;
+        const auto INCARNATION = tracked_window.incarnation;
+        const auto LAST_WARP = tracked_window.last_warp;
+        const auto HANDLE = tracked_window.handle;
+        auto goal = tracked_window.goal;
+        // A warp can synchronously re-enter release through unmap or close.
+        tracked_window.driven = false;
+        const auto OBSERVED = m_port.observe(WINDOW);
+        if (!OBSERVED && !m_port.window_alive(WINDOW)) {
             return;
         }
-        if (OBSERVED && is_usable(OBSERVED->goal_body) &&
-            !detail::same_box(OBSERVED->goal_body, tracked_window.last_warp)) {
-            tracked_window.goal = OBSERVED->goal_body;
+        if (m_warps == nullptr && OBSERVED && is_usable(OBSERVED->goal_body) &&
+            !detail::same_box(OBSERVED->goal_body, LAST_WARP)) {
+            goal = OBSERVED->goal_body;
         }
-        const auto WINDOW = tracked_window.window;
-        const auto GOAL = tracked_window.goal;
-        tracked_window.driven = false;
-        m_port.warp_body(WINDOW, GOAL);
+        if (auto *current = tracked(ID); current != nullptr) {
+            if (current->incarnation != INCARNATION || current->driven) {
+                return;
+            }
+            current->goal = goal;
+        }
+        InFlightWarp *outermost = nullptr;
+        for (auto *flight = m_warps; flight != nullptr; flight = flight->previous) {
+            if (flight->id == ID && flight->incarnation == INCARNATION) outermost = flight;
+        }
+        if (outermost != nullptr) {
+            outermost->restore = goal;
+            outermost->restore_handle = HANDLE;
+            return;
+        }
+        warp_body(WINDOW, ID, INCARNATION, goal);
         m_port.damage_window(WINDOW);
     }
     template <class Port, class... Styles>
-    void CWindowAnimations<Port, StyleList<Styles...>>::prepare_workspace_capture(MonitorId monitor) {
+    bool CWindowAnimations<Port, StyleList<Styles...>>::prepare_workspace_capture(MonitorId monitor) {
+        // A callback may request a capture while a native box write is only
+        // partly applied.  The caller must take its incomplete-capture path.
+        if (m_warps != nullptr) {
+            return false;
+        }
         if (m_policy.during_workspace_switch) {
-            return;
+            return true;
         }
-        for (auto &window : m_tracked) {
-            if (!window.driven) {
-                continue;
+        const auto LIMIT = m_next_incarnation;
+        std::size_t index = 0;
+        while (index < m_tracked.size() && m_tracked[index].incarnation <= LIMIT) {
+            const auto ID = m_tracked[index].id;
+            const auto SERIAL = m_tracked[index].incarnation;
+            const auto WINDOW = m_tracked[index].window;
+            if (m_tracked[index].driven) {
+                const auto observation = m_port.observe(WINDOW);
+                auto *current = tracked(ID);
+                if (observation && observation->monitor == monitor && current != nullptr &&
+                    current->incarnation == SERIAL && current->driven) {
+                    release_drive(*current);
+                    current = tracked(ID);
+                    if (current != nullptr && current->incarnation == SERIAL) {
+                        const auto after = m_port.observe(WINDOW);
+                        current = tracked(ID);
+                        if (current != nullptr && current->incarnation == SERIAL) current->previous = after;
+                    }
+                }
             }
-            const auto observation = m_port.observe(window.window);
-            if (!observation || observation->monitor != monitor) {
-                continue;
+            if (index < m_tracked.size() && m_tracked[index].incarnation == SERIAL) {
+                ++index;
+            } else {
+                index = static_cast<std::size_t>(std::upper_bound(m_tracked.begin(), m_tracked.end(),
+                    SERIAL, [](std::uint64_t serial, const auto &window) {
+                        return serial < window.incarnation;
+                    }) - m_tracked.begin());
             }
-            release_drive(window);
-            window.previous = m_port.observe(window.window);
         }
+        return m_warps == nullptr;
     }
     template <class Port, class... Styles>
     bool CWindowAnimations<Port, StyleList<Styles...>>::apply(
@@ -97,13 +222,22 @@ namespace hyprimate::animation {
             (effects.snap_to_goal && !is_usable(observation.goal_body))) {
             return false;
         }
-        const auto WINDOW_ID = tracked_window.id;
-        const auto TRACKED_REVISION = m_tracked_revision;
+        const auto ID = tracked_window.id;
+        const auto INCARNATION = tracked_window.incarnation;
+        const auto HANDLE = tracked_window.handle;
+        const auto WINDOW = tracked_window.window;
         const auto CONFIGURE_REVISION = m_configure_revision;
         const auto TICKET = callback_ticket();
         const auto unchanged = [&] {
-            return TICKET.valid() && TRACKED_REVISION == m_tracked_revision &&
-                CONFIGURE_REVISION == m_configure_revision && tracked(WINDOW_ID) == &tracked_window;
+            return TICKET.valid() && m_configure_revision == CONFIGURE_REVISION;
+        };
+        const auto current = [&]() -> Tracked * {
+            if (!unchanged()) return nullptr;
+            auto *window = tracked(ID);
+            const auto *entry = HANDLE ? record(*HANDLE) : nullptr;
+            return window != nullptr && window->incarnation == INCARNATION &&
+                           window->handle == HANDLE && entry != nullptr && entry->life == Life::Mapped
+                       ? window : nullptr;
         };
         if (tracked_window.driven &&
             !detail::same_box(observation.goal_body, tracked_window.last_warp)) {
@@ -113,34 +247,48 @@ namespace hyprimate::animation {
             release_drive(tracked_window);
             if (!unchanged()) return false;
         }
-        if (!m_policy.during_workspace_switch && m_port.workspace_switch(observation.monitor)) {
-            release_drive(tracked_window);
-            if (!unchanged()) return false;
+        auto *window = current();
+        if (window == nullptr) return false;
+        const bool SWITCHING =
+            !m_policy.during_workspace_switch && m_port.workspace_switch(observation.monitor);
+        window = current();
+        if (window == nullptr) return false;
+        if (SWITCHING) {
+            release_drive(*window);
+            if (current() == nullptr) return false;
             if (effects.settle_native_open_alpha) {
-                m_port.settle_open_alpha(tracked_window.window);
+                m_port.settle_open_alpha(WINDOW);
             }
-            return true;
+            return current() != nullptr;
         }
         if (effects.drive_body || effects.snap_to_goal) {
-            if (!tracked_window.driven) {
-                tracked_window.goal = observation.goal_body;
+            if (!window->driven) {
+                window->goal = observation.goal_body;
             }
             const auto BOX = effects.drive_body ? *effects.drive_body : observation.goal_body;
-            m_port.warp_body(tracked_window.window, BOX);
-            if (!unchanged()) return false;
-            tracked_window.last_warp = BOX;
-            tracked_window.driven = true;
+            // Publish ownership before warp; a synchronous unmap must restore it.
+            window->last_warp = BOX;
+            window->driven = true;
+            warp_body(WINDOW, ID, INCARNATION, BOX);
+            if (current() == nullptr) return false;
         }
         if (effects.settle_native_open_alpha) {
-            m_port.settle_open_alpha(tracked_window.window);
+            m_port.settle_open_alpha(WINDOW);
         }
-        return true;
+        return current() != nullptr;
     }
     template <class Port, class... Styles>
     void CWindowAnimations<Port, StyleList<Styles...>>::begin_mapped(
         Tracked &window, std::optional<Observation> &sample, const std::optional<Motion> &motion,
         std::optional<MotionKind> active_motion) {
         const auto &observation = *sample;
+        const auto WINDOW_ID = window.id;
+        const auto INCARNATION = window.incarnation;
+        const auto *BORROW = &window;
+        const auto still_borrowed = [&] {
+            const auto *current = tracked(WINDOW_ID);
+            return current == BORROW && current != nullptr && current->incarnation == INCARNATION;
+        };
         const bool OPENING = observation.animating_in && !window.opening_seen;
         if (OPENING) {
             window.opening_edge.reset();
@@ -284,9 +432,10 @@ namespace hyprimate::animation {
 #endif
                 const bool REREAD = window.driven;
                 end(current->handle, End::Interrupted);
+                if (!still_borrowed()) return;
                 if (REREAD) {
                     sample = m_port.observe(window.window);
-                    if (!usable_observation(window, sample)) return;
+                    if (!still_borrowed() || !usable_observation(window, sample) || !still_borrowed()) return;
                 }
             } else if (HANDOFF) {
                 const auto CURRENT_HANDLE = current->handle;
@@ -305,12 +454,13 @@ namespace hyprimate::animation {
                         accepted = Style::begin_motion(slot.state, place, resources, *active_motion);
                     }
                 });
+                if (!still_borrowed()) return;
                 if (!accepted) {
                     const bool REREAD = window.driven;
                     end(CURRENT_HANDLE, End::Interrupted);
                     if (REREAD) {
                         sample = m_port.observe(window.window);
-                        if (!usable_observation(window, sample)) return;
+                        if (!still_borrowed() || !usable_observation(window, sample) || !still_borrowed()) return;
                     }
                 } else {
                     auto &continued = *record(CURRENT_HANDLE);
@@ -358,7 +508,13 @@ namespace hyprimate::animation {
                 }
             });
             if ((!accepted && acquired) || (accepted && !apply(window, observation, effects))) {
-                end(CURRENT_HANDLE, End::Interrupted);
+                if (const auto *entry = record(CURRENT_HANDLE);
+                    entry != nullptr && entry->life == Life::Mapped) {
+                    end(CURRENT_HANDLE, End::Interrupted);
+                }
+                if (!still_borrowed()) return;
+                if (const auto *entry = record(CURRENT_HANDLE);
+                    entry != nullptr && entry->life != Life::Mapped) return;
             } else if (accepted) {
                 if (auto *entry = record(CURRENT_HANDLE)) entry->continuation_event_seed = INITIAL.seed;
                 if (exclusive_open) {
@@ -410,46 +566,69 @@ namespace hyprimate::animation {
     template <class Port, class... Styles>
     void CWindowAnimations<Port, StyleList<Styles...>>::present_mapped(
         Tracked &window, Record &entry, const Observation &observation) {
-        // Profile projection has already validated this exact post-apply observation.
+        const auto ID = window.id;
+        const auto INCARNATION = window.incarnation;
+        const auto HANDLE = entry.handle;
+        const auto WINDOW = window.window;
+        const auto current_window = [&]() -> Tracked * {
+            auto *current = tracked(ID);
+            return current != nullptr && current->incarnation == INCARNATION &&
+                           current->handle == HANDLE ? current : nullptr;
+        };
+        // Effects may change body and capture; presentation and the next baseline use the reread.
         auto after = entry.window_lifecycle ? std::optional<Observation>{observation}
-                                            : m_port.observe(window.window);
-        if (after) {
-            window.previous = *after;
-        }
+                                            : m_port.observe(WINDOW);
+        auto *current = current_window();
+        auto *recorded = record(HANDLE);
+        if (current == nullptr || recorded == nullptr || recorded->life != Life::Mapped) return;
+        if (after) current->previous = *after;
         const auto &presented = after ? *after : observation;
         const Vec2 OFFSET{presented.workspace_offset.x + presented.floating_offset.x,
             presented.workspace_offset.y + presented.floating_offset.y};
         const auto CAPTURE = detail::translated(presented.capture, OFFSET);
         if (presented.workspace_visible) {
-            window.tail_capture = CAPTURE;
-            window.tail_capture_valid = true;
+            current->tail_capture = CAPTURE;
+            current->tail_capture_valid = true;
         }
-        entry.footprint = detail::translated(entry.current.bounds, {CAPTURE.x, CAPTURE.y});
-        if (is_usable(entry.footprint)) {
-            detail::damage_box(m_port, entry.footprint, entry.window_lifecycle);
-        }
-        if (!entry.current.running) {
-            if (entry.mapped_motion && entry.current.interrupted) {
-                window.rejected_motion = entry.mapped_motion;
+        recorded->footprint = detail::translated(recorded->current.bounds, {CAPTURE.x, CAPTURE.y});
+        const auto FOOTPRINT = recorded->footprint;
+        if (is_usable(FOOTPRINT)) detail::damage_box(m_port, FOOTPRINT, recorded->window_lifecycle);
+        current = current_window();
+        recorded = record(HANDLE);
+        if (current == nullptr || recorded == nullptr || recorded->life != Life::Mapped) return;
+        if (!recorded->current.running) {
+            if (recorded->mapped_motion && recorded->current.interrupted) {
+                current->rejected_motion = recorded->mapped_motion;
             }
-            end(entry.handle, entry.current.interrupted ? End::Interrupted : End::Completed);
+            end(HANDLE, recorded->current.interrupted ? End::Interrupted : End::Completed);
             return;
         }
-        if (entry.current.native_presentation) {
-            m_port.detach_transformer(window.window);
+        if (recorded->current.native_presentation) {
+            detach_transformer(WINDOW, HANDLE);
         } else {
-            m_port.ensure_transformer(window.window, entry.handle);
+            m_port.ensure_transformer(WINDOW, HANDLE);
         }
-        if (!entry.window_lifecycle) m_port.damage_window(window.window);
-        for (const auto MONITOR : m_port.monitors_overlapping(entry.footprint)) {
+        recorded = record(HANDLE);
+        if (current_window() == nullptr || recorded == nullptr || recorded->life != Life::Mapped) return;
+        if (!recorded->window_lifecycle) m_port.damage_window(WINDOW);
+        recorded = record(HANDLE);
+        if (current_window() == nullptr || recorded == nullptr || recorded->life != Life::Mapped) return;
+        for (const auto MONITOR : m_port.monitors_overlapping(FOOTPRINT)) {
             m_port.schedule(MONITOR);
         }
     }
     template <class Port, class... Styles>
     void CWindowAnimations<Port, StyleList<Styles...>>::frame_mapped(
         Tracked &window, const FrameStamp &stamp) {
+        const auto WINDOW_ID = window.id;
+        const auto INCARNATION = window.incarnation;
+        const auto *BORROW = &window;
+        const auto still_borrowed = [&] {
+            const auto *current = tracked(WINDOW_ID);
+            return current == BORROW && current != nullptr && current->incarnation == INCARNATION;
+        };
         auto observation = sample_window(window, stamp);
-        if (!observation) {
+        if (!observation || !still_borrowed()) {
             return;
         }
         if (window.handle) {
@@ -483,7 +662,13 @@ namespace hyprimate::animation {
         }
         if (WORKSPACE_BYPASS && window.driven) {
             release_drive(window);
+            if (!still_borrowed()) return;
+            if (window.handle) {
+                const auto *entry = record(*window.handle);
+                if (entry != nullptr && entry->life != Life::Mapped) return;
+            }
             observation = m_port.observe(window.window);
+            if (!still_borrowed()) return;
             if (!observation) {
                 if (window.handle) {
                     const auto *entry = record(*window.handle);
@@ -531,14 +716,14 @@ namespace hyprimate::animation {
         window.previous_sample = stamp.now;
         window.workspace_movement = WORKSPACE_MOVEMENT;
         begin_mapped(window, observation, motion, ACTIVE_MOTION);
-        if (!observation) {
+        if (!observation || !still_borrowed()) {
             return;
         }
         auto *entry = window.handle ? record(*window.handle) : nullptr;
         const auto PREVIOUS_BODY = entry && entry->mapped_motion && window.previous
             ? std::optional{detail::presented_body(*window.previous)} : std::nullopt;
         if (!entry || !entry->window_lifecycle) window.previous = *observation;
-        if (!entry) return;
+        if (!entry || entry->life != Life::Mapped) return;
         const auto CURRENT_HANDLE = entry->handle;
         const auto owner_output_allowed = [&](const Observation &observed) {
             const auto output = m_port.monitor_facts(observed.monitor);
@@ -655,25 +840,43 @@ namespace hyprimate::animation {
                 }
             });
         }
-        visit(CURRENT_HANDLE, [&]<class Style>(auto &slot, auto &resources) {
-            if constexpr (requires {
-                              Style::needs_visible_outputs(resources);
-                              m_port.visible_outputs(Vec2{});
-                          }) {
-                if (STEP.movement_enabled && Style::needs_visible_outputs(resources)) {
-                    const Vec2 OFFSET{
-                        observation->workspace_offset.x + observation->floating_offset.x,
-                        observation->workspace_offset.y + observation->floating_offset.y};
-                    STEP.visible_output_owner = detail::translated(STEP.screen, {-OFFSET.x, -OFFSET.y});
-                    STEP.visible_outputs = m_port.visible_outputs(OFFSET);
+        entry = record(CURRENT_HANDLE);
+        auto *before_advance = tracked(WINDOW_ID);
+        if (entry == nullptr || before_advance == nullptr ||
+            before_advance->incarnation != INCARNATION || before_advance->handle != CURRENT_HANDLE ||
+            entry->life != Life::Mapped) return;
+        Frame next;
+        {
+            InFlightDraw flight{*this, CURRENT_HANDLE};
+            visit(CURRENT_HANDLE, [&]<class Style>(auto &slot, auto &resources) {
+                if constexpr (requires {
+                                  Style::needs_visible_outputs(resources);
+                                  m_port.visible_outputs(Vec2{});
+                              }) {
+                    if (STEP.movement_enabled && Style::needs_visible_outputs(resources)) {
+                        const Vec2 OFFSET{
+                            observation->workspace_offset.x + observation->floating_offset.x,
+                            observation->workspace_offset.y + observation->floating_offset.y};
+                        STEP.visible_output_owner = detail::translated(STEP.screen, {-OFFSET.x, -OFFSET.y});
+                        STEP.visible_outputs = m_port.visible_outputs(OFFSET);
+                    }
                 }
-            }
-            const perf::CpuScope PROFILE{profile_key(Style::KIND), perf::Phase::Update};
-            if (perf::enabled()) {
-                perf::resource_sample(profile_key(Style::KIND), sizeof(slot.state), 0);
-            }
-            entry->current = Style::advance(slot.state, STEP, resources, effects);
-        });
+                const perf::CpuScope PROFILE{profile_key(Style::KIND), perf::Phase::Update};
+                if (perf::enabled()) {
+                    perf::resource_sample(profile_key(Style::KIND), sizeof(slot.state), 0);
+                }
+                next = Style::advance(slot.state, STEP, resources, effects);
+            });
+        }
+        entry = record(CURRENT_HANDLE);
+        auto *current_window = tracked(WINDOW_ID);
+        if (entry == nullptr || current_window == nullptr ||
+            current_window->incarnation != INCARNATION || current_window->handle != CURRENT_HANDLE ||
+            entry->life != Life::Mapped) {
+            return;
+        }
+        entry->current = next;
+        if (!still_borrowed()) return;
         // Observe and Project are independent phases. Preserve an explicit
         // observation request when a later projection replaces the Frame.
         const bool OBSERVATION_REQUESTED = entry->current.publish_continuation_observation;
@@ -955,10 +1158,27 @@ namespace hyprimate::animation {
             present_mapped(window, *entry, *actual);
             return;
         }
-        if (!apply(window, *observation, effects)) {
-            end(CURRENT_HANDLE, End::Interrupted);
+        entry = record(CURRENT_HANDLE);
+        current_window = tracked(WINDOW_ID);
+        if (entry == nullptr || current_window == nullptr ||
+            current_window->incarnation != INCARNATION || current_window->handle != CURRENT_HANDLE ||
+            entry->life != Life::Mapped) {
             return;
         }
-        present_mapped(window, *entry, *observation);
+        if (!apply(*current_window, *observation, effects)) {
+            if (const auto *remaining = record(CURRENT_HANDLE);
+                remaining != nullptr && remaining->life == Life::Mapped) {
+                end(CURRENT_HANDLE, End::Interrupted);
+            }
+            return;
+        }
+        entry = record(CURRENT_HANDLE);
+        current_window = tracked(WINDOW_ID);
+        if (entry == nullptr || current_window == nullptr ||
+            current_window->incarnation != INCARNATION || current_window->handle != CURRENT_HANDLE ||
+            entry->life != Life::Mapped) {
+            return;
+        }
+        present_mapped(*current_window, *entry, *observation);
     }
 }  // namespace hyprimate::animation

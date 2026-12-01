@@ -12,6 +12,12 @@
 namespace hyprimate::shader { class ContinuationHost; }
 
 namespace hyprimate::animation {
+    // Borrowed only for the synchronous position/size write. No allocation or ownership transfer.
+    struct BodyWarpGuard {
+        const void *state;
+        bool (*check)(const void *);
+        bool operator()() const { return check(state); }
+    };
     struct Observation {
         WindowId window = 0;
         MonitorId monitor = 0;
@@ -224,10 +230,10 @@ namespace hyprimate::animation {
         { constant.workspace_switch(monitor) } -> std::same_as<bool>;
         { constant.tail_source_allowed(window, window_id, true) } -> std::same_as<bool>;
         { port.neighbourhood(window) } -> std::same_as<Neighbourhood>;
-        { port.warp_body(window, box) } -> std::same_as<void>;
+        { port.warp_body(window, box, BodyWarpGuard{}) } -> std::same_as<void>;
         { port.settle_open_alpha(window) } -> std::same_as<void>;
         { port.ensure_transformer(window, handle) } -> std::same_as<void>;
-        { port.detach_transformer(window) } -> std::same_as<void>;
+        { port.detach_transformer(window, handle) } -> std::same_as<void>;
         { port.damage(box) } -> std::same_as<void>;
         { port.damage_window(window) } -> std::same_as<void>;
         { port.schedule(monitor) } -> std::same_as<void>;

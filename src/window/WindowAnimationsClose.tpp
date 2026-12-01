@@ -20,13 +20,30 @@ namespace hyprimate::animation {
                 paper_close_request = Style::requests_drawn_open_close(resources);
         });
         if (!window->handle && window->interrupted_drawn_open == KIND && paper_close_request) return;
+        const auto INCARNATION = window->incarnation;
+        const auto WINDOW = window->window;
+        const auto abandon_ending = [&] {
+            if (!window->handle) return;
+            const auto pending = std::find_if(m_entries.begin(), m_entries.end(), [&](const auto &entry) {
+                return entry.handle == *window->handle && entry.ending;
+            });
+            if (pending != m_entries.end()) {
+                window->handle.reset();
+                window->exclusive_open_goal.reset();
+            }
+        };
+        abandon_ending();
+        const auto ORIGINAL_HANDLE = window->handle;
         if (window->handle) {
             const auto *existing = record(*window->handle);
             if (existing != nullptr && existing->life != Life::Mapped) {
                 return;
             }
         }
-        auto observation = m_port.observe(window->window);
+        auto observation = m_port.observe(WINDOW);
+        window = tracked(window_id);
+        if (window == nullptr || window->incarnation != INCARNATION ||
+            window->handle != ORIGINAL_HANDLE) return;
         bool drawn_open = false;
         if constexpr (requires { m_port.supports_drawn_worker_close(); }) {
             if (m_port.supports_drawn_worker_close() && window->handle) {
@@ -89,7 +106,7 @@ namespace hyprimate::animation {
                 entry->drawn_worker_close = drawn_open;
                 entry->source_device = detail::source_device(*observation);
                 entry->current = {};
-                m_port.detach_transformer(window->window);
+                detach_transformer(window->window, *window->handle);
                 return;
             }
             if (entry && drawn_handoff) {
@@ -175,7 +192,12 @@ namespace hyprimate::animation {
         }
         if (!retain && window->handle) {
             end(*window->handle, End::Interrupted);
-            observation = m_port.observe(window->window);
+            window = tracked(window_id);
+            if (window != nullptr && window->incarnation == INCARNATION) abandon_ending();
+            if (window == nullptr || window->incarnation != INCARNATION || window->handle) return;
+            observation = m_port.observe(WINDOW);
+            window = tracked(window_id);
+            if (window == nullptr || window->incarnation != INCARNATION || window->handle) return;
             if (!observation || !observation->mapped || observation->fullscreen ||
                 !is_usable(observation->capture) || !is_usable(observation->body) ||
                 !std::isfinite(observation->scale) || observation->scale <= 0) {
@@ -192,7 +214,7 @@ namespace hyprimate::animation {
         auto event_place = detail::place(*observation, m_port.neighbourhood(window->window), ++m_seed);
         event_place.opening_edge = window->opening_edge;
         if (window->driven) {
-            if (is_usable(observation->goal_body) &&
+            if (m_warps == nullptr && is_usable(observation->goal_body) &&
                 !detail::same_box(observation->goal_body, window->last_warp)) {
                 window->goal = observation->goal_body;
             }
@@ -266,7 +288,7 @@ namespace hyprimate::animation {
         entry->mapped_failed = false;
         entry->captured_scale = observation->scale;
         entry->source_device = detail::source_device(*observation);
-        m_port.detach_transformer(window->window);
+        detach_transformer(window->window, *handle);
     }
     template <class Port, class... Styles>
     void CWindowAnimations<Port, StyleList<Styles...>>::bind_fadeout(
@@ -276,11 +298,19 @@ namespace hyprimate::animation {
             return;
         }
         const auto CURRENT_HANDLE = *window->handle;
+        const auto INCARNATION = window->incarnation;
+        const auto CALLBACK = callback_ticket();
         auto *entry = record(CURRENT_HANDLE);
         if (entry == nullptr || entry->life != Life::PendingCapture) {
             return;
         }
         auto observation = m_port.observe(window->window);
+        if (!CALLBACK.valid()) return;
+        window = tracked(window_id);
+        entry = record(CURRENT_HANDLE);
+        if (window == nullptr || window->incarnation != INCARNATION ||
+            window->handle != CURRENT_HANDLE || entry == nullptr ||
+            entry->life != Life::PendingCapture) return;
         const auto COUNT = std::count_if(m_entries.begin(), m_entries.end(), [](const auto &item) {
             return item.life == Life::DyingNative || item.life == Life::DyingOwned;
         });
@@ -375,15 +405,19 @@ namespace hyprimate::animation {
         try {
             retained = m_port.bind_fadeout(CURRENT_HANDLE, fadeout.fadeout, image);
         } catch (...) {
-            end(CURRENT_HANDLE, End::Interrupted);
+            if (CALLBACK.valid()) end(CURRENT_HANDLE, End::Interrupted);
             throw;
         }
+        if (!CALLBACK.valid()) return;
         if (!retained) {
             end(CURRENT_HANDLE, End::Interrupted);
             return;
         }
         entry = record(CURRENT_HANDLE);
-        if (entry == nullptr) return;
+        window = tracked(window_id);
+        if (entry == nullptr || entry->life != Life::PendingCapture ||
+            window == nullptr || window->incarnation != INCARNATION ||
+            window->handle != CURRENT_HANDLE) return;
         if (INITIALIZE_STYLE) {
             entry->last_step = fadeout.now;
             entry->last_frame = 0;
@@ -487,11 +521,22 @@ namespace hyprimate::animation {
                 throw;
             }
         }
-        release_drive(*window);
-        window->handle.reset();
-        m_port.forget_window_reference(window_id);
-        if (std::erase_if(m_tracked, [window_id](const auto &item) { return item.id == window_id; }))
-            ++m_tracked_revision;
+        window = tracked(window_id);
+        if (window != nullptr && window->incarnation == INCARNATION &&
+            window->handle == CURRENT_HANDLE) {
+            release_drive(*window);
+        }
+        window = tracked(window_id);
+        if (window != nullptr && window->incarnation == INCARNATION &&
+            window->handle == CURRENT_HANDLE) {
+            window->handle.reset();
+            m_port.forget_window_reference(window_id);
+            if (std::erase_if(m_tracked, [window_id, INCARNATION](const auto &item) {
+                return item.id == window_id && item.incarnation == INCARNATION && !item.handle;
+            })) ++m_tracked_revision;
+        }
+        entry = record(CURRENT_HANDLE);
+        if (entry == nullptr) return;
         if (INITIALIZE_CLOSE) {
             if (!entry->current.running) {
                 // An intentionally empty close still owns this fadeout; native must not flash.
@@ -501,13 +546,15 @@ namespace hyprimate::animation {
                 return;
             }
             entry->awaiting_close_presentation = !entry->current.owner_pending;
-            if (is_usable(entry->footprint)) {
-                detail::damage_box(m_port, entry->footprint, entry->window_lifecycle);
-            }
+            const auto FOOTPRINT = entry->footprint;
+            if (is_usable(FOOTPRINT)) detail::damage_box(m_port, FOOTPRINT, entry->window_lifecycle);
+            entry = record(CURRENT_HANDLE);
+            if (entry == nullptr) return;
             if (!entry->current.owner_pending) damage_dying(*entry, *initial_view);
         }
         if (entry->native_close_blur) damage_native_close_blur(*entry, &fadeout);
-        m_port.schedule(entry->monitor);
+        entry = record(CURRENT_HANDLE);
+        if (entry != nullptr) m_port.schedule(entry->monitor);
     }
     template <class Port, class... Styles>
     bool CWindowAnimations<Port, StyleList<Styles...>>::refresh_fadeout(
@@ -843,12 +890,11 @@ namespace hyprimate::animation {
     template <class Port, class... Styles>
     std::optional<Handle> CWindowAnimations<Port, StyleList<Styles...>>::pending_for(
         WindowId window_id) const {
-        for (const auto &entry : m_entries) {
-            if (entry.origin == window_id && entry.life == Life::PendingCapture) {
-                return entry.handle;
-            }
-        }
-        return std::nullopt;
+        const auto *window = tracked(window_id);
+        if (window == nullptr || !window->handle) return std::nullopt;
+        const auto *entry = record(*window->handle);
+        return entry != nullptr && entry->origin == window_id && entry->life == Life::PendingCapture
+                   ? window->handle : std::nullopt;
     }
     template <class Port, class... Styles>
     std::optional<PendingPublicClose> CWindowAnimations<Port, StyleList<Styles...>>::pending_public_close(
@@ -1023,12 +1069,11 @@ namespace hyprimate::animation {
     void CWindowAnimations<Port, StyleList<Styles...>>::native_finished(std::uint64_t fadeout) {
         std::erase_if(m_tombstones, [fadeout](const auto &item) { return item.fadeout == fadeout; });
         m_port.suppress_native(fadeout, false);
-        for (std::size_t index = m_entries.size(); index > 0; --index) {
-            const auto &entry = m_entries[index - 1];
+        for_each_entry_reverse([&](const Record &entry) {
             if (entry.fadeout == fadeout && entry.life == Life::DyingNative) {
                 end(entry.handle, End::Completed);
             }
-        }
+        });
     }
     template <class Port, class... Styles>
     DyingView CWindowAnimations<Port, StyleList<Styles...>>::dying_view(const Record &entry) const {
