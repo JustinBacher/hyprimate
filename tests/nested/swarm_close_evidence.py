@@ -54,8 +54,8 @@ def profile(session, command):
     return result if command == 'start' else json.loads(result)
 
 
-def verify(session, manifest, scale, size=SIZE):
-    monitor, home = fixture_geometry(session, scale, size, (IDENT, 'protected'))
+def verify(session, manifest, scale, size=SIZE, output_size=None):
+    monitor, home = fixture_geometry(session, scale, size, (IDENT, 'protected'), output_size)
     padding = 2
     physical = lambda value: round(value * scale)
     background = stable_wallpaper(session)
@@ -174,16 +174,21 @@ def main():
     parser.add_argument('--package', type=Path, help='Staged Swarm package; omit for a native control')
     parser.add_argument('--scale', type=float, choices=(.75, 1, 1.25, 1.5), default=1)
     parser.add_argument('--size', type=int, nargs=2, metavar=('W', 'H'), default=SIZE)
+    parser.add_argument('--output-size', type=int, nargs=2, metavar=('W', 'H'),
+                        help='physical output mode supported by the private backend')
     parser.add_argument('--es30', action='store_true')
     args = parser.parse_args()
     if min(args.size) <= 0:
         parser.error('size must be positive')
+    if args.output_size and min(args.output_size) <= 0:
+        parser.error('output size must be positive')
     plugin = args.plugin.resolve(strict=True)
     node = args.render_node.resolve(strict=True)
     manifest = args.package.resolve(strict=True) if args.package else None
     require(node.is_char_device(), 'render-node must be an actual DRM character device')
     result = evidence.session_run(args.output.resolve(), plugin, node, 'native',
-                                  lambda session: verify(session, manifest, args.scale, tuple(args.size)),
+                                  lambda session: verify(session, manifest, args.scale,
+                                                         tuple(args.size), args.output_size),
                                   es30=args.es30)
     result['plugin_sha256'] = evidence.construction.digest(plugin)
     if manifest:

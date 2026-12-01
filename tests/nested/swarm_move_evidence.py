@@ -146,6 +146,7 @@ def main():
     parser.add_argument('output', type=Path)
     parser.add_argument('--plugin', type=Path, required=True)
     parser.add_argument('--render-node', type=Path, required=True)
+    parser.add_argument('--es30', action='store_true')
     route = parser.add_mutually_exclusive_group(required=True)
     route.add_argument('--native-only', action='store_true')
     route.add_argument('--manifest', type=Path)
@@ -156,7 +157,7 @@ def main():
     render_node = args.render_node.resolve(strict=True)
     require(render_node.is_char_device(), 'render-node must be an actual DRM character device')
     result = evidence.session_run(output, plugin, render_node, 'auto',
-                                  lambda session: verify(session, manifest), compute=False)
+                                  lambda session: verify(session, manifest), compute=False, es30=args.es30)
     evidence.save(output / 'observations.json', result)
     print(f'Swarm Move evidence written to {output}')
 

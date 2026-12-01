@@ -194,10 +194,12 @@ outside this qualification. Unaligned device-space source crops and monitor
 scale changes within one lifecycle remain unsupported. The exact texture,
 layer order and blend factors are documented in the
 [runtime contract](unified-runtime.md#swarm-window-rendering-contract).
-Private-compositor limits (Mesa startup and the NVIDIA 0.75× native Close
-control) are recorded separately in the
-[qualification report](unified-runtime.md#swarm-full-event-qualification);
-the successful replay is not a claim that those live witnesses passed.
+The [private-compositor qualification](unified-runtime.md#swarm-full-event-qualification)
+now includes passing native/package NVIDIA 0.75× Close controls and all six
+private Mesa software cases on guest VKMS: fractional Open/Close and
+scale-1 Move/Resize, with interrupted and protected-source controls.
+These are real lifecycle witnesses, separate from the seeded replay;
+they are not Mesa hardware or comparative timing qualification.
 No native renderer is retired and no comparative performance claim is made.
 
 ## Native workspace styles
