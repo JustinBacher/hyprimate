@@ -190,7 +190,8 @@ void CWorkspaceAnimation::Impl::configure(
         if (m_lifecycle != lifecycle) {
             return;
         }
-        m_style_warm_pending = !AUTHORED && m_admit_turns && m_turns.enabled() && !resources.ready;
+        m_style_warm_pending = !AUTHORED && m_admit_turns && m_turns.enabled() &&
+            !style_ready(resources);
     });
     if (m_lifecycle == lifecycle && m_admit_turns && m_turns.enabled()) {
         prime_outputs();
@@ -322,7 +323,7 @@ bool CWorkspaceAnimation::Impl::initialize_selected_style() {
         if (Style::KIND != m_style_kind) {
             return;
         }
-        if (!resources.ready) {
+        if (!style_ready(resources)) {
             const hyprimate::gl::ScopedCompositorContext CONTEXT{};
             if (!CONTEXT) {
                 return;
@@ -332,9 +333,10 @@ bool CWorkspaceAnimation::Impl::initialize_selected_style() {
                 hyprimate::perf::Phase::Setup};
             const hyprimate::perf::GpuScope GPU{
                 {hyprimate::perf::Domain::Workspace, Style::NAME, "transition"}};
-            resources.ready = resources.renderer.initialize();
+            const bool INITIALIZED = resources.renderer.initialize();
+            if constexpr (requires { resources.ready; }) resources.ready = INITIALIZED;
         }
-        ready = resources.ready;
+        ready = style_ready(resources);
     });
     return ready;
 }
@@ -344,7 +346,7 @@ void CWorkspaceAnimation::Impl::release_styles() {
         // Failed initialization and backend loss still need an idempotent
         // release; each renderer verifies its own context before deleting names.
         resources.renderer.release();
-        resources.ready = false;
+        if constexpr (requires { resources.ready; }) resources.ready = false;
     });
 }
 

@@ -44,6 +44,7 @@ namespace hyprimate::workspace {
       public:
         bool initialize();
         void release();
+        [[nodiscard]] bool ready() const noexcept;
         bool draw(Render::CRenderContext &ctx,
             const Hyprutils::Memory::CSharedPointer<Render::IFramebuffer> &source,
             const Hyprutils::Memory::CSharedPointer<Render::IFramebuffer> &destination,
