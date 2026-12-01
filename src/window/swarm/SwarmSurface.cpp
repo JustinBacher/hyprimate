@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdio>
 #include <limits>
+#include <new>
 #include <span>
 #include <utility>
 
@@ -177,7 +178,7 @@ SP<Render::IFramebuffer> CSwarmSurface::filter(Render::CRenderContext &ctx,
     double standing_at,
     double radius,
     double corner_radius,
-    std::span<const hyprimate::SwarmSurfaceBody> bodies) {
+    std::span<const hyprimate::SwarmSurfaceBody> bodies) try {
     if (radius == 0.0) {
         return input;
     }
@@ -285,4 +286,6 @@ SP<Render::IFramebuffer> CSwarmSurface::filter(Render::CRenderContext &ctx,
     glBindTexture(GL_TEXTURE_2D, m_field_texture);
     glDrawArrays(GL_TRIANGLES, 0, 3);
     return OUTPUT;
+} catch (const std::bad_alloc &) {
+    return nullptr;
 }

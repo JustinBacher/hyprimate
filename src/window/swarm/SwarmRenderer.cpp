@@ -3,6 +3,7 @@
 #include <cstring>
 #include <iterator>
 #include <memory>
+#include <new>
 #include <numbers>
 #include <span>
 #include <string>
@@ -230,7 +231,7 @@ SP<Render::IFramebuffer> render_swarm_layer(Render::CRenderContext &ctx,
     const SP<Render::ITexture> &atlas,
     const Vector2D &size,
     const SSwarmMeshes &meshes,
-    CSwarmSurface &surface) {
+    CSwarmSurface &surface) try {
     if (!window || !atlas || meshes.content.empty() || !(size.x > 0.0) || !(size.y > 0.0)) {
         return nullptr;
     }
@@ -257,6 +258,10 @@ SP<Render::IFramebuffer> render_swarm_layer(Render::CRenderContext &ctx,
             static_cast<GLenum>(entry_src_alpha),
             static_cast<GLenum>(entry_dst_alpha));
     };
+    struct BlendRestore {
+        const decltype(RESTORE_BLEND) &restore;
+        ~BlendRestore() { restore(); }
+    } blend_restore{RESTORE_BLEND};
 
     const Render::GL::CFramebufferBindingGuard BINDINGS{g_pHyprRenderer->glBackend()};
     const auto STATE = ctx.saveDrawState();
@@ -302,7 +307,6 @@ SP<Render::IFramebuffer> render_swarm_layer(Render::CRenderContext &ctx,
         meshes.corner_radius,
         meshes.bodies);
     if (!smooth) {
-        RESTORE_BLEND();
         return nullptr;
     }
     g_pHyprRenderer->bindFB(ctx, smooth);
@@ -321,7 +325,7 @@ SP<Render::IFramebuffer> render_swarm_layer(Render::CRenderContext &ctx,
     glBlendFunc(GL_DST_ALPHA, GL_ZERO);
     Render::GL::g_pHyprOpenGL->renderTextureMesh(ctx, window, BOX, meshes.content, texture_data);
 
-    // Restore the entry blend state through the wrapper so its cached factors stay in sync with GL.
-    RESTORE_BLEND();
     return std::exchange(smooth, SP<Render::IFramebuffer>{});
+} catch (const std::bad_alloc &) {
+    return nullptr;
 }
