@@ -29,7 +29,6 @@ namespace hyprimate::workspace {
         struct Resources {
             RotationRenderer renderer;
             SStyleSettingsCache<config::SWorkspaceRotation, Prepared> settings;
-            bool ready = false;
         };
         static double duration(const Resources &resources,
             const JourneyEndpoint & /*from*/,

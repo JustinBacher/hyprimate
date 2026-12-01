@@ -1201,7 +1201,7 @@ namespace {
                         [&]() noexcept { --owner->m_style_draw_depth; }};
                     try {
                         owner->m_styles.for_each([&]<class Style>(auto &resources) {
-                            if (Style::KIND == owner->m_style_kind && resources.ready) {
+                            if (Style::KIND == owner->m_style_kind && owner->style_ready(resources)) {
                                 style_name = Style::NAME;
                                 const hyprimate::perf::Key KEY{
                                     hyprimate::perf::Domain::Workspace, Style::NAME, "transition"};

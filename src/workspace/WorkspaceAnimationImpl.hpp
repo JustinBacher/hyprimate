@@ -462,6 +462,14 @@ class CWorkspaceAnimation::Impl : public std::enable_shared_from_this<Impl> {
     bool needs_native_prime(const PHLMONITOR &monitor, bool enabled) const;
     void prime_outputs() const;
     bool initialize_selected_style();
+    template <class Resources>
+    static bool style_ready(const Resources &resources) {
+        if constexpr (requires { resources.renderer.ready(); }) {
+            return resources.renderer.ready();
+        } else {
+            return resources.ready;
+        }
+    }
 
     static void *original(CFunctionHook *hook) {
         return hook != nullptr ? hook->m_original : nullptr;

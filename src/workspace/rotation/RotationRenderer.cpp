@@ -101,9 +101,18 @@ namespace hyprimate::workspace {
     RotationRenderer::~RotationRenderer() {
         release();
     }
+    bool RotationRenderer::ready() const noexcept {
+        return m_program != 0 && m_vao != 0 && m_context.matches_compositor();
+    }
     bool RotationRenderer::initialize() {
         const gl::ScopedCompositorContext CONTEXT{};
-        if (!CONTEXT || !m_context.ensure_current()) {
+        if (!CONTEXT) {
+            return false;
+        }
+        if (m_context.classify_current() == gl::ContextOwnerState::replaced) {
+            release();
+        }
+        if (!m_context.ensure_current()) {
             return false;
         }
         if (m_program != 0) {
