@@ -185,6 +185,48 @@ followed by `ctest --test-dir build -R '^paper-packing-tests$' --output-on-failu
 With WASM and `-DWASI_SDK_PATH=/opt/wasi-sdk` configured, build and run
 `paper-crumple-wasi-replay` to check the freestanding model and the fuel boundary.
 
+### Synthetic hard-core contact work receipt
+
+The optional no-GL Close replay can use a separate, **non-shipping** metered
+guest. It reuses the real package model, input validation and worker imports,
+but emits empty non-drawable poses instead of reconstructing output geometry.
+The selected quantum emits a private receipt directly after physics and must not
+be resumed. `PaperCrumple::frame` is const; its only model mutation is the mutable
+crease scratch, which is referenced only by `frame`. For Close, the retained
+surface and render mesh are used only for publication, not later integration.
+The diagnostic preserves the Close initialization, handoff, parameter bank,
+backlog, fixed-step cadence and solver state; it is not an Open/reversal probe.
+Build the existing `paper-open-package-replay` target with
+`HYPRIMATE_PAPER_OPEN_REPLAY` enabled, then, for example:
+
+```sh
+WASI_SDK_PATH=/opt/wasi-sdk bash src/window/paper/tests/build-contact-meter-wasi.sh /tmp/paper-contact-meter 319 1000000
+build-wasm/paper-open-package-replay /tmp/paper-contact-meter/effect.json --close-contact-meter
+```
+
+The arguments after the output directory are the serial and diagnostic work
+limit; zero disables the cut. Every run starts the same synthetic Close at seed
+16395720442988922074 and the unchanged 128-million fuel cap. If the cut still
+traps before it can return a receipt, repeat from the beginning with a lower
+limit. A receipt records the completed work-unit prefix, the next rejected
+block, diagnostic quantum fuel, mesh size, solve and VF/EE sweep
+counts, and the phase/iteration/sweep at the cut. Phases 1 and 2 are normal
+refinement and zone redetection; sweep 1 is VF, 2 is EE, and 0 is outside a
+sweep. Stage 1–8 correspond to bounds, sort precharge, active pruning,
+candidate visits, residual tests, CCD iterations, root traversals, and zone
+updates. A stage of zero means no cut.
+
+Bounds and zone updates are precharged blocks; pruning and candidate counts
+are charged before each active-list scan. Sort uses a deterministic
+`2*n*ceil(log2(n))` precharge, **not** a portable upper bound on the library
+sort; actual comparisons are reported separately. The cut can leave partial
+corrections in the synthetic model and the remainder of the physics quantum
+still runs before the receipt. This is a contact diagnostic, not a complete-worker
+fuel measurement: frame reconstruction and rendering-output work are excluded,
+and instrumentation changes fuel costs. These measurements are not fuel-equivalent
+work units, an accepted pose, a production limit, or a safety guarantee. Leave
+room for the unmetered solver and omitted publication work when interpreting them.
+
 ### Reproducing the checks
 
 ```sh

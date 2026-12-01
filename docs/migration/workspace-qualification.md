@@ -1,0 +1,165 @@
+# Brief G — Workspace qualification
+
+**Agent:** `senior-developer` for the Planet Hop and Lava portions (material parity reasoning, burn_up capture plane design). If splitting into separate sessions: Cube and Rotation portions can be handled by `mid-level-developer`.
+
+**Subagents to spawn (via `task`):**
+- For the senior parent (Planet Hop / Lava):
+  - `intern-developer` × 2: one for NVIDIA GLES 3.2 evidence runs (Planet Hop full material parity, Lava all flow variants), one for Mesa GLES 3.0 evidence runs. Each runs `tests/nested/planet_wide_evidence.py`, `tests/nested/lava_package_evidence.py` and produces capture directories + observations JSON + benchmark reports.
+  - `mid-level-developer` × 1: implements any new runtime capabilities (Lava burn_up capture planes, Planet Hop material parity fixes) once the senior parent has designed the API. The parent reviews before evidence runs proceed.
+- For a separate mid-level session (Cube / Rotation):
+  - `intern-developer` × 2: one for NVIDIA GLES 3.2 evidence runs (Cube solid + inside_out, Rotation all variants), one for Mesa GLES 3.0 evidence runs. Each runs `tests/nested/cube_package_evidence.py`, `tests/nested/rotation_package_evidence.py` and produces capture directories + observations JSON.
+  - No senior subagents needed for Cube/Rotation.
+
+## Objective
+
+Qualify the workspace effect packages (Rotation, Cube solid + inside_out, Planet Hop, Lava) for full event coverage, closing the named open blockers. These effects operate on the `workspace` event, not window events, and have different lifecycle semantics (reversal based on last presented position/velocity, third-destination queuing, capture constraints).
+
+## Current state (from docs)
+
+### Rotation
+- The ordinary GLSL package (`examples/shaders/rotation/effect.json`) renders all four gap fills when native overlays are not held static. Uses a single full-screen draw. Still mode reconstructs aggregate foreground coverage per texel before bilinear filtering.
+- **Qualified so far:**
+  - Matched on 120 RGBA8 frame pairs per context (NVIDIA GLES 3.2 and exact Mesa GLES 3.0), covering all fills, both directions, matching and distinct wallpaper identities, translucent layer overlap, colored gaps and wallpaper blur. Endpoints were exact.
+  - In a matched private Hyprland fixture, each native/package route drew 111-115 frames through outward and reversed legs; all eight returned pixel-exactly to the settled source.
+- **Open blockers:**
+  - A pair of flat shader snapshots does not reproduce layered wallpaper matching, bridge/blur or static shell; preserve geometry and live capture policy, forward/reverse, gaps and overlays.
+
+### Cube
+- **Qualified so far:**
+  - The cube package candidate passed as a primitive (private NVIDIA Hyprland session showed the example visibly changed which quad occluded the other — this qualified the new primitive, not the native Paper/Burn/Planet Hop visual behavior).
+  - The private Cube preflight used the same plugin and two mapped clients in both fresh compositors: 340 native Cube draws and 323 package shader draws, with 336 and 319 timestamped intervals respectively, no untimestamped events. This checks route attribution only; it does not compare timing or memory.
+- **Open blockers:**
+  - Preserve outer face orientation, seams, winding, direction, mid-turn zoom/tilt and endpoint handoff; measure capture and GPU draw separately.
+  - Validate room-facing geometry, texture orientation, clipping, perspective, reversal and endpoint continuity separately from `solid`; comparative performance unmeasured.
+
+### Planet Hop
+- **Qualified so far:**
+  - The `scene_stack` profile gives Planet Hop wallpaper-only images, per-stage coverage and bounded refresh history for each endpoint.
+  - Phase-locked native/package replay for wider layouts, anchored windows and visible inactive previews on NVIDIA GLES 3.2 and Mesa GLES 3.0.
+  - Private Hyprland witnesses cover all three layouts and monitor HUD, including output removal, queued navigation and late protection denial.
+- **Open blockers:**
+  - Full material and performance parity remain separate gates; retain the native renderer.
+
+### Lava
+- **Qualified so far:**
+  - Captured a fresh standalone Lava native reference: 101 phases at 640×360 for each of four variants and both window modes. Profile is 120 completed draws per case at 1920×1080 on NVIDIA RTX 5060 Ti / GLES 3.2; p95 ranged from 0.2735 to 0.3847 ms.
+- **Open blockers:**
+  - A single pair of generic snapshots cannot reproduce `burn_up` window contribution and shielding. Preserve all flow variants.
+
+## Scope
+
+### Rotation
+1. **Layered wallpaper matching:**
+   - The package uses a single full-screen draw with gap fills. Native Rotation has layered wallpaper (bridge/blur), static shell, and optional native HUD.
+   - Determine what "layered wallpaper matching" means for the package: does it need to render multiple layers (wallpaper → bridge → blur → content)?
+   - If the package format can express this (e.g., multiple render passes or intermediate textures), implement and qualify.
+   - If not, document the limitation.
+
+2. **Static shell:**
+   - The native Rotation has optional static overlays (HUD panels pinned to screen corners).
+   - Determine whether the package needs to support static overlays. If yes, implement; if no, document.
+
+3. **Live capture policy:**
+   - Verify that the package respects the same capture policy as native (privacy, protected content, output lifetime).
+   - Test: rotation with a protected window present — verify the package does not expose protected pixels.
+
+4. **Final qualification pass:**
+   - Run all Rotation variants (still, morph, background, wallpaper) on both GLES backends with blur on/off and static overlays on/off.
+   - Compare against native on the same driver.
+
+### Cube
+1. **Solid cube full qualification:**
+   - Qualify: outer face orientation, seams, winding, direction, mid-turn zoom/tilt, endpoint handoff.
+   - Test both forward and reverse directions.
+   - Measure capture cost and GPU draw separately (not just total frame time).
+
+2. **Inside-out cube:**
+   - Validate room-facing geometry, texture orientation, clipping, perspective, reversal and endpoint continuity.
+   - This must be qualified separately from `solid` — it is not an alias.
+   - Test: the inner room walls should appear correct when viewed from inside the cube.
+
+3. **Performance measurement:**
+   - Run paired benchmarks for native vs package Cube on both backends.
+   - Report p50/p95/p99 submission and completion times.
+
+### Planet Hop
+1. **Full material parity:**
+   - The current qualification covers wallpaper-only images, per-stage coverage, and bounded refresh history. It does not cover full material parity (lighting, atmosphere, clouds, depth).
+   - Determine what "full material parity" means: does the package need to replicate the native lighting model exactly, or is visual equivalence sufficient?
+   - Qualify: Planet Hop with all optional features (stars, atmosphere, lighting, clouds, depth) on both GLES backends.
+   - Compare against native on the same driver.
+
+2. **Performance parity:**
+   - Run paired benchmarks for native vs package Planet Hop.
+   - The native uses up to 2 million texels per journey and at most one capture per output frame. Verify the package respects these budgets.
+   - Report p50/p95/p99 submission and completion times.
+
+3. **Multi-output:**
+   - Test Planet Hop on multiple outputs simultaneously (if supported by native).
+   - Verify that each output has its own scene and capture.
+
+### Lava
+1. **burn_up variant:**
+   - The `burn_up` variant uses before/after-window and overlying-coverage capture planes. This is the hardest variant to reproduce.
+   - Determine what "window contribution and shielding" means: does the lava need to know where windows are (to create a different flow pattern around them)?
+   - If yes, implement the needed capture planes in the package runtime and qualify.
+   - If not expressible in the package format, document the limitation.
+
+2. **All flow variants:**
+   - Qualify: `cooling_flow`, `basalt_flow`, `pahoehoe`, `crust_plates` on both GLES backends.
+   - Compare against native on the same driver.
+
+3. **Window modes:**
+   - Test both window modes (the native reference covers "both window modes").
+   - Verify that the lava behaves correctly with windows present and absent.
+
+## Relevant files
+
+### Rotation
+- `src/workspace/rotation/RotationRenderer.cpp` / `.hpp` — native rendering
+- `src/workspace/rotation/RotationGeometry.cpp` / `.hpp` — geometry
+- `src/workspace/rotation/GapFill.hpp` — gap fill logic
+- `examples/shaders/rotation/effect.json` + assets
+
+### Cube
+- `src/workspace/cube/CubeMesh.cpp` / `.hpp` — mesh
+- `src/workspace/cube/CubeMaterial.cpp` / `.hpp` — material
+- `src/workspace/cube/CubeRenderer.cpp` / `.hpp` — rendering
+- `examples/shaders/cube/effect.json` + assets
+
+### Planet Hop
+- `src/workspace/planet_hop/PlanetScene.cpp` / `.hpp` — scene management
+- `src/workspace/planet_hop/PlanetGlPasses.cpp` / `.hpp` — GL passes
+- `src/workspace/WorkspacePreviews.cpp` / `.hpp` — window thumbnails
+- `examples/shaders/planet-hop/effect.json` + assets
+- `docs/planet-hop.md` — Planet Hop documentation
+
+### Lava
+- `src/workspace/lava/LavaStyle.hpp` — style definition
+- `src/workspace/lava/LavaCapture.cpp` / `.hpp` — capture (before/after windows, coverage planes)
+- `src/workspace/lava/LavaRenderer.cpp` / `.hpp` — rendering
+- `src/workspace/lava/LavaShaders.hpp` — shaders
+- `examples/shaders/lava/effect.json` + assets
+- `docs/lava.md` — Lava documentation
+
+### Shared
+- `src/workspace/WorkspaceTurn.hpp` / `.cpp` — turn identity, position/velocity, retargeting
+- `src/workspace/WorkspaceTransition.hpp` / `.cpp` — transition management
+- `src/shader/GlesRuntime.cpp` / `.hpp` — package runtime
+
+## Acceptance criteria
+
+For each style, on **both** NVIDIA GLES 3.2 and Mesa GLES 3.0:
+
+1. **Rotation:** All variants (still, morph, background, wallpaper) qualified with blur/capture combinations. Static overlays either supported or documented as out of scope.
+2. **Cube solid:** Full event coverage (forward/reverse, zoom/tilt, endpoint handoff). Capture and GPU draw measured separately.
+3. **Cube inside_out:** Room-facing geometry, texture orientation, clipping, perspective, reversal, endpoint continuity all qualified.
+4. **Planet Hop:** Full material parity (all optional features) qualified. Performance within 3% of native. Multi-output verified.
+5. **Lava:** All four flow variants qualified. `burn_up` window contribution and shielding either implemented or documented as out of scope.
+
+## Deliverables
+
+1. Updated `docs/unified-native-matrix.md` — workspace sections: mark qualified sub-cases, document remaining gaps.
+2. Updated `docs/unified-runtime.md` — workspace sections: update qualification status.
+3. New capture directories with observations JSON and contact sheets.
+4. Benchmark reports with raw data files.

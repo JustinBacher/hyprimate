@@ -136,7 +136,8 @@ or closing ends that instance. Shader opening leaves Hyprland's native fade
 active; its alpha is already in the borrowed raster.
 
 `workspace.effect`, `workspace.effect_parameters` and `workspace.effect_duration`
-select a transition when `workspace.enabled` is true. Without
+select a transition when `workspace.enabled` is true. An empty `effect` or
+`effect_duration = 0` leaves the selected native workspace transition in use. Without
 `workspace_capture`, the selected native style supplies its curve, capture/HUD
 policy, and fallback. Authorized endpoint images are captured once per pair.
 Reversal reuses them and reverses progress instead of swapping sampler bindings.
@@ -473,23 +474,22 @@ See [refraction](../examples/shaders/refraction/), [reactive water](../examples/
 ## Native blur
 
 For a window package that can draw its own coverage, declare `"blur_mask": true`.
-Hyprland still generates, selects, damages and composes the background blur.
-Hyprimate renders the package's render phase a second time with `hypr_blur_mask`
-set and with `hypr_source` replaced by the native rounded rectangle (red = 1
+The compositor still chooses and samples the backdrop; the package never
+receives it as a blur input. A posed matte is requested only for a supported
+color candidate that actually needs blur. Its render phase is replayed with
+`hypr_blur_mask` set and with `hypr_source` replaced by the native rounded rectangle (red = 1
 inside, red = 0 outside). Reuse the same vertex deformation, sampling offsets,
 discard conditions and animation opacity; output `vec4(weight)`, where red is
 the blur coverage in [0,1]. For premultiplied blending this also supplies the
 coverage alpha. Do not copy RGB decoration, glows or particle tint into red.
 Fully transparent glass can still have nonzero weight. For a dissolve, remove
-mask coverage where the window disappears. Initialization and update do not
-run during the mask replay; persistent textures and buffers belong to the main
-color simulation, not a second simulation.
-
-Packages without this explicit contract use the native presentation when
-the window requires blur. Blur is not inferred from color alpha. Custom
-vertex deformation and expanded bounds work only if the package draws matching
-coverage and declares sufficient bounds. Native policy may further restrict
-blur, and protected content never becomes a shader source.
+mask coverage where the window disappears. Matte replay uses the exact selected
+color pose, raster bounds, and geometry, without guest calls, uploads or updates.
+It cannot grant scene acceptance. The compositor must accept both rasters for
+the same owner generation, source, output, bounds, scale and transform, or use
+the native fallback for both. It cannot patch a rejected animated mask with the
+original window rectangle. Packages without blur support also take the native
+route when blur is required; protected content never becomes a shader source.
 
 Window lifecycle packages may use this same contract. Their optional
 `window_lifecycle.blur_source` is `"shape"` by default; `"window_alpha"`
@@ -501,10 +501,12 @@ coverage to red; neither source option infers coverage from color output.
 `window_lifecycle.close_blur` defaults to `"posed"`; `"native_unwarped"`
 instead requests the host's unwarped pre-blur rectangle before the closing
 package draw, without a close matte replay. Either explicit value requires a
-Close event and `blur_mask: true`. Mapped blur remains posed. Matte rendering
-replays the committed pose without guest calls or updates. Normalized workers
-do not support matte replay. Native blur policy and source privacy checks still
-apply.
+Close event and `blur_mask: true`. Mapped blur is always posed; normalized
+workers cannot replay a matte. Stock Hyprland has no acceptance hook for an
+exact pair: its mapped color and matte callbacks are separate, and the Close
+draw has no result confirming both were consumed. Hyprimate declines package
+posed blur on that adapter. The authored `native_unwarped` Close policy is
+separate and is never used as a fallback for a rejected pair.
 
 ## Minimal package
 
@@ -543,7 +545,7 @@ Sources omit `#version` and standard runtime declarations. Hyprimate prepends `#
 | `hypr_target_size` | vec2 | Current pass attachment size in physical pixels |
 | `hypr_scale` | float | Output scale |
 | `hypr_event` | int | open=0, close=1, move=2, resize=3, workspace=4, wallpaper=5 |
-| `hypr_pointer` | vec2 | Event-time pointer in window-normalized coordinates |
+| `hypr_pointer` | vec2 | Event-time pointer normalized to the capture rectangle (legacy; not body-local pixels) |
 | `hypr_pointer_valid` | bool | Whether an event-time pointer was available |
 | `hypr_fullscreen` | bool | Host-provided fullscreen state, subject to host eligibility rules |
 | `hypr_seed` | vec4 | Stable, per-instance pseudorandom components in [0,1) |
@@ -558,6 +560,22 @@ Sources omit `#version` and standard runtime declarations. Hyprimate prepends `#
 | `hypr_direction` | float | Workspace travel direction (`-1` or `+1`); zero when unused |
 | `hypr_destination`, `hypr_destination_uv` | sampler2D, vec4 | Second authorized workspace image and its UV rectangle; transparent on wallpaper |
 | `hypr_blur_mask` | bool | Render-phase replay to produce native blur coverage, not color |
+
+Window lifecycle renders also expose:
+
+| Uniform | Type | Meaning |
+| --- | --- | --- |
+| `hypr_window_body`, `hypr_window_goal_body` | vec4 | Current and target body `(x, y, width, height)` in the lifecycle observation's adjusted logical coordinate space |
+| `hypr_window_cursor` | vec2 | Event-time cursor relative to the current body origin, in logical pixels; not clamped |
+| `hypr_window_cursor_valid` | bool | Whether the local cursor is available; unavailable is zero |
+| `hypr_drag_velocity` | vec2 | Raw body position delta over the motion sample interval, right/down in logical pixels per second; unavailable is zero |
+| `hypr_drag_velocity_valid` | bool | Whether the motion sample and interval are available |
+
+These uniforms follow the selected Project frame, including on read-only
+replay. The linker reports which are active: unused inputs are not derived
+or uploaded. Reading a validity flag alone still checks the corresponding
+input. These uniforms do not alter the older `hypr_pointer` or `hypr_velocity`.
+See the [window coordinate contract](wasm-effects.md#window-coordinate-and-input-contract).
 
 `hypr_uv` spans [0,1] across the current target, with texture row zero treated as the top. `hypr_window_uv()` maps it through `hypr_domain`; it can be negative or exceed one for expanded final bounds. Intermediate texture passes use a [0,0,1,1] domain.
 
