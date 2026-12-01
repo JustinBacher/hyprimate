@@ -1,10 +1,18 @@
 #!/usr/bin/env python3
-"""Run a scripted Hyprimate presentation-counter smoke test on private guest vkms.
+"""Run private guest-vkms Hyprimate presentation evidence.
 
 The guest receives only a purpose-built read-only runtime snapshot over 9p;
 no host DRM, home, compositor sockets, input devices or network are exported.
-Results are virtual Mesa/vkms evidence, not physical or NVIDIA qualification,
-and do not run the benchmark's NVIDIA telemetry or paired-control gate.
+The default is a scripted smoke. For the preregistered Cube solid pairs use:
+
+    flock -n /tmp/hyprimate-compute-timing.lock python tests/nested/private_vkms_hypr_evidence.py \\
+        --plugin /path/to/pinned/hyprimate.so --cube-pairs --timeout 1050
+
+Cube pairs use eight interleaved native/native controls and native/package
+pairs, fresh compositors, two warmup and four measured workspace turns.
+The timestamps are output-wide, not exact-image commits. Mesa software/vkms
+is not the NVIDIA or physical-display retirement gate; host interference
+is uncontrolled even when the cooperative timing lock is held.
 """
 import argparse
 import hashlib
@@ -29,7 +37,13 @@ def main():
     parser.add_argument('--plugin', type=Path, required=True, help='prebuilt Hyprimate plugin (read-only)')
     parser.add_argument('--modules', type=Path, default=Path('/usr/lib/modules') / os.uname().release)
     parser.add_argument('--timeout', type=int, default=120)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--cube-pairs', action='store_true',
+                      help='run the preregistered solid Cube paired workload instead of smoke')
+    mode.add_argument('--cube-preflight', action='store_true',
+                      help='check one native and one package route without a comparison')
     args = parser.parse_args()
+    cube = args.cube_pairs or args.cube_preflight
     if args.timeout <= 0:
         parser.error('--timeout must be positive')
     modules = args.modules.resolve(strict=True)
@@ -56,7 +70,7 @@ def main():
         for path in re.findall(r'(?<!\S)(/[^\s]+)\s+\(0x[0-9a-fA-F]+\)', deps):
             copy(path, '/usr/lib/' + Path(path).name if not path.startswith('/usr/') else None)
 
-    for binary in ('Hyprland', 'hyprctl', 'weston-simple-shm', 'bash', 'cat', 'sleep', 'jq'):
+    for binary in ('Hyprland', 'hyprctl', 'weston-simple-shm', 'bash', 'cat', 'sleep', 'jq', 'awk', 'nm'):
         executable(Path('/usr/bin') / binary)
     executable(plugin, '/artifacts/hyprimate.so')
     for library in ('/usr/lib/libEGL_mesa.so.0', '/usr/lib/gbm/dri_gbm.so',
@@ -67,7 +81,10 @@ def main():
     copy('/usr/share/glvnd/egl_vendor.d/50_mesa.json')
     shutil.copytree('/usr/share/xkeyboard-config-2', stage / 'usr/share/X11/xkb')
     shutil.copytree(ROOT / 'examples/shaders/diffusion', stage / 'artifacts/diffusion')
-    copy(HERE / 'private_vkms_hypr_smoke.sh', '/smoke.sh')
+    if cube:
+        shutil.copytree(ROOT / 'examples/shaders/cube', stage / 'artifacts/cube')
+        (stage / 'cube-mode').write_text('preflight\n' if args.cube_preflight else 'pairs\n')
+    copy(HERE / ('private_vkms_cube_pairs.sh' if cube else 'private_vkms_hypr_smoke.sh'), '/smoke.sh')
     (stage / 'hyprland.lua').write_text('''hl.monitor({output="",mode="preferred",position="auto",scale=1})
     hl.config({debug={disable_logs=false},cursor={invisible=true},general={border_size=0},
       decoration={rounding=0,shadow={enabled=false},blur={enabled=false}},
@@ -93,14 +110,51 @@ def main():
                '-virtfs', f'local,path={stage},mount_tag=runtime,security_model=none,readonly=on',
                '-kernel', str(kernel), '-initrd', str(image),
                '-append', 'console=ttyS0 rdinit=/init quiet panic=1']
+    if cube:
+        def digest_file(path):
+            with path.open('rb') as stream:
+                return hashlib.file_digest(stream, 'sha256').hexdigest()
+        registration = {
+            'scope': 'private KVM guest, Mesa llvmpipe and vkms; not physical retirement evidence',
+            'attribution': 'output-wide timestamped cadence during style draws, not exact-image commits',
+            'plugin_source': str(plugin), 'plugin_sha256': digest_file(stage / 'artifacts/hyprimate.so'),
+            'kernel_sha256': digest_file(kernel),
+            'fixture_sha256': {p.name: digest_file(p) for p in sorted((stage / 'artifacts/cube').iterdir()) if p.is_file()},
+            'guest_script_sha256': digest_file(stage / 'smoke.sh'),
+            'guest_config_sha256': digest_file(stage / 'hyprland.lua'),
+            'qemu_argv': command, 'mode': 'preflight' if args.cube_preflight else 'pairs',
+            'pairs': 1 if args.cube_preflight else 8, 'warmup_legs': 2, 'measured_legs': 4,
+            'schedule': ('one native and one package preflight' if args.cube_preflight else
+                         'interleaved control A/B and native/package pairs, reversed each pair'),
+            'scene': 'two weston-simple-shm clients, one per workspace; 1024x768 scale 1 fixed vkms 60.004 Hz',
+            'workload': 'Cube solid, linear 1400ms, tilt -20 degrees, zoom 0.25; deterministic, no seed',
+            'minimum_samples': 100, 'control_gate': 'CV <= 0.10 and median drift < 0.03',
+            'comparison': 'exact paired sign-order >=95% interval; two-sided 3% margin',
+            'memory': 'guest compositor smaps_rollup RSS/PSS sampled every 0.5 s; peaks are sampled',
+            'interference': 'host scheduler and other jobs are uncontrolled; QEMU software rendering',
+        }
+        (output / 'preregistration.json').write_text(json.dumps(registration, indent=2) + '\n')
     log = output / 'serial.log'
     try:
+        if cube:
+            print('Starting private vkms Cube measurements; other host workloads may interfere.', flush=True)
         proc = sp.run(command, stdin=sp.DEVNULL, stdout=sp.PIPE, stderr=sp.STDOUT, timeout=args.timeout)
         text = proc.stdout.decode(errors='replace')
     except sp.TimeoutExpired as error:
-        log.write_text((error.stdout or b'').decode(errors='replace'))
+        text = (error.stdout or b'').decode(errors='replace')
+        log.write_text(text)
+        if cube:
+            from private_vkms_cube_report import report
+            try:
+                report(output, stage, kernel, command, -1, text)
+            except RuntimeError:
+                pass  # The partial result is deliberately inconclusive on timeout.
         raise RuntimeError(f'guest timed out; serial log: {log}') from error
     log.write_text(text)
+    if cube:
+        from private_vkms_cube_report import report
+        report(output, stage, kernel, command, proc.returncode, text)
+        return
     match = re.search(r'^HYPR_PROFILE (\{[^\r\n]*\})', text, re.MULTILINE)
     if proc.returncode or 'HYPR_GUEST_EXIT 0' not in text or 'HYPR_SMOKE_COMPLETE' not in text or not match:
         raise RuntimeError(f'virtual compositor smoke failed (QEMU status {proc.returncode}); serial log: {log}')

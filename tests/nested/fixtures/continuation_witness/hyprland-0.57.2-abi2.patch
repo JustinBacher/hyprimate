@@ -467,7 +467,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  */
  
 -#define HYPRLAND_API_VERSION "0.2"
-+#define HYPRLAND_API_VERSION "0.2+hyprimate-continuation-layout-2"
++#define HYPRLAND_API_VERSION "0.2+hyprimate-continuation-layout-3"
  
  #include "../helpers/Color.hpp"
  #include "HookSystem.hpp"
@@ -532,7 +532,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
                      break;
 --- /dev/null
 +++ b/src/render/ContinuationFence.cpp
-@@ -0,0 +1,573 @@
+@@ -0,0 +1,591 @@
 +#include "ContinuationFenceState.hpp"
 +#ifdef HYPRLAND_PRIVATE_CONTINUATION_TEST
 +#include "PrivateContinuationTest.hpp"
@@ -878,9 +878,27 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 +}
 +bool COutputFence::acceptBody(void* plugin, CRenderContext& ctx, const SSubmission& submission, const PHLWINDOWREF& owner) {
 +    if (plugin != g_plugin || g_drawFence != this || g_callbackDepth != m_bodyCallbackDepth || !m_bodyPainted || m_bodyAccepted ||
-+        owner != m_currentBody || !m_currentBodyElement || submission != m_submission || !bodyScope(ctx, owner, *m_currentBodyElement))
++        !m_currentBodyElement || submission != m_submission)
 +        return false;
++    if (owner != m_currentBody) {
++#ifdef HYPRLAND_PRIVATE_CONTINUATION_TEST
++        if (bodyScope(ctx, m_currentBody, *m_currentBodyElement))
++            PrivateTest::bodyDecision(m_monitor, submission, m_currentBody, owner, false);
++#endif
++        return false;
++    }
++    if (!bodyScope(ctx, owner, *m_currentBodyElement))
++        return false;
++#ifdef HYPRLAND_PRIVATE_CONTINUATION_TEST
++    // Use the actual native admission path for the isolated sibling control.
++    if (const auto sibling = PrivateTest::bodyWrongOwner(m_monitor, owner))
++        if (acceptBody(plugin, ctx, submission, sibling))
++            return false;
++#endif
 +    m_bodyAccepted = true;
++#ifdef HYPRLAND_PRIVATE_CONTINUATION_TEST
++    PrivateTest::bodyDecision(m_monitor, submission, m_currentBody, owner, true);
++#endif
 +    return true;
 +}
 +void COutputFence::beforeCopy(CRenderContext& ctx) { if (m_active) { emit(eEvent::BEFORE_COPY, &ctx); updatePolicy(); } }
@@ -1441,7 +1459,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
                  postProcessFBs[i]->setImageDescription(savedDescriptions[i]);
 --- /dev/null
 +++ b/src/render/PrivateContinuationTest.cpp
-@@ -0,0 +1,676 @@
+@@ -0,0 +1,875 @@
 +#include "PrivateContinuationTest.hpp"
 +
 +#ifdef HYPRLAND_PRIVATE_CONTINUATION_TEST
@@ -1550,6 +1568,94 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 +    return false;
 +}
 +
++static const bool PRIVATE_BODY = PRIVATE_LAUNCH && !PRIVATE_MIRROR && !PRIVATE_PROTECT && !PRIVATE_LOCK &&
++    !PRIVATE_RECONFIGURE && [] {
++        const auto flag = std::getenv("HYPRLAND_PRIVATE_CONTINUATION_BODY_TEST");
++        if (!flag || std::strcmp(flag, "1"))
++            return false;
++        std::ifstream init("/proc/1/cmdline", std::ios::binary);
++        const std::string cmd{std::istreambuf_iterator<char>(init), std::istreambuf_iterator<char>()};
++        constexpr std::string_view arg = "--body";
++        const auto pos = cmd.find(arg);
++        return pos != std::string::npos && pos > 0 && cmd[pos - 1] == '\0' &&
++            pos + arg.size() < cmd.size() && cmd[pos + arg.size()] == '\0';
++    }();
++
++bool Render::Continuation::PrivateTest::bodyFixture(Monitor::CMonitor* monitor, bool requireOwner) {
++    if (!PRIVATE_BODY || !monitor || !State::monitorState() || State::monitorState()->monitors().size() != 1 ||
++        State::monitorState()->monitors().front().get() != monitor || !monitor->m_enabled ||
++        monitor->isMirror() || !monitor->m_mirrors.empty() || !monitor->m_output ||
++        !monitor->m_output->getBackend() || monitor->m_output->getBackend()->type() != Aquamarine::AQ_BACKEND_WAYLAND ||
++        monitor->needsACopyFB() || (Screenshare::mgr() && Screenshare::mgr()->isOutputDSBlocked(State::monitorState()->monitors().front())) ||
++        !monitor->m_name.starts_with("WAYLAND-") || monitor->m_scale != 1 || monitor->m_transform != 0 ||
++        monitor->m_pixelSize.x != 1280 || monitor->m_pixelSize.y != 960 ||
++        monitor->m_position.x != 0 || monitor->m_position.y != 0 ||
++        (g_pSessionLockManager && g_pSessionLockManager->isSessionLocked()) ||
++        !Desktop::windowState() || !Desktop::layerState() || !Desktop::fadingOutState() ||
++        !Desktop::fadingOutState()->fadeouts().empty())
++        return false;
++    static auto permissions = CConfigValue<Config::INTEGER>("ecosystem:enforce_permissions");
++    if (*permissions != 0)
++        return false;
++    unsigned owners = 0, siblings = 0, backgrounds = 0, tops = 0;
++    for (const auto& window : Desktop::windowState()->windows()) {
++        if (!window)
++            continue;
++        if (window->m_ruleApplicator && window->m_ruleApplicator->noScreenShare().valueOrDefault())
++            return false;
++        if (!window->mapped())
++            continue;
++        if (!window->m_ruleApplicator || window->m_monitor.lock().get() != monitor ||
++            !hasArgument(window->backend().pid(), "/opt/nested/first_export_continuation_evidence.py") ||
++            !hasArgument(window->backend().pid(), "--body-scene"))
++            return false;
++        const auto goal = window->geometricBox(Desktop::View::IGeometric::GEOMETRIC_GOAL);
++        const auto body = window->geometricBox(Desktop::View::IGeometric::GEOMETRIC_CURRENT);
++        if (window->metadata().title() == "PaperEvidence-first-export-owner") {
++            if (goal.x != 160 || goal.y != 160 || goal.w != 240 || goal.h != 160 ||
++                !(body.w > 0 && body.h > 0 && body.x >= goal.x && body.y >= goal.y &&
++                  body.x + body.w <= goal.x + goal.w && body.y + body.h <= goal.y + goal.h))
++                return false;
++            ++owners;
++        } else if (window->metadata().title() == "PaperEvidence-body-sibling") {
++            if (goal.x != 280 || goal.y != 216 || goal.w != 32 || goal.h != 24 ||
++                body.x != goal.x || body.y != goal.y || body.w != goal.w || body.h != goal.h)
++                return false;
++            ++siblings;
++        } else
++            return false;
++    }
++    for (const auto& layer : Desktop::layerState()->layers()) {
++        if (!layer)
++            continue;
++        if (layer->m_ruleApplicator && layer->m_ruleApplicator->noScreenShare().valueOrDefault())
++            return false;
++        if (!layer->mapped())
++            continue;
++        if (!layer->m_ruleApplicator || layer->m_monitor.lock().get() != monitor ||
++            !hasArgument(layer->getPID(), "/opt/nested/first_export_continuation_evidence.py"))
++            return false;
++        if (layer->m_namespace == "burn-evidence" && layer->m_layer == 0 &&
++            hasArgument(layer->getPID(), "--wallpaper"))
++            ++backgrounds;
++        else if (layer->m_namespace == "continuation-body-top" && layer->m_layer == 2 &&
++                 hasArgument(layer->getPID(), "--body-scene"))
++            ++tops;
++        else
++            return false;
++    }
++    return owners == (requireOwner ? 1U : 0U) && siblings == 1 && backgrounds == 1 && tops == 1;
++}
++
++PHLWINDOWREF Render::Continuation::PrivateTest::bodyWrongOwner(Monitor::CMonitor* monitor, const PHLWINDOWREF& owner) {
++    if (!owner.lock() || !bodyFixture(monitor))
++        return {};
++    for (const auto& window : Desktop::windowState()->windows())
++        if (window && window->mapped() && window != owner.lock() && window->metadata().title() == "PaperEvidence-body-sibling")
++            return window;
++    return {};
++}
++
 +bool Render::Continuation::PrivateTest::captureClient(wl_client* client) {
 +    if (!PRIVATE_LAUNCH || !client)
 +        return false;
@@ -1641,6 +1747,17 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 +        p,s.width,p,s.height,p,s.scale,p,s.transform);
 +}
 +
++void Render::Continuation::PrivateTest::bodyDecision(Monitor::CMonitor* monitor, const SSubmission& s,
++                                                       const PHLWINDOWREF& owner, const PHLWINDOWREF& attempted, bool accepted) {
++    if (!bodyFixture(monitor) || !owner.lock() || !attempted.lock() || !monitor->m_continuationFence ||
++        !monitor->m_continuationFence->active() || monitor->m_continuationFence->submission() != s)
++        return;
++    std::fputs(std::format("hyprimate continuation test body phase=decision output={} {} owner={} attempted={} accepted={} wrong_owner={} token=0\n",
++        monitor->m_name, submissionFields(s), reinterpret_cast<uintptr_t>(owner.lock().get()),
++        reinterpret_cast<uintptr_t>(attempted.lock().get()), int(accepted), int(owner.lock() != attempted.lock())).c_str(), stderr);
++    std::fflush(stderr);
++}
++
 +static void reconfigureReceipt(const char* phase, Monitor::CMonitor* monitor, const SSubmission& s,
 +                               uint64_t cleanup = 0, const SSubmission& old = {}, int admitted = -1, int repair = -1,
 +                               int mode = -1, int result = -1, uint64_t commitID = 0, int full = -1) {
@@ -1688,6 +1805,13 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 +    if (monitor && reconfigureContext(ctx, monitor.get()))
 +        reconfigureReceipt("scene", monitor.get(), monitor->m_continuationFence->submission(),
 +                           0, {}, -1, -1, -1, -1, 0, coversOutput(damage));
++    if (monitor && (bodyFixture(monitor.get()) || bodyFixture(monitor.get(), false)) &&
++        monitor->m_continuationFence && monitor->m_continuationFence->active()) {
++        const auto& s = monitor->m_continuationFence->submission();
++        std::fputs(std::format("hyprimate continuation test body phase=scene output={} {} full={}\n",
++            monitor->m_name, submissionFields(s), coversOutput(damage)).c_str(), stderr);
++        std::fflush(stderr);
++    }
 +}
 +
 +static bool scene(Monitor::CMonitor* monitor, bool requireOwner = true) {
@@ -1834,6 +1958,33 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 +    if (!PRIVATE_LAUNCH)
 +        return;
 +    auto monitor = e.monitor.lock();
++    if (monitor && PRIVATE_BODY && (bodyFixture(monitor.get()) || bodyFixture(monitor.get(), false))) {
++        const char* kind = nullptr;
++        switch (e.kind) {
++            case eEvent::ACQUIRED: kind = "acquired"; break;
++            case eEvent::PLAN: kind = "plan"; break;
++            case eEvent::BODY: kind = "body"; break;
++            case eEvent::OWNER_ACCEPTED: kind = "owner"; break;
++            case eEvent::DRAW: kind = "draw"; break;
++            case eEvent::COMPOSED: kind = "composed"; break;
++            case eEvent::RESULT: kind = "result"; break;
++            case eEvent::REVOKED: kind = "revoked"; break;
++            case eEvent::CLEANUP_TRANSFERRED: kind = "transferred"; break;
++            case eEvent::CLEANUP_COMPLETED: kind = "completed"; break;
++            default: break;
++        }
++        if (kind) {
++            auto uncovered = CRegion{216, 216, 128, 24};
++            if (e.damage) uncovered.subtract(*e.damage);
++            std::fputs(std::format("hyprimate continuation test body phase={} output={} {} owner={} token={} coverage={} cleanup={} {} admitted={} repair={} mode={} result={} commit_id={} full={}\n",
++                kind, monitor->m_name, submissionFields(e.submission), reinterpret_cast<uintptr_t>(e.owner.lock().get()),
++                e.token, e.damage && uncovered.empty(), e.cleanupSerial, submissionFields(e.oldSubmission, "old_"),
++                e.admitted, e.fullRepair, static_cast<int>(e.commitMode), static_cast<int>(e.result), e.commitID,
++                e.kind == eEvent::PLAN && e.context && coversOutput(e.context->m_data.damage) &&
++                    coversOutput(e.context->m_data.finalDamage)).c_str(), stderr);
++            std::fflush(stderr);
++        }
++    }
 +    if (PRIVATE_RECONFIGURE) {
 +        const char* kind = nullptr;
 +        switch (e.kind) {
@@ -2004,8 +2155,74 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 +    std::fflush(stderr);
 +}
 +
++static void bodyPixels(CRenderContext& ctx, Monitor::CMonitor* monitor) {
++    if (!(Render::Continuation::PrivateTest::bodyFixture(monitor) || Render::Continuation::PrivateTest::bodyFixture(monitor, false)) ||
++        ctx.m_mode != RENDER_MODE_NORMAL || !ctx.active() || !ctx.m_swapchainAcquired ||
++        ctx.m_gl.fakeFrame || ctx.readOnlyEffects() || ctx.m_renderingSnapshot || ctx.m_renderingCapture ||
++        !monitor->m_continuationFence || !monitor->m_continuationFence->active() ||
++        !ctx.m_currentBuffer || !ctx.m_currentRenderbuffer || !ctx.m_data.outFB ||
++        ctx.m_data.currentFB != ctx.m_data.outFB || ctx.m_currentRenderbuffer->getFB() != ctx.m_data.outFB)
++        return;
++    const auto& s = monitor->m_continuationFence->submission();
++    if (s.buffer != reinterpret_cast<uintptr_t>(ctx.m_currentBuffer.get()) ||
++        s.renderbuffer != reinterpret_cast<uintptr_t>(ctx.m_currentRenderbuffer.get()) ||
++        s.outFB != reinterpret_cast<uintptr_t>(ctx.m_data.outFB.get()))
++        return;
++    auto fb = dynamic_cast<GL::CGLFramebuffer*>(ctx.m_data.outFB.get());
++    GLint draw = 0, read = 0, pack = 0, alignment = 0, row = 0, skipPixels = 0, skipRows = 0;
++    glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &draw);
++    glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &read);
++    if (!fb || !ctx.m_currentRenderbuffer->good() || !fb->getFBID() ||
++        static_cast<GLuint>(draw) != fb->getFBID() ||
++        glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE || glGetError() != GL_NO_ERROR)
++        return;
++    glGetIntegerv(GL_PIXEL_PACK_BUFFER_BINDING, &pack);
++    glGetIntegerv(GL_PACK_ALIGNMENT, &alignment);
++    glGetIntegerv(GL_PACK_ROW_LENGTH, &row);
++    glGetIntegerv(GL_PACK_SKIP_PIXELS, &skipPixels);
++    glGetIntegerv(GL_PACK_SKIP_ROWS, &skipRows);
++    glBindFramebuffer(GL_READ_FRAMEBUFFER, fb->getFBID());
++    GLint readBuffer = 0;
++    glGetIntegerv(GL_READ_BUFFER, &readBuffer);
++    glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
++    glPixelStorei(GL_PACK_ALIGNMENT, 1);
++    glPixelStorei(GL_PACK_ROW_LENGTH, 0);
++    glPixelStorei(GL_PACK_SKIP_PIXELS, 0);
++    glPixelStorei(GL_PACK_SKIP_ROWS, 0);
++    std::array<std::array<unsigned char, 4>, 6> pixels{};
++    std::array<unsigned char, 160 * 24 * 4> region{};
++    constexpr std::array<int, 6> xs{232, 264, 296, 328, 208, 352};
++    if (readBuffer == GL_COLOR_ATTACHMENT0) {
++        for (size_t i = 0; i < xs.size(); ++i)
++            glReadPixels(xs[i], 960 - 1 - 228, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, pixels[i].data());
++        glReadPixels(208, 960 - 240, 160, 24, GL_RGBA, GL_UNSIGNED_BYTE, region.data());
++    }
++    const bool ok = readBuffer == GL_COLOR_ATTACHMENT0 && glGetError() == GL_NO_ERROR;
++    glPixelStorei(GL_PACK_ALIGNMENT, alignment);
++    glPixelStorei(GL_PACK_ROW_LENGTH, row);
++    glPixelStorei(GL_PACK_SKIP_PIXELS, skipPixels);
++    glPixelStorei(GL_PACK_SKIP_ROWS, skipRows);
++    glBindBuffer(GL_PIXEL_PACK_BUFFER, pack);
++    glBindFramebuffer(GL_READ_FRAMEBUFFER, read);
++    if (!ok)
++        return;
++    std::string values;
++    for (const auto& p : pixels)
++        values += std::format("{:02x}{:02x}{:02x}{:02x}", p[0], p[1], p[2], p[3]);
++    uint64_t digest = 14695981039346656037ULL;
++    for (const auto byte : region) digest = (digest ^ byte) * 1099511628211ULL;
++    std::fputs(std::format("hyprimate continuation test body phase=pixels output={} {} full={} owner_present={} rgba={} digest={:016x}\n",
++        monitor->m_name, submissionFields(s), coversOutput(ctx.m_data.finalDamage),
++        Render::Continuation::PrivateTest::bodyFixture(monitor), values, digest).c_str(), stderr);
++    std::fflush(stderr);
++}
++
 +void Render::Continuation::PrivateTest::finalOutput(CRenderContext& ctx) {
 +    const auto monitor = ctx.m_data.pMonitor.lock();
++    if (PRIVATE_BODY) {
++        if (monitor) bodyPixels(ctx, monitor.get());
++        return;
++    }
 +    if (PRIVATE_RECONFIGURE && monitor) {
 +        reconfigurePixels(ctx, monitor.get());
 +        if (monitor->m_name == "witness-mirror" || monitor->m_scale != 1 || monitor->m_transform != 0)
@@ -2120,7 +2337,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 +#endif
 --- /dev/null
 +++ b/src/render/PrivateContinuationTest.hpp
-@@ -0,0 +1,26 @@
+@@ -0,0 +1,29 @@
 +#pragma once
 +
 +#ifdef HYPRLAND_PRIVATE_CONTINUATION_TEST
@@ -2136,6 +2353,9 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 +        SSubmission submission{};
 +        uintptr_t backing = 0;
 +    };
++    bool bodyFixture(Monitor::CMonitor*, bool requireOwner = true);
++    PHLWINDOWREF bodyWrongOwner(Monitor::CMonitor*, const PHLWINDOWREF&);
++    void bodyDecision(Monitor::CMonitor*, const SSubmission&, const PHLWINDOWREF& owner, const PHLWINDOWREF& attempted, bool accepted);
 +    void event(const SEvent&);
 +    void paintReserved(Monitor::CMonitor*, const SSubmission&);
 +    void scenePass(CRenderContext&, const CRegion&);

@@ -45,6 +45,9 @@ def _frames(report, style):
 
 
 def verify(session, manifest, fixed_close, expect_recentered, blur):
+    policy = json.loads(manifest.read_text())['window_lifecycle'].get('close_blur', 'posed')
+    posed_fallback = blur and policy == 'posed'
+    expect_package_close = (fixed_close or expect_recentered) and not posed_fallback
     if blur:
         session.hc('eval', 'hl.config({decoration={active_opacity=0.82,inactive_opacity=0.82,'
                    'rounding=22,blur={enabled=true,size=3,passes=2}}})')
@@ -139,9 +142,11 @@ def verify(session, manifest, fixed_close, expect_recentered, blur):
     evidence.save(session.out / 'staged-results.json', observations)
 
     for phase in ('open', 'move'):
-        if (observations['native'][phase]['counts']['liquid'] < 8 or
-                observations['package'][phase]['counts']['shader'] < 8):
-            raise RuntimeError(('matched workload did not draw both routes', phase, observations))
+        native_count = observations['native'][phase]['counts']['liquid']
+        package_count = observations['package'][phase]['counts']['shader']
+        if (native_count < 8 or (package_count != 0 if blur else package_count < 8)):
+            raise RuntimeError(('native control or stock package blur fallback did not match policy',
+                                phase, observations))
     if observations['native']['close']['counts']['liquid'] < 8:
         raise RuntimeError(('native close positive control did not draw', observations['native']['close']))
 
@@ -150,22 +155,23 @@ def verify(session, manifest, fixed_close, expect_recentered, blur):
     if native_substitution:
         raise RuntimeError(('ordinary package close unexpectedly used the native Liquid renderer',
                             observations['package']['close']))
-    if fixed_close or expect_recentered:
+    if expect_package_close:
         if package_close < 8:
             raise RuntimeError(('authorized package close did not draw', observations['package']['close']))
     elif package_close != 0:
-        raise RuntimeError(('stock recentered production close must fail closed',
+        raise RuntimeError(('stock recentered or posed close must fail closed',
                             observations['package']['close']))
-    if not fixed_close and not expect_recentered and not any(
+    if not fixed_close and not expect_recentered and not posed_fallback and not any(
             'recentered snapshot exterior is not certified' in line
             for line in observations['package']['fallback_lines']):
         raise RuntimeError(('stock recentered denial was not explicitly reported',
                             observations['package']['fallback_lines']))
-    if blur and (fixed_close or expect_recentered):
-        policy = json.loads(manifest.read_text())['window_lifecycle'].get('close_blur', 'posed')
-        expected = f'shader close blur queued: {policy}'
-        if not any(expected in line for line in observations['package']['close_blur_routes']):
-            raise RuntimeError(('expected close blur route was not queued', expected, observations['package']))
+    if blur:
+        routes = observations['package']['close_blur_routes']
+        if posed_fallback and routes:
+            raise RuntimeError(('stock reported an unsupported posed Close receipt', routes))
+        if expect_package_close and not any('shader close blur queued: native_unwarped' in line for line in routes):
+            raise RuntimeError(('explicit native-unwarped blur route was not queued', routes))
 
     # Protected windows must never become package sources in any phase.
     configure_mode(session, manifest, 'package')

@@ -422,54 +422,30 @@ void main() {
 }
 ''')
     reload_with(selection(local, 1500, green), selection(local, 1600, magenta), blur_config)
-    shifted = open_client('shader-blur')
-    x, y = shifted['at']
-    w, h = shifted['size']
-    paint = (x + w // 2, y + 20, x + 3 * w // 4, y + h // 4)
-    glass = (x + w // 2, y + 2 * h // 5, x + 3 * w // 4, y + 3 * h // 5)
-    old_edge = (x + 4, y + h // 4, x + w // 10, y + 3 * h // 4)
-    # +0.28 clip-space offset across the declared 1.5-window-wide target.
-    # Check the entire exterior, allowing the host's pixel rounding.
-    left = round(x + .14 * 1.5 * w)
-    expected = (left, y, left + w, y + h)
-
-    def check_deformed_matte(frame, event):
-        delta = ImageChops.difference(frame, baseline)
-        changed = delta.point(lambda value: 255 if value > 2 else 0).getbbox()
-        if changed is None or any(abs(a - b) > 2 for a, b in zip(changed, expected)):
-            raise RuntimeError(('unexpected full-frame deformation extent', event, expected, changed))
-        for edge in (left + 2, left + w - 7):
-            band = (edge, glass[1], edge + 5, glass[3])
-            if difference(frame, baseline, band) < 3:
-                raise RuntimeError(('missing transparent coverage near a deformed edge', event, band))
-
+    box = client_box(open_client('shader-blur'))
     time.sleep(1.05)
-    opening = snap('shader-blur-deformed-open')
-    check_deformed_matte(opening, 'open')
-    metrics['blur-open-color-bias'] = color_bias(opening, paint, 'green')
-    metrics['blur-open-transparent-band'] = difference(opening, baseline, glass)
-    metrics['blur-open-original-edge-error'] = maximum_difference(opening, baseline, old_edge)
-    if (metrics['blur-open-color-bias'] < 20 or metrics['blur-open-transparent-band'] < 2 or
-            metrics['blur-open-original-edge-error'] > 3):
-        raise RuntimeError(('deformed blur opening', metrics))
-    time.sleep(.6)
+    opening = snap('posed-open-native-fallback')
+    hc('eval', 'hl.config({plugin={hyprimate={window={open={enabled=false}}}}})')
+    time.sleep(.15)
+    reference = snap('posed-open-native-reference')
+    metrics['posed-open-native-fallback-error'] = maximum_difference(opening, reference)
+    if metrics['posed-open-native-fallback-error'] > 3 or difference(opening, baseline, box) < 12:
+        raise RuntimeError('stock must draw native color and blur rather than the shifted posed pair')
     close_client('shader-blur')
     time.sleep(.35)
-    closing = snap('shader-blur-deformed-close')
-    check_deformed_matte(closing, 'close')
-    metrics['blur-close-color-bias'] = color_bias(closing, paint, 'magenta')
-    metrics['blur-close-transparent-band'] = difference(closing, baseline, glass)
-    if metrics['blur-close-color-bias'] < 20 or metrics['blur-close-transparent-band'] < 2:
-        raise RuntimeError(('deformed blur closing', metrics))
+    closing = snap('posed-close-native-fallback')
+    if color_bias(closing, box, 'magenta') > 12:
+        raise RuntimeError('posed Close published package color without native pair acceptance')
     time.sleep(1.45)
     if maximum_difference(snap('shader-blur-retired'), baseline) > 2:
-        raise RuntimeError('shader blur left pixels behind after retirement')
+        raise RuntimeError('native blur fallback left pixels behind after retirement')
 
-    # Keep a settled native blurred window beneath a simultaneously rendered
-    # external effect. Its uncovered portion must not be erased by the effect.
+    # A non-blurred package above a native blurred window must not erase
+    # the latter's uncovered portion.
     lower_rule = ('\n' + blur_config + '\n' +
-                  'hl.window_rule({name="shader-overlap",match={title="^PaperEvidence-blur-lower$"},'
-                  'float=true,move="410 160"})')
+                  'float=true,move="410 160"});'
+                  'hl.window_rule({name="shader-overlap-upper",match={title="^PaperEvidence-blur-upper$"},'
+                  'no_blur=true})')
     reload_with('{effect="",enabled=false}', '{effect="",enabled=false}', lower_rule)
     lower = client_box(open_client('blur-lower'))
     time.sleep(.65)
