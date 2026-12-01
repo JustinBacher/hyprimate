@@ -119,9 +119,35 @@ namespace {
     [[maybe_unused]] bool near(double first, double second) {
         return std::abs(first - second) < 0.00001;
     }
+
+    bool package_requests_stay_independent() {
+        SConfigValues values;
+        registerConfigValues(nullptr, values);
+        // Leave zero intact for the adapters: it disables an external window
+        // or workspace override, but selects continuous wallpaper playback.
+        const auto native = readConfig(values);
+        constexpr auto TINT = R"({"tint":[0.25,0.5,0.75]})";
+        set("window:open:effect", std::string("bundled:fade"));
+        set("window:open:effect_parameters", std::string(TINT));
+        set("window:open:effect_duration", 0.F);
+        set("window:close:effect", std::string("bundled:fade"));
+        set("window:close:effect_duration", 425.F);
+        set("workspace:effect", std::string("bundled:rotation"));
+        set("workspace:effect_duration", 0.F);
+        set("wallpaper:effect", std::string("bundled:wallpaper"));
+        set("wallpaper:effect_duration", 0LL);
+        const auto config = readConfig(values);
+        return config.style == native.style && config.workspace.style == native.workspace.style &&
+               config.open.effect == "bundled:fade" && config.open.effectDuration == 0 &&
+               config.open.effectParameters == TINT && config.close.effect == "bundled:fade" &&
+               config.close.effectDuration == 425 && config.workspace.effect == "bundled:rotation" &&
+               config.workspace.effectDuration == 0 && config.wallpaper.effect == "bundled:wallpaper" &&
+               config.wallpaper.effectDuration == 0;
+    }
 }  // namespace
 
 int main() try {
+    if (!package_requests_stay_independent()) return 1;
     SConfigValues values;
     registerConfigValues(nullptr, values);
     auto config = readConfig(values);
