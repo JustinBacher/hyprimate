@@ -27,7 +27,7 @@
 #include "shader/GlesRuntime.hpp"
 #include "shader/hyprland/HyprEnvironment.hpp"
 #include "window/shader/ShaderReceiptViewport.hpp"
-#include "window/shader/SmokeEvidence.hpp"
+#include "perf/SmokeEvidence.hpp"
 
 namespace hyprimate::shader {
     namespace {

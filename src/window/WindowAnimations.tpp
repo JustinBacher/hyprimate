@@ -8,7 +8,7 @@
 #include "perf/Diagnostics.hpp"
 #include "WindowAnimationClock.hpp"
 #include "WindowAnimationGeometry.hpp"
-#include "window/shader/SmokeEvidence.hpp"
+#include "perf/SmokeEvidence.hpp"
 
 namespace hyprimate::animation {
     namespace detail {

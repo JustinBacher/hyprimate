@@ -13,7 +13,7 @@
 #include "StyleTypes.hpp"
 #include "perf/WorkerReceiptMarker.hpp"
 #include "window/WindowAnimations.hpp"
-#include "window/shader/SmokeEvidence.hpp"
+#include "perf/SmokeEvidence.hpp"
 
 using namespace hyprimate::animation;
 using namespace hyprimate::animation::close_detail;

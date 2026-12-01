@@ -11,7 +11,7 @@
 #include "shader/GlesRuntime.hpp"
 #include "perf/WorkerReceiptMarker.hpp"
 #include "window/shared/EdgeFrame.hpp"
-#include "window/shader/SmokeEvidence.hpp"
+#include "perf/SmokeEvidence.hpp"
 
 using namespace hyprimate;
 using namespace hyprimate::animation;

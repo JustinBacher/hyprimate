@@ -774,7 +774,7 @@ namespace {
                     body.insert(body.end(), {0x28, 2, 0}); // i32.load
                     literal(body, 1); body.push_back(0x6a); body.insert(body.end(), {0x36, 2, 0});
                     literal(body, 1024); body.insert(body.end(), {0x28, 2, 0});
-                    literal(body, static_cast<std::int32_t>(WorkerMathCallsPerQuantum + (mode == 3)));
+                    literal(body, static_cast<std::int32_t>(WorkerMathCallsPerQuantum * MaxWorkerQuanta + (mode == 3)));
                     body.insert(body.end(), {0x49, 0x0d, 0, 0x0b}); // lt_u; br_if loop; end
                 }
                 store(body, 620, 0x3ff00000); store(body, 628, 0x3ff00000);
@@ -796,6 +796,9 @@ namespace {
                 std::array<std::byte, 4> storage{};
                 ExecutionStatistics stats{};
                 auto result = instance.run_worker(job, {}, specs, packet, storage, &stats);
+                // A long math loop yields at fuel quanta; poll the same invocation to its end.
+                while (result && *result == WorkerStatus::Pending)
+                    result = instance.run_worker(job, {}, specs, packet, storage, &stats);
                 const bool accepted = mode == 0 || mode == 4;
                 expect(bool(result) == accepted, "math worker execution and finite budget");
                 if (accepted && result) {
@@ -1142,7 +1145,7 @@ namespace {
     }
 
     void worker_v3_handoff_is_exact_and_bounded() {
-        constexpr std::size_t PayloadBytes = paper_interaction_handoff::V3Bytes;
+        constexpr std::size_t PayloadBytes = hyprimate::paper_interaction_handoff::V3Bytes;
         constexpr std::int32_t HandoffAddress = 1024;
         constexpr std::array<std::string_view, 1> exports{"f0"};
         const std::array<WorkerOutputSpec, 1> specs{WorkerOutputSpec{WorkerOutputFormat::F32, 4, 0}};
