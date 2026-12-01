@@ -2,6 +2,7 @@
 #define HYPRIMATE_WINDOW_V1_H
 
 #include <stddef.h>
+#include <float.h>
 #include <stdint.h>
 #include "hyprimate_wasm_v1.h"
 
@@ -61,6 +62,38 @@ typedef struct {
     double edge_frame[6];
     double presented_body[4], previous_presented_body[4];
 } HyprimateWindowObservationV1;
+
+/* Adjusted logical coordinates share a top-left origin (+X right, +Y down).
+ * Rectangles are half-open. Cursor availability does not imply it is inside
+ * the body: preserve the signed position for gestures starting outside it. */
+static inline int hyprimate_window_local_cursor(
+    const HyprimateWindowObservationV1 *observation, double out[2]) {
+    out[0] = out[1] = 0;
+    if (!(observation->flags & HYPRIMATE_WINDOW_POINTER_VALID)) return 0;
+    const double x = observation->pointer[0] - observation->body[0];
+    const double y = observation->pointer[1] - observation->body[1];
+    if (!(x >= -DBL_MAX && x <= DBL_MAX && y >= -DBL_MAX && y <= DBL_MAX)) return 0;
+    out[0] = x;
+    out[1] = y;
+    return 1;
+}
+
+/* Raw observed position delta per sample second, not presented geometry,
+ * delta_s, or the derivative of the size. A stationary valid sample is zero
+ * with a true return; missing input is zero with a false return. */
+static inline int hyprimate_window_drag_velocity(
+    const HyprimateWindowObservationV1 *observation, double out[2]) {
+    out[0] = out[1] = 0;
+    const double sample = observation->sample_s;
+    if (!(observation->motion_flags & HYPRIMATE_WINDOW_MOTION_SAMPLE) ||
+        !(sample > 0 && sample <= DBL_MAX)) return 0;
+    const double x = (observation->motion_body[0] - observation->motion_from_body[0]) / sample;
+    const double y = (observation->motion_body[1] - observation->motion_from_body[1]) / sample;
+    if (!(x >= -DBL_MAX && x <= DBL_MAX && y >= -DBL_MAX && y <= DBL_MAX)) return 0;
+    out[0] = x;
+    out[1] = y;
+    return 1;
+}
 
 /* Opt in with window_lifecycle.output_layout: true (synchronous lifecycle
  * with Move or Resize). Rectangles are x, y, width, height in adjusted logical
