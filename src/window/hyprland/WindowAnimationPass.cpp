@@ -14,7 +14,7 @@
 #include "window/Profiling.hpp"
 #include "perf/GpuTimer.hpp"
 #include "perf/Diagnostics.hpp"
-#include "window/shader/SmokeEvidence.hpp"
+#include "perf/SmokeEvidence.hpp"
 
 using namespace hyprimate::animation;
 

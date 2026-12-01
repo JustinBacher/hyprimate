@@ -576,7 +576,7 @@ namespace hyprimate::wasm {
             std::size_t limit = state.import_profile == ImportProfile::PaperOpenFiberProbe
                 ? PaperProbeMathCallsPerInvocation : WorkerMathCallsPerQuantum;
 #ifdef WASMTIME_FEATURE_ASYNC
-            if (worker_profile(state.import_profile)) limit *= 16;
+            if (worker_profile(state.import_profile)) limit *= MaxWorkerQuanta;
 #endif
             if (state.math_calls >= limit)
                 return callback_trap("Math call budget exceeded");
@@ -1565,7 +1565,6 @@ namespace hyprimate::wasm {
                         return fault(resize_job ? "Incompatible resize worker identity" : "Incompatible open worker identity");
                 }
             }
-            constexpr std::uint64_t MaxWorkerQuanta = 16;
             if (fuel_per_quantum > std::numeric_limits<std::uint64_t>::max() / MaxWorkerQuanta)
                 return fault("Worker fuel budget overflow");
             auto pending = std::make_unique<WorkerInvocation>();

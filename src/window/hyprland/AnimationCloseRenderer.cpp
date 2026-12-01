@@ -36,7 +36,7 @@
 #include "window/WindowAnimations.hpp"
 #include "window/construction/ConstructionRenderer.hpp"
 #include "workspace/WorkspaceCaptureScope.hpp"
-#include "window/shader/SmokeEvidence.hpp"
+#include "perf/SmokeEvidence.hpp"
 
 
 

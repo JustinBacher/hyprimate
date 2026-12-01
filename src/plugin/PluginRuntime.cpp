@@ -41,7 +41,7 @@
 #include "window/ContinuationBroker.hpp"
 #include "window/WindowAnimations.hpp"
 #include "window/Profiling.hpp"
-#include "window/shader/SmokeEvidence.hpp"
+#include "perf/SmokeEvidence.hpp"
 #include "window/hyprland/AnimationCloseRenderer.hpp"
 #include "window/hyprland/AnimationTransformer.hpp"
 #include "window/hyprland/HyprAnimationCanvas.hpp"
