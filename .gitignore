@@ -14,6 +14,9 @@
 *.webm
 *.mov
 
+# Except the README showcase video
+!docs/media/*.mp4
+
 # Python bytecode and caches
 __pycache__/
 *.py[cod]

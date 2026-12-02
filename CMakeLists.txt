@@ -95,7 +95,7 @@ if(BUILD_TESTING)
         --schema ${CMAKE_CURRENT_SOURCE_DIR}/config/settings.json
         --header ${CONFIG_SNAPSHOT_DIR}/config_generated.hpp
         --settings-header ${CONFIG_SNAPSHOT_DIR}/config_settings_generated.hpp
-        --readme ${CMAKE_CURRENT_SOURCE_DIR}/README.md
+        --docs ${CMAKE_CURRENT_SOURCE_DIR}/docs/configuration.md
         --lua ${CMAKE_CURRENT_SOURCE_DIR}/tests/nested/hyprland.lua
     )
     add_custom_target(update-config

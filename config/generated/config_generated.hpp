@@ -1071,711 +1071,711 @@ inline void registerConfigValues(HANDLE handle, SConfigValues& values) {
             }
             return std::unexpected(std::string("plugin:hyprimate:window:options:cloth:side must be one of: auto, nearest, origin, top, bottom, left, right"));
         },});
-    values.m_workspaceEnabled = makeShared<Config::Values::CBoolValue>("plugin:hyprimate:workspace:enabled", "Enable workspace transition effects independently of window effects.", false);
-    values.m_workspaceStyle = makeShared<Config::Values::CStringValue>("plugin:hyprimate:workspace:style", "Choose the workspace transition style. Invalid names are rejected.", "rotation",
+    values.m_workspaceEnabled = makeShared<Config::Values::CBoolValue>("plugin:hyprimate:workspace:enabled", "Turns workspace transition effects on or off independently of window animations.", false);
+    values.m_workspaceStyle = makeShared<Config::Values::CStringValue>("plugin:hyprimate:workspace:style", "Chooses the workspace transition: `rotation`, `planet_hop`, `cube` or `lava`. Invalid names are rejected.", "rotation",
         Config::Values::SStringValueOptions{.validator = [](const Config::STRING& value) -> std::expected<void, std::string> {
             if (value == "rotation" || value == "planet_hop" || value == "cube" || value == "lava") {
                 return {};
             }
             return std::unexpected(std::string("plugin:hyprimate:workspace:style must be one of: rotation, planet_hop, cube, lava"));
         },});
-    values.m_workspaceEffect = makeShared<Config::Values::CStringValue>("plugin:hyprimate:workspace:effect", "Path to a native GLES shader transition manifest. Empty uses workspace.style.", "");
-    values.m_workspaceEffectParameters = makeShared<Config::Values::CStringValue>("plugin:hyprimate:workspace:effect_parameters", "JSON object overriding declared workspace shader parameters.", "{}");
-    values.m_workspaceEffectDuration = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:workspace:effect_duration", "External workspace transition time in milliseconds. Zero uses the built-in workspace style.", 600.0F,
+    values.m_workspaceEffect = makeShared<Config::Values::CStringValue>("plugin:hyprimate:workspace:effect", "Selects a custom shader transition using the path to its manifest. An empty string uses the selected built-in style.", "");
+    values.m_workspaceEffectParameters = makeShared<Config::Values::CStringValue>("plugin:hyprimate:workspace:effect_parameters", "Changes the selected custom transition by overriding its declared shader parameters with a JSON object.", "{}");
+    values.m_workspaceEffectDuration = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:workspace:effect_duration", "Sets the custom shader transition length in milliseconds. Zero uses the selected built-in style instead.", 600.0F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 60000.0F});
-    values.m_workspaceRotationDuration = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:workspace:options:rotation:duration", "Time in milliseconds for the workspace rotation.", 600.0F,
+    values.m_workspaceRotationDuration = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:workspace:options:rotation:duration", "Sets how long the workspace rotation takes in milliseconds.", 600.0F,
         Config::Values::SFloatValueOptions{.min = 0.0F});
-    values.m_workspaceRotationCurve = makeShared<Config::Values::CStringValue>("plugin:hyprimate:workspace:options:rotation:curve", "Name of a Hyprland Bezier animation curve. Unknown names are rejected and the previous valid curve is retained. Curve overshoot is clipped to the wheel's rotation range.", "default");
-    values.m_workspaceRotationGapFillStyle = makeShared<Config::Values::CStringValue>("plugin:hyprimate:workspace:options:rotation:gap_fill_style", "Gap treatment: morph stretches an auxiliary incoming-wallpaper bridge; background uses gap_fill_color; wallpaper blends enlarged, optionally blurred wallpaper copies; still (default) holds the outgoing wallpaper stationary while windows rotate. In still mode a different incoming wallpaper rotates in with its windows; matching texture resources with unchanged content stay stationary. No mode changes the rigid circular workspace motion. Configuration uses underscores: gap_fill_style, gap_fill_color, gap_fill_blur. Invalid styles are rejected.", "still",
+    values.m_workspaceRotationCurve = makeShared<Config::Values::CStringValue>("plugin:hyprimate:workspace:options:rotation:curve", "Changes the pace of rotation using an animation curve name, as defined with hl.curve. Unknown names leave the previous valid curve in place, and overshoot is limited to the rotation range.", "default");
+    values.m_workspaceRotationGapFillStyle = makeShared<Config::Values::CStringValue>("plugin:hyprimate:workspace:options:rotation:gap_fill_style", "Fills the gaps during rotation: `morph` stretches the incoming wallpaper, `background` uses a solid color, `wallpaper` blends enlarged wallpaper copies, and `still` keeps the outgoing wallpaper fixed. In `still`, a different incoming wallpaper rotates in with its windows.", "still",
         Config::Values::SStringValueOptions{.validator = [](const Config::STRING& value) -> std::expected<void, std::string> {
             if (value == "morph" || value == "background" || value == "wallpaper" || value == "still") {
                 return {};
             }
             return std::unexpected(std::string("plugin:hyprimate:workspace:options:rotation:gap_fill_style must be one of: morph, background, wallpaper, still"));
         },});
-    values.m_workspaceRotationGapFillColor = makeShared<Config::Values::CColorValue>("plugin:hyprimate:workspace:options:rotation:gap_fill_color", "Gap colour for background mode, in ARGB; defaults to opaque black.", 0xff000000);
-    values.m_workspaceRotationGapFillBlur = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:workspace:options:rotation:gap_fill_blur", "Blur radius in physical pixels for the duplicated background imagery in wallpaper mode only; zero disables blur. Original wallpapers, windows and rotation geometry are unaffected.", 0.0F,
+    values.m_workspaceRotationGapFillColor = makeShared<Config::Values::CColorValue>("plugin:hyprimate:workspace:options:rotation:gap_fill_color", "Sets the color filling gaps when the `background` gap style is selected.", 0xff000000);
+    values.m_workspaceRotationGapFillBlur = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:workspace:options:rotation:gap_fill_blur", "Blurs the enlarged wallpaper copies used to fill gaps in `wallpaper` mode. The radius is in pixels; zero disables the blur.", 0.0F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 64.0F});
-    values.m_workspaceRotationKeepOverlaysStatic = makeShared<Config::Values::CBoolValue>("plugin:hyprimate:workspace:options:rotation:keep_overlays_static", "Keep layer-shell bars, overlays and their popups fixed on screen while the workspace rotates. When false, they rotate with the workspace as before.", false);
-    values.m_workspacePlanetHopWindowMode = makeShared<Config::Values::CStringValue>("plugin:hyprimate:workspace:options:planet_hop:window_mode", "Place windows on the planet surface, float them above it, or fade them during the hop.", "surface",
+    values.m_workspaceRotationKeepOverlaysStatic = makeShared<Config::Values::CBoolValue>("plugin:hyprimate:workspace:options:rotation:keep_overlays_static", "Keeps bars, overlays, and their popups still on screen instead of rotating with the workspace.", false);
+    values.m_workspacePlanetHopWindowMode = makeShared<Config::Values::CStringValue>("plugin:hyprimate:workspace:options:planet_hop:window_mode", "Changes how windows travel: `surface` places them on the planet, `floating` lifts them above it, and `fade` fades them during the hop.", "surface",
         Config::Values::SStringValueOptions{.validator = [](const Config::STRING& value) -> std::expected<void, std::string> {
             if (value == "surface" || value == "floating" || value == "fade") {
                 return {};
             }
             return std::unexpected(std::string("plugin:hyprimate:workspace:options:planet_hop:window_mode must be one of: surface, floating, fade"));
         },});
-    values.m_workspacePlanetHopOverlayMode = makeShared<Config::Values::CStringValue>("plugin:hyprimate:workspace:options:planet_hop:overlay_mode", "Render overlays in the world, as a HUD, or fade them during the hop.", "fade",
+    values.m_workspacePlanetHopOverlayMode = makeShared<Config::Values::CStringValue>("plugin:hyprimate:workspace:options:planet_hop:overlay_mode", "Changes how bars and overlays appear: `world` places them in the scene, `hud` keeps them aligned with the screen, and `fade` fades them during the hop.", "fade",
         Config::Values::SStringValueOptions{.validator = [](const Config::STRING& value) -> std::expected<void, std::string> {
             if (value == "world" || value == "hud" || value == "fade") {
                 return {};
             }
             return std::unexpected(std::string("plugin:hyprimate:workspace:options:planet_hop:overlay_mode must be one of: world, hud, fade"));
         },});
-    values.m_workspacePlanetHopPlanetLayout = makeShared<Config::Values::CStringValue>("plugin:hyprimate:workspace:options:planet_hop:planet_layout", "Show the two journey endpoints, this monitor's workspaces, every monitor's workspaces, or every monitor's workspaces in a spatial solar system, respectively. Replaces linear and dynamic; use focused for endpoint-only travel.", "focused",
+    values.m_workspacePlanetHopPlanetLayout = makeShared<Config::Values::CStringValue>("plugin:hyprimate:workspace:options:planet_hop:planet_layout", "Chooses which workspaces appear as planets: `focused` shows only the start and destination, `monitor` shows every workspace on this monitor, `all` shows every workspace on every monitor, and `solar_system` shows them all arranged like a solar system.", "focused",
         Config::Values::SStringValueOptions{.validator = [](const Config::STRING& value) -> std::expected<void, std::string> {
             if (value == "focused" || value == "monitor" || value == "all" || value == "solar_system") {
                 return {};
             }
             return std::unexpected(std::string("plugin:hyprimate:workspace:options:planet_hop:planet_layout must be one of: focused, monitor, all, solar_system"));
         },});
-    values.m_workspacePlanetHopDuration = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:workspace:options:planet_hop:duration", "Total departure-to-landing time in milliseconds, including skipped workspaces.", 800.0F,
+    values.m_workspacePlanetHopDuration = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:workspace:options:planet_hop:duration", "Sets the total journey time in milliseconds, even when skipping workspaces. Zero skips the animation.", 800.0F,
         Config::Values::SFloatValueOptions{.min = 0.0F});
-    values.m_workspacePlanetHopCurve = makeShared<Config::Values::CStringValue>("plugin:hyprimate:workspace:options:planet_hop:curve", "Named Hyprland Bezier or spring for the complete journey. Planet Hop also accepts style-local spring definitions.", "linear");
-    values.m_workspacePlanetHopLiveBoundary = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:workspace:options:planet_hop:live_boundary", "Fraction adjoining each endpoint during which live workspace imagery is refreshed.", 0.22F,
+    values.m_workspacePlanetHopCurve = makeShared<Config::Values::CStringValue>("plugin:hyprimate:workspace:options:planet_hop:curve", "Changes the pace of the journey using an animation curve name, as defined with hl.curve, or a Planet Hop spring name.", "linear");
+    values.m_workspacePlanetHopLiveBoundary = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:workspace:options:planet_hop:live_boundary", "Changes how much of the beginning and end of the journey shows refreshed workspace content. Higher values keep it live for longer near each endpoint.", 0.22F,
         Config::Values::SFloatValueOptions{.min = 0.08F, .max = 0.35F});
-    values.m_workspacePlanetHopSamplingQuality = makeShared<Config::Values::CIntValue>("plugin:hyprimate:workspace:options:planet_hop:sampling_quality", "Material sampling quality: 0 low, 1 medium, 2 high.", 2,
+    values.m_workspacePlanetHopSamplingQuality = makeShared<Config::Values::CIntValue>("plugin:hyprimate:workspace:options:planet_hop:sampling_quality", "Changes the smoothness and detail of the planets. Lower values reduce rendering work without turning off the individual visual effects.", 2,
         Config::Values::SIntValueOptions{.min = 0, .max = 2});
-    values.m_workspacePlanetHopPlanetSize = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:workspace:options:planet_hop:planet_size", "Relative planet size.", 1.0F,
+    values.m_workspacePlanetHopPlanetSize = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:workspace:options:planet_hop:planet_size", "Changes the apparent size of the planets.", 1.0F,
         Config::Values::SFloatValueOptions{.min = 0.1F, .max = 4.0F});
-    values.m_workspacePlanetHopPlanetSeparation = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:workspace:options:planet_hop:planet_separation", "Separation between planets in planet-radius units.", 4.0F,
+    values.m_workspacePlanetHopPlanetSeparation = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:workspace:options:planet_hop:planet_separation", "Changes the distance between planets, measured in planet radii.", 4.0F,
         Config::Values::SFloatValueOptions{.min = 1.0F, .max = 20.0F});
-    values.m_workspacePlanetHopSolarVerticalSpread = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:workspace:options:planet_hop:solar_vertical_spread", "Vertical spread of solar-system workspace positions, relative to planet spacing and the output aspect.", 0.65F,
+    values.m_workspacePlanetHopSolarVerticalSpread = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:workspace:options:planet_hop:solar_vertical_spread", "Changes how far apart the planets are spread vertically in the `solar_system` layout.", 0.65F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 2.0F});
-    values.m_workspacePlanetHopSolarBackgroundScale = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:workspace:options:planet_hop:solar_background_scale", "Radius of inactive workspace planets relative to the source and destination, before perspective projection. Applies to monitor, all and solar_system.", 0.75F,
+    values.m_workspacePlanetHopSolarBackgroundScale = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:workspace:options:planet_hop:solar_background_scale", "Changes the size of other workspace planets relative to the departure and destination planets in `monitor`, `all`, and `solar_system` layouts.", 0.75F,
         Config::Values::SFloatValueOptions{.min = 0.25F, .max = 1.0F});
-    values.m_workspacePlanetHopPlanetCoverage = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:workspace:options:planet_hop:planet_coverage", "Spread of central desktop imagery on the front hemisphere. Larger values give the centre more surface area; the desktop edges always reach the limb.", 0.7F,
+    values.m_workspacePlanetHopPlanetCoverage = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:workspace:options:planet_hop:planet_coverage", "Changes how much of the planet front is occupied by the center of the desktop. Higher values give the center more room while the desktop edges still reach the planet edge.", 0.7F,
         Config::Values::SFloatValueOptions{.min = 0.1F, .max = 1.0F});
-    values.m_workspacePlanetHopIndirectBrightness = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:workspace:options:planet_hop:indirect_brightness", "Indirect illumination of the planet.", 0.18F,
+    values.m_workspacePlanetHopIndirectBrightness = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:workspace:options:planet_hop:indirect_brightness", "Changes the ambient brightness of the planet.", 0.18F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
-    values.m_workspacePlanetHopElevation = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:workspace:options:planet_hop:elevation", "Elevation of floating windows above the planet surface in scene units; world overlays use the same elevation.", 0.2F,
+    values.m_workspacePlanetHopElevation = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:workspace:options:planet_hop:elevation", "Changes how high floating windows and world overlays sit above the planet.", 0.2F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
-    values.m_workspacePlanetHopFade = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:workspace:options:planet_hop:fade", "Fraction of the hop used for fading windows and overlays.", 0.2F,
+    values.m_workspacePlanetHopFade = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:workspace:options:planet_hop:fade", "Changes how much of the hop is spent fading windows and overlays when their fade modes are selected.", 0.2F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
-    values.m_workspacePlanetHopRotationEnabled = makeShared<Config::Values::CBoolValue>("plugin:hyprimate:workspace:options:planet_hop:rotation_enabled", "Enable planet rotation during the hop.", true);
-    values.m_workspacePlanetHopRotationLimit = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:workspace:options:planet_hop:rotation_limit", "Maximum planet rotation in radians.", 0.35F,
+    values.m_workspacePlanetHopRotationEnabled = makeShared<Config::Values::CBoolValue>("plugin:hyprimate:workspace:options:planet_hop:rotation_enabled", "Turns planet rotation during the hop on or off.", true);
+    values.m_workspacePlanetHopRotationLimit = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:workspace:options:planet_hop:rotation_limit", "Limits how far the planet can rotate, in radians.", 0.35F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 3.14F});
-    values.m_workspacePlanetHopStarsEnabled = makeShared<Config::Values::CBoolValue>("plugin:hyprimate:workspace:options:planet_hop:stars_enabled", "Enable the star field.", true);
-    values.m_workspacePlanetHopStarDensity = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:workspace:options:planet_hop:star_density", "Density of background stars.", 0.5F,
+    values.m_workspacePlanetHopStarsEnabled = makeShared<Config::Values::CBoolValue>("plugin:hyprimate:workspace:options:planet_hop:stars_enabled", "Shows or hides the background stars.", true);
+    values.m_workspacePlanetHopStarDensity = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:workspace:options:planet_hop:star_density", "Changes how many stars appear in the background.", 0.5F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
-    values.m_workspacePlanetHopStarParallax = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:workspace:options:planet_hop:star_parallax", "Strength of background star parallax.", 1.0F,
+    values.m_workspacePlanetHopStarParallax = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:workspace:options:planet_hop:star_parallax", "Changes how much background stars appear to move as the viewpoint travels.", 1.0F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 2.0F});
-    values.m_workspacePlanetHopAtmosphereEnabled = makeShared<Config::Values::CBoolValue>("plugin:hyprimate:workspace:options:planet_hop:atmosphere_enabled", "Enable the planet atmosphere.", true);
-    values.m_workspacePlanetHopAtmosphereIntensity = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:workspace:options:planet_hop:atmosphere_intensity", "Atmospheric glow intensity.", 0.3F,
+    values.m_workspacePlanetHopAtmosphereEnabled = makeShared<Config::Values::CBoolValue>("plugin:hyprimate:workspace:options:planet_hop:atmosphere_enabled", "Shows or hides the glow around the planet.", true);
+    values.m_workspacePlanetHopAtmosphereIntensity = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:workspace:options:planet_hop:atmosphere_intensity", "Changes the brightness of the glow around the planet.", 0.3F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
-    values.m_workspacePlanetHopAtmosphereThickness = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:workspace:options:planet_hop:atmosphere_thickness", "Atmospheric thickness relative to planet radius.", 0.035F,
+    values.m_workspacePlanetHopAtmosphereThickness = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:workspace:options:planet_hop:atmosphere_thickness", "Changes the thickness of the glow around the planet relative to its radius.", 0.035F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
-    values.m_workspacePlanetHopLightingEnabled = makeShared<Config::Values::CBoolValue>("plugin:hyprimate:workspace:options:planet_hop:lighting_enabled", "Enable directional planet lighting.", true);
-    values.m_workspacePlanetHopLightDirectionX = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:workspace:options:planet_hop:light_direction_x", "Horizontal component of the light direction.", -0.6F,
+    values.m_workspacePlanetHopLightingEnabled = makeShared<Config::Values::CBoolValue>("plugin:hyprimate:workspace:options:planet_hop:lighting_enabled", "Turns directional lighting on the planet on or off.", true);
+    values.m_workspacePlanetHopLightDirectionX = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:workspace:options:planet_hop:light_direction_x", "Changes the horizontal direction of the light shining on the planet.", -0.6F,
         Config::Values::SFloatValueOptions{.min = -1.0F, .max = 1.0F});
-    values.m_workspacePlanetHopLightDirectionY = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:workspace:options:planet_hop:light_direction_y", "Vertical component of the light direction.", -0.3F,
+    values.m_workspacePlanetHopLightDirectionY = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:workspace:options:planet_hop:light_direction_y", "Changes the vertical direction of the light shining on the planet.", -0.3F,
         Config::Values::SFloatValueOptions{.min = -1.0F, .max = 1.0F});
-    values.m_workspacePlanetHopLightDirectionZ = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:workspace:options:planet_hop:light_direction_z", "Depth component of the light direction.", 1.0F,
+    values.m_workspacePlanetHopLightDirectionZ = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:workspace:options:planet_hop:light_direction_z", "Changes the front-to-back direction of the light shining on the planet.", 1.0F,
         Config::Values::SFloatValueOptions{.min = -1.0F, .max = 1.0F});
-    values.m_workspacePlanetHopNightBrightness = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:workspace:options:planet_hop:night_brightness", "Brightness of the planet's night side.", 0.45F,
+    values.m_workspacePlanetHopNightBrightness = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:workspace:options:planet_hop:night_brightness", "Changes the brightness of the unlit side of the planet.", 0.45F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
-    values.m_workspacePlanetHopCloudsEnabled = makeShared<Config::Values::CBoolValue>("plugin:hyprimate:workspace:options:planet_hop:clouds_enabled", "Enable the cloud layer.", true);
-    values.m_workspacePlanetHopCloudCoverage = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:workspace:options:planet_hop:cloud_coverage", "Fraction of the planet covered by clouds.", 0.45F,
+    values.m_workspacePlanetHopCloudsEnabled = makeShared<Config::Values::CBoolValue>("plugin:hyprimate:workspace:options:planet_hop:clouds_enabled", "Shows or hides clouds over the planet.", true);
+    values.m_workspacePlanetHopCloudCoverage = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:workspace:options:planet_hop:cloud_coverage", "Changes how much of the planet is covered by clouds.", 0.45F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
-    values.m_workspacePlanetHopCloudOpacity = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:workspace:options:planet_hop:cloud_opacity", "Cloud layer opacity.", 0.18F,
+    values.m_workspacePlanetHopCloudOpacity = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:workspace:options:planet_hop:cloud_opacity", "Changes how solid or transparent the clouds look.", 0.18F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
-    values.m_workspacePlanetHopCloudSpeed = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:workspace:options:planet_hop:cloud_speed", "Cloud drift speed in radians per second.", 0.025F,
+    values.m_workspacePlanetHopCloudSpeed = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:workspace:options:planet_hop:cloud_speed", "Changes the speed of cloud drift in radians per second.", 0.025F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
-    values.m_workspacePlanetHopDepthEnabled = makeShared<Config::Values::CBoolValue>("plugin:hyprimate:workspace:options:planet_hop:depth_enabled", "Enable planet surface depth.", true);
-    values.m_workspacePlanetHopDepthStrength = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:workspace:options:planet_hop:depth_strength", "Surface relief strength in planet-radius units.", 0.018F,
+    values.m_workspacePlanetHopDepthEnabled = makeShared<Config::Values::CBoolValue>("plugin:hyprimate:workspace:options:planet_hop:depth_enabled", "Turns the raised and recessed appearance of the planet surface on or off.", true);
+    values.m_workspacePlanetHopDepthStrength = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:workspace:options:planet_hop:depth_strength", "Changes how raised or recessed the planet surface looks, relative to the planet radius. At zero the surface has no relief.", 0.018F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 0.5F});
-    values.m_workspacePlanetHopDepthSource = makeShared<Config::Values::CStringValue>("plugin:hyprimate:workspace:options:planet_hop:depth_source", "Optional PNG depth image path; empty uses procedural depth. PNG images are limited to 4096 pixels per dimension and 16 MiB encoded.", "");
-    values.m_workspaceCubeVariant = makeShared<Config::Values::CStringValue>("plugin:hyprimate:workspace:options:cube:variant", "Turn between full workspaces on the outer faces of a solid cube or the inner walls of a room.", "solid",
+    values.m_workspacePlanetHopDepthSource = makeShared<Config::Values::CStringValue>("plugin:hyprimate:workspace:options:planet_hop:depth_source", "Selects a grayscale PNG image to give the planet surface raised and recessed areas. An empty path or unusable image uses generated relief; images are limited to 4096 pixels per side and 16 MiB.", "");
+    values.m_workspaceCubeVariant = makeShared<Config::Values::CStringValue>("plugin:hyprimate:workspace:options:cube:variant", "Changes where workspaces appear: `solid` uses the outside faces of a cube, while `inside_out` uses the walls of a room.", "solid",
         Config::Values::SStringValueOptions{.validator = [](const Config::STRING& value) -> std::expected<void, std::string> {
             if (value == "solid" || value == "inside_out") {
                 return {};
             }
             return std::unexpected(std::string("plugin:hyprimate:workspace:options:cube:variant must be one of: solid, inside_out"));
         },});
-    values.m_workspaceCubeDuration = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:workspace:options:cube:duration", "Time in milliseconds for the cube turn. Zero skips the transition.", 600.0F,
+    values.m_workspaceCubeDuration = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:workspace:options:cube:duration", "Sets how long the cube turn takes in milliseconds. Zero skips the transition.", 600.0F,
         Config::Values::SFloatValueOptions{.min = 0.0F});
-    values.m_workspaceCubeCurve = makeShared<Config::Values::CStringValue>("plugin:hyprimate:workspace:options:cube:curve", "Name of a native Hyprland Bezier curve for the cube turn. Unknown names retain the previous valid curve, or fall back to the native default.", "default");
-    values.m_workspaceCubeSolidCubeTilt = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:workspace:options:cube:solid:cube_tilt", "Mid-turn tilt in degrees. Positive angles tip the workspace face up; zero keeps it level.", 0.0F,
+    values.m_workspaceCubeCurve = makeShared<Config::Values::CStringValue>("plugin:hyprimate:workspace:options:cube:curve", "Changes the pace of the turn using an animation curve name, as defined with hl.curve. An unknown name keeps the previous valid curve, or uses the default if none was valid.", "default");
+    values.m_workspaceCubeSolidCubeTilt = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:workspace:options:cube:solid:cube_tilt", "Tilts the cube halfway through the turn, in degrees. Positive values tip the workspace face up; zero keeps it level.", 0.0F,
         Config::Values::SFloatValueOptions{.min = -20.0F, .max = 20.0F});
-    values.m_workspaceCubeSolidZoom = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:workspace:options:cube:solid:zoom", "Extra camera retreat at mid-turn, measured in workspace widths.", 0.25F,
+    values.m_workspaceCubeSolidZoom = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:workspace:options:cube:solid:zoom", "Pulls the viewpoint back during the middle of the turn, measured in workspace widths.", 0.25F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
-    values.m_workspaceCubeInsideOutCubeTilt = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:workspace:options:cube:inside_out:cube_tilt", "Mid-turn tilt in degrees. Positive angles tip the workspace face up; zero keeps it level.", 0.0F,
+    values.m_workspaceCubeInsideOutCubeTilt = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:workspace:options:cube:inside_out:cube_tilt", "Tilts the room halfway through the turn, in degrees. Positive values tip the workspace face up; zero keeps it level.", 0.0F,
         Config::Values::SFloatValueOptions{.min = -20.0F, .max = 20.0F});
-    values.m_workspaceCubeInsideOutZoom = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:workspace:options:cube:inside_out:zoom", "Fraction of the safe camera retreat inside the room at mid-turn; 1 uses the full safe distance.", 0.45F,
+    values.m_workspaceCubeInsideOutZoom = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:workspace:options:cube:inside_out:zoom", "Pulls the viewpoint back inside the room during the middle of the turn. Higher values move it closer to the maximum safe distance.", 0.45F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
-    values.m_workspaceLavaVariant = makeShared<Config::Values::CStringValue>("plugin:hyprimate:workspace:options:lava:variant", "Choose one Lava surface model. Only its matching subtable affects the transition.", "crust_plates",
+    values.m_workspaceLavaVariant = makeShared<Config::Values::CStringValue>("plugin:hyprimate:workspace:options:lava:variant", "Chooses the lava appearance: `cooling_flow` flows and hardens, `basalt_flow` forms dark cracked rock, `pahoehoe` makes rolling folds, and `crust_plates` makes drifting plates. Only the selected variant's settings apply.", "crust_plates",
         Config::Values::SStringValueOptions{.validator = [](const Config::STRING& value) -> std::expected<void, std::string> {
             if (value == "cooling_flow" || value == "basalt_flow" || value == "pahoehoe" || value == "crust_plates") {
                 return {};
             }
             return std::unexpected(std::string("plugin:hyprimate:workspace:options:lava:variant must be one of: cooling_flow, basalt_flow, pahoehoe, crust_plates"));
         },});
-    values.m_workspaceLavaWindowBehavior = makeShared<Config::Values::CStringValue>("plugin:hyprimate:workspace:options:lava:window_behavior", "Melt the complete scene as one slab, or burn away visible app-window pixels while the rest of the desktop melts.", "melt_with_workspace",
+    values.m_workspaceLavaWindowBehavior = makeShared<Config::Values::CStringValue>("plugin:hyprimate:workspace:options:lava:window_behavior", "Changes how windows melt: `melt_with_workspace` carries them with the desktop, while `burn_up` burns away outgoing windows as the rest of the desktop melts.", "melt_with_workspace",
         Config::Values::SStringValueOptions{.validator = [](const Config::STRING& value) -> std::expected<void, std::string> {
             if (value == "melt_with_workspace" || value == "burn_up") {
                 return {};
             }
             return std::unexpected(std::string("plugin:hyprimate:workspace:options:lava:window_behavior must be one of: melt_with_workspace, burn_up"));
         },});
-    values.m_workspaceLavaViscosity = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:workspace:options:lava:viscosity", "Make the flowing workspace look thicker and more cohesive.", 0.72F,
+    values.m_workspaceLavaViscosity = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:workspace:options:lava:viscosity", "Makes the flowing desktop look thicker and hold together more.", 0.72F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
-    values.m_workspaceLavaCoolingRate = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:workspace:options:lava:cooling_rate", "Control how quickly the visible surface cools over the course of travel.", 0.8F,
+    values.m_workspaceLavaCoolingRate = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:workspace:options:lava:cooling_rate", "Changes how early the lava cools during the transition. Higher values cool it sooner.", 0.8F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
-    values.m_workspaceLavaCrustAmount = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:workspace:options:lava:crust_amount", "Increase the coverage of cooled crust relative to exposed melt.", 0.68F,
+    values.m_workspaceLavaCrustAmount = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:workspace:options:lava:crust_amount", "Changes how much cooled crust covers the glowing lava.", 0.68F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
-    values.m_workspaceLavaGlowIntensity = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:workspace:options:lava:glow_intensity", "Brighten the hot material visible between cooler regions.", 0.55F,
+    values.m_workspaceLavaGlowIntensity = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:workspace:options:lava:glow_intensity", "Changes the brightness of hot lava between cooler areas.", 0.55F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
-    values.m_workspaceLavaDetailPreservation = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:workspace:options:lava:detail_preservation", "Keep desktop details more legible through the molten surface.", 0.75F,
+    values.m_workspaceLavaDetailPreservation = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:workspace:options:lava:detail_preservation", "Keeps more desktop detail recognizable through the molten lava at higher values.", 0.75F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
-    values.m_workspaceLavaTrailSmear = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:workspace:options:lava:trail_smear", "Draw desktop detail into longer streaks behind the flow.", 0.35F,
+    values.m_workspaceLavaTrailSmear = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:workspace:options:lava:trail_smear", "Stretches desktop details into longer streaks behind the flowing lava.", 0.35F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
-    values.m_workspaceLavaEdgeDrip = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:workspace:options:lava:edge_drip", "Increase the sag and dripping of the molten edge.", 0.15F,
+    values.m_workspaceLavaEdgeDrip = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:workspace:options:lava:edge_drip", "Makes the molten edge sag and drip more at higher values.", 0.15F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
-    values.m_workspaceLavaAshAmount = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:workspace:options:lava:ash_amount", "Add dark ash flecks to the cooling surface.", 0.08F,
+    values.m_workspaceLavaAshAmount = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:workspace:options:lava:ash_amount", "Adds more dark ash flecks to the cooling lava at higher values.", 0.08F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
-    values.m_workspaceLavaCoolingFlowLeadingBulge = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:workspace:options:lava:cooling_flow:leading_bulge", "Round out the advancing front of the cooling flow.", 0.45F,
+    values.m_workspaceLavaCoolingFlowLeadingBulge = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:workspace:options:lava:cooling_flow:leading_bulge", "Makes the front of the flowing lava more rounded at higher values.", 0.45F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
-    values.m_workspaceLavaCoolingFlowTrailingStretch = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:workspace:options:lava:cooling_flow:trailing_stretch", "Pull the rear of the cooling flow into a longer tail.", 0.4F,
+    values.m_workspaceLavaCoolingFlowTrailingStretch = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:workspace:options:lava:cooling_flow:trailing_stretch", "Pulls the back of the flowing lava into a longer tail at higher values.", 0.4F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
-    values.m_workspaceLavaCoolingFlowMoltenTurbulence = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:workspace:options:lava:cooling_flow:molten_turbulence", "Increase local warping within the molten flow.", 0.3F,
+    values.m_workspaceLavaCoolingFlowMoltenTurbulence = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:workspace:options:lava:cooling_flow:molten_turbulence", "Adds more warping within the flowing lava at higher values.", 0.3F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
-    values.m_workspaceLavaBasaltFlowCrustThickness = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:workspace:options:lava:basalt_flow:crust_thickness", "Thicken the dark basalt surface around fissures.", 0.75F,
+    values.m_workspaceLavaBasaltFlowCrustThickness = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:workspace:options:lava:basalt_flow:crust_thickness", "Makes the dark rock around the cracks thicker at higher values.", 0.75F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
-    values.m_workspaceLavaBasaltFlowFissureWidth = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:workspace:options:lava:basalt_flow:fissure_width", "Widen cracks in the basalt crust.", 0.28F,
+    values.m_workspaceLavaBasaltFlowFissureWidth = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:workspace:options:lava:basalt_flow:fissure_width", "Makes cracks in the cooled rock wider at higher values.", 0.28F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
-    values.m_workspaceLavaBasaltFlowEmberVisibility = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:workspace:options:lava:basalt_flow:ember_visibility", "Make hot embers more visible in the basalt.", 0.12F,
+    values.m_workspaceLavaBasaltFlowEmberVisibility = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:workspace:options:lava:basalt_flow:ember_visibility", "Makes hot embers in the cooled rock more visible at higher values.", 0.12F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
-    values.m_workspaceLavaBasaltFlowMassDensity = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:workspace:options:lava:basalt_flow:mass_density", "Give the basalt flow a denser, heavier appearance.", 0.8F,
+    values.m_workspaceLavaBasaltFlowMassDensity = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:workspace:options:lava:basalt_flow:mass_density", "Makes the flowing rock look denser and heavier at higher values.", 0.8F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
-    values.m_workspaceLavaPahoehoeRopeStrength = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:workspace:options:lava:pahoehoe:rope_strength", "Emphasize the rope-like ridges on the flowing surface.", 0.65F,
+    values.m_workspaceLavaPahoehoeRopeStrength = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:workspace:options:lava:pahoehoe:rope_strength", "Makes the rope-like ridges in the lava more pronounced. At zero they are not emphasized.", 0.65F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
-    values.m_workspaceLavaPahoehoeFoldScale = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:workspace:options:lava:pahoehoe:fold_scale", "Set the size of individual rope folds.", 0.5F,
+    values.m_workspaceLavaPahoehoeFoldScale = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:workspace:options:lava:pahoehoe:fold_scale", "Changes the size of the rope-like lava folds.", 0.5F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
-    values.m_workspaceLavaPahoehoeRippleSpeed = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:workspace:options:lava:pahoehoe:ripple_speed", "Advance the surface ripples further during the same workspace travel.", 0.4F,
+    values.m_workspaceLavaPahoehoeRippleSpeed = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:workspace:options:lava:pahoehoe:ripple_speed", "Makes ripples travel farther along the folds during the same transition at higher values.", 0.4F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
-    values.m_workspaceLavaPahoehoeSurfaceRoll = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:workspace:options:lava:pahoehoe:surface_roll", "Increase the rolling deformation of the folded surface.", 0.55F,
+    values.m_workspaceLavaPahoehoeSurfaceRoll = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:workspace:options:lava:pahoehoe:surface_roll", "Makes the folded lava roll more at higher values.", 0.55F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
-    values.m_workspaceLavaCrustPlatesPlateSize = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:workspace:options:lava:crust_plates:plate_size", "Set the size of individual crust plates.", 0.55F,
+    values.m_workspaceLavaCrustPlatesPlateSize = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:workspace:options:lava:crust_plates:plate_size", "Changes the size of the individual cooled lava plates.", 0.55F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
-    values.m_workspaceLavaCrustPlatesPlateRigidity = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:workspace:options:lava:crust_plates:plate_rigidity", "Keep imagery on each moving plate more rigid.", 0.7F,
+    values.m_workspaceLavaCrustPlatesPlateRigidity = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:workspace:options:lava:crust_plates:plate_rigidity", "Keeps the desktop image on each moving plate more rigid at higher values.", 0.7F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
-    values.m_workspaceLavaCrustPlatesSeamGlow = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:workspace:options:lava:crust_plates:seam_glow", "Brighten the hot seams between plates.", 0.6F,
+    values.m_workspaceLavaCrustPlatesSeamGlow = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:workspace:options:lava:crust_plates:seam_glow", "Makes the hot seams between plates brighter at higher values.", 0.6F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
-    values.m_workspaceLavaCrustPlatesPlateDrift = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:workspace:options:lava:crust_plates:plate_drift", "Increase the relative displacement of neighboring plates.", 0.35F,
+    values.m_workspaceLavaCrustPlatesPlateDrift = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:workspace:options:lava:crust_plates:plate_drift", "Lets neighboring plates move farther apart relative to each other at higher values.", 0.35F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
-    values.m_workspaceLavaCrustPlatesPlateCompression = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:workspace:options:lava:crust_plates:plate_compression", "Increase how tightly the plates press together during flow.", 0.25F,
+    values.m_workspaceLavaCrustPlatesPlateCompression = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:workspace:options:lava:crust_plates:plate_compression", "Presses the plates more tightly together during the flow at higher values.", 0.25F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
-    values.m_workspaceLavaCrustPlatesSubmeltVisibility = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:workspace:options:lava:crust_plates:submelt_visibility", "Reveal more of the molten layer beneath the plates.", 0.45F,
+    values.m_workspaceLavaCrustPlatesSubmeltVisibility = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:workspace:options:lava:crust_plates:submelt_visibility", "Reveals more of the molten lava beneath the plates at higher values.", 0.45F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
-    values.m_wallpaperEffect = makeShared<Config::Values::CStringValue>("plugin:hyprimate:wallpaper:effect", "Path to a native GLES wallpaper manifest. Empty keeps the native background.", "");
-    values.m_wallpaperEffectParameters = makeShared<Config::Values::CStringValue>("plugin:hyprimate:wallpaper:effect_parameters", "JSON object overriding declared wallpaper shader parameters.", "{}");
-    values.m_wallpaperEffectDuration = makeShared<Config::Values::CIntValue>("plugin:hyprimate:wallpaper:effect_duration", "Milliseconds of wallpaper simulation before holding the final frame. Zero runs continuously.", 0,
+    values.m_wallpaperEffect = makeShared<Config::Values::CStringValue>("plugin:hyprimate:wallpaper:effect", "Selects a custom wallpaper shader using the path to its manifest. An empty string keeps the normal background.", "");
+    values.m_wallpaperEffectParameters = makeShared<Config::Values::CStringValue>("plugin:hyprimate:wallpaper:effect_parameters", "Changes the selected wallpaper shader by overriding its declared parameters with a JSON object.", "{}");
+    values.m_wallpaperEffectDuration = makeShared<Config::Values::CIntValue>("plugin:hyprimate:wallpaper:effect_duration", "Sets how long the wallpaper effect runs in milliseconds before holding its final frame. Zero runs it continuously.", 0,
         Config::Values::SIntValueOptions{.min = 0, .max = 60000});
-    values.m_wallpaperSourceNamespace = makeShared<Config::Values::CStringValue>("plugin:hyprimate:wallpaper:source_namespace", "Exact layer-shell BACKGROUND namespace allowed as a shader wallpaper source. Empty allows only the unobscured stock wallpaper.", "");
-    values.m_enabled = makeShared<Config::Values::CBoolValue>("plugin:hyprimate:window:enabled", "Enable window movement, opening and closing effects. When false, none of these effects run.", true);
-    values.m_duringWorkspaceSwitch = makeShared<Config::Values::CBoolValue>("plugin:hyprimate:window:during_workspace_switch", "Show window effects during workspace switches. When false, use native window presentation where available until the switch ends.", false);
-    values.m_style = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:style", "Choose the built-in style for movement and for transitions without an external effect override.", "liquid",
+    values.m_wallpaperSourceNamespace = makeShared<Config::Values::CStringValue>("plugin:hyprimate:wallpaper:source_namespace", "Selects the exact background layer namespace that a wallpaper shader may use as its source. An empty string allows only the unobscured stock wallpaper.", "");
+    values.m_enabled = makeShared<Config::Values::CBoolValue>("plugin:hyprimate:window:enabled", "Turns window movement, opening and closing effects on or off.", true);
+    values.m_duringWorkspaceSwitch = makeShared<Config::Values::CBoolValue>("plugin:hyprimate:window:during_workspace_switch", "Shows window effects during workspace switches. When off, windows use Hyprland's normal appearance where available until the switch ends.", false);
+    values.m_style = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:style", "Chooses the window animation: `liquid` flows like water, `paper` crumples, `cloth` drapes like a curtain, `swarm` scatters into little creatures, `bubble` becomes a soap bubble, `smoke` turns to smoke, `burn` burns away like a page, and `construction` has a tiny crew build the window.", "liquid",
         Config::Values::SStringValueOptions{.validator = [](const Config::STRING& value) -> std::expected<void, std::string> {
             if (value == "liquid" || value == "paper" || value == "cloth" || value == "swarm" || value == "bubble" || value == "smoke" || value == "burn" || value == "construction") {
                 return {};
             }
             return std::unexpected(std::string("plugin:hyprimate:window:style must be one of: liquid, paper, cloth, swarm, bubble, smoke, burn, construction"));
         },});
-    values.m_openEffect = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:open:effect", "Path to a native GLES shader effect manifest for window opening. Empty uses window.style.", "");
-    values.m_closeEffect = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:close:effect", "Path to a native GLES shader effect manifest for window closing. Empty uses window.style.", "");
-    values.m_openEffectParameters = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:open:effect_parameters", "JSON object overriding the opening effect's declared parameters.", "{}");
-    values.m_closeEffectParameters = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:close:effect_parameters", "JSON object overriding the closing effect's declared parameters.", "{}");
-    values.m_openEffectDuration = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:open:effect_duration", "Opening effect duration in milliseconds. Zero uses the compositor's native opening.", 600.0F,
+    values.m_openEffect = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:open:effect", "Replaces the built-in opening style with a custom shader effect package. Give the path to its `effect.json`; an empty string uses `window.style`.", "");
+    values.m_closeEffect = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:close:effect", "Replaces the built-in closing style with a custom shader effect package. Give the path to its `effect.json`; an empty string uses `window.style`.", "");
+    values.m_openEffectParameters = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:open:effect_parameters", "Changes the opening shader effect using JSON text that overrides parameters declared by its package.", "{}");
+    values.m_closeEffectParameters = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:close:effect_parameters", "Changes the closing shader effect using JSON text that overrides parameters declared by its package.", "{}");
+    values.m_openEffectDuration = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:open:effect_duration", "Sets how long the custom opening effect lasts, in milliseconds. Zero falls back to Hyprland's own opening animation.", 600.0F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 60000.0F});
-    values.m_closeEffectDuration = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:close:effect_duration", "Closing effect duration in milliseconds. Zero uses the compositor's native closing.", 600.0F,
+    values.m_closeEffectDuration = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:close:effect_duration", "Sets how long the custom closing effect lasts, in milliseconds. Zero falls back to Hyprland's own closing animation.", 600.0F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 60000.0F});
-    values.m_moveEffect = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:move:effect", "Path to a native GLES shader manifest for movement. Empty uses window.style.", "");
-    values.m_moveEffectParameters = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:move:effect_parameters", "JSON object overriding declared movement shader parameters.", "{}");
-    values.m_moveEffectDuration = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:move:effect_duration", "Movement settling time in milliseconds; zero disables the external effect.", 350.0F,
+    values.m_moveEffect = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:move:effect", "Replaces the built-in movement style with a custom shader effect package. Give the path to its `effect.json`; an empty string uses `window.style`.", "");
+    values.m_moveEffectParameters = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:move:effect_parameters", "Changes the movement shader effect using JSON text that overrides parameters declared by its package.", "{}");
+    values.m_moveEffectDuration = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:move:effect_duration", "Sets how long the custom movement effect settles, in milliseconds. Zero falls back to Hyprland's own movement animation.", 350.0F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 60000.0F});
-    values.m_resizeEffect = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:resize:effect", "Path to a native GLES shader manifest for resizing. Empty uses window.style.", "");
-    values.m_resizeEffectParameters = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:resize:effect_parameters", "JSON object overriding declared resizing shader parameters.", "{}");
-    values.m_resizeEffectDuration = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:resize:effect_duration", "Resize settling time in milliseconds; zero disables the external effect.", 350.0F,
+    values.m_resizeEffect = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:resize:effect", "Replaces the built-in resize style with a custom shader effect package. Give the path to its `effect.json`; an empty string uses `window.style`.", "");
+    values.m_resizeEffectParameters = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:resize:effect_parameters", "Changes the resize shader effect using JSON text that overrides parameters declared by its package.", "{}");
+    values.m_resizeEffectDuration = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:resize:effect_duration", "Sets how long the custom resize effect settles, in milliseconds. Zero falls back to Hyprland's own resize animation.", 350.0F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 60000.0F});
-    values.m_openConstructionDuration = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:open:options:construction:duration", "Time in milliseconds for the builders to raise and fasten the window panels.", 620.0F,
+    values.m_openConstructionDuration = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:open:options:construction:duration", "Sets how long the crew takes to build the opening window, in milliseconds.", 620.0F,
         Config::Values::SFloatValueOptions{.min = 0.0F});
-    values.m_closeConstructionDuration = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:close:options:construction:duration", "Time in milliseconds for the crew to clear the window and its printed facade to collapse.", 850.0F,
+    values.m_closeConstructionDuration = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:close:options:construction:duration", "Sets how long the crew takes to clear the closing window and let it collapse, in milliseconds.", 850.0F,
         Config::Values::SFloatValueOptions{.min = 0.0F});
-    values.m_constructionWorkerSize = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:options:construction:worker_size", "Worker size multiplier for opening, movement, resizing and closing. Workers scale with the window's shorter dimension; 1 is normal size, 0 hides the people, and 2 doubles their size.", 1.0F,
+    values.m_constructionWorkerSize = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:options:construction:worker_size", "Changes the size of the workers relative to the window's shorter side. Zero hides the people without turning off the effect.", 1.0F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 2.0F});
-    values.m_burnVariation = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:options:burn:variation", "Irregularity of the combustion front, from even propagation to strongly uneven burning.", 0.7F,
+    values.m_burnVariation = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:options:burn:variation", "Changes how unevenly the fire spreads across the window.", 0.7F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
-    values.m_burnFragmentDensity = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:options:burn:fragment_density", "Relative emission of detached printed fragments. Zero disables them.", 0.55F,
+    values.m_burnFragmentDensity = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:options:burn:fragment_density", "Changes how many pieces break away from the burning window or wallpaper. Zero stops the pieces.", 0.55F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
-    values.m_burnEmberDensity = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:options:burn:ember_density", "Relative emission of luminous embers. Zero disables them.", 0.65F,
+    values.m_burnEmberDensity = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:options:burn:ember_density", "Changes how many glowing embers appear. Zero turns them off.", 0.65F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
-    values.m_burnWindDirection = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:options:burn:wind_direction", "Environmental airflow heading in degrees clockwise from screen right (90 is down, 270 is up). Does not steer the combustion front.", 0.0F,
+    values.m_burnWindDirection = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:options:burn:wind_direction", "Changes the direction wind carries ash and debris, in degrees clockwise from the right. 90 points down and 270 points up; wind does not steer the fire.", 0.0F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 360.0F});
-    values.m_burnWindStrength = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:options:burn:wind_strength", "Wind speed in logical pixels per second. Light ash follows airflow more readily than paper.", 100.0F,
+    values.m_burnWindStrength = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:options:burn:wind_strength", "Changes wind speed in pixels per second, affecting ash and debris but not the fire's path. Light ash follows the wind more readily than paper; zero stops the wind.", 100.0F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1000.0F});
-    values.m_burnGravityStrength = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:options:burn:gravity_strength", "Downward gravitational acceleration in logical pixels per second squared.", 300.0F,
+    values.m_burnGravityStrength = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:options:burn:gravity_strength", "Changes how quickly debris accelerates downward, in pixels per second squared. At zero, gravity does not pull it down.", 300.0F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1800.0F});
-    values.m_burnScorchLifetime = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:options:burn:scorch_lifetime", "Seconds a fresh movement or closing scorch cools on the wallpaper before regeneration.", 1.4F,
+    values.m_burnScorchLifetime = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:options:burn:scorch_lifetime", "Sets how long a fresh scorch on the wallpaper cools before it begins to heal, in seconds.", 1.4F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 10.0F});
-    values.m_burnHealingDuration = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:options:burn:healing_duration", "Seconds of local wallpaper recovery after the scorch lifetime. No wallpaper file is changed.", 1.8F,
+    values.m_burnHealingDuration = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:options:burn:healing_duration", "Sets how long the scorched wallpaper takes to recover after cooling, in seconds. The wallpaper file is not changed.", 1.8F,
         Config::Values::SFloatValueOptions{.min = 0.1F, .max = 10.0F});
-    values.m_burnMovementSmokeDensity = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:movement:options:burn:smoke_density", "Faint smoke released by newly charred wallpaper. Zero leaves the damaged paper and falling fragments visible without smoke.", 0.22F,
+    values.m_burnMovementSmokeDensity = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:movement:options:burn:smoke_density", "Changes how much smoke rises from wallpaper newly scorched by a moving window. Zero removes the smoke but leaves the damage and falling pieces visible.", 0.22F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
-    values.m_openBurnDuration = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:open:options:burn:duration", "Combustion time in milliseconds for the hole to reveal the window.", 1000.0F,
+    values.m_openBurnDuration = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:open:options:burn:duration", "Sets how long the opening takes to burn a hole that reveals the window, in milliseconds. Zero skips the plugin transition.", 1000.0F,
         Config::Values::SFloatValueOptions{.min = 0.0F});
-    values.m_closeBurnDuration = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:close:options:burn:duration", "Combustion time in milliseconds for the closing sheet. Detached material cools on its own clock.", 1500.0F,
+    values.m_closeBurnDuration = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:close:options:burn:duration", "Sets how long the closing window takes to burn away, in milliseconds. Detached pieces cool separately; zero skips the plugin transition.", 1500.0F,
         Config::Values::SFloatValueOptions{.min = 0.0F});
-    values.m_burnClosingStyle = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:close:options:burn:closing_style", "Consume burns the printed sheet in place; curl also bends the brittle edges and exposed paper.", "curl",
+    values.m_burnClosingStyle = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:close:options:burn:closing_style", "Changes how the closing window burns: `consume` burns it in place, while `curl` also bends its edges and exposed paper.", "curl",
         Config::Values::SStringValueOptions{.validator = [](const Config::STRING& value) -> std::expected<void, std::string> {
             if (value == "consume" || value == "curl") {
                 return {};
             }
             return std::unexpected(std::string("plugin:hyprimate:window:close:options:burn:closing_style must be one of: consume, curl"));
         },});
-    values.m_burnDebrisDirection = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:close:options:burn:debris_direction", "Motion of close debris: material-dependent natural forces, falling debris, rising debris or directional wind. Fire propagation is independent.", "natural",
+    values.m_burnDebrisDirection = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:close:options:burn:debris_direction", "Changes where closing debris travels: `natural` follows forces on each piece, `fall` goes down, `rise` goes up, and `wind` follows the wind. This does not steer the fire.", "natural",
         Config::Values::SStringValueOptions{.validator = [](const Config::STRING& value) -> std::expected<void, std::string> {
             if (value == "natural" || value == "fall" || value == "rise" || value == "wind") {
                 return {};
             }
             return std::unexpected(std::string("plugin:hyprimate:window:close:options:burn:debris_direction must be one of: natural, fall, rise, wind"));
         },});
-    values.m_burnCurlIntensity = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:close:options:burn:curl_intensity", "Strength of local bending at the combustion front in the curl closing style.", 0.8F,
+    values.m_burnCurlIntensity = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:close:options:burn:curl_intensity", "Changes how strongly the burning edges bend when the closing style is `curl`.", 0.8F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
-    values.m_paperStiffness = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:options:paper:stiffness", "Shared resistance to bending; higher values keep the sheet more rigid. Explicit values also supply opening and closing paper_stiffness unless a legacy shared or per-animation override is set.", 0.75F,
+    values.m_paperStiffness = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:options:paper:stiffness", "How strongly the window resists bending while moving or resizing. If set, this also supplies opening and closing stiffness unless those settings override it.", 0.75F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
-    values.m_paperInertia = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:options:paper:inertia", "Shared retention of bending momentum across paper movement, resizing and transitions. Zero minimizes residual motion; higher values prolong directional lag without stretching the sheet.", 0.45F,
+    values.m_paperInertia = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:options:paper:inertia", "How long bends keep moving after the window changes direction or size. Zero minimizes leftover motion; higher values make it linger longer.", 0.45F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
-    values.m_paperSettleDamping = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:options:paper:settle_damping", "Shared dissipation of residual bending motion; higher values settle more quickly. Explicit values also supply opening and closing settling unless a legacy shared or per-animation override is set.", 0.8F,
+    values.m_paperSettleDamping = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:options:paper:settle_damping", "How quickly bends settle after the window moves or resizes. If set, this also supplies opening and closing settling unless those settings override it.", 0.8F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
-    values.m_paperMoveStyle = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:options:paper:move:style", "Movement behavior: flutter lifts the sheet into airflow; glide keeps it close to the desktop. Inactive movement styles do not simulate.", "flutter",
+    values.m_paperMoveStyle = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:options:paper:move:style", "How the window moves: `flutter` lifts and ripples it, while `glide` keeps it close to the desktop.", "flutter",
         Config::Values::SStringValueOptions{.validator = [](const Config::STRING& value) -> std::expected<void, std::string> {
             if (value == "flutter" || value == "glide") {
                 return {};
             }
             return std::unexpected(std::string("plugin:hyprimate:window:options:paper:move:style must be one of: flutter, glide"));
         },});
-    values.m_paperFlutterAirResistance = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:options:paper:move:flutter:air_resistance", "Flutter-only airflow coupling to movement velocity and acceleration. Zero removes airflow-driven bending.", 0.65F,
+    values.m_paperFlutterAirResistance = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:options:paper:move:flutter:air_resistance", "How much moving and changing direction bend the fluttering window as if caught by air. Zero removes this effect.", 0.65F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
-    values.m_paperFlutterIntensity = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:options:paper:move:flutter:intensity", "Flutter-only strength of movement-induced bends and ripples. Zero disables these bends, not pickup lift.", 0.5F,
+    values.m_paperFlutterIntensity = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:options:paper:move:flutter:intensity", "How strongly the window bends and ripples as it flutters during movement. Zero removes these bends but does not stop the window lifting.", 0.5F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
-    values.m_paperFlutterFrequency = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:options:paper:move:flutter:frequency", "Flutter-only ripple frequency multiplier; higher values produce faster, more closely spaced transient ripples.", 1.2F,
+    values.m_paperFlutterFrequency = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:options:paper:move:flutter:frequency", "How quickly ripples pass across the fluttering window. Higher values make them faster and closer together.", 1.2F,
         Config::Values::SFloatValueOptions{.min = 0.1F, .max = 4.0F});
-    values.m_paperFlutterLift = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:options:paper:move:flutter:lift", "Flutter-only apparent pickup height and shadow separation. Zero keeps the body at the desktop surface.", 0.3F,
+    values.m_paperFlutterLift = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:options:paper:move:flutter:lift", "How far the fluttering window appears to lift from the desktop, including its shadow. Zero keeps it at desktop level.", 0.3F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
-    values.m_paperFlutterTorsion = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:options:paper:move:flutter:torsion", "Flutter-only twisting from acceleration and direction changes. Zero disables the torsional response.", 0.4F,
+    values.m_paperFlutterTorsion = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:options:paper:move:flutter:torsion", "How much the fluttering window twists when it accelerates or changes direction. Zero turns off twisting.", 0.4F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
-    values.m_paperGlideFriction = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:options:paper:move:glide:friction", "Glide-only surface friction damping local bends; higher values flatten residual curls sooner.", 0.6F,
+    values.m_paperGlideFriction = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:options:paper:move:glide:friction", "How quickly bends and curls flatten while the window glides. Higher values make them settle sooner.", 0.6F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
-    values.m_paperGlideCornerLift = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:options:paper:move:glide:corner_lift", "Glide-only corner lifting in response to acceleration. Zero keeps the corners grounded.", 0.25F,
+    values.m_paperGlideCornerLift = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:options:paper:move:glide:corner_lift", "How much the corners lift when the gliding window accelerates. Zero keeps them down.", 0.25F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
-    values.m_paperGlideEdgeCurl = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:options:paper:move:glide:edge_curl", "Glide-only localized leading-edge curling from movement speed. Zero removes edge curling.", 0.3F,
+    values.m_paperGlideEdgeCurl = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:options:paper:move:glide:edge_curl", "How much the leading edge curls as the window glides. Zero removes the curl.", 0.3F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
-    values.m_paperGlideShadowSeparation = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:options:paper:move:glide:shadow_separation", "Glide-only apparent contact-shadow separation under locally lifted edges and corners. Zero removes separation.", 0.2F,
+    values.m_paperGlideShadowSeparation = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:options:paper:move:glide:shadow_separation", "How far the shadow appears from raised edges and corners while the window glides. Zero removes the separation.", 0.2F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
-    values.m_paperResizeFoldIntensity = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:options:paper:resize:fold_intensity", "Resize-only strength of localized compression buckles and folds. Zero disables compression folding.", 0.6F,
+    values.m_paperResizeFoldIntensity = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:options:paper:resize:fold_intensity", "How strongly the window buckles and folds as it is made smaller. Zero removes these folds.", 0.6F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
-    values.m_paperResizeCurlIntensity = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:options:paper:resize:curl_intensity", "Resize-only strength of edge curls released during expansion. Zero disables expansion curling.", 0.45F,
+    values.m_paperResizeCurlIntensity = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:options:paper:resize:curl_intensity", "How strongly the window edges curl as it is made larger. Zero removes these curls.", 0.45F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
-    values.m_paperResizeCreaseDensity = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:options:paper:resize:crease_density", "Resize-only spacing of compression creases: lower values make broad folds, higher values make finer pleats.", 0.5F,
+    values.m_paperResizeCreaseDensity = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:options:paper:resize:crease_density", "How close together folds appear when the window is made smaller. Lower values make broad folds; higher values make finer pleats.", 0.5F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
-    values.m_swarmSprite = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:options:swarm:sprite", "Swarm sprite name in the sprites directory, with or without .png, or an explicit PNG path. The sheet has four columns and two rows of frames; transparency defines the silhouette.", "spider");
-    values.m_swarmCount = makeShared<Config::Values::CIntValue>("plugin:hyprimate:window:options:swarm:count", "Number of swarm creatures per window. Each carries a piece of the window, so fewer creatures mean larger pieces.", 250,
+    values.m_swarmSprite = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:options:swarm:sprite", "Changes the creatures that carry the window. Use a sprite name from the sprites directory, with or without .png, or a PNG path; the image must have four columns and two rows of frames, with transparency shaping each creature.", "spider");
+    values.m_swarmCount = makeShared<Config::Values::CIntValue>("plugin:hyprimate:window:options:swarm:count", "Changes how many creatures carry each window. Fewer creatures carry larger pieces.", 250,
         Config::Values::SIntValueOptions{.min = 1, .max = 400});
-    values.m_swarmSpeed = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:options:swarm:speed", "Swarm creature travel speed in logical pixels per second.", 1400.0F,
+    values.m_swarmSpeed = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:options:swarm:speed", "Changes how fast the creatures travel, in pixels per second.", 1400.0F,
         Config::Values::SFloatValueOptions{.min = 100.0F, .max = 6000.0F});
-    values.m_swarmStagger = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:options:swarm:stagger", "Time in seconds over which swarm creatures arrive or leave in random order when a window opens or closes. Movement releases them over half this time. Zero makes them arrive or leave together.", 0.6F,
+    values.m_swarmStagger = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:options:swarm:stagger", "Spreads the creatures' arrivals or departures over this many seconds in random order. Moving a window releases them over half that time; zero makes them move together.", 0.6F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 3.0F});
-    values.m_swarmCohesion = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:options:swarm:cohesion", "How strongly nearby swarm creatures travel together. Zero lets each find its own way.", 0.5F,
+    values.m_swarmCohesion = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:options:swarm:cohesion", "Changes how closely nearby creatures travel together. Zero lets each find its own way.", 0.5F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
-    values.m_swarmSeparation = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:options:swarm:separation", "How much swarm creatures avoid and bump off each other while travelling. Zero lets them pass through each other.", 0.5F,
+    values.m_swarmSeparation = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:options:swarm:separation", "Changes how much creatures avoid and bump into each other. Zero lets them pass through each other.", 0.5F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
-    values.m_swarmAgility = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:options:swarm:agility", "Swarm acceleration and grip. Higher values hold formation during faster movement and turn more sharply; lower values break apart sooner and trail farther.", 0.5F,
+    values.m_swarmAgility = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:options:swarm:agility", "Changes how quickly creatures accelerate and turn. Higher values keep them together during faster movement; lower values let them spread out and trail farther behind.", 0.5F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
-    values.m_swarmSettling = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:options:swarm:settling", "How quickly swarm creatures regroup and merge back into the window. Lower values make them mill about longer.", 0.5F,
+    values.m_swarmSettling = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:options:swarm:settling", "Changes how quickly creatures regroup and merge back into the window. Lower values make them mill about longer.", 0.5F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
-    values.m_swarmWander = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:options:swarm:wander", "How much swarm creatures wander and hesitate while travelling. Zero makes them follow their routes steadily.", 0.5F,
+    values.m_swarmWander = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:options:swarm:wander", "Changes how much creatures wander and hesitate on their way. Zero makes them follow their routes steadily.", 0.5F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
-    values.m_swarmVariation = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:options:swarm:variation", "Variation in each swarm creature's speed, grip and route curvature. Zero makes them travel straight and alike.", 0.5F,
+    values.m_swarmVariation = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:options:swarm:variation", "Changes how much creatures differ in speed, grip and curved paths. Zero makes them travel straight and alike.", 0.5F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
-    values.m_smokeColor = makeShared<Config::Values::CColorValue>("plugin:hyprimate:window:options:smoke:color", "Base tint for the smoke body and wisps when moving, opening and closing, in ARGB. Opaque tint supplies 80% of the colour; the window supplies the rest. Alpha scales tint strength, not smoke opacity. Zero alpha keeps the window-derived colour.", 0x00000000);
-    values.m_smokeDensity = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:options:smoke:density", "Optical thickness of the smoke body when moving, opening and closing. Higher values build a denser, more layered interior while thin outer smoke stays translucent; lower values give a lighter, wispier body.", 1.0F,
+    values.m_smokeColor = makeShared<Config::Values::CColorValue>("plugin:hyprimate:window:options:smoke:color", "Tints the smoke body and wisps while retaining some window color. The color's alpha controls tint strength rather than smoke opacity; zero alpha uses the window's colors.", 0x00000000);
+    values.m_smokeDensity = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:options:smoke:density", "Changes how thick and layered the smoke looks. Lower values make the body lighter and wispier; thin outer smoke remains translucent.", 1.0F,
         Config::Values::SFloatValueOptions{.min = 0.25F, .max = 2.0F});
-    values.m_smokeVariation = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:options:smoke:variation", "Randomness of smoke between windows and animations: where smoke gathers or leaves, how it turns and swirls, and how its density and wisps vary. Zero makes every animation alike while the smoke still moves naturally. Configured directions are always respected.", 0.5F,
+    values.m_smokeVariation = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:options:smoke:variation", "Changes how much the smoke's shape, movement, density and wisps vary between windows and animations. Zero makes animations alike while keeping natural motion and respecting the chosen directions.", 0.5F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
-    values.m_movementEnabled = makeShared<Config::Values::CBoolValue>("plugin:hyprimate:window:movement:enabled", "Deform windows while they move. This does not affect opening or closing effects.", true);
-    values.m_workspaceMovement = makeShared<Config::Values::CBoolValue>("plugin:hyprimate:window:movement:workspace_movement", "Let workspace slides trigger movement effects. When false, ordinary movement, opening and closing are unaffected.", true);
-    values.m_movementConstructionVariant = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:movement:options:construction:variant", "Choose how Construction moves a window: carry it with workers (default), lift it with a crane, or relocate its pieces. All three use workers to resize the intact window. Native explicitly opts out of movement and resize effects.", "crew_carry",
+    values.m_movementEnabled = makeShared<Config::Values::CBoolValue>("plugin:hyprimate:window:movement:enabled", "Turns window movement effects on or off without changing opening or closing effects.", true);
+    values.m_workspaceMovement = makeShared<Config::Values::CBoolValue>("plugin:hyprimate:window:movement:workspace_movement", "Lets workspace slides trigger window movement effects. Turning this off does not affect ordinary movement, opening or closing.", true);
+    values.m_movementConstructionVariant = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:movement:options:construction:variant", "Chooses how windows move: `crew_carry` carries the whole window, `crane` lifts it, and `piece_by_piece` moves its pieces. These use workers to resize; `native` uses Hyprland's normal movement and resizing.", "crew_carry",
         Config::Values::SStringValueOptions{.validator = [](const Config::STRING& value) -> std::expected<void, std::string> {
             if (value == "native" || value == "crew_carry" || value == "crane" || value == "piece_by_piece") {
                 return {};
             }
             return std::unexpected(std::string("plugin:hyprimate:window:movement:options:construction:variant must be one of: native, crew_carry, crane, piece_by_piece"));
         },});
-    values.m_movementLiquidStrength = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:movement:options:liquid:strength", "Liquid movement deformation strength. Zero moves windows without deformation.", 0.65F,
+    values.m_movementLiquidStrength = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:movement:options:liquid:strength", "Changes how much the window bends like liquid while moving. At zero it moves without bending.", 0.65F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.5F});
-    values.m_viscosity = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:movement:options:liquid:viscosity", "Liquid resistance to flow during movement. Higher values make it thicker and more cohesive.", 0.75F,
+    values.m_viscosity = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:movement:options:liquid:viscosity", "Changes how thick and cohesive the liquid looks as the window moves. Higher values make it resist flowing more.", 0.75F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
-    values.m_elasticity = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:movement:options:liquid:elasticity", "Liquid stiffness and recovery speed during movement. Higher values snap back faster.", 0.5F,
+    values.m_elasticity = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:movement:options:liquid:elasticity", "Changes how quickly the liquid window snaps back into shape. Higher values make it recover faster.", 0.5F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
-    values.m_momentum = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:movement:options:liquid:momentum", "Liquid inertia after movement stops. Zero settles without overshoot.", 0.5F,
+    values.m_momentum = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:movement:options:liquid:momentum", "Changes how much the liquid window keeps moving after movement stops. At zero it settles without overshooting.", 0.5F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
-    values.m_variation = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:movement:options:liquid:variation", "Random variation between windows and movements. Zero makes liquid movement identical.", 0.5F,
+    values.m_variation = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:movement:options:liquid:variation", "Changes how much the liquid motion varies between windows and movements. Zero makes the motion identical.", 0.5F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
-    values.m_movementClothStrength = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:movement:options:cloth:strength", "Cloth movement deformation strength. Zero moves windows without deformation.", 0.65F,
+    values.m_movementClothStrength = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:movement:options:cloth:strength", "Changes how much the window bends like cloth while moving. At zero it moves without bending.", 0.65F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.5F});
-    values.m_movementClothSpringiness = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:movement:options:cloth:springiness", "Horizontal springiness of the curtain's top edge during movement. Zero keeps it stiff; higher values allow more gathering and rebound. The lower curtain remains free-flowing.", 0.0F,
+    values.m_movementClothSpringiness = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:movement:options:cloth:springiness", "Changes how much the curtain's top edge gathers and springs back horizontally while moving. Zero keeps the top stiff; the lower curtain remains free-flowing.", 0.0F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
-    values.m_movementClothGravity = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:movement:options:cloth:gravity", "Cloth movement gravity multiplier. One is normal gravity; zero disables gravity. Lower values let fabric lift more easily. Opening and closing are unaffected.", 1.0F,
+    values.m_movementClothGravity = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:movement:options:cloth:gravity", "Changes how strongly the moving cloth falls. Zero turns gravity off, and lower values let it lift more easily; opening and closing are unaffected.", 1.0F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 3.0F});
-    values.m_movementClothFlutter = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:movement:options:cloth:flutter", "Cloth movement ripple strength. Zero removes varying gusts, but movement still bends the sheet.", 0.5F,
+    values.m_movementClothFlutter = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:movement:options:cloth:flutter", "Changes the ripples caused by gusts in the cloth. Zero removes the gusts, but movement still bends the window.", 0.5F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
-    values.m_movementClothShading = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:movement:options:cloth:shading", "Light and shadow on cloth movement folds. Zero draws them unlit.", 0.7F,
+    values.m_movementClothShading = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:movement:options:cloth:shading", "Changes the light and shadow on the cloth folds. Zero removes the lighting.", 0.7F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
-    values.m_movementClothShine = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:movement:options:cloth:shine", "Highlight strength on cloth movement folds. Zero removes highlights.", 0.0F,
+    values.m_movementClothShine = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:movement:options:cloth:shine", "Changes the highlights on the cloth folds. Zero removes them.", 0.0F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
-    values.m_movementClothVariation = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:movement:options:cloth:variation", "Variation in cloth movement between windows. Zero gives every window the same motion.", 0.5F,
+    values.m_movementClothVariation = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:movement:options:cloth:variation", "Changes how much the cloth motion varies between windows. Zero gives every window the same motion.", 0.5F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
-    values.m_movementBubbleStrength = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:movement:options:bubble:strength", "How much the trailing bubble film lags, ripples and overshoots during movement. Zero moves windows without deformation.", 0.65F,
+    values.m_movementBubbleStrength = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:movement:options:bubble:strength", "How much the moving window's bubble film lags, ripples and overshoots. At zero the window moves without deforming.", 0.65F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.5F});
-    values.m_movementBubbleMicrobubbles = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:movement:options:bubble:microbubbles", "Rate at which small bubbles swell out of the moving film, mostly on its trailing side and during acceleration, ride its outline, and then pinch off into the trail, sink back into the film or pop. Zero forms none.", 0.5F,
+    values.m_movementBubbleMicrobubbles = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:movement:options:bubble:microbubbles", "How often small bubbles form along the moving window, especially behind it and during acceleration. They can join the trail, sink back or pop; zero forms none.", 0.5F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
-    values.m_movementBubbleTrail = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:movement:options:bubble:trail", "Amount of soap film a fast-moving window draws out of its trailing side as thin streaks, which dry from their edges inward and break up. Zero leaves none.", 0.5F,
+    values.m_movementBubbleTrail = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:movement:options:bubble:trail", "How much soap film trails behind a fast-moving window before breaking apart. Zero leaves no trail.", 0.5F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
-    values.m_movementBubbleShape = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:movement:options:bubble:shape", "Shape surface tension pulls a moving bubble toward. Pillow draws the window in slightly and rounds its corners while keeping its proportions and straight sides; ellipse keeps the window's proportions; circle makes a disc regardless of its proportions. Invalid names are rejected.", "pillow",
+    values.m_movementBubbleShape = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:movement:options:bubble:shape", "The shape the moving window pulls toward: `pillow` keeps straight sides with rounded corners, `ellipse` preserves the window's proportions, and `circle` makes a round disc.", "pillow",
         Config::Values::SStringValueOptions{.validator = [](const Config::STRING& value) -> std::expected<void, std::string> {
             if (value == "pillow" || value == "ellipse" || value == "circle") {
                 return {};
             }
             return std::unexpected(std::string("plugin:hyprimate:window:movement:options:bubble:shape must be one of: pillow, ellipse, circle"));
         },});
-    values.m_movementBubbleRoundness = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:movement:options:bubble:roundness", "How far a window moving at shape_speed contracts toward its bubble shape before returning to a rectangle when stopped. Zero keeps it rectangular.", 1.0F,
+    values.m_movementBubbleRoundness = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:movement:options:bubble:roundness", "How much the moving window changes toward its bubble shape at `shape_speed`. Zero keeps it rectangular; it returns to a rectangle when stopped.", 1.0F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
-    values.m_movementBubbleShapeSpeed = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:movement:options:bubble:shape_speed", "Window speed in logical pixels per second at which bubble shape contraction reaches its full amount. Slower windows contract proportionally less.", 1200.0F,
+    values.m_movementBubbleShapeSpeed = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:movement:options:bubble:shape_speed", "The window speed in pixels per second at which the bubble shape reaches its full amount. Slower movement produces less change in shape.", 1200.0F,
         Config::Values::SFloatValueOptions{.min = 100.0F, .max = 6000.0F});
-    values.m_movementBubbleTransparency = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:movement:options:bubble:transparency", "Window transparency while in bubble form. Zero keeps the window imagery opaque; one shows only the refracted desktop through the film. Highlights and iridescence remain visible. The normal window is unchanged when movement settles.", 0.88F,
+    values.m_movementBubbleTransparency = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:movement:options:bubble:transparency", "How transparent the window becomes in bubble form. At zero its contents stay opaque; at one only the distorted desktop and bubble highlights and colors remain visible. The window returns to normal when movement settles.", 0.88F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
-    values.m_movementSmokeStrength = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:movement:options:smoke:strength", "How readily motion unravels the window into flowing smoke. Zero disables movement transformation without affecting opening or closing.", 0.85F,
+    values.m_movementSmokeStrength = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:movement:options:smoke:strength", "Changes how readily a moving window unravels into smoke. At zero, movement does not transform the window; opening and closing are unaffected.", 0.85F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.5F});
-    values.m_movementSmokeTurbulence = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:movement:options:smoke:turbulence", "Strength of evolving smoke folds and smaller curling structures. Shared with opening and closing unless overridden.", 0.65F,
+    values.m_movementSmokeTurbulence = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:movement:options:smoke:turbulence", "Changes the strength of rolling folds and curling wisps in the smoke.", 0.65F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
-    values.m_movementSmokeTrail = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:movement:options:smoke:trail", "Amount of content-coloured smoke shed into the wake. Zero stops new wake emission; existing wisps still dissipate over their remaining lifetime.", 0.65F,
+    values.m_movementSmokeTrail = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:movement:options:smoke:trail", "Changes how much window-colored smoke a moving window leaves behind. Zero stops new smoke from appearing in the trail; existing wisps still fade naturally.", 0.65F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
-    values.m_movementSmokeDragFollow = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:movement:options:smoke:drag_follow", "How closely the main smoke core follows the dragged window: 0 preserves its original lag and coast, 1 tracks the pointer exactly, and intermediate values partially attach the core. The loose tail remains unaffected.", 0.0F,
+    values.m_movementSmokeDragFollow = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:movement:options:smoke:drag_follow", "Changes how closely the main smoke body follows the pointer while dragging. At zero it lags and coasts; at 1 it follows exactly, while the loose tail remains unaffected.", 0.0F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
-    values.m_movementSmokeTrailLength = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:movement:options:smoke:trail_length", "Maximum wake distance beyond the smoke body in logical pixels. Zero uses the automatic reach.", 0.0F,
+    values.m_movementSmokeTrailLength = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:movement:options:smoke:trail_length", "Limits how far the smoke trail can extend beyond the main body, in pixels. Zero chooses the distance automatically.", 0.0F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 2400.0F});
-    values.m_movementSmokeTrailLifetime = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:movement:options:smoke:trail_lifetime", "Lifetime of emitted wake smoke in milliseconds. Zero restores the original amount-based lifetime (550–1150 ms, 940 ms with the default trail amount). Positive overrides have a 100 ms minimum; configured values from 1 to 99 ms are clamped to 100 ms.", 0.0F,
+    values.m_movementSmokeTrailLifetime = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:movement:options:smoke:trail_lifetime", "Sets how long trail smoke lasts, in milliseconds. Zero chooses a lifetime based on the trail amount; positive values below 100 milliseconds are treated as 100.", 0.0F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 4000.0F});
-    values.m_movementSmokeTrailThickness = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:movement:options:smoke:trail_thickness", "Wake width multiplier, not the solid main smoke body. One is neutral.", 1.0F,
+    values.m_movementSmokeTrailThickness = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:movement:options:smoke:trail_thickness", "Changes the width of the smoke trail without changing the main smoke body.", 1.0F,
         Config::Values::SFloatValueOptions{.min = 0.25F, .max = 2.5F});
-    values.m_movementSmokeReform = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:movement:options:smoke:reform", "Time scale in seconds for moving smoke to condense back into the exact window after movement stops.", 0.48F,
+    values.m_movementSmokeReform = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:movement:options:smoke:reform", "Changes how long moving smoke takes to condense back into the window after movement stops, in seconds.", 0.48F,
         Config::Values::SFloatValueOptions{.min = 0.15F, .max = 1.5F});
-    values.m_movementSmokeSettleSpeed = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:movement:options:smoke:settle_speed", "Speed multiplier for the smoke body's expansion and condensation after movement or resizing stops. One preserves the reform time scale; higher values reform faster and lower values linger. Opening and closing durations are unchanged.", 1.0F,
+    values.m_movementSmokeSettleSpeed = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:movement:options:smoke:settle_speed", "Changes how quickly the smoke body expands and reforms after moving or resizing stops. Higher values reform faster; opening and closing times stay the same.", 1.0F,
         Config::Values::SFloatValueOptions{.min = 0.1F, .max = 2.0F});
-    values.m_movementSmokeMass = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:movement:options:smoke:mass", "Size of the moving smoke body as a fraction of the window's width and height. One keeps roughly the window's footprint; smaller values contract a moving window into a denser mass that expands back when it stops.", 0.45F,
+    values.m_movementSmokeMass = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:movement:options:smoke:mass", "Changes the moving smoke body's size relative to the window. Smaller values make it contract into a denser mass that expands again when movement stops.", 0.45F,
         Config::Values::SFloatValueOptions{.min = 0.15F, .max = 1.0F});
-    values.m_movementSmokeRoundness = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:movement:options:smoke:roundness", "Shape of the moving smoke body, independent of its size. Zero keeps the window's rectangular proportions; higher values round its corners and even out its proportions toward a turbulent, roughly circular mass.", 0.7F,
+    values.m_movementSmokeRoundness = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:movement:options:smoke:roundness", "Changes the shape of the moving smoke body without changing its size. Zero keeps the window's rectangular proportions; higher values make it rounder.", 0.7F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
-    values.m_openEnabled = makeShared<Config::Values::CBoolValue>("plugin:hyprimate:window:open:enabled", "Animate windows as they open using the selected style. When false, windows open without this effect; movement is unaffected.", true);
-    values.m_openLiquidDuration = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:open:options:liquid:duration", "Time in milliseconds for the liquid pop-out.", 0.0F,
+    values.m_openEnabled = makeShared<Config::Values::CBoolValue>("plugin:hyprimate:window:open:enabled", "Turns the selected window opening effect on or off without affecting movement.", true);
+    values.m_openLiquidDuration = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:open:options:liquid:duration", "Changes how long the liquid pop-out takes, in milliseconds.", 0.0F,
         Config::Values::SFloatValueOptions{.min = 0.0F});
-    values.m_openLiquidStrength = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:open:options:liquid:strength", "Liquid pop-out size and deformation strength when opening. Zero removes the pop-out.", 0.65F,
+    values.m_openLiquidStrength = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:open:options:liquid:strength", "Changes the size and bending of the liquid pop-out. Zero removes the pop-out.", 0.65F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.5F});
-    values.m_openLiquidColor = makeShared<Config::Values::CColorValue>("plugin:hyprimate:window:open:options:liquid:color", "Colour of the liquid at the opening edge, in ARGB. Zero alpha draws no liquid.", 0xff000000);
-    values.m_openDefaultAnimationEdge = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:open:options:liquid:default_animation_edge", "Preferred opening edge for the first window on a workspace. Later windows use their placement. Invalid edges fall back to a valid edge.", "bottom",
+    values.m_openLiquidColor = makeShared<Config::Values::CColorValue>("plugin:hyprimate:window:open:options:liquid:color", "Changes the color of the liquid at the edge. A fully transparent color hides the liquid.", 0xff000000);
+    values.m_openDefaultAnimationEdge = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:open:options:liquid:default_animation_edge", "Chooses the preferred opening edge for the first window on a workspace. Later windows use their placement; if the chosen edge cannot be used, another valid edge is used.", "bottom",
         Config::Values::SStringValueOptions{.validator = [](const Config::STRING& value) -> std::expected<void, std::string> {
             if (value == "bottom" || value == "top" || value == "left" || value == "right") {
                 return {};
             }
             return std::unexpected(std::string("plugin:hyprimate:window:open:options:liquid:default_animation_edge must be one of: bottom, top, left, right"));
         },});
-    values.m_edgeBounds = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:open:options:liquid:edge_bounds", "Choose monitor edges (screen) or edges inside reserved areas (work_area) for the liquid pop-out.", "screen",
+    values.m_edgeBounds = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:open:options:liquid:edge_bounds", "Chooses whether the liquid uses the screen edges or the edges of the work area, which is the screen minus bars and reserved areas.", "screen",
         Config::Values::SStringValueOptions{.validator = [](const Config::STRING& value) -> std::expected<void, std::string> {
             if (value == "screen" || value == "work_area") {
                 return {};
             }
             return std::unexpected(std::string("plugin:hyprimate:window:open:options:liquid:edge_bounds must be one of: screen, work_area"));
         },});
-    values.m_emergeDrag = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:open:options:liquid:emerge_drag", "Share of liquid pop-out travel applied as drag to the movement field. Zero makes the pop rigid.", 0.5F,
+    values.m_emergeDrag = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:open:options:liquid:emerge_drag", "Changes how much the opening liquid pulls the window as it pops out. Zero makes the pop-out rigid.", 0.5F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
-    values.m_openElasticity = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:open:options:liquid:elasticity", "Liquid pop-out stiffness and recovery speed. Higher values snap back faster.", 0.5F,
+    values.m_openElasticity = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:open:options:liquid:elasticity", "Changes how quickly the liquid window snaps back into shape. Higher values make it recover faster.", 0.5F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
-    values.m_openMomentum = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:open:options:liquid:momentum", "Liquid pop-out inertia. Zero settles without overshoot.", 0.5F,
+    values.m_openMomentum = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:open:options:liquid:momentum", "Changes how much the liquid window keeps moving after movement stops. At zero it settles without overshooting.", 0.5F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
-    values.m_openPaperDuration = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:open:options:paper:duration", "Time in milliseconds for the paper ball to uncrumple into the window.", 600.0F,
+    values.m_openPaperDuration = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:open:options:paper:duration", "How long the paper ball takes to unfold into the window, in milliseconds.", 600.0F,
         Config::Values::SFloatValueOptions{.min = 0.0F});
-    values.m_openPaperCrumpliness = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:open:options:paper:crumpliness", "Strength of the distributed pressure that gathers and creases the sheet.", 0.6F,
+    values.m_openPaperCrumpliness = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:open:options:paper:crumpliness", "How strongly the window is gathered and creased into a paper ball.", 0.6F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
-    values.m_openPaperShading = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:open:options:paper:shading", "Strength of lighting and fold shadows; zero leaves the geometry unlit.", 0.7F,
+    values.m_openPaperShading = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:open:options:paper:shading", "How strong the lighting and fold shadows appear on the paper. Zero leaves the folds unlit.", 0.7F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
-    values.m_openPaperVariation = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:open:options:paper:variation", "Variation in grip locations, loads and timing. Zero retains subtle differences between events.", 0.5F,
+    values.m_openPaperVariation = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:open:options:paper:variation", "How much the position, strength and timing of the crumpling vary between animations. Even at zero, animations differ slightly.", 0.5F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
-    values.m_openPaperFoldDensity = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:open:options:paper:fold_density", "Frequency of folds: low gives broad flaps, high gives more closely spaced creases.", 0.55F,
+    values.m_openPaperFoldDensity = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:open:options:paper:fold_density", "How closely spaced the paper folds are. Lower values make broad folds; higher values make more closely spaced creases.", 0.55F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
-    values.m_openPaperStiffness = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:open:options:paper:paper_stiffness", "Elastic resistance to bending before the sheet takes a crease. Overrides shared stiffness when explicitly set.", 0.72F,
+    values.m_openPaperStiffness = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:open:options:paper:paper_stiffness", "How strongly the paper resists bending and forming creases. If set, this overrides the shared `stiffness` for this animation.", 0.72F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
-    values.m_openPaperCrumpleSize = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:open:options:paper:crumple_size", "Target extent of the packed paper relative to the window material length scale.", 0.18F,
+    values.m_openPaperCrumpleSize = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:open:options:paper:crumple_size", "How large the crumpled paper ball is relative to the window. Higher values make a larger ball.", 0.18F,
         Config::Values::SFloatValueOptions{.min = 0.1F, .max = 0.45F});
-    values.m_openPaperCrumpleOrigin = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:open:options:paper:crumple_origin", "Where the packed sheet converges. Cursor samples the nearest point on the capture at event time.", "center",
+    values.m_openPaperCrumpleOrigin = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:open:options:paper:crumple_origin", "Where the paper gathers into a ball. `cursor` uses the nearest point on the window to the pointer; `random` chooses a different position.", "center",
         Config::Values::SStringValueOptions{.validator = [](const Config::STRING& value) -> std::expected<void, std::string> {
             if (value == "center" || value == "random" || value == "cursor" || value == "left" || value == "right" || value == "top" || value == "bottom") {
                 return {};
             }
             return std::unexpected(std::string("plugin:hyprimate:window:open:options:paper:crumple_origin must be one of: center, random, cursor, left, right, top, bottom"));
         },});
-    values.m_openPaperForceDirection = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:open:options:paper:force_direction", "Gather around the origin, press along a preferred axis, or twist the grips.", "inward",
+    values.m_openPaperForceDirection = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:open:options:paper:force_direction", "How the paper gathers: `inward` pulls toward the chosen origin, `directional` favors one direction, and `rotational` adds twisting.", "inward",
         Config::Values::SStringValueOptions{.validator = [](const Config::STRING& value) -> std::expected<void, std::string> {
             if (value == "inward" || value == "directional" || value == "rotational") {
                 return {};
             }
             return std::unexpected(std::string("plugin:hyprimate:window:open:options:paper:force_direction must be one of: inward, directional, rotational"));
         },});
-    values.m_openPaperRotationIntensity = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:open:options:paper:rotation_intensity", "Rotational impulse applied by the grips.", 0.22F,
+    values.m_openPaperRotationIntensity = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:open:options:paper:rotation_intensity", "How much the paper twists as it is crumpled.", 0.22F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
-    values.m_openPaperUnfoldTension = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:open:options:paper:unfold_tension", "Strength of pulling forces as folded sections emerge.", 0.62F,
+    values.m_openPaperUnfoldTension = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:open:options:paper:unfold_tension", "How strongly the folded paper is pulled open as the window appears.", 0.62F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
-    values.m_openPaperSettling = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:open:options:paper:settling", "Higher values damp residual motion and increase friction between folded layers. Overrides shared settle_damping when explicitly set.", 0.45F,
+    values.m_openPaperSettling = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:open:options:paper:settling", "How quickly paper motion settles and how much folded layers resist sliding. If set, this overrides the shared `settle_damping` for this animation.", 0.45F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
-    values.m_openPaperCreasePersistence = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:open:options:paper:crease_persistence", "How long released bends retain their preferred angle before flattening.", 0.62F,
+    values.m_openPaperCreasePersistence = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:open:options:paper:crease_persistence", "How long creases remain visible as the paper unfolds. Higher values make them flatten more slowly.", 0.62F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
-    values.m_openPaperSimulationQuality = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:open:options:paper:simulation_quality", "Physical mesh detail. Adaptive selects detail from capture size and active workload.", "adaptive",
+    values.m_openPaperSimulationQuality = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:open:options:paper:simulation_quality", "How much detail appears in the paper folds. `adaptive` chooses the detail based on window size and current workload; higher detail can cost more performance.", "adaptive",
         Config::Values::SStringValueOptions{.validator = [](const Config::STRING& value) -> std::expected<void, std::string> {
             if (value == "adaptive" || value == "low" || value == "medium" || value == "high") {
                 return {};
             }
             return std::unexpected(std::string("plugin:hyprimate:window:open:options:paper:simulation_quality must be one of: adaptive, low, medium, high"));
         },});
-    values.m_openClothDuration = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:open:options:cloth:duration", "Time in milliseconds for the gathered curtain to spread from its top edge and settle flat.", 1000.0F,
+    values.m_openClothDuration = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:open:options:cloth:duration", "Changes how long the gathered curtain takes to spread from its top edge and settle flat, in milliseconds.", 1000.0F,
         Config::Values::SFloatValueOptions{.min = 0.0F});
-    values.m_openClothDefaultAnimationEdge = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:open:options:cloth:default_animation_edge", "Opening origin for the first cloth window on a workspace, used when the closing side is origin. Later windows use their placement. Cloth still opens in place.", "bottom",
+    values.m_openClothDefaultAnimationEdge = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:open:options:cloth:default_animation_edge", "Chooses the opening edge remembered for the first window on a workspace when the closing `side` is `origin`. Later windows use their placement; the cloth itself still opens in place.", "bottom",
         Config::Values::SStringValueOptions{.validator = [](const Config::STRING& value) -> std::expected<void, std::string> {
             if (value == "bottom" || value == "top" || value == "left" || value == "right") {
                 return {};
             }
             return std::unexpected(std::string("plugin:hyprimate:window:open:options:cloth:default_animation_edge must be one of: bottom, top, left, right"));
         },});
-    values.m_openClothEdgeBounds = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:open:options:cloth:edge_bounds", "Choose monitor edges (screen) or edges inside reserved areas (work_area) for the cloth opening origin.", "screen",
+    values.m_openClothEdgeBounds = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:open:options:cloth:edge_bounds", "Chooses whether the remembered opening edge uses the screen or the work area, which is the screen minus bars and reserved areas.", "screen",
         Config::Values::SStringValueOptions{.validator = [](const Config::STRING& value) -> std::expected<void, std::string> {
             if (value == "screen" || value == "work_area") {
                 return {};
             }
             return std::unexpected(std::string("plugin:hyprimate:window:open:options:cloth:edge_bounds must be one of: screen, work_area"));
         },});
-    values.m_openClothFlutter = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:open:options:cloth:flutter", "Cloth gust strength when opening. Zero removes flutter, but gravity still moves the sheet.", 0.5F,
+    values.m_openClothFlutter = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:open:options:cloth:flutter", "Changes the gusts that ripple the cloth. Zero removes flutter, but gravity still moves the window.", 0.5F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
-    values.m_openClothShading = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:open:options:cloth:shading", "Light and shadow on cloth folds when opening. Zero draws them unlit.", 0.7F,
+    values.m_openClothShading = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:open:options:cloth:shading", "Changes the light and shadow on the cloth folds. Zero removes the lighting.", 0.7F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
-    values.m_openClothShine = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:open:options:cloth:shine", "Highlight strength on cloth folds when opening. Zero removes highlights.", 0.0F,
+    values.m_openClothShine = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:open:options:cloth:shine", "Changes the highlights on the cloth folds. Zero removes them.", 0.0F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
-    values.m_openClothVariation = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:open:options:cloth:variation", "Variation in cloth opening motion between windows. Zero gives every window the same motion.", 0.5F,
+    values.m_openClothVariation = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:open:options:cloth:variation", "Changes how much the cloth motion varies between windows. Zero gives every window the same motion.", 0.5F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
-    values.m_openSwarmDuration = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:open:options:swarm:duration", "Time in milliseconds for the swarm to arrive and form the window.", 0.0F,
+    values.m_openSwarmDuration = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:open:options:swarm:duration", "Changes how long the swarm takes to arrive and form the window, in milliseconds.", 0.0F,
         Config::Values::SFloatValueOptions{.min = 0.0F});
-    values.m_openSwarmLoneWindowSides = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:open:options:swarm:lone_window_sides", "Screen sides swarm creatures enter from for the first window on a workspace. Later windows use the side where they appear (see Edge choice).", "all",
+    values.m_openSwarmLoneWindowSides = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:open:options:swarm:lone_window_sides", "Chooses the screen sides creatures enter from for the first window on a workspace. Later windows use the side where they appear.", "all",
         Config::Values::SStringValueOptions{.validator = [](const Config::STRING& value) -> std::expected<void, std::string> {
             if (detail::parse_lone_window_sides(value)) {
                 return {};
             }
             return std::unexpected(std::string("plugin:hyprimate:window:open:options:swarm:lone_window_sides must be a comma-separated list of: top, bottom, left, right, all"));
         },});
-    values.m_openBubbleDuration = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:open:options:bubble:duration", "Time in milliseconds for the opening: small bubbles surface and interact for about the first half, the window bubble grows out of them, then inflates into the window's shape and settles.", 1000.0F,
+    values.m_openBubbleDuration = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:open:options:bubble:duration", "How long the opening takes, in milliseconds. Small bubbles appear first, then the window bubble grows and settles into the window shape.", 1000.0F,
         Config::Values::SFloatValueOptions{.min = 0.0F});
-    values.m_openBubbleCount = makeShared<Config::Values::CIntValue>("plugin:hyprimate:window:open:options:bubble:count", "Opening-only budget for simultaneously living small bubbles, not a fixed population. Slots are reused as bubbles merge and burst. Zero disables them and the window bubble forms on its own.", 140,
+    values.m_openBubbleCount = makeShared<Config::Values::CIntValue>("plugin:hyprimate:window:open:options:bubble:count", "The maximum number of small bubbles visible at once while the window opens. As bubbles merge or pop, new ones can appear; zero forms the window bubble without them.", 140,
         Config::Values::SIntValueOptions{.min = 0, .max = 160});
-    values.m_openBubbleBirthRate = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:open:options:bubble:birth_rate", "Opening-only multiplier for how often bubbles surface. Higher values produce a busier raft within the count budget.", 1.0F,
+    values.m_openBubbleBirthRate = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:open:options:bubble:birth_rate", "How quickly small bubbles appear while the window opens. Higher values make the foam busier within the `count` limit.", 1.0F,
         Config::Values::SFloatValueOptions{.min = 0.25F, .max = 2.0F});
-    values.m_openBubbleSizeVariation = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:open:options:bubble:size_variation", "Opening-only spread of surfacing bubble sizes. Coalescence still grows larger bubbles at zero.", 0.75F,
+    values.m_openBubbleSizeVariation = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:open:options:bubble:size_variation", "How much the starting sizes of small bubbles differ. Even at zero, bubbles can grow larger by merging.", 0.75F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
-    values.m_openBubbleGrowthVariation = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:open:options:bubble:growth_variation", "Opening-only variation in air supply and in how quickly bubbles surface. Even at zero, coalescence and boundary pressure change inflation speed.", 0.6F,
+    values.m_openBubbleGrowthVariation = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:open:options:bubble:growth_variation", "How much small bubbles differ in how quickly they appear and grow. Even at zero, merging and pressure can make their growth speeds differ.", 0.6F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
-    values.m_openBubbleInteraction = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:open:options:bubble:interaction", "Opening-only strength of bubble contact and adhesion forces, including their push on the window bubble.", 1.0F,
+    values.m_openBubbleInteraction = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:open:options:bubble:interaction", "How strongly small bubbles push against and stick to each other and the growing window bubble.", 1.0F,
         Config::Values::SFloatValueOptions{.min = 0.25F, .max = 2.0F});
-    values.m_openBubbleDamping = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:open:options:bubble:damping", "Opening-only drag of the liquid on bubbles. Higher values calm the raft faster; lower values retain more inertia.", 1.0F,
+    values.m_openBubbleDamping = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:open:options:bubble:damping", "How quickly the small bubbles slow down. Higher values calm the foam sooner; lower values let bubbles keep moving longer.", 1.0F,
         Config::Values::SFloatValueOptions{.min = 0.5F, .max = 2.0F});
-    values.m_openBubbleBuoyancy = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:open:options:bubble:buoyancy", "Opening-only upward drift of small bubbles. Zero removes it, not the liquid's flow or contact-driven motion.", 1.0F,
+    values.m_openBubbleBuoyancy = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:open:options:bubble:buoyancy", "How strongly small bubbles drift upward. Zero removes upward drift, but bubbles can still move with the liquid or when they touch.", 1.0F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 2.0F});
-    values.m_openBubbleLinger = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:open:options:bubble:linger", "Opening-only lifetime of small bubbles before their films drain and burst. Higher values keep bubbles around the landed window longer; all burst within duration.", 0.5F,
+    values.m_openBubbleLinger = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:open:options:bubble:linger", "How long small bubbles last before popping. Higher values leave them around the opened window longer, but all pop within the animation duration.", 0.5F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
-    values.m_openSmokeDuration = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:open:options:smoke:duration", "Time in milliseconds for smoke to gather, grow into a mass and condense into the window's full-resolution contents.", 1400.0F,
+    values.m_openSmokeDuration = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:open:options:smoke:duration", "Sets how long smoke takes to gather and form the opening window, in milliseconds.", 1400.0F,
         Config::Values::SFloatValueOptions{.min = 0.0F});
-    values.m_openSmokeTurbulence = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:open:options:smoke:turbulence", "Strength of rolling folds and curling filaments during smoke materialization.", 0.65F,
+    values.m_openSmokeTurbulence = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:open:options:smoke:turbulence", "Changes the strength of rolling folds and curling wisps in the smoke.", 0.65F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
-    values.m_openSmokeDirection = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:open:options:smoke:direction", "Where opening smoke comes from. Inside grows the window from a faint wisp at a random point within it; an edge streams the smoke in from that screen edge. An edge the window does not face falls back to the opening-edge choice of liquid. Invalid names are rejected.", "inside",
+    values.m_openSmokeDirection = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:open:options:smoke:direction", "Chooses where opening smoke comes from: `inside` starts at a random point inside the window, while an edge streams smoke from that screen edge. An edge the window does not face uses liquid's opening-edge choice instead.", "inside",
         Config::Values::SStringValueOptions{.validator = [](const Config::STRING& value) -> std::expected<void, std::string> {
             if (value == "inside" || value == "top" || value == "bottom" || value == "left" || value == "right") {
                 return {};
             }
             return std::unexpected(std::string("plugin:hyprimate:window:open:options:smoke:direction must be one of: inside, top, bottom, left, right"));
         },});
-    values.m_closeEnabled = makeShared<Config::Values::CBoolValue>("plugin:hyprimate:window:close:enabled", "Animate windows as they close using the selected style. When false, windows close natively; movement is unaffected.", true);
-    values.m_closeLiquidDuration = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:close:options:liquid:duration", "Time in milliseconds for the window to drain to the screen edge.", 0.0F,
+    values.m_closeEnabled = makeShared<Config::Values::CBoolValue>("plugin:hyprimate:window:close:enabled", "Turns the selected window closing effect on or off without affecting movement. When off, Hyprland handles closing normally.", true);
+    values.m_closeLiquidDuration = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:close:options:liquid:duration", "Changes how long the window takes to drain to the screen edge, in milliseconds.", 0.0F,
         Config::Values::SFloatValueOptions{.min = 0.0F});
-    values.m_closeLiquidStrength = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:close:options:liquid:strength", "Liquid drain deformation strength when closing. Zero closes the window natively.", 0.65F,
+    values.m_closeLiquidStrength = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:close:options:liquid:strength", "Changes how much the window bends as it drains away. At zero it closes without the liquid animation.", 0.65F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.5F});
-    values.m_closeLiquidColor = makeShared<Config::Values::CColorValue>("plugin:hyprimate:window:close:options:liquid:color", "Colour of the liquid at the closing edge, in ARGB. Zero alpha draws no liquid.", 0xff000000);
-    values.m_closeDefaultAnimationEdge = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:close:options:liquid:default_animation_edge", "Preferred closing edge for the last window on a workspace when side is auto. Other windows use their placement. Invalid edges fall back to a valid edge.", "bottom",
+    values.m_closeLiquidColor = makeShared<Config::Values::CColorValue>("plugin:hyprimate:window:close:options:liquid:color", "Changes the color of the liquid at the edge. A fully transparent color hides the liquid.", 0xff000000);
+    values.m_closeDefaultAnimationEdge = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:close:options:liquid:default_animation_edge", "Chooses the preferred closing edge for the last window on a workspace when `side` is `auto`. Other windows use their placement; if the chosen edge cannot be used, another valid edge is used.", "bottom",
         Config::Values::SStringValueOptions{.validator = [](const Config::STRING& value) -> std::expected<void, std::string> {
             if (value == "bottom" || value == "top" || value == "left" || value == "right") {
                 return {};
             }
             return std::unexpected(std::string("plugin:hyprimate:window:close:options:liquid:default_animation_edge must be one of: bottom, top, left, right"));
         },});
-    values.m_closeSide = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:close:options:liquid:side", "Liquid exit edge: the side of appearance (auto), nearest valid edge, opening origin, or a fixed edge. Invalid preferred edges fall back to the normal edge selection.", "auto",
+    values.m_closeSide = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:close:options:liquid:side", "Chooses where the window drains away: `auto` uses the side where it appeared, `nearest` the nearest valid edge, `origin` the edge it opened from, or a fixed edge. An unusable choice falls back to normal edge selection.", "auto",
         Config::Values::SStringValueOptions{.validator = [](const Config::STRING& value) -> std::expected<void, std::string> {
             if (value == "auto" || value == "nearest" || value == "origin" || value == "top" || value == "bottom" || value == "left" || value == "right") {
                 return {};
             }
             return std::unexpected(std::string("plugin:hyprimate:window:close:options:liquid:side must be one of: auto, nearest, origin, top, bottom, left, right"));
         },});
-    values.m_closeEdgeBounds = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:close:options:liquid:edge_bounds", "Choose monitor edges (screen) or edges inside reserved areas (work_area) for the liquid exit.", "screen",
+    values.m_closeEdgeBounds = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:close:options:liquid:edge_bounds", "Chooses whether the liquid uses the screen edges or the edges of the work area, which is the screen minus bars and reserved areas.", "screen",
         Config::Values::SStringValueOptions{.validator = [](const Config::STRING& value) -> std::expected<void, std::string> {
             if (value == "screen" || value == "work_area") {
                 return {};
             }
             return std::unexpected(std::string("plugin:hyprimate:window:close:options:liquid:edge_bounds must be one of: screen, work_area"));
         },});
-    values.m_closeSplash = makeShared<Config::Values::CBoolValue>("plugin:hyprimate:window:close:options:liquid:splash", "Show a small edge-liquid splash where a window closes. When false, it closes without liquid.", true);
-    values.m_closeElasticity = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:close:options:liquid:elasticity", "Liquid drain stiffness and recovery speed. Higher values snap back faster.", 0.5F,
+    values.m_closeSplash = makeShared<Config::Values::CBoolValue>("plugin:hyprimate:window:close:options:liquid:splash", "Shows a small splash at the edge where the window closes. Turning this off removes the closing liquid.", true);
+    values.m_closeElasticity = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:close:options:liquid:elasticity", "Changes how quickly the liquid window snaps back into shape. Higher values make it recover faster.", 0.5F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
-    values.m_closeMomentum = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:close:options:liquid:momentum", "Liquid closing dive acceleration. Higher values make the dive advance faster.", 0.5F,
+    values.m_closeMomentum = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:close:options:liquid:momentum", "Changes how quickly the window dives toward the edge as it closes. Higher values make the dive advance faster.", 0.5F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
-    values.m_closePaperDuration = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:close:options:paper:duration", "Time in milliseconds for the window to crumple into a paper ball and vanish.", 500.0F,
+    values.m_closePaperDuration = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:close:options:paper:duration", "How long the window takes to crumple into a paper ball and vanish, in milliseconds.", 500.0F,
         Config::Values::SFloatValueOptions{.min = 0.0F});
-    values.m_closePaperCrumpliness = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:close:options:paper:crumpliness", "Strength of the distributed pressure that gathers and creases the sheet.", 0.6F,
+    values.m_closePaperCrumpliness = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:close:options:paper:crumpliness", "How strongly the window is gathered and creased into a paper ball.", 0.6F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
-    values.m_closePaperShading = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:close:options:paper:shading", "Strength of lighting and fold shadows; zero leaves the geometry unlit.", 0.7F,
+    values.m_closePaperShading = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:close:options:paper:shading", "How strong the lighting and fold shadows appear on the paper. Zero leaves the folds unlit.", 0.7F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
-    values.m_closePaperVariation = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:close:options:paper:variation", "Variation in grip locations, loads and timing. Zero retains subtle differences between events.", 0.5F,
+    values.m_closePaperVariation = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:close:options:paper:variation", "How much the position, strength and timing of the crumpling vary between animations. Even at zero, animations differ slightly.", 0.5F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
-    values.m_closePaperFoldDensity = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:close:options:paper:fold_density", "Frequency of folds: low gives broad flaps, high gives more closely spaced creases.", 0.55F,
+    values.m_closePaperFoldDensity = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:close:options:paper:fold_density", "How closely spaced the paper folds are. Lower values make broad folds; higher values make more closely spaced creases.", 0.55F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
-    values.m_closePaperStiffness = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:close:options:paper:paper_stiffness", "Elastic resistance to bending before the sheet takes a crease. Overrides shared stiffness when explicitly set.", 0.72F,
+    values.m_closePaperStiffness = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:close:options:paper:paper_stiffness", "How strongly the paper resists bending and forming creases. If set, this overrides the shared `stiffness` for this animation.", 0.72F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
-    values.m_closePaperCrumpleSize = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:close:options:paper:crumple_size", "Target extent of the packed paper relative to the window material length scale.", 0.18F,
+    values.m_closePaperCrumpleSize = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:close:options:paper:crumple_size", "How large the crumpled paper ball is relative to the window. Higher values make a larger ball.", 0.18F,
         Config::Values::SFloatValueOptions{.min = 0.1F, .max = 0.45F});
-    values.m_closePaperCrumpleOrigin = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:close:options:paper:crumple_origin", "Where the packed sheet converges. Cursor samples the nearest point on the capture at event time.", "center",
+    values.m_closePaperCrumpleOrigin = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:close:options:paper:crumple_origin", "Where the paper gathers into a ball. `cursor` uses the nearest point on the window to the pointer; `random` chooses a different position.", "center",
         Config::Values::SStringValueOptions{.validator = [](const Config::STRING& value) -> std::expected<void, std::string> {
             if (value == "center" || value == "random" || value == "cursor" || value == "left" || value == "right" || value == "top" || value == "bottom") {
                 return {};
             }
             return std::unexpected(std::string("plugin:hyprimate:window:close:options:paper:crumple_origin must be one of: center, random, cursor, left, right, top, bottom"));
         },});
-    values.m_closePaperForceDirection = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:close:options:paper:force_direction", "Gather around the origin, press along a preferred axis, or twist the grips.", "inward",
+    values.m_closePaperForceDirection = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:close:options:paper:force_direction", "How the paper gathers: `inward` pulls toward the chosen origin, `directional` favors one direction, and `rotational` adds twisting.", "inward",
         Config::Values::SStringValueOptions{.validator = [](const Config::STRING& value) -> std::expected<void, std::string> {
             if (value == "inward" || value == "directional" || value == "rotational") {
                 return {};
             }
             return std::unexpected(std::string("plugin:hyprimate:window:close:options:paper:force_direction must be one of: inward, directional, rotational"));
         },});
-    values.m_closePaperRotationIntensity = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:close:options:paper:rotation_intensity", "Rotational impulse applied by the grips.", 0.22F,
+    values.m_closePaperRotationIntensity = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:close:options:paper:rotation_intensity", "How much the paper twists as it is crumpled.", 0.22F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
-    values.m_closePaperSettling = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:close:options:paper:settling", "Higher values damp residual motion and increase friction between folded layers. Overrides shared settle_damping when explicitly set.", 0.45F,
+    values.m_closePaperSettling = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:close:options:paper:settling", "How quickly paper motion settles and how much folded layers resist sliding. If set, this overrides the shared `settle_damping` for this animation.", 0.45F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
-    values.m_closePaperSimulationQuality = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:close:options:paper:simulation_quality", "Physical mesh detail. Adaptive selects detail from capture size and active workload.", "adaptive",
+    values.m_closePaperSimulationQuality = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:close:options:paper:simulation_quality", "How much detail appears in the paper folds. `adaptive` chooses the detail based on window size and current workload; higher detail can cost more performance.", "adaptive",
         Config::Values::SStringValueOptions{.validator = [](const Config::STRING& value) -> std::expected<void, std::string> {
             if (value == "adaptive" || value == "low" || value == "medium" || value == "high") {
                 return {};
             }
             return std::unexpected(std::string("plugin:hyprimate:window:close:options:paper:simulation_quality must be one of: adaptive, low, medium, high"));
         },});
-    values.m_closeClothDuration = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:close:options:cloth:duration", "Time in milliseconds for the top rod to carry the curtain beyond the selected screen edge.", 900.0F,
+    values.m_closeClothDuration = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:close:options:cloth:duration", "Changes how long the curtain's top edge takes to carry it beyond the selected screen edge, in milliseconds.", 900.0F,
         Config::Values::SFloatValueOptions{.min = 0.0F});
-    values.m_closeClothDefaultAnimationEdge = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:close:options:cloth:default_animation_edge", "Preferred cloth closing edge for the last window on a workspace when side is auto. Invalid edges fall back to a valid edge.", "bottom",
+    values.m_closeClothDefaultAnimationEdge = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:close:options:cloth:default_animation_edge", "Chooses the preferred closing edge for the last window on a workspace when `side` is `auto`. If the chosen edge cannot be used, another valid edge is used.", "bottom",
         Config::Values::SStringValueOptions{.validator = [](const Config::STRING& value) -> std::expected<void, std::string> {
             if (value == "bottom" || value == "top" || value == "left" || value == "right") {
                 return {};
             }
             return std::unexpected(std::string("plugin:hyprimate:window:close:options:cloth:default_animation_edge must be one of: bottom, top, left, right"));
         },});
-    values.m_closeClothSide = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:close:options:cloth:side", "Cloth exit edge: the side of appearance (auto), nearest valid edge, opening origin, or a fixed edge. Invalid preferred edges fall back to the normal edge selection.", "auto",
+    values.m_closeClothSide = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:close:options:cloth:side", "Chooses where the window leaves: `auto` uses the side where it appeared, `nearest` the nearest valid edge, `origin` the edge it opened from, or a fixed edge. An unusable choice falls back to normal edge selection.", "auto",
         Config::Values::SStringValueOptions{.validator = [](const Config::STRING& value) -> std::expected<void, std::string> {
             if (value == "auto" || value == "nearest" || value == "origin" || value == "top" || value == "bottom" || value == "left" || value == "right") {
                 return {};
             }
             return std::unexpected(std::string("plugin:hyprimate:window:close:options:cloth:side must be one of: auto, nearest, origin, top, bottom, left, right"));
         },});
-    values.m_closeClothEdgeBounds = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:close:options:cloth:edge_bounds", "Choose monitor edges (screen) or edges inside reserved areas (work_area) for cloth edge selection. Cloth travels beyond the actual screen before disappearing.", "screen",
+    values.m_closeClothEdgeBounds = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:close:options:cloth:edge_bounds", "Chooses whether the closing edge is selected from the screen or the work area, which is the screen minus bars and reserved areas. The cloth still travels beyond the screen before disappearing.", "screen",
         Config::Values::SStringValueOptions{.validator = [](const Config::STRING& value) -> std::expected<void, std::string> {
             if (value == "screen" || value == "work_area") {
                 return {};
             }
             return std::unexpected(std::string("plugin:hyprimate:window:close:options:cloth:edge_bounds must be one of: screen, work_area"));
         },});
-    values.m_closeClothFlutter = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:close:options:cloth:flutter", "Cloth gust strength when closing. Zero removes flutter, but gravity still moves the sheet.", 0.5F,
+    values.m_closeClothFlutter = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:close:options:cloth:flutter", "Changes the gusts that ripple the cloth. Zero removes flutter, but gravity still moves the window.", 0.5F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
-    values.m_closeClothShading = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:close:options:cloth:shading", "Light and shadow on cloth folds when closing. Zero draws them unlit.", 0.7F,
+    values.m_closeClothShading = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:close:options:cloth:shading", "Changes the light and shadow on the cloth folds. Zero removes the lighting.", 0.7F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
-    values.m_closeClothShine = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:close:options:cloth:shine", "Highlight strength on cloth folds when closing. Zero removes highlights.", 0.0F,
+    values.m_closeClothShine = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:close:options:cloth:shine", "Changes the highlights on the cloth folds. Zero removes them.", 0.0F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
-    values.m_closeClothVariation = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:close:options:cloth:variation", "Variation in cloth closing motion between windows. Zero gives every window the same motion.", 0.5F,
+    values.m_closeClothVariation = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:close:options:cloth:variation", "Changes how much the cloth motion varies between windows. Zero gives every window the same motion.", 0.5F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
-    values.m_closeSwarmDuration = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:close:options:swarm:duration", "Time in milliseconds for the swarm to break up and leave the window.", 0.0F,
+    values.m_closeSwarmDuration = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:close:options:swarm:duration", "Changes how long the swarm takes to break up and leave the window, in milliseconds.", 0.0F,
         Config::Values::SFloatValueOptions{.min = 0.0F});
-    values.m_closeSwarmLoneWindowSides = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:close:options:swarm:lone_window_sides", "Screen sides swarm creatures leave through for the last window on a workspace. Otherwise they use the side where the window sits (see Edge choice).", "all",
+    values.m_closeSwarmLoneWindowSides = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:close:options:swarm:lone_window_sides", "Chooses the screen sides creatures leave through for the last window on a workspace. Other windows use the side where they sit.", "all",
         Config::Values::SStringValueOptions{.validator = [](const Config::STRING& value) -> std::expected<void, std::string> {
             if (detail::parse_lone_window_sides(value)) {
                 return {};
             }
             return std::unexpected(std::string("plugin:hyprimate:window:close:options:swarm:lone_window_sides must be a comma-separated list of: top, bottom, left, right, all"));
         },});
-    values.m_closeBubbleDuration = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:close:options:bubble:duration", "Time in milliseconds for the bubble film to thin, tear, retract into strands and droplets, and for the droplets to evaporate.", 420.0F,
+    values.m_closeBubbleDuration = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:close:options:bubble:duration", "How long the bubble takes to thin, tear into strands and droplets, and disappear, in milliseconds.", 420.0F,
         Config::Values::SFloatValueOptions{.min = 0.0F});
-    values.m_closeSmokeDuration = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:close:options:smoke:duration", "Time in milliseconds for the window to gather into a smoke mass and leave. Trailing wisps may decay briefly afterward.", 1600.0F,
+    values.m_closeSmokeDuration = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:close:options:smoke:duration", "Sets how long the closing window takes to gather into smoke and leave, in milliseconds. Trailing wisps can fade briefly afterward.", 1600.0F,
         Config::Values::SFloatValueOptions{.min = 0.0F});
-    values.m_closeSmokeTurbulence = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:close:options:smoke:turbulence", "Strength of rolling folds and curling filaments during smoke disintegration.", 0.65F,
+    values.m_closeSmokeTurbulence = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:close:options:smoke:turbulence", "Changes the strength of rolling folds and curling wisps in the smoke.", 0.65F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
-    values.m_closeSmokeDirection = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:close:options:smoke:direction", "Where closing smoke leaves. Inside collapses the window into a swirling mass at a random point within it that dissipates; an edge gathers a mass on the opposite side, rears and turns it toward that screen edge and pulls the rest of the window after it. An edge the window does not face falls back to the closing-edge choice of liquid. Invalid names are rejected.", "bottom",
+    values.m_closeSmokeDirection = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:close:options:smoke:direction", "Chooses where closing smoke goes: `inside` gathers it at a random point in the window; an edge draws it toward that screen edge. An edge the window does not face uses liquid's closing-edge choice instead.", "bottom",
         Config::Values::SStringValueOptions{.validator = [](const Config::STRING& value) -> std::expected<void, std::string> {
             if (value == "inside" || value == "top" || value == "bottom" || value == "left" || value == "right") {
                 return {};
             }
             return std::unexpected(std::string("plugin:hyprimate:window:close:options:smoke:direction must be one of: inside, top, bottom, left, right"));
         },});
-    values.m_movementSwarmSprite = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:movement:options:swarm:sprite", "Swarm sprite name in the sprites directory, with or without .png, or an explicit PNG path. The sheet has four columns and two rows of frames; transparency defines the silhouette.", "spider");
-    values.m_movementSwarmCount = makeShared<Config::Values::CIntValue>("plugin:hyprimate:window:movement:options:swarm:count", "Number of swarm creatures per window. Each carries a piece of the window, so fewer creatures mean larger pieces.", 250,
+    values.m_movementSwarmSprite = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:movement:options:swarm:sprite", "Changes the creatures that carry the window. Use a sprite name from the sprites directory, with or without .png, or a PNG path; the image must have four columns and two rows of frames, with transparency shaping each creature.", "spider");
+    values.m_movementSwarmCount = makeShared<Config::Values::CIntValue>("plugin:hyprimate:window:movement:options:swarm:count", "Changes how many creatures carry each window. Fewer creatures carry larger pieces.", 250,
         Config::Values::SIntValueOptions{.min = 1, .max = 400});
-    values.m_movementSwarmSpeed = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:movement:options:swarm:speed", "Swarm creature travel speed in logical pixels per second.", 1400.0F,
+    values.m_movementSwarmSpeed = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:movement:options:swarm:speed", "Changes how fast the creatures travel, in pixels per second.", 1400.0F,
         Config::Values::SFloatValueOptions{.min = 100.0F, .max = 6000.0F});
-    values.m_movementSwarmStagger = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:movement:options:swarm:stagger", "Time in seconds over which swarm creatures arrive or leave in random order when a window opens or closes. Movement releases them over half this time. Zero makes them arrive or leave together.", 0.6F,
+    values.m_movementSwarmStagger = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:movement:options:swarm:stagger", "Spreads the creatures' arrivals or departures over this many seconds in random order. Moving a window releases them over half that time; zero makes them move together.", 0.6F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 3.0F});
-    values.m_movementSwarmCohesion = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:movement:options:swarm:cohesion", "How strongly nearby swarm creatures travel together. Zero lets each find its own way.", 0.5F,
+    values.m_movementSwarmCohesion = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:movement:options:swarm:cohesion", "Changes how closely nearby creatures travel together. Zero lets each find its own way.", 0.5F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
-    values.m_movementSwarmSeparation = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:movement:options:swarm:separation", "How much swarm creatures avoid and bump off each other while travelling. Zero lets them pass through each other.", 0.5F,
+    values.m_movementSwarmSeparation = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:movement:options:swarm:separation", "Changes how much creatures avoid and bump into each other. Zero lets them pass through each other.", 0.5F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
-    values.m_movementSwarmAgility = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:movement:options:swarm:agility", "Swarm acceleration and grip. Higher values hold formation during faster movement and turn more sharply; lower values break apart sooner and trail farther.", 0.5F,
+    values.m_movementSwarmAgility = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:movement:options:swarm:agility", "Changes how quickly creatures accelerate and turn. Higher values keep them together during faster movement; lower values let them spread out and trail farther behind.", 0.5F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
-    values.m_movementSwarmSettling = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:movement:options:swarm:settling", "How quickly swarm creatures regroup and merge back into the window. Lower values make them mill about longer.", 0.5F,
+    values.m_movementSwarmSettling = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:movement:options:swarm:settling", "Changes how quickly creatures regroup and merge back into the window. Lower values make them mill about longer.", 0.5F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
-    values.m_movementSwarmWander = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:movement:options:swarm:wander", "How much swarm creatures wander and hesitate while travelling. Zero makes them follow their routes steadily.", 0.5F,
+    values.m_movementSwarmWander = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:movement:options:swarm:wander", "Changes how much creatures wander and hesitate on their way. Zero makes them follow their routes steadily.", 0.5F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
-    values.m_movementSwarmVariation = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:movement:options:swarm:variation", "Variation in each swarm creature's speed, grip and route curvature. Zero makes them travel straight and alike.", 0.5F,
+    values.m_movementSwarmVariation = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:movement:options:swarm:variation", "Changes how much creatures differ in speed, grip and curved paths. Zero makes them travel straight and alike.", 0.5F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
-    values.m_openSwarmSprite = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:open:options:swarm:sprite", "Swarm sprite name in the sprites directory, with or without .png, or an explicit PNG path. The sheet has four columns and two rows of frames; transparency defines the silhouette.", "spider");
-    values.m_openSwarmCount = makeShared<Config::Values::CIntValue>("plugin:hyprimate:window:open:options:swarm:count", "Number of swarm creatures per window. Each carries a piece of the window, so fewer creatures mean larger pieces.", 250,
+    values.m_openSwarmSprite = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:open:options:swarm:sprite", "Changes the creatures that carry the window. Use a sprite name from the sprites directory, with or without .png, or a PNG path; the image must have four columns and two rows of frames, with transparency shaping each creature.", "spider");
+    values.m_openSwarmCount = makeShared<Config::Values::CIntValue>("plugin:hyprimate:window:open:options:swarm:count", "Changes how many creatures carry each window. Fewer creatures carry larger pieces.", 250,
         Config::Values::SIntValueOptions{.min = 1, .max = 400});
-    values.m_openSwarmSpeed = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:open:options:swarm:speed", "Swarm creature travel speed in logical pixels per second.", 1400.0F,
+    values.m_openSwarmSpeed = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:open:options:swarm:speed", "Changes how fast the creatures travel, in pixels per second.", 1400.0F,
         Config::Values::SFloatValueOptions{.min = 100.0F, .max = 6000.0F});
-    values.m_openSwarmStagger = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:open:options:swarm:stagger", "Time in seconds over which swarm creatures arrive or leave in random order when a window opens or closes. Movement releases them over half this time. Zero makes them arrive or leave together.", 0.6F,
+    values.m_openSwarmStagger = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:open:options:swarm:stagger", "Spreads the creatures' arrivals or departures over this many seconds in random order. Moving a window releases them over half that time; zero makes them move together.", 0.6F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 3.0F});
-    values.m_openSwarmCohesion = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:open:options:swarm:cohesion", "How strongly nearby swarm creatures travel together. Zero lets each find its own way.", 0.5F,
+    values.m_openSwarmCohesion = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:open:options:swarm:cohesion", "Changes how closely nearby creatures travel together. Zero lets each find its own way.", 0.5F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
-    values.m_openSwarmSeparation = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:open:options:swarm:separation", "How much swarm creatures avoid and bump off each other while travelling. Zero lets them pass through each other.", 0.5F,
+    values.m_openSwarmSeparation = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:open:options:swarm:separation", "Changes how much creatures avoid and bump into each other. Zero lets them pass through each other.", 0.5F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
-    values.m_openSwarmAgility = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:open:options:swarm:agility", "Swarm acceleration and grip. Higher values hold formation during faster movement and turn more sharply; lower values break apart sooner and trail farther.", 0.5F,
+    values.m_openSwarmAgility = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:open:options:swarm:agility", "Changes how quickly creatures accelerate and turn. Higher values keep them together during faster movement; lower values let them spread out and trail farther behind.", 0.5F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
-    values.m_openSwarmSettling = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:open:options:swarm:settling", "How quickly swarm creatures regroup and merge back into the window. Lower values make them mill about longer.", 0.5F,
+    values.m_openSwarmSettling = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:open:options:swarm:settling", "Changes how quickly creatures regroup and merge back into the window. Lower values make them mill about longer.", 0.5F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
-    values.m_openSwarmWander = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:open:options:swarm:wander", "How much swarm creatures wander and hesitate while travelling. Zero makes them follow their routes steadily.", 0.5F,
+    values.m_openSwarmWander = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:open:options:swarm:wander", "Changes how much creatures wander and hesitate on their way. Zero makes them follow their routes steadily.", 0.5F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
-    values.m_openSwarmVariation = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:open:options:swarm:variation", "Variation in each swarm creature's speed, grip and route curvature. Zero makes them travel straight and alike.", 0.5F,
+    values.m_openSwarmVariation = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:open:options:swarm:variation", "Changes how much creatures differ in speed, grip and curved paths. Zero makes them travel straight and alike.", 0.5F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
-    values.m_closeSwarmSprite = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:close:options:swarm:sprite", "Swarm sprite name in the sprites directory, with or without .png, or an explicit PNG path. The sheet has four columns and two rows of frames; transparency defines the silhouette.", "spider");
-    values.m_closeSwarmCount = makeShared<Config::Values::CIntValue>("plugin:hyprimate:window:close:options:swarm:count", "Number of swarm creatures per window. Each carries a piece of the window, so fewer creatures mean larger pieces.", 250,
+    values.m_closeSwarmSprite = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:close:options:swarm:sprite", "Changes the creatures that carry the window. Use a sprite name from the sprites directory, with or without .png, or a PNG path; the image must have four columns and two rows of frames, with transparency shaping each creature.", "spider");
+    values.m_closeSwarmCount = makeShared<Config::Values::CIntValue>("plugin:hyprimate:window:close:options:swarm:count", "Changes how many creatures carry each window. Fewer creatures carry larger pieces.", 250,
         Config::Values::SIntValueOptions{.min = 1, .max = 400});
-    values.m_closeSwarmSpeed = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:close:options:swarm:speed", "Swarm creature travel speed in logical pixels per second.", 1400.0F,
+    values.m_closeSwarmSpeed = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:close:options:swarm:speed", "Changes how fast the creatures travel, in pixels per second.", 1400.0F,
         Config::Values::SFloatValueOptions{.min = 100.0F, .max = 6000.0F});
-    values.m_closeSwarmStagger = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:close:options:swarm:stagger", "Time in seconds over which swarm creatures arrive or leave in random order when a window opens or closes. Movement releases them over half this time. Zero makes them arrive or leave together.", 0.6F,
+    values.m_closeSwarmStagger = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:close:options:swarm:stagger", "Spreads the creatures' arrivals or departures over this many seconds in random order. Moving a window releases them over half that time; zero makes them move together.", 0.6F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 3.0F});
-    values.m_closeSwarmCohesion = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:close:options:swarm:cohesion", "How strongly nearby swarm creatures travel together. Zero lets each find its own way.", 0.5F,
+    values.m_closeSwarmCohesion = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:close:options:swarm:cohesion", "Changes how closely nearby creatures travel together. Zero lets each find its own way.", 0.5F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
-    values.m_closeSwarmSeparation = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:close:options:swarm:separation", "How much swarm creatures avoid and bump off each other while travelling. Zero lets them pass through each other.", 0.5F,
+    values.m_closeSwarmSeparation = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:close:options:swarm:separation", "Changes how much creatures avoid and bump into each other. Zero lets them pass through each other.", 0.5F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
-    values.m_closeSwarmAgility = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:close:options:swarm:agility", "Swarm acceleration and grip. Higher values hold formation during faster movement and turn more sharply; lower values break apart sooner and trail farther.", 0.5F,
+    values.m_closeSwarmAgility = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:close:options:swarm:agility", "Changes how quickly creatures accelerate and turn. Higher values keep them together during faster movement; lower values let them spread out and trail farther behind.", 0.5F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
-    values.m_closeSwarmSettling = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:close:options:swarm:settling", "How quickly swarm creatures regroup and merge back into the window. Lower values make them mill about longer.", 0.5F,
+    values.m_closeSwarmSettling = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:close:options:swarm:settling", "Changes how quickly creatures regroup and merge back into the window. Lower values make them mill about longer.", 0.5F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
-    values.m_closeSwarmWander = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:close:options:swarm:wander", "How much swarm creatures wander and hesitate while travelling. Zero makes them follow their routes steadily.", 0.5F,
+    values.m_closeSwarmWander = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:close:options:swarm:wander", "Changes how much creatures wander and hesitate on their way. Zero makes them follow their routes steadily.", 0.5F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
-    values.m_closeSwarmVariation = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:close:options:swarm:variation", "Variation in each swarm creature's speed, grip and route curvature. Zero makes them travel straight and alike.", 0.5F,
+    values.m_closeSwarmVariation = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:close:options:swarm:variation", "Changes how much creatures differ in speed, grip and curved paths. Zero makes them travel straight and alike.", 0.5F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
     if (!HyprlandAPI::addConfigValueV2(handle, values.m_globalConstructionDuration)
      || !HyprlandAPI::addConfigValueV2(handle, values.m_globalBurnDuration)

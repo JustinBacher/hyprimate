@@ -15,7 +15,7 @@ GEN = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(GEN)
 
 SCHEMA_PATH = ROOT / 'config' / 'settings.json'
-README = ROOT / 'README.md'
+DOCS = ROOT / 'docs' / 'configuration.md'
 LUA = ROOT / 'tests' / 'nested' / 'hyprland.lua'
 SCHEMA = GEN.expanded_settings(json.loads(SCHEMA_PATH.read_text()))
 REGISTERED = SCHEMA
@@ -64,11 +64,11 @@ class ConfigGeneratorTests(unittest.TestCase):
                               capture_output=True, text=True)
 
     def copies(self):
-        readme = self.tmp / 'README.md'
+        docs = self.tmp / 'configuration.md'
         lua = self.tmp / 'hyprland.lua'
-        shutil.copy(README, readme)
+        shutil.copy(DOCS, docs)
         shutil.copy(LUA, lua)
-        return readme, lua
+        return docs, lua
 
     def write_schema(self, items):
         path = self.tmp / 'settings.json'
@@ -347,25 +347,58 @@ class ConfigGeneratorTests(unittest.TestCase):
         self.assertEqual(lua_leaf_paths(region),
                          {item['path'] for item in SCHEMA if not item.get('optional')})
 
-    def test_readme_table_documents_only_shared_and_control_settings(self):
+    def test_reference_tables_document_every_setting_once(self):
         block = GEN.documentation(SCHEMA)
-        rows = re.findall(r'^\| `([^`]+)` \| ([^\n]+)$', block, re.MULTILINE)
-        documented = {path for path, _ in rows}
-        self.assertEqual(documented, {item['path'].replace('.', ':') for item in SCHEMA
-                                      if not item.get('inherited')})
-        self.assertEqual(len(rows), len(documented))
-        self.assertIn('| Setting | Type / default | Numeric range | Meaning |', block)
-        for item in SCHEMA:
-            if item.get('inherited'):
-                continue
-            path = item['path'].replace('.', ':')
-            row = next(text for key, text in rows if key == path)
-            expected_range = '—'
-            if item['type'] in ('int', 'float'):
-                expected_range = f'{item["min"]}–{item["max"]}' if 'max' in item else f'≥ {item["min"]}'
-            self.assertIn(f' | {expected_range} | ', row)
+        heading = root = None
+        rows = {}
+        for line in block.splitlines():
+            if line.startswith('### '):
+                heading = line[4:]
+                root = None
+            match = re.search(r'(?:Lua table: |Shared by moving, opening and closing: |only\*\* \()(`[^`]+`)', line)
+            if match:
+                root = match.group(1).strip('`')
+            match = re.match(r'^\| `([^`]+)` \| (.*?) \| (.*?) \| (.*) \|$', line)
+            if match:
+                path = root + '.' + match.group(1)
+                self.assertNotIn(path, rows)
+                rows[path] = (heading, match.group(3))
+        expected = [item for item in SCHEMA if not item.get('inherited')]
+        self.assertEqual(set(rows), {item['path'] for item in expected})
+        window_styles = {'liquid', 'cloth', 'paper', 'bubble', 'swarm', 'smoke', 'burn', 'construction'}
+        workspace_styles = {'rotation', 'planet_hop', 'cube', 'lava'}
+        for item in expected:
+            path = item['path']
+            parts = path.split('.')
+            style = next((part for part in parts if part in (window_styles if parts[0] == 'window'
+                                                               else workspace_styles)), None)
+            if style:
+                heading = style.replace('_', ' ').title()
+            elif parts[0] == 'workspace':
+                heading = 'Workspace transitions'
+            elif parts[0] == 'wallpaper':
+                heading = 'Wallpaper effects'
+            elif parts[-1] in ('effect', 'effect_parameters', 'effect_duration'):
+                heading = 'Custom shader effects'
+            else:
+                heading = 'Window animations'
+            kind = item['type']
+            if kind in ('int', 'float'):
+                values = f'{item["min"]}–{item["max"]}' if 'max' in item else f'≥ {item["min"]}'
+            elif kind == 'boolean':
+                values = '`true`, `false`'
+            elif kind == 'color':
+                values = '`0xAARRGGBB`'
+            elif kind == 'set':
+                choices = ', '.join(f'`{choice}`' for choice in item['choices'])
+                values = f'comma-separated list of: {choices}; `{item["all"]}` selects every one'
+            elif 'choices' in item:
+                values = ', '.join(f'`{choice}`' for choice in item['choices'])
+            else:
+                values = 'text'
+            self.assertEqual(rows[path], (heading, values), path)
 
-    def test_readme_example_includes_all_shared_options_without_changing_defaults(self):
+    def test_reference_example_includes_all_shared_options_without_changing_defaults(self):
         block = GEN.documentation(SCHEMA)
         example = block.split('```lua\n', 1)[1].split('\n```', 1)[0]
         uncommented = re.sub(r'^(\s*)-- (?=[a-z_]+ = )', r'\1', example, flags=re.MULTILINE)
@@ -384,21 +417,38 @@ class ConfigGeneratorTests(unittest.TestCase):
                                  len(values) <= 1 and not item.get('natural_timing')
                                  and not any('fallback' in other for other in overrides))
 
-    def test_readme_describes_differing_animation_defaults_and_meanings(self):
+    def test_reference_describes_differing_animation_defaults(self):
         block = GEN.documentation(SCHEMA)
         for style, opening, closing in [('paper', '600', '500'),
                                         ('cloth', '1000', '900'),
                                         ('bubble', '1000', '420'),
                                         ('construction', '620', '850')]:
-            row = next(line for line in block.splitlines()
-                       if line.startswith(f'| `window:options:{style}:duration` |'))
-            self.assertIn(f'open `{opening}`', row)
-            self.assertIn(f'close `{closing}`', row)
-            self.assertIn('Open:', row)
-            self.assertIn('Close:', row)
-            self.assertNotIn(f'Shared {style} duration setting.', row)
-        self.assertIn('window.<animation>.options.<style>', block)
-        self.assertIn('clamped to the receiving animation', block)
+            section = block.split(f'### {style.title()}\n', 1)[1].split('\n### ', 1)[0]
+            row = next(line for line in section.splitlines() if line.startswith('| `duration` |'))
+            self.assertIn(f'opening `{opening}`', row)
+            self.assertIn(f'closing `{closing}`', row)
+
+    def test_reference_merges_override_descriptions(self):
+        base = {'type': 'float', 'default': 1, 'min': 0, 'description': 'Shared', 'optional': True}
+        shared = [dict(base, path=f'window.options.liquid.{name}')
+                  for name in ('strength', 'momentum', 'color', 'splash')]
+        descriptions = {
+            'strength': [('movement', 'Same | text'), ('open', 'Same | text'), ('close', 'Same | text')],
+            'momentum': [('movement', 'Together'), ('open', 'Together'), ('close', 'Apart')],
+            'color': [('open', 'Edges'), ('close', 'Edges')],
+            'splash': [('close', 'Splash')],
+        }
+        overrides = [dict(base, path=f'window.{animation}.options.liquid.{name}',
+                          inherited=True, description=text)
+                     for name, entries in descriptions.items() for animation, text in entries]
+        block = GEN.documentation([*shared, *reversed(overrides)])
+        rows = {match.group(1): match.group(2) for line in block.splitlines()
+                if (match := re.match(r'^\| `([^`]+)` \| (.*)$', line))}
+        self.assertIn('| Same \\| text |', rows['strength'])
+        self.assertNotIn('**', rows['strength'])
+        self.assertIn('**Moving and opening:** Together<br>**Closing:** Apart', rows['momentum'])
+        self.assertIn('**Opening and closing:** Edges', rows['color'])
+        self.assertIn('`1` | ≥ 0 | **Closing:** Splash', rows['splash'])
 
     def test_window_transition_durations_are_nonnegative_milliseconds_without_a_cap(self):
         defaults = {'burn': (1000, 1500), 'paper': (600, 500), 'cloth': (1000, 900),
@@ -430,7 +480,7 @@ class ConfigGeneratorTests(unittest.TestCase):
             self.assertIn('zero', strength['description'].lower())
 
     def test_repository_artifacts_are_current(self):
-        result = self.run_generator('--readme', str(README), '--lua', str(LUA), '--check')
+        result = self.run_generator('--docs', str(DOCS), '--lua', str(LUA), '--check')
         self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_schema_change_regenerates_outputs_and_flags_stale_repo_copies(self):
@@ -438,10 +488,10 @@ class ConfigGeneratorTests(unittest.TestCase):
         next(item for item in items if item['path'] == 'window.movement.options.liquid.strength')['default'] = 0.7
         next(item for item in items if item['path'] == 'window.options.swarm.count')['default'] = 300
         schema = self.write_schema(items)
-        readme, lua = self.copies()
+        docs, lua = self.copies()
         header = self.tmp / 'config_generated.hpp'
         settings_header = self.tmp / 'config_settings_generated.hpp'
-        result = self.run_generator('--schema', str(schema), '--readme', str(readme), '--lua', str(lua),
+        result = self.run_generator('--schema', str(schema), '--docs', str(docs), '--lua', str(lua),
                                     '--header', str(header), '--settings-header', str(settings_header))
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn('#include "config_settings_generated.hpp"', header.read_text())
@@ -451,21 +501,21 @@ class ConfigGeneratorTests(unittest.TestCase):
         self.assertIn('count = 300,', lua.read_text())
         self.assertNotIn('strength = 0.7,', lua.read_text())
         self.assertIn('0.7F', header.read_text())
-        self.assertIn('count = 300,', readme.read_text())
-        self.assertIn('movement `0.7`', readme.read_text())
-        stale = self.run_generator('--schema', str(schema), '--readme', str(README), '--lua', str(LUA), '--check')
+        self.assertIn('count = 300,', docs.read_text())
+        self.assertIn('moving `0.7`', docs.read_text())
+        stale = self.run_generator('--schema', str(schema), '--docs', str(DOCS), '--lua', str(LUA), '--check')
         self.assertEqual(stale.returncode, 1)
 
     def test_invalid_schema_writes_nothing(self):
         items = json.loads(SCHEMA_PATH.read_text())
         items.append(dict(items[0]))
         schema = self.write_schema(items)
-        readme, lua = self.copies()
-        before = readme.read_text(), lua.read_text()
-        result = self.run_generator('--schema', str(schema), '--readme', str(readme), '--lua', str(lua))
+        docs, lua = self.copies()
+        before = docs.read_text(), lua.read_text()
+        result = self.run_generator('--schema', str(schema), '--docs', str(docs), '--lua', str(lua))
         self.assertEqual(result.returncode, 1)
         self.assertIn('duplicate setting path', result.stderr)
-        self.assertEqual((readme.read_text(), lua.read_text()), before)
+        self.assertEqual((docs.read_text(), lua.read_text()), before)
 
     def test_table_type_is_rejected(self):
         items = json.loads(SCHEMA_PATH.read_text())
@@ -531,10 +581,10 @@ class ConfigGeneratorTests(unittest.TestCase):
         result = subprocess.run([str(binary)], capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
 
-    def test_missing_readme_markers_fail(self):
-        readme, _ = self.copies()
-        readme.write_text(readme.read_text().replace(GEN.BEGIN, ''))
-        result = self.run_generator('--readme', str(readme), '--check')
+    def test_missing_reference_markers_fail(self):
+        docs, _ = self.copies()
+        docs.write_text(docs.read_text().replace(GEN.BEGIN, ''))
+        result = self.run_generator('--docs', str(docs), '--check')
         self.assertEqual(result.returncode, 1)
 
     def test_commented_lua_text_outside_markers_is_preserved(self):
