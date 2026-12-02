@@ -30,7 +30,7 @@ struct Host {
     std::array<HyprimateContinuationNoticeV1, MAX_RECORDS> notices{};
     std::size_t count=0, notice_count=0;
     View view{};
-    bool uploaded=false, result=false;
+    bool uploaded=false, result=false, complete=false;
     static std::int32_t call(void *opaque,w::Operation op,std::uint32_t slot,std::uint32_t,
                              std::span<std::byte> bytes) {
         auto &self=*static_cast<Host*>(opaque);
@@ -53,8 +53,8 @@ struct Host {
         } else if(op==w::Operation::ContinuationFrameResult && bytes.size()==sizeof(HyprimateContinuationFrameResultV1)) {
             HyprimateContinuationFrameResultV1 frame{};
             std::memcpy(&frame,bytes.data(),bytes.size());
-            if(frame.version!=1 || frame.draw_count || frame.status!=HYPRIMATE_CONTINUATION_RUNNING) return -1;
-            self.result=true;
+            if(frame.version!=1 || frame.draw_count || frame.status>HYPRIMATE_CONTINUATION_COMPLETE) return -1;
+            self.complete=frame.status==HYPRIMATE_CONTINUATION_COMPLETE; self.result=true;
         } else return -1;
         return 0;
     }
@@ -170,6 +170,13 @@ int main(int argc,char **argv) try {
             "post-terminal advance rejected");
         require(h.view.counts[3]==(kind==HYPRIMATE_CONTINUATION_COMPLETED ? 2.f : 1.f),
             "terminal notice mishandled pending bead");
+        require(!h.complete, "settled while landed or pending beads remain");
+        for (unsigned tick=3; tick<=30 && !h.complete; ++tick) {
+            h.frame.tick=tick; h.frame.delta_s=.25; h.uploaded=h.result=false;
+            require(bool(terminal.begin_tick()) && bool(terminal.run_continuation(1,Host::call,&h,invocation)),
+                "post-terminal settlement failed");
+        }
+        require(h.complete, "settled screen did not retire");
     }
     {
         w::Instance mixed; require(bool(mixed.initialize_continuation(module)), "mixed guest initialize");
@@ -184,14 +191,18 @@ int main(int argc,char **argv) try {
     }
     Record impact{};impact.kind=unsigned(Kind::Impact);impact.radius=3;
     Store cancellation(3);std::array<Record,2> pair{impact,impact};pair[1].delay=.2f;
+    require(cancellation.done(),"empty screen initially active");
     require(cancellation.advance({1,0,0,false,false},pair),"deposit batch rejected");
+    require(!cancellation.done(),"landed and pending impacts did not retain screen");
     require(cancellation.advance({2,.01,.01,false,true},{}),"cancel rejected");
     cancellation.view(after);require(after.counts[3]==1,"cancellation changed a landed bead or retained a pending bead");
     Store ended(4);impact.delay=.1f;
     require(ended.advance({1,0,0,false,false},std::span<const Record>(&impact,1)),"pending deposit rejected");
+    require(!ended.done(),"pending impact did not retain screen");
     require(ended.advance({2,.02,.04,true,false},{}),"normal end rejected");
     require(ended.advance({3,.08,.04,false,false},{}),"post-end advance rejected");
     ended.view(after);require(after.counts[3]==1,"normal end lost a pending bead");
+    require(!ended.done(),"landed impact did not retain screen");
     Store full(5);impact.delay=10;
     std::array<Record,8> batch{};batch.fill(impact);
     for(unsigned i=1;i<=8;++i)require(full.advance({i,0,0,false,false},batch),"bead capacity prematurely rejected");
