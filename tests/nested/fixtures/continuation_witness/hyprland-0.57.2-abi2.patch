@@ -219,11 +219,14 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  
 --- a/src/output/OutputCommitCoordinator.cpp
 +++ b/src/output/OutputCommitCoordinator.cpp
-@@ -6,6 +6,7 @@
+@@ -6,6 +6,10 @@
  #include "../managers/screenshare/ScreenshareManager.hpp"
  #include "../protocols/PresentationTime.hpp"
  #include "../render/Renderer.hpp"
 +#include "../render/ContinuationFenceState.hpp"
++#ifdef HYPRLAND_PRIVATE_CONTINUATION_TEST
++#include "../render/PrivateContinuationTest.hpp"
++#endif
  #include "../desktop/view/window/Window.hpp"
  #include "../debug/log/Logger.hpp"
  
@@ -256,12 +259,15 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
      if (!asyncEnabled() || m_pending)
          return false;
  
-@@ -78,6 +89,13 @@
+@@ -78,6 +89,16 @@
  }
  
  COutputCommitCoordinator::eSubmitResult COutputCommitCoordinator::submit(SFrame&& frame) {
 +    if (m_monitor && frame.continuation && m_monitor->m_continuationFence &&
 +        (m_monitor->m_continuationFence->submission() != *frame.continuation || !m_monitor->m_continuationFence->beforeCommit())) {
++#ifdef HYPRLAND_PRIVATE_CONTINUATION_TEST
++        Render::Continuation::PrivateTest::commitRejected(m_monitor, *frame.continuation);
++#endif
 +        m_monitor->m_continuationFence->result(*frame.continuation, 0, Render::Continuation::eResult::REJECTED);
 +        failed(std::move(frame), true);
 +        return SUBMIT_FAILED;
@@ -270,12 +276,15 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
      if (!m_monitor || !m_monitor->m_output) {
          if (m_monitor)
              PROTO::presentation->discardUntagged(m_monitor->m_self.lock());
-@@ -93,6 +111,15 @@
+@@ -93,6 +111,18 @@
  
      LOG(Log::TRACE, "COutputCommitCoordinator: submitting asynchronously for {}", m_monitor->m_name);
  
 +    if (frame.continuation && m_monitor->m_continuationFence &&
 +        !m_monitor->m_continuationFence->composed(*frame.continuation, Render::Continuation::eCommitMode::ASYNCHRONOUS)) {
++#ifdef HYPRLAND_PRIVATE_CONTINUATION_TEST
++        Render::Continuation::PrivateTest::commitRejected(m_monitor, *frame.continuation);
++#endif
 +        m_monitor->m_continuationFence->result(*frame.continuation, 0, Render::Continuation::eResult::REJECTED);
 +        frame.continuation.reset();
 +        PROTO::presentation->discardUntagged(m_monitor->m_self.lock());
@@ -295,7 +304,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
              return submitSynchronously(std::move(frame));
  
          LOG(Log::TRACE, "Async output commit for {} rejected: {}", m_monitor->m_name, strerror(SUBMISSION.error));
-@@ -117,12 +144,29 @@
+@@ -117,12 +144,32 @@
      }
      m_pending = std::move(frame);
      PROTO::presentation->tagQueued(m_monitor->m_self.lock(), SUBMISSION.id, m_pending->tearing, m_pending->vrr);
@@ -315,6 +324,9 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
      LOG(Log::TRACE, "COutputCommitCoordinator: submitting synchronously for {}", m_monitor->m_name);
 +    if (frame.continuation && m_monitor->m_continuationFence &&
 +        !m_monitor->m_continuationFence->composed(*frame.continuation, Render::Continuation::eCommitMode::SYNCHRONOUS)) {
++#ifdef HYPRLAND_PRIVATE_CONTINUATION_TEST
++        Render::Continuation::PrivateTest::commitRejected(m_monitor, *frame.continuation);
++#endif
 +        m_monitor->m_continuationFence->result(*frame.continuation, 0, Render::Continuation::eResult::REJECTED);
 +        frame.continuation.reset();
 +        PROTO::presentation->discardUntagged(m_monitor->m_self.lock());
@@ -378,7 +390,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  
      if (presented && m_pending->kind == FRAME_COMPOSED && Screenshare::mgr())
          Screenshare::mgr()->onOutputCommit(m_monitor->m_self.lock(), m_pending->copyFBPrepared);
-@@ -218,6 +287,9 @@
+@@ -218,8 +287,16 @@
  
  void COutputCommitCoordinator::failed(SFrame&& frame, bool rollbackSwapchain) {
      LOG(Log::TRACE, "COutputCommitCoordinator: failed for {}", m_monitor->m_name);
@@ -388,6 +400,15 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  
      if (frame.damage)
          frame.damage->rollback();
+-    if (rollbackSwapchain && frame.rollbackSwapchain && m_monitor->m_output && m_monitor->m_output->swapchain)
+-        m_monitor->m_output->swapchain->rollback();
++    if (rollbackSwapchain && frame.rollbackSwapchain && m_monitor->m_output && m_monitor->m_output->swapchain) {
++        m_monitor->m_output->swapchain->rollback();
++#ifdef HYPRLAND_PRIVATE_CONTINUATION_TEST
++        if (frame.continuation)
++            Render::Continuation::PrivateTest::commitRejected(m_monitor, *frame.continuation);
++#endif
++    }
 @@ -261,15 +333,20 @@
  }
  
@@ -1459,7 +1480,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
                  postProcessFBs[i]->setImageDescription(savedDescriptions[i]);
 --- /dev/null
 +++ b/src/render/PrivateContinuationTest.cpp
-@@ -0,0 +1,923 @@
+@@ -0,0 +1,981 @@
 +#include "PrivateContinuationTest.hpp"
 +
 +#ifdef HYPRLAND_PRIVATE_CONTINUATION_TEST
@@ -1625,7 +1646,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 +            pos + arg.size() < cmd.size() && cmd[pos + arg.size()] == '\0';
 +    }();
 +
-+bool Render::Continuation::PrivateTest::bodyFixture(Monitor::CMonitor* monitor, bool requireOwner) {
++static bool bodyFixtureCheck(Monitor::CMonitor* monitor, bool requireOwner, bool allowFadeout) {
 +    if (!PRIVATE_BODY || !monitor || !State::monitorState() || State::monitorState()->monitors().size() != 1 ||
 +        State::monitorState()->monitors().front().get() != monitor || !monitor->m_enabled ||
 +        monitor->isMirror() || !monitor->m_mirrors.empty() || !monitor->m_output ||
@@ -1638,8 +1659,16 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 +        monitor->m_position.x != 0 || monitor->m_position.y != 0 ||
 +        (g_pSessionLockManager && g_pSessionLockManager->isSessionLocked()) ||
 +        !Desktop::windowState() || !Desktop::layerState() || !Desktop::fadingOutState() ||
-+        !Desktop::fadingOutState()->fadeouts().empty())
++        (!allowFadeout && !Desktop::fadingOutState()->fadeouts().empty()))
 +        return false;
++    if (allowFadeout) {
++        const auto& fadeouts = Desktop::fadingOutState()->fadeouts();
++        if (requireOwner || fadeouts.size() != 1 || !fadeouts.front() ||
++            fadeouts.front()->monitor().lock().get() != monitor ||
++            fadeouts.front()->source().type != Desktop::eFadeoutSource::WINDOW ||
++            fadeouts.front()->source().noScreenShare)
++            return false;
++    }
 +    static auto permissions = CConfigValue<Config::INTEGER>("ecosystem:enforce_permissions");
 +    if (*permissions != 0)
 +        return false;
@@ -1692,6 +1721,44 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 +    }
 +    return owners == (requireOwner ? 1U : 0U) && siblings == 1 && backgrounds == 1 && tops == 1;
 +}
++bool Render::Continuation::PrivateTest::bodyFixture(Monitor::CMonitor* monitor, bool requireOwner) {
++    return bodyFixtureCheck(monitor, requireOwner, false);
++}
++static bool bodyLossRepair(Monitor::CMonitor* monitor) {
++    return monitor && monitor->m_continuationFence && monitor->m_continuationFence->active() &&
++        monitor->m_continuationFence->needsRepair() && monitor->m_continuationFence->hasDebt() &&
++        bodyFixtureCheck(monitor, false, true);
++}
++
++static bool lossResultSafe(Monitor::CMonitor* monitor) {
++    if (!PRIVATE_BODY || !monitor || !State::monitorState() || State::monitorState()->monitors().size() != 1 ||
++        State::monitorState()->monitors().front().get() != monitor || !monitor->m_enabled || monitor->isMirror() ||
++        !monitor->m_mirrors.empty() || monitor->needsACopyFB() ||
++        (Screenshare::mgr() && Screenshare::mgr()->isOutputDSBlocked(State::monitorState()->monitors().front())) ||
++        (g_pSessionLockManager && g_pSessionLockManager->isSessionLocked()) ||
++        !Desktop::windowState() || !Desktop::layerState() || !Desktop::fadingOutState())
++        return false;
++    for (const auto& window : Desktop::windowState()->windows())
++        if (window && (!window->m_ruleApplicator || window->m_ruleApplicator->noScreenShare().valueOrDefault())) return false;
++    for (const auto& layer : Desktop::layerState()->layers())
++        if (layer && (!layer->m_ruleApplicator || layer->m_ruleApplicator->noScreenShare().valueOrDefault())) return false;
++    for (const auto& fadeout : Desktop::fadingOutState()->fadeouts())
++        if (!fadeout || fadeout->source().type == Desktop::eFadeoutSource::UNKNOWN || fadeout->source().noScreenShare) return false;
++    return true;
++}
++
++static SSubmission lossSubmission{};
++static uint64_t lossSerial = 0;
++
++void Render::Continuation::PrivateTest::commitRejected(Monitor::CMonitor* monitor, const SSubmission& submission) {
++    if (!lossSerial || submission != lossSubmission || !lossResultSafe(monitor))
++        return;
++    std::fputs(std::format("hyprimate continuation test body phase=rejected output={} {} cleanup={} {}\n",
++        monitor->m_name, submissionFields(submission), lossSerial, submissionFields(lossSubmission, "old_")).c_str(), stderr);
++    std::fflush(stderr);
++}
++
++
 +
 +PHLWINDOWREF Render::Continuation::PrivateTest::bodyWrongOwner(Monitor::CMonitor* monitor, const PHLWINDOWREF& owner) {
 +    if (!owner.lock() || !bodyFixture(monitor))
@@ -1851,7 +1918,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 +    if (monitor && reconfigureContext(ctx, monitor.get()))
 +        reconfigureReceipt("scene", monitor.get(), monitor->m_continuationFence->submission(),
 +                           0, {}, -1, -1, -1, -1, 0, coversOutput(damage));
-+    if (monitor && (bodyFixture(monitor.get()) || bodyFixture(monitor.get(), false)) &&
++    if (monitor && (bodyFixture(monitor.get()) || bodyFixture(monitor.get(), false) || bodyLossRepair(monitor.get())) &&
 +        monitor->m_continuationFence && monitor->m_continuationFence->active()) {
 +        const auto& s = monitor->m_continuationFence->submission();
 +        std::fputs(std::format("hyprimate continuation test body phase=scene output={} {} full={}\n",
@@ -2004,7 +2071,19 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 +    if (!PRIVATE_LAUNCH && !PRIVATE_GUEST_BODY)
 +        return;
 +    auto monitor = e.monitor.lock();
-+    if (monitor && PRIVATE_BODY && (bodyFixture(monitor.get()) || bodyFixture(monitor.get(), false))) {
++    const bool lossMetadata = monitor && e.cleanupSerial &&
++        (e.kind == eEvent::REVOKED || e.kind == eEvent::ACQUIRED || e.kind == eEvent::PLAN ||
++         e.kind == eEvent::COMPOSED || e.kind == eEvent::RESULT ||
++         e.kind == eEvent::CLEANUP_TRANSFERRED || e.kind == eEvent::CLEANUP_COMPLETED) &&
++        bodyFixtureCheck(monitor.get(), false, true);
++    if (lossMetadata && e.kind == eEvent::REVOKED && e.submission == e.oldSubmission) {
++        lossSubmission = e.submission;
++        lossSerial = e.cleanupSerial;
++    }
++    const bool lossResult = e.kind == eEvent::RESULT && lossSerial && e.cleanupSerial == lossSerial &&
++        e.submission == lossSubmission && e.oldSubmission == lossSubmission &&
++        (e.result == eResult::FAILED || e.result == eResult::REJECTED) && lossResultSafe(monitor.get());
++    if (monitor && PRIVATE_BODY && (bodyFixture(monitor.get()) || bodyFixture(monitor.get(), false) || lossMetadata || lossResult)) {
 +        const char* kind = nullptr;
 +        switch (e.kind) {
 +            case eEvent::ACQUIRED: kind = "acquired"; break;
@@ -2204,7 +2283,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 +}
 +
 +static void bodyPixels(CRenderContext& ctx, Monitor::CMonitor* monitor) {
-+    if (!(Render::Continuation::PrivateTest::bodyFixture(monitor) || Render::Continuation::PrivateTest::bodyFixture(monitor, false)) ||
++    if (!(Render::Continuation::PrivateTest::bodyFixture(monitor) || Render::Continuation::PrivateTest::bodyFixture(monitor, false) || bodyLossRepair(monitor)) ||
 +        ctx.m_mode != RENDER_MODE_NORMAL || !ctx.active() || !ctx.m_swapchainAcquired ||
 +        ctx.m_gl.fakeFrame || ctx.readOnlyEffects() || ctx.m_renderingSnapshot || ctx.m_renderingCapture ||
 +        !monitor->m_continuationFence || !monitor->m_continuationFence->active() ||
@@ -2385,7 +2464,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 +#endif
 --- /dev/null
 +++ b/src/render/PrivateContinuationTest.hpp
-@@ -0,0 +1,29 @@
+@@ -0,0 +1,30 @@
 +#pragma once
 +
 +#ifdef HYPRLAND_PRIVATE_CONTINUATION_TEST
@@ -2405,6 +2484,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 +    PHLWINDOWREF bodyWrongOwner(Monitor::CMonitor*, const PHLWINDOWREF&);
 +    void bodyDecision(Monitor::CMonitor*, const SSubmission&, const PHLWINDOWREF& owner, const PHLWINDOWREF& attempted, bool accepted);
 +    void event(const SEvent&);
++    void commitRejected(Monitor::CMonitor*, const SSubmission&);
 +    void paintReserved(Monitor::CMonitor*, const SSubmission&);
 +    void scenePass(CRenderContext&, const CRegion&);
 +    void mirrorSaved(CRenderContext&);
@@ -2471,10 +2551,14 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  
              renderdata.blur = windowBlur;
          }
-@@ -1961,6 +1972,12 @@
+@@ -1961,6 +1972,22 @@
  void IHyprRenderer::abortRender() {
      if (!m_context.active())
          return;
++#ifdef HYPRLAND_PRIVATE_CONTINUATION_TEST
++    const bool witnessRollback = m_context.m_mode == RENDER_MODE_NORMAL && m_context.m_data.pMonitor &&
++        m_context.m_data.pMonitor->m_continuationFence && m_context.m_data.pMonitor->m_continuationFence->active();
++#endif
 +    if (m_context.m_mode == RENDER_MODE_NORMAL && m_context.m_data.pMonitor &&
 +        m_context.m_data.pMonitor->m_continuationFence && m_context.m_data.pMonitor->m_continuationFence->active()) {
 +        auto& fence = *m_context.m_data.pMonitor->m_continuationFence;
@@ -2482,8 +2566,16 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 +        fence.stop();
 +    }
  
-     if (m_context.m_swapchainAcquired)
-         m_context.m_data.pMonitor->m_output->swapchain->rollback();
+-    if (m_context.m_swapchainAcquired)
+-        m_context.m_data.pMonitor->m_output->swapchain->rollback();
++    if (m_context.m_swapchainAcquired) {
++        m_context.m_data.pMonitor->m_output->swapchain->rollback();
++#ifdef HYPRLAND_PRIVATE_CONTINUATION_TEST
++        if (witnessRollback)
++            Continuation::PrivateTest::commitRejected(m_context.m_data.pMonitor.get(),
++                m_context.m_data.pMonitor->m_continuationFence->submission());
++#endif
++    }
 @@ -2228,6 +2245,9 @@
  void IHyprRenderer::renderMirrored(CRenderContext& ctx) {
      auto monitor  = ctx.m_data.pMonitor;
@@ -2561,7 +2653,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  
      bool renderCursor = true;
  
-@@ -2489,6 +2532,16 @@
+@@ -2489,6 +2532,19 @@
          frameDamage.add(damage);
  
      Event::bus()->m_events.render.stage.emit({RENDER_POST, pMonitor, std::nullopt});
@@ -2571,6 +2663,9 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 +        if (damageTransaction)
 +            damageTransaction->rollback();
 +        pMonitor->m_output->swapchain->rollback();
++#ifdef HYPRLAND_PRIVATE_CONTINUATION_TEST
++        Continuation::PrivateTest::commitRejected(pMonitor.get(), pMonitor->m_continuationFence->submission());
++#endif
 +        pMonitor->m_output->state->setBuffer(nullptr);
 +        return;
 +    }

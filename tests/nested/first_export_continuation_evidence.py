@@ -33,6 +33,7 @@ import re
 import signal
 import subprocess
 import sys
+import threading
 import time
 
 import compute_evidence as evidence
@@ -167,6 +168,11 @@ def body_scene():
             window = rgba_window('PaperEvidence-' + ident, spec['width'], spec['height'], paint)
             windows[ident] = window
             window.show_all()
+        elif spec['op'] == 'damage':
+            window = windows.get(spec['id'])
+            if not window:
+                raise RuntimeError(('cannot damage missing BODY window', spec['id']))
+            window.queue_draw()
         elif spec['op'] == 'close':
             window = windows.pop(spec['id'], None)
             if window:
@@ -233,6 +239,8 @@ class NoCaptureSession(evidence.Session):
                     if self.worker_witness:
                         extra['HYPRIMATE_CONTINUATION_WORKER_WITNESS'] = '1'
                         extra['HYPRIMATE_WORKER_WITNESS_HOLD'] = str(self.out / 'worker')
+                        extra['HYPRIMATE_CONTINUATION_WORKER_READY'] = str(self.out / 'worker.ready')
+                        extra['HYPRIMATE_WORKER_TIMING_TRACE'] = '1'
             kwargs['extra'] = extra
         process = super().start(log, argv, **kwargs)
         if (self.reconfigure_after_marker or self.unload_at_composed) and Path(log).name == 'wallpaper.log':
@@ -581,6 +589,9 @@ def body_repair(events, output, after, baseline, *, owner):
                        e.get('cleanup') == complete['cleanup'] and same_submission(e, old)]
             failed = [e for e in events[after + 1:events.index(complete)] if e['kind'] == 'test body' and
                       e.get('phase') == 'result' and e.get('result') == '1' and same_submission(e, old)]
+            if not failed:
+                failed = [e for e in events[after + 1:events.index(complete)] if e['kind'] == 'test body' and
+                          e.get('phase') == 'rejected' and same_submission(e, old)]
             if (len(revoked) != 1 or len(failed) != 1 or failed[0].get('cleanup') != complete['cleanup'] or
                     any(revoked[0].get('old_' + k) != old[k] or failed[0].get('old_' + k) != old[k]
                         for k in SUBMISSION_FIELDS) or events.index(revoked[0]) >= events.index(failed[0])):
@@ -637,6 +648,68 @@ def body_repair(events, output, after, baseline, *, owner):
     return None
 
 
+def watch_worker_source(out, process, stacking_ready, done, stopped, result, *, revoke):
+    """Follow new receipts while the owner is being mapped and stacked."""
+    deadline = time.monotonic() + 30
+    reservations, proofs, cancelled = {}, {}, set()
+    fields, sequence = None, 0
+    try:
+        with (out / 'hyprland.log').open() as log:
+            while time.monotonic() < deadline and process.poll() is None and not stopped.is_set():
+                for _ in range(256):
+                    offset = log.tell()
+                    line = log.readline()
+                    if not line or not line.endswith('\n'):
+                        log.seek(offset)
+                        break
+                    sequence += 1
+                    if 'hyprimate continuation worker ' not in line:
+                        continue
+                    match = EVENT.search(line)
+                    if not match or match[1] not in ('worker reserve', 'worker proof', 'worker cancel'):
+                        continue
+                    event = dict(kind=match[1], **dict(part.split('=', 1) for part in match[2].split() if '=' in part))
+                    token = event.get('token')
+                    if match[1] == 'worker cancel':
+                        cancelled.add(token)
+                    else:
+                        target = reservations if match[1] == 'worker reserve' else proofs
+                        require(token not in target, ('duplicate worker source receipt', event))
+                        target[token] = (event, sequence)
+                held_path = out / 'worker.held'
+                if fields is None and held_path.is_file():
+                    text = held_path.read_text()
+                    if text.endswith('\n'):
+                        fields = dict(part.split('=', 1) for part in text.split())
+                        require(all(int(fields.get(k, '0')) > 0 for k in ('source_token', 'serial', 'correlation')),
+                                ('invalid held worker packet', fields))
+                token = fields['source_token'] if fields else None
+                if token in cancelled:
+                    raise RuntimeError(('held worker source revoked before release', token))
+                if token and token in reservations and token in proofs and stacking_ready.is_set():
+                    reservation, reserve_offset = reservations[token]
+                    proof, proof_offset = proofs[token]
+                    require(reserve_offset < proof_offset and all(
+                        reservation.get(k) == proof.get(k) and proof.get(k) for k in
+                        ('token', 'owner', 'source_frame', 'revision', 'output')),
+                        ('worker source reservation does not match proof', reservation, proof))
+                    require(all(int(proof.get(k, '0')) > 0 for k in
+                                ('token', 'owner', 'source_frame', 'revision', 'output',
+                                 'incarnation', 'submission', 'exclusion')),
+                            ('invalid native worker owner proof', proof))
+                    result.update(fields=fields, reservation=reservation, proof=proof)
+                    if not revoke:
+                        (out / 'worker.release').touch()
+                    return
+                time.sleep(.005)
+        if not stopped.is_set():
+            raise RuntimeError(('worker source witness timed out', process.poll()))
+    except Exception as error:
+        result['error'] = error
+    finally:
+        done.set()
+
+
 def body_control(out, plugin, node, manifest, *, control, owner_loss=False, worker_witness=False, worker_revoke=False):
     out.mkdir(mode=0o700)
     runtime = Path('/tmp/first-export-x')
@@ -644,6 +717,8 @@ def body_control(out, plugin, node, manifest, *, control, owner_loss=False, work
     session = NoCaptureSession(runtime, out, plugin, node, probe=True, body=True, body_control=control,
                                worker_witness=worker_witness)
     result = None
+    watcher_stop = threading.Event()
+    watcher = None
     try:
         instance = session.boot()
         monitors = json.loads(session.hc('-j', 'monitors'))
@@ -668,6 +743,12 @@ def body_control(out, plugin, node, manifest, *, control, owner_loss=False, work
         # Finish the sibling's own opening before the owner's BODY attempt.
         time.sleep(2.5)
         configuration = fixture_configuration(session, manifest)
+        stacking_ready, source_done, source = threading.Event(), threading.Event(), {}
+        if worker_witness and not control:
+            watcher = threading.Thread(target=watch_worker_source,
+                args=(out, session.hypr, stacking_ready, source_done, watcher_stop, source),
+                kwargs={'revoke': worker_revoke}, daemon=True)
+            watcher.start()
         session.send('open', OWNER, width=240, height=160)
         owner = positioned(OWNER, [160, 160], [240, 160])
         def raise_sibling():
@@ -675,25 +756,17 @@ def body_control(out, plugin, node, manifest, *, control, owner_loss=False, work
             session.hc('eval', 'assert(hl.dispatch(hl.dsp.window.alter_zorder({mode="top",'
                        f'window={json.dumps(selector)}}})).ok)')
         raise_sibling()
+        stacking_ready.set()
+        if worker_witness and not control:
+            (out / 'worker.ready').touch()
+            session.send('damage', OWNER)
         held = None
         if worker_witness and not control:
-            held_path = out / 'worker.held'
-            def held_fields():
-                if not held_path.is_file():
-                    return None
-                text = held_path.read_text()
-                if not text.endswith('\n'):
-                    return None
-                return dict(part.split('=', 1) for part in text.split())
-            fields = evidence.until(held_fields, session.hypr)
-            require(all(int(fields.get(k, '0')) > 0 for k in ('source_token', 'serial', 'correlation')),
-                    ('invalid held worker packet', fields))
-            held = evidence.until(lambda: next((e for e in rows(out) if e['kind'] == 'worker proof' and
-                                               e['token'] == fields['source_token']), None), session.hypr)
-            reservations = [e for e in rows(out) if e['kind'] == 'worker reserve' and
-                            e['token'] == fields['source_token']]
-            require(len(reservations) == 1 and rows(out).index(reservations[0]) < rows(out).index(held),
-                    ('missing source reservation before native proof', reservations, held))
+            require(source_done.wait(30), 'worker source watcher did not finish')
+            if 'error' in source:
+                raise source['error']
+            fields, held = source['fields'], source['proof']
+            reservations = [source['reservation']]
             if worker_revoke:
                 selector = 'address:' + owner['address']
                 session.hc('eval', 'assert(hl.dispatch(hl.dsp.window.set_prop({prop="no_screen_share",'
@@ -715,7 +788,6 @@ def body_control(out, plugin, node, manifest, *, control, owner_loss=False, work
                               limitations='Source cancellation was observed before release; no stale claim or publication was observed through the release receipt. This does not prove a later stale claim was attempted.',
                               no_capture=audit_no_capture(out))
                 return result
-            (out / 'worker.release').touch()
             evidence.until(lambda: re.search(r'worker-witness released source_token=' + held['token'] + r'\b',
                                              (out / 'hyprland.log').read_text(errors='replace')), session.hypr)
         if control:
@@ -775,6 +847,9 @@ def body_control(out, plugin, node, manifest, *, control, owner_loss=False, work
             result['worker_held'] = fields
         result['no_capture'] = audit_no_capture(out)
     finally:
+        watcher_stop.set()
+        if watcher:
+            watcher.join()
         session.cleanup()
         after = audit_no_capture(out)
         if result is not None:
