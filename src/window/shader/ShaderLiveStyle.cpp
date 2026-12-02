@@ -655,6 +655,23 @@ namespace {
         return wire;
     }
 
+    HyprimateContinuationObserveGeometryV1 continuation_geometry(const Step &step) noexcept {
+        HyprimateContinuationObserveGeometryV1 result{};
+        result.presentation_offset[0] = step.presentation_offset.x;
+        result.presentation_offset[1] = step.presentation_offset.y;
+        const auto translated = [&](const Box &box) {
+            return Box{box.x + step.presentation_offset.x, box.y + step.presentation_offset.y, box.w, box.h};
+        };
+        store_box(result.body, translated(step.body));
+        store_box(result.capture, translated(step.capture));
+        if (step.motion && !step.motion->workspace_shifted &&
+            (step.motion->translated || step.motion->resized)) {
+            result.flags = HYPRIMATE_CONTINUATION_HAS_MOTION;
+            store_box(result.from_capture, translated(step.motion->from_capture));
+        }
+        return result;
+    }
+
     hyprimate::animation::Frame observe_profile(SShaderStyle &state, const Step &step, Effects &effects) {
         if (state.failed || step.monitor != state.monitor || step.scale != state.scale)
             return {.interrupted = true};
