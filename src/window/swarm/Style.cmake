@@ -77,6 +77,34 @@ if(BUILD_TESTING)
     target_compile_definitions(swarm-sprite-assets-tests PRIVATE SWARM_TEST_SPRITE_DIR="${swarm_default_sprite_dir}")
     add_test(NAME swarm-sprite-assets-tests COMMAND swarm-sprite-assets-tests)
     if(HYPRIMATE_ENABLE_WASM)
+        set(HYPRIMATE_SWARM_PROBE_WASI_SDK "$ENV{WASI_SDK_PATH}" CACHE PATH
+            "WASI SDK for the optional Swarm CPU parity probes")
+        if(HYPRIMATE_SWARM_PROBE_WASI_SDK)
+            set(swarm_probe_guests)
+            foreach(mode 0 4 2 5)
+                set(guest "${CMAKE_CURRENT_BINARY_DIR}/swarm-cpu-probe-${mode}.wasm")
+                add_custom_command(OUTPUT "${guest}"
+                    COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/src/window/swarm/tests/build-probes.sh"
+                        "${HYPRIMATE_SWARM_PROBE_WASI_SDK}" "${CMAKE_CURRENT_SOURCE_DIR}" "${guest}" "${mode}"
+                    DEPENDS src/window/swarm/tests/build-probes.sh src/window/swarm/tests/SwarmProbeGuest.cpp
+                        src/window/swarm/tests/SwarmProbe.hpp src/window/swarm/tests/SwarmSnapshot.hpp
+                        src/window/swarm/Swarm.cpp src/window/swarm/SwarmStep.cpp
+                        src/window/swarm/Swarm.hpp src/window/swarm/SwarmDetail.hpp
+                        examples/shaders/wasm-swarm/math.cpp examples/shaders/hyprimate_math_v1.h
+                    VERBATIM)
+                list(APPEND swarm_probe_guests "${guest}")
+            endforeach()
+            add_custom_target(swarm-cpu-probe-guests DEPENDS ${swarm_probe_guests})
+            add_executable(swarm-cpu-parity src/window/swarm/tests/SwarmCpuParity.cpp)
+            add_dependencies(swarm-cpu-parity swarm-cpu-probe-guests)
+            cmake_language(DEFER CALL target_link_libraries swarm-cpu-parity PRIVATE shader-wasm hyprimate-core)
+            target_include_directories(swarm-cpu-parity PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders")
+            add_executable(swarm-cpu-bench EXCLUDE_FROM_ALL src/window/swarm/tests/SwarmCpuBench.cpp)
+            add_dependencies(swarm-cpu-bench swarm-cpu-probe-guests)
+            cmake_language(DEFER CALL target_link_libraries swarm-cpu-bench PRIVATE shader-wasm hyprimate-core)
+            target_include_directories(swarm-cpu-bench PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders")
+            add_test(NAME swarm-cpu-parity COMMAND swarm-cpu-parity ${swarm_probe_guests})
+        endif()
         add_executable(shader-swarm-package-replay EXCLUDE_FROM_ALL
             src/window/swarm/tests/SwarmPackageReplay.cpp
             src/window/swarm/tests/SwarmRasterParity.cpp)

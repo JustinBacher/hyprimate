@@ -5,6 +5,11 @@ if [[ -z "${WASI_SDK_PATH:-}" ]]; then
     echo "WASI_SDK_PATH must point to a WASI SDK installation" >&2
     exit 2
 fi
+MATH_MODE="${HYPRIMATE_SWARM_MATH_MODE:-5}"
+if [[ ! "$MATH_MODE" =~ ^(0|2|4|5)$ ]]; then
+    echo "HYPRIMATE_SWARM_MATH_MODE must be 0, 2, 4, or 5" >&2
+    exit 2
+fi
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 PACKAGE="$ROOT/examples/shaders/wasm-swarm"
 OUT="${1:-$PACKAGE/dist}"
@@ -19,6 +24,7 @@ CXX="$WASI_SDK_PATH/bin/clang++"
 COMMON=(--target=wasm32-wasi --sysroot="$WASI_SDK_PATH/share/wasi-sysroot" -std=c++23 -O2 -msimd128 -DNDEBUG
     -fno-exceptions -fno-rtti -fno-threadsafe-statics -ffreestanding
     -D'_LIBCPP_VERBOSE_ABORT(...)=(__builtin_trap())'
+    -DHYPRIMATE_SWARM_MATH_MODE="$MATH_MODE"
     -I"$ROOT/src" -I"$ROOT/examples/shaders" -I"$ASSETS")
 SOURCES=(
     "$PACKAGE/simulation.cpp"
