@@ -192,12 +192,14 @@ namespace {
             (import "hyprimate_window_v1" "pose_result" (func $pose (param i32) (result i32)))
             (import "hyprimate_window_v1" "stage_output" (func $stage (param i32 i32 i32) (result i32)))
             (import "hyprimate_continuation_v1" "stage_records" (func $records (param i32 i32 i32) (result i32)))
+            (import "hyprimate_continuation_v1" "can_stage" (func $can_stage (param i32) (result i32)))
             (memory (export "memory") 1)
             (func (export "run") (result i32)
               (drop (call $job (i32.const 8)))
               (drop (call $publication (i32.const 800)))
               (i32.store (i32.const 900) (i32.const 42))
-              (drop (call $records (i32.const 0) (i32.const 900) (i32.const 1)))
+              (if (call $can_stage (i32.const 0))
+                (then (drop (call $records (i32.const 0) (i32.const 900) (i32.const 1)))))
               (i32.store (i32.const 900) (i32.const 99))
               (i32.store (i32.const 620) (i32.const 1072693248))
               (i32.store (i32.const 628) (i32.const 1072693248))
@@ -247,6 +249,34 @@ namespace {
         expect(!lease->exchange_continuation(pin, 0, adopt, &exchange), "sideband is transferred once");
         lease->cancel();
         expect(!lease->exchange_continuation(pin, 0, adopt, &exchange), "revoked pin cannot authorize adoption");
+
+        WindowWorkerPool batch_pool(1);
+        auto batch = batch_pool.admit(program, {}, capacities, FuelPerTick, 0, {}, false, 0, false, nullptr, specs);
+        expect(bool(batch), "admit partial continuation batch");
+        if (!batch) return;
+        expect(batch->offer(job(1, true)) == WindowWorkerPool::Offer::Accepted, "partial batch begin");
+        for (std::uint64_t serial = 2; serial <= 4; ++serial)
+            expect(batch->offer(job(serial)) == WindowWorkerPool::Offer::Accepted, "fill output slots");
+        if (!await([&] { return batch->sample_ready() >= 4 || batch->failed(); }) || batch->failed()) {
+            expect(false, "partial batch output slots fill"); return;
+        }
+        std::array jobs{job(5), job(6), job(7)};
+        for (auto &input : jobs) input.advance_s = .02;
+        const auto partial = batch->offer_batch(jobs, {202, 1});
+        expect(partial.result == WindowWorkerPool::Offer::AdvanceLimit && partial.accepted == 2,
+            "source batch accepts a credit-limited prefix");
+        const auto blocked = batch->offer_batch(std::span(jobs).subspan(2), {303, 1});
+        expect(blocked.result == WindowWorkerPool::Offer::AdvanceLimit && blocked.accepted == 0,
+            "zero accepted jobs do not consume a source");
+        auto old = batch->select(batch->sample_ready());
+        old = {};
+        if (!await([&] { return batch->sample_ready() >= 5 || batch->failed(); }) || batch->failed()) {
+            expect(false, "partial continuation batch publishes"); return;
+        }
+        auto result = batch->select(batch->sample_ready());
+        expect(result && result.serial() == 6 && result.packet().source_token == 202 &&
+            result.packet().continuations[0].records == 1,
+            "only the final accepted job publishes its reserved source and records");
     }
 
     void continuation_publication_receipts() {

@@ -71,10 +71,11 @@ namespace hyprimate::wasm {
             [[nodiscard]] Offer offer(const HyprimateWindowWorkerJobV1& job, bool publish = true,
                 WorkerSourceReservation source = {}) noexcept;
             // Atomically enqueue the accepted prefix, publishing only its final
-            // result (and any COMPLETE). result describes the first rejection,
-            // or Accepted if the entire span, including an empty span, was accepted.
+            // result (and any COMPLETE). The optional source belongs to that
+            // final accepted job; every job must describe the same source sample.
+            // result describes the first rejection, or Accepted for the full span.
             [[nodiscard]] BatchOffer offer_batch(std::span<const HyprimateWindowWorkerJobV1> jobs,
-                std::span<const WorkerSourceReservation> sources = {}) noexcept;
+                WorkerSourceReservation source = {}) noexcept;
             [[nodiscard]] std::uint64_t sample_ready() const noexcept;
             // Choose the newest result at or before the sampled cutoff, retaining it
             // for reselection if not drawn. Older results survive only in existing pins.
@@ -113,7 +114,7 @@ namespace hyprimate::wasm {
             friend class WindowWorkerPool;
             explicit Lease(std::shared_ptr<Run> run) noexcept;
             [[nodiscard]] BatchOffer offer_impl(std::span<const HyprimateWindowWorkerJobV1> jobs,
-                bool publish, std::span<const WorkerSourceReservation> sources) noexcept;
+                bool publish, WorkerSourceReservation source) noexcept;
             std::shared_ptr<Run> run_;
         };
 
