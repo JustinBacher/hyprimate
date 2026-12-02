@@ -1350,6 +1350,17 @@ hyprimate::shader::WorkerSampleReservation CHyprContinuationOutput::reserve_work
 #else
     const auto denied = [](const char *) { return hyprimate::shader::WorkerSampleReservation{}; };
 #endif
+#ifdef HYPRIMATE_CONTINUATION_WITNESS
+    // The private harness opens this gate only after its synthetic scene is
+    // positioned and stacked. It never fabricates a reservation or a proof.
+    if (trace && program && program->program.package().path == m->body_package) {
+        if (const char *ready = std::getenv("HYPRIMATE_CONTINUATION_WORKER_READY"); ready && *ready) {
+            auto *file = std::fopen(ready, "r");
+            if (!file) return {};
+            std::fclose(file);
+        }
+    }
+#endif
     if (!m->installed || !sample.model_frame || sample.first_close_fadeout || !window ||
         !std::isfinite(progress) || progress < 0 || progress > 1) return denied("invalid-input");
     const FrameStamp *source_frame = nullptr;
