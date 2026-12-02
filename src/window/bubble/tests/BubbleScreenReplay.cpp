@@ -180,14 +180,47 @@ int main(int argc,char **argv) try {
     }
     {
         w::Instance mixed; require(bool(mixed.initialize_continuation(module)), "mixed guest initialize");
-        Host h; h.frame.tick=1;
+        Host h; h.frame.tick=1; h.output.special_scope=2; h.output.logical[0]=100; h.output.logical[1]=-50;
         require(bool(mixed.begin_tick()) && bool(mixed.run_window(0,Host::call,&h)), "mixed guest begin");
+        Record r{}; r.kind=unsigned(Kind::Impact); r.radius=3; r.delay=.1f;
+        r.origin={100,50}; r.position={4,5};
+        h.set(r,.1f); h.count=2; h.records[1]=r; h.records[1].origin={300,200};
+        h.metadata[1]=h.metadata[0]; h.metadata[1].producer_token=8; h.metadata[1].scope_tag=2;
+        h.notices[0].kind=HYPRIMATE_CONTINUATION_INTERRUPTED;
+        h.notices[1]=h.notices[0]; h.notices[1].producer_token=8; h.notices[1].scope_tag=2;
+        h.notices[1].kind=HYPRIMATE_CONTINUATION_COMPLETED; h.notice_count=2;
+        require(bool(mixed.begin_tick()) && bool(mixed.run_continuation(1,Host::call,&h,invocation)),
+            "mixed producers rejected");
+        require(h.view.counts[3]==0 && !h.complete,"pending contributions retired early");
+        h.frame.tick=2; h.frame.delta_s=.15; h.count=h.notice_count=0; h.uploaded=h.result=false;
+        require(bool(mixed.begin_tick()) && bool(mixed.run_continuation(1,Host::call,&h,invocation)),
+            "mixed settlement rejected");
+        require(h.view.counts[3]==1 && std::abs(h.view.beads[0][0][0]-204)<.01 &&
+            std::abs(h.view.beads[0][0][1]-255)<.01,
+            "independent cancellation or output-local positioning failed");
+    }
+    {
+        w::Instance bounded; require(bool(bounded.initialize_continuation(module)), "bounded guest initialize");
+        Host h; h.frame.tick=1;
+        require(bool(bounded.begin_tick()) && bool(bounded.run_window(0,Host::call,&h)), "bounded guest begin");
+        Record r{}; r.kind=unsigned(Kind::Impact); r.radius=3; r.delay=.1f;
+        h.set(r,.1f); h.count=9; h.notice_count=0;
+        for (unsigned i=0; i<9; ++i) {
+            h.records[i]=r; h.metadata[i]=h.metadata[0]; h.metadata[i].producer_token=i+1;
+        }
+        require(bool(bounded.begin_tick()) &&
+            !bounded.run_continuation(1,Host::call,&h,invocation) && !h.uploaded,
+            "producer capacity overflow published");
+    }
+    {
+        w::Instance scoped; require(bool(scoped.initialize_continuation(module)), "scope guest initialize");
+        Host h; h.frame.tick=1; h.output.special_scope=2;
+        require(bool(scoped.begin_tick()) && bool(scoped.run_window(0,Host::call,&h)), "scope guest begin");
         Record r{}; r.kind=unsigned(Kind::Impact); r.radius=3;
-        h.set(r,.1f); h.count=2; h.records[1]=r; h.metadata[1]=h.metadata[0];
-        h.metadata[1].producer_token=8;
-        require(bool(mixed.begin_tick()) &&
-            !mixed.run_continuation(1,Host::call,&h,invocation) && !h.uploaded,
-            "multiple producers were silently mixed");
+        h.set(r,.1f); h.metadata[0].scope_tag=3;
+        require(bool(scoped.begin_tick()) &&
+            !scoped.run_continuation(1,Host::call,&h,invocation) && !h.uploaded,
+            "foreign scope published");
     }
     Record impact{};impact.kind=unsigned(Kind::Impact);impact.radius=3;
     Store cancellation(3);std::array<Record,2> pair{impact,impact};pair[1].delay=.2f;
