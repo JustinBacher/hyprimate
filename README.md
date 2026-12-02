@@ -51,26 +51,22 @@ Optional, and off by default (see [Configure](#configure)).
 
 ## Requirements
 
-Hyprimate is compiled against your running Hyprland, so you need Hyprland's headers and a C++ toolchain. `hyprpm` does the building.
+Hyprimate is built on your machine against your installed Hyprland, so you need **Hyprland 0.57** (with the Lua config) and a **C++26 compiler** (GCC 16+ or Clang 19+, the same as Hyprland itself).
 
-| You need | Notes |
+Hyprland's own packages bring OpenGL ES, EGL, cairo and (except on openSUSE) Lua 5.5, so those aren't listed. Install what's missing for your distro:
+
+| Distro | Install |
 |---|---|
-| **Hyprland 0.57** with the Lua config | Tested on 0.57.0. The Nix flake pins 0.57.2. |
-| **`hyprpm`** | Hyprland's plugin manager. Comes with the Hyprland package on most distros. |
-| `git`, `cmake`, `meson`, `cpio` | Required by [hyprpm itself](https://wiki.hypr.land/hyprland-plugins/using-plugins/). |
-| `ninja`, `pkg-config`, GCC or Clang with **C++26** | Required by Hyprimate's build. |
-| `nlohmann-json` 3.11+, `libpng` | Libraries (with headers). |
-| OpenGL ES 3 and EGL (with headers) | `libglvnd` on Arch. |
-| `lua` (headers and library) | Must match the Lua version Hyprland uses. |
-| `nm`, `ldd` | From `binutils` and `glibc`. Used to check the plugin after linking. |
+| **Arch**, Manjaro, EndeavourOS, CachyOS | `sudo pacman -S --needed hyprpm git ninja pkgconf gcc libpng nlohmann-json` |
+| **Debian** unstable / testing | `sudo apt install hyprland-dev git cmake meson cpio ninja-build pkg-config g++ libpng-dev nlohmann-json3-dev` |
+| **openSUSE** Tumbleweed | `sudo zypper install hyprland-devel git cmake ninja gcc-c++ pkgconf-pkg-config libpng16-devel nlohmann_json-devel lua55-devel`<br>openSUSE doesn't package `hyprpm`, so install with [Build by hand](#build-by-hand). |
+| **NixOS** | Nothing to install. Use the [flake](#nix). |
+| Fedora, Ubuntu, Alpine, others | Their current releases ship a Hyprland older than 0.57, which Hyprimate isn't built for. Get 0.57 first (for example with [Hyprland's Nix setup](https://wiki.hypr.land/nix/hyprland-on-any-distro-using-nix)), then install the list below. |
 
-On **Arch Linux** everything is one command:
+> [!NOTE]
+> The Debian and openSUSE package names come from those distros' package lists and haven't been tested on a fresh install. If one is wrong, please [open an issue](https://github.com/JustinBacher/hyprimate/issues).
 
-```sh
-sudo pacman -S --needed base-devel git cmake meson ninja cpio hyprland mesa libglvnd libpng lua nlohmann-json
-```
-
-On Fedora or Debian-based distros, install the `-devel` / `-dev` variants of the same libraries plus Hyprland's development headers. Package names vary, so check your distro.
+**Any other distro:** `git`, `cmake`, `meson`, `cpio`, `ninja`, `pkg-config`, and the development packages for `libpng`, `nlohmann-json` (3.11+) and Hyprland itself, plus Lua 5.5 if Hyprland's package doesn't pull it in. `hyprpm` needs the first four; Hyprimate's build needs the rest.
 
 ## Install
 
