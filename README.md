@@ -25,19 +25,27 @@ Windows flow, drape, crumple, scatter, burn and pop. Workspaces spin, fly and me
 
 Pick one style and your windows use it when they **open**, **move** and **close**. Each of the three can be switched off on its own.
 
-| Style | What your windows do |
+| Style | Preview |
 |---|---|
-| **Liquid** (default) | Flow and stretch while you drag them, pop out of a screen edge when they open, drain into one when they close. |
-| **Cloth** | Hang and ripple like a curtain. |
-| **Paper** | Unfold when they open, crumple into a ball when they close, flutter or glide when moved. |
-| **Swarm** | Turn into a swarm of little creatures that scatter and regroup. |
-| **Bubble** | Wear a shimmering soap film that inflates out of small bubbles and bursts. |
-| **Smoke** | Dissolve into drifting smoke and condense back. |
-| **Burn** | Burn away like a printed page and scorch your wallpaper. |
-| **Construction** | A tiny crew builds the window, carries it around and clears it away (experimental). |
+| **Liquid** (default)<br>Windows flow and stretch while you drag them, pop out of a screen edge when they open and drain into one when they close. | <img src="docs/media/previews/liquid.webp" width="320" alt="Liquid style: windows flow and stretch as they open, move and close"> |
+| **Cloth**<br>Windows hang and ripple like a curtain. | <img src="docs/media/previews/cloth.webp" width="320" alt="Cloth style: windows drape and ripple like a curtain"> |
+| **Paper**<br>Windows unfold when they open, crumple into a ball when they close, and flutter or glide when moved. | <sub>Preview coming soon</sub> |
+| **Swarm**<br>Windows turn into a swarm of little creatures that scatter and regroup. | <img src="docs/media/previews/swarm.webp" width="320" alt="Swarm style: windows break into a swarm of creatures and reassemble"> |
+| **Bubble**<br>Windows wear a shimmering soap film that inflates out of small bubbles and bursts. | <img src="docs/media/previews/bubble.webp" width="320" alt="Bubble style: a window forms out of small bubbles and later bursts"> |
+| **Smoke**<br>Windows dissolve into drifting smoke and condense back. | <img src="docs/media/previews/smoke.webp" width="320" alt="Smoke style: windows turn into drifting smoke and re-form"> |
+| **Burn**<br>Windows burn away like a printed page and scorch your wallpaper. | <sub>Preview coming soon</sub> |
+| **Construction**<br>A tiny crew builds the window, carries it around and clears it away (experimental). | <img src="docs/media/previews/construction.webp" width="320" alt="Construction style: a tiny crew builds, moves and clears away windows"> |
 
-**Workspace transitions** are optional and off by default:
-**Rotation** turns workspaces like a wheel, **Planet Hop** flies between workspaces as planets, **Cube** turns them on a 3D cube (or inside a room), and **Lava** melts the whole desktop.
+### Workspace transitions
+
+Optional, and off by default (see [Configure](#configure)).
+
+| Transition | Preview |
+|---|---|
+| **Rotation**<br>Workspaces turn like the spokes of a wheel. | <img src="docs/media/previews/rotation.webp" width="320" alt="Rotation transition: workspaces turn like a wheel"> |
+| **Planet Hop**<br>Every workspace becomes a planet, and the camera flies from one to the next. | <img src="docs/media/previews/planet-hop.webp" width="320" alt="Planet Hop transition: the camera flies between workspaces shown as planets"> |
+| **Cube**<br>Workspaces sit on the faces of a 3D cube, or on the walls of a room. | <img src="docs/media/previews/cube.webp" width="320" alt="Cube transition: workspaces turn on a 3D cube, then inside a room"> |
+| **Lava**<br>The whole desktop melts like a slab of molten rock. | <img src="docs/media/previews/lava.webp" width="320" alt="Lava transition: the desktop melts into lava and cools into the next workspace"> |
 
 You can also write your own effects: see [Custom effects](#custom-effects).
 
