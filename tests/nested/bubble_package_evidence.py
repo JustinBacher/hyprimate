@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Private Bubble window lifecycle witness, deliberately without lower-scene refraction.
+"""Capture private Bubble lifecycle evidence on matched native/package scenes.
 
-This exercises only ordinary mapped/retained client pixels. Detached wakes and
-beads are not enabled and a matching wallpaper is not treated as an underlay.
+Captures are not phase locked and do not establish visual parity, refraction
+provenance, protected-pixel isolation, or resource retirement.
 """
 import argparse
 import json
@@ -18,6 +18,65 @@ from swarm_open_evidence import stable_wallpaper
 
 IDENT = 'bubble-package-lifecycle'
 DURATION = 1400
+
+
+def overlapping_lifecycle(session, manifest, background):
+    """Record a resize during motion and the post-close scene on both routes."""
+    configure(session, 'workspace={enabled=false},window={enabled=false}')
+    lower_id = IDENT + '-lower'
+    lower = session.open(lower_id, image=True)
+    session.move(lower, 160, 140)
+    time.sleep(.7)
+    underlay = session.snap('overlap-lower-only')
+    require(ImageChops.difference(underlay, background).getbbox(), 'overlapping lower client absent')
+    observations = {}
+    for mode in ('native', 'package'):
+        effect = json.dumps(str(manifest)) if mode == 'package' else '""'
+        configure(session, 'workspace={enabled=false},window={enabled=true,style="bubble",'
+                  f'open={{enabled=true,effect={effect},effect_duration={DURATION}}},'
+                  f'close={{enabled=true,effect={effect},effect_duration={DURATION}}},'
+                  f'movement={{enabled=true}},move={{effect={effect},effect_duration={DURATION}}}}}')
+        before = session.snap(f'{mode}-overlap-before')
+        session.hc('hyprimate:profile', 'start')
+        client = session.open(IDENT, image=True)
+        session.move(client, 210, 180)
+        time.sleep(.12)
+        session.snap(f'{mode}-overlap-open')
+        selector = json.dumps('address:' + client['address'])
+        for step in range(1, 9):
+            session.move(client, 210 + 12 * step, 180 + 3 * step)
+            if step == 4:
+                session.hc('eval', 'assert(hl.dispatch(hl.dsp.window.resize({'
+                           f'x=520,y=356,relative=false,window={selector}' + '})).ok)')
+                evidence.until(lambda: (current := session.lookup(IDENT)) and
+                               current['address'] == client['address'] and
+                               tuple(current['size']) == (520, 356), session.hypr)
+            time.sleep(.025)
+        session.snap(f'{mode}-overlap-resized-moving')
+        session.close(IDENT)
+        session.snap(f'{mode}-overlap-close')
+        time.sleep(2)
+        after = session.snap(f'{mode}-overlap-post-close-2s')
+        time.sleep(3)
+        later = session.snap(f'{mode}-overlap-post-close-5s')
+        report = profile(session, 'stop')
+        evidence.save(session.out / f'{mode}-overlap-profile.json', report)
+        route, other = ('bubble', 'shader') if mode == 'native' else ('shader', 'bubble')
+        draws = {operation: count_frames(report, operation, route) for operation in ('shared', 'close')}
+        substitutions = {operation: count_frames(report, operation, other) for operation in ('shared', 'close')}
+        require(draws['shared'] > 1 and draws['close'] > 1 and not any(substitutions.values()),
+                (mode, 'overlap lifecycle route mismatch', draws, substitutions))
+        observations[mode] = {
+            'drawn_frames': draws,
+            'resize_acknowledged': [520, 356],
+            'before_matches_lower_only': not bool(ImageChops.difference(before, underlay).getbbox()),
+            'post_close_2s_matches_before': not bool(ImageChops.difference(after, before).getbbox()),
+            'post_close_5s_matches_before': not bool(ImageChops.difference(later, before).getbbox()),
+            'post_close_frames_match': not bool(ImageChops.difference(after, later).getbbox()),
+        }
+    session.close(lower_id)
+    return observations
+
 
 
 def verify(session, manifest):
@@ -100,7 +159,11 @@ def verify(session, manifest):
                     'window lifecycle' in line.lower() and 'fail' in line.lower()]
     require(not failures, ('package errors or fallback', failures))
     results['open_close'] = {'exact_erase': True, 'shader_close': count(report, 'shader', 'close')}
-    results['scope'] = 'window-local client only; no lower-scene refraction or detached output'
+    results['overlapping_resize'] = overlapping_lifecycle(session, manifest, background)
+    results['overlapping_resize_scope'] = (
+        'Diagnostic unsynchronized captures, not parity or proof of refraction, '
+        'wake attribution, protection, erasure, or resource retirement')
+    results['scope'] = 'window-local assertions plus diagnostic overlapping-scene captures'
     results['compositor'] = json.loads(session.hc('-j', 'version'))
     return results
 
