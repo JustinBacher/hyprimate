@@ -81,6 +81,64 @@ def overlapping_lifecycle(session, manifest, background):
 
 
 
+def stock_wake(session, manifest):
+    """Prove package wakes persist, survive their owner and retire on stock Hyprland."""
+    import re
+    effect = json.dumps(str(manifest))
+    configure(session, 'workspace={enabled=false},window={enabled=true,style="bubble",'
+              'open={enabled=false},close={enabled=false},movement={enabled=true},'
+              f'move={{effect={effect},effect_duration=6000}}}}')
+    ident = IDENT + '-wake'
+    # Plugin diagnostics go to the compositor's stderr, not the Hyprland debug log.
+    stderr_log = session.out / 'hyprland.log'
+    start = stderr_log.stat().st_size
+
+    last = ['']
+
+    def log():
+        # The file is on a shared mount that is being appended to; a read can
+        # transiently fail with ENODATA. Keep the last good text then.
+        try:
+            with stderr_log.open('rb') as stream:
+                stream.seek(start)
+                last[0] = stream.read().decode(errors='replace')
+        except OSError:
+            pass
+        return last[0]
+
+    def count(pattern):
+        return len(re.findall(pattern, log()))
+    owner = session.open(ident, image=True)
+    time.sleep(.7)
+    x, y = owner['at']
+    for step in range(1, 9):
+        session.move(owner, x + 14 * step, y + 4 * step)
+        time.sleep(.025)
+    post = r'\[hyprimate\] continuation draw placement=post_windows'
+    evidence.until(lambda: count(r'\[hyprimate\] continuation accepted owner=') >= 1, session.hypr)
+    evidence.until(lambda: count(post) >= 4, session.hypr)
+    before_close = count(post)
+    session.close(ident)
+    evidence.until(lambda: not session.lookup(ident), session.scene)
+    evidence.until(lambda: count(post) >= before_close + 6, session.hypr)
+    after_close = count(post)
+    # The wake outlives its owner on its own clock and then retires; afterwards it must stop
+    # drawing and stop requesting frames.
+    evidence.until(lambda: count(r'\[hyprimate\] continuation terminal ') >= 1, session.hypr)
+    settled = count(post)
+    time.sleep(1.0)
+    require(count(post) == settled, 'wake kept drawing after it retired')
+    text = log()
+    require('placement=under_owner' not in text, 'stock host drew under the owner')
+    with session.instance_log.open(errors='replace') as stream:
+        require('using native fallback' not in stream.read(), 'stock wake caused a native fallback')
+    return dict(kind='stock-wake', accepted=count(r'\[hyprimate\] continuation accepted owner='),
+                post_windows_draws_before_close=before_close, post_windows_draws_after_close=after_close,
+                post_windows_draws_total=settled,
+                terminal=count(r'\[hyprimate\] continuation terminal '),
+                scope='ordinary-render evidence (issued/executed/presented), not exclusion proof')
+
+
 def verify(session, manifest):
     def settings(enabled):
         effect = json.dumps(str(manifest)) if enabled else '""'
@@ -162,6 +220,7 @@ def verify(session, manifest):
     require(not failures, ('package errors or fallback', failures))
     results['open_close'] = {'exact_erase': True, 'shader_close': count(report, 'shader', 'close')}
     results['overlapping_resize'] = overlapping_lifecycle(session, manifest, background)
+    results['stock_wake'] = stock_wake(session, manifest)
     results['overlapping_resize_scope'] = (
         'Diagnostic unsynchronized captures, not parity or proof of refraction, '
         'wake attribution, protection, erasure, or resource retirement')

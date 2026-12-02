@@ -25,7 +25,7 @@
 
 #include "AnimationTransformer.hpp"
 #include "AnimationCloseRendererPrivate.hpp"
-#include "HyprContinuationOutput.hpp"
+#include "HyprContinuationBinding.hpp"
 #include "HyprWindowPort.hpp"
 #include "StyleTypes.hpp"
 #include "WindowAnimationPass.hpp"
@@ -46,10 +46,13 @@ namespace {
 void CHyprWindowPort::bind(HyprWindowAnimations &module) {
     m_module = &module;
 }
-void CHyprWindowPort::bind_continuation(CHyprContinuationOutput *output) noexcept {
+void CHyprWindowPort::bind_continuation(IHyprContinuationBinding *output) noexcept {
     m_continuation = output;
 }
 hyprimate::shader::ContinuationHost *CHyprWindowPort::continuation_host() const noexcept {
+    return m_continuation && m_continuation->installed() ? m_continuation : nullptr;
+}
+IHyprContinuationBinding *CHyprWindowPort::continuation_binding() const noexcept {
     return m_continuation && m_continuation->installed() ? m_continuation : nullptr;
 }
 std::optional<FrameStamp> CHyprWindowPort::continuation_stamp(MonitorId monitor) const noexcept {
@@ -71,6 +74,9 @@ void CHyprWindowPort::approve_continuation_close_observation(Handle handle, cons
 }
 void CHyprWindowPort::stage_continuation_owner(Handle handle, const WindowRef &window, Render::CRenderContext &ctx) {
     if (m_continuation) m_continuation->stage_owner(handle, window, ctx);
+}
+void CHyprWindowPort::continuation_owner_drew(Handle handle, const WindowRef &window, Render::CRenderContext &ctx) {
+    if (m_continuation) m_continuation->owner_live_draw(handle, window, ctx);
 }
 std::optional<ContinuationCloseIdentity> CHyprWindowPort::associate_continuation_fadeout(
     std::uint64_t fadeout, Handle handle, WindowId window, const Place &place, const RetainedImage &image) {

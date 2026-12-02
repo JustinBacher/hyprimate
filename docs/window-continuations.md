@@ -86,6 +86,13 @@ stock layouts or a header-only overlay for the complete patched SDK.
 
 A package may need an independent screen simulation after a window finishes its animation. The screen runtime should own a separate instance of the same prepared package generation, keyed by output incarnation and declared continuation. Do not move the window WASM store, borrowed source, private texture state, or fadeout identity into the screen runtime. Packages implement the simulation, materials, and within-layer ordering. The compositor owns scope, timing, clipping, damage, and retirement.
 
+The drawable Bubble screen's film, microbubble and bead passes use their
+generated geometry and the film lookup texture; they do not require a
+post-wallpaper lease or sample window pixels. This is distinct from the
+window membrane and curl materials, which can use the lower-scene input.
+Thus the absence of a wallpaper lease does not by itself prevent the
+screen wake from being drawn.
+
 One shared output instance is necessary where several windows contribute to a single effect. Burn combines visible heat/damage fields by maximum before drawing; separately alpha-composited per-window fields do not produce the same image. Keep regular workspace, special workspace, and output-wide contributions distinguishable. Hidden Burn fields must age without displaying; pinned contributions are output-wide. Bubble deposits stay at the logical coordinates of the output that received them.
 
 ## Ingress and two publication points
@@ -292,6 +299,45 @@ revalidation for the existing synthetic BODY scene only. Its adapter copies a
 bounded crop and lends it to the matching mapped color transformer; it does
 not authorize normal windows or retained Close sampling. This fixture is not
 evidence of Bubble refraction qualification.
+
+## Stock Hyprland host
+
+Stock Hyprland 0.57.2 has no exclusion fence, so the fence host cannot run
+there. `CHyprStockContinuationOutput` is the production host on stock; the
+patched fence host remains a parity control. The safety bar is **native
+parity**: native Bubble draws its wakes as ordinary pass elements, and the
+stock host draws package continuations the same way, source-free and sampling no
+window pixels.
+
+Evidence is recorded as `ContinuationEvidence::Stock` and is deliberately weaker
+than the fence's:
+
+| Class | Meaning |
+| --- | --- |
+| issued | a PostWindows pass element was added for this frame |
+| executed | its draw ran in a live, real, non-capture, non-snapshot, non-read-only target on the intended monitor with the session unlocked |
+| presented | the monitor's output present event arrived for that frame |
+
+`composed` derives from `executed` and `queued`/`result` from `presented`. A
+frame whose element did not run, or whose present did not arrive before the next
+acquisition, fails closed and retires the output's scopes; nothing is rolled
+back. Stock receipts are never cleanup or exclusion evidence, and a Stock
+witness cannot satisfy a Fence-only path or the reverse.
+
+Owner proof is the owner's own live, real animation draw in the same frame
+(`CHyprWindowPort::continuation_owner_drew`); a sample whose owner did not draw
+is discarded, never retimed. Consumer begin runs at `RENDER_POST_WINDOWS`
+because samples are staged during the owner's draw, which executes after the
+render stages. The host acquires one submission per output per frame whenever an
+owner binding, pending sample or scope exists, and keeps the output damaged and
+scheduled while any retained work exists.
+
+v1 limits: PostWindows only. The host publishes OwnerDetached with the first
+accepted revision of each producer so the package places its wake post-windows;
+UnderOwner placements are skipped. Rotated outputs, capture and mirror contexts
+draw nothing. A stalled tick advances the simulation by at most 0.25 s instead
+of catching up. A host that cannot take a sample drops that tick's wake samples
+and the body keeps rendering.
 
 ## Safety and evidence gates
 

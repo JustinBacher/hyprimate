@@ -16,40 +16,43 @@ namespace Render {
 class CHyprContinuationPresentation;
 class CHyprWindowPort;
 
-#include "shader/ContinuationHost.hpp"
+#include "HyprContinuationBinding.hpp"
 // Compositor-thread adapter. Merely constructing it probes capability; it does
 // not subscribe or authorize detached paint. Consumers install explicitly only
 // after their prepared producer/consumer generation is ready.
-class CHyprContinuationOutput : public hyprimate::shader::ContinuationHost {
+class CHyprContinuationOutput : public IHyprContinuationBinding {
   public:
     CHyprContinuationOutput(void *plugin, CHyprWindowPort &port,
         hyprimate::animation::ContinuationBroker &broker);
-    ~CHyprContinuationOutput();
+    ~CHyprContinuationOutput() override;
     CHyprContinuationOutput(const CHyprContinuationOutput &) = delete;
     CHyprContinuationOutput &operator=(const CHyprContinuationOutput &) = delete;
 
     [[nodiscard]] bool capable() const noexcept;
     [[nodiscard]] bool installed() const noexcept;
-    [[nodiscard]] bool install() noexcept;
+    [[nodiscard]] virtual bool install() noexcept;
     void set_callbacks(hyprimate::shader::ContinuationCallbacks *callbacks) noexcept;
     void shutdown() noexcept;
     void revoke_all() noexcept;
     void revoke_handle(hyprimate::animation::Handle) noexcept;
     void interrupt_handle(hyprimate::animation::Handle) noexcept;
     void retire_generation(std::uint64_t generation) noexcept;
-    void frame(const PHLMONITOR &, const hyprimate::animation::FrameStamp &) noexcept;
-    void plan(const PHLMONITOR &, Render::CRenderContext &,
+    virtual void frame(const PHLMONITOR &, const hyprimate::animation::FrameStamp &) noexcept;
+    virtual void plan(const PHLMONITOR &, Render::CRenderContext &,
         hyprimate::shader::ContinuationPlanStage) noexcept;
-    void invalidate(const PHLMONITORREF & = {}) noexcept;
-    void remove_monitor(const PHLMONITOR &) noexcept;
-    [[nodiscard]] bool needs_frame(hyprimate::animation::MonitorId) const noexcept;
+    virtual void invalidate(const PHLMONITORREF & = {}) noexcept;
+    virtual void remove_monitor(const PHLMONITOR &) noexcept;
+    [[nodiscard]] virtual bool needs_frame(hyprimate::animation::MonitorId) const noexcept;
+    // Ordinary-render lifecycle used by the stock host; the fence host receives
+    // the equivalent facts from native events and ignores these.
+    virtual void render_begin(const PHLMONITOR &, Render::CRenderContext &) noexcept {}
+    virtual void render_end(const PHLMONITOR &) noexcept {}
+    virtual void frame_presented(hyprimate::animation::MonitorId) noexcept {}
+    // True only for the stock profile: UnderOwner placements are skipped and
+    // PostWindows is the only drawn placement.
+    [[nodiscard]] virtual bool stock_profile() const noexcept { return false; }
     [[nodiscard]] std::optional<hyprimate::animation::FrameStamp> last_stamp(
         hyprimate::animation::MonitorId) const noexcept;
-    struct LowerSceneCrop {
-        unsigned texture = 0;
-        hyprimate::Box physical{};
-        std::uint64_t bytes = 0;
-    };
     // Synchronous borrow for the exact active mapped color transformer only.
     // Missing capability, changed policy or changed submission returns no crop.
     [[nodiscard]] std::optional<LowerSceneCrop> lower_scene(
@@ -60,12 +63,12 @@ class CHyprContinuationOutput : public hyprimate::shader::ContinuationHost {
         std::shared_ptr<hyprimate::shader::WindowProgram> program;
     };
     // Bounded snapshot; a count greater than the supplied span is a failure.
-    [[nodiscard]] std::size_t ready_scopes(const hyprimate::animation::SubmissionWitness &,
+    [[nodiscard]] virtual std::size_t ready_scopes(const hyprimate::animation::SubmissionWitness &,
         std::span<ReadyScope>) const noexcept;
     [[nodiscard]] bool retained_work(const hyprimate::animation::ScopedContinuation &) const noexcept;
-    [[nodiscard]] std::optional<hyprimate::animation::ScreenRevision> committed_revision(
+    [[nodiscard]] virtual std::optional<hyprimate::animation::ScreenRevision> committed_revision(
         const hyprimate::animation::ScopedContinuation &, const hyprimate::animation::CommitReceipt &) const noexcept;
-    void require_clean(const hyprimate::animation::SubmissionWitness &) noexcept;
+    virtual void require_clean(const hyprimate::animation::SubmissionWitness &) noexcept;
     [[nodiscard]] std::optional<hyprimate::shader::ContinuationReservation> prepare_advance(
         hyprimate::animation::Handle, const std::shared_ptr<hyprimate::shader::WindowProgram> &,
         hyprimate::animation::PublicationKind, std::uint64_t event_epoch) noexcept override;
@@ -145,13 +148,15 @@ class CHyprContinuationOutput : public hyprimate::shader::ContinuationHost {
     [[nodiscard]] bool tag_transformer(const PHLWINDOWREF &, Render::IWindowTransformer *) noexcept;
     void stage_owner(hyprimate::animation::Handle, const PHLWINDOWREF &, Render::CRenderContext &) noexcept;
 
-  private:
+  protected:
+    // Opaque to everything but the two host implementations.
+    struct Impl;
+    std::unique_ptr<Impl> m;
     friend class CHyprContinuationPresentation;
+  private:
     [[nodiscard]] bool body_witness() const noexcept;
     [[nodiscard]] bool detached_scope(const hyprimate::animation::ScopedContinuation &) const noexcept;
     [[nodiscard]] bool plan_body(const hyprimate::animation::SubmissionWitness &,
         const hyprimate::animation::ScopedContinuation &, std::uint64_t) noexcept;
 
-    struct Impl;
-    std::unique_ptr<Impl> m;
 };

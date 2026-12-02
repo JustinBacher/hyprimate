@@ -16,7 +16,7 @@
 #include "gl/NativeResource.hpp"
 #include "window/WindowAnimationPort.hpp"
 
-class CHyprContinuationOutput;
+class IHyprContinuationBinding;
 namespace Render { class IWindowTransformer; class CRenderContext; }
 
 class CHyprWindowPort {
@@ -52,8 +52,9 @@ class CHyprWindowPort {
     void bind(HyprWindowAnimations &module);
     void interrupt_continuation(hyprimate::animation::Handle) noexcept;
     void revoke_continuation(hyprimate::animation::Handle) noexcept;
-    void bind_continuation(CHyprContinuationOutput *output) noexcept;
+    void bind_continuation(IHyprContinuationBinding *output) noexcept;
     [[nodiscard]] hyprimate::shader::ContinuationHost *continuation_host() const noexcept;
+    [[nodiscard]] IHyprContinuationBinding *continuation_binding() const noexcept;
     [[nodiscard]] std::optional<hyprimate::animation::FrameStamp> continuation_stamp(
         hyprimate::animation::MonitorId) const noexcept;
     void approve_continuation_observation(hyprimate::animation::Handle,
@@ -63,6 +64,7 @@ class CHyprWindowPort {
         const hyprimate::animation::FadeoutFacts &, const hyprimate::animation::FrameStamp &,
         const hyprimate::animation::ContinuationObservationGeometry &);
     void stage_continuation_owner(hyprimate::animation::Handle, const WindowRef &, Render::CRenderContext &);
+    void continuation_owner_drew(hyprimate::animation::Handle, const WindowRef &, Render::CRenderContext &);
     [[nodiscard]] hyprimate::animation::WindowId identity(const WindowRef &ref) const;
     [[nodiscard]] static bool window_alive(const WindowRef &window) {
         return !window.expired();
@@ -180,5 +182,5 @@ class CHyprWindowPort {
     std::vector<hyprimate::animation::MonitorId> m_overlapping;
     std::vector<std::uint64_t> m_suppressed;
     HyprWindowAnimations *m_module = nullptr;
-    CHyprContinuationOutput *m_continuation = nullptr;
+    IHyprContinuationBinding *m_continuation = nullptr;
 };
