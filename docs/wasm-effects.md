@@ -419,6 +419,26 @@ independent of the ordinary host-call and transfer budgets. Exceeding the
 limit or producing a non-finite value traps the call; a worker trap retires
 the worker. These imports are not available to legacy profiles. Guest
 declarations are in `examples/shaders/hyprimate_math_v1.h`.
+
+A single-operation batch may cost more than a scalar import. Choose batch
+sizes that amortize packing and crossing costs for your workload.
+
+`hyprimate_math_v1.batch` has type `(i32, i32, i32, i32) -> ()`:
+operation, input byte offset, output byte offset, and count (at most 512).
+Operations 1–8 are sin, cos, exp, expm1, atan2(y,x), hypot(x,y),
+hypot3(x,y,z), and pow(x,y), respectively. Inputs are tightly packed in
+argument order, outputs are one value per operation, and both use
+little-endian IEEE-754 binary64. Offsets need not be aligned. Nonempty
+input and output ranges must be in bounds and disjoint. For count zero,
+the operation must still be valid and both offsets must be at or below
+the end of memory; no memory is accessed and overlap is irrelevant.
+The full batch must fit the remaining math-operation quota before evaluation.
+Each evaluated function counts as one operation, not one batch. Arguments
+and results obey the scalar finite-value rules; a trap can leave earlier
+outputs written. Memory is borrowed only for the synchronous call.
+Scalar and batch imports also share an independent crossing limit equal to
+the applicable math-operation limit. Each invocation, including an empty
+batch, consumes one crossing; exceeding either limit traps.
 The internal Paper fiber test profile uses the same imports with a separate
 524,288-call limit per invocation (its witness advances four solver steps at
 once); it is not an authorable package profile.

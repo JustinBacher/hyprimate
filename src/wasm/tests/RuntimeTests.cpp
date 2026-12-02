@@ -162,13 +162,13 @@ namespace {
     struct FixtureImport {
         std::string_view module, field;
         std::uint32_t arity;
-        // 0=i32, 1=f64, 2=first parameter i32, 3=wrong result, 4=last parameter i32.
+        // 0=i32, 1=f64, 2=first parameter i32, 3=wrong result, 4=last parameter i32, 5=batch.
         unsigned signature{};
     };
     Bytes fixture(std::span<const FixtureImport> imports, std::span<const Bytes> functions) {
         Bytes out{0, 97, 115, 109, 1, 0, 0, 0};
         Bytes types;
-        uleb(types, 16);
+        uleb(types, 17);
         for (std::uint32_t arity : {1U, 2U, 3U, 0U}) {
             types.push_back(0x60);
             uleb(types, arity);
@@ -183,13 +183,14 @@ namespace {
                 types.push_back(1); types.push_back(signature == 3 ? 0x7f : 0x7c);
             }
         }
+        types.insert(types.end(), {0x60, 4, 0x7f, 0x7f, 0x7f, 0x7f, 0});
         section(out, 1, types);
         Bytes imported;
         uleb(imported, static_cast<std::uint32_t>(imports.size()));
         for (const auto& item : imports) {
             name(imported, item.module); name(imported, item.field);
             imported.push_back(0);
-            uleb(imported, item.signature ? 4 + 3 * (item.signature - 1) + item.arity - 1 :
+            uleb(imported, item.signature == 5 ? 16 : item.signature ? 4 + 3 * (item.signature - 1) + item.arity - 1 :
                  item.arity == 0 ? 3 : item.arity - 1);
         }
         section(out, 2, imported);
@@ -422,6 +423,7 @@ namespace {
         constexpr std::array imports{
             FixtureImport{"hyprimate_math_v1", "sin", 1, 1},
             FixtureImport{"hyprimate_math_v1", "exp", 1, 1},
+            FixtureImport{"hyprimate_math_v1", "batch", 4, 5},
         };
         Bytes half;
         literal(half, 0); literal(half, 0);
@@ -441,10 +443,13 @@ namespace {
             body.push_back(0x1a); success(body);
             return body;
         };
+        Bytes batch;
+        for (int v : {1, 1024, 8192, 512}) literal(batch, v);
+        batch.push_back(0x10); uleb(batch, 2); success(batch);
         const std::array bodies{half, scalar(0, 0), scalar(0, std::numeric_limits<double>::infinity()),
-                                scalar(1, 1000)};
+                                scalar(1, 1000), batch};
         const auto bytes = fixture(imports, bodies);
-        constexpr std::array<std::string_view, 4> exports{"f0", "f1", "f2", "f3"};
+        constexpr std::array<std::string_view, 5> exports{"f0", "f1", "f2", "f3", "f4"};
         for (const auto profile : {ImportProfile::WindowLifecycleV1, ImportProfile::WindowLifecycleEdgeSidesV1,
                                    ImportProfile::WindowLifecycleHandoffV1,
                                    ImportProfile::WindowLifecycleHandoffEdgeSidesV1}) {
@@ -468,14 +473,167 @@ namespace {
             const auto exceeded = first.run_window(1, window_host, &host, &stats);
             expect(!exceeded && exceeded.error().find("Math call budget exceeded") != std::string::npos,
                    "lifecycle math traps beyond the shared tick budget");
+            expect(!first.run_window(4, window_host, &host), "batch shares exhausted scalar quota");
             expect(second.run_window(1, window_host, &host).has_value(), "math quota is isolated per store");
             if (begin_tick(first, "reset lifecycle math")) {
                 expect(first.run_window(1, window_host, &host).has_value(), "begin_tick resets math quota");
+                expect(first.run_window(4, window_host, &host).has_value(), "batch uses reset quota");
                 expect(!first.run_window(2, window_host, &host), "lifecycle math rejects non-finite input");
                 expect(!first.run_window(3, window_host, &host), "lifecycle math rejects non-finite result");
             }
         }
     }
+    void empty_math_batches_are_bounded() {
+        constexpr std::array imports{
+            FixtureImport{"hyprimate_math_v1", "batch", 4, 5},
+            FixtureImport{"hyprimate_math_v1", "sin", 1, 1},
+        };
+        const auto empty = [](Bytes& body) {
+            for (int value : {1, 8, 8, 0}) literal(body, value);
+            body.push_back(0x10); uleb(body, 0);
+        };
+        Bytes half;
+        literal(half, 0); literal(half, 0); half.insert(half.end(), {0x36, 2, 0, 0x03, 0x40});
+        empty(half);
+        literal(half, 0); literal(half, 0); half.insert(half.end(), {0x28, 2, 0});
+        literal(half, 1); half.push_back(0x6a); half.insert(half.end(), {0x36, 2, 0});
+        literal(half, 0); half.insert(half.end(), {0x28, 2, 0});
+        literal(half, static_cast<std::int32_t>(LifecycleMathCallsPerTick / 2));
+        half.insert(half.end(), {0x49, 0x0d, 0, 0x0b}); success(half);
+        Bytes once; empty(once); success(once);
+        Bytes scalar; f64_literal(scalar, 0); scalar.push_back(0x10); uleb(scalar, 1);
+        scalar.push_back(0x1a); success(scalar);
+        const std::array functions{half, once, scalar};
+        const auto bytes = fixture(imports, functions);
+        constexpr std::array<std::string_view, 3> exports{"f0", "f1", "f2"};
+        Module module;
+        if (!module.prepare(std::as_bytes(std::span(bytes)), exports, ImportProfile::WindowLifecycleV1)) {
+            expect(false, "empty batch boundary fixture prepares"); return;
+        }
+        Instance first, sibling;
+        if (!first.initialize(module) || !sibling.initialize(module)) {
+            expect(false, "empty batch boundary stores initialize"); return;
+        }
+        WindowTestHost host;
+        ExecutionStatistics stats{};
+        expect(first.begin_tick(MaxWorkerFuelPerQuantum).has_value(), "empty batch boundary tick begins");
+        if (!begin_tick(sibling, "empty batch sibling")) return;
+        expect(first.run_window(0, window_host, &host, &stats).has_value(), "first half empty crossings succeeds");
+        expect(first.run_window(0, window_host, &host, &stats).has_value(), "second half empty crossings succeeds");
+        expect(stats.math_calls == 0 && stats.math_host_calls == LifecycleMathCallsPerTick,
+               "empty batches consume crossings, not math operations");
+        expect(!first.run_window(1, window_host, &host), "empty batch traps at crossing limit");
+        expect(!first.run_window(2, window_host, &host), "scalar shares empty batch crossing limit");
+        expect(sibling.run_window(1, window_host, &host).has_value(), "empty batch crossing limit is store-local");
+        if (begin_tick(first, "empty batch reset"))
+            expect(first.run_window(1, window_host, &host).has_value(), "tick resets empty batch crossing limit");
+    }
+
+    void math_batch_contract() {
+        constexpr std::array imports{
+            FixtureImport{"hyprimate_math_v1", "batch", 4, 5},
+            FixtureImport{"hyprimate_math_v1", "sin", 1, 1},
+            FixtureImport{"hyprimate_math_v1", "cos", 1, 1},
+            FixtureImport{"hyprimate_math_v1", "exp", 1, 1},
+            FixtureImport{"hyprimate_math_v1", "expm1", 1, 1},
+            FixtureImport{"hyprimate_math_v1", "atan2", 2, 1},
+            FixtureImport{"hyprimate_math_v1", "hypot", 2, 1},
+            FixtureImport{"hyprimate_math_v1", "hypot3", 3, 1},
+            FixtureImport{"hyprimate_math_v1", "pow", 2, 1},
+        };
+        const auto batch = [](Bytes& b, int op, int input, int output, int count) {
+            for (int v : {op, input, output, count}) literal(b, v);
+            b.push_back(0x10); uleb(b, 0);
+        };
+        const auto store = [](Bytes& b, int offset, double value) {
+            literal(b, offset); f64_literal(b, value);
+            b.insert(b.end(), {0x39, 0, 0}); // unaligned f64.store
+        };
+        std::vector<Bytes> bodies;
+        const auto smallest = std::numeric_limits<double>::denorm_min();
+        const auto largest = std::numeric_limits<double>::max();
+        for (int op = 1; op <= 8; ++op) {
+            const int arity = op <= 4 ? 1 : op == 7 ? 3 : 2;
+            for (double x : {0.0, -0.0, smallest, -smallest, 1.0,
+                             op == 3 || op == 4 || op == 8 ? 2.0 : largest}) {
+                Bytes b;
+                const double values[]{x, op == 8 ? 1.0 : 0.0, 0.0};
+                for (int j = 0; j < arity; ++j) store(b, 1 + j * 8, values[j]);
+                batch(b, op, 1, 101, 1);
+                literal(b, 201);
+                for (int j = 0; j < arity; ++j) f64_literal(b, values[j]);
+                b.push_back(0x10); uleb(b, op);
+                b.insert(b.end(), {0x39, 0, 0});
+                literal(b, 101); b.insert(b.end(), {0x29, 0, 0});
+                literal(b, 201); b.insert(b.end(), {0x29, 0, 0, 0x52}); // i64.ne
+                bodies.push_back(std::move(b));
+            }
+        }
+        const std::size_t valid_count = bodies.size();
+        for (const auto& args : std::array{
+                 std::array{0, 0, 32, 1}, std::array{9, 0, 32, 1},
+                 std::array{1, 0, 8192, 513}, std::array{1, -1, 32, 1},
+                 std::array{1, 65535, 32, 1}, std::array{1, 0, 65535, 1},
+                 std::array{1, 0, 4, 1}, std::array{1, 65537, 0, 0}}) {
+            Bytes b; batch(b, args[0], args[1], args[2], args[3]); success(b);
+            bodies.push_back(std::move(b));
+        }
+        const auto invalid_end = bodies.size();
+        for (const auto& [op, value] : std::array{
+                 std::pair{1, std::numeric_limits<double>::infinity()},
+                 std::pair{3, 1000.0}, std::pair{8, -1.0}}) {
+            Bytes b; store(b, 1, value);
+            if (op == 8) store(b, 9, 0.5);
+            batch(b, op, 1, 101, 1); success(b); bodies.push_back(std::move(b));
+        }
+        Bytes zero; batch(zero, 1, 65536, 65536, 0); success(zero); bodies.push_back(std::move(zero));
+        const auto bytes = fixture(imports, bodies);
+        std::vector<std::string> names;
+        std::vector<std::string_view> exports;
+        names.reserve(bodies.size()); exports.reserve(bodies.size());
+        for (std::size_t i = 0; i < bodies.size(); ++i) names.push_back("f" + std::to_string(i));
+        for (const auto& n : names) exports.push_back(n);
+        Module legacy;
+        expect(!legacy.prepare(std::as_bytes(std::span(bytes)), exports), "legacy rejects math batch");
+        constexpr std::array wrong_import{FixtureImport{"hyprimate_math_v1", "batch", 3, 0}};
+        Bytes wrong_body; success(wrong_body);
+        const std::array wrong_bodies{wrong_body};
+        const auto wrong_bytes = fixture(wrong_import, wrong_bodies);
+        constexpr std::array<std::string_view, 1> one_export{"f0"};
+        Module wrong;
+        expect(!wrong.prepare(std::as_bytes(std::span(wrong_bytes)), one_export, ImportProfile::WindowLifecycleV1),
+               "batch rejects incorrect import signature");
+        Module worker;
+        const auto worker_prepared = worker.prepare(std::as_bytes(std::span(bytes)), one_export,
+                                                    ImportProfile::WindowWorkerV1);
+        if (!worker_prepared) std::cerr << "INFO: worker batch admission: " << worker_prepared.error() << '\n';
+        expect(worker_prepared.has_value(), "worker profile admits batch");
+        Module module;
+        if (!module.prepare(std::as_bytes(std::span(bytes)), exports, ImportProfile::WindowLifecycleV1)) {
+            expect(false, "math batch fixture prepares"); return;
+        }
+        Instance instance, sibling;
+        if (!instance.initialize(module) || !sibling.initialize(module)) {
+            expect(false, "math batch stores initialize"); return;
+        }
+        WindowTestHost host;
+        ExecutionStatistics stats{};
+        if (!begin_tick(instance, "batch") || !begin_tick(sibling, "batch sibling")) return;
+        for (std::size_t i = 0; i < valid_count; ++i)
+            expect(instance.run_window(i, window_host, &host, &stats).has_value(),
+                   "batch matches scalar bitwise");
+        expect(stats.math_calls == 2 * valid_count && stats.math_host_calls == 2 * valid_count &&
+               stats.host_calls == 0, "batch and scalar measurements count operations and crossings");
+        for (std::size_t i = valid_count; i < invalid_end; ++i)
+            expect(!instance.run_window(i, window_host, &host), "malformed batch traps");
+        for (std::size_t i = invalid_end; i + 1 < bodies.size(); ++i)
+            expect(!instance.run_window(i, window_host, &host), "nonfinite batch traps");
+        expect(instance.run_window(bodies.size() - 1, window_host, &host).has_value(), "empty batch accepts end offsets");
+        expect(sibling.run_window(0, window_host, &host).has_value(), "batch traps isolate sibling store");
+        if (begin_tick(instance, "batch reset"))
+            expect(instance.run_window(0, window_host, &host).has_value(), "batch works after tick reset");
+    }
+
 
     void window_profile_and_leases() {
         constexpr std::array<std::string_view, 1> one_export{"f0"};
@@ -802,8 +960,9 @@ namespace {
                 FixtureImport{"hyprimate_math_v1", "hypot3", 3, 1},
                 FixtureImport{"hyprimate_math_v1", "expm1", 1, 1},
                 FixtureImport{"hyprimate_math_v1", "pow", 2, 1},
+                FixtureImport{"hyprimate_math_v1", "batch", 4, 5},
             };
-            for (int mode = 0; mode < 5; ++mode) {
+            for (int mode = 0; mode < 7; ++mode) {
                 Bytes body;
                 call(body, 0, {8});
                 const auto math_call = [&](unsigned index, double a, double b, double expected, bool binary) {
@@ -828,6 +987,28 @@ namespace {
                     math_call(6, 1000, 0, 0, false); // exp overflows
                 } else if (mode == 2) {
                     math_call(4, std::numeric_limits<double>::infinity(), 0, 0, false);
+                } else if (mode == 5 || mode == 6) {
+                    const auto do_batch = [&](int count) {
+                        for (int v : {1, 2048, 8192, count}) literal(body, v);
+                        body.push_back(0x10); uleb(body, 12);
+                    };
+                    if (mode == 6) {
+                        store(body, 1024, 0);
+                        body.insert(body.end(), {0x03, 0x40});
+                        do_batch(512);
+                        literal(body, 1024); literal(body, 1024);
+                        body.insert(body.end(), {0x28, 2, 0});
+                        literal(body, 1); body.push_back(0x6a); body.insert(body.end(), {0x36, 2, 0});
+                        literal(body, 1024); body.insert(body.end(), {0x28, 2, 0});
+#ifdef WASMTIME_FEATURE_ASYNC
+                        literal(body, static_cast<std::int32_t>(WorkerMathCallsPerQuantum * MaxWorkerQuanta / 512 - 1));
+#else
+                        literal(body, static_cast<std::int32_t>(WorkerMathCallsPerQuantum / 512 - 1));
+#endif
+                        body.insert(body.end(), {0x49, 0x0d, 0, 0x0b});
+                        do_batch(511);
+                    }
+                    do_batch(2);
                 } else {
                     store(body, 1024, 0);
                     body.insert(body.end(), {0x03, 0x40}); // loop
@@ -861,14 +1042,26 @@ namespace {
                 // A long math loop yields at fuel quanta; poll the same invocation to its end.
                 while (result && *result == WorkerStatus::Pending)
                     result = instance.run_worker(job, {}, specs, packet, storage, &stats);
-                const bool accepted = mode == 0 || mode == 4;
+                const bool accepted = mode == 0 || mode == 4 || mode == 5;
                 expect(bool(result) == accepted, "math worker execution and finite budget");
                 if (accepted && result) {
                     expect(stats.host_calls == 4, "math has a separate callback budget");
+                    if (mode == 5)
+                        expect(stats.math_calls == 2 && stats.math_host_calls == 1,
+                               "worker batch counts operations separately from crossings");
                     auto advance = job; advance.op = HYPRIMATE_WINDOW_WORKER_ADVANCE; ++advance.serial;
                     expect(instance.run_worker(advance, {}, specs, packet, storage).has_value(),
                            "math budget resets each worker quantum");
                 } else if (!accepted) {
+                    if (mode == 6) {
+#ifdef WASMTIME_FEATURE_ASYNC
+                        constexpr auto limit = WorkerMathCallsPerQuantum * MaxWorkerQuanta;
+#else
+                        constexpr auto limit = WorkerMathCallsPerQuantum;
+#endif
+                        expect(stats.math_calls == limit - 1,
+                               "worker rejects batch exceeding remaining quota before evaluation");
+                    }
                     expect(packet.output_count == 0, "math failure publishes no output");
                     auto advance = job; advance.op = HYPRIMATE_WINDOW_WORKER_ADVANCE; ++advance.serial;
                     expect(!instance.run_worker(advance, {}, specs, packet, storage), "math failure retires worker");
@@ -1547,6 +1740,8 @@ int main(int argc, char **argv) {
     expanded_locals_are_bounded();
     continuation_import_contract();
     lifecycle_math_is_bounded_per_tick();
+    empty_math_batches_are_bounded();
+    math_batch_contract();
     lifecycle_fuel_quantum();
     window_profile_and_leases();
     edge_sides_import_returns_mask();

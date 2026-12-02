@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <chrono>
 #include <array>
+#include <bit>
 #include <atomic>
 #include <cmath>
 #include <cstring>
@@ -302,20 +303,21 @@ namespace hyprimate::wasm {
             void operator()(wasm_valtype_t* value) const noexcept { if (value) wasm_valtype_delete(value); }
         };
 
-        bool scalar_signature(const wasm_functype_t* type, std::size_t expected_params, wasm_valkind_t kind) noexcept {
+        bool scalar_signature(const wasm_functype_t* type, std::size_t expected_params, wasm_valkind_t kind,
+                              bool no_result = false) noexcept {
             if (!type) return false;
             std::unique_ptr<wasm_valtype_t, ValTypeDelete> value(wasm_valtype_new(kind));
             if (!value) return false;
             const auto* params = wasm_functype_params(type);
             const auto* results = wasm_functype_results(type);
-            if (params->size != expected_params || results->size != 1 ||
-                !wasmtime_wasm_valtype_equal(results->data[0], value.get())) return false;
+            if (params->size != expected_params || results->size != (no_result ? 0u : 1u) ||
+                (!no_result && !wasmtime_wasm_valtype_equal(results->data[0], value.get()))) return false;
             for (std::size_t i = 0; i < params->size; ++i)
                 if (!wasmtime_wasm_valtype_equal(params->data[i], value.get())) return false;
             return true;
         }
 
-        enum class MathOperation { None, Sin, Cos, Exp, Expm1, Atan2, Hypot, Hypot3, Pow };
+        enum class MathOperation { None, Sin, Cos, Exp, Expm1, Atan2, Hypot, Hypot3, Pow, Batch };
 
         struct ImportSpec {
             std::string_view module, name;
@@ -324,9 +326,11 @@ namespace hyprimate::wasm {
             bool legacy{}, window{};
             MathOperation math{};
 
-            wasm_valkind_t kind() const noexcept { return math == MathOperation::None ? WASM_I32 : WASM_F64; }
+            wasm_valkind_t kind() const noexcept {
+                return math == MathOperation::None || math == MathOperation::Batch ? WASM_I32 : WASM_F64;
+            }
         };
-        constexpr std::array<ImportSpec, 39> ImportSpecs{{
+        constexpr std::array<ImportSpec, 40> ImportSpecs{{
             {ImportModule, "frame", 1, Operation::Frame, true, false},
             {ImportModule, "parameter", 2, Operation::Parameter, true, true},
             {ImportModule, "set_parameter", 2, Operation::SetParameter, true, true},
@@ -366,6 +370,7 @@ namespace hyprimate::wasm {
             {MathImportModule, "hypot", 2, {}, false, false, MathOperation::Hypot},
             {MathImportModule, "hypot3", 3, {}, false, false, MathOperation::Hypot3},
             {MathImportModule, "pow", 2, {}, false, false, MathOperation::Pow},
+            {MathImportModule, "batch", 4, {}, false, false, MathOperation::Batch},
         }};
 
         bool worker_v3_profile(ImportProfile profile) noexcept {
@@ -433,7 +438,8 @@ namespace hyprimate::wasm {
                         break;
                     }
                 if (!spec || wasm_externtype_kind(type) != WASM_EXTERN_FUNC ||
-                    !scalar_signature(wasm_externtype_as_functype_const(type), spec->arity, spec->kind())) {
+                    !scalar_signature(wasm_externtype_as_functype_const(type), spec->arity, spec->kind(),
+                                      spec->math == MathOperation::Batch)) {
                     wasm_importtype_vec_delete(&imports);
                     wasm_exporttype_vec_delete(&exports);
                     return std::unexpected("Module has an unsupported or incorrectly typed import");
@@ -499,6 +505,7 @@ namespace hyprimate::wasm {
             void* host_context{};
             std::size_t calls{};
             std::size_t math_calls{};
+            std::size_t math_host_calls{};
             std::size_t transferred{};
             bool tick_active{};
             bool busy{};
@@ -565,6 +572,31 @@ namespace hyprimate::wasm {
             return wasmtime_trap_new(message.data(), message.size());
         }
 
+        double evaluate_math(MathOperation operation, double x, double y, double z) noexcept {
+            switch (operation) {
+                case MathOperation::Sin: return std::sin(x);
+                case MathOperation::Cos: return std::cos(x);
+                case MathOperation::Exp: return std::exp(x);
+                case MathOperation::Expm1: return std::expm1(x);
+                case MathOperation::Atan2: return std::atan2(x, y);
+                case MathOperation::Hypot: return std::hypot(x, y);
+                case MathOperation::Hypot3: return std::hypot(x, y, z);
+                case MathOperation::Pow: return std::pow(x, y);
+                default: return 0;
+            }
+        }
+
+        std::uint64_t load_le64(const std::uint8_t* p) noexcept {
+            std::uint64_t value;
+            std::memcpy(&value, p, sizeof value);
+            if constexpr (std::endian::native == std::endian::big) value = std::byteswap(value);
+            return value;
+        }
+        void store_le64(std::uint8_t* p, std::uint64_t value) noexcept {
+            if constexpr (std::endian::native == std::endian::big) value = std::byteswap(value);
+            std::memcpy(p, &value, sizeof value);
+        }
+
         wasm_trap_t* math_callback(void* environment, wasmtime_caller_t*, const wasmtime_val_t* args,
                                    std::size_t nargs, wasmtime_val_t* results, std::size_t nresults) noexcept {
             const auto& binding = *static_cast<const CallbackBinding*>(environment);
@@ -573,7 +605,8 @@ namespace hyprimate::wasm {
                 (!lifecycle_profile(state.import_profile) && !worker_profile(state.import_profile) &&
                  state.import_profile != ImportProfile::PaperOpenFiberProbe))
                 return callback_trap("Math callback requires an active lifecycle, worker, or Paper probe call");
-            if (!args || !results || nargs != binding.spec->arity || nresults != 1)
+            const bool batch = binding.spec->math == MathOperation::Batch;
+            if (!args || (!batch && !results) || nargs != binding.spec->arity || nresults != (batch ? 0u : 1u))
                 return callback_trap("Invalid math callback arguments");
             std::size_t limit = state.import_profile == ImportProfile::PaperOpenFiberProbe
                 ? PaperProbeMathCallsPerInvocation : lifecycle_profile(state.import_profile)
@@ -581,6 +614,46 @@ namespace hyprimate::wasm {
 #ifdef WASMTIME_FEATURE_ASYNC
             if (worker_profile(state.import_profile)) limit *= MaxWorkerQuanta;
 #endif
+            if (state.math_host_calls >= limit)
+                return callback_trap("Math call budget exceeded");
+            ++state.math_host_calls;
+            if (batch) {
+                for (std::size_t i = 0; i < 4; ++i)
+                    if (args[i].kind != WASMTIME_I32) return callback_trap("Invalid math batch arguments");
+                const auto op = static_cast<std::uint32_t>(args[0].of.i32);
+                const auto input = static_cast<std::uint32_t>(args[1].of.i32);
+                const auto output = static_cast<std::uint32_t>(args[2].of.i32);
+                const auto count = static_cast<std::uint32_t>(args[3].of.i32);
+                if (op < 1 || op > 8 || count > 512) return callback_trap("Invalid math batch operation or count");
+                const std::size_t arity = op <= 4 ? 1 : op == 7 ? 3 : 2;
+                const std::size_t input_bytes = std::size_t{count} * arity * sizeof(double);
+                const std::size_t output_bytes = std::size_t{count} * sizeof(double);
+                const auto size = wasmtime_memory_data_size(state.context, &state.memory);
+                if (input > size || input_bytes > size - input ||
+                    output > size || output_bytes > size - output)
+                    return callback_trap("Math batch memory range out of bounds");
+                if (count && std::size_t{input} < std::size_t{output} + output_bytes &&
+                    std::size_t{output} < std::size_t{input} + input_bytes)
+                    return callback_trap("Math batch ranges overlap");
+                if (count > limit - state.math_calls) return callback_trap("Math call budget exceeded");
+                if (!count) return nullptr;
+                auto* memory = wasmtime_memory_data(state.context, &state.memory);
+                for (std::size_t i = 0; i < count; ++i) {
+                    double values[3]{};
+                    for (std::size_t j = 0; j < arity; ++j) {
+                        values[j] = std::bit_cast<double>(load_le64(memory + input + (i * arity + j) * 8));
+                        if (!std::isfinite(values[j])) {
+                            ++state.math_calls;
+                            return callback_trap("Math callback requires finite f64 arguments");
+                        }
+                    }
+                    ++state.math_calls;
+                    const double value = evaluate_math(static_cast<MathOperation>(op), values[0], values[1], values[2]);
+                    if (!std::isfinite(value)) return callback_trap("Math callback produced a non-finite result");
+                    store_le64(memory + output + i * 8, std::bit_cast<std::uint64_t>(value));
+                }
+                return nullptr;
+            }
             if (state.math_calls >= limit)
                 return callback_trap("Math call budget exceeded");
             ++state.math_calls;
@@ -588,19 +661,8 @@ namespace hyprimate::wasm {
                 if (args[i].kind != WASMTIME_F64 || !std::isfinite(args[i].of.f64))
                     return callback_trap("Math callback requires finite f64 arguments");
 
-            const double x = args[0].of.f64;
-            double value{};
-            switch (binding.spec->math) {
-                case MathOperation::Sin: value = std::sin(x); break;
-                case MathOperation::Cos: value = std::cos(x); break;
-                case MathOperation::Exp: value = std::exp(x); break;
-                case MathOperation::Expm1: value = std::expm1(x); break;
-                case MathOperation::Atan2: value = std::atan2(x, args[1].of.f64); break;
-                case MathOperation::Hypot: value = std::hypot(x, args[1].of.f64); break;
-                case MathOperation::Hypot3: value = std::hypot(x, args[1].of.f64, args[2].of.f64); break;
-                case MathOperation::Pow: value = std::pow(x, args[1].of.f64); break;
-                case MathOperation::None: return callback_trap("Invalid math callback operation");
-            }
+            const double value = evaluate_math(binding.spec->math, args[0].of.f64,
+                nargs > 1 ? args[1].of.f64 : 0, nargs > 2 ? args[2].of.f64 : 0);
             if (!std::isfinite(value)) return callback_trap("Math callback produced a non-finite result");
             results[0].kind = WASMTIME_F64;
             results[0].of.f64 = value;
@@ -770,8 +832,8 @@ namespace hyprimate::wasm {
             return nullptr;
         }
 
-        wasm_functype_t* make_host_type(std::size_t count, wasm_valkind_t kind) {
-            std::array<wasm_valtype_t*, 3> values{};
+        wasm_functype_t* make_host_type(std::size_t count, wasm_valkind_t kind, bool no_result) {
+            std::array<wasm_valtype_t*, 4> values{};
             for (std::size_t i = 0; i < count; ++i) {
                 values[i] = wasm_valtype_new(kind);
                 if (!values[i]) {
@@ -779,15 +841,15 @@ namespace hyprimate::wasm {
                     return nullptr;
                 }
             }
-            auto* result = wasm_valtype_new(kind);
-            if (!result) {
+            auto* result = no_result ? nullptr : wasm_valtype_new(kind);
+            if (!no_result && !result) {
                 for (std::size_t i = 0; i < count; ++i) wasm_valtype_delete(values[i]);
                 return nullptr;
             }
             wasm_valtype_vec_t params;
             wasm_valtype_vec_t results;
             wasm_valtype_vec_new(&params, count, values.data());
-            wasm_valtype_vec_new(&results, 1, &result);
+            wasm_valtype_vec_new(&results, no_result ? 0 : 1, no_result ? nullptr : &result);
             return wasm_functype_new(&params, &results);
         }
 
@@ -958,7 +1020,7 @@ namespace hyprimate::wasm {
             for (std::size_t i = 0; i < ImportSpecs.size(); ++i) {
                 const auto& spec = ImportSpecs[i];
                 if (!allowed(spec, module.impl_->profile, module.impl_->continuations)) continue;
-                wasm_functype_t* type = make_host_type(spec.arity, spec.kind());
+                wasm_functype_t* type = make_host_type(spec.arity, spec.kind(), spec.math == MathOperation::Batch);
                 if (!type) return std::unexpected("Host function type allocation failed");
                 wasmtime_error_t* error = wasmtime_linker_define_func(linker.get(), spec.module.data(), spec.module.size(),
                     spec.name.data(), spec.name.size(), type,
@@ -1061,6 +1123,7 @@ namespace hyprimate::wasm {
         state.staged_count = 0;
         state.calls = state.transferred = 0;
         state.math_calls = 0;
+        state.math_host_calls = 0;
         state.window_host = host;
         state.host_context = context;
         state.tick_active = state.busy = true;
@@ -1180,6 +1243,7 @@ namespace hyprimate::wasm {
         if (error) return std::unexpected(error_message(error));
         impl_->state.calls = 0;
         impl_->state.math_calls = 0;
+        impl_->state.math_host_calls = 0;
         impl_->state.transferred = 0;
         impl_->state.host = nullptr;
         impl_->state.window_host = nullptr;
@@ -1205,6 +1269,7 @@ namespace hyprimate::wasm {
         state.busy = true;
         const auto calls_before = profile ? state.calls : 0;
         const auto math_calls_before = profile ? state.math_calls : 0;
+        const auto math_host_calls_before = profile ? state.math_host_calls : 0;
         const auto transferred_before = profile ? state.transferred : 0;
         state.host = host;
         state.window_host = window_host;
@@ -1228,6 +1293,7 @@ namespace hyprimate::wasm {
             profile->entry_calls += 1;
             profile->host_calls += static_cast<std::uint64_t>(state.calls - calls_before);
             profile->math_calls += static_cast<std::uint64_t>(state.math_calls - math_calls_before);
+            profile->math_host_calls += static_cast<std::uint64_t>(state.math_host_calls - math_host_calls_before);
             profile->transfer_bytes += static_cast<std::uint64_t>(state.transferred - transferred_before);
             profile->inclusive_ns += elapsed_ns(start, SteadyClock::now());
         }
@@ -1608,6 +1674,7 @@ namespace hyprimate::wasm {
                 return fault(error_message(error));
             state.calls = 0;
             state.math_calls = 0;
+            state.math_host_calls = 0;
             state.transferred = 0;
             state.staged_count = 0;
             state.tick_active = state.busy = true;
@@ -1644,6 +1711,7 @@ namespace hyprimate::wasm {
             stats->entry_calls += 1;
             stats->host_calls += static_cast<std::uint64_t>(state.calls - impl_->worker->calls_before);
             stats->math_calls += static_cast<std::uint64_t>(state.math_calls);
+            stats->math_host_calls += static_cast<std::uint64_t>(state.math_host_calls);
             stats->transfer_bytes += static_cast<std::uint64_t>(state.transferred - impl_->worker->transferred_before);
             stats->inclusive_ns += elapsed_ns(impl_->worker->started, SteadyClock::now());
         }
