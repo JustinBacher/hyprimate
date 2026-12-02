@@ -616,7 +616,8 @@ Its steering functions use the bounded native scalar-math imports: local
 WASI libm differences had amplified into different crowd interactions.
 The [math ABI](wasm-effects.md#window-worker-profile-v1) admits the same
 pure operations to synchronous lifecycle calls, with a shared
-2,097,152-call limit per tick and finite argument/result checks. Swarm
+2,097,152-operation limit and an independent same-sized host-crossing
+limit per tick, plus finite argument/result checks. Swarm
 explicitly requests the existing 128-million lifecycle fuel ceiling; the
 runtime default remains 32 million and worker budgets are unchanged.
 The [NVIDIA catch-up replay](/var/tmp/hyprimate-swarm-live-gaps.vCExIw/catchup-probe.log)
@@ -676,6 +677,91 @@ also passes on NVIDIA and Mesa: a real Move grab remains held through
 growth/shrink, so slow capture cannot let the control naturally dock before
 the active-resize sample. Both tracks retain the exact flat/erase and
 no-fallback assertions. The native solver and artwork remain unchanged.
+
+### Exact-preserving math work reduction
+
+Swarm now prunes provably out-of-range crowd candidates and batches the
+remaining native `hypot` calls without changing binary64 inputs, force-sum
+order or sequential agent updates. A single remaining pair uses the scalar
+import. Native Swarm remains on the scalar path. The reusable
+[`hyprimate_math_v1.batch` SDK primitive](wasm-effects.md#window-worker-profile-v1)
+supports the eight existing native functions, with separate sine and cosine
+implementations, at most 512 operations per request, checked/disjoint guest
+ranges, finite values and operation-based quotas. Empty requests also consume
+the independently bounded host-crossing budget. No whole-array host copy or
+temporary heap array is needed; Swarm's bounded guest stack scratch is
+11,200 bytes.
+
+The [CPU benchmark provenance](/var/tmp/hyprimate-swarm-opt.VLU1ip/provenance.json)
+records a Ryzen 5 5600X, GCC 16.2.1, WASI Clang 19.1.5 and Wasmtime 51.0.0.
+SIMD settings stay identical across variants; no fast-math, relaxed SIMD,
+guest-libm replacement or approximate function is introduced. The following
+are median empirical percentiles over two runs of three repetitions, each
+with 30 timed fixed-input CPU steps, in microseconds:
+
+| Agents | Scalar p50 | Scalar p95 | Scalar p99 | Prune/batch p50 | Prune/batch p95 | Prune/batch p99 |
+|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 2.99 | 3.07 | 3.10 | 2.99 | 3.07 | 3.17 |
+| 17 | 42.01 | 46.80 | 47.61 | 30.67 | 34.51 | 35.23 |
+| 250 | 685.10 | 948.97 | 977.56 | 441.82 | 550.84 | 566.72 |
+| 400 | 931.65 | 1202.73 | 1225.82 | 620.88 | 745.82 | 756.17 |
+
+[Both final micro runs](/var/tmp/hyprimate-swarm-opt.VLU1ip/final-micro-1.log)
+and the [independent repeat](/var/tmp/hyprimate-swarm-opt.VLU1ip/final-micro-2.log)
+retain scalar, pruning-only, batching-only and combined measurements.
+The [math-only measurements](/var/tmp/hyprimate-swarm-opt.VLU1ip/final-crossings-labeled.csv)
+separate native packing/evaluation baselines from actual runtime calls and
+zero-work crossings. Packing rows count work items, not evaluated functions;
+empty rows use nanoseconds per invocation. Runtime residuals include VM,
+validation and initialization costs, not pure marshalling alone. Full Swarm
+timings include its actual gather, packing and result-consumption work.
+
+Per-step transit caching was tested and found bitwise correct, then removed:
+its marginal incremental benefit did not justify its extra invalidation
+paths and 3,600-byte scratch. The
+[rejected six-mode experiment](/var/tmp/hyprimate-swarm-opt.VLU1ip/rejected-cache/)
+and [measurements](/var/tmp/hyprimate-swarm-opt.VLU1ip/swarm-micro-3.jsonl)
+remain archived. No cache framework is added to the SDK.
+
+`swarm-cpu-parity` compares 5,682 fieldwise snapshots per variant against
+the native scalar model and an additionally compiled frozen-source guest.
+It includes RNG, all agent fields, timing, geometry and hash contents, not
+padding or allocation addresses. The extended case runs 4,096 active held
+steps with translation, resizing and retuning before release and Close;
+signed-zero, pause-boundary, reset and catch-up cases also pass. Runtime
+tests cover scalar/batch bit equality, malformed ranges/signatures/counts,
+finite values, overlap, shared quotas, empty-request exhaustion, resets,
+sibling stores and worker execution.
+
+The [relocatable SDK proof](/var/tmp/hyprimate-swarm-opt.VLU1ip/sdk-proof-complete.log)
+compiles a C consumer with the checkout hidden, then executes all eight
+operations through the real runtime: 64 operations, 40 crossings, and
+bitwise equality with scalar imports. The
+[NVIDIA raster replay](/var/tmp/hyprimate-swarm-opt.VLU1ip/raster-nvidia/)
+and [Mesa raster replay](/var/tmp/hyprimate-swarm-opt.VLU1ip/raster-mesa/)
+retain the existing mesh, bounds, status and RGBA tolerances. The 400-agent
+catch-up peak is now 614,819 mathematical operations; resource ceilings
+are not increased.
+
+The [qualified live measurements](/var/tmp/hyprimate-swarm-opt.VLU1ip/live-final/comparison.json)
+cover 1/17/250/400 agents, one/two independently addressed clients and three
+repetitions, with no fallback and exact final wallpaper erasure. For two
+concurrent clients, median per-instance update-thread CPU scope times are:
+
+| Agents per client | Scalar p50 ms | Prune/batch p50 ms | Scalar p99 ms | Prune/batch p99 ms |
+|---:|---:|---:|---:|---:|
+| 1 | 0.02265 | 0.01710 | 0.06627 | 0.04350 |
+| 17 | 0.13168 | 0.09593 | 0.17994 | 0.12937 |
+| 250 | 3.27204 | 1.49472 | 4.82711 | 2.16255 |
+| 400 | 5.50646 | 2.41098 | 7.27859 | 3.31973 |
+
+These live seeds/phases are not matched. CPU scopes are not whole-frame
+times; output cadence is shared by concurrent clients. The full profiles
+retain output-interval percentiles and whole-compositor RSS samples, which
+must not be presented as per-style heap measurements. The
+[retained Move/Resize-to-Close witness](/var/tmp/hyprimate-swarm-opt.VLU1ip/private-lifecycle-final/observations.json)
+also passes with the selected guest. This is a measured CPU-work reduction
+on the recorded system, not a universal frame-rate or native-retirement claim.
 
 ## Swarm window rendering contract
 
