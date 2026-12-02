@@ -248,6 +248,14 @@ if(BUILD_TESTING)
         target_include_directories(shader-wasm-runtime-tests SYSTEM PRIVATE "${WASMTIME_INCLUDE_DIR}")
         add_test(NAME shader-wasm-runtime-tests COMMAND shader-wasm-runtime-tests "${wasm_test_guest}")
 
+        set(math_crossing_guest "${CMAKE_CURRENT_BINARY_DIR}/math-crossing-guest.wasm")
+        compile_wasm_guest("${math_crossing_guest}" "${CMAKE_CURRENT_SOURCE_DIR}/src/wasm/tests/math_crossing_guest.c"
+            -D__wasi__ -msimd128)
+        add_custom_target(shader-wasm-math-crossing-guest DEPENDS "${math_crossing_guest}")
+        add_executable(shader-wasm-math-crossing-bench EXCLUDE_FROM_ALL src/wasm/tests/MathCrossingBench.cpp)
+        add_dependencies(shader-wasm-math-crossing-bench shader-wasm-math-crossing-guest)
+        target_link_libraries(shader-wasm-math-crossing-bench PRIVATE shader-wasm)
+
         add_executable(shader-window-worker-tests src/wasm/tests/WindowWorkerTests.cpp
             src/wasm/WindowWorker.cpp)
         target_compile_definitions(shader-window-worker-tests PRIVATE HYPRIMATE_WORKER_TEST_HOOK)
