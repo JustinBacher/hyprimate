@@ -1,5 +1,8 @@
 # Lava workspace transitions
 
+> [!NOTE]
+> Lava is a work in progress. Its behavior and settings may change.
+
 The whole source desktop superheats and buckles. Wallpaper, imagery and crust deform as a slab of molten rock: the slab flows **right** on a forward switch (**+x**) and **left** on a backward switch (**−x**). It cools and settles into the whole destination desktop. No advancing boundary divides an untouched source from an already-revealed destination.
 
 Enable it under `plugin.hyprimate` in your Hyprland Lua configuration. This example gives drifting plates brighter seams and burns away the outgoing app windows:

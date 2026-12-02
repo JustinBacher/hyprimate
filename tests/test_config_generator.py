@@ -450,6 +450,15 @@ class ConfigGeneratorTests(unittest.TestCase):
         self.assertIn('**Opening and closing:** Edges', rows['color'])
         self.assertIn('`1` | ≥ 0 | **Closing:** Splash', rows['splash'])
 
+    def test_reference_marks_work_in_progress_styles(self):
+        block = GEN.documentation(SCHEMA)
+        for title in ('Burn', 'Planet Hop', 'Lava'):
+            section = block.split(f'### {title}\n', 1)[1].split('\n### ', 1)[0]
+            self.assertIn(f'> {title} is a work in progress.', section)
+        for title in ('Liquid', 'Paper', 'Rotation', 'Cube'):
+            section = block.split(f'### {title}\n', 1)[1].split('\n### ', 1)[0]
+            self.assertNotIn('work in progress', section)
+
     def test_window_transition_durations_are_nonnegative_milliseconds_without_a_cap(self):
         defaults = {'burn': (1000, 1500), 'paper': (600, 500), 'cloth': (1000, 900),
                     'bubble': (1000, 420), 'smoke': (1400, 1600), 'construction': (620, 850),

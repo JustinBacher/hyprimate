@@ -1,5 +1,8 @@
 # Burn
 
+> [!NOTE]
+> Burn is a work in progress. Its behavior and settings may change.
+
 Select the material with `hl.config({plugin={hyprimate={window={style="burn"}}}})`. Opening, movement and closing respect the existing `window.open.enabled`, `window.movement.enabled` and `window.close.enabled` switches. The generated [configuration reference](configuration.md#burn) lists the ranges, units and defaults.
 
 For example, to burn the window in place but carry debris toward the upper right:

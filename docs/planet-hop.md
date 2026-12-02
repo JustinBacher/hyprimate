@@ -1,5 +1,8 @@
 # Planet Hop
 
+> [!NOTE]
+> Planet Hop is a work in progress. Its behavior and settings may change.
+
 Load Hyprimate before setting plugin options. In a Hyprland Lua config:
 
 ```lua

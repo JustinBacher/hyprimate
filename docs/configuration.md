@@ -91,7 +91,7 @@ window = { style = "paper", options = { paper = { move = { style = "glide" } } }
 workspace = { enabled = true, style = "planet_hop", options = { planet_hop = { planet_layout = "solar_system" } } },
 ```
 
-Planet Hop and Lava have their own guides: [Planet Hop](planet-hop.md), [Lava](lava.md).
+Planet Hop and Lava have their own guides: [Planet Hop](planet-hop.md), [Lava](lava.md). Both are still a work in progress.
 
 ## Shared and per-animation settings
 
@@ -121,6 +121,9 @@ Liquid, Cloth and Swarm can enter and leave through screen edges.
 - **Swarm** can use several edges at once: each creature picks one at random, and a random point along it. A window that is alone on its workspace (the first to open, the last to close) uses `lone_window_sides`, a comma-separated list such as `"top,left"`, or `"all"`, which overrides anything listed with it. Otherwise a tiled window uses the screen edges facing away from its neighbours, both when opening and closing; a window wedged between neighbours uses its free edges, and floating windows use the nearest edge. Swarm always uses the monitor's own edges.
 
 ## Style notes
+
+> [!NOTE]
+> **Work in progress:** Planet Hop, Burn and Lava are still being developed. Their behavior and settings may change.
 
 **Paper movement.** `stiffness`, `inertia` and `settle_damping` under `window.options.paper` shape how paper behaves while you move or resize it. `move.style` picks `"flutter"` (lifted into the air) or `"glide"` (kept close to the desktop), each with its own `move.flutter`, `move.glide` and `resize` tables. These are not per-animation settings. Opening and closing keep their own defaults unless you set `paper_stiffness` and `settling`: when both a `paper_stiffness` and a `stiffness` are set, `paper_stiffness` wins, and likewise `settling` over `settle_damping`. A per-animation value wins over the shared one.
 
@@ -332,6 +335,9 @@ Shared by moving, opening and closing: `window.options.smoke`. To change a value
 
 ### Burn
 
+> [!NOTE]
+> Burn is a work in progress. Its behavior and settings may change.
+
 Shared by moving, opening and closing: `window.options.burn`. To change a value for one animation only, set it under `window.open.options.burn` or `window.close.options.burn`.
 
 | Setting | Default | Values | What it does |
@@ -402,6 +408,9 @@ Lua table: `workspace.options.rotation`.
 
 ### Planet Hop
 
+> [!NOTE]
+> Planet Hop is a work in progress. Its behavior and settings may change.
+
 Lua table: `workspace.options.planet_hop`.
 
 | Setting | Default | Values | What it does |
@@ -457,6 +466,9 @@ Lua table: `workspace.options.cube`.
 | `inside_out.zoom` | `0.45` | 0–1 | Pulls the viewpoint back inside the room during the middle of the turn. Higher values move it closer to the maximum safe distance. |
 
 ### Lava
+
+> [!NOTE]
+> Lava is a work in progress. Its behavior and settings may change.
 
 Lua table: `workspace.options.lava`.
 
