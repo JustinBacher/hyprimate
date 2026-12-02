@@ -258,19 +258,33 @@ namespace hyprimate::shader {
                         slot < c.self.owner->package.continuations.size() &&
                         c.self.owner->package.continuations[slot].ingress == cpu.window->continuation_kind &&
                         (!cpu.window->publication_receipts[slot] || cpu.window->publication_receipts[slot]->ready()) ? 1 : 0;
-                case wasm::Operation::ContinuationPublicationResult: {
+                case wasm::Operation::ContinuationPublicationResult:
+                case wasm::Operation::ContinuationPublicationResultV4: {
                     if (slot >= c.self.owner->package.continuations.size() || slot >= 8)
                         return reject("undeclared continuation publication result");
                     const auto &receipt = cpu.window->publication_receipts[slot];
-                    const auto snapshot = receipt ? receipt->snapshot() : animation::PublicationSnapshot{};
+                    const auto snapshot = !receipt ? animation::PublicationSnapshot{} :
+                        op == wasm::Operation::ContinuationPublicationResultV4 ? receipt->fifo_snapshot() : receipt->snapshot();
                     const HyprimateContinuationPublicationV2 result{
                         snapshot.id, static_cast<std::uint32_t>(snapshot.result), 0};
                     std::memcpy(data.data(), &result, sizeof result);
                     return 0;
                 }
+                case wasm::Operation::ContinuationAcknowledgeV4: {
+                    if (slot >= c.self.owner->package.continuations.size() || slot >= 8)
+                        return reject("undeclared continuation acknowledgment");
+                    std::uint64_t id{};
+                    std::memcpy(&id, data.data(), sizeof id);
+                    const auto &receipt = cpu.window->publication_receipts[slot];
+                    return receipt && receipt->acknowledge(id) ? 0 : 1;
+                }
                 case wasm::Operation::ContinuationObserveGeometry: {
                     const auto *ingress = cpu.window->continuation_ingress;
-                    if (!ingress || !c.step || !ingress->observe_geometry)
+                    if (!ingress || !ingress->observe_geometry ||
+                        !((c.step && c.observation.phase == HYPRIMATE_WINDOW_OBSERVE &&
+                           cpu.window->continuation_kind == animation::PublicationKind::ApprovedPrepaintObservation) ||
+                          (c.pose && c.observation.phase == HYPRIMATE_WINDOW_PROJECT &&
+                           cpu.window->continuation_kind == animation::PublicationKind::AcceptedOwnerDraw)))
                         return reject("translated continuation geometry unavailable");
                     const auto &geometry = *ingress->observe_geometry;
                     if (geometry.reserved || (geometry.flags & ~HYPRIMATE_CONTINUATION_HAS_MOTION) ||
@@ -284,20 +298,32 @@ namespace hyprimate::shader {
                     return 0;
                 }
                 case wasm::Operation::ContinuationStageRecords:
-                case wasm::Operation::ContinuationStageRecordsV2: {
+                case wasm::Operation::ContinuationStageRecordsV2:
+                case wasm::Operation::ContinuationStageRecordsV4: {
                     auto *ingress = cpu.window->continuation_ingress;
                     const auto &declarations = c.self.owner->package.continuations;
-                    if (!ingress || slot >= declarations.size() || slot >= 8 ||
-                        !(ingress->reserved_declarations & (1u << slot)) ||
-                        declarations[slot].ingress != cpu.window->continuation_kind ||
-                        ingress->count >= ingress->staged.size())
+                    if (slot >= declarations.size() || slot >= 8 ||
+                        declarations[slot].ingress != cpu.window->continuation_kind)
                         return reject("undeclared continuation ingress");
+                    if (!ingress || !(ingress->reserved_declarations & (1u << slot)) ||
+                        ingress->count >= ingress->staged.size()) {
+                        if (op == wasm::Operation::ContinuationStageRecordsV4) return 1;
+                        return reject("undeclared continuation ingress");
+                    }
                     std::uint64_t correlation = 0;
                     std::shared_ptr<animation::PublicationReceipt> receipt;
-                    if (op == wasm::Operation::ContinuationStageRecordsV2) {
-                        if (data.size() < sizeof correlation) return reject("invalid continuation correlation");
+                    if (op == wasm::Operation::ContinuationStageRecordsV2 ||
+                        op == wasm::Operation::ContinuationStageRecordsV4) {
+                        const auto header = op == wasm::Operation::ContinuationStageRecordsV4 ?
+                            sizeof(HyprimateContinuationBatchV3) : sizeof correlation;
+                        if (data.size() < header) return reject("invalid continuation correlation");
                         std::memcpy(&correlation, data.data(), sizeof correlation);
-                        data = data.subspan(sizeof correlation);
+                        if (op == wasm::Operation::ContinuationStageRecordsV4) {
+                            std::uint64_t token{};
+                            std::memcpy(&token, data.data() + sizeof correlation, sizeof token);
+                            if (token) return 1;
+                        }
+                        data = data.subspan(header);
                         auto &cell = cpu.window->publication_receipts[slot];
                         if (!cell) cell = std::make_shared<animation::PublicationReceipt>();
                         receipt = cell;
@@ -308,19 +334,23 @@ namespace hyprimate::shader {
                         return reject("invalid continuation record packet");
                     for (std::size_t i = 0; i < ingress->count; ++i)
                         if (ingress->staged[i].declaration == slot)
-                            return op == wasm::Operation::ContinuationStageRecordsV2 ? 1 :
+                            return op == wasm::Operation::ContinuationStageRecordsV2 ||
+                                op == wasm::Operation::ContinuationStageRecordsV4 ? 1 :
                                 reject("duplicate continuation packet");
-                    if (receipt && !receipt->begin(correlation)) return 1;
+                    if (receipt && !(op == wasm::Operation::ContinuationStageRecordsV4 ?
+                        receipt->begin_fifo(correlation) : receipt->begin(correlation))) return 1;
                     auto staged = ingress->host.stage_records(ingress->handle, ingress->producer,
                         static_cast<std::uint8_t>(slot), ingress->revision, ingress->sample,
                         static_cast<std::uint16_t>(count), data, ingress->window, ingress->progress);
                     if (!staged) {
                         if (receipt) receipt->finish(correlation, animation::PublicationResult::Rejected);
+                        if (op == wasm::Operation::ContinuationStageRecordsV4) return 0;
                         return reject("continuation staging rejected");
                     }
                     if (receipt && !ingress->host.bind_publication_receipt(*staged, receipt, correlation)) {
                         ingress->host.discard_staged(*staged);
                         receipt->finish(correlation, animation::PublicationResult::Rejected);
+                        if (op == wasm::Operation::ContinuationStageRecordsV4) return 0;
                         return reject("continuation receipt binding rejected");
                     }
                     ingress->staged[ingress->count++] = *staged;

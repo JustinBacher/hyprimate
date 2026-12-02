@@ -53,7 +53,7 @@ struct SShaderStyle {
     double scale = 1;
     hyprimate::animation::WorkspaceId workspace = 0;
     double window_elapsed = 0;
-    std::uint64_t event_seed = 0;
+    std::uint64_t event_seed = 0, continuation_epoch = 0;
     std::uint32_t previous_event = HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT;
     std::uint32_t edge_sides = 0;
     bool event_entry = false, retained_entry = false;
@@ -127,8 +127,6 @@ struct SShaderModule {
     static bool close_blur_safe(const State &state) noexcept;
     static bool close_uses_native_blur(const State &state) noexcept;
     static Prepared prepare_settings(const Settings &settings);
-    static void prepare_continuation(State &, hyprimate::shader::ContinuationHost *,
-        hyprimate::animation::Handle) noexcept;
     static State start(const Resources &resources, std::uint64_t seed);
     static bool open(State &state, const hyprimate::animation::Place &place, Resources &resources,
         hyprimate::animation::Effects &effects);

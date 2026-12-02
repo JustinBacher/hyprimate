@@ -1,5 +1,4 @@
-// Numerical screen consumer. Presentation remains disabled until a Bubble screen
-// package supplies compatible draw resources and passes.
+// Independent Bubble screen simulation; the package build also packs draw ranges.
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -9,6 +8,9 @@
 #include "hyprimate_wasm_v1.h"
 #include "hyprimate_continuation_v1.h"
 #include "window/bubble/BubbleScreen.hpp"
+#ifdef BUBBLE_DRAWABLE
+#include "screen_draw.hpp"
+#endif
 
 namespace {
 using namespace hyprimate::bubble_screen;
@@ -20,7 +22,7 @@ struct Producer {
     std::uint64_t token = 0, event_seed = 0, notice_revision = 0, revision = 0;
     std::uint32_t scope = 0;
     float duration = 0, progress = 0;
-    bool finished = false, event_known = false;
+    bool finished = false, event_known = false, detached = false;
 };
 std::array<Producer, MAX_PRODUCERS> producers{};
 View view{}, part{};
@@ -38,7 +40,7 @@ Producer *find(std::uint64_t token, std::uint32_t scope) {
     for (auto &p : producers) if (p.token == token) return p.scope == scope ? &p : nullptr;
     for (auto &p : producers) if (!p.token) {
         p.token = token; p.scope = scope;
-        p.store = new(p.storage) Store(stream_seed);
+        p.store = new(p.storage) Store(stream_seed ^ token);
         seen = true;
         return &p;
     }
@@ -52,7 +54,7 @@ void include(Lane &a, const Lane &b) {
     a[3] = std::max(a[1] + a[3], b[1] + b[3]) - y;
     a[0] = x; a[1] = y;
 }
-bool publish_view() {
+bool publish_view(const HyprimateContinuationOutputV1 &output) {
     view = {};
     // First determine the common wake centre; wake vertices are centre-relative.
     for (const auto &p : producers) if (p.store) {
@@ -93,22 +95,48 @@ bool publish_view() {
         for (std::size_t i = 0; i < d; ++i) view.beads[beads+i] = part.beads[i];
         nodes += n; segments += s; bubbles += b; beads += d;
     }
+    // Stores remain in global logical coordinates. Translate only the published
+    // absolute coordinates so output layout changes cannot move existing deposits.
+    for (Lane *bounds : {&view.bounds, &view.wake_bounds}) {
+        if ((*bounds)[2] > 0 && (*bounds)[3] > 0) {
+            (*bounds)[0] -= static_cast<float>(output.logical[0]);
+            (*bounds)[1] -= static_cast<float>(output.logical[1]);
+        }
+    }
+    for (std::size_t i = 0; i < beads; ++i) {
+        auto &geometry = view.beads[i][0];
+        geometry[0] -= static_cast<float>(output.logical[0]);
+        geometry[1] -= static_cast<float>(output.logical[1]);
+        geometry[2] -= static_cast<float>(output.logical[0]);
+        geometry[3] -= static_cast<float>(output.logical[1]);
+    }
     view.counts = {float(nodes), float(segments), float(bubbles), float(beads)};
     return true;
 }
 }
+#ifdef BUBBLE_DRAWABLE
+extern "C" HYPRIMATE_ENTRY("screen_begin") std::int32_t screen_begin() {
+#else
 extern "C" HYPRIMATE_ENTRY("begin") std::int32_t begin() {
+#endif
     if (started) return -1;
     started = true;
     return 0;
 }
+#ifdef BUBBLE_DRAWABLE
+extern "C" HYPRIMATE_ENTRY("screen_step") std::int32_t screen_step() {
+#else
 extern "C" HYPRIMATE_ENTRY("step") std::int32_t step() {
+#endif
     HyprimateContinuationScreenV1 clock{};
     HyprimateContinuationOutputV1 output{};
     if (!started || hyprimate_continuation_screen(&clock) || hyprimate_continuation_output(&output) ||
         !clock.tick || clock.tick <= last_tick || !std::isfinite(clock.delta_s) ||
         clock.delta_s < 0 || !output.stream_seed || !std::isfinite(output.logical[0]) ||
-        !std::isfinite(output.logical[1])) return -1;
+        !std::isfinite(output.logical[1]) || !std::isfinite(output.scale) || output.scale <= 0) return -1;
+#ifdef BUBBLE_DRAWABLE
+    if (!clock.width || !clock.height) return -1;
+#endif
     if (!stream_seed) stream_seed = output.stream_seed;
     else if (stream_seed != output.stream_seed) return -1;
     const int count = hyprimate_continuation_record_count();
@@ -130,7 +158,7 @@ extern "C" HYPRIMATE_ENTRY("step") std::int32_t step() {
     }
     for (const auto &n : std::span(notices).first(notice_count)) {
         if (!n.producer_token || !scope_valid(n.scope_tag, output) || n.reserved || !n.revision ||
-            n.kind > HYPRIMATE_CONTINUATION_INTERRUPTED || !std::isfinite(n.progress) ||
+            n.kind > HYPRIMATE_CONTINUATION_OWNER_DETACHED || !std::isfinite(n.progress) ||
             n.progress < 0 || n.progress > 1 || !find(n.producer_token, n.scope_tag)) return -1;
     }
     for (auto &p : producers) if (p.store) {
@@ -148,22 +176,51 @@ extern "C" HYPRIMATE_ENTRY("step") std::int32_t step() {
             if (size && metadata[i].progress != progress && !flush()) return -1;
             progress = metadata[i].progress;
             batch[size++] = records[i];
-            batch[size-1].origin[0] = float(double(batch[size-1].origin[0]) - output.logical[0]);
-            batch[size-1].origin[1] = float(double(batch[size-1].origin[1]) - output.logical[1]);
         }
         if (!flush()) return -1;
         for (const auto &n : std::span(notices).first(notice_count)) if (n.producer_token == p.token) {
-            if (p.finished || n.scope_tag != p.scope || n.revision <= p.notice_revision ||
+            const bool detached = n.kind == HYPRIMATE_CONTINUATION_OWNER_DETACHED;
+            if ((!detached && p.finished) || (detached && p.detached) ||
+                n.scope_tag != p.scope || (detached ? n.revision < p.notice_revision : n.revision <= p.notice_revision) ||
                 (p.event_known && n.event_seed != p.event_seed) || n.progress < p.progress) return -1;
             p.event_seed = n.event_seed; p.event_known = true; p.notice_revision = n.revision;
             p.progress = n.progress;
+            if (detached) { p.detached = true; continue; }
             const bool ended = n.kind == HYPRIMATE_CONTINUATION_COMPLETED;
             const bool cancelled = n.kind == HYPRIMATE_CONTINUATION_INTERRUPTED;
             if (!p.store->advance({++p.revision, 0, double(p.progress)*p.duration, ended, cancelled}, {})) return -1;
             p.finished = ended || cancelled;
         }
     }
-    if (!publish_view()) return -1;
+#ifdef BUBBLE_DRAWABLE
+    bubble_draw::Frame result{};
+    result.header.version = 1;
+    bubble_draw::used = 0;
+    for (const auto &p : producers) if (p.store) {
+        p.store->view(part);
+        const float scale = static_cast<float>(output.scale);
+        const float x = std::max(0.f, static_cast<float>((part.bounds[0]-output.logical[0])*scale));
+        const float y = std::max(0.f, static_cast<float>((part.bounds[1]-output.logical[1])*scale));
+        const float right = std::min(float(clock.width), static_cast<float>((part.bounds[0]+part.bounds[2]-output.logical[0])*scale));
+        const float bottom = std::min(float(clock.height), static_cast<float>((part.bounds[1]+part.bounds[3]-output.logical[1])*scale));
+        if (!(part.bounds[2] > 0 && part.bounds[3] > 0 && right > x && bottom > y)) continue;
+        const auto first = bubble_draw::used;
+        if (!bubble_draw::pack(part, output, clock)) return -1;
+        if (bubble_draw::used == first) continue;
+        auto &draw = result.draws[result.header.draw_count++];
+        draw.producer_token = p.detached ? 0 : p.token;
+        draw.placement = p.detached ? HYPRIMATE_CONTINUATION_POST_WINDOWS : HYPRIMATE_CONTINUATION_UNDER_OWNER;
+        draw.first = static_cast<std::uint32_t>(first);
+        draw.count = static_cast<std::uint32_t>(bubble_draw::used-first);
+        draw.clip[0]=x; draw.clip[1]=y; draw.clip[2]=right-x; draw.clip[3]=bottom-y;
+        Lane footprint{result.header.footprint[0],result.header.footprint[1],
+            result.header.footprint[2],result.header.footprint[3]};
+        include(footprint,{x,y,right-x,bottom-y});
+        std::copy(footprint.begin(),footprint.end(),result.header.footprint);
+    }
+#else
+    if (!publish_view(output)) return -1;
+#endif
     bool complete = seen;
     for (auto &p : producers) if (p.store) {
         if (p.finished && p.store->done()) {
@@ -171,8 +228,15 @@ extern "C" HYPRIMATE_ENTRY("step") std::int32_t step() {
         } else complete = false;
     }
     last_tick = clock.tick;
+#ifdef BUBBLE_DRAWABLE
+    result.header.status = complete ? HYPRIMATE_CONTINUATION_COMPLETE : HYPRIMATE_CONTINUATION_RUNNING;
+    return hyprimate_upload(0, bubble_draw::vertices.data(),
+        static_cast<std::uint32_t>(sizeof(bubble_draw::vertices))) ||
+        hyprimate_continuation_frame_result(&result.header);
+#else
     alignas(8) HyprimateContinuationFrameResultV1 result{};
     result.version = 1;
     result.status = complete ? HYPRIMATE_CONTINUATION_COMPLETE : HYPRIMATE_CONTINUATION_RUNNING;
     return hyprimate_upload(0, &view, sizeof(view)) || hyprimate_continuation_frame_result(&result);
+#endif
 }

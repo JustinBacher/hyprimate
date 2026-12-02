@@ -118,10 +118,10 @@ namespace hyprimate::shader {
         // A present reservation with zero declarations indicates backpressure:
         // the owner can run with no publication authority for this frame.
         virtual std::optional<ContinuationReservation> prepare_advance(animation::Handle,
-            const std::shared_ptr<WindowProgram> &, animation::PublicationKind) noexcept = 0;
+            const std::shared_ptr<WindowProgram> &, animation::PublicationKind, std::uint64_t event_epoch) noexcept = 0;
         virtual WorkerSampleReservation reserve_worker_sample(animation::Handle,
             const std::shared_ptr<WindowProgram> &, animation::PublicationKind, animation::ProducerSample,
-            animation::WindowId, float, std::uint64_t) noexcept { return {}; }
+            animation::WindowId, float, std::uint64_t, std::uint64_t event_epoch) noexcept { return {}; }
         virtual std::optional<WorkerSampleClaim> take_worker_sample(animation::Handle, std::uint64_t,
             animation::ProducerSample) noexcept { return std::nullopt; }
         virtual void cancel_worker_sample(animation::Handle, std::uint64_t) noexcept {}

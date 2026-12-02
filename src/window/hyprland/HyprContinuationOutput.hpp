@@ -11,6 +11,7 @@
 namespace Render {
     class CRenderContext;
     class IWindowTransformer;
+    class IFramebuffer;
 }
 class CHyprContinuationPresentation;
 class CHyprWindowPort;
@@ -44,6 +45,16 @@ class CHyprContinuationOutput : public hyprimate::shader::ContinuationHost {
     [[nodiscard]] bool needs_frame(hyprimate::animation::MonitorId) const noexcept;
     [[nodiscard]] std::optional<hyprimate::animation::FrameStamp> last_stamp(
         hyprimate::animation::MonitorId) const noexcept;
+    struct LowerSceneCrop {
+        unsigned texture = 0;
+        hyprimate::Box physical{};
+        std::uint64_t bytes = 0;
+    };
+    // Synchronous borrow for the exact active mapped color transformer only.
+    // Missing capability, changed policy or changed submission returns no crop.
+    [[nodiscard]] std::optional<LowerSceneCrop> lower_scene(
+        Render::CRenderContext &, const PHLWINDOWREF &, const hyprimate::Box &,
+        const SP<Render::IFramebuffer> &) noexcept;
     struct ReadyScope {
         hyprimate::animation::ScopedContinuation scope;
         std::shared_ptr<hyprimate::shader::WindowProgram> program;
@@ -57,11 +68,11 @@ class CHyprContinuationOutput : public hyprimate::shader::ContinuationHost {
     void require_clean(const hyprimate::animation::SubmissionWitness &) noexcept;
     [[nodiscard]] std::optional<hyprimate::shader::ContinuationReservation> prepare_advance(
         hyprimate::animation::Handle, const std::shared_ptr<hyprimate::shader::WindowProgram> &,
-        hyprimate::animation::PublicationKind) noexcept override;
+        hyprimate::animation::PublicationKind, std::uint64_t event_epoch) noexcept override;
     [[nodiscard]] hyprimate::shader::WorkerSampleReservation reserve_worker_sample(
         hyprimate::animation::Handle, const std::shared_ptr<hyprimate::shader::WindowProgram> &,
         hyprimate::animation::PublicationKind, hyprimate::animation::ProducerSample,
-        hyprimate::animation::WindowId, float, std::uint64_t) noexcept override;
+        hyprimate::animation::WindowId, float, std::uint64_t, std::uint64_t event_epoch) noexcept override;
     [[nodiscard]] std::optional<hyprimate::shader::WorkerSampleClaim> take_worker_sample(
         hyprimate::animation::Handle, std::uint64_t, hyprimate::animation::ProducerSample) noexcept override;
     void cancel_worker_sample(hyprimate::animation::Handle, std::uint64_t) noexcept override;
@@ -137,6 +148,7 @@ class CHyprContinuationOutput : public hyprimate::shader::ContinuationHost {
   private:
     friend class CHyprContinuationPresentation;
     [[nodiscard]] bool body_witness() const noexcept;
+    [[nodiscard]] bool detached_scope(const hyprimate::animation::ScopedContinuation &) const noexcept;
     [[nodiscard]] bool plan_body(const hyprimate::animation::SubmissionWitness &,
         const hyprimate::animation::ScopedContinuation &, std::uint64_t) noexcept;
 

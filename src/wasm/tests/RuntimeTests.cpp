@@ -331,7 +331,7 @@ namespace {
         call(bodies[7], 6, {2048}); success(bodies[7]);
         call(bodies[8], 7, {}); call(bodies[8], 8, {0, 2048, 1}); success(bodies[8]);
         call(bodies[9], 8, {0, 65520, 1}); success(bodies[9]);
-        call(bodies[10], 8, {0, 2048, 513}); success(bodies[10]);
+        call(bodies[10], 8, {0, 2048, 769}); success(bodies[10]);
         const auto bytes = fixture(imports, bodies);
         constexpr std::array<std::string_view, 11> exports{"f0", "f1", "f2", "f3", "f4", "f5", "f6", "f7", "f8", "f9", "f10"};
         Module denied;
@@ -369,8 +369,10 @@ namespace {
             "consumer record imports are available only during update");
         expect(instance.run_continuation(7, continuation_host, &host, observe).has_value() && host.geometry == 1,
             "translated geometry is available in producer Observe");
-        expect(!instance.run_continuation(7, continuation_host, &host, producer),
-            "translated geometry is unavailable in producer Project");
+        expect(instance.run_continuation(7, continuation_host, &host, producer).has_value() && host.geometry == 2,
+            "translated geometry is available in producer Project");
+        expect(!detached.run_continuation(7, continuation_host, &host, consumer) && host.geometry == 2,
+            "consumer cannot read producer geometry");
         expect(detached.run_continuation(8, continuation_host, &host, consumer).has_value() && host.notices == 1,
             "bounded notices are available during consumer Update");
         expect(!instance.run_continuation(8, continuation_host, &host, observe),

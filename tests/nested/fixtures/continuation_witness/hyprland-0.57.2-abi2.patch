@@ -68,6 +68,26 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  
  target_include_directories(hyprland_lib PUBLIC ${deps_INCLUDE_DIRS} ${LUA_INCLUDE_DIRS})
  target_include_directories(Hyprland PUBLIC ${deps_INCLUDE_DIRS} ${LUA_INCLUDE_DIRS})
+--- a/src/desktop/view/window/Window.cpp
++++ b/src/desktop/view/window/Window.cpp
+@@ -56,6 +56,7 @@
+ #include "../../../helpers/Color.hpp"
+ #include "../../../helpers/math/Expression.hpp"
+ #include "../../../render/Renderer.hpp"
++#include "../../../render/ContinuationFenceState.hpp"
+ #include "../../../render/scene/SceneSelection.hpp"
+ #include "../../../ipc/s2/S2.hpp"
+ #include "../../../managers/input/InputManager.hpp"
+@@ -1624,6 +1625,9 @@
+         return;
+     }
+ 
++    if (const auto monitor = m_monitor.lock(); monitor && monitor->m_continuationFence)
++        monitor->m_continuationFence->ownerDetached(m_self);
++
+     const auto PMONITOR = m_monitor.lock();
+ 
+     m_stateTracker->stop();
 --- a/src/managers/screenshare/ScreenshareFrame.cpp
 +++ b/src/managers/screenshare/ScreenshareFrame.cpp
 @@ -7,6 +7,7 @@
@@ -553,7 +573,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
                      break;
 --- /dev/null
 +++ b/src/render/ContinuationFence.cpp
-@@ -0,0 +1,591 @@
+@@ -0,0 +1,676 @@
 +#include "ContinuationFenceState.hpp"
 +#ifdef HYPRLAND_PRIVATE_CONTINUATION_TEST
 +#include "PrivateContinuationTest.hpp"
@@ -692,6 +712,26 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 +    emit(eEvent::REVOKED);
 +}
 +
++void COutputFence::ownerDetached(const PHLWINDOWREF& owner) {
++    updatePolicy();
++    if (!owner || !owner->mapped() || m_active || !m_submission.serial || !m_debt || m_repairNeeded ||
++        m_cleanupSerial || g_cleanupSerial == UINT64_MAX || !noProtection() || !m_monitor->m_enabled ||
++        m_monitor->isMirror() || m_monitor->needsACopyFB() ||
++        (Screenshare::mgr() && Screenshare::mgr()->isOutputDSBlocked(m_monitor->m_self.lock()))) {
++        invalidate();
++        return;
++    }
++    m_cleanupSubmission = m_submission;
++    m_cleanupSerial = ++g_cleanupSerial;
++    ++m_epoch;
++    m_admitted = false;
++    m_repairNeeded = true;
++    m_monitor->m_damage.damageEntire();
++    if (m_monitor->resources()) m_monitor->resources()->invalidateMirrorFB();
++    m_monitor->scheduleFrame(Aquamarine::IOutput::AQ_SCHEDULE_RENDER_MONITOR);
++    emit(eEvent::OWNER_DETACHED, nullptr, owner);
++}
++
 +void COutputFence::updatePolicy() {
 +    uint64_t value = policy();
 +    if (m_monitor->isMirror()) value |= 16;
@@ -720,6 +760,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 +    }
 +    updatePolicy();
 +    m_active = true; m_dirty = false; m_aborted = false; m_repair = m_repairNeeded;
++    m_sceneOwner.reset();
 +    m_planned = false; m_fullDamageRequested = false; m_sceneDecided = false; m_sceneDamaged = false;
 +    m_commitPhase = eCommitPhase::ACQUIRED; m_commitID = 0; m_observerGeneration = g_plugin ? g_generation : 0;
 +    for (size_t i = 0; i < m_bodyOwnerCount; ++i) m_bodyOwners[i].reset();
@@ -990,6 +1031,12 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 +    if ((committed || result == eResult::PRESENTED) && (submission.epoch != m_epoch || m_aborted)) {
 +        invalidate();
 +        m_commitPhase = eCommitPhase::TERMINAL;
++#ifdef HYPRLAND_PRIVATE_CONTINUATION_TEST
++        PrivateTest::event(SEvent{.kind = eEvent::RESULT, .submission = m_submission, .monitor = m_monitor->m_self,
++            .commitID = commitID, .cleanupSerial = m_cleanupSerial, .oldSubmission = m_cleanupSubmission,
++            .result = result, .admitted = m_admitted, .fullRepair = m_repair,
++            .commitMode = sync ? eCommitMode::SYNCHRONOUS : eCommitMode::ASYNCHRONOUS});
++#endif
 +        return;
 +    }
 +    m_commitPhase = committed && async ? eCommitPhase::SUBMITTED : eCommitPhase::TERMINAL;
@@ -1034,6 +1081,55 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 +    g_retiredPlugin = nullptr;
 +    g_retiredGeneration = 0;
 +}
++#ifdef HYPRLAND_PRIVATE_CONTINUATION_TEST
++class CPrivatePreOwnerPass final : public IPassElement {
++  public:
++    explicit CPrivatePreOwnerPass(PHLWINDOWREF owner) : m_owner(owner) {}
++    std::vector<UP<IPassElement>> draw(CRenderContext& ctx) override {
++        if (const auto monitor = ctx.m_data.pMonitor.lock(); monitor && monitor->m_continuationFence)
++            monitor->m_continuationFence->preOwner(ctx, m_owner);
++        return {};
++    }
++    bool needsLiveBlur(CRenderContext&) override { return false; }
++    bool needsPrecomputeBlur(CRenderContext&) override { return false; }
++    bool disableSimplification(CRenderContext&) override { return true; }
++    bool requiresFullDamage(CRenderContext&) override { return true; }
++    bool undiscardable(CRenderContext&) override { return true; }
++    const char* passName() override { return "private-continuation-pre-owner"; }
++    ePassElementType type() override { return EK_CUSTOM; }
++  private:
++    PHLWINDOWREF m_owner;
++};
++
++void COutputFence::queuePreOwner(CRenderContext& ctx, const PHLWINDOWREF& owner) {
++    if (!owner || owner->metadata().title() != "PaperEvidence-first-export-owner" ||
++        !PrivateTest::bodyFixture(m_monitor) || !eligible(ctx) ||
++        &IHyprRenderer::currentPass(ctx) != &ctx.m_pass)
++        return;
++    ctx.m_pass.add(makeUnique<CPrivatePreOwnerPass>(owner));
++}
++void COutputFence::preOwner(CRenderContext& ctx, const PHLWINDOWREF& owner) {
++    if (!owner || !owner->mapped() || !PrivateTest::bodyFixture(m_monitor) || !eligible(ctx) ||
++        ctx.m_data.currentFB != ctx.m_data.mainFB || &IHyprRenderer::currentPass(ctx) != &ctx.m_pass)
++        return;
++    auto missing = CRegion{CBox{{}, m_monitor->m_transformedSize}};
++    missing.subtract(ctx.m_data.damage);
++    GLint binding = 0;
++    glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &binding);
++    const auto fb = GLFB(ctx.m_data.mainFB);
++    if (!missing.empty() || !fb || !fb->isAllocated() || !fb->getFBID() ||
++        static_cast<GLuint>(binding) != fb->getFBID() || glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
++        return;
++    m_sceneOwner = owner;
++    emit(eEvent::PRE_OWNER, &ctx, owner, 0, 0, eResult::NONE, &ctx.m_data.damage);
++}
++bool COutputFence::validateScene(void* plugin, CRenderContext& ctx, const SSubmission& submission, const PHLWINDOWREF& owner) {
++    return plugin && plugin == g_plugin && owner && owner == m_sceneOwner && submission == m_submission &&
++        owner->mapped() && PrivateTest::bodyFixture(m_monitor) && eligible(ctx) &&
++        CColorOwnerScope::matches(ctx, owner, submission);
++}
++#endif
++
 +
 +class CContinuationPass final : public IPassElement {
 +  public:
@@ -1129,6 +1225,15 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 +    const auto monitor = ctx.m_data.pMonitor.lock();
 +    return monitor && monitor->m_continuationFence && monitor->m_continuationFence->acceptBody(plugin, ctx, submission, owner);
 +}
++static bool validateScene(void* plugin, CRenderContext& ctx, const SSubmission& submission, const PHLWINDOWREF& owner) noexcept {
++#ifdef HYPRLAND_PRIVATE_CONTINUATION_TEST
++    const auto monitor = ctx.m_data.pMonitor.lock();
++    return monitor && monitor->m_continuationFence && monitor->m_continuationFence->validateScene(plugin, ctx, submission, owner);
++#else
++    (void)plugin; (void)ctx; (void)submission; (void)owner;
++    return false;
++#endif
++}
 +static bool requestFullDamage(void* plugin, CRenderContext& ctx, const SSubmission& submission) noexcept {
 +    const auto monitor = ctx.m_data.pMonitor.lock();
 +    return monitor && monitor->m_continuationFence && monitor->m_continuationFence->requestFullDamage(plugin, ctx, submission);
@@ -1141,13 +1246,13 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 +    (void)size;
 +    return nullptr;
 +#else
-+    static const SAPI api{HYPRLAND_CONTINUATION_FENCE_ABI, sizeof(SAPI), subscribe, unsubscribe, invalidate, queue, paint, stageOwner, tagTransformer, routeEligible, acceptBody, requestFullDamage};
++    static const SAPI api{HYPRLAND_CONTINUATION_FENCE_ABI, sizeof(SAPI), subscribe, unsubscribe, invalidate, queue, paint, stageOwner, tagTransformer, routeEligible, acceptBody, requestFullDamage, validateScene};
 +    return abi == api.abi && size == api.size ? &api : nullptr;
 +#endif
 +}
 --- /dev/null
 +++ b/src/render/ContinuationFence.hpp
-@@ -0,0 +1,72 @@
+@@ -0,0 +1,74 @@
 +#pragma once
 +
 +#include "../desktop/DesktopTypes.hpp"
@@ -1157,7 +1262,8 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 +
 +// The header and the runtime query are both required. The Hyprland plugin API hash alone
 +// does not distinguish an unpatched build of the same source revision.
-+#define HYPRLAND_CONTINUATION_FENCE_ABI 2
++#define HYPRLAND_CONTINUATION_FENCE_ABI 3
++#define HYPRLAND_CONTINUATION_OWNER_DETACH 1
 +
 +namespace Render {
 +    class CRenderContext;
@@ -1176,7 +1282,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 +            bool operator==(const SSubmission&) const = default;
 +        };
 +
-+        enum class eEvent : uint8_t { ACQUIRED, PLAN, BODY, OWNER_ACCEPTED, DRAW, BEFORE_COPY, COMPOSED, REVOKED, RESULT, CLEANUP_TRANSFERRED, CLEANUP_COMPLETED, QUEUED };
++        enum class eEvent : uint8_t { ACQUIRED, PLAN, BODY, OWNER_ACCEPTED, DRAW, BEFORE_COPY, COMPOSED, REVOKED, RESULT, CLEANUP_TRANSFERRED, CLEANUP_COMPLETED, QUEUED, PRE_OWNER, OWNER_DETACHED };
 +        enum class eResult : uint8_t { NONE, REJECTED, FAILED, COMMITTED, PRESENTED, NOT_PRESENTED };
 +        enum class eCommitMode : uint8_t { NONE, SYNCHRONOUS, ASYNCHRONOUS };
 +
@@ -1215,6 +1321,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 +            bool (*acceptBody)(void* plugin, CRenderContext&, const SSubmission&, const PHLWINDOWREF&) noexcept;
 +            // Request conservative, clipped full-output damage in this native pass, not a cleanup/repair admission.
 +            bool (*requestFullDamage)(void* plugin, CRenderContext&, const SSubmission&) noexcept;
++            bool (*validateScene)(void* plugin, CRenderContext&, const SSubmission&, const PHLWINDOWREF&) noexcept;
 +        };
 +    }
 +}
@@ -1222,7 +1329,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 +extern "C" __attribute__((visibility("default"))) const Render::Continuation::SAPI* hyprland_continuation_fence(uint32_t abi, size_t size) noexcept;
 --- /dev/null
 +++ b/src/render/ContinuationFenceState.hpp
-@@ -0,0 +1,121 @@
+@@ -0,0 +1,128 @@
 +#pragma once
 +
 +#include "ContinuationFence.hpp"
@@ -1249,11 +1356,17 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 +        void discardOwner();
 +        void body(CRenderContext& ctx, const PHLWINDOWREF& owner, const IPassElement&, CRegion coverage);
 +        bool acceptBody(void* plugin, CRenderContext& ctx, const SSubmission&, const PHLWINDOWREF&);
++#ifdef HYPRLAND_PRIVATE_CONTINUATION_TEST
++        void queuePreOwner(CRenderContext&, const PHLWINDOWREF&);
++        void preOwner(CRenderContext&, const PHLWINDOWREF&);
++        bool validateScene(void*, CRenderContext&, const SSubmission&, const PHLWINDOWREF&);
++#endif
 +        void beforeCopy(CRenderContext& ctx);
 +        bool beforeCommit();
 +        bool cleanCopy() const;
 +        bool hasDebt() const;
 +        bool needsRepair() const;
++        void ownerDetached(const PHLWINDOWREF& owner);
 +        void invalidate();
 +        void finish(CRenderContext& ctx);
 +        bool composed(const SSubmission&, eCommitMode);
@@ -1284,6 +1397,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 +        bool m_active = false, m_admitted = false, m_dirty = false, m_debt = false, m_repairNeeded = false, m_repair = false, m_aborted = false;
 +        bool m_planned = false, m_fullDamageRequested = false, m_sceneDecided = false, m_sceneDamaged = false;
 +        PHLWINDOWREF m_stagedOwner;
++        PHLWINDOWREF m_sceneOwner;
 +        void* m_stagedPlugin = nullptr;
 +        uint64_t m_stagedToken = 0;
 +        std::array<PHLWINDOWREF, 256> m_bodyOwners{};
@@ -1480,7 +1594,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
                  postProcessFBs[i]->setImageDescription(savedDescriptions[i]);
 --- /dev/null
 +++ b/src/render/PrivateContinuationTest.cpp
-@@ -0,0 +1,981 @@
+@@ -0,0 +1,983 @@
 +#include "PrivateContinuationTest.hpp"
 +
 +#ifdef HYPRLAND_PRIVATE_CONTINUATION_TEST
@@ -2071,11 +2185,12 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 +    if (!PRIVATE_LAUNCH && !PRIVATE_GUEST_BODY)
 +        return;
 +    auto monitor = e.monitor.lock();
-+    const bool lossMetadata = monitor && e.cleanupSerial &&
-+        (e.kind == eEvent::REVOKED || e.kind == eEvent::ACQUIRED || e.kind == eEvent::PLAN ||
-+         e.kind == eEvent::COMPOSED || e.kind == eEvent::RESULT ||
-+         e.kind == eEvent::CLEANUP_TRANSFERRED || e.kind == eEvent::CLEANUP_COMPLETED) &&
-+        bodyFixtureCheck(monitor.get(), false, true);
++    const bool lossMetadata = monitor &&
++        ((e.cleanupSerial &&
++          (e.kind == eEvent::REVOKED || e.kind == eEvent::ACQUIRED || e.kind == eEvent::PLAN ||
++           e.kind == eEvent::COMPOSED || e.kind == eEvent::RESULT ||
++           e.kind == eEvent::CLEANUP_TRANSFERRED || e.kind == eEvent::CLEANUP_COMPLETED)) ||
++         e.kind == eEvent::RESULT) && bodyFixtureCheck(monitor.get(), false, true);
 +    if (lossMetadata && e.kind == eEvent::REVOKED && e.submission == e.oldSubmission) {
 +        lossSubmission = e.submission;
 +        lossSerial = e.cleanupSerial;
@@ -2087,6 +2202,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 +        const char* kind = nullptr;
 +        switch (e.kind) {
 +            case eEvent::ACQUIRED: kind = "acquired"; break;
++            case eEvent::PRE_OWNER: kind = "pre_owner"; break;
 +            case eEvent::PLAN: kind = "plan"; break;
 +            case eEvent::BODY: kind = "body"; break;
 +            case eEvent::OWNER_ACCEPTED: kind = "owner"; break;
@@ -2105,8 +2221,8 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 +                kind, monitor->m_name, submissionFields(e.submission), reinterpret_cast<uintptr_t>(e.owner.lock().get()),
 +                e.token, e.damage && uncovered.empty(), e.cleanupSerial, submissionFields(e.oldSubmission, "old_"),
 +                e.admitted, e.fullRepair, static_cast<int>(e.commitMode), static_cast<int>(e.result), e.commitID,
-+                e.kind == eEvent::PLAN && e.context && coversOutput(e.context->m_data.damage) &&
-+                    coversOutput(e.context->m_data.finalDamage)).c_str(), stderr);
++                (e.kind == eEvent::PLAN && e.context && coversOutput(e.context->m_data.damage) &&
++                    coversOutput(e.context->m_data.finalDamage)) || (e.kind == eEvent::PRE_OWNER && e.damage && coversOutput(*e.damage))).c_str(), stderr);
 +            std::fflush(stderr);
 +        }
 +    }
@@ -2506,6 +2622,18 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  #include "../Compositor.hpp"
  #include "../helpers/math/Math.hpp"
  #include <algorithm>
+@@ -684,6 +688,11 @@
+     // for plugins
+     ctx.m_data.currentWindow = pWindow;
+ 
++#ifdef HYPRLAND_PRIVATE_CONTINUATION_TEST
++    if (!standalone && !ctx.m_renderingSnapshot && mode != RENDER_PASS_POPUP && pMonitor->m_continuationFence)
++        pMonitor->m_continuationFence->queuePreOwner(ctx, PHLWINDOWREF{pWindow});
++#endif
++
+     Event::bus()->m_events.render.stage.emit({RENDER_PRE_WINDOW, pMonitor, ctx});
+ 
+     const auto fullAlpha = renderdata.alpha * renderdata.fadeAlpha;
 @@ -757,7 +761,7 @@
  
          renderdata.surfaceCounter = 0;

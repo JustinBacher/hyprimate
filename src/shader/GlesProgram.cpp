@@ -61,6 +61,7 @@ namespace hyprimate::shader {
             {"hypr_window_body", GL_FLOAT_VEC4}, {"hypr_window_goal_body", GL_FLOAT_VEC4},
             {"hypr_window_cursor", GL_FLOAT_VEC2}, {"hypr_window_cursor_valid", GL_BOOL},
             {"hypr_drag_velocity", GL_FLOAT_VEC2}, {"hypr_drag_velocity_valid", GL_BOOL},
+            {"hypr_lower_scene_available", GL_BOOL}, {"hypr_lower_scene_uv", GL_FLOAT_VEC4},
             {"hypr_scene_projection", GL_FLOAT_MAT4}, {"hypr_scene_inverse", GL_FLOAT_MAT4},
             {"hypr_scene_from", GL_FLOAT_VEC4}, {"hypr_scene_to", GL_FLOAT_VEC4},
             {"hypr_scene_camera", GL_FLOAT_VEC4}, {"hypr_scene_origin", GL_FLOAT_VEC4},
@@ -377,6 +378,10 @@ namespace hyprimate::shader {
                     if (builtin >= BUILTINS.begin() + SnapshotBacking &&
                         builtin <= BUILTINS.begin() + DragVelocityValid && !package.window_lifecycle)
                         return fail(error, "window input and snapshot uniforms require window lifecycle");
+                    if ((builtin == BUILTINS.begin() + LowerSceneAvailable || builtin == BUILTINS.begin() + LowerSceneUV) &&
+                        (!package.window_lifecycle || pass.phase != Phase::Render || pass.transform_feedback ||
+                         pass.outputs.empty() || pass.outputs.front().kind != ResourceKind::Output))
+                        return fail(error, "lower scene requires a window color raster pass");
                     if (builtin >= BUILTINS.begin() + SceneProjection &&
                         (package.workspace_capture.scene != WorkspaceScene::PlanetHop ||
                          pass.phase != Phase::Render || pass.transform_feedback))
@@ -436,6 +441,10 @@ namespace hyprimate::shader {
                 else if (uniform == "hypr_disturbances" && environment.interactions &&
                          !environment.channel.empty())
                     sampler = Ref{ResourceKind::Disturbances};
+                else if (uniform == "hypr_lower_scene" && package.window_lifecycle &&
+                         pass.phase == Phase::Render && !pass.transform_feedback &&
+                         !pass.outputs.empty() && pass.outputs.front().kind == ResourceKind::Output)
+                    sampler = Ref{ResourceKind::LowerScene};
                 else if (input != pass.inputs.end())
                     sampler = input->resource;
                 if (!sampler || elements != 1) {

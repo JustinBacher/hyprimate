@@ -15,10 +15,12 @@
 #include "bubble_shaders_generated.hpp"
 #include "shader/GlesRuntime.hpp"
 #include "window/bubble/BubblePackage.hpp"
+#include "window/ContinuationBroker.hpp"
 #include "window/bubble/BubbleMaterial.hpp"
 
 namespace s=hyprimate::shader;
 using namespace hyprimate;
+namespace a=hyprimate::animation;
 namespace {
 constexpr unsigned W=160,H=120,CW=480,CH=360;
 constexpr std::uint64_t ACQUIRE=0x123456789abcdef0ULL, OPEN_SEED=0x8537491abcULL, CLOSE_SEED=0x912582bcdULL;
@@ -27,6 +29,85 @@ void checked(bool value,std::string_view operation,const std::string &error) {
     if(!value) throw std::runtime_error(std::string(operation)+": "+error);
 }
 void put(double (&v)[4],Box b) {v[0]=b.x;v[1]=b.y;v[2]=b.w;v[3]=b.h;}
+// Private offscreen fixture; these receipts do not claim native compositor submission.
+struct ContinuationFixture final : s::ContinuationHost {
+    a::ContinuationBroker broker;
+    a::ScopeKey scope{a::ScopeKind::Regular, 2};
+    a::ProducerKey producer{1, 11, 0, 1};
+    a::ScopedContinuation aggregate{{11, 0, {1, 1}}, scope};
+    a::ContinuationLimits limits;
+    std::vector<a::RecordLane> lanes;
+    a::SubmissionWitness witness{};
+    bool scope_reserved = false;
+    explicit ContinuationFixture(const s::ContinuationDeclaration &decl) : limits(decl.limits), lanes(decl.lanes) {
+        require(broker.reserve_producer(producer, 0, a::PublicationKind::AcceptedOwnerDraw, limits, lanes), "reserve producer");
+    }
+    void acquire(std::uint64_t tick) {
+        witness = {};
+        witness.output = aggregate.key.output; witness.serial = witness.model_frame = tick;
+        witness.exclusion_epoch = 3; witness.physical_output = 4; witness.swapchain = 5;
+        witness.buffer = 6 + tick; witness.renderbuffer = 7 + tick; witness.regular_workspace = 2;
+        witness.scene_resources = 8; witness.context = 9; witness.backend = 10; witness.egl_owner = 11;
+        witness.primary_pass = 12; witness.main_fb = 13; witness.main_color = 14; witness.out_fb = 15;
+        witness.logical_width = 1280; witness.logical_height = 960; witness.scale = 1;
+        witness.width = 1280; witness.height = 960; witness.time = a::Clock::now();
+        require(broker.acquire_submission(witness, {true, false, true}), "acquire synthetic submission");
+        if (!scope_reserved) {
+            require(broker.reserve_scope(aggregate, limits), "reserve continuation scope");
+            scope_reserved = true;
+        }
+        if (broker.scope_needs_tick(aggregate, witness)) {
+            auto t = broker.begin_output_tick(aggregate, witness, witness.time, true);
+            require(t && broker.stage_screen(*t, {0, {}, false}) && broker.accept_screen_draw(*t, witness), "consume prior continuation packets");
+        }
+    }
+    void finish(std::span<const a::StagedContinuation> staged, float progress, std::uint64_t seed, bool close) {
+        for (const auto &item : staged)
+            require(broker.accept_owner({item, witness, scope, close ? a::OwnerDrawProof::FinalRetainedComposite :
+                a::OwnerDrawProof::FinalMappedBody, progress, seed, true}), "accept synthetic owner receipt");
+        require(broker.seal_collection(witness) && broker.composed({witness, witness.serial + 100, {}}) &&
+            broker.commit_result({witness, witness.serial + 100, true}), "commit synthetic submission");
+    }
+    std::optional<s::ContinuationReservation> prepare_advance(a::Handle, const std::shared_ptr<s::WindowProgram>&,
+        a::PublicationKind, std::uint64_t) noexcept override { return {}; }
+    bool reserve_producer(a::Handle, a::ProducerKey, std::uint8_t) noexcept override { return false; }
+    bool reserve_scope(const a::ScopedContinuation &s) noexcept override { return broker.reserve_scope(s, limits); }
+    std::optional<a::StagedContinuation> stage_records(a::Handle, a::ProducerKey p, std::uint8_t d,
+        a::OwnerRevision r, a::ProducerSample sample, std::uint16_t n, std::span<const std::byte> bytes,
+        a::WindowId, float) noexcept override { return broker.stage_records(p, d, r, sample, n, bytes); }
+    std::optional<a::StagedContinuation> adopt_staged(a::Handle, a::ProducerKey, std::uint8_t, a::OwnerRevision,
+        a::ProducerSample, std::uint16_t, a::ReservedBlock &&, a::ReservedBlock &, a::WindowId, float,
+        std::uint64_t) noexcept override { return {}; }
+    bool discard_staged(const a::StagedContinuation &s) noexcept override { return broker.discard_staged(s); }
+    bool bind_publication_receipt(const a::StagedContinuation &s, std::shared_ptr<a::PublicationReceipt> r,
+        std::uint64_t id) noexcept override { return broker.bind_publication_receipt(s, std::move(r), id); }
+    bool publish_notice(const a::ProducerNotice &n) noexcept override { return broker.publish_notice(n); }
+    bool seal_collection(const a::SubmissionWitness &w) noexcept override { return broker.seal_collection(w); }
+    std::optional<a::ScreenTick> begin_output_tick(const a::ScopedContinuation &s, const a::SubmissionWitness &w,
+        a::Clock::time_point t, bool v) noexcept override { return broker.begin_output_tick(s, w, t, v); }
+    std::optional<std::uint64_t> resolve_producer_token(const a::ScopedContinuation &, a::ProducerKey) const noexcept override { return {}; }
+    std::optional<std::size_t> resolve_body_tokens(const a::SubmissionWitness &, a::WindowId, std::span<std::uint64_t>) const noexcept override { return {}; }
+    std::optional<s::ContinuationOutputFacts> output_facts(const a::ScopedContinuation &, const a::SubmissionWitness &) const noexcept override { return {}; }
+    std::optional<a::ContinuationPacket> packet(const a::ScreenTick &t, std::size_t i) const noexcept override { return broker.packet(t, i); }
+    bool with_packet_bytes(const a::ScreenTick &t, a::ContinuationPacketReader r, void *p) const noexcept override { return broker.with_packet_bytes(t, r, p); }
+    std::optional<a::ProducerNotice> notice(const a::ScreenTick &t, std::size_t i) const noexcept override { return broker.notice(t, i); }
+    bool stage_screen(const a::ScreenTick &t, const a::ScreenMaterial &m) noexcept override { return broker.stage_screen(t, m); }
+    bool account_placement(const a::ScreenTick &t, const a::SubmissionWitness &w, std::uint64_t p,
+        a::PlacementResult r) noexcept override { return broker.account_placement(t, w, p, r); }
+    bool accept_screen_draw(const a::ScreenTick &t, const a::SubmissionWitness &w) noexcept override { return broker.accept_screen_draw(t, w); }
+    bool reject_screen(const a::ScreenTick &t, const a::SubmissionWitness &w) noexcept override { return broker.reject_screen(t, w); }
+    std::optional<a::CommittedScreen> replay(const a::ScopedContinuation &s, const a::SubmissionWitness &w) const noexcept override { return broker.replay(s, w); }
+    void retire_scope(const a::ScopedContinuation &s) noexcept override { broker.retire_scope(s); }
+    bool with_post_wallpaper(const a::SubmissionWitness &, const s::PostWallpaperRequest &, s::PostWallpaperRender, void *) noexcept override { return false; }
+    bool queue(const a::SubmissionWitness &, s::ContinuationPlanStage, std::uint64_t) noexcept override { return false; }
+    std::optional<s::ContinuationLayer> acquire_layer(const a::SubmissionWitness &, const a::ScopedContinuation &,
+        a::ScreenRevision, std::uint64_t, std::uint32_t, std::uint32_t, const s::ContinuationGeometry &) noexcept override { return {}; }
+    bool with_layer_target(const a::SubmissionWitness &, const s::ContinuationLayer &, s::ContinuationRender, void *) noexcept override { return false; }
+    bool promote_layer(const a::SubmissionWitness &, const s::ContinuationLayer &) noexcept override { return false; }
+    void release_layer(const s::ContinuationLayer &) noexcept override {}
+    bool begin_paint(const a::SubmissionWitness &, std::uint64_t, const s::ContinuationLayer &) noexcept override { return false; }
+    bool accept_body(const a::SubmissionWitness &, a::WindowId) noexcept override { return false; }
+};
 GLuint texture(unsigned w,unsigned h,const void *data=nullptr) {
     GLuint t=0; glGenTextures(1,&t); glBindTexture(GL_TEXTURE_2D,t);
     glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR); glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
@@ -99,6 +180,8 @@ void replay(s::Package package,Native &native,GLuint image,int count,int scenari
     if(extreme==1) config+=R"(,"movement_strength":1.5,"movement_microbubbles":1,"movement_trail":1,"movement_roundness":1,"movement_shape_speed":100,"movement_transparency":1,"open_birth_rate":2,"open_buoyancy":2,"open_damping":2,"open_growth_variation":1,"open_interaction":2,"open_linger":1,"open_size_variation":1)";
     config+="}";
     auto values=s::parameter_values(package,config); require(bool(values),values ? "":values.error());
+    require(package.continuations.size() == 1, "Bubble continuation missing");
+    ContinuationFixture continuation(package.continuations[0]);
     s::Program program;std::string error;
     checked(program.initialize_window(std::move(package),*values,error,eglGetProcAddress),"initialize",error);
     const unsigned source_width=static_cast<unsigned>(W*scale),source_height=static_cast<unsigned>(H*scale);
@@ -173,7 +256,15 @@ void replay(s::Package package,Native &native,GLuint image,int count,int scenari
         if(!running)break;
         o.phase=HYPRIMATE_WINDOW_PROJECT;o.delta_s=0;
         const s::Frame frame{.tick=tick,.seed=o.event_seed,.event=static_cast<s::Event>(event),.width=W,.height=H,.scale=scale};
-        checked(instance.project_window(o,frame,error),"project "+label,error);
+        continuation.acquire(tick);
+        std::array<a::StagedContinuation, 1> staged{};
+        HyprimateContinuationObserveGeometryV1 geometry{};
+        std::copy(std::begin(o.capture), std::end(o.capture), geometry.capture);
+        std::copy(std::begin(o.body), std::end(o.body), geometry.body);
+        const float progress = std::min(1.f, float(tick) / 140.f);
+        s::ContinuationIngress ingress{continuation, {}, continuation.producer, {tick}, {tick}, 1,
+            progress, staged, 0, o.event_seed, true, 1, geometry};
+        checked(instance.project_window_with_continuations(o,frame,ingress,error),"project "+label,error);
         bubble_package::Packet expected{};bubble_package::project(bubble,{W,H},scale,expected);
         curl |= expected.curl_vertices>0;
         particles |= expected.particle_count>0;
@@ -184,6 +275,7 @@ void replay(s::Package package,Native &native,GLuint image,int count,int scenari
         for(unsigned j=0;j<4;++j)require(std::abs(pose->pose.bounds[j]-bounds[j])<.01,
             "pose mismatch "+label+" lane="+std::to_string(j)+" guest="+std::to_string(pose->pose.bounds[j])+" native="+std::to_string(bounds[j]));
         checked(instance.render_window(source,target,s::WindowDrawMode::Owner,tick,error),"render "+label,error);
+        continuation.finish(std::span(staged).first(ingress.count), progress, o.event_seed, event == HYPRIMATE_CLOSE);
         native.draw(reference,image,bubble.frame({W,H}),source_width,source_height);
         const auto output=actual.pixels(), native_pixels=reference.pixels();
         for(std::size_t i=3;i<native_pixels.size();i+=4) visible |= native_pixels[i]!=0;

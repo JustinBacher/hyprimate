@@ -138,7 +138,7 @@ namespace hyprimate::shader {
         }
         const auto &tick = *m_tick;
         std::array<ContinuationInput, animation::ContinuationBroker::MAX_PRODUCERS> inputs{};
-        std::array<HyprimateContinuationNoticeV1, 2 * animation::ContinuationBroker::MAX_PRODUCERS> notices{};
+        std::array<HyprimateContinuationNoticeV1, 3 * animation::ContinuationBroker::MAX_PRODUCERS> notices{};
         if (tick.packets > inputs.size() || tick.notices > notices.size()) return false;
         std::uint32_t scope_tag = 0;
         switch (m_scope.scope.kind) {

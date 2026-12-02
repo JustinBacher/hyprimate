@@ -1,6 +1,7 @@
 #include "window/shader/ShaderStyle.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <exception>
 #include <string_view>
@@ -96,9 +97,21 @@ namespace {
     }
 
 
+    std::uint64_t next_continuation_epoch() noexcept {
+        static std::atomic<std::uint64_t> next{0};
+        auto value = next.load(std::memory_order_relaxed);
+        while (value != UINT64_MAX) {
+            if (next.compare_exchange_weak(value, value + 1, std::memory_order_relaxed))
+                return value + 1;
+        }
+        return 0;
+    }
+
     bool configure_event(SShaderStyle &state, const Place &place, shader::Event event, bool retained) {
         const auto &selection = state.banks[static_cast<std::size_t>(event)];
         const auto &profile = *selection.program->program.package().window_lifecycle;
+        const auto epoch = selection.program->program.package().continuations.empty() ? 0 : next_continuation_epoch();
+        if (!selection.program->program.package().continuations.empty() && !epoch) return false;
         if (profile.worker_obstacles) {
             if (place.near.obstacles.size() > HYPRIMATE_WINDOW_WORKER_MAX_OBSTACLES) return false;
             state.worker_obstacles = {};
@@ -147,6 +160,7 @@ namespace {
         state.previous_event = retained ? static_cast<std::uint32_t>(state.event) : HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT;
         state.event = event;
         state.event_seed = place.seed;
+        state.continuation_epoch = epoch;
         state.event_entry = true;
         state.retained_entry = retained;
         state.elapsed = 0;
@@ -567,13 +581,6 @@ bool SShaderModule::bind_interior_close_source(State &state, const Box &source, 
     return false;
 }
 
-void SShaderModule::prepare_continuation(State &state, shader::ContinuationHost *host,
-    hyprimate::animation::Handle handle) noexcept {
-    if (!host || !state.renderer || state.renderer->uses_window_worker()) return;
-    const auto &program = state.banks[static_cast<std::size_t>(state.event)].program;
-    (void)host->prepare_advance(handle, program, hyprimate::animation::PublicationKind::ApprovedPrepaintObservation);
-    (void)host->prepare_advance(handle, program, hyprimate::animation::PublicationKind::AcceptedOwnerDraw);
-}
 
 namespace {
     HyprimateWindowObservationV1 observe_wire(SShaderStyle &state, const Step &step) {
@@ -683,7 +690,7 @@ namespace {
         const auto reservation = advance && advance->host && step.model_frame && step.window &&
                 !state.renderer->uses_window_worker() && !step.workspace_bypass ?
             advance->host->prepare_advance(advance->handle, program,
-                hyprimate::animation::PublicationKind::ApprovedPrepaintObservation) : std::nullopt;
+                hyprimate::animation::PublicationKind::ApprovedPrepaintObservation, state.continuation_epoch) : std::nullopt;
         if (advance && advance->host && !state.renderer->uses_window_worker() &&
             !step.workspace_bypass && !reservation &&
             std::ranges::any_of(program->program.package().continuations, [](const auto &decl) {
@@ -708,23 +715,11 @@ namespace {
 #endif
         bool observed = false;
         if (reservation && reservation->declarations) {
-            HyprimateContinuationObserveGeometryV1 geometry{};
-            geometry.presentation_offset[0] = step.presentation_offset.x;
-            geometry.presentation_offset[1] = step.presentation_offset.y;
-            const auto translated = [&](const Box &b) {
-                return Box{b.x + step.presentation_offset.x, b.y + step.presentation_offset.y, b.w, b.h};
-            };
-            store_box(geometry.body, translated(step.body));
-            store_box(geometry.capture, translated(step.capture));
-            if (step.motion && !step.motion->workspace_shifted &&
-                (step.motion->translated || step.motion->resized)) {
-                geometry.flags = HYPRIMATE_CONTINUATION_HAS_MOTION;
-                store_box(geometry.from_capture, translated(step.motion->from_capture));
-            }
+            const auto geometry = continuation_geometry(step);
             const float progress = state.duration > 0 ? std::clamp(state.window_elapsed / state.duration, 0.0, 1.0) : 0;
             shader::ContinuationIngress ingress{*advance->host, advance->handle, reservation->producer,
                 reservation->revision, {step.model_frame, advance->first_close ? advance->fadeout : 0},
-                step.window, state.event == shader::Event::Close ? 1.F - progress : progress,
+                step.window, progress,
                 staged, 0, step.event_seed, true, reservation->declarations, geometry};
             observed = state.renderer->observe_window_with_continuations(wire,
                 state.banks[static_cast<std::size_t>(state.event)].values, result, ingress, error,
@@ -913,7 +908,7 @@ hyprimate::animation::Frame SShaderModule::project_mapped(State &state, const St
     const auto &program = state.banks[static_cast<std::size_t>(state.event)].program;
     const auto reservation = advance && advance->host && actual.model_frame && actual.window && !advance->first_close ?
         advance->host->prepare_advance(advance->handle, program,
-            hyprimate::animation::PublicationKind::AcceptedOwnerDraw) : std::nullopt;
+            hyprimate::animation::PublicationKind::AcceptedOwnerDraw, state.continuation_epoch) : std::nullopt;
     if (advance && advance->host && actual.model_frame && actual.window && !advance->first_close && !reservation &&
         std::ranges::any_of(program->program.package().continuations, [](const auto &decl) {
             return !decl.diagnostic_only && decl.ingress == hyprimate::animation::PublicationKind::AcceptedOwnerDraw;
@@ -927,8 +922,8 @@ hyprimate::animation::Frame SShaderModule::project_mapped(State &state, const St
         const float progress = state.duration > 0 ? std::clamp(state.window_elapsed / state.duration, 0.0, 1.0) : 0;
         shader::ContinuationIngress ingress{*advance->host, advance->handle, reservation->producer,
             reservation->revision, {actual.model_frame}, actual.window,
-            state.event == shader::Event::Close ? 1.F - progress : progress,
-            staged, 0, actual.event_seed, true, reservation->declarations};
+            progress,
+            staged, 0, actual.event_seed, true, reservation->declarations, continuation_geometry(actual)};
         projected = state.renderer->project_window_with_continuations(wire, frame, ingress, error);
         staged_count = ingress.count;
     } else projected = state.renderer->project_window(wire, frame, error);
@@ -1115,13 +1110,12 @@ bool SShaderModule::authorize_projected_mapped(State &state, Resources &resource
     const auto *advance = step.continuation;
     const auto &program = state.banks[static_cast<std::size_t>(state.event)].program;
     const float progress = state.duration > 0 ? std::clamp(state.window_elapsed / state.duration, 0.0, 1.0) : 0;
-    const float sample_progress = state.event == shader::Event::Close ? 1.F - progress : progress;
     shader::WorkerSampleReservation source{};
     if (advance && advance->host && !advance->first_close && step.window && step.model_frame &&
         program && !program->program.package().continuations.empty())
         source = advance->host->reserve_worker_sample(advance->handle, program,
             hyprimate::animation::PublicationKind::AcceptedOwnerDraw, {step.model_frame}, step.window,
-            sample_progress, step.event_seed);
+            progress, step.event_seed, state.continuation_epoch);
     bool source_queued = false;
     if (resources.workers && state.renderer->authorize_worker_window(state.observation.tick, *resources.workers,
             source_device, error, source.token, source.declarations, &source_queued)) {
@@ -1149,7 +1143,7 @@ bool SShaderModule::stage_approved_mapped(State &state, const Step &step) {
     const float progress = state.duration > 0 ? std::clamp(state.window_elapsed / state.duration, 0.0, 1.0) : 0;
     std::array<hyprimate::animation::StagedContinuation, 8> staged{};
     shader::ContinuationIngress ingress{*advance->host, advance->handle, {}, {}, {step.model_frame},
-        step.window, state.event == shader::Event::Close ? 1.F - progress : progress,
+        step.window, progress,
         staged, 0, step.event_seed, true, 0};
     std::string error;
     if (state.renderer->stage_worker_continuations(ingress, error)) return true;

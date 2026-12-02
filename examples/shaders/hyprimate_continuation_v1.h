@@ -38,7 +38,8 @@ typedef struct {
 enum HyprimateContinuationNoticeKindV1 {
     HYPRIMATE_CONTINUATION_PROGRESS = 0,
     HYPRIMATE_CONTINUATION_COMPLETED = 1,
-    HYPRIMATE_CONTINUATION_INTERRUPTED = 2
+    HYPRIMATE_CONTINUATION_INTERRUPTED = 2,
+    HYPRIMATE_CONTINUATION_OWNER_DETACHED = 3
 };
 typedef struct {
     uint64_t producer_token, revision, event_seed;
@@ -92,6 +93,14 @@ typedef struct { uint64_t id; } HyprimateContinuationBatchV2;
 typedef struct { uint64_t id, source_token; } HyprimateContinuationBatchV3;
 // Records immediately follow this header. A return of 1 means the token or
 // correlation was rejected; no record bytes were staged.
+// V4 keeps at most eight IDs outstanding per declaration, including terminal
+// results not yet acknowledged. IDs must be strictly increasing. The batch
+// uses the V3 header; source_token is zero for synchronous producer calls and
+// the offered source token for worker calls. A staged batch returns 0, while
+// capacity, correlation or source rejection returns 1 without staging.
+// Poll returns the oldest terminal result, or id=0 when the head is pending
+// or the queue is empty. Acknowledge removes only that exact terminal head.
+#define HYPRIMATE_CONTINUATION_MAX_OUTSTANDING 8
 
 #ifdef __cplusplus
 #define HYPRIMATE_CONTINUATION_ASSERT(c, m) static_assert(c, m)
@@ -145,6 +154,14 @@ int32_t hyprimate_continuation_source_token(uint32_t declaration, uint64_t *toke
 int32_t hyprimate_continuation_stage_records_v3(uint32_t declaration,
     const HyprimateContinuationBatchV3 *batch, uint32_t count)
     __attribute__((import_module("hyprimate_continuation_v3"), import_name("stage_records")));
+int32_t hyprimate_continuation_stage_records_v4(uint32_t declaration,
+    const HyprimateContinuationBatchV3 *batch, uint32_t count)
+    __attribute__((import_module("hyprimate_continuation_v4"), import_name("stage_records")));
+int32_t hyprimate_continuation_publication_result_v4(uint32_t declaration,
+    HyprimateContinuationPublicationV2 *result)
+    __attribute__((import_module("hyprimate_continuation_v4"), import_name("publication_result")));
+int32_t hyprimate_continuation_acknowledge_v4(uint32_t declaration, const uint64_t *id)
+    __attribute__((import_module("hyprimate_continuation_v4"), import_name("acknowledge")));
 #undef HYPRIMATE_CONTINUATION_IMPORT
 #endif
 

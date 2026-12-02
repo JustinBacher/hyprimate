@@ -516,11 +516,14 @@ def body_positive(events, output, baseline):
         right = [e for e in decisions if e.get('accepted') == '1' and e.get('wrong_owner') == '0']
         bodies = [e for e in native if e.get('phase') == 'body' and e.get('coverage') == 'true']
         pixels = [e for e in native if e.get('phase') == 'pixels']
-        if len(wrong) != 1 or len(right) != 1 or len(pixels) != 1:
+        checkpoint = [e for e in native if e.get('phase') == 'pre_owner' and e.get('full') == 'true' and
+                      e.get('admitted') == 'true']
+        if len(wrong) != 1 or len(right) != 1 or len(pixels) != 1 or len(checkpoint) != 1:
             continue
         if not any(e.get('owner') == right[0]['owner'] and e.get('token') == '0' for e in bodies):
             continue
-        if wrong[0]['owner'] != right[0]['owner'] or wrong[0]['attempted'] == right[0]['owner']:
+        if (wrong[0]['owner'] != right[0]['owner'] or wrong[0]['attempted'] == right[0]['owner'] or
+                checkpoint[0]['owner'] != right[0]['owner'] or events.index(checkpoint[0]) >= events.index(wrong[0])):
             continue
         sample = body_sample(events, output, after=events.index(reserved[0]) - 1)
         if not sample or not same_submission(sample['pixels'], pixels[0]):
@@ -543,7 +546,7 @@ def body_positive(events, output, baseline):
         require(producer != 0 and token != 0 and producer != token,
                 'BODY producer and placement identities must be nonzero and distinct')
         return dict(publication=publications[-1], planned=planned[0], reserved=reserved[0],
-                    wrong_owner=wrong[0], accepted_native=right[0], accepted=accepted[0],
+                    checkpoint=checkpoint[0], wrong_owner=wrong[0], accepted_native=right[0], accepted=accepted[0],
                     placed=placed, sample=sample, committed=committed[0])
     return None
 
@@ -567,6 +570,14 @@ def worker_positive(events, body, held_token):
     return None
 
 
+def loss_terminal(events, old, cleanup):
+    return [e for e in events if e['kind'] == 'test body' and
+            e.get('phase') == 'result' and same_submission(e, old) and
+            ((e.get('result') in ('1', '2') and e.get('cleanup') == cleanup and
+              all(e.get('old_' + k) == old[k] for k in SUBMISSION_FIELDS)) or
+             (e.get('result') == '3' and e.get('mode') == '1' and e.get('commit_id') == '0'))]
+
+
 def body_repair(events, output, after, baseline, *, owner):
     for complete in events[after + 1:]:
         if (complete['kind'] != 'test body' or complete.get('phase') != 'completed' or
@@ -587,14 +598,11 @@ def body_repair(events, output, after, baseline, *, owner):
             revoked = [e for e in events[after + 1:events.index(complete)] if e['kind'] == 'test body' and
                        e.get('phase') == 'revoked' and e.get('output') == output and
                        e.get('cleanup') == complete['cleanup'] and same_submission(e, old)]
-            failed = [e for e in events[after + 1:events.index(complete)] if e['kind'] == 'test body' and
-                      e.get('phase') == 'result' and e.get('result') == '1' and same_submission(e, old)]
-            if not failed:
-                failed = [e for e in events[after + 1:events.index(complete)] if e['kind'] == 'test body' and
-                          e.get('phase') == 'rejected' and same_submission(e, old)]
-            if (len(revoked) != 1 or len(failed) != 1 or failed[0].get('cleanup') != complete['cleanup'] or
-                    any(revoked[0].get('old_' + k) != old[k] or failed[0].get('old_' + k) != old[k]
-                        for k in SUBMISSION_FIELDS) or events.index(revoked[0]) >= events.index(failed[0])):
+            terminal = loss_terminal(events[after + 1:events.index(complete)], old, complete['cleanup'])
+            if len(revoked) != 1 or len(terminal) != 1 or any(
+                    revoked[0].get('old_' + k) != old[k] for k in SUBMISSION_FIELDS):
+                continue
+            if terminal[0]['result'] != '3' and events.index(revoked[0]) >= events.index(terminal[0]):
                 continue
             candidates = [e for e in events[after + 1:events.index(revoked[0])] if e['kind'] == 'body placed' and
                           e.get('incarnation') == old['incarnation'] and e.get('exclusion') == old['epoch'] and
@@ -616,10 +624,10 @@ def body_repair(events, output, after, baseline, *, owner):
                     not same_submission(old_pixels[0], prior[0]) or
                     any(prior[0].get(k) != old.get(k) for k in ('output_id', 'swapchain', 'incarnation', 'epoch')) or
                     not (events.index(placement) < events.index(old_pixels[0]) < events.index(prior[0]) <
-                         events.index(commits[0]) < events.index(revoked[0]) < events.index(failed[0]))):
+                         events.index(commits[0]) < events.index(revoked[0]))):
                 continue
             placements = [placement]
-            aborted = dict(revoked=revoked[0], result=failed[0])
+            aborted = dict(revoked=revoked[0], result=terminal[0])
         related = [e for e in events if e['kind'] == 'test body' and same_submission(e, complete)]
         by_phase = {phase: [e for e in related if e.get('phase') == phase] for phase in
                     ('acquired', 'transferred', 'scene', 'pixels', 'composed', 'result')}
@@ -776,7 +784,9 @@ def body_control(out, plugin, node, manifest, *, control, owner_loss=False, work
                 cancellation = evidence.until(lambda: next((e for e in rows(out) if e['kind'] == 'worker cancel' and
                                                            e['token'] == held['token']), None), session.hypr)
                 (out / 'worker.release').touch()
-                evidence.until(lambda: re.search(r'worker-witness released source_token=' + held['token'] + r'\b',
+                # A revoked held packet ends with the worker's own `cancelled` receipt; `released`
+                # is only emitted for a packet that was never revoked.
+                evidence.until(lambda: re.search(r'worker-witness (?:cancelled|released) source_token=' + held['token'] + r'\b',
                                                  (out / 'hyprland.log').read_text(errors='replace')), session.hypr)
                 events = rows(out)
                 require(not any((e['kind'] == 'worker claim' and e.get('token') == held['token']) or

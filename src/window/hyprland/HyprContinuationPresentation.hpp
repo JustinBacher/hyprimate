@@ -32,8 +32,8 @@ class CHyprContinuationPresentation final : public hyprimate::shader::Continuati
         std::shared_ptr<hyprimate::shader::WindowProgram> program;
         hyprimate::shader::ContinuationConsumer consumer;
         hyprimate::animation::SubmissionWitness witness{};
-        std::uint64_t token = 0;
-        bool attempted = false, composed = false, drawn = false, drop = false;
+        std::uint64_t token = 0, post_token = 0;
+        bool attempted = false, composed = false, drawn = false, post_drawn = false, drop = false;
         bool reported_draw = false, reported_commit = false;
         Scope(CHyprContinuationOutput &, hyprimate::animation::ScopedContinuation,
             std::shared_ptr<hyprimate::shader::WindowProgram>);

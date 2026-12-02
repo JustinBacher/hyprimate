@@ -996,6 +996,8 @@ namespace hyprimate::animation {
                 projected.pinned = actual->pinned;
                 projected.scale = actual->scale;
                 projected.fullscreen = actual->fullscreen;
+                projected.presentation_offset = {actual->workspace_offset.x + actual->floating_offset.x,
+                    actual->workspace_offset.y + actual->floating_offset.y};
                 if (projected.motion_geometry) {
                     projected.motion_geometry->current = detail::presented_body(*actual);
                 }

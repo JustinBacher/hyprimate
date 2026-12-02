@@ -2508,6 +2508,21 @@ namespace {
         }
     }
 
+    void translated_source_and_retained_close_presentation_offsets() {
+        Observation observation{.capture = {95, 95, 110, 90},
+            .screen = {45, 34, 800, 600},
+            .workspace_offset = {10, 20}, .floating_offset = {-3, 4}, .scale = 1.25};
+        const auto source = detail::source_device(observation);
+        CHECK(source.x == 71.25 && source.y == 106.25);
+        const auto place = detail::place(observation, {}, 0);
+        const auto retained = detail::dying_step(place, source, observation.scale, true, 1, 0);
+        CHECK(retained.screen.x == 38 && retained.screen.y == 10);
+        CHECK(retained.presentation_offset.x == 7 && retained.presentation_offset.y == 24);
+        const auto native = detail::dying_step(place, source, observation.scale, false, 1, 0);
+        CHECK(native.screen.x == 45 && native.screen.y == 34);
+        CHECK(native.presentation_offset.x == 0 && native.presentation_offset.y == 0);
+    }
+
     void refused_retention_keeps_native() {
         Fixture fixture;
         fixture.window(1);
@@ -2605,7 +2620,9 @@ namespace {
             CHECK(log.initial_close_step && log.initial_close_step->dying && log.initial_close_step->elapsed == 0 &&
                 !log.initial_close_step->stalled && log.initial_close_step->body.x == 100 &&
                 log.initial_close_step->capture.y == 95 && log.initial_close_step->screen.x == 38 &&
-                log.initial_close_step->screen.y == 10 && log.initial_close_step->screen.w == 800);
+                log.initial_close_step->screen.y == 10 && log.initial_close_step->screen.w == 800 &&
+                log.initial_close_step->presentation_offset.x == 7 &&
+                log.initial_close_step->presentation_offset.y == 24);
             const auto FIRST = f.module.dying_view_for(815);
             CHECK(FIRST && FIRST->public_close_only && FIRST->bounds_device.x == 73.75 &&
                 FIRST->bounds_device.y == 110 && FIRST->bounds_device.w == 25 && FIRST->bounds_device.h == 22.5);
@@ -2642,7 +2659,8 @@ namespace {
             if (!log.steps.empty()) {
                 const auto &step = log.steps.back();
                 CHECK(step.dying && !step.stalled && std::abs(step.elapsed - 0.016) < 1e-8 &&
-                    step.screen.x == 38 && step.screen.y == 10);
+                    step.screen.x == 38 && step.screen.y == 10 &&
+                    step.presentation_offset.x == 7 && step.presentation_offset.y == 24);
             }
         }
     }
@@ -3869,6 +3887,30 @@ namespace {
             CHECK(fixture.probe().projected.back().elapsed == 0);
             CHECK(detail::same_box(fixture.probe().projected.back().body, actual.body));
             CHECK(detail::same_box(fixture.probe().projected.back().capture, actual.capture));
+        }
+    }
+
+    void mapped_project_refreshes_presentation_offset_after_warp() {
+        LifecycleFixture fixture;
+        fixture.window();
+        auto &window = fixture.port.windows.at(1);
+        window.workspace_offset = {2, 3};
+        window.floating_offset = {4, -1};
+        fixture.frame();
+        const auto projected_before = fixture.probe().projected.size();
+        fixture.port.after_warp = [&fixture](WindowId id) {
+            auto &actual = fixture.port.windows.at(id);
+            actual.workspace_offset = {12, -8};
+            actual.floating_offset = {-5, 11};
+        };
+        fixture.probe().drive_body = Box{120, 110, 120, 90};
+        fixture.frame();
+
+        CHECK(fixture.probe().projected.size() == projected_before + 1);
+        if (fixture.probe().projected.size() == projected_before + 1) {
+            const auto &projected = fixture.probe().projected.back();
+            CHECK(projected.presentation_offset.x == 7 && projected.presentation_offset.y == 3);
+            CHECK(detail::same_box(projected.capture, window.capture));
         }
     }
     void mapped_lifecycle_native_presentation_schedules_a_continuation() {
@@ -5251,6 +5293,33 @@ namespace {
         expired.broker.expire(std::chrono::steady_clock::now() + std::chrono::seconds(3));
         CHECK(deadline->snapshot().id == 1 && deadline->snapshot().result == PublicationResult::Expired);
     }
+    void continuation_fifo_receipts_preserve_terminal_order() {
+        PublicationReceipt receipt;
+        for (std::uint64_t id = 1; id <= 8; ++id) CHECK(receipt.begin_fifo(id));
+        CHECK(!receipt.ready());
+        CHECK(!receipt.begin_fifo(9));
+        CHECK(receipt.finish(2, PublicationResult::Accepted));
+        CHECK(receipt.fifo_snapshot().id == 0);
+        CHECK(!receipt.acknowledge(2));
+        CHECK(receipt.finish(1, PublicationResult::Rejected));
+        CHECK(receipt.fifo_snapshot().id == 1);
+        CHECK(receipt.fifo_snapshot().result == PublicationResult::Rejected);
+        CHECK(!receipt.acknowledge(2));
+        CHECK(receipt.acknowledge(1));
+        CHECK(receipt.ready());
+        CHECK(receipt.begin_fifo(9));
+        CHECK(receipt.fifo_snapshot().id == 2);
+        CHECK(receipt.acknowledge(2));
+        receipt.revoke_pending();
+        for (std::uint64_t id = 3; id <= 9; ++id) {
+            CHECK(receipt.fifo_snapshot().id == id);
+            CHECK(receipt.fifo_snapshot().result == PublicationResult::Revoked);
+            CHECK(receipt.acknowledge(id));
+        }
+        CHECK(receipt.fifo_snapshot().id == 0);
+        CHECK(!receipt.begin_fifo(9));
+    }
+
 
 
     void continuation_unassociated_async_failure_discards_pending_state() {
@@ -5350,6 +5419,68 @@ namespace {
         if (!after_replay) return;
         CHECK(f.paint(*after_replay, w3));
         CHECK(f.complete(w3));
+    }
+
+    void continuation_owner_detach_requires_exact_completed_repair() {
+        ContinuationFixture f;
+        const auto w1 = f.submission(1, 1);
+        CHECK(f.broker.reserve_producer(f.producer, 0, PublicationKind::AcceptedOwnerDraw, f.limits, f.lanes));
+        const auto staged = f.stage(f.producer, w1);
+        CHECK(staged);
+        if (!staged) return;
+        CHECK(f.broker.acquire_submission(w1, f.PAINT));
+        CHECK(f.broker.reserve_scope(f.aggregate, f.limits));
+        CHECK(f.broker.accept_owner({*staged, w1, f.scope, OwnerDrawProof::FinalMappedBody, .5F, 17, true}));
+        CHECK(f.broker.seal_collection(w1));
+        CHECK(f.complete(w1));
+        const auto w2 = f.submission(1, 2);
+        CHECK(f.broker.acquire_submission(w2, f.PAINT));
+        const auto tick = f.broker.begin_output_tick(f.aggregate, w2, f.port.now, true);
+        CHECK(tick);
+        if (!tick) return;
+        CHECK(f.paint(*tick, w2));
+        const auto queued = f.stage(f.producer, w2, 2);
+        CHECK(queued);
+        if (!queued) return;
+        CHECK(f.broker.accept_owner({*queued, w2, f.scope, OwnerDrawProof::FinalMappedBody, .75F, 18, true}));
+        CHECK(f.broker.seal_collection(w2));
+        CHECK(f.complete(w2));
+        CHECK(!f.broker.begin_owner_detach(w2, 0));
+        CHECK(f.broker.begin_owner_detach(w2, 91));
+        auto repair = f.submission(1, 3);
+        repair.exclusion_epoch = w2.exclusion_epoch + 1;
+        CHECK(f.broker.acquire_submission(repair, f.REPAIR));
+        CHECK(!f.broker.finish_owner_detach(repair, 91));
+        const auto debt = f.broker.erase_debt(w2.output);
+        CHECK(debt);
+        if (!debt) return;
+        CHECK(f.complete(repair));
+        CHECK(f.broker.acknowledge_native_cleanup({w2.output, debt->revision, repair, 91, NativeCleanupKind::Completed}));
+        CHECK(!f.broker.finish_owner_detach(repair, 92));
+        CHECK(f.broker.finish_owner_detach(repair, 91));
+        CHECK(f.broker.publish_notice({f.producer, 0, {2}, ProducerNoticeKind::OwnerDetached, .75F, 18}));
+        auto collect = f.submission(1, 4);
+        collect.exclusion_epoch = repair.exclusion_epoch;
+        CHECK(f.broker.acquire_submission(collect, f.PAINT));
+        const auto backlog = f.broker.begin_output_tick(f.aggregate, collect, f.port.now, true);
+        CHECK(backlog && backlog->packets == 1 && backlog->notices == 0);
+        if (!backlog) return;
+        const auto packet = f.broker.packet(*backlog, 0);
+        CHECK(packet && packet->revision.value == 2);
+        CHECK(f.broker.stage_screen(*backlog, {1, {10, 20, 30, 40}, true}));
+        CHECK(f.broker.account_placement(*backlog, collect, 1, PlacementResult::Skipped));
+        CHECK(f.broker.accept_screen_draw(*backlog, collect));
+        CHECK(f.broker.seal_collection(collect));
+        CHECK(f.complete(collect));
+        auto next = f.submission(1, 5);
+        next.exclusion_epoch = repair.exclusion_epoch;
+        CHECK(f.broker.acquire_submission(next, f.PAINT));
+        const auto resumed = f.broker.begin_output_tick(f.aggregate, next, f.port.now, true);
+        CHECK(resumed && resumed->notices == 1);
+        if (resumed) {
+            const auto notice = f.broker.notice(*resumed, 0);
+            CHECK(notice && notice->kind == ProducerNoticeKind::OwnerDetached && notice->event_seed == 18);
+        }
     }
 
     void continuation_mixed_revocation_and_failed_commit() {
@@ -5766,6 +5897,9 @@ namespace {
         notice.kind = ProducerNoticeKind::Interrupted;
         CHECK(f.broker.publish_notice(notice)); // Terminal capacity is independent of progress.
         CHECK(!f.broker.publish_notice(notice));
+        notice.kind = ProducerNoticeKind::OwnerDetached;
+        CHECK(f.broker.publish_notice(notice));
+        CHECK(!f.broker.publish_notice(notice));
         CHECK(!f.broker.accept_owner({*later_staged, source, f.scope, OwnerDrawProof::FinalMappedBody}));
         CHECK(f.broker.seal_collection(source));
         CHECK(f.broker.seal_collection(target));
@@ -5780,15 +5914,18 @@ namespace {
         CHECK(first && second && hidden);
         if (!first || !second || !hidden) return;
         CHECK(first->packets == 1 && second->packets == 1 && hidden->packets == 0);
-        CHECK(first->notices == 2 && second->notices == 2 && hidden->notices == 0);
+        CHECK(first->notices == 3 && second->notices == 3 && hidden->notices == 0);
         const auto progress = f.broker.notice(*first, 0);
         const auto interrupted = f.broker.notice(*first, 1);
         const auto target_interrupted = f.broker.notice(*second, 1);
+        const auto detached = f.broker.notice(*first, 2);
         CHECK(progress && progress->kind == ProducerNoticeKind::Progress && progress->scope == f.scope);
         CHECK(interrupted && interrupted->kind == ProducerNoticeKind::Interrupted &&
             interrupted->revision.value == 1 && interrupted->event_seed == 77 && interrupted->scope == f.scope);
         CHECK(target_interrupted && target_interrupted->scope == target_scope.scope &&
             target_interrupted->event_seed == 77);
+        CHECK(detached && detached->kind == ProducerNoticeKind::OwnerDetached &&
+            detached->revision.value == 1 && detached->event_seed == 77 && detached->scope == f.scope);
         CHECK(f.paint(*first, source));
         CHECK(f.paint(*second, target));
         CHECK(f.broker.stage_screen(*hidden, {0, {}, false}));
@@ -5871,18 +6008,22 @@ namespace {
             const ProducerKey key{std::uint64_t(i) + 1, 10, i, 1};
             CHECK(f.broker.publish_notice({key, 0, {1}, ProducerNoticeKind::Interrupted, .5F, i}));
         }
+        for (std::uint32_t i = 0; i < ContinuationBroker::MAX_PRODUCERS; ++i) {
+            const ProducerKey key{std::uint64_t(i) + 1, 10, i, 1};
+            CHECK(f.broker.publish_notice({key, 0, {1}, ProducerNoticeKind::OwnerDetached, .5F, i}));
+        }
         CHECK(f.broker.seal_collection(w));
         CHECK(f.complete(w));
         w = f.submission(1, 2);
         CHECK(f.broker.acquire_submission(w, f.PAINT));
         const auto tick = f.broker.begin_output_tick(f.aggregate, w, f.port.now, true);
         CHECK(tick && tick->packets == ContinuationBroker::MAX_PRODUCERS &&
-            tick->notices == 2 * ContinuationBroker::MAX_PRODUCERS);
+            tick->notices == 3 * ContinuationBroker::MAX_PRODUCERS);
         if (!tick) return;
         const auto first = f.broker.notice(*tick, 0);
-        const auto last = f.broker.notice(*tick, 2 * ContinuationBroker::MAX_PRODUCERS - 1);
+        const auto last = f.broker.notice(*tick, 3 * ContinuationBroker::MAX_PRODUCERS - 1);
         CHECK(first && first->kind == ProducerNoticeKind::Progress);
-        CHECK(last && last->kind == ProducerNoticeKind::Interrupted &&
+        CHECK(last && last->kind == ProducerNoticeKind::OwnerDetached &&
             last->event_seed == ContinuationBroker::MAX_PRODUCERS - 1);
         CHECK(f.paint(*tick, w));
         CHECK(f.complete(w));
@@ -6312,6 +6453,51 @@ namespace {
         }
     }
 
+    void continuation_retains_ordered_source_samples_until_commit() {
+        ContinuationFixture f;
+        const auto source = f.submission(1, 1);
+        CHECK(f.broker.reserve_producer(f.producer, 0, PublicationKind::AcceptedOwnerDraw, f.limits, f.lanes));
+        CHECK(f.broker.acquire_submission(source, f.PAINT));
+        CHECK(f.broker.reserve_scope(f.aggregate, f.limits));
+        for (std::size_t i = 0; i < ContinuationBroker::MAX_SAMPLES_PER_PRODUCER; ++i) {
+            const std::array<float, 1> data{static_cast<float>(i)};
+            const auto staged = f.broker.stage_records(f.producer, 0, {i + 1}, {source.model_frame},
+                1, std::as_bytes(std::span{data}));
+            CHECK(staged);
+            if (!staged) return;
+            CHECK(f.broker.producer_ready(f.producer, 0) == false);
+            CHECK(f.broker.producer_full(f.producer, 0) == false);
+            CHECK(f.broker.accept_owner({*staged, source, f.scope, OwnerDrawProof::FinalMappedBody,
+                static_cast<float>(i) / ContinuationBroker::MAX_SAMPLES_PER_PRODUCER}));
+        }
+        CHECK(f.broker.producer_ready(f.producer, 0) == false);
+        CHECK(f.broker.producer_full(f.producer, 0) == true);
+        CHECK(!f.stage(f.producer, source, ContinuationBroker::MAX_SAMPLES_PER_PRODUCER + 1));
+        CHECK(f.broker.seal_collection(source));
+        CHECK(f.complete(source));
+        const auto next = f.submission(1, 2);
+        CHECK(f.broker.acquire_submission(next, f.PAINT));
+        const auto tick = f.broker.begin_output_tick(f.aggregate, next, f.port.now, true);
+        CHECK(tick && tick->packets == ContinuationBroker::MAX_SAMPLES_PER_PRODUCER);
+        if (!tick) return;
+        for (std::size_t i = 0; i < tick->packets; ++i) {
+            const auto packet = f.broker.packet(*tick, i);
+            const auto bytes = f.broker.packet_bytes(*tick, i);
+            float value = -1;
+            if (bytes.size() == sizeof(value)) std::memcpy(&value, bytes.data(), sizeof(value));
+            CHECK(packet && packet->revision.value == i + 1 && value == static_cast<float>(i));
+        }
+        CHECK(f.paint(*tick, next));
+        CHECK(f.complete(next));
+        CHECK(f.broker.producer_ready(f.producer, 0) == true);
+        CHECK(f.broker.producer_full(f.producer, 0) == false);
+        const auto later = f.submission(1, 3);
+        CHECK(f.broker.acquire_submission(later, f.PAINT));
+        CHECK(f.broker.replay(f.aggregate, later));
+        const auto replay_tick = f.broker.begin_output_tick(f.aggregate, later, f.port.now, true);
+        CHECK(replay_tick && replay_tick->packets == 0);
+    }
+
     void continuation_first_close_rebind_is_private_and_exact() {
         ContinuationFixture f;
         auto first = f.submission(1, 1);
@@ -6340,7 +6526,7 @@ namespace {
         auto stale = witness; stale.model_frame = first.model_frame;
         CHECK(!f.broker.accept_observation({*staged, stale, f.scope, {&route, 1}, 1.F, 0, true}));
         CHECK(f.broker.accept_observation({*staged, witness, f.scope, {&route, 1}, 1.F, 0, true}));
-        CHECK(f.broker.producer_ready(f.producer, 0) == false);
+        CHECK(f.broker.producer_ready(f.producer, 0) == true);
         CHECK(!f.broker.rebind_staged(*staged, {witness.model_frame}, {witness.model_frame + 1}));
         CHECK(f.broker.seal_collection(witness));
         CHECK(f.complete(witness));
@@ -6725,7 +6911,10 @@ namespace {
 
 }  // namespace
 int main() try {
+    translated_source_and_retained_close_presentation_offsets();
+    mapped_project_refreshes_presentation_offset_after_warp();
     continuation_first_close_rebind_is_private_and_exact();
+    continuation_retains_ordered_source_samples_until_commit();
     continuation_reserved_owner_requires_exact_early_proof();
     continuation_owned_block_moves_without_a_second_copy();
     continuation_owned_block_rejection_discard_and_expiry_recycle_once();
@@ -6745,7 +6934,9 @@ int main() try {
     continuation_unpainted_candidate_does_not_create_erase_debt();
     continuation_revoke_during_observation_cannot_publish();
     continuation_commit_once_and_replay();
+    continuation_owner_detach_requires_exact_completed_repair();
     continuation_publication_receipts_follow_broker_outcomes();
+    continuation_fifo_receipts_preserve_terminal_order();
     continuation_unassociated_async_failure_discards_pending_state();
     continuation_mixed_revocation_and_failed_commit();
     continuation_multi_output_scopes_and_expiry();

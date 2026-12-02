@@ -13,6 +13,18 @@ pairs, fresh compositors, two warmup and four measured workspace turns.
 The timestamps are output-wide, not exact-image commits. Mesa software/vkms
 is not the NVIDIA or physical-display retirement gate; host interference
 is uncontrolled even when the cooperative timing lock is held.
+
+Worker owner proof (private patched host and plugin built against its complete
+matching headers, plus the worker fixture built with build.sh --worker):
+
+    python tests/nested/private_vkms_hypr_evidence.py --worker-proof \\
+        --hyprland /path/to/patched/Hyprland --hyprctl /path/to/matching/hyprctl \\
+        --private-libs /path/to/matching/libs --plugin /path/to/patched/hyprimate.so \\
+        --worker-package /path/to/worker-package/effect.json --timeout 600
+
+The guest runs independent disabled, delayed-worker, owner-loss and revoked
+cases. Missing capabilities or receipts fail the run; its software vkms
+result is not physical-display, hardware, or production authorization proof.
 """
 import ast
 import argparse
@@ -48,7 +60,18 @@ def main():
     mode.add_argument('--swarm-case', choices=('open-075', 'close-075', 'open-150', 'close-150',
                                                 'move-100', 'resize-100'),
                       help='run one Swarm case for staging diagnostics')
+    mode.add_argument('--bubble', action='store_true',
+                      help='run the Bubble package lifecycle witness in the private guest')
+    mode.add_argument('--worker-proof', action='store_true',
+                      help='run private patched delayed-owner worker proof and revocation on guest vkms')
+    parser.add_argument('--hyprland', type=Path, help='private patched Hyprland executable')
+    parser.add_argument('--hyprctl', type=Path, help='matching private hyprctl executable')
+    parser.add_argument('--private-libs', type=Path, help='complete matching private runtime library directory')
+    parser.add_argument('--worker-package', type=Path, help='built worker witness effect.json')
+    parser.add_argument('--close-diagnostics', action='store_true',
+                        help='enable existing synchronous close evidence in the Bubble guest')
     parser.add_argument('--swarm-package', type=Path, help='ordinary Swarm package effect.json')
+    parser.add_argument('--bubble-package', type=Path, help='built Bubble package effect.json')
     args = parser.parse_args()
     cube = args.cube_pairs or args.cube_preflight
     swarm = args.swarm or args.swarm_case is not None
@@ -179,6 +202,7 @@ def main():
                '-kernel', str(kernel), '-initrd', str(image),
                '-append', 'console=ttyS0 rdinit=/init quiet panic=1']
     if swarm:
+    if swarm or smoke_guest or args.bubble or args.worker_proof:
         command[command.index('-kernel'):command.index('-kernel')] = [
             '-virtfs', f'local,path={evidence_output},mount_tag=evidence,security_model=none']
         def sha256(path):
@@ -186,6 +210,7 @@ def main():
                 return hashlib.file_digest(stream, 'sha256').hexdigest()
         sources = [stage / 'artifacts/hyprimate.so', stage / 'private_vkms_swarm_guest.py',
                    stage / 'smoke.sh', *sorted((stage / 'artifacts/swarm').rglob('*')),
+        kind = 'worker' if args.worker_proof else 'bubble' if args.bubble else 'swarm' if swarm else 'smoke'
                    *sorted((stage / 'project/tests/nested').glob('*.py'))]
         provenance = {'scope': 'private KVM guest, Mesa software GLES 3.0 and vkms; not hardware evidence',
                       'kernel_sha256': sha256(kernel), 'qemu_argv': command,
@@ -232,6 +257,11 @@ def main():
                 pass  # The partial result is deliberately inconclusive on timeout.
         raise RuntimeError(f'guest timed out; serial log: {log}') from error
     log.write_text(text)
+    if args.worker_proof:
+        if proc.returncode or 'HYPR_GUEST_EXIT 0' not in text or 'HYPR_WORKER_PROOF_COMPLETE' not in text:
+            raise RuntimeError(f'worker proof failed; evidence: {evidence_output}; serial log: {log}')
+        print(f'Private worker proof receipts: {evidence_output}')
+        return
     if swarm:
         from PIL import Image, ImageDraw
         for folder in sorted(p for p in evidence_output.iterdir() if p.is_dir()):
@@ -256,6 +286,11 @@ def main():
         if proc.returncode or 'HYPR_GUEST_EXIT 0' not in text or 'HYPR_SWARM_COMPLETE' not in text:
             raise RuntimeError(f'Swarm workload failed; evidence: {evidence_output}; serial log: {log}')
         print(f'Private Swarm captures: {evidence_output}')
+        return
+    if args.bubble:
+        if proc.returncode or 'HYPR_GUEST_EXIT 0' not in text or 'HYPR_BUBBLE_EVIDENCE_COMPLETE' not in text:
+            raise RuntimeError(f'Bubble workload failed; evidence: {evidence_output}; serial log: {log}')
+        print(f'Private Bubble captures: {evidence_output}')
         return
     match = re.search(r'^HYPR_PROFILE (\{[^\r\n]*\})', text, re.MULTILINE)
     if proc.returncode or 'HYPR_GUEST_EXIT 0' not in text or 'HYPR_SMOKE_COMPLETE' not in text or not match:

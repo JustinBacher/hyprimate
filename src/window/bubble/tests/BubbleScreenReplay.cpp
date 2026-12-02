@@ -16,6 +16,7 @@
 #include "hyprimate_continuation_v1.h"
 #include "wasm/WasmRuntime.hpp"
 #include "window/bubble/BubbleScreen.hpp"
+#include "../../../../examples/shaders/wasm-bubble/screen_draw.hpp"
 
 using namespace hyprimate;
 using namespace hyprimate::bubble_screen;
@@ -67,6 +68,30 @@ struct Host {
         notice_count=1;
     }
 };
+struct DrawableHost : Host {
+    std::vector<bubble_draw::Vertex> vertices;
+    std::array<HyprimateContinuationDrawV1,8> draws{};
+    HyprimateContinuationFrameResultV1 screen_result{};
+    static std::int32_t call(void *opaque,w::Operation op,std::uint32_t slot,std::uint32_t extra,
+                             std::span<std::byte> bytes) {
+        auto &self=*static_cast<DrawableHost*>(opaque);
+        if(op==w::Operation::Upload && slot==0) {
+            if(bytes.size()%sizeof(bubble_draw::Vertex)) return -1;
+            self.vertices.resize(bytes.size()/sizeof(bubble_draw::Vertex));
+            if(!bytes.empty()) std::memcpy(self.vertices.data(),bytes.data(),bytes.size());
+            return 0;
+        }
+        if(op==w::Operation::ContinuationFrameResult) {
+            if(bytes.size()<sizeof(self.screen_result)) return -1;
+            std::memcpy(&self.screen_result,bytes.data(),sizeof(self.screen_result));
+            const auto count=self.screen_result.draw_count;
+            if(count>self.draws.size() || bytes.size()!=sizeof(self.screen_result)+count*sizeof(self.draws[0])) return -1;
+            std::memcpy(self.draws.data(),bytes.data()+sizeof(self.screen_result),count*sizeof(self.draws[0]));
+            self.result=true; return 0;
+        }
+        return Host::call(static_cast<Host*>(&self),op,slot,extra,bytes);
+    }
+};
 void compare(const View &a,const View &b) {
     static_assert(sizeof(View)%sizeof(float)==0);
     std::array<float,sizeof(View)/sizeof(float)> left{},right{};
@@ -93,7 +118,7 @@ void native_wake(const BubbleWake &wake,const View &actual) {
 }
 }
 int main(int argc,char **argv) try {
-    if(argc!=2)return 2;
+    if(argc!=2 && argc!=3)return 2;
     std::ifstream file(argv[1],std::ios::binary);require(bool(file),"open screen oracle wasm");
     const std::vector<char> raw{std::istreambuf_iterator<char>(file),{}};
     const auto bytes=std::as_bytes(std::span(raw));
@@ -104,9 +129,38 @@ int main(int argc,char **argv) try {
     require(bool(initialized),initialized ? "":initialized.error().c_str());
     constexpr std::uint16_t stride=sizeof(Record);
     const w::ContinuationInvocation invocation{w::ContinuationPhase::ConsumerUpdate,std::span(&stride,1),1};
+    if(argc==3) {
+        std::ifstream drawable_file(argv[2],std::ios::binary);
+        require(bool(drawable_file),"open drawable Bubble wasm");
+        const std::vector<char> drawable_raw{std::istreambuf_iterator<char>(drawable_file),{}};
+        const std::array<std::string_view,2> drawable_exports{"screen_begin","screen_step"};
+        w::Module drawable_module;
+        auto ready=drawable_module.prepare(std::as_bytes(std::span(drawable_raw)),drawable_exports,
+            w::ImportProfile::WindowLifecycleV1,true);
+        require(bool(ready),ready ? "" : ready.error().c_str());
+        w::Instance drawable; require(bool(drawable.initialize_continuation(drawable_module)),"drawable initialize");
+        DrawableHost h; h.frame.tick=1; h.frame.width=800; h.frame.height=600;
+        require(bool(drawable.begin_tick()) && bool(drawable.run_window(0,DrawableHost::call,&h)),"drawable begin");
+        Record r{}; r.kind=unsigned(Kind::Impact); r.radius=3; r.origin={100,100};
+        h.set(r,.1f); h.count=2; h.records[1]=r; h.records[1].origin={300,200};
+        h.metadata[1]=h.metadata[0]; h.metadata[1].producer_token=8;
+        h.notices[1]=h.notices[0]; h.notices[1].producer_token=8;
+        h.notices[1].kind=HYPRIMATE_CONTINUATION_OWNER_DETACHED; h.notice_count=2;
+        const w::ContinuationInvocation drawable_invocation{
+            w::ContinuationPhase::ConsumerUpdate,std::span(&stride,1),8};
+        require(bool(drawable.begin_tick()) &&
+            bool(drawable.run_continuation(1,DrawableHost::call,&h,drawable_invocation)),"drawable update");
+        require(h.result && h.screen_result.draw_count==2 && h.vertices.size()==bubble_draw::MAX_VERTICES &&
+            h.draws[0].producer_token==7 && h.draws[0].placement==HYPRIMATE_CONTINUATION_UNDER_OWNER &&
+            h.draws[0].first==0 && h.draws[0].count==3 &&
+            h.draws[1].producer_token==0 && h.draws[1].placement==HYPRIMATE_CONTINUATION_POST_WINDOWS &&
+            h.draws[1].first==3 && h.draws[1].count==3 &&
+            h.vertices[0].data0[0]==100 && h.vertices[3].data0[0]==300,
+            "drawable producer ranges, positions, or placement differ");
+    }
     Host host;
     require(bool(instance.begin_tick()),"begin tick");require(bool(instance.run_window(0,Host::call,&host)),"begin guest");
-    Store model(17);BubbleWake wake(17*0x9E3779B97F4A7C15ULL);
+    Store model(17 ^ 7);BubbleWake wake((17 ^ 7)*0x9E3779B97F4A7C15ULL);
     bool segments=false,bubbles=false,beads=false;
     for(unsigned tick=1;tick<=100;++tick) {
         Record r{};r.kind=0;r.origin={200,150};r.duration=2;
@@ -179,6 +233,26 @@ int main(int argc,char **argv) try {
         require(h.complete, "settled screen did not retire");
     }
     {
+        w::Instance detached;
+        require(bool(detached.initialize_continuation(module)), "detached guest initialize");
+        Host h; h.frame.tick=1;
+        require(bool(detached.begin_tick()) && bool(detached.run_window(0,Host::call,&h)), "detached guest begin");
+        Record r{}; r.kind=unsigned(Kind::Impact); r.radius=3; r.delay=.1f; r.duration=2;
+        h.set(r,.1f); h.notices[1]=h.notices[0];
+        h.notices[1].kind=HYPRIMATE_CONTINUATION_OWNER_DETACHED; h.notice_count=2;
+        require(bool(detached.begin_tick()) && bool(detached.run_continuation(1,Host::call,&h,invocation)),
+            "owner detachment rejected");
+        require(!h.complete && h.view.counts[3]==0, "owner detachment discarded pending impact");
+        h.frame.tick=2; h.frame.delta_s=.15; h.count=0; h.uploaded=h.result=false;
+        h.notices[0].revision=2; h.notices[0].kind=HYPRIMATE_CONTINUATION_COMPLETED; h.notice_count=1;
+        require(bool(detached.begin_tick()) && bool(detached.run_continuation(1,Host::call,&h,invocation)),
+            "completion after detachment rejected");
+        h.frame.tick=3; h.frame.delta_s=.15; h.notice_count=0; h.uploaded=h.result=false;
+        require(bool(detached.begin_tick()) && bool(detached.run_continuation(1,Host::call,&h,invocation)),
+            "detached pending impact advance rejected");
+        require(h.view.counts[3]==1 && !h.complete, "detached pending impact failed to land");
+    }
+    {
         w::Instance mixed; require(bool(mixed.initialize_continuation(module)), "mixed guest initialize");
         Host h; h.frame.tick=1; h.output.special_scope=2; h.output.logical[0]=100; h.output.logical[1]=-50;
         require(bool(mixed.begin_tick()) && bool(mixed.run_window(0,Host::call,&h)), "mixed guest begin");
@@ -198,6 +272,13 @@ int main(int argc,char **argv) try {
         require(h.view.counts[3]==1 && std::abs(h.view.beads[0][0][0]-204)<.01 &&
             std::abs(h.view.beads[0][0][1]-255)<.01,
             "independent cancellation or output-local positioning failed");
+        h.output.logical[0]=150; h.output.logical[1]=-20;
+        h.frame.tick=3; h.frame.delta_s=0; h.uploaded=h.result=false;
+        require(bool(mixed.begin_tick()) && bool(mixed.run_continuation(1,Host::call,&h,invocation)),
+            "output layout change rejected");
+        require(h.view.counts[3]==1 && std::abs(h.view.beads[0][0][0]-154)<.01 &&
+            std::abs(h.view.beads[0][0][1]-225)<.01,
+            "output layout change moved a deposited bead");
     }
     {
         w::Instance bounded; require(bool(bounded.initialize_continuation(module)), "bounded guest initialize");
@@ -221,6 +302,32 @@ int main(int argc,char **argv) try {
         require(bool(scoped.begin_tick()) &&
             !scoped.run_continuation(1,Host::call,&h,invocation) && !h.uploaded,
             "foreign scope published");
+    }
+    {
+        View first{};
+        first.wake_bounds={100,200,40,20}; first.counts={2,1,0,1};
+        first.material[0]=.25f;
+        first.nodes[0]={-10,0,1,0}; first.nodes[1]={2,0,600,5};
+        first.nodes[2]={10,0,1,0}; first.nodes[3]={2,20,600,5};
+        first.segments[0]={0,2,0,20};
+        first.beads[0]={Lane{130,210,130,210},Lane{3,0,0,0}};
+        HyprimateContinuationOutputV1 output{.logical={100,200,400,300},.scale=2};
+        HyprimateContinuationScreenV1 screen{.width=800,.height=600};
+        bubble_draw::used=0;
+        require(bubble_draw::pack(first,output,screen),"first screen geometry rejected");
+        require(bubble_draw::used==9 && bubble_draw::vertices[0].position[2]==0 &&
+            bubble_draw::vertices[0].data1[1]==.25f &&
+            bubble_draw::vertices[6].position[2]==2 &&
+            bubble_draw::vertices[6].data0[0]==60 &&
+            bubble_draw::vertices[6].data0[1]==20,
+            "screen geometry lost film seed, scale, or glass position");
+        first.material[0]=.75f; first.wake_bounds[0]+=50;
+        const auto second=bubble_draw::used;
+        require(bubble_draw::pack(first,output,screen),"second screen geometry rejected");
+        require(second==9 && bubble_draw::used==18 &&
+            bubble_draw::vertices[second].data1[1]==.75f &&
+            bubble_draw::vertices[second].position[0]-bubble_draw::vertices[0].position[0]==100,
+            "producer geometry ranges or material seeds overlapped");
     }
     Record impact{};impact.kind=unsigned(Kind::Impact);impact.radius=3;
     Store cancellation(3);std::array<Record,2> pair{impact,impact};pair[1].delay=.2f;

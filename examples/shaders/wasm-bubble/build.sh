@@ -20,6 +20,12 @@ for i in "${!SOURCES[@]}"; do
     "$CXX" "${COMMON[@]}" -c "${SOURCES[$i]}" -o "$WORK/$i.o"
     OBJECTS+=("$WORK/$i.o")
 done
+"$CXX" "${COMMON[@]}" -DBUBBLE_DRAWABLE -c "$PACKAGE/screen.cpp" -o "$WORK/screen-package.o"
+OBJECTS+=("$WORK/screen-package.o")
+for name in BubbleWake BubbleScreen; do
+    "$CXX" "${COMMON[@]}" -c "$ROOT/src/window/bubble/$name.cpp" -o "$WORK/$name.o"
+    OBJECTS+=("$WORK/$name.o")
+done
 "$CXX" "${COMMON[@]}" -nostartfiles "${OBJECTS[@]}" -Wl,--no-entry -Wl,--export-memory -Wl,--strip-all -o "$OUT/simulation.wasm"
 "$CXX" "${COMMON[@]}" -c "$PACKAGE/fuel-probe.cpp" -o "$WORK/fuel-probe.o"
 "$CXX" "${COMMON[@]}" -nostartfiles "$WORK/fuel-probe.o" "${OBJECTS[@]:1}" \
@@ -27,8 +33,7 @@ done
 "${CXX_FOR_BUILD:-c++}" -std=c++23 -O2 -I"$ROOT/src" "$ROOT/examples/shaders/wasm-bubble-formation/film-table.cpp" "$ROOT/src/window/bubble/BubbleOptics.cpp" -o "$WORK/film-table"
 "$WORK/film-table" "$OUT/film.rgba16f"
 python3 "$PACKAGE/shaders.py" "$OUT"
-# The screen guest is a private numerical oracle. No manifest makes it eligible
-# for compositor output; a continuation broker must supply that capability.
+# Build the separate numerical replay guest as well as the drawable package guest.
 SCREEN_SOURCES=("$PACKAGE/screen.cpp" "$ROOT/examples/shaders/wasm-cxx-no-io.cpp"
     "$ROOT/src/window/bubble/BubbleFoam.cpp" "$ROOT/src/window/bubble/BubbleWake.cpp"
     "$ROOT/src/window/bubble/BubbleScreen.cpp")
@@ -38,4 +43,4 @@ for i in "${!SCREEN_SOURCES[@]}"; do
     SCREEN_OBJECTS+=("$WORK/screen-$i.o")
 done
 "$CXX" "${COMMON[@]}" -nostartfiles "${SCREEN_OBJECTS[@]}" -Wl,--no-entry -Wl,--export-memory -Wl,--strip-all -o "$OUT/screen-oracle.wasm"
-cp "$PACKAGE/effect.json" "$OUT/"
+cp "$PACKAGE/effect.json" "$PACKAGE/screen.vert" "$OUT/"

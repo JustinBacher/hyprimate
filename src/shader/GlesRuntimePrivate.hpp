@@ -113,7 +113,8 @@ namespace hyprimate::shader::gles_detail {
     inline bool linear_host_image(ResourceKind kind) noexcept {
         return kind == ResourceKind::Source || kind == ResourceKind::Destination ||
                kind == ResourceKind::Original || kind == ResourceKind::Processed ||
-               kind == ResourceKind::WorkspaceView || kind == ResourceKind::WorkspaceItem;
+               kind == ResourceKind::WorkspaceView || kind == ResourceKind::WorkspaceItem ||
+               kind == ResourceKind::LowerScene;
     }
 
     inline GLuint environmental_texture(
@@ -176,6 +177,7 @@ namespace hyprimate::shader::gles_detail {
         SnapshotCropOrigin,
         SnapshotRect,
         WindowBody, WindowGoalBody, WindowCursor, WindowCursorValid, DragVelocity, DragVelocityValid,
+        LowerSceneAvailable, LowerSceneUV,
         SceneProjection, SceneInverse, SceneFrom, SceneTo, SceneCamera, SceneOrigin, SceneOptions,
         ItemTransform, ItemGeometry, ItemMaterial, ItemTint,
         UniformCount
