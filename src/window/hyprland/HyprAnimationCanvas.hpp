@@ -11,7 +11,7 @@
 #include "window/bubble/BubbleWallpaper.hpp"
 #include "window/shared/SheetRenderer.hpp"
 #include "window/shared/SolidFill.hpp"
-class CHyprContinuationOutput;
+class IHyprContinuationBinding;
 
 
 class CHyprAnimationCanvas {
@@ -41,11 +41,11 @@ class CHyprAnimationCanvas {
     [[nodiscard]] bool blur_mask() const { return m_blur_mask; }
     // Optional private fixture provider; owner and provider are borrowed only
     // for this synchronous transformer call.
-    void set_lower_scene_provider(CHyprContinuationOutput *provider, const PHLWINDOWREF &owner) {
+    void set_lower_scene_provider(IHyprContinuationBinding *provider, const PHLWINDOWREF &owner) {
         m_scene_provider = provider;
         m_scene_owner = owner;
     }
-    [[nodiscard]] CHyprContinuationOutput *lower_scene_provider() const { return m_scene_provider; }
+    [[nodiscard]] IHyprContinuationBinding *lower_scene_provider() const { return m_scene_provider; }
     [[nodiscard]] const PHLWINDOWREF &lower_scene_owner() const { return m_scene_owner; }
     [[nodiscard]] double mask_rounding() const { return m_mask_rounding; }
     [[nodiscard]] double mask_rounding_power() const { return m_mask_rounding_power; }
@@ -78,7 +78,7 @@ class CHyprAnimationCanvas {
     // Non-null borrows; the render context and port resources outlive this canvas.
     Render::CRenderContext *m_context;
     Resources *m_resources;
-    CHyprContinuationOutput *m_scene_provider = nullptr;
+    IHyprContinuationBinding *m_scene_provider = nullptr;
     PHLWINDOWREF m_scene_owner;
     Image m_layer;
     bool m_blur_mask = false;

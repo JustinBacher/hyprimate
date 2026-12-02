@@ -180,8 +180,12 @@ extern "C" HYPRIMATE_ENTRY("step") std::int32_t step() {
         if (!flush()) return -1;
         for (const auto &n : std::span(notices).first(notice_count)) if (n.producer_token == p.token) {
             const bool detached = n.kind == HYPRIMATE_CONTINUATION_OWNER_DETACHED;
+            // A terminal notice and OwnerDetached repeat the revision of the last
+            // Progress notice (the broker only accepts the last accepted revision).
+            const bool same_revision_ok = detached || n.kind == HYPRIMATE_CONTINUATION_COMPLETED ||
+                n.kind == HYPRIMATE_CONTINUATION_INTERRUPTED;
             if ((!detached && p.finished) || (detached && p.detached) ||
-                n.scope_tag != p.scope || (detached ? n.revision < p.notice_revision : n.revision <= p.notice_revision) ||
+                n.scope_tag != p.scope || (same_revision_ok ? n.revision < p.notice_revision : n.revision <= p.notice_revision) ||
                 (p.event_known && n.event_seed != p.event_seed) || n.progress < p.progress) return -1;
             p.event_seed = n.event_seed; p.event_known = true; p.notice_revision = n.revision;
             p.progress = n.progress;

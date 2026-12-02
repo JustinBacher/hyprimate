@@ -174,8 +174,13 @@ namespace hyprimate::shader {
             notices[i] = {*token, notice->revision.value, notice->event_seed, scope_tag,
                 static_cast<std::uint32_t>(notice->kind), notice->progress, 0};
         }
-        const HyprimateContinuationScreenV1 screen{tick.revision.value, m_elapsed + tick.elapsed,
-            tick.elapsed, m_witness.width, m_witness.height, {0, 0}};
+        // The broker tolerates isolated stalls (and counts repeated ones); the guest only accepts
+        // steps up to this bound. A stalled tick advances the simulation by the bound, never
+        // catching up the whole gap.
+        constexpr double MAX_STEP_SECONDS = 0.25;
+        const double step = std::min<double>(tick.elapsed, MAX_STEP_SECONDS);
+        const HyprimateContinuationScreenV1 screen{tick.revision.value, m_elapsed + step,
+            step, m_witness.width, m_witness.height, {0, 0}};
         const HyprimateContinuationOutputV1 output{{facts.logical.x, facts.logical.y, facts.logical.w, facts.logical.h},
             facts.scale, facts.regular_scope, facts.special_scope, facts.stream_seed};
         const Target scratch{.framebuffer = target.framebuffer, .texture = target.texture,
@@ -308,7 +313,8 @@ namespace hyprimate::shader {
         if (mode == Paint::Candidate) return matching(w) && !m_composed ? &candidate() : nullptr;
         if (mode != Paint::Replay || m_tick || w.output != m_scope.key.output) return nullptr;
         const auto revision = m_host.replay(m_scope, w);
-        if (!revision || m_revoke || revision->revision != committed().revision || !committed().revision.value)
+        if (!revision || m_revoke || revision->evidence != w.evidence ||
+            revision->revision != committed().revision || !committed().revision.value)
             return nullptr;
         if (m_replay_witness != w) {
             m_replay_witness = w;
@@ -433,7 +439,8 @@ namespace hyprimate::shader {
 
     bool ContinuationConsumer::composed(const animation::CompositionReceipt &receipt) noexcept {
         Call call(*this);
-        if (!call || !matching(receipt.witness) || !m_accepted || m_composed) return false;
+        if (!call || !matching(receipt.witness) || receipt.evidence != receipt.witness.evidence ||
+            !m_accepted || m_composed) return false;
         m_composed = true;
         m_commit_id = receipt.commit_id;
         return true;
@@ -447,8 +454,8 @@ namespace hyprimate::shader {
     bool ContinuationConsumer::result(const animation::CommitReceipt &receipt,
         std::optional<animation::ScreenRevision> broker_committed) noexcept {
         Call call(*this);
-        if (!call || !matching(receipt.witness) || !m_composed || !m_commit_id ||
-            receipt.commit_id != *m_commit_id) return false;
+        if (!call || !matching(receipt.witness) || receipt.evidence != receipt.witness.evidence ||
+            !m_composed || !m_commit_id || receipt.commit_id != *m_commit_id) return false;
         if (!receipt.success || !broker_committed || *broker_committed != m_tick->revision) {
             retire(); return false;
         }

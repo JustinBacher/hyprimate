@@ -500,6 +500,9 @@ SWindowTransformBuffer CAnimationTransformer::transform(CRenderContext &ctx,
     if (!m_animations.draw(m_handle, DRAW)) {
         return {.framebuffer = input.framebuffer, .box = input.box, .success = false};
     }
+    // Stock continuation owner proof: the live real draw just succeeded.
+    if (SHADER && input.success && !BLUR_MASK && !canvas.captures_pixels() && !DRAW.includes_desktop_pixels)
+        m_port.continuation_owner_drew(m_handle, m_window, ctx);
 #ifdef HYPRIMATE_WORKER_RECEIPT_MARKER
     const auto worker_marker = hyprimate::perf::worker_receipt::staged;
 #endif

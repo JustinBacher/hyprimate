@@ -53,6 +53,7 @@ namespace hyprimate::animation {
         std::uint64_t value = 0;
         bool operator==(const EraseRevision &) const = default;
     };
+    enum class ContinuationEvidence : std::uint8_t { Fence, Stock };
     struct SubmissionWitness {
         OutputEpoch output;
         std::uint64_t serial = 0, model_frame = 0, exclusion_epoch = 0;
@@ -64,23 +65,29 @@ namespace hyprimate::animation {
         std::uint32_t width = 0, height = 0;
         std::uint8_t transform = 0;
         std::chrono::steady_clock::time_point time{};
+        // Stock tokens are host-issued and never substitute for native identities.
+        ContinuationEvidence evidence = ContinuationEvidence::Fence;
+        std::uint64_t stock_token = 0;
         bool operator==(const SubmissionWitness &) const = default;
     };
-    // A receipt for the final native composition/submission, not presentation.
-    // Issue only at a compositor fence that can reject unsafe copy and commit.
+    // Fence receipts certify native composition and exclusion. Stock receipts
+    // certify ordinary-render execution/presentation only, not exclusion or
+    // native commit identity; they must never be promoted to fence evidence.
     struct CompositionReceipt {
         SubmissionWitness witness;
         // Zero is a synchronous result; nullopt awaits an exact native queue ID.
         std::optional<std::uint64_t> commit_id;
         EraseRevision clean_erase{}; // Full clean scene and final/backing repair, or zero.
+        ContinuationEvidence evidence = ContinuationEvidence::Fence;
     };
     struct CommitReceipt {
         SubmissionWitness witness;
         std::uint64_t commit_id = 0;
         bool success = false;
+        ContinuationEvidence evidence = ContinuationEvidence::Fence;
     };
     struct Admission {
-        bool collect = false, full_repair = false, fence_available = false;
+        bool collect = false, full_repair = false, fence_available = false, stock_available = false;
     };
     enum class NativeCleanupKind : std::uint8_t { Transferred, Completed };
     // A native-owned receipt covers the old debt and the exact clean/repair
@@ -219,7 +226,7 @@ namespace hyprimate::animation {
         // Only the verified fadeout may bind it to that later frame.
         std::uint64_t first_close_fadeout = 0;
     };
-    enum class OwnerDrawProof : std::uint8_t { FinalMappedBody, FinalRetainedComposite };
+    enum class OwnerDrawProof : std::uint8_t { FinalMappedBody, FinalRetainedComposite, StockLiveDraw };
     struct OwnerDrawReceipt {
         StagedContinuation staged;
         SubmissionWitness witness;
@@ -302,6 +309,7 @@ namespace hyprimate::animation {
         ScreenRevision revision;
         std::chrono::steady_clock::time_point time;
         ScreenMaterial material;
+        ContinuationEvidence evidence = ContinuationEvidence::Fence;
     };
     struct EraseDebt {
         OutputEpoch output;

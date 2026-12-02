@@ -46,9 +46,8 @@
 #include "window/hyprland/AnimationTransformer.hpp"
 #include "window/hyprland/HyprAnimationCanvas.hpp"
 #include "window/hyprland/HyprContinuationOutput.hpp"
-#ifdef HYPRIMATE_CONTINUATION_WITNESS
 #include "window/hyprland/HyprContinuationPresentation.hpp"
-#endif
+#include "window/hyprland/HyprStockContinuationOutput.hpp"
 #include "window/hyprland/HyprWindowPort.hpp"
 #include "window/hyprland/HyprglassCompat.hpp"
 #include "window/hyprland/StyleTypes.hpp"
@@ -93,9 +92,7 @@ class CPluginRuntime::Impl {
     CHyprWindowPort m_port;
     std::unique_ptr<hyprimate::animation::ContinuationBroker> m_continuation_broker;
     std::unique_ptr<CHyprContinuationOutput> m_continuation;
-#ifdef HYPRIMATE_CONTINUATION_WITNESS
     std::unique_ptr<CHyprContinuationPresentation> m_continuation_presentation;
-#endif
     HyprWindowAnimations m_animations{m_port, m_resources, initial_seed()};
     HANDLE m_handle;
     hyprimate::config::SConfigValues m_values;
@@ -124,8 +121,9 @@ CPluginRuntime::Impl::Impl(HANDLE handle) : m_handle(handle) {
     if (hyprimate::smoke_evidence::enabled())
         std::fprintf(stderr, "[hyprimate] smoke-evidence ready\n");
 #endif
-#ifdef HYPRIMATE_CONTINUATION_WITNESS
     m_continuation_broker = std::make_unique<hyprimate::animation::ContinuationBroker>();
+#ifdef HYPRIMATE_CONTINUATION_WITNESS
+    // The private fence host is a parity control; stock hosts are chosen below when it is unavailable.
     m_continuation = std::make_unique<CHyprContinuationOutput>(m_handle, m_port, *m_continuation_broker);
     m_port.bind_continuation(m_continuation.get());
 #endif
@@ -216,12 +214,28 @@ CPluginRuntime::Impl::Impl(HANDLE handle) : m_handle(handle) {
             m_animations.track(PHLWINDOWREF{window});
         }
     }
+    bool continuation_installed = false;
 #ifdef HYPRIMATE_CONTINUATION_WITNESS
     m_continuation_presentation = std::make_unique<CHyprContinuationPresentation>(*m_continuation);
     m_continuation->set_callbacks(m_continuation_presentation.get());
-    const bool installed = m_continuation->install();
-    std::fprintf(stderr, "[hyprimate] private continuation fence %s\n", installed ? "installed" : "unavailable");
+    continuation_installed = m_continuation->install();
+    std::fprintf(stderr, "[hyprimate] private continuation fence %s\n", continuation_installed ? "installed" : "unavailable");
+    if (!continuation_installed) {
+        m_continuation->set_callbacks(nullptr);
+        m_continuation_presentation.reset();
+        m_port.bind_continuation(nullptr);
+        m_continuation.reset();
+    }
 #endif
+    if (!continuation_installed) {
+        // Stock Hyprland: ordinary render hooks with native-parity, post-windows wakes.
+        m_continuation = std::make_unique<CHyprStockContinuationOutput>(m_handle, m_port, *m_continuation_broker);
+        m_port.bind_continuation(m_continuation.get());
+        m_continuation_presentation = std::make_unique<CHyprContinuationPresentation>(*m_continuation);
+        m_continuation->set_callbacks(m_continuation_presentation.get());
+        continuation_installed = m_continuation->install();
+        std::fprintf(stderr, "[hyprimate] stock continuation host %s\n", continuation_installed ? "installed" : "unavailable");
+    }
     m_profiler = std::make_unique<hyprimate::perf::RuntimeProfiler>(m_handle, m_port,
         [this](std::uint64_t monitor) { m_animations.profile_frame_presented(monitor); });
     m_indexed_mesh.emplace();
@@ -235,10 +249,8 @@ CPluginRuntime::Impl::Impl(HANDLE handle) : m_handle(handle) {
 
 CPluginRuntime::Impl::~Impl() {
     if (m_continuation) m_continuation->shutdown();
-#ifdef HYPRIMATE_CONTINUATION_WITNESS
-    m_continuation->set_callbacks(nullptr);
+    if (m_continuation) m_continuation->set_callbacks(nullptr);
     m_continuation_presentation.reset();
-#endif
     if (m_continuation_broker) {
         m_port.bind_continuation(nullptr);
         m_continuation_broker->shutdown();
@@ -449,6 +461,11 @@ void CPluginRuntime::Impl::render_stage(const Event::SRenderStageEvent &event) {
         }
     }
 #endif
+    if (m_continuation && event.stage == RENDER_BEGIN && event.context) {
+        m_continuation->render_begin(event.monitor, event.context->get());
+    } else if (m_continuation && event.stage == RENDER_POST) {
+        m_continuation->render_end(event.monitor);
+    }
     if (event.stage == RENDER_POST_WALLPAPER && event.context) {
         CHyprAnimationCanvas canvas{event.context->get(), m_port.canvas_resources()};
         m_animations.before_windows(MONITOR, canvas);

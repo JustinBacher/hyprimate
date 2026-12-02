@@ -81,19 +81,26 @@ int main() {
     }
     const auto first = staged_id;
     require(project() == 0 && staged_id == first);
-    bool refused = false;
-    for (unsigned i = 0; i < 200 && staged_id < first + 8; ++i) {
+    // A full receipt FIFO drops this tick's wake samples; the projection still succeeds.
+    bool dropped = false;
+    for (unsigned i = 0; i < 400 && !dropped; ++i) {
         ++observation.tick; observation.motion_from_body[0] = observation.motion_body[0];
         observation.motion_body[0] += 8;
         observation.body[0] = observation.capture[0] = observation.motion_body[0];
         require(observe() == 0);
-        const int result = project();
-        if (staged_id < first + 7) require(result == 0);
-        else if (result != 0) { refused = true; break; }
+        const auto before = staged_id;
+        require(project() == 0);
+        dropped = staged_id == before && staged_id == first + 7;
     }
-    require(refused && staged_id == first + 7);
+    require(dropped && staged_id == first + 7);
     publication = {first, HYPRIMATE_CONTINUATION_PUBLICATION_REJECTED, 0};
-    require(project() == 0 && staged_id == first + 8);
+    for (unsigned i = 0; i < 400 && staged_id < first + 8; ++i) {
+        ++observation.tick; observation.motion_from_body[0] = observation.motion_body[0];
+        observation.motion_body[0] += 8;
+        observation.body[0] = observation.capture[0] = observation.motion_body[0];
+        require(observe() == 0 && project() == 0);
+    }
+    require(staged_id == first + 8);
     require(acknowledged.size() == 1 && acknowledged[0] == first);
     publication = {first + 1, HYPRIMATE_CONTINUATION_PUBLICATION_ACCEPTED, 0};
     require(project() == 0 && acknowledged.size() == 2 && acknowledged[1] == first + 1);

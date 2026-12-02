@@ -141,6 +141,8 @@ add_library(hyprimate SHARED
     src/window/hyprland/AnimationCloseHooks.cpp
     src/window/hyprland/CloseRenderGuard.cpp
     src/window/hyprland/HyprContinuationOutput.cpp
+    src/window/hyprland/HyprStockContinuationOutput.cpp
+    src/window/hyprland/HyprContinuationPresentation.cpp
     src/window/hyprland/AnimationCloseAssociation.cpp
     src/window/hyprland/HyprWindowPort.cpp
     src/window/hyprland/HyprWindowVisuals.cpp
@@ -162,7 +164,6 @@ add_library(hyprimate SHARED
     src/workspace/WorkspaceStyleDispatch.cpp
 )
 if(BUILD_TESTING AND HYPRIMATE_CONTINUATION_WITNESS)
-    target_sources(hyprimate PRIVATE src/window/hyprland/HyprContinuationPresentation.cpp)
     target_compile_definitions(hyprimate PRIVATE HYPRIMATE_CONTINUATION_WITNESS=1)
 endif()
 if(HYPRIMATE_HAS_SNAPSHOT_PAINT)

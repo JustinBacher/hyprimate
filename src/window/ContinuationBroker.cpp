@@ -22,18 +22,25 @@ namespace hyprimate::animation {
                 (scope.kind == ScopeKind::Special && scope.workspace == w.special_workspace);
         }
         bool valid_witness(const SubmissionWitness &w) {
-            return w.output.monitor && w.output.incarnation && w.serial && w.model_frame && w.exclusion_epoch &&
-                w.physical_output && w.swapchain && w.buffer && w.renderbuffer && w.regular_workspace &&
-                w.scene_resources && w.context && w.backend && w.egl_owner && w.primary_pass &&
-                w.main_fb && w.main_color && w.out_fb && w.width && w.height && w.transform <= 7 &&
+            const bool common = w.output.monitor && w.output.incarnation && w.serial && w.model_frame &&
+                w.regular_workspace && w.width && w.height && w.transform <= 7 &&
                 std::isfinite(w.logical_x) && std::isfinite(w.logical_y) &&
                 std::isfinite(w.logical_width) && std::isfinite(w.logical_height) &&
                 std::isfinite(w.logical_x + w.logical_width) && std::isfinite(w.logical_y + w.logical_height) &&
                 std::isfinite(w.scale) && w.scale > 0 && w.logical_width > 0 && w.logical_height > 0 &&
                 w.time != std::chrono::steady_clock::time_point{};
+            if (!common) return false;
+            if (w.evidence == ContinuationEvidence::Stock)
+                return w.stock_token && !w.exclusion_epoch && !w.physical_output && !w.swapchain &&
+                    !w.buffer && !w.renderbuffer && !w.scene_resources && !w.context && !w.backend &&
+                    !w.egl_owner && !w.primary_pass && !w.main_fb && !w.main_color && !w.out_fb;
+            return w.evidence == ContinuationEvidence::Fence && !w.stock_token && w.exclusion_epoch &&
+                w.physical_output && w.swapchain && w.buffer && w.renderbuffer &&
+                w.scene_resources && w.context && w.backend && w.egl_owner && w.primary_pass &&
+                w.main_fb && w.main_color && w.out_fb;
         }
         bool same_epoch_resources(const SubmissionWitness &a, const SubmissionWitness &b) {
-            return a.physical_output == b.physical_output && a.swapchain == b.swapchain &&
+            return a.evidence == b.evidence && a.physical_output == b.physical_output && a.swapchain == b.swapchain &&
                 a.scene_resources == b.scene_resources && a.context == b.context &&
                 a.backend == b.backend && a.egl_owner == b.egl_owner &&
                 a.width == b.width && a.height == b.height && a.transform == b.transform &&
@@ -163,7 +170,7 @@ namespace hyprimate::animation {
         };
         struct Output {
             bool used = false, admitted = false, composed = false, revoked = false;
-            bool collect = false, full_repair = false;
+            bool collect = false, full_repair = false, tick_started = false;
             SubmissionWitness witness{};
             std::uint64_t last_serial = 0, debt_version = 0;
             std::uint64_t revoked_exclusion_epoch = 0;
@@ -249,7 +256,7 @@ namespace hyprimate::animation {
         }
         void debt(OutputEpoch id, Box box) {
             if (!is_usable(box)) return;
-            if (auto *o = output(id)) {
+            if (auto *o = output(id); o && o->witness.evidence == ContinuationEvidence::Fence) {
                 o->debt = unite(o->debt, box);
                 if (o->debt_version != std::numeric_limits<std::uint64_t>::max()) ++o->debt_version;
             }
@@ -323,8 +330,9 @@ namespace hyprimate::animation {
     ContinuationBroker::~ContinuationBroker() = default;
 
     bool ContinuationBroker::acquire_submission(const SubmissionWitness &w, Admission admission) {
-        if (m->stopped || !admission.fence_available ||
-            admission.collect == admission.full_repair || !valid_witness(w)) return false;
+        if (m->stopped || admission.collect == admission.full_repair || !valid_witness(w) ||
+            (w.evidence == ContinuationEvidence::Fence ? (!admission.fence_available || admission.stock_available) :
+                (!admission.stock_available || admission.fence_available || admission.full_repair))) return false;
         auto *o = m->output(w.output);
         for (auto &old : m->outputs) {
             if (!old.used || old.witness.output.monitor != w.output.monitor || &old == o) continue;
@@ -358,6 +366,7 @@ namespace hyprimate::animation {
         o->witness = w; o->last_serial = w.serial; o->admitted = true;
         o->successful_commit_id.reset();
         o->collect = admission.collect; o->full_repair = admission.full_repair;
+        o->tick_started = false;
         if (admission.collect) o->revoked_exclusion_epoch = 0;
         o->repair_versions = {};
         if (admission.full_repair) for (std::size_t i = 0; i < m->outputs.size(); ++i) {
@@ -365,6 +374,14 @@ namespace hyprimate::animation {
             if (old.used && old.witness.output.monitor == w.output.monitor && is_usable(old.debt))
                 o->repair_versions[i] = old.debt_version;
         }
+        return true;
+    }
+    bool ContinuationBroker::abandon_stock_submission(const SubmissionWitness &w) noexcept {
+        auto *o = m->output(w.output);
+        if (w.evidence != ContinuationEvidence::Stock || !o || !m->submission_admitted(w) || o->tick_started)
+            return false;
+        o->admitted = false;
+        o->collect = false;
         return true;
     }
     bool ContinuationBroker::reserve_producer(ProducerKey key, std::uint8_t declaration,
@@ -435,7 +452,8 @@ namespace hyprimate::animation {
     }
     bool ContinuationBroker::prove_reserved_owner(ProducerKey key, std::uint64_t token,
         const SubmissionWitness &w, ScopeKey scope) noexcept {
-        if (!token || !m->admitted(w) || !valid_scope(scope) || !visible_scope(scope, w)) return false;
+        if (w.evidence != ContinuationEvidence::Fence || !token || !m->admitted(w) ||
+            !valid_scope(scope) || !visible_scope(scope, w)) return false;
         bool found = false;
         for (auto &p : m->producers) if (p.used && p.key == key && p.reservation_token == token) {
             if (p.kind != PublicationKind::AcceptedOwnerDraw || p.reservation_sample.model_frame != w.model_frame ||
@@ -553,12 +571,21 @@ namespace hyprimate::animation {
         return true;
     }
     bool ContinuationBroker::accept_owner(const OwnerDrawReceipt &r) {
+        return accept_owner_receipt(r, false);
+    }
+    bool ContinuationBroker::accept_stock_owner(const OwnerDrawReceipt &r) {
+        return accept_owner_receipt(r, true);
+    }
+    bool ContinuationBroker::accept_owner_receipt(const OwnerDrawReceipt &r, bool stock) {
         auto *p = m->producer(r.staged.producer, r.staged.declaration);
         if (!p || !p->staged || p->accepted || r.staged.revision.value != p->last_revision ||
             r.staged.kind != PublicationKind::AcceptedOwnerDraw || p->kind != r.staged.kind ||
-            (r.proof != OwnerDrawProof::FinalMappedBody && r.proof != OwnerDrawProof::FinalRetainedComposite) ||
+            (stock ? (r.witness.evidence != ContinuationEvidence::Stock || r.proof != OwnerDrawProof::StockLiveDraw ||
+                         r.witness.model_frame != p->sample.model_frame || p->owner_proof.has_value()) :
+                (r.witness.evidence != ContinuationEvidence::Fence ||
+                    (r.proof != OwnerDrawProof::FinalMappedBody && r.proof != OwnerDrawProof::FinalRetainedComposite))) ||
             !m->admitted(r.witness) ||
-            (r.witness.model_frame != p->sample.model_frame &&
+            (!stock && r.witness.model_frame != p->sample.model_frame &&
                 (!p->owner_proof || !p->owner_proof_token ||
                  p->owner_proof->model_frame != p->sample.model_frame ||
                  p->owner_proof->output != r.witness.output ||
@@ -598,7 +625,8 @@ namespace hyprimate::animation {
         for (std::size_t i = 0; i < r.routes.size(); ++i) {
             const auto &route = r.routes[i];
             auto *o = m->output(route.output);
-            if (!o || o->revoked || !o->collect || o->witness.exclusion_epoch != route.exclusion_epoch ||
+            if (!o || o->revoked || !o->collect || o->witness.evidence != r.witness.evidence ||
+                o->witness.exclusion_epoch != route.exclusion_epoch ||
                 !valid_scope(route.scope) || route.scope.kind != r.scope.kind ||
                 (r.scope.kind == ScopeKind::Special && route.scope.workspace != r.scope.workspace) ||
                 !visible_scope(route.scope, o->witness) || route.expires <= r.witness.time ||
@@ -718,6 +746,7 @@ namespace hyprimate::animation {
         }
         if (a->sealed_ready) { std::swap(a->inflight_index, a->sealed_index); a->sealed_ready = false; }
         a->stepped = true; a->last_frame = w.model_frame; a->last_time = now; a->in_flight = true;
+        m->output(w.output)->tick_started = true;
         a->staged = a->accepted = a->paint_started = false; a->accounted = 0; a->visible = visible;
         a->tick = {id, ScreenRevision{++a->next_revision}, w.serial, now, elapsed,
             a->inflight().count, a->inflight().notice_count, visible};
@@ -821,12 +850,13 @@ namespace hyprimate::animation {
         const SubmissionWitness &w) const {
         auto *a = m->aggregate(id);
         if (!a || a->retired || !m->admitted(w) || id.key.output != w.output ||
-            !visible_scope(id.scope, w)) return std::nullopt;
+            !visible_scope(id.scope, w) || (a->committed && a->committed->evidence != w.evidence)) return std::nullopt;
         return a->committed;
     }
     bool ContinuationBroker::composed(const CompositionReceipt &r) {
         auto *o = m->output(r.witness.output);
-        if (!o || !m->submission_admitted(r.witness) ||
+        if (!o || !m->submission_admitted(r.witness) || r.evidence != r.witness.evidence ||
+            (r.evidence == ContinuationEvidence::Stock && r.clean_erase.value) ||
             (r.clean_erase.value && (r.clean_erase.value != o->debt_version ||
                 o->debt_version == std::numeric_limits<std::uint64_t>::max()))) return false;
         o->composed = true; o->admitted = false; o->commit_id = r.commit_id; o->clean = r.clean_erase;
@@ -848,12 +878,12 @@ namespace hyprimate::animation {
     }
     bool ContinuationBroker::commit_result(const CommitReceipt &r) {
         auto *o = m->output(r.witness.output);
-        if (!o || !o->composed || o->witness != r.witness ||
+        if (!o || !o->composed || o->witness != r.witness || r.evidence != r.witness.evidence ||
             !o->commit_id || r.commit_id != *o->commit_id) return false;
         for (auto &a : m->aggregates) if (a && a->id.key.output == r.witness.output && a->in_flight &&
             a->tick.submission == r.witness.serial) {
             if (!r.success || !a->accepted) { m->invalidate(*a); continue; }
-            a->committed = CommittedScreen{a->tick.revision, a->tick.time, a->candidate};
+            a->committed = CommittedScreen{a->tick.revision, a->tick.time, a->candidate, r.evidence};
             a->committed_submission = r.witness.serial;
             m->release(a->inflight()); a->in_flight = a->staged = a->accepted = false;
         }
@@ -866,7 +896,8 @@ namespace hyprimate::animation {
     }
     std::optional<ScreenRevision> ContinuationBroker::committed_revision(
         const ScopedContinuation &id, const CommitReceipt &receipt) const {
-        if (!receipt.success || receipt.witness.output != id.key.output) return std::nullopt;
+        if (!receipt.success || receipt.evidence != receipt.witness.evidence ||
+            receipt.witness.output != id.key.output) return std::nullopt;
         const auto *o = m->output(id.key.output);
         if (!o || o->revoked || o->witness != receipt.witness ||
             o->successful_commit_id != receipt.commit_id) return std::nullopt;
@@ -878,7 +909,8 @@ namespace hyprimate::animation {
     bool ContinuationBroker::acknowledge_native_cleanup(const NativeCleanupReceipt &r) {
         auto *old = m->output(r.old_output);
         auto *repair = m->output(r.repair_witness.output);
-        if (!old || !repair || !r.cleanup_serial || !r.erase.value ||
+        if (r.repair_witness.evidence != ContinuationEvidence::Fence || !old || !repair ||
+            old->witness.evidence != ContinuationEvidence::Fence || !r.cleanup_serial || !r.erase.value ||
             !is_usable(old->debt) || old->debt_version != r.erase.value ||
             old->debt_version == std::numeric_limits<std::uint64_t>::max() ||
             ((old->composed || old->admitted) && !(old == repair && old->full_repair)) ||
@@ -940,7 +972,7 @@ namespace hyprimate::animation {
     }
     bool ContinuationBroker::begin_owner_detach(const SubmissionWitness &w, std::uint64_t serial) {
         auto *o = m->output(w.output);
-        if (!o || o->witness != w || !serial || o->revoked || o->admitted || o->composed ||
+        if (w.evidence != ContinuationEvidence::Fence || !o || o->witness != w || !serial || o->revoked || o->admitted || o->composed ||
             o->detach_cleanup || !is_usable(o->debt)) return false;
         for (const auto &a : m->aggregates)
             if (a && a->id.key.output == w.output && a->in_flight) return false;
@@ -950,7 +982,7 @@ namespace hyprimate::animation {
     }
     bool ContinuationBroker::finish_owner_detach(const SubmissionWitness &w, std::uint64_t serial) {
         auto *o = m->output(w.output);
-        if (!o || !serial || o->detach_cleanup != serial || !o->last_repair ||
+        if (w.evidence != ContinuationEvidence::Fence || !o || !serial || o->detach_cleanup != serial || !o->last_repair ||
             *o->last_repair != w || o->witness != w || o->revoked ||
             w.exclusion_epoch <= o->detach_epoch || is_usable(o->debt)) return false;
         for (auto &a : m->aggregates) if (a && a->id.key.output == w.output)
@@ -962,7 +994,7 @@ namespace hyprimate::animation {
     }
     bool ContinuationBroker::revoke_exclusion(const SubmissionWitness &w) {
         auto *o = m->output(w.output);
-        if (!o || o->witness != w || o->revoked) return false;
+        if (w.evidence != ContinuationEvidence::Fence || !o || o->witness != w || o->revoked) return false;
         for (auto &p : m->producers) if (p.owner_proof && p.owner_proof->output == w.output) {
             p.owner_proof.reset();
             p.owner_proof_token = 0;

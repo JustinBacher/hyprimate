@@ -29,7 +29,7 @@ Batch batch{};
 std::uint64_t next_id = 1, projected_tick = 0, observed_tick = 0;
 std::array<std::uint64_t, 8> pending{};
 std::size_t pending_head = 0, pending_count = 0;
-bool shell_impacts = false, window_impacts = false, host_stages = false;
+bool shell_impacts = false, window_impacts = false;
 
 std::array<float, 2> pair(Vec2 p) {
     return {static_cast<float>(p.x), static_cast<float>(p.y)};
@@ -69,22 +69,22 @@ bool stage_emissions(const HyprimateWindowObservationV1 &o) {
         window_impacts |= window_ready;
         return true;
     }
-    // A host that has never offered a reservation does not carry wakes at all
-    // (no approved route). The body animation still renders; the wake is
-    // omitted, never published under another owner or tick.
-    if (!pending_count && !host_stages && !hyprimate_continuation_can_stage(0)) {
+    // Wakes are optional decoration of the body animation. When the host cannot
+    // accept a sample for this tick (no route, receipts outstanding, a workspace
+    // in motion) the emissions of this tick are dropped, never queued for a later
+    // tick or published under another owner, and the body keeps rendering.
+    const bool unavailable = pending_count == pending.size() || !hyprimate_continuation_can_stage(0) ||
+        (o.flags & (HYPRIMATE_WINDOW_STALLED | HYPRIMATE_WINDOW_WORKSPACE_BYPASS |
+            HYPRIMATE_WINDOW_WORKSPACE_MOVING)) || !(o.flags & HYPRIMATE_WINDOW_WORKSPACE_VISIBLE) ||
+        (o.motion_flags & HYPRIMATE_WINDOW_WORKSPACE_SHIFTED);
+    if (unavailable) {
         shell_impacts |= shell_ready;
         window_impacts |= window_ready;
         model->clear_emissions();
         return true;
     }
-    host_stages = true;
-    // Once a host has staged, a sample without a live reservation cannot be
-    // reinterpreted as a later owner's sample. Fail rather than discard it.
-    if (pending_count == pending.size() || !hyprimate_continuation_can_stage(0) || o.tick != observed_tick ||
-        (o.flags & (HYPRIMATE_WINDOW_STALLED | HYPRIMATE_WINDOW_WORKSPACE_BYPASS |
-            HYPRIMATE_WINDOW_WORKSPACE_MOVING)) || !(o.flags & HYPRIMATE_WINDOW_WORKSPACE_VISIBLE) ||
-        (o.motion_flags & HYPRIMATE_WINDOW_WORKSPACE_SHIFTED)) return false;
+    // A different tick than the observed one is a protocol error, not backpressure.
+    if (o.tick != observed_tick) return false;
     projected_tick = o.tick;
     HyprimateContinuationObserveGeometryV1 geometry{};
     if (hyprimate_continuation_observe_geometry(&geometry)) return false;
@@ -179,7 +179,6 @@ int count(unsigned slot, unsigned amount) {
 extern "C" HYPRIMATE_ENTRY("begin") std::int32_t begin() {
     HyprimateWindowObservationV1 o{};
     if (hyprimate_window_observation(&o)) return -1;
-    host_stages = false;
     model = new (model_storage) Bubble;
     model->seed_motion(o.acquisition_seed);
     return 0;

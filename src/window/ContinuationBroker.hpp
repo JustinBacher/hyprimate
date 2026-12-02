@@ -24,6 +24,10 @@ namespace hyprimate::animation {
 
         // Full repair may acquire a replacement output while older debt exists,
         // but cannot collect, advance, replay or paint a continuation.
+        // Abandon an uncomposed Stock admission only before any scope tick has
+        // begun on it. Once a tick starts, the consumer may have mutated its
+        // simulator: failed execution/presentation must retire that scope.
+        bool abandon_stock_submission(const SubmissionWitness &) noexcept;
         bool acquire_submission(const SubmissionWitness &, Admission);
         bool reserve_producer(ProducerKey, std::uint8_t declaration, PublicationKind,
             const ContinuationLimits &, std::span<const RecordLane>);
@@ -60,6 +64,9 @@ namespace hyprimate::animation {
         // Rebind a private, unapproved first-close observation without moving its bytes.
         bool rebind_staged(const StagedContinuation &, ProducerSample from, ProducerSample to) noexcept;
         bool accept_owner(const OwnerDrawReceipt &);
+        // Stock proof is the owner's live real animation draw in this exact
+        // frame, not a native fence or an authorisation to retime a sample.
+        bool accept_stock_owner(const OwnerDrawReceipt &);
         bool accept_observation(const ObservationApproval &);
         // Trusted host notice for the last accepted revision and its certified
         // seed. Progress and terminal capacity is reserved independently of
@@ -92,8 +99,8 @@ namespace hyprimate::animation {
         bool reject_screen(const ScreenTick &, const SubmissionWitness &);
         std::optional<CommittedScreen> replay(const ScopedContinuation &,
             const SubmissionWitness &) const;
-        // The final fence calls composed before handing the correlated result to
-        // commit_result. Presentation feedback is intentionally not a commit.
+        // Fence results certify native submission; stock results carry only
+        // ordinary-render execution and presentation evidence.
         bool composed(const CompositionReceipt &);
         bool commit_queued(const SubmissionWitness &, std::uint64_t commit_id);
         bool commit_result(const CommitReceipt &);
@@ -124,6 +131,7 @@ namespace hyprimate::animation {
         void retire_generation(std::uint64_t);
         void shutdown();
       private:
+        bool accept_owner_receipt(const OwnerDrawReceipt &, bool stock);
         struct Impl;
         std::unique_ptr<Impl> m;
     };

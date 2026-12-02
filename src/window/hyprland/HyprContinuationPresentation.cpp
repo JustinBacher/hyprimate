@@ -16,6 +16,13 @@ using namespace hyprimate::shader;
 
 namespace {
     bool valid_witness(const SubmissionWitness &w) noexcept {
+        if (w.evidence == ContinuationEvidence::Stock)
+            return w.output.monitor && w.output.incarnation && w.serial && w.model_frame && w.stock_token &&
+                w.regular_workspace && w.width && w.height && w.transform <= 7 && !w.exclusion_epoch &&
+                std::isfinite(w.logical_x) && std::isfinite(w.logical_y) &&
+                std::isfinite(w.logical_width) && std::isfinite(w.logical_height) &&
+                std::isfinite(w.scale) && w.scale > 0 && w.logical_width > 0 && w.logical_height > 0 &&
+                w.time != Clock::time_point{};
         return w.output.monitor && w.output.incarnation && w.serial && w.model_frame && w.exclusion_epoch &&
             w.physical_output && w.swapchain && w.buffer && w.renderbuffer && w.regular_workspace &&
             w.scene_resources && w.context && w.backend && w.egl_owner && w.primary_pass &&
@@ -66,6 +73,13 @@ bool CHyprContinuationPresentation::supports(const ContinuationDeclaration &d) c
     const auto under = std::uint64_t{1} << static_cast<unsigned>(ContinuationPlacement::UnderOwner);
     const auto post = std::uint64_t{1} << static_cast<unsigned>(ContinuationPlacement::PostWindows);
     if (d.version != 1 || d.diagnostic_only || d.ingress != PublicationKind::AcceptedOwnerDraw) return false;
+    // Stock v1: PostWindows is drawn; UnderOwner is declared but always skipped.
+    if (!body && m_output.stock_profile())
+        return (d.limits.placements == post && d.slices.size() == 1 &&
+                d.slices.front().placement == ContinuationPlacement::PostWindows) ||
+            (d.limits.placements == (under | post) && d.slices.size() == 2 &&
+             d.slices[0].placement == ContinuationPlacement::UnderOwner &&
+             d.slices[1].placement == ContinuationPlacement::PostWindows);
     if (!body) return d.limits.placements == post && d.slices.size() == 1 &&
         d.slices.front().placement == ContinuationPlacement::PostWindows;
     return (d.limits.placements == under && d.slices.size() == 1 &&
@@ -130,7 +144,7 @@ void CHyprContinuationPresentation::drain() noexcept {
 
 void CHyprContinuationPresentation::on_acquired(const SubmissionWitness &w, Admission admission) noexcept {
     Dispatch dispatch{*this};
-    if (m_stopping || !valid_witness(w) || !admission.fence_available ||
+    if (m_stopping || !valid_witness(w) || !(admission.fence_available || admission.stock_available) ||
         admission.collect == admission.full_repair) return;
     auto *slot = find_output(w.output.monitor);
     if (slot && slot->phase != Phase::Revoked) {
@@ -151,11 +165,18 @@ void CHyprContinuationPresentation::on_acquired(const SubmissionWitness &w, Admi
 void CHyprContinuationPresentation::on_plan(const SubmissionWitness &w, ContinuationPlanStage stage) noexcept {
     Dispatch dispatch{*this};
     auto *submission = find_submission(w);
-    if (m_stopping || !submission || submission->phase != Phase::Acquired || stage != ContinuationPlanStage::PostWindows)
+    if (m_stopping || !submission || submission->phase != Phase::Acquired || stage != ContinuationPlanStage::PostWindows) {
+#ifdef HYPRIMATE_DIAGNOSTICS
+        if (m_output.stock_profile())
+            std::fprintf(stderr, "[hyprimate] stock continuation denied: on_plan submission=%d phase=%d\n",
+                int(submission != nullptr), submission ? int(submission->phase) : -1);
+#endif
         return;
+    }
     submission->phase = Phase::Planned;
     std::array<CHyprContinuationOutput::ReadyScope, MAX_SCOPES> ready{};
     const auto count = m_output.ready_scopes(w, ready);
+
     const bool body = m_output.body_witness();
     if (count > ready.size() || (body && count > 1)) {
         if (body) std::fprintf(stderr, "hyprimate continuation body denied output=%llu incarnation=%llu submission=%llu exclusion=%llu reason=ambiguous_scope\n",
@@ -202,9 +223,20 @@ void CHyprContinuationPresentation::on_plan(const SubmissionWitness &w, Continua
         try {
             std::string error;
             if (!scope->consumer.begin(scope->program->program, w, true, error) || scope->drop) {
+#ifdef HYPRIMATE_DIAGNOSTICS
+                if (m_output.stock_profile())
+                    std::fprintf(stderr, "[hyprimate] stock continuation denied: consumer begin failed drop=%d error=%s\n",
+                        int(scope->drop), error.c_str());
+#endif
                 retire(*scope); submission->clean = true; return;
             }
-            if (body && scope->consumer.has_candidate_placement(ContinuationPlacement::UnderOwner) &&
+            if (!body && m_output.stock_profile() &&
+                scope->consumer.has_candidate_placement(ContinuationPlacement::UnderOwner)) {
+                // Stock v1 never draws under the owner; the placement is accounted as skipped.
+                if (!scope->consumer.skip(w, ContinuationPlacement::UnderOwner)) {
+                    retire(*scope); submission->clean = true; return;
+                }
+            } else if (body && scope->consumer.has_candidate_placement(ContinuationPlacement::UnderOwner) &&
                 m_output.detached_scope(scope->id)) {
                 if (!scope->consumer.skip(w, ContinuationPlacement::UnderOwner)) {
                     retire(*scope); submission->clean = true; return;
@@ -312,14 +344,34 @@ void CHyprContinuationPresentation::on_result(const CommitReceipt &receipt) noex
     Dispatch dispatch{*this};
     auto *submission = find_submission(receipt.witness);
     if (!submission || submission->phase != Phase::Composed || !submission->commit_id ||
-        *submission->commit_id != receipt.commit_id) return;
+        *submission->commit_id != receipt.commit_id) {
+#ifdef HYPRIMATE_DIAGNOSTICS
+        if (m_output.stock_profile())
+            std::fprintf(stderr, "[hyprimate] stock continuation denied: on_result submission=%d phase=%d commit=%d\n",
+                int(submission != nullptr), submission ? int(submission->phase) : -1,
+                int(submission && submission->commit_id.has_value()));
+#endif
+        return;
+    }
     bool failed = false, terminal = false;
     for (auto &s : m_scopes) {
         if (submission->phase != Phase::Composed) return;
-        if (!s || s->drop || !s->attempted || s->witness != receipt.witness) continue;
+        if (!s || s->drop || !s->attempted || s->witness != receipt.witness) {
+#ifdef HYPRIMATE_DIAGNOSTICS
+            if (s && m_output.stock_profile())
+                std::fprintf(stderr, "[hyprimate] stock continuation denied: on_result skips scope drop=%d attempted=%d same=%d\n",
+                    int(s->drop), int(s->attempted), int(s->witness == receipt.witness));
+#endif
+            continue;
+        }
         const auto revision = m_output.committed_revision(s->id, receipt);
         const gl::ScopedCompositorContext context{*s->program->owner};
         const bool promoted = context && s->consumer.result(receipt, revision);
+#ifdef HYPRIMATE_DIAGNOSTICS
+        if (m_output.stock_profile() && !promoted)
+            std::fprintf(stderr, "[hyprimate] stock continuation denied: result not promoted context=%d revision=%d\n",
+                int(bool(context)), int(revision.has_value()));
+#endif
         if (!promoted || s->drop) {
             retire(*s);
             failed = true;

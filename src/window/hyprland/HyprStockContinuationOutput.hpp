@@ -1,0 +1,122 @@
+#pragma once
+
+#include <array>
+#include <cstdint>
+#include <memory>
+#include <optional>
+#include <vector>
+
+#include <hyprland/src/plugins/PluginAPI.hpp>
+
+#include <hyprutils/math/Region.hpp>
+
+#include "HyprContinuationOutput.hpp"
+
+// Continuation host for STOCK Hyprland: no private fence, no exclusion proof.
+//
+// Safety bar is native parity. Native Bubble draws its wakes as ordinary pass
+// elements; this host draws package continuations the same way, source-free
+// and over the windows. Its evidence is deliberately weaker than the fence's
+// and is recorded as ContinuationEvidence::Stock:
+//   issued    a PostWindows pass element was added for this frame;
+//   executed  that element's draw ran in a live, real, non-capture target on
+//             the intended monitor with the session unlocked;
+//   presented the monitor's output present event arrived after execution.
+// composed is derived from executed, queued/result from presented. A frame
+// whose element did not execute, or whose present never arrives before the next
+// acquisition, fails closed and retires the output's scopes; nothing is rolled
+// back. Stock receipts are never cleanup or exclusion evidence.
+//
+// Owner proof: the owner's own live real animation draw for the same frame
+// (CHyprWindowPort::continuation_owner_drew) authorizes publication of the
+// sample staged for that frame. A sample whose owner did not draw is discarded.
+//
+// v1 draws PostWindows only. The host publishes OwnerDetached with every
+// accepted revision so the package places its wake post-windows; UnderOwner
+// placements are skipped, never drawn. Wakes persist on the broker's clock,
+// outlive their owner, and keep frames scheduled while retained work exists.
+class CHyprStockContinuationOutput final : public CHyprContinuationOutput {
+  public:
+    CHyprStockContinuationOutput(void *plugin, CHyprWindowPort &port,
+        hyprimate::animation::ContinuationBroker &broker);
+    ~CHyprStockContinuationOutput() override;
+
+    [[nodiscard]] bool install() noexcept override;
+    [[nodiscard]] bool stock_profile() const noexcept override { return true; }
+    void frame(const PHLMONITOR &, const hyprimate::animation::FrameStamp &) noexcept override;
+    void render_begin(const PHLMONITOR &, Render::CRenderContext &) noexcept override;
+    void plan(const PHLMONITOR &, Render::CRenderContext &, hyprimate::shader::ContinuationPlanStage) noexcept override;
+    void render_end(const PHLMONITOR &) noexcept override;
+    void frame_presented(hyprimate::animation::MonitorId) noexcept override;
+    void invalidate(const PHLMONITORREF & = {}) noexcept override;
+    void remove_monitor(const PHLMONITOR &) noexcept override;
+    [[nodiscard]] bool needs_frame(hyprimate::animation::MonitorId) const noexcept override;
+    [[nodiscard]] std::size_t ready_scopes(const hyprimate::animation::SubmissionWitness &,
+        std::span<ReadyScope>) const noexcept override;
+    [[nodiscard]] std::optional<hyprimate::animation::ScreenRevision> committed_revision(
+        const hyprimate::animation::ScopedContinuation &, const hyprimate::animation::CommitReceipt &) const noexcept override;
+    void require_clean(const hyprimate::animation::SubmissionWitness &) noexcept override {}
+
+    void owner_live_draw(hyprimate::animation::Handle, const PHLWINDOWREF &, Render::CRenderContext &) noexcept override;
+    void stage_owner(hyprimate::animation::Handle, const PHLWINDOWREF &, Render::CRenderContext &) noexcept override {}
+    [[nodiscard]] bool tag_transformer(const PHLWINDOWREF &, Render::IWindowTransformer *) noexcept override { return true; }
+
+    std::optional<hyprimate::shader::ContinuationOutputFacts> output_facts(const hyprimate::animation::ScopedContinuation &,
+        const hyprimate::animation::SubmissionWitness &) const noexcept override;
+    bool stage_screen(const hyprimate::animation::ScreenTick &, const hyprimate::animation::ScreenMaterial &) noexcept override;
+    bool queue(const hyprimate::animation::SubmissionWitness &, hyprimate::shader::ContinuationPlanStage, std::uint64_t) noexcept override;
+    std::optional<hyprimate::shader::ContinuationLayer> acquire_layer(const hyprimate::animation::SubmissionWitness &,
+        const hyprimate::animation::ScopedContinuation &, hyprimate::animation::ScreenRevision, std::uint64_t, std::uint32_t,
+        std::uint32_t, const hyprimate::shader::ContinuationGeometry &) noexcept override;
+    bool with_layer_target(const hyprimate::animation::SubmissionWitness &, const hyprimate::shader::ContinuationLayer &,
+        hyprimate::shader::ContinuationRender, void *) noexcept override;
+    bool promote_layer(const hyprimate::animation::SubmissionWitness &, const hyprimate::shader::ContinuationLayer &) noexcept override;
+    void release_layer(const hyprimate::shader::ContinuationLayer &) noexcept override;
+    bool begin_paint(const hyprimate::animation::SubmissionWitness &, std::uint64_t,
+        const hyprimate::shader::ContinuationLayer &) noexcept override;
+    bool accept_body(const hyprimate::animation::SubmissionWitness &, hyprimate::animation::WindowId) noexcept override { return false; }
+
+    // Entry point of the plugin-owned pass element. Returns whether the draw ran.
+    bool execute_element(const hyprimate::animation::SubmissionWitness &, std::uint64_t token,
+        Render::CRenderContext &, const CRegion &damage) noexcept;
+    [[nodiscard]] std::weak_ptr<int> alive() const noexcept { return m_alive; }
+
+  private:
+    struct Output {
+        bool used = false, active = false, composed = false, queued = false, issued = false, executed = false;
+        bool ticked = false;
+        PHLMONITORREF monitor;
+        hyprimate::animation::SubmissionWitness witness{};
+        std::uint64_t commit_id = 0;
+    };
+    Output *find(const PHLMONITOR &) noexcept;
+    Output *find(hyprimate::animation::MonitorId) noexcept;
+    Output *find(const hyprimate::animation::SubmissionWitness &) noexcept;
+    [[nodiscard]] Render::CRenderContext *context_for(const Output &) const noexcept;
+    [[nodiscard]] bool live_route(const Output &, Render::CRenderContext &, bool owner_draw = false) const noexcept;
+    void fail(Output &, const char *reason) noexcept;
+    void process_owner(Output &, hyprimate::animation::Handle, const PHLWINDOWREF &) noexcept;
+
+    static constexpr std::size_t MAX_OUTPUTS = hyprimate::animation::ContinuationBroker::MAX_AGGREGATES;
+    std::array<Output, MAX_OUTPUTS> m_outputs{};
+    std::array<std::uint64_t, 64> m_incarnations{};
+    std::array<hyprimate::animation::MonitorId, 64> m_incarnation_monitor{};
+    std::uint64_t m_next_serial = 0, m_next_token = 0, m_next_commit = 0;
+    struct PresentListener {
+        PHLMONITORREF monitor;
+        CHyprSignalListener listener;
+    };
+    std::vector<PresentListener> m_present;
+    std::shared_ptr<int> m_alive = std::make_shared<int>(0);
+    std::uint64_t &incarnation(hyprimate::animation::MonitorId) noexcept;
+    void attach_present(const PHLMONITOR &) noexcept;
+    Render::CRenderContext *m_plan_context = nullptr;
+    Output *m_plan_output = nullptr;
+    bool m_planning = false;
+    // Set only for the synchronous duration of one element draw.
+    Render::CRenderContext *m_draw_context = nullptr;
+    const CRegion *m_draw_damage = nullptr;
+    std::uint64_t m_draw_token = 0;
+    Output *m_draw_output = nullptr;
+    std::optional<hyprimate::animation::CommitReceipt> m_result_authority;
+};
