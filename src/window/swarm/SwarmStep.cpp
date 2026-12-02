@@ -12,6 +12,12 @@
 #include "window/swarm/Swarm.hpp"
 #include "window/swarm/SwarmDetail.hpp"
 
+#if defined(__wasi__) && \
+    (HYPRIMATE_SWARM_MATH_MODE == 2 || HYPRIMATE_SWARM_MATH_MODE == 5)
+extern "C" void hyprimate_swarm_hypot_batch(
+    const double *inputs, double *outputs, std::uint32_t count);
+#endif
+
 namespace hyprimate {
     using swarm_detail::CORNER_TIME;
     using swarm_detail::length;
@@ -213,6 +219,48 @@ namespace hyprimate {
         Vec2 velocity{};
         Vec2 centre{};
         int neighbours = 0;
+#if HYPRIMATE_SWARM_MATH_MODE == 2 || HYPRIMATE_SWARM_MATH_MODE == 5
+        double inputs[2 * SWARM_MAX_AGENTS];
+        double distances[SWARM_MAX_AGENTS];
+        std::uint32_t indices[SWARM_MAX_AGENTS];
+        std::uint32_t count = 0;
+#endif
+        const auto accumulate = [&](std::uint32_t NEIGHBOUR_INDEX, Vec2 AWAY, double DISTANCE) {
+            const SwarmAgent &neighbour = m_agents[NEIGHBOUR_INDEX];
+            if (DISTANCE > CELL) {
+                return;
+            }
+            // Coincident agents part along a direction fixed by their order.
+            const Vec2 NORMAL =
+                DISTANCE > 1e-6 ? AWAY * (1.0 / DISTANCE)
+                                : Vec2{.x = index < NEIGHBOUR_INDEX ? 1.0 : -1.0, .y = 0.0};
+            const double CLOSING = -dot(subject_agent.velocity - neighbour.velocity, NORMAL);
+            const double OVERLAP = BODY + (K_SWARM_BODY_SHARE * neighbour.fit) - DISTANCE;
+            const double AHEAD = -dot(NORMAL, forward);
+            const bool IN_WAY = DISTANCE < LOOK && AHEAD > 0.0 && CLOSING > 0.0;
+            const double SOLID =
+                OVERLAP > 0.0 || IN_WAY ? std::min(OWN, TRANSIT(neighbour)) : 0.0;
+            if (OVERLAP > 0.0) {
+                out.shove = out.shove + NORMAL * (0.5 * OVERLAP * SOLID);
+                if (CLOSING > 0.0) {
+                    out.check = out.check + NORMAL * (0.5 * CLOSING * SOLID);
+                }
+            }
+            if (DISTANCE < NEAR) {
+                const double SEPARATION_WEIGHT = 1.0 - (DISTANCE / NEAR);
+                push = push + NORMAL * (SEPARATION_WEIGHT * SEPARATION_WEIGHT);
+            }
+            if (IN_WAY) {
+                const double DODGE_WEIGHT =
+                    SOLID * (1.0 - (DISTANCE / LOOK)) * AHEAD *
+                    std::min(1.0, CLOSING / (AVOID_SPEED * m_params.speed));
+                dodge = dodge +
+                        RIGHT * (dot(NORMAL, RIGHT) > 0.0 ? DODGE_WEIGHT : -DODGE_WEIGHT);
+            }
+            velocity = velocity + neighbour.velocity;
+            centre = centre + neighbour.position;
+            ++neighbours;
+        };
         for (int dy = -1; dy <= 1; ++dy) {
             for (int dx = -1; dx <= 1; ++dx) {
                 // Add offsets only to bounded wrapped coordinates, never int64_t endpoints.
@@ -228,49 +276,42 @@ namespace hyprimate {
                     }
                     const SwarmAgent &neighbour = m_agents[NEIGHBOUR_INDEX];
                     const Vec2 AWAY = subject_agent.position - neighbour.position;
-                    const double DISTANCE = length(AWAY);
-                    if (DISTANCE > CELL) {
+#if HYPRIMATE_SWARM_MATH_MODE == 4 || HYPRIMATE_SWARM_MATH_MODE == 5
+                    // hypot(x,y) >= max(|x|,|y|). Strictly exceeding CELL is
+                    // therefore outside even after rounding. The max/2 guard
+                    // also guarantees finite hypot, preserving overflow traps.
+                    constexpr double SAFE = std::numeric_limits<double>::max() / 2.0;
+                    if (std::abs(AWAY.x) <= SAFE && std::abs(AWAY.y) <= SAFE &&
+                        (std::abs(AWAY.x) > CELL || std::abs(AWAY.y) > CELL)) {
                         continue;
                     }
-                    // Coincident agents part along a direction fixed by their order.
-                    const Vec2 NORMAL =
-                        DISTANCE > 1e-6 ? AWAY * (1.0 / DISTANCE)
-                                        : Vec2{.x = index < NEIGHBOUR_INDEX ? 1.0 : -1.0, .y = 0.0};
-                    const double CLOSING = -dot(subject_agent.velocity - neighbour.velocity,
-                        NORMAL);  // px/s the gap is shrinking by
-
-                    // Bodies in transit do not pass through each other: each of the two backs out
-                    // of half the overlap and gives up half the speed they were closing with.
-                    const double OVERLAP = BODY + (K_SWARM_BODY_SHARE * neighbour.fit) - DISTANCE;
-                    const double AHEAD = -dot(NORMAL, forward);
-                    const bool IN_WAY = DISTANCE < LOOK && AHEAD > 0.0 && CLOSING > 0.0;
-                    const double SOLID =
-                        OVERLAP > 0.0 || IN_WAY ? std::min(OWN, TRANSIT(neighbour)) : 0.0;
-                    if (OVERLAP > 0.0) {
-                        out.shove = out.shove + NORMAL * (0.5 * OVERLAP * SOLID);
-                        if (CLOSING > 0.0) {
-                            out.check = out.check + NORMAL * (0.5 * CLOSING * SOLID);
-                        }
-                    }
-                    if (DISTANCE < NEAR) {
-                        const double SEPARATION_WEIGHT = 1.0 - (DISTANCE / NEAR);
-                        push = push + NORMAL * (SEPARATION_WEIGHT * SEPARATION_WEIGHT);
-                    }
-                    // Someone ahead that it is gaining on: step to the side they are not on. Dead
-                    // ahead, step left, so two meeting head-on pass each other.
-                    if (IN_WAY) {
-                        const double DODGE_WEIGHT =
-                            SOLID * (1.0 - (DISTANCE / LOOK)) * AHEAD *
-                            std::min(1.0, CLOSING / (AVOID_SPEED * m_params.speed));
-                        dodge = dodge +
-                                RIGHT * (dot(NORMAL, RIGHT) > 0.0 ? DODGE_WEIGHT : -DODGE_WEIGHT);
-                    }
-                    velocity = velocity + neighbour.velocity;
-                    centre = centre + neighbour.position;
-                    ++neighbours;
+#endif
+#if HYPRIMATE_SWARM_MATH_MODE == 2 || HYPRIMATE_SWARM_MATH_MODE == 5
+                    indices[count] = NEIGHBOUR_INDEX;
+                    inputs[2 * count] = AWAY.x;
+                    inputs[(2 * count) + 1] = AWAY.y;
+                    ++count;
+#else
+                    accumulate(NEIGHBOUR_INDEX, AWAY, length(AWAY));
+#endif
                 }
             }
         }
+#if HYPRIMATE_SWARM_MATH_MODE == 2 || HYPRIMATE_SWARM_MATH_MODE == 5
+        if (count != 0) {
+#if defined(__wasi__)
+            hyprimate_swarm_hypot_batch(inputs, distances, count);
+#else
+            for (std::uint32_t i = 0; i < count; ++i) {
+                distances[i] = std::hypot(inputs[2 * i], inputs[(2 * i) + 1]);
+            }
+#endif
+            for (std::uint32_t i = 0; i < count; ++i) {
+                accumulate(indices[i], Vec2{.x = inputs[2 * i], .y = inputs[(2 * i) + 1]},
+                    distances[i]);
+            }
+        }
+#endif
 
         out.steer = (push * SEPARATION_FORCE + dodge * AVOID_FORCE) * (force * m_params.separation);
         if (neighbours > 0) {

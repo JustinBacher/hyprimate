@@ -6,6 +6,18 @@
 
 #include "shared/Core.hpp"
 
+#ifndef HYPRIMATE_SWARM_MATH_MODE
+#if defined(__wasi__)
+#define HYPRIMATE_SWARM_MATH_MODE 5
+#else
+#define HYPRIMATE_SWARM_MATH_MODE 0
+#endif
+#endif
+#if HYPRIMATE_SWARM_MATH_MODE != 0 && HYPRIMATE_SWARM_MATH_MODE != 2 && \
+    HYPRIMATE_SWARM_MATH_MODE != 4 && HYPRIMATE_SWARM_MATH_MODE != 5
+#error "HYPRIMATE_SWARM_MATH_MODE must be 0, 2, 4, or 5"
+#endif
+
 namespace hyprimate {
 
     // Swarm tuning. `count`, `speed` and `stagger` are absolute; the rest are clamped to [0, 1].
@@ -160,6 +172,7 @@ namespace hyprimate {
         [[nodiscard]] Box bounds() const noexcept;
 
       private:
+        friend struct SwarmTestAccess;
         enum class Phase : std::uint8_t { Idle, Opening, Movement, Closing, Closed };
 
         void build(const SwarmParams &params, std::uint64_t seed, const SwarmPlacement &placement);
