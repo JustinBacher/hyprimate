@@ -24,4 +24,4 @@ records provenance; it does not grant reuse rights.
 | Construction `construction.svg` and `construction.png` | Original artwork for Hyprimate. The PNG is a resvg export of the SVG; see [Construction artwork](docs/construction.md). |
 | Swarm `cat.png` and `spider.png` | Embedded C2PA metadata identifies ChatGPT / `gpt-image` as the generator. This records what the metadata says, not an independent signature verification or license. |
 | Swarm `bird.png` | Creator and source not verified; no asset license recorded. |
-| `docs/media/showcase.mp4` and `docs/media/showcase.webp` | Hyprimate demonstration. Source and reuse rights for some imagery visible in the recorded desktop, including wallpaper, have not been verified. |
+| `docs/media/showcase.mp4`, `docs/media/showcase.webp` and `docs/media/previews/*.webp` | Hyprimate demonstration. Source and reuse rights for some imagery visible in the recorded desktop, including wallpaper, have not been verified. |
