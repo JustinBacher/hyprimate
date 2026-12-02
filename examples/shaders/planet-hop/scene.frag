@@ -1,4 +1,4 @@
-// Focused Planet Hop camera equations adapted from Hyprimate native source; MIT license.
+// Focused Planet Hop camera equations adapted from Hyprimate native source; Apache-2.0 license.
 layout(location = 0) out vec4 frame;
 float quintic(float x) {
     x=clamp(x,0.0,1.0);

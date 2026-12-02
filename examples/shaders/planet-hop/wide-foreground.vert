@@ -1,4 +1,4 @@
-// Scene-stack foreground and independently anchored window charts; MIT license.
+// Scene-stack foreground and independently anchored window charts; Apache-2.0 license.
 out vec2 hypr_uv;
 out vec2 vUV;
 flat out float vHemisphere;

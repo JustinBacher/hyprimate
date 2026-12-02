@@ -1,4 +1,4 @@
-// Premultiplied Planet Hop scene-stack recovery adapted from Hyprimate native source; MIT license.
+// Premultiplied Planet Hop scene-stack recovery adapted from Hyprimate native source; Apache-2.0 license.
 layout(location=0) out vec4 color;
 in vec2 vUV;
 in vec3 vNormal;

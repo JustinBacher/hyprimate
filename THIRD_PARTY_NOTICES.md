@@ -2,7 +2,7 @@
 
 These notices are separate from the license for Hyprimate's own code and
 documentation. See [Credits](CREDITS.md) for research references and artwork
-provenance. When distributing a prebuilt `hyprimate.so`, include `LICENSE`, this
+provenance. When distributing a prebuilt `hyprimate.so`, include `LICENSE`, `NOTICE`, this
 file, and `CREDITS.md` with it. If you build against different dependency
 versions, preserve the notices from the versions you used as well.
 
@@ -108,7 +108,7 @@ Cat's eye
 The pinned [SLIBS README's per-file license table](https://github.com/yui0/slibs/blob/ce1a1bf1186d201fc600b1d34bbd1f9ef217b143/README.md)
 identifies `gpgpu_gles.h` as **public domain**. This designation is specific to
 that file and is not an attribution of the repository's other licenses or of
-Hyprimate's MIT license to the original.
+Hyprimate's Apache 2.0 license to the original.
 
 The corroborating [`gpgpu_glsl.h`](https://github.com/yui0/slibs/blob/ce1a1bf1186d201fc600b1d34bbd1f9ef217b143/gpgpu_glsl.h)
 at that revision is also listed as **public domain**, and identifies

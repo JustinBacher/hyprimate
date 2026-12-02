@@ -81,6 +81,6 @@ with exact native handoff and no shader substitution. Reproduce with
 `tests/nested/planet_focused_evidence.py --hud`. This is not a native retirement
 or performance qualification.
 
-The shaders were adapted from Hyprimate's MIT-licensed native Planet Hop.
+The shaders were adapted from Hyprimate's Apache-2.0-licensed native Planet Hop.
 The procedural hash is “Hash without Sine” by David Hoskins,
 Copyright (c) 2014, MIT; see [third-party notices](../../../THIRD_PARTY_NOTICES.md).

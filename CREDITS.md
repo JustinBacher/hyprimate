@@ -16,7 +16,7 @@ See [LICENSE](LICENSE) for Hyprimate's original code and documentation and
 
 ## Artwork and demos
 
-The project MIT license does not cover these assets. The information below
+The project's Apache 2.0 license does not cover these assets. The information below
 records provenance; it does not grant reuse rights.
 
 | Material | Known provenance |
