@@ -1015,8 +1015,14 @@ void CHyprContinuationOutput::Impl::event(const Event &event) {
                     const bool notified = broker.publish_notice({item.staged.producer, item.staged.declaration,
                         item.staged.revision, ProducerNoticeKind::Progress, item.progress, item.geometry.event_seed});
                     if (!notified) broker.revoke_producer(item.staged.producer);
+#ifdef HYPRIMATE_DIAGNOSTICS
+                    if (notified) std::fprintf(stderr, "[hyprimate] continuation accepted owner=%llu producer=%llu revision=%llu generation=%llu declaration=%u\n",
+                        static_cast<unsigned long long>(item.window), static_cast<unsigned long long>(item.native_token),
+                        static_cast<unsigned long long>(item.staged.revision.value),
+                        static_cast<unsigned long long>(item.staged.producer.prepared_generation), unsigned(item.staged.declaration));
+#endif
 #ifdef HYPRIMATE_CONTINUATION_WITNESS
-                    else if (!body_package.empty()) std::fprintf(stderr,
+                    if (notified && !body_package.empty()) std::fprintf(stderr,
                         "hyprimate continuation body publication output=%llu incarnation=%llu submission=%llu exclusion=%llu owner=%llu producer=%llu owner_revision=%llu generation=%llu declaration=%u workspace=%llu scope=%u\n",
                         static_cast<unsigned long long>(w.output.monitor), static_cast<unsigned long long>(w.output.incarnation),
                         static_cast<unsigned long long>(w.serial), static_cast<unsigned long long>(w.exclusion_epoch),
@@ -1109,8 +1115,15 @@ void CHyprContinuationOutput::Impl::event(const Event &event) {
                         last.pending_interrupt = false;
                         notified &= last.finished;
                     }
-                    notified &= broker.publish_notice({owner.producer, static_cast<std::uint8_t>(declaration),
+                    const bool detached = broker.publish_notice({owner.producer, static_cast<std::uint8_t>(declaration),
                         last.revision, ProducerNoticeKind::OwnerDetached, last.progress, last.event_seed});
+                    notified &= detached;
+#ifdef HYPRIMATE_DIAGNOSTICS
+                    if (detached) std::fprintf(stderr, "[hyprimate] continuation detached owner=%llu producer=%llu revision=%llu generation=%llu declaration=%u\n",
+                        static_cast<unsigned long long>(owner.window), static_cast<unsigned long long>(owner.native_token),
+                        static_cast<unsigned long long>(last.revision.value),
+                        static_cast<unsigned long long>(owner.producer.prepared_generation), unsigned(declaration));
+#endif
                 }
             if (notified) for (auto &owner : owners)
                 if (owner.used && owner.window == output->detached_window) owner.detached = true;
@@ -1121,9 +1134,17 @@ void CHyprContinuationOutput::Impl::event(const Event &event) {
             return;
         }
 #endif
-        if (const auto debt = broker.erase_debt(old); debt && event.cleanupSerial)
-            broker.acknowledge_native_cleanup({old, debt->revision, output->witness, event.cleanupSerial,
+        if (const auto debt = broker.erase_debt(old); debt && event.cleanupSerial) {
+            const bool acknowledged = broker.acknowledge_native_cleanup({old, debt->revision, output->witness, event.cleanupSerial,
                 event.kind == E::CLEANUP_TRANSFERRED ? NativeCleanupKind::Transferred : NativeCleanupKind::Completed});
+#ifdef HYPRIMATE_DIAGNOSTICS
+            if (acknowledged) std::fprintf(stderr, "[hyprimate] continuation cleanup output=%llu incarnation=%llu debt_remaining=%u completed=%u\n",
+                static_cast<unsigned long long>(old.monitor), static_cast<unsigned long long>(old.incarnation),
+                unsigned(broker.erase_debt(old).has_value()), unsigned(event.kind == E::CLEANUP_COMPLETED));
+#else
+            (void)acknowledged;
+#endif
+        }
     }
 }
 #endif
@@ -1712,7 +1733,14 @@ std::optional<StagedContinuation> CHyprContinuationOutput::stage_records(Handle 
     try {
         const auto staged = m->broker.stage_records(key, declaration, revision, sample, count, bytes);
         if (!staged) return std::nullopt;
-        if (remember_staged(handle, *staged, sample, window, progress)) return staged;
+        if (remember_staged(handle, *staged, sample, window, progress)) {
+#ifdef HYPRIMATE_DIAGNOSTICS
+            std::fprintf(stderr, "[hyprimate] continuation staged owner=%llu revision=%llu generation=%llu declaration=%u records=%u\n",
+                static_cast<unsigned long long>(window), static_cast<unsigned long long>(revision.value),
+                static_cast<unsigned long long>(key.prepared_generation), unsigned(declaration), unsigned(count));
+#endif
+            return staged;
+        }
         m->broker.discard_staged(*staged);
     } catch (...) {}
     return std::nullopt;
@@ -1757,6 +1785,11 @@ std::optional<StagedContinuation> CHyprContinuationOutput::adopt_staged(Handle h
             : m->broker.adopt_staged(key, declaration, revision, sample, count, std::move(input), recycled);
         if (!staged) return std::nullopt;
         if (remember_staged(handle, *staged, sample, window, progress)) {
+#ifdef HYPRIMATE_DIAGNOSTICS
+            std::fprintf(stderr, "[hyprimate] continuation staged owner=%llu revision=%llu generation=%llu declaration=%u records=%u\n",
+                static_cast<unsigned long long>(window), static_cast<unsigned long long>(revision.value),
+                static_cast<unsigned long long>(key.prepared_generation), unsigned(declaration), unsigned(count));
+#endif
             if (source) for (auto &entry : m->pending) if (entry.used && entry.staged == *staged) {
                 entry.observation = source->observation;
                 entry.fadeout = source->fadeout;
@@ -2023,7 +2056,18 @@ std::optional<ContinuationPacket> CHyprContinuationOutput::packet(const ScreenTi
 #if defined(HYPRIMATE_CONTINUATION_WITNESS) && defined(HYPRIMATE_HAS_CONTINUATION_FENCE)
     if (body_witness() && !m->body_records(t)) return std::nullopt;
 #endif
-    return m->installed ? m->broker.packet(t, i) : std::nullopt;
+    auto packet = m->installed ? m->broker.packet(t, i) : std::nullopt;
+#ifdef HYPRIMATE_DIAGNOSTICS
+    if (packet) for (const auto &owner : m->owners) if (owner.used && owner.producer == packet->producer) {
+        std::fprintf(stderr, "[hyprimate] continuation packet owner=%llu producer=%llu revision=%llu generation=%llu declaration=%u submission=%llu records=%u\n",
+            static_cast<unsigned long long>(owner.window), static_cast<unsigned long long>(owner.native_token),
+            static_cast<unsigned long long>(packet->revision.value),
+            static_cast<unsigned long long>(packet->producer.prepared_generation),
+            unsigned(t.continuation.key.declaration), static_cast<unsigned long long>(t.submission), unsigned(packet->records));
+        break;
+    }
+#endif
+    return packet;
 }
 bool CHyprContinuationOutput::with_packet_bytes(const ScreenTick &t, ContinuationPacketReader reader, void *data) const noexcept {
 #if defined(HYPRIMATE_CONTINUATION_WITNESS) && defined(HYPRIMATE_HAS_CONTINUATION_FENCE)
@@ -2039,7 +2083,20 @@ std::optional<ProducerNotice> CHyprContinuationOutput::notice(const ScreenTick &
 #if defined(HYPRIMATE_CONTINUATION_WITNESS) && defined(HYPRIMATE_HAS_CONTINUATION_FENCE)
     if (body_witness() && !m->body_records(t)) return std::nullopt;
 #endif
-    return m->installed ? m->broker.notice(t, i) : std::nullopt;
+    auto notice = m->installed ? m->broker.notice(t, i) : std::nullopt;
+#ifdef HYPRIMATE_DIAGNOSTICS
+    if (notice && notice->kind == ProducerNoticeKind::OwnerDetached) {
+        for (const auto &owner : m->owners) if (owner.used && owner.producer == notice->producer) {
+            std::fprintf(stderr, "[hyprimate] continuation notice owner=%llu producer=%llu revision=%llu generation=%llu declaration=%u submission=%llu\n",
+                static_cast<unsigned long long>(owner.window), static_cast<unsigned long long>(owner.native_token),
+                static_cast<unsigned long long>(notice->revision.value),
+                static_cast<unsigned long long>(notice->producer.prepared_generation), unsigned(notice->declaration),
+                static_cast<unsigned long long>(t.submission));
+            break;
+        }
+    }
+#endif
+    return notice;
 }
 bool CHyprContinuationOutput::stage_screen(const ScreenTick &t, const ScreenMaterial &s) noexcept {
 #if defined(HYPRIMATE_HAS_CONTINUATION_FENCE)

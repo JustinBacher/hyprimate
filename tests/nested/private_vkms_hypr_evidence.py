@@ -202,7 +202,7 @@ def main():
                '-kernel', str(kernel), '-initrd', str(image),
                '-append', 'console=ttyS0 rdinit=/init quiet panic=1']
     if swarm:
-    if swarm or smoke_guest or args.bubble or args.worker_proof:
+    if swarm or smoke_guest or args.bubble or args.bubble_wake or args.worker_proof:
         command[command.index('-kernel'):command.index('-kernel')] = [
             '-virtfs', f'local,path={evidence_output},mount_tag=evidence,security_model=none']
         def sha256(path):
@@ -261,6 +261,11 @@ def main():
         if proc.returncode or 'HYPR_GUEST_EXIT 0' not in text or 'HYPR_WORKER_PROOF_COMPLETE' not in text:
             raise RuntimeError(f'worker proof failed; evidence: {evidence_output}; serial log: {log}')
         print(f'Private worker proof receipts: {evidence_output}')
+        return
+    if args.bubble_wake:
+        if proc.returncode or 'HYPR_GUEST_EXIT 0' not in text or 'HYPR_BUBBLE_WAKE_COMPLETE' not in text:
+            raise RuntimeError(f'Bubble wake witness failed; evidence: {evidence_output}; serial log: {log}')
+        print(f'Private Bubble wake receipts: {evidence_output}')
         return
     if swarm:
         from PIL import Image, ImageDraw
