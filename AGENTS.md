@@ -1,6 +1,6 @@
 # Repository instructions
 
-- README.md is user-owned. Do not edit it unless the user explicitly requests it. The only exception is updating the auto-generated configuration section between its generation markers when configuration changes require it; preserve all other README content.
+- README.md is user-owned. Do not edit it unless the user explicitly requests it. The auto-generated configuration reference lives in docs/configuration.md between its generation markers; regenerate it with tools/generate_config.py (the update-config target) instead of editing it by hand.
 
 <!-- gortex:communities:start -->
 ## Community Skills

@@ -63,7 +63,7 @@ For each effect that passes ALL criteria above:
 3. **Update documentation:**
    - Update `docs/unified-native-matrix.md`: mark the effect as "retired" with the date and qualifying evidence links.
    - Update `docs/unified-runtime.md`: update the qualification milestone section.
-   - Update `README.md` (only the auto-generated config section between generation markers) to reflect the new configuration options.
+   - Update `docs/configuration.md` (only the auto-generated reference between generation markers) to reflect the new configuration options.
 
 4. **Update authoring examples:**
    - For each retired effect, ensure there is a complete example package in `examples/shaders/` that demonstrates how an external author would implement the same effect.
@@ -90,8 +90,8 @@ The docs mention "Configuration migration contract (not active)". Activate it:
    - Document what happens when a package fails to load.
 
 ### 3. Documentation updates
-1. **README.md:**
-   - Update only the auto-generated config section between generation markers (per repo rules).
+1. **docs/configuration.md:**
+   - Regenerate only the auto-generated reference between generation markers with `tools/generate_config.py`.
    - Add authoring examples for each retired effect.
    - Document remaining limitations honestly (effects that remain native, known visual differences, performance notes).
 
@@ -138,7 +138,7 @@ The docs mention "Configuration migration contract (not active)". Activate it:
 - `src/shader/Package.cpp` / `.hpp` — package loading
 
 ### Documentation
-- `README.md` — user-facing docs (only auto-generated config section)
+- `docs/configuration.md` — user-facing configuration reference (generated section only)
 - `docs/unified-runtime.md` — runtime qualification milestones
 - `docs/unified-native-matrix.md` — capability matrix
 - `docs/migration/README.md` — brief index
@@ -155,7 +155,7 @@ The docs mention "Configuration migration contract (not active)". Activate it:
 
 1. Updated `config/settings.json` with migration flags.
 2. Updated `src/window/HyprWindowAnimations.hpp` and `src/workspace/WorkspaceStyleList.hpp`.
-3. Updated `README.md` (auto-generated config section only).
+3. Updated `docs/configuration.md` (generated reference only).
 4. Updated `docs/unified-runtime.md` and `docs/unified-native-matrix.md`.
 5. Final build + test results.
 6. Any remaining native code marked as deprecated with a clear comment explaining why it remains.

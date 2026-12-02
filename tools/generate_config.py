@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate the plugin configuration header, the nested Lua example and the README section from config/settings.json.
+"""Generate configuration headers, the nested Lua example and the configuration reference from config/settings.json.
 
 The header holds the settings handles (SConfigValues), their registration, the typed configuration tree (SConfig)
 and readConfig(), which clamps every float to its schema range and maps every string choice to an enum class.
@@ -509,19 +509,31 @@ def config_header(settings):
 
 def documentation(settings):
     overrides = {}
+    style_animations = {}
     for item in settings:
         if item.get('inherited'):
             parts = item['path'].split('.')
             shared = '.'.join(('window', 'options', *parts[3:]))
             overrides.setdefault(shared, []).append((parts[1], item))
+            style_animations.setdefault(parts[3], set()).add(parts[1])
+
+    animations = (('movement', 'Moving', 'moving'), ('open', 'Opening', 'opening'),
+                  ('close', 'Closing', 'closing'))
+    order = {name: index for index, (name, _, _) in enumerate(animations)}
+    labels = {name: (title, lower) for name, title, lower in animations}
+    for values in overrides.values():
+        values.sort(key=lambda value: order[value[0]])
 
     def defaults(item):
+        if item.get('natural_timing'):
+            return 'automatic'
         values = overrides.get(item['path'], [])
+        def render(value):
+            return str(value) if item['type'] == 'color' else literal(value)
         if values and len({value['default'] for _, value in values}) > 1:
-            return ', '.join(f'{animation} `{value["default"] if item["type"] == "color" else literal(value["default"])}`'
+            return ', '.join(f'{labels[animation][1]} `{render(value["default"])}`'
                              for animation, value in values)
-        value = values[0][1]['default'] if values else item['default']
-        return f'`{value if item["type"] == "color" else literal(value)}`'
+        return f'`{render(values[0][1]["default"] if values else item["default"])}`'
 
     def example_fields(node, depth):
         pad = '    ' * depth
@@ -544,40 +556,93 @@ def documentation(settings):
     example_lua = '\n'.join(['hl.config({', '    decoration = { wobble = { enabled = false } },',
                              '    plugin = {', '        ["hyprimate"] = {',
                              *example_fields(example, 3), '        },', '    },', '})'])
-    lines = ['After the first load has registered the settings, add this Lua configuration:', '', '```lua',
-             example_lua, '```', '',
-             'Use `hyprimate` under `plugin` in `hl.config`; the matching `hyprctl` keys begin with `plugin:hyprimate:`. Each nested Lua table maps to colon-separated key segments.', '',
-             'For Lava, set `workspace.enabled = true` and `workspace.style = "lava"`. Under `workspace.options.lava`, `variant` selects the material and `window_behavior` selects whether windows melt with the desktop or burn away. The eight shared numeric controls apply to every material; only the subtable named by `variant` is active. See [Lava](docs/lava.md) for examples and capture limits.', '',
-             'Style settings under `window.options.<style>` are shared; set `window.<animation>.options.<style>` to override one animation. When a shared setting is unset, each animation uses its own default. Shared values are clamped to the receiving animation’s range. Example lines with differing animation defaults are commented out to preserve them.', '',
-             'Window opening, window closing, and workspace `duration` values are milliseconds with no upper limit. `0` skips the plugin transition and leaves Hyprland’s native animation unchanged. Leave Liquid and Swarm durations unset to retain their natural timing. Multiply old seconds values by 1000, including workspace Rotation (for example, `0.6` becomes `600`).', '',
-             'Paper live movement and resizing use `window.options.paper.stiffness`, `inertia` and `settle_damping`; movement behavior is selected by `window.options.paper.move.style`, with separate `move.flutter`, `move.glide` and `resize` tables. These live controls do not create per-animation overrides. Opening and closing retain their historical defaults when the new material keys are unset. For stiffness and damping the precedence is an explicitly set legacy per-animation `paper_stiffness` / `settling`, then an explicitly set legacy shared key, then an explicitly set new `stiffness` / `settle_damping`, then the historical transition default. Shared inertia has no legacy override.', '',
-             'Formation controls listed under `window.open.options.bubble` apply only to opening and have no global or closing counterpart. They use the same options table; shared settings such as `duration` still inherit normally.', '',
-             '| Setting | Type / default | Numeric range | Meaning |', '|---|---|---|---|']
-    for item in settings:
-        if item.get('inherited'):
-            continue
+    window_styles = ('liquid', 'cloth', 'paper', 'bubble', 'swarm', 'smoke', 'burn', 'construction')
+    workspace_styles = ('rotation', 'planet_hop', 'cube', 'lava')
+    titles = {'planet_hop': 'Planet Hop'}
+    sections = ['Window animations', 'Custom shader effects',
+                *(titles.get(style, style.title()) for style in window_styles),
+                'Workspace transitions', *(titles.get(style, style.title()) for style in workspace_styles),
+                'Wallpaper effects', 'Complete default configuration']
+    lines = ['## Reference', '', '**Jump to:** ' + ' | '.join(
+        f'[{title}](#{title.lower().replace(" ", "-")})' for title in sections), '']
+
+    def values(item):
         kind = item['type']
-        meaning = item['description']
-        if item.get('optional') and item['path'] in overrides:
-            descriptions = overrides[item['path']]
-            if len({value['description'] for _, value in descriptions}) == 1:
-                meaning = descriptions[0][1]['description']
-            else:
-                meaning = ' '.join(f'{animation.capitalize()}: {value["description"]}'
-                                   for animation, value in descriptions)
+        if kind in ('int', 'float'):
+            return f'{item["min"]}–{item["max"]}' if 'max' in item else f'≥ {item["min"]}'
+        if kind == 'boolean':
+            return '`true`, `false`'
+        if kind == 'color':
+            return '`0xAARRGGBB`'
         if kind == 'set':
-            choices = ', '.join('`' + x + '`' for x in item['choices'])
-            meaning += f' Comma-separated list of: {choices}; `{item["all"]}` selects every one and overrides the rest.'
-        if kind == 'string' and 'choices' in item:
-            meaning += ' Allowed: ' + ', '.join('`' + x + '`' for x in item['choices']) + '.'
-        default = defaults(item)
-        if item.get('natural_timing'):
-            default = 'unset (natural timing)'
-        elif item.get('optional'):
-            default = f'animation defaults: {default}'
-        numeric_range = (f'{item["min"]}–{item["max"]}' if 'max' in item else f'≥ {item["min"]}'
-                         ) if kind in ('int', 'float') else '—'
-        lines.append(f'| `{item["path"].replace(".", ":")}` | {kind} / {default} | {numeric_range} | {meaning} |')
+            choices = ', '.join(f'`{choice}`' for choice in item['choices'])
+            return f'comma-separated list of: {choices}; `{item["all"]}` selects every one'
+        if 'choices' in item:
+            return ', '.join(f'`{choice}`' for choice in item['choices'])
+        return 'text'
+
+    def table(items, root):
+        lines.extend(['| Setting | Default | Values | What it does |', '|---|---|---|---|'])
+        for item in items:
+            meaning = item['description']
+            descriptions = overrides.get(item['path'], [])
+            if descriptions:
+                groups = {}
+                for name, value in descriptions:
+                    groups.setdefault(value['description'], []).append(name)
+                style = item['path'].split('.')[2]
+                if len(groups) == 1 and set(groups[next(iter(groups))]) == style_animations[style]:
+                    meaning = next(iter(groups))
+                else:
+                    segments = []
+                    for text, names in groups.items():
+                        words = [labels[name][1] for name in names]
+                        label = words[0] if len(words) == 1 else ', '.join(words[:-1]) + ' and ' + words[-1]
+                        segments.append(f'**{label.capitalize()}:** {text}')
+                    meaning = '<br>'.join(segments)
+            cells = (f'`{item["path"][len(root) + 1:]}`', defaults(item), values(item), meaning)
+            lines.append('| ' + ' | '.join(cell.replace('|', r'\|') for cell in cells) + ' |')
+        lines.append('')
+
+    visible = [item for item in settings if not item.get('inherited')]
+    general = {'window.enabled', 'window.during_workspace_switch', 'window.style',
+               'window.movement.enabled', 'window.movement.workspace_movement',
+               'window.open.enabled', 'window.close.enabled'}
+    lines.extend(['### Window animations', '', 'Lua table: `window`.', ''])
+    table([item for item in visible if item['path'] in general], 'window')
+    lines.extend(['### Custom shader effects', '', 'Lua table: `window`.', ''])
+    table([item for item in visible if re.fullmatch(
+        r'window\.(open|close|move|resize)\.(effect|effect_parameters|effect_duration)', item['path'])], 'window')
+    for style in window_styles:
+        root = f'window.options.{style}'
+        directions = style_animations.get(style, set())
+        targets = [f'`window.{name}.options.{style}`' for name in ('open', 'close', 'movement')
+                   if name in directions]
+        lead = f'Shared by moving, opening and closing: `{root}`.'
+        if targets:
+            target_text = targets[0] if len(targets) == 1 else ', '.join(targets[:-1]) + ' or ' + targets[-1]
+            lead += f' To change a value for one animation only, set it under {target_text}.'
+        lines.extend([f'### {titles.get(style, style.title())}', '', lead, ''])
+        table([item for item in visible if item['path'].startswith(root + '.')], root)
+        for name, title in (('open', 'Opening only'), ('close', 'Closing only'),
+                            ('movement', 'While moving only')):
+            subroot = f'window.{name}.options.{style}'
+            items = [item for item in visible if item['path'].startswith(subroot + '.')]
+            if items:
+                lines.extend([f'**{title}** (`{subroot}`)', ''])
+                table(items, subroot)
+    lines.extend(['### Workspace transitions', '', 'Lua table: `workspace`.', ''])
+    table([item for item in visible if item['path'].startswith('workspace.')
+           and not item['path'].startswith('workspace.options.')], 'workspace')
+    for style in workspace_styles:
+        root = f'workspace.options.{style}'
+        lines.extend([f'### {titles.get(style, style.title())}', '', f'Lua table: `{root}`.', ''])
+        table([item for item in visible if item['path'].startswith(root + '.')], root)
+    lines.extend(['### Wallpaper effects', '', 'Lua table: `wallpaper`.', ''])
+    table([item for item in visible if item['path'].startswith('wallpaper.')], 'wallpaper')
+    lines.extend(['### Complete default configuration', '', '<details>',
+                  '<summary>Show the complete default configuration</summary>', '',
+                  '```lua', example_lua, '```', '', '</details>'])
     return '\n'.join(lines)
 
 
@@ -595,14 +660,14 @@ def replace_region(text, begin, end, body, label):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--schema', type=Path, default=ROOT / 'config/settings.json')
-    parser.add_argument('--readme', type=Path)
+    parser.add_argument('--docs', type=Path)
     parser.add_argument('--lua', type=Path, help='file containing a commented generated plugin block between markers')
     parser.add_argument('--header', type=Path, help='generated configuration header')
     parser.add_argument('--settings-header', type=Path, help='generated standalone settings header')
     parser.add_argument('--check', action='store_true')
     args = parser.parse_args()
-    if not (args.readme or args.lua or args.header or args.settings_header):
-        parser.error('specify --readme, --lua, --header, or --settings-header')
+    if not (args.docs or args.lua or args.header or args.settings_header):
+        parser.error('specify --docs, --lua, --header, or --settings-header')
     settings = json.loads(args.schema.read_text())
     validate(settings)
     settings = expanded_settings(settings)
@@ -613,9 +678,9 @@ def main():
     if args.settings_header or args.header:
         settings_path = args.settings_header or args.header.with_name('config_settings_generated.hpp')
         outputs.append((settings_path, settings_header(settings)))
-    if args.readme:
-        text = args.readme.read_text()
-        outputs.append((args.readme, replace_region(text, BEGIN, END, documentation(settings), 'README')))
+    if args.docs:
+        text = args.docs.read_text()
+        outputs.append((args.docs, replace_region(text, BEGIN, END, documentation(settings), 'configuration reference')))
     if args.lua:
         text = args.lua.read_text()
         outputs.append((args.lua, replace_region(text, LUA_BEGIN, LUA_END, lua_file_block(settings), str(args.lua))))
