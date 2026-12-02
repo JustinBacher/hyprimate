@@ -58,6 +58,13 @@ class CHyprContinuationOutput : public hyprimate::shader::ContinuationHost {
     [[nodiscard]] std::optional<hyprimate::shader::ContinuationReservation> prepare_advance(
         hyprimate::animation::Handle, const std::shared_ptr<hyprimate::shader::WindowProgram> &,
         hyprimate::animation::PublicationKind) noexcept override;
+    [[nodiscard]] hyprimate::shader::WorkerSampleReservation reserve_worker_sample(
+        hyprimate::animation::Handle, const std::shared_ptr<hyprimate::shader::WindowProgram> &,
+        hyprimate::animation::PublicationKind, hyprimate::animation::ProducerSample,
+        hyprimate::animation::WindowId, float, std::uint64_t) noexcept override;
+    [[nodiscard]] std::optional<hyprimate::shader::WorkerSampleClaim> take_worker_sample(
+        hyprimate::animation::Handle, std::uint64_t, hyprimate::animation::ProducerSample) noexcept override;
+    void cancel_worker_sample(hyprimate::animation::Handle, std::uint64_t) noexcept override;
     [[nodiscard]] bool reserve_producer(hyprimate::animation::Handle,
         hyprimate::animation::ProducerKey, std::uint8_t) noexcept override;
     [[nodiscard]] bool reserve_scope(const hyprimate::animation::ScopedContinuation &) noexcept override;
@@ -69,8 +76,10 @@ class CHyprContinuationOutput : public hyprimate::shader::ContinuationHost {
         hyprimate::animation::Handle, hyprimate::animation::ProducerKey, std::uint8_t declaration,
         hyprimate::animation::OwnerRevision, hyprimate::animation::ProducerSample, std::uint16_t count,
         hyprimate::animation::ReservedBlock &&input, hyprimate::animation::ReservedBlock &recycled,
-        hyprimate::animation::WindowId, float progress) noexcept;
+        hyprimate::animation::WindowId, float progress, std::uint64_t token = 0) noexcept override;
     bool discard_staged(const hyprimate::animation::StagedContinuation &) noexcept override;
+    bool bind_publication_receipt(const hyprimate::animation::StagedContinuation &,
+        std::shared_ptr<hyprimate::animation::PublicationReceipt>, std::uint64_t) noexcept override;
     bool publish_notice(const hyprimate::animation::ProducerNotice &) noexcept override;
     bool seal_collection(const hyprimate::animation::SubmissionWitness &) noexcept override;
     std::optional<hyprimate::animation::ScreenTick> begin_output_tick(const hyprimate::animation::ScopedContinuation &,

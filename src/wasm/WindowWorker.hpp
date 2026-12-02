@@ -68,17 +68,22 @@ namespace hyprimate::wasm {
             // Queue BEGIN first (zero advance), then ADVANCE with strictly increasing
             // serials. Unpublished intermediate jobs are still fully validated;
             // terminal results always publish. A terminal result may stop offers.
-            [[nodiscard]] Offer offer(const HyprimateWindowWorkerJobV1& job, bool publish = true) noexcept;
+            [[nodiscard]] Offer offer(const HyprimateWindowWorkerJobV1& job, bool publish = true,
+                WorkerSourceReservation source = {}) noexcept;
             // Atomically enqueue the accepted prefix, publishing only its final
             // result (and any COMPLETE). result describes the first rejection,
             // or Accepted if the entire span, including an empty span, was accepted.
-            [[nodiscard]] BatchOffer offer_batch(std::span<const HyprimateWindowWorkerJobV1> jobs) noexcept;
+            [[nodiscard]] BatchOffer offer_batch(std::span<const HyprimateWindowWorkerJobV1> jobs,
+                std::span<const WorkerSourceReservation> sources = {}) noexcept;
             [[nodiscard]] std::uint64_t sample_ready() const noexcept;
             // Choose the newest result at or before the sampled cutoff, retaining it
             // for reselection if not drawn. Older results survive only in existing pins.
             // At most two live pins per lease; a missed cutoff or pin limit returns empty.
             [[nodiscard]] Pin select(std::uint64_t cutoff) noexcept;
             [[nodiscard]] bool failed() const noexcept;
+            // The shared cell outlives the lease while a broker owns a submission.
+            [[nodiscard]] std::shared_ptr<animation::PublicationReceipt> publication_receipt(
+                std::size_t declaration) const noexcept;
             // Exchange a selected packet's exclusively owned sideband with the
             // broker synchronously. A live lease is required; a Pin is not authority.
             using Adopt = bool (*)(void *, std::uint16_t, animation::ReservedBlock &&,
@@ -108,7 +113,7 @@ namespace hyprimate::wasm {
             friend class WindowWorkerPool;
             explicit Lease(std::shared_ptr<Run> run) noexcept;
             [[nodiscard]] BatchOffer offer_impl(std::span<const HyprimateWindowWorkerJobV1> jobs,
-                bool publish) noexcept;
+                bool publish, std::span<const WorkerSourceReservation> sources) noexcept;
             std::shared_ptr<Run> run_;
         };
 

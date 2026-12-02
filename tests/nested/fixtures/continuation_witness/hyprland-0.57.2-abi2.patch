@@ -1459,7 +1459,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
                  postProcessFBs[i]->setImageDescription(savedDescriptions[i]);
 --- /dev/null
 +++ b/src/render/PrivateContinuationTest.cpp
-@@ -0,0 +1,875 @@
+@@ -0,0 +1,923 @@
 +#include "PrivateContinuationTest.hpp"
 +
 +#ifdef HYPRLAND_PRIVATE_CONTINUATION_TEST
@@ -1495,6 +1495,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 +#include <iterator>
 +#include <string_view>
 +#include <vector>
++#include <sys/stat.h>
 +#include <unistd.h>
 +
 +using namespace Render;
@@ -1519,6 +1520,47 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 +
 +// Initialized before Hyprland replaces WAYLAND_DISPLAY with its own socket.
 +static const bool PRIVATE_LAUNCH = launchIsPrivate();
++// Only the disposable VM's BODY witness may use the DRM backend. This is
++// separate from PRIVATE_LAUNCH so it cannot enable the other private probes.
++static const bool PRIVATE_GUEST_BODY = [] {
++    const auto flag = std::getenv("HYPRLAND_PRIVATE_CONTINUATION_TEST");
++    const auto body = std::getenv("HYPRLAND_PRIVATE_CONTINUATION_BODY_TEST");
++    const auto backend = std::getenv("AQ_BACKENDS");
++    const auto device = std::getenv("AQ_DRM_DEVICES");
++    const auto runtime = std::getenv("XDG_RUNTIME_DIR");
++    if (!flag || std::strcmp(flag, "first-export-v1") || !body || std::strcmp(body, "1") ||
++        !backend || std::strcmp(backend, "drm") || !device || std::strcmp(device, "/dev/dri/card0") ||
++        std::getenv("WAYLAND_DISPLAY") || !runtime || std::strcmp(runtime, "/tmp/first-export-x"))
++        return false;
++    auto linkIs = [](const char* path, std::string_view expected) {
++        std::array<char, 4096> buf{};
++        const auto n = readlink(path, buf.data(), buf.size() - 1);
++        return n > 0 && std::string_view(buf.data(), n) == expected;
++    };
++    struct stat auth{};
++    if (!linkIs("/proc/self/exe", "/usr/bin/Hyprland") || stat("/worker-init-auth", &auth) ||
++        !S_ISREG(auth.st_mode) || auth.st_uid != 0 || (auth.st_mode & 0777) != 0444)
++        return false;
++    std::ifstream initAuth("/worker-init-auth");
++    std::string initValue;
++    if (!std::getline(initAuth, initValue) || initValue != "hyprimate-vkms-init-v1")
++        return false;
++    std::ifstream initCmd("/proc/1/cmdline", std::ios::binary);
++    const std::string cmd{std::istreambuf_iterator<char>(initCmd), std::istreambuf_iterator<char>()};
++    if (cmd != std::string("/init\0", 6))
++        return false;
++    std::ifstream marker("/mnt/worker-proof");
++    std::string value;
++    if (!std::getline(marker, value) || value != "hyprimate-worker-vkms-v1")
++        return false;
++    std::ifstream mounts("/proc/mounts");
++    const std::string entries{std::istreambuf_iterator<char>(mounts), std::istreambuf_iterator<char>()};
++    if (entries.find("runtime /mnt 9p ro,") == std::string::npos)
++        return false;
++    std::array<char, 4096> path{};
++    return realpath("/sys/class/drm/card0/device", path.data()) &&
++        std::string_view(path.data()).ends_with("/vkms");
++}();
 +static const bool PRIVATE_MIRROR = PRIVATE_LAUNCH && [] {
 +    const auto flag = std::getenv("HYPRLAND_PRIVATE_CONTINUATION_MIRROR_TEST");
 +    return flag && std::strcmp(flag, "1") == 0;
@@ -1568,11 +1610,13 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 +    return false;
 +}
 +
-+static const bool PRIVATE_BODY = PRIVATE_LAUNCH && !PRIVATE_MIRROR && !PRIVATE_PROTECT && !PRIVATE_LOCK &&
++static const bool PRIVATE_BODY = (PRIVATE_LAUNCH || PRIVATE_GUEST_BODY) && !PRIVATE_MIRROR && !PRIVATE_PROTECT && !PRIVATE_LOCK &&
 +    !PRIVATE_RECONFIGURE && [] {
 +        const auto flag = std::getenv("HYPRLAND_PRIVATE_CONTINUATION_BODY_TEST");
 +        if (!flag || std::strcmp(flag, "1"))
 +            return false;
++        if (PRIVATE_GUEST_BODY)
++            return true;
 +        std::ifstream init("/proc/1/cmdline", std::ios::binary);
 +        const std::string cmd{std::istreambuf_iterator<char>(init), std::istreambuf_iterator<char>()};
 +        constexpr std::string_view arg = "--body";
@@ -1585,9 +1629,11 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 +    if (!PRIVATE_BODY || !monitor || !State::monitorState() || State::monitorState()->monitors().size() != 1 ||
 +        State::monitorState()->monitors().front().get() != monitor || !monitor->m_enabled ||
 +        monitor->isMirror() || !monitor->m_mirrors.empty() || !monitor->m_output ||
-+        !monitor->m_output->getBackend() || monitor->m_output->getBackend()->type() != Aquamarine::AQ_BACKEND_WAYLAND ||
++        !monitor->m_output->getBackend() ||
++        (PRIVATE_GUEST_BODY ? monitor->m_output->getBackend()->type() != Aquamarine::AQ_BACKEND_DRM || monitor->m_name != "Virtual-1" :
++                              monitor->m_output->getBackend()->type() != Aquamarine::AQ_BACKEND_WAYLAND || !monitor->m_name.starts_with("WAYLAND-")) ||
 +        monitor->needsACopyFB() || (Screenshare::mgr() && Screenshare::mgr()->isOutputDSBlocked(State::monitorState()->monitors().front())) ||
-+        !monitor->m_name.starts_with("WAYLAND-") || monitor->m_scale != 1 || monitor->m_transform != 0 ||
++        monitor->m_scale != 1 || monitor->m_transform != 0 ||
 +        monitor->m_pixelSize.x != 1280 || monitor->m_pixelSize.y != 960 ||
 +        monitor->m_position.x != 0 || monitor->m_position.y != 0 ||
 +        (g_pSessionLockManager && g_pSessionLockManager->isSessionLocked()) ||
@@ -1955,7 +2001,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 +
 +
 +void Render::Continuation::PrivateTest::event(const SEvent& e) {
-+    if (!PRIVATE_LAUNCH)
++    if (!PRIVATE_LAUNCH && !PRIVATE_GUEST_BODY)
 +        return;
 +    auto monitor = e.monitor.lock();
 +    if (monitor && PRIVATE_BODY && (bodyFixture(monitor.get()) || bodyFixture(monitor.get(), false))) {
@@ -1985,6 +2031,8 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 +            std::fflush(stderr);
 +        }
 +    }
++    if (!PRIVATE_LAUNCH)
++        return;
 +    if (PRIVATE_RECONFIGURE) {
 +        const char* kind = nullptr;
 +        switch (e.kind) {

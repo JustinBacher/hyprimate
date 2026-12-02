@@ -629,6 +629,53 @@ candidate retires its Store; replay composites only an already committed,
 host-owned layer. The compositor must certify all identities and placement
 facts before admission. Stock Hyprland continuation admission remains disabled.
 
+The optional `hyprimate_continuation_v2` producer imports in the same header
+add publication receipts without changing the version-1 declaration or
+consumer ABI. `stage_records(declaration, batch, count)` takes a nonzero,
+strictly increasing 64-bit ID followed immediately by the records. A return
+of zero means staged, not accepted; 1 means a duplicate/out-of-order ID or
+another batch for that declaration is pending. `can_stage` is only an
+availability hint. Invalid calls or packets still fault under the applicable
+producer profile.
+
+`publication_result(declaration, ptr)` writes a 16-byte `{id, result,
+reserved}` record: initially `{0, PENDING, 0}`, otherwise the last terminal
+result. A pending new batch does not hide the previous terminal result;
+correlate by ID. At most one batch per producer declaration is pending.
+`ACCEPTED` means the broker enqueued the records after the required owner
+draw or observation approval, not consumer presentation or display.
+`REJECTED` covers discarded or failed publication, `EXPIRED` a staged
+batch whose deadline elapsed, and `REVOKED` pending work invalidated by
+revocation or cancellation. An already accepted receipt is not rewritten
+when later authorization is revoked: queued or mixed continuation state is
+separately invalidated as required. Draw promotion and publication receipts
+are independent.
+
+Worker producers also have `hyprimate_continuation_v3` imports in the same
+header. Before offering eligible work, the host can reserve bounded producer
+capacity for the original observation and issue a source token for its
+declared ingress. After reading its job, the worker can call
+`source_token(declaration, ptr)`; zero means no reservation. The token is
+not a publication correlation ID. `stage_records` takes a header containing
+both the strictly increasing batch ID and that token, followed by the
+records. A return of 1 rejects the token or correlation without staging
+records; zero means staged, not accepted. Publication results use the v2
+receipt. Worker staging through earlier continuation imports also requires
+a host source reservation.
+
+The host retains the original frame, window, progress and event seed rather
+than attributing a delayed packet to a newer observation. A reservation is
+bounded, revocable and expires after two seconds; it is claimed once, with
+each reserved declaration adopted at most once. Approval and adoption
+require the exact original live frame and matching host-owned identity and
+geometry. A later-frame result cannot borrow a new frame's approval, and the
+first Close fadeout is not eligible for this worker reservation. Failure to
+reserve, approve or claim it denies publication; it does not by itself deny
+the window draw. The subsequent ingress-specific checks still apply.
+Neither the token nor a publication receipt authorizes continuation output
+or sampling compositor pixels; production continuation admission remains
+disabled.
+
 ## Budgets and failure handling
 
 * Per store: 32 MiB of guest linear memory, 512 KiB of Wasmtime execution stack, at most one store instance, one memory and one table (up to 4,096 elements). A package's own linker reserve for the guest C stack is inside linear memory, not the execution-stack limit. At most 16 admitted stores and 16 prepared modules. Compilation is serialized; preflight caps functions, body bytes and expanded local declarations. Compilation is not hard-deadline scheduled.

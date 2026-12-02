@@ -62,6 +62,8 @@ namespace hyprimate::wasm {
         constexpr std::string_view WorkerImportModule = "hyprimate_window_worker_v1";
         constexpr std::string_view WorkerV3ImportModule = "hyprimate_window_worker_v3";
         constexpr std::string_view ContinuationImportModule = "hyprimate_continuation_v1";
+        constexpr std::string_view ContinuationV2ImportModule = "hyprimate_continuation_v2";
+        constexpr std::string_view ContinuationV3ImportModule = "hyprimate_continuation_v3";
         constexpr std::string_view MathImportModule = "hyprimate_math_v1";
         // The private fiber witness advances four 1/240s solver steps per call.
         constexpr std::size_t PaperProbeMathCallsPerInvocation = 4 * WorkerMathCallsPerQuantum;
@@ -330,7 +332,7 @@ namespace hyprimate::wasm {
                 return math == MathOperation::None || math == MathOperation::Batch ? WASM_I32 : WASM_F64;
             }
         };
-        constexpr std::array<ImportSpec, 40> ImportSpecs{{
+        constexpr std::array<ImportSpec, 44> ImportSpecs{{
             {ImportModule, "frame", 1, Operation::Frame, true, false},
             {ImportModule, "parameter", 2, Operation::Parameter, true, true},
             {ImportModule, "set_parameter", 2, Operation::SetParameter, true, true},
@@ -362,6 +364,10 @@ namespace hyprimate::wasm {
             {ContinuationImportModule, "observe_geometry", 1, Operation::ContinuationObserveGeometry, false, false},
             {ContinuationImportModule, "notice_count", 0, Operation::ContinuationNoticeCount, false, false},
             {ContinuationImportModule, "read_notices", 3, Operation::ContinuationReadNotices, false, false},
+            {ContinuationV2ImportModule, "stage_records", 3, Operation::ContinuationStageRecordsV2, false, false},
+            {ContinuationV2ImportModule, "publication_result", 2, Operation::ContinuationPublicationResult, false, false},
+            {ContinuationV3ImportModule, "source_token", 2, Operation::ContinuationSourceToken, false, false},
+            {ContinuationV3ImportModule, "stage_records", 3, Operation::ContinuationStageRecordsV3, false, false},
             {MathImportModule, "sin", 1, {}, false, false, MathOperation::Sin},
             {MathImportModule, "cos", 1, {}, false, false, MathOperation::Cos},
             {MathImportModule, "exp", 1, {}, false, false, MathOperation::Exp},
@@ -392,7 +398,8 @@ namespace hyprimate::wasm {
         }
 
         bool allowed(const ImportSpec& spec, ImportProfile profile, bool continuations = false) noexcept {
-            if (spec.module == ContinuationImportModule) return continuations;
+            if (spec.module == ContinuationV3ImportModule) return continuations && worker_v3_profile(profile);
+            if (spec.module == ContinuationImportModule || spec.module == ContinuationV2ImportModule) return continuations;
             // Consumer CPU passes use the bounded ordinary upload/parameter API;
             // the active host callback still rejects it in producer-only phases.
             if (continuations && spec.legacy && spec.operation != Operation::Frame) return true;
@@ -694,9 +701,15 @@ namespace hyprimate::wasm {
                 results[0].of.i32 = result;
                 return nullptr;
             }
-            const bool continuation = binding->spec->module == ContinuationImportModule;
+            const bool continuation = binding->spec->module == ContinuationImportModule ||
+                binding->spec->module == ContinuationV2ImportModule ||
+                binding->spec->module == ContinuationV3ImportModule;
             if (continuation && (!state->continuation ||
-                    (operation == Operation::ContinuationStageRecords ?
+                    (operation == Operation::ContinuationStageRecords ||
+                     operation == Operation::ContinuationStageRecordsV2 ||
+                     operation == Operation::ContinuationStageRecordsV3 ||
+                     operation == Operation::ContinuationSourceToken ||
+                     operation == Operation::ContinuationPublicationResult ?
                         (state->continuation->phase != ContinuationPhase::ProducerProject &&
                          state->continuation->phase != ContinuationPhase::ProducerObserve) :
                      operation == Operation::ContinuationObserveGeometry ?
@@ -706,6 +719,8 @@ namespace hyprimate::wasm {
             const bool count_records = operation == Operation::ContinuationRecordCount ||
                 operation == Operation::ContinuationNoticeCount;
             const bool continuation_range = operation == Operation::ContinuationStageRecords ||
+                operation == Operation::ContinuationStageRecordsV2 ||
+                operation == Operation::ContinuationStageRecordsV3 ||
                 operation == Operation::ContinuationReadRecords || operation == Operation::ContinuationRecordInfo ||
                 operation == Operation::ContinuationReadNotices;
             const bool edge_sides = operation == Operation::WindowEdgeSides;
@@ -771,22 +786,28 @@ namespace hyprimate::wasm {
                 slot = static_cast<std::uint32_t>(args[0].of.i32);
                 const auto count = static_cast<std::uint32_t>(args[2].of.i32);
                 const auto &strides = state->continuation->strides;
-                const auto index = operation == Operation::ContinuationStageRecords ? slot : 0;
+                const bool stage = operation == Operation::ContinuationStageRecords ||
+                    operation == Operation::ContinuationStageRecordsV2 ||
+                    operation == Operation::ContinuationStageRecordsV3;
+                const auto index = stage ? slot : 0;
                 const auto stride = operation == Operation::ContinuationRecordInfo ?
                     sizeof(HyprimateContinuationRecordInfoV1) :
                     operation == Operation::ContinuationReadNotices ? sizeof(HyprimateContinuationNoticeV1) :
                     (index < strides.size() ? strides[index] : 0);
                 if (!stride || stride % 4 ||
-                    count == 0 || count > (operation == Operation::ContinuationStageRecords ? 256U :
+                    count == 0 || count > (stage ? 256U :
                         operation == Operation::ContinuationReadNotices ? 512U : 1024U) ||
-                    std::uint64_t{count} * stride >
-                        (operation == Operation::ContinuationStageRecords ? 65536U : 262144U))
+                    std::uint64_t{count} * stride > (stage ? 65536U : 262144U))
                     return callback_trap("Invalid continuation record range");
-                length = static_cast<std::uint32_t>(count * stride);
+                length = static_cast<std::uint32_t>(count * stride +
+                    (operation == Operation::ContinuationStageRecordsV3 ? 2 * sizeof(std::uint64_t) :
+                     operation == Operation::ContinuationStageRecordsV2 ? sizeof(std::uint64_t) : 0));
             } else {
                 slot = static_cast<std::uint32_t>(args[0].of.i32);
                 length = upload ? static_cast<std::uint32_t>(args[2].of.i32) :
                          static_cast<std::uint32_t>(operation == Operation::OutputInfo ? OutputInfoBytes :
+                             operation == Operation::ContinuationPublicationResult ? sizeof(HyprimateContinuationPublicationV2) :
+                             operation == Operation::ContinuationSourceToken ? sizeof(std::uint64_t) :
                              operation == Operation::ContinuationRecordInfo ? sizeof(HyprimateContinuationRecordInfoV1) : ParameterBytes);
             }
             if (operation == Operation::ContinuationFrameResult) {
@@ -800,7 +821,9 @@ namespace hyprimate::wasm {
             }
             const bool window_record = (record && operation != Operation::Frame &&
                 operation != Operation::ContinuationFrameResult) || operation == Operation::ContinuationRecordInfo ||
-                operation == Operation::ContinuationReadNotices;
+                operation == Operation::ContinuationReadNotices ||
+                operation == Operation::ContinuationPublicationResult || operation == Operation::ContinuationSourceToken ||
+                operation == Operation::ContinuationStageRecordsV2 || operation == Operation::ContinuationStageRecordsV3;
             if ((ptr & (window_record ? 7U : 3U)) != 0 ||
                 ((operation == Operation::Upload ||
                   (operation == Operation::WindowStageOutput && !worker_profile(state->import_profile))) &&
@@ -822,7 +845,9 @@ namespace hyprimate::wasm {
                 if (result == 0 && operation == Operation::WindowStageOutput)
                     state->staged[state->staged_count++] = {ptr, length};
                 if (result != 0 && !((operation == Operation::WorkerReadHandoff ||
-                        operation == Operation::WindowOutputLayout) && result == 1))
+                        operation == Operation::WindowOutputLayout ||
+                        operation == Operation::ContinuationStageRecordsV2 ||
+                        operation == Operation::ContinuationStageRecordsV3) && result == 1))
                     return callback_trap("Host operation failed");
                 results[0].kind = WASMTIME_I32;
                 results[0].of.i32 = result;
@@ -1424,22 +1449,62 @@ namespace hyprimate::wasm {
             }
             if (op == Operation::ContinuationCanStage)
                 return call.read_job && call.exchange && call.exchange->publish_eligible &&
-                    slot < call.exchange->continuation_specs.size() ? 1 : 0;
+                    slot < call.exchange->continuation_specs.size() &&
+                    call.exchange->source.token && (call.exchange->source.declarations & (1u << slot)) &&
+                    (slot >= call.exchange->publication_receipts.size() ||
+                     !call.exchange->publication_receipts[slot] ||
+                     call.exchange->publication_receipts[slot]->ready()) ? 1 : 0;
             if (!call.read_job) return -1;
             switch (op) {
-                case Operation::ContinuationStageRecords: {
+                case Operation::ContinuationSourceToken: {
+                    const auto source = call.exchange && call.exchange->publish_eligible &&
+                        slot < call.exchange->continuation_specs.size() &&
+                        (call.exchange->source.declarations & (1u << slot)) ?
+                            call.exchange->source.token : 0;
+                    std::memcpy(data.data(), &source, sizeof source);
+                    return 0;
+                }
+                case Operation::ContinuationPublicationResult: {
+                    if (!call.exchange || slot >= call.exchange->publication_receipts.size() ||
+                        !call.exchange->publication_receipts[slot]) return -1;
+                    const auto snapshot = call.exchange->publication_receipts[slot]->snapshot();
+                    const HyprimateContinuationPublicationV2 result{snapshot.id, static_cast<std::uint32_t>(snapshot.result), 0};
+                    std::memcpy(data.data(), &result, sizeof result);
+                    return 0;
+                }
+                case Operation::ContinuationStageRecords:
+                case Operation::ContinuationStageRecordsV2:
+                case Operation::ContinuationStageRecordsV3: {
                     if (!call.exchange || !call.exchange->publish_eligible ||
                         slot >= call.exchange->continuation_specs.size() ||
                         slot >= call.exchange->continuation_buffers.size() ||
                         call.continuations[slot].bytes) return -1;
+                    if (!call.exchange->source.token ||
+                        !(call.exchange->source.declarations & (1u << slot)))
+                        return op == Operation::ContinuationStageRecordsV3 ? 1 : -1;
+                    std::uint64_t correlation = 0;
+                    if (op == Operation::ContinuationStageRecordsV2 || op == Operation::ContinuationStageRecordsV3) {
+                        const auto header = op == Operation::ContinuationStageRecordsV3 ? 2 * sizeof correlation : sizeof correlation;
+                        if (data.size() < header || slot >= call.exchange->publication_receipts.size() ||
+                            !call.exchange->publication_receipts[slot]) return -1;
+                        std::memcpy(&correlation, data.data(), sizeof correlation);
+                        if (op == Operation::ContinuationStageRecordsV3) {
+                            std::uint64_t token{};
+                            std::memcpy(&token, data.data() + sizeof correlation, sizeof token);
+                            if (token != call.exchange->source.token) return 1;
+                        }
+                        data = data.subspan(header);
+                    }
                     const auto &spec = call.exchange->continuation_specs[slot];
                     auto buffer = call.exchange->continuation_buffers[slot];
                     if (!spec.stride || data.empty() || data.size() % spec.stride ||
                         data.size() / spec.stride > spec.records || data.size() > spec.bytes ||
                         data.size() > buffer.size()) return -1;
+                    if ((op == Operation::ContinuationStageRecordsV2 || op == Operation::ContinuationStageRecordsV3) &&
+                        !call.exchange->publication_receipts[slot]->begin(correlation)) return 1;
                     std::memcpy(buffer.data(), data.data(), data.size());
                     call.continuations[slot] = {static_cast<std::uint32_t>(data.size()),
-                        static_cast<std::uint16_t>(data.size() / spec.stride)};
+                        static_cast<std::uint16_t>(data.size() / spec.stride), correlation};
                     return 0;
                 }
                 case Operation::WorkerPublication: {
@@ -1546,6 +1611,14 @@ namespace hyprimate::wasm {
               state.worker_identity.event == HYPRIMATE_OPEN && job.observation.event == HYPRIMATE_CLOSE))))
             return std::unexpected("Worker is no longer runnable");
         const auto fault = [&](std::string message) -> std::expected<WorkerStatus, std::string> {
+            if (impl_->worker && impl_->worker->call.exchange) {
+                const auto &call = impl_->worker->call;
+                for (std::size_t i = 0; i < call.continuations.size() &&
+                     i < call.exchange->publication_receipts.size(); ++i)
+                    if (call.continuations[i].correlation && call.exchange->publication_receipts[i])
+                        call.exchange->publication_receipts[i]->finish(call.continuations[i].correlation,
+                            animation::PublicationResult::Rejected);
+            }
 #ifdef WASMTIME_FEATURE_ASYNC
             if (impl_->future) {
                 if (impl_->fiber_thread != std::this_thread::get_id()) std::terminate();
@@ -1774,6 +1847,7 @@ namespace hyprimate::wasm {
         candidate.pose = call.pose;
         candidate.output_count = static_cast<std::uint32_t>(active_specs.size());
         candidate.continuations = call.continuations;
+        candidate.source_token = active_exchange ? active_exchange->source.token : 0;
         const auto memory_size = wasmtime_memory_data_size(state.context, &state.memory);
         const auto* base = wasmtime_memory_data(state.context, &state.memory);
         std::size_t used{};
@@ -1829,6 +1903,14 @@ namespace hyprimate::wasm {
     std::expected<void, std::string> Instance::cancel_worker() noexcept {
         if (!impl_) return {};
         auto& state = impl_->state;
+        if (impl_->worker && impl_->worker->call.exchange) {
+            const auto &call = impl_->worker->call;
+            for (std::size_t i = 0; i < call.continuations.size() &&
+                 i < call.exchange->publication_receipts.size(); ++i)
+                if (call.continuations[i].correlation && call.exchange->publication_receipts[i])
+                    call.exchange->publication_receipts[i]->finish(call.continuations[i].correlation,
+                        animation::PublicationResult::Revoked);
+        }
 #ifdef WASMTIME_FEATURE_ASYNC
         if (impl_->future) {
             if (impl_->fiber_thread != std::this_thread::get_id())

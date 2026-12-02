@@ -67,6 +67,31 @@ typedef struct {
     float footprint[4];
     // Immediately followed in guest memory by draw_count HyprimateContinuationDrawV1 entries.
 } HyprimateContinuationFrameResultV1;
+// Publication acknowledgments are independent of draw promotion. A zero id
+// means no terminal result has been recorded for this declaration.
+enum HyprimateContinuationPublicationResultV2 {
+    HYPRIMATE_CONTINUATION_PUBLICATION_PENDING = 0,
+    HYPRIMATE_CONTINUATION_PUBLICATION_ACCEPTED = 1,
+    HYPRIMATE_CONTINUATION_PUBLICATION_REJECTED = 2,
+    HYPRIMATE_CONTINUATION_PUBLICATION_EXPIRED = 3,
+    HYPRIMATE_CONTINUATION_PUBLICATION_REVOKED = 4
+};
+typedef struct {
+    uint64_t id;
+    uint32_t result, reserved;
+} HyprimateContinuationPublicationV2;
+// The uint64_t correlation ID is immediately followed by count records.
+// IDs are nonzero and strictly increasing per declaration.
+// A return of 1 means the ID is duplicate, out of order, or another batch is
+// pending; no new publication is created. Zero means staged, not accepted.
+// The result remains readable until a later batch reaches a terminal outcome.
+typedef struct { uint64_t id; } HyprimateContinuationBatchV2;
+// Worker-only reservation: source_token is host-issued for the current
+// offered sample and declaration. It is not a publication correlation ID.
+// Zero means no reservation. The host can revoke it before publication.
+typedef struct { uint64_t id, source_token; } HyprimateContinuationBatchV3;
+// Records immediately follow this header. A return of 1 means the token or
+// correlation was rejected; no record bytes were staged.
 
 #ifdef __cplusplus
 #define HYPRIMATE_CONTINUATION_ASSERT(c, m) static_assert(c, m)
@@ -80,6 +105,8 @@ HYPRIMATE_CONTINUATION_ASSERT(sizeof(HyprimateContinuationDrawV1) == 40, "draw w
 HYPRIMATE_CONTINUATION_ASSERT(sizeof(HyprimateContinuationFrameResultV1) == 32, "frame result wire size");
 HYPRIMATE_CONTINUATION_ASSERT(sizeof(HyprimateContinuationObserveGeometryV1) == 120, "observe geometry wire size");
 HYPRIMATE_CONTINUATION_ASSERT(sizeof(HyprimateContinuationNoticeV1) == 40, "notice wire size");
+HYPRIMATE_CONTINUATION_ASSERT(sizeof(HyprimateContinuationPublicationV2) == 16, "publication wire size");
+HYPRIMATE_CONTINUATION_ASSERT(sizeof(HyprimateContinuationBatchV3) == 16, "reserved batch wire size");
 #undef HYPRIMATE_CONTINUATION_ASSERT
 
 #if defined(__wasm32__)
@@ -107,6 +134,17 @@ int32_t hyprimate_continuation_read_notices(uint32_t first, HyprimateContinuatio
     uint32_t count) HYPRIMATE_CONTINUATION_IMPORT("read_notices");
 int32_t hyprimate_continuation_frame_result(const HyprimateContinuationFrameResultV1 *result)
     HYPRIMATE_CONTINUATION_IMPORT("frame_result");
+int32_t hyprimate_continuation_stage_records_v2(uint32_t declaration,
+    const HyprimateContinuationBatchV2 *batch, uint32_t count)
+    __attribute__((import_module("hyprimate_continuation_v2"), import_name("stage_records")));
+int32_t hyprimate_continuation_publication_result(uint32_t declaration,
+    HyprimateContinuationPublicationV2 *result)
+    __attribute__((import_module("hyprimate_continuation_v2"), import_name("publication_result")));
+int32_t hyprimate_continuation_source_token(uint32_t declaration, uint64_t *token)
+    __attribute__((import_module("hyprimate_continuation_v3"), import_name("source_token")));
+int32_t hyprimate_continuation_stage_records_v3(uint32_t declaration,
+    const HyprimateContinuationBatchV3 *batch, uint32_t count)
+    __attribute__((import_module("hyprimate_continuation_v3"), import_name("stage_records")));
 #undef HYPRIMATE_CONTINUATION_IMPORT
 #endif
 

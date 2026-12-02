@@ -241,9 +241,14 @@ namespace hyprimate::shader {
         }
         return status;
     }
+    bool WindowRenderer::stage_worker_continuations(ContinuationIngress &ingress, std::string &error) {
+        return m_impl->size && m_impl->instance.stage_worker_continuations(ingress, error);
+    }
+
 
     bool WindowRenderer::authorize_worker_window(std::uint64_t tick, wasm::WindowWorkerPool &pool,
-        const Box &source_device, std::string &error) {
+        const Box &source_device, std::string &error, std::uint64_t source_token, std::uint8_t source_declarations,
+        bool *source_queued) {
         if (uses_normalized_worker()) {
             if (!is_usable(source_device) || m_impl->initial_scale != 1 ||
                 !std::isfinite(source_device.x) || !std::isfinite(source_device.y) ||
@@ -258,7 +263,8 @@ namespace hyprimate::shader {
             }
         }
         const auto before = m_impl->instance.statistics();
-        const bool authorized = m_impl->instance.authorize_worker_window(tick, pool, error);
+        const bool authorized = m_impl->instance.authorize_worker_window(tick, pool, error, source_token,
+            source_declarations, source_queued);
         profile_worker_overload(before, m_impl->instance.statistics(), m_impl->worker_event);
         if (!authorized) return false;
         m_impl->worker_source = source_device;

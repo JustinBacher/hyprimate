@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../../examples/shaders/hyprimate_window_worker_v3.h"
+#include "window/ContinuationFacts.hpp"
 
 #include <array>
 #include <cmath>
@@ -56,7 +57,9 @@ namespace hyprimate::wasm {
                            ContinuationStageRecords, ContinuationRecordCount, ContinuationReadRecords,
                            ContinuationFrameResult, ContinuationScreen, ContinuationOutput,
                            ContinuationRecordInfo, ContinuationCanStage, ContinuationObserveGeometry,
-                           ContinuationNoticeCount, ContinuationReadNotices };
+                           ContinuationNoticeCount, ContinuationReadNotices,
+                           ContinuationStageRecordsV2, ContinuationPublicationResult,
+                           ContinuationSourceToken, ContinuationStageRecordsV3 };
     enum class ImportProfile { Legacy, WindowLifecycleV1, WindowLifecycleEdgeSidesV1,
                                WindowLifecycleHandoffV1, WindowLifecycleHandoffEdgeSidesV1,
                                WindowWorkerV1, WindowWorkerResizeV2, WindowWorkerV3,
@@ -85,14 +88,19 @@ namespace hyprimate::wasm {
         std::uint16_t stride = 0, records = 0;
         std::uint32_t bytes = 0;
     };
+    struct WorkerSourceReservation {
+        std::uint64_t token{};
+        std::uint8_t declarations{};
+    };
     enum class WorkerStatus { Pending, Pose, Complete };
     struct WorkerPacket {
-        struct Continuation { std::uint32_t bytes{}; std::uint16_t records{}; };
+        struct Continuation { std::uint32_t bytes{}; std::uint16_t records{}; std::uint64_t correlation{}; };
         struct Output { std::uint32_t end{}, max_index{}; };
         HyprimateWindowPoseResultV1 pose{};
         std::array<Output, WorkerMaxOutputs> outputs{};
         std::uint32_t output_count{};
         std::array<Continuation, WorkerMaxContinuations> continuations{};
+        std::uint64_t source_token{};
         std::uint32_t handoff_end{};
     };
     inline constexpr std::size_t WorkerMaxHandoffBytes = 80 * 1024;
@@ -116,11 +124,13 @@ namespace hyprimate::wasm {
         std::uint64_t scene_serial{};
         std::uint64_t confirmed_serial{}, rollback_serial{}, retain_from_serial{};
         bool presentation_checkpoints = false;
+        WorkerSourceReservation source{};
         bool publish_eligible = true;
         bool open_to_close = false;
         const HyprimateWindowWorkerObstaclesV3 *obstacles = nullptr;
         std::span<const WorkerContinuationSpec> continuation_specs;
         std::span<std::span<std::byte>> continuation_buffers;
+        std::span<const std::shared_ptr<animation::PublicationReceipt>> publication_receipts;
     };
     // Reserve space for the host publication slot's receipt and pin metadata.
     inline constexpr std::size_t WorkerMaxPayloadBytes = WorkerMaxPacketBytes - sizeof(WorkerPacket) - 64;

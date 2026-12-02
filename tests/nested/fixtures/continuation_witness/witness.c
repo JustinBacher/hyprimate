@@ -1,5 +1,8 @@
 #include "hyprimate_window_v1.h"
 #include "hyprimate_continuation_v1.h"
+#ifdef WORKER_WITNESS
+#include "hyprimate_window_worker_v1.h"
+#endif
 
 /* The producer store and each output consumer store are independent. */
 static unsigned offers;
@@ -12,6 +15,7 @@ static unsigned scope;
 static int terminal;
 #endif
 
+#ifndef WORKER_WITNESS
 HYPRIMATE_ENTRY("begin") int begin(void) { offers = 0; return 0; }
 HYPRIMATE_ENTRY("observe") int observe(void) {
     HyprimateWindowStepResultV1 step = {0};
@@ -39,6 +43,34 @@ HYPRIMATE_ENTRY("project") int project(void) {
     }
     return 0;
 }
+#else
+HYPRIMATE_ENTRY("simulate") int simulate(void) {
+    HyprimateWindowWorkerJobV1 job = {0};
+    if (hyprimate_worker_job(&job)) return 1;
+    const HyprimateWindowObservationV1 *o = &job.observation;
+    if (job.op != HYPRIMATE_WINDOW_WORKER_BEGIN && job.op != HYPRIMATE_WINDOW_WORKER_ADVANCE) return 1;
+    HyprimateWindowPoseResultV1 pose = {0};
+    pose.bounds[2] = o->capture[2]; pose.bounds[3] = o->capture[3];
+    pose.progress = 1.0f;
+    if (hyprimate_window_pose_result(&pose) || hyprimate_window_stage_output(0, 0, 0)) return 1;
+    if (job.op == HYPRIMATE_WINDOW_WORKER_ADVANCE && o->event == HYPRIMATE_OPEN &&
+        o->scale == 1.0 && o->goal_body[2] > 0 && o->goal_body[3] >= 16 &&
+        hyprimate_continuation_can_stage(0) > 0) {
+        uint64_t token = 0;
+        if (hyprimate_continuation_source_token(0, &token) || !token) return 1;
+        struct { HyprimateContinuationBatchV3 header; float record[2]; } batch = {
+            {job.serial, token ^ UINT64_C(0x8000000000000000)},
+            {(float)(o->goal_body[0] + 56), (float)(o->goal_body[1] + 56)}
+        };
+        /* A rejected token must not consume the valid reservation. */
+        if (hyprimate_continuation_stage_records_v3(0, &batch.header, 1) != 1) return 1;
+        batch.header.source_token = token;
+        if (hyprimate_continuation_stage_records_v3(0, &batch.header, 1)) return 1;
+    }
+    HyprimateWindowWorkerResultV1 result = {HYPRIMATE_WINDOW_WORKER_POSE, 0};
+    return hyprimate_worker_result(&result);
+}
+#endif
 HYPRIMATE_ENTRY("marker_begin") int marker_begin(void) {
     active = 0;
 #ifdef BODY_WITNESS

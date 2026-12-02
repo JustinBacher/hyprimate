@@ -221,11 +221,12 @@ namespace {
         constexpr std::array specs{WorkerContinuationSpec{4, 4, 16}};
         auto lease = pool.admit(program, {}, capacities, FuelPerTick, 0, {}, false, 0, false, nullptr, specs);
         if (!lease) { expect(false, "admit continuation sidebands"); return; }
-        expect(lease->offer(job(1, true)) == WindowWorkerPool::Offer::Accepted, "offer continuation worker");
+        expect(lease->offer(job(1, true), true, {101, 1}) == WindowWorkerPool::Offer::Accepted, "offer continuation worker");
         if (!await([&] { return lease->sample_ready() || lease->failed(); }) || lease->failed()) {
             expect(false, "continuation worker publishes"); return;
         }
         auto pin = lease->select(lease->sample_ready());
+        expect(pin && pin.packet().source_token == 101, "legacy sideband retains its host source token");
         struct Exchange {
             std::vector<std::byte> spare = std::vector<std::byte>(16);
             animation::ReservedBlock saved;
@@ -246,6 +247,188 @@ namespace {
         expect(!lease->exchange_continuation(pin, 0, adopt, &exchange), "sideband is transferred once");
         lease->cancel();
         expect(!lease->exchange_continuation(pin, 0, adopt, &exchange), "revoked pin cannot authorize adoption");
+    }
+
+    void continuation_publication_receipts() {
+        constexpr std::string_view wat = R"wat(
+          (module
+            (import "hyprimate_window_worker_v1" "job" (func $job (param i32) (result i32)))
+            (import "hyprimate_window_worker_v1" "result" (func $result (param i32) (result i32)))
+            (import "hyprimate_window_worker_v3" "publication" (func $publication (param i32) (result i32)))
+            (import "hyprimate_window_v1" "pose_result" (func $pose (param i32) (result i32)))
+            (import "hyprimate_window_v1" "stage_output" (func $output (param i32 i32 i32) (result i32)))
+            (import "hyprimate_continuation_v2" "stage_records" (func $records (param i32 i32 i32) (result i32)))
+            (import "hyprimate_continuation_v2" "publication_result" (func $receipt (param i32 i32) (result i32)))
+            (import "hyprimate_continuation_v3" "source_token" (func $source (param i32 i32) (result i32)))
+            (import "hyprimate_continuation_v3" "stage_records" (func $reserved (param i32 i32 i32) (result i32)))
+            (memory (export "memory") 1)
+            (func (export "run") (result i32)
+              (drop (call $job (i32.const 8)))
+              (drop (call $publication (i32.const 800)))
+              (if (i64.eq (i64.load (i32.const 16)) (i64.const 1))
+                (then
+                  (if (i32.ne (call $source (i32.const 0) (i32.const 936)) (i32.const 0))
+                    (then unreachable))
+                  (if (i64.ne (i64.load (i32.const 936)) (i64.const 101))
+                    (then unreachable))
+                  (i64.store (i32.const 944) (i64.const 16))
+                  (i64.store (i32.const 952) (i64.const 102))
+                  (i32.store (i32.const 960) (i32.const 55))
+                  (if (i32.ne (call $reserved (i32.const 0) (i32.const 944) (i32.const 1)) (i32.const 1))
+                    (then unreachable))
+                  (i64.store (i32.const 904) (i64.const 17))
+                  (i32.store (i32.const 912) (i32.const 42))
+                  (if (i32.ne (call $records (i32.const 0) (i32.const 904) (i32.const 1)) (i32.const 0))
+                    (then unreachable))))
+              (if (i32.ne (call $receipt (i32.const 0) (i32.const 920)) (i32.const 0))
+                (then unreachable))
+              (i32.store (i32.const 620) (i32.const 1072693248))
+              (i32.store (i32.const 628) (i32.const 1072693248))
+              (drop (call $pose (i32.const 600)))
+              (drop (call $output (i32.const 0) (i32.const 920) (i32.const 16)))
+              (i32.store (i32.const 704) (i32.const 1))
+              (drop (call $result (i32.const 704)))
+              (i32.const 0)))
+        )wat";
+        wasm_byte_vec_t binary{};
+        if (auto *error = wasmtime_wat2wasm(wat.data(), wat.size(), &binary)) {
+            wasmtime_error_delete(error); expect(false, "compile receipt worker"); return;
+        }
+        auto program = std::make_shared<Module>();
+        constexpr std::array<std::string_view, 1> exports{"run"};
+        const auto prepared = program->prepare(std::as_bytes(std::span(binary.data, binary.size)),
+            exports, ImportProfile::WindowWorkerV3, true);
+        wasm_byte_vec_delete(&binary);
+        if (!prepared) { expect(false, "prepare receipt worker"); return; }
+        WindowWorkerPool pool(1);
+        constexpr std::array specs{WorkerContinuationSpec{4, 4, 16}};
+        constexpr std::array output_specs{WorkerOutputSpec{WorkerOutputFormat::F32, 16, 0}};
+        auto lease = pool.admit(program, {}, output_specs, FuelPerTick, 0, {}, false, 0, false, nullptr, specs);
+        if (!lease) { expect(false, "admit receipt worker"); return; }
+        auto receipt = lease->publication_receipt(0);
+        expect(bool(receipt) && !lease->publication_receipt(1), "receipt cells are per declaration");
+        expect(lease->offer(job(1, true), true, {101, 1}) == WindowWorkerPool::Offer::Accepted, "offer correlated packet");
+        if (!await([&] { return lease->sample_ready() || lease->failed(); }) || lease->failed()) {
+            expect(false, "correlated packet ready"); return;
+        }
+        auto old = lease->select(lease->sample_ready());
+        expect(old && old.packet().source_token == 101 && old.packet().continuations[0].correlation == 17,
+            "packet retains host token and distinct guest correlation");
+        expect(lease->offer(job(2)) == WindowWorkerPool::Offer::Accepted, "offer replacement packet");
+        if (!await([&] { return lease->sample_ready() >= 2 || lease->failed(); }) || lease->failed()) {
+            expect(false, "replacement packet ready"); return;
+        }
+        auto replacement = lease->select(lease->sample_ready());
+        expect(receipt->snapshot().id == 0, "pinned superseded packet remains selectable");
+        old = {};
+        const auto rejected = receipt->snapshot();
+        expect(rejected.id == 17 && rejected.result == animation::PublicationResult::Rejected,
+            "releasing superseded packet rejects its publication");
+        replacement = {};
+        expect(lease->offer(job(3)) == WindowWorkerPool::Offer::Accepted, "offer receipt observer");
+        if (!await([&] { return lease->sample_ready() >= 3 || lease->failed(); }) || lease->failed()) {
+            expect(false, "receipt observer ready"); return;
+        }
+        auto observed = lease->select(lease->sample_ready());
+        std::uint64_t id{};
+        std::uint32_t result{};
+        if (observed && observed.output(0).size() == 16) {
+            std::memcpy(&id, observed.output(0).data(), sizeof id);
+            std::memcpy(&result, observed.output(0).data() + 8, sizeof result);
+        }
+        expect(id == 17 && result == 2, "guest observes durable rejection on a later invocation");
+        expect(receipt->begin(18), "begin another publication");
+        lease->cancel();
+        const auto revoked = receipt->snapshot();
+        expect(revoked.id == 18 && revoked.result == animation::PublicationResult::Revoked,
+            "lease cancellation revokes pending publication with retained receipt");
+        auto adopted = pool.admit(program, {}, output_specs, FuelPerTick, 0, {}, false, 0, false, nullptr, specs);
+        if (!adopted) { expect(false, "admit adopted receipt worker"); return; }
+        expect(adopted->offer(job(1, true), true, {101, 1}) == WindowWorkerPool::Offer::Accepted, "offer adopted packet");
+        if (!await([&] { return adopted->sample_ready() || adopted->failed(); }) || adopted->failed()) {
+            expect(false, "adopted packet ready"); return;
+        }
+        auto pin = adopted->select(adopted->sample_ready());
+        struct Adoption {
+            std::shared_ptr<animation::PublicationReceipt> receipt;
+            animation::ReservedBlock saved;
+            std::vector<std::byte> spare = std::vector<std::byte>(16);
+        } adoption{adopted->publication_receipt(0)};
+        const auto adopt = [](void *opaque, std::uint16_t, animation::ReservedBlock &&block,
+                              animation::ReservedBlock &recycled) noexcept {
+            auto &state = *static_cast<Adoption *>(opaque);
+            state.saved = std::move(block);
+            recycled = animation::ReservedBlock(std::move(state.spare), 0);
+            return true;
+        };
+        expect(pin && adopted->exchange_continuation(pin, 0, adopt, &adoption),
+            "correlated sideband transfers to host without terminal acceptance");
+        expect(adoption.receipt->snapshot().id == 0, "adoption alone does not acknowledge publication");
+        expect(adoption.receipt->finish(17, animation::PublicationResult::Accepted),
+            "host can report actual acceptance");
+        pin = {};
+        adopted->cancel();
+        const auto accepted = adoption.receipt->snapshot();
+        expect(accepted.id == 17 && accepted.result == animation::PublicationResult::Accepted,
+            "later cancellation cannot overwrite terminal acceptance");
+    }
+
+    void reserved_continuation_stage() {
+        constexpr std::string_view wat = R"wat(
+          (module
+            (import "hyprimate_window_worker_v1" "job" (func $job (param i32) (result i32)))
+            (import "hyprimate_window_worker_v1" "result" (func $result (param i32) (result i32)))
+            (import "hyprimate_window_worker_v3" "publication" (func $publication (param i32) (result i32)))
+            (import "hyprimate_window_v1" "pose_result" (func $pose (param i32) (result i32)))
+            (import "hyprimate_window_v1" "stage_output" (func $output (param i32 i32 i32) (result i32)))
+            (import "hyprimate_continuation_v3" "source_token" (func $source (param i32 i32) (result i32)))
+            (import "hyprimate_continuation_v3" "stage_records" (func $stage (param i32 i32 i32) (result i32)))
+            (memory (export "memory") 1)
+            (func (export "run") (result i32)
+              (drop (call $job (i32.const 8)))
+              (drop (call $publication (i32.const 800)))
+              (drop (call $source (i32.const 1) (i32.const 904)))
+              (if (i64.ne (i64.load (i32.const 904)) (i64.const 0)) (then unreachable))
+              (i64.store (i32.const 912) (i64.const 21))
+              (i64.store (i32.const 920) (i64.const 123))
+              (i32.store (i32.const 928) (i32.const 42))
+              (if (i32.ne (call $stage (i32.const 1) (i32.const 912) (i32.const 1)) (i32.const 1))
+                (then unreachable))
+              (drop (call $source (i32.const 0) (i32.const 904)))
+              (if (i64.ne (i64.load (i32.const 904)) (i64.const 123)) (then unreachable))
+              (if (i32.ne (call $stage (i32.const 0) (i32.const 912) (i32.const 1)) (i32.const 0))
+                (then unreachable))
+              (i32.store (i32.const 620) (i32.const 1072693248))
+              (i32.store (i32.const 628) (i32.const 1072693248))
+              (drop (call $pose (i32.const 600)))
+              (drop (call $output (i32.const 0) (i32.const 928) (i32.const 4)))
+              (i32.store (i32.const 704) (i32.const 1))
+              (drop (call $result (i32.const 704)))
+              (i32.const 0)))
+        )wat";
+        wasm_byte_vec_t binary{};
+        if (auto *error = wasmtime_wat2wasm(wat.data(), wat.size(), &binary)) {
+            wasmtime_error_delete(error); expect(false, "compile reserved continuation worker"); return;
+        }
+        auto program = std::make_shared<Module>();
+        constexpr std::array<std::string_view, 1> exports{"run"};
+        const auto prepared = program->prepare(std::as_bytes(std::span(binary.data, binary.size)),
+            exports, ImportProfile::WindowWorkerV3, true);
+        wasm_byte_vec_delete(&binary);
+        if (!prepared) { expect(false, "prepare reserved continuation worker"); return; }
+        WindowWorkerPool pool(1);
+        constexpr std::array specs{WorkerContinuationSpec{4, 4, 16}, WorkerContinuationSpec{4, 4, 16}};
+        auto lease = pool.admit(program, {}, capacities, FuelPerTick, 0, {}, false, 0, false, nullptr, specs);
+        if (!lease) { expect(false, "admit reserved continuation worker"); return; }
+        expect(lease->offer(job(1, true), true, {123, 1}) == WindowWorkerPool::Offer::Accepted,
+            "offer reserved source");
+        if (!await([&] { return lease->sample_ready() || lease->failed(); }) || lease->failed()) {
+            expect(false, "reserved continuation worker publishes"); return;
+        }
+        auto pin = lease->select(lease->sample_ready());
+        expect(pin && pin.packet().source_token == 123 && pin.packet().continuations[0].correlation == 21 &&
+            pin.packet().continuations[0].records == 1 && !pin.packet().continuations[1].records,
+            "only the reserved declaration stages against the host source");
     }
 
     void typed_outputs_and_admission() {
@@ -1150,6 +1333,8 @@ int main() {
     close_after_active_status_load();
     fuel_per_quantum();
     continuation_sideband_exchange();
+    continuation_publication_receipts();
+    reserved_continuation_stage();
     auto program = module();
     if (program) {
         coherent_credit_and_frame_budget(program);

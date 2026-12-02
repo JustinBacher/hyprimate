@@ -1460,7 +1460,8 @@ namespace hyprimate::shader {
         error = "this build does not enable the WASM effect runtime";
         return WindowProjectStatus::Error;
     }
-    bool Instance::authorize_worker_window(std::uint64_t, wasm::WindowWorkerPool &, std::string &error) {
+    bool Instance::authorize_worker_window(std::uint64_t, wasm::WindowWorkerPool &, std::string &error,
+        std::uint64_t, std::uint8_t, bool *) {
         return fail(error, "this build does not enable the WASM effect runtime");
     }
 #endif

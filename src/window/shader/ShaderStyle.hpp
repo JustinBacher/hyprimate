@@ -164,7 +164,9 @@ struct SShaderModule {
     static bool confirm_mapped_worker_presented(State &state,
         const hyprimate::animation::Draw<CHyprAnimationCanvas> &draw) noexcept;
     static void release_close_bridge(State &state) noexcept;
-    static bool authorize_projected_mapped(State &state, Resources &resources, const hyprimate::Box &source_device);
+    static bool authorize_projected_mapped(State &state, Resources &resources, const hyprimate::Box &source_device,
+        const hyprimate::animation::Step &step);
+    static bool stage_approved_mapped(State &state, const hyprimate::animation::Step &step);
     static bool draw(State &state, const hyprimate::animation::Draw<CHyprAnimationCanvas> &draw,
         Resources &resources);
     static void end(State &state, Resources &resources, hyprimate::animation::End why) noexcept;

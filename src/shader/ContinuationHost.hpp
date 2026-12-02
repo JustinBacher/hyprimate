@@ -19,6 +19,17 @@ namespace hyprimate::shader {
         animation::OwnerRevision revision;
         std::uint8_t declarations = 0;
     };
+    struct WorkerSampleReservation {
+        std::uint64_t token = 0;
+        std::uint8_t declarations = 0;
+    };
+    struct WorkerSampleClaim {
+        ContinuationReservation reservation;
+        animation::ProducerSample sample;
+        animation::WindowId window = 0;
+        float progress = 0;
+        std::uint64_t event_seed = 0;
+    };
     // Trusted compositor-side bridge only. None of these values are guest ABI.
     // All calls are synchronous on the compositor thread. A host must reject an
     // unknown or stale witness rather than reconstructing native identity.
@@ -108,6 +119,12 @@ namespace hyprimate::shader {
         // the owner can run with no publication authority for this frame.
         virtual std::optional<ContinuationReservation> prepare_advance(animation::Handle,
             const std::shared_ptr<WindowProgram> &, animation::PublicationKind) noexcept = 0;
+        virtual WorkerSampleReservation reserve_worker_sample(animation::Handle,
+            const std::shared_ptr<WindowProgram> &, animation::PublicationKind, animation::ProducerSample,
+            animation::WindowId, float, std::uint64_t) noexcept { return {}; }
+        virtual std::optional<WorkerSampleClaim> take_worker_sample(animation::Handle, std::uint64_t,
+            animation::ProducerSample) noexcept { return std::nullopt; }
+        virtual void cancel_worker_sample(animation::Handle, std::uint64_t) noexcept {}
         // Resolve the immutable prepared generation and declaration locally.
         // Diagnostic-only or unknown declarations never reach the broker.
         virtual bool reserve_producer(animation::Handle, animation::ProducerKey, std::uint8_t) noexcept = 0;
@@ -121,8 +138,10 @@ namespace hyprimate::shader {
         virtual std::optional<animation::StagedContinuation> adopt_staged(animation::Handle,
             animation::ProducerKey, std::uint8_t, animation::OwnerRevision, animation::ProducerSample,
             std::uint16_t count, animation::ReservedBlock &&input, animation::ReservedBlock &recycled,
-            animation::WindowId, float progress) noexcept = 0;
+            animation::WindowId, float progress, std::uint64_t token = 0) noexcept = 0;
         virtual bool discard_staged(const animation::StagedContinuation &) noexcept = 0;
+        virtual bool bind_publication_receipt(const animation::StagedContinuation &,
+            std::shared_ptr<animation::PublicationReceipt>, std::uint64_t) noexcept { return false; }
         virtual bool publish_notice(const animation::ProducerNotice &) noexcept = 0;
         virtual bool seal_collection(const animation::SubmissionWitness &) noexcept = 0;
         virtual std::optional<animation::ScreenTick> begin_output_tick(const animation::ScopedContinuation &,

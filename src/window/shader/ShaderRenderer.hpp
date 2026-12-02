@@ -42,8 +42,10 @@ namespace hyprimate::shader {
             const Frame &frame, ContinuationIngress &ingress, std::string &error);
         WindowProjectStatus project_worker_window(const HyprimateWindowObservationV1 &observation,
             const Frame &frame, std::string &error);
+        bool stage_worker_continuations(ContinuationIngress &ingress, std::string &error);
         bool authorize_worker_window(std::uint64_t tick, wasm::WindowWorkerPool &pool,
-            const Box &source_device, std::string &error);
+            const Box &source_device, std::string &error, std::uint64_t source_token = 0,
+            std::uint8_t source_declarations = 0, bool *source_queued = nullptr);
         void revoke_window_worker() noexcept;
         bool suspend_window_worker_for_close() noexcept;
         bool suspend_window_worker_for_drawn_close(std::uint64_t serial) noexcept;

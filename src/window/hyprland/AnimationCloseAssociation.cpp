@@ -17,6 +17,7 @@
 #include "StyleTypes.hpp"
 #include "window/WindowAnimations.hpp"
 #include "window/construction/ConstructionRenderer.hpp"
+#include "perf/SmokeEvidence.hpp"
 #include "workspace/WorkspaceCaptureScope.hpp"
 
 using namespace hyprimate::animation::close_detail;
@@ -119,6 +120,11 @@ void CAnimationCloseRenderer::on_fadeout_created(
             !m_port.session_unlocked() || facts.no_screen_share || facts.workspace != EXPECTED->place.workspace ||
             created->source().type != Desktop::eFadeoutSource::WINDOW ||
             !supported_close_effects(created->effects())) {
+#ifdef HYPRIMATE_DIAGNOSTICS
+            if (hyprimate::smoke_evidence::enabled())
+                std::fprintf(stderr, "[hyprimate] close association rejected snapshot=%d monitor=%d image=%d\n",
+                    SNAPSHOT.has_value(), static_cast<bool>(MONITOR), static_cast<bool>(IMAGE));
+#endif
             LOG(Log::WARN, "[hyprimate] shader close snapshot association denied");
             m_animations.interrupt_public_close(pending);
             return;

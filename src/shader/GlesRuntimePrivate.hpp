@@ -414,6 +414,8 @@ namespace hyprimate::shader {
         const HyprimateWindowOutputLayoutV1 *output_layout = nullptr;
         bool output_layout_valid = false;
         ContinuationIngress *continuation_ingress = nullptr;
+        std::array<std::shared_ptr<animation::PublicationReceipt>, 8>
+            publication_receipts{};
         animation::PublicationKind continuation_kind = animation::PublicationKind::AcceptedOwnerDraw;
         std::uint64_t accepted_tick = 0;
         std::unique_ptr<WorkerWindowState> worker;
