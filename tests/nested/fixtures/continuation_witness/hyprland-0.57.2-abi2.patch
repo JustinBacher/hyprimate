@@ -2242,8 +2242,8 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 +    constexpr std::array<int, 6> xs{232, 264, 296, 328, 208, 352};
 +    if (readBuffer == GL_COLOR_ATTACHMENT0) {
 +        for (size_t i = 0; i < xs.size(); ++i)
-+            glReadPixels(xs[i], 960 - 1 - 228, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, pixels[i].data());
-+        glReadPixels(208, 960 - 240, 160, 24, GL_RGBA, GL_UNSIGNED_BYTE, region.data());
++            glReadPixels(xs[i], 228, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, pixels[i].data());
++        glReadPixels(208, 216, 160, 24, GL_RGBA, GL_UNSIGNED_BYTE, region.data());
 +    }
 +    const bool ok = readBuffer == GL_COLOR_ATTACHMENT0 && glGetError() == GL_NO_ERROR;
 +    glPixelStorei(GL_PACK_ALIGNMENT, alignment);

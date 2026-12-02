@@ -1272,25 +1272,38 @@ void CHyprContinuationOutput::require_clean(const SubmissionWitness &w) noexcept
 }
 std::optional<hyprimate::shader::ContinuationReservation> CHyprContinuationOutput::prepare_advance(
     Handle handle, const std::shared_ptr<hyprimate::shader::WindowProgram> &program, PublicationKind kind) noexcept {
-    if (!m->installed || !program || !handle.generation) return std::nullopt;
+#ifdef HYPRIMATE_CONTINUATION_WITNESS
+    const bool trace = !m->body_package.empty() && std::getenv("HYPRIMATE_CONTINUATION_WORKER_WITNESS");
+    const auto denied = [&](const char *reason) -> std::optional<hyprimate::shader::ContinuationReservation> {
+        if (trace) std::fprintf(stderr, "hyprimate continuation worker prepare-denied reason=%s\n", reason);
+        return std::nullopt;
+    };
+#else
+    const auto denied = [](const char *) -> std::optional<hyprimate::shader::ContinuationReservation> { return std::nullopt; };
+#endif
+    if (!m->installed || !program || !handle.generation) return denied("invalid-input");
 #ifdef HYPRIMATE_CONTINUATION_WITNESS
     if (!m->body_package.empty()) {
         const auto &package = program->program.package();
-        if (package.path != m->body_package || package.continuations.size() != 1 ||
-            package.continuations.front().diagnostic_only ||
-            kind != PublicationKind::AcceptedOwnerDraw) return std::nullopt;
+        if (package.path != m->body_package) {
+            if (trace) std::fprintf(stderr, "hyprimate continuation worker package-mismatch actual=%s expected=%s\n",
+                package.path.c_str(), m->body_package.c_str());
+            return denied("package-path");
+        }
+        if (package.continuations.size() != 1 || package.continuations.front().diagnostic_only ||
+            kind != PublicationKind::AcceptedOwnerDraw) return denied("body-contract");
         m->prune_body_reservations();
     }
 #endif
     const auto &decls = program->program.package().continuations;
     if (decls.empty() || !m->callbacks || std::ranges::any_of(decls, [&](const auto &declaration) {
             return !declaration.diagnostic_only && declaration.ingress == kind && !m->callbacks->supports(declaration);
-        })) return std::nullopt;
+        })) return denied("unsupported-declaration");
     try {
         auto generation = std::ranges::find_if(m->generations, [&](const auto &g) { return g.program == program; });
         if (generation == m->generations.end()) {
             generation = std::ranges::find_if(m->generations, [](const auto &g) { return !g.program; });
-            if (generation == m->generations.end() || m->next_generation == UINT64_MAX) return std::nullopt;
+            if (generation == m->generations.end() || m->next_generation == UINT64_MAX) return denied("generation-capacity");
             *generation = {++m->next_generation, program};
         }
         auto owner = std::ranges::find_if(m->owners, [&](const auto &o) {
@@ -1299,7 +1312,7 @@ std::optional<hyprimate::shader::ContinuationReservation> CHyprContinuationOutpu
         ProducerKey key{};
         if (owner != m->owners.end()) key = owner->producer;
         else {
-            if (m->next_producer == UINT64_MAX) return std::nullopt;
+            if (m->next_producer == UINT64_MAX) return denied("producer-capacity");
             key = {++m->next_producer, generation->id, handle.index, handle.generation};
         }
         std::uint8_t mask = 0, required = 0;
@@ -1309,44 +1322,54 @@ std::optional<hyprimate::shader::ContinuationReservation> CHyprContinuationOutpu
             const auto declaration = static_cast<std::uint8_t>(i);
             auto ready = m->broker.producer_ready(key, declaration);
             if (!ready) {
-                if (!reserve_producer(handle, key, declaration)) return std::nullopt;
+                if (!reserve_producer(handle, key, declaration)) return denied("reserve-producer");
                 ready = m->broker.producer_ready(key, declaration);
-                if (!ready) return std::nullopt;
+                if (!ready) return denied("producer-missing");
             }
             if (*ready) mask |= static_cast<std::uint8_t>(1u << i);
         }
-        if (!required) return std::nullopt;
+        if (!required) return denied("no-matching-ingress");
         // Backpressure forbids publishing this frame, not drawing the owner.
         // can_stage() remains false until all declarations have reserved space.
         if (mask != required) return hyprimate::shader::ContinuationReservation{key, {}, 0};
         owner = std::ranges::find_if(m->owners, [&](const auto &o) { return o.used && o.producer == key; });
-        if (owner == m->owners.end() || owner->revision == UINT64_MAX) return std::nullopt;
+        if (owner == m->owners.end() || owner->revision == UINT64_MAX) return denied("owner-missing");
         return hyprimate::shader::ContinuationReservation{key, {++owner->revision}, mask};
-    } catch (...) { return std::nullopt; }
+    } catch (...) { return denied("exception"); }
 }
 hyprimate::shader::WorkerSampleReservation CHyprContinuationOutput::reserve_worker_sample(
     Handle handle, const std::shared_ptr<hyprimate::shader::WindowProgram> &program, PublicationKind kind,
     ProducerSample sample, WindowId window, float progress, std::uint64_t seed) noexcept {
+#ifdef HYPRIMATE_CONTINUATION_WITNESS
+    const bool trace = !m->body_package.empty() && std::getenv("HYPRIMATE_CONTINUATION_WORKER_WITNESS");
+    const auto denied = [&](const char *reason) {
+        if (trace) std::fprintf(stderr, "hyprimate continuation worker reserve-denied owner=%llu source_frame=%llu reason=%s\n",
+            static_cast<unsigned long long>(window), static_cast<unsigned long long>(sample.model_frame), reason);
+        return hyprimate::shader::WorkerSampleReservation{};
+    };
+#else
+    const auto denied = [](const char *) { return hyprimate::shader::WorkerSampleReservation{}; };
+#endif
     if (!m->installed || !sample.model_frame || sample.first_close_fadeout || !window ||
-        !std::isfinite(progress) || progress < 0 || progress > 1) return {};
+        !std::isfinite(progress) || progress < 0 || progress > 1) return denied("invalid-input");
     const FrameStamp *source_frame = nullptr;
     for (const auto &frame : m->frames) {
         if (!frame.monitor || frame.stamp.frame != sample.model_frame) continue;
-        if (source_frame) return {};
+        if (source_frame) return denied("ambiguous-frame");
         source_frame = &frame.stamp;
     }
-    if (!source_frame) return {};
+    if (!source_frame) return denied("missing-frame");
     const auto now = Clock::now();
     for (auto &entry : m->worker_samples) {
         if (entry.token && entry.expires <= now) m->cancel_sample(entry);
     }
     auto slot = std::ranges::find_if(m->worker_samples, [](const auto &entry) { return !entry.token; });
-    if (slot == m->worker_samples.end() || m->next_token == UINT64_MAX) return {};
+    if (slot == m->worker_samples.end() || m->next_token == UINT64_MAX) return denied("capacity");
     const auto reservation = prepare_advance(handle, program, kind);
-    if (!reservation || !reservation->declarations) return {};
+    if (!reservation || !reservation->declarations) return denied(reservation ? "backpressure" : "prepare");
     const auto token = ++m->next_token;
     if (!m->broker.reserve_sample(reservation->producer, reservation->declarations, reservation->revision, sample, token))
-        return {};
+        return denied("broker");
     slot->token = token;
     slot->handle = handle;
     slot->reservation = *reservation;

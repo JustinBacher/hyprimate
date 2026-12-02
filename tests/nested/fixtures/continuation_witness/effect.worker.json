@@ -1,8 +1,8 @@
 {
   "version": 2,
-  "events": ["open"],
+  "events": ["open", "close"],
   "wasm": {"path": "witness.wasm", "abi": 1},
-  "window_lifecycle": {"version": 1, "settle_open_fade": true, "worker": {"version": 3}},
+  "window_lifecycle": {"version": 1, "drive_body": true, "settle_open_fade": true, "worker": {"version": 3, "continue_open_to_close": true}},
   "buffers": {"worker_output": {"bytes": 4}, "marker_vertices": {"bytes": 48}},
   "meshes": {"marker": {"primitive": "triangles", "count": 6, "attributes": [
     {"location": 0, "buffer": "marker_vertices", "components": 2, "stride": 8}

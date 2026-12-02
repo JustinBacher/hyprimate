@@ -126,8 +126,14 @@ namespace hyprimate::shader {
         }
         const auto parsed = Clock::now();
         const bool bundled_paper_crumple = profile && installed_paper_crumple(*package);
-        // Path is diagnostic metadata, not part of the prepared GPU generation.
-        package->path.clear();
+        // Ordinary generations share by content, independent of their source path.
+        // The private BODY witness instead binds authority to one exact manifest;
+        // retain its path in the cache key and prepared package for that check.
+#ifdef HYPRIMATE_CONTINUATION_WITNESS
+        const char *witness = std::getenv("HYPRIMATE_CONTINUATION_BODY_WITNESS");
+        if (!witness || package->path != witness)
+#endif
+            package->path.clear();
         const auto backend = compute_backend(*package, error);
         if (!error.empty()) return {};
         const gl::ScopedCompositorContext context;
