@@ -33,7 +33,7 @@ Pick one style and your windows use it when they **open**, **move** and **close*
 | **Swarm**<br>Windows turn into a swarm of little creatures that scatter and regroup. | <img src="docs/media/previews/swarm.webp" width="320" alt="Swarm style: windows break into a swarm of creatures and reassemble"> |
 | **Bubble**<br>Windows wear a shimmering soap film that inflates out of small bubbles and bursts. | <img src="docs/media/previews/bubble.webp" width="320" alt="Bubble style: a window forms out of small bubbles and later bursts"> |
 | **Smoke**<br>Windows dissolve into drifting smoke and condense back. | <img src="docs/media/previews/smoke.webp" width="320" alt="Smoke style: windows turn into drifting smoke and re-form"> |
-| **Burn**<br>Windows burn away like a printed page and scorch your wallpaper. | <sub>Preview coming soon</sub> |
+| **Burn** (work in progress)<br>Windows burn away like a printed page and scorch your wallpaper. | <sub>Preview coming soon</sub> |
 | **Construction**<br>A tiny crew builds the window, carries it around and clears it away (experimental). | <img src="docs/media/previews/construction.webp" width="320" alt="Construction style: a tiny crew builds, moves and clears away windows"> |
 
 ### Workspace transitions
@@ -43,7 +43,7 @@ Optional, and off by default (see [Configure](#configure)).
 | Transition | Preview |
 |---|---|
 | **Rotation**<br>Workspaces turn like the spokes of a wheel. | <img src="docs/media/previews/rotation.webp" width="320" alt="Rotation transition: workspaces turn like a wheel"> |
-| **Planet Hop**<br>Every workspace becomes a planet, and the camera flies from one to the next. | <img src="docs/media/previews/planet-hop.webp" width="320" alt="Planet Hop transition: the camera flies between workspaces shown as planets"> |
+| **Planet Hop** (work in progress)<br>Every workspace becomes a planet, and the camera flies from one to the next. | <img src="docs/media/previews/planet-hop.webp" width="320" alt="Planet Hop transition: the camera flies between workspaces shown as planets"> |
 | **Cube**<br>Workspaces sit on the faces of a 3D cube, or on the walls of a room. | <img src="docs/media/previews/cube.webp" width="320" alt="Cube transition: workspaces turn on a 3D cube, then inside a room"> |
 
 > [!TIP]
@@ -142,7 +142,7 @@ Settings go in your Hyprland Lua config, under `plugin.hyprimate`. Load the plug
 hl.config({
     decoration = { wobble = { enabled = false } },  -- Hyprland's own wobble clashes with hyprimate
     plugin = { hyprimate = {
-        window = { style = "cloth" },               -- liquid, cloth, paper, swarm, bubble, smoke, burn, construction
+        window = { style = "cloth" },               -- liquid, cloth, paper, swarm, bubble, smoke, construction, burn (work in progress)
     } },
 })
 ```
@@ -185,10 +185,10 @@ window = { options = { cloth = { strength = 1, flutter = 0.8 } } },
 <summary><b>Enable workspace transitions</b></summary>
 
 ```lua
-workspace = { enabled = true, style = "cube" },   -- rotation, planet_hop, cube (lava is still in development)
+workspace = { enabled = true, style = "cube" },   -- rotation, cube, planet_hop (work in progress), lava (work in progress)
 ```
 
-Style-specific guide: [Planet Hop](docs/planet-hop.md).
+Style-specific guide: [Planet Hop](docs/planet-hop.md) (work in progress).
 </details>
 
 To check that your settings were accepted, run `hyprctl configerrors`, and `hyprctl getoption plugin:hyprimate:window:style`.
@@ -222,7 +222,7 @@ Start with the [shader guide](docs/shaders.md) and the [examples](examples/shade
 |---|---|
 | [Configuration reference](docs/configuration.md) | Every setting, per style |
 | [Shader effects](docs/shaders.md) · [WASM](docs/wasm-effects.md) · [GPU compute](docs/compute.md) | Writing your own effects |
-| [Planet Hop](docs/planet-hop.md) · [Burn](docs/burn.md) · [Construction](docs/construction.md) · [Lava](docs/lava.md) (in development) | Style guides |
+| [Planet Hop](docs/planet-hop.md) (work in progress) · [Burn](docs/burn.md) (work in progress) · [Construction](docs/construction.md) · [Lava](docs/lava.md) (work in progress) | Style guides |
 | [Architecture decisions](docs/adr/) · [Glossary](CONTEXT.md) · [Dev tooling](tools/dev/README.md) | For contributors |
 
 ## Credits and license
