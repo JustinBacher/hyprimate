@@ -1108,18 +1108,52 @@ void SShaderModule::revoke_mapped_worker(State &state, Resources &) noexcept {
     if (state.renderer && state.renderer->uses_window_worker()) state.renderer->revoke_window_worker();
 }
 
-bool SShaderModule::authorize_projected_mapped(State &state, Resources &resources, const Box &source_device) {
+bool SShaderModule::authorize_projected_mapped(State &state, Resources &resources, const Box &source_device,
+    const Step &step) {
     if (!state.renderer || !state.renderer->uses_window_worker()) return true;
     std::string error;
+    const auto *advance = step.continuation;
+    const auto &program = state.banks[static_cast<std::size_t>(state.event)].program;
+    const float progress = state.duration > 0 ? std::clamp(state.window_elapsed / state.duration, 0.0, 1.0) : 0;
+    const float sample_progress = state.event == shader::Event::Close ? 1.F - progress : progress;
+    shader::WorkerSampleReservation source{};
+    if (advance && advance->host && !advance->first_close && step.window && step.model_frame &&
+        program && !program->program.package().continuations.empty())
+        source = advance->host->reserve_worker_sample(advance->handle, program,
+            hyprimate::animation::PublicationKind::AcceptedOwnerDraw, {step.model_frame}, step.window,
+            sample_progress, step.event_seed);
+    bool source_queued = false;
     if (resources.workers && state.renderer->authorize_worker_window(state.observation.tick, *resources.workers,
-            source_device, error)) {
+            source_device, error, source.token, source.declarations, &source_queued)) {
+        if (source.token && !source_queued && advance && advance->host)
+            advance->host->cancel_worker_sample(advance->handle, source.token);
         if (state.worker_open_pending)
             LOG(Log::DEBUG, "[hyprimate] shader worker open pending tick={} capture={}x{}",
                 state.observation.tick, static_cast<int>(state.worker_capture_width),
                 static_cast<int>(state.worker_capture_height));
         return true;
     }
+    if (source.token && advance && advance->host)
+        advance->host->cancel_worker_sample(advance->handle, source.token);
     trace_failure(state.event, error.empty() ? "window worker pool unavailable" : error);
+    return false;
+}
+
+bool SShaderModule::stage_approved_mapped(State &state, const Step &step) {
+    if (!state.renderer || !state.renderer->uses_window_worker()) return true;
+    const auto *advance = step.continuation;
+    const auto &program = state.banks[static_cast<std::size_t>(state.event)].program;
+    if (!advance || !advance->host || advance->first_close || !step.window || !step.model_frame ||
+        !state.renderer->window_pose(shader::WindowPoseSelection::Staged) || !program ||
+        program->program.package().continuations.empty()) return true;
+    const float progress = state.duration > 0 ? std::clamp(state.window_elapsed / state.duration, 0.0, 1.0) : 0;
+    std::array<hyprimate::animation::StagedContinuation, 8> staged{};
+    shader::ContinuationIngress ingress{*advance->host, advance->handle, {}, {}, {step.model_frame},
+        step.window, state.event == shader::Event::Close ? 1.F - progress : progress,
+        staged, 0, step.event_seed, true, 0};
+    std::string error;
+    if (state.renderer->stage_worker_continuations(ingress, error)) return true;
+    trace_failure(state.event, error);
     return false;
 }
 

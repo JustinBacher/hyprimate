@@ -34,7 +34,7 @@ See [WASM authoring](wasm-effects.md) for the manifest, ABI and dynamic topology
 * Captured **native Rotation** with asymmetric windows and translucent shell panels on a private 1280×960 NVIDIA RTX 5070 Ti output. The `morph`, `background`, `wallpaper`, `still`, and `still` with static overlays cases drew 114, 111, 111, 115, and 110 frames respectively through outbound and reversed legs. [Timed native references and profiles](/tmp/hyprimate-unified-vimZxv/rotation-native-reference/). The live HUD reference pins the panels to their screen corners; the ordinary workspace stack does not substitute for that behavior.
 * The prior Cloth experiment used **Wasmtime 51 / Cranelift**, WASM SIMD and fuel, with an independently compiled WASI reactor. Its 57×57 settled-hang solver-only result was bit-identical over 600 ticks (`08263a405a5a43ea`); the improved WASM build recorded 5.59 ms p50 / 7.12 ms p99, versus 4.222 ms / 4.707 ms for the re-timed native SIMD build. Source/benchmark artifacts were local (`/tmp/cloth-port`, `/tmp/cloth-simd-fix`); these were not matched compositor workloads. The numbers are not evidence for the 3% retirement gate, and production guest packages do not get WASI.
 * Rebuilt the current **native Cloth** deterministic replay and compared 1,874 displayed-state samples with the frozen fixture: [trace](/tmp/hyprimate-unified-vimZxv/cloth-native-deterministic/display-trace.csv), [comparison result](/tmp/hyprimate-unified-vimZxv/cloth-native-deterministic/comparison.txt). The [replay procedure and tolerances](../src/window/cloth/tests/ClothReplay.md) cover three opening durations, movement/reversal, resize and option changes, movement-to-close handoff, and clear/obstructed closes at each monitor edge. This establishes a fresh numerical reference, not live visual parity, worker p99 timing, or a migrated result.
-* Captured **native Bubble, Swarm and Cloth** via `tests/nested/smoke_native_evidence.py --style` on the private 1280×960 RTX 5070 Ti output. Open/translation/interrupted-close draw counts were 85/146/96 for [Bubble](/tmp/hyprimate-unified-vimZxv/bubble-native-settled/), 80/124/87 for [Swarm](/tmp/hyprimate-unified-vimZxv/swarm-native-settled/) and 88/56/58 for [Cloth](/tmp/hyprimate-unified-vimZxv/cloth-native-settled/). Each accepted the requested 690×385 resize and returned to the settled wallpaper after close. Resize-only captures verify client geometry, not an independent native resize effect. The samples cover one unpaired configuration each; draw counts are not presentation timings.
+* Captured **native Bubble, Swarm and Cloth** via `tests/nested/smoke_native_evidence.py --style` on the private 1280×960 RTX 5070 Ti output. Open/translation/interrupted-close draw counts were 85/146/96 for [Bubble](/tmp/hyprimate-unified-vimZxv/bubble-native-settled/), 80/124/87 for [Swarm](/tmp/hyprimate-unified-vimZxv/swarm-native-settled/) and 88/56/58 for [Cloth](/tmp/hyprimate-unified-vimZxv/cloth-native-settled/). Each accepted the requested 690×385 resize and returned to the settled wallpaper after close. Resize-only captures verify client geometry, not an independent native resize effect. The samples cover one unpaired configuration each; draw counts are not presentation timings. Bubble’s historical [package witness](../tests/nested/bubble_package_evidence.py) is likewise limited to window-local client pixels: it excludes refraction and detached effects, so it is not a lower-scene lease or independent-output safety witness.
 * Captured **native Paper** with first-begin seed `8241` in a private 1280×720 RTX 5070 Ti session. The [lossless recording](/tmp/hyprimate-unified-vimZxv/paper-native-reference/seat-isolated-native/capture.mkv) includes the 620×620 printed-sheet opening and closing and a close during the second opening. The settled sheet matched native rendering pixel-exactly; the harness recorded 487 frames and no changed-frame stalls over 100 ms. [Events and endpoint comparison](/tmp/hyprimate-unified-vimZxv/paper-native-reference/seat-isolated-native/events.json), [cadence](/tmp/hyprimate-unified-vimZxv/paper-native-reference/seat-isolated-native/changed-cadence.json). Regenerate with `tests/nested/paper_evidence.py --quick --replay-seed 8241`. Recorder timestamps are not solver, GPU, or physical-display timing.
 * Captured **native Construction** with blur enabled in the private compositor. [Capture](/tmp/hyprimate-unified-vimZxv/construction-native-baseline/output.mkv) and [checks](/tmp/hyprimate-unified-vimZxv/construction-native-baseline/result.json) cover opening, worker carry, intact resize, regional close and tiled opening. The applicable settled frames matched the native presentation exactly, and the close returned to the tiled background with no changed pixels. This covers a particular blur workload, not every movement variant, privacy case, or compositor timing.
 * [Portable compute evidence](compute-benchmarks.md) distinguishes a true GLES 3.0 offscreen proof from nested compatibility and records the accepted standalone measurements. It cannot substitute for qualification of different effects or for an unchanged GLSL-only A/B.
@@ -140,8 +140,37 @@ capture Resize, Swarm Open/Move/fresh and retained Close, Burn window-local
 Open and Close, and Construction Open/Move/Resize/Close with blur
 configured for all three transports. The private live Construction check
 does not cover changing pre-blur opacity. Bubble's detached material lacks
-a qualified production output lease. These are not live checks of the
-0.57.2 pin.
+not a qualified production output lease. Stock Hyprland 0.57.2 lacks the
+exclusion fence through final copy/submission. Lower-scene Bubble refraction
+also needs a pre-owner color checkpoint and a validated lease through the
+mapped color transform; the available lower-scene owner checkpoint is not
+available on the pinned host. A production detached output additionally
+requires independent output-incarnation/target identity, revalidation at
+deferred paint, protection/lock/export revocation, bounded damage and final
+erase, and safe retirement across output changes. Do not treat the private
+patched ordinary source-free PostWindows witness or synthetic first-copy
+results in [the continuation design](window-continuations.md) as this lease:
+they explicitly do not authorize BODY, lower-scene refraction, or production
+detached output.
+
+The continuation v2 publication receipt now correlates producer batches with
+broker enqueue or a terminal failure; it is not a presentation receipt
+([contract](wasm-effects.md#continuation-declarations-not-production-admitted)).
+Bubble still lacks the package producer and screen consumer for detached
+wakes and deposits. Its screen oracle completes only after settling; this
+receipt work adds no live Bubble qualification and does not remove the
+lower-scene or production-output gates above.
+
+The historical private NVIDIA [`bubble_package_evidence.py`](../tests/nested/bubble_package_evidence.py)
+witness is deliberately window-local: it demonstrates package-owned Open,
+translated Move→Close, interrupted Open→Close, and exact erase of the client
+against an unchanged background. It disables detached wakes/beads and omits
+refraction; matching wallpaper is not treated as a lower-scene source. It
+does not establish detached-output safety, lower-scene refraction, resize
+motion, native/package parity, or completion. Resize-only native captures
+elsewhere establish client geometry acceptance only, not an independent
+Bubble resize effect; Bubble motion is triggered by translation, not
+resize-only. Keep native Bubble selected.
 
 The opt-in [Cloth Move](../examples/shaders/wasm-cloth/) and
 [Resize](../examples/shaders/wasm-cloth-resize/) packages use normalized v3

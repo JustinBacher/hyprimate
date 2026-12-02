@@ -61,6 +61,7 @@ namespace hyprimate::shader {
         bool event_seed_certified = false; // Zero is a valid certified seed.
         std::uint8_t reserved_declarations = 0;
         std::optional<HyprimateContinuationObserveGeometryV1> observe_geometry;
+        std::uint64_t source_token = 0;
     };
     struct ContinuationInput {
         std::uint64_t producer_token = 0;
@@ -262,7 +263,8 @@ namespace hyprimate::shader {
         WindowProjectStatus project_worker_window(const HyprimateWindowObservationV1 &input,
             const Frame &frame, std::string &error);
         bool authorize_worker_window(std::uint64_t expected_tick, wasm::WindowWorkerPool &pool,
-            std::string &error);
+            std::string &error, std::uint64_t source_token = 0, std::uint8_t source_declarations = 0,
+            bool *source_queued = nullptr);
         // Transfers worker-owned sidebands only from a live authorized selected
         // packet; records remain private until compositor approval.
         bool stage_worker_continuations(ContinuationIngress &ingress, std::string &error);

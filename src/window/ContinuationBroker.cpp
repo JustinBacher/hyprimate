@@ -77,9 +77,22 @@ namespace hyprimate::animation {
             std::uint16_t records = 0;
             std::uint64_t last_revision = 0, accepted_revision = 0, accepted_seed = 0;
             ProducerSample sample{};
+            std::uint64_t reservation_token = 0;
+            OwnerRevision reservation_revision{};
+            ProducerSample reservation_sample{};
+            std::optional<SubmissionWitness> owner_proof;
+            ScopeKey owner_proof_scope{};
+            std::uint64_t owner_proof_token = 0;
             std::chrono::steady_clock::time_point stage_deadline{};
             float progress = 0;
             std::vector<std::byte> storage;
+            std::shared_ptr<PublicationReceipt> receipt;
+            std::uint64_t correlation = 0;
+            void finish_publication(PublicationResult result) noexcept {
+                if (receipt) receipt->finish(correlation, result);
+                receipt.reset();
+                correlation = 0;
+            }
         };
         struct PacketRef {
             std::uint16_t producer = 0;
@@ -153,7 +166,7 @@ namespace hyprimate::animation {
         }
         bool valid_stage(const Producer *p, OwnerRevision revision, ProducerSample sample,
             std::uint16_t count, std::span<const std::byte> bytes) const {
-            if (stopped || !p || p->finished || p->references || p->staged || !revision.value ||
+            if (stopped || !p || p->finished || p->references || p->staged || p->reservation_token || !revision.value ||
                 revision.value <= p->last_revision || !sample.model_frame || !count ||
                 count > p->limits.packet_records || bytes.size() != std::size_t(count) * p->limits.stride ||
                 bytes.size() > p->limits.packet_bytes) return false;
@@ -347,7 +360,70 @@ namespace hyprimate::animation {
     std::optional<bool> ContinuationBroker::producer_ready(ProducerKey key, std::uint8_t declaration) const noexcept {
         const auto *p = m->producer(key, declaration);
         if (!p || m->stopped) return std::nullopt;
-        return !p->finished && !p->references && !p->staged;
+        return !p->finished && !p->references && !p->staged && !p->reservation_token;
+    }
+    bool ContinuationBroker::reserve_sample(ProducerKey key, std::uint8_t declarations,
+        OwnerRevision revision, ProducerSample sample, std::uint64_t token) noexcept {
+        if (m->stopped || !declarations || !revision.value || !sample.model_frame || !token) return false;
+        for (std::size_t i = 0; i < MAX_DECLARATIONS; ++i) if (declarations & (1u << i)) {
+            const auto *p = m->producer(key, static_cast<std::uint8_t>(i));
+            if (!p || p->finished || p->references || p->staged || p->reservation_token ||
+                revision.value <= p->last_revision) return false;
+        }
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+        for (std::size_t i = 0; i < MAX_DECLARATIONS; ++i) if (declarations & (1u << i)) {
+            auto *p = m->producer(key, static_cast<std::uint8_t>(i));
+            p->reservation_token = token;
+            p->owner_proof.reset();
+            p->owner_proof_token = 0;
+            p->reservation_revision = revision;
+            p->reservation_sample = sample;
+            p->stage_deadline = deadline;
+        }
+        return true;
+    }
+    bool ContinuationBroker::prove_reserved_owner(ProducerKey key, std::uint64_t token,
+        const SubmissionWitness &w, ScopeKey scope) noexcept {
+        if (!token || !m->admitted(w) || !valid_scope(scope) || !visible_scope(scope, w)) return false;
+        bool found = false;
+        for (auto &p : m->producers) if (p.used && p.key == key && p.reservation_token == token) {
+            if (p.kind != PublicationKind::AcceptedOwnerDraw || p.reservation_sample.model_frame != w.model_frame ||
+                p.owner_proof || std::chrono::steady_clock::now() >= p.stage_deadline) return false;
+            found = true;
+        }
+        if (!found) return false;
+        for (auto &p : m->producers) if (p.used && p.key == key && p.reservation_token == token) {
+            p.owner_proof = w;
+            p.owner_proof_scope = scope;
+            p.owner_proof_token = token;
+        }
+        return true;
+    }
+    void ContinuationBroker::cancel_sample(ProducerKey key, std::uint64_t token) noexcept {
+        if (!token) return;
+        for (auto &p : m->producers)
+            if (p.used && p.key == key && p.reservation_token == token) {
+                p.reservation_token = 0;
+                p.owner_proof.reset();
+                p.owner_proof_token = 0;
+            }
+    }
+    std::optional<StagedContinuation> ContinuationBroker::adopt_reserved(
+        ProducerKey key, std::uint8_t declaration, std::uint64_t token, std::uint16_t count,
+        ReservedBlock &&input, ReservedBlock &recycled) {
+        auto *p = m->producer(key, declaration);
+        if (!p || !token || p->reservation_token != token ||
+            std::chrono::steady_clock::now() > p->stage_deadline) {
+            if (&input != &recycled && !recycled && !recycled.used()) recycled = std::move(input);
+            return std::nullopt;
+        }
+        const auto revision = p->reservation_revision;
+        const auto sample = p->reservation_sample;
+        const auto deadline = p->stage_deadline;
+        p->reservation_token = 0;
+        auto staged = adopt_staged(key, declaration, revision, sample, count, std::move(input), recycled);
+        if (staged) p->stage_deadline = deadline;
+        return staged;
     }
     bool ContinuationBroker::rebind_staged(const StagedContinuation &staged, ProducerSample from, ProducerSample to) noexcept {
         auto *p = m->producer(staged.producer, staged.declaration);
@@ -396,11 +472,33 @@ namespace hyprimate::animation {
         recycled.m_used = 0;
         return Impl::finish_stage(*p, rev, sample, count, bytes.size());
     }
+    bool ContinuationBroker::bind_publication_receipt(const StagedContinuation &staged,
+        std::shared_ptr<PublicationReceipt> receipt, std::uint64_t correlation) noexcept {
+        auto *p = m->producer(staged.producer, staged.declaration);
+        if (!p || !p->staged || p->accepted || p->last_revision != staged.revision.value ||
+            p->kind != staged.kind || p->receipt || !receipt || !correlation) return false;
+        p->receipt = std::move(receipt);
+        p->correlation = correlation;
+        return true;
+    }
     bool ContinuationBroker::discard_staged(const StagedContinuation &staged) {
         auto *p = m->producer(staged.producer, staged.declaration);
         if (!p || !p->staged || p->accepted || p->last_revision != staged.revision.value ||
             p->kind != staged.kind) return false;
+        p->finish_publication(PublicationResult::Rejected);
         p->staged = false;
+        p->owner_proof.reset();
+        p->owner_proof_token = 0;
+        return true;
+    }
+    bool ContinuationBroker::revoke_staged(const StagedContinuation &staged) {
+        auto *p = m->producer(staged.producer, staged.declaration);
+        if (!p || !p->staged || p->accepted || p->last_revision != staged.revision.value ||
+            p->kind != staged.kind) return false;
+        p->finish_publication(PublicationResult::Revoked);
+        p->staged = false;
+        p->owner_proof.reset();
+        p->owner_proof_token = 0;
         return true;
     }
     bool ContinuationBroker::accept_owner(const OwnerDrawReceipt &r) {
@@ -408,8 +506,15 @@ namespace hyprimate::animation {
         if (!p || !p->staged || p->accepted || r.staged.revision.value != p->last_revision ||
             r.staged.kind != PublicationKind::AcceptedOwnerDraw || p->kind != r.staged.kind ||
             (r.proof != OwnerDrawProof::FinalMappedBody && r.proof != OwnerDrawProof::FinalRetainedComposite) ||
-            !m->admitted(r.witness) || r.witness.model_frame != p->sample.model_frame ||
-            !valid_scope(r.scope) || !std::isfinite(r.progress) || r.progress < 0 || r.progress > 1 ||
+            !m->admitted(r.witness) ||
+            (r.witness.model_frame != p->sample.model_frame &&
+                (!p->owner_proof || !p->owner_proof_token ||
+                 p->owner_proof->model_frame != p->sample.model_frame ||
+                 p->owner_proof->output != r.witness.output ||
+                 p->owner_proof->exclusion_epoch != r.witness.exclusion_epoch ||
+                 p->owner_proof_scope != r.scope || r.witness.serial <= p->owner_proof->serial)) ||
+            !valid_scope(r.scope) || !visible_scope(r.scope, r.witness) ||
+            !std::isfinite(r.progress) || r.progress < 0 || r.progress > 1 ||
             std::chrono::steady_clock::now() > p->stage_deadline) return false;
         ScopedContinuation id{{p->key.prepared_generation, p->declaration, r.witness.output}, r.scope};
         auto *a = m->aggregate(id);
@@ -420,6 +525,9 @@ namespace hyprimate::animation {
         p->accepted_seed_known = r.event_seed_certified;
         m->enqueue(*a, *p, r.witness.exclusion_epoch,
             r.witness.time + std::chrono::seconds(2));
+        p->finish_publication(PublicationResult::Accepted);
+        p->owner_proof.reset();
+        p->owner_proof_token = 0;
         p->accepted = true; p->staged = false; return true;
     }
     bool ContinuationBroker::accept_observation(const ObservationApproval &r) {
@@ -454,6 +562,7 @@ namespace hyprimate::animation {
         p->accepted_seed_known = r.event_seed_certified;
         for (std::size_t i = 0; i < r.routes.size(); ++i)
             m->enqueue(*destinations[i], *p, r.routes[i].exclusion_epoch, r.routes[i].expires);
+        p->finish_publication(PublicationResult::Accepted);
         p->accepted = true; p->staged = false; return true;
     }
     bool ContinuationBroker::publish_notice(ProducerNotice n) {
@@ -479,13 +588,22 @@ namespace hyprimate::animation {
         }
         if (sent && TERMINAL) {
             p->finished = true;
+            if (p->staged) p->finish_publication(PublicationResult::Revoked);
             p->staged = false; // An unapproved later Project cannot outlive cancellation.
         }
         return sent;
     }
     void ContinuationBroker::expire(std::chrono::steady_clock::time_point now) {
-        for (auto &p : m->producers)
-            if (p.used && p.staged && now > p.stage_deadline) p.staged = false;
+        for (auto &p : m->producers) {
+            if (!p.used || now <= p.stage_deadline) continue;
+            p.reservation_token = 0;
+            p.owner_proof.reset();
+            p.owner_proof_token = 0;
+            if (p.staged) {
+                p.finish_publication(PublicationResult::Expired);
+                p.staged = false;
+            }
+        }
         std::bitset<N> expired;
         for (const auto &a : m->aggregates) if (a && !a->retired)
             for (const auto &bank : a->banks)
@@ -729,6 +847,12 @@ namespace hyprimate::animation {
         return false;
     }
     void ContinuationBroker::retire_scope(const ScopedContinuation &id) {
+        for (auto &p : m->producers) if (p.owner_proof &&
+            p.key.prepared_generation == id.key.prepared_generation && p.declaration == id.key.declaration &&
+            p.owner_proof->output == id.key.output && p.owner_proof_scope == id.scope) {
+            p.owner_proof.reset();
+            p.owner_proof_token = 0;
+        }
         for (auto &a : m->aggregates) if (a && a->id == id) {
             m->invalidate(*a);
             a.reset();
@@ -746,6 +870,7 @@ namespace hyprimate::animation {
     }
     void ContinuationBroker::revoke_producer(ProducerKey key) {
         for (auto &p : m->producers) if (p.used && p.key == key) {
+            p.finish_publication(PublicationResult::Revoked);
             const auto index = static_cast<std::size_t>(&p - m->producers.data());
             for (auto &a : m->aggregates) if (a && a->members.test(index)) m->invalidate(*a);
             m->reserved -= p.storage.capacity(); p = {};
@@ -754,11 +879,19 @@ namespace hyprimate::animation {
     bool ContinuationBroker::revoke_exclusion(const SubmissionWitness &w) {
         auto *o = m->output(w.output);
         if (!o || o->witness != w || o->revoked) return false;
+        for (auto &p : m->producers) if (p.owner_proof && p.owner_proof->output == w.output) {
+            p.owner_proof.reset();
+            p.owner_proof_token = 0;
+        }
         m->revoke_submissions(*o);
         return true;
     }
     void ContinuationBroker::revoke_output(OutputEpoch id) {
         auto *o = m->output(id); if (!o) return;
+        for (auto &p : m->producers) if (p.owner_proof && p.owner_proof->output == id) {
+            p.owner_proof.reset();
+            p.owner_proof_token = 0;
+        }
         m->revoke_submissions(*o);
         o->revoked = true;
         // Retain the incarnation and debt until a native clean/transfer receipt.
@@ -784,7 +917,10 @@ namespace hyprimate::animation {
         for (auto &a : m->aggregates) if (a) {
             m->invalidate(*a); a.reset(); m->reserved -= sizeof(Impl::Aggregate);
         }
-        for (auto &p : m->producers) if (p.used) { m->reserved -= p.storage.capacity(); p = {}; }
+        for (auto &p : m->producers) if (p.used) {
+            p.finish_publication(PublicationResult::Revoked);
+            m->reserved -= p.storage.capacity(); p = {};
+        }
         for (auto &o : m->outputs) o.admitted = false;
         m->stopped = true;
     }

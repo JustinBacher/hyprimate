@@ -19,6 +19,10 @@
 void hyprimate_worker_after_status_load();
 #endif
 
+#ifdef HYPRIMATE_WORKER_WITNESS_HOLD
+#include <string>
+#endif
+
 namespace hyprimate::wasm {
     namespace {
         constexpr std::size_t InputCount = 32, OutputCount = 4, MaxRuns = 16;
@@ -27,6 +31,58 @@ namespace hyprimate::wasm {
         constexpr auto MaxQueuedTime = static_cast<std::uint64_t>(MaxQueuedSeconds * TimeUnitsPerSecond);
         constexpr auto StartSpacing = std::chrono::nanoseconds{2'083'334};
         std::atomic<unsigned> stagingReservations{};
+
+#ifdef HYPRIMATE_WORKER_WITNESS_HOLD
+        // Private integration witness: never compiled into ordinary builds.
+        std::atomic_flag witnessHeld = ATOMIC_FLAG_INIT;
+
+        bool hold_witness(std::uint64_t token, std::uint64_t serial, std::uint64_t correlation,
+            const std::atomic<bool>& revoked, const std::atomic<bool>& stopping) {
+            const char* prefix = std::getenv("HYPRIMATE_WORKER_WITNESS_HOLD");
+            if (!prefix || !*prefix || !token || !correlation ||
+                witnessHeld.test_and_set(std::memory_order_relaxed)) return true;
+            const std::string held = std::string(prefix) + ".held";
+            const std::string temporary = held + ".tmp";
+            const std::string release = std::string(prefix) + ".release";
+            auto* file = std::fopen(temporary.c_str(), "w");
+            if (!file) {
+                std::fprintf(stderr, "[hyprimate] worker-witness hold-file-error source_token=%llu serial=%llu correlation=%llu\n",
+                    static_cast<unsigned long long>(token), static_cast<unsigned long long>(serial),
+                    static_cast<unsigned long long>(correlation));
+                return true;
+            }
+            const int written = std::fprintf(file, "source_token=%llu serial=%llu correlation=%llu\n",
+                static_cast<unsigned long long>(token), static_cast<unsigned long long>(serial),
+                static_cast<unsigned long long>(correlation));
+            const int closed = std::fclose(file);
+            if (written < 0 || closed != 0 || std::rename(temporary.c_str(), held.c_str()) != 0) {
+                std::remove(temporary.c_str());
+                std::fprintf(stderr, "[hyprimate] worker-witness hold-file-error source_token=%llu serial=%llu correlation=%llu\n",
+                    static_cast<unsigned long long>(token), static_cast<unsigned long long>(serial),
+                    static_cast<unsigned long long>(correlation));
+                return true;
+            }
+            std::fprintf(stderr, "[hyprimate] worker-witness held source_token=%llu serial=%llu correlation=%llu\n",
+                static_cast<unsigned long long>(token), static_cast<unsigned long long>(serial),
+                static_cast<unsigned long long>(correlation));
+            bool cancelled = false;
+            for (;;) {
+                if (revoked.load(std::memory_order_acquire) || stopping.load(std::memory_order_acquire)) {
+                    cancelled = true;
+                    break;
+                }
+                if (auto* signal = std::fopen(release.c_str(), "r")) {
+                    std::fclose(signal);
+                    break;
+                }
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            }
+            std::fprintf(stderr, "[hyprimate] worker-witness %s source_token=%llu serial=%llu correlation=%llu\n",
+                cancelled ? "cancelled" : "released", static_cast<unsigned long long>(token),
+                static_cast<unsigned long long>(serial), static_cast<unsigned long long>(correlation));
+            return !cancelled;
+        }
+#endif
 
         bool reserve_staging() noexcept {
             auto count = stagingReservations.load(std::memory_order_relaxed);
@@ -95,6 +151,7 @@ namespace hyprimate::wasm {
         struct Input {
             HyprimateWindowWorkerJobV1 job{};
             std::uint64_t advance_total{};
+            WorkerSourceReservation source{};
             bool publish = true;
         };
         struct Slot {
@@ -118,6 +175,16 @@ namespace hyprimate::wasm {
         std::unique_ptr<Sidebands> sidebands;
         std::array<WorkerContinuationSpec, WorkerMaxContinuations> continuation_specs{};
         std::size_t continuation_count{};
+        std::array<std::shared_ptr<animation::PublicationReceipt>, WorkerMaxContinuations> publication_receipts{};
+        void discard(Slot &slot, animation::PublicationResult result) noexcept {
+            for (std::size_t i = 0; i < continuation_count; ++i)
+                if (const auto id = slot.packet.continuations[i].correlation)
+                    (void)publication_receipts[i]->finish(id, result);
+        }
+        void revoke_publications() noexcept {
+            for (std::size_t i = 0; i < continuation_count; ++i)
+                publication_receipts[i]->revoke_pending();
+        }
         std::size_t parameter_count{}, output_count{};
         std::vector<std::byte> handoff;
         std::uint32_t handoff_bytes{};
@@ -186,6 +253,7 @@ namespace hyprimate::wasm {
                         if (stop || item->revoked.load(std::memory_order_acquire)) {
                             if (stop) item->revoked.store(true, std::memory_order_release);
                             item->instance.reset();
+                            item->revoke_publications();
                             item->reservation = {};
                             registration.owner.reset();
                             registration.ready.store(nullptr, std::memory_order_release);
@@ -295,10 +363,12 @@ namespace hyprimate::wasm {
                                         .rollback_serial = closing ? item->rollback_serial.exchange(0, std::memory_order_acq_rel) : 0,
                                         .retain_from_serial = item->retain_from_serial.load(std::memory_order_acquire),
                                         .presentation_checkpoints = item->presentation_checkpoints.load(std::memory_order_acquire),
+                                        .source = input.publish ? input.source : WorkerSourceReservation{},
                                         .publish_eligible = input.publish,
                                         .open_to_close = closing, .obstacles = &item->obstacles,
                                         .continuation_specs = {item->continuation_specs.data(), item->continuation_count},
-                                        .continuation_buffers = {item->continuation_buffers.data(), item->continuation_count}};
+                                        .continuation_buffers = {item->continuation_buffers.data(), item->continuation_count},
+                                        .publication_receipts = {item->publication_receipts.data(), item->continuation_count}};
                                 }
                                 ran = true;
                                 static const bool trace_timing = std::getenv("HYPRIMATE_WORKER_TIMING_TRACE") != nullptr;
@@ -364,6 +434,16 @@ namespace hyprimate::wasm {
                                         output->sequence = ++item->next_sequence;
                                         output->status = *result;
                                         publish = true;
+#ifdef HYPRIMATE_WORKER_WITNESS_HOLD
+                                        for (std::size_t i = 0; i < item->continuation_count; ++i) {
+                                            const auto correlation = output->packet.continuations[i].correlation;
+                                            if (output->packet.source_token && correlation) {
+                                                publish = hold_witness(output->packet.source_token, job.serial,
+                                                    correlation, item->revoked, stopping);
+                                                break;
+                                            }
+                                        }
+#endif
                                         if (item->continuation && open_pose && progress == 1) {
                                             bool indexed = false, nonempty = false;
                                             for (std::size_t i = 0; i < item->output_count; ++i) {
@@ -399,6 +479,10 @@ namespace hyprimate::wasm {
                             output->state.store(Run::SlotState::Ready, std::memory_order_release);
                             item->frontier.store(output->sequence, std::memory_order_release);
                         } else {
+                            item->discard(*output, (item->revoked.load(std::memory_order_acquire) ||
+                                item->close_pending.load(std::memory_order_acquire) ||
+                                item->suspended.load(std::memory_order_acquire)) ?
+                                animation::PublicationResult::Revoked : animation::PublicationResult::Rejected);
                             output->state.store(Run::SlotState::Free, std::memory_order_release);
                         }
                         did_work = true;
@@ -494,6 +578,8 @@ namespace hyprimate::wasm {
             run->continuation_count = continuations.size();
             if (!continuations.empty()) {
                 run->sidebands = std::make_unique<Sidebands>();
+                for (std::size_t i = 0; i < continuations.size(); ++i)
+                    run->publication_receipts[i] = std::make_shared<animation::PublicationReceipt>();
                 for (auto &slot : run->sidebands->buffers)
                     for (std::size_t i = 0; i < continuations.size(); ++i) {
                         slot[i].resize(continuations[i].bytes);
@@ -530,6 +616,7 @@ namespace hyprimate::wasm {
     void WindowWorkerPool::Lease::cancel() noexcept {
         if (!run_) return;
         run_->revoked.store(true, std::memory_order_release);
+        run_->revoke_publications();
         run_->wake->notify();
         run_.reset();
     }
@@ -539,6 +626,10 @@ namespace hyprimate::wasm {
 
     bool WindowWorkerPool::Lease::failed() const noexcept {
         return run_ && run_->status.load(std::memory_order_acquire) == Run::Status::Fault;
+    }
+    std::shared_ptr<animation::PublicationReceipt>
+    WindowWorkerPool::Lease::publication_receipt(std::size_t declaration) const noexcept {
+        return run_ && declaration < run_->continuation_count ? run_->publication_receipts[declaration] : nullptr;
     }
     bool WindowWorkerPool::Lease::exchange_continuation(Pin &pin, std::size_t declaration,
         Adopt adopt, void *context) noexcept {
@@ -572,12 +663,19 @@ namespace hyprimate::wasm {
         animation::ReservedBlock input(std::move(storage), record.bytes), recycled;
         const bool accepted = adopt(context, record.records, std::move(input), recycled);
         if (!recycled || recycled.storage_size() != spec.bytes || recycled.capacity() != spec.bytes) {
+            if (record.correlation)
+                (void)retained->publication_receipts[declaration]->finish(
+                    record.correlation, animation::PublicationResult::Rejected);
             retained->revoked.store(true, std::memory_order_release);
             retained->wake->notify();
             return false;
         }
         storage = std::move(recycled).release();
         if (!accepted || retained->revoked.load(std::memory_order_acquire)) {
+            if (record.correlation)
+                (void)retained->publication_receipts[declaration]->finish(record.correlation,
+                    retained->revoked.load(std::memory_order_acquire) ?
+                        animation::PublicationResult::Revoked : animation::PublicationResult::Rejected);
             retained->revoked.store(true, std::memory_order_release);
             retained->wake->notify();
             return false;
@@ -630,15 +728,18 @@ namespace hyprimate::wasm {
             job.observation.event != HYPRIMATE_CLOSE || parameters.size() > WindowWorkerMaxParameters ||
             (obstacles && !valid_worker_obstacles(*obstacles)))
             return false;
-        run_->close_input = {job, run_->offered_advance, true};
+        run_->close_input = {job, run_->offered_advance, {}, true};
         std::copy(parameters.begin(), parameters.end(), run_->close_parameters.begin());
         run_->close_parameter_count = parameters.size();
         run_->close_obstacles = obstacles ? *obstacles : HyprimateWindowWorkerObstaclesV3{};
         run_->close_serial = run_->last_serial = job.serial;
+        run_->revoke_publications();
         run_->selected = OutputCount;
-        for (auto& slot : run_->slots)
-            if (slot.state.load(std::memory_order_acquire) == Run::SlotState::Ready && !slot.pins)
-                slot.state.store(Run::SlotState::Free, std::memory_order_release);
+        for (auto& slot : run_->slots) {
+            if (slot.state.load(std::memory_order_acquire) != Run::SlotState::Ready) continue;
+            run_->discard(slot, animation::PublicationResult::Revoked);
+            if (!slot.pins) slot.state.store(Run::SlotState::Free, std::memory_order_release);
+        }
         run_->close_pending.store(true, std::memory_order_release);
         run_->suspended.store(false, std::memory_order_release);
         run_->wake->notify();
@@ -649,17 +750,20 @@ namespace hyprimate::wasm {
             run_->frontier.load(std::memory_order_acquire) : 0;
     }
     WindowWorkerPool::Offer WindowWorkerPool::Lease::offer(const HyprimateWindowWorkerJobV1& job,
-        bool publish) noexcept {
-        return offer_impl(std::span(&job, 1), publish).result;
+        bool publish, WorkerSourceReservation source) noexcept {
+        return offer_impl(std::span(&job, 1), publish, std::span(&source, 1)).result;
     }
 
     WindowWorkerPool::BatchOffer WindowWorkerPool::Lease::offer_batch(
-        std::span<const HyprimateWindowWorkerJobV1> jobs) noexcept {
-        return offer_impl(jobs, true);
+        std::span<const HyprimateWindowWorkerJobV1> jobs,
+        std::span<const WorkerSourceReservation> sources) noexcept {
+        return offer_impl(jobs, true, sources);
     }
 
     WindowWorkerPool::BatchOffer WindowWorkerPool::Lease::offer_impl(
-        std::span<const HyprimateWindowWorkerJobV1> jobs, bool publish) noexcept {
+        std::span<const HyprimateWindowWorkerJobV1> jobs, bool publish,
+        std::span<const WorkerSourceReservation> sources) noexcept {
+        if (!sources.empty() && sources.size() != jobs.size()) return {Offer::Invalid, 0};
         if (jobs.empty()) return {Offer::Accepted, 0};
         if (!run_ || run_->revoked.load(std::memory_order_acquire) ||
             run_->status.load(std::memory_order_acquire) != Run::Status::Active)
@@ -677,6 +781,12 @@ namespace hyprimate::wasm {
         std::size_t accepted = 0;
         auto result = Offer::Accepted;
         for (const auto& job : jobs) {
+            const auto source = sources.empty() ? WorkerSourceReservation{} : sources[accepted];
+            if (bool(source.token) != bool(source.declarations) ||
+                (std::uint32_t{source.declarations} >> run_->continuation_count)) {
+                result = Offer::Invalid;
+                break;
+            }
             if (job.reserved || !job.serial || (began && job.serial <= last_serial) ||
                 (!began && job.op != HYPRIMATE_WINDOW_WORKER_BEGIN) ||
                 (began && job.op != HYPRIMATE_WINDOW_WORKER_ADVANCE) ||
@@ -696,7 +806,7 @@ namespace hyprimate::wasm {
                 break;
             }
             offered_advance += advance_time;
-            run_->inputs[(write + accepted) % InputCount] = {job, offered_advance, false};
+            run_->inputs[(write + accepted) % InputCount] = {job, offered_advance, source, false};
             last_serial = job.serial;
             began = true;
             ++accepted;
@@ -734,6 +844,7 @@ namespace hyprimate::wasm {
             auto& slot = run_->slots[i];
             if (i != best && slot.state.load(std::memory_order_acquire) == Run::SlotState::Ready &&
                 slot.sequence < sequence && slot.pins == 0) {
+                run_->discard(slot, animation::PublicationResult::Rejected);
                 slot.state.store(Run::SlotState::Free, std::memory_order_release);
                 freed = true;
             }
@@ -758,6 +869,8 @@ namespace hyprimate::wasm {
         --slot.pins;
         --run_->pin_count;
         if (slot.pins == 0 && (run_->selected != slot_ || run_->revoked.load(std::memory_order_acquire))) {
+            run_->discard(slot, run_->revoked.load(std::memory_order_acquire) ?
+                animation::PublicationResult::Revoked : animation::PublicationResult::Rejected);
             slot.state.store(Run::SlotState::Free, std::memory_order_release);
             run_->wake->notify();
         }

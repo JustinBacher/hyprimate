@@ -3,6 +3,7 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <mutex>
 #include <optional>
 #include <span>
 #include <utility>
@@ -91,6 +92,48 @@ namespace hyprimate::animation {
         NativeCleanupKind kind = NativeCleanupKind::Completed;
     };
     enum class PublicationKind : std::uint8_t { AcceptedOwnerDraw, ApprovedPrepaintObservation };
+    enum class PublicationResult : std::uint32_t { Pending, Accepted, Rejected, Expired, Revoked };
+    struct PublicationSnapshot {
+        std::uint64_t id = 0;
+        PublicationResult result = PublicationResult::Pending;
+    };
+    // One cell per producer declaration, shared across the worker and compositor.
+    // Starting a new batch never erases the last terminal result.
+    class PublicationReceipt {
+      public:
+        bool begin(std::uint64_t id) noexcept {
+            std::lock_guard lock(m_mutex);
+            if (!id || id <= m_last_id || m_pending) return false;
+            m_last_id = m_pending = id;
+            return true;
+        }
+        bool finish(std::uint64_t id, PublicationResult result) noexcept {
+            std::lock_guard lock(m_mutex);
+            if (!id || id != m_pending || result == PublicationResult::Pending) return false;
+            m_terminal = {id, result};
+            m_pending = 0;
+            return true;
+        }
+        void revoke_pending() noexcept {
+            std::lock_guard lock(m_mutex);
+            if (m_pending) {
+                m_terminal = {m_pending, PublicationResult::Revoked};
+                m_pending = 0;
+            }
+        }
+        bool ready() const noexcept {
+            std::lock_guard lock(m_mutex);
+            return m_pending == 0;
+        }
+        PublicationSnapshot snapshot() const noexcept {
+            std::lock_guard lock(m_mutex);
+            return m_terminal;
+        }
+      private:
+        mutable std::mutex m_mutex;
+        std::uint64_t m_last_id = 0, m_pending = 0;
+        PublicationSnapshot m_terminal{};
+    };
     // An exclusive, host-owned, pre-sized packet allocation. This is a
     // resource transfer, not publication authority or a borrowed guest span.
     class ReservedBlock {

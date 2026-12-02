@@ -1045,6 +1045,10 @@ namespace hyprimate::animation {
                     bool authorized = false;
                     visit(CURRENT_HANDLE, [&]<class Style>(auto &slot, auto &resources) {
                         if constexpr (requires { Style::authorize_projected_mapped(slot.state, resources,
+                                                  detail::source_device(*actual), projected); })
+                            authorized = Style::authorize_projected_mapped(slot.state, resources,
+                                detail::source_device(*actual), projected);
+                        else if constexpr (requires { Style::authorize_projected_mapped(slot.state, resources,
                                                   detail::source_device(*actual)); })
                             authorized = Style::authorize_projected_mapped(slot.state, resources,
                                 detail::source_device(*actual));
@@ -1153,6 +1157,16 @@ namespace hyprimate::animation {
                 }
                 return true;
             };
+            const auto stage_approved = [&] {
+                bool ok = true;
+                if (PROJECTED && entry->current.publish_projected_work) {
+                    visit(CURRENT_HANDLE, [&]<class Style>(auto &slot, auto &) {
+                        if constexpr (requires { Style::stage_approved_mapped(slot.state, STEP); })
+                            ok = Style::stage_approved_mapped(slot.state, STEP);
+                    });
+                }
+                return ok;
+            };
             if (SETTLE_OPEN_ALPHA && PROJECTED) {
                 const auto WINDOW_ID = window.id;
                 const auto EXPECTED = *actual;
@@ -1175,10 +1189,12 @@ namespace hyprimate::animation {
                     return;
                 }
                 if (!approve_observation(*fresh)) return;
+                if (!stage_approved()) { retire(ATTEMPTED); return; }
                 present_mapped(*fresh_window, *fresh_entry, *fresh);
                 return;
             }
             if (!approve_observation(*actual)) return;
+            if (!stage_approved()) { retire(ATTEMPTED); return; }
             present_mapped(window, *entry, *actual);
             return;
         }

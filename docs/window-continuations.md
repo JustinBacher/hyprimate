@@ -95,6 +95,28 @@ A declared bounded record layout specifies finite typed values, maximum count an
 * **Accepted owner draw.** Bubble submits impacts, wakes, and film on the first accepted live revision. Stage them during Project. Publish only after the mapped transformer result or retained close composite is accepted and revalidated. A successful private GLES render alone is not enough. A repeated owner receipt, matte, or replay never enqueues a record. Accept records after the collecting traversal so drawing later in the same traversal cannot see a mixture of old and new screen state.
 * **Approved pre-paint observation.** Burn can publish source-free stamps while its real window retains native presentation. Validate after the final post-apply checks, including retained close geometry and ownership where relevant. An explicitly permitted native-presentation result is not the same as fallback after denial. A declined or protected observation must not publish. The compositor, not the guest, can route an authorized footprint that intersects another ready output.
 
+The implemented [v2 producer receipt](wasm-effects.md#continuation-declarations-not-production-admitted)
+correlates a staged batch with its eventual broker outcome. Acceptance is
+enqueue after the applicable approval, not screen presentation. Rejection,
+expiry or revocation can terminate pending work; later revocation of accepted
+work invalidates continuation state without rewriting its acceptance receipt.
+This bookkeeping does not itself authorize output.
+
+For worker producers, the host can reserve bounded source capacity before
+offering the original observation to the worker. It retains that
+observation's frame, owner, progress and event seed and supplies a
+revocable source token, distinct from the batch's publication correlation
+ID. Approval must match the original live frame and host-owned identity;
+the selected result is claimed once and each reserved declaration can be
+adopted once. Reservations expire after two seconds and are canceled when
+unused or invalidated. A result arriving in a later frame cannot be
+reinterpreted as that frame's observation, and the first Close fadeout is
+not eligible for this reservation. Missing reservation or approval denies
+publication rather than granting it from the worker's readiness. The
+[worker import contract](wasm-effects.md#continuation-declarations-not-production-admitted)
+describes the token and receipt. This is bounded ingress groundwork, not
+authorization to display a continuation or sample a compositor source.
+
 Use separate screen revisions. An authoritative output tick consumes its bounded records once, advances the screen simulator, stages a damage footprint, and attempts presentation. Promote only after accepted presentation. If a mutating update fails without rollback, retire rather than present partially updated state. Any permitted replay renders an authorized committed revision only, without intake, clock advance, guest invocation, or resource swap. Deny capture by default when the scene identity or permitted destination is unknown. The `DestinationLive` workspace capture route is a capture, not authoritative output rendering.
 
 ## Placement does not grant sampling

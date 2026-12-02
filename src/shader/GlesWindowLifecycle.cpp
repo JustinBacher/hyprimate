@@ -256,7 +256,18 @@ namespace hyprimate::shader {
                     return cpu.window->continuation_ingress && (c.step || c.pose) && slot < 8 &&
                         (cpu.window->continuation_ingress->reserved_declarations & (1u << slot)) &&
                         slot < c.self.owner->package.continuations.size() &&
-                        c.self.owner->package.continuations[slot].ingress == cpu.window->continuation_kind ? 1 : 0;
+                        c.self.owner->package.continuations[slot].ingress == cpu.window->continuation_kind &&
+                        (!cpu.window->publication_receipts[slot] || cpu.window->publication_receipts[slot]->ready()) ? 1 : 0;
+                case wasm::Operation::ContinuationPublicationResult: {
+                    if (slot >= c.self.owner->package.continuations.size() || slot >= 8)
+                        return reject("undeclared continuation publication result");
+                    const auto &receipt = cpu.window->publication_receipts[slot];
+                    const auto snapshot = receipt ? receipt->snapshot() : animation::PublicationSnapshot{};
+                    const HyprimateContinuationPublicationV2 result{
+                        snapshot.id, static_cast<std::uint32_t>(snapshot.result), 0};
+                    std::memcpy(data.data(), &result, sizeof result);
+                    return 0;
+                }
                 case wasm::Operation::ContinuationObserveGeometry: {
                     const auto *ingress = cpu.window->continuation_ingress;
                     if (!ingress || !c.step || !ingress->observe_geometry)
@@ -272,7 +283,8 @@ namespace hyprimate::shader {
                     std::memcpy(data.data(), &geometry, sizeof geometry);
                     return 0;
                 }
-                case wasm::Operation::ContinuationStageRecords: {
+                case wasm::Operation::ContinuationStageRecords:
+                case wasm::Operation::ContinuationStageRecordsV2: {
                     auto *ingress = cpu.window->continuation_ingress;
                     const auto &declarations = c.self.owner->package.continuations;
                     if (!ingress || slot >= declarations.size() || slot >= 8 ||
@@ -280,17 +292,37 @@ namespace hyprimate::shader {
                         declarations[slot].ingress != cpu.window->continuation_kind ||
                         ingress->count >= ingress->staged.size())
                         return reject("undeclared continuation ingress");
+                    std::uint64_t correlation = 0;
+                    std::shared_ptr<animation::PublicationReceipt> receipt;
+                    if (op == wasm::Operation::ContinuationStageRecordsV2) {
+                        if (data.size() < sizeof correlation) return reject("invalid continuation correlation");
+                        std::memcpy(&correlation, data.data(), sizeof correlation);
+                        data = data.subspan(sizeof correlation);
+                        auto &cell = cpu.window->publication_receipts[slot];
+                        if (!cell) cell = std::make_shared<animation::PublicationReceipt>();
+                        receipt = cell;
+                    }
                     const auto &decl = declarations[slot];
                     const auto count = data.size() / decl.limits.stride;
                     if (!valid_continuation_records(decl, static_cast<std::uint32_t>(count), data))
                         return reject("invalid continuation record packet");
                     for (std::size_t i = 0; i < ingress->count; ++i)
                         if (ingress->staged[i].declaration == slot)
-                            return reject("duplicate continuation packet");
+                            return op == wasm::Operation::ContinuationStageRecordsV2 ? 1 :
+                                reject("duplicate continuation packet");
+                    if (receipt && !receipt->begin(correlation)) return 1;
                     auto staged = ingress->host.stage_records(ingress->handle, ingress->producer,
                         static_cast<std::uint8_t>(slot), ingress->revision, ingress->sample,
                         static_cast<std::uint16_t>(count), data, ingress->window, ingress->progress);
-                    if (!staged) return reject("continuation staging rejected");
+                    if (!staged) {
+                        if (receipt) receipt->finish(correlation, animation::PublicationResult::Rejected);
+                        return reject("continuation staging rejected");
+                    }
+                    if (receipt && !ingress->host.bind_publication_receipt(*staged, receipt, correlation)) {
+                        ingress->host.discard_staged(*staged);
+                        receipt->finish(correlation, animation::PublicationResult::Rejected);
+                        return reject("continuation receipt binding rejected");
+                    }
                     ingress->staged[ingress->count++] = *staged;
                     return 0;
                 }
@@ -347,7 +379,7 @@ namespace hyprimate::shader {
         std::array<std::uint16_t, animation::ContinuationBroker::MAX_DECLARATIONS> strides{};
         const auto &declarations = owner->package.continuations;
         for (std::size_t i = 0; i < declarations.size(); ++i) strides[i] = declarations[i].limits.stride;
-        const bool staging = cpu->window->continuation_ingress && (step || pose);
+        const bool staging = !declarations.empty() && (step || pose);
         const wasm::ContinuationInvocation invocation{
             pose ? wasm::ContinuationPhase::ProducerProject : wasm::ContinuationPhase::ProducerObserve,
             {strides.data(), declarations.size()}};
@@ -721,8 +753,9 @@ namespace hyprimate::shader {
     }
 
     bool Instance::authorize_worker_window(std::uint64_t expected_tick, wasm::WindowWorkerPool &pool,
-        std::string &error) {
+        std::string &error, std::uint64_t source_token, std::uint8_t source_declarations, bool *source_queued) {
         error.clear();
+        if (source_queued) *source_queued = false;
         if (!m_impl || !m_impl->owner->armed || m_impl->faulted || !m_impl->cpu || !m_impl->cpu->window ||
             !m_impl->owner->package.window_lifecycle->worker_version)
             return fail(error, "no usable worker window lifecycle instance");
@@ -930,7 +963,10 @@ namespace hyprimate::shader {
                 remaining = std::max(0.0, remaining - advance.advance_s);
                 if (remaining < 1e-12) remaining = 0;
             } while (remaining > 0 && count < batch.size());
-            const auto offered = worker.lease.offer_batch({batch.data(), count});
+            std::array<wasm::WorkerSourceReservation, 12> sources{};
+            sources[count - 1] = {source_token, source_declarations};
+            const auto offered = worker.lease.offer_batch({batch.data(), count}, {sources.data(), count});
+            if (source_queued && source_token && offered.accepted == count) *source_queued = true;
             if (offered.result == wasm::WindowWorkerPool::Offer::Retired && !worker.lease.failed()) {
                 worker.authorized_tick = expected_tick;
                 return true;
@@ -964,7 +1000,13 @@ namespace hyprimate::shader {
             } else {
                 advance.advance_s = std::min(w.observation.delta_s, 0.05);
             }
-            const auto offered = worker.lease.offer(advance);
+            const bool same_sample = !worker.open_preparation ||
+                worker.open_preparation->observation.tick == worker.pending.tick;
+            const auto offered = worker.lease.offer(advance, true,
+                same_sample ? wasm::WorkerSourceReservation{source_token, source_declarations} :
+                    wasm::WorkerSourceReservation{});
+            if (source_queued && source_token && same_sample &&
+                offered == wasm::WindowWorkerPool::Offer::Accepted) *source_queued = true;
             if (offered == wasm::WindowWorkerPool::Offer::Retired && !worker.lease.failed()) {
                 worker.authorized_tick = expected_tick;
                 return true;
@@ -1000,7 +1042,8 @@ namespace hyprimate::shader {
         error.clear();
         if (!m_impl || m_impl->faulted || !m_impl->owner->armed || !m_impl->cpu || !m_impl->cpu->window ||
             !m_impl->cpu->window->worker || m_impl->owner->package.continuations.empty() ||
-            ingress.count || !ingress.window || !ingress.revision.value || !ingress.sample.model_frame ||
+            ingress.count || !ingress.window ||
+            !ingress.sample.model_frame ||
             !std::isfinite(ingress.progress) || ingress.progress < 0 || ingress.progress > 1)
             return fail(error, "invalid worker continuation ingress");
         const auto retained = m_impl;
@@ -1009,37 +1052,71 @@ namespace hyprimate::shader {
         auto &worker = *window.worker;
         if (!window.has_stage || !worker.pin || !self.window_worker_owner_authorized(window.accepted_tick))
             return fail(error, "worker continuation has no live selected authorization");
+        const auto token = worker.pin.packet().source_token;
+        const auto claim = token ? ingress.host.take_worker_sample(ingress.handle, token, ingress.sample) : std::nullopt;
+        if (claim) {
+            ingress.producer = claim->reservation.producer;
+            ingress.revision = claim->reservation.revision;
+            ingress.sample = claim->sample;
+            ingress.window = claim->window;
+            ingress.progress = claim->progress;
+            ingress.event_seed = claim->event_seed;
+            ingress.reserved_declarations = claim->reservation.declarations;
+            ingress.source_token = token;
+        } else {
+            ingress.reserved_declarations = 0;
+        }
         struct Adoption {
             ContinuationIngress &ingress;
             std::uint8_t declaration;
+            std::shared_ptr<animation::PublicationReceipt> receipt;
+            std::uint64_t correlation;
+            bool reserved;
         };
         const auto adopt = [](void *opaque, std::uint16_t count, animation::ReservedBlock &&input,
                                animation::ReservedBlock &recycled) noexcept {
             auto &call = *static_cast<Adoption *>(opaque);
             auto &ingress = call.ingress;
+            if (!call.reserved) {
+                recycled = std::move(input);
+                call.receipt->finish(call.correlation, animation::PublicationResult::Rejected);
+                return true;
+            }
             auto staged = ingress.host.adopt_staged(ingress.handle, ingress.producer, call.declaration,
-                ingress.revision, ingress.sample, count, std::move(input), recycled, ingress.window, ingress.progress);
-            if (!staged) return false;
+                ingress.revision, ingress.sample, count, std::move(input), recycled, ingress.window, ingress.progress,
+                ingress.source_token);
+            if (!staged) {
+                if (!call.correlation) return false;
+                call.receipt->finish(call.correlation, animation::PublicationResult::Rejected);
+                return true;
+            }
+            if (call.correlation &&
+                !ingress.host.bind_publication_receipt(*staged, call.receipt, call.correlation)) {
+                ingress.host.discard_staged(*staged);
+                call.receipt->finish(call.correlation, animation::PublicationResult::Rejected);
+                return true;
+            }
             ingress.staged[ingress.count++] = *staged;
             return true;
         };
         for (std::size_t i = 0; i < self.owner->package.continuations.size(); ++i) {
             if (!worker.pin.packet().continuations[i].bytes) continue;
-            if (i >= 8 || !(ingress.reserved_declarations & (1u << i))) {
-                error = "worker continuation was not reserved";
-                break;
-            }
+            if ((i >= 8 || !(ingress.reserved_declarations & (1u << i))) &&
+                !worker.pin.packet().continuations[i].correlation) continue;
             if (ingress.count >= ingress.staged.size()) {
                 error = "worker continuation result capacity exceeded";
                 break;
             }
-            Adoption call{ingress, static_cast<std::uint8_t>(i)};
+            Adoption call{ingress, static_cast<std::uint8_t>(i), worker.lease.publication_receipt(i),
+                worker.pin.packet().continuations[i].correlation,
+                i < 8 && bool(ingress.reserved_declarations & (1u << i))};
             if (!worker.lease.exchange_continuation(worker.pin, i, adopt, &call) ||
                 m_impl != retained || !self.owner->armed || self.faulted) {
                 error = "worker continuation exchange rejected";
                 break;
             }
         }
+        if (token) ingress.host.cancel_worker_sample(ingress.handle, token);
         if (!error.empty()) {
             while (ingress.count) ingress.host.discard_staged(ingress.staged[--ingress.count]);
             self.faulted = true;

@@ -106,6 +106,10 @@ struct CHyprContinuationOutput::Impl {
         ContinuationObservationGeometry geometry{};
         FrameStamp stamp{};
         std::uint64_t native_token = 0;
+        bool owner_proven = false;
+        OutputEpoch proof_output{};
+        ScopeKey proof_scope{};
+        Clock::time_point expires{};
     };
     struct OwnerBinding {
         bool used = false;
@@ -123,6 +127,37 @@ struct CHyprContinuationOutput::Impl {
         };
         std::array<Accepted, ContinuationBroker::MAX_DECLARATIONS> accepted{};
     };
+    struct WorkerSample {
+        std::uint64_t token = 0;
+        Handle handle{};
+        hyprimate::shader::ContinuationReservation reservation{};
+        PublicationKind kind{};
+        ProducerSample sample{};
+        WindowId window = 0;
+        float progress = 0;
+        std::uint64_t event_seed = 0;
+        Clock::time_point expires{};
+        Observation observation{};
+        FadeoutFacts fadeout{};
+        ContinuationObservationGeometry geometry{};
+        FrameStamp stamp{};
+        std::optional<SubmissionWitness> owner_proof;
+        ScopeKey owner_scope{};
+        bool approved = false, retained = false, claimed = false;
+        std::uint8_t remaining = 0;
+    };
+    std::array<WorkerSample, ContinuationBroker::MAX_PRODUCERS> worker_samples{};
+    void cancel_sample(WorkerSample &sample) noexcept {
+#ifdef HYPRIMATE_CONTINUATION_WITNESS
+        if (sample.token && !body_package.empty() && std::getenv("HYPRIMATE_CONTINUATION_WORKER_WITNESS"))
+            std::fprintf(stderr, "hyprimate continuation worker cancel token=%llu owner=%llu source_frame=%llu revision=%llu\n",
+                static_cast<unsigned long long>(sample.token), static_cast<unsigned long long>(sample.window),
+                static_cast<unsigned long long>(sample.sample.model_frame),
+                static_cast<unsigned long long>(sample.reservation.revision.value));
+#endif
+        if (sample.token) broker.cancel_sample(sample.reservation.producer, sample.token);
+        sample = {};
+    }
     void *plugin;
     CHyprWindowPort &port;
     ContinuationBroker &broker;
@@ -214,6 +249,18 @@ struct CHyprContinuationOutput::Impl {
         for (auto &owner : owners) owner.scopes[index] = false;
     }
     void retire_scope(const ScopedContinuation &scope) noexcept {
+        for (auto &sample : worker_samples)
+            if (sample.token && sample.owner_proof &&
+                sample.reservation.producer.prepared_generation == scope.key.prepared_generation &&
+                sample.owner_proof->output == scope.key.output && sample.owner_scope == scope.scope)
+                cancel_sample(sample);
+        for (auto &item : pending)
+            if (item.used && item.owner_proven && item.staged.producer.prepared_generation == scope.key.prepared_generation &&
+                item.staged.declaration == scope.key.declaration && item.proof_output == scope.key.output &&
+                item.proof_scope == scope.scope) {
+                broker.revoke_staged(item.staged);
+                item = {};
+            }
 #if defined(HYPRIMATE_CONTINUATION_WITNESS) && defined(HYPRIMATE_HAS_CONTINUATION_FENCE)
         if (body.scope == scope) body = {};
 #endif
@@ -443,9 +490,11 @@ struct CHyprContinuationOutput::Impl {
             if (!scopes[i] || scopes[i]->key.output != w.output) continue;
             clear_scope(i);
         }
+        for (auto &sample : worker_samples)
+            if (sample.token && sample.stamp.monitor == w.output.monitor) cancel_sample(sample);
         for (auto &item : pending) {
             if (!item.used || item.stamp.monitor != w.output.monitor) continue;
-            broker.discard_staged(item.staged);
+            broker.revoke_staged(item.staged);
             item = {};
         }
         if (result_authority && result_authority->witness == w) result_authority.reset();
@@ -523,6 +572,12 @@ void CHyprContinuationOutput::Impl::event(const Event &event) {
             if (!old.used || old.witness.output.monitor != monitor_id ||
                 old.witness.output.incarnation >= epoch.incarnation) continue;
             broker.revoke_output(old.witness.output);
+            for (auto &sample : worker_samples)
+                if (sample.token && sample.stamp.monitor == monitor_id) cancel_sample(sample);
+            for (auto &item : pending) if (item.used && item.owner_proven && item.stamp.monitor == monitor_id) {
+                broker.revoke_staged(item.staged);
+                item = {};
+            }
             if (old.active) revoke_admission(old);
             if (!old.composed && !broker.erase_debt(old.witness.output)) old = {};
         }
@@ -622,8 +677,8 @@ void CHyprContinuationOutput::Impl::event(const Event &event) {
                 }
             }
             if (!valid) {
-                broker.discard_staged(item.staged);
                 if (security_revoked || item.geometry.completed) broker.revoke_producer(item.staged.producer);
+                else broker.discard_staged(item.staged);
                 item = {}; continue;
             }
             if ((scope.kind == ScopeKind::Regular && scope.workspace != witness.regular_workspace) ||
@@ -722,10 +777,52 @@ void CHyprContinuationOutput::Impl::event(const Event &event) {
     } else if (event.kind == E::OWNER_ACCEPTED && output->active && event.admitted &&
         event.damage && !event.damage->empty()) {
         const auto owner = event.owner.lock();
+        for (auto &sample : worker_samples) {
+            if (!sample.token || sample.kind != PublicationKind::AcceptedOwnerDraw ||
+                sample.token != event.token || !owner || sample.window != port.identity(event.owner) ||
+                !sample.approved || !sample.geometry.owner_requested ||
+                sample.sample.model_frame != output->witness.model_frame ||
+                sample.stamp.monitor != output->witness.output.monitor || Clock::now() >= sample.expires) continue;
+            const auto current = port.observe(event.owner);
+            const auto &before = sample.observation;
+            if (!current || !port.session_unlocked() || current->no_screen_share || !current->mapped ||
+                current->hidden || !current->workspace_visible || current->workspace_moving ||
+                current->monitor != before.monitor || current->workspace != before.workspace ||
+                current->pinned != before.pinned || current->scale != before.scale ||
+                current->capture.x != before.capture.x || current->capture.y != before.capture.y ||
+                current->capture.w != before.capture.w || current->capture.h != before.capture.h ||
+                current->workspace_offset.x != before.workspace_offset.x ||
+                current->workspace_offset.y != before.workspace_offset.y ||
+                current->floating_offset.x != before.floating_offset.x ||
+                current->floating_offset.y != before.floating_offset.y) {
+                cancel_sample(sample);
+                continue;
+            }
+            const auto scope = current->pinned ? ScopeKey{ScopeKind::Pinned, 0} :
+                ScopeKey{current->workspace == output->witness.special_workspace ? ScopeKind::Special : ScopeKind::Regular,
+                    current->workspace};
+            if (broker.prove_reserved_owner(sample.reservation.producer, sample.token, output->witness, scope)) {
+                sample.owner_proof = output->witness;
+                sample.owner_scope = scope;
+#ifdef HYPRIMATE_CONTINUATION_WITNESS
+                if (!body_package.empty() && std::getenv("HYPRIMATE_CONTINUATION_WORKER_WITNESS"))
+                    std::fprintf(stderr, "hyprimate continuation worker proof token=%llu owner=%llu source_frame=%llu revision=%llu output=%llu incarnation=%llu submission=%llu exclusion=%llu\n",
+                        static_cast<unsigned long long>(sample.token), static_cast<unsigned long long>(sample.window),
+                        static_cast<unsigned long long>(sample.sample.model_frame),
+                        static_cast<unsigned long long>(sample.reservation.revision.value),
+                        static_cast<unsigned long long>(output->witness.output.monitor),
+                        static_cast<unsigned long long>(output->witness.output.incarnation),
+                        static_cast<unsigned long long>(output->witness.serial),
+                        static_cast<unsigned long long>(output->witness.exclusion_epoch));
+#endif
+            }
+        }
         for (auto &item : pending) {
             if (!item.used || item.staged.kind != PublicationKind::AcceptedOwnerDraw ||
                 item.native_token != event.token || !owner || item.window != port.identity(event.owner) ||
-                item.sample.model_frame != output->witness.model_frame) continue;
+                ((!item.owner_proven && item.sample.model_frame != output->witness.model_frame) ||
+                 (item.owner_proven && (item.proof_output != output->witness.output ||
+                     Clock::now() >= item.expires)))) continue;
             const auto current = port.observe(event.owner);
             const auto &before = item.observation;
             if (!item.approved || !item.geometry.owner_requested || !current || !port.session_unlocked() ||
@@ -736,13 +833,18 @@ void CHyprContinuationOutput::Impl::event(const Event &event) {
                 current->capture.w != before.capture.w || current->capture.h != before.capture.h ||
                 current->workspace_offset.x != before.workspace_offset.x || current->workspace_offset.y != before.workspace_offset.y ||
                 current->floating_offset.x != before.floating_offset.x || current->floating_offset.y != before.floating_offset.y) {
-                broker.discard_staged(item.staged);
                 if (!port.session_unlocked() || (current && current->no_screen_share))
                     broker.revoke_producer(item.staged.producer);
+                else broker.discard_staged(item.staged);
                 item = {}; continue;
             }
             const auto scope = current->pinned ? ScopeKey{ScopeKind::Pinned, 0} :
                 ScopeKey{current->workspace == output->witness.special_workspace ? ScopeKind::Special : ScopeKind::Regular, current->workspace};
+            if (item.owner_proven && item.proof_scope != scope) {
+                broker.discard_staged(item.staged);
+                item = {};
+                continue;
+            }
             const auto &w = output->witness;
             const ScopedContinuation partition{
                 {item.staged.producer.prepared_generation, item.staged.declaration, w.output}, scope};
@@ -954,6 +1056,8 @@ void CHyprContinuationOutput::shutdown() noexcept {
     }
 }
 void CHyprContinuationOutput::revoke_handle(Handle handle) noexcept {
+    for (auto &sample : m->worker_samples)
+        if (sample.token && sample.handle == handle) m->cancel_sample(sample);
     for (auto &owner : m->owners) {
         if (owner.used && owner.handle == handle) {
             m->broker.revoke_producer(owner.producer);
@@ -966,6 +1070,8 @@ void CHyprContinuationOutput::revoke_handle(Handle handle) noexcept {
 #endif
 }
 void CHyprContinuationOutput::interrupt_handle(Handle handle) noexcept {
+    for (auto &sample : m->worker_samples)
+        if (sample.token && sample.handle == handle) m->cancel_sample(sample);
     for (auto &owner : m->owners) {
         if (!owner.used || owner.handle != handle) continue;
         bool revoke = false;
@@ -980,7 +1086,7 @@ void CHyprContinuationOutput::interrupt_handle(Handle handle) noexcept {
     }
     for (auto &entry : m->pending) {
         if (!entry.used || entry.handle != handle) continue;
-        m->broker.discard_staged(entry.staged);
+        m->broker.revoke_staged(entry.staged);
         entry = {};
     }
 #ifdef HYPRIMATE_CONTINUATION_WITNESS
@@ -995,6 +1101,7 @@ void CHyprContinuationOutput::interrupt_handle(Handle handle) noexcept {
 #endif
 }
 void CHyprContinuationOutput::revoke_all() noexcept {
+    for (auto &sample : m->worker_samples) m->cancel_sample(sample);
     for (auto &owner : m->owners) {
         if (owner.used) m->broker.revoke_producer(owner.producer);
         owner = {};
@@ -1012,6 +1119,8 @@ void CHyprContinuationOutput::revoke_all() noexcept {
 }
 void CHyprContinuationOutput::retire_generation(std::uint64_t generation) noexcept {
     if (!generation) return;
+    for (auto &sample : m->worker_samples)
+        if (sample.token && sample.reservation.producer.prepared_generation == generation) m->cancel_sample(sample);
     m->broker.retire_generation(generation);
     for (auto &owner : m->owners)
         if (owner.used && owner.producer.prepared_generation == generation) owner = {};
@@ -1026,9 +1135,15 @@ void CHyprContinuationOutput::retire_generation(std::uint64_t generation) noexce
 void CHyprContinuationOutput::frame(const PHLMONITOR &monitor, const FrameStamp &stamp) noexcept {
     if (!monitor || !stamp.monitor || !stamp.frame) return;
     m->broker.expire(stamp.now);
+    for (auto &sample : m->worker_samples)
+        if (sample.token && (stamp.now >= sample.expires ||
+            (sample.stamp.monitor == stamp.monitor && sample.stamp.frame < stamp.frame &&
+             !(sample.kind == PublicationKind::AcceptedOwnerDraw && sample.owner_proof))))
+            m->cancel_sample(sample);
     for (auto &entry : m->pending) {
         if (entry.used && !entry.sample.first_close_fadeout &&
-            entry.sample.model_frame < stamp.frame && entry.stamp.monitor == stamp.monitor) {
+            ((entry.owner_proven && stamp.now >= entry.expires) ||
+             (!entry.owner_proven && entry.sample.model_frame < stamp.frame && entry.stamp.monitor == stamp.monitor))) {
             m->broker.discard_staged(entry.staged);
             if (entry.geometry.completed) m->broker.revoke_producer(entry.staged.producer);
             entry = {};
@@ -1089,6 +1204,12 @@ void CHyprContinuationOutput::remove_monitor(const PHLMONITOR &monitor) noexcept
     if (!m->installed || !monitor) return;
     const auto id = m->port.monitor_identity(monitor);
     invalidate(PHLMONITORREF{monitor});
+    for (auto &sample : m->worker_samples)
+        if (sample.token && sample.stamp.monitor == id) m->cancel_sample(sample);
+    for (auto &item : m->pending) if (item.used && item.stamp.monitor == id) {
+        m->broker.revoke_staged(item.staged);
+        item = {};
+    }
     for (auto &frame : m->frames) if (frame.stamp.monitor == id) frame = {};
     for (auto &out : m->outputs) if (out.used && out.witness.output.monitor == id)
         m->broker.revoke_output(out.witness.output);
@@ -1203,6 +1324,84 @@ std::optional<hyprimate::shader::ContinuationReservation> CHyprContinuationOutpu
         return hyprimate::shader::ContinuationReservation{key, {++owner->revision}, mask};
     } catch (...) { return std::nullopt; }
 }
+hyprimate::shader::WorkerSampleReservation CHyprContinuationOutput::reserve_worker_sample(
+    Handle handle, const std::shared_ptr<hyprimate::shader::WindowProgram> &program, PublicationKind kind,
+    ProducerSample sample, WindowId window, float progress, std::uint64_t seed) noexcept {
+    if (!m->installed || !sample.model_frame || sample.first_close_fadeout || !window ||
+        !std::isfinite(progress) || progress < 0 || progress > 1) return {};
+    const FrameStamp *source_frame = nullptr;
+    for (const auto &frame : m->frames) {
+        if (!frame.monitor || frame.stamp.frame != sample.model_frame) continue;
+        if (source_frame) return {};
+        source_frame = &frame.stamp;
+    }
+    if (!source_frame) return {};
+    const auto now = Clock::now();
+    for (auto &entry : m->worker_samples) {
+        if (entry.token && entry.expires <= now) m->cancel_sample(entry);
+    }
+    auto slot = std::ranges::find_if(m->worker_samples, [](const auto &entry) { return !entry.token; });
+    if (slot == m->worker_samples.end() || m->next_token == UINT64_MAX) return {};
+    const auto reservation = prepare_advance(handle, program, kind);
+    if (!reservation || !reservation->declarations) return {};
+    const auto token = ++m->next_token;
+    if (!m->broker.reserve_sample(reservation->producer, reservation->declarations, reservation->revision, sample, token))
+        return {};
+    slot->token = token;
+    slot->handle = handle;
+    slot->reservation = *reservation;
+    slot->kind = kind;
+    slot->sample = sample;
+    slot->window = window;
+    slot->progress = progress;
+    slot->event_seed = seed;
+    slot->stamp = *source_frame;
+    slot->expires = now + std::chrono::seconds(2);
+    slot->remaining = reservation->declarations;
+#ifdef HYPRIMATE_CONTINUATION_WITNESS
+    if (!m->body_package.empty() && std::getenv("HYPRIMATE_CONTINUATION_WORKER_WITNESS"))
+        std::fprintf(stderr, "hyprimate continuation worker reserve token=%llu owner=%llu source_frame=%llu revision=%llu output=%llu\n",
+            static_cast<unsigned long long>(token), static_cast<unsigned long long>(window),
+            static_cast<unsigned long long>(sample.model_frame),
+            static_cast<unsigned long long>(reservation->revision.value),
+            static_cast<unsigned long long>(source_frame->monitor));
+#endif
+    return {token, reservation->declarations};
+}
+std::optional<hyprimate::shader::WorkerSampleClaim> CHyprContinuationOutput::take_worker_sample(
+    Handle handle, std::uint64_t token, ProducerSample current) noexcept {
+    for (auto &entry : m->worker_samples) {
+        if (!token || entry.token != token || entry.handle != handle) continue;
+        const bool frame_live = std::ranges::any_of(m->frames, [&](const auto &frame) {
+            return frame.monitor && frame.stamp.monitor == entry.stamp.monitor &&
+                frame.stamp.frame == current.model_frame &&
+                (entry.kind == PublicationKind::AcceptedOwnerDraw && entry.owner_proof ?
+                    current.model_frame >= entry.sample.model_frame : frame.stamp.now == entry.stamp.now);
+        });
+        if (!m->installed || entry.claimed || !entry.approved || Clock::now() >= entry.expires ||
+            (entry.kind == PublicationKind::AcceptedOwnerDraw ? !entry.owner_proof :
+                current.model_frame != entry.sample.model_frame) ||
+            current.first_close_fadeout != entry.sample.first_close_fadeout || !frame_live) {
+            m->cancel_sample(entry);
+            return std::nullopt;
+        }
+        entry.claimed = true;
+#ifdef HYPRIMATE_CONTINUATION_WITNESS
+        if (!m->body_package.empty() && std::getenv("HYPRIMATE_CONTINUATION_WORKER_WITNESS"))
+            std::fprintf(stderr, "hyprimate continuation worker claim token=%llu owner=%llu source_frame=%llu frame=%llu revision=%llu\n",
+                static_cast<unsigned long long>(token), static_cast<unsigned long long>(entry.window),
+                static_cast<unsigned long long>(entry.sample.model_frame), static_cast<unsigned long long>(current.model_frame),
+                static_cast<unsigned long long>(entry.reservation.revision.value));
+#endif
+        return hyprimate::shader::WorkerSampleClaim{entry.reservation, entry.sample, entry.window,
+            entry.progress, entry.event_seed};
+    }
+    return std::nullopt;
+}
+void CHyprContinuationOutput::cancel_worker_sample(Handle handle, std::uint64_t token) noexcept {
+    for (auto &entry : m->worker_samples)
+        if (token && entry.token == token && entry.handle == handle) { m->cancel_sample(entry); return; }
+}
 bool CHyprContinuationOutput::reserve_producer(Handle handle, ProducerKey key, std::uint8_t declaration) noexcept {
     const auto *decl = m->declaration(key.prepared_generation, declaration);
     if (!m->installed || !decl || key.handle_index != handle.index || key.handle_generation != handle.generation) return false;
@@ -1246,7 +1445,7 @@ std::optional<StagedContinuation> CHyprContinuationOutput::stage_records(Handle 
 }
 std::optional<StagedContinuation> CHyprContinuationOutput::adopt_staged(Handle handle, ProducerKey key,
     std::uint8_t declaration, OwnerRevision revision, ProducerSample sample, std::uint16_t count,
-    ReservedBlock &&input, ReservedBlock &recycled, WindowId window, float progress) noexcept {
+    ReservedBlock &&input, ReservedBlock &recycled, WindowId window, float progress, std::uint64_t token) noexcept {
     if (&input == &recycled || recycled || recycled.used() != 0) return std::nullopt;
     const bool known = m->installed && key.handle_index == handle.index && key.handle_generation == handle.generation &&
         std::ranges::any_of(m->owners, [&](const auto &owner) {
@@ -1256,10 +1455,51 @@ std::optional<StagedContinuation> CHyprContinuationOutput::adopt_staged(Handle h
         recycled = std::move(input);
         return std::nullopt;
     }
+    Impl::WorkerSample *source = nullptr;
+    if (token) {
+        for (auto &entry : m->worker_samples)
+            if (entry.token == token && entry.handle == handle) { source = &entry; break; }
+        const bool frame_live = source && std::ranges::any_of(m->frames, [&](const auto &frame) {
+            return frame.monitor && frame.stamp.monitor == source->stamp.monitor &&
+                (source->kind == PublicationKind::AcceptedOwnerDraw && source->owner_proof ?
+                    frame.stamp.frame >= source->stamp.frame :
+                    frame.stamp.frame == source->stamp.frame && frame.stamp.now == source->stamp.now);
+        });
+        if (!source || !source->claimed || !source->approved || !frame_live || Clock::now() >= source->expires ||
+            source->reservation.producer != key || source->reservation.revision != revision ||
+            source->sample.model_frame != sample.model_frame ||
+            source->sample.first_close_fadeout != sample.first_close_fadeout ||
+            source->window != window || source->progress != progress ||
+            declaration >= ContinuationBroker::MAX_DECLARATIONS ||
+            !(source->remaining & (1u << declaration))) {
+            recycled = std::move(input);
+            return std::nullopt;
+        }
+        source->remaining &= static_cast<std::uint8_t>(~(1u << declaration));
+    }
     try {
-        const auto staged = m->broker.adopt_staged(key, declaration, revision, sample, count, std::move(input), recycled);
+        const auto staged = source
+            ? m->broker.adopt_reserved(key, declaration, token, count, std::move(input), recycled)
+            : m->broker.adopt_staged(key, declaration, revision, sample, count, std::move(input), recycled);
         if (!staged) return std::nullopt;
-        if (remember_staged(handle, *staged, sample, window, progress)) return staged;
+        if (remember_staged(handle, *staged, sample, window, progress)) {
+            if (source) for (auto &entry : m->pending) if (entry.used && entry.staged == *staged) {
+                entry.observation = source->observation;
+                entry.fadeout = source->fadeout;
+                entry.geometry = source->geometry;
+                entry.stamp = source->stamp;
+                entry.retained = source->retained;
+                entry.approved = true;
+                if (source->owner_proof) {
+                    entry.owner_proven = true;
+                    entry.proof_output = source->owner_proof->output;
+                    entry.proof_scope = source->owner_scope;
+                    entry.expires = source->expires;
+                }
+                break;
+            }
+            return staged;
+        }
         m->broker.discard_staged(*staged);
     } catch (...) {
         if (!recycled && recycled.used() == 0) recycled = std::move(input);
@@ -1273,6 +1513,10 @@ bool CHyprContinuationOutput::remember_staged(Handle handle, const StagedContinu
     const FrameStamp *stamp = nullptr;
     for (const auto &frame : m->frames)
         if (frame.monitor && frame.stamp.frame == sample.model_frame) { stamp = &frame.stamp; break; }
+    if (!stamp) for (const auto &source : m->worker_samples)
+        if (source.token && source.claimed && source.handle == handle && source.sample.model_frame == sample.model_frame &&
+            source.reservation.producer == staged.producer && source.reservation.revision == staged.revision &&
+            source.owner_proof) { stamp = &source.stamp; break; }
     if (!stamp) return false;
     for (auto &entry : m->pending) {
         if (entry.used && entry.handle == handle && entry.staged.declaration == staged.declaration) return false;
@@ -1297,6 +1541,18 @@ void CHyprContinuationOutput::approve_observation(Handle handle, const Observati
         !observation.workspace_visible || observation.workspace_moving || observation.monitor != stamp.monitor || !stamp.frame ||
         !hyprimate::is_usable(geometry.footprint) || !std::isfinite(geometry.footprint.x + geometry.footprint.w) ||
         !std::isfinite(geometry.footprint.y + geometry.footprint.h)) return;
+    for (auto &entry : m->worker_samples) {
+        if (!entry.token || entry.claimed || entry.handle != handle || entry.window != observation.window ||
+            entry.sample.model_frame != stamp.frame || entry.stamp.monitor != stamp.monitor ||
+            entry.stamp.now != stamp.now || entry.event_seed != geometry.event_seed ||
+            (entry.kind == PublicationKind::ApprovedPrepaintObservation && !geometry.observation_requested) ||
+            (entry.kind == PublicationKind::AcceptedOwnerDraw && !geometry.owner_requested)) continue;
+        entry.observation = observation;
+        entry.geometry = geometry;
+        entry.stamp = stamp;
+        entry.retained = false;
+        entry.approved = true;
+    }
     for (auto &entry : m->pending) {
         if (!entry.used || entry.handle != handle || entry.window != observation.window || entry.sample.model_frame != stamp.frame ||
             (entry.staged.kind == PublicationKind::ApprovedPrepaintObservation && !geometry.observation_requested) ||
@@ -1312,6 +1568,19 @@ void CHyprContinuationOutput::approve_close_observation(Handle handle, const Fad
         !stamp.frame || !hyprimate::is_usable(geometry.footprint) ||
         !std::isfinite(geometry.footprint.x + geometry.footprint.w) ||
         !std::isfinite(geometry.footprint.y + geometry.footprint.h)) return;
+    for (auto &entry : m->worker_samples) {
+        if (!entry.token || entry.claimed || entry.handle != handle ||
+            entry.window != facts.continuation_owner->window ||
+            entry.reservation.producer != facts.continuation_owner->producer ||
+            entry.kind != PublicationKind::ApprovedPrepaintObservation ||
+            entry.sample.model_frame != stamp.frame || entry.stamp.monitor != stamp.monitor ||
+            entry.stamp.now != stamp.now || entry.event_seed != geometry.event_seed) continue;
+        entry.fadeout = facts;
+        entry.geometry = geometry;
+        entry.stamp = stamp;
+        entry.retained = true;
+        entry.approved = true;
+    }
     for (auto &entry : m->pending) {
         if (!entry.used || entry.handle != handle || entry.window != facts.continuation_owner->window ||
             entry.staged.producer != facts.continuation_owner->producer ||
@@ -1355,6 +1624,12 @@ void CHyprContinuationOutput::stage_owner(Handle handle, const PHLWINDOWREF &win
             entry.window == id && entry.staged.kind == PublicationKind::AcceptedOwnerDraw &&
             m->api->stageOwner(m->plugin, ctx, window, entry.native_token)) return;
     }
+    for (const auto &entry : m->worker_samples) {
+        if (entry.token && !entry.claimed && !entry.owner_proof && entry.approved &&
+            entry.geometry.owner_requested && entry.handle == handle && entry.window == id &&
+            entry.kind == PublicationKind::AcceptedOwnerDraw && Clock::now() < entry.expires &&
+            m->api->stageOwner(m->plugin, ctx, window, entry.token)) return;
+    }
 #else
     (void)handle; (void)window; (void)ctx;
 #endif
@@ -1363,6 +1638,10 @@ void CHyprContinuationOutput::stage_owner(Handle handle, const PHLWINDOWREF &win
 bool CHyprContinuationOutput::discard_staged(const StagedContinuation &staged) noexcept {
     for (auto &item : m->pending) if (item.used && item.staged == staged) item = {};
     return m->broker.discard_staged(staged);
+}
+bool CHyprContinuationOutput::bind_publication_receipt(const StagedContinuation &staged,
+    std::shared_ptr<PublicationReceipt> receipt, std::uint64_t correlation) noexcept {
+    return m->installed && m->broker.bind_publication_receipt(staged, std::move(receipt), correlation);
 }
 bool CHyprContinuationOutput::publish_notice(const ProducerNotice &notice) noexcept {
     return m->installed && m->broker.publish_notice(notice);

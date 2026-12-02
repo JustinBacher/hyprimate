@@ -5193,6 +5193,65 @@ namespace {
                 broker.accept_screen_draw(tick, w);
         }
     };
+    void continuation_publication_receipts_follow_broker_outcomes() {
+        ContinuationFixture f;
+        const auto w = f.submission(1, 1);
+        CHECK(f.broker.reserve_producer(f.producer, 0, PublicationKind::AcceptedOwnerDraw, f.limits, f.lanes));
+        auto receipt = std::make_shared<PublicationReceipt>();
+        CHECK(receipt->begin(1));
+        CHECK(!receipt->begin(1));
+        CHECK(!receipt->begin(2));
+        const auto first = f.stage(f.producer, w);
+        CHECK(first);
+        if (!first) return;
+        CHECK(f.broker.bind_publication_receipt(*first, receipt, 1));
+        CHECK(receipt->snapshot().id == 0);
+        CHECK(f.broker.discard_staged(*first));
+        CHECK(receipt->snapshot().id == 1 && receipt->snapshot().result == PublicationResult::Rejected);
+        CHECK(!receipt->begin(1));
+        CHECK(receipt->begin(2));
+        CHECK(receipt->snapshot().id == 1);
+        const auto second = f.stage(f.producer, w, 2);
+        CHECK(second);
+        if (!second) return;
+        CHECK(f.broker.bind_publication_receipt(*second, receipt, 2));
+        CHECK(f.broker.acquire_submission(w, f.PAINT));
+        CHECK(f.broker.reserve_scope(f.aggregate, f.limits));
+        auto wrong = w;
+        ++wrong.buffer;
+        CHECK(!f.broker.accept_owner({*second, wrong, f.scope, OwnerDrawProof::FinalMappedBody}));
+        CHECK(receipt->snapshot().id == 1);
+        CHECK(f.broker.accept_owner({*second, w, f.scope, OwnerDrawProof::FinalMappedBody}));
+        CHECK(receipt->snapshot().id == 2 && receipt->snapshot().result == PublicationResult::Accepted);
+        CHECK(!receipt->finish(2, PublicationResult::Rejected));
+        f.broker.revoke_producer(f.producer);
+        CHECK(receipt->snapshot().result == PublicationResult::Accepted);
+
+        ContinuationFixture revoked;
+        CHECK(revoked.broker.reserve_producer(revoked.producer, 0, PublicationKind::AcceptedOwnerDraw,
+            revoked.limits, revoked.lanes));
+        auto pending = std::make_shared<PublicationReceipt>();
+        CHECK(pending->begin(1));
+        const auto staged = revoked.stage(revoked.producer, revoked.submission(1, 1));
+        CHECK(staged);
+        if (!staged) return;
+        CHECK(revoked.broker.bind_publication_receipt(*staged, pending, 1));
+        revoked.broker.revoke_producer(revoked.producer);
+        CHECK(pending->snapshot().id == 1 && pending->snapshot().result == PublicationResult::Revoked);
+
+        ContinuationFixture expired;
+        CHECK(expired.broker.reserve_producer(expired.producer, 0, PublicationKind::AcceptedOwnerDraw,
+            expired.limits, expired.lanes));
+        auto deadline = std::make_shared<PublicationReceipt>();
+        CHECK(deadline->begin(1));
+        const auto expiring = expired.stage(expired.producer, expired.submission(1, 1));
+        CHECK(expiring);
+        if (!expiring) return;
+        CHECK(expired.broker.bind_publication_receipt(*expiring, deadline, 1));
+        expired.broker.expire(std::chrono::steady_clock::now() + std::chrono::seconds(3));
+        CHECK(deadline->snapshot().id == 1 && deadline->snapshot().result == PublicationResult::Expired);
+    }
+
 
     void continuation_unassociated_async_failure_discards_pending_state() {
         ContinuationFixture f;
@@ -6067,6 +6126,38 @@ namespace {
         CHECK(f.complete(unpainted));
     }
 
+    void continuation_reserved_owner_requires_exact_early_proof() {
+        const auto exercise = [](bool prove, bool revoke, bool wrong_scope) {
+            ContinuationFixture f;
+            const auto source = f.submission(1, 1);
+            CHECK(f.broker.reserve_producer(f.producer, 0, PublicationKind::AcceptedOwnerDraw, f.limits, f.lanes));
+            CHECK(f.broker.reserve_sample(f.producer, 1, {1}, {source.model_frame}, 41));
+            CHECK(f.broker.acquire_submission(source, f.PAINT));
+            CHECK(!f.broker.prove_reserved_owner(f.producer, 42, source, f.scope));
+            if (prove) CHECK(f.broker.prove_reserved_owner(f.producer, 41, source, f.scope));
+            std::vector<std::byte> bytes(f.limits.packet_bytes);
+            const float value = .5F;
+            std::memcpy(bytes.data(), &value, sizeof(value));
+            ReservedBlock input{std::move(bytes), sizeof(value)}, recycled;
+            const auto staged = f.broker.adopt_reserved(f.producer, 0, 41, 1, std::move(input), recycled);
+            CHECK(staged);
+            if (!staged) return;
+            if (revoke) CHECK(f.broker.revoke_exclusion(source));
+            else CHECK(f.complete(source));
+            auto current = f.submission(1, 2);
+            if (revoke) ++current.exclusion_epoch;
+            CHECK(f.broker.acquire_submission(current, f.PAINT));
+            CHECK(f.broker.reserve_scope(f.aggregate, f.limits));
+            const auto scope = wrong_scope ? ScopeKey{ScopeKind::Special, 2} : f.scope;
+            CHECK(f.broker.accept_owner({*staged, current, scope, OwnerDrawProof::FinalMappedBody}) ==
+                (prove && !revoke && !wrong_scope));
+        };
+        exercise(true, false, false);
+        exercise(false, false, false);
+        exercise(true, true, false);
+        exercise(true, false, true);
+    }
+
     void continuation_owned_block_moves_without_a_second_copy() {
         ContinuationFixture f;
         auto witness = f.submission(1, 1);
@@ -6106,6 +6197,39 @@ namespace {
     }
 
     void continuation_owned_block_rejection_discard_and_expiry_recycle_once() {
+        {
+            ContinuationFixture reserved;
+            const auto sample = reserved.submission(1, 1);
+            CHECK(reserved.broker.reserve_producer(reserved.producer, 0, PublicationKind::AcceptedOwnerDraw,
+                reserved.limits, reserved.lanes));
+            CHECK(reserved.broker.reserve_sample(reserved.producer, 1, {1}, {sample.model_frame}, 19));
+            CHECK(reserved.broker.producer_ready(reserved.producer, 0) == false);
+            const float value = 0.5F;
+            const auto bytes = std::as_bytes(std::span{&value, std::size_t{1}});
+            CHECK(!reserved.broker.stage_records(reserved.producer, 0, {1}, {sample.model_frame}, 1, bytes));
+            auto block = [&] {
+                std::vector<std::byte> storage(reserved.limits.packet_bytes);
+                std::copy(bytes.begin(), bytes.end(), storage.begin());
+                return ReservedBlock{std::move(storage), bytes.size()};
+            };
+            ReservedBlock recycled;
+            CHECK(!reserved.broker.adopt_reserved(reserved.producer, 0, 20, 1, block(), recycled));
+            CHECK(recycled);
+            (void)std::move(recycled).release();
+            auto stale = reserved.producer;
+            ++stale.handle_generation;
+            CHECK(!reserved.broker.adopt_reserved(stale, 0, 19, 1, block(), recycled));
+            (void)std::move(recycled).release();
+            const auto staged = reserved.broker.adopt_reserved(reserved.producer, 0, 19, 1, block(), recycled);
+            CHECK(staged && staged->revision.value == 1);
+            CHECK(!reserved.broker.adopt_reserved(reserved.producer, 0, 19, 1, block(), recycled));
+            if (staged) CHECK(reserved.broker.discard_staged(*staged));
+            CHECK(reserved.broker.reserve_sample(reserved.producer, 1, {2}, {sample.model_frame}, 21));
+            reserved.broker.expire(Clock::now() + std::chrono::seconds(3));
+            CHECK(reserved.broker.producer_ready(reserved.producer, 0) == true);
+            (void)std::move(recycled).release();
+            CHECK(!reserved.broker.adopt_reserved(reserved.producer, 0, 21, 1, block(), recycled));
+        }
         ContinuationFixture f;
         const auto witness = f.submission(1, 1);
         CHECK(f.broker.reserve_producer(f.producer, 0, PublicationKind::AcceptedOwnerDraw, f.limits, f.lanes));
@@ -6602,6 +6726,7 @@ namespace {
 }  // namespace
 int main() try {
     continuation_first_close_rebind_is_private_and_exact();
+    continuation_reserved_owner_requires_exact_early_proof();
     continuation_owned_block_moves_without_a_second_copy();
     continuation_owned_block_rejection_discard_and_expiry_recycle_once();
     continuation_exclusion_epoch_requires_clean_repair();
@@ -6620,6 +6745,7 @@ int main() try {
     continuation_unpainted_candidate_does_not_create_erase_debt();
     continuation_revoke_during_observation_cannot_publish();
     continuation_commit_once_and_replay();
+    continuation_publication_receipts_follow_broker_outcomes();
     continuation_unassociated_async_failure_discards_pending_state();
     continuation_mixed_revocation_and_failed_commit();
     continuation_multi_output_scopes_and_expiry();

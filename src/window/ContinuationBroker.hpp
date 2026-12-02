@@ -28,6 +28,14 @@ namespace hyprimate::animation {
             const ContinuationLimits &, std::span<const RecordLane>);
         // nullopt: not reserved; false: reserved but busy or finished.
         std::optional<bool> producer_ready(ProducerKey, std::uint8_t declaration) const noexcept;
+        bool reserve_sample(ProducerKey, std::uint8_t declarations, OwnerRevision, ProducerSample,
+            std::uint64_t token) noexcept;
+        void cancel_sample(ProducerKey, std::uint64_t token) noexcept;
+        // Record the native final-body receipt against the exact live reservation.
+        bool prove_reserved_owner(ProducerKey, std::uint64_t token,
+            const SubmissionWitness &, ScopeKey) noexcept;
+        std::optional<StagedContinuation> adopt_reserved(ProducerKey, std::uint8_t declaration,
+            std::uint64_t token, std::uint16_t count, ReservedBlock &&input, ReservedBlock &recycled);
         bool reserve_scope(const ScopedContinuation &, const ContinuationLimits &);
         std::optional<StagedContinuation> stage_records(ProducerKey, std::uint8_t declaration, OwnerRevision,
             ProducerSample, std::uint16_t count, std::span<const std::byte>);
@@ -39,6 +47,10 @@ namespace hyprimate::animation {
         // Rejecting a private draw releases its reservation without publishing;
         // the revision remains consumed and cannot be replayed.
         bool discard_staged(const StagedContinuation &);
+        bool revoke_staged(const StagedContinuation &);
+        // Bind a claimed guest correlation to an unapproved staged packet.
+        bool bind_publication_receipt(const StagedContinuation &,
+            std::shared_ptr<PublicationReceipt>, std::uint64_t correlation) noexcept;
         // Rebind a private, unapproved first-close observation without moving its bytes.
         bool rebind_staged(const StagedContinuation &, ProducerSample from, ProducerSample to) noexcept;
         bool accept_owner(const OwnerDrawReceipt &);

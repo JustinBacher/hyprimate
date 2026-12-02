@@ -96,7 +96,7 @@ struct Host final : ContinuationHost {
         return broker.stage_records(p, d, r, sample, count, bytes);
     }
     std::optional<StagedContinuation> adopt_staged(Handle, ProducerKey, std::uint8_t, OwnerRevision,
-        ProducerSample, std::uint16_t, ReservedBlock &&, ReservedBlock &, WindowId, float) noexcept override { return {}; }
+        ProducerSample, std::uint16_t, ReservedBlock &&, ReservedBlock &, WindowId, float, std::uint64_t) noexcept override { return {}; }
     bool discard_staged(const StagedContinuation &s) noexcept override { return broker.discard_staged(s); }
     bool publish_notice(const ProducerNotice &n) noexcept override { return broker.publish_notice(n); }
     bool seal_collection(const SubmissionWitness &w) noexcept override { return broker.seal_collection(w); }

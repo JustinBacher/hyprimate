@@ -10,6 +10,11 @@ namespace hyprimate::animation {
     void CWindowAnimations<Port, StyleList<Styles...>>::close(
         WindowId window_id, Clock::time_point now) {
         auto *window = tracked(window_id);
+#ifdef HYPRIMATE_DIAGNOSTICS
+        if (hyprimate::smoke_evidence::enabled())
+            std::fprintf(stderr, "[hyprimate] close request window=%llu tracked=%d\n",
+                static_cast<unsigned long long>(window_id), window != nullptr);
+#endif
         if (window == nullptr) {
             return;
         }
@@ -167,6 +172,14 @@ namespace hyprimate::animation {
             !observation || !observation->mapped || observation->fullscreen ||
             !is_usable(observation->capture) || !is_usable(observation->body) ||
             !std::isfinite(observation->scale) || observation->scale <= 0) {
+#ifdef HYPRIMATE_DIAGNOSTICS
+            if (hyprimate::smoke_evidence::enabled())
+                std::fprintf(stderr, "[hyprimate] close admission rejected enabled=%d inert=%d closing=%d available=%d observation=%d mapped=%d fullscreen=%d capture=%d body=%d scale=%.6f\n",
+                    m_policy.enabled, m_policy.inert, m_policy.closing, m_policy.close_available,
+                    observation.has_value(), observation && observation->mapped,
+                    observation && observation->fullscreen, observation && is_usable(observation->capture),
+                    observation && is_usable(observation->body), observation ? observation->scale : 0.0);
+#endif
             if (window->handle) {
                 end(*window->handle, End::Interrupted);
             }
@@ -237,6 +250,13 @@ namespace hyprimate::animation {
                 }
             }
             const perf::CpuScope PROFILE{profile_key(Style::KIND, "close"), perf::Phase::Setup};
+#ifdef HYPRIMATE_DIAGNOSTICS
+            if constexpr (requires { resources.prepared.close_duration; }) {
+                if (hyprimate::smoke_evidence::enabled())
+                    std::fprintf(stderr, "[hyprimate] close effective duration seconds=%.6f\n",
+                        static_cast<double>(resources.prepared.close_duration));
+            }
+#endif
             result = Style::close(slot.state, event_place, resources);
             if constexpr (requires { m_port.continuation_host();
                                   Style::prepare_continuation(slot.state, m_port.continuation_host(), *handle); }) {
@@ -294,6 +314,12 @@ namespace hyprimate::animation {
     void CWindowAnimations<Port, StyleList<Styles...>>::bind_fadeout(
         WindowId window_id, const FadeoutFacts &fadeout, Port::RetainedImage image) {
         auto *window = tracked(window_id);
+#ifdef HYPRIMATE_DIAGNOSTICS
+        if (hyprimate::smoke_evidence::enabled())
+            std::fprintf(stderr, "[hyprimate] close bind request window=%llu fadeout=%llu tracked=%d handle=%d\n",
+                static_cast<unsigned long long>(window_id), static_cast<unsigned long long>(fadeout.fadeout),
+                window != nullptr, window && window->handle.has_value());
+#endif
         if (window == nullptr || !window->handle) {
             return;
         }
@@ -373,6 +399,10 @@ namespace hyprimate::animation {
                 presentation.x = fadeout.native_box.x + (fadeout.native_box.w - source.w) / 2;
                 presentation.y = fadeout.native_box.y + (fadeout.native_box.h - source.h) / 2;
                 if (!close_sampling_interior(source, presentation)) {
+#ifdef HYPRIMATE_DIAGNOSTICS
+                    if (hyprimate::smoke_evidence::enabled())
+                        std::fputs("[hyprimate] close bind rejected uncertified exterior\n", stderr);
+#endif
                     end(CURRENT_HANDLE, End::Interrupted);
                     return;
                 }
@@ -485,7 +515,9 @@ namespace hyprimate::animation {
                 }
                 if (entry->current.running && entry->current.publish_projected_work) {
                     bool authorized = false;
-                    if constexpr (requires { Style::authorize_projected_mapped(slot.state, resources, entry->source_device); })
+                    if constexpr (requires { Style::authorize_projected_mapped(slot.state, resources, entry->source_device, STEP); })
+                        authorized = Style::authorize_projected_mapped(slot.state, resources, entry->source_device, STEP);
+                    else if constexpr (requires { Style::authorize_projected_mapped(slot.state, resources, entry->source_device); })
                         authorized = Style::authorize_projected_mapped(slot.state, resources, entry->source_device);
                     if (!authorized) entry->current = {.interrupted = true};
                 }
@@ -507,6 +539,10 @@ namespace hyprimate::animation {
         const auto initial_view = INITIALIZE_CLOSE ? std::optional{dying_view(*entry)} : std::nullopt;
         if (entry->window_lifecycle && entry->current.running && !entry->current.owner_pending &&
             (!initial_view || !lifecycle_close_geometry_allowed(*entry, *initial_view))) {
+#ifdef HYPRIMATE_DIAGNOSTICS
+            if (hyprimate::smoke_evidence::enabled())
+                std::fputs("[hyprimate] close bind rejected lifecycle geometry\n", stderr);
+#endif
             entry->life = Life::PendingCapture;
             end(CURRENT_HANDLE, End::Interrupted);
             return;
@@ -792,7 +828,9 @@ namespace hyprimate::animation {
             entry.current = Style::advance(slot.state, STEP, resources, effects);
             if (entry.current.running && entry.current.publish_projected_work) {
                 bool authorized = false;
-                if constexpr (requires { Style::authorize_projected_mapped(slot.state, resources, entry.source_device); })
+                if constexpr (requires { Style::authorize_projected_mapped(slot.state, resources, entry.source_device, STEP); })
+                    authorized = Style::authorize_projected_mapped(slot.state, resources, entry.source_device, STEP);
+                else if constexpr (requires { Style::authorize_projected_mapped(slot.state, resources, entry.source_device); })
                     authorized = Style::authorize_projected_mapped(slot.state, resources, entry.source_device);
                 if (!authorized) entry.current = {.interrupted = true};
             }
