@@ -12,10 +12,10 @@ Windows flow, drape, crumple, scatter, burn and pop. Workspaces spin, fly and me
 [![Install with hyprpm](https://img.shields.io/badge/install%20with-hyprpm-8A5CF5?style=flat-square)](#install)
 [![Nix flake](https://img.shields.io/badge/Nix-flake-5277C3?logo=nixos&logoColor=white&style=flat-square)](#nix)
 
-<a href="docs/media/showcase.mp4"><img src="docs/media/showcase.webp" alt="Hyprimate showcase: smoke, cloth, swarm, liquid and construction window animations, then rotation and cube workspace transitions" width="860"></a>
+<a href="https://www.reddit.com/r/unixporn/s/ADLkJRDw74"><img src="docs/media/showcase.webp" alt="Hyprimate showcase: smoke, cloth, swarm, liquid and construction window animations, then rotation and cube workspace transitions" width="860"></a>
 
 <sub>Smoke, Cloth, Swarm, Liquid, Construction, then the Rotation and Cube workspace transitions.<br>
-[Watch the full 84-second showcase](docs/media/showcase.mp4)</sub>
+[See the full showcase on r/unixporn](https://www.reddit.com/r/unixporn/s/ADLkJRDw74)</sub>
 
 [Styles](#styles) · [Requirements](#requirements) · [Install](#install) · [Configure](#configure) · [Troubleshooting](#troubleshooting) · [Docs](#docs)
 
