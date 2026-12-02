@@ -20,6 +20,9 @@ option(HYPRIMATE_CONTINUATION_WITNESS "Enable private continuation presentation 
 
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(HYPRLAND REQUIRED IMPORTED_TARGET hyprland)
+# Hyprland links Lua 5.5 and exposes it to plugins, so the plugin must use the same one. Distros name the pkg-config
+# module differently (Arch: lua, Debian: lua5.5), so search the same names, in the same order, as Hyprland does.
+set(HYPRIMATE_LUA_MODULES lua55 lua5.5 lua-55 lua-5.5 "lua>=5.5" "lua<5.6")
 
 include(CheckCXXSourceCompiles)
 include(CMakePushCheckState)
@@ -224,7 +227,7 @@ include(CTest)
 if(BUILD_TESTING)
     # Surfaceless EGL for the GL material tests any Style may add.
     pkg_check_modules(TEST_EGL REQUIRED IMPORTED_TARGET egl glesv2)
-    pkg_check_modules(PLANET_LUA REQUIRED IMPORTED_TARGET lua)
+    pkg_search_module(PLANET_LUA REQUIRED IMPORTED_TARGET ${HYPRIMATE_LUA_MODULES})
 endif()
 set(HYPRIMATE_STYLES liquid paper cloth swarm bubble smoke burn construction shader)
 foreach(style IN LISTS HYPRIMATE_STYLES)
