@@ -1,4 +1,4 @@
-// World-space Planet Hop star field adapted from Hyprimate native source; MIT license.
+// World-space Planet Hop star field adapted from Hyprimate native source; Apache-2.0 license.
 layout(location=0) out vec4 color;
 float hash31(vec3 p){p=fract(p*0.1031);p+=dot(p,p.yzx+33.33);return fract((p.x+p.y)*p.z);}
 vec3 stars(vec3 direction,vec3 offset,float scale,float seed){

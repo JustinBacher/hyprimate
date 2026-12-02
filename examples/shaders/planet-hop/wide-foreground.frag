@@ -1,4 +1,4 @@
-// Recover premultiplied scene contributions against their own capture backdrop; MIT license.
+// Recover premultiplied scene contributions against their own capture backdrop; Apache-2.0 license.
 layout(location=0) out vec4 color;
 in vec2 vUV;
 flat in float vHemisphere;

@@ -6,7 +6,7 @@
 Windows flow, drape, crumple, scatter, burn and pop. Workspaces spin, fly and melt.
 
 [![Hyprland 0.57](https://img.shields.io/badge/Hyprland-0.57-58E1FF?logo=hyprland&logoColor=white&style=flat-square)](https://hyprland.org/)
-[![License: MIT](https://img.shields.io/github/license/JustinBacher/hyprimate?style=flat-square)](LICENSE)
+[![License: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-D22128?style=flat-square)](LICENSE)
 [![Checks](https://img.shields.io/github/actions/workflow/status/JustinBacher/hyprimate/dev-check.yml?branch=main&label=checks&style=flat-square)](https://github.com/JustinBacher/hyprimate/actions/workflows/dev-check.yml)
 [![Stars](https://img.shields.io/github/stars/JustinBacher/hyprimate?style=flat-square)](https://github.com/JustinBacher/hyprimate/stargazers)
 [![Install with hyprpm](https://img.shields.io/badge/install%20with-hyprpm-8A5CF5?style=flat-square)](#install)
@@ -219,7 +219,7 @@ Start with the [shader guide](docs/shaders.md) and the [examples](examples/shade
 
 ## Credits and license
 
-Hyprimate's code and documentation are [MIT licensed](LICENSE). Bundled artwork and the demo media are **not** covered by that license: see [CREDITS](CREDITS.md) and [third-party notices](THIRD_PARTY_NOTICES.md).
+Hyprimate's code and documentation are licensed under the [Apache License 2.0](LICENSE); see also the [NOTICE](NOTICE). Bundled artwork and the demo media are **not** covered by that license: see [CREDITS](CREDITS.md) and [third-party notices](THIRD_PARTY_NOTICES.md).
 
 ## Star History
 

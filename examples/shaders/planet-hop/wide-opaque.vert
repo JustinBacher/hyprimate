@@ -1,4 +1,4 @@
-// One native double-hemisphere mesh instance per endpoint; MIT license.
+// One native double-hemisphere mesh instance per endpoint; Apache-2.0 license.
 out vec2 hypr_uv;
 out vec2 vUV;
 out vec3 vNormal;

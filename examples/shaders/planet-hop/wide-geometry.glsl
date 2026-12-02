@@ -1,4 +1,4 @@
-// Shared native-density chart, projection and relief; MIT license.
+// Shared native-density chart, projection and relief; Apache-2.0 license.
 // Hash without Sine by David Hoskins, Copyright (c) 2014; MIT. See THIRD_PARTY_NOTICES.md.
 struct PlanetVertex {
     vec4 clip;
