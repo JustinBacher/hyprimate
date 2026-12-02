@@ -41,6 +41,8 @@ namespace hyprimate::bubble_screen {
         explicit Store(std::uint64_t serial) noexcept;
         // All-or-nothing on invalid/duplicate revisions, malformed records, or capacity.
         bool advance(Frame frame, std::span<const Record> records) noexcept;
+        // Pending impacts also keep the independent screen simulation alive.
+        [[nodiscard]] bool done() const noexcept { return bead_count == 0 && wake.done(); }
         void view(View &out) const noexcept;
       private:
         struct Bead { Vec2 position{}, drift{}; double radius=0, age=0, lifetime=0, land=0; bool pending=false; };

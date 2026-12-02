@@ -75,6 +75,6 @@ extern "C" HYPRIMATE_ENTRY("step") std::int32_t step() {
     store->view(view);
     alignas(8) HyprimateContinuationFrameResultV1 result{};
     result.version = 1;
-    result.status = HYPRIMATE_CONTINUATION_RUNNING;
+    result.status = finished && store->done() ? HYPRIMATE_CONTINUATION_COMPLETE : HYPRIMATE_CONTINUATION_RUNNING;
     return hyprimate_upload(0, &view, sizeof(view)) || hyprimate_continuation_frame_result(&result);
 }
