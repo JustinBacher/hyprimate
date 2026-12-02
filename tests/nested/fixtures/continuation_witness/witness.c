@@ -1,7 +1,7 @@
 #include "hyprimate_window_v1.h"
 #include "hyprimate_continuation_v1.h"
 #ifdef WORKER_WITNESS
-#include "hyprimate_window_worker_v1.h"
+#include "hyprimate_window_worker_v3.h"
 #endif
 
 /* The producer store and each output consumer store are independent. */
@@ -47,6 +47,8 @@ HYPRIMATE_ENTRY("project") int project(void) {
 HYPRIMATE_ENTRY("simulate") int simulate(void) {
     HyprimateWindowWorkerJobV1 job = {0};
     if (hyprimate_worker_job(&job)) return 1;
+    HyprimateWindowWorkerPublicationV3 publication = {0};
+    if (hyprimate_worker_publication(&publication)) return 1;
     const HyprimateWindowObservationV1 *o = &job.observation;
     if (job.op != HYPRIMATE_WINDOW_WORKER_BEGIN && job.op != HYPRIMATE_WINDOW_WORKER_ADVANCE) return 1;
     HyprimateWindowPoseResultV1 pose = {0};

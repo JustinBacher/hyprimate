@@ -571,8 +571,44 @@ def body_repair(events, output, after, baseline, *, owner):
                       e.get('phase') == 'pixels' and same_submission(e, old)]
         placements = [e for e in events[:events.index(complete)] if e['kind'] == 'body placed' and
                       e.get('incarnation') == old['incarnation'] and e.get('submission') == old['submission']]
+        aborted = None
         if len(prior) != 1 or len(old_pixels) != 1 or len(placements) != 1:
-            continue
+            # Invalidation can happen after a dirty commit while the next,
+            # clean acquisition is active. The fence identifies that aborted
+            # acquisition as old_submission, not the preceding dirty one.
+            revoked = [e for e in events[after + 1:events.index(complete)] if e['kind'] == 'test body' and
+                       e.get('phase') == 'revoked' and e.get('output') == output and
+                       e.get('cleanup') == complete['cleanup'] and same_submission(e, old)]
+            failed = [e for e in events[after + 1:events.index(complete)] if e['kind'] == 'test body' and
+                      e.get('phase') == 'result' and e.get('result') == '1' and same_submission(e, old)]
+            if (len(revoked) != 1 or len(failed) != 1 or failed[0].get('cleanup') != complete['cleanup'] or
+                    any(revoked[0].get('old_' + k) != old[k] or failed[0].get('old_' + k) != old[k]
+                        for k in SUBMISSION_FIELDS) or events.index(revoked[0]) >= events.index(failed[0])):
+                continue
+            candidates = [e for e in events[after + 1:events.index(revoked[0])] if e['kind'] == 'body placed' and
+                          e.get('incarnation') == old['incarnation'] and e.get('exclusion') == old['epoch'] and
+                          int(e['submission']) < int(old['submission'])]
+            if not candidates:
+                continue
+            placement = candidates[-1]
+            native = [e for e in events[after + 1:events.index(revoked[0])] if e['kind'] == 'test body' and
+                      e.get('output') == output and e.get('incarnation') == placement['incarnation'] and
+                      e.get('submission') == placement['submission'] and e.get('epoch') == old['epoch']]
+            old_pixels = [e for e in native if e.get('phase') == 'pixels' and
+                          e.get('rgba', '').startswith('ff00ffff')]
+            prior = [e for e in native if e.get('phase') == 'result' and e.get('result') == '3' and
+                     e.get('mode') == '1' and e.get('commit_id') == '0']
+            commits = [e for e in events[after + 1:events.index(revoked[0])] if e['kind'] == 'body committed' and
+                       all(e.get(k) == placement.get(k) for k in
+                           ('output', 'incarnation', 'submission', 'exclusion', 'token', 'revision', 'generation', 'declaration'))]
+            if (len(old_pixels) != 1 or len(prior) != 1 or len(commits) != 1 or
+                    not same_submission(old_pixels[0], prior[0]) or
+                    any(prior[0].get(k) != old.get(k) for k in ('output_id', 'swapchain', 'incarnation', 'epoch')) or
+                    not (events.index(placement) < events.index(old_pixels[0]) < events.index(prior[0]) <
+                         events.index(commits[0]) < events.index(revoked[0]) < events.index(failed[0]))):
+                continue
+            placements = [placement]
+            aborted = dict(revoked=revoked[0], result=failed[0])
         related = [e for e in events if e['kind'] == 'test body' and same_submission(e, complete)]
         by_phase = {phase: [e for e in related if e.get('phase') == phase] for phase in
                     ('acquired', 'transferred', 'scene', 'pixels', 'composed', 'result')}
@@ -580,6 +616,9 @@ def body_repair(events, output, after, baseline, *, owner):
             continue
         a, transfer, scene, pixels, composed, result = (by_phase[p][0] for p in
             ('acquired', 'transferred', 'scene', 'pixels', 'composed', 'result'))
+        if aborted and (events.index(aborted['result']) >= events.index(a) or
+                        any(e.get('old_' + k) != old[k] for e in (a, transfer, result) for k in SUBMISSION_FIELDS)):
+            continue
         if not (a['cleanup'] == transfer['cleanup'] == complete['cleanup'] and
                 a['repair'] == transfer['repair'] == complete['repair'] == 'true' and
                 scene['full'] == pixels['full'] == 'true' and
@@ -589,9 +628,12 @@ def body_repair(events, output, after, baseline, *, owner):
                 events.index(a) < events.index(transfer) < events.index(scene) < events.index(pixels) <
                 events.index(composed) < events.index(result) < events.index(complete)):
             continue
-        return dict(old_result=prior[0], old_pixels=old_pixels[0], old_placement=placements[0],
-                    acquired=a, transferred=transfer, scene=scene, pixels=pixels,
-                    composed=composed, result=result, completed=complete)
+        evidence = dict(old_result=prior[0], old_pixels=old_pixels[0], old_placement=placements[0],
+                        acquired=a, transferred=transfer, scene=scene, pixels=pixels,
+                        composed=composed, result=result, completed=complete)
+        if aborted:
+            evidence['aborted_acquisition'] = aborted
+        return evidence
     return None
 
 
@@ -628,8 +670,11 @@ def body_control(out, plugin, node, manifest, *, control, owner_loss=False, work
         configuration = fixture_configuration(session, manifest)
         session.send('open', OWNER, width=240, height=160)
         owner = positioned(OWNER, [160, 160], [240, 160])
-        require(session.hc('dispatch', 'hl.dsp.focus({window="address:' + sibling['address'] + '"})') == 'ok',
-                'could not raise the synthetic BODY sibling')
+        def raise_sibling():
+            selector = 'address:' + sibling['address']
+            session.hc('eval', 'assert(hl.dispatch(hl.dsp.window.alter_zorder({mode="top",'
+                       f'window={json.dumps(selector)}}})).ok)')
+        raise_sibling()
         held = None
         if worker_witness and not control:
             held_path = out / 'worker.held'

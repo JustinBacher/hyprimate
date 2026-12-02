@@ -478,6 +478,13 @@ SWindowTransformBuffer CAnimationTransformer::transform(CRenderContext &ctx,
             m_content_source.context == &ctx && m_content_source.framebuffer.lock() == ctx.m_data.currentFB,
         .worker_raster = &worker_raster,
         .output_transform = static_cast<std::uint32_t>(context.monitor->m_transform)};
+    // Reserve before attempting the private worker raster. A newly admitted
+    // worker may not have a raster yet, while Hyprland still composites the
+    // owner's native body in this submission. Only OWNER_ACCEPTED, after the
+    // native body-scope and coverage checks, can turn this into proof.
+    if (SHADER && input.success && !BLUR_MASK && !canvas.captures_pixels() &&
+        !DRAW.includes_desktop_pixels)
+        m_port.stage_continuation_owner(m_handle, m_window, ctx);
 #ifdef HYPRIMATE_DIAGNOSTICS
     std::optional<hyprimate::smoke_evidence::Scope> evidence_scope;
     if (SHADER && hyprimate::smoke_evidence::enabled() &&
@@ -556,8 +563,6 @@ SWindowTransformBuffer CAnimationTransformer::transform(CRenderContext &ctx,
         };
     }
     if (TRANSFORMED && !BLUR_MASK && !canvas.captures_pixels()) {
-        if (SHADER && !DRAW.includes_desktop_pixels)
-            m_port.stage_continuation_owner(m_handle, m_window, ctx);
         m_animations.profile_transformed(m_handle, DRAW.monitor);
 #ifdef HYPRIMATE_DIAGNOSTICS
         if (evidence_scope && evidence_scope->raster.valid) {
