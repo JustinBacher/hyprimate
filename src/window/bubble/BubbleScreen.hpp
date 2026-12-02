@@ -12,7 +12,7 @@ namespace hyprimate::bubble_screen {
     enum class Kind : std::uint32_t { Trail = 1, Release = 2, Impact = 3 };
     enum Flag : std::uint32_t { Provisional = 1, Last = 2 };
     // Versioned typed records: no native pointer, owner handle, GL object or native struct copy.
-    // The host supplies monitor-local origin only after validating producer ownership.
+    // Wire origins are global; the consumer converts them to output-local before Store::advance.
     struct Record {
         std::uint32_t version = 1, kind = 0, flags = 0, strand = 0;
         std::array<float, 2> origin{}, position{}, velocity{}, anchor{}, squash{}, squash_rate{};
