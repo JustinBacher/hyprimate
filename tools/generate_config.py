@@ -559,6 +559,13 @@ def documentation(settings):
     window_styles = ('liquid', 'cloth', 'paper', 'bubble', 'swarm', 'smoke', 'burn', 'construction')
     workspace_styles = ('rotation', 'planet_hop', 'cube', 'lava')
     titles = {'planet_hop': 'Planet Hop'}
+    work_in_progress = ('burn', 'planet_hop', 'lava')
+
+    def wip_note(style):
+        if style not in work_in_progress:
+            return []
+        return ['> [!NOTE]', f'> {titles.get(style, style.title())} is a work in progress. '
+                'Its behavior and settings may change.', '']
     sections = ['Window animations', 'Custom shader effects',
                 *(titles.get(style, style.title()) for style in window_styles),
                 'Workspace transitions', *(titles.get(style, style.title()) for style in workspace_styles),
@@ -622,7 +629,7 @@ def documentation(settings):
         if targets:
             target_text = targets[0] if len(targets) == 1 else ', '.join(targets[:-1]) + ' or ' + targets[-1]
             lead += f' To change a value for one animation only, set it under {target_text}.'
-        lines.extend([f'### {titles.get(style, style.title())}', '', lead, ''])
+        lines.extend([f'### {titles.get(style, style.title())}', '', *wip_note(style), lead, ''])
         table([item for item in visible if item['path'].startswith(root + '.')], root)
         for name, title in (('open', 'Opening only'), ('close', 'Closing only'),
                             ('movement', 'While moving only')):
@@ -636,7 +643,7 @@ def documentation(settings):
            and not item['path'].startswith('workspace.options.')], 'workspace')
     for style in workspace_styles:
         root = f'workspace.options.{style}'
-        lines.extend([f'### {titles.get(style, style.title())}', '', f'Lua table: `{root}`.', ''])
+        lines.extend([f'### {titles.get(style, style.title())}', '', *wip_note(style), f'Lua table: `{root}`.', ''])
         table([item for item in visible if item['path'].startswith(root + '.')], root)
     lines.extend(['### Wallpaper effects', '', 'Lua table: `wallpaper`.', ''])
     table([item for item in visible if item['path'].startswith('wallpaper.')], 'wallpaper')
