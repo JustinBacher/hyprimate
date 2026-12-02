@@ -963,10 +963,8 @@ namespace hyprimate::shader {
                 remaining = std::max(0.0, remaining - advance.advance_s);
                 if (remaining < 1e-12) remaining = 0;
             } while (remaining > 0 && count < batch.size());
-            std::array<wasm::WorkerSourceReservation, 12> sources{};
-            sources[count - 1] = {source_token, source_declarations};
-            const auto offered = worker.lease.offer_batch({batch.data(), count}, {sources.data(), count});
-            if (source_queued && source_token && offered.accepted == count) *source_queued = true;
+            const auto offered = worker.lease.offer_batch({batch.data(), count}, {source_token, source_declarations});
+            if (source_queued && source_token && offered.accepted) *source_queued = true;
             if (offered.result == wasm::WindowWorkerPool::Offer::Retired && !worker.lease.failed()) {
                 worker.authorized_tick = expected_tick;
                 return true;
@@ -985,9 +983,10 @@ namespace hyprimate::shader {
             if (trace_timing) {
                 double accepted = 0;
                 for (std::size_t i = 0; i < offered.accepted; ++i) accepted += batch[i].advance_s;
-                std::fprintf(stderr, "[hyprimate] worker-advance tick=%llu elapsed=%.9g accepted=%.9g debt=%.9g jobs=%zu\n",
+                std::fprintf(stderr, "[hyprimate] worker-advance tick=%llu elapsed=%.9g accepted=%.9g debt=%.9g jobs=%zu requested=%zu result=%u source=%llu\n",
                     static_cast<unsigned long long>(expected_tick), w.observation.delta_s, accepted,
-                    worker.open_backlog.seconds, offered.accepted);
+                    worker.open_backlog.seconds, offered.accepted, count, static_cast<unsigned>(offered.result),
+                    static_cast<unsigned long long>(source_token));
             }
         } else {
             advance.serial = worker.serial + 1;

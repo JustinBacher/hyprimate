@@ -751,24 +751,25 @@ namespace hyprimate::wasm {
     }
     WindowWorkerPool::Offer WindowWorkerPool::Lease::offer(const HyprimateWindowWorkerJobV1& job,
         bool publish, WorkerSourceReservation source) noexcept {
-        return offer_impl(std::span(&job, 1), publish, std::span(&source, 1)).result;
+        return offer_impl(std::span(&job, 1), publish, source).result;
     }
 
     WindowWorkerPool::BatchOffer WindowWorkerPool::Lease::offer_batch(
         std::span<const HyprimateWindowWorkerJobV1> jobs,
-        std::span<const WorkerSourceReservation> sources) noexcept {
-        return offer_impl(jobs, true, sources);
+        WorkerSourceReservation source) noexcept {
+        return offer_impl(jobs, true, source);
     }
 
     WindowWorkerPool::BatchOffer WindowWorkerPool::Lease::offer_impl(
         std::span<const HyprimateWindowWorkerJobV1> jobs, bool publish,
-        std::span<const WorkerSourceReservation> sources) noexcept {
-        if (!sources.empty() && sources.size() != jobs.size()) return {Offer::Invalid, 0};
+        WorkerSourceReservation source) noexcept {
         if (jobs.empty()) return {Offer::Accepted, 0};
         if (!run_ || run_->revoked.load(std::memory_order_acquire) ||
             run_->status.load(std::memory_order_acquire) != Run::Status::Active)
             return {Offer::Retired, 0};
         if (run_->close_pending.load(std::memory_order_acquire)) return {Offer::Full, 0};
+        if (bool(source.token) != bool(source.declarations) ||
+            (std::uint32_t{source.declarations} >> run_->continuation_count)) return {Offer::Invalid, 0};
 
         const auto write = run_->input_write.load(std::memory_order_relaxed);
         const auto read = run_->input_read.load(std::memory_order_acquire);
@@ -781,12 +782,8 @@ namespace hyprimate::wasm {
         std::size_t accepted = 0;
         auto result = Offer::Accepted;
         for (const auto& job : jobs) {
-            const auto source = sources.empty() ? WorkerSourceReservation{} : sources[accepted];
-            if (bool(source.token) != bool(source.declarations) ||
-                (std::uint32_t{source.declarations} >> run_->continuation_count)) {
-                result = Offer::Invalid;
-                break;
-            }
+            // Only the last accepted job receives the source below, before the
+            // producer publishes the prefix to the worker lane.
             if (job.reserved || !job.serial || (began && job.serial <= last_serial) ||
                 (!began && job.op != HYPRIMATE_WINDOW_WORKER_BEGIN) ||
                 (began && job.op != HYPRIMATE_WINDOW_WORKER_ADVANCE) ||
@@ -806,12 +803,13 @@ namespace hyprimate::wasm {
                 break;
             }
             offered_advance += advance_time;
-            run_->inputs[(write + accepted) % InputCount] = {job, offered_advance, source, false};
+            run_->inputs[(write + accepted) % InputCount] = {job, offered_advance, {}, false};
             last_serial = job.serial;
             began = true;
             ++accepted;
         }
         if (accepted) {
+            run_->inputs[(write + accepted - 1) % InputCount].source = source;
             run_->inputs[(write + accepted - 1) % InputCount].publish = publish;
             run_->offered_advance = offered_advance;
             run_->last_serial = last_serial;
