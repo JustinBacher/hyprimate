@@ -3,7 +3,7 @@
 # hyprimate
 
 **Physical, GPU-rendered window and workspace animations for [Hyprland](https://hyprland.org/).**<br>
-Windows flow, drape, crumple, scatter, burn and pop. Workspaces spin, fly and melt.
+Windows flow, drape, crumple, scatter, burn and pop. Workspaces spin, fly and turn.
 
 [![Hyprland 0.57](https://img.shields.io/badge/Hyprland-0.57-58E1FF?logo=hyprland&logoColor=white&style=flat-square)](https://hyprland.org/)
 [![License: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-D22128?style=flat-square)](LICENSE)
@@ -29,7 +29,7 @@ Pick one style and your windows use it when they **open**, **move** and **close*
 |---|---|
 | **Liquid** (default)<br>Windows flow and stretch while you drag them, pop out of a screen edge when they open and drain into one when they close. | <img src="docs/media/previews/liquid.webp" width="320" alt="Liquid style: windows flow and stretch as they open, move and close"> |
 | **Cloth**<br>Windows hang and ripple like a curtain. | <img src="docs/media/previews/cloth.webp" width="320" alt="Cloth style: windows drape and ripple like a curtain"> |
-| **Paper**<br>Windows unfold when they open, crumple into a ball when they close, and flutter or glide when moved. | <sub>Preview coming soon</sub> |
+| **Paper**<br>Windows unfold when they open, crumple into a ball when they close, and flutter or glide when moved. | <img src="docs/media/previews/paper.webp" width="320" alt="Paper style: a window unfolds as it opens and crumples into a ball as it closes"> |
 | **Swarm**<br>Windows turn into a swarm of little creatures that scatter and regroup. | <img src="docs/media/previews/swarm.webp" width="320" alt="Swarm style: windows break into a swarm of creatures and reassemble"> |
 | **Bubble**<br>Windows wear a shimmering soap film that inflates out of small bubbles and bursts. | <img src="docs/media/previews/bubble.webp" width="320" alt="Bubble style: a window forms out of small bubbles and later bursts"> |
 | **Smoke**<br>Windows dissolve into drifting smoke and condense back. | <img src="docs/media/previews/smoke.webp" width="320" alt="Smoke style: windows turn into drifting smoke and re-form"> |
@@ -45,7 +45,6 @@ Optional, and off by default (see [Configure](#configure)).
 | **Rotation**<br>Workspaces turn like the spokes of a wheel. | <img src="docs/media/previews/rotation.webp" width="320" alt="Rotation transition: workspaces turn like a wheel"> |
 | **Planet Hop**<br>Every workspace becomes a planet, and the camera flies from one to the next. | <img src="docs/media/previews/planet-hop.webp" width="320" alt="Planet Hop transition: the camera flies between workspaces shown as planets"> |
 | **Cube**<br>Workspaces sit on the faces of a 3D cube, or on the walls of a room. | <img src="docs/media/previews/cube.webp" width="320" alt="Cube transition: workspaces turn on a 3D cube, then inside a room"> |
-| **Lava**<br>The whole desktop melts like a slab of molten rock. | <img src="docs/media/previews/lava.webp" width="320" alt="Lava transition: the desktop melts into lava and cools into the next workspace"> |
 
 > [!TIP]
 > **Want an animation that isn't listed?** Write your own with GLSL shaders, optional GPU compute and WebAssembly. See [Custom effects](#custom-effects).
@@ -186,10 +185,10 @@ window = { options = { cloth = { strength = 1, flutter = 0.8 } } },
 <summary><b>Enable workspace transitions</b></summary>
 
 ```lua
-workspace = { enabled = true, style = "cube" },   -- rotation, planet_hop, cube, lava
+workspace = { enabled = true, style = "cube" },   -- rotation, planet_hop, cube (lava is still in development)
 ```
 
-Style-specific guides: [Planet Hop](docs/planet-hop.md) · [Lava](docs/lava.md).
+Style-specific guide: [Planet Hop](docs/planet-hop.md).
 </details>
 
 To check that your settings were accepted, run `hyprctl configerrors`, and `hyprctl getoption plugin:hyprimate:window:style`.
@@ -223,7 +222,7 @@ Start with the [shader guide](docs/shaders.md) and the [examples](examples/shade
 |---|---|
 | [Configuration reference](docs/configuration.md) | Every setting, per style |
 | [Shader effects](docs/shaders.md) · [WASM](docs/wasm-effects.md) · [GPU compute](docs/compute.md) | Writing your own effects |
-| [Planet Hop](docs/planet-hop.md) · [Lava](docs/lava.md) · [Burn](docs/burn.md) · [Construction](docs/construction.md) | Style guides |
+| [Planet Hop](docs/planet-hop.md) · [Burn](docs/burn.md) · [Construction](docs/construction.md) · [Lava](docs/lava.md) (in development) | Style guides |
 | [Architecture decisions](docs/adr/) · [Glossary](CONTEXT.md) · [Dev tooling](tools/dev/README.md) | For contributors |
 
 ## Credits and license
