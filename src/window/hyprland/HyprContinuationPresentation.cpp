@@ -248,6 +248,12 @@ void CHyprContinuationPresentation::on_body(const SubmissionWitness &w, WindowId
             painted = s->consumer.body(ContinuationConsumer::Paint::Candidate, w, owner, s->token);
         } catch (...) {}
         if (!painted || s->drop) { retire(*s); submission->clean = true; return; }
+#ifdef HYPRIMATE_DIAGNOSTICS
+        std::fprintf(stderr, "[hyprimate] continuation draw placement=under_owner owner=%llu output=%llu incarnation=%llu submission=%llu generation=%llu declaration=%u\n",
+            static_cast<unsigned long long>(owner), static_cast<unsigned long long>(w.output.monitor),
+            static_cast<unsigned long long>(w.output.incarnation), static_cast<unsigned long long>(w.serial),
+            static_cast<unsigned long long>(s->id.key.prepared_generation), unsigned(s->id.key.declaration));
+#endif
         s->drawn = true;
         return;
     }
@@ -268,6 +274,12 @@ void CHyprContinuationPresentation::on_draw(const SubmissionWitness &w, std::uin
             painted = s->consumer.draw(ContinuationConsumer::Paint::Candidate, w, ContinuationPlacement::PostWindows, token);
         } catch (...) {}
         if (!painted || s->drop) { retire(*s); submission->clean = true; return; }
+#ifdef HYPRIMATE_DIAGNOSTICS
+        std::fprintf(stderr, "[hyprimate] continuation draw placement=post_windows output=%llu incarnation=%llu submission=%llu generation=%llu declaration=%u\n",
+            static_cast<unsigned long long>(w.output.monitor), static_cast<unsigned long long>(w.output.incarnation),
+            static_cast<unsigned long long>(w.serial), static_cast<unsigned long long>(s->id.key.prepared_generation),
+            unsigned(s->id.key.declaration));
+#endif
         if (!s->reported_draw) {
             std::fprintf(stderr, "hyprimate continuation candidate painted output=%llu incarnation=%llu submission=%llu token=%llu generation=%llu declaration=%u\n",
                 static_cast<unsigned long long>(w.output.monitor), static_cast<unsigned long long>(w.output.incarnation),
@@ -332,7 +344,17 @@ void CHyprContinuationPresentation::on_result(const CommitReceipt &receipt) noex
                 static_cast<unsigned long long>(s->id.key.prepared_generation), unsigned(s->id.key.declaration));
             s->reported_commit = true;
         }
-        if (!m_output.retained_work(s->id)) { retire(*s); terminal = true; }
+        if (!m_output.retained_work(s->id)) {
+            retire(*s);
+#ifdef HYPRIMATE_DIAGNOSTICS
+            std::fprintf(stderr, "[hyprimate] continuation terminal output=%llu incarnation=%llu generation=%llu declaration=%u retired=%u\n",
+                static_cast<unsigned long long>(s->id.key.output.monitor),
+                static_cast<unsigned long long>(s->id.key.output.incarnation),
+                static_cast<unsigned long long>(s->id.key.prepared_generation), unsigned(s->id.key.declaration),
+                unsigned(s->consumer.retired()));
+#endif
+            terminal = true;
+        }
     }
     if (submission->phase != Phase::Composed) return;
     if (failed || (terminal && !has_scope(receipt.witness.output))) submission->clean = true;
