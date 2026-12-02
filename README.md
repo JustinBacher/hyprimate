@@ -47,7 +47,8 @@ Optional, and off by default (see [Configure](#configure)).
 | **Cube**<br>Workspaces sit on the faces of a 3D cube, or on the walls of a room. | <img src="docs/media/previews/cube.webp" width="320" alt="Cube transition: workspaces turn on a 3D cube, then inside a room"> |
 | **Lava**<br>The whole desktop melts like a slab of molten rock. | <img src="docs/media/previews/lava.webp" width="320" alt="Lava transition: the desktop melts into lava and cools into the next workspace"> |
 
-You can also write your own effects: see [Custom effects](#custom-effects).
+> [!TIP]
+> **Want an animation that isn't listed?** Write your own with GLSL shaders, optional GPU compute and WebAssembly. See [Custom effects](#custom-effects).
 
 ## Requirements
 
