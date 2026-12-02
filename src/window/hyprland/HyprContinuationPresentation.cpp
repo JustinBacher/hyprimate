@@ -63,13 +63,16 @@ CHyprContinuationPresentation::~CHyprContinuationPresentation() {
 
 bool CHyprContinuationPresentation::supports(const ContinuationDeclaration &d) const noexcept {
     const bool body = m_output.body_witness();
-    const auto placement = body ? ContinuationPlacement::UnderOwner : ContinuationPlacement::PostWindows;
-    const auto bit = std::uint64_t{1} << static_cast<unsigned>(placement);
-    // Prepared declarations have already passed PackageValidation's isolation checks:
-    // continuation passes cannot read compositor images or workspace items.
-    return d.version == 1 && !d.diagnostic_only && d.ingress == PublicationKind::AcceptedOwnerDraw &&
-        d.limits.placements == bit && d.slices.size() == 1 &&
-        d.slices.front().placement == placement && (!body || d.max_draws == 1);
+    const auto under = std::uint64_t{1} << static_cast<unsigned>(ContinuationPlacement::UnderOwner);
+    const auto post = std::uint64_t{1} << static_cast<unsigned>(ContinuationPlacement::PostWindows);
+    if (d.version != 1 || d.diagnostic_only || d.ingress != PublicationKind::AcceptedOwnerDraw) return false;
+    if (!body) return d.limits.placements == post && d.slices.size() == 1 &&
+        d.slices.front().placement == ContinuationPlacement::PostWindows;
+    return (d.limits.placements == under && d.slices.size() == 1 &&
+            d.slices.front().placement == ContinuationPlacement::UnderOwner) ||
+        (d.limits.placements == (under | post) && d.slices.size() == 2 &&
+         d.slices[0].placement == ContinuationPlacement::UnderOwner &&
+         d.slices[1].placement == ContinuationPlacement::PostWindows);
 }
 
 CHyprContinuationPresentation::Submission *CHyprContinuationPresentation::find_output(std::uint64_t monitor) noexcept {
@@ -192,8 +195,8 @@ void CHyprContinuationPresentation::on_plan(const SubmissionWitness &w, Continua
         if (!scope) { submission->clean = true; return; }
         scope->witness = w;
         scope->attempted = true;
-        scope->composed = scope->drawn = false;
-        scope->token = 0;
+        scope->composed = scope->drawn = scope->post_drawn = false;
+        scope->token = scope->post_token = 0;
         const gl::ScopedCompositorContext context{*scope->program->owner};
         if (!context) { retire(*scope); submission->clean = true; return; }
         try {
@@ -201,16 +204,30 @@ void CHyprContinuationPresentation::on_plan(const SubmissionWitness &w, Continua
             if (!scope->consumer.begin(scope->program->program, w, true, error) || scope->drop) {
                 retire(*scope); submission->clean = true; return;
             }
-            if (m_next_token == std::numeric_limits<std::uint64_t>::max()) {
-                retire(*scope); submission->clean = true; return;
-            }
-            scope->token = ++m_next_token;
-            if (body) {
+            if (body && scope->consumer.has_candidate_placement(ContinuationPlacement::UnderOwner) &&
+                m_output.detached_scope(scope->id)) {
+                if (!scope->consumer.skip(w, ContinuationPlacement::UnderOwner)) {
+                    retire(*scope); submission->clean = true; return;
+                }
+            } else if (body && scope->consumer.has_candidate_placement(ContinuationPlacement::UnderOwner)) {
+                if (m_next_token == std::numeric_limits<std::uint64_t>::max()) {
+                    retire(*scope); submission->clean = true; return;
+                }
+                scope->token = ++m_next_token;
                 if (!m_output.plan_body(w, scope->id, scope->token)) {
                     retire(*scope); submission->clean = true; return;
                 }
-            } else if (!scope->consumer.plan(ContinuationConsumer::Paint::Candidate, w,
-                           ContinuationPlacement::PostWindows, scope->token)) scope->token = 0;
+            }
+            if (scope->consumer.has_candidate_placement(ContinuationPlacement::PostWindows)) {
+                if (m_next_token == std::numeric_limits<std::uint64_t>::max()) {
+                    retire(*scope); submission->clean = true; return;
+                }
+                scope->post_token = ++m_next_token;
+                if (!scope->consumer.plan(ContinuationConsumer::Paint::Candidate, w,
+                        ContinuationPlacement::PostWindows, scope->post_token)) {
+                    retire(*scope); submission->clean = true; return;
+                }
+            }
             if (scope->consumer.retired()) { retire(*scope); submission->clean = true; return; }
         } catch (...) {
             retire(*scope); submission->clean = true; return;
@@ -240,11 +257,11 @@ void CHyprContinuationPresentation::on_draw(const SubmissionWitness &w, std::uin
     std::span<const Box>) noexcept {
     Dispatch dispatch{*this};
     auto *submission = find_submission(w);
-    if (m_output.body_witness() || !submission || submission->phase != Phase::Planned || !token) return;
+    if (!submission || submission->phase != Phase::Planned || !token) return;
     for (auto &item : m_scopes) {
         auto *s = item.get();
-        if (!s || s->drop || !s->attempted || s->witness != w || s->token != token || s->drawn) continue;
-        s->drawn = true;
+        if (!s || s->drop || !s->attempted || s->witness != w || s->post_token != token || s->post_drawn) continue;
+        s->post_drawn = true;
         const gl::ScopedCompositorContext context{*s->program->owner};
         bool painted = false;
         if (context) try {

@@ -20,6 +20,7 @@
 #include "AnimationTransformer.hpp"
 #include "AnimationCloseRendererPrivate.hpp"
 #include "HyprAnimationCanvas.hpp"
+#include "HyprContinuationOutput.hpp"
 #include "HyprWindowPort.hpp"
 #include "StyleTypes.hpp"
 #include "gl/NativeFramebuffer.hpp"
@@ -461,6 +462,8 @@ SWindowTransformBuffer CAnimationTransformer::transform(CRenderContext &ctx,
     if (SHADER) hyprimate::perf::worker_receipt::staged = {};
 #endif
     CHyprAnimationCanvas canvas{ctx, m_port.canvas_resources(), BLUR_MASK};
+    if (!BLUR_MASK)
+        canvas.set_lower_scene_provider(static_cast<CHyprContinuationOutput *>(m_port.continuation_host()), m_window);
     const hyprimate::perf::GpuScope GPU_PROFILE{profile_key(m_handle.style)};
     HYPRIMATE_GPU_STOPWATCH("style.outer");
     MappedWorkerRaster worker_raster;

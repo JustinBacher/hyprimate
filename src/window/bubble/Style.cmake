@@ -77,6 +77,13 @@ if(BUILD_TESTING)
     target_link_libraries(bubble-motion-tests PRIVATE hyprimate-core)
     target_include_directories(bubble-motion-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
     add_test(NAME bubble-motion-tests COMMAND bubble-motion-tests)
+    add_executable(bubble-producer-tests
+        src/window/bubble/tests/BubbleProducerTests.cpp
+        src/window/bubble/BubblePackage.cpp)
+    target_include_directories(bubble-producer-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders)
+    target_link_libraries(bubble-producer-tests PRIVATE hyprimate-core)
+    add_test(NAME bubble-producer-tests COMMAND bubble-producer-tests)
+
 
     pkg_check_modules(BUBBLE_TEST_PIXMAN REQUIRED IMPORTED_TARGET pixman-1)
     add_executable(bubble-vestige-tests
@@ -144,6 +151,8 @@ if(BUILD_TESTING)
                 "${CMAKE_CURRENT_SOURCE_DIR}/src/window/bubble/*.cpp"
                 "${CMAKE_CURRENT_SOURCE_DIR}/src/window/bubble/shaders/*"
                 "${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders/wasm-bubble/*.cpp"
+                "${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders/wasm-bubble/*.hpp"
+                "${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders/wasm-bubble/*.vert"
                 "${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders/wasm-bubble/*.py"
                 "${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders/wasm-bubble/*.sh"
                 "${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders/wasm-bubble/*.json")
@@ -154,10 +163,13 @@ if(BUILD_TESTING)
                     "${bubble_package}/membrane.frag" "${bubble_package}/curl.vert" "${bubble_package}/curl.frag"
                     "${bubble_package}/microbubble.vert" "${bubble_package}/microbubble.frag"
                     "${bubble_package}/particle.vert" "${bubble_package}/particle.frag"
+                    "${bubble_package}/screen.vert" "${bubble_package}/screen-film.frag"
+                    "${bubble_package}/screen-micro.frag" "${bubble_package}/screen-bead.frag"
                 COMMAND "${CMAKE_COMMAND}" -E env "WASI_SDK_PATH=${WASI_SDK_PATH}"
                     bash "${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders/wasm-bubble/build.sh" "${bubble_package}"
                 DEPENDS ${bubble_package_inputs}
                     examples/shaders/hyprimate_window_v1.h examples/shaders/hyprimate_wasm_v1.h
+                    examples/shaders/hyprimate_continuation_v1.h
                     examples/shaders/hyprimate_window_worker_v1.h
                     examples/shaders/wasm-cxx-no-io.cpp examples/shaders/wasm-bubble-formation/film-table.cpp
                     src/shared/Core.hpp src/shared/NumericDomain.hpp
@@ -168,7 +180,9 @@ if(BUILD_TESTING)
                 "${bubble_package}/effect.json" "${bubble_package}/film.rgba16f"
                 "${bubble_package}/membrane.frag" "${bubble_package}/curl.vert" "${bubble_package}/curl.frag"
                 "${bubble_package}/microbubble.vert" "${bubble_package}/microbubble.frag"
-                "${bubble_package}/particle.vert" "${bubble_package}/particle.frag")
+                "${bubble_package}/particle.vert" "${bubble_package}/particle.frag"
+                "${bubble_package}/screen.vert" "${bubble_package}/screen-film.frag"
+                "${bubble_package}/screen-micro.frag" "${bubble_package}/screen-bead.frag")
             add_dependencies(shader-bubble-lifecycle-replay shader-bubble-package)
             add_dependencies(shader-bubble-screen-replay shader-bubble-package)
             add_dependencies(shader-bubble-fuel-probe shader-bubble-package)
@@ -177,7 +191,7 @@ if(BUILD_TESTING)
             add_test(NAME shader-bubble-lifecycle-es30-replay
                 COMMAND shader-bubble-lifecycle-replay "${bubble_package}/effect.json" --require-es30)
             add_test(NAME shader-bubble-screen-replay
-                COMMAND shader-bubble-screen-replay "${bubble_package}/screen-oracle.wasm")
+                COMMAND shader-bubble-screen-replay "${bubble_package}/screen-oracle.wasm" "${bubble_package}/simulation.wasm")
             set_tests_properties(shader-bubble-lifecycle-replay shader-bubble-lifecycle-es30-replay
                 PROPERTIES ENVIRONMENT "EGL_PLATFORM=surfaceless")
             set_property(TEST shader-bubble-lifecycle-es30-replay APPEND PROPERTY ENVIRONMENT

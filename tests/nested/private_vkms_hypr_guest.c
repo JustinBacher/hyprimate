@@ -3,6 +3,7 @@
 #include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <sys/mount.h>
 #include <sys/reboot.h>
 #include <sys/stat.h>
@@ -38,10 +39,31 @@ int main(void) {
     if (!access("/mnt/swarm-mode", F_OK)) {
         mkdir("/evidence", 0755);
         mkdir("/etc/fonts", 0755);
-        if (mount("evidence", "/evidence", "9p", 0, "trans=virtio,version=9p2000.L"))
+        if (worker) {
+            mkdir("/evidence-export", 0755);
+            if (mount("tmpfs", "/evidence", "tmpfs", 0, "mode=1777") ||
+                mount("evidence", "/evidence-export", "9p", 0, "trans=virtio,version=9p2000.L"))
+                die("mount worker evidence filesystems");
+        } else if (mount("evidence", "/evidence", "9p", 0, "trans=virtio,version=9p2000.L"))
             die("mount evidence export");
         if (mount("/mnt/etc/fonts", "/etc/fonts", NULL, MS_BIND | MS_RDONLY, NULL))
             die("mount staged fonts");
+    }
+    if (!access("/mnt/worker-proof", F_OK)) {
+        char self[128];
+        ssize_t len = readlink("/proc/self/exe", self, sizeof(self) - 1);
+        if (len < 0) die("authenticate guest init");
+        self[len] = '\0';
+        if (strcmp(self, "/init")) die("unexpected guest init");
+        int marker = open("/worker-init-auth", O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0444);
+        if (marker < 0 || write(marker, "hyprimate-vkms-init-v1\n", 23) != 23 || close(marker))
+            die("authenticate worker guest");
+        if (mkdir("/opt", 0755) || symlink("/mnt/project/tests/nested", "/opt/nested"))
+            die("private witness paths");
+    }
+    if (!access("/mnt/nix", F_OK)) {
+        if (mkdir("/nix", 0755) || mount("/mnt/nix", "/nix", NULL, MS_BIND | MS_RDONLY, NULL))
+            die("mount staged private runtime dependencies");
     }
     symlink("usr/lib", "/lib"); symlink("usr/lib", "/lib64");
     if (mkdir("/bin", 0755) || symlink("/usr/bin/bash", "/bin/sh")) die("guest shell");

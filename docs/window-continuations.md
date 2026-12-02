@@ -270,6 +270,29 @@ must prove that every filter tap was freshly populated in the actual
 working color encoding and that the sampled layer cannot survive the
 acquired submission.
 
+The window GLES color route accepts a synchronous `Source::lower_scene` 2D
+texture and `Source::lower_scene_uv` rectangle mapping window coordinates into
+that texture. A zero texture makes `hypr_lower_scene_available` false;
+`hypr_lower_scene` and `hypr_lower_scene_uv` are available to window lifecycle
+output raster passes. The runtime rejects input/output aliasing, does not retain
+the texture, and removes it from matte replay. This interface alone does not
+authorize an image: stock Hyprland supplies none.
+
+The private host must supply a physically isolated, fully populated crop at an
+executed pre-owner checkpoint, together with the physical crop rectangle and
+the exact owner, monitor, output, framebuffer, frame and submission identities,
+and the working color description. The host must prove all filter taps are
+fresh despite occlusion, reject unsupported transforms, scale and color
+encodings, and recheck protection, lock and export/mirror exclusion from copy
+through owner submission. A mismatch or revocation discards the lease. A fresh
+close has no mapped crop; an interrupted close may retain only a separately
+authorized last mapped copy, with the same revocation and output checks.
+The private ABI 3 fixture exposes a pre-owner checkpoint and synchronous
+revalidation for the existing synthetic BODY scene only. Its adapter copies a
+bounded crop and lends it to the matching mapped color transformer; it does
+not authorize normal windows or retained Close sampling. This fixture is not
+evidence of Bubble refraction qualification.
+
 ## Safety and evidence gates
 
 Apply protection, session lock, output export/mirror, scope, and output retirement checks at both admission and deferred paint. Even source-free records can contain sensitive derived geometry; a shared guest store is appropriate only for mutually public records. If revoked data has already been mixed inseparably, invalidate the shared continuation instead of claiming selective erasure. Keep the current capture restrictions until explicit alternate transfers are proven safe.

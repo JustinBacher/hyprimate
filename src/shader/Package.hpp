@@ -111,7 +111,7 @@ namespace hyprimate::shader {
         return profile == WorkspaceCaptureProfile::WindowCoverage &&
             plane >= WorkspaceView::BeforeWindows && plane <= WorkspaceView::AfterShell;
     }
-    enum class ResourceKind { Source, Output, Texture, Buffer, Field, Destination, Original, Processed, EnvironmentState, Disturbances, WorkspaceView, MeshIndices, WorkspaceItem };
+    enum class ResourceKind { Source, Output, Texture, Buffer, Field, Destination, Original, Processed, EnvironmentState, Disturbances, WorkspaceView, MeshIndices, WorkspaceItem, LowerScene };
     struct Ref {
         ResourceKind kind = ResourceKind::Source;
         std::uint16_t index = 0;

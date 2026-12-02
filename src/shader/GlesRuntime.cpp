@@ -191,6 +191,8 @@ namespace hyprimate::shader {
             if (u[WindowCursorValid] >= 0) glUniform1i(u[WindowCursorValid], f.window_cursor_valid);
             if (u[DragVelocity] >= 0) glUniform2fv(u[DragVelocity], 1, f.drag_velocity.data());
             if (u[DragVelocityValid] >= 0) glUniform1i(u[DragVelocityValid], f.drag_velocity_valid);
+            if (u[LowerSceneAvailable] >= 0) glUniform1i(u[LowerSceneAvailable], source.lower_scene != 0 && !blur_mask);
+            if (u[LowerSceneUV] >= 0) glUniform4fv(u[LowerSceneUV], 1, source.lower_scene_uv.data());
             if (u[WorkspaceLiveMix] >= 0)
                 glUniform2fv(u[WorkspaceLiveMix], 1, source.workspace_view_mix.data());
             if (u[WorkspaceSameWallpaper] >= 0)
@@ -294,7 +296,7 @@ namespace hyprimate::shader {
                 return false;
             };
             if ((target.texture != 0 && target.texture != color) || (color && color == source.texture) ||
-                (color && color == source.destination_texture) ||
+                (color && (color == source.destination_texture || color == source.lower_scene)) ||
                 (color != 0 && (owns_texture(color) || aliases_environment(color) || aliases_workspace(color)))) {
                 return fail(error, "borrowed framebuffer color attachment aliases an input or disagrees with its texture");
             }
@@ -307,7 +309,7 @@ namespace hyprimate::shader {
                     }
                     const auto name = static_cast<GLuint>(attachment(point, GL_FRAMEBUFFER_ATTACHMENT_OBJECT_NAME));
                     if (samples_attachments)
-                        return name == source.texture || name == source.destination_texture ||
+                        return name == source.texture || name == source.destination_texture || name == source.lower_scene ||
                             owns_texture(name) || aliases_environment(name) || aliases_workspace(name);
                     return owner->compute_device->owns_texture(name);
                 };
@@ -1005,10 +1007,10 @@ namespace hyprimate::shader {
             if (!tag) return !output.regular_scope && !output.special_scope;
             return tag == output.regular_scope || tag == output.special_scope;
         };
-        if (notices.size() > 512) return fail(error, "too many continuation notices");
+        if (notices.size() > 768) return fail(error, "too many continuation notices");
         for (const auto &notice : notices) {
             if (!notice.producer_token || !valid_scope(notice.scope_tag) ||
-                notice.kind > HYPRIMATE_CONTINUATION_INTERRUPTED || notice.reserved ||
+                notice.kind > HYPRIMATE_CONTINUATION_OWNER_DETACHED || notice.reserved ||
                 !std::isfinite(notice.progress) || notice.progress < 0 || notice.progress > 1)
                 return fail(error, "invalid continuation notice");
         }
@@ -1232,11 +1234,13 @@ namespace hyprimate::shader {
         mask.blur_mask = true;
         mask.submitted = nullptr;
         if (!render_window(source, color, mode, expected_tick, error)) return false;
-        if (!shape) return render_window(source, mask, WindowDrawMode::Replay, expected_tick, error);
+        auto mask_source = source;
+        mask_source.lower_scene = 0;
+        if (!shape) return render_window(mask_source, mask, WindowDrawMode::Replay, expected_tick, error);
 
         // Change only the primary sampler to the host's pre-approved shape.
         // A matte cannot introduce a second destination, environment or view.
-        auto mask_source = source;
+        // Do not lend the lower-scene image to the matte.
         mask_source.texture = matte->shape->texture;
         mask_source.snapshot_sampling.reset();
         return render_window(mask_source, mask, WindowDrawMode::Replay, expected_tick, error);
@@ -1733,6 +1737,10 @@ namespace hyprimate::shader {
                 !valid_source_uv(source.destination_uv) || !glIsTexture(source.destination_texture))) {
             return fail(error, "invalid or aliased borrowed destination texture");
         }
+        if (source.lower_scene && (!window || target.blur_mask || source.lower_scene == target.texture ||
+                source.lower_scene == source.texture || instance.owns_texture(source.lower_scene) ||
+                !glIsTexture(source.lower_scene) || !valid_source_uv(source.lower_scene_uv)))
+            return fail(error, "invalid or aliased lower-scene crop");
         if (program.package.environment.used() && source.environment.interactions.size() > MAX_INTERACTIONS)
             return fail(error, "environment interaction batch exceeds the per-step limit");
         if (!gl_ok(error, "entering native shader draw")) {
@@ -1804,6 +1812,7 @@ namespace hyprimate::shader {
                             for (const auto name : item.textures)
                                 if (name) glBindTexture(GL_TEXTURE_2D, name);
                 if (!instance.continuation && program.uses_destination) glBindTexture(GL_TEXTURE_2D, source.destination_texture);
+                if (source.lower_scene) glBindTexture(GL_TEXTURE_2D, source.lower_scene);
                 if (program.package.environment.used()) {
                     for (auto texture : {source.environment.original, source.environment.processed,
                              source.environment.state, source.environment.disturbances}) {

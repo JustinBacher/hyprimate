@@ -362,7 +362,7 @@ namespace hyprimate::shader::package_detail {
             return result;
         }
         bool contains_legacy_image_tokens(const std::string &clean) {
-            static const std::regex legacy(R"(\b(hypr_source|hypr_destination|hypr_sample_source|hypr_sample_destination)\b)");
+            static const std::regex legacy(R"(\b(hypr_source|hypr_destination|hypr_sample_source|hypr_sample_destination|hypr_lower_scene|hypr_lower_scene_available|hypr_lower_scene_uv)\b)");
             return std::regex_search(clean, legacy);
         }
         void validate_stage(const Package &package, std::string_view source) {

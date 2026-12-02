@@ -56,10 +56,18 @@ function(hyprimate_check_continuation_fence)
         #include <cstddef>
         #include <cstdint>
         #include <hyprland/src/render/ContinuationFence.hpp>
-        static_assert(HYPRLAND_CONTINUATION_FENCE_ABI == 2);
+        static_assert(HYPRLAND_CONTINUATION_FENCE_ABI >= 2 && HYPRLAND_CONTINUATION_FENCE_ABI <= 3);
         using Query = const Render::Continuation::SAPI* (*)(uint32_t, size_t) noexcept;
         static_assert(static_cast<Query>(&hyprland_continuation_fence) != nullptr);
-    ]=] HYPRIMATE_HAS_CONTINUATION_FENCE)
+    ]=] HYPRIMATE_HAS_CONTINUATION_FENCE_V2_V3)
+    check_cxx_source_compiles([=[
+        #include <hyprland/src/render/ContinuationFence.hpp>
+        static_assert(HYPRLAND_CONTINUATION_FENCE_ABI == 3);
+        static_assert(requires(Render::Continuation::SAPI api) {
+            api.validateScene;
+            Render::Continuation::eEvent::PRE_OWNER;
+        });
+    ]=] HYPRIMATE_HAS_SCENE_CAPTURE_FENCE)
     cmake_pop_check_state()
 endfunction()
 hyprimate_check_continuation_fence()
@@ -160,8 +168,11 @@ endif()
 if(HYPRIMATE_HAS_SNAPSHOT_PAINT)
     target_compile_definitions(hyprimate PRIVATE HYPRIMATE_HAS_SNAPSHOT_PAINT=1)
 endif()
-if(HYPRIMATE_HAS_CONTINUATION_FENCE)
+if(HYPRIMATE_HAS_CONTINUATION_FENCE_V2_V3)
     target_compile_definitions(hyprimate PRIVATE HYPRIMATE_HAS_CONTINUATION_FENCE=1)
+endif()
+if(HYPRIMATE_HAS_SCENE_CAPTURE_FENCE)
+    target_compile_definitions(hyprimate PRIVATE HYPRIMATE_HAS_SCENE_CAPTURE_FENCE=1)
 endif()
 if(HYPRIMATE_DIAGNOSTICS)
     target_sources(hyprimate PRIVATE src/perf/GpuStopwatch.cpp)

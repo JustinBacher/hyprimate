@@ -26,6 +26,7 @@
 
 #include "shader/GlesRuntime.hpp"
 #include "shader/hyprland/HyprEnvironment.hpp"
+#include "window/hyprland/HyprContinuationOutput.hpp"
 #include "window/shader/ShaderReceiptViewport.hpp"
 #include "perf/SmokeEvidence.hpp"
 
@@ -459,6 +460,10 @@ namespace hyprimate::shader {
             if (feedback_active && !feedback_paused) {
                 return fail(error, "native close snapshot cannot be isolated during active transform feedback");
             }
+            // CPU submission for the package's snapshot crop and blit, including
+            // its GL state preservation; excludes host capture and GPU completion.
+            const perf::CpuScope capture_profile{
+                {perf::Domain::Window, "shader", "close-isolation"}, perf::Phase::Capture};
             const CopyBindings bindings;
             const auto source_fbo = framebuffer->getFBID();
             if (!source_fbo || glGetError() != GL_NO_ERROR) {
@@ -785,6 +790,16 @@ namespace hyprimate::shader {
         }
         target->final_viewport = viewport;
         if (profile) {
+            std::uint64_t scene_bytes = 0;
+            if (!bridge && !closing && physical_owner && draw.scale == 1 && draw.output_transform == 0) {
+                if (auto *provider = draw.canvas->lower_scene_provider()) {
+                    if (const auto crop = provider->lower_scene(ctx, draw.canvas->lower_scene_owner(), pose_source, layer)) {
+                        source.lower_scene = crop->texture;
+                        source.lower_scene_uv = relative(pose_source, crop->physical);
+                        scene_bytes = crop->bytes;
+                    }
+                }
+            }
             // The mapped work buffer can have a different encoding from the
             // captured source. Charge its actual retained color allocation.
             const auto format = layer->m_drmFormat;
@@ -792,7 +807,7 @@ namespace hyprimate::shader {
                 format == DRM_FORMAT_ARGB16161616F || format == DRM_FORMAT_XRGB16161616F ||
                 format == DRM_FORMAT_ABGR16161616 || format == DRM_FORMAT_XBGR16161616 ||
                 format == DRM_FORMAT_ARGB16161616 || format == DRM_FORMAT_XRGB16161616;
-            const auto actual_ancillary = m_impl->close_copy_bytes +
+            const auto actual_ancillary = m_impl->close_copy_bytes + scene_bytes +
                 image_bytes(output_size->width, output_size->height, wide ? 8U : 4U);
             if (!m_impl->instance.fits_window_output(output_size->width, output_size->height, actual_ancillary))
                 return fail(error, "window work buffer and depth exceed the shader storage budget");

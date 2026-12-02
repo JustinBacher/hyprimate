@@ -59,7 +59,9 @@ namespace hyprimate::wasm {
                            ContinuationRecordInfo, ContinuationCanStage, ContinuationObserveGeometry,
                            ContinuationNoticeCount, ContinuationReadNotices,
                            ContinuationStageRecordsV2, ContinuationPublicationResult,
-                           ContinuationSourceToken, ContinuationStageRecordsV3 };
+                           ContinuationSourceToken, ContinuationStageRecordsV3,
+                           ContinuationStageRecordsV4, ContinuationPublicationResultV4,
+                           ContinuationAcknowledgeV4 };
     enum class ImportProfile { Legacy, WindowLifecycleV1, WindowLifecycleEdgeSidesV1,
                                WindowLifecycleHandoffV1, WindowLifecycleHandoffEdgeSidesV1,
                                WindowWorkerV1, WindowWorkerResizeV2, WindowWorkerV3,

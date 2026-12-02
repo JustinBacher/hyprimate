@@ -87,7 +87,8 @@ namespace hyprimate::animation::detail {
             .workspace = place.workspace,
             .pinned = place.pinned,
             .scale = place.scale,
-            .fullscreen = place.fullscreen};
+            .fullscreen = place.fullscreen,
+            .presentation_offset = {place.screen.x - screen.x, place.screen.y - screen.y}};
     }
 
     Box dying_footprint(const Box &bounds, const Box &screen, double captured_scale) {

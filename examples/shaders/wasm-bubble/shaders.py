@@ -51,11 +51,15 @@ layout(std140) uniform BubbleCurls { vec4 curlMeta; vec4 curlMasks[42]; vec4 cur
 s = load('membrane.frag')
 s = change(s, 'uniform sampler2D image, wallpaperImage, filmLut;', 'uniform sampler2D filmLut;')
 s = change(s, 'uniform vec2 wallpaperOrigin, wallpaperX, wallpaperY, wallpaperPixel;\nuniform int wallpaperReady;\nuniform vec2 sourcePos, sourceSize, textureOrigin, imageSize, outputOrigin, size;',
-'''const int wallpaperReady=0;
-const vec2 wallpaperOrigin=vec2(0), wallpaperX=vec2(0), wallpaperY=vec2(0), wallpaperPixel=vec2(1);
-#define_unused_wallpaper'''.replace('#define_unused_wallpaper', 'uniform sampler2D wallpaperImage;\nvec2 size;'))
+'''vec2 size;''')
 s = change(s, '#include "membrane.glsl"\nuniform Membrane windowSurface, shellSurface;', membrane + blocks)
 s = change(s, '#include "soap.glsl"', soap)
+s = change(s, 'if (wallpaperReady!=0)', 'if (hypr_lower_scene_available)')
+s = change(s, 'rounded>0.0 && wallpaperReady!=0', 'rounded>0.0 && hypr_lower_scene_available')
+s = change(s, 'vec2 uv=wallpaperOrigin+wallpaperX*(unit.x+offset.x)+wallpaperY*(unit.y+offset.y);\n                vec4 wall=texture(wallpaperImage,clamp(uv,wallpaperPixel*.5,vec2(1)-wallpaperPixel*.5));',
+    'vec4 wall=texture(hypr_lower_scene,hypr_lower_scene_uv.xy+(unit+offset)*hypr_lower_scene_uv.zw);')
+s = change(s, 'vec2 sceneUV=wallpaperOrigin+wallpaperX*sceneUnit.x+wallpaperY*sceneUnit.y;\n                vec4 scene=texture(wallpaperImage,clamp(sceneUV,wallpaperPixel*.5,vec2(1)-wallpaperPixel*.5));',
+    'vec4 scene=texture(hypr_lower_scene,hypr_lower_scene_uv.xy+sceneUnit*hypr_lower_scene_uv.zw);')
 s = change(s, 'out vec4 colour;', 'layout(location=0) out vec4 colour;')
 s = change(s, 'vec2 uv=(sourcePos+sourceSize*unit-textureOrigin)/imageSize;\n            vec2 lo=max((sourcePos-textureOrigin+.5)/imageSize,vec2(.5)/imageSize);\n            vec2 hi=min((sourcePos+sourceSize-textureOrigin-.5)/imageSize,vec2(1)-.5/imageSize);\n            vec4 windowImage=texture(image,clamp(uv,lo,hi));',
 '''vec2 halfPixel=.5/(hypr_target_size/hypr_domain.zw);
@@ -103,14 +107,15 @@ s = change(s, 'vec2 pixel=sourcePos+sourceSize*((position.xy+size*.5)/size)-orig
 s = load('curl.frag')
 s = change(s, '#include "membrane.glsl"\nuniform Membrane sheet;', membrane + blocks + curlblocks + '\nflat in int runIndex;\nMembrane sheet;')
 s = change(s, 'uniform sampler2D image, wallpaperImage, filmLut;\nuniform vec2 size, sourcePos, sourceSize, textureOrigin, imageSize;\nuniform vec2 wallpaperOrigin, wallpaperX, wallpaperY, wallpaperPixel;\nuniform int wallpaperReady;',
-'''uniform sampler2D filmLut, wallpaperImage;
-const vec2 wallpaperOrigin=vec2(0), wallpaperX=vec2(0), wallpaperY=vec2(0), wallpaperPixel=vec2(1);
-const int wallpaperReady=0;
+'''uniform sampler2D filmLut;
 vec2 size;''')
 s = change(s, 'uniform Mask masks[7];\nuniform int sheetMode, maskCount;\nuniform vec2 sector;\nuniform float imageFade;',
 'Mask masks[7]; int sheetMode, maskCount; vec2 sector; float imageFade;')
 s = change(s, 'out vec4 colour;', 'layout(location=0) out vec4 colour;')
 s = change(s, '#include "soap.glsl"', soap)
+s = change(s, 'wallpaperReady!=0 && facing>0.0', 'hypr_lower_scene_available && facing>0.0')
+s = change(s, 'vec2 uv=wallpaperOrigin+wallpaperX*unit.x+wallpaperY*unit.y;\n        imageColour=texture(wallpaperImage,clamp(uv,wallpaperPixel*.5,vec2(1)-wallpaperPixel*.5))',
+    'imageColour=texture(hypr_lower_scene,hypr_lower_scene_uv.xy+unit*hypr_lower_scene_uv.zw)')
 s = change(s, 'void main() {', '''void main() {
     vec4 run0=curlRuns[runIndex*5], run1=curlRuns[runIndex*5+1], run4=curlRuns[runIndex*5+4];
     int side=int(run0.z); sheet=bubbleSurface(side); size=hypr_size;
@@ -154,3 +159,50 @@ s = change(s, 'gl_Position=vec4(pixel/canvas*2.0-1.0,0,1);', 'hypr_uv=pixel/hypr
 s = change(load('particle.frag'), 'uniform int onGlass;', 'const int onGlass=0;')
 s = change(s, 'out vec4 colour;', 'layout(location=0) out vec4 colour;')
 (out/'particle.frag').write_text(s)
+
+# All three screen materials share one bounded triangle stream. Every producer
+# owns one contiguous range; unrelated material passes discard its other kinds.
+s = load('film.frag')
+s = change(s, 'uniform float seed;\nuniform vec2 arcRange;  // arc length over which this run still holds film\nin vec2 film;\nin float thickness, evaporated, halfWidth;',
+'''in vec4 screenData0, screenData1;
+flat in int screenKind;
+#define film screenData0.xy
+#define thickness screenData0.z
+#define evaporated screenData0.w
+#define halfWidth screenData1.x
+#define seed screenData1.y
+#define arcRange screenData1.zw''')
+s = change(s, '#include "soap.glsl"', soap)
+s = change(s, 'out vec4 colour;', 'layout(location=0) out vec4 colour;')
+s = change(s, 'void main() {', 'void main() {\n    if (screenKind!=0) discard;')
+(out/'screen-film.frag').write_text(s)
+
+s = load('microbubble.frag')
+s = change(s, 'in vec2 pixel, centre, anchor, squash;\nin vec4 params;\nin vec4 filmData;',
+'''in vec2 screenPixel;
+in vec4 screenData0, screenData1, screenData2, screenData3;
+flat in int screenKind;
+#define pixel screenPixel
+#define centre screenData0.xy
+#define anchor screenData0.zw
+#define params screenData1
+#define filmData screenData2
+#define squash screenData3.xy''')
+s = change(s, '#include "soap.glsl"', soap)
+s = change(s, 'out vec4 colour;', 'layout(location=0) out vec4 colour;')
+s = change(s, 'void main() {', 'void main() {\n    if (screenKind!=1) discard;')
+(out/'screen-micro.frag').write_text(s)
+
+s = load('particle.frag')
+s = change(s, 'uniform int onGlass;\nin vec2 pixel, centre, tail;\nin vec4 params;',
+'''const int onGlass=1;
+in vec2 screenPixel;
+in vec4 screenData0, screenData1;
+flat in int screenKind;
+#define pixel screenPixel
+#define centre screenData0.xy
+#define tail screenData0.zw
+#define params screenData1''')
+s = change(s, 'out vec4 colour;', 'layout(location=0) out vec4 colour;')
+s = change(s, 'void main() {', 'void main() {\n    if (screenKind!=2) discard;')
+(out/'screen-bead.frag').write_text(s)

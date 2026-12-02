@@ -107,6 +107,10 @@ namespace hyprimate::shader {
         bool workspace_same_wallpaper = false;
         const WorkspaceSceneInputs *workspace_scene = nullptr;
         std::optional<IsolatedSnapshotSampling> snapshot_sampling{};
+        // Host-authorized isolated lower-scene crop; borrowed for this color draw only.
+        // Zero means unavailable. UV maps window coordinates into the entire crop.
+        GLuint lower_scene = 0;
+        std::array<float, 4> lower_scene_uv{0, 0, 1, 1};
     };
     struct Clip {
         GLint x, y;

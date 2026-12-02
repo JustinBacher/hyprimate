@@ -308,8 +308,8 @@ namespace {
         Pass render;
         render.name = "render";
         render.vertex = R"(
-            in highp vec2 position;
-            in highp vec4 vertex_color;
+            layout(location = 0) in highp vec2 position;
+            layout(location = 1) in highp vec4 vertex_color;
             out highp vec2 hypr_uv;
             out highp vec4 vertex_tint;
             void main() {
@@ -1816,6 +1816,65 @@ namespace {
         }
     }
 
+
+    void lower_scene_input(const std::string &wasm, SourceImage &image, TargetImage &target) {
+        auto package = make_package(wasm);
+        package.blur_mask = true;
+        package.window_lifecycle->blur_source = WindowBlurSource::Shape;
+        package.window_lifecycle->close_blur = WindowCloseBlur::Posed;
+        package.passes.back().fragment = R"(
+            in highp vec4 vertex_tint;
+            layout(location = 0) out highp vec4 color;
+            void main() {
+                color = vertex_tint * (hypr_lower_scene_available
+                    ? texture(hypr_lower_scene, hypr_lower_scene_uv.xy + hypr_uv * hypr_lower_scene_uv.zw)
+                    : vec4(0.0, 0.0, 1.0, 1.0));
+            }
+        )";
+        const auto values = parameter_values(package);
+        CHECK(values.has_value());
+        if (!values) return;
+        Program program;
+        std::string error;
+        const bool prepared = program.initialize_window(std::move(package), *values, error, eglGetProcAddress);
+        CHECK(prepared);
+        if (!prepared) return;
+        Instance instance;
+        CHECK(instance.initialize(program, 32, 32, error));
+        // The guest's first pose spans NDC x=[-0.9,-0.1], so sample inside it.
+        if (!observe_project(instance, observation(1, Event::Open), *values, error)) return;
+        CHECK(render(instance, image, target, WindowDrawMode::Owner, 1, error));
+        CHECK(pixel_is(target.pixel(8, 16), {0, 0, 255, 255}, "absent lower scene remains unavailable"));
+        TargetImage crop(2, 1);
+        const std::array<Pixel, 2> pixels{{{255, 0, 0, 255}, {0, 255, 0, 255}}};
+        glBindTexture(GL_TEXTURE_2D, crop.target.texture);
+        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 2, 1, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+        image.source.lower_scene = crop.target.texture;
+        image.source.lower_scene_uv = {0, 0, 0.1F, 1};
+        CHECK(render(instance, image, target, WindowDrawMode::Replay, 1, error));
+        CHECK(pixel_is(target.pixel(8, 16), {255, 0, 0, 255}, "authorized crop reaches color draw"));
+        image.source.lower_scene_uv = {0.9F, 0, 0.1F, 1};
+        CHECK(render(instance, image, target, WindowDrawMode::Replay, 1, error));
+        CHECK(pixel_is(target.pixel(8, 16), {0, 255, 0, 255}, "crop UV maps window to selected pixels"));
+        SourceImage shape;
+        TargetImage matte(32, 32);
+        const WindowMatteTarget pair{matte.target.framebuffer, matte.target.texture, &shape.source};
+        CHECK(instance.render_window_pair(image.source, target.target, WindowDrawMode::Replay, 1, &pair, error));
+        CHECK(pixel_is(target.pixel(8, 16), {0, 255, 0, 255}, "color retains lower scene in paired draw"));
+        CHECK(pixel_is(matte.pixel(8, 16), {0, 0, 255, 255}, "matte cannot sample lower scene"));
+        image.source.lower_scene_uv = {-0.1F, 0, 1, 1};
+        CHECK(!render(instance, image, target, WindowDrawMode::Replay, 1, error));
+        image.source.lower_scene_uv = {0, 0, 1, 1};
+        image.source.lower_scene = image.source.texture;
+        CHECK(!render(instance, image, target, WindowDrawMode::Replay, 1, error));
+        image.source.lower_scene = target.target.texture;
+        CHECK(!render(instance, image, target, WindowDrawMode::Replay, 1, error));
+        CHECK(pixel_is(target.pixel(8, 16), {0, 255, 0, 255}, "aliased crop cannot alter target"));
+        image.source.lower_scene = 0;
+        image.source.lower_scene_uv = {0, 0, 1, 1};
+        CHECK(render(instance, image, target, WindowDrawMode::Replay, 1, error));
+        CHECK(pixel_is(target.pixel(8, 16), {0, 0, 255, 255}, "revoked crop is not retained"));
+    }
 
     void snapshot_affine(const std::string &wasm, SourceImage &image, TargetImage &target) {
         auto package = make_package(wasm);
@@ -3800,6 +3859,7 @@ namespace {
         lifecycle_output_depth(wasm, source);
         lifecycle_block_destination_over(wasm);
         snapshot_affine(wasm, source, healthy_target);
+        lower_scene_input(wasm, source, healthy_target);
         canonical_receipt_policy();
         cropped_receipt_viewport(wasm, source);
         lifecycle_input_projection(wasm, source);

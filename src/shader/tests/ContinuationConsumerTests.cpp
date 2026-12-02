@@ -88,7 +88,7 @@ struct Host final : ContinuationHost {
         return broker.seal_collection(w) && broker.composed({w, id, {}}) && broker.commit_result({w, id, success});
     }
     std::optional<ContinuationReservation> prepare_advance(Handle, const std::shared_ptr<WindowProgram> &,
-        PublicationKind) noexcept override { return {}; }
+        PublicationKind, std::uint64_t) noexcept override { return {}; }
     bool reserve_producer(Handle, ProducerKey, std::uint8_t) noexcept override { return false; }
     bool reserve_scope(const ScopedContinuation &s) noexcept override { return broker.reserve_scope(s, limits); }
     std::optional<StagedContinuation> stage_records(Handle, ProducerKey p, std::uint8_t d, OwnerRevision r,

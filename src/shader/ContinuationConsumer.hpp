@@ -24,6 +24,9 @@ namespace hyprimate::shader {
         // a private update scratch request (never a queue or composite token).
         // `visible == false` is an explicit host decision to skip every draw.
         bool begin(Program &, const animation::SubmissionWitness &, bool visible, std::string &error);
+        bool has_candidate_placement(ContinuationPlacement placement) const noexcept {
+            return (m_placements & (std::uint64_t{1} << static_cast<unsigned>(placement))) != 0;
+        }
 
         // Tokens come from the native caller, never from the guest placement enum.
         // The host must positively authorize their native stage when queueing/painting.

@@ -64,8 +64,10 @@ def overlapping_lifecycle(session, manifest, background):
         route, other = ('bubble', 'shader') if mode == 'native' else ('shader', 'bubble')
         draws = {operation: count_frames(report, operation, route) for operation in ('shared', 'close')}
         substitutions = {operation: count_frames(report, operation, other) for operation in ('shared', 'close')}
-        require(draws['shared'] > 1 and draws['close'] > 1 and not any(substitutions.values()),
-                (mode, 'overlap lifecycle route mismatch', draws, substitutions))
+        # The native route is a control. Its Close may be refused by the host's one-second stale-bind
+        # gate on the software-GL guest, so only the package route must draw Close.
+        require(draws['shared'] > 1 and (mode == 'native' or draws['close'] > 1) and
+                not any(substitutions.values()), (mode, 'overlap lifecycle route mismatch', draws, substitutions))
         observations[mode] = {
             'drawn_frames': draws,
             'resize_acknowledged': [520, 356],

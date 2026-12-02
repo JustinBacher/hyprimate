@@ -13,6 +13,7 @@ namespace hyprimate::animation {
       public:
         static constexpr std::size_t MAX_DECLARATIONS = 8, MAX_PRODUCERS = 256;
         static constexpr std::size_t MAX_AGGREGATES = 32, MAX_PACKET_RECORDS = 256;
+        static constexpr std::size_t MAX_SAMPLES_PER_PRODUCER = 8;
         static constexpr std::size_t MAX_PACKET_BYTES = 64 * 1024;
         static constexpr std::size_t MAX_TICK_RECORDS = 1024, MAX_TICK_BYTES = 256 * 1024;
         static constexpr std::size_t ADAPTER_BYTES = 16 * 1024 * 1024, MAX_LANES = 64;
@@ -26,8 +27,13 @@ namespace hyprimate::animation {
         bool acquire_submission(const SubmissionWitness &, Admission);
         bool reserve_producer(ProducerKey, std::uint8_t declaration, PublicationKind,
             const ContinuationLimits &, std::span<const RecordLane>);
+        // Each declaration retains at most MAX_SAMPLES_PER_PRODUCER approved
+        // samples until every destination commits or is invalidated. A full
+        // queue refuses new reservations; callers must not relabel a sample.
         // nullopt: not reserved; false: reserved but busy or finished.
         std::optional<bool> producer_ready(ProducerKey, std::uint8_t declaration) const noexcept;
+        // Distinguishes bounded accepted-sample exhaustion from a pending stage.
+        std::optional<bool> producer_full(ProducerKey, std::uint8_t declaration) const noexcept;
         bool reserve_sample(ProducerKey, std::uint8_t declarations, OwnerRevision, ProducerSample,
             std::uint64_t token) noexcept;
         void cancel_sample(ProducerKey, std::uint64_t token) noexcept;
@@ -108,6 +114,9 @@ namespace hyprimate::animation {
         // Revokes the exact admission without abandoning the physical output.
         // A later exclusion epoch can reopen only after its required repair.
         bool revoke_exclusion(const SubmissionWitness &);
+        // Trusted native owner teardown, followed by its exact committed repair.
+        bool begin_owner_detach(const SubmissionWitness &, std::uint64_t cleanup_serial);
+        bool finish_owner_detach(const SubmissionWitness &repair, std::uint64_t cleanup_serial);
         void revoke_output(OutputEpoch);
         // Only after the host permanently destroys the monotonic logical
         // monitor identity and completes/transfers its cleanup.

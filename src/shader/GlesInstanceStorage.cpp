@@ -189,6 +189,7 @@ namespace hyprimate::shader {
     GLuint Instance::Impl::texture(Ref ref, const Source &source) const {
         if (ref.kind == ResourceKind::Source) return source.texture;
         if (ref.kind == ResourceKind::Destination) return source.destination_texture;
+        if (ref.kind == ResourceKind::LowerScene) return source.lower_scene;
         if (ref.kind == ResourceKind::WorkspaceView) {
             const auto name = source.workspace_views[ref.index];
             if (name || ref.index < WORKSPACE_CURRENT_VIEW_COUNT) return name;

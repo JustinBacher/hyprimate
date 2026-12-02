@@ -156,10 +156,28 @@ detached output.
 The continuation v2 publication receipt now correlates producer batches with
 broker enqueue or a terminal failure; it is not a presentation receipt
 ([contract](wasm-effects.md#continuation-declarations-not-production-admitted)).
-Bubble still lacks the package producer and screen consumer for detached
-wakes and deposits. Its screen oracle completes only after settling; this
-receipt work adds no live Bubble qualification and does not remove the
-lower-scene or production-output gates above.
+The Bubble package now has a v4 FIFO wake producer (up to eight outstanding
+batch IDs, fail-closed under backpressure) and a screen consumer that packs up
+to eight producers per output. It places wakes `under_owner` while the owner
+exists and `post_windows` after the owner-detached notice; a host that never
+offers a reservation (the stock fail-closed host) omits the wake and still
+renders the body. Offscreen replay on NVIDIA GLES 3.2 and Mesa GLES 3.0 covers
+the broker-backed producer, ingress, receipts and drawable screen. Private
+ABI3 VKMS evidence ([captures](../build/bubble-lifecycle-evidence/private-abi3-worker-proof/))
+exercises synthetic `PRE_OWNER` checkpoints, delayed-worker source proof,
+revoke-before-delivery cancellation and owner-loss repair; that fixture covers
+only the Paper BODY topology and is not a Bubble scene. Still open: a real
+protected lower-scene checkpoint for fresh and retained Close, and live
+verification of the host's PostWindows wake route, retention after owner loss
+and per-monitor damage/retirement. Do not treat the receipts as a presentation
+proof or a production output lease.
+
+Stock-compositor lifecycle on Mesa llvmpipe VKMS
+([captures](../build/bubble-lifecycle-evidence/mesa-vkms-stock/)) shows
+package-owned Open, Move→Close, Open→Close and an overlapping Move/Resize/Close
+with exact erase and the unchanged lower scene afterward. The native control's
+Close is not required there: the one-second stale-bind gate can refuse it on
+the software guest. This is not hardware, refraction or parity evidence.
 
 The historical private NVIDIA [`bubble_package_evidence.py`](../tests/nested/bubble_package_evidence.py)
 witness is deliberately window-local: it demonstrates package-owned Open,
