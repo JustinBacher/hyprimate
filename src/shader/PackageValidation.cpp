@@ -472,6 +472,10 @@ namespace hyprimate::shader::package_detail {
                         (decl.ingress == animation::PublicationKind::AcceptedOwnerDraw ||
                          decl.ingress == animation::PublicationKind::ApprovedPrepaintObservation),
                 "invalid continuation version, id or ingress");
+            require(!decl.observation_scope ||
+                        (*decl.observation_scope == ContinuationObservationScope::CurrentOutput &&
+                         decl.ingress == animation::PublicationKind::ApprovedPrepaintObservation),
+                "observation scope requires approved prepaint ingress");
             const auto &l = decl.limits;
             require(l.stride && l.stride % 4 == 0 && l.stride / 4 == decl.lanes.size() &&
                         !decl.lanes.empty() && decl.lanes.size() <= ContinuationBroker::MAX_LANES &&
@@ -537,6 +541,9 @@ namespace hyprimate::shader::package_detail {
             }
             require(slice_next == decl.end && placements == l.placements,
                 "continuation placement mask or coverage mismatch");
+            require(!decl.observation_scope ||
+                        placements == (std::uint64_t{1} << static_cast<unsigned>(ContinuationPlacement::PostWindows)),
+                "current-output observation requires only post-windows placement");
         }
         require(next == p.passes.size(), "unclaimed continuation passes");
         const bool has_cpu = std::ranges::any_of(p.passes, [](const Pass &pass) {

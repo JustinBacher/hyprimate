@@ -777,6 +777,42 @@ void continuation_manifest() {
         "diagnostic eligibility participates in generation equality");
     diagnostic["continuations"][0]["diagnostic_only"] = 1;
     check(!f.load(diagnostic), "diagnostic-only requires a boolean");
+    check(!loaded->continuations[0].observation_scope, "observation scope is opt-in");
+    auto scoped = manifest;
+    scoped["continuations"][0]["ingress"] = "approved_prepaint_observation";
+    scoped["continuations"][0]["observation_scope"] = "current_output";
+    const auto scoped_package = f.load(scoped);
+    check(scoped_package && scoped_package->continuations[0].observation_scope ==
+              ContinuationObservationScope::CurrentOutput,
+        "current-output observation parses");
+    check(scoped_package && *scoped_package != *loaded, "observation scope participates in equality");
+    auto invalid_scope = scoped;
+    invalid_scope["continuations"][0]["observation_scope"] = "all_outputs";
+    check(!f.load(invalid_scope), "unknown observation scope rejected");
+    invalid_scope = scoped;
+    invalid_scope["continuations"][0]["observation_scope"] = true;
+    check(!f.load(invalid_scope), "observation scope requires a string");
+    invalid_scope = scoped;
+    invalid_scope["continuations"][0]["ingress"] = "accepted_owner_draw";
+    check(!f.load(invalid_scope), "scoped observation requires prepaint ingress");
+    invalid_scope = scoped;
+    invalid_scope["continuations"][0]["slices"][0]["placement"] = "under_owner";
+    check(!f.load(invalid_scope), "scoped observation requires post-windows placement");
+    invalid_scope = scoped;
+    invalid_scope["passes"][6]["fragment"] = "simple.frag";
+    check(!f.load(invalid_scope), "scoped observation cannot borrow source pixels");
+    auto unscoped_prepaint = manifest;
+    unscoped_prepaint["continuations"][0]["ingress"] = "approved_prepaint_observation";
+    unscoped_prepaint["continuations"][0]["diagnostic_only"] = true;
+    check(bool(f.load(unscoped_prepaint)), "unscoped prepaint diagnostic remains valid");
+    if (scoped_package) {
+        auto invalid = *scoped_package;
+        invalid.continuations[0].observation_scope = static_cast<ContinuationObservationScope>(255);
+        check(!validate_package(invalid), "invalid programmatic observation scope rejected");
+        invalid = *scoped_package;
+        invalid.continuations[0].ingress = hyprimate::animation::PublicationKind::AcceptedOwnerDraw;
+        check(!validate_package(invalid), "programmatic scope requires prepaint ingress");
+    }
     auto changed = *loaded;
     changed.continuations[0].max_draws++;
     check(changed != *loaded, "continuation declarations participate in equality");

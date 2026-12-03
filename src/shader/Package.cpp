@@ -738,7 +738,7 @@ void continuations(Package &package, const Json &json) {
     for (const auto &item : json) {
         fields(item, {"version", "id", "ingress", "stride", "lanes", "packet_records",
             "packet_bytes", "tick_records", "tick_bytes", "begin", "end", "max_draws", "slices",
-            "diagnostic_only"});
+            "diagnostic_only", "observation_scope"});
         ContinuationDeclaration declaration;
         declaration.version = natural(item.at("version"), 1, 1);
         declaration.id = text(item.at("id"));
@@ -747,6 +747,9 @@ void continuations(Package &package, const Json &json) {
         declaration.ingress = choice<PublicationKind>(item.at("ingress"),
             {{"accepted_owner_draw", PublicationKind::AcceptedOwnerDraw},
              {"approved_prepaint_observation", PublicationKind::ApprovedPrepaintObservation}});
+        if (item.contains("observation_scope"))
+            declaration.observation_scope = choice<ContinuationObservationScope>(item.at("observation_scope"),
+                {{"current_output", ContinuationObservationScope::CurrentOutput}});
         auto &limits = declaration.limits;
         limits.stride = natural(item.at("stride"), 4, ContinuationBroker::MAX_LANES * 4);
         limits.packet_records = natural(item.at("packet_records"), 1, ContinuationBroker::MAX_PACKET_RECORDS);

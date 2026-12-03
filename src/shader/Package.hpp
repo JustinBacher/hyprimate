@@ -231,6 +231,7 @@ namespace hyprimate::shader {
         }
     };
     enum class ContinuationPlacement : std::uint8_t { PostWallpaper, UnderOwner, PostWindows };
+    enum class ContinuationObservationScope : std::uint8_t { CurrentOutput };
     struct ContinuationSlice {
         ContinuationPlacement placement{};
         unsigned begin = 0, end = 0; // Half-open indices in Package::passes.
@@ -241,6 +242,7 @@ namespace hyprimate::shader {
         std::string id;
         bool diagnostic_only = false;
         animation::PublicationKind ingress = animation::PublicationKind::AcceptedOwnerDraw;
+        std::optional<ContinuationObservationScope> observation_scope;
         animation::ContinuationLimits limits;
         std::vector<animation::RecordLane> lanes;
         unsigned begin = 0, end = 0; // Half-open, isolated Initialize/Update/Render group.
