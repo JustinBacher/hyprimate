@@ -23,6 +23,15 @@ class CBurnGround {
         [[nodiscard]] float heat() const noexcept;
         [[nodiscard]] float movement_damage() const noexcept;
         [[nodiscard]] float movement_heat() const noexcept;
+        [[nodiscard]] bool active() const noexcept { return severity > 0 || m_coverage != 0; }
+        [[nodiscard]] bool movement_active() const noexcept { return m_movement.severity > 0; }
+        [[nodiscard]] float visual_heat() const noexcept {
+            // With severity at most one, these ages put heat below half an RGBA8 step.
+            const float scorch = severity > 0 && (severity > 1 || age < 1.14) ? heat() : 0;
+            const float movement = movement_active() && (m_movement.severity > 1 || m_movement.age < .97F)
+                ? movement_heat() : 0;
+            return scorch > movement ? scorch : movement;
+        }
 
       private:
         friend class CBurnGround;
@@ -54,6 +63,19 @@ class CBurnGround {
         hyprimate::animation::WorkspaceId workspace = 0;
         hyprimate::Box screen;
         std::array<Cell, WIDTH * HEIGHT> cells{};
+#if defined(__wasm32__)
+        // Half-open conservative bounds of cells with scorch or movement coverage.
+        std::size_t cell_left = WIDTH, cell_top = HEIGHT, cell_right = 0, cell_bottom = 0;
+        void include_cell(std::size_t x, std::size_t y) noexcept {
+            if (x < cell_left) cell_left = x;
+            if (y < cell_top) cell_top = y;
+            if (x >= cell_right) cell_right = x + 1;
+            if (y >= cell_bottom) cell_bottom = y + 1;
+        }
+        void clear_cell_bounds() noexcept {
+            cell_left = WIDTH; cell_top = HEIGHT; cell_right = cell_bottom = 0;
+        }
+#endif
         std::array<Particle, MAX_PARTICLES> particles{};
         std::size_t particle_count = 0;
         std::array<Opening, 32> openings{};
