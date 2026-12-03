@@ -227,11 +227,11 @@ namespace hyprimate::shader {
         retire_now();
     }
 
-    bool ContinuationConsumer::update(Program &program, const ContinuationTarget &target,
+    bool ContinuationConsumer::update(Program &program, const ContinuationTarget *target,
         const ContinuationOutputFacts &facts, HyprimateContinuationFrameResultV1 &result,
         std::span<HyprimateContinuationDrawV1> draws, std::string &error) {
         // The update pass draws nothing, so its private scratch target may be small.
-        if (!target.framebuffer || !target.texture) return false;
+        if (target && (!target->framebuffer || !target->texture)) return false;
         if (!m_initialized) {
             if (!m_instance.initialize_continuation(program, m_scope.key.declaration,
                     m_witness.width, m_witness.height, error, m_bytes)) return false;
@@ -284,8 +284,9 @@ namespace hyprimate::shader {
             step, m_witness.width, m_witness.height, {0, 0}};
         const HyprimateContinuationOutputV1 output{{facts.logical.x, facts.logical.y, facts.logical.w, facts.logical.h},
             facts.scale, facts.regular_scope, facts.special_scope, facts.stream_seed};
-        const Target scratch{.framebuffer = target.framebuffer, .texture = target.texture,
-            .width = target.width, .height = target.height, .clear_before_render = true};
+        std::optional<Target> scratch;
+        if (target) scratch.emplace(Target{.framebuffer = target->framebuffer, .texture = target->texture,
+            .width = target->width, .height = target->height, .clear_before_render = true});
         struct Borrow {
             ContinuationConsumer &self;
             std::span<ContinuationInput> inputs;
@@ -293,7 +294,8 @@ namespace hyprimate::shader {
             std::span<const HyprimateContinuationNoticeV1> notices;
             const HyprimateContinuationScreenV1 &screen;
             const HyprimateContinuationOutputV1 &output;
-            const Target &scratch;
+            const std::optional<Target> &scratch;
+            bool buffer_only;
             HyprimateContinuationFrameResultV1 &result;
             std::span<HyprimateContinuationDrawV1> draws;
             std::string &error;
@@ -307,13 +309,16 @@ namespace hyprimate::shader {
                     b.inputs[i].records = packets[i];
                 }
                 try {
-                    b.ok = b.self.m_instance.update_continuation(b.screen, b.output, b.inputs, b.scratch,
-                        b.result, b.draws, b.error, b.notices);
+                    b.ok = b.buffer_only
+                        ? b.self.m_instance.update_continuation_buffers(b.screen, b.output, b.inputs,
+                            b.result, b.draws, b.error, b.notices)
+                        : b.self.m_instance.update_continuation(b.screen, b.output, b.inputs, *b.scratch,
+                            b.result, b.draws, b.error, b.notices);
                 } catch (...) { return false; }
                 return b.ok && !b.self.m_revoke;
             }
         } borrow{*this, {inputs.data(), tick.packets}, {packet_sizes.data(), tick.packets},
-            {notices.data(), tick.notices}, screen, output, scratch, result, draws, error};
+            {notices.data(), tick.notices}, screen, output, scratch, !target, result, draws, error};
         if (m_revoke || !m_host.with_packet_bytes(tick, &Borrow::read, &borrow) ||
             !borrow.invoked || !borrow.ok || m_revoke) return false;
         m_elapsed = screen.elapsed_s;
@@ -338,8 +343,6 @@ namespace hyprimate::shader {
         release_layers(layers);
         if (m_revoke) return false;
         layers.revision = m_tick->revision;
-        auto scratch = lease(0, scratch_geometry(w));
-        if (!scratch || m_revoke) { retire(); return false; }
         HyprimateContinuationFrameResultV1 result{};
         std::array<HyprimateContinuationDrawV1, MAX_DRAWS> draws{};
         struct UpdateCall {
@@ -350,13 +353,33 @@ namespace hyprimate::shader {
                 auto &c = *static_cast<UpdateCall *>(opaque);
                 if (c.invoked) return false;
                 c.invoked = true;
-                try { return c.ok = c.self.update(c.program, target, c.facts, c.result, c.draws, c.error); }
+                try { return c.ok = c.self.update(c.program, &target, c.facts, c.result, c.draws, c.error); }
+                catch (...) { return false; }
+            }
+            static bool run_buffers(void *opaque) noexcept {
+                auto &c = *static_cast<UpdateCall *>(opaque);
+                if (c.invoked) return false;
+                c.invoked = true;
+                try { return c.ok = c.self.update(c.program, nullptr, c.facts, c.result, c.draws, c.error); }
                 catch (...) { return false; }
             }
         } state{*this, program, *facts, result, draws, error};
-        const bool updated = m_host.with_layer_target(w, *scratch, &UpdateCall::run, &state);
-        m_host.release_layer(*scratch);
-        m_bytes -= std::uint64_t{scratch->width} * scratch->height * 4;
+        bool updated;
+        if (m_initialized && m_instance.can_update_continuation_buffers() && m_host.supports_buffer_update()) {
+            TailCost cost("consumer_buffer_update", w);
+            updated = m_host.with_buffer_update(w, *m_tick, &UpdateCall::run_buffers, &state);
+        } else {
+            auto scratch = lease(0, scratch_geometry(w));
+            if (!scratch || m_revoke) { retire(); return false; }
+            {
+                TailCost cost("consumer_update", w);
+                updated = m_initialized
+                    ? m_host.with_initialized_layer_target(w, *scratch, &UpdateCall::run, &state)
+                    : m_host.with_layer_target(w, *scratch, &UpdateCall::run, &state);
+            }
+            m_host.release_layer(*scratch);
+            m_bytes -= std::uint64_t{scratch->width} * scratch->height * 4;
+        }
         if (!updated || !state.invoked || !state.ok || m_revoke || result.draw_count > MAX_DRAWS) {
             retire(); return false;
         }

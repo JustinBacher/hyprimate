@@ -63,6 +63,7 @@ namespace hyprimate::shader {
         std::uint32_t framebuffer = 0, texture = 0, width = 0, height = 0;
     };
     using ContinuationRender = bool (*)(void *, const ContinuationTarget &) noexcept;
+    using ContinuationBufferUpdate = bool (*)(void *) noexcept;
     enum class PostWallpaperFormat : std::uint8_t { RGBA8, RGBA16F };
     enum class PostWallpaperOrientation : std::uint8_t { TopFirst, BottomFirst };
     struct PostWallpaperRequest {
@@ -184,6 +185,10 @@ namespace hyprimate::shader {
         virtual std::optional<ContinuationLayer> acquire_layer(const animation::SubmissionWitness &,
             const animation::ScopedContinuation &, animation::ScreenRevision, std::uint64_t placement,
             std::uint32_t width, std::uint32_t height, const ContinuationGeometry &) noexcept = 0;
+        // Synchronous, target-free update on an explicitly authorized host route.
+        virtual bool supports_buffer_update() const noexcept { return false; }
+        virtual bool with_buffer_update(const animation::SubmissionWitness &, const animation::ScreenTick &,
+            ContinuationBufferUpdate, void *) noexcept { return false; }
         virtual bool with_layer_target(const animation::SubmissionWitness &, const ContinuationLayer &,
             ContinuationRender, void *) noexcept = 0;
         // Trusted consumer only: initialization has completed before this synchronous callback.
