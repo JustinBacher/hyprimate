@@ -15,10 +15,12 @@ namespace swarm_acceptance {
         unsigned p999 = 0;
         double mean = 0;
         double over2 = 0;
+        double over5 = 0;
         double over8 = 0;
         std::size_t covered_native = 0;
         std::size_t covered_package = 0;
         std::size_t pixels = 0;
+        bool native_empty = true;
     };
 
     inline PixelStats compare_rgba(std::span<const std::uint8_t> native,
@@ -30,23 +32,26 @@ namespace swarm_acceptance {
         PixelStats stats;
         stats.pixels = native.size() / 4;
         std::uint64_t sum = 0;
-        std::size_t over2 = 0, over8 = 0;
+        std::size_t over2 = 0, over5 = 0, over8 = 0;
         for (std::size_t i = 0; i < native.size(); i += 4) {
             unsigned difference = 0;
             for (std::size_t channel = 0; channel < 4; ++channel) {
                 const int delta = static_cast<int>(native[i + channel]) - static_cast<int>(package[i + channel]);
+                stats.native_empty &= native[i + channel] == 0;
                 difference = std::max(difference, static_cast<unsigned>(delta < 0 ? -delta : delta));
             }
             ++histogram[difference];
             stats.max = std::max(stats.max, difference);
             sum += difference;
             over2 += difference > 2;
+            over5 += difference > 5;
             over8 += difference > 8;
             stats.covered_native += native[i + 3] > 0;
             stats.covered_package += package[i + 3] > 0;
         }
         stats.mean = static_cast<double>(sum) / static_cast<double>(stats.pixels);
         stats.over2 = static_cast<double>(over2) / static_cast<double>(stats.pixels);
+        stats.over5 = static_cast<double>(over5) / static_cast<double>(stats.pixels);
         stats.over8 = static_cast<double>(over8) / static_cast<double>(stats.pixels);
         const double target = 0.999 * static_cast<double>(stats.pixels);
         std::size_t cumulative = 0;
@@ -58,6 +63,11 @@ namespace swarm_acceptance {
             }
         }
         return stats;
+    }
+
+    inline bool perceptual_gate(const PixelStats &stats) {
+        return stats.max <= 8 && stats.mean <= 0.25 && stats.over5 <= 0.001 &&
+            (!stats.native_empty || stats.max == 0);
     }
 
     inline double percentile(std::vector<double> samples, double q) {

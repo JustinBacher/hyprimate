@@ -1,4 +1,3 @@
-uniform sampler2D layer;
 uniform sampler2D field;
 layout(location = 0) out vec4 color;
 float roundedBox(vec2 p, vec2 halfSize, float radius) {
@@ -8,10 +7,6 @@ float roundedBox(vec2 p, vec2 halfSize, float radius) {
 void main() {
     ivec2 p = ivec2(gl_FragCoord.xy);
     ivec2 activeSize = ivec2(layer_data.xy);
-    if (layer_data.w == 0.0) {
-        color = texelFetch(layer, p, 0);
-        return;
-    }
     int standingAt = int(layer_data.z);
     ivec2 local = p - ivec2(standingAt, 0);
     ivec2 fieldSize = textureSize(field, 0);
@@ -26,6 +21,5 @@ void main() {
     float a = 1.0 - smoothstep(-0.5 * width, 0.5 * width, d);
     // Evaluate derivatives on every lane, including backing pixels outside
     // the active height and both sides of the standing/walking split.
-    color = p.y >= activeSize.y || p.x >= activeSize.x ? vec4(0.0) :
-        p.x < standingAt ? texelFetch(layer, p, 0) : vec4(a);
+    color = p.y >= activeSize.y || p.x >= activeSize.x ? vec4(0.0) : vec4(a);
 }

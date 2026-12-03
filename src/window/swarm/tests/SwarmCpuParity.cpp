@@ -123,6 +123,36 @@ bool exercise(const char *path) {
             }
         }
     }
+    const auto setup_trajectory = [&](const double *capture, const double *body) {
+        c.edge = 17; c.event_seed = 0x53a9; c.requested_duration_s = 1200;
+        std::memcpy(c.capture, capture, sizeof(double) * 4);
+        std::memcpy(c.body, body, sizeof(double) * 4);
+        std::memcpy(c.screen, screen, sizeof screen);
+        c.work_area[0]=1400; c.work_area[1]=0.15; c.work_area[2]=1; c.work_area[3]=1;
+        c.pointer[0]=0.5; c.pointer[1]=0.5; c.edge_frame[0]=0.5; c.edge_frame[1]=0.5;
+        c.delta_s = 1.0 / 120.0; c.flags = 0;
+        c.event = 6; return check();
+    };
+    {
+        const double capture[]{45,90,320,220}, body[]{53,98,304,204};
+        c.scale = 1.25;
+        if (!setup_trajectory(capture, body)) return false;
+        c.event = 0; if (!check()) return false;
+        for (int frame = 0; frame < 48; ++frame) { c.event = 4; c.flags = 0; if (!check()) return false; }
+        c.event = 5; c.flags = 0; if (!check()) return false;
+        for (int frame = 0; frame < 180; ++frame) { c.event = 4; c.flags = 0; if (!check()) return false; }
+    }
+    {
+        const double capture[]{45.25,90.5,320,220}, body[]{53.25,98.5,304,204};
+        c.scale = 1.0;
+        if (!setup_trajectory(capture, body)) return false;
+        c.event = 1; if (!check()) return false;
+        c.event = 2; c.capture[0] += 20.25; c.body[0] += 20.25;
+        c.capture[1] += 10.5; c.body[1] += 10.5; if (!check()) return false;
+        for (int frame = 0; frame < 48; ++frame) { c.event = 4; c.flags = 1; if (!check()) return false; }
+        c.event = 5; c.flags = 0; if (!check()) return false;
+        for (int frame = 0; frame < 180; ++frame) { c.event = 4; c.flags = 0; if (!check()) return false; }
+    }
     return true;
 }
 }

@@ -137,9 +137,38 @@ namespace hyprimate {
             PASS(false, bottom, true);
             return count;
         }
+        inline bool standing(const SwarmAgent &agent) {
+            return agent.docked && agent.turn <= 0.0;
+        }
+
+        inline bool visible_standing(const SwarmAgent &agent) {
+            return agent.visible && standing(agent);
+        }
+
+        inline double silhouette_angle(const SwarmAgent &agent, double forward) {
+            return hyprimate::sprite_rotation(agent.heading, forward, 1.0) -
+                hyprimate::sprite_rotation(agent.heading, agent.rest, agent.turn);
+        }
+
+        inline double piece_angle(const SwarmAgent &agent) {
+            return hyprimate::sprite_rotation(agent.heading, agent.rest, agent.turn);
+        }
+
+        enum class RotationKind { Silhouette, Piece };
+        struct Rotation { double cosine, sine; };
+        struct NativeRotation {
+            Rotation operator()(const SwarmAgent &agent, RotationKind kind, double forward) const {
+                const double angle = kind == RotationKind::Silhouette
+                    ? silhouette_angle(agent, forward) : piece_angle(agent);
+                const double cosine = std::cos(angle);
+                const double sine = std::sin(angle);
+                return {cosine, sine};
+            }
+        };
+
         // NOLINTNEXTLINE(readability-function-cognitive-complexity): Preserve hot geometry traversal,
         // clipping and FP order.
-        template <typename Vertex>
+        template <typename Vertex, typename RotationProvider = NativeRotation>
         void fill(const Swarm &swarm,
             std::span<const SpriteFrame> frames,
             double forward,
@@ -149,7 +178,7 @@ namespace hyprimate {
             const Box &output,
             Vec2 texture_origin,
             Vec2 texture_size,
-            SwarmMeshes<Vertex> &meshes) {
+            SwarmMeshes<Vertex> &meshes, RotationProvider &&rotations = RotationProvider{}) {
             meshes.mask.clear();
     meshes.creatures.clear();
     meshes.walking_cut.clear();
@@ -198,11 +227,7 @@ namespace hyprimate {
 
     // An agent stands in the window once it is home and has swung round; until then it is a walking
     // piece.
-    const auto STANDING = [](const hyprimate::SwarmAgent &agent) {
-        return agent.docked && agent.turn <= 0.0;
-    };
-    const bool HAS_STANDING = std::ranges::any_of(
-        AGENTS, [&](const auto &agent) { return agent.visible && STANDING(agent); });
+    const bool HAS_STANDING = std::ranges::any_of(AGENTS, visible_standing);
     if (HAS_STANDING && swarm.rounding() > 0.0) {
         const auto SMALLEST = std::ranges::min_element(AGENTS, {}, &hyprimate::SwarmAgent::fit);
         // Keep joins smooth from the first detachment. Only the outer rounding relaxes;
@@ -235,7 +260,7 @@ namespace hyprimate {
             source.y + ((creature_agent.tile.y + creature_agent.tile.h) * SCALE_Y);
         const double HOME_X = source.x + (creature_agent.home.x * SCALE_X);
         const double HOME_Y = source.y + (creature_agent.home.y * SCALE_Y);
-        const bool STANDS = STANDING(creature_agent);
+        const bool STANDS = standing(creature_agent);
 
         if (!creature_agent.visible) {
             continue;
@@ -247,16 +272,12 @@ namespace hyprimate {
             const int FRAME_INDEX = hyprimate::walk_frame(
                 creature_agent.walk, stride * 2.0 * creature_agent.fit, FRAMES);
             const auto &frame = frames[static_cast<std::size_t>(FRAME_INDEX)];
-            const double SIDE = hyprimate::sprite_size(frame,
+            const double SIDE = sprite_size(frame,
                 hyprimate::SpriteFit{creature_agent.fit * UNIT},
                 hyprimate::SpriteCover{creature_agent.reach * std::max(SCALE_X, SCALE_Y)},
                 hyprimate::SpriteLock{lock});
-            const double FACING =
-                hyprimate::sprite_rotation(creature_agent.heading, forward, 1.0) -
-                hyprimate::sprite_rotation(
-                    creature_agent.heading, creature_agent.rest, creature_agent.turn);
-            const double FACING_COS = std::cos(FACING);
-            const double FACING_SIN = std::sin(FACING);
+            const auto [FACING_COS, FACING_SIN] =
+                rotations(creature_agent, RotationKind::Silhouette, forward);
             // Where a point of the frame lands: the creature's body on the tile's home, turned
             // about it.
             const auto FRAME_POINT = [&](double frame_x, double frame_y) {
@@ -371,10 +392,8 @@ namespace hyprimate {
         // Piece: the tile, carried to where its agent is and turned about its home.
         const double SHIFT_X = (creature_agent.position.x - creature_agent.home.x) * SCALE_X;
         const double SHIFT_Y = (creature_agent.position.y - creature_agent.home.y) * SCALE_Y;
-        const double ANGLE = hyprimate::sprite_rotation(
-            creature_agent.heading, creature_agent.rest, creature_agent.turn);
-        const double ANGLE_COS = std::cos(ANGLE);
-        const double ANGLE_SIN = std::sin(ANGLE);
+        const auto [ANGLE_COS, ANGLE_SIN] =
+            rotations(creature_agent, RotationKind::Piece, forward);
         const auto PIECE = [&](double pos_x, double pos_y) {
             return Vertex{
                 .x = static_cast<float>(OUTPUT_X(HOME_X + SHIFT_X + ((pos_x - HOME_X) * ANGLE_COS) -

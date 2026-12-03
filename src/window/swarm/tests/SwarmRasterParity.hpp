@@ -42,9 +42,4 @@ namespace swarm_replay_test {
         std::unique_ptr<Impl> m_impl;
     };
 
-    void compare_rgba(std::span<const std::uint8_t> native,
-        std::span<const std::uint8_t> package,
-        std::uint64_t tick,
-        const char *scenario,
-        bool require_mixed_coverage = true);
 }
