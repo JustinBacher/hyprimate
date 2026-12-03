@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <expected>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -165,6 +166,10 @@ namespace hyprimate::wasm {
         [[nodiscard]] std::expected<void, std::string> prepare(std::span<const std::byte> bytes,
             std::span<const std::string_view> exports, ImportProfile profile = ImportProfile::Legacy,
             bool continuations = false);
+
+        // nullopt means the module is unprepared or its memory has no declared
+        // maximum. A bounded maximum is reported in bytes, including zero.
+        [[nodiscard]] std::optional<std::uint64_t> declared_max_memory_bytes() const noexcept;
 
       private:
         struct Impl;

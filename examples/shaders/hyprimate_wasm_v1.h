@@ -53,6 +53,10 @@ typedef struct {
 int32_t hyprimate_frame(HyprimateFrameV1 *frame) HYPRIMATE_IMPORT("frame");
 int32_t hyprimate_parameter(uint32_t index, HyprimateParameterV1 *value) HYPRIMATE_IMPORT("parameter");
 int32_t hyprimate_set_parameter(uint32_t slot, const HyprimateParameterV1 *value) HYPRIMATE_IMPORT("set_parameter");
+// Publish consecutive slots in order. Each value has the same validation and
+// staging behavior as set_parameter; the batch counts as one host call.
+int32_t hyprimate_set_parameters(uint32_t first_slot, const HyprimateParameterV1 *values,
+                                 uint32_t count) HYPRIMATE_IMPORT("set_parameters");
 int32_t hyprimate_output_info(uint32_t slot, HyprimateOutputV1 *info) HYPRIMATE_IMPORT("output_info");
 int32_t hyprimate_upload(uint32_t slot, const void *data, uint32_t bytes) HYPRIMATE_IMPORT("upload");
 // data must be 4-byte aligned; bytes may be zero and must be a multiple of the index element width.

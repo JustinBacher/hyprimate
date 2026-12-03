@@ -151,6 +151,8 @@ namespace hyprimate::wasm {
                 wasmtime_config_max_wasm_stack_set(config, StackBytes);
                 wasmtime_config_wasm_simd_set(config, true);
                 wasmtime_config_wasm_memory64_set(config, false);
+                // Metadata for the exported memory covers the whole module only
+                // while Wasmtime rejects modules with additional hidden memories.
                 wasmtime_config_wasm_multi_memory_set(config, false);
                 wasmtime_config_memory_reservation_set(config, static_cast<std::uint64_t>(MemoryBytes));
 #ifdef WASMTIME_FEATURE_THREADS
@@ -333,10 +335,11 @@ namespace hyprimate::wasm {
                 return math == MathOperation::None || math == MathOperation::Batch ? WASM_I32 : WASM_F64;
             }
         };
-        constexpr std::array<ImportSpec, 47> ImportSpecs{{
+        constexpr std::array<ImportSpec, 48> ImportSpecs{{
             {ImportModule, "frame", 1, Operation::Frame, true, false},
             {ImportModule, "parameter", 2, Operation::Parameter, true, true},
             {ImportModule, "set_parameter", 2, Operation::SetParameter, true, true},
+            {ImportModule, "set_parameters", 3, Operation::SetParameter, true, true},
             {ImportModule, "output_info", 2, Operation::OutputInfo, true, true},
             {ImportModule, "upload", 3, Operation::Upload, true, false},
             {ImportModule, "upload_indices", 3, Operation::UploadIndices, true, false},
@@ -430,7 +433,8 @@ namespace hyprimate::wasm {
         }
 
         std::expected<void, std::string> validate_module(const wasmtime_module_t* module,
-            std::span<const std::string_view> required, ImportProfile profile, bool continuations) {
+            std::span<const std::string_view> required, ImportProfile profile, bool continuations,
+            std::optional<std::uint64_t>& declared_max_memory_bytes) {
             wasm_importtype_vec_t imports;
             wasm_exporttype_vec_t exports;
             wasm_importtype_vec_new_empty(&imports);
@@ -473,6 +477,9 @@ namespace hyprimate::wasm {
                         wasm_exporttype_vec_delete(&exports);
                         return std::unexpected("Module memory must be one exported wasm32 memory within the configured limit");
                     }
+                    std::uint64_t maximum{};
+                    if (wasmtime_memorytype_maximum(memory_type, &maximum))
+                        declared_max_memory_bytes = maximum * wasmtime_memorytype_page_size(memory_type);
                 }
             }
             if (memories != 1) {
@@ -738,6 +745,8 @@ namespace hyprimate::wasm {
             const bool handoff = operation == Operation::WorkerStageHandoff || operation == Operation::WorkerReadHandoff;
             const bool upload = operation == Operation::Upload || operation == Operation::UploadIndices ||
                                 operation == Operation::WindowStageOutput;
+            const bool parameter_batch = binding->spec->name == "set_parameters" &&
+                binding->spec->module == ImportModule;
             const bool record = operation == Operation::Frame || operation == Operation::WindowObservation ||
                                 operation == Operation::WindowStepResult || operation == Operation::WindowPoseResult ||
                                 operation == Operation::WindowLastPromotedTick || operation == Operation::WindowOutputLayout ||
@@ -748,7 +757,7 @@ namespace hyprimate::wasm {
                                 operation == Operation::ContinuationScreen || operation == Operation::ContinuationOutput ||
                                 operation == Operation::ContinuationObserveGeometry;
             const std::size_t required_args = edge_sides || count_records ? 0 : record ? 1 :
-                upload || continuation_range ? 3 : 2;
+                upload || continuation_range || parameter_batch ? 3 : 2;
             if (nargs != required_args || ((edge_sides || count_records || continuation) && !state->window_host))
                 return callback_trap("Invalid host callback arguments");
             if (state->calls >= HostCallsPerTick) return callback_trap("Host call budget exceeded");
@@ -816,7 +825,13 @@ namespace hyprimate::wasm {
                      operation == Operation::ContinuationStageRecordsV2 ? sizeof(std::uint64_t) : 0));
             } else {
                 slot = static_cast<std::uint32_t>(args[0].of.i32);
-                length = upload ? static_cast<std::uint32_t>(args[2].of.i32) :
+                if (parameter_batch) {
+                    const auto count = static_cast<std::uint32_t>(args[2].of.i32);
+                    if (std::uint64_t{count} * ParameterBytes > UINT32_MAX ||
+                        (count && count - 1 > UINT32_MAX - slot))
+                        return callback_trap("Invalid parameter batch range");
+                    length = static_cast<std::uint32_t>(count * ParameterBytes);
+                } else length = upload ? static_cast<std::uint32_t>(args[2].of.i32) :
                          static_cast<std::uint32_t>(operation == Operation::OutputInfo ? OutputInfoBytes :
                              operation == Operation::ContinuationPublicationResult ? sizeof(HyprimateContinuationPublicationV2) :
                              operation == Operation::ContinuationPublicationResultV4 ? sizeof(HyprimateContinuationPublicationV2) :
@@ -856,8 +871,20 @@ namespace hyprimate::wasm {
             try {
                 auto* data = length == 0 ? base : base + ptr;
                 auto span = std::span<std::byte>(reinterpret_cast<std::byte*>(data), length);
-                const auto result = state->window_host ? state->window_host(state->host_context, operation, slot, ptr, span) :
-                                                         state->host(state->host_context, operation, slot, span);
+                std::int32_t result = 0;
+                if (parameter_batch) {
+                    for (std::size_t i = 0; i < length / ParameterBytes; ++i) {
+                        auto value = span.subspan(i * ParameterBytes, ParameterBytes);
+                        result = state->window_host ?
+                            state->window_host(state->host_context, operation, slot + static_cast<std::uint32_t>(i),
+                                               ptr + static_cast<std::uint32_t>(i * ParameterBytes), value) :
+                            state->host(state->host_context, operation, slot + static_cast<std::uint32_t>(i), value);
+                        if (result != 0) break;
+                    }
+                } else {
+                    result = state->window_host ? state->window_host(state->host_context, operation, slot, ptr, span) :
+                                                  state->host(state->host_context, operation, slot, span);
+                }
                 if (result == 0 && operation == Operation::WindowStageOutput)
                     state->staged[state->staged_count++] = {ptr, length};
                 if (result != 0 && !((operation == Operation::WorkerReadHandoff ||
@@ -904,6 +931,7 @@ namespace hyprimate::wasm {
         std::vector<std::string> exports;
         ImportProfile profile{ImportProfile::Legacy};
         bool continuations{};
+        std::optional<std::uint64_t> declared_max_memory_bytes;
         Reservation reservation;
         ~Impl() { if (module) wasmtime_module_delete(module); }
     };
@@ -942,6 +970,10 @@ namespace hyprimate::wasm {
 
     Module::Module() : impl_(std::make_unique<Impl>()) {}
     Module::~Module() = default;
+
+    std::optional<std::uint64_t> Module::declared_max_memory_bytes() const noexcept {
+        return impl_ ? impl_->declared_max_memory_bytes : std::nullopt;
+    }
 
     StoreReservation::~StoreReservation() {
         if (!held_) return;
@@ -999,7 +1031,8 @@ namespace hyprimate::wasm {
             }
             if (error) return std::unexpected(error_message(error));
             std::unique_ptr<wasmtime_module_t, ModuleDelete> compiled(raw);
-            auto validation = validate_module(compiled.get(), exports, profile, continuations);
+            std::optional<std::uint64_t> declared_max_memory_bytes;
+            auto validation = validate_module(compiled.get(), exports, profile, continuations, declared_max_memory_bytes);
             if (!validation) return validation;
             std::vector<std::string> saved;
             saved.reserve(exports.size());
@@ -1007,6 +1040,7 @@ namespace hyprimate::wasm {
             impl_->exports = std::move(saved);
             impl_->profile = profile;
             impl_->continuations = continuations;
+            impl_->declared_max_memory_bytes = declared_max_memory_bytes;
             impl_->module = compiled.release();
             impl_->reservation = std::move(reservation);
             return {};
