@@ -20,10 +20,8 @@ BubbleFormationParams formation;
 BubbleMotionParams movement;
 using bubble_screen::Record;
 static_assert(2 * K_BUBBLE_EMISSIONS + 2 * K_BUBBLE_MAX_IMPACTS <= bubble_screen::MAX_RECORDS);
-Batch batch{};
-std::uint64_t next_id = 1, projected_tick = 0, observed_tick = 0;
-std::array<std::uint64_t, 8> pending{};
-std::size_t pending_head = 0, pending_count = 0;
+screen::Emitter<Record, bubble_screen::MAX_RECORDS> emitter;
+std::uint64_t observed_tick = 0;
 bool shell_impacts = false, window_impacts = false;
 
 std::array<float, 2> pair(Vec2 p) {
@@ -66,12 +64,8 @@ bool stage_emissions(const HyprimateWindowObservationV1 &o) {
     }
     // A different tick than the observed one is a protocol error, not backpressure.
     if (o.tick != observed_tick) return false;
-    projected_tick = o.tick;
-    HyprimateContinuationObserveGeometryV1 geometry{};
-    if (hyprimate_continuation_observe_geometry(&geometry)) return false;
-    const Vec2 origin{geometry.capture[0] + geometry.capture[2] * .5,
-        geometry.capture[1] + geometry.capture[3] * .5};
-    if (!std::isfinite(origin.x) || !std::isfinite(origin.y) ||
+    double centre_x = 0, centre_y = 0;
+    if (!emitter.capture_centre(centre_x, centre_y) ||
         !std::isfinite(o.requested_duration_s) || o.requested_duration_s <= 0) return false;
     const Vec2 origin{centre_x, centre_y};
     const float duration = static_cast<float>(o.requested_duration_s);
