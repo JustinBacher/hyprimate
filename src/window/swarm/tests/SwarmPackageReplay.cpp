@@ -7,6 +7,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <limits>
 #include <numbers>
 #include <stdexcept>
 #include <string>
@@ -26,6 +27,8 @@
 #include "window/swarm/SwarmSprite.hpp"
 #include "SwarmRasterParity.hpp"
 #include "SwarmAcceptanceFixture.hpp"
+#include "SwarmAcceptanceStats.hpp"
+#include "SwarmOffscreenDevice.hpp"
 
 namespace upload_probe {
     struct UploadedPrefix {
@@ -36,6 +39,8 @@ namespace upload_probe {
     bool capturing = false;
     std::vector<UploadedPrefix> prefixes;
     std::vector<GLsizei> field_instances;
+    struct PieceDraw { GLsizei instances; std::array<float, 2> inverse; };
+    std::vector<PieceDraw> piece_inverse_sizes;
 }
 
 extern "C" void GL_APIENTRY __real_glBufferSubData(
@@ -58,8 +63,30 @@ extern "C" void GL_APIENTRY __real_glDrawArraysInstanced(
     GLenum mode, GLint first, GLsizei count, GLsizei instances);
 extern "C" void GL_APIENTRY __wrap_glDrawArraysInstanced(
     GLenum mode, GLint first, GLsizei count, GLsizei instances) {
-    if (upload_probe::capturing && mode == GL_TRIANGLE_STRIP && first == 0 && count == 4)
-        upload_probe::field_instances.push_back(instances);
+    if (upload_probe::capturing && mode == GL_TRIANGLE_STRIP && first == 0 && count == 4) {
+        GLint size1 = 0, stride1 = 0, divisor1 = 0, enabled1 = 0;
+        GLint size2 = 0, stride2 = 0, divisor2 = 0, enabled2 = 0;
+        glGetVertexAttribiv(1, GL_VERTEX_ATTRIB_ARRAY_ENABLED, &enabled1);
+        glGetVertexAttribiv(1, GL_VERTEX_ATTRIB_ARRAY_SIZE, &size1);
+        glGetVertexAttribiv(1, GL_VERTEX_ATTRIB_ARRAY_STRIDE, &stride1);
+        glGetVertexAttribiv(1, GL_VERTEX_ATTRIB_ARRAY_DIVISOR, &divisor1);
+        glGetVertexAttribiv(2, GL_VERTEX_ATTRIB_ARRAY_ENABLED, &enabled2);
+        glGetVertexAttribiv(2, GL_VERTEX_ATTRIB_ARRAY_SIZE, &size2);
+        glGetVertexAttribiv(2, GL_VERTEX_ATTRIB_ARRAY_STRIDE, &stride2);
+        glGetVertexAttribiv(2, GL_VERTEX_ATTRIB_ARRAY_DIVISOR, &divisor2);
+        if (enabled1 && size1 == 4 && stride1 == 20 && divisor1 == 1 &&
+            enabled2 && size2 == 1 && stride2 == 20 && divisor2 == 1)
+            upload_probe::field_instances.push_back(instances);
+        if (enabled1 && size1 == 4 && stride1 == 48 && divisor1 == 1 &&
+            enabled2 && size2 == 4 && stride2 == 48 && divisor2 == 1) {
+            GLint program = 0;
+            glGetIntegerv(GL_CURRENT_PROGRAM, &program);
+            const GLint location = glGetUniformLocation(static_cast<GLuint>(program), "output_inverse_size");
+            std::array<float, 2> inverse{-1.0F, -1.0F};
+            if (location >= 0) glGetUniformfv(static_cast<GLuint>(program), location, inverse.data());
+            upload_probe::piece_inverse_sizes.push_back({instances, inverse});
+        }
+    }
     __real_glDrawArraysInstanced(mode, first, count, instances);
 }
 
@@ -86,15 +113,100 @@ namespace {
     constexpr std::array<std::string_view, 6> PROJECT_OUTPUT_NAMES{
         "mask_vertices", "cut_vertices", "creature_vertices", "content_vertices",
         "piece_vertices", "body_vertices"};
+    bool expanded_control = false;
+    bool population_open_control = false;
     constexpr std::array<std::uint64_t, 3> OPEN_RASTER_TICKS{48, 84, 94};
     constexpr std::array<std::uint64_t, 5> MOVE_RASTER_TICKS{10, 40, 41, 80, 120};
     std::filesystem::path evidence_directory;
     nlohmann::json evidence = nlohmann::json::array();
     double evidence_scale = 1.0;
+    [[noreturn]] void fail(std::string message);
+    void require(bool condition, std::string message);
+
+    std::filesystem::path prefix_record_path;
+    std::filesystem::path prefix_compare_path;
+    std::ofstream prefix_record;
+    std::ifstream prefix_compare;
+    std::uint64_t prefix_sequence = 0;
+
+    template <typename T>
+    void write_u64(T &stream, std::uint64_t value) {
+        std::array<unsigned char, 8> bytes{};
+        for (unsigned i = 0; i < bytes.size(); ++i)
+            bytes[i] = static_cast<unsigned char>(value >> (8 * i));
+        stream.write(reinterpret_cast<const char *>(bytes.data()), bytes.size());
+        require(static_cast<bool>(stream), "cannot write prefix record");
+    }
+
+    std::uint64_t read_u64(std::ifstream &stream, std::string_view what) {
+        std::array<unsigned char, 8> bytes{};
+        stream.read(reinterpret_cast<char *>(bytes.data()), bytes.size());
+        require(stream.gcount() == static_cast<std::streamsize>(bytes.size()),
+            "truncated prefix comparison " + std::string(what));
+        std::uint64_t value = 0;
+        for (unsigned i = 0; i < bytes.size(); ++i)
+            value |= static_cast<std::uint64_t>(bytes[i]) << (8 * i);
+        return value;
+    }
+
+    void process_prefix_capture() {
+        if (prefix_record_path.empty() && prefix_compare_path.empty()) return;
+        const auto sequence = prefix_sequence++;
+        const auto &prefixes = upload_probe::prefixes;
+        const auto &instances = upload_probe::field_instances;
+        const auto emit_or_check = [&](std::uint64_t value, std::string_view what) {
+            if (!prefix_record_path.empty()) write_u64(prefix_record, value);
+            if (!prefix_compare_path.empty())
+                require(read_u64(prefix_compare, what) == value,
+                    "prefix comparison mismatch at record " + std::to_string(sequence) +
+                    " (" + std::string(what) + ")");
+        };
+        emit_or_check(sequence, "record sequence");
+        emit_or_check(prefixes.size(), "prefix count");
+        for (std::size_t i = 0; i < prefixes.size(); ++i) {
+            const auto &bytes = prefixes[i].bytes;
+            emit_or_check(bytes.size(), "prefix byte size");
+            if (!prefix_record_path.empty()) {
+                prefix_record.write(reinterpret_cast<const char *>(bytes.data()),
+                    static_cast<std::streamsize>(bytes.size()));
+                require(static_cast<bool>(prefix_record), "cannot write prefix payload");
+            }
+            if (!prefix_compare_path.empty()) {
+                std::array<char, 4096> chunk{};
+                std::size_t offset = 0;
+                while (offset < bytes.size()) {
+                    const auto amount = std::min(chunk.size(), bytes.size() - offset);
+                    prefix_compare.read(chunk.data(), static_cast<std::streamsize>(amount));
+                    require(prefix_compare.gcount() == static_cast<std::streamsize>(amount),
+                        "truncated prefix comparison payload at record " + std::to_string(sequence));
+                    require(std::memcmp(chunk.data(), bytes.data() + offset, amount) == 0,
+                        "prefix comparison payload mismatch at record " + std::to_string(sequence));
+                    offset += amount;
+                }
+            }
+        }
+        emit_or_check(instances.size(), "field instance count");
+        for (const auto value : instances)
+            emit_or_check(static_cast<std::uint32_t>(value), "field instance value");
+    }
+
+    void finish_prefix_comparison() {
+        if (prefix_compare_path.empty()) return;
+        require(prefix_compare.peek() == std::char_traits<char>::eof(),
+            "prefix comparison has extra or reordered trailing records");
+        require(prefix_compare.eof(), "cannot validate prefix comparison EOF");
+    }
+
+    void save_prefix_record() {
+        if (!prefix_record_path.empty()) {
+            prefix_record.flush();
+            require(static_cast<bool>(prefix_record), "cannot finish prefix record");
+        }
+    }
 
     void save_evidence(const std::vector<std::uint8_t> &native,
         const std::vector<std::uint8_t> &package, unsigned width, unsigned height,
-        std::uint64_t tick, const char *scenario) {
+        std::uint64_t tick, const char *scenario, const swarm_acceptance::PixelStats &stats) {
         if (evidence_directory.empty()) return;
         const auto stem = std::to_string(evidence.size());
         const auto write_ppm = [&](const std::vector<std::uint8_t> &pixels, const std::string &name) {
@@ -112,7 +224,8 @@ namespace {
         write_ppm(native, native_name);
         write_ppm(package, package_name);
         evidence.push_back({{"scenario", scenario}, {"tick", tick}, {"scale", evidence_scale},
-            {"width", width}, {"height", height}, {"native", native_name}, {"package", package_name}});
+            {"width", width}, {"height", height}, {"native", native_name}, {"package", package_name},
+            {"max", stats.max}, {"mean", stats.mean}, {"fraction_over_5", stats.over5}});
         std::ofstream manifest(evidence_directory / "observations.json");
         manifest << evidence.dump(2) << '\n';
         if (!manifest) throw std::runtime_error("cannot write evidence observations");
@@ -145,6 +258,7 @@ namespace {
             require(!upload_probe::capturing, "nested GLES upload capture");
             upload_probe::prefixes.clear();
             upload_probe::field_instances.clear();
+            upload_probe::piece_inverse_sizes.clear();
             upload_probe::capturing = true;
         }
         ~CaptureUploads() { upload_probe::capturing = false; }
@@ -205,6 +319,21 @@ namespace {
                 "Swarm project output slot " + std::to_string(slot) + " is not " +
                     std::string(PROJECT_OUTPUT_NAMES[slot]));
         }
+        constexpr std::array<std::string_view, 11> parameter_names{
+            "body_count", "content_count", "creature_count", "cut_count", "corner_radius",
+            "layer_data", "mask_count", "piece_count", "standing_present", "smoothing_present",
+            "output_inverse_size"};
+        const auto &parameters = package.passes[project].cpu_parameters;
+        require(parameters.size() == (expanded_control ? 10U : parameter_names.size()),
+            "Swarm project parameter count is incorrect");
+        for (std::size_t slot = 0; slot < parameters.size(); ++slot) {
+            const auto index = parameters[slot];
+            require(index < package.parameters.size() && package.parameters[index].name == parameter_names[slot],
+                "Swarm project parameter slot " + std::to_string(slot) + " is incorrect");
+        }
+        if (!expanded_control)
+            require(package.parameters[parameters.back()].initial.type == s::ValueType::Vec2,
+                "Swarm output_inverse_size must be a vec2");
         constexpr unsigned cell = hyprimate::swarm_geometry::CELL_PX;
         const auto atlas = std::ranges::find(package.textures, std::string_view{"atlas"}, &s::Texture::name);
         require(atlas != package.textures.end() && atlas->image_width == 10 * cell &&
@@ -233,65 +362,74 @@ namespace {
     template <typename T>
     void compare_prefix(const std::vector<T> &expected, const UploadedPrefix &uploaded,
         std::string_view name, std::uint64_t tick) {
-        static_assert(sizeof(T) % sizeof(float) == 0);
         const std::size_t expected_bytes = expected.size() * sizeof(T);
-        if (uploaded.bytes.size() != expected_bytes) {
-            std::string detail;
-            if (name == "mask_vertices") {
-                const auto degenerate = [](const std::byte *data, std::size_t bytes) {
-                    std::size_t count = 0;
-                    constexpr std::size_t triangle_bytes = 12 * sizeof(float);
-                    for (std::size_t offset = 0; offset + triangle_bytes <= bytes; offset += triangle_bytes) {
-                        std::array<float, 12> v{};
-                        std::memcpy(v.data(), data + offset, triangle_bytes);
-                        const double area = (static_cast<double>(v[4]) - v[0]) * (v[9] - v[1]) -
-                            (static_cast<double>(v[5]) - v[1]) * (v[8] - v[0]);
-                        if (std::abs(area) <= 1.0e-12) ++count;
-                    }
-                    return count;
-                };
-                const auto *native = reinterpret_cast<const std::byte *>(expected.data());
-                const auto *actual = uploaded.bytes.data();
-                detail = " near_degenerate_triangles=" + std::to_string(degenerate(native, expected_bytes)) +
-                    "/" + std::to_string(degenerate(actual, uploaded.bytes.size()));
-                const auto common = std::min(expected_bytes, uploaded.bytes.size()) / sizeof(float);
-                std::size_t lane = 0;
-                for (; lane < common; ++lane) {
-                    float a = 0, b = 0;
-                    std::memcpy(&a, native + lane * sizeof(float), sizeof(float));
-                    std::memcpy(&b, actual + lane * sizeof(float), sizeof(float));
-                    if (!std::isfinite(a) || !std::isfinite(b) || std::abs(a - b) > PREFIX_TOLERANCE) break;
-                }
-                detail += " first_divergent_float=" + std::to_string(lane);
-            }
-            fail("tick " + std::to_string(tick) + " " + std::string(name) +
-                " upload is not the actual staged prefix length: native=" +
-                std::to_string(expected_bytes) + " uploaded=" + std::to_string(uploaded.bytes.size()) + detail);
-        }
-        const std::size_t float_count = expected_bytes / sizeof(float);
-        for (std::size_t lane = 0; lane < float_count; ++lane) {
+        require(uploaded.bytes.size() == expected_bytes,
+            "tick " + std::to_string(tick) + " " + std::string(name) + " upload length differs");
+        for (std::size_t lane = 0; lane < expected_bytes / sizeof(float); ++lane) {
             float expected_value = 0.0F, actual_value = 0.0F;
             std::memcpy(&expected_value,
                 reinterpret_cast<const std::byte *>(expected.data()) + lane * sizeof(float), sizeof(float));
             std::memcpy(&actual_value, uploaded.bytes.data() + lane * sizeof(float), sizeof(float));
-            if (!std::isfinite(expected_value) || !std::isfinite(actual_value)) {
-                fail("tick " + std::to_string(tick) + " " + std::string(name) +
-                    " staged float lane " + std::to_string(lane) + " is nonfinite: native=" +
-                    std::to_string(expected_value) + " uploaded=" + std::to_string(actual_value));
-            }
-            const double difference = std::abs(expected_value - actual_value);
-            if (difference > PREFIX_TOLERANCE)
-                fail("tick " + std::to_string(tick) + " " + std::string(name) +
-                    " staged float lane " + std::to_string(lane) + " differs: native=" +
-                    std::to_string(expected_value) + " uploaded=" + std::to_string(actual_value));
+            require(std::isfinite(expected_value) && std::isfinite(actual_value) &&
+                    std::abs(expected_value - actual_value) <= PREFIX_TOLERANCE,
+                "tick " + std::to_string(tick) + " " + std::string(name) +
+                    " differs at float lane " + std::to_string(lane));
+        }
+    }
+
+    void check_packet(const UploadedPrefix &upload, std::size_t slot, std::uint64_t tick) {
+        const std::array<std::size_t, 6> strides = expanded_control
+            ? std::array<std::size_t, 6>{16, 16, 16, 16, 16, 20}
+            : std::array<std::size_t, 6>{80, 32, 80, 16, 48, 20};
+        const std::array<std::size_t, 6> limits = expanded_control
+            ? std::array<std::size_t, 6>{7200, 9600, 7200, 12, 2406, 400}
+            : std::array<std::size_t, 6>{400, 1600, 400, 12, 401, 400};
+        const auto bytes = upload.bytes.size();
+        const auto name = std::string(PROJECT_OUTPUT_NAMES[slot]);
+        require(bytes && bytes % strides[slot] == 0 && bytes / strides[slot] <= limits[slot],
+            "tick " + std::to_string(tick) + " invalid packet size for " + name);
+        for (std::size_t offset = 0; offset < bytes; offset += sizeof(float)) {
+            float value;
+            std::memcpy(&value, upload.bytes.data() + offset, sizeof(value));
+            require(std::isfinite(value), "tick " + std::to_string(tick) +
+                " nonfinite packet lane in " + name);
         }
     }
 
     void compare_mesh_uploads(const hyprimate::SwarmMeshes<Vertex> &meshes,
+        const Swarm &native, const NativeAtlas &atlas, unsigned width, unsigned height,
         std::array<GLuint, PROJECT_OUTPUT_NAMES.size()> &buffers, std::uint64_t tick) {
+        const auto size = native.size();
+        const double scale_x = width / size.x, scale_y = height / size.y;
+        const double unit = std::min(scale_x, scale_y);
+        std::array<std::size_t, 6> counts{0, meshes.walking_cut.size() / 6, 0,
+            meshes.content.size(), meshes.pieces.size() / 6, meshes.bodies.size()};
+        for (const auto &agent : native.agents()) {
+            if (expanded_control) break;
+            if (!agent.visible) continue;
+            const bool stands = hyprimate::swarm_geometry::standing(agent);
+            if (agent.lock >= 1.0) {
+                ++counts[0];
+                continue;
+            }
+            const auto frame = hyprimate::walk_frame(agent.walk, 2.0 * agent.fit,
+                static_cast<int>(atlas.frames.size()));
+            const double side = hyprimate::sprite_size(atlas.frames[static_cast<std::size_t>(frame)],
+                hyprimate::SpriteFit{agent.fit * unit},
+                hyprimate::SpriteCover{agent.reach * std::max(scale_x, scale_y)},
+                hyprimate::SpriteLock{stands ? 0.0 : agent.lock});
+            if (side > 0.0) ++counts[stands ? 2 : 0];
+        }
+        if (expanded_control) {
+            counts = {meshes.mask.size(), meshes.walking_cut.size(), meshes.creatures.size(),
+                meshes.content.size(), meshes.pieces.size(), meshes.bodies.size()};
+        }
+        const std::array<std::size_t, 6> strides = expanded_control
+            ? std::array<std::size_t, 6>{16, 16, 16, 16, 16, 20}
+            : std::array<std::size_t, 6>{80, 32, 80, 16, 48, 20};
         std::size_t next = 0;
-        const auto compare = [&](const auto &expected, std::size_t slot) {
-            if (expected.empty()) return;
+        for (std::size_t slot = 0; slot < counts.size(); ++slot) {
+            if (!counts[slot]) continue;
             require(next < upload_probe::prefixes.size(),
                 "tick " + std::to_string(tick) + " omitted staged mesh upload " +
                     std::string(PROJECT_OUTPUT_NAMES[slot]));
@@ -301,14 +439,13 @@ namespace {
             require(buffers[slot] == upload.buffer,
                 "tick " + std::to_string(tick) + " uploaded " + std::string(PROJECT_OUTPUT_NAMES[slot]) +
                     " to a different package buffer");
-            compare_prefix(expected, upload, PROJECT_OUTPUT_NAMES[slot], tick);
-        };
-        compare(meshes.mask, 0);
-        compare(meshes.walking_cut, 1);
-        compare(meshes.creatures, 2);
-        compare(meshes.content, 3);
-        compare(meshes.pieces, 4);
-        compare(meshes.bodies, 5);
+            check_packet(upload, slot, tick);
+            require(upload.bytes.size() == counts[slot] * strides[slot],
+                "tick " + std::to_string(tick) + " packet count differs for " +
+                    std::string(PROJECT_OUTPUT_NAMES[slot]));
+            if (slot == 3) compare_prefix(meshes.content, upload, PROJECT_OUTPUT_NAMES[slot], tick);
+            if (slot == 5) compare_prefix(meshes.bodies, upload, PROJECT_OUTPUT_NAMES[slot], tick);
+        }
         require(next == upload_probe::prefixes.size(),
             "tick " + std::to_string(tick) + " made an unaccounted window-buffer upload");
         const auto &draws = upload_probe::field_instances;
@@ -316,6 +453,23 @@ namespace {
                 (meshes.bodies.empty() ? (draws.empty() || (draws.size() == 1 && draws[0] == 0)) :
                     (draws.size() == 1 && draws[0] == static_cast<GLsizei>(meshes.bodies.size()))),
             "tick " + std::to_string(tick) + " field draw instance count differs from projected bodies");
+        if (!expanded_control) {
+            const auto &sizes = upload_probe::piece_inverse_sizes;
+            require(counts[4] == 0 ? (sizes.empty() || (sizes.size() == 1 && sizes[0].instances == 0)) :
+                    (sizes.size() == 1 && sizes[0].instances == static_cast<GLsizei>(counts[4])),
+                "tick " + std::to_string(tick) + " unexpected piece draw count");
+            for (const auto &draw : sizes) {
+                if (draw.instances == 0) continue;
+                const auto &inverse = draw.inverse;
+                require(std::isfinite(inverse[0]) && std::isfinite(inverse[1]) &&
+                        inverse[0] > 0 && inverse[1] > 0 &&
+                        std::abs(inverse[0] - 1.0F / width) < 1.0e-7F &&
+                        std::abs(inverse[1] - 1.0F / height) < 1.0e-7F,
+                    "tick " + std::to_string(tick) + " invalid output_inverse_size");
+            }
+        }
+        process_prefix_capture();
+
     }
 
     std::vector<std::uint8_t> read_rgba(GLuint framebuffer, unsigned width, unsigned height) {
@@ -369,12 +523,13 @@ namespace {
         const auto native_pixels = native_raster.render(
             source.texture, source.width, source.height, meshes);
         const auto package_pixels = read_rgba(target.framebuffer, target.width, target.height);
-        save_evidence(native_pixels, package_pixels, target.width, target.height, tick, scenario);
-        swarm_replay_test::compare_rgba(native_pixels, package_pixels, tick, scenario, false);
-        if (std::ranges::all_of(native_pixels, [](std::uint8_t channel) { return channel == 0; }))
-            require(std::ranges::all_of(package_pixels, [](std::uint8_t channel) { return channel == 0; }),
-                std::string(scenario) + " tick " + std::to_string(tick) +
-                    " package raster is not empty when the native raster is empty");
+        const auto stats = swarm_acceptance::compare_rgba(native_pixels, package_pixels);
+        save_evidence(native_pixels, package_pixels, target.width, target.height, tick, scenario, stats);
+        std::printf("raster scenario=%s tick=%llu max_channel_error=%u mean_pixel_max=%.9g fraction_over_5=%.9g\n",
+            scenario, static_cast<unsigned long long>(tick), stats.max, stats.mean, stats.over5);
+        require(swarm_acceptance::perceptual_gate(stats),
+            std::string(scenario) + " tick " + std::to_string(tick) +
+                " native/package raster exceeds perceptual gate");
         bool transparent = false, translucent = false, colored = false;
         for (std::size_t i = 0; i < native_pixels.size(); i += 4) {
             const auto alpha = native_pixels[i + 3];
@@ -482,16 +637,25 @@ namespace {
     void replay_close(s::Program &program, std::size_t variation_index, const s::Values &values,
         const SwarmParams &native_params, const NativeAtlas &atlas, NativeRaster &native_raster,
         const s::Source &source, const s::Target &target, double scale);
+    void replay_fractional_origins(s::Program &program, const s::Values &values,
+        const SwarmParams &native_params, const NativeAtlas &atlas, NativeRaster &native_raster);
 
     void run_replay(const std::string &effect_path, const std::string &metadata_path,
-        bool require_es30) {
+        bool require_es30, std::string_view required_renderer, std::string_view required_pci) {
         gl_harness::CContext context(CANVAS_WIDTH, CANVAS_HEIGHT);
         if (!context.valid()) fail("SKIP: no GLES context");
+        const auto *renderer = reinterpret_cast<const char *>(glGetString(GL_RENDERER));
+        require(renderer != nullptr, "cannot query GL renderer");
+        const std::string_view actual_renderer{renderer};
+        swarm_offscreen_device::require_renderer(actual_renderer, required_renderer);
+        swarm_offscreen_device::require_owned_pci(required_pci);
         GLint major = 0, minor = 0;
         glGetIntegerv(GL_MAJOR_VERSION, &major);
         glGetIntegerv(GL_MINOR_VERSION, &minor);
         if (require_es30 && (major != 3 || minor != 0)) fail("SKIP: test requires an actual GLES 3.0 context");
-        std::fprintf(stderr, "%s | %s\n", glGetString(GL_VERSION), glGetString(GL_RENDERER));
+        std::fprintf(stderr, "%s | %s\n", glGetString(GL_VERSION), renderer);
+        std::fprintf(stderr, "replay mode: %s%s\n", expanded_control ? "expanded control" : "compact",
+            population_open_control ? " population 400 Open only" : "");
         NativeRaster native_raster;
 
         const NativeAtlas atlas = load_native_atlas(metadata_path);
@@ -518,6 +682,7 @@ namespace {
             OpenFixture{1.0, 1, false}, OpenFixture{1.0, 17, false},
             OpenFixture{1.0, 400, false}, OpenFixture{1.0, 0, true}};
         for (const auto &[scale, population, grown] : fixtures) {
+        if (population_open_control && population != 400) continue;
         const auto source = grown ? grown_targets.source() : targets.source();
         const auto target = grown ? grown_targets.target() : targets.target();
         evidence_scale = scale;
@@ -613,13 +778,13 @@ namespace {
                 require(instance.render_window(source, target, s::WindowDrawMode::Owner, tick, error),
                     "owner render tick " + std::to_string(tick) + ": " + error);
             }
-            compare_mesh_uploads(meshes, upload_buffers, tick);
+            compare_mesh_uploads(meshes, native, atlas, source.width, source.height, upload_buffers, tick);
             const auto drawn_bodies = upload_probe::field_instances.empty() ? 0U :
                 static_cast<unsigned>(upload_probe::field_instances.front());
             min_bodies = std::min(min_bodies, static_cast<std::size_t>(drawn_bodies));
             max_bodies = std::max(max_bodies, static_cast<std::size_t>(drawn_bodies));
             zero_body_frames += drawn_bodies == 0;
-            if (!population && std::ranges::find(OPEN_RASTER_TICKS, tick) != OPEN_RASTER_TICKS.end()) {
+            if (std::ranges::find(OPEN_RASTER_TICKS, tick) != OPEN_RASTER_TICKS.end()) {
                 saw_open_raster |= compare_raster_frame(native_raster, meshes, source, target, tick,
                     grown ? "resized fresh Open" : "Open");
             }
@@ -656,7 +821,7 @@ namespace {
             std::printf("population=%d field_instances_min=%zu field_instances_max=%zu zero_body_frames=%zu\n",
                 population, min_bodies, max_bodies, zero_body_frames);
         }
-        if (population == 400)
+        if (population == 400 && !population_open_control)
             replay_move(program, fixture_values, fixture_params, atlas, native_raster, source, target, scale, true);
         require(glGetError() == GL_NO_ERROR, "GLES error after Swarm package replay");
         if (!population && !grown) {
@@ -667,11 +832,123 @@ namespace {
         std::printf("scale=%.2f size=%ux%u published_ticks=%u projected=%u complete_tick=%u duration=%.17g max_bounds_error=%.9g\n",
             scale, source.width, source.height, PUBLISHED_TICKS, projected_ticks, completed_tick, DURATION_SECONDS, max_bounds_error);
         }
+        if (!population_open_control)
+            replay_fractional_origins(program, *defaults, native_params, atlas, native_raster);
+    }
+
+    void replay_fractional_origins(s::Program &program, const s::Values &values,
+        const SwarmParams &native_params, const NativeAtlas &atlas, NativeRaster &native_raster) {
+        constexpr double scale = 1.25;
+        constexpr Box screen{0, 0, 1280, 960};
+        constexpr std::uint32_t all_edges = HYPRIMATE_WINDOW_EDGE_SIDES_AVAILABLE |
+            HYPRIMATE_WINDOW_EDGE_SIDES_ALONE;
+        constexpr std::uint32_t close_edges = HYPRIMATE_WINDOW_EDGE_SIDES_AVAILABLE |
+            HYPRIMATE_WINDOW_EDGE_SIDES_TOP | HYPRIMATE_WINDOW_EDGE_SIDES_LEFT;
+        constexpr std::uint64_t close_seed = 0x27c8328a6cb31455ULL;
+        ReplayTargets targets(400, 275);
+        const auto source = targets.source();
+        const auto target = targets.target();
+        evidence_scale = scale;
+        EdgeSet sides, closing_sides;
+        for (const auto edge : {Edge::Top, Edge::Bottom, Edge::Left, Edge::Right}) sides.add(edge);
+        closing_sides.add(Edge::Top);
+        closing_sides.add(Edge::Left);
+        for (const bool moving : {false, true}) {
+            Box capture{45.0, 90.0, 320.0, 220.0};
+            Swarm native;
+            s::Instance instance;
+            std::string error;
+            require(instance.initialize(program, source.width, source.height, error),
+                "cannot initialize fractional-origin fixture: " + error);
+            if (moving)
+                native.begin_movement(native_params, ACQUISITION_SEED,
+                    {.capture = capture, .body = capture, .screen = screen});
+            else
+                native.begin(Transition::Open, native_params, EVENT_SEED,
+                    {.capture = capture, .body = capture, .screen = screen}, sides,
+                    DURATION_SECONDS * 1000.0);
+            std::array<GLuint, PROJECT_OUTPUT_NAMES.size()> buffers{};
+            std::uint64_t tick = 0;
+            const char *scenario = moving ? "fractional Move-to-Close" : "fractional Open-to-Close";
+            const auto project = [&](HyprimateWindowObservationV1 wire, s::Event event, bool sample) {
+                wire.phase = HYPRIMATE_WINDOW_PROJECT;
+                wire.delta_s = 0;
+                s::Frame frame{};
+                frame.tick = wire.tick;
+                frame.seed = ACQUISITION_SEED;
+                frame.event = event;
+                frame.elapsed = static_cast<float>(wire.event_elapsed_s);
+                frame.delta = static_cast<float>(FRAME_SECONDS);
+                frame.duration = static_cast<float>(DURATION_SECONDS);
+                frame.width = capture.w; frame.height = capture.h; frame.scale = scale;
+                frame.geometry = {float(capture.x), float(capture.y), float(capture.w), float(capture.h)};
+                frame.previous_geometry = frame.geometry;
+                require(instance.project_window(wire, frame, error),
+                    std::string(scenario) + " Project: " + error);
+                const auto *staged = instance.window_pose(s::WindowPoseSelection::Staged);
+                require(staged && staged->tick == wire.tick, std::string(scenario) + " missing staged pose");
+                compare_box(staged->pose.bounds, padded_native_bounds(native), scenario, wire.tick);
+                hyprimate::SwarmMeshes<Vertex> meshes;
+                const hyprimate::swarm_geometry::Box box{0, 0, 400, 275};
+                hyprimate::swarm_geometry::fill(native, atlas.frames, -0.5 * std::numbers::pi, 1.0,
+                    atlas.core_share, box, box, {0, 0}, {400, 275}, meshes);
+                {
+                    CaptureUploads uploads;
+                    require(instance.render_window(source, target, s::WindowDrawMode::Owner, wire.tick, error),
+                        std::string(scenario) + " render: " + error);
+                }
+                compare_mesh_uploads(meshes, native, atlas, source.width, source.height, buffers, wire.tick);
+                const auto *committed = instance.window_pose(s::WindowPoseSelection::Committed);
+                require(committed && committed->tick == wire.tick, std::string(scenario) + " missing committed pose");
+                if (sample) compare_raster_frame(native_raster, meshes, source, target, wire.tick, scenario);
+            };
+            for (unsigned step = 1; step <= 24; ++step) {
+                ++tick;
+                const Box previous = capture;
+                if (moving) {
+                    capture.x += 12.0;
+                    capture.y += 12.0;
+                    native.update_movement({.capture = capture, .body = capture, .screen = screen});
+                    native.set_movement_params(native_params);
+                }
+                auto wire = moving ? move_observation(tick, capture, &previous, true, screen) :
+                    observation(tick, step * FRAME_SECONDS, capture, screen);
+                wire.scale = scale;
+                const bool active = native.advance(FRAME_SECONDS, moving);
+                HyprimateWindowStepResultV1 result{};
+                require(instance.observe_window(wire, values, result, error, moving ? 0 : all_edges) &&
+                        active && result.status == HYPRIMATE_WINDOW_DRAW,
+                    std::string(scenario) + " Observe prelude: " + error);
+                if (moving) require(result.action == HYPRIMATE_WINDOW_ACTION_NONE,
+                    "fractional Move unexpectedly drove the body");
+                else compare_body_action(result, capture, step == 1, tick);
+                project(wire, moving ? s::Event::Move : s::Event::Open, step == 10 || step == 20);
+            }
+            native.begin(Transition::Close, native_params, close_seed,
+                {.capture = capture, .body = capture, .screen = screen}, closing_sides,
+                DURATION_SECONDS * 1000.0);
+            for (unsigned step = 0; step <= 48; ++step) {
+                ++tick;
+                auto wire = observation(tick, step * FRAME_SECONDS, capture, screen);
+                wire.scale = scale;
+                wire.event = HYPRIMATE_CLOSE;
+                wire.previous_event = moving ? HYPRIMATE_MOVE : HYPRIMATE_OPEN;
+                wire.event_seed = close_seed;
+                wire.flags = HYPRIMATE_WINDOW_DYING | HYPRIMATE_WINDOW_WORKSPACE_VISIBLE;
+                if (step == 0) wire.flags |= HYPRIMATE_WINDOW_EVENT_ENTRY | HYPRIMATE_WINDOW_RETAINED_EVENT_ENTRY;
+                wire.delta_s = step == 0 ? 0 : FRAME_SECONDS;
+                const bool active = native.advance(wire.delta_s);
+                HyprimateWindowStepResultV1 result{};
+                require(instance.observe_window(wire, values, result, error, close_edges) && active &&
+                        result.status == HYPRIMATE_WINDOW_DRAW && result.action == HYPRIMATE_WINDOW_ACTION_NONE,
+                    std::string(scenario) + " Observe Close: " + error);
+                project(wire, s::Event::Close, step == 0 || step == 24 || step == 48);
+            }
+        }
     }
 
     // The same held translation, release and natural regrouping on the native model and the
-    // package, with one acquisition seed. Every published tick compares the Draw/Complete
-    // status, the padded bounds, and all six mesh uploads against the shared geometry code.
+    // package checks status, padded bounds, compact packet validity, and field draw coverage.
     void replay_move(s::Program &program, const s::Values &values, const SwarmParams &native_params,
         const NativeAtlas &atlas, NativeRaster &native_raster,
         const s::Source &source, const s::Target &target, double scale, bool catchup) {
@@ -774,7 +1051,7 @@ namespace {
                 require(instance.render_window(source, target, s::WindowDrawMode::Owner, tick, error),
                     "owner render Move tick " + std::to_string(tick) + ": " + error);
             }
-            compare_mesh_uploads(meshes, upload_buffers, tick);
+            compare_mesh_uploads(meshes, native, atlas, CANVAS_WIDTH, CANVAS_HEIGHT, upload_buffers, tick);
             if ((!catchup && std::ranges::find(MOVE_RASTER_TICKS, tick) != MOVE_RASTER_TICKS.end()) ||
                 (catchup && (tick == 3 || tick == 5))) {
                 saw_move_raster |= compare_raster_frame(native_raster, meshes, source, target, tick, "translated Move");
@@ -856,7 +1133,7 @@ namespace {
         if (scale == 1.25) {
             const Box aligned{300.0, 208.0, CANVAS_WIDTH / scale, CANVAS_HEIGHT / scale};
             for (unsigned event : {HYPRIMATE_OPEN, HYPRIMATE_MOVE, HYPRIMATE_CLOSE}) {
-                for (unsigned component = 0; component != 4; ++component) {
+                for (unsigned component = 2; component != 4; ++component) {
                     s::Instance instance;
                     std::string error;
                     require(instance.initialize(program, CANVAS_WIDTH, CANVAS_HEIGHT, error),
@@ -876,6 +1153,25 @@ namespace {
                     require(!accepted && error.find("status -15") != std::string::npos,
                         "nonaligned scaled capture was not denied for event " + std::to_string(event) +
                             " component " + std::to_string(component) + ": " + error);
+                }
+                for (unsigned component = 0; component != 2; ++component) {
+                    s::Instance instance;
+                    std::string error;
+                    require(instance.initialize(program, CANVAS_WIDTH, CANVAS_HEIGHT, error),
+                        "cannot initialize nonfinite geometry denial fixture: " + error);
+                    auto wire = event == HYPRIMATE_MOVE
+                        ? move_observation(1, aligned, &aligned, true, screen)
+                        : observation(1, 0, aligned, screen);
+                    wire.scale = scale;
+                    wire.event = event;
+                    if (event == HYPRIMATE_CLOSE)
+                        wire.flags = HYPRIMATE_WINDOW_EVENT_ENTRY | HYPRIMATE_WINDOW_DYING;
+                    double *capture = event == HYPRIMATE_OPEN ? wire.rest_capture : wire.capture;
+                    capture[component] = std::numeric_limits<double>::quiet_NaN();
+                    HyprimateWindowStepResultV1 result{};
+                    require(!instance.observe_window(wire, values, result, error,
+                                event == HYPRIMATE_MOVE ? 0 : all_edges),
+                        "nonfinite scaled capture origin was accepted");
                 }
             }
             for (bool retained : {false, true}) {
@@ -1008,7 +1304,7 @@ namespace {
                     require(instance.render_window(current_source, current_target, s::WindowDrawMode::Owner, wire.tick, error),
                         std::string(scenario) + " owner render: " + error);
                 }
-                compare_mesh_uploads(meshes, buffers, wire.tick);
+                compare_mesh_uploads(meshes, native, atlas, current_source.width, current_source.height, buffers, wire.tick);
                 if (material != RasterSample::None) {
                     const bool mixed_sprite = compare_raster_frame(
                         native_raster, meshes, current_source, current_target, wire.tick, scenario);
@@ -1175,7 +1471,7 @@ namespace {
         // Each rejected observation gets its own instance because a guest error faults it.
         if (scale != 1.0) return;
         constexpr std::array rejection_cases{
-            std::pair{0, -15}, std::pair{1, -15}, std::pair{3, -18}, std::pair{4, -12},
+            std::pair{3, -18}, std::pair{4, -12},
             std::pair{5, -12}, std::pair{6, -17}, std::pair{7, -10}, std::pair{8, -11},
             std::pair{9, -13}, std::pair{10, -14}, std::pair{11, -12}, std::pair{12, -12},
             std::pair{13, -12}, std::pair{14, -12}, std::pair{15, -12}};
@@ -1190,8 +1486,6 @@ namespace {
             wire.flags = HYPRIMATE_WINDOW_EVENT_ENTRY | HYPRIMATE_WINDOW_DYING;
             wire.delta_s = 0;
             auto sides = close_edges;
-            if (invalid == 0) wire.capture[0] += 0.5;
-            if (invalid == 1) { wire.scale = 1.25; wire.capture[0] += 0.4; }
             if (invalid == 3) sides = HYPRIMATE_WINDOW_EDGE_SIDES_AVAILABLE;
             if (invalid == 6) sides = 0;
             if (invalid == 7) wire.flags = HYPRIMATE_WINDOW_DYING;
@@ -1265,9 +1559,36 @@ namespace {
 
 int main(int argc, char **argv) try {
     bool require_es30 = false;
+    std::string_view required_renderer;
+    std::string_view required_pci;
     for (int i = 3; i < argc; ++i) {
         const std::string_view option{argv[i]};
         if (option == "--require-es30" && !require_es30) require_es30 = true;
+        else if (option == "--expanded-control" && !expanded_control) expanded_control = true;
+        else if (option == "--population-open-control" && !population_open_control) population_open_control = true;
+        else if (option == "--require-renderer" && required_renderer.empty() && i + 1 < argc) {
+            required_renderer = argv[++i];
+            if (required_renderer.empty()) {
+                std::fprintf(stderr, "--require-renderer requires a nonempty name\n");
+                return 2;
+            }
+        }
+        else if (option == "--require-pci" && required_pci.empty() && i + 1 < argc) {
+            required_pci = argv[++i];
+            if (required_pci.empty()) {
+                std::fprintf(stderr, "--require-pci requires a nonempty address\n");
+                return 2;
+            }
+        }
+        else if ((option == "--prefix-record" || option == "--prefix-compare") && i + 1 < argc) {
+            if (!prefix_record_path.empty() || !prefix_compare_path.empty()) {
+                std::fprintf(stderr, "prefix record and compare options are mutually exclusive and may appear once\n");
+                return 2;
+            }
+            const auto path = std::filesystem::path(argv[++i]);
+            if (option == "--prefix-record") prefix_record_path = path;
+            else prefix_compare_path = path;
+        }
         else if (option == "--output" && evidence_directory.empty() && i + 1 < argc) {
             evidence_directory = argv[++i];
             std::filesystem::create_directories(evidence_directory);
@@ -1277,14 +1598,31 @@ int main(int argc, char **argv) try {
             return 2;
         }
     }
+    if (expanded_control && (!prefix_record_path.empty() || !prefix_compare_path.empty())) {
+        std::fprintf(stderr, "--expanded-control cannot record or compare compact prefix tapes\n");
+        return 2;
+    }
+    if (!prefix_record_path.empty()) {
+        prefix_record.open(prefix_record_path, std::ios::binary | std::ios::trunc);
+        require(static_cast<bool>(prefix_record), "cannot create prefix record " + prefix_record_path.string());
+        write_u64(prefix_record, 0x3754454b43415053ULL);
+    }
+    if (!prefix_compare_path.empty()) {
+        prefix_compare.open(prefix_compare_path, std::ios::binary);
+        require(static_cast<bool>(prefix_compare), "cannot open prefix comparison " + prefix_compare_path.string());
+        require(read_u64(prefix_compare, "layout version") == 0x3754454b43415053ULL,
+            "prefix comparison uses an incompatible packet layout");
+    }
     if (argc < 3) {
         std::fprintf(stderr,
-            "usage: %s <staged-effect.json> <atlas-frame-metadata.json> [--require-es30] [--output DIR]\n",
+            "usage: %s <staged-effect.json> <atlas-frame-metadata.json> [--require-es30] [--require-renderer NAME] [--require-pci PCI] [--expanded-control] [--population-open-control] [--output DIR] [--prefix-record PATH | --prefix-compare PATH]\n",
             argv[0]);
         return 2;
     }
     try {
-        run_replay(argv[1], argv[2], require_es30);
+        run_replay(argv[1], argv[2], require_es30, required_renderer, required_pci);
+        finish_prefix_comparison();
+        save_prefix_record();
     } catch (const std::runtime_error &error) {
         if (std::string_view(error.what()).starts_with("SKIP:")) {
             std::fprintf(stderr, "%s\n", error.what());

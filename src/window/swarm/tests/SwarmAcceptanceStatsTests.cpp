@@ -47,6 +47,29 @@ int main() {
     const auto edge = compare_rgba(edge_native, edge_package);
     CHECK(edge.p999 == 1 && edge.max == 10 && edge.mean == 1.009);
 
+    std::array<std::uint8_t, 4000> gate_native{}, gate_package{};
+    for (std::size_t pixel = 0; pixel < 1000; ++pixel)
+        gate_native[pixel * 4] = gate_package[pixel * 4] = 20;
+    gate_package[0] = 28;
+    CHECK(perceptual_gate(compare_rgba(gate_native, gate_package)));
+    gate_package[0] = 29;
+    CHECK(!perceptual_gate(compare_rgba(gate_native, gate_package)));
+    gate_package[0] = 20;
+    for (std::size_t pixel = 0; pixel < 250; ++pixel) gate_package[pixel * 4] = 21;
+    CHECK(perceptual_gate(compare_rgba(gate_native, gate_package)));
+    gate_package[250 * 4] = 21;
+    CHECK(!perceptual_gate(compare_rgba(gate_native, gate_package)));
+    gate_package = gate_native;
+    gate_package[0] = 26;
+    CHECK(perceptual_gate(compare_rgba(gate_native, gate_package)));
+    gate_package[4] = 26;
+    CHECK(!perceptual_gate(compare_rgba(gate_native, gate_package)));
+    gate_native.fill(0);
+    gate_package.fill(0);
+    CHECK(perceptual_gate(compare_rgba(gate_native, gate_package)));
+    gate_package[0] = 1;
+    CHECK(!perceptual_gate(compare_rgba(gate_native, gate_package)));
+
     const std::array<std::uint8_t, 0> empty{};
     const std::array<std::uint8_t, 3> malformed{};
     const std::array<std::uint8_t, 4> one{};

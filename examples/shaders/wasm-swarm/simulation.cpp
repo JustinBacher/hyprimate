@@ -7,7 +7,8 @@
 #include <vector>
 
 #include "hyprimate_window_v1.h"
-#include "window/swarm/SwarmGeometry.hpp"
+#include "../hyprimate_math_v1.h"
+#include "projection.hpp"
 #include "swarm-frames.hpp"
 
 using namespace hyprimate;
@@ -15,8 +16,8 @@ using namespace hyprimate;
 namespace {
 enum Parameter : std::uint32_t {
     BodyCount, Cohesion, ContentCount, CornerRadius, Count, CreatureCount, CutCount,
-    LayerData, LoneWindowSides, MaskCount, PieceCount, Responsiveness, Separation,
-    Settling, Speed, Stagger, Variation, Wander
+    LayerData, LoneWindowSides, MaskCount, OutputInverseSize, PieceCount, Responsiveness, Separation,
+    Settling, SmoothingPresent, Speed, Stagger, StandingPresent, Variation, Wander
 };
 // Guest policy rejections are distinct from -1 (failed imports or output publication).
 // These statuses identify the unsupported contract at the failing observation.
@@ -26,12 +27,10 @@ enum Rejection : std::int32_t {
     EdgeEmpty = -18,
     Duration = -22, ModelInactive = -23
 };
-struct Vertex { float x, y, u, v; };
-static_assert(sizeof(Vertex) == 4 * sizeof(float));
 struct State {
     Swarm swarm;
     SwarmParams params{};
-    SwarmMeshes<Vertex> meshes;
+    swarm_projection::Projection meshes;
     std::uint32_t lone_sides = 15;
     std::uint32_t event = HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT;
     double scale = 0;
@@ -53,7 +52,6 @@ bool fixed_capture(const HyprimateWindowObservationV1 &observation, const double
     const double height = capture[3] * scale;
     return std::isfinite(scale) && scale > 0 && is_usable(box(capture)) && width > 0 && height > 0 &&
         std::isfinite(x) && std::isfinite(y) && std::isfinite(width) && std::isfinite(height) &&
-        std::floor(x) == x && std::floor(y) == y &&
         std::floor(width) == width && std::floor(height) == height;
 }
 void remember_placement(const double (&capture)[4], const double (&body)[4], const double (&screen)[4]) {
@@ -122,6 +120,11 @@ int set_layer(float width, float height, float standing, float radius) {
         {std::bit_cast<std::uint32_t>(width), std::bit_cast<std::uint32_t>(height),
          std::bit_cast<std::uint32_t>(standing), std::bit_cast<std::uint32_t>(radius)}};
     return hyprimate_set_parameter(5, &wire);
+}
+int set_output_inverse_size(float width, float height) {
+    const HyprimateParameterV1 wire{HYPRIMATE_VEC2, 0,
+        {std::bit_cast<std::uint32_t>(width), std::bit_cast<std::uint32_t>(height), 0, 0}};
+    return hyprimate_set_parameter(10, &wire);
 }
 template <typename T>
 int stage(std::uint32_t slot, const std::vector<T> &data) {
@@ -250,11 +253,12 @@ extern "C" HYPRIMATE_ENTRY("project") std::int32_t project() {
     const double height = capture[3] * observation.scale;
     const swarm_geometry::Box source{0, 0, width, height};
     auto &meshes = state->meshes;
-    swarm_geometry::fill(state->swarm, swarm_frames, -0.5 * std::numbers::pi, 1.0,
+    constexpr double forward = -0.5 * std::numbers::pi;
+    swarm_projection::fill(state->swarm, swarm_frames, forward, 1.0,
         swarm_core_share, source, source, {0, 0}, {width, height}, meshes);
-    if (meshes.mask.size() > 7200 || meshes.creatures.size() > 7200 ||
-        meshes.walking_cut.size() > 9600 || meshes.content.size() > 12 ||
-        meshes.pieces.size() > 2406 || meshes.bodies.size() > SWARM_MAX_AGENTS) return -1;
+    if (meshes.mask.size() > 400 || meshes.creatures.size() > 400 ||
+        meshes.walking_cut.size() > 1600 || meshes.content.size() > 12 ||
+        meshes.pieces.size() > 401 || meshes.bodies.size() > SWARM_MAX_AGENTS) return -1;
     Box bounds = state->swarm.bounds();
     if (bounds.w > 0 && bounds.h > 0) {
         bounds.x -= 2;
@@ -272,6 +276,8 @@ extern "C" HYPRIMATE_ENTRY("project") std::int32_t project() {
     pose.bounds[2] = bounds.w;
     pose.bounds[3] = bounds.h;
     const auto size = swarm_geometry::layer_size(source);
+    const bool standing_present =
+        std::ranges::any_of(state->swarm.agents(), swarm_geometry::visible_standing);
     return stage(0, meshes.mask) || stage(1, meshes.walking_cut) ||
         stage(2, meshes.creatures) || stage(3, meshes.content) ||
         stage(4, meshes.pieces) || stage(5, meshes.bodies) ||
@@ -280,5 +286,8 @@ extern "C" HYPRIMATE_ENTRY("project") std::int32_t project() {
         set_float(4, meshes.corner_radius) ||
         set_layer(size.x, size.y, meshes.standing_at, meshes.smoothing_radius) ||
         set_int(6, meshes.mask.size()) || set_int(7, meshes.pieces.size()) ||
+        set_int(8, standing_present ? 1 : 0) ||
+        set_int(9, meshes.smoothing_radius > 0.0 ? 1 : 0) ||
+        set_output_inverse_size(1.0 / source.w, 1.0 / source.h) ||
         hyprimate_window_pose_result(&pose);
 }

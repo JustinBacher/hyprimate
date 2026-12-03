@@ -87,7 +87,6 @@ def main():
     if output.exists():
         parser.error(f'evidence directory already exists: {output}')
     output.mkdir(parents=True)
-    evidence.RENDERER = 'NVIDIA'
     summary = {'pass': False, 'backend': args.backend, 'plugin': str(plugin),
                'probe': str(probe), 'package': str(package), 'render_node': str(node)}
     try:

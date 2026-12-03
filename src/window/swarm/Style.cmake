@@ -73,6 +73,9 @@ if(BUILD_TESTING)
 
     add_executable(swarm-acceptance-stats-tests src/window/swarm/tests/SwarmAcceptanceStatsTests.cpp)
     add_test(NAME swarm-acceptance-stats-tests COMMAND swarm-acceptance-stats-tests)
+    add_executable(swarm-offscreen-device-tests src/window/swarm/tests/SwarmOffscreenDeviceTests.cpp)
+    add_test(NAME swarm-offscreen-device-tests COMMAND swarm-offscreen-device-tests)
+
 
     # Private compositor pass using the shipped native renderer and package runtime.
     add_library(swarm-native-pass-probe SHARED EXCLUDE_FROM_ALL
@@ -135,6 +138,13 @@ if(BUILD_TESTING)
         target_compile_definitions(shader-swarm-package-replay PRIVATE
             SWARM_TEST_SPRITE_DIR="${swarm_default_sprite_dir}")
         target_include_directories(shader-swarm-package-replay PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+        add_executable(swarm-raster-profile EXCLUDE_FROM_ALL
+            src/window/swarm/tests/SwarmRasterProfile.cpp
+            src/window/swarm/tests/SwarmAcceptanceFixture.cpp)
+        cmake_language(DEFER CALL target_link_libraries swarm-raster-profile PRIVATE
+            shader-gles hyprimate-core PkgConfig::TEST_EGL nlohmann_json::nlohmann_json)
+        target_include_directories(swarm-raster-profile PRIVATE
             ${CMAKE_CURRENT_SOURCE_DIR}/tests)
     endif()
 endif()

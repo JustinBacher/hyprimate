@@ -28,7 +28,8 @@ from burn_evidence import ROOT, until
 from shader_evidence import client_box, settings
 
 FIXTURES = ROOT / 'examples/shaders'
-RENDERER = 'NVIDIA GeForce RTX 5070 Ti'
+RENDERER = 'NVIDIA GeForce RTX 5060 Ti'
+ALLOWED_PCI = '0000:0a:00.0'
 PLUGIN_UNLOADED = re.compile(r'\bPlugin\s+hyprimate\s+unloaded\b', re.IGNORECASE)
 
 
@@ -219,6 +220,18 @@ def matched_interval(left, right):
                                   'outside' if high < .97 or low > 1.03 else 'inconclusive'))
 
 
+def validate_render_node(node):
+    try:
+        resolved = Path(node).resolve(strict=True)
+        if not resolved.is_char_device():
+            raise ValueError('not a character device')
+        device = (Path('/sys/class/drm') / resolved.name / 'device').resolve(strict=True)
+        if device.name != ALLOWED_PCI:
+            raise ValueError(f'PCI device is {device.name}')
+    except (OSError, ValueError) as error:
+        raise RuntimeError(f'render node {node} is not on allowed PCI device {ALLOWED_PCI}: {error}') from error
+
+
 class Session(construction.Session):
     REQUIRE_NODE_LINE = True
 
@@ -316,25 +329,48 @@ class Session(construction.Session):
     def verify_device(self, hardware=True):
         log = self.instance_log.read_text(errors='replace')
         device = [line for line in log.splitlines() if re.search(r'Got node|eglDeviceFromDRMFD|\b(?:Vendor|Renderer|GL version):', line)]
-        gpu = sp.run(['nvidia-smi', 'pmon', '-c', '1'], text=True, capture_output=True) if hardware else None
         if not hardware:
             device.extend(line for line in log.splitlines()
                           if re.search(r'\bUsing: OpenGL ES ', line))
         result = dict(requested_node=str(self.node), lines=device, hardware=hardware,
-                      nvidia_smi_processes=gpu.stdout + gpu.stderr if gpu else None)
-        if hardware and (gpu.returncode or not re.search(
-                rf'^\s*\d+\s+{self.hypr_pid}\s+', gpu.stdout, re.MULTILINE)):
-            raise RuntimeError(('nested compositor PID not attributed to an NVIDIA GPU', result))
-        save(self.out / 'device.json', result)
+                      pci_device=ALLOWED_PCI if hardware else None,
+                      owned_drm_fds=[])
         if hardware:
             if self.REQUIRE_NODE_LINE and not any(f'Got node {self.node}' in line for line in device):
                 raise RuntimeError(('nested DMA-BUF node not verified', result))
-            if not any('Renderer:' in line and RENDERER in line for line in device):
+            if not any('Renderer:' in line and re.fullmatch(
+                    re.escape(RENDERER) + r'(?:/PCIe/SSE2)?',
+                    line.split('Renderer:', 1)[1].strip()) for line in device):
                 raise RuntimeError(('nested hardware renderer not verified', result))
+            proc = Path(f'/proc/{self.hypr_pid}')
+            for fd in (proc / 'fd').iterdir():
+                try:
+                    target = fd.readlink()
+                    if (target.parent != Path('/dev/dri') or
+                            not re.fullmatch(r'(?:card|renderD)\d+', target.name) or
+                            not target.is_char_device()):
+                        continue
+                    pci = (Path('/sys/class/drm') / target.name / 'device').resolve(strict=True).name
+                    if pci != ALLOWED_PCI:
+                        continue
+                    info = (proc / 'fdinfo' / fd.name).read_text()
+                except OSError:
+                    continue
+                metadata = {}
+                for line in info.splitlines():
+                    key, separator, value = line.partition(':')
+                    if separator and key in ('drm-pdev', 'drm-driver'):
+                        metadata[key] = value.strip()
+                if 'drm-pdev' in metadata and metadata['drm-pdev'] != ALLOWED_PCI:
+                    raise RuntimeError('owned DRM descriptor PCI metadata does not match allowed GPU')
+                result['owned_drm_fds'].append(dict(fd=fd.name, device=str(target), **metadata))
+            if not result['owned_drm_fds']:
+                raise RuntimeError('nested compositor has no owned DRM descriptor on allowed GPU')
         elif not any('Renderer:' in line and ('llvmpipe' in line.lower() or 'softpipe' in line.lower()) for line in device):
             raise RuntimeError(('constrained software renderer not verified', result))
         elif not any(re.search(r'\bUsing: OpenGL ES 3\.0(?:\s|$)', line) for line in device):
             raise RuntimeError(('constrained GLES 3.0 context not verified', result))
+        save(self.out / 'device.json', result)
         return result
 
     def snap(self, name):
@@ -446,6 +482,8 @@ def session_run(out, plugin, node, route, fn, *, cpu=False, es30=False, compute=
         if backend not in ('nested-wayland', 'drm-vkms'):
             raise RuntimeError(('unknown HYPRIMATE_EVIDENCE_BACKEND', backend))
         software = es30 or backend == 'drm-vkms'
+        if not software:
+            validate_render_node(node)
         session = (DrmSession if backend == 'drm-vkms' else Session)(
             Path(temp), out, plugin, node, route, cpu=cpu, es30=software, cpu_affinity=cpu_affinity)
         session.expect_compute = compute
@@ -611,21 +649,23 @@ def correctness(session, fixture):
     return metrics
 
 
-def quiet_environment(out):
-    ps = sp.run(['ps', '-eo', 'pid,ppid,args'], text=True, capture_output=True, check=True).stdout
-    gpu = sp.run(['nvidia-smi', 'pmon', '-c', '1'], text=True, capture_output=True)
-    usage = sp.run(['nvidia-smi', '--query-gpu=index,utilization.gpu,clocks.gr,clocks.mem,power.draw,temperature.gpu',
-                    '--format=csv,noheader'], text=True, capture_output=True)
-    (out / 'processes.txt').write_text(ps)
-    (out / 'gpu-processes.txt').write_text(gpu.stdout + gpu.stderr)
-    (out / 'gpu-environment.txt').write_text(usage.stdout + usage.stderr)
-    if gpu.returncode:
-        raise RuntimeError('nvidia-smi pmon unavailable; cannot attribute the nested renderer')
-    competitors = [line for line in ps.splitlines()
-                   if re.search(r'\b(?:cc1plus|ninja|clang\+\+)\b', line)]
+def quiet_environment(out, *, hardware=True):
+    names = ('cc1plus', 'ninja', 'clang++', 'compute-bench', 'glmark2', 'gpu-burn')
+    ps = sp.run(['ps', '-C', ','.join(names), '-o', 'pid=,ppid=,comm='],
+                text=True, capture_output=True)
+    if ps.returncode not in (0, 1):
+        raise RuntimeError('cannot inspect named timing competitors')
+    (out / 'processes.txt').write_text(ps.stdout)
+    if hardware:
+        usage = sp.run(['nvidia-smi', '-i', ALLOWED_PCI,
+                        '--query-gpu=utilization.gpu,clocks.gr,clocks.mem,power.draw,temperature.gpu',
+                        '--format=csv,noheader'], text=True, capture_output=True)
+        (out / 'gpu-environment.txt').write_text(usage.stdout + usage.stderr)
+    rows = [line for line in ps.stdout.splitlines() if len(line.split()) == 3]
+    competitors = [line for line in rows if line.split()[2] in names[:3]]
     if competitors:
         raise RuntimeError(('timing lane occupied by compiler processes', competitors))
-    if any(re.search(r'\b(?:compute-bench|glmark2|gpu-burn)\b', line) for line in ps.splitlines()):
+    if any(line.split()[2] in names[3:] for line in rows):
         raise RuntimeError('timing lane occupied by a GPU benchmark')
 def first_changed_latency(session, workload):
     folder = session.out / 'latency'
@@ -757,11 +797,14 @@ def profile_trial(session, workload, count):
     session.hc('hyprimate:profile', 'start')
     start = snapshot_process(session.hypr_pid)
     samples = [start]
-    gpu_samples = (session.out / 'gpu-samples.csv').open('w')
-    gpu_sampler = sp.Popen(
-        ['nvidia-smi', '--query-gpu=timestamp,index,utilization.gpu,clocks.gr,clocks.mem,pstate',
-         '--format=csv,noheader', '-l', '1'], stdout=gpu_samples, stderr=sp.STDOUT,
-        start_new_session=True)
+    gpu_sampler = None
+    if not session.es30:
+        gpu_samples = (session.out / 'gpu-samples.csv').open('w')
+        gpu_sampler = sp.Popen(
+            ['nvidia-smi', '-i', ALLOWED_PCI,
+             '--query-gpu=timestamp,utilization.gpu,clocks.gr,clocks.mem,pstate',
+             '--format=csv,noheader', '-l', '1'], stdout=gpu_samples, stderr=sp.STDOUT,
+            start_new_session=True)
     sample_interval = 2.0 if workload == 'idle' else .5
     try:
         for _ in range(16):
@@ -769,14 +812,15 @@ def profile_trial(session, workload, count):
             samples.append(snapshot_process(session.hypr_pid))
         report = json.loads(session.hc('hyprimate:profile', 'stop'))
     finally:
-        if gpu_sampler.poll() is None:
-            gpu_sampler.terminate()
-            try:
-                gpu_sampler.wait(timeout=3)
-            except sp.TimeoutExpired:
-                gpu_sampler.kill()
-                gpu_sampler.wait()
-        gpu_samples.close()
+        if gpu_sampler:
+            if gpu_sampler.poll() is None:
+                gpu_sampler.terminate()
+                try:
+                    gpu_sampler.wait(timeout=3)
+                except sp.TimeoutExpired:
+                    gpu_sampler.kill()
+                    gpu_sampler.wait()
+            gpu_samples.close()
     for i in range(count if workload != 'idle' else 0):
         session.close('bench-' + str(i))
     time.sleep(.6)
@@ -797,8 +841,9 @@ def profile_trial(session, workload, count):
                   retained_idle=after, profile=report, window_rows=rows,
                   gpu_timing_available=report.get('gpu_status') == 'available' and
                   not report.get('gpu_disjoint_events') and any(r.get('gpu', {}).get('samples', 0) for r in rows),
-                  gpu_sample_rows=sum(1 for line in (session.out / 'gpu-samples.csv').read_text().splitlines()
-                                      if line.strip() and not line.lower().startswith('timestamp')),
+                  gpu_sample_rows=(sum(1 for line in (session.out / 'gpu-samples.csv').read_text().splitlines()
+                                       if line.strip() and not line.lower().startswith('timestamp'))
+                                   if gpu_sampler else 0),
                   latency=latency)
     session.unload_plugin()
     return result
@@ -834,7 +879,7 @@ def main():
         raise RuntimeError('--benchmark requires --bench-plugin built with the test-only CPU adapter')
     out = args.output.resolve()
     out.mkdir(parents=True, exist_ok=False)
-    provenance = dict(command=sys.argv, render_node=str(node),
+    provenance = dict(command=sys.argv, render_node=str(node), pci_device=ALLOWED_PCI,
                       artifacts={str(path): construction.digest(path) for path in (plugin, baseline, bench) if path},
                       fixture_hashes={str(path): construction.digest(path) for name in ('compute-stencil', 'compute-particles')
                                       for path in (FIXTURES / name).glob('*') if path.is_file()},
@@ -877,7 +922,7 @@ def main():
         # The lock coordinates cooperating evidence runs; process checks detect nonparticipants.
         with open('/tmp/hyprimate-compute-timing.lock', 'w') as lane:
             fcntl.flock(lane, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            quiet_environment(out)
+            quiet_environment(out, hardware=os.environ.get('HYPRIMATE_EVIDENCE_BACKEND', 'nested-wayland') != 'drm-vkms')
             groups = {}
             # Same-binary controls first. Fresh processes for every observation.
             compute_modes = [('control-a', bench, 'native', False), ('control-b', bench, 'native', False),

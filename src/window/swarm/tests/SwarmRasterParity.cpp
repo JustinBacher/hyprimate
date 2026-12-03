@@ -28,7 +28,6 @@ namespace {
     constexpr unsigned SHAPE_CELLS = 2;
     constexpr unsigned ATLAS_WIDTH = (FRAME_COUNT + SHAPE_CELLS) * CELL_PX;
     constexpr unsigned ATLAS_HEIGHT = CELL_PX;
-    constexpr unsigned RGBA_TOLERANCE = 5;
 
     [[noreturn]] void fail(std::string message) {
         throw std::runtime_error(std::move(message));
@@ -546,46 +545,4 @@ namespace swarm_replay_test {
         return m_impl->render(source, source_width, source_height, meshes);
     }
 
-    void compare_rgba(std::span<const std::uint8_t> native,
-        std::span<const std::uint8_t> package,
-        std::uint64_t tick,
-        const char *scenario,
-        bool require_mixed_coverage) {
-        require(!native.empty() && native.size() == package.size(),
-            std::string(scenario) + " tick " + std::to_string(tick) +
-                " has unequal or empty native/package RGBA buffers");
-        unsigned max_difference = 0;
-        std::size_t worst = 0;
-        std::size_t transparent = 0, translucent = 0, colored = 0;
-        for (std::size_t pixel = 0; pixel < native.size(); pixel += 4) {
-            const auto alpha = native[pixel + 3];
-            transparent += alpha == 0;
-            translucent += alpha > 0 && alpha < 255;
-            colored += native[pixel] != 0 || native[pixel + 1] != 0 || native[pixel + 2] != 0;
-            for (std::size_t channel = 0; channel < 4; ++channel) {
-                const unsigned difference = static_cast<unsigned>(std::abs(
-                    static_cast<int>(native[pixel + channel]) - static_cast<int>(package[pixel + channel])));
-                if (difference > max_difference) {
-                    max_difference = difference;
-                    worst = pixel + channel;
-                }
-            }
-        }
-        require(!require_mixed_coverage || (transparent != 0 && translucent != 0 && colored != 0),
-            std::string(scenario) + " tick " + std::to_string(tick) +
-                " raster does not exercise transparent, partial-alpha, and colored pixels");
-        if (max_difference > RGBA_TOLERANCE) {
-            constexpr std::array<const char *, 4> channels{"R", "G", "B", "A"};
-            fail(std::string(scenario) + " tick " + std::to_string(tick) +
-                " native/package RGBA mismatch at pixel " + std::to_string(worst / 4) +
-                " channel " + channels[worst % 4] + ": native=" +
-                std::to_string(native[worst]) + " package=" + std::to_string(package[worst]) +
-                " max-channel-difference=" + std::to_string(max_difference));
-        }
-        std::printf("raster scenario=%s tick=%llu max_channel_error=%u\n",
-            scenario, static_cast<unsigned long long>(tick), max_difference);
-        if (!require_mixed_coverage)
-            std::printf("late native raster: transparent=%zu translucent=%zu colored=%zu\n",
-                transparent, translucent, colored);
-    }
 }

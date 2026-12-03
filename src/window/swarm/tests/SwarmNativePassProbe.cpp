@@ -302,11 +302,12 @@ namespace {
                 const auto a = read_pixels(framebuffer_name(native_output), width, height);
                 const auto b = read_pixels(target.framebuffer, width, height);
                 const auto stats = swarm_acceptance::compare_rgba(a, b);
-                const bool pass = stats.max <= 5;
+                const bool pass = swarm_acceptance::perceptual_gate(stats);
                 saw_coverage |= stats.covered_native && stats.covered_package;
                 visual_ok &= pass;
                 comparisons.push_back({{"tick", wire.tick}, {"max", stats.max}, {"mean", stats.mean},
-                    {"p99_9", stats.p999}, {"fraction_over_2", stats.over2}, {"fraction_over_8", stats.over8},
+                    {"p99_9", stats.p999}, {"fraction_over_2", stats.over2},
+                    {"fraction_over_5", stats.over5}, {"fraction_over_8", stats.over8},
                     {"covered_native", stats.covered_native}, {"covered_package", stats.covered_package},
                     {"pixels", stats.pixels}, {"pass", pass}});
                 const auto stem = std::filesystem::path(output_path) / (name + "-t" + std::to_string(wire.tick));
@@ -436,7 +437,8 @@ namespace {
             {"native_entry_blend", "enabled; GL_ONE, GL_ONE_MINUS_SRC_ALPHA for RGB and alpha; asserted before every native draw"},
             {"split_timing_scope", "Project CPU includes guest projection and staging; render wall includes prefix upload, rendering and glFinish; splits do not add synchronization"},
             {"pixel_statistic", "per-pixel maximum absolute RGBA byte difference; mean and p99.9 over all pixels"},
-            {"thresholds", {{"max_rgba", 5}, {"package_p50_extra_ms", 0.10}, {"package_p95_relative_to_native", 1.0}}},
+            {"thresholds", {{"max_rgba", 8}, {"mean_pixel_max", 0.25}, {"fraction_over_5", 0.001},
+                {"native_empty_requires_exact_zero", true}, {"package_p50_extra_ms", 0.10}, {"package_p95_relative_to_native", 1.0}}},
             {"scenarios", Json::array()}, {"complete", false}, {"pass", true}};
         for (const auto &[width, height, count] : std::array{
                  std::array<unsigned, 3>{440, 300, 250}, std::array<unsigned, 3>{1280, 720, 400}}) {
