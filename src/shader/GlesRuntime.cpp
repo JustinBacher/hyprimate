@@ -690,6 +690,22 @@ namespace hyprimate::shader {
             }
             return true;
         }
+#ifdef HYPRIMATE_ENABLE_WASM
+    bool Instance::Impl::cpu_phase_pass(std::size_t index, Phase phase,
+        const Timing &frame, std::string &error) {
+        const auto &pass = owner->package.passes[index];
+        for (unsigned iteration = 0; iteration < pass.iterations; ++iteration) {
+            if (!run_cpu(index, iteration, frame, error)) {
+                faulted = true;
+                return false;
+            }
+            if (phase == Phase::Initialize) ++stats.initialize_passes;
+            else ++stats.update_passes;
+        }
+        return true;
+    }
+#endif
+
     bool Instance::Impl::phase(Phase phase, const Timing &frame, const Source &source, const Target &target,
             unsigned &active_blocks, bool &clear_final, std::string &error, std::size_t start_index) {
             const auto &passes = owner->package.passes;
@@ -1023,9 +1039,64 @@ namespace hyprimate::shader {
             return fail(error, "continuation replay requires committed host layers");
         return render_impl({}, target, advance_simulation, error, false, WindowDrawMode::Replay, 0, true);
     }
+    bool Instance::can_update_continuation_buffers() const noexcept {
+#ifdef HYPRIMATE_ENABLE_WASM
+        if (!m_impl || !m_impl->armed || !m_impl->owner->armed || m_impl->faulted ||
+            !m_impl->continuation || !m_impl->continuation_state || !m_impl->primed || !m_impl->cpu ||
+            m_impl->continuation_state->candidate || m_impl->continuation_state->updating)
+            return false;
+        const auto &package = m_impl->owner->package;
+        const auto &decl = package.continuations[*m_impl->continuation];
+        bool update = false;
+        for (std::size_t i = decl.begin; i < decl.end; ++i) {
+            const auto &pass = package.passes[i];
+            if (pass.phase == Phase::Render) continue;
+            if (pass.cpu.empty() || !pass.kernel.empty() || pass.compute ||
+                !std::ranges::all_of(pass.outputs,
+                    [](Ref ref) { return ref.kind == ResourceKind::Buffer; }))
+                return false;
+            update |= pass.phase == Phase::Update;
+        }
+        return update;
+#else
+        return false;
+#endif
+    }
+
+    bool Instance::update_continuation_buffers(const HyprimateContinuationScreenV1 &screen,
+        const HyprimateContinuationOutputV1 &output, std::span<const ContinuationInput> inputs,
+        HyprimateContinuationFrameResultV1 &result, std::span<HyprimateContinuationDrawV1> draws,
+        std::string &error, std::span<const HyprimateContinuationNoticeV1> notices) {
+        error.clear();
+        if (!can_update_continuation_buffers())
+            return fail(error, "continuation buffer update is not eligible");
+        // Context identity is a host precondition; GL names cannot prove it.
+        if (!gl_ok(error, "entering continuation buffer update")) return false;
+        if (!glGetString(GL_VERSION)) return fail(error, "continuation buffer update requires a current GLES context");
+        const auto &self = *m_impl;
+        const auto &package = self.owner->package;
+        const auto &decl = package.continuations[*self.continuation];
+        for (std::size_t i = decl.begin; i < decl.end; ++i) {
+            const auto &pass = package.passes[i];
+            if (pass.phase != Phase::Update) continue;
+            for (const auto ref : pass.outputs)
+                if (!glIsBuffer(self.buffer(ref)))
+                    return fail(error, "continuation buffer storage is unavailable");
+        }
+        if (!gl_ok(error, "validating continuation buffer storage")) return false;
+        return update_continuation_impl(screen, output, inputs, nullptr, result, draws, error, notices);
+    }
+
 
     bool Instance::update_continuation(const HyprimateContinuationScreenV1 &screen,
         const HyprimateContinuationOutputV1 &output, std::span<const ContinuationInput> inputs, const Target &scratch,
+        HyprimateContinuationFrameResultV1 &result, std::span<HyprimateContinuationDrawV1> draws,
+        std::string &error, std::span<const HyprimateContinuationNoticeV1> notices) {
+        return update_continuation_impl(screen, output, inputs, &scratch, result, draws, error, notices);
+    }
+
+    bool Instance::update_continuation_impl(const HyprimateContinuationScreenV1 &screen,
+        const HyprimateContinuationOutputV1 &output, std::span<const ContinuationInput> inputs, const Target *scratch,
         HyprimateContinuationFrameResultV1 &result, std::span<HyprimateContinuationDrawV1> draws,
         std::string &error, std::span<const HyprimateContinuationNoticeV1> notices) {
         error.clear();
@@ -1106,8 +1177,34 @@ namespace hyprimate::shader {
         frame.height = static_cast<float>(screen.height);
         self.pending_frame.frame = frame;
         self.have_tick = self.pending = true;
-        if (!render_impl({}, scratch, true, error, false, WindowDrawMode::Replay, 0, true, true) ||
-            !state.result_written) {
+        bool updated = false;
+        if (scratch) {
+            updated = render_impl({}, *scratch, true, error, false, WindowDrawMode::Replay, 0, true, true);
+        } else {
+#ifdef HYPRIMATE_ENABLE_WASM
+            const auto fuel = self.owner->package.window_lifecycle->fuel_per_quantum.value_or(wasm::FuelPerTick);
+            if (auto started = self.cpu->instance.begin_tick(fuel); !started) {
+                error = "WASM tick: " + started.error();
+            } else {
+                updated = true;
+                const auto &passes = self.owner->package.passes;
+                for (std::size_t i = decl.begin; i < decl.end; ++i) {
+                    if (passes[i].phase == Phase::Update &&
+                        !self.cpu_phase_pass(i, Phase::Update, self.pending_frame, error)) {
+                        updated = false;
+                        break;
+                    }
+                }
+                if (updated) updated = gl_ok(error, "restoring caller state after continuation update");
+                if (updated) {
+                    self.committed_frame = self.pending_frame;
+                    self.pending = false;
+                    self.primed = true;
+                }
+            }
+#endif
+        }
+        if (!updated || !state.result_written) {
             self.faulted = true;
             if (error.empty()) error = "continuation update omitted frame result";
             return false;

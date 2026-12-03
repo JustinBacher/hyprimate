@@ -238,6 +238,13 @@ namespace hyprimate::shader {
             const HyprimateContinuationOutputV1 &output, std::span<const ContinuationInput> inputs, const Target &scratch,
             HyprimateContinuationFrameResultV1 &result, std::span<HyprimateContinuationDrawV1> draws,
             std::string &error, std::span<const HyprimateContinuationNoticeV1> notices = {});
+        // The caller must hold the exact owning GLES context current, as for all
+        // instance operations. Eligibility does not inspect or change GL state.
+        bool can_update_continuation_buffers() const noexcept;
+        bool update_continuation_buffers(const HyprimateContinuationScreenV1 &screen,
+            const HyprimateContinuationOutputV1 &output, std::span<const ContinuationInput> inputs,
+            HyprimateContinuationFrameResultV1 &result, std::span<HyprimateContinuationDrawV1> draws,
+            std::string &error, std::span<const HyprimateContinuationNoticeV1> notices = {});
         bool render_continuation(unsigned draw, const Target &target, std::string &error);
         bool skip_continuation_draw(unsigned draw) noexcept;
         bool accept_continuation(std::uint64_t tick) noexcept;
@@ -339,6 +346,11 @@ namespace hyprimate::shader {
         std::shared_ptr<Impl> m_impl;
         bool initialize_profile(Program &program, unsigned width, unsigned height, std::string &error,
             std::size_t ancillary_bytes, std::optional<unsigned> continuation);
+        bool update_continuation_impl(const HyprimateContinuationScreenV1 &screen,
+            const HyprimateContinuationOutputV1 &output, std::span<const ContinuationInput> inputs,
+            const Target *scratch, HyprimateContinuationFrameResultV1 &result,
+            std::span<HyprimateContinuationDrawV1> draws, std::string &error,
+            std::span<const HyprimateContinuationNoticeV1> notices);
         bool render_impl(const Source &source, const Target &target, bool advance_simulation,
             std::string &error, bool window, WindowDrawMode mode, std::uint64_t expected_tick,
             bool source_free = false, bool update_only = false,
