@@ -112,6 +112,28 @@ static int32_t extent_set_int(uint32_t slot, int32_t number) {
     return hyprimate_set_parameter(slot, &parameter);
 }
 
+HYPRIMATE_ENTRY("indexed_prefix_project")
+int32_t indexed_prefix_project(void) {
+    HyprimateWindowObservationV1 observation = {0};
+    static const float vertices[12] = {
+        -0.75f, -0.75f, 0.75f, -0.75f, 0.0f, 0.75f,
+        -0.75f, -0.75f, 0.75f, -0.75f, 0.0f, 0.75f,
+    };
+    if (hyprimate_window_observation(&observation) != 0 ||
+        observation.phase != HYPRIMATE_WINDOW_PROJECT || step_count == 0) return 1;
+    const int32_t count = observation.acquisition_seed == 0x243f6a8885a308d3ULL ? 4 :
+        step_count == 1 ? 9 : step_count == 2 ? 0 : step_count == 3 ? 3 : 6;
+    const uint32_t vertex_count = step_count == 1 ? 6 : step_count == 2 ? 0 : 3;
+    if (extent_set_int(0, count) != 0 ||
+        hyprimate_window_stage_output(0, vertex_count ? vertices : 0,
+            vertex_count * 2 * sizeof(float)) != 0 ||
+        hyprimate_window_stage_output(1, vertex_count ? colors : 0,
+            vertex_count * 4 * sizeof(float)) != 0) return 1;
+    HyprimateWindowPoseResultV1 pose = {0};
+    pose.bounds[2] = pose.bounds[3] = 32;
+    return hyprimate_window_pose_result(&pose);
+}
+
 static int32_t extent_set_bool(uint32_t slot, int32_t enabled) {
     HyprimateParameterV1 parameter = {0};
     parameter.type = HYPRIMATE_BOOL;

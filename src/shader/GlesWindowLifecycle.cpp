@@ -1285,7 +1285,7 @@ namespace hyprimate::shader {
                 if (count > capacity || instances > mesh->instances ||
                     (mesh->drawCountParameter >= 0 && count &&
                         (mesh->indices.empty() ? mesh->primitive != Primitive::Triangles || count % 3 != 0 :
-                            count != capacity))) {
+                            count != capacity && (mesh->primitive != Primitive::Triangles || count % 3 != 0)))) {
                     self.faulted = true; return fail(error, "invalid window mesh draw count");
                 }
                 const bool has_draw = count && instances;
@@ -1297,7 +1297,9 @@ namespace hyprimate::shader {
                     if (!has_draw) continue;
                     const auto last = attr.divisor ? (instances - 1) / attr.divisor :
                         mesh->index_stream && worker ? max_indices[pass.mesh] :
-                        mesh->indices.empty() ? count - 1 : self.owner->max_indices[pass.mesh];
+                        mesh->indices.empty() ? count - 1 :
+                        mesh->drawCountParameter >= 0 ? self.owner->prefix_max_indices[pass.mesh][count - 1] :
+                        self.owner->max_indices[pass.mesh];
                     const auto end = std::uint64_t{attr.offset} + std::uint64_t{last} * attr.stride +
                         std::uint64_t{attr.components} * sizeof(float);
                     auto &bytes = required[attr.buffer.index];

@@ -875,15 +875,27 @@ namespace hyprimate::shader {
         }
         for (std::size_t mesh_index = 0; mesh_index < spec.meshes.size(); ++mesh_index) {
             const auto &mesh = spec.meshes[mesh_index];
-            if (!mesh.indices.empty())
-                max_indices[mesh_index] = *std::ranges::max_element(mesh.indices);
+            if (!mesh.indices.empty()) {
+                auto &prefix = prefix_max_indices[mesh_index];
+                if (spec.window_lifecycle && mesh.drawCountParameter >= 0) {
+                    prefix.reserve(mesh.indices.size());
+                    std::uint32_t maximum = 0;
+                    for (const auto index : mesh.indices) {
+                        maximum = std::max(maximum, index);
+                        prefix.push_back(maximum);
+                    }
+                    max_indices[mesh_index] = prefix.back();
+                } else {
+                    max_indices[mesh_index] = *std::ranges::max_element(mesh.indices);
+                }
+            }
             if (std::ranges::any_of(mesh.attributes, [&](const Attribute &attr) {
                     return attr.location >= static_cast<unsigned>(limits.attributes);
                 })) {
                 return fail(error, "mesh exceeds GLES vertex attribute limit: " + mesh.name);
             }
             if ((mesh.index_stream && static_cast<GLint64>(mesh.count - 1) > limits.index) ||
-                (!mesh.indices.empty() && *std::ranges::max_element(mesh.indices) > limits.index)) {
+                (!mesh.indices.empty() && max_indices[mesh_index] > limits.index)) {
                 return fail(error, "mesh exceeds GLES element index limit: " + mesh.name);
             }
         }
