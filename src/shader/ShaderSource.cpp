@@ -45,43 +45,89 @@ uniform vec4 hypr_lower_scene_uv;
                 source += R"(
 uniform ivec2 hypr_snapshot_backing, hypr_snapshot_crop_origin;
 uniform vec4 hypr_snapshot_rect;
-vec4 hypr_snapshot_texel(ivec2 pixel) {
+bool hypr_snapshot_local(ivec2 pixel, ivec2 size, out ivec2 local) {
     ivec2 bounded = min(pixel, hypr_snapshot_backing - ivec2(1));
-    ivec2 local = bounded - hypr_snapshot_crop_origin;
-    if (any(lessThan(local, ivec2(0))) || any(greaterThanEqual(local, textureSize(hypr_source, 0))))
-        return vec4(0.0);
-    return texelFetch(hypr_source, local, 0);
+    local = bounded - hypr_snapshot_crop_origin;
+    return !any(lessThan(local, ivec2(0))) && !any(greaterThanEqual(local, size));
 }
-vec4 hypr_sample_snapshot(vec2 uv) {
+void hypr_snapshot_plan(vec2 uv, out ivec2 i, out vec2 f) {
     // Clamp in backing coordinates before looking up the authorized crop.
     // Only a host-proven isolated crop may enable transparent exterior taps.
     vec2 p = clamp(hypr_snapshot_rect.xy + uv * hypr_snapshot_rect.zw - vec2(0.5),
         vec2(0.0), vec2(hypr_snapshot_backing - ivec2(1)));
-    ivec2 i = ivec2(p);
-    vec2 f = p - vec2(i);
-    return mix(mix(hypr_snapshot_texel(i), hypr_snapshot_texel(i + ivec2(1, 0)), f.x),
-        mix(hypr_snapshot_texel(i + ivec2(0, 1)),
-            hypr_snapshot_texel(i + ivec2(1, 1)), f.x), f.y);
+    i = ivec2(p);
+    f = p - vec2(i);
+}
+vec4 hypr_snapshot_mix(vec4 a, vec4 b, vec4 c, vec4 d, vec2 f) {
+    return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
 }
 )";
             }
             source += R"(
-vec4 hypr_sample_source(vec2 uv) {
-    if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) return vec4(0.0);
-)";
-            if (package.window_lifecycle) {
-                source += "    if (hypr_snapshot_backing.x > 0) return hypr_sample_snapshot(uv);\n";
-            }
-            source += R"(
-    vec2 half_texel = 0.5 / vec2(textureSize(hypr_source, 0));
+bool hypr_source_contains(vec2 uv) {
+    return !any(lessThan(uv, vec2(0.0))) && !any(greaterThan(uv, vec2(1.0)));
+}
+vec2 hypr_source_coordinate(vec2 uv, ivec2 size) {
+    vec2 half_texel = 0.5 / vec2(size);
     vec2 lo = hypr_source_uv.xy + half_texel;
     vec2 hi = max(lo, hypr_source_uv.xy + hypr_source_uv.zw - half_texel);
-    vec2 mapped = clamp(hypr_source_uv.xy + uv * hypr_source_uv.zw, lo, hi);
+    return clamp(hypr_source_uv.xy + uv * hypr_source_uv.zw, lo, hi);
+}
 )";
-        source += vertex
-                      ? "    return textureLod(hypr_source, mapped, 0.0);\n}\n"
-                      : "    return texture(hypr_source, mapped);\n}\nin vec2 hypr_uv;\nvec2 "
-                        "hypr_window_uv() { return hypr_domain.xy + hypr_uv * hypr_domain.zw; }\n";
+            const auto sample_helper = [&](bool named) {
+                const std::string_view sampler = named ? "src" : "hypr_source";
+                const std::string_view suffix = named ? "_named" : "";
+                if (package.window_lifecycle) {
+                    source += "vec4 hypr_snapshot_texel";
+                    source += suffix;
+                    source += named ? "(lowp sampler2D src, ivec2 pixel) {\n" : "(ivec2 pixel) {\n";
+                    source += "    ivec2 local;\n    if (!hypr_snapshot_local(pixel, textureSize(";
+                    source += sampler;
+                    source += ", 0), local)) return vec4(0.0);\n    return texelFetch(";
+                    source += sampler;
+                    source += ", local, 0);\n}\n";
+                }
+                source += named ? "vec4 hypr_sample_source(lowp sampler2D src, vec2 uv) {\n" :
+                                  "vec4 hypr_sample_source(vec2 uv) {\n";
+                source += "    if (!hypr_source_contains(uv)) return vec4(0.0);\n";
+                if (package.window_lifecycle) {
+                    source += R"(    if (hypr_snapshot_backing.x > 0) {
+        ivec2 i;
+        vec2 f;
+        hypr_snapshot_plan(uv, i, f);
+)";
+                    const auto tap = [&](std::string_view offset) {
+                        source += "hypr_snapshot_texel";
+                        source += suffix;
+                        source += '(';
+                        if (named) source += "src, ";
+                        source += "i";
+                        source += offset;
+                        source += ')';
+                    };
+                    source += "        return hypr_snapshot_mix(";
+                    tap("");
+                    source += ", ";
+                    tap(" + ivec2(1, 0)");
+                    source += ", ";
+                    tap(" + ivec2(0, 1)");
+                    source += ", ";
+                    tap(" + ivec2(1, 1)");
+                    source += ", f);\n    }\n";
+                }
+                source += "    vec2 mapped = hypr_source_coordinate(uv, textureSize(";
+                source += sampler;
+                source += ", 0));\n    return ";
+                source += vertex ? "textureLod(" : "texture(";
+                source += sampler;
+                source += vertex ? ", mapped, 0.0);\n}\n" : ", mapped);\n}\n";
+            };
+            sample_helper(false);
+            sample_helper(true);
+            if (!vertex) source += R"(
+in vec2 hypr_uv;
+vec2 hypr_window_uv() { return hypr_domain.xy + hypr_uv * hypr_domain.zw; }
+)";
         source += R"(vec4 hypr_sample_destination(vec2 uv) {
     if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) return vec4(0.0);
     return textureLod(hypr_destination, hypr_destination_uv.xy + uv * hypr_destination_uv.zw, 0.0);

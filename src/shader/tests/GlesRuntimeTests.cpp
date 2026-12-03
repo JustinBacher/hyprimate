@@ -621,6 +621,72 @@ void main() {
         glDeleteTextures(1, &spare);
         CHECK(glGetError() == GL_NO_ERROR);
     }
+    void named_source_sampling_preserves_crop_and_validation() {
+        const Pixel poison{255, 0, 255, 255};
+        const Pixel a{40, 10, 0, 128}, b{0, 60, 10, 96};
+        const Pixel c{0, 0, 120, 160}, d{20, 20, 20, 64};
+        const std::array<Pixel, 16> pixels{poison, poison, poison, poison,
+            poison, a, b, poison, poison, c, d, poison, poison, poison, poison, poison};
+        for (const bool named : {false, true}) {
+            Layers layers(4, 2, 4, 4, pixels.data());
+            auto package = named ? simple(R"(
+uniform lowp sampler2D window_source;
+layout(location=0) out vec4 color;
+void main() { color = hypr_sample_source(window_source, hypr_window_uv()); }
+)") : simple();
+            if (named) package.passes[0].inputs.push_back({"window_source", {ResourceKind::Source}});
+            Program program;
+            Instance instance;
+            std::string error;
+            if (!checked(program.initialize(std::move(package), {}, error, eglGetProcAddress), error) ||
+                !checked(instance.initialize(program, 4, 2, error), error)) return;
+
+            layers.source.uv = {.25F, .25F, .5F, .5F};
+            layers.target.domain = {-.5F, 0, 2, 1};
+            if (!checked(instance.render(layers.source, layers.target, true, error), error)) return;
+            CHECK(near(pixel(layers.target, 0, 0), {}));
+            CHECK(near(pixel(layers.target, 1, 0), a));
+            CHECK(near(pixel(layers.target, 2, 0), b));
+            CHECK(near(pixel(layers.target, 1, 1), c));
+            CHECK(near(pixel(layers.target, 2, 1), d));
+            CHECK(near(pixel(layers.target, 3, 1), {}));
+
+            // A new crop on the same source must replace the previous metadata.
+            layers.source.uv = {.25F, .25F, .25F, .5F};
+            layers.target.domain = {0, 0, 1, 1};
+            if (!checked(instance.render(layers.source, layers.target, true, error), error)) return;
+            CHECK(near(pixel(layers.target, 0, 0), a));
+            CHECK(near(pixel(layers.target, 3, 0), a));
+            CHECK(near(pixel(layers.target, 0, 1), c));
+            CHECK(near(pixel(layers.target, 3, 1), c));
+
+            auto partial = layers.target;
+            partial.origin_x = 1;
+            partial.width = 2;
+            partial.domain = {0, 0, 1, 1};
+            layers.source.uv = {.5F, .25F, .25F, .5F};
+            if (!checked(instance.render(layers.source, partial, true, error), error)) return;
+            CHECK(near(pixel(layers.target, 0, 0), a));
+            CHECK(near(pixel(layers.target, 1, 0), b));
+            CHECK(near(pixel(layers.target, 2, 1), d));
+            CHECK(near(pixel(layers.target, 3, 1), c));
+
+            auto invalid = layers.source;
+            invalid.texture = 0;
+            CHECK(!instance.render(invalid, layers.target, true, error));
+            CHECK(near(pixel(layers.target, 1, 0), b));
+            CHECK(near(pixel(layers.target, 2, 1), d));
+            auto alias = layers.source;
+            alias.texture = layers.target.texture;
+            alias.width = 4;
+            alias.height = 2;
+            alias.uv = {0, 0, 1, 1};
+            CHECK(!instance.render(alias, layers.target, true, error));
+            CHECK(near(pixel(layers.target, 1, 0), b));
+            CHECK(near(pixel(layers.target, 2, 1), d));
+        }
+    }
+
     void full_source_edges_ignore_borrowed_sampler_state() {
         constexpr std::array<Pixel, 4> colors{{{128, 0, 0, 128}, {0, 128, 0, 128},
             {0, 0, 128, 128}, {128, 128, 128, 128}}};
@@ -1200,6 +1266,29 @@ vec4 unused_source() { return hypr_sample_source(vec2(0.5)); }
             checked(implicit_instance.initialize(implicit_program, 4, 4, error), error)) {
             CHECK(!implicit_instance.render_source_free(target, true, error));
         }
+        auto named_source = simple(R"(
+uniform lowp sampler2D window_source;
+layout(location=0) out vec4 color;
+void main() { color = hypr_sample_source(window_source, hypr_window_uv()); }
+)");
+        named_source.passes[0].inputs.push_back({"window_source", {ResourceKind::Source}});
+        Program named_program;
+        Instance named_instance;
+        const Pixel source_pixel{40, 80, 120, 255};
+        const auto source_texture = texture(1, 1, &source_pixel);
+        const Source source{source_texture, 1, 1};
+        if (checked(named_program.initialize(std::move(named_source), {}, error, eglGetProcAddress), error) &&
+            checked(named_instance.initialize(named_program, 4, 4, error), error) &&
+            checked(named_instance.render(source, target, true, error), error)) {
+            CHECK(near(pixel(target, 0, 0), source_pixel));
+            const auto before_rejection = named_instance.statistics().draws;
+            CHECK(!named_instance.render_source_free(target, true, error));
+            CHECK(error == "source-free rendering requires an eligible package and private color target");
+            CHECK(named_instance.statistics().draws == before_rejection);
+            CHECK(near(pixel(target, 0, 0), source_pixel));
+            CHECK(near(pixel(target, 3, 3), source_pixel));
+        }
+        glDeleteTextures(1, &source_texture);
         glDeleteFramebuffers(1, &framebuffer);
         glDeleteTextures(1, &output_texture);
         CHECK(glGetError() == GL_NO_ERROR);
@@ -2306,6 +2395,7 @@ int main(int argc, char **argv) {
     immutable_volume_sampling_and_host_state();
     immutable_half_float_sampling();
     source_subrect_orientation_and_aliases();
+    named_source_sampling_preserves_crop_and_validation();
     workspace_views_are_borrowed_and_validated_before_ticks();
     environment_borrows_only_nonaliased_images_and_clears_old_batches();
     borrowed_target_origin_clips_draw_and_clear();

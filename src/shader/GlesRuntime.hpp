@@ -167,6 +167,14 @@ namespace hyprimate::shader {
         double worker_dropped_seconds = 0;
         std::uint64_t worker_overload_events = 0, worker_stretch_timeouts = 0, worker_clipped_poses = 0;
     };
+#ifdef HYPRIMATE_SMOKE_DIAGNOSTICS
+    struct DiagnosticTiming {
+        double bookkeeping_cpu_ms = 0, solver_wall_ms = 0, clear_wall_ms = 0, composite_wall_ms = 0;
+        double pressure_wall_ms = 0, pressure_cpu_ms = 0, other_solver_wall_ms = 0, other_solver_cpu_ms = 0;
+        std::uint64_t solver_draws = 0, composite_draws = 0;
+        std::uint64_t pressure_draws = 0, other_solver_draws = 0;
+    };
+#endif
     using GlProc = void (GL_APIENTRYP)();
     using GlResolver = GlProc (*)(const char *);
 

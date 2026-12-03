@@ -1877,43 +1877,71 @@ namespace {
     }
 
     void snapshot_affine(const std::string &wasm, SourceImage &image, TargetImage &target) {
-        auto package = make_package(wasm);
-        package.passes.back().fragment = R"(
-            in highp vec4 vertex_tint;
-            layout(location = 0) out highp vec4 color;
-            void main() {
-                color = vertex_tint * hypr_sample_source(vec2(hypr_uv.x, 0.5));
+        const Pixel original{255, 255, 255, 255};
+        const auto run_variant = [&](bool named_source) {
+            auto package = make_package(wasm);
+            if (named_source) {
+                package.passes.back().inputs.push_back(
+                    {"u_window", {ResourceKind::Source, 0, Side::Single}});
+                package.passes.back().fragment = R"(
+                    uniform lowp sampler2D u_window;
+                    in highp vec4 vertex_tint;
+                    layout(location = 0) out highp vec4 color;
+                    void main() {
+                        color = vertex_tint * hypr_sample_source(u_window, vec2(hypr_uv.x, 0.5));
+                    }
+                )";
+            } else {
+                package.passes.back().fragment = R"(
+                    in highp vec4 vertex_tint;
+                    layout(location = 0) out highp vec4 color;
+                    void main() {
+                        color = vertex_tint * hypr_sample_source(vec2(hypr_uv.x, 0.5));
+                    }
+                )";
             }
-        )";
-        const auto values = parameter_values(package);
-        CHECK(values.has_value());
-        if (!values) return;
-        Program program;
-        std::string error;
-        const bool prepared = program.initialize_window(std::move(package), *values, error, eglGetProcAddress);
-        CHECK(prepared);
-        if (!prepared) { std::fprintf(stderr, "%s\n", error.c_str()); return; }
-        Instance instance;
-        const bool ready = instance.initialize(program, 32, 32, error);
-        CHECK(ready);
-        if (!ready || !observe_project(instance, observation(1, Event::Open), *values, error)) return;
-        image.source.snapshot_sampling = IsolatedSnapshotSampling{
-            .backing_size = {8, 8}, .crop_origin = {0, 3}, .presentation = {-2, 3, 8, 1}};
-        CHECK(render(instance, image, target, WindowDrawMode::Owner, 1, error));
-        CHECK(pixel_is(target.pixel(5, 16), {255, 255, 255, 255}, "clamp to backing edge first"));
-        CHECK(pixel_is(target.pixel(10, 16), {223, 223, 223, 223}, "bilinear tap outside isolated crop is transparent"));
-        CHECK(pixel_is(target.pixel(14, 16), {0, 0, 0, 0}, "outside isolated crop is not its edge color"));
-        image.source.snapshot_sampling->crop_origin[0] = 8;
-        CHECK(!render(instance, image, target, WindowDrawMode::Replay, 1, error));
-        CHECK(pixel_is(target.pixel(10, 16), {223, 223, 223, 223}, "invalid crop leaves target intact"));
-        image.source.snapshot_sampling = IsolatedSnapshotSampling{
-            .backing_size = {static_cast<GLint>(image.source.width), static_cast<GLint>(image.source.height)},
-            .crop_origin = {0, 0},
-            .presentation = {0, 0, static_cast<float>(image.source.width), static_cast<float>(image.source.height)}};
-        CHECK(render(instance, image, target, WindowDrawMode::Replay, 1, error));
-        image.source.snapshot_sampling->backing_size[0]--;
-        CHECK(!render(instance, image, target, WindowDrawMode::Replay, 1, error));
-        image.source.snapshot_sampling.reset();
+            const auto values = parameter_values(package);
+            CHECK(values.has_value());
+            if (!values) return;
+            Program program;
+            std::string error;
+            const bool prepared = program.initialize_window(std::move(package), *values, error, eglGetProcAddress);
+            CHECK(prepared);
+            if (!prepared) { std::fprintf(stderr, "%s\n", error.c_str()); return; }
+            Instance instance;
+            const bool ready = instance.initialize(program, 32, 32, error);
+            CHECK(ready);
+            if (!ready || !observe_project(instance, observation(1, Event::Open), *values, error)) return;
+            image.set(original);
+            image.source.snapshot_sampling = IsolatedSnapshotSampling{
+                .backing_size = {8, 8}, .crop_origin = {0, 3}, .presentation = {-2, 3, 8, 1}};
+            CHECK(render(instance, image, target, WindowDrawMode::Owner, 1, error));
+            CHECK(pixel_is(target.pixel(5, 16), original, "clamp to backing edge first"));
+            CHECK(pixel_is(target.pixel(10, 16), {223, 223, 223, 223}, "bilinear tap outside isolated crop is transparent"));
+            CHECK(pixel_is(target.pixel(14, 16), {0, 0, 0, 0}, "outside isolated crop is not its edge color"));
+            image.source.snapshot_sampling->crop_origin[0] = 8;
+            CHECK(!render(instance, image, target, WindowDrawMode::Replay, 1, error));
+            CHECK(pixel_is(target.pixel(10, 16), {223, 223, 223, 223}, "invalid crop leaves target intact"));
+            image.set({0, 255, 0, 255});
+            image.source.snapshot_sampling = IsolatedSnapshotSampling{
+                .backing_size = {8, 8}, .crop_origin = {0, 4}, .presentation = {-2, 4, 8, 1}};
+            CHECK(render(instance, image, target, WindowDrawMode::Replay, 1, error));
+            CHECK(pixel_is(target.pixel(5, 16), {0, 255, 0, 255},
+                "updated snapshot crop and source UV sample the newly authorized color"));
+            CHECK(pixel_is(target.pixel(10, 16), {0, 223, 0, 223},
+                "updated crop keeps outside bilinear taps transparent"));
+            image.source.snapshot_sampling = IsolatedSnapshotSampling{
+                .backing_size = {static_cast<GLint>(image.source.width), static_cast<GLint>(image.source.height)},
+                .crop_origin = {0, 0},
+                .presentation = {0, 0, static_cast<float>(image.source.width), static_cast<float>(image.source.height)}};
+            CHECK(render(instance, image, target, WindowDrawMode::Replay, 1, error));
+            image.source.snapshot_sampling->backing_size[0]--;
+            CHECK(!render(instance, image, target, WindowDrawMode::Replay, 1, error));
+            image.source.snapshot_sampling.reset();
+            image.set(original);
+        };
+        run_variant(false);
+        run_variant(true);
     }
 
     bool open_worker_host_drive(const std::string &wasm) {

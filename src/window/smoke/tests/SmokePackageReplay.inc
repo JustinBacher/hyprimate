@@ -156,6 +156,17 @@ namespace {
                     package.parameters[*lifecycle.open_edge->preferred_parameter].initial.type == s::ValueType::Int &&
                     package.parameters[*lifecycle.open_edge->preferred_parameter].initial.integer == -1,
                 "input contract mismatch: package Open policy is not screen-relative with default Inside direction");
+            for (const auto &[pass_name, sampler_name] :
+                std::array<std::pair<std::string_view, std::string_view>, 2>{{
+                    {"dye", "u_window"}, {"composite", "u_window"}}}) {
+                const auto pass = std::ranges::find(package.passes, pass_name, &s::Pass::name);
+                require(pass != package.passes.end(),
+                    "input contract mismatch: missing package pass " + std::string(pass_name));
+                const auto binding = std::ranges::find(pass->inputs, sampler_name, &s::Binding::name);
+                require(binding != pass->inputs.end() && binding->resource.kind == s::ResourceKind::Source,
+                    "input contract mismatch: " + std::string(pass_name) +
+                        " must bind u_window to the named source");
+            }
 
             constexpr std::array<std::pair<std::string_view, unsigned>, 6> SOLVER{{
                 {"velocity", 1}, {"divergence", 1}, {"pressure", 22},

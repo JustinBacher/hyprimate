@@ -889,6 +889,20 @@ void window_lifecycle_manifest() {
          {"outputs", {"output"}}, {"depth_test", "less_equal"}}});
     check(!f.load(non_lifecycle_depth), "ordinary borrowed output cannot opt into depth");
     check(bool(loaded), "minimal window lifecycle manifest");
+    auto named_source = manifest;
+    f.file("lifecycle-lowp.frag", "uniform lowp sampler2D u_window; layout(location=0) out vec4 color; void main(){color=hypr_sample_source(u_window,hypr_uv);}");
+    named_source["passes"][3]["fragment"] = "lifecycle-lowp.frag";
+    named_source["passes"][3]["inputs"] = {{"u_window", "source"}};
+    const auto named_source_package = f.load(named_source);
+    check(named_source_package && named_source_package->passes[3].inputs.size() == 1 &&
+              named_source_package->passes[3].inputs[0].resource.kind == ResourceKind::Source,
+        "lifecycle render accepts named lowp source input");
+    auto unbound_source = named_source;
+    unbound_source["passes"][3]["inputs"]["u_window"] = "missing";
+    check(!f.load(unbound_source), "named lifecycle source rejects an unbound resource");
+    auto forbidden_source = named_source;
+    forbidden_source["passes"][1]["inputs"] = {{"u_window", "source"}};
+    check(!f.load(forbidden_source), "lifecycle CPU pass rejects named source input");
     check(loaded->window_lifecycle.has_value(), "window lifecycle parsed");
     check(loaded->window_lifecycle->version == 1 &&
               !loaded->window_lifecycle->drive_body &&
