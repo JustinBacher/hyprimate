@@ -60,6 +60,12 @@ namespace hyprimate::shader {
         std::optional<unsigned> run_parameter;
         bool operator==(const WindowGpuUpdate &) const = default;
     };
+    struct WindowCaptureProjection {
+        std::string project;
+        std::vector<unsigned> model_parameters;
+        std::vector<unsigned> history_parameters;
+        bool operator==(const WindowCaptureProjection &) const = default;
+    };
     // Shared ceiling for lifecycle and worker fuel quanta.
     inline constexpr std::uint64_t MAX_FUEL_PER_QUANTUM = 128'000'000;
     inline constexpr std::uint64_t MAX_WORKER_FUEL_PER_QUANTUM = MAX_FUEL_PER_QUANTUM;
@@ -75,6 +81,7 @@ namespace hyprimate::shader {
         bool edge_sides = false;
         bool output_layout = false;
         std::optional<WindowGpuUpdate> gpu_update;
+        std::optional<WindowCaptureProjection> capture_projection;
         std::optional<unsigned> worker_version;
         std::optional<std::uint64_t> fuel_per_quantum;
         std::optional<std::uint64_t> worker_fuel_per_quantum;

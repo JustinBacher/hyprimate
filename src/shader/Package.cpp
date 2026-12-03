@@ -646,7 +646,7 @@ WindowEdgeFrame window_edge_frame(const Package &package, const Json &json, bool
 void window_lifecycle(Package &package, const Json &json) {
     fields(json, {"version", "drive_body", "settle_open_fade", "motion_trigger", "close_placement",
         "blur_source", "close_blur", "edge_frame", "edge_sides", "output_layout", "gpu_update", "worker", "handoff_bytes",
-        "fuel_per_quantum", "presentation_checkpoints"});
+        "fuel_per_quantum", "presentation_checkpoints", "capture_projection"});
     require(package.version == 2, "window_lifecycle requires manifest version 2");
     WindowLifecycle profile;
     if (json.contains("fuel_per_quantum"))
@@ -715,6 +715,27 @@ void window_lifecycle(Package &package, const Json &json) {
         if (update.contains("run_parameter"))
             options.run_parameter = parameter_index(update.at("run_parameter"));
         profile.gpu_update = options;
+    }
+    if (json.contains("capture_projection")) {
+        const auto &capture = json.at("capture_projection");
+        fields(capture, {"project", "model_parameters", "history_parameters"});
+        WindowCaptureProjection options;
+        options.project = text(capture.at("project"));
+        const auto parameters = [&](const Json &values, std::vector<unsigned> &indices) {
+            array(values, MAX_PARAMETERS);
+            std::unordered_set<std::string> selected;
+            for (const auto &value : values) {
+                const auto name = text(value);
+                require(selected.insert(name).second, "duplicate capture parameter: " + name);
+                const auto found = std::find_if(package.parameters.begin(), package.parameters.end(),
+                    [&](const Parameter &parameter) { return parameter.name == name; });
+                require(found != package.parameters.end(), "unknown capture parameter: " + name);
+                indices.push_back(static_cast<unsigned>(found - package.parameters.begin()));
+            }
+        };
+        parameters(capture.at("model_parameters"), options.model_parameters);
+        parameters(capture.at("history_parameters"), options.history_parameters);
+        profile.capture_projection = std::move(options);
     }
     package.window_lifecycle = std::move(profile);
 }

@@ -603,6 +603,16 @@ namespace hyprimate::shader::package_detail {
             require(p.version == 2 && profile.version == 1 && !p.wasm.empty() &&
                         (!profile.worker_version || (*profile.worker_version >= 1 && *profile.worker_version <= 3)),
                 "window_lifecycle requires manifest v2, profile v1 and WASM");
+            if (profile.capture_projection) {
+                require(!profile.worker_version && !profile.worker_normalized &&
+                            !profile.continue_open_to_close && p.continuations.empty(),
+                    "capture projection requires a synchronous lifecycle without continuations");
+                require(std::ranges::none_of(p.passes, [](const Pass &pass) {
+                            return !pass.cpu.empty() && !pass.outputs.empty();
+                        }),
+                    "capture projection does not support CPU resource outputs");
+                label(profile.capture_projection->project);
+            }
             require(!profile.fuel_per_quantum ||
                         (*profile.fuel_per_quantum >= 1 && *profile.fuel_per_quantum <= MAX_FUEL_PER_QUANTUM),
                 "window fuel_per_quantum must be between 1 and 128000000");
@@ -1035,7 +1045,7 @@ namespace hyprimate::shader::package_detail {
                             initialize.cpu_parameters.empty() &&
                             observe.phase == Phase::Update && !observe.cpu.empty() &&
                             observe.iterations == 1 && observe.outputs.empty() &&
-                            observe.cpu_parameters.empty() &&
+                            (!profile.capture_projection ? observe.cpu_parameters.empty() : true) &&
                             project.phase == Phase::Update && !project.cpu.empty() &&
                             project.iterations == 1,
                     "window_lifecycle requires initialize, observe and project CPU passes in order");
@@ -1046,6 +1056,25 @@ namespace hyprimate::shader::package_detail {
                                    !p.buffers[ref.index].ping_pong;
                         }),
                     "window_lifecycle project outputs must be persistent single-side buffers");
+                if (profile.capture_projection) {
+                    const auto &capture = *profile.capture_projection;
+                    std::set<unsigned> model, history, outputs;
+                    for (const auto index : capture.model_parameters)
+                        require(index < p.parameters.size() && model.insert(index).second,
+                            "invalid or duplicate capture model parameter");
+                    for (const auto index : capture.history_parameters)
+                        require(index < p.parameters.size() && history.insert(index).second &&
+                                    !model.contains(index),
+                            "invalid, duplicate or overlapping capture history parameter");
+                    for (const auto index : project.cpu_parameters) {
+                        require(index < p.parameters.size() && outputs.insert(index).second &&
+                                    !model.contains(index) && !history.contains(index),
+                            "capture parameters must be disjoint from project outputs");
+                    }
+                    const std::set<unsigned> observed(observe.cpu_parameters.begin(), observe.cpu_parameters.end());
+                    require(observed.size() == observe.cpu_parameters.size() && observed == model,
+                        "observe writable parameters must match capture model parameters");
+                }
             }
             const auto raster = [](const Pass &pass, bool render) {
                 return pass.cpu.empty() && !pass.compute && !pass.transform_feedback &&

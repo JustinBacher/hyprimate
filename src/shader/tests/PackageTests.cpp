@@ -855,6 +855,80 @@ void continuation_manifest() {
     check(!valid_continuation_records(loaded->continuations[0], 2, bytes), "enum outside range rejected");
     check(!validate_package(changed), "programmatic placement mask checked");
 }
+void window_capture_projection_manifest() {
+    Fixture f;
+    f.file("simulation.wasm", std::string("\0asm\1\0\0\0", 8));
+    Json manifest{
+        {"version", 2}, {"events", {"open", "close"}},
+        {"wasm", {{"path", "simulation.wasm"}, {"abi", 1}}},
+        {"parameters", {
+            {"model", {{"type", "vec2"}, {"default", {0, 0}}}},
+            {"history", {{"type", "int"}, {"default", 0}}},
+            {"output_value", {{"type", "float"}, {"default", 0}}}}},
+        {"window_lifecycle", {{"version", 1}, {"capture_projection", {
+            {"project", "capture_project"}, {"model_parameters", {"model"}},
+            {"history_parameters", {"history"}}}}}},
+        {"passes", Json::array({
+            {{"name", "first"}, {"phase", "initialize"}, {"cpu", "initialize"}},
+            {{"name", "second"}, {"phase", "update"}, {"cpu", "observe"}, {"parameters", {"model"}}},
+            {{"name", "third"}, {"phase", "update"}, {"cpu", "project"}, {"parameters", {"output_value"}}},
+            raster("draw", "render", "output"),
+        })},
+    };
+    auto loaded = f.load(manifest);
+    check(bool(loaded), "capture projection manifest accepted");
+    const auto &capture = *loaded->window_lifecycle->capture_projection;
+    check(capture.project == "capture_project" &&
+              loaded->parameters[capture.model_parameters.at(0)].name == "model" &&
+              loaded->parameters[capture.history_parameters.at(0)].name == "history",
+        "capture parameter names resolve to typed indices");
+    auto bad = manifest;
+    bad["window_lifecycle"]["capture_projection"].erase("project");
+    check(!f.load(bad), "capture project required");
+    bad = manifest;
+    bad["window_lifecycle"]["capture_projection"].erase("history_parameters");
+    check(!f.load(bad), "capture history list required");
+    bad = manifest;
+    bad["window_lifecycle"]["capture_projection"]["model_parameters"] = {"missing"};
+    check(!f.load(bad), "unknown capture parameter rejected");
+    bad["window_lifecycle"]["capture_projection"]["model_parameters"] = {"model", "model"};
+    check(!f.load(bad), "duplicate capture model rejected");
+    bad = manifest;
+    bad["window_lifecycle"]["capture_projection"]["history_parameters"] = {"model"};
+    check(!f.load(bad), "overlapping model and history rejected");
+    bad["window_lifecycle"]["capture_projection"]["history_parameters"] = {"output_value"};
+    check(!f.load(bad), "overlapping history and project output rejected");
+    bad = manifest;
+    bad["passes"][2]["parameters"] = {"model"};
+    check(!f.load(bad), "overlapping model and project output rejected");
+    bad = manifest;
+    bad["passes"][1].erase("parameters");
+    check(!f.load(bad), "missing observe model write rejected");
+    bad = manifest;
+    bad["passes"][1]["parameters"] = {"model", "history"};
+    check(!f.load(bad), "extra observe write rejected");
+    bad = manifest;
+    bad["window_lifecycle"]["worker"] = {{"version", 1}};
+    check(!f.load(bad), "capture worker rejected");
+    bad = manifest;
+    bad["buffers"]["geometry"] = {{"bytes", 48}};
+    bad["passes"][2]["outputs"] = {"geometry"};
+    check(!f.load(bad), "capture CPU buffer output rejected");
+    bad["passes"][2].erase("outputs");
+    bad["passes"][0]["outputs"] = {"geometry"};
+    check(!f.load(bad), "capture CPU initialize buffer output rejected");
+    bad = manifest;
+    bad["window_lifecycle"].erase("capture_projection");
+    check(!f.load(bad), "legacy observe cannot write parameters");
+    bad["passes"][1].erase("parameters");
+    const auto legacy = f.load(bad);
+    check(legacy && !legacy->window_lifecycle->capture_projection,
+        "legacy lifecycle remains accepted without capture");
+    auto invalid = *loaded;
+    invalid.window_lifecycle->capture_projection->model_parameters.push_back(MAX_PARAMETERS);
+    check(!validate_package(invalid), "programmatic invalid capture index rejected");
+}
+
 void window_lifecycle_manifest() {
     Fixture f;
     f.file("simulation.wasm", std::string("\0asm\1\0\0\0", 8));
@@ -1914,6 +1988,7 @@ int main() {
         continuation_manifest();
         screen_layer_manifest();
         window_lifecycle_manifest();
+        window_capture_projection_manifest();
         window_worker_contract();
         window_lifecycle_material_contract();
         window_lifecycle_programmatic_validation();
