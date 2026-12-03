@@ -150,7 +150,7 @@ struct CBurnGroundDraw::Impl {
         std::size_t opening_count = 0;
         std::vector<UP<IPassElement>> draw(Render::CRenderContext &ctx) override {
             constexpr hyprimate::perf::Key KEY{
-                hyprimate::perf::Domain::Window, "burn", "shared"};
+                hyprimate::perf::Domain::Window, "burn", "ground"};
             const hyprimate::perf::CpuScope CPU_PROFILE{KEY, hyprimate::perf::Phase::Draw};
             if (!wallpaper || !wallpaper->framebuffer || !g_pHyprRenderer ||
                 !Render::GL::g_pHyprOpenGL || !live_ground(ctx) ||
