@@ -308,6 +308,7 @@ namespace hyprimate::shader {
         std::uint64_t immutable_asset_bytes = 0;
         std::array<GLuint, MAX_MESHES> elements{};
         std::array<std::uint32_t, MAX_MESHES> max_indices{};
+        std::array<std::vector<std::uint32_t>, MAX_MESHES> prefix_max_indices;
         std::unique_ptr<compute::Device> compute_device;
         std::shared_ptr<void> compute_owner;
         std::vector<std::reference_wrapper<const compute::Kernel>> compute_kernels;

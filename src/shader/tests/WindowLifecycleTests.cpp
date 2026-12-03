@@ -574,6 +574,81 @@ namespace {
     }
 
 
+    void static_indexed_prefix(const std::string &wasm) {
+        auto package = make_package(wasm);
+        Parameter count;
+        count.name = "draw_count";
+        count.initial.type = ValueType::Int;
+        count.initial.integer = 9;
+        count.minimum = 0;
+        count.maximum = 9;
+        package.parameters.push_back(count);
+        auto &mesh = package.meshes[0];
+        // Index 5 is not the last element of the six-index prefix.
+        mesh.indices = {0, 1, 2, 5, 0, 1, 2, 0, 1};
+        mesh.drawCountParameter = 2;
+        package.passes[2].cpu = "indexed_prefix_project";
+        package.passes[2].cpu_parameters = {2};
+        const auto values = parameter_values(package);
+        CHECK(values.has_value());
+        if (!values) return;
+        std::string error;
+        Program program;
+        const bool prepared = program.initialize_window(std::move(package), *values, error,
+            eglGetProcAddress);
+        if (!prepared) std::fprintf(stderr, "prepare static indexed prefix: %s\n", error.c_str());
+        CHECK(prepared);
+        if (!prepared) return;
+        Instance instance;
+        CHECK(instance.initialize(program, 32, 32, error));
+        SourceImage source;
+        TargetImage target(32, 32);
+        CHECK(target.valid);
+        if (!target.valid) return;
+
+        // Populate the entire GPU buffer first, so a later under-covered draw
+        // would otherwise be able to fetch stale vertex 5.
+        CHECK(observe_project(instance, observation(1, Event::Open), *values, error));
+        CHECK(render(instance, source, target, WindowDrawMode::Owner, 1, error));
+        CHECK(observe_project(instance, observation(2, Event::Move), *values, error));
+        CHECK(render(instance, source, target, WindowDrawMode::Owner, 2, error));
+        CHECK(pixel_is(target.pixel(16, 16), {0, 0, 0, 0}, "zero static index prefix"));
+        CHECK(observe_project(instance, observation(3, Event::Move), *values, error));
+        const auto before_uploads = upload_probe::calls;
+        const auto before_bytes = upload_probe::bytes;
+        CHECK(render(instance, source, target, WindowDrawMode::Owner, 3, error));
+        CHECK(upload_probe::calls == before_uploads + 2);
+        CHECK(upload_probe::bytes == before_bytes + 3 * 6 * sizeof(float));
+        CHECK(pixel_is(target.pixel(16, 16), {255, 0, 0, 255},
+            "static triangle prefix uses only staged vertices"));
+
+        auto input = observation(4, Event::Move);
+        CHECK(observe_only(instance, input, *values, error));
+        auto frame = worker_frame(input);
+        input.phase = HYPRIMATE_WINDOW_PROJECT;
+        input.delta_s = 0;
+        const auto rejected_uploads = upload_probe::calls;
+        const auto rejected_draws = draw_probe::indexed_calls;
+        CHECK(!instance.project_window(input, frame, error));
+        CHECK(error == "staged output does not match active mesh and block coverage");
+        CHECK(upload_probe::calls == rejected_uploads);
+        CHECK(draw_probe::indexed_calls == rejected_draws);
+        CHECK(pixel_is(target.pixel(16, 16), {255, 0, 0, 255},
+            "under-covered static prefix cannot read stale vertices"));
+
+        // A partial static triangle prefix cannot split a primitive.
+        Instance split;
+        CHECK(split.initialize(program, 32, 32, error));
+        auto split_input = observation(1, Event::Open, 0x243f6a8885a308d3ULL);
+        CHECK(observe_only(split, split_input, *values, error));
+        auto split_frame = worker_frame(split_input);
+        split_frame.event = Event::Open;
+        split_input.phase = HYPRIMATE_WINDOW_PROJECT;
+        split_input.delta_s = 0;
+        CHECK(!split.project_window(split_input, split_frame, error));
+        CHECK(error == "invalid window mesh draw count");
+    }
+
     void lifecycle_block_destination_over(const std::string &wasm) {
         auto package = make_package(wasm);
         package.passes[2].cpu = "project_material";
@@ -3905,6 +3980,7 @@ namespace {
         v3_worker_obstacle_admission(close_wasm);
         v3_open_close_host_adapter(close_wasm, backend);
         window_handoff_host_transfer(handoff_wasm, worker_wasm);
+        static_indexed_prefix(wasm);
         worker_indexed_streams(worker_wasm);
         return g_failures == 0;
     }
