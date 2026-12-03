@@ -213,6 +213,12 @@ void CBurnGround::stamp_movement(Area &area,
                     1U << ((ROW % COVERAGE_SIDE) * COVERAGE_SIDE + COLUMN % COVERAGE_SIDE));
                 auto &cell = area.cells[INDEX];
                 const float MATERIAL = cell.kindle(BIT, INDEX, LIFETIME, HEALING);
+#if defined(__wasm32__)
+                if (MATERIAL > 0 &&
+                    (COLUMN / COVERAGE_SIDE < area.cell_left || COLUMN / COVERAGE_SIDE >= area.cell_right ||
+                        ROW / COVERAGE_SIDE < area.cell_top || ROW / COVERAGE_SIDE >= area.cell_bottom))
+                    area.include_cell(COLUMN / COVERAGE_SIDE, ROW / COVERAGE_SIDE);
+#endif
 
                 // A zero step.elapsed acquisition still deposits and sheds
                 // debris; only fresh or regenerated material may emit.
