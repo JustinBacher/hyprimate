@@ -95,3 +95,24 @@ int32_t wide_indices(void) {
     const uint32_t indices[] = {0, 1, frame.progress < .5F ? 65536 : 65537};
     return hyprimate_upload_indices(0, indices, sizeof indices);
 }
+
+HYPRIMATE_ENTRY("parameter_batch")
+int32_t parameter_batch(void) {
+    const HyprimateParameterV1 values[] = {
+        {HYPRIMATE_VEC4, 0, {11, 12, 13, 14}},
+        {HYPRIMATE_INT, 0, {21, 0, 0, 0}},
+        {HYPRIMATE_BOOL, 0, {1, 0, 0, 0}},
+    };
+    return hyprimate_set_parameters(3, values, 3);
+}
+
+HYPRIMATE_ENTRY("parameter_batch_bad_range")
+int32_t parameter_batch_bad_range(void) {
+    return hyprimate_set_parameters(0, (const HyprimateParameterV1 *)(uintptr_t)0x7ffffff0u, 3);
+}
+
+HYPRIMATE_ENTRY("parameter_batch_overflow")
+int32_t parameter_batch_overflow(void) {
+    const HyprimateParameterV1 values[2] = {0};
+    return hyprimate_set_parameters(UINT32_MAX, values, 2);
+}

@@ -26,10 +26,11 @@
 using namespace hyprimate::wasm;
 
 namespace {
-    constexpr std::array<std::string_view, 12> GuestExports{
+    constexpr std::array<std::string_view, 15> GuestExports{
         "counter", "bad_range", "bad_alignment", "trap", "fuel", "grow_memory",
         "call_budget", "healthy", "transfer_budget",
         "index_upload", "index_unaligned", "index_odd",
+        "parameter_batch", "parameter_batch_bad_range", "parameter_batch_overflow",
     };
 
     struct HostState {
@@ -165,7 +166,8 @@ namespace {
         // 0=i32, 1=f64, 2=first parameter i32, 3=wrong result, 4=last parameter i32, 5=batch.
         unsigned signature{};
     };
-    Bytes fixture(std::span<const FixtureImport> imports, std::span<const Bytes> functions) {
+    Bytes fixture(std::span<const FixtureImport> imports, std::span<const Bytes> functions,
+                  std::optional<std::uint32_t> maximum_pages = std::nullopt, bool hidden_memory = false) {
         Bytes out{0, 97, 115, 109, 1, 0, 0, 0};
         Bytes types;
         uleb(types, 17);
@@ -198,7 +200,11 @@ namespace {
         uleb(declarations, static_cast<std::uint32_t>(functions.size()));
         for (std::size_t i = 0; i < functions.size(); ++i) uleb(declarations, 3);
         section(out, 3, declarations);
-        section(out, 5, Bytes{1, 0, 1}); // one initially one-page memory
+        Bytes memory{static_cast<std::uint8_t>(hidden_memory ? 2 : 1),
+                     static_cast<std::uint8_t>(maximum_pages ? 1 : 0), 1};
+        if (maximum_pages) uleb(memory, *maximum_pages);
+        if (hidden_memory) memory.insert(memory.end(), {0, 1});
+        section(out, 5, memory);
         Bytes exports;
         uleb(exports, static_cast<std::uint32_t>(functions.size() + 1));
         name(exports, "memory"); exports.push_back(2); exports.push_back(0);
@@ -218,6 +224,30 @@ namespace {
         }
         section(out, 10, code);
         return out;
+    }
+    void declared_memory_maximum_metadata() {
+        constexpr std::array<std::string_view, 1> exports{"f0"};
+        const std::array<Bytes, 1> functions{Bytes{0x41, 0}};
+        Module unprepared;
+        expect(!unprepared.declared_max_memory_bytes(), "unprepared module has no declared memory maximum");
+        for (const auto maximum : {std::optional<std::uint32_t>{}, std::optional<std::uint32_t>{256},
+                                   std::optional<std::uint32_t>{257}, std::optional<std::uint32_t>{512}}) {
+            const auto bytes = fixture({}, functions, maximum);
+            Module module;
+            const auto prepared = module.prepare(std::as_bytes(std::span(bytes)), exports);
+            expect(prepared.has_value(), "memory maximum fixture prepares");
+            if (!prepared) continue;
+            const auto expected = maximum ? std::optional<std::uint64_t>{std::uint64_t{*maximum} * 65536} : std::nullopt;
+            expect(module.declared_max_memory_bytes() == expected, "declared memory maximum is reported exactly");
+            expect(!module.prepare(std::as_bytes(std::span(bytes)), exports), "prepared module cannot be replaced");
+            expect(module.declared_max_memory_bytes() == expected, "failed reprepare preserves memory metadata");
+        }
+        const auto hidden = fixture({}, functions, 256, true);
+        Module multiple_memories;
+        expect(!multiple_memories.prepare(std::as_bytes(std::span(hidden)), exports),
+               "module with a hidden second memory is rejected");
+        expect(!multiple_memories.declared_max_memory_bytes(),
+               "rejected multiple-memory module exposes no maximum");
     }
     void call(Bytes& body, std::uint32_t function, std::initializer_list<std::int32_t> arguments) {
         for (auto value : arguments) literal(body, value);
@@ -1688,6 +1718,46 @@ namespace {
         expect(host.calls == calls, "invalid index memory cannot reach the host");
     }
 
+    void parameter_batches_preserve_callback_contract(const Module &module) {
+        struct Capture {
+            std::array<HyprimateParameterV1, 3> values{};
+            std::array<std::uint32_t, 3> slots{};
+            std::size_t count = 0;
+            bool reject_second = false;
+        } capture;
+        const auto callback = [](void *opaque, Operation op, std::uint32_t slot,
+                                 std::span<std::byte> data) -> std::int32_t {
+            auto &c = *static_cast<Capture *>(opaque);
+            if (op != Operation::SetParameter || data.size() != sizeof(HyprimateParameterV1) ||
+                c.count >= c.values.size()) return -1;
+            c.slots[c.count] = slot;
+            std::memcpy(&c.values[c.count], data.data(), data.size());
+            ++c.count;
+            return c.reject_second && c.count == 2 ? -1 : 0;
+        };
+        Instance instance;
+        expect(instance.initialize(module).has_value(), "batch instance initializes");
+        begin_tick(instance, "parameter batch");
+        ExecutionStatistics stats{};
+        expect(instance.run(12, callback, &capture, &stats).has_value(), "parameter batch succeeds");
+        expect(capture.count == 3 && capture.slots == std::array<std::uint32_t, 3>{3, 4, 5} &&
+            capture.values[0].type == HYPRIMATE_VEC4 && capture.values[0].words[3] == 14 &&
+            capture.values[1].type == HYPRIMATE_INT && capture.values[1].words[0] == 21 &&
+            capture.values[2].type == HYPRIMATE_BOOL && capture.values[2].words[0] == 1 &&
+            stats.host_calls == 1 && stats.transfer_bytes == 3 * ParameterBytes,
+            "batch delivers ordered typed values in one crossing");
+        capture = {};
+        capture.reject_second = true;
+        begin_tick(instance, "rejected batch");
+        expect(!instance.run(12, callback, &capture).has_value() && capture.count == 2,
+            "batch stops at the first rejected value");
+        capture = {};
+        begin_tick(instance, "invalid batches");
+        expect(!instance.run(13, callback, &capture).has_value() &&
+               !instance.run(14, callback, &capture).has_value() && capture.count == 0,
+            "invalid batch memory and slot overflow do not reach the host");
+    }
+
     void limits_traps_and_isolation(const Module &module) {
         Instance limited;
         expect(limited.initialize(module).has_value(), "limited instance initializes");
@@ -1740,6 +1810,7 @@ int main(int argc, char **argv) {
 
     preparation_rejects_bad_modules(bytes);
     expanded_locals_are_bounded();
+    declared_memory_maximum_metadata();
     continuation_import_contract();
     lifecycle_math_is_bounded_per_tick();
     empty_math_batches_are_bounded();
@@ -1759,6 +1830,7 @@ int main(int argc, char **argv) {
         limits_traps_and_isolation(module);
         execution_statistics_are_deterministic(module);
         compact_index_uploads_validate_memory(module);
+        parameter_batches_preserve_callback_contract(module);
     }
     return failures == 0 ? 0 : 1;
 }
