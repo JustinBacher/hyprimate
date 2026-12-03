@@ -166,14 +166,17 @@ producer, ingress, receipts and drawable screen.
 
 **Stock Hyprland host.** The shipped plugin draws package wakes on stock 0.57.2
 with no patch ([design and limits](window-continuations.md#stock-hyprland-host)).
-The safety bar is native parity: source-free pass elements at
-`RENDER_POST_WINDOWS`, sampling no window pixels. Evidence is the weaker
-issued/executed/presented class, never exclusion proof. v1 draws post-windows
-only (UnderOwner is declared but skipped), so a live wake lies over windows
-where native places it under. Stock Mesa VKMS
-([captures](../build/bubble-lifecycle-evidence/mesa-vkms-stock-host-v2/)) shows
-16 accepted wake samples and 44 post-windows draws, with the wake outliving
-its owner and then retiring (one terminal notice, no under-owner draw); Open, Move→Close, Open→Close and an overlapping
+The safety bar is native parity: source-free pass elements, sampling no window
+pixels. A pass element queued at `RENDER_PRE_WINDOW` places the wake under its
+owner while the owner draws, as native's `queue_under` does; after the owner is
+gone the wake draws at `RENDER_POST_WINDOWS`. Evidence is the weaker
+issued/executed/presented class, never exclusion proof. Stock Mesa VKMS
+([captures](../build/bubble-lifecycle-evidence/stock-under-owner/)) shows 22
+under-owner draws while the owner was live, 101 post-windows draws after it
+closed and one terminal notice, with no draw or damage after retirement. The
+host damages the union of the painted clips and the previous footprint (a mean of
+7.0% of the 1280×960 output over 125 painting frames, 2 whole-output frames;
+before, the whole output on every frame). Open, Move→Close, Open→Close and an overlapping
 Move/Resize/Close stay package-owned with exact erase. The native control's
 Close is not required there: the one-second stale-bind gate can refuse it on
 the software guest. This compositor run is not hardware or refraction evidence.
@@ -182,9 +185,10 @@ Offscreen native parity is measured separately by `bubble-wake-parity-tests`
 ([method and gates](window-continuations.md#native-parity-and-draw-time)): the
 same wake scenarios rendered by the native material and by the package through
 the real consumer. On NVIDIA GLES 3.2 and Mesa llvmpipe GLES 3.0 all six
-scenarios met the visual gate (worst pixel 23/255, mean at most 0.0015/255, at
-most 0.014% of pixels over 8/255) and the timing gate (package p95 below native
-p95; p50 within +0.10 ms of native). The measurements drove three changes:
+scenarios met the visual gate (worst pixel 23/255, mean at most 0.0039/255, at
+most 0.0098% of pixels over 8/255) and the timing gate (package p50 and p95
+within +0.10 ms of native; the p95 gate was relaxed from strict, see the
+window-continuations doc). The measurements drove three changes:
 uploading only the used vertex prefix, no per-sample Progress notice (which
 halved the sampling rate), and clearing only the clipped draw region.
 
@@ -195,9 +199,11 @@ worker-revoke) after the shared-host refactor. Its BODY route draws a wake once
 and does not persist it; that is a limitation of the synthetic fixture, not of
 the stock host. Still open: a real protected lower-scene checkpoint for fresh
 and retained Close (stock has no lower-scene source; native samples only the
-wallpaper), under-owner placement on stock, damage limited to the wake footprint
-(v1 repaints the output while a wake is retained), and NVIDIA compositor
-evidence (nested NVIDIA runs fail at GBM allocation).
+wallpaper) and NVIDIA compositor evidence (nested NVIDIA runs fail at GBM
+allocation). A ~30 Hz replay of the committed layer was measured as imperceptible
+offscreen but made stock scopes stall intermittently, so it was dropped; the host
+simulates every frame. The stock captures are not phase-locked to native, so they
+do not show the wake behind the owner's edge; the draw counts do.
 
 The historical private NVIDIA [`bubble_package_evidence.py`](../tests/nested/bubble_package_evidence.py)
 witness is deliberately window-local: it demonstrates package-owned Open,
