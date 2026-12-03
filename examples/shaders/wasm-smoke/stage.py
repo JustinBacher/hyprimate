@@ -32,18 +32,17 @@ for name in ('velocity', 'divergence', 'pressure', 'project', 'advect', 'dye', '
     text = re.sub(r'^#version[^\n]*\n', '', text, flags=re.M)
     # The host declares parameters; preserve native sampler declarations and shader code.
     text = re.sub(r'^uniform\s+(?:float|vec[234])\s+[^;]+;[^\n]*', '', text, flags=re.M)
-    text = re.sub(r'^(uniform sampler2D [^;\n]*)\bu_window,\s*', r'\1', text, flags=re.M)
     # Match the native shader's default lowp sampler2D even in a highp lifecycle preamble.
     text = text.replace('uniform sampler2D ', 'uniform lowp sampler2D ')
     text = re.sub(r'^out vec4 frag;', 'layout(location = 0) out vec4 frag;', text, flags=re.M)
-    if name == 'dye':
-        old = 'return texture(u_window, (u_source + clamp(luv, 0.0, 1.0) * u_size - u_tex_origin) / u_tex_size);'
+    if name in ('dye', 'smoke'):
+        old = ('return texture(u_window, (u_source + clamp(luv, 0.0, 1.0) * u_size - u_tex_origin) / u_tex_size);'
+               if name == 'dye' else
+               'return texture(u_window, (u_source + luv * u_size - u_tex_origin) / u_tex_size);')
         assert old in text
-        text = text.replace(old, 'return hypr_sample_source(clamp(luv, 0.0, 1.0));')
+        window_uv = 'clamp(luv, 0.0, 1.0)' if name == 'dye' else 'luv'
+        text = text.replace(old, f'return hypr_sample_source(u_window, {window_uv});')
     if name == 'smoke':
-        old = 'return texture(u_window, (u_source + luv * u_size - u_tex_origin) / u_tex_size);'
-        assert old in text
-        text = text.replace(old, 'return hypr_sample_source(luv);')
         old = 'vec2 pixel = gl_FragCoord.xy + u_origin;\n    vec2 local = (pixel - u_source) / u_size;'
         assert old in text
         text = text.replace(old, 'vec2 local = hypr_window_uv();')
@@ -109,8 +108,8 @@ passes = [
     step('pressure', {'u_pressure':'pressure.read','u_divergence':'divergence'}, ['pressure.write'], 22),
     step('project', {'u_velocity_field':'velocity.read','u_pressure':'pressure.read'}, ['velocity.write']),
     step('advect', fluid | noise_binding, ['predicted','predicted_age']),
-    step('dye', fluid | noise_binding | {'u_predicted':'predicted','u_predicted_age':'predicted_age'}, ['dye.write','age.write']),
-    {'name':'composite','phase':'render','fragment':'smoke.frag','inputs':fluid | noise_binding,
+    step('dye', fluid | noise_binding | {'u_window':'source','u_predicted':'predicted','u_predicted_age':'predicted_age'}, ['dye.write','age.write']),
+    {'name':'composite','phase':'render','fragment':'smoke.frag','inputs':fluid | noise_binding | {'u_window':'source'},
      'outputs':['output']},
 ]
 manifest = {'version':2, 'events':['open','close','move','resize'],

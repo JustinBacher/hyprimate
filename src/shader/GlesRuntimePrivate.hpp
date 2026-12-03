@@ -465,6 +465,12 @@ namespace hyprimate::shader {
         compute::Statistics compute_stats;
         std::vector<gles_detail::FieldPairStorage> fields;
         wasm::ExecutionStatistics wasm_stats;
+#ifdef HYPRIMATE_SMOKE_DIAGNOSTICS
+        DiagnosticTiming diagnostic_result, diagnostic_replay_result;
+        double diagnostic_phase_cpu_ms = 0;
+        const gles_detail::CompiledPass *diagnostic_alternative = nullptr;
+        bool diagnostic_enabled = false, diagnostic_active = false;
+#endif
         bool wasm_profile = false;
 #ifdef HYPRIMATE_ENABLE_WASM
         std::unique_ptr<CpuState> cpu;

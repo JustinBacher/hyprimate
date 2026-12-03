@@ -15,6 +15,11 @@
 #include <unordered_set>
 #include <utility>
 #include <vector>
+#ifdef HYPRIMATE_SMOKE_DIAGNOSTICS
+#include <cstdio>
+#include <cstdlib>
+#include <ctime>
+#endif
 
 namespace hyprimate::shader {
     using namespace gles_detail;
@@ -26,6 +31,13 @@ namespace hyprimate::shader {
 
 
     namespace {
+#ifdef HYPRIMATE_SMOKE_DIAGNOSTICS
+        double thread_cpu_ms() noexcept {
+            timespec value{};
+            if (clock_gettime(CLOCK_THREAD_CPUTIME_ID, &value) != 0) return 0;
+            return double(value.tv_sec) * 1000.0 + double(value.tv_nsec) / 1'000'000.0;
+        }
+#endif
 
 
 
@@ -681,6 +693,12 @@ namespace hyprimate::shader {
     bool Instance::Impl::phase(Phase phase, const Timing &frame, const Source &source, const Target &target,
             unsigned &active_blocks, bool &clear_final, std::string &error, std::size_t start_index) {
             const auto &passes = owner->package.passes;
+#ifdef HYPRIMATE_SMOKE_DIAGNOSTICS
+            static const bool profile_render = [] {
+                const auto *value = std::getenv("HYPRIMATE_RASTER_PASS_PROFILE");
+                return value && std::string_view{value} == "1";
+            }();
+#endif
             std::size_t begin = continuation ? owner->package.continuations[*continuation].begin : 0U;
             std::size_t end_index = continuation ? owner->package.continuations[*continuation].end :
                 owner->package.continuations.empty() ? passes.size() : owner->package.continuations.front().begin;
@@ -764,12 +782,47 @@ namespace hyprimate::shader {
                     i = end;
                     continue;
                 }
+#ifdef HYPRIMATE_SMOKE_DIAGNOSTICS
+                const bool timed_solver = diagnostic_active && phase == Phase::Update;
+                const bool timed_raster = profile_render && phase == Phase::Render;
+                const bool pressure = passes[i].name == "pressure";
+                std::chrono::steady_clock::time_point solver_start;
+                double solver_cpu_start = 0;
+                const auto solver_draws_before = stats.draws;
+                if (timed_solver || timed_raster) {
+                    glFinish();
+                    solver_start = std::chrono::steady_clock::now();
+                    solver_cpu_start = thread_cpu_ms();
+                }
+#endif
                 for (unsigned iteration = 0; iteration < passes[i].iterations; ++iteration) {
                     if (!draw(i, iteration, frame, source, target, active_blocks, clear_final, error)) {
                         faulted = phase != Phase::Render;
                         return false;
                     }
                 }
+#ifdef HYPRIMATE_SMOKE_DIAGNOSTICS
+                if (timed_solver || timed_raster) {
+                    const double cpu = thread_cpu_ms() - solver_cpu_start;
+                    glFinish();
+                    const double wall = std::chrono::duration<double, std::milli>(
+                        std::chrono::steady_clock::now() - solver_start).count();
+                    if (timed_raster) {
+                        std::fprintf(stderr,
+                            "shader-raster-pass name=%s wall_ms=%.9f cpu_ms=%.9f draws=%llu\n",
+                            passes[i].name.c_str(), wall, cpu,
+                            static_cast<unsigned long long>(stats.draws - solver_draws_before));
+                    } else if (pressure) {
+                        diagnostic_result.pressure_cpu_ms += cpu;
+                        diagnostic_result.pressure_wall_ms += wall;
+                        diagnostic_result.pressure_draws += stats.draws - solver_draws_before;
+                    } else {
+                        diagnostic_result.other_solver_cpu_ms += cpu;
+                        diagnostic_result.other_solver_wall_ms += wall;
+                        diagnostic_result.other_solver_draws += stats.draws - solver_draws_before;
+                    }
+                }
+#endif
                 ++i;
             }
             return true;
