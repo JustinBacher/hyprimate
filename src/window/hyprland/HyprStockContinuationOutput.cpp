@@ -3,6 +3,9 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <ctime>
 #include <limits>
 
 #include <aquamarine/output/Output.hpp>
@@ -20,6 +23,59 @@ using namespace hyprimate::animation;
 #endif
 
 namespace {
+    struct RasterPoolReceipt {
+        std::uint64_t output, incarnation, submission, placement, monotonic_ns;
+        std::uint32_t width, height;
+        bool allocated;
+    };
+    struct RasterPoolReceipts {
+        std::array<RasterPoolReceipt, 256> entries;
+        std::size_t count = 0, dropped = 0;
+    };
+    thread_local RasterPoolReceipts *raster_pool_receipts = nullptr;
+
+    bool raster_pool_detail_enabled() noexcept {
+        static const bool enabled = [] {
+            const char *tail = std::getenv("HYPRIMATE_BURN_TAIL_COST");
+            const char *detail = std::getenv("HYPRIMATE_BURN_RASTER_DETAIL");
+            return tail && detail && std::strcmp(tail, "1") == 0 && std::strcmp(detail, "1") == 0;
+        }();
+        return enabled;
+    }
+
+    class TailCost {
+      public:
+        TailCost(const char *stage, const SubmissionWitness &w) noexcept
+            : m_stage(stage), m_output(w.output.monitor), m_incarnation(w.output.incarnation), m_submission(w.serial) {
+            static const bool enabled = [] {
+                const char *value = std::getenv("HYPRIMATE_BURN_TAIL_COST");
+                return value && std::strcmp(value, "1") == 0;
+            }();
+            m_enabled = enabled && clock_gettime(CLOCK_MONOTONIC, &m_wall) == 0 &&
+                clock_gettime(CLOCK_THREAD_CPUTIME_ID, &m_cpu) == 0;
+        }
+        ~TailCost() {
+            if (!m_enabled) return;
+            timespec cpu{}, wall{};
+            if (clock_gettime(CLOCK_THREAD_CPUTIME_ID, &cpu) != 0 ||
+                clock_gettime(CLOCK_MONOTONIC, &wall) != 0) return;
+            const auto ns = [](const timespec &t) {
+                return static_cast<unsigned long long>(t.tv_sec) * 1000000000ULL +
+                    static_cast<unsigned long long>(t.tv_nsec);
+            };
+            const auto end = ns(wall);
+            std::fprintf(stderr,
+                "continuation cost stage=%s submission=%llu output=%llu incarnation=%llu monotonic_ns=%llu cpu_ns=%llu wall_ns=%llu duration_ns=%llu\n",
+                m_stage, m_submission, m_output, m_incarnation, end, ns(cpu) - ns(m_cpu),
+                end - ns(m_wall), end - ns(m_wall));
+        }
+      private:
+        const char *m_stage;
+        unsigned long long m_output, m_incarnation, m_submission;
+        timespec m_wall{}, m_cpu{};
+        bool m_enabled = false;
+    };
+
     constexpr auto UNDER = std::uint64_t{1} << static_cast<unsigned>(hyprimate::shader::ContinuationPlacement::UnderOwner);
     constexpr auto POST = std::uint64_t{1} << static_cast<unsigned>(hyprimate::shader::ContinuationPlacement::PostWindows);
 
@@ -476,6 +532,12 @@ bool CHyprStockContinuationOutput::execute_element(const SubmissionWitness &w, s
     m_draw_token = token;
     m_draw_owner = owner;
     m_draw_output = out;
+    RasterPoolReceipts *receipts = nullptr;
+    if (raster_pool_detail_enabled() && !raster_pool_receipts) {
+        static thread_local RasterPoolReceipts storage;
+        storage.count = storage.dropped = 0;
+        raster_pool_receipts = receipts = &storage;
+    }
     if (owner) m->callbacks->on_body(w, owner);
     else m->callbacks->on_draw(w, token, {rectangles.data(), count});
     const auto *after = find(w);
@@ -485,6 +547,20 @@ bool CHyprStockContinuationOutput::execute_element(const SubmissionWitness &w, s
     m_draw_token = 0;
     m_draw_owner = 0;
     m_draw_output = nullptr;
+    if (!receipts) return executed;
+    raster_pool_receipts = nullptr;
+    // The clock and receipt write perturb acquire slightly; stderr is deferred
+    // until the draw callback and its consumer timing scopes have returned.
+    for (std::size_t i = 0; i < receipts->count; ++i) {
+        const auto &r = receipts->entries[i];
+        std::fprintf(stderr,
+            "continuation raster_pool output=%llu incarnation=%llu submission=%llu placement=%llu monotonic_ns=%llu width=%u height=%u result=%s\n",
+            static_cast<unsigned long long>(r.output), static_cast<unsigned long long>(r.incarnation),
+            static_cast<unsigned long long>(r.submission), static_cast<unsigned long long>(r.placement),
+            static_cast<unsigned long long>(r.monotonic_ns), r.width, r.height, r.allocated ? "allocated" : "hit");
+    }
+    if (receipts->dropped)
+        std::fprintf(stderr, "continuation raster_pool dropped=%zu\n", receipts->dropped);
     return executed;
 }
 
@@ -694,6 +770,7 @@ std::optional<hyprimate::shader::ContinuationLayer> CHyprStockContinuationOutput
             entry.output == w.output && entry.image->m_size == Vector2D(double(width), double(height)) &&
             hyprimate::gl::native_current(entry.image)) slot = &entry;
     }
+    const bool allocated = !slot;
     if (!slot) {
         for (auto &entry : m->layers) if (!entry.lease.lease && !entry.borrowed && !entry.image) { slot = &entry; break; }
         if (!slot || bytes > Impl::MAX_LAYER_BYTES || total > Impl::MAX_LAYER_BYTES - bytes) return std::nullopt;
@@ -722,6 +799,18 @@ std::optional<hyprimate::shader::ContinuationLayer> CHyprStockContinuationOutput
     slot->rendered = false;
     slot->lease = {++m->next_lease, generation, w.context, width, height, revision, placement, geometry,
         hyprimate::shader::ContinuationLayerState::Candidate};
+    if (raster_pool_receipts && placement) {
+        auto &receipts = *raster_pool_receipts;
+        if (receipts.count == receipts.entries.size()) {
+            ++receipts.dropped;
+        } else {
+            timespec now{};
+            const auto timestamp = clock_gettime(CLOCK_MONOTONIC, &now) == 0
+                ? std::uint64_t(now.tv_sec) * 1000000000ULL + std::uint64_t(now.tv_nsec) : 0;
+            receipts.entries[receipts.count++] = {w.output.monitor, w.output.incarnation, w.serial,
+                placement, timestamp, width, height, allocated};
+        }
+    }
     return slot->lease;
 }
 
@@ -805,6 +894,7 @@ void CHyprStockContinuationOutput::release_layer(const hyprimate::shader::Contin
 
 bool CHyprStockContinuationOutput::begin_paint(const SubmissionWitness &w, std::uint64_t token,
     const hyprimate::shader::ContinuationLayer &layer) noexcept {
+    TailCost cost("stock_paint", w);
     auto *out = m_draw_output;
     auto *ctx = m_draw_context;
     const bool under_token = m_draw_owner && out && std::ranges::find(out->under_tokens.begin(),
