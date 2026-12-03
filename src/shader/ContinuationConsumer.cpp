@@ -19,10 +19,19 @@ namespace hyprimate::shader {
             return same_rect(a.destination, b.destination) && same_rect(a.clip, b.clip) &&
                 a.u0 == b.u0 && a.v0 == b.v0 && a.u1 == b.u1 && a.v1 == b.v1;
         }
-        ContinuationGeometry full_geometry(const animation::SubmissionWitness &w) noexcept {
+        // The update pass draws nothing: its private target only needs to exist.
+        ContinuationGeometry scratch_geometry(const animation::SubmissionWitness &w) noexcept {
             ContinuationGeometry result;
-            result.destination = result.clip = {0, 0, w.width, w.height};
+            result.destination = result.clip = {0, 0, std::min(w.width, 64U), std::min(w.height, 64U)};
             return result;
+        }
+        // A footprint layer is an image of the clip rounded up to whole tiles, so a wake that
+        // grows a few pixels a frame reuses its pooled image. The host composites the whole
+        // image at the clip origin; everything outside the clip is transparent.
+        constexpr std::uint32_t LAYER_TILE = 64;
+        std::uint32_t tile_up(std::uint32_t value, std::uint32_t limit) noexcept {
+            const auto rounded = (value + LAYER_TILE - 1) / LAYER_TILE * LAYER_TILE;
+            return std::max(value, std::min(rounded, limit));
         }
         // Restrict each draw to both its declared clip and the frame footprint.
         // The host performs this clip again at composition, including damage.
@@ -35,13 +44,15 @@ namespace hyprimate::shader {
             const double b = std::min({double(w.height), double(clip[1]) + clip[3],
                 double(footprint[1]) + footprint[3]});
             if (!(r > x && b > y)) return false;
-            geometry = full_geometry(w);
+            geometry = {};
             const auto left = static_cast<std::uint32_t>(std::floor(x));
             const auto top = static_cast<std::uint32_t>(std::floor(y));
             const auto right = static_cast<std::uint32_t>(std::ceil(r));
             const auto bottom = static_cast<std::uint32_t>(std::ceil(b));
             geometry.clip = {static_cast<std::int32_t>(left), static_cast<std::int32_t>(top),
                 right - left, bottom - top};
+            geometry.destination = {geometry.clip.x, geometry.clip.y,
+                tile_up(geometry.clip.width, w.width), tile_up(geometry.clip.height, w.height)};
             return true;
         }
     }
@@ -72,14 +83,15 @@ namespace hyprimate::shader {
 
     std::optional<ContinuationLayer> ContinuationConsumer::lease(std::uint64_t token,
         const ContinuationGeometry &geometry) {
-        const std::uint64_t bytes = std::uint64_t{m_witness.width} * m_witness.height * 4;
+        const auto &image = geometry.destination;
+        const std::uint64_t bytes = std::uint64_t{image.width} * image.height * 4;
         if (!m_instance.fits_ancillary(m_bytes, bytes)) return std::nullopt;
         auto layer = m_host.acquire_layer(m_witness, m_scope, m_tick->revision,
-            token, m_witness.width, m_witness.height, geometry);
+            token, image.width, image.height, geometry);
         if (!layer) return std::nullopt;
         if (m_revoke || !layer->lease || layer->generation != m_scope.key.prepared_generation ||
             layer->context_owner != m_witness.context || layer->revision != m_tick->revision ||
-            layer->placement != token || layer->width != m_witness.width || layer->height != m_witness.height ||
+            layer->placement != token || layer->width != image.width || layer->height != image.height ||
             layer->state != ContinuationLayerState::Candidate || !same_geometry(layer->geometry, geometry)) {
             m_host.release_layer(*layer);
             return std::nullopt;
@@ -129,8 +141,8 @@ namespace hyprimate::shader {
     bool ContinuationConsumer::update(Program &program, const ContinuationTarget &target,
         const ContinuationOutputFacts &facts, HyprimateContinuationFrameResultV1 &result,
         std::span<HyprimateContinuationDrawV1> draws, std::string &error) {
-        if (!target.framebuffer || !target.texture || target.width != m_witness.width ||
-            target.height != m_witness.height) return false;
+        // The update pass draws nothing, so its private scratch target may be small.
+        if (!target.framebuffer || !target.texture) return false;
         if (!m_initialized) {
             if (!m_instance.initialize_continuation(program, m_scope.key.declaration,
                     m_witness.width, m_witness.height, error, m_bytes)) return false;
@@ -237,7 +249,7 @@ namespace hyprimate::shader {
         release_layers(layers);
         if (m_revoke) return false;
         layers.revision = m_tick->revision;
-        auto scratch = lease(0, full_geometry(w));
+        auto scratch = lease(0, scratch_geometry(w));
         if (!scratch || m_revoke) { retire(); return false; }
         HyprimateContinuationFrameResultV1 result{};
         std::array<HyprimateContinuationDrawV1, MAX_DRAWS> draws{};
@@ -344,24 +356,27 @@ namespace hyprimate::shader {
         auto layer = lease(token, item.geometry);
         if (!layer) return false;
         struct RenderCall {
-            ContinuationConsumer &self; unsigned index; Clip clear; std::string error; bool invoked = false, ok = false;
+            ContinuationConsumer &self; unsigned index; Clip view; std::string error;
+            bool invoked = false, ok = false;
             static bool run(void *opaque, const ContinuationTarget &target) noexcept {
                 auto &c = *static_cast<RenderCall *>(opaque);
-                if (c.invoked || !target.framebuffer || !target.texture || target.width != c.self.m_witness.width ||
-                    target.height != c.self.m_witness.height) return false;
+                if (c.invoked || !target.framebuffer || !target.texture) return false;
                 c.invoked = true;
                 try {
                     const Target private_target{.framebuffer = target.framebuffer, .texture = target.texture,
                         .width = target.width, .height = target.height, .clear_before_render = true,
-                        .clear_clip = c.clear};
+                        .final_viewport = c.view};
                     return c.ok = c.self.m_instance.render_continuation(c.index, private_target, c.error);
                 } catch (...) { return false; }
             }
         } state{*this, index,
-            // Layers are upright GL images; geometry clips are y-down output rectangles.
-            {item.geometry.clip.x, static_cast<GLint>(m_witness.height) - item.geometry.clip.y -
-                    static_cast<GLint>(item.geometry.clip.height),
-                static_cast<GLsizei>(item.geometry.clip.width), static_cast<GLsizei>(item.geometry.clip.height)},
+            // The guest draws in output pixels. The layer is an upright GL image whose top
+            // edge is the footprint's top edge (the geometry is y-down), so the viewport moves
+            // the output so that its footprint lands on the image: x by -clip.x, GL y by
+            // image height - output height + clip.y.
+            {-item.geometry.clip.x,
+                static_cast<GLint>(layer->height) - static_cast<GLint>(m_witness.height) + item.geometry.clip.y,
+                static_cast<GLsizei>(m_witness.width), static_cast<GLsizei>(m_witness.height)},
             {}};
         const bool rendered = m_host.with_layer_target(m_witness, *layer, &RenderCall::run, &state);
         if (!rendered || !state.invoked || !state.ok || m_revoke) {

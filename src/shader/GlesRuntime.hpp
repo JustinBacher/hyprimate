@@ -136,9 +136,6 @@ namespace hyprimate::shader {
         bool clear_before_render = false;
         // In-place presentation of a single final pass over host pixels. Clips
         // are disjoint physical framebuffer rectangles within the viewport.
-        // Source-free continuation layers only: the full clear is restricted to this
-        // rectangle (target pixels, GL orientation). A host reads nothing outside it.
-        std::optional<Clip> clear_clip{};
         std::span<const Clip> clips{};
         bool composite = false;
         bool blur_mask = false;
@@ -146,7 +143,9 @@ namespace hyprimate::shader {
         // A mapped receipt with a visible viewport can have an empty clipped region.
         std::optional<Clip> private_clip{};
         // Mapped window receipts may project a larger or offset viewport into this
-        // region. Clearing and all writes remain clipped to the physical target.
+        // region; so may a source-free continuation layer, which is a footprint-sized
+        // image that sees the output through an offset viewport. Clearing and all
+        // writes remain clipped to the physical target.
         std::optional<Clip> final_viewport{};
         // Set before any host-visible submission. A false return afterward
         // must not cause replay over potentially modified compositor pixels.
