@@ -56,6 +56,13 @@ class LiveProfilerTests(unittest.TestCase):
         self.assertEqual(paper["late_presentation_intervals"], 1)
         self.assertEqual(paper["estimated_missed_refreshes"], 2)
 
+    def test_first_draw_receipt_is_stable_and_absent_without_draw(self):
+        first = row(CASES["first_draw"], "paper")["first_draw_monotonic_ns"]
+        self.assertIsInstance(first, int)
+        self.assertGreater(first, 0)
+        self.assertEqual(row(CASES["measured"], "paper")["first_draw_monotonic_ns"], first)
+        self.assertIsNone(row(CASES["measured"], "smoke")["first_draw_monotonic_ns"])
+
     def test_stopping_freezes_samples(self):
         self.assertEqual(CASES["stopped"], CASES["stopped_again"])
         self.assertFalse(CASES["stopped"]["enabled"])
@@ -104,6 +111,18 @@ class LiveProfilerTests(unittest.TestCase):
         self.assertEqual(paper["presentation_events"], 2)
         self.assertEqual(paper["presentation_intervals"]["samples"], 0)
         self.assertEqual(paper["presentation_callback_intervals"]["samples"], 0)
+
+    def test_frame_work_aggregates_windows_and_async_results_by_output(self):
+        pending = row(CASES["frame_pending"], "smoke")
+        self.assertEqual(pending["frame_submission_cpu"]["samples"], 2)
+        self.assertEqual(pending["frame_gpu_query_sum"]["samples"], 1)
+        self.assertEqual(pending["frame_gpu_query_sum"]["mean_ms"], 7)
+        complete = row(CASES["frame_complete"], "smoke")
+        self.assertEqual(complete["frame_submission_cpu"]["samples"], 3)
+        self.assertEqual(complete["frame_gpu_query_sum"]["samples"], 2)
+        self.assertEqual(complete["frame_gpu_query_sum"]["mean_ms"], 6)
+        self.assertEqual(complete["frame_gpu_incomplete"], 1)
+        self.assertEqual(CASES["frame_stale"]["styles"], [])
 
 if __name__ == "__main__":
     unittest.main()

@@ -9,7 +9,8 @@ namespace hyprimate::perf {
     // Nested scopes and caller-owned elapsed queries are skipped rather than disturbed.
     class GpuScope {
       public:
-        explicit GpuScope(Key key) noexcept;
+        explicit GpuScope(Key key, std::uint64_t frame_token = 0,
+            std::uint64_t frame_session = 0) noexcept;
         ~GpuScope();
         GpuScope(const GpuScope &) = delete;
         GpuScope &operator=(const GpuScope &) = delete;
@@ -17,7 +18,7 @@ namespace hyprimate::perf {
         GpuScope &operator=(GpuScope &&) = delete;
 
       private:
-        std::uint64_t m_token = 0;
+        std::uint64_t m_token = 0, m_frame_token = 0, m_session = 0;
         unsigned m_context = 0;
         unsigned m_slot = 0;
     };

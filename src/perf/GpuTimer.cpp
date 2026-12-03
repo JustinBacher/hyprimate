@@ -17,7 +17,7 @@ namespace hyprimate::perf {
             GLuint query = 0;
             Key key{};
             std::uint64_t session = 0;
-            std::uint64_t token = 0;
+            std::uint64_t token = 0, frame_token = 0;
             Stage stage = Stage::Free;
             bool invalid = false;
             bool abandoned = false;
@@ -51,8 +51,11 @@ namespace hyprimate::perf {
         }
 
         void forget(Context &context) noexcept {
-            for (const auto &slot : context.slots)
-                if (slot.stage != Stage::Free) gpu_dropped(slot.session);
+            for (const auto &slot : context.slots) {
+                if (slot.stage == Stage::Free) continue;
+                gpu_dropped(slot.session);
+                frame_gpu_finish(slot.frame_token, slot.session, false, 0);
+            }
             // Never delete names after losing their context lifetime witness.
             context = {};
         }
@@ -121,6 +124,7 @@ namespace hyprimate::perf {
                 if (slot.stage == Stage::Active) slot.invalid = true;
                 if (slot.stage == Stage::Pending) {
                     gpu_dropped(slot.session);
+                    frame_gpu_finish(slot.frame_token, slot.session, false, 0);
                     slot.stage = Stage::Free;
                 }
             }
@@ -138,6 +142,7 @@ namespace hyprimate::perf {
                     active = 0;
                 }
                 gpu_dropped(slot.session);
+                frame_gpu_finish(slot.frame_token, slot.session, false, 0);
                 slot.stage = Stage::Free;
             }
         }
@@ -154,6 +159,7 @@ namespace hyprimate::perf {
                 if (slot.stage == Stage::Active) slot.invalid = true;
                 if (slot.stage != Stage::Pending) continue;
                 gpu_dropped(slot.session);
+                frame_gpu_finish(slot.frame_token, slot.session, false, 0);
                 slot.stage = Stage::Free;
             }
             return true;
@@ -169,6 +175,7 @@ namespace hyprimate::perf {
                 if (slot.stage != Stage::Pending) continue;
                 if (slot.session != session || !enabled()) {
                     gpu_dropped(slot.session);
+                    frame_gpu_finish(slot.frame_token, slot.session, false, 0);
                     slot.stage = Stage::Free;
                     continue;
                 }
@@ -184,14 +191,18 @@ namespace hyprimate::perf {
             if (disjoint(context, session)) return;
             for (unsigned i = 0; i < count; ++i) {
                 gpu_sample(ready[i].slot->key, ready[i].slot->session, ready[i].ns);
+                frame_gpu_finish(ready[i].slot->frame_token, ready[i].slot->session, true, ready[i].ns);
                 ready[i].slot->stage = Stage::Free;
             }
         }
     }  // namespace
 
-    GpuScope::GpuScope(Key key) noexcept {
+    GpuScope::GpuScope(Key key, std::uint64_t frame_token, std::uint64_t frame_session) noexcept {
         if (!enabled()) return;  // No allocation, clock, EGL or GL call on the disabled path.
         const auto session = generation();
+        m_session = session;
+        m_frame_token = frame_session == session ? frame_token : 0;
+        frame_gpu_begin(m_frame_token, session);
         auto *context = current(session);
         if (!context || !discover(*context, session)) return;
         retire_abandoned(*context);
@@ -213,6 +224,8 @@ namespace hyprimate::perf {
             }
             slot.key = key;
             slot.session = session;
+            slot.frame_token = m_frame_token;
+            m_frame_token = 0;
             slot.token = ++next_token;
             if (!slot.token) slot.token = ++next_token;
             slot.invalid = false;
@@ -228,7 +241,10 @@ namespace hyprimate::perf {
     }
 
     GpuScope::~GpuScope() {
-        if (!m_token) return;
+        if (!m_token) {
+            frame_gpu_finish(m_frame_token, m_session, false, 0);
+            return;
+        }
         auto &context = contexts[m_context];
         auto &slot = context.slots[m_slot];
         if (slot.token != m_token || slot.stage != Stage::Active) return;
@@ -243,12 +259,14 @@ namespace hyprimate::perf {
         context.target(GL_TIME_ELAPSED_EXT, GL_CURRENT_QUERY_EXT, &active);
         if (static_cast<GLuint>(active) != slot.query) {
             gpu_dropped(slot.session);
+            frame_gpu_finish(slot.frame_token, slot.session, false, 0);
             slot.stage = Stage::Free;
             return;
         }
         context.end(GL_TIME_ELAPSED_EXT);
         if (slot.invalid || !enabled() || slot.session != generation()) {
             gpu_dropped(slot.session);
+            frame_gpu_finish(slot.frame_token, slot.session, false, 0);
             slot.stage = Stage::Free;
         } else {
             slot.stage = Stage::Pending;
