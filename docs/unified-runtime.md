@@ -171,9 +171,9 @@ The safety bar is native parity: source-free pass elements at
 issued/executed/presented class, never exclusion proof. v1 draws post-windows
 only (UnderOwner is declared but skipped), so a live wake lies over windows
 where native places it under. Stock Mesa VKMS
-([captures](../build/bubble-lifecycle-evidence/mesa-vkms-stock-host/)) shows
-9 wake draws before the owner closed and 26 by retirement (the wake outlived
-its owner), then no drawing; Open, Move→Close, Open→Close and an overlapping
+([captures](../build/bubble-lifecycle-evidence/mesa-vkms-stock-host-v2/)) shows
+16 accepted wake samples and 44 post-windows draws, with the wake outliving
+its owner and then retiring (one terminal notice, no under-owner draw); Open, Move→Close, Open→Close and an overlapping
 Move/Resize/Close stay package-owned with exact erase. The native control's
 Close is not required there: the one-second stale-bind gate can refuse it on
 the software guest. This compositor run is not hardware or refraction evidence.
