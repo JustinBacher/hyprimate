@@ -301,8 +301,10 @@ namespace hyprimate::animation {
         bool room(const Aggregate &a, const Producer &p) const {
             const auto &b = a.collecting();
             return !a.retired && b.count < b.producers.size() &&
+                // Progress and terminal notices order against later data; an OwnerDetached
+                // notice does not, so it never holds back the next packet.
                 std::none_of(a.banks.begin(), a.banks.end(),
-                    [](const auto &bank) { return bank.notice_count != 0; }) &&
+                    [](const auto &bank) { return bank.progress_notices.any() || bank.terminal_notices.any(); }) &&
                 b.records + p.records <= a.limits.tick_records && b.bytes + p.bytes <= a.limits.tick_bytes;
         }
         void enqueue(Aggregate &a, Producer &p, Producer::Sample &sample, std::uint64_t epoch,

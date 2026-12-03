@@ -186,9 +186,10 @@ extern "C" HYPRIMATE_ENTRY("step") std::int32_t step() {
                 n.kind == HYPRIMATE_CONTINUATION_INTERRUPTED;
             if ((!detached && p.finished) || (detached && p.detached) ||
                 n.scope_tag != p.scope || (same_revision_ok ? n.revision < p.notice_revision : n.revision <= p.notice_revision) ||
-                (p.event_known && n.event_seed != p.event_seed) || n.progress < p.progress) return -1;
+                (p.event_known && n.event_seed != p.event_seed) || (!detached && n.progress < p.progress)) return -1;
+            // OwnerDetached may share a tick with later data, so its progress can lag.
             p.event_seed = n.event_seed; p.event_known = true; p.notice_revision = n.revision;
-            p.progress = n.progress;
+            if (!detached) p.progress = n.progress;
             if (detached) { p.detached = true; continue; }
             const bool ended = n.kind == HYPRIMATE_CONTINUATION_COMPLETED;
             const bool cancelled = n.kind == HYPRIMATE_CONTINUATION_INTERRUPTED;
@@ -235,7 +236,7 @@ extern "C" HYPRIMATE_ENTRY("step") std::int32_t step() {
 #ifdef BUBBLE_DRAWABLE
     result.header.status = complete ? HYPRIMATE_CONTINUATION_COMPLETE : HYPRIMATE_CONTINUATION_RUNNING;
     return hyprimate_upload(0, bubble_draw::vertices.data(),
-        static_cast<std::uint32_t>(sizeof(bubble_draw::vertices))) ||
+        static_cast<std::uint32_t>(bubble_draw::used * sizeof(bubble_draw::Vertex))) ||
         hyprimate_continuation_frame_result(&result.header);
 #else
     alignas(8) HyprimateContinuationFrameResultV1 result{};

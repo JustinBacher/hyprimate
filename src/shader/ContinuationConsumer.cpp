@@ -344,7 +344,7 @@ namespace hyprimate::shader {
         auto layer = lease(token, item.geometry);
         if (!layer) return false;
         struct RenderCall {
-            ContinuationConsumer &self; unsigned index; std::string error; bool invoked = false, ok = false;
+            ContinuationConsumer &self; unsigned index; Clip clear; std::string error; bool invoked = false, ok = false;
             static bool run(void *opaque, const ContinuationTarget &target) noexcept {
                 auto &c = *static_cast<RenderCall *>(opaque);
                 if (c.invoked || !target.framebuffer || !target.texture || target.width != c.self.m_witness.width ||
@@ -352,11 +352,17 @@ namespace hyprimate::shader {
                 c.invoked = true;
                 try {
                     const Target private_target{.framebuffer = target.framebuffer, .texture = target.texture,
-                        .width = target.width, .height = target.height, .clear_before_render = true};
+                        .width = target.width, .height = target.height, .clear_before_render = true,
+                        .clear_clip = c.clear};
                     return c.ok = c.self.m_instance.render_continuation(c.index, private_target, c.error);
                 } catch (...) { return false; }
             }
-        } state{*this, index, {}};
+        } state{*this, index,
+            // Layers are upright GL images; geometry clips are y-down output rectangles.
+            {item.geometry.clip.x, static_cast<GLint>(m_witness.height) - item.geometry.clip.y -
+                    static_cast<GLint>(item.geometry.clip.height),
+                static_cast<GLsizei>(item.geometry.clip.width), static_cast<GLsizei>(item.geometry.clip.height)},
+            {}};
         const bool rendered = m_host.with_layer_target(m_witness, *layer, &RenderCall::run, &state);
         if (!rendered || !state.invoked || !state.ok || m_revoke) {
             m_host.release_layer(*layer);

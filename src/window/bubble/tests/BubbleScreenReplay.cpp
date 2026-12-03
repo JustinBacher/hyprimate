@@ -150,7 +150,7 @@ int main(int argc,char **argv) try {
             w::ContinuationPhase::ConsumerUpdate,std::span(&stride,1),8};
         require(bool(drawable.begin_tick()) &&
             bool(drawable.run_continuation(1,DrawableHost::call,&h,drawable_invocation)),"drawable update");
-        require(h.result && h.screen_result.draw_count==2 && h.vertices.size()==bubble_draw::MAX_VERTICES &&
+        require(h.result && h.screen_result.draw_count==2 && h.vertices.size()==6 &&
             h.draws[0].producer_token==7 && h.draws[0].placement==HYPRIMATE_CONTINUATION_UNDER_OWNER &&
             h.draws[0].first==0 && h.draws[0].count==3 &&
             h.draws[1].producer_token==0 && h.draws[1].placement==HYPRIMATE_CONTINUATION_POST_WINDOWS &&
