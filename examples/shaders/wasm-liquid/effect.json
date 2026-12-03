@@ -7,7 +7,7 @@
     "version": 1,
     "drive_body": true,
     "motion_trigger": "translation",
-    "close_placement": "recenter",
+    "close_placement": "fixed",
     "close_blur": "native_unwarped",
     "edge_frame": {
       "open": {"bounds": "screen", "fallback": "bottom"},
