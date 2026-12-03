@@ -484,6 +484,8 @@ namespace hyprimate::shader {
         bool initialize_cpu(std::string &error);
         bool run_cpu(std::size_t index, unsigned iteration,
             const gles_detail::Timing &time, std::string &error);
+        bool cpu_phase_pass(std::size_t index, Phase phase,
+            const gles_detail::Timing &time, std::string &error);
         bool run_window_cpu(std::size_t index, const HyprimateWindowObservationV1 &observation,
             HyprimateWindowStepResultV1 *step, HyprimateWindowPoseResultV1 *pose,
             std::string &error, std::uint64_t required_parameters = 0);
