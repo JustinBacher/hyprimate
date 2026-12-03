@@ -1,5 +1,6 @@
 #include "HyprContinuationPresentation.hpp"
 
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <limits>
@@ -16,6 +17,13 @@ using namespace hyprimate::animation;
 using namespace hyprimate::shader;
 
 namespace {
+#ifdef HYPRIMATE_DIAGNOSTICS
+    unsigned long long monotonic_ns() noexcept {
+        return static_cast<unsigned long long>(std::chrono::duration_cast<std::chrono::nanoseconds>(
+            std::chrono::steady_clock::now().time_since_epoch()).count());
+    }
+#endif
+
     bool valid_witness(const SubmissionWitness &w) noexcept {
         if (w.evidence == ContinuationEvidence::Stock)
             return w.output.monitor && w.output.incarnation && w.serial && w.model_frame && w.stock_token &&
@@ -331,10 +339,10 @@ void CHyprContinuationPresentation::on_draw(const SubmissionWitness &w, std::uin
         } catch (...) {}
         if (!painted || s->drop) { retire(*s); submission->clean = true; return; }
 #ifdef HYPRIMATE_DIAGNOSTICS
-        std::fprintf(stderr, "[hyprimate] continuation draw placement=post_windows output=%llu incarnation=%llu submission=%llu generation=%llu declaration=%u\n",
+        std::fprintf(stderr, "[hyprimate] continuation draw placement=post_windows output=%llu incarnation=%llu submission=%llu generation=%llu declaration=%u monotonic_ns=%llu\n",
             static_cast<unsigned long long>(w.output.monitor), static_cast<unsigned long long>(w.output.incarnation),
             static_cast<unsigned long long>(w.serial), static_cast<unsigned long long>(s->id.key.prepared_generation),
-            unsigned(s->id.key.declaration));
+            unsigned(s->id.key.declaration), monotonic_ns());
 #endif
         if (!s->reported_draw) {
             std::fprintf(stderr, "hyprimate continuation candidate painted output=%llu incarnation=%llu submission=%llu token=%llu generation=%llu declaration=%u\n",
@@ -402,6 +410,13 @@ void CHyprContinuationPresentation::on_result(const CommitReceipt &receipt) noex
             continue;
         }
         s->attempted = false;
+#ifdef HYPRIMATE_DIAGNOSTICS
+        std::fprintf(stderr, "[hyprimate] continuation result promoted output=%llu incarnation=%llu submission=%llu commit=%llu generation=%llu declaration=%u monotonic_ns=%llu\n",
+            static_cast<unsigned long long>(receipt.witness.output.monitor),
+            static_cast<unsigned long long>(receipt.witness.output.incarnation),
+            static_cast<unsigned long long>(receipt.witness.serial), static_cast<unsigned long long>(receipt.commit_id),
+            static_cast<unsigned long long>(s->id.key.prepared_generation), unsigned(s->id.key.declaration), monotonic_ns());
+#endif
         if (m_output.body_witness()) {
             std::fprintf(stderr, "hyprimate continuation body committed output=%llu incarnation=%llu submission=%llu exclusion=%llu token=%llu revision=%llu generation=%llu declaration=%u commit_id=%llu\n",
                 static_cast<unsigned long long>(receipt.witness.output.monitor),
