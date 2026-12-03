@@ -186,6 +186,9 @@ namespace hyprimate::shader {
             std::uint32_t width, std::uint32_t height, const ContinuationGeometry &) noexcept = 0;
         virtual bool with_layer_target(const animation::SubmissionWitness &, const ContinuationLayer &,
             ContinuationRender, void *) noexcept = 0;
+        // Trusted consumer only: initialization has completed before this synchronous callback.
+        virtual bool with_initialized_layer_target(const animation::SubmissionWitness &w, const ContinuationLayer &layer,
+            ContinuationRender render, void *data) noexcept { return with_layer_target(w, layer, render, data); }
         virtual bool promote_layer(const animation::SubmissionWitness &, const ContinuationLayer &) noexcept = 0;
         virtual void release_layer(const ContinuationLayer &) noexcept = 0;
         // The layer is borrowed only for this call; the host validates the witness,
