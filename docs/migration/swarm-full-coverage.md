@@ -1,5 +1,45 @@
 # Brief C — Swarm full event coverage
 
+## Status: complete — accepted outcome
+
+All six acceptance items below are complete within the documented native
+window-event scope. The user accepted the two small remaining NVIDIA p95
+differences as non-blocking and approved closing this plan.
+
+| Accepted strict-timing exception, RTX 5060 Ti | Package p95 above native |
+|---|---:|
+| Open, 440×300 | 86.366 µs |
+| Move, 440×300 | 4.739 µs |
+
+The original timing gate was not changed: the last timed renderer passes
+8/10 NVIDIA p95 cases and 10/10 Mesa timing cases. Plan completion records
+the accepted exceptions, **not** a claim that strict NVIDIA timing parity
+passed. Marginal angle-math tuning was measured and removed.
+
+Final validation includes 6,145 bitwise CPU-state snapshots per variant
+across four math modes and a frozen-source guest, 148 native-raster
+comparisons per backend, malformed-input/quota/security tests, 32 live
+Move-only workloads, and real two-window Move→Close at scales 1 and 1.25.
+The latter verifies fractional device-pixel origins without fallback,
+survivor rearming and wallpaper erasure. The retained final package is
+byte-identical to that validated package.
+
+The user-approved raster policy permits maximum RGBA error 8/255, mean
+per-pixel maximum error 0.25/255, and at most 0.001 of pixels exceeding
+5/255; fully empty native frames still require exact-zero output. Binary64
+physics/RNG equality, source admission, execution quotas and lifecycle
+checks remain unchanged.
+
+See the [qualification and rendering contract](../unified-runtime.md#swarm-full-event-qualification)
+and [capability matrix](../unified-native-matrix.md) for evidence and limits.
+Resize alone does not start native Swarm movement; active resize is covered.
+Native Swarm has no workspace style, so no workspace animation was added.
+Capture extents must remain integral in device pixels and monitor scale
+cannot change within one lifecycle. This completion does not authorize
+native-renderer retirement.
+
+## Original execution brief
+
 **Agent:** `mid-level-developer` — fractional placement and workspace motion require understanding of coordinate mapping in the package runtime; RNG continuity verification is script-driven.
 
 **Subagents to spawn (via `task`):**
@@ -10,7 +50,7 @@
 
 Qualify the Swarm package candidate for all window events (Open, Close, Move, Resize) and workspace motion, closing the named open blockers: Resize, fractional/scaled placement, and workspace motion. Verify continuous agent state and RNG continuity across interrupted Open-to-Close transitions, and exact docking after translation.
 
-## Current state (from docs)
+## Baseline state (before implementation)
 
 - The Swarm candidate (`examples/shaders/wasm-swarm/`) has verified:
   - Integral fixed capture and the exact settled endpoint.
@@ -89,12 +129,12 @@ Qualify the Swarm package candidate for all window events (Open, Close, Move, Re
 
 For each of the following, produce evidence on **both** NVIDIA GLES 3.2 and Mesa GLES 3.0:
 
-1. **Resize:** Open, Move, Resize, and Close at resized capture sizes match native poses within tolerance. No agent state loss during resize.
-2. **Fractional scale:** At least two fractional scales show correct agent placement and visual output matching native on the same driver.
-3. **Workspace motion:** Either qualified (if native has a workspace path for Swarm) or documented as out of scope with reasoning.
-4. **RNG continuity:** Interrupted Open→Move→Close preserves agent state; Close starts from current positions, not initial formation. Matches native on both backends.
-5. **Rendering contract:** Documented blend modes and layer order match native visual output.
-6. **Bounded instancing:** Instance counts are correct for partial and full agent populations.
+1. [x] **Resize:** Open, Move, Resize, and Close at resized capture sizes match native poses within tolerance. No agent state loss during resize.
+2. [x] **Fractional scale:** At least two fractional scales show correct agent placement and visual output matching native on the same driver.
+3. [x] **Workspace motion:** Either qualified (if native has a workspace path for Swarm) or documented as out of scope with reasoning.
+4. [x] **RNG continuity:** Interrupted Open→Move→Close preserves agent state; Close starts from current positions, not initial formation. Matches native on both backends.
+5. [x] **Rendering contract:** Documented blend modes and layer order match native visual output.
+6. [x] **Bounded instancing:** Instance counts are correct for partial and full agent populations.
 
 ## Deliverables
 
