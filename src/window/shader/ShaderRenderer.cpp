@@ -746,8 +746,11 @@ namespace hyprimate::shader {
             m_impl->program->program.can_composite_direct()) {
             ClipList clips;
             bool submitted = false;
-            if (const auto target = direct_target(ctx, input, draw.canvas_box, *output_size,
+            if (auto target = direct_target(ctx, input, draw.canvas_box, *output_size,
                     domain, clips, submitted)) {
+                target->physical_placement = PhysicalPlacement{
+                    {float(canvas.x - target->origin_x), float(canvas.y - target->origin_y)},
+                    {float(pose_source.x), float(pose_source.y), float(pose_source.w), float(pose_source.h)}};
                 const bool drawn = m_impl->instance.render(source, *target, true, error);
                 if (!drawn && !submitted) return false;
                 if (!drawn) LOG(Log::WARN, "[hyprimate] direct close submission failed: {}", error);
@@ -789,6 +792,8 @@ namespace hyprimate::shader {
             return fail(error, "shader work buffer aliases the scene attachment");
         }
         target->final_viewport = viewport;
+        target->physical_placement = PhysicalPlacement{{float(canvas.x), float(canvas.y)},
+            {float(pose_source.x), float(pose_source.y), float(pose_source.w), float(pose_source.h)}};
         if (profile) {
             std::uint64_t scene_bytes = 0;
             if (!bridge && !closing && physical_owner && draw.scale == 1 && draw.output_transform == 0) {

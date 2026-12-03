@@ -45,7 +45,7 @@ for name in ('velocity', 'divergence', 'pressure', 'project', 'advect', 'dye', '
     if name == 'smoke':
         old = 'vec2 pixel = gl_FragCoord.xy + u_origin;\n    vec2 local = (pixel - u_source) / u_size;'
         assert old in text
-        text = text.replace(old, 'vec2 local = hypr_window_uv();')
+        text = text.replace(old, 'vec2 local = hypr_physical_window_uv();')
     mapping = dict(fields)
     if name == 'smoke':
         mapping.update({'u_domain':'p21.xy', 'u_body_half':'p18.xy', 'u_body_offset':'p18.zw',

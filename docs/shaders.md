@@ -579,6 +579,15 @@ See the [window coordinate contract](wasm-effects.md#window-coordinate-and-input
 
 `hypr_uv` spans [0,1] across the current target, with texture row zero treated as the top. `hypr_window_uv()` maps it through `hypr_domain`; it can be negative or exceed one for expanded final bounds. Intermediate texture passes use a [0,0,1,1] domain.
 
+For a final window color pass, `hypr_physical_window_uv()` maps the fragment
+center through the host's physical source placement: `(physical pixel - source
+origin) / source extent`. The host placement must be finite and have a
+positive source width and height. It preserves the selected pose on replay
+and does not depend on the final viewport's offset or clipping. It is
+fragment-only and requires a host-provided window placement; it is not
+available for intermediate passes or arbitrary mesh UV interpolation. Existing
+`hypr_window_uv()` behavior is unchanged; see the [window coordinate contract](wasm-effects.md#window-coordinate-and-input-contract).
+
 `hypr_sample_source(uv)` samples window-normalized coordinates, respecting the source subrectangle and texel centers, and returns transparent black outside [0,1]. It is available in vertex shaders too, using explicit level zero sampling. Source images and shader output use **premultiplied alpha**. `hypr_unpremultiply()` and `hypr_premultiply()` are provided for straight-color arithmetic. Auxiliary PNG assets are raw RGBA samples; apply the appropriate alpha convention yourself.
 
 `hypr_sample_destination(uv)` samples the other workspace endpoint. Direction

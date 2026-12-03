@@ -123,6 +123,10 @@ namespace hyprimate::shader {
         // Live host storage charged to the instance, including this color lease.
         std::uint64_t ancillary_bytes;
     };
+    struct PhysicalPlacement {
+        std::array<float, 2> origin{};
+        std::array<float, 4> source{};
+    };
     struct Target {
         GLuint framebuffer = 0, texture = 0;
         unsigned width = 0, height = 0;
@@ -152,6 +156,8 @@ namespace hyprimate::shader {
         bool *submitted = nullptr;
         // Required for window lifecycle output depth. No host attachment is changed.
         std::optional<WindowScratch> window_scratch{};
+        // Trusted-host placement for final physical-coordinate shader helpers.
+        std::optional<PhysicalPlacement> physical_placement{};
     };
     struct WindowMatteTarget {
         GLuint framebuffer = 0, texture = 0;

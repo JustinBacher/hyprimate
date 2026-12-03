@@ -1464,6 +1464,61 @@ namespace {
         CHECK(pixel_is(cropped.pixel(20, 15), OLD_PIXEL, "viewport cannot write right of physical target"));
     }
 
+    void physical_viewport_replay(const std::string &wasm, SourceImage &source) {
+        auto package = make_package(wasm);
+        package.passes.back().fragment = R"(
+            in highp vec4 vertex_tint;
+            layout(location = 0) out highp vec4 color;
+            void main() {
+                vec2 uv = hypr_physical_window_uv();
+                color = vec4(uv.x >= 0.0 && uv.x <= 1.0 ? 1.0 : 0.0,
+                             uv.y >= 0.0 && uv.y <= 1.0 ? 1.0 : 0.0, 0.0, 1.0) * vertex_tint.a;
+            }
+        )";
+        const auto values = parameter_values(package);
+        std::string error;
+        Program program;
+        CHECK(values && program.initialize_window(std::move(package), *values, error, eglGetProcAddress));
+        Instance instance;
+        TargetImage full(32, 32), cropped(32, 32);
+        if (!values || !full.valid || !cropped.valid || !instance.initialize(program, 32, 32, error)) {
+            CHECK(false);
+            return;
+        }
+        const PhysicalPlacement placement{{100.F, 120.F},
+            {108.5000152587890625F, 135.5000152587890625F, 10.000001F, 5.000001F}};
+        full.target.physical_placement = cropped.target.physical_placement = placement;
+        CHECK(observe_project(instance, observation(1, Event::Open), *values, error));
+        CHECK(render(instance, source, full, WindowDrawMode::Owner, 1, error));
+        const auto upper_left = full.pixel(8, 15);
+        const auto upper_right = full.pixel(9, 15);
+        const auto lower_left = full.pixel(8, 16);
+        const auto lower_right = full.pixel(9, 16);
+        CHECK(pixel_is(upper_left, {0, 0, 0, 255}, "physical coordinates outside both fractional edges"));
+        CHECK(pixel_is(upper_right, {255, 0, 0, 255}, "physical coordinates inside fractional x edge"));
+        CHECK(pixel_is(lower_left, {0, 255, 0, 255}, "physical coordinates inside fractional y edge"));
+        CHECK(pixel_is(lower_right, {255, 255, 0, 255}, "physical coordinates inside both fractional edges"));
+        CHECK(observe_project(instance, observation(2, Event::Move), *values, error));
+        cropped.target.origin_x = 4;
+        cropped.target.origin_y = 7;
+        cropped.target.width = cropped.target.height = 16;
+        cropped.target.final_viewport = Clip{-4, -1, 32, 32};
+        cropped.fill(OLD_PIXEL);
+        CHECK(render(instance, source, cropped, WindowDrawMode::Replay, 1, error));
+        CHECK(pixel_is(cropped.pixel(8, 15), upper_left, "clipped replay outside both edges"));
+        CHECK(pixel_is(cropped.pixel(9, 15), upper_right, "clipped replay inside x edge"));
+        CHECK(pixel_is(cropped.pixel(8, 16), lower_left, "clipped replay inside y edge"));
+        CHECK(pixel_is(cropped.pixel(9, 16), lower_right, "clipped replay inside both edges"));
+        CHECK(pixel_is(cropped.pixel(3, 16), OLD_PIXEL, "clipped replay stays within target"));
+        cropped.target.final_viewport = Clip{2, 3, 28, 28};
+        cropped.fill(OLD_PIXEL);
+        CHECK(render(instance, source, cropped, WindowDrawMode::Replay, 1, error));
+        CHECK(pixel_is(cropped.pixel(8, 15), upper_left, "offset replay outside both edges"));
+        CHECK(pixel_is(cropped.pixel(9, 15), upper_right, "offset replay inside x edge"));
+        CHECK(pixel_is(cropped.pixel(8, 16), lower_left, "offset replay inside y edge"));
+        CHECK(pixel_is(cropped.pixel(9, 16), lower_right, "offset replay inside both edges"));
+    }
+
     void lifecycle_input_projection(const std::string &wasm, SourceImage &source) {
         auto package = make_package(wasm);
         package.passes.back().fragment = R"(
@@ -3965,6 +4020,7 @@ namespace {
         lower_scene_input(wasm, source, healthy_target);
         canonical_receipt_policy();
         cropped_receipt_viewport(wasm, source);
+        physical_viewport_replay(wasm, source);
         lifecycle_input_projection(wasm, source);
         clipped_receipt_point_raster(wasm, source);
         owned_update_tail(wasm, source, healthy_target);

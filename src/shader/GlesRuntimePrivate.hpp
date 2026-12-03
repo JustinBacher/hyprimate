@@ -149,6 +149,8 @@ namespace hyprimate::shader::gles_detail {
         Seed,
         SourceUV,
         Domain,
+        PhysicalOrigin,
+        PhysicalSource,
         EventID,
         PointerValid,
         Fullscreen,
@@ -326,6 +328,7 @@ namespace hyprimate::shader {
         std::uint8_t window_input_demand = 0;
         bool has_feedback = false, samples_borrowed_target = false, blends_final = false,
              has_custom_blend = false, armed = true;
+        bool requires_physical_placement = false;
         unsigned final_draws = 0;
         bool final_is_last = false, uses_frag_coord = false, uses_destination = false;
         bool final_source_over = true, requires_final_alpha = false;
