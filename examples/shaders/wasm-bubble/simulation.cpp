@@ -6,7 +6,7 @@
 #include <new>
 
 #include "hyprimate_window_v1.h"
-#include "hyprimate_continuation_v1.h"
+#include "hyprimate_screen_layer_v1.hpp"
 #include "window/bubble/BubblePackage.hpp"
 #include "window/bubble/BubbleScreen.hpp"
 
@@ -19,11 +19,6 @@ Packet packet{};
 BubbleFormationParams formation;
 BubbleMotionParams movement;
 using bubble_screen::Record;
-struct Batch {
-    HyprimateContinuationBatchV3 header{};
-    std::array<Record, bubble_screen::MAX_RECORDS> records{};
-};
-static_assert(offsetof(Batch, records) == sizeof(HyprimateContinuationBatchV3));
 static_assert(2 * K_BUBBLE_EMISSIONS + 2 * K_BUBBLE_MAX_IMPACTS <= bubble_screen::MAX_RECORDS);
 Batch batch{};
 std::uint64_t next_id = 1, projected_tick = 0, observed_tick = 0;
@@ -35,21 +30,8 @@ std::array<float, 2> pair(Vec2 p) {
     return {static_cast<float>(p.x), static_cast<float>(p.y)};
 }
 bool stage_emissions(const HyprimateWindowObservationV1 &o) {
-    for (;;) {
-        HyprimateContinuationPublicationV2 receipt{};
-        if (hyprimate_continuation_publication_result_v4(0, &receipt) || receipt.reserved) return false;
-        if (!receipt.id) {
-            if (receipt.result != HYPRIMATE_CONTINUATION_PUBLICATION_PENDING) return false;
-            break;
-        }
-        if (!pending_count || receipt.id != pending[pending_head] ||
-            receipt.result < HYPRIMATE_CONTINUATION_PUBLICATION_ACCEPTED ||
-            receipt.result > HYPRIMATE_CONTINUATION_PUBLICATION_REVOKED ||
-            hyprimate_continuation_acknowledge_v4(0, &receipt.id)) return false;
-        pending_head = (pending_head + 1) % pending.size();
-        --pending_count;
-    }
-    if (o.tick == projected_tick) return true;
+    if (!emitter.poll()) return false;
+    if (emitter.staged(o.tick)) return true;
     const auto &motion = model->motion();
     const auto &frame = model->frame({o.capture[2], o.capture[3]});
     const auto opened = [](const BubbleSurface &surface) {
@@ -73,11 +55,10 @@ bool stage_emissions(const HyprimateWindowObservationV1 &o) {
     // accept a sample for this tick (no route, receipts outstanding, a workspace
     // in motion) the emissions of this tick are dropped, never queued for a later
     // tick or published under another owner, and the body keeps rendering.
-    const bool unavailable = pending_count == pending.size() || !hyprimate_continuation_can_stage(0) ||
-        (o.flags & (HYPRIMATE_WINDOW_STALLED | HYPRIMATE_WINDOW_WORKSPACE_BYPASS |
+    const bool blocked = (o.flags & (HYPRIMATE_WINDOW_STALLED | HYPRIMATE_WINDOW_WORKSPACE_BYPASS |
             HYPRIMATE_WINDOW_WORKSPACE_MOVING)) || !(o.flags & HYPRIMATE_WINDOW_WORKSPACE_VISIBLE) ||
         (o.motion_flags & HYPRIMATE_WINDOW_WORKSPACE_SHIFTED);
-    if (unavailable) {
+    if (!emitter.ready(blocked)) {
         shell_impacts |= shell_ready;
         window_impacts |= window_ready;
         model->clear_emissions();
@@ -92,12 +73,11 @@ bool stage_emissions(const HyprimateWindowObservationV1 &o) {
         geometry.capture[1] + geometry.capture[3] * .5};
     if (!std::isfinite(origin.x) || !std::isfinite(origin.y) ||
         !std::isfinite(o.requested_duration_s) || o.requested_duration_s <= 0) return false;
+    const Vec2 origin{centre_x, centre_y};
     const float duration = static_cast<float>(o.requested_duration_s);
     if (!std::isfinite(duration) || duration <= 0) return false;
-    std::size_t n = 0;
     const auto make = [&](bubble_screen::Kind kind) -> Record & {
-        auto &r = batch.records[n++];
-        r = {};
+        auto &r = *emitter.add(); // capacity is statically sufficient (see the assertion above)
         r.kind = static_cast<unsigned>(kind);
         r.origin = pair(origin);
         r.duration = duration;
@@ -129,13 +109,10 @@ bool stage_emissions(const HyprimateWindowObservationV1 &o) {
     };
     impacts(shell_found, shell_count);
     impacts(window_found, window_count);
-    if (!n) return true;
-    if (!next_id) return false;
-    batch.header.id = next_id++;
-    if (hyprimate_continuation_stage_records_v4(0, &batch.header, n)) return false;
+    if (!emitter.count()) return true;
+    if (!emitter.flush(o.tick)) return false;
     shell_impacts |= shell_ready;
     window_impacts |= window_ready;
-    pending[(pending_head + pending_count++) % pending.size()] = batch.header.id;
     model->clear_emissions();
     return true;
 }

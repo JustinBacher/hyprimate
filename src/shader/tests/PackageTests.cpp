@@ -682,6 +682,60 @@ void cpu_stages() {
     bad["buffers"]["geometry"]["bytes"] = 47;
     check(!f.load(bad), "CPU uploads require whole aligned buffers");
 }
+void screen_layer_manifest() {
+    Fixture f;
+    f.file("simulation.wasm", std::string("\0asm\1\0\0\0", 8));
+    f.file("owned.frag", "layout(location=0) out vec4 color; void main(){color=vec4(1.0);}");
+    Json manifest{
+        {"version", 2}, {"wasm", {{"path", "simulation.wasm"}, {"abi", 1}}},
+        {"window_lifecycle", {{"version", 1}}},
+        {"passes", Json::array({
+            {{"name", "first"}, {"phase", "initialize"}, {"cpu", "initialize"}},
+            {{"name", "observe"}, {"phase", "update"}, {"cpu", "observe"}},
+            {{"name", "project"}, {"phase", "update"}, {"cpu", "project"}},
+            {{"name", "draw"}, {"phase", "render"}, {"fragment", "simple.frag"}, {"outputs", {"output"}}},
+            {{"name", "consumer_init"}, {"phase", "initialize"}, {"cpu", "consumer_init"}},
+            {{"name", "consumer_update"}, {"phase", "update"}, {"cpu", "consumer_update"}},
+            {{"name", "consumer_draw"}, {"phase", "render"}, {"fragment", "owned.frag"}, {"outputs", {"output"}}},
+        })},
+        {"screen_layers", Json::array({{
+            {"id", "marks"}, {"begin", "consumer_init"},
+            {"draw", {{"begin", "consumer_draw"}, {"end", "consumer_draw"}, {"max_draws", 4}}},
+            {"record", {{"stride", 8}, {"per_tick", 2}, {"lanes", Json::array({
+                {{"offset", 0}, {"type", "f32"}},
+                {{"offset", 4}, {"type", "u32"}, {"min", 0}, {"max", 3}},
+            })}}},
+        }})},
+    };
+    const auto loaded = f.load(manifest);
+    check(bool(loaded), "valid screen layer");
+    if (!loaded) return;
+    const auto &layer = loaded->continuations.at(0);
+    check(loaded->continuations.size() == 1 && layer.id == "marks" && layer.limits.stride == 8 &&
+              layer.limits.packet_records == 2 && layer.limits.packet_bytes == 16 &&
+              layer.limits.tick_records == 2 && layer.limits.tick_bytes == 16 && layer.max_draws == 4,
+        "screen layer derives packet and tick limits from the record");
+    check(loaded->passes.size() == 8 && loaded->passes[7].name == "consumer_draw@post_windows",
+        "the draw range is declared once and duplicated per placement");
+    check(layer.slices.size() == 2 && layer.slices[0].placement == ContinuationPlacement::UnderOwner &&
+              layer.slices[1].placement == ContinuationPlacement::PostWindows &&
+              layer.slices[0].end == layer.slices[1].begin && layer.end == layer.slices[1].end,
+        "placement slices are contiguous");
+    auto one = manifest;
+    one["screen_layers"][0]["placements"] = Json::array({"post_windows"});
+    const auto single = f.load(one);
+    check(single && single->passes.size() == 7 && single->continuations[0].slices.size() == 1,
+        "a single placement adds no passes");
+    auto bad = manifest;
+    bad["continuations"] = Json::array();
+    check(!f.load(bad), "screen_layers and continuations are mutually exclusive");
+    bad = manifest; bad["screen_layers"][0]["draw"]["end"] = "missing";
+    check(!f.load(bad), "unknown draw pass rejected");
+    bad = manifest; bad["screen_layers"][0]["record"]["per_tick"] = 0;
+    check(!f.load(bad), "empty tick rejected");
+    bad = manifest; bad["screen_layers"][0]["reserved"] = 0;
+    check(!f.load(bad), "unknown screen layer fields rejected");
+}
 void continuation_manifest() {
     Fixture f;
     f.file("simulation.wasm", std::string("\0asm\1\0\0\0", 8));
