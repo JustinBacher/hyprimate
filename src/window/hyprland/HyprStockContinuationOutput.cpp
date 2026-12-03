@@ -264,6 +264,13 @@ void CHyprStockContinuationOutput::frame(const PHLMONITOR &monitor, const FrameS
         area = width * height;
         if (foot) foot->primed = true;
     }
+    if (area == 0) {
+        // Work is pending but its last drawing covered nothing (or was already erased): without
+        // damage Hyprland skips the render pass, so the continuation would never tick and a later
+        // tick would be refused as stalled. One pixel keeps the pass, and with it the tick, alive.
+        monitor->addDamage(CBox{0, 0, 1, 1});
+        area = 1;
+    }
 #ifdef HYPRIMATE_DIAGNOSTICS
     std::fprintf(stderr, "[hyprimate] stock damage monitor=%llu area=%.0f output=%.0f\n",
         static_cast<unsigned long long>(stamp.monitor), area, width * height);
