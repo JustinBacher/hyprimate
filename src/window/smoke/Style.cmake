@@ -47,6 +47,21 @@ if(BUILD_TESTING)
     endforeach()
     add_test(NAME smoke-material-tests COMMAND smoke-material-tests)
     set_tests_properties(smoke-material-tests PROPERTIES ENVIRONMENT "EGL_PLATFORM=surfaceless")
+    if(HYPRIMATE_ENABLE_WASM)
+        add_executable(smoke-visual-qualification EXCLUDE_FROM_ALL
+            src/window/smoke/tests/SmokeVisualQualification.cpp
+            src/window/smoke/SmokeMaterial.cpp)
+        add_dependencies(smoke-visual-qualification generate-config generate-smoke-shaders)
+        target_include_directories(smoke-visual-qualification PRIVATE
+            ${CONFIG_GENERATED_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/src ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+        target_link_libraries(smoke-visual-qualification PRIVATE
+            hyprimate-core PkgConfig::TEST_EGL gl-allocation-fault shader-gles shader-wasm)
+        foreach(call glGenTextures glDeleteTextures glGenFramebuffers glDeleteFramebuffers
+                glFramebufferTexture2D glDrawArrays)
+            target_link_options(smoke-visual-qualification PRIVATE "LINKER:--wrap=${call}")
+        endforeach()
+    endif()
+
 
     if(HYPRIMATE_ENABLE_WASM)
         add_executable(smoke-package-replay
