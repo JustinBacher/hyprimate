@@ -1,9 +1,12 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <chrono>
 #include <cstdint>
 #include <cstdio>
+#include <ctime>
 #include <stdexcept>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -11,9 +14,11 @@
 #include <EGL/egl.h>
 #include <GLES3/gl3.h>
 #include "GlHarness.hpp"
+#include "compute/tests/DrmEglContext.hpp"
 #include "shader/GlesRuntime.hpp"
 #include "window/burn/BurnMaterial.hpp"
 #include "window/burn/BurnShaders.hpp"
+#include "../../../../examples/shaders/wasm-burn/ground_record.hpp"
 
 namespace s = hyprimate::shader;
 using hyprimate::Box;
@@ -48,9 +53,9 @@ GLuint framebuffer(GLuint color) {
     glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,color,0);
     require(glCheckFramebufferStatus(GL_FRAMEBUFFER)==GL_FRAMEBUFFER_COMPLETE,"framebuffer incomplete"); return f;
 }
-std::vector<unsigned char> pixels(GLuint f) {
-    std::vector<unsigned char> data(CANVAS_W*CANVAS_H*4);
-    glBindFramebuffer(GL_FRAMEBUFFER,f); glReadPixels(0,0,CANVAS_W,CANVAS_H,GL_RGBA,GL_UNSIGNED_BYTE,data.data());
+std::vector<unsigned char> pixels(GLuint f, unsigned w=CANVAS_W, unsigned h=CANVAS_H) {
+    std::vector<unsigned char> data(std::size_t(w)*h*4);
+    glBindFramebuffer(GL_FRAMEBUFFER,f); glReadPixels(0,0,w,h,GL_RGBA,GL_UNSIGNED_BYTE,data.data());
     return data;
 }
 void compare(const std::vector<unsigned char> &a, const std::vector<unsigned char> &b, unsigned tick) {
@@ -64,14 +69,182 @@ void compare(const std::vector<unsigned char> &a, const std::vector<unsigned cha
     require(bad <= std::max<std::size_t>(4,covered/500),
         "RGBA mismatch at tick " + std::to_string(tick) + ": " + std::to_string(bad));
 }
+double thread_cpu_ms() {
+    timespec t{};
+    require(clock_gettime(CLOCK_THREAD_CPUTIME_ID,&t)==0,"thread CPU clock failed");
+    return double(t.tv_sec)*1000 + double(t.tv_nsec)/1e6;
+}
+struct TailSample {
+    double update_wall, update_cpu, finish_wall, finish_cpu, render_wall, render_cpu;
+    std::uint64_t upload;
+};
+void tail_cost(s::Program &program, std::string &error, bool buffers, bool finish_after_update) {
+    constexpr unsigned W=1280,H=960, WARM=96, PHASE=96, LIMIT=2048, SCRATCH=64;
+    constexpr Box capture{200,180,440,300};
+    const GLuint color=texture(W,H), fbo=framebuffer(color);
+    const GLuint scratch_color=texture(SCRATCH,SCRATCH), scratch_fbo=framebuffer(scratch_color);
+    const s::Target scratch{scratch_fbo,scratch_color,SCRATCH,SCRATCH};
+    s::Target target{fbo,color,W,H};
+    target.clear_before_render=true;
+    s::Instance visual;
+    require(visual.initialize_continuation(program,1,W,H,error),error);
+    HyprimateContinuationScreenV1 screen{1,0,DT,W,H,{0,0}};
+    const HyprimateContinuationOutputV1 output{{0,0,W,H},1,11,0,1};
+    BurnGroundRecord record{};
+    record.event=HYPRIMATE_CLOSE;
+    record.flags=HYPRIMATE_WINDOW_WORKSPACE_VISIBLE|HYPRIMATE_WINDOW_DYING;
+    record.seed_lo=static_cast<std::uint32_t>(SEED);
+    record.seed_hi=static_cast<std::uint32_t>(SEED>>32);
+    record.capture[0]=capture.x; record.capture[1]=capture.y;
+    record.capture[2]=capture.w; record.capture[3]=capture.h;
+    record.elapsed_s=DT; record.variation=.7F; record.front_width=.055F;
+    record.fragment_density=.55F; record.smoke_density=.22F; record.ember_density=.65F;
+    record.wind_strength=100; record.gravity_strength=300;
+    record.scorch_lifetime=1.4F; record.healing_duration=1.8F;
+    hyprimate::BurnParams params;
+    hyprimate::BurnSimulation simulation;
+    simulation.close(capture,params,SEED);
+    std::vector<TailSample> samples;
+    samples.reserve(PHASE);
+    unsigned terminal=0, phase_updates=0;
+    std::uint64_t frame_checksum=0;
+    for (unsigned tick=1;tick<=LIMIT;++tick) {
+        screen.tick=tick; screen.elapsed_s=tick*DT;
+        s::ContinuationInput input{71,0,11,std::as_bytes(std::span(&record,1))};
+        std::span<const s::ContinuationInput> inputs;
+        if (tick<=WARM) {
+            simulation.advance(DT,capture);
+            record.progress=static_cast<float>(simulation.front().progress);
+            input.progress=record.progress;
+            inputs=std::span(&input,1);
+        }
+        HyprimateContinuationFrameResultV1 result{};
+        std::array<HyprimateContinuationDrawV1,1> draws{};
+        const bool measured=tick>WARM && tick<=WARM+PHASE;
+        if (measured) ++phase_updates;
+        const auto before_upload=visual.statistics().upload_bytes;
+        const auto wall_start=std::chrono::steady_clock::now();
+        const double cpu_start=thread_cpu_ms();
+        const bool updated=buffers && tick>1
+            ? visual.update_continuation_buffers(screen,output,inputs,result,draws,error)
+            : visual.update_continuation(screen,output,inputs,scratch,result,draws,error);
+        const double cpu_update=thread_cpu_ms();
+        const auto wall_update=std::chrono::steady_clock::now();
+        require(updated,"tail update: "+error);
+        require(result.draw_count<=1,"unexpected visual draw count");
+        double finish_cpu=0, finish_wall=0;
+        if (finish_after_update) {
+            const auto finish_start=std::chrono::steady_clock::now();
+            const double finish_cpu_start=thread_cpu_ms();
+            glFinish();
+            finish_cpu=thread_cpu_ms()-finish_cpu_start;
+            finish_wall=std::chrono::duration<double,std::milli>(
+                std::chrono::steady_clock::now()-finish_start).count();
+        }
+        double render_cpu=0, render_wall=0;
+        if (result.draw_count) {
+            const auto render_start=std::chrono::steady_clock::now();
+            const double render_cpu_start=thread_cpu_ms();
+            const bool rendered=visual.render_continuation(0,target,error);
+            render_cpu=thread_cpu_ms()-render_cpu_start;
+            render_wall=std::chrono::duration<double,std::milli>(
+                std::chrono::steady_clock::now()-render_start).count();
+            require(rendered,"tail render: "+error);
+        }
+        require(visual.accept_continuation(tick),"tail candidate acceptance");
+        if (measured && result.draw_count) {
+            samples.push_back({std::chrono::duration<double,std::milli>(wall_update-wall_start).count(),
+                cpu_update-cpu_start,finish_wall,finish_cpu,render_wall,render_cpu,
+                visual.statistics().upload_bytes-before_upload});
+        }
+        if (tick==WARM+PHASE && result.draw_count) {
+            // Read only after the last measured submission, never inside the timing scopes.
+            const auto rgba=pixels(fbo,W,H);
+            require(glGetError()==GL_NO_ERROR,"tail checkpoint readback failed");
+            frame_checksum=14695981039346656037ULL;
+            for (const auto byte : rgba)
+                frame_checksum=(frame_checksum ^ byte)*1099511628211ULL;
+        }
+        if (result.status==HYPRIMATE_CONTINUATION_COMPLETE) { terminal=tick; break; }
+        require(result.status==HYPRIMATE_CONTINUATION_RUNNING,"unexpected tail status");
+    }
+    require(terminal>WARM+PHASE && phase_updates==PHASE && samples.size()==PHASE,
+        "tail did not draw the full measured phase and complete");
+    const auto report=[&](const char *name, auto value) {
+        std::vector<double> values;
+        values.reserve(samples.size());
+        for (const auto &sample : samples) values.push_back(value(sample));
+        std::sort(values.begin(),values.end());
+        const auto percentile=[&](double p) {
+            return values[static_cast<std::size_t>(std::ceil(p*values.size()))-1];
+        };
+        std::printf("%s p50=%.3f p95=%.3f p99=%.3f max=%.3f\n",
+            name,percentile(.50),percentile(.95),percentile(.99),values.back());
+    };
+    std::printf("Tail cost: seed=0x%llx dt=%.9f warm=%u phase=%.3fs "
+        "phase_updates=%u accepted_drawn=%zu complete_tick=%u checkpoint_rgba64=%016llx "
+        "update=%s finish_after_update=%s\n",
+        static_cast<unsigned long long>(SEED),DT,WARM,PHASE*DT,phase_updates,samples.size(),terminal,
+        static_cast<unsigned long long>(frame_checksum),buffers?"buffer":"framebuffer",
+        finish_after_update?"yes":"no");
+    report("update wall ms",[](const TailSample &s) { return s.update_wall; });
+    report("update CPU ms",[](const TailSample &s) { return s.update_cpu; });
+    if (finish_after_update) {
+        report("post-update glFinish wall ms",[](const TailSample &s) { return s.finish_wall; });
+        report("post-update glFinish CPU ms",[](const TailSample &s) { return s.finish_cpu; });
+    }
+    report("render submission wall ms",[](const TailSample &s) { return s.render_wall; });
+    report("render submission CPU ms",[](const TailSample &s) { return s.render_cpu; });
+    report("uploaded bytes/frame",[](const TailSample &s) { return double(s.upload); });
+    glDeleteFramebuffers(1,&fbo); glDeleteTextures(1,&color);
+    glDeleteFramebuffers(1,&scratch_fbo); glDeleteTextures(1,&scratch_color);
+}
 }
 int main(int argc, char **argv) try {
     const bool es30=argc==3 && std::string_view(argv[2])=="--require-es30";
-    if (argc!=2 && !es30) { std::fprintf(stderr,"usage: %s effect.json [--require-es30]\n",argv[0]); return 2; }
-    gl_harness::CContext context(CANVAS_W,CANVAS_H);
-    if (!context.valid()) return 77;
+    const bool tail=argc>=3 && std::string_view(argv[2])=="--tail-cost";
+    bool buffers=false, finish_after_update=false, update_set=false;
+    std::string_view render_node;
+    bool valid=argc==2 || es30 || tail;
+    for (int i=3; tail && valid && i<argc; ++i) {
+        const std::string_view flag=argv[i];
+        if (flag=="--tail-finish-after-update" && !finish_after_update) {
+            finish_after_update=true;
+        } else if (flag.starts_with("--tail-update=") && !update_set) {
+            const auto mode=flag.substr(std::string_view("--tail-update=").size());
+            valid=mode=="buffer" || mode=="framebuffer";
+            buffers=mode=="buffer";
+            update_set=true;
+        } else if (flag.starts_with("--tail-render-node=") && render_node.empty()) {
+            render_node=flag.substr(std::string_view("--tail-render-node=").size());
+            valid=render_node.starts_with("/dev/dri/renderD");
+        } else valid=false;
+    }
+    if (!valid) {
+        std::fprintf(stderr,"usage: %s effect.json [--require-es30 | --tail-cost "
+            "[--tail-update=framebuffer|buffer] [--tail-finish-after-update] "
+            "[--tail-render-node=/dev/dri/renderDNNN]]\n",argv[0]);
+        return 2;
+    }
+    std::optional<gl_harness::CContext> default_context;
+    std::optional<hyprimate::compute::fixture::DrmEglContext> exact_context;
+    if (render_node.empty()) {
+        default_context.emplace(tail ? 1280 : CANVAS_W,tail ? 960 : CANVAS_H);
+        if (!default_context->valid()) return 77;
+    } else {
+        exact_context.emplace(render_node,1280,960);
+        require(exact_context->valid(),"could not create context on requested EGL device");
+    }
     GLint major=0,minor=0; glGetIntegerv(GL_MAJOR_VERSION,&major); glGetIntegerv(GL_MINOR_VERSION,&minor);
     if (es30 && (major!=3 || minor!=0)) return 77;
+    if (exact_context) {
+        const auto *renderer=reinterpret_cast<const char *>(glGetString(GL_RENDERER));
+        const auto *version=reinterpret_cast<const char *>(glGetString(GL_VERSION));
+        require(renderer && std::string_view(renderer).find("RTX 5060 Ti")!=std::string_view::npos &&
+            version && major==3 && minor==2,"timing requires RTX 5060 Ti with GLES 3.2");
+        std::fprintf(stderr,"Tail device: node=%.*s renderer=%s version=%s\n",
+            int(render_node.size()),render_node.data(),renderer,version);
+    }
     auto loaded=s::load_package(argv[1]); require(bool(loaded),loaded ? "" : loaded.error());
     require(loaded->supports(s::Event::Open) && loaded->supports(s::Event::Close) &&
         loaded->supports(s::Event::Move) && loaded->supports(s::Event::Resize),"Burn events missing");
@@ -80,6 +253,18 @@ int main(int argc, char **argv) try {
     auto defaults=s::parameter_values(*loaded); require(bool(defaults),defaults ? "" : defaults.error());
     s::Program program; std::string error;
     require(program.initialize_window(std::move(*loaded),*defaults,error,eglGetProcAddress),error);
+    if (tail) { tail_cost(program,error,buffers,finish_after_update); return 0; }
+    const auto parameter_index=[&](std::string_view name) {
+        const auto &parameters=program.package().parameters;
+        const auto it=std::find_if(parameters.begin(),parameters.end(),
+            [&](const auto &p) { return p.name==name; });
+        require(it!=parameters.end(),"missing parameter: "+std::string(name));
+        return static_cast<std::size_t>(it-parameters.begin());
+    };
+    const auto scorch_index=parameter_index("scorch_opacity");
+    require((*defaults)[scorch_index].numbers[0]==0,"default window scorch must be disabled");
+    auto native_values=*defaults;
+    native_values[parameter_index("opening_rim")].numbers[0]=0;
     std::vector<unsigned char> image(WIDTH*HEIGHT*4);
     for (unsigned y=0;y<HEIGHT;++y) for (unsigned x=0;x<WIDTH;++x) {
         const unsigned i=(y*WIDTH+x)*4, alpha=48+(x*7+y*11)%208;
@@ -105,16 +290,21 @@ int main(int argc, char **argv) try {
     target.clear_before_render=true;
     target.window_scratch=s::WindowScratch{CANVAS_W,CANVAS_H,CANVAS_W*CANVAS_H*4};
     s::Instance instance; require(instance.initialize(program,WIDTH,HEIGHT,error),error);
+    s::Instance default_open; require(default_open.initialize(program,WIDTH,HEIGHT,error),error);
     instance.profile_wasm(true);
     hyprimate::BurnParams params; params.duration=DURATION;
     params.curl=static_cast<float>(.8); params.ember_density=static_cast<float>(.65);
     params.fragment_density=static_cast<float>(.55); params.variation=static_cast<float>(.7);
     hyprimate::BurnSimulation native; native.open(CAPTURE,params,SEED);
-    unsigned compared=0, complete=0; bool particles=false;
+    unsigned compared=0, complete=0; bool particles=false, opening_rim=false;
     for (unsigned tick=1;tick<300;++tick) {
         auto wire=observation(tick); native.advance(DT,CAPTURE);
         HyprimateWindowStepResultV1 step{};
-        require(instance.observe_window(wire,*defaults,step,error),"observe: "+error);
+        require(instance.observe_window(wire,native_values,step,error),"observe: "+error);
+        HyprimateWindowStepResultV1 default_step{};
+        require(default_open.observe_window(wire,*defaults,default_step,error),"default open observe: "+error);
+        require(default_step.status==step.status && default_step.action==step.action,
+            "opening rim changed lifecycle");
         require(step.status==(native.active()?HYPRIMATE_WINDOW_DRAW:HYPRIMATE_WINDOW_COMPLETE),"handoff tick differs");
         require(step.action==(tick==1?HYPRIMATE_WINDOW_DRIVE:HYPRIMATE_WINDOW_ACTION_NONE),"body action differs");
         if (!native.active()) { complete=tick; break; }
@@ -139,8 +329,18 @@ int main(int argc, char **argv) try {
             "replay mutated guest or uploaded data");
         compare(actual,pixels(pkg_fbo),tick);
         require(!instance.render_window(source,target,s::WindowDrawMode::Replay,tick+1,error),"wrong-tick replay admitted");
+        require(default_open.project_window(wire,frame,error),"default open project: "+error);
+        require(default_open.render_window(source,target,s::WindowDrawMode::Owner,tick,error),
+            "default open render: "+error);
+        const auto warm=pixels(pkg_fbo);
+        for (unsigned y=96;y<96+HEIGHT;++y) for (unsigned x=144;x<144+WIDTH;++x) {
+            const auto p=(y*CANVAS_W+x)*4;
+            opening_rim |= reference[p+3]==0 && warm[p+3]>3 &&
+                warm[p]>warm[p+1]+2 && warm[p+1]>warm[p+2]+1;
+        }
     }
     require(compared>96 && particles && complete>96,"opening or debris handoff not exercised");
+    require(opening_rim,"default opening lacks an orange rim outside the revealed client shape");
     require(native.front().progress==1 && native.particles().empty(),"native handoff is not settled");
     require(material.draw(native,placement,src,ref_fbo),"native settled draw");
     const auto settled=pixels(ref_fbo);
@@ -152,18 +352,11 @@ int main(int argc, char **argv) try {
     auto invalid=observation(1); invalid.scale=1.25;
     HyprimateWindowStepResultV1 rejected{};
     require(!unsupported.observe_window(invalid,*defaults,rejected,error),"fractional scale was accepted");
-    const auto parameter_index=[&](std::string_view name) {
-        const auto &parameters=program.package().parameters;
-        const auto it=std::find_if(parameters.begin(),parameters.end(),
-            [&](const auto &p) { return p.name==name; });
-        require(it!=parameters.end(),"missing parameter: "+std::string(name));
-        return static_cast<std::size_t>(it-parameters.begin());
-    };
     const auto consume_index=parameter_index("consume");
     const auto direction_index=parameter_index("debris_direction");
     unsigned close_compared=0;
     for (unsigned mode=0;mode<2;++mode) for (unsigned direction=0;direction<4;++direction) {
-        auto values=*defaults;
+        auto values=native_values;
         values[consume_index].integer=static_cast<int>(mode);
         values[direction_index].integer=static_cast<int>(direction);
         auto close_params=params;
@@ -198,6 +391,7 @@ int main(int argc, char **argv) try {
             const std::array bounds{b.x-CAPTURE.x,b.y-CAPTURE.y,b.w,b.h};
             for (unsigned i=0;i<4;++i)
                 require(std::abs(pose->pose.bounds[i]-bounds[i])<.002,"close native bounds differ");
+            const auto before_upload=closing.statistics().upload_bytes;
             require(closing.render_window(source,target,s::WindowDrawMode::Owner,tick,error),"close render: "+error);
             const auto actual=pixels(pkg_fbo);
             require(material.draw(expected,placement,src,ref_fbo),"native close draw");
@@ -207,6 +401,10 @@ int main(int argc, char **argv) try {
             require(expected.front().progress>=0 && expected.front().progress<=1,"invalid native close front");
             const auto uploads=closing.statistics().upload_bytes, calls=closing.wasm_statistics().host_calls;
             require(closing.render_window(source,target,s::WindowDrawMode::Replay,tick,error),"close replay: "+error);
+            if (mode==0 && direction==0 && tick==48)
+                std::printf("Close tick %u upload bytes: owner=%llu replay=%llu (same retained projection)\n",
+                    tick,static_cast<unsigned long long>(uploads-before_upload),
+                    static_cast<unsigned long long>(closing.statistics().upload_bytes-uploads));
             require(closing.statistics().upload_bytes==uploads && closing.wasm_statistics().host_calls==calls,
                 "close replay mutated guest or uploaded");
             compare(actual,pixels(pkg_fbo),tick);
@@ -256,7 +454,7 @@ int main(int argc, char **argv) try {
             return out;
         };
         for (unsigned mode=0;mode<2;++mode) for (unsigned direction=0;direction<4;++direction) {
-            auto values=*defaults;
+            auto values=native_values;
             values[consume_index].integer=static_cast<int>(mode);
             values[direction_index].integer=static_cast<int>(direction);
             values[parameter_index("ember_density")].numbers[0]=2;
@@ -312,7 +510,7 @@ int main(int argc, char **argv) try {
         for (unsigned tick=1;tick<=24;++tick) {
             auto wire=observation(tick); expected.advance(DT,CAPTURE);
             HyprimateWindowStepResultV1 step{};
-            require(retained.observe_window(wire,*defaults,step,error),"retained open observe: "+error);
+            require(retained.observe_window(wire,native_values,step,error),"retained open observe: "+error);
             wire.phase=HYPRIMATE_WINDOW_PROJECT; wire.delta_s=0;
             s::Frame frame{.tick=tick,.seed=SEED,.event=s::Event::Open,.elapsed=float(tick*DT),
                 .duration=float(DURATION),.width=WIDTH,.height=HEIGHT,.scale=1};
@@ -327,7 +525,7 @@ int main(int argc, char **argv) try {
             if (tick==25) wire.flags|=HYPRIMATE_WINDOW_EVENT_ENTRY|HYPRIMATE_WINDOW_RETAINED_EVENT_ENTRY;
             expected.advance(DT,CAPTURE);
             HyprimateWindowStepResultV1 step{};
-            require(retained.observe_window(wire,*defaults,step,error),"retained close observe: "+error);
+            require(retained.observe_window(wire,native_values,step,error),"retained close observe: "+error);
             require(step.status==(expected.active()?HYPRIMATE_WINDOW_DRAW:HYPRIMATE_WINDOW_COMPLETE),
                 "retained close completion differs");
             if (!expected.active()) break;
@@ -340,6 +538,193 @@ int main(int argc, char **argv) try {
             compare(pixels(ref_fbo),pixels(pkg_fbo),tick);
         }
         require(!expected.active() && expected.front().progress==0,"retained close did not terminate");
+    }
+    // Exercise the visible veil and the consumed-sheet tail as independent
+    // closes, each compared with an otherwise identical veil-free consumer.
+    for (const bool tail_case : {false,true}) {
+        s::Instance veiled, clear;
+        require(veiled.initialize(program,WIDTH,HEIGHT,error),error);
+        require(clear.initialize(program,WIDTH,HEIGHT,error),error);
+        auto veil_values=*defaults;
+        veil_values[scorch_index].numbers[0]=.22;
+        hyprimate::BurnSimulation expected; expected.close(CAPTURE,params,SEED);
+        bool observed=false, terminal=false;
+        for (unsigned tick=1;tick<700;++tick) {
+            auto wire=observation(tick); wire.event=HYPRIMATE_CLOSE;
+            wire.flags|=HYPRIMATE_WINDOW_DYING;
+            expected.advance(DT,CAPTURE);
+            HyprimateWindowStepResultV1 a{}, b{};
+            require(veiled.observe_window(wire,veil_values,a,error),"veil observe: "+error);
+            require(clear.observe_window(wire,native_values,b,error),"clear observe: "+error);
+            require(a.status==b.status,"veil changed lifecycle status");
+            if (a.status==HYPRIMATE_WINDOW_COMPLETE) { terminal=true; break; }
+            require(a.status==HYPRIMATE_WINDOW_DRAW,"veil close did not draw");
+            if (tail_case ? expected.front().progress!=0 : (tick!=24 && tick!=48 && tick!=72)) continue;
+            wire.phase=HYPRIMATE_WINDOW_PROJECT; wire.delta_s=0;
+            s::Frame frame{.tick=tick,.seed=SEED,.event=s::Event::Close,.elapsed=float(tick*DT),
+                .duration=float(DURATION),.width=WIDTH,.height=HEIGHT,.scale=1};
+            require(veiled.project_window(wire,frame,error),"veil project: "+error);
+            require(veiled.render_window(source,target,s::WindowDrawMode::Owner,tick,error),"veil render: "+error);
+            const auto with_veil=pixels(pkg_fbo);
+            require(clear.project_window(wire,frame,error),"clear project: "+error);
+            require(clear.render_window(source,target,s::WindowDrawMode::Owner,tick,error),"clear render: "+error);
+            const auto without_veil=pixels(pkg_fbo);
+            if (!tail_case) {
+                for (std::size_t p=0;p<with_veil.size();p+=4)
+                    observed |= with_veil[p+3]>without_veil[p+3]+3;
+            }
+            if (expected.front().progress==0) {
+                require(with_veil==without_veil,"veil remained after the sheet was consumed");
+                std::size_t transparent=0;
+                for (unsigned y=0;y<HEIGHT;++y) for (unsigned x=0;x<WIDTH;++x)
+                    transparent += with_veil[((y+96)*CANVAS_W+x+144)*4+3]==0;
+                require(transparent>WIDTH*HEIGHT/2,"consumed sheet did not become transparent");
+                observed=true;
+            }
+        }
+        require(observed && terminal,tail_case ? "veil close did not reach a transparent tail and complete" :
+            "configured scorch veil did not add visible pixels or complete");
+    }
+    // The production visual consumer must handle a zero-length upload before
+    // a later scoped record produces a nonempty vertex prefix.
+    {
+        s::Instance visual; require(visual.initialize_continuation(program,1,CANVAS_W,CANVAS_H,error),error);
+        s::Target visual_target{pkg_fbo,pkg,CANVAS_W,CANVAS_H};
+        visual_target.clear_before_render=true;
+        HyprimateContinuationScreenV1 screen{1,0,DT,CANVAS_W,CANVAS_H,{0,0}};
+        const HyprimateContinuationOutputV1 output{{0,0,960,640},1,11,0,1};
+        HyprimateContinuationFrameResultV1 result{};
+        std::array<HyprimateContinuationDrawV1,1> draws{};
+        const auto empty_upload_bytes=visual.statistics().upload_bytes;
+        require(visual.update_continuation(screen,output,{},visual_target,result,draws,error),
+            "empty visual update: "+error);
+        require(result.status==HYPRIMATE_CONTINUATION_COMPLETE && result.draw_count==0,
+            "empty visual prefix produced a draw");
+        require(visual.statistics().upload_bytes==empty_upload_bytes,
+            "empty visual prefix uploaded bytes");
+        require(visual.accept_continuation(screen.tick),"empty visual candidate acceptance");
+
+        BurnGroundRecord record{};
+        record.event=HYPRIMATE_CLOSE; record.seed_lo=71;
+        record.flags=HYPRIMATE_WINDOW_WORKSPACE_VISIBLE|HYPRIMATE_WINDOW_DYING;
+        record.capture[0]=100; record.capture[1]=100; record.capture[2]=250; record.capture[3]=190;
+        record.progress=.6F; record.sample_s=DT; record.elapsed_s=DT;
+        record.variation=.7F; record.front_width=.055F; record.fragment_density=.55F;
+        record.smoke_density=.22F; record.ember_density=.65F; record.wind_strength=100;
+        record.gravity_strength=300; record.scorch_lifetime=1.4F; record.healing_duration=1.8F;
+        const s::ContinuationInput input{71,.6F,11,std::as_bytes(std::span(&record,1))};
+        screen.tick=2; screen.elapsed_s=DT;
+        require(visual.update_continuation(screen,output,std::span(&input,1),visual_target,result,draws,error),
+            "nonempty visual update: "+error);
+        require(result.status==HYPRIMATE_CONTINUATION_RUNNING && result.draw_count==1 &&
+            draws[0].count>0 && draws[0].placement==HYPRIMATE_CONTINUATION_POST_WINDOWS,
+            "scoped visual record did not produce a draw");
+        require(visual.statistics().upload_bytes>empty_upload_bytes,
+            "nonempty visual prefix was not uploaded");
+        require(visual.render_continuation(0,visual_target,error),"visual draw: "+error);
+        const auto visual_pixels=pixels(pkg_fbo);
+        bool visible=false;
+        for (std::size_t p=3;p<visual_pixels.size();p+=4) visible |= visual_pixels[p]!=0;
+        const auto &clip=draws[0].clip;
+        for (unsigned y=0;y<CANVAS_H;++y) for (unsigned x=0;x<CANVAS_W;++x)
+            if (x<clip[0] || y<clip[1] || x>=clip[0]+clip[2] || y>=clip[1]+clip[3])
+                require(visual_pixels[((CANVAS_H-1-y)*CANVAS_W+x)*4+3]==0,
+                    "visual ground escaped its draw clip");
+        require(visible,"scoped visual draw was transparent");
+        // Scene coordinates start at the top; glReadPixels rows start at the bottom.
+        // Compare the capture's upper scene band with its reflection across the output.
+        std::uint64_t upper_alpha=0, reflected_alpha=0;
+        for (unsigned scene_y=32;scene_y<120;++scene_y)
+            for (unsigned x=40;x<140;++x) {
+                upper_alpha += visual_pixels[((CANVAS_H-1-scene_y)*CANVAS_W+x)*4+3];
+                reflected_alpha += visual_pixels[(scene_y*CANVAS_W+x)*4+3];
+            }
+        require(upper_alpha>reflected_alpha,"visual ground was reflected vertically");
+        require(visual.accept_continuation(screen.tick),"visual candidate acceptance");
+    }
+    {
+        s::Instance visual; require(visual.initialize_continuation(program,1,CANVAS_W,CANVAS_H,error),error);
+        s::Target visual_target{pkg_fbo,pkg,CANVAS_W,CANVAS_H};
+        visual_target.clear_before_render=true;
+        HyprimateContinuationScreenV1 screen{1,0,DT,CANVAS_W,CANVAS_H,{0,0}};
+        const HyprimateContinuationOutputV1 output{{0,0,960,640},1,11,0,1};
+        HyprimateContinuationFrameResultV1 result{};
+        std::array<HyprimateContinuationDrawV1,1> draws{};
+        BurnGroundRecord record{};
+        record.event=HYPRIMATE_CLOSE; record.flags=HYPRIMATE_WINDOW_WORKSPACE_VISIBLE|HYPRIMATE_WINDOW_DYING;
+        record.seed_lo=71; record.seed_hi=19;
+        record.capture[0]=160; record.capture[1]=90; record.capture[2]=420; record.capture[3]=260;
+        record.progress=0; record.sample_s=DT; record.elapsed_s=DT;
+        record.variation=.7F; record.front_width=.055F;
+        record.scorch_lifetime=.3F; record.healing_duration=.4F;
+        const s::ContinuationInput input{71,0,11,std::as_bytes(std::span(&record,1))};
+        require(visual.update_continuation(screen,output,std::span(&input,1),visual_target,result,draws,error),
+            "scorch visual update: "+error);
+        require(result.status==HYPRIMATE_CONTINUATION_RUNNING && result.draw_count==1,
+            "settled close did not publish scorch");
+        require(visual.render_continuation(0,visual_target,error),"scorch visual draw: "+error);
+        const auto scorch=pixels(pkg_fbo);
+        bool dark=false;
+        for (std::size_t p=0;p<scorch.size();p+=4)
+            dark |= scorch[p+3]>5 && scorch[p]*2<scorch[p+3] &&
+                scorch[p+1]*2<scorch[p+3] && scorch[p+2]*2<scorch[p+3];
+        require(dark,"settled close did not darken the scene");
+        require(visual.accept_continuation(screen.tick),"scorch visual acceptance");
+        // Add a second settled close in the same scope, well beyond the first
+        // footprint. Both sides must survive the next clock advance.
+        record.seed_lo=72;
+        record.capture[0]=680; record.capture[1]=90; record.capture[2]=220; record.capture[3]=260;
+        const s::ContinuationInput distant{72,0,11,std::as_bytes(std::span(&record,1))};
+        screen.tick=2; screen.elapsed_s=2*DT;
+        require(visual.update_continuation(screen,output,std::span(&distant,1),visual_target,result,draws,error),
+            "distant scorch update: "+error);
+        require(result.status==HYPRIMATE_CONTINUATION_RUNNING && result.draw_count==1,
+            "distant scorch did not publish a draw");
+        require(visual.render_continuation(0,visual_target,error),"distant scorch draw: "+error);
+        const auto combined=pixels(pkg_fbo);
+        const auto alpha_in=[](const auto &frame, unsigned left, unsigned right) {
+            std::uint64_t sum=0;
+            for (unsigned y=30;y<150;++y) for (unsigned x=left;x<right;++x)
+                sum+=frame[((CANVAS_H-1-y)*CANVAS_W+x)*4+3];
+            return sum;
+        };
+        require(alpha_in(combined,70,220)>0,"earlier scorch disappeared");
+        require(alpha_in(combined,275,360)>alpha_in(scorch,275,360),
+            "distant scorch missing from opposite side");
+        require(visual.accept_continuation(screen.tick),"distant scorch acceptance");
+        screen.tick=3; screen.elapsed_s=10;
+        require(visual.update_continuation(screen,output,{},visual_target,result,draws,error),
+            "scorch expiry update: "+error);
+        require(result.status==HYPRIMATE_CONTINUATION_COMPLETE && result.draw_count==0,
+            "settled scorch did not eventually clear");
+        require(visual.accept_continuation(screen.tick),"scorch expiry acceptance");
+        // A new contribution after complete expiry must start a fresh footprint.
+        screen.tick=4; screen.elapsed_s=10+DT;
+        record.seed_lo=73;
+        const s::ContinuationInput reburn_input{73,0,11,std::as_bytes(std::span(&record,1))};
+        require(visual.update_continuation(screen,output,std::span(&reburn_input,1),visual_target,result,draws,error),
+            "reburn visual update: "+error);
+        require(result.status==HYPRIMATE_CONTINUATION_RUNNING && result.draw_count==1,
+            "reburn did not publish a draw");
+        require(visual.render_continuation(0,visual_target,error),"reburn visual draw: "+error);
+        const auto reburn=pixels(pkg_fbo);
+        require(alpha_in(reburn,275,360)>0 && alpha_in(reburn,70,220)==0,
+            "reburn retained expired scorch or missed its new location");
+        require(visual.accept_continuation(screen.tick),"reburn visual acceptance");
+        screen.tick=5; screen.elapsed_s=20;
+        require(visual.update_continuation(screen,output,{},visual_target,result,draws,error),
+            "reburn expiry update: "+error);
+        require(result.status==HYPRIMATE_CONTINUATION_COMPLETE && result.draw_count==0,
+            "reburn did not eventually clear");
+        require(visual.accept_continuation(screen.tick),"reburn expiry acceptance");
+    }
+    {
+        s::Instance disabled; require(disabled.initialize(program,WIDTH,HEIGHT,error),error);
+        auto wire=observation(1); wire.flags&=~HYPRIMATE_WINDOW_OPEN_ENABLED;
+        HyprimateWindowStepResultV1 step{};
+        require(disabled.observe_window(wire,*defaults,step,error),"disabled open observe: "+error);
+        require(step.status==HYPRIMATE_WINDOW_DECLINE,"disabled open did not decline");
+        require(step.action==HYPRIMATE_WINDOW_ACTION_NONE,"disabled open drove the body");
     }
     {
         s::Instance uncommitted; require(uncommitted.initialize(program,WIDTH,HEIGHT,error),error);

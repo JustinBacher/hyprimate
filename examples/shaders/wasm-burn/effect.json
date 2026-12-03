@@ -1,8 +1,9 @@
 {
   "version": 2,
   "events": ["open", "close", "move", "resize"],
+  "blur_mask": true,
   "wasm": {"path": "simulation.wasm", "abi": 1},
-  "window_lifecycle": {"version": 1, "drive_body": true, "settle_open_fade": true},
+  "window_lifecycle": {"version": 1, "drive_body": true, "settle_open_fade": true, "close_blur": "native_unwarped"},
   "parameters": {
     "closing": {"type": "int", "default": 0, "min": 0, "max": 1},
     "consume": {"type": "int", "default": 0, "min": 0, "max": 1},
@@ -13,17 +14,20 @@
     "gravity_strength": {"type": "float", "default": 300, "min": 0, "max": 1800},
     "healing_duration": {"type": "float", "default": 1.8, "min": 0.001, "max": 60},
     "material_curl": {"type": "float", "default": 0, "min": 0, "max": 1},
+    "opening_rim": {"type": "float", "default": 1, "min": 0, "max": 1},
     "particle_count": {"type": "int", "default": 0, "min": 0, "max": 64512},
     "scorch_lifetime": {"type": "float", "default": 1.4, "min": 0, "max": 60},
+    "scorch_opacity": {"type": "float", "default": 0, "min": 0, "max": 1},
     "seed_phase": {"type": "float", "default": 0, "min": 0, "max": 54},
     "smoke_density": {"type": "float", "default": 0.22, "min": 0, "max": 2},
     "threshold": {"type": "float", "default": 0, "min": 0, "max": 1},
     "variation": {"type": "float", "default": 0.7, "min": 0, "max": 1},
+    "visual_count": {"type": "int", "default": 0, "min": 0, "max": 7424},
     "wind_direction": {"type": "float", "default": 0, "min": 0, "max": 360},
     "wind_strength": {"type": "float", "default": 100, "min": 0, "max": 1000}
   },
-  "buffers": {"vertices": {"bytes": 3612672}, "ground_vertices": {"bytes": 1769472}},
-  "meshes": {"material": {"primitive": "triangles", "count": 64512, "draw_count": "particle_count", "attributes": [
+  "buffers": {"vertices": {"bytes": 1499008}, "ground_vertices": {"bytes": 1769472}, "visual_instances": {"bytes": 356352}},
+  "meshes": {"material": {"primitive": "triangles", "count": 64512, "draw_count": "particle_count", "indices": {"path": "burn-indices.u32le"}, "attributes": [
     {"location": 0, "buffer": "vertices", "components": 3, "stride": 56, "offset": 0},
     {"location": 1, "buffer": "vertices", "components": 2, "stride": 56, "offset": 12},
     {"location": 2, "buffer": "vertices", "components": 2, "stride": 56, "offset": 20},
@@ -33,6 +37,11 @@
     "ground_field": {"primitive": "triangles", "count": 73728, "attributes": [
       {"location": 0, "buffer": "ground_vertices", "components": 2, "stride": 24},
       {"location": 1, "buffer": "ground_vertices", "components": 4, "stride": 24, "offset": 8}
+    ]},
+    "visual_field": {"primitive": "triangle_strip", "count": 4, "instances": 7424, "draw_instances": "visual_count", "attributes": [
+      {"location": 0, "buffer": "visual_instances", "components": 4, "stride": 48, "divisor": 1},
+      {"location": 1, "buffer": "visual_instances", "components": 4, "stride": 48, "offset": 16, "divisor": 1},
+      {"location": 2, "buffer": "visual_instances", "components": 4, "stride": 48, "offset": 32, "divisor": 1}
     ]}
   },
   "passes": [
@@ -45,13 +54,41 @@
     {"name": "ground_begin", "phase": "initialize", "cpu": "ground_begin"},
     {"name": "ground_update", "phase": "update", "cpu": "ground_update", "outputs": ["ground_vertices"]},
     {"name": "ground_field", "phase": "render", "vertex": "ground.vert", "fragment": "ground.frag",
-      "mesh": "ground_field", "outputs": ["output"]}
+      "mesh": "ground_field", "outputs": ["output"]},
+    {"name": "visual_begin", "phase": "initialize", "cpu": "ground_begin"},
+    {"name": "visual_update", "phase": "update", "cpu": "visual_update", "outputs": ["visual_instances"], "parameters": ["visual_count"]},
+    {"name": "visual_field", "phase": "render", "vertex": "visual.vert", "fragment": "visual.frag",
+      "mesh": "visual_field", "blend": "premultiplied", "outputs": ["output"]}
   ],
   "continuations": [{
     "version": 1, "id": "burn_ground_oracle", "ingress": "approved_prepaint_observation", "diagnostic_only": true,
     "stride": 120, "packet_records": 1, "packet_bytes": 120, "tick_records": 256, "tick_bytes": 30720,
     "begin": "ground_begin", "end": "ground_field", "max_draws": 2,
     "slices": [{"placement": "post_wallpaper", "begin": "ground_field", "end": "ground_field"}],
+    "lanes": [
+      {"offset": 0, "type": "u32", "min": 0, "max": 3},
+      {"offset": 4, "type": "u32"}, {"offset": 8, "type": "u32"},
+      {"offset": 12, "type": "u32"}, {"offset": 16, "type": "u32"},
+      {"offset": 20, "type": "f32"}, {"offset": 24, "type": "f32"},
+      {"offset": 28, "type": "f32"}, {"offset": 32, "type": "f32"},
+      {"offset": 36, "type": "f32"}, {"offset": 40, "type": "f32"},
+      {"offset": 44, "type": "f32"}, {"offset": 48, "type": "f32"},
+      {"offset": 52, "type": "f32"}, {"offset": 56, "type": "f32"},
+      {"offset": 60, "type": "f32"}, {"offset": 64, "type": "f32"},
+      {"offset": 68, "type": "f32"}, {"offset": 72, "type": "f32"},
+      {"offset": 76, "type": "f32"}, {"offset": 80, "type": "f32"},
+      {"offset": 84, "type": "f32"}, {"offset": 88, "type": "f32"},
+      {"offset": 92, "type": "f32"}, {"offset": 96, "type": "f32"},
+      {"offset": 100, "type": "f32"}, {"offset": 104, "type": "f32"},
+      {"offset": 108, "type": "f32"}, {"offset": 112, "type": "f32"},
+      {"offset": 116, "type": "f32"}
+    ]
+  }, {
+    "version": 1, "id": "burn_ground_visual", "ingress": "approved_prepaint_observation",
+    "observation_scope": "current_output",
+    "stride": 120, "packet_records": 1, "packet_bytes": 120, "tick_records": 256, "tick_bytes": 30720,
+    "begin": "visual_begin", "end": "visual_field", "max_draws": 1,
+    "slices": [{"placement": "post_windows", "begin": "visual_field", "end": "visual_field"}],
     "lanes": [
       {"offset": 0, "type": "u32", "min": 0, "max": 3},
       {"offset": 4, "type": "u32"}, {"offset": 8, "type": "u32"},

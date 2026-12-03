@@ -3,6 +3,7 @@
 from pathlib import Path
 import re
 import shutil
+import struct
 import sys
 
 root = Path(__file__).resolve().parents[3]
@@ -20,6 +21,34 @@ source = 'texture(image,clamp(uvTransform.xy+sampleUV*uvTransform.zw,uvBounds.xy
 if body.count(source) != 1:
     raise RuntimeError('native Burn source sampling changed')
 body = body.replace(source, 'hypr_sample_source(clamp(sampleUV, 0.5 / hypr_size, 1.0 - 0.5 / hypr_size))')
+# The exposed side can carry a source-free Open rim and an optional soot veil.
+# Neither samples the screen or changes the native retained Close material.
+discard = 'if(kind<0.5 && (threshold<=0.0 || (threshold<1.0 && distance<0.0))) discard;'
+if body.count(discard) != 1:
+    raise RuntimeError('native Burn sheet mask changed')
+body = body.replace(discard, '''if(kind<0.5 && threshold<=0.0) discard;
+    if(kind<0.5 && threshold<1.0 && distance<0.0) {
+        float fade=4.0*threshold*(1.0-threshold);
+        float edge=smoothstep(0.0,0.055,-distance);
+        float sootAlpha=0.0;
+        if(scorch_opacity*fade*edge>=0.001) {
+            float soot=0.45+0.55*burnFbm(materialUV*23.0);
+            sootAlpha=scorch_opacity*fade*edge*soot;
+        }
+        vec4 veil=vec4(vec3(0.025,0.012,0.006)*sootAlpha,sootAlpha);
+        if(closing==0 && opening_rim>0.0 && -distance<0.055*2.6) {
+            float d=-distance;
+            float rim=1.0-smoothstep(0.055*0.25,0.055*2.6,d);
+            float mottle=burnGrain(materialUV*vec2(250.0,170.0));
+            float glow=exp(-d/(0.055*0.20))*(0.55+0.45*mottle);
+            float alpha=opening_rim*rim*(0.55+0.35*mottle);
+            vec3 rgb=vec3(0.035,0.017,0.009)+vec3(1.0,0.20,0.015)*glow;
+            veil=vec4(rgb*alpha,alpha)+veil*(1.0-alpha);
+        }
+        if(veil.a<0.001) discard;
+        color=veil;
+        return;
+    }''')
 body = re.sub(r'\bseedPhase\b', 'seed_phase', body)
 body = re.sub(r'\bfrontWidth\b', '0.055', body)
 vertex = (package / 'burn.vert').read_text()
@@ -33,9 +62,26 @@ for source_name, replacement in (
 if vertex.count('// NATIVE_COMMON') != 1 or vertex.count('// NATIVE_SHEET') != 1:
     raise RuntimeError('Burn vertex adapter layout changed')
 vertex = vertex.replace('// NATIVE_COMMON', common.group(1)).replace('// NATIVE_SHEET', sheet_body)
+# The expanded prefix also supports flat sheets and debris with an identity draw.
+grid = 96
+prefix_rows = 17
+prefix_vertices = prefix_rows * grid * 6
+indices = list(range(prefix_vertices))
+for y in range(prefix_rows, grid):
+    for x in range(grid):
+        a = prefix_vertices + (y - prefix_rows) * (grid + 1) + x
+        b, d = a + 1, a + grid + 1
+        c = d + 1
+        indices.extend((a, b, c, a, c, d))
+sheet_vertices = prefix_vertices + (grid + 1) * (grid - prefix_rows + 1)
+indices.extend(range(sheet_vertices, sheet_vertices + 9216))
+assert len(indices) == 64512 and max(indices) == 26767
+(out / 'burn-indices.u32le').write_bytes(struct.pack(f'<{len(indices)}I', *indices))
 (out / 'burn.vert').write_text(vertex)
 (out / 'burn.frag').write_text('in vec2 materialUV, localUV;\nin vec3 surfacePosition, surfaceNormal;\n'
     'in vec4 properties;\nlayout(location=0) out vec4 color;\n' + common.group(1) + body)
 shutil.copyfile(package / 'ground.vert', out / 'ground.vert')
 shutil.copyfile(package / 'ground.frag', out / 'ground.frag')
+shutil.copyfile(package / 'visual.vert', out / 'visual.vert')
+shutil.copyfile(package / 'visual.frag', out / 'visual.frag')
 shutil.copyfile(package / 'effect.json', out / 'effect.json')
