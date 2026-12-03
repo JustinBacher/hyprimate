@@ -31,10 +31,11 @@
 // (CHyprWindowPort::continuation_owner_drew) authorizes publication of the
 // sample staged for that frame. A sample whose owner did not draw is discarded.
 //
-// v1 draws PostWindows only. The host publishes OwnerDetached with every
-// accepted revision so the package places its wake post-windows; UnderOwner
-// placements are skipped, never drawn. Wakes persist on the broker's clock,
-// outlive their owner, and keep frames scheduled while retained work exists.
+// Placement follows native: while its owner window is rendered a wake is queued
+// as a pass element ahead of that window (RENDER_PRE_WINDOW); once the owner is
+// not rendered the host publishes OwnerDetached (once per producer, never
+// retimed) and the wake lies over the windows. Wakes persist on the broker's
+// clock, outlive their owner, and keep frames scheduled while retained work exists.
 class CHyprStockContinuationOutput final : public CHyprContinuationOutput {
   public:
     CHyprStockContinuationOutput(void *plugin, CHyprWindowPort &port,
@@ -46,6 +47,7 @@ class CHyprStockContinuationOutput final : public CHyprContinuationOutput {
     void frame(const PHLMONITOR &, const hyprimate::animation::FrameStamp &) noexcept override;
     void render_begin(const PHLMONITOR &, Render::CRenderContext &) noexcept override;
     void plan(const PHLMONITOR &, Render::CRenderContext &, hyprimate::shader::ContinuationPlanStage) noexcept override;
+    void before_window(const PHLMONITOR &, Render::CRenderContext &, const PHLWINDOW &) noexcept override;
     void render_end(const PHLMONITOR &) noexcept override;
     void frame_presented(hyprimate::animation::MonitorId) noexcept override;
     void invalidate(const PHLMONITORREF & = {}) noexcept override;
@@ -74,11 +76,15 @@ class CHyprStockContinuationOutput final : public CHyprContinuationOutput {
     void release_layer(const hyprimate::shader::ContinuationLayer &) noexcept override;
     bool begin_paint(const hyprimate::animation::SubmissionWitness &, std::uint64_t,
         const hyprimate::shader::ContinuationLayer &) noexcept override;
-    bool accept_body(const hyprimate::animation::SubmissionWitness &, hyprimate::animation::WindowId) noexcept override { return false; }
+    bool accept_body(const hyprimate::animation::SubmissionWitness &, hyprimate::animation::WindowId) noexcept override;
+    [[nodiscard]] std::optional<std::size_t> resolve_body_tokens(const hyprimate::animation::SubmissionWitness &,
+        hyprimate::animation::WindowId, std::span<std::uint64_t>) const noexcept override;
+    [[nodiscard]] bool plan_body(const hyprimate::animation::SubmissionWitness &,
+        const hyprimate::animation::ScopedContinuation &, std::uint64_t) noexcept override;
 
     // Entry point of the plugin-owned pass element. Returns whether the draw ran.
     bool execute_element(const hyprimate::animation::SubmissionWitness &, std::uint64_t token,
-        Render::CRenderContext &, const CRegion &damage) noexcept;
+        Render::CRenderContext &, const CRegion &damage, hyprimate::animation::WindowId owner = 0) noexcept;
     [[nodiscard]] std::weak_ptr<int> alive() const noexcept { return m_alive; }
 
   private:
@@ -86,6 +92,11 @@ class CHyprStockContinuationOutput final : public CHyprContinuationOutput {
         bool used = false, active = false, composed = false, queued = false, issued = false, executed = false;
         bool ticked = false;
         PHLMONITORREF monitor;
+        // Windows whose RENDER_PRE_WINDOW ran this frame (an under-owner element is queued once
+        // per window) and the placement tokens the consumer planned for under-owner draws.
+        std::array<hyprimate::animation::WindowId, 32> seen{};
+        std::array<std::uint64_t, 8> under_tokens{};
+        unsigned seen_count = 0, under_count = 0;
         hyprimate::animation::SubmissionWitness witness{};
         std::uint64_t commit_id = 0;
     };
@@ -99,6 +110,17 @@ class CHyprStockContinuationOutput final : public CHyprContinuationOutput {
 
     static constexpr std::size_t MAX_OUTPUTS = hyprimate::animation::ContinuationBroker::MAX_AGGREGATES;
     std::array<Output, MAX_OUTPUTS> m_outputs{};
+    // Footprint of the wake drawn on each monitor. The next frame damages it (plus a margin for the
+    // growth the next tick will add) so the old pixels are repainted and the new ones land; a frame
+    // that drew nothing after a drawing one erases it once and stops.
+    struct Footprint {
+        hyprimate::animation::MonitorId monitor = 0;
+        CBox last{}, current{};
+        bool valid = false, has_current = false, primed = false;
+    };
+    std::array<Footprint, 8> m_feet{};
+    Footprint *footprint(hyprimate::animation::MonitorId, bool create) noexcept;
+    [[nodiscard]] const Footprint *footprint(hyprimate::animation::MonitorId) const noexcept;
     std::array<std::uint64_t, 64> m_incarnations{};
     std::array<hyprimate::animation::MonitorId, 64> m_incarnation_monitor{};
     std::uint64_t m_next_serial = 0, m_next_token = 0, m_next_commit = 0;
@@ -117,6 +139,7 @@ class CHyprStockContinuationOutput final : public CHyprContinuationOutput {
     Render::CRenderContext *m_draw_context = nullptr;
     const CRegion *m_draw_damage = nullptr;
     std::uint64_t m_draw_token = 0;
+    hyprimate::animation::WindowId m_draw_owner = 0;
     Output *m_draw_output = nullptr;
     std::optional<hyprimate::animation::CommitReceipt> m_result_authority;
 };

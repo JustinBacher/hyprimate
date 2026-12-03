@@ -48,8 +48,10 @@ class CHyprContinuationOutput : public IHyprContinuationBinding {
     virtual void render_begin(const PHLMONITOR &, Render::CRenderContext &) noexcept {}
     virtual void render_end(const PHLMONITOR &) noexcept {}
     virtual void frame_presented(hyprimate::animation::MonitorId) noexcept {}
-    // True only for the stock profile: UnderOwner placements are skipped and
-    // PostWindows is the only drawn placement.
+    // RENDER_PRE_WINDOW for one window: native queues its under-owner wake here, before the
+    // window's own elements.
+    virtual void before_window(const PHLMONITOR &, Render::CRenderContext &, const PHLWINDOW &) noexcept {}
+    // True only for the stock profile (ordinary pass elements, no exclusion fence).
     [[nodiscard]] virtual bool stock_profile() const noexcept { return false; }
     [[nodiscard]] std::optional<hyprimate::animation::FrameStamp> last_stamp(
         hyprimate::animation::MonitorId) const noexcept;
@@ -156,7 +158,7 @@ class CHyprContinuationOutput : public IHyprContinuationBinding {
   private:
     [[nodiscard]] bool body_witness() const noexcept;
     [[nodiscard]] bool detached_scope(const hyprimate::animation::ScopedContinuation &) const noexcept;
-    [[nodiscard]] bool plan_body(const hyprimate::animation::SubmissionWitness &,
+    [[nodiscard]] virtual bool plan_body(const hyprimate::animation::SubmissionWitness &,
         const hyprimate::animation::ScopedContinuation &, std::uint64_t) noexcept;
 
 };

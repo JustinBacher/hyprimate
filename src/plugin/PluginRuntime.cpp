@@ -479,6 +479,7 @@ void CPluginRuntime::Impl::render_stage(const Event::SRenderStageEvent &event) {
             }
             CHyprAnimationCanvas canvas{ctx, m_port.canvas_resources()};
             m_animations.before_window(m_port.identity(PHLWINDOWREF{WINDOW}), canvas, MONITOR, m_frame);
+            if (m_continuation) m_continuation->before_window(event.monitor, ctx, WINDOW);
             if (m_glass->available()) {
                 CAnimationTransformer::prepare_window_underlay(WINDOW, ctx);
             }
