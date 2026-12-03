@@ -284,7 +284,9 @@ namespace {
                 .domain = {static_cast<float>(-source_box.x / width),
                     static_cast<float>(-source_box.y / height),
                     static_cast<float>(output.width / width), static_cast<float>(output.height / height)},
-                .clear_before_render = true};
+                .clear_before_render = true,
+                .physical_placement = s::PhysicalPlacement{{0.F, 0.F},
+                    {float(source_box.x), float(source_box.y), float(source_box.w), float(source_box.h)}}};
             return target;
         }
 
@@ -1029,11 +1031,11 @@ namespace {
             require(committed_before_replay->tick == last_owner->tick,
                 "Replay did not retain the old committed owner receipt");
 
-            // Retained centered resize: dimensions change but the same first-owner grid remains.
+            // Retained resize near pixel-center boundaries, without reallocating the first-owner grid.
             const Box before_resize = source_box;
             const double centre_x = source_box.x + source_box.w * 0.5;
             const double centre_y = source_box.y + source_box.h * 0.5;
-            source_box = {.x = centre_x - 96, .y = centre_y - 48, .w = 192, .h = 96};
+            source_box = {.x = centre_x - 95.49999, .y = centre_y - 47.50001, .w = 192, .h = 96};
             resize_elapsed = FRAME_SECONDS;
             const auto resized_pixels = source_image(192, 96);
             harness.upload(resized_pixels, 192, 96);

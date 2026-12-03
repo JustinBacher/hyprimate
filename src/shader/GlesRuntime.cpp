@@ -279,6 +279,13 @@ namespace hyprimate::shader {
                    }) || (owner->compute_device && owner->compute_device->owns_texture(name));
         }
     bool Instance::Impl::validate_target(const Source &source, const Target &target, std::string &error) const {
+            if (owner->requires_physical_placement &&
+                (!target.physical_placement ||
+                 !std::ranges::all_of(target.physical_placement->origin, [](float x) { return std::isfinite(x); }) ||
+                 !std::ranges::all_of(target.physical_placement->source, [](float x) { return std::isfinite(x); }) ||
+                 target.physical_placement->source[2] <= 0 || target.physical_placement->source[3] <= 0))
+                return fail(error, "physical window coordinates require a finite positive target placement");
+
             if (glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
                 return fail(error, "borrowed output framebuffer is incomplete");
             }
@@ -605,6 +612,12 @@ namespace hyprimate::shader {
                 }
                 glUniform4fv(gpu.interactions, gpu.interaction_vectors, packed.data());
                 stats.upload_bytes += static_cast<std::size_t>(gpu.interaction_vectors) * 4 * sizeof(float);
+            }
+            if (final) {
+                if (gpu.uniforms[PhysicalOrigin] >= 0)
+                    glUniform2fv(gpu.uniforms[PhysicalOrigin], 1, target.physical_placement->origin.data());
+                if (gpu.uniforms[PhysicalSource] >= 0)
+                    glUniform4fv(gpu.uniforms[PhysicalSource], 1, target.physical_placement->source.data());
             }
             if (continuation_state && mesh && draw_count && draw_instances) {
                 for (const auto &attribute : mesh->attributes) {

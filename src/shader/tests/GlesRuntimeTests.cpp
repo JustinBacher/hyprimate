@@ -243,6 +243,116 @@ void main() { color = hypr_sample_source(hypr_window_uv()); }
         return package;
     }
 
+    void physical_window_coordinates() {
+        constexpr unsigned WIDTH = 440, HEIGHT = 300;
+        Layers layers(WIDTH, HEIGHT);
+        Program program;
+        Instance instance;
+        std::string error;
+        auto package = simple(R"(
+layout(location=0) out vec4 color;
+void main() {
+    vec2 uv = hypr_physical_window_uv();
+    color = vec4(uv.x >= 0.0 && uv.x < 1.0 ? 1.0 : 0.0,
+                 uv.y >= 0.0 && uv.y < 1.0 ? 1.0 : 0.0, 0.0, 1.0);
+}
+)");
+        if (!checked(program.initialize(std::move(package), {}, error, eglGetProcAddress), error) ||
+            !checked(instance.initialize(program, WIDTH, HEIGHT, error), error)) return;
+        constexpr std::array<Pixel, WIDTH * HEIGHT> untouched = [] {
+            std::array<Pixel, WIDTH * HEIGHT> pixels{};
+            pixels.fill(Pixel{17, 29, 43, 255});
+            return pixels;
+        }();
+        glBindTexture(GL_TEXTURE_2D, layers.target.texture);
+        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, WIDTH, HEIGHT, GL_RGBA, GL_UNSIGNED_BYTE,
+            untouched.data());
+        const auto unchanged = [&] {
+            CHECK((pixel(layers.target, 0, 0) == Pixel{17, 29, 43, 255}));
+            CHECK((pixel(layers.target, 219, 149) == Pixel{17, 29, 43, 255}));
+        };
+        const auto reject = [&](std::optional<PhysicalPlacement> placement) {
+            layers.target.physical_placement = placement;
+            CHECK(!instance.render(layers.source, layers.target, true, error));
+            unchanged();
+        };
+        reject(std::nullopt);
+        reject(PhysicalPlacement{{std::numeric_limits<float>::infinity(), 0.F},
+            {0.F, 0.F, 439.F, 299.F}});
+        reject(PhysicalPlacement{{0.F, 0.F},
+            {std::numeric_limits<float>::quiet_NaN(), 0.F, 439.F, 299.F}});
+        reject(PhysicalPlacement{{0.F, 0.F}, {0.F, 0.F, 439.F, -1.F}});
+        reject(PhysicalPlacement{{0.F, 0.F}, {0.F, 0.F, 0.F, 299.F}});
+        layers.target.origin_x = 0;
+        layers.target.origin_y = 0;
+        layers.target.width = WIDTH;
+        layers.target.height = HEIGHT;
+        layers.target.domain = {-float(0.5 / 439.0), -float(0.5 / 299.0),
+            float(440.0 / 439.0), float(300.0 / 299.0)};
+        layers.target.physical_placement = PhysicalPlacement{{0.F, 0.F},
+            {0.5F, 0.5F, 439.F, 299.F}};
+        if (checked(instance.render(layers.source, layers.target, true, error), error)) {
+            CHECK((pixel(layers.target, 0, 0) == Pixel{255, 255, 0, 255}));
+            CHECK((pixel(layers.target, 438, 298) == Pixel{255, 255, 0, 255}));
+            CHECK((pixel(layers.target, 439, 299) == Pixel{0, 0, 0, 255}));
+            CHECK((pixel(layers.target, 439, 100) == Pixel{0, 255, 0, 255}));
+            CHECK((pixel(layers.target, 100, 299) == Pixel{255, 0, 0, 255}));
+        }
+
+        // Offset viewport pixels retain absolute framebuffer coordinates.
+        layers.target.origin_x = 5;
+        layers.target.origin_y = 6;
+        layers.target.width = 24;
+        layers.target.height = 24;
+        layers.target.physical_placement = PhysicalPlacement{{0.F, 0.F},
+            {5.5F, 6.5F, 439.F, 299.F}};
+        if (checked(instance.render(layers.source, layers.target, true, error), error))
+            CHECK((pixel(layers.target, 5, 6) == Pixel{255, 255, 0, 255}));
+
+        // A-B-A on separate instances sharing one program catches stale placement uniforms.
+        Instance other;
+        if (!checked(other.initialize(program, WIDTH, HEIGHT, error), error)) return;
+        layers.target.origin_x = layers.target.origin_y = 0;
+        layers.target.width = layers.target.height = 24;
+        layers.target.physical_placement = PhysicalPlacement{{0.F, 0.F},
+            {0.5F, 0.5F, 439.F, 299.F}};
+        if (checked(instance.render(layers.source, layers.target, true, error), error))
+            CHECK((pixel(layers.target, 0, 0) == Pixel{255, 255, 0, 255}));
+        layers.target.physical_placement = PhysicalPlacement{{0.F, 0.F},
+            {30.5F, 30.5F, 439.F, 299.F}};
+        if (checked(other.render(layers.source, layers.target, true, error), error))
+            CHECK((pixel(layers.target, 0, 0) == Pixel{0, 0, 0, 255}));
+        layers.target.physical_placement = PhysicalPlacement{{0.F, 0.F},
+            {0.5F, 0.5F, 439.F, 299.F}};
+        if (checked(instance.render(layers.source, layers.target, true, error), error))
+            CHECK((pixel(layers.target, 0, 0) == Pixel{255, 255, 0, 255}));
+
+        Package update = simple();
+        update.passes.front().name = "physical_control_update";
+        Texture state{.name = "state", .size = {}, .format = Format::RGBA8, .linear = false,
+            .image_width = 0, .image_height = 0, .image = {}};
+        state.ping_pong = true;
+        update.textures.push_back(std::move(state));
+        update.passes.front().phase = Phase::Update;
+        update.passes.front().outputs = {STATE_WRITE};
+        update.passes.front().fragment = R"(
+layout(location=0) out vec4 color;
+void main() { color = vec4(0.25, 0.0, 0.0, 1.0); }
+)";
+        update.passes.push_back(raster("physical_control_render", R"(
+layout(location=0) out vec4 color;
+void main() { color = vec4(0.0, 0.25, 0.0, 1.0); }
+)"));
+        auto valid_update = update;
+        update.passes.front().fragment = R"(
+layout(location=0) out vec4 color;
+void main() { color = vec4(hypr_physical_window_uv(), 0.0, 1.0); }
+)";
+        Program control, invalid;
+        CHECK(checked(control.initialize(std::move(valid_update), {}, error, eglGetProcAddress), error));
+        CHECK(!invalid.initialize(std::move(update), {}, error, eglGetProcAddress));
+    }
+
     void immutable_half_float_sampling() {
         Layers layers(1, 1);
         constexpr Ref table{ResourceKind::Texture, 0};
@@ -2394,6 +2504,7 @@ int main(int argc, char **argv) {
     }
     immutable_volume_sampling_and_host_state();
     immutable_half_float_sampling();
+    physical_window_coordinates();
     source_subrect_orientation_and_aliases();
     named_source_sampling_preserves_crop_and_validation();
     workspace_views_are_borrowed_and_validated_before_ticks();

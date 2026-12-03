@@ -187,6 +187,10 @@ vec4 hypr_sample_wallpaper_processed(vec2 uv) {
         }
         source.append(field_helpers);
         if (!field_helpers.empty()) source += '\n';
+        if (!vertex && field_helpers.find("hypr_physical_origin") != std::string_view::npos)
+            source += "vec2 hypr_physical_window_uv() { vec2 pixel = gl_FragCoord.xy + "
+                      "hypr_physical_origin; return (pixel - hypr_physical_source.xy) / "
+                      "hypr_physical_source.zw; }\n";
         source += "#line 1\n";
         source.append(body);
         return source;

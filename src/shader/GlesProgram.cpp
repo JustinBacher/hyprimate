@@ -31,6 +31,8 @@ namespace hyprimate::shader {
             {"hypr_seed", GL_FLOAT_VEC4},
             {"hypr_source_uv", GL_FLOAT_VEC4},
             {"hypr_domain", GL_FLOAT_VEC4},
+            {"hypr_physical_origin", GL_FLOAT_VEC2},
+            {"hypr_physical_source", GL_FLOAT_VEC4},
             {"hypr_event", GL_INT},
             {"hypr_pointer_valid", GL_BOOL},
             {"hypr_fullscreen", GL_BOOL},
@@ -138,6 +140,10 @@ namespace hyprimate::shader {
                            "uniform highp mat4 hypr_item_transform;\n"
                            "uniform highp vec4 hypr_item_geometry, hypr_item_material, hypr_item_tint;\n";
             }
+            if (pass.phase == Phase::Render && !pass.transform_feedback &&
+                !pass.outputs.empty() && pass.outputs.front().kind == ResourceKind::Output)
+                helpers += "uniform highp vec2 hypr_physical_origin;\n"
+                           "uniform highp vec4 hypr_physical_source;\n";
             for (const auto &input : pass.inputs) {
                 if (input.resource.kind == ResourceKind::WorkspaceView ||
                     input.resource.kind == ResourceKind::WorkspaceItem) {
@@ -386,6 +392,10 @@ namespace hyprimate::shader {
                         (package.workspace_capture.scene != WorkspaceScene::PlanetHop ||
                          pass.phase != Phase::Render || pass.transform_feedback))
                         return fail(error, "scene uniforms require a workspace scene raster pass");
+                    if ((uniform == "hypr_physical_origin" || uniform == "hypr_physical_source") &&
+                        (pass.phase != Phase::Render || pass.transform_feedback || pass.outputs.empty() ||
+                         pass.outputs.front().kind != ResourceKind::Output))
+                        return fail(error, "physical window coordinates require a final raster output pass");
                     gpu.uniforms[static_cast<std::size_t>(builtin - BUILTINS.begin())] = location;
                     continue;
                 }
@@ -967,6 +977,8 @@ namespace hyprimate::shader {
                 error = pass.name + ": " + error;
                 return false;
             }
+            requires_physical_placement |= gpu.uniforms[PhysicalOrigin] >= 0 ||
+                gpu.uniforms[PhysicalSource] >= 0;
             for (std::size_t field = WindowBody; field <= DragVelocityValid; ++field)
                 if (gpu.uniforms[field] >= 0) window_input_demand |= window_input_bit(static_cast<Uniform>(field));
             sampler_count = std::max(sampler_count, gpu.sampler_count);
