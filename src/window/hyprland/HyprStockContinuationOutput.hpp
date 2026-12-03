@@ -72,6 +72,8 @@ class CHyprStockContinuationOutput final : public CHyprContinuationOutput {
         std::uint32_t, const hyprimate::shader::ContinuationGeometry &) noexcept override;
     bool with_layer_target(const hyprimate::animation::SubmissionWitness &, const hyprimate::shader::ContinuationLayer &,
         hyprimate::shader::ContinuationRender, void *) noexcept override;
+    bool with_initialized_layer_target(const hyprimate::animation::SubmissionWitness &,
+        const hyprimate::shader::ContinuationLayer &, hyprimate::shader::ContinuationRender, void *) noexcept override;
     bool promote_layer(const hyprimate::animation::SubmissionWitness &, const hyprimate::shader::ContinuationLayer &) noexcept override;
     void release_layer(const hyprimate::shader::ContinuationLayer &) noexcept override;
     bool begin_paint(const hyprimate::animation::SubmissionWitness &, std::uint64_t,
@@ -88,6 +90,8 @@ class CHyprStockContinuationOutput final : public CHyprContinuationOutput {
     [[nodiscard]] std::weak_ptr<int> alive() const noexcept { return m_alive; }
 
   private:
+    bool with_layer_target_impl(const hyprimate::animation::SubmissionWitness &,
+        const hyprimate::shader::ContinuationLayer &, hyprimate::shader::ContinuationRender, void *, bool initialized) noexcept;
     struct Output {
         bool used = false, active = false, composed = false, queued = false, issued = false, executed = false;
         bool ticked = false;

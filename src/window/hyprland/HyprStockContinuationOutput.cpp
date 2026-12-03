@@ -853,6 +853,17 @@ std::optional<hyprimate::shader::ContinuationLayer> CHyprStockContinuationOutput
 
 bool CHyprStockContinuationOutput::with_layer_target(const SubmissionWitness &w,
     const hyprimate::shader::ContinuationLayer &layer, hyprimate::shader::ContinuationRender render, void *data) noexcept {
+    return with_layer_target_impl(w, layer, render, data, false);
+}
+
+bool CHyprStockContinuationOutput::with_initialized_layer_target(const SubmissionWitness &w,
+    const hyprimate::shader::ContinuationLayer &layer, hyprimate::shader::ContinuationRender render, void *data) noexcept {
+    return with_layer_target_impl(w, layer, render, data, true);
+}
+
+bool CHyprStockContinuationOutput::with_layer_target_impl(const SubmissionWitness &w,
+    const hyprimate::shader::ContinuationLayer &layer, hyprimate::shader::ContinuationRender render, void *data,
+    bool initialized) noexcept {
     auto *out = find(w);
     auto *ctx = out ? context_for(*out) : nullptr;
     if (!ctx || !out->active || !render || m->rendering_layer ||
@@ -876,28 +887,76 @@ bool CHyprStockContinuationOutput::with_layer_target(const SubmissionWitness &w,
         const auto output_color = output ? output->getTexture() : nullptr;
         if (!fb || !texture || !texture->m_texID || !fb->getFBID() || !scene_color || !output ||
             image == scene || image == output || texture->m_texID == scene_color->m_texID ||
-            (output_color && texture->m_texID == output_color->m_texID)) { STOCK_DENY("with_layer_target: framebuffer aliasing"); return false; }
+            (output_color && texture->m_texID == output_color->m_texID) ||
+            !hyprimate::shader::hyprland::same_encoding(scene, image)) { STOCK_DENY("with_layer_target: framebuffer aliasing or encoding"); return false; }
         bool ok = false;
         slot.borrowed = true;
         m->rendering_layer = true;
         {
-            hyprimate::gl::CRawGlBracket<1> guard({.viewport_width = static_cast<GLsizei>(layer.width),
-                .viewport_height = static_cast<GLsizei>(layer.height), .framebuffer = fb->getFBID()});
-            glBindFramebuffer(GL_READ_FRAMEBUFFER, fb->getFBID());
-            const bool valid = glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE &&
-                hyprimate::gl::framebuffer_attachment_is(GL_COLOR_ATTACHMENT0, texture->m_texID, GL_TEXTURE) &&
-                hyprimate::gl::framebuffer_has_single_draw_buffer(GL_COLOR_ATTACHMENT0);
-            if (valid) {
-                ok = render(data, {fb->getFBID(), texture->m_texID, layer.width, layer.height});
-                glBindFramebuffer(GL_FRAMEBUFFER, fb->getFBID());
-                ok = ok && glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE &&
+            // Scratch callbacks may use the narrow guard only after initialization,
+            // and only when all non-render passes are CPU-only. Material callbacks
+            // retain their existing restriction against GPU kernels.
+            const auto *generation = m->generation(slot.scope.key.prepared_generation);
+            const auto *declaration = m->declaration(slot.scope.key.prepared_generation, slot.scope.key.declaration);
+            bool narrow = (layer.placement || initialized) && generation && declaration;
+            if (narrow) {
+                const auto &passes = generation->program->program.package().passes;
+                narrow = declaration->begin <= declaration->end && declaration->end <= passes.size() &&
+                    std::none_of(passes.begin() + declaration->begin, passes.begin() + declaration->end,
+                        [&](const auto &pass) {
+                            return !pass.kernel.empty() || (!layer.placement &&
+                                pass.phase != hyprimate::shader::Phase::Render && (pass.cpu.empty() || pass.compute));
+                        });
+            }
+            std::optional<hyprimate::gl::CRawGlBracket<1>> full;
+            std::optional<Render::GL::CFramebufferBindingGuard> bindings;
+            std::optional<hyprimate::gl::SFramebufferGuardRegistration> deletion;
+            if (narrow) {
+                bindings.emplace(g_pHyprRenderer->glBackend());
+                deletion.emplace(Render::GL::g_pHyprOpenGL.get(), [](void *backend, GLuint name) {
+                    static_cast<Render::GL::CHyprOpenGLImpl *>(backend)->onFramebufferDeleted(name);
+                });
+                Render::GL::g_pHyprOpenGL->bindFramebuffer(GL_FRAMEBUFFER, fb->getFBID());
+            } else {
+                full.emplace(hyprimate::gl::SShadowedState{.viewport_width = static_cast<GLsizei>(layer.width),
+                    .viewport_height = static_cast<GLsizei>(layer.height), .framebuffer = fb->getFBID()});
+                glBindFramebuffer(GL_READ_FRAMEBUFFER, fb->getFBID());
+            }
+            const auto valid_target = [&] {
+                return glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE &&
                     hyprimate::gl::framebuffer_attachment_is(GL_COLOR_ATTACHMENT0, texture->m_texID, GL_TEXTURE) &&
                     hyprimate::gl::framebuffer_has_single_draw_buffer(GL_COLOR_ATTACHMENT0);
+            };
+            if (valid_target()) {
+                ok = render(data, {fb->getFBID(), texture->m_texID, layer.width, layer.height});
+                if (narrow)
+                    Render::GL::g_pHyprOpenGL->bindFramebuffer(GL_FRAMEBUFFER, fb->getFBID());
+                else
+                    glBindFramebuffer(GL_FRAMEBUFFER, fb->getFBID());
+                ok = ok && valid_target();
             }
         }
         m->rendering_layer = false;
         slot.borrowed = false;
-        if (!ok || !find(w) || !slot.image || !Impl::same_layer(slot.lease, layer)) { STOCK_DENY(ok ? "with_layer_target: layer changed" : "with_layer_target: render callback failed"); return false; }
+        auto *after = find(w);
+        auto *after_ctx = after ? context_for(*after) : nullptr;
+        current = false;
+        for (const auto &tick : m->ticks)
+            current |= tick && tick->continuation == slot.scope && tick->submission == w.serial &&
+                tick->revision == layer.revision;
+        const auto after_scene = after_ctx ? after_ctx->m_data.mainFB : nullptr;
+        const auto after_output = after_ctx ? after_ctx->m_data.outFB : nullptr;
+        const auto after_scene_color = after_scene ? after_scene->getTexture() : nullptr;
+        const auto after_output_color = after_output ? after_output->getTexture() : nullptr;
+        if (!ok || !after || !after->active || !after_ctx || !live_route(*after, *after_ctx) || !current ||
+            slot.image != image || !Impl::same_layer(slot.lease, layer) || !hyprimate::gl::native_current(image) ||
+            !after_scene_color || !after_output || image == after_scene || image == after_output ||
+            texture->m_texID == after_scene_color->m_texID ||
+            (after_output_color && texture->m_texID == after_output_color->m_texID) ||
+            !hyprimate::shader::hyprland::same_encoding(after_scene, image)) {
+            STOCK_DENY(ok ? "with_layer_target: layer or route changed" : "with_layer_target: render callback failed");
+            return false;
+        }
         slot.rendered = true;
         return true;
     }
