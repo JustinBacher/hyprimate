@@ -42,6 +42,7 @@ int main() {
     worker_overload(PAPER, 0.125, 2, 1, 2);
     worker_overload(PAPER, 0.025, 1, 0, 1);
     frame(11, PAPER, 1'000'000'000);
+    emit("first_draw");
     frame(11, PAPER, 1'010'000'000);
     frame(11, PAPER, 1'040'000'000);
     // Another monitor's clock/cadence must never join monitor 11's interval sequence.
@@ -92,5 +93,40 @@ int main() {
     present(11, 1'020'000'000, true, 100);
     frame(11, PAPER, 1'030'000'000);
     emit("unassociated");
+    reset();
+    frame_begin(11, 100);
+    std::uint64_t first_frame = 0, second_frame = 0;
+    {
+        FrameScope a(SMOKE, 11);
+        first_frame = a.token();
+        frame_gpu_begin(first_frame, a.session());
+    }
+    {
+        FrameScope b(SMOKE, 11);
+        frame_gpu_begin(b.token(), b.session());
+        frame_gpu_finish(b.token(), b.session(), true, 2'000'000);
+    }
+    frame_end(11);
+    frame_begin(12, 100);
+    {
+        FrameScope a(SMOKE, 12);
+        second_frame = a.token();
+        frame_gpu_begin(second_frame, a.session());
+    }
+    frame_end(12);
+    frame_gpu_finish(second_frame, generation(), true, 7'000'000);
+    emit("frame_pending");
+    frame_gpu_finish(first_frame, generation(), true, 3'000'000);
+    frame_begin(11, 100);
+    {
+        FrameScope a(SMOKE, 11);
+        frame_gpu_begin(a.token(), a.session());
+        frame_gpu_finish(a.token(), a.session(), false, 0);
+    }
+    frame_end(11);
+    emit("frame_complete");
+    reset();
+    frame_gpu_finish(first_frame, generation() - 2, true, 99'000'000);
+    emit("frame_stale");
     stop();
 }

@@ -7,7 +7,7 @@
 namespace hyprimate::perf {
     enum class Domain { Window, Workspace, Wallpaper };
     enum class GpuStatus { NoContext, Unsupported, Available, Disjoint };
-    enum class Phase { Setup, Update, Draw, Worker };
+    enum class Phase { Setup, Update, Draw, Worker, Capture };
 
     // Callers supply static style/operation names, never window titles or application data.
     struct Key {
@@ -40,6 +40,25 @@ namespace hyprimate::perf {
         std::uint64_t m_cpu = 0;
         std::uint64_t m_wall = 0;
     };
+
+    // Measures the calling-thread submission work of explicitly attributed live
+    // window draws. Concurrent instances of a key are combined per output frame.
+    class FrameScope {
+      public:
+        FrameScope(Key key, std::uint64_t monitor) noexcept;
+        ~FrameScope();
+        FrameScope(const FrameScope &) = delete;
+        FrameScope &operator=(const FrameScope &) = delete;
+        [[nodiscard]] std::uint64_t token() const noexcept { return m_token; }
+        [[nodiscard]] std::uint64_t session() const noexcept { return m_session; }
+      private:
+        std::uint64_t m_token = 0, m_session = 0, m_cpu = 0;
+    };
+
+    // The query retains this token until its asynchronous result or failure.
+    void frame_gpu_begin(std::uint64_t token, std::uint64_t session) noexcept;
+    void frame_gpu_finish(std::uint64_t token, std::uint64_t session,
+        bool valid, std::uint64_t elapsed_ns) noexcept;
 
     // Called only for actual draws, not queued/discarded pass elements. Monitor IDs must
     // match frame_begin/frame_end/present. The collector deduplicates styles per frame.

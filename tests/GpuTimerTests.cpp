@@ -44,6 +44,8 @@ namespace {
 namespace hyprimate::perf {
     bool enabled() noexcept { return collecting; }
     std::uint64_t generation() noexcept { return session; }
+    void frame_gpu_begin(std::uint64_t, std::uint64_t) noexcept {}
+    void frame_gpu_finish(std::uint64_t, std::uint64_t, bool, std::uint64_t) noexcept {}
     void gpu_sample(Key key, std::uint64_t origin, std::uint64_t) noexcept {
         if (origin != session || !collecting) { ++stale; return; }
         CHECK(key.domain == KEY.domain && key.style == KEY.style && key.operation == KEY.operation);

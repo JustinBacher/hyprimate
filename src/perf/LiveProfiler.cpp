@@ -19,7 +19,7 @@ namespace hyprimate::perf {
         constexpr std::size_t MONITORS = 16;
         constexpr std::size_t SAMPLES = 512;
         constexpr std::uint64_t MEMORY_INTERVAL = 250'000'000;
-        constexpr std::array<std::string_view, 4> PHASES{"setup", "update", "draw", "worker"};
+        constexpr std::array<std::string_view, 5> PHASES{"setup", "update", "draw", "worker", "capture"};
 
         std::uint64_t clock_ns(clockid_t clock) noexcept {
             timespec value{};
@@ -60,10 +60,13 @@ namespace hyprimate::perf {
             Domain domain{};
             std::array<char, 40> style{};
             std::array<char, 24> operation{};
-            std::array<Series, 4> cpu;
-            std::array<Series, 4> wall;
-            Series gpu, draw_intervals, presentation_intervals, presentation_callback_intervals;
+            std::array<Series, 5> cpu;
+            std::array<Series, 5> wall;
+            Series gpu, frame_submission_cpu, frame_gpu_query_sum;
+            Series draw_intervals, presentation_intervals, presentation_callback_intervals;
+            std::uint64_t frame_gpu_incomplete = 0;
             std::uint64_t draws = 0, presentations = 0, untimestamped_presentations = 0;
+            std::uint64_t first_draw_monotonic_ns = 0;
             std::uint64_t late_draws = 0, late_presentations = 0;
             std::uint64_t estimated_missed_refreshes = 0;
             std::uint64_t rss_min = std::numeric_limits<std::uint64_t>::max(), rss_max = 0;
@@ -79,9 +82,18 @@ namespace hyprimate::perf {
             std::uint64_t present_time = 0, callback_time = 0;
             bool open = false, pending_presentation = false;
         };
+        struct FrameAggregate {
+            std::uint64_t token = 0, monitor = 0, frame = 0;
+            std::size_t row = 0;
+            std::uint64_t cpu_ns = 0, gpu_ns = 0;
+            unsigned active = 0, gpu_pending = 0, gpu_queries = 0;
+            bool closed = false, cpu_valid = true, gpu_valid = true, cpu_recorded = false;
+        };
         struct State {
             std::array<Row, ROWS> rows;
             std::array<Monitor, MONITORS> monitors;
+            std::array<FrameAggregate, SAMPLES> frame_aggregates{};
+            std::uint64_t next_frame_token = 0, dropped_frame_aggregates = 0;
             std::size_t row_count = 0;
             std::uint64_t started = now(), stopped = 0, memory_time = 0;
             std::uint64_t dropped_rows = 0, dropped_monitors = 0, dropped_gpu = 0;
@@ -134,6 +146,34 @@ namespace hyprimate::perf {
             }
             ++data.dropped_monitors;
             return nullptr;
+        }
+        FrameAggregate *aggregate_for(State &data, std::uint64_t id) noexcept {
+            if (!id) return nullptr;
+            for (auto &aggregate : data.frame_aggregates)
+                if (aggregate.token == id) return &aggregate;
+            return nullptr;
+        }
+        void finish_aggregate(State &data, FrameAggregate &aggregate) noexcept {
+            if (!aggregate.closed || aggregate.active) return;
+            auto &row = data.rows[aggregate.row];
+            if (!aggregate.cpu_recorded && aggregate.cpu_valid)
+                row.frame_submission_cpu.add(static_cast<double>(aggregate.cpu_ns) / 1e6);
+            aggregate.cpu_recorded = true;
+            if (aggregate.gpu_pending) return;
+            if (aggregate.gpu_queries && aggregate.gpu_valid)
+                row.frame_gpu_query_sum.add(static_cast<double>(aggregate.gpu_ns) / 1e6);
+            else if (aggregate.gpu_queries)
+                ++row.frame_gpu_incomplete;
+            aggregate = {};
+        }
+        void close_aggregates(State &data, std::uint64_t monitor, bool valid) noexcept {
+            for (auto &aggregate : data.frame_aggregates) {
+                if (!aggregate.token || aggregate.closed || aggregate.monitor != monitor) continue;
+                aggregate.closed = true;
+                aggregate.cpu_valid &= valid;
+                aggregate.gpu_valid &= valid;
+                finish_aggregate(data, aggregate);
+            }
         }
         bool current(std::uint64_t session) noexcept {
             return (session & 1U) != 0 && session == token.load(std::memory_order_acquire) && state;
@@ -218,12 +258,77 @@ namespace hyprimate::perf {
         if (m_cpu && cpu >= m_cpu) row.cpu[phase].add(static_cast<double>(cpu - m_cpu) / 1e6);
         if (m_wall && wall >= m_wall) row.wall[phase].add(static_cast<double>(wall - m_wall) / 1e6);
     }
+    FrameScope::FrameScope(Key key, std::uint64_t id) noexcept {
+        m_session = generation();
+        if (!(m_session & 1U) || !id) return;
+        std::lock_guard lock(mutex);
+        if (!current(m_session)) return;
+        auto *monitor = monitor_for(*state, id);
+        if (!monitor || !monitor->open) return;
+        const auto row = row_for(*state, key);
+        if (row == ROWS) return;
+        FrameAggregate *empty = nullptr, *found = nullptr;
+        for (auto &aggregate : state->frame_aggregates) {
+            if (!aggregate.token) { if (!empty) empty = &aggregate; continue; }
+            if (!aggregate.closed && aggregate.monitor == id &&
+                aggregate.frame == monitor->frame && aggregate.row == row) {
+                found = &aggregate;
+                break;
+            }
+        }
+        if (!found) {
+            if (!empty) { ++state->dropped_frame_aggregates; return; }
+            found = empty;
+            found->token = ++state->next_frame_token;
+            if (!found->token) found->token = ++state->next_frame_token;
+            found->monitor = id;
+            found->frame = monitor->frame;
+            found->row = row;
+        }
+        ++found->active;
+        m_token = found->token;
+        m_cpu = clock_ns(CLOCK_THREAD_CPUTIME_ID);
+    }
+    FrameScope::~FrameScope() {
+        if (!m_token) return;
+        const auto cpu = clock_ns(CLOCK_THREAD_CPUTIME_ID);
+        std::lock_guard lock(mutex);
+        if (!current(m_session)) return;
+        auto *aggregate = aggregate_for(*state, m_token);
+        if (!aggregate) return;
+        if (m_cpu && cpu >= m_cpu) aggregate->cpu_ns += cpu - m_cpu;
+        else aggregate->cpu_valid = false;
+        --aggregate->active;
+        finish_aggregate(*state, *aggregate);
+    }
+    void frame_gpu_begin(std::uint64_t id, std::uint64_t session) noexcept {
+        if (!id) return;
+        std::lock_guard lock(mutex);
+        if (!current(session)) return;
+        if (auto *aggregate = aggregate_for(*state, id)) {
+            ++aggregate->gpu_queries;
+            ++aggregate->gpu_pending;
+        }
+    }
+    void frame_gpu_finish(std::uint64_t id, std::uint64_t session,
+        bool valid, std::uint64_t elapsed_ns) noexcept {
+        if (!id) return;
+        std::lock_guard lock(mutex);
+        if (!current(session)) return;
+        auto *aggregate = aggregate_for(*state, id);
+        if (!aggregate || !aggregate->gpu_pending) return;
+        aggregate->gpu_valid &= valid;
+        if (valid) aggregate->gpu_ns += elapsed_ns;
+        --aggregate->gpu_pending;
+        finish_aggregate(*state, *aggregate);
+    }
     void frame_begin(std::uint64_t id, double refresh_hz) noexcept {
         if (!enabled()) return;
         std::lock_guard lock(mutex);
         if (!enabled() || !state) return;
         auto *monitor = monitor_for(*state, id);
         if (!monitor) return;
+        if (monitor->open) close_aggregates(*state, id, false);
         ++monitor->frame;
         monitor->drawn.reset();
         monitor->open = true;
@@ -235,20 +340,25 @@ namespace hyprimate::perf {
         if (!enabled() || !state) return;
         auto *monitor = monitor_for(*state, id);
         if (!monitor) return;
+        close_aggregates(*state, id, true);
         monitor->submitted = monitor->drawn;
         monitor->pending_presentation = true;
         monitor->open = false;
     }
     void touch(Key key, std::uint64_t id) noexcept {
-        if (!enabled()) return;
+        const auto session = generation();
+        if (!(session & 1U)) return;
         const auto stamp = now();
         std::lock_guard lock(mutex);
-        if (!enabled() || !state) return;
+        if (!current(session)) return;
         const auto index = row_for(*state, key);
         auto *monitor = monitor_for(*state, id);
         if (index == ROWS || !monitor || !monitor->open || monitor->drawn[index]) return;
         auto &row = state->rows[index];
         ++row.draws;
+        if (row.draws == 1) row.first_draw_monotonic_ns = stamp;
+        else if (stamp && row.first_draw_monotonic_ns)
+            row.first_draw_monotonic_ns = std::min(row.first_draw_monotonic_ns, stamp);
         if (monitor->draw_frame[index] && monitor->draw_frame[index] + 1 == monitor->frame &&
             stamp > monitor->draw_time[index]) {
             const double interval = static_cast<double>(stamp - monitor->draw_time[index]) / 1e6;
@@ -305,6 +415,7 @@ namespace hyprimate::perf {
     void remove_monitor(std::uint64_t id) noexcept {
         std::lock_guard lock(mutex);
         if (!state) return;
+        close_aggregates(*state, id, false);
         for (auto &monitor : state->monitors) if (monitor.id == id) monitor = {};
     }
     void sample_memory(std::uint64_t id) noexcept {
@@ -392,12 +503,16 @@ namespace hyprimate::perf {
             << ",\"retained_samples_per_series\":" << SAMPLES
             << ",\"gpu_status\":" << quoted(GPU_STATUSES[static_cast<std::size_t>(data.gpu_status)])
             << ",\"gpu_dropped_samples\":" << data.dropped_gpu
+            << ",\"dropped_frame_aggregates\":" << data.dropped_frame_aggregates
             << ",\"gpu_disjoint_events\":" << data.disjoint_events
             << ",\"dropped_style_samples\":" << data.dropped_rows
             << ",\"dropped_monitor_samples\":" << data.dropped_monitors
             << ",\"rejected_presentation_events\":" << data.rejected_presentations
             << ",\"notes\":[\"CPU is calling-thread CPU time; wall time includes waits. Scope samples are not whole-frame times.\","
+               "\"Frame submission CPU sums explicitly attributed live window draw scopes per output frame; it excludes update, worker, capture and other compositor work.\","
+               "\"Frame GPU query sums combine non-overlapping attributed query durations, not elapsed frame GPU duration; incomplete frames are omitted.\","
                "\"Percentiles cover the most recent retained samples; means, maxima and counts cover the session.\","
+               "\"First draw timestamps are CLOCK_MONOTONIC observations at the style's live draw receipt boundary, not GPU completion or presentation.\","
                "\"Presentation cadence is output-wide while a style is drawn, not exact per-image scanout attribution. Concurrent styles share output observations.\","
                "\"Untimestamped backend presentations have callback-arrival intervals only; those are not hardware presentation timestamps.\","
                "\"GPU capture scopes are inclusive: nested window work inside workspace captures is charged to the outer workspace scope, with nested samples skipped.\","
@@ -431,13 +546,21 @@ namespace hyprimate::perf {
             }
             out << "},\"gpu\":";
             series_json(out, row.gpu);
+            out << ",\"frame_submission_cpu\":";
+            series_json(out, row.frame_submission_cpu);
+            out << ",\"frame_gpu_query_sum\":";
+            series_json(out, row.frame_gpu_query_sum);
+            out << ",\"frame_gpu_incomplete\":" << row.frame_gpu_incomplete;
             out << ",\"draw_intervals\":";
             series_json(out, row.draw_intervals);
             out << ",\"presentation_intervals\":";
             series_json(out, row.presentation_intervals);
             out << ",\"presentation_callback_intervals\":";
             series_json(out, row.presentation_callback_intervals);
-            out << ",\"drawn_frames\":" << row.draws << ",\"presentation_events\":" << row.presentations
+            out << ",\"drawn_frames\":" << row.draws << ",\"first_draw_monotonic_ns\":";
+            if (row.first_draw_monotonic_ns) out << row.first_draw_monotonic_ns;
+            else out << "null";
+            out << ",\"presentation_events\":" << row.presentations
                 << ",\"untimestamped_presentation_events\":" << row.untimestamped_presentations
                 << ",\"late_draw_intervals\":" << row.late_draws
                 << ",\"late_presentation_intervals\":" << row.late_presentations
