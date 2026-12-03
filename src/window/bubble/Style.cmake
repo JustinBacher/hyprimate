@@ -180,7 +180,7 @@ if(BUILD_TESTING)
                     bash "${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders/wasm-bubble/build.sh" "${bubble_package}"
                 DEPENDS ${bubble_package_inputs}
                     examples/shaders/hyprimate_window_v1.h examples/shaders/hyprimate_wasm_v1.h
-                    examples/shaders/hyprimate_continuation_v1.h
+                    examples/shaders/hyprimate_continuation_v1.h examples/shaders/hyprimate_screen_layer_v1.hpp
                     examples/shaders/hyprimate_window_worker_v1.h
                     examples/shaders/wasm-cxx-no-io.cpp examples/shaders/wasm-bubble-formation/film-table.cpp
                     src/shared/Core.hpp src/shared/NumericDomain.hpp

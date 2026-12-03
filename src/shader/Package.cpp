@@ -788,6 +788,67 @@ void continuations(Package &package, const Json &json) {
         package.continuations.push_back(std::move(declaration));
     }
 }
+// `screen_layers` is authoring shorthand for a `continuations` entry. The author declares the
+// draw passes once; the loader duplicates them for each additional placement (a placement slice
+// is a distinct, contiguous pass range) and derives the packet and tick limits from the record.
+Json expand_screen_layers(Json root) {
+    if (!root.contains("screen_layers")) return root;
+    require(!root.contains("continuations"), "screen_layers and continuations are mutually exclusive");
+    require(root.contains("passes") && root.at("passes").is_array(), "screen_layers require passes");
+    const auto &layers = root.at("screen_layers");
+    array(layers, animation::ContinuationBroker::MAX_DECLARATIONS);
+    require(!layers.empty(), "screen_layers must not be empty");
+    Json continuations = Json::array();
+    for (const auto &layer : layers) {
+        fields(layer, {"id", "begin", "draw", "record", "placements"});
+        const auto &draw = layer.at("draw");
+        fields(draw, {"begin", "end", "max_draws"});
+        const auto &record = layer.at("record");
+        fields(record, {"stride", "per_tick", "lanes"});
+        auto &passes = root.at("passes");
+        const auto find = [&](const Json &name) -> std::size_t {
+            const auto wanted = text(name);
+            for (std::size_t i = 0; i < passes.size(); ++i)
+                if (passes[i].contains("name") && passes[i].at("name") == wanted) return i;
+            require(false, "unknown screen layer pass: " + wanted);
+            return 0;
+        };
+        const auto first = find(draw.at("begin")), last = find(draw.at("end"));
+        require(first <= last, "screen layer draw range is reversed");
+        std::vector<std::string> placements{"under_owner", "post_windows"};
+        if (layer.contains("placements")) {
+            array(layer.at("placements"), 3);
+            placements.clear();
+            for (const auto &item : layer.at("placements")) placements.push_back(text(item));
+            require(!placements.empty(), "screen layer placements must not be empty");
+        }
+        Json slices = Json::array();
+        const Json original(passes.begin() + first, passes.begin() + last + 1);
+        slices.push_back({{"placement", placements[0]}, {"begin", original.front().at("name")},
+            {"end", original.back().at("name")}});
+        std::size_t insert = last + 1;
+        std::string end = original.back().at("name");
+        for (std::size_t p = 1; p < placements.size(); ++p) {
+            Json copy = original;
+            for (auto &pass : copy) pass["name"] = pass.at("name").get<std::string>() + "@" + placements[p];
+            slices.push_back({{"placement", placements[p]}, {"begin", copy.front().at("name")},
+                {"end", copy.back().at("name")}});
+            end = copy.back().at("name").get<std::string>();
+            passes.insert(passes.begin() + insert, copy.begin(), copy.end());
+            insert += copy.size();
+        }
+        const auto stride = natural(record.at("stride"), 4, animation::ContinuationBroker::MAX_LANES * 4);
+        const auto per_tick = natural(record.at("per_tick"), 1, animation::ContinuationBroker::MAX_PACKET_RECORDS);
+        continuations.push_back({{"version", 1}, {"id", layer.at("id")}, {"ingress", "accepted_owner_draw"},
+            {"stride", stride}, {"lanes", record.at("lanes")}, {"packet_records", per_tick},
+            {"packet_bytes", std::size_t{stride} * per_tick}, {"tick_records", per_tick},
+            {"tick_bytes", std::size_t{stride} * per_tick}, {"begin", layer.at("begin")}, {"end", end},
+            {"max_draws", draw.contains("max_draws") ? draw.at("max_draws") : Json(1)}, {"slices", slices}});
+    }
+    root.erase("screen_layers");
+    root["continuations"] = std::move(continuations);
+    return root;
+}
 } // namespace
 
 bool Package::supports(Event event) const noexcept {
@@ -796,7 +857,7 @@ bool Package::supports(Event event) const noexcept {
 std::expected<Package,std::string> load_package(const std::string &path) {
     try {
         Package package; const auto file=std::filesystem::absolute(expand(path)).lexically_normal();package.path=file.string();
-        const auto root=parse(read_file(file,65536));
+        const auto root=expand_screen_layers(parse(read_file(file,65536)));
         fields(root, {"version","events","bounds","blur_mask","helpers","parameters","textures","fields","buffers","meshes","fragment","passes","environment","wasm","workspace_capture","window_lifecycle","continuations"});
         package.version = natural(root.at("version"),SPEC_VERSION,2);
         if (root.contains("wasm")) {

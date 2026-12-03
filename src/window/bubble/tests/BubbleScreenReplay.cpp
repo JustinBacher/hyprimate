@@ -313,20 +313,20 @@ int main(int argc,char **argv) try {
         first.beads[0]={Lane{130,210,130,210},Lane{3,0,0,0}};
         HyprimateContinuationOutputV1 output{.logical={100,200,400,300},.scale=2};
         HyprimateContinuationScreenV1 screen{.width=800,.height=600};
-        bubble_draw::used=0;
+        bubble_draw::buffer.used=0;
         require(bubble_draw::pack(first,output,screen),"first screen geometry rejected");
-        require(bubble_draw::used==9 && bubble_draw::vertices[0].position[2]==0 &&
-            bubble_draw::vertices[0].data1[1]==.25f &&
-            bubble_draw::vertices[6].position[2]==2 &&
-            bubble_draw::vertices[6].data0[0]==60 &&
-            bubble_draw::vertices[6].data0[1]==20,
+        require(bubble_draw::buffer.used==9 && bubble_draw::buffer.data[0].position[2]==0 &&
+            bubble_draw::buffer.data[0].data1[1]==.25f &&
+            bubble_draw::buffer.data[6].position[2]==2 &&
+            bubble_draw::buffer.data[6].data0[0]==60 &&
+            bubble_draw::buffer.data[6].data0[1]==20,
             "screen geometry lost film seed, scale, or glass position");
         first.material[0]=.75f; first.wake_bounds[0]+=50;
-        const auto second=bubble_draw::used;
+        const auto second=bubble_draw::buffer.used;
         require(bubble_draw::pack(first,output,screen),"second screen geometry rejected");
-        require(second==9 && bubble_draw::used==18 &&
-            bubble_draw::vertices[second].data1[1]==.75f &&
-            bubble_draw::vertices[second].position[0]-bubble_draw::vertices[0].position[0]==100,
+        require(second==9 && bubble_draw::buffer.used==18 &&
+            bubble_draw::buffer.data[second].data1[1]==.75f &&
+            bubble_draw::buffer.data[second].position[0]-bubble_draw::buffer.data[0].position[0]==100,
             "producer geometry ranges or material seeds overlapped");
     }
     Record impact{};impact.kind=unsigned(Kind::Impact);impact.radius=3;

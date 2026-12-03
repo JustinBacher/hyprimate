@@ -1808,6 +1808,7 @@ int main() {
         compute_fields_and_kernels();
         cpu_stages();
         continuation_manifest();
+        screen_layer_manifest();
         window_lifecycle_manifest();
         window_worker_contract();
         window_lifecycle_material_contract();

@@ -63,37 +63,32 @@
     {"name": "micro", "vertex": "microbubble.vert", "fragment": "microbubble.frag", "inputs": {"filmLut": "film"}, "mesh": "micro", "blend": "premultiplied", "clear": false, "outputs": ["output"]},
     {"name": "screen_begin", "phase": "initialize", "cpu": "screen_begin"},
     {"name": "screen_update", "phase": "update", "cpu": "screen_step", "outputs": ["screen_vertices"]},
-    {"name": "under_film", "vertex": "screen.vert", "fragment": "screen-film.frag", "inputs": {"filmLut": "film"}, "mesh": "screen", "blend": "premultiplied", "outputs": ["output"]},
-    {"name": "under_micro", "vertex": "screen.vert", "fragment": "screen-micro.frag", "inputs": {"filmLut": "film"}, "mesh": "screen", "blend": "premultiplied", "clear": false, "outputs": ["output"]},
-    {"name": "under_bead", "vertex": "screen.vert", "fragment": "screen-bead.frag", "mesh": "screen", "blend": "premultiplied", "clear": false, "outputs": ["output"]},
-    {"name": "after_film", "vertex": "screen.vert", "fragment": "screen-film.frag", "inputs": {"filmLut": "film"}, "mesh": "screen", "blend": "premultiplied", "outputs": ["output"]},
-    {"name": "after_micro", "vertex": "screen.vert", "fragment": "screen-micro.frag", "inputs": {"filmLut": "film"}, "mesh": "screen", "blend": "premultiplied", "clear": false, "outputs": ["output"]},
-    {"name": "after_bead", "vertex": "screen.vert", "fragment": "screen-bead.frag", "mesh": "screen", "blend": "premultiplied", "clear": false, "outputs": ["output"]}
+    {"name": "screen_film", "vertex": "screen.vert", "fragment": "screen-film.frag", "inputs": {"filmLut": "film"}, "mesh": "screen", "blend": "premultiplied", "outputs": ["output"]},
+    {"name": "screen_micro", "vertex": "screen.vert", "fragment": "screen-micro.frag", "inputs": {"filmLut": "film"}, "mesh": "screen", "blend": "premultiplied", "clear": false, "outputs": ["output"]},
+    {"name": "screen_bead", "vertex": "screen.vert", "fragment": "screen-bead.frag", "mesh": "screen", "blend": "premultiplied", "clear": false, "outputs": ["output"]}
   ],
-  "continuations": [{
-    "version": 1, "id": "bubble_screen", "ingress": "accepted_owner_draw",
-    "stride": 100, "packet_records": 40, "packet_bytes": 4000, "tick_records": 40, "tick_bytes": 4000,
-    "begin": "screen_begin", "end": "after_bead", "max_draws": 8,
-    "slices": [
-      {"placement": "under_owner", "begin": "under_film", "end": "under_bead"},
-      {"placement": "post_windows", "begin": "after_film", "end": "after_bead"}
-    ],
-    "lanes": [
-      {"offset": 0, "type": "u32", "min": 1, "max": 1},
-      {"offset": 4, "type": "u32", "min": 1, "max": 3},
-      {"offset": 8, "type": "u32", "min": 0, "max": 3},
-      {"offset": 12, "type": "u32"},
-      {"offset": 16, "type": "f32"}, {"offset": 20, "type": "f32"},
-      {"offset": 24, "type": "f32"}, {"offset": 28, "type": "f32"},
-      {"offset": 32, "type": "f32"}, {"offset": 36, "type": "f32"},
-      {"offset": 40, "type": "f32"}, {"offset": 44, "type": "f32"},
-      {"offset": 48, "type": "f32"}, {"offset": 52, "type": "f32"},
-      {"offset": 56, "type": "f32"}, {"offset": 60, "type": "f32"},
-      {"offset": 64, "type": "f32"}, {"offset": 68, "type": "f32"},
-      {"offset": 72, "type": "f32"}, {"offset": 76, "type": "f32"},
-      {"offset": 80, "type": "f32"}, {"offset": 84, "type": "f32"},
-      {"offset": 88, "type": "f32"}, {"offset": 92, "type": "f32"},
-      {"offset": 96, "type": "f32"}
-    ]
+  "screen_layers": [{
+    "id": "bubble_screen", "begin": "screen_begin",
+    "draw": {"begin": "screen_film", "end": "screen_bead", "max_draws": 8},
+    "record": {
+      "stride": 100, "per_tick": 40,
+      "lanes": [
+        {"offset": 0, "type": "u32", "min": 1, "max": 1},
+        {"offset": 4, "type": "u32", "min": 1, "max": 3},
+        {"offset": 8, "type": "u32", "min": 0, "max": 3},
+        {"offset": 12, "type": "u32"},
+        {"offset": 16, "type": "f32"}, {"offset": 20, "type": "f32"},
+        {"offset": 24, "type": "f32"}, {"offset": 28, "type": "f32"},
+        {"offset": 32, "type": "f32"}, {"offset": 36, "type": "f32"},
+        {"offset": 40, "type": "f32"}, {"offset": 44, "type": "f32"},
+        {"offset": 48, "type": "f32"}, {"offset": 52, "type": "f32"},
+        {"offset": 56, "type": "f32"}, {"offset": 60, "type": "f32"},
+        {"offset": 64, "type": "f32"}, {"offset": 68, "type": "f32"},
+        {"offset": 72, "type": "f32"}, {"offset": 76, "type": "f32"},
+        {"offset": 80, "type": "f32"}, {"offset": 84, "type": "f32"},
+        {"offset": 88, "type": "f32"}, {"offset": 92, "type": "f32"},
+        {"offset": 96, "type": "f32"}
+      ]
+    }
   }]
 }
