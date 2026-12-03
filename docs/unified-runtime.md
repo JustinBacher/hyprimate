@@ -806,9 +806,11 @@ operations through the real runtime: 64 operations, 40 crossings, and
 bitwise equality with scalar imports. The
 [NVIDIA raster replay](/var/tmp/hyprimate-swarm-opt.VLU1ip/raster-nvidia/)
 and [Mesa raster replay](/var/tmp/hyprimate-swarm-opt.VLU1ip/raster-mesa/)
-retain the existing mesh, bounds, status and RGBA tolerances. The 400-agent
-catch-up peak is now 614,819 mathematical operations; resource ceilings
-are not increased.
+retain the existing mesh, bounds, status and RGBA tolerances against a
+test-only raster reimplementation, not the shipped native renderer. They
+are regression checks, not true-native visual or draw-time qualification.
+The 400-agent catch-up peak is now 614,819 mathematical operations; resource
+ceilings are not increased.
 
 The [qualified live measurements](/var/tmp/hyprimate-swarm-opt.VLU1ip/live-final/comparison.json)
 cover 1/17/250/400 agents, one/two independently addressed clients and three
@@ -829,6 +831,64 @@ must not be presented as per-style heap measurements. The
 [retained Move/Resize-to-Close witness](/var/tmp/hyprimate-swarm-opt.VLU1ip/private-lifecycle-final/observations.json)
 also passes with the selected guest. This is a measured CPU-work reduction
 on the recorded system, not a universal frame-rate or native-retirement claim.
+
+### Actual native Swarm draw acceptance
+
+The private `swarm-native-pass-probe` invokes the shipped `SSwarmModule::draw`
+with a real stock Hyprland 0.57.2 render context, including native mesh
+generation, layer/filter and final pieces. Both paths use the same generated
+premultiplied RGBA source, scale 1, and full isolated canvas: 440×300 with
+250 agents and 1280×720 with 400 agents. Cases cover Open, held Move, fresh
+Close, retained Open→Close and retained Move→Close. No source capture,
+protection/lock/export bypass or compositor-presentation receipt is claimed.
+
+Draw timings include native mesh generation or guest Project, uploads,
+isolated output acquisition, rasterization and `glFinish`. Model advance /
+guest Observe, readback and reporting are excluded. Native/package order
+alternates; each case retains 87–88 measured draws after eight warmup draws.
+The strict gates remain package p50 ≤ native p50 + 0.10 ms and package p95
+≤ native p95. The unchanged Swarm pixel gate is max RGBA error ≤ 5/255;
+reports also retain per-pixel max-channel mean, p99.9 and fractions exceeding
+2/255 and 8/255.
+
+The [NVIDIA results](/var/tmp/hyprimate-swarm-acceptance.TrwAzA/nvidia-qualified-1/probe/observations.json)
+use an RTX 5070 Ti, GLES 3.2 / driver 620.73.04, and four independent runs
+(`nvidia-qualified-1` through `-4`). All ten visual cases fail identically in
+all four runs, with maximum errors 249–255/255. Worst sampled mean is
+19.89825/255, p99.9 is 255/255, and 13.78114% / 13.51573% of pixels exceed
+2/255 / 8/255. Only 7 of 40 case/runs meet both timing gates; host-load-sensitive
+timing misses are retained, not normalized away or selected out.
+
+The [frozen-scalar comparison](/var/tmp/hyprimate-swarm-acceptance.TrwAzA/visual-attribution.json)
+reproduces the same Open/Move pixel-error reports and byte-identical sampled
+RGB captures at both sizes (16 samples total). Those observed gaps predate
+pruning/batching; this attribution does not claim raw-RGBA capture identity
+or extend to Close. NVIDIA native acceptance therefore fails independently
+of the CPU optimization result. Native Swarm is not retired.
+
+The [actual Mesa native comparison](/var/tmp/hyprimate-hypr-vkms-vm-_jsy5tx1/evidence/swarm-acceptance/probe/observations.json)
+completed all ten cases without setup or execution errors in a private vkms
+guest: clean stock Hyprland 0.57.2, GLES 3.0 Mesa 26.3.1, llvmpipe / LLVM 23.1.5,
+two software-renderer threads. All ten visual and timing gates fail.
+Worst sampled mean is 19.88778/255, p99.9 is 255/255, and 13.78060% /
+13.51454% of pixels exceed 2/255 / 8/255. This is software guest evidence,
+not physical-display or hardware performance evidence. The earlier nested
+software-compositor startup failure and missing guest evidence-mount marker
+are not counted as completed qualification runs.
+
+Representative Open draw times below are milliseconds, p50 / p95 / p99.
+NVIDIA rows are the first of four retained runs, not selected best results;
+full per-case distributions and every failure remain in the linked reports.
+
+| Backend / canvas / agents | Native p50 / p95 / p99 | Package p50 / p95 / p99 |
+|---|---:|---:|
+| NVIDIA / 440×300 / 250 | 2.255 / 2.298 / 19.881 | 2.285 / 2.303 / 2.314 |
+| NVIDIA / 1280×720 / 400 | 2.275 / 11.694 / 43.174 | 2.309 / 2.412 / 2.419 |
+| Mesa / 440×300 / 250 | 4.340 / 21.615 / 115.363 | 10.440 / 23.886 / 53.330 |
+| Mesa / 1280×720 / 400 | 26.357 / 88.061 / 114.473 | 57.738 / 105.621 / 161.221 |
+
+Both backends therefore reject native acceptance. No pixel tolerance, timing
+margin, source-admission check or lifecycle guard is weakened to obtain a pass.
 
 ## Swarm window rendering contract
 

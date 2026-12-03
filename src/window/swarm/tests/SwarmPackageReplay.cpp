@@ -25,6 +25,7 @@
 #include "window/swarm/SwarmGeometry.hpp"
 #include "window/swarm/SwarmSprite.hpp"
 #include "SwarmRasterParity.hpp"
+#include "SwarmAcceptanceFixture.hpp"
 
 namespace upload_probe {
     struct UploadedPrefix {
@@ -65,6 +66,7 @@ extern "C" void GL_APIENTRY __wrap_glDrawArraysInstanced(
 namespace {
     namespace s = hyprimate::shader;
     using hyprimate::Box;
+    using namespace swarm_acceptance_fixture;
     using hyprimate::Edge;
     using hyprimate::EdgeSet;
     using hyprimate::SpriteFrame;
@@ -76,10 +78,6 @@ namespace {
 
     constexpr unsigned CANVAS_WIDTH = 440;
     constexpr unsigned CANVAS_HEIGHT = 300;
-    constexpr std::uint64_t ACQUISITION_SEED = 0x123456789abcdef0ULL;
-    constexpr std::uint64_t EVENT_SEED = 0x0fedcba987654321ULL;
-    constexpr double FRAME_SECONDS = 1.0 / 64.0;
-    constexpr double DURATION_SECONDS = 1.5;
     constexpr unsigned PUBLISHED_TICKS = 96;
     constexpr float PREFIX_TOLERANCE = 2.0e-4F;
     // A sub-millipixel bound allows native/WASM arithmetic to differ without
@@ -191,49 +189,6 @@ namespace {
         return atlas;
     }
 
-    std::size_t parameter_index(const s::Package &package, std::string_view name) {
-        const auto found = std::ranges::find(package.parameters, name, &s::Parameter::name);
-        require(found != package.parameters.end(), "Swarm package is missing parameter " + std::string(name));
-        return static_cast<std::size_t>(found - package.parameters.begin());
-    }
-
-    double float_parameter(const s::Package &package, const s::Values &values, std::string_view name) {
-        const auto index = parameter_index(package, name);
-        require(index < values.size() && values[index].type == s::ValueType::Float,
-            "Swarm package parameter " + std::string(name) + " is not a float");
-        return values[index].numbers[0];
-    }
-
-    int int_parameter(const s::Package &package, const s::Values &values, std::string_view name) {
-        const auto index = parameter_index(package, name);
-        require(index < values.size() && values[index].type == s::ValueType::Int,
-            "Swarm package parameter " + std::string(name) + " is not an integer");
-        return values[index].integer;
-    }
-
-    bool close(double actual, double expected, double tolerance = 1.0e-5) {
-        return std::isfinite(actual) && std::isfinite(expected) && std::abs(actual - expected) <= tolerance;
-    }
-
-    SwarmParams matched_default_parameters(const s::Package &package, const s::Values &values) {
-        SwarmParams defaults{};
-        require(int_parameter(package, values, "count") == defaults.count &&
-                int_parameter(package, values, "lone_window_sides") == 15,
-            "Swarm package defaults do not match native agent count or all-edge lone-window policy");
-        constexpr std::array<std::pair<std::string_view, double SwarmParams::*>, 8> fields{{
-            {"speed", &SwarmParams::speed}, {"stagger", &SwarmParams::stagger},
-            {"cohesion", &SwarmParams::cohesion}, {"separation", &SwarmParams::separation},
-            {"responsiveness", &SwarmParams::responsiveness}, {"settling", &SwarmParams::settling},
-            {"wander", &SwarmParams::wander}, {"variation", &SwarmParams::variation}}};
-        for (const auto &[name, member] : fields) {
-            const auto value = float_parameter(package, values, name);
-            require(close(value, defaults.*member),
-                "Swarm package default differs from native parameter " + std::string(name));
-            // Both solvers need the same effective input, including the f32 bank's 0.6 rounding.
-            defaults.*member = value;
-        }
-        return defaults;
-    }
 
     void require_swarm_package(const s::Package &package) {
         require(package.window_lifecycle.has_value() && package.supports(s::Event::Open) &&
@@ -258,12 +213,6 @@ namespace {
             "staged package atlas is not the native eight-frame atlas with two shape cells");
     }
 
-    void put_box(double (&wire)[4], const Box &box) {
-        wire[0] = box.x;
-        wire[1] = box.y;
-        wire[2] = box.w;
-        wire[3] = box.h;
-    }
 
     double compare_box(const double (&actual)[4], const Box &expected,
         std::string_view what, std::uint64_t tick) {
@@ -280,19 +229,6 @@ namespace {
         return worst;
     }
 
-    Box padded_native_bounds(const Swarm &native) {
-        Box bounds = native.bounds();
-        if (bounds.w > 0.0 && bounds.h > 0.0) {
-            bounds.x -= 2.0;
-            bounds.y -= 2.0;
-            bounds.w += 4.0;
-            bounds.h += 4.0;
-        } else {
-            // The guest keeps ownership of the first all-invisible published frame with an empty draw.
-            bounds = {0.0, 0.0, native.size().x, native.size().y};
-        }
-        return bounds;
-    }
 
     template <typename T>
     void compare_prefix(const std::vector<T> &expected, const UploadedPrefix &uploaded,
@@ -526,29 +462,6 @@ namespace {
         GLuint m_source = 0, m_output = 0, m_framebuffer = 0;
     };
 
-    HyprimateWindowObservationV1 observation(std::uint64_t tick, double elapsed,
-        const Box &goal, const Box &screen) {
-        HyprimateWindowObservationV1 input{};
-        input.tick = tick;
-        input.acquisition_seed = ACQUISITION_SEED;
-        input.event_seed = EVENT_SEED;
-        input.event = HYPRIMATE_OPEN;
-        input.previous_event = HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT;
-        input.phase = HYPRIMATE_WINDOW_OBSERVE;
-        input.flags = HYPRIMATE_WINDOW_OPEN_ENABLED | HYPRIMATE_WINDOW_WORKSPACE_VISIBLE;
-        if (tick == 1) input.flags |= HYPRIMATE_WINDOW_EVENT_ENTRY;
-        input.delta_s = FRAME_SECONDS;
-        input.event_elapsed_s = elapsed;
-        input.requested_duration_s = DURATION_SECONDS;
-        input.scale = 1.0;
-        put_box(input.body, goal);
-        put_box(input.capture, goal);
-        put_box(input.goal_body, goal);
-        put_box(input.rest_capture, goal);
-        put_box(input.screen, screen);
-        put_box(input.work_area, screen);
-        return input;
-    }
 
     void compare_body_action(const HyprimateWindowStepResultV1 &result,
         const Box &goal, bool entry, std::uint64_t tick) {
@@ -754,38 +667,6 @@ namespace {
         std::printf("scale=%.2f size=%ux%u published_ticks=%u projected=%u complete_tick=%u duration=%.17g max_bounds_error=%.9g\n",
             scale, source.width, source.height, PUBLISHED_TICKS, projected_ticks, completed_tick, DURATION_SECONDS, max_bounds_error);
         }
-    }
-    HyprimateWindowObservationV1 move_observation(std::uint64_t tick, const Box &capture,
-        const Box *from, bool held, const Box &screen) {
-        HyprimateWindowObservationV1 input{};
-        input.tick = tick;
-        input.acquisition_seed = ACQUISITION_SEED;
-        input.event_seed = EVENT_SEED;
-        input.event = HYPRIMATE_MOVE;
-        input.previous_event = HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT;
-        input.phase = HYPRIMATE_WINDOW_OBSERVE;
-        input.flags = HYPRIMATE_WINDOW_MOVEMENT_ENABLED | HYPRIMATE_WINDOW_WORKSPACE_VISIBLE;
-        if (tick == 1) input.flags |= HYPRIMATE_WINDOW_EVENT_ENTRY;
-        if (held) input.flags |= HYPRIMATE_WINDOW_MOVE_HELD;
-        input.delta_s = FRAME_SECONDS;
-        input.event_elapsed_s = static_cast<double>(tick) * FRAME_SECONDS;
-        input.requested_duration_s = DURATION_SECONDS;
-        input.scale = 1.0;
-        put_box(input.body, capture);
-        put_box(input.capture, capture);
-        put_box(input.goal_body, capture);
-        put_box(input.rest_capture, capture);
-        put_box(input.screen, screen);
-        put_box(input.work_area, screen);
-        if (from) {
-            input.motion_flags = HYPRIMATE_WINDOW_MOTION_SAMPLE | HYPRIMATE_WINDOW_TRANSLATED;
-            put_box(input.motion_from_body, *from);
-            put_box(input.motion_from_capture, *from);
-            put_box(input.motion_body, capture);
-            put_box(input.motion_capture, capture);
-            input.sample_s = FRAME_SECONDS;
-        }
-        return input;
     }
 
     // The same held translation, release and natural regrouping on the native model and the
