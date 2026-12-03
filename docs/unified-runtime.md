@@ -851,44 +851,47 @@ The strict gates remain package p50 ≤ native p50 + 0.10 ms and package p95
 reports also retain per-pixel max-channel mean, p99.9 and fractions exceeding
 2/255 and 8/255.
 
-The [NVIDIA results](/var/tmp/hyprimate-swarm-acceptance.TrwAzA/nvidia-qualified-1/probe/observations.json)
-use an RTX 5070 Ti, GLES 3.2 / driver 620.73.04, and four independent runs
-(`nvidia-qualified-1` through `-4`). All ten visual cases fail identically in
-all four runs, with maximum errors 249–255/255. Worst sampled mean is
-19.89825/255, p99.9 is 255/255, and 13.78114% / 13.51573% of pixels exceed
-2/255 / 8/255. Only 7 of 40 case/runs meet both timing gates; host-load-sensitive
-timing misses are retained, not normalized away or selected out.
+Native final pieces inherit the caller's blend state. The probe now installs
+the normal compositor premultiplied entry state (`GL_ONE`,
+`GL_ONE_MINUS_SRC_ALPHA`) for RGB and alpha and asserts it before every native
+draw, outside the clocks. Its former default raw-material bracket disabled
+blending: transparent overlapping walker rectangles then overwrote the
+standing layer. The earlier 249–255/255 failures therefore used an incorrect
+native caller precondition, not a demonstrated package material mismatch.
+Neither the shipped native renderer nor the simulation was changed to fix
+this comparison.
 
-The [frozen-scalar comparison](/var/tmp/hyprimate-swarm-acceptance.TrwAzA/visual-attribution.json)
-reproduces the same Open/Move pixel-error reports and byte-identical sampled
-RGB captures at both sizes (16 samples total). Those observed gaps predate
-pruning/batching; this attribution does not claim raw-RGBA capture identity
-or extend to Close. NVIDIA native acceptance therefore fails independently
-of the CPU optimization result. Native Swarm is not retired.
+The [corrected evidence](/var/tmp/hyprimate-swarm-drawfix.L7GQaz/evaluation-final.json)
+retains the complete reports, rejected experiments and final checks. NVIDIA
+GLES 3.2 uses an RTX 5070 Ti / driver 620.73.04; actual Mesa GLES 3.0 uses
+clean stock Hyprland 0.57.2 in a private vkms guest, llvmpipe / LLVM 23.1.5
+and two renderer threads. The corrected native comparisons pass the visual
+gate at both sizes on both backends, with worst max RGBA error 2/255.
+Mesa is software guest evidence, not hardware or physical-presentation
+performance evidence.
 
-The [actual Mesa native comparison](/var/tmp/hyprimate-hypr-vkms-vm-_jsy5tx1/evidence/swarm-acceptance/probe/observations.json)
-completed all ten cases without setup or execution errors in a private vkms
-guest: clean stock Hyprland 0.57.2, GLES 3.0 Mesa 26.3.1, llvmpipe / LLVM 23.1.5,
-two software-renderer threads. All ten visual and timing gates fail.
-Worst sampled mean is 19.88778/255, p99.9 is 255/255, and 13.78060% /
-13.51454% of pixels exceed 2/255 / 8/255. This is software guest evidence,
-not physical-display or hardware performance evidence. The earlier nested
-software-compositor startup failure and missing guest evidence-mount marker
-are not counted as completed qualification runs.
+Composition now continues directly in the linearly sampled smooth layer.
+Removing its separate copy and destination texture reduces the render graph
+from eight passes to seven and removes one instance texture allocation:
 
-Representative Open draw times below are milliseconds, p50 / p95 / p99.
-NVIDIA rows are the first of four retained runs, not selected best results;
-full per-case distributions and every failure remain in the linked reports.
+| Canvas / agents | Transient color bytes removed |
+|---|---:|
+| 440×300 / 250 | 1,061,928 |
+| 1280×720 / 400 | 7,388,808 |
 
-| Backend / canvas / agents | Native p50 / p95 / p99 | Package p50 / p95 / p99 |
-|---|---:|---:|
-| NVIDIA / 440×300 / 250 | 2.255 / 2.298 / 19.881 | 2.285 / 2.303 / 2.314 |
-| NVIDIA / 1280×720 / 400 | 2.275 / 11.694 / 43.174 | 2.309 / 2.412 / 2.419 |
-| Mesa / 440×300 / 250 | 4.340 / 21.615 / 115.363 | 10.440 / 23.886 / 53.330 |
-| Mesa / 1280×720 / 400 | 26.357 / 88.061 / 114.473 | 57.738 / 105.621 / 161.221 |
+The isolated Mesa graph comparison improves package draw p50 by 7.6–18.5%
+in nine of ten cases. Large Open is the exception (about 2% slower, with its
+paired native control also slower); NVIDIA timings show substantial jitter.
+These are scoped measurements, not a universal speedup or native-performance
+qualification. The strict native draw-time gates still fail; native Swarm
+is not retired.
 
-Both backends therefore reject native acceptance. No pixel tolerance, timing
-margin, source-admission check or lifecycle guard is weakened to obtain a pass.
+A per-Project size cache was rejected for mostly 0–6% median CPU gains.
+A full-source sampling shortcut was also removed: its stable Mesa gains
+were only about 0–5%, and NVIDIA jitter prevented a robust portable claim.
+The transient first-writer clear remains mandatory. No source-admission,
+pixel tolerance, timing margin, execution quota or lifecycle guard was
+weakened, and no new speculative SDK abstraction was retained.
 
 ## Swarm window rendering contract
 
@@ -915,10 +918,9 @@ The ordered stages reproduce
 | Walking disc cuts | Same layer, no clear; destination-in: `0 × source + source-alpha × destination`. |
 | Standing field | Clear RGBA16F field; additive `source + destination`, one four-vertex strip per active standing body. |
 | Surface filter | Overwrite RGBA8 smooth layer; retain walking half and derive standing coverage from the field and rounded window boundary. |
-| Composition seed | Copy smooth layer into RGBA8 composed layer, without blending. |
-| Standing creatures | No clear; premultiplied source-over: `source + (1 − source-alpha) × destination`. |
-| Window source | No clear; source-in: `destination-alpha × source + 0 × destination`. |
-| Final pieces | Premultiplied source-over onto the authorized output; tile UVs address the composed layer. |
+| Standing creatures | Same smooth layer, no clear; premultiplied source-over: `source + (1 − source-alpha) × destination`. |
+| Window source | Same smooth layer, no clear; source-in: `destination-alpha × source + 0 × destination`. |
+| Final pieces | Premultiplied source-over onto the authorized output; tile UVs address the composed smooth layer, without an intermediate copy. |
 
 All blend equations apply to RGB and alpha with additive blend equations.
 The source and Cairo-generated sprite atlas contain premultiplied RGBA.

@@ -621,6 +621,72 @@ void main() {
         glDeleteTextures(1, &spare);
         CHECK(glGetError() == GL_NO_ERROR);
     }
+    void full_source_edges_ignore_borrowed_sampler_state() {
+        constexpr std::array<Pixel, 4> colors{{{128, 0, 0, 128}, {0, 128, 0, 128},
+            {0, 0, 128, 128}, {128, 128, 128, 128}}};
+        constexpr std::array<float, 16> floats{
+            .5F, 0, 0, .5F, 0, .5F, 0, .5F, 0, 0, .5F, .5F, .5F, .5F, .5F, .5F};
+        for (const auto format : {GL_RGBA8, GL_RGBA16F}) {
+            Layers layers(4, 4);
+            glDeleteTextures(1, &layers.source.texture);
+            layers.source.width = layers.source.height = 2;
+            glGenTextures(1, &layers.source.texture);
+            glBindTexture(GL_TEXTURE_2D, layers.source.texture);
+            glTexStorage2D(GL_TEXTURE_2D, 1, format, 2, 2);
+            glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 2, 2, GL_RGBA,
+                format == GL_RGBA8 ? GL_UNSIGNED_BYTE : GL_FLOAT,
+                format == GL_RGBA8 ? static_cast<const void *>(colors.data()) :
+                                     static_cast<const void *>(floats.data()));
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+            std::string error;
+            Program program;
+            Instance instance;
+            auto package = simple(R"(
+layout(location=0) out vec4 color;
+void main() {
+    vec2 uv = (gl_FragCoord.xy - vec2(0.5)) * 0.5;
+    if (hypr_target_size.x > 3.5) uv -= vec2(0.25);
+    color = hypr_sample_source(uv);
+}
+)");
+            if (!checked(program.initialize(std::move(package), {}, error, eglGetProcAddress), error) ||
+                !checked(instance.initialize(program, 4, 4, error), error)) return;
+            layers.source.uv = {0, 0, 1, 1};
+            layers.target.width = layers.target.height = 3;
+            layers.target.domain = {-.25F, -.25F, 1.5F, 1.5F};
+            if (!checked(instance.render(layers.source, layers.target, true, error), error)) continue;
+            GLint wrap_s = 0, wrap_t = 0, min_filter = 0, mag_filter = 0;
+            glBindTexture(GL_TEXTURE_2D, layers.source.texture);
+            glGetTexParameteriv(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, &wrap_s);
+            glGetTexParameteriv(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, &wrap_t);
+            glGetTexParameteriv(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, &min_filter);
+            glGetTexParameteriv(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, &mag_filter);
+            CHECK(wrap_s == GL_REPEAT && wrap_t == GL_REPEAT);
+            CHECK(min_filter == GL_NEAREST && mag_filter == GL_NEAREST);
+            CHECK(near(pixel(layers.target, 0, 0), colors[0]));
+            CHECK(near(pixel(layers.target, 2, 0), colors[1]));
+            CHECK(near(pixel(layers.target, 0, 2), colors[2]));
+            CHECK(near(pixel(layers.target, 2, 2), colors[3]));
+            CHECK(near(pixel(layers.target, 1, 1), {64, 64, 64, 128}));
+            layers.target.width = layers.target.height = 4;
+            layers.target.domain = {-.5F, -.5F, 2, 2};
+            if (!checked(instance.render(layers.source, layers.target, true, error), error)) continue;
+            for (int i = 0; i < 4; ++i) {
+                CHECK(near(pixel(layers.target, i, 0), {}));
+                CHECK(near(pixel(layers.target, i, 3), {}));
+                CHECK(near(pixel(layers.target, 0, i), {}));
+                CHECK(near(pixel(layers.target, 3, i), {}));
+            }
+            CHECK(near(pixel(layers.target, 1, 1), colors[0]));
+            CHECK(near(pixel(layers.target, 2, 1), colors[1]));
+            CHECK(near(pixel(layers.target, 1, 2), colors[2]));
+            CHECK(near(pixel(layers.target, 2, 2), colors[3]));
+        }
+    }
+
 
     void borrowed_target_origin_clips_draw_and_clear() {
         Layers layers(5, 5);
@@ -2262,5 +2328,6 @@ int main(int argc, char **argv) {
     indexed_color_state_is_preserved_during_prepare_and_mrt_draws();
     private_depth_occludes_geometry_without_touching_caller_depth();
     shared_depth_layers_render_and_replay_without_borrowing_host_depth();
+    full_source_edges_ignore_borrowed_sampler_state();
     return g_failures == 0 ? 0 : 1;
 }
