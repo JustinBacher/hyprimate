@@ -40,6 +40,12 @@ static_assert(HYPRLAND_CONTINUATION_FENCE_ABI >= 2 && HYPRLAND_CONTINUATION_FENC
 
 using namespace hyprimate::animation;
 
+#ifdef HYPRIMATE_DIAGNOSTICS
+#define SCOPED_RECEIPT(message) std::fprintf(stderr, "[hyprimate] " message "\n")
+#else
+#define SCOPED_RECEIPT(message) ((void)0)
+#endif
+
 struct CHyprContinuationOutput::Impl {
     struct Frame {
         PHLMONITORREF monitor;
@@ -126,6 +132,226 @@ struct CHyprContinuationOutput::Impl {
     };
     std::array<Generation, ContinuationBroker::MAX_AGGREGATES> generations{};
     std::array<std::optional<ScopedContinuation>, ContinuationBroker::MAX_AGGREGATES> scopes{};
+    struct ObservationProof {
+        bool used = false;
+        ScopedContinuation scope{};
+        Pending sample{};
+        SubmissionWitness witness{};
+        hyprimate::Box footprint{};
+        bool sealed = false;
+        std::uint64_t validated_frame = 0;
+        Clock::time_point sealed_at{};
+    };
+    std::array<ObservationProof, ContinuationBroker::MAX_PRODUCERS> observation_proofs{};
+    // A close identity is minted when the fadeout is associated, before the Close event's
+    // producer exists. The Close producer is the newest binding of the same handle and program
+    // generation; an older (Open/Move) producer of that handle never matches.
+    [[nodiscard]] bool close_producer(const ContinuationCloseIdentity &owner, const ProducerKey &producer) const noexcept {
+        if (producer.handle_index != owner.producer.handle_index ||
+            producer.handle_generation != owner.producer.handle_generation ||
+            (owner.producer.prepared_generation && producer.prepared_generation != owner.producer.prepared_generation) ||
+            producer.incarnation < owner.producer.incarnation) return false;
+        const OwnerBinding *newest = nullptr;
+        for (const auto &binding : owners)
+            if (binding.used && binding.handle.index == producer.handle_index &&
+                binding.handle.generation == producer.handle_generation &&
+                (!newest || binding.event_epoch > newest->event_epoch)) newest = &binding;
+        return newest && newest->producer == producer;
+    }
+    bool remember_observation(const Pending &item, const ScopedContinuation &scope, const SubmissionWitness &w) noexcept {
+        ObservationProof *slot = nullptr;
+        for (auto &proof : observation_proofs) {
+            if (proof.used && proof.scope == scope && proof.sample.staged.producer == item.staged.producer) {
+                slot = &proof;
+                break;
+            }
+            if (!proof.used && !slot) slot = &proof;
+        }
+        if (!slot) return false;
+        auto footprint = item.geometry.footprint;
+        if (slot->used) {
+            if (slot->witness.output != w.output || slot->witness.logical_x != w.logical_x ||
+                slot->witness.logical_y != w.logical_y || slot->witness.logical_width != w.logical_width ||
+                slot->witness.logical_height != w.logical_height || slot->witness.scale != w.scale ||
+                slot->witness.transform != w.transform) return false;
+            const auto &old = slot->footprint;
+            const auto x = std::min(old.x, footprint.x), y = std::min(old.y, footprint.y);
+            footprint = {x, y, std::max(old.x + old.w, footprint.x + footprint.w) - x,
+                std::max(old.y + old.h, footprint.y + footprint.h) - y};
+        }
+        *slot = {true, scope, item, w, footprint, false, w.model_frame, {}};
+        return true;
+    }
+    const char *observation_host_failure(const ObservationProof &proof, const SubmissionWitness &w) noexcept {
+        if (!port.session_unlocked()) return "lock";
+        if (proof.scope.key.output != w.output) return "output";
+        if (!generation(proof.scope.key.prepared_generation)) return "producer";
+        if (proof.sample.retained) {
+            const auto privacy = port.owner_privacy(proof.sample.window);
+            if (privacy.state == OwnerPrivacyState::Unknown || privacy.protected_owner) {
+#ifdef HYPRIMATE_DIAGNOSTICS
+                std::fprintf(stderr, "[hyprimate] owner privacy revoked owner=%llu reason=%s\n",
+                    static_cast<unsigned long long>(proof.sample.window),
+                    privacy.state == OwnerPrivacyState::Unknown ? "unknown" :
+                    privacy.state == OwnerPrivacyState::Destroyed ? "destroy_protected" : "rule");
+#endif
+                return "producer";
+            }
+        }
+        if (proof.witness.regular_workspace != w.regular_workspace ||
+            proof.witness.special_workspace != w.special_workspace) return "workspace";
+        if (!current_output_footprint(proof.footprint, w, port.monitors_overlapping(proof.footprint)) ||
+            proof.witness.logical_x != w.logical_x || proof.witness.logical_y != w.logical_y ||
+            proof.witness.logical_width != w.logical_width || proof.witness.logical_height != w.logical_height ||
+            proof.witness.scale != w.scale || proof.witness.transform != w.transform ||
+            proof.witness.width != w.width || proof.witness.height != w.height) return "geometry";
+        const auto monitor = port.monitor_facts(w.output.monitor);
+        if (!monitor) return "output";
+        if (monitor->workspace != w.regular_workspace || monitor->special_workspace != w.special_workspace)
+            return "workspace";
+        if (monitor->screen.x != w.logical_x || monitor->screen.y != w.logical_y ||
+            monitor->screen.w != w.logical_width || monitor->screen.h != w.logical_height ||
+            monitor->scale != w.scale) return "geometry";
+        return nullptr;
+    }
+    bool refuse_sealed_observation(Pending &item) noexcept {
+        if (!broker.observation_sealed(item.staged.producer, item.staged.declaration)) return false;
+#ifdef HYPRIMATE_DIAGNOSTICS
+        std::fprintf(stderr, "[hyprimate] sealed observation refused owner=%llu\n",
+            static_cast<unsigned long long>(item.window));
+#endif
+        broker.revoke_staged(item.staged);
+        item = {};
+        return true;
+    }
+    bool observation_valid(const ObservationProof &proof, const SubmissionWitness &w, bool &owner_unavailable, bool &owner_protected) noexcept {
+        if (!proof.used || observation_host_failure(proof, w)) return false;
+        const auto &item = proof.sample;
+        const auto same_box = [](const hyprimate::Box &a, const hyprimate::Box &b) {
+            return a.x == b.x && a.y == b.y && a.w == b.w && a.h == b.h;
+        };
+        if (item.retained) {
+            const auto now = port.continuation_close_facts(item.fadeout.fadeout);
+            if (!now) owner_unavailable = true;
+            else if (now->alive && now->image_available && now->no_screen_share) {
+                owner_protected = true;
+                SCOPED_RECEIPT("scoped observation denied reason=protected");
+            }
+            const auto &before = item.fadeout;
+            // The native fadeout's render box and pre-blur box animate under the owned close; the
+            // proof's footprint containment is enforced by observation_host_failure instead.
+            const bool valid = now && now->alive && now->image_available && !now->no_screen_share &&
+                now->continuation_owner && before.continuation_owner &&
+                *now->continuation_owner == *before.continuation_owner &&
+                now->continuation_owner->unambiguous && now->continuation_owner->window == item.window &&
+                close_producer(*now->continuation_owner, item.staged.producer) &&
+                now->monitor == w.output.monitor && now->monitor == before.monitor &&
+                now->workspace == before.workspace && now->workspace_bound == before.workspace_bound &&
+                now->scale == before.scale && now->blurred == before.blurred && now->pre_blur == before.pre_blur &&
+                now->image_size.x == before.image_size.x && now->image_size.y == before.image_size.y;
+#ifdef HYPRIMATE_DIAGNOSTICS
+            if (now && !valid)
+                std::fprintf(stderr, "[hyprimate] retained proof check alive=%u image=%u protected=%u owner=%u producer=%u monitor=%u workspace=%u scale=%u blur=%u pre_blur=%u size=%u\n",
+                    unsigned(now->alive), unsigned(now->image_available), unsigned(now->no_screen_share),
+                    unsigned(now->continuation_owner && before.continuation_owner && *now->continuation_owner == *before.continuation_owner),
+                    unsigned(now->continuation_owner && close_producer(*now->continuation_owner, item.staged.producer)),
+                    unsigned(now->monitor == w.output.monitor && now->monitor == before.monitor),
+                    unsigned(now->workspace == before.workspace && now->workspace_bound == before.workspace_bound),
+                    unsigned(now->scale == before.scale), unsigned(now->blurred == before.blurred),
+                    unsigned(now->pre_blur == before.pre_blur),
+                    unsigned(now->image_size.x == before.image_size.x && now->image_size.y == before.image_size.y));
+#endif
+            return valid;
+        }
+        const auto now = port.observe_id(item.window);
+        if (!now) owner_unavailable = true;
+        else if (now->mapped && !now->hidden && now->no_screen_share) {
+            owner_protected = true;
+            SCOPED_RECEIPT("scoped observation denied reason=protected");
+        }
+        const auto &before = item.observation;
+        return now && now->mapped && !now->hidden && !now->no_screen_share && now->workspace_visible &&
+            !now->workspace_moving && now->window == before.window && now->monitor == w.output.monitor &&
+            now->monitor == before.monitor && now->workspace == before.workspace && now->pinned == before.pinned &&
+            now->scale == before.scale && same_box(now->body, before.body) && same_box(now->capture, before.capture) &&
+            same_box(now->screen, before.screen) && now->workspace_offset.x == before.workspace_offset.x &&
+            now->workspace_offset.y == before.workspace_offset.y && now->floating_offset.x == before.floating_offset.x &&
+            now->floating_offset.y == before.floating_offset.y;
+    }
+    bool validate_observations(const SubmissionWitness &w) noexcept {
+        bool valid = true;
+        for (auto &proof : observation_proofs) {
+            if (!proof.used || proof.scope.key.output != w.output) continue;
+            const auto *failure = observation_host_failure(proof, w);
+            if (proof.sealed && !failure && w.time - proof.sealed_at >= std::chrono::seconds(60)) failure = "cap";
+            // A sealed scope receives no further input, so once its committed material stops
+            // running nothing can restart it: retire it (and repair its pixels) now rather than
+            // leaving an idle scope that a later, stalled tick would fail.
+            if (proof.sealed && !failure && broker.scope_settled(proof.scope)) failure = "complete";
+            bool owner_unavailable = false, owner_protected = false;
+            if (!failure && proof.sealed) continue;
+            if (!failure && observation_valid(proof, w, owner_unavailable, owner_protected)) {
+                proof.validated_frame = w.model_frame;
+                continue;
+            }
+            if (!failure && owner_unavailable && proof.sample.retained && proof.validated_frame < w.model_frame &&
+                broker.seal_observation(proof.sample.staged.producer, proof.sample.staged.declaration)) {
+                proof.sealed = true;
+                proof.sealed_at = w.time;
+                for (auto &item : pending)
+                    if (item.used && item.staged.producer == proof.sample.staged.producer &&
+                        item.staged.declaration == proof.sample.staged.declaration) refuse_sealed_observation(item);
+#ifdef HYPRIMATE_DIAGNOSTICS
+                std::fprintf(stderr, "[hyprimate] scoped proof sealed reason=owner_detached owner=%llu generation=%llu declaration=%u output=%llu incarnation=%llu\n",
+                    static_cast<unsigned long long>(proof.sample.window),
+                    static_cast<unsigned long long>(proof.scope.key.prepared_generation), unsigned(proof.scope.key.declaration),
+                    static_cast<unsigned long long>(w.output.monitor), static_cast<unsigned long long>(w.output.incarnation));
+#endif
+                continue;
+            }
+            // A mapped owner whose last accepted observation no longer matches (it moved, resized or
+            // unmapped) without becoming protected contributed only geometry records that were valid
+            // when accepted. When a sealed aftermath shares the scope, that scope keeps being
+            // revalidated through the sealed proof, so stop tracking this proof instead of retiring the
+            // shared scope and erasing another owner's aftermath. The owner's later observations are
+            // revalidated on acceptance, and its protection still revokes its producers (and with them
+            // the shared aggregate) through the acceptance and close paths.
+            if (!failure && !owner_protected && !proof.sealed && !proof.sample.retained &&
+                std::ranges::any_of(observation_proofs, [&](const auto &other) {
+                    return &other != &proof && other.used && other.sealed && other.scope == proof.scope;
+                })) {
+#ifdef HYPRIMATE_DIAGNOSTICS
+                std::fprintf(stderr, "[hyprimate] scoped proof released reason=%s owner=%llu\n",
+                    owner_unavailable ? "owner_departed" : "owner_changed",
+                    static_cast<unsigned long long>(proof.sample.window));
+#endif
+                proof = {};
+                continue;
+            }
+            const auto scope = proof.scope;
+#ifdef HYPRIMATE_DIAGNOSTICS
+            const auto owner = proof.sample.window;
+            std::fprintf(stderr, "[hyprimate] scoped proof retire failure=%s unavailable=%u protected=%u sealed=%u retained=%u owner=%llu validated=%llu frame=%llu\n",
+                failure ? failure : "owner", unsigned(owner_unavailable), unsigned(owner_protected), unsigned(proof.sealed),
+                unsigned(proof.sample.retained), static_cast<unsigned long long>(owner),
+                static_cast<unsigned long long>(proof.validated_frame), static_cast<unsigned long long>(w.model_frame));
+            if (proof.sealed)
+                std::fprintf(stderr, "[hyprimate] sealed continuation retired reason=%s output=%llu incarnation=%llu generation=%llu declaration=%u\n",
+                    failure ? failure : "producer", static_cast<unsigned long long>(scope.key.output.monitor),
+                    static_cast<unsigned long long>(scope.key.output.incarnation),
+                    static_cast<unsigned long long>(scope.key.prepared_generation), unsigned(scope.key.declaration));
+#endif
+            if (owner_unavailable) SCOPED_RECEIPT("scoped proof retired reason=owner_unavailable");
+            retire_scope(scope);
+#ifdef HYPRIMATE_DIAGNOSTICS
+            if (owner_protected)
+                std::fprintf(stderr, "[hyprimate] scoped observation revoked reason=owner_protected owner=%llu\n",
+                    static_cast<unsigned long long>(owner));
+#endif
+            valid = false;
+        }
+        return valid;
+    }
     std::array<std::optional<ScreenTick>, ContinuationBroker::MAX_AGGREGATES> ticks{};
     struct LayerSlot {
         SP<Render::IFramebuffer> image;
@@ -195,8 +421,21 @@ struct CHyprContinuationOutput::Impl {
                     scopes[i]->scope == scope) owner.scopes[i] = true;
     }
 
+#ifdef HYPRIMATE_DIAGNOSTICS
+    void report_sealed_retired(const ScopedContinuation &scope, const char *reason) const noexcept {
+        if (!std::ranges::any_of(observation_proofs, [&](const auto &proof) {
+                return proof.used && proof.sealed && proof.scope == scope;
+            })) return;
+        std::fprintf(stderr, "[hyprimate] sealed continuation retired reason=%s output=%llu incarnation=%llu generation=%llu declaration=%u\n",
+            reason, static_cast<unsigned long long>(scope.key.output.monitor),
+            static_cast<unsigned long long>(scope.key.output.incarnation),
+            static_cast<unsigned long long>(scope.key.prepared_generation), unsigned(scope.key.declaration));
+    }
+#endif
     void clear_scope(std::size_t index) noexcept {
         ticks[index].reset();
+        for (auto &proof : observation_proofs) if (proof.used && scopes[index] && proof.scope == *scopes[index])
+            proof = {};
         scopes[index].reset();
 #ifdef HYPRIMATE_CONTINUATION_WITNESS
         body_started[index] = false;

@@ -8,6 +8,7 @@
 
 #include <hyprland/src/desktop/DesktopTypes.hpp>
 #include <hyprland/src/desktop/state/WindowFadeout.hpp>
+#include <hyprland/src/helpers/signal/Signal.hpp>
 #include <hyprland/src/render/transformer/Transformer.hpp>
 
 #include "HyprAnimationCanvas.hpp"
@@ -86,6 +87,8 @@ class CHyprWindowPort {
         const WindowRef &ref) const;
     [[nodiscard]] std::optional<hyprimate::animation::Observation> observe_id(
         hyprimate::animation::WindowId id) const;
+    [[nodiscard]] hyprimate::animation::OwnerPrivacy owner_privacy(hyprimate::animation::WindowId) const noexcept;
+    [[nodiscard]] std::optional<hyprimate::animation::FadeoutFacts> continuation_close_facts(std::uint64_t fadeout) const;
     [[nodiscard]] static bool mapped_blur_required(const WindowRef &ref);
     [[nodiscard]] static bool session_unlocked();
     [[nodiscard]] bool tail_source_allowed(
@@ -147,6 +150,18 @@ class CHyprWindowPort {
         hyprimate::animation::Handle handle;
         std::unique_ptr<VisualCache> cache;
     };
+    struct PrivacyOwner {
+        hyprimate::animation::WindowId id = 0;
+        hyprimate::animation::Handle handle{};
+        PHLWINDOWREF window;
+        CHyprSignalListener destroy;
+        std::uint64_t destroy_serial = 0;
+        bool final_unprotected = false, revoked = false;
+    };
+    std::vector<std::unique_ptr<PrivacyOwner>> m_privacy_owners;
+    CHyprSignalListener m_privacy_rules;
+    std::uint64_t m_next_destroy_serial = 0;
+    bool track_owner_privacy(hyprimate::animation::WindowId, hyprimate::animation::Handle);
     mutable std::vector<Identity<PHLWINDOWREF>> m_windows;
     mutable std::vector<Identity<PHLMONITORREF>> m_monitors;
     mutable std::vector<Identity<PHLWORKSPACEREF>> m_workspaces;

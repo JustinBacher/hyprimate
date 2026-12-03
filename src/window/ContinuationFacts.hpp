@@ -3,6 +3,7 @@
 #include <array>
 #include <chrono>
 #include <cstddef>
+#include <cmath>
 #include <cstdint>
 #include <mutex>
 #include <optional>
@@ -70,6 +71,21 @@ namespace hyprimate::animation {
         std::uint64_t stock_token = 0;
         bool operator==(const SubmissionWitness &) const = default;
     };
+    // A current-output observation must be wholly contained and must not
+    // overlap any other output, including mirrored or overlapping layouts.
+    inline bool current_output_footprint(const Box &box, const SubmissionWitness &w,
+        std::span<const std::uint64_t> overlaps) noexcept {
+        return is_usable(box) && std::isfinite(box.x) && std::isfinite(box.y) &&
+            std::isfinite(box.x + box.w) && std::isfinite(box.y + box.h) &&
+            std::isfinite(w.logical_x) && std::isfinite(w.logical_y) &&
+            std::isfinite(w.logical_width) && std::isfinite(w.logical_height) &&
+            w.logical_width > 0 && w.logical_height > 0 &&
+            std::isfinite(w.logical_x + w.logical_width) && std::isfinite(w.logical_y + w.logical_height) &&
+            box.x >= w.logical_x && box.y >= w.logical_y &&
+            box.x + box.w <= w.logical_x + w.logical_width &&
+            box.y + box.h <= w.logical_y + w.logical_height &&
+            overlaps.size() == 1 && overlaps.front() == w.output.monitor;
+    }
     // Fence receipts certify native composition and exclusion. Stock receipts
     // certify ordinary-render execution/presentation only, not exclusion or
     // native commit identity; they must never be promoted to fence evidence.

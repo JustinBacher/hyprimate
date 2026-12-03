@@ -109,8 +109,12 @@ class CHyprStockContinuationOutput final : public CHyprContinuationOutput {
     Output *find(const hyprimate::animation::SubmissionWitness &) noexcept;
     [[nodiscard]] Render::CRenderContext *context_for(const Output &) const noexcept;
     [[nodiscard]] bool live_route(const Output &, Render::CRenderContext &, bool owner_draw = false) const noexcept;
+#ifdef HYPRIMATE_DIAGNOSTICS
+    [[nodiscard]] const char *live_route_failure(const Output &, Render::CRenderContext &) const noexcept;
+#endif
     void fail(Output &, const char *reason) noexcept;
     void process_owner(Output &, hyprimate::animation::Handle, const PHLWINDOWREF &) noexcept;
+    void process_observations(Output &, Render::CRenderContext &) noexcept;
 
     static constexpr std::size_t MAX_OUTPUTS = hyprimate::animation::ContinuationBroker::MAX_AGGREGATES;
     std::array<Output, MAX_OUTPUTS> m_outputs{};

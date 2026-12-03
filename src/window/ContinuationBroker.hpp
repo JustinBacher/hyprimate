@@ -68,6 +68,9 @@ namespace hyprimate::animation {
         // frame, not a native fence or an authorisation to retime a sample.
         bool accept_stock_owner(const OwnerDrawReceipt &);
         bool accept_observation(const ObservationApproval &);
+        // Seal the observation input for this producer/declaration permanently.
+        bool seal_observation(ProducerKey, std::uint8_t declaration) noexcept;
+        [[nodiscard]] bool observation_sealed(ProducerKey, std::uint8_t declaration) const noexcept;
         // Trusted host notice for the last accepted revision and its certified
         // seed. Progress and terminal capacity is reserved independently of
         // data; Interrupted is not Completed. The broker stamps each delivered
@@ -82,6 +85,9 @@ namespace hyprimate::animation {
             const SubmissionWitness &, std::chrono::steady_clock::time_point, bool visible);
         [[nodiscard]] bool scope_needs_tick(const ScopedContinuation &, const SubmissionWitness &) const noexcept;
         [[nodiscard]] bool retained_work(const ScopedContinuation &) const noexcept;
+        // The scope has committed material, nothing in flight or queued, and that material stopped
+        // running: with no further input it can never produce another frame.
+        [[nodiscard]] bool scope_settled(const ScopedContinuation &) const noexcept;
         std::optional<ContinuationPacket> packet(const ScreenTick &, std::size_t) const;
         std::span<const std::byte> packet_bytes(const ScreenTick &, std::size_t) const;
         // One synchronous, read-only loan after metadata lookups. Neither the

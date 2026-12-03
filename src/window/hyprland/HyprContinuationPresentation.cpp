@@ -81,7 +81,12 @@ bool CHyprContinuationPresentation::supports(const ContinuationDeclaration &d) c
     const bool body = m_output.body_witness();
     const auto under = std::uint64_t{1} << static_cast<unsigned>(ContinuationPlacement::UnderOwner);
     const auto post = std::uint64_t{1} << static_cast<unsigned>(ContinuationPlacement::PostWindows);
-    if (d.version != 1 || d.diagnostic_only || d.ingress != PublicationKind::AcceptedOwnerDraw) return false;
+    if (d.version != 1 || d.diagnostic_only) return false;
+    if (d.ingress == PublicationKind::ApprovedPrepaintObservation)
+        return !body && d.observation_scope == ContinuationObservationScope::CurrentOutput &&
+            d.limits.placements == post && d.slices.size() == 1 &&
+            d.slices.front().placement == ContinuationPlacement::PostWindows;
+    if (d.ingress != PublicationKind::AcceptedOwnerDraw) return false;
     // Stock v1: PostWindows is drawn; UnderOwner is declared but always skipped.
     if (!body && m_output.stock_profile())
         return (d.limits.placements == post && d.slices.size() == 1 &&
@@ -436,6 +441,9 @@ void CHyprContinuationPresentation::on_result(const CommitReceipt &receipt) noex
             s->reported_commit = true;
         }
         if (!m_output.retained_work(s->id)) {
+#ifdef HYPRIMATE_DIAGNOSTICS
+            m_output.report_sealed_complete(s->id);
+#endif
             retire(*s);
 #ifdef HYPRIMATE_DIAGNOSTICS
             std::fprintf(stderr, "[hyprimate] continuation terminal output=%llu incarnation=%llu generation=%llu declaration=%u retired=%u\n",

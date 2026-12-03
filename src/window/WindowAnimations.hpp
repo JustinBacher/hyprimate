@@ -70,6 +70,7 @@ namespace hyprimate::animation {
         std::optional<Handle> pending_for(WindowId window_id) const;
         // Frozen placement for checking the snapshot producer before retaining pixels.
         std::optional<PendingPublicClose> pending_public_close(Handle handle) const;
+        std::optional<FadeoutFacts> continuation_close_facts(std::uint64_t fadeout) const;
         void interrupt_public_close(Handle handle);
         void confirm_public_close_presented(Handle handle, Clock::time_point now, bool submitted);
         // Fault a mapped owner without destroying the transformer executing the callback.

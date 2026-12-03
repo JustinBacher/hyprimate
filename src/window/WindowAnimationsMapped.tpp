@@ -432,6 +432,9 @@ namespace hyprimate::animation {
             const bool HANDOFF = PROFILE && compatible_handoff && !KEEP_OPEN;
             if (KEEP_OPEN) current->pending_lifecycle_motion = active_motion;
             if (!mapped_allowed(current->handle.style, current) ||
+                (motion_style && current->handle.style != *motion_style) ||
+                (OPENING && m_policy.open_style && !active_motion &&
+                    current->handle.style != *m_policy.open_style) ||
                 (MOTION_HANDOFF && !KEEP_OPEN && !HANDOFF) ||
                 (open_override && (current->handle.style != OPEN_KIND || current->mapped_motion)) ||
                 (window.exclusive_open_goal && independent_motion(*window.exclusive_open_goal) &&
@@ -571,7 +574,10 @@ namespace hyprimate::animation {
                     end(*handle, End::Interrupted);
                 }
             }
-        } else if (!window.handle && base_moves() && mapped_allowed(m_policy.style, nullptr)) {
+        } else if (!window.handle &&
+            !(observation.animating_in && m_policy.open_style && window.native_open_goal &&
+                !independent_motion(*window.native_open_goal)) &&
+            base_moves() && mapped_allowed(m_policy.style, nullptr)) {
             acquire(window, observation, ++m_seed, m_policy.style);
         }
     }
