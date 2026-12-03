@@ -97,7 +97,8 @@ of the guest's per-frame cost.
   retired when it is finished and `done()`.
 - A record that fails its lane constraints, a duplicate or out-of-order publication, or a protocol
   violation fails closed and retires the layer. It never reaches the screen guest.
-- Draws are clipped to the footprint and the output, and composited by the host. A guest cannot
+- Draws are clipped to the footprint and the output, rendered into a footprint-sized layer
+  (not an output-sized one), and composited by the host. A guest cannot
   draw outside its declared footprint, read window pixels, or outlive its output.
 - On stock Hyprland 0.57.2 v1 draws post-windows only (see
   [the stock host](window-continuations.md#stock-hyprland-host)); a layer that declares an

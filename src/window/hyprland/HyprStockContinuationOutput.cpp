@@ -547,11 +547,12 @@ std::optional<hyprimate::shader::ContinuationLayer> CHyprStockContinuationOutput
     if (!out->active) return deny("acquire_layer: output inactive");
     if (m->rendering_layer) return deny("acquire_layer: already rendering a layer");
     if (!generation || !revision.value || !width || !height) return deny("acquire_layer: empty identity");
-    if (width != w.width || height != w.height || w.transform != 0) return deny("acquire_layer: size mismatch");
-    if (width > 8192 || height > 8192 || d.x != 0 || d.y != 0 || d.width != width || d.height != height)
+    if (w.transform != 0) return deny("acquire_layer: transformed output");
+    if (width > 8192 || height > 8192 || d.x != c.x || d.y != c.y || d.width != width || d.height != height)
         return deny("acquire_layer: destination geometry");
-    if (c.x < 0 || c.y < 0 || !c.width || !c.height || std::uint64_t(c.x) + c.width > width ||
-        std::uint64_t(c.y) + c.height > height) return deny("acquire_layer: clip geometry");
+    if (c.x < 0 || c.y < 0 || !c.width || !c.height || c.width > width || c.height > height ||
+        std::uint64_t(c.x) + c.width > w.width || std::uint64_t(c.y) + c.height > w.height)
+        return deny("acquire_layer: clip geometry");
     if (geometry.u0 != 0 || geometry.v0 != 0 || geometry.u1 != 1 || geometry.v1 != 1) return deny("acquire_layer: uv");
     if (eglGetCurrentContext() == EGL_NO_CONTEXT || eglGetCurrentDisplay() == EGL_NO_DISPLAY)
         return deny("acquire_layer: no current EGL context");
@@ -727,7 +728,8 @@ bool CHyprStockContinuationOutput::begin_paint(const SubmissionWitness &w, std::
         data.a = 1.F;
         const hyprimate::gl::NativeMeshSamplers samplers;
         Render::GL::g_pHyprOpenGL->renderTexture(*ctx, slot.image->getTexture(),
-            CBox{0, 0, double(layer.width), double(layer.height)}, data);
+            CBox{double(layer.geometry.destination.x), double(layer.geometry.destination.y),
+                double(layer.width), double(layer.height)}, data);
         const bool ok = glGetError() == GL_NO_ERROR && find(w) && Impl::same_layer(slot.lease, layer);
         if (ok) out->executed = true;
         return ok;

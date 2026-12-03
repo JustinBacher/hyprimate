@@ -467,14 +467,9 @@ namespace hyprimate::shader {
                 const bool clear = !composite && (pass.clear || (final && clear_final));
                 if (final) clear_final = false;
                 if (clear) {
-                    const bool narrow = final && target.clear_clip;
-                    if (narrow)
-                        owner->color.scissor_box(target.clear_clip->x, target.clear_clip->y,
-                            target.clear_clip->width, target.clear_clip->height);
                     for (std::size_t i = 0; i < pass.outputs.size(); ++i) {
                         glClearBufferfv(GL_COLOR, static_cast<GLint>(i), TRANSPARENT.data());
                     }
-                    if (narrow) owner->color.scissor_box(x, y, size.width, size.height);
                 }
                 if (viewport) {
                     // A GL viewport does not explicitly bound raster coverage
@@ -1494,12 +1489,6 @@ namespace hyprimate::shader {
             return fail(error, "source-free rendering requires an eligible package and private color target");
         if (!window && target.private_clip)
             return fail(error, "private clip requires window lifecycle rendering");
-        if (target.clear_clip &&
-            (!instance.continuation || window || target.clear_clip->x < 0 || target.clear_clip->y < 0 ||
-                target.clear_clip->width <= 0 || target.clear_clip->height <= 0 ||
-                std::int64_t{target.clear_clip->x} + target.clear_clip->width > target.width ||
-                std::int64_t{target.clear_clip->y} + target.clear_clip->height > target.height))
-            return fail(error, "invalid continuation clear clip");
         if (window && target.blur_mask &&
                 (!program.package.blur_mask || mode != WindowDrawMode::Replay ||
                     program.package.window_lifecycle->normalized_worker() || source.snapshot_sampling))
@@ -1677,7 +1666,7 @@ namespace hyprimate::shader {
             return fail(error, "invalid borrowed shader target dimensions or domain");
         }
         if (const auto &view = target.final_viewport; view &&
-                (!window || view->width <= 0 || view->height <= 0 ||
+                ((!window && !instance.continuation) || view->width <= 0 || view->height <= 0 ||
                     !Extent{static_cast<unsigned>(view->width), static_cast<unsigned>(view->height)}.bounded() ||
                     !program.limits.viewport_fits(view->width, view->height) ||
                     std::int64_t{view->x} + view->width > MAX_COORDINATE ||

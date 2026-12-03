@@ -1679,10 +1679,10 @@ std::optional<hyprimate::shader::ContinuationLayer> CHyprContinuationOutput::acq
     const auto &d = geometry.destination;
     const auto &c = geometry.clip;
     if (!ctx || m->rendering_layer || !generation || !revision.value || !width || !height ||
-        width != w.width || height != w.height || w.transform != 0 ||
-        width > 8192 || height > 8192 || d.x != 0 || d.y != 0 || d.width != width || d.height != height ||
-        c.x < 0 || c.y < 0 || !c.width || !c.height ||
-        std::uint64_t(c.x) + c.width > width || std::uint64_t(c.y) + c.height > height ||
+        w.transform != 0 ||
+        width > 8192 || height > 8192 || d.x != c.x || d.y != c.y || d.width != width || d.height != height ||
+        c.x < 0 || c.y < 0 || !c.width || !c.height || c.width > width || c.height > height ||
+        std::uint64_t(c.x) + c.width > w.width || std::uint64_t(c.y) + c.height > w.height ||
         geometry.u0 != 0 || geometry.v0 != 0 || geometry.u1 != 1 || geometry.v1 != 1 ||
         reinterpret_cast<std::uintptr_t>(eglGetCurrentContext()) != out->native.eglContext ||
         reinterpret_cast<std::uintptr_t>(eglGetCurrentDisplay()) != out->native.eglDisplay ||
@@ -1923,7 +1923,8 @@ bool CHyprContinuationOutput::begin_paint(const SubmissionWitness &w, std::uint6
                 data.allowCustomUV = false;
                 const hyprimate::gl::NativeMeshSamplers samplers;
                 Render::GL::g_pHyprOpenGL->renderTexture(*ctx, texture,
-                    CBox{0, 0, double(layer.width), double(layer.height)}, data);
+                    CBox{double(layer.geometry.destination.x), double(layer.geometry.destination.y),
+                        double(layer.width), double(layer.height)}, data);
                 drawn = true;
             } catch (...) {}
             const bool ok = drawn && glGetError() == GL_NO_ERROR && m->active(w) == out &&

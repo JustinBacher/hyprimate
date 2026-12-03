@@ -367,6 +367,17 @@ p50 <= native + 0.10 ms (the package simulates in WASM where native simulates in
 C++). Visual parity is registered in ctest on NVIDIA and Mesa; the timing gate
 is host-load sensitive and is run by hand.
 
+Footprint layers: a draw's private layer is an image of its clip rounded up to whole
+64-pixel tiles (so a wake that grows a few pixels a frame reuses its pooled image),
+not an output-sized image. The guest still draws in output pixels: the runtime
+points the layer's viewport at the footprint (the existing mapped-viewport path)
+and the host composites the whole image at the clip origin, everything outside the
+clip being transparent. A geometry's `destination` is that image rectangle in
+output pixels and its `clip` the footprint inside it. The update pass, which draws
+nothing, gets a 64x64 scratch. For the parity scenarios the peak draw layer fell
+from the output size (1.23 MB at 640x480, 2.76 MB at scale 1.5, 14.7 MB at
+2560x1440) to 0.07-0.39 MB (native's footprint layer: 0.03-0.28 MB).
+
 Last measured (six scenarios: straight at scale 1.0 and 1.5, long trail,
 edge clip, 2560x1440 output, curved with microbubbles): NVIDIA GeForce RTX 5060
 Ti GLES 3.2 and Mesa llvmpipe GLES 3.0 all passed both gates. Package vs native

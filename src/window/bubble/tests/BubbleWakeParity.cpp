@@ -174,7 +174,7 @@ struct Host final : s::ContinuationHost {
     double scale;
     std::map<std::uint64_t, std::unique_ptr<Image>> images;
     std::vector<std::unique_ptr<Image>> pool; // layers are pooled as the compositor pools its work buffers
-    std::uint64_t next = 1, layer_bytes = 0, layer_peak = 0;
+    std::uint64_t next = 1, layer_bytes = 0, layer_peak = 0, footprint_peak = 0;
     a::SubmissionWitness active{};
     unsigned layers_acquired = 0;
     a::Clock::time_point origin = a::Clock::now();
@@ -253,6 +253,7 @@ struct Host final : s::ContinuationHost {
         } catch (...) { return {}; }
         layer_bytes += std::uint64_t{lw} * lh * 4; ++layers_acquired;
         layer_peak = std::max(layer_peak, std::uint64_t{lw} * lh * 4);
+        if (placement) footprint_peak = std::max(footprint_peak, std::uint64_t{lw} * lh * 4); // placement 0 is the update scratch
         return s::ContinuationLayer{id, sc.key.prepared_generation, w.context, lw, lh, revision, placement, geometry,
             s::ContinuationLayerState::Candidate};
     }
@@ -279,9 +280,11 @@ struct Host final : s::ContinuationHost {
         glBindFramebuffer(GL_READ_FRAMEBUFFER, it->second->framebuffer);
         glBindFramebuffer(GL_DRAW_FRAMEBUFFER, output.framebuffer);
         const auto &c = layer.geometry.clip;
-        // The clip rectangle is y-down; the layer and the output are upright GL images.
-        const int y0 = int(layer.height) - int(c.y) - int(c.height), y1 = int(layer.height) - int(c.y);
-        glBlitFramebuffer(c.x, y0, c.x + c.width, y1, c.x, y0, c.x + c.width, y1, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+        // The layer is an upright GL image whose top edge is the clip's top edge; the clip is a
+        // y-down output rectangle, so both are flipped into GL rows.
+        const int top = int(output.height) - c.y;
+        glBlitFramebuffer(0, int(layer.height) - int(c.height), int(c.width), int(layer.height),
+            c.x, top - int(c.height), c.x + int(c.width), top, GL_COLOR_BUFFER_BIT, GL_NEAREST);
         return glGetError() == GL_NO_ERROR;
     }
     bool accept_body(const a::SubmissionWitness &, a::WindowId) noexcept override { return false; }
@@ -357,7 +360,7 @@ struct Result {
     std::vector<Stats> stats;
     std::vector<double> native_ms, package_ms;
     std::vector<double> native_cpu_ms, package_cpu_ms, begin_ms, draw_ms;
-    std::uint64_t native_bytes = 0, package_bytes = 0, package_draws = 0;
+    std::uint64_t native_bytes = 0, package_bytes = 0, package_draws = 0, package_peak = 0, package_footprint_peak = 0;
     bool ok = true;
     unsigned dropped = 0;
 };
@@ -536,6 +539,7 @@ Result run(const s::Package &package_template, Native &native, const Scenario &s
     }
     (void)completed;
     result.package_bytes = host.layer_bytes; result.package_draws = host.layers_acquired;
+    result.package_peak = host.layer_peak; result.package_footprint_peak = host.footprint_peak;
     return result;
 }
 } // namespace
@@ -594,10 +598,9 @@ int main(int argc, char **argv) try {
         std::printf("  package phases p50: begin(guest update)=%.3f draw(raster+paint)=%.3f other(broker)=%.3f ms\n",
             percentile(result.begin_ms, .5), percentile(result.draw_ms, .5),
             std::max(0.0, percentile(result.package_cpu_ms, .5) - percentile(result.begin_ms, .5) - percentile(result.draw_ms, .5)));
-        std::printf("  layer bytes: native footprint=%llu package peak-layer=%llu total-acquired=%llu in %llu layers\n",
-            (unsigned long long)result.native_bytes, (unsigned long long)result.package_bytes /
-                std::max<std::uint64_t>(1, result.package_draws), (unsigned long long)result.package_bytes,
-            (unsigned long long)result.package_draws);
+        std::printf("  layer bytes: native footprint=%llu package draw-layer peak=%llu (any layer incl. update scratch peak=%llu, %llu layers)\n",
+            (unsigned long long)result.native_bytes, (unsigned long long)result.package_footprint_peak,
+            (unsigned long long)result.package_peak, (unsigned long long)result.package_draws);
         const bool timing_ok = skip_timing || (pkg50 <= nat50 + MEDIAN_FLOOR_MS && pkg95 <= nat95);
         std::printf("  visual=%s timing=%s\n", visual_ok ? "PASS" : "FAIL", skip_timing ? "SKIPPED" : timing_ok ? "PASS" : "FAIL");
         failed = failed || !visual_ok || !timing_ok;
