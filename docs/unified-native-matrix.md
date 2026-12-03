@@ -174,37 +174,46 @@ and shrinkage during motion, tile re-layout without a new population,
 and Open motion followed by Close. Native keeps the Open solver during
 that motion; a new Move event must not restart its formation.
 
-The [NVIDIA GLES 3.2 replay](/var/tmp/hyprimate-swarm-full.EyqHjp/replay-native-math-nvidia/)
-and [actual Mesa GLES 3.0 replay](/var/tmp/hyprimate-swarm-full.EyqHjp/replay-native-math-mesa/)
-cover device-aligned scales **0.75, 1, 1.25 and 1.5**. Each owning pose
-compares all six uploaded mesh prefixes, padded bounds and Draw/Complete
-status; sampled frames compare premultiplied asymmetric source pixels and
-the original spider atlas. The guest uses bounded native scalar-math
-imports to avoid accumulated WASI/native-libm steering differences, without
-changing the native solver. Interrupted Close trajectories are checked
-against the retained native solver and distinguished from a rebuilt control.
-Field draw probes cover populations **1, 17 and 400**, including zero-body
-and partial-body draws rather than drawing backing capacity.
+The earlier [NVIDIA GLES 3.2 replay](/var/tmp/hyprimate-swarm-full.EyqHjp/replay-native-math-nvidia/)
+and [Mesa GLES 3.0 replay](/var/tmp/hyprimate-swarm-full.EyqHjp/replay-native-math-mesa/)
+preserve expanded-mesh references at scales **0.75, 1, 1.25 and 1.5**.
+The current [compact-instance replay](/var/tmp/hyprimate-swarm-compact.qzlp6y9j/originfix-correctness-summary.json)
+passes 148 native-raster comparisons per backend, including fractional-origin
+Open→Close and Move→Close. CPU uploads match bitwise across backends;
+native bounds/status/body and field-instance counts remain checked.
+The guest uses bounded native math for binary64 steering, with 6,145
+full-state snapshots per variant against native and frozen-source controls.
+Renderer-only sizing, trig and piece transforms use existing GLES 3 vertex
+instancing; they do not change physics/RNG or require compute extensions.
 
 Resize alone still starts no native Swarm movement; resizing an active
 Open or Move re-cuts its tile homes. There is no separate Swarm Resize
 effect or native workspace style to port. Workspace transition alone must
 not spawn agents; optional window tails during a workspace switch remain
-outside this qualification. Unaligned device-space source crops and monitor
-scale changes within one lifecycle remain unsupported. The exact texture,
+outside this qualification. Fractional device-pixel origins are supported;
+fractional capture extents and monitor scale changes within one lifecycle
+remain unsupported. The exact texture,
 layer order and blend factors are documented in the
 [runtime contract](unified-runtime.md#swarm-window-rendering-contract).
-The [private-compositor qualification](unified-runtime.md#swarm-full-event-qualification)
-now includes passing native/package NVIDIA 0.75× Close controls and all six
-private Mesa software cases on guest VKMS: fractional Open/Close and
-scale-1 Move/Resize, with interrupted and protected-source controls.
-These are real lifecycle witnesses, separate from the seeded replay;
-they are not Mesa hardware or comparative timing qualification.
+Earlier [private-compositor qualification](unified-runtime.md#swarm-full-event-qualification)
+includes native/package NVIDIA 0.75× Close and six private Mesa software
+cases on guest VKMS, including interrupted and protected-source controls.
+The current [two-window Move→Close witness](/var/tmp/hyprimate-swarm-compact.qzlp6y9j/originfix-live-summary.json)
+passes at 1×/1.25× with fractional origins, no fallback, survivor rearming
+and wallpaper erasure. The 32-workload live population comparison is
+Move-only, not an Open/Close or paired frame-time proof.
+
 The [actual-native draw comparison](unified-runtime.md#actual-native-swarm-draw-acceptance)
-now reproduces the compositor's premultiplied entry state and passes the
-scale-1 visual gate on both backends. Copy removal has scoped Mesa timing
-benefits, but the strict native draw-time gates remain unmet. No native
-renderer is retired or blanket native-performance parity claimed.
+passes all ten visual/lifecycle cases on RTX 5060 Ti and software Mesa.
+The latest timed vertex renderer passes all ten Mesa timing cases but
+only **8/10 NVIDIA p95 cases**; Open and Move at 440×300 remain outside the
+unchanged strict p95 gate. Old wrong-GPU NVIDIA timings are excluded.
+The user-approved small raster tolerance does not relax binary64 physics,
+security or exact-empty-frame requirements. The user separately accepted
+the two small timing differences as non-blocking and closed the
+[full-coverage plan](migration/swarm-full-coverage.md); the original strict
+timing gate is unchanged. No native renderer is retired or blanket
+native-performance parity claimed.
 
 ## Native workspace styles
 

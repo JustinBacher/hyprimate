@@ -652,16 +652,12 @@ left/right/empty sequence in [presented frames](/tmp/hyprimate-unified-vimZxv/wa
 
 ## Swarm full event qualification
 
-The [NVIDIA GLES 3.2 evidence](/var/tmp/hyprimate-swarm-full.EyqHjp/replay-native-math-nvidia/)
+The earlier [NVIDIA GLES 3.2 evidence](/var/tmp/hyprimate-swarm-full.EyqHjp/replay-native-math-nvidia/)
 and [Mesa GLES 3.0 evidence](/var/tmp/hyprimate-swarm-full.EyqHjp/replay-native-math-mesa/)
-contain **127 paired raster samples per driver**, observations JSON and
-contact sheets. The NVIDIA renderer was RTX 5060 Ti; the actual Mesa 3.0
-context was llvmpipe. Maximum channel differences were **5/255** and
-**2/255**, respectively, within the unchanged 5/255 RGBA bound.
-Every published pose compares all six mesh prefixes with the unchanged
-`2e-4` float tolerance, padded logical bounds and native Draw/Complete
-status. Padded-bounds differences were zero; there is no scaled diagnostic
-waiver.
+retain **127 paired raster samples per driver** for the former expanded-mesh
+renderer. They compared native mesh prefixes, bounds, status and pixels;
+maximum channel differences were 5/255 and 2/255. These remain historical
+references, not the current compact instance layout.
 
 Seeded cases cover scales **0.75, 1, 1.25 and 1.5**, initial captures
 **440×300 and 520×356**, and active growth/shrink through **520×356 and
@@ -672,6 +668,15 @@ Future seeded meshes and departure choices match the retained native
 solver and differ from a rebuilt control; this verifies position, velocity
 and RNG continuity observationally, without exporting private RNG state.
 The original native solver and sprite assets are unchanged.
+
+The current [RTX 5060 Ti replay](/var/tmp/hyprimate-swarm-compact.qzlp6y9j/check-candidate-originfix/replay-nvidia/)
+and [Mesa GLES 3.0 replay](/var/tmp/hyprimate-swarm-compact.qzlp6y9j/check-candidate-originfix/replay-mesa/)
+each pass **148 native-raster comparisons**, including ten fractional-origin
+Open→Close and Move→Close samples. Maximum channel differences are 6/255 and
+2/255 under the user-approved bounded raster policy below. Compact CPU
+instance uploads are byte-identical across backends; they are not compared
+with native expanded triangle arrays. Native status, bounds, body packets
+and actual field-instance counts remain checked.
 
 Actual field draw probes verify populations **1, 17 and 400**: observed
 instance maxima equal those populations, with zero-body frames in each
@@ -765,10 +770,36 @@ the independently bounded host-crossing budget. No whole-array host copy or
 temporary heap array is needed; Swarm's bounded guest stack scratch is
 11,200 bytes.
 
+Render projection uses the SDK's existing instanced meshes and ordinary
+GLES 3 vertex shaders rather than expanding clipped triangle fans in WASM.
+The guest packs tile-relative inputs, subtracting home positions in double
+precision; sprite sizing/trigonometry and piece transforms run in the vertex
+stage. This is renderer-only float arithmetic, not a change to binary64
+steering, force accumulation, RNG or lifecycle state. No compute extension
+or new SDK ABI is required. Authors can reuse the
+[`effect.json`](../examples/shaders/wasm-swarm/effect.json) attribute layout
+and [`projection.hpp`](../examples/shaders/wasm-swarm/projection.hpp) packing
+pattern without a new cache or optimizer framework.
+
+| Declared six-stream capacity | Bytes |
+|---|---:|
+| Former expanded vertices | 430,688 |
+| Compact instances | 142,640 |
+
+Sprites use 80-byte records, pieces 48-byte records and cuts 32-byte records.
+The unchanged field record is 20 bytes. Project makes no native scalar-math
+calls; physics retains its bounded native-math imports. Four-sample
+[interleaved microbenchmarks](/var/tmp/hyprimate-swarm-compact.qzlp6y9j/vertex-micro-summary.json)
+show case-dependent Project CPU reductions, not whole-frame qualification.
+The initial compact projection also reduces
+[active transfer volume](/var/tmp/hyprimate-swarm-compact.qzlp6y9j/micro-summary.json)
+by roughly 58–62%; host callback count/time is not claimed to improve.
+
 The [CPU benchmark provenance](/var/tmp/hyprimate-swarm-opt.VLU1ip/provenance.json)
 records a Ryzen 5 5600X, GCC 16.2.1, WASI Clang 19.1.5 and Wasmtime 51.0.0.
-SIMD settings stay identical across variants; no fast-math, relaxed SIMD,
-guest-libm replacement or approximate function is introduced. The following
+These CPU-solver measurements keep SIMD settings identical across variants;
+no fast-math, relaxed SIMD, guest-libm replacement or approximate steering
+function is introduced. The following
 are median empirical percentiles over two runs of three repetitions, each
 with 30 timed fixed-input CPU steps, in microseconds:
 
@@ -796,12 +827,14 @@ paths and 3,600-byte scratch. The
 and [measurements](/var/tmp/hyprimate-swarm-opt.VLU1ip/swarm-micro-3.jsonl)
 remain archived. No cache framework is added to the SDK.
 
-`swarm-cpu-parity` compares 5,682 fieldwise snapshots per variant against
+`swarm-cpu-parity` compares 6,145 fieldwise snapshots per variant against
 the native scalar model and an additionally compiled frozen-source guest.
 It includes RNG, all agent fields, timing, geometry and hash contents, not
 padding or allocation addresses. The extended case runs 4,096 active held
-steps with translation, resizing and retuning before release and Close;
-signed-zero, pause-boundary, reset and catch-up cases also pass. Runtime
+steps with translation, resizing and retuning before release and Close.
+An additional 463 commands exercise Open→Close at a quarter/half-device
+origin and Move→Close with fractional logical placement and translation.
+Signed-zero, pause-boundary, reset and catch-up cases also pass. Runtime
 tests cover scalar/batch bit equality, malformed ranges/signatures/counts,
 finite values, overlap, shared quotas, empty-request exhaustion, resets,
 sibling stores and worker execution.
@@ -818,7 +851,7 @@ are regression checks, not true-native visual or draw-time qualification.
 The 400-agent catch-up peak is now 614,819 mathematical operations; resource
 ceilings are not increased.
 
-The [qualified live measurements](/var/tmp/hyprimate-swarm-opt.VLU1ip/live-final/comparison.json)
+The [historical live CPU-scope measurements](/var/tmp/hyprimate-swarm-opt.VLU1ip/live-final/comparison.json)
 cover 1/17/250/400 agents, one/two independently addressed clients and three
 repetitions, with no fallback and exact final wallpaper erasure. For two
 concurrent clients, median per-instance update-thread CPU scope times are:
@@ -838,6 +871,27 @@ must not be presented as per-style heap measurements. The
 also passes with the selected guest. This is a measured CPU-work reduction
 on the recorded system, not a universal frame-rate or native-retirement claim.
 
+Those live runs used the RTX 5070 Ti, not the required RTX 5060 Ti, and
+are excluded from current GPU performance qualification. They are not
+evidence that the 5060 timing gates pass. The CPU-only microbenchmarks and
+separately identified offscreen 5060 measurements remain distinct.
+
+The [current RTX 5060 Ti live comparison](/var/tmp/hyprimate-swarm-compact.qzlp6y9j/live-5060-vertex/comparison.json)
+passes 32 **Move-only** workloads: 1/17/250/400 agents, one/two independent
+clients and two repetitions per group and variant. Open and Close are
+disabled in this harness. Shader routing, no fallback, visible clients and
+exact wallpaper cleanup pass. Its
+[style CPU scopes](/var/tmp/hyprimate-swarm-compact.qzlp6y9j/vertex-live-summary.json)
+have short, independently seeded samples; large-population trends are not
+a universal speedup or whole-frame p95 claim.
+
+The separate [two-window Move→Close proof](/var/tmp/hyprimate-swarm-compact.qzlp6y9j/originfix-live-summary.json)
+passes at scales 1 and 1.25, including fractional device-pixel origins.
+Both have no fallback or other-route draws, advance the surviving shader
+owner after rearming, erase the first source interior, and restore the
+terminal wallpaper outside the helper marker. This is actual controller
+lifecycle evidence, not worker receipts or bitwise selected-pose proof.
+
 ### Actual native Swarm draw acceptance
 
 The private `swarm-native-pass-probe` invokes the shipped `SSwarmModule::draw`
@@ -853,9 +907,11 @@ isolated output acquisition, rasterization and `glFinish`. Model advance /
 guest Observe, readback and reporting are excluded. Native/package order
 alternates; each case retains 87–88 measured draws after eight warmup draws.
 The strict gates remain package p50 ≤ native p50 + 0.10 ms and package p95
-≤ native p95. The unchanged Swarm pixel gate is max RGBA error ≤ 5/255;
-reports also retain per-pixel max-channel mean, p99.9 and fractions exceeding
-2/255 and 8/255.
+≤ native p95. The explicitly user-approved raster gates are maximum RGBA
+error ≤ 8/255, mean per-pixel maximum error ≤ 0.25/255, and fraction of pixels
+exceeding 5/255 ≤ 0.001. A fully zero native frame requires an exactly zero
+package frame. Physics-state equality, security checks and timing margins
+are unchanged; reports retain the distribution statistics.
 
 Native final pieces inherit the caller's blend state. The probe now installs
 the normal compositor premultiplied entry state (`GL_ONE`,
@@ -876,28 +932,63 @@ gate at both sizes on both backends, with worst max RGBA error 2/255.
 Mesa is software guest evidence, not hardware or physical-presentation
 performance evidence.
 
-Composition now continues directly in the linearly sampled smooth layer.
-Removing its separate copy and destination texture reduces the render graph
-from eight passes to seven and removes one instance texture allocation:
+Composition continues directly in the linearly sampled mask layer. The SDF
+pass writes only the standing half, reads only the field, and is omitted at
+zero smoothing; it never samples its own destination. The source pass clips
+the unused standing quad when no visible standing agent exists. The field
+stores only its consumed red channel in R16F, preserving half precision and
+additive accumulation order.
 
-| Canvas / agents | Transient color bytes removed |
+Against the preceding seven-pass graph, this removes the separate RGBA8
+smooth texture and three unused half-float field channels:
+
+| Canvas / agents | Transient texture bytes removed |
 |---|---:|
-| 440×300 / 250 | 1,061,928 |
-| 1280×720 / 400 | 7,388,808 |
+| 440×300 / 250 | 1,853,928 |
+| 1280×720 / 400 | 12,918,408 |
 
-The isolated Mesa graph comparison improves package draw p50 by 7.6–18.5%
-in nine of ten cases. Large Open is the exception (about 2% slower, with its
-paired native control also slower); NVIDIA timings show substantial jitter.
-These are scoped measurements, not a universal speedup or native-performance
-qualification. The strict native draw-time gates still fail; native Swarm
-is not retired.
+The previous [Mesa comparison](/var/tmp/hyprimate-hypr-vkms-vm-xsiyxusg/evidence/swarm-acceptance/probe/observations.json)
+passed all ten timing and visual gates. Earlier
+[NVIDIA runs](/var/tmp/hyprimate-swarm-timing-close.65eRQS/evaluation-current.json)
+used the RTX 5070 Ti, which hosts an independent AI workload, rather than
+the required RTX 5060 Ti; their timings remain excluded. The
+[first correct-device comparison](/var/tmp/hyprimate-swarm-timing-close.65eRQS/native-5060-final/probe/observations.json)
+passed visual checks but failed all ten strict timing cases, without
+reproducing the reported 15× render-cost increase.
+
+The latest vertex-renderer [RTX 5060 Ti native run](/var/tmp/hyprimate-swarm-compact.qzlp6y9j/native-5060-vertex/probe/observations.json)
+passes all ten visual/lifecycle cases and all p50 gates, but only **8/10 p95
+gates**. Its [Mesa GLES 3.0 native run](/var/tmp/hyprimate-hypr-vkms-vm-bmu2udks/evidence/swarm-acceptance/probe/observations.json)
+passes all ten timing and visual/lifecycle cases. Each case has 87–88 paired
+samples; large software-VM tails are not desktop presentation performance.
+
+| Remaining RTX 5060 Ti case | Native p95 ms | Package p95 ms |
+|---|---:|---:|
+| Open, 440×300 | 0.445545 | 0.531911 |
+| Move, 440×300 | 0.463684 | 0.468423 |
+
+Those timings precede the fractional-origin admission fix; no new timing
+qualification is claimed for that fix. The retained final staged package
+is byte-identical to the functionally validated origin-fix package.
+The user accepted the two small p95 differences as non-blocking and closed
+the [full-coverage plan](migration/swarm-full-coverage.md). The original strict
+NVIDIA timing gate still fails those two cases; this is accepted plan
+completion, not a strict timing-parity pass. Native Swarm is not retired.
+The runner rejects the wrong PCI device before launch, checks the actual
+RTX 5060 Ti renderer, and attributes only its own compositor's DRM file
+descriptors. No GPU process enumeration, global process snapshot or AI
+workload query is used.
 
 A per-Project size cache was rejected for mostly 0–6% median CPU gains.
-A full-source sampling shortcut was also removed: its stable Mesa gains
-were only about 0–5%, and NVIDIA jitter prevented a robust portable claim.
-The transient first-writer clear remains mandatory. No source-admission,
-pixel tolerance, timing margin, execution quota or lifecycle guard was
-weakened, and no new speculative SDK abstraction was retained.
+A full-source sampling shortcut was also removed: stable Mesa gains were
+only about 0–5%, and NVIDIA jitter prevented a robust portable claim.
+An exact reduced-angle fast path passed all bitwise tests and the complete
+CPU upload-tape comparison, but its
+[incremental measurements](/var/tmp/hyprimate-swarm-compact.qzlp6y9j/angle-micro-summary.json)
+were mixed/overlapping across backends, so it was removed rather than tuned
+against noise. The transient first-writer clear remains mandatory. Source
+admission, timing margins and execution quotas are unchanged; no speculative
+SDK abstraction was retained.
 
 ## Swarm window rendering contract
 
@@ -922,11 +1013,11 @@ The ordered stages reproduce
 |---|---|
 | Silhouette mask | Clear transparent RGBA8 layer; overwrite with atlas silhouettes, blending disabled. |
 | Walking disc cuts | Same layer, no clear; destination-in: `0 × source + source-alpha × destination`. |
-| Standing field | Clear RGBA16F field; additive `source + destination`, one four-vertex strip per active standing body. |
-| Surface filter | Overwrite RGBA8 smooth layer; retain walking half and derive standing coverage from the field and rounded window boundary. |
-| Standing creatures | Same smooth layer, no clear; premultiplied source-over: `source + (1 − source-alpha) × destination`. |
-| Window source | Same smooth layer, no clear; source-in: `destination-alpha × source + 0 × destination`. |
-| Final pieces | Premultiplied source-over onto the authorized output; tile UVs address the composed smooth layer, without an intermediate copy. |
+| Standing field | Clear R16F field; additive `source + destination`, one four-vertex strip per active standing body. Only red is consumed; native half-float precision and accumulation order are retained. |
+| Surface filter | Overwrite only the standing half of the same RGBA8 layer, without clearing or sampling that layer; derive coverage from the field and rounded window boundary. Skip this draw at zero smoothing radius. |
+| Standing creatures | Same layer, no clear; premultiplied source-over: `source + (1 − source-alpha) × destination`. |
+| Window source | Same layer, no clear; source-in: `destination-alpha × source + 0 × destination`. Omit the standing source primitive when no visible agent stands. |
+| Final pieces | Premultiplied source-over onto the authorized output; tile UVs address the composed layer directly, without a separate smooth texture or identity copy. |
 
 All blend equations apply to RGB and alpha with additive blend equations.
 The source and Cairo-generated sprite atlas contain premultiplied RGBA.
@@ -938,10 +1029,13 @@ separates walking and standing halves; the standing field has only the
 rounded source width and height. The final composed lookup is linear and
 clamped to active half-texel bounds, not unused backing texels.
 
-The package admits only capture edges aligned to device pixels at a fixed
-monitor scale. A fractional monitor scale is not itself a rejection.
-Unaligned paint boxes still need an attested device-space crop and sampling
-contract; accepting their normalized UVs would not establish native parity.
+The package requires positive, finite capture dimensions that become
+integral device-pixel widths/heights at a fixed monitor scale. Capture
+origins may be fractional in device pixels: projection is capture-local,
+and the SDK owns output placement. Quarter/half-device origins now pass
+seeded replay and real two-window Move→Close at scale 1.25 without fallback.
+Nonfinite origins, fractional device extents, scale changes and inconsistent
+retained placement remain rejected; this is not a general crop-policy waiver.
 The declared field maximum is 400 instances, with a five-float/20-byte
 body record. Each published pose supplies its actual body count and finite
 mesh prefixes, including empty prefixes; backing capacity is not a draw count.
