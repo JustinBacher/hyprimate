@@ -772,8 +772,36 @@ std::optional<hyprimate::shader::ContinuationLayer> CHyprStockContinuationOutput
     }
     const bool allocated = !slot;
     if (!slot) {
-        for (auto &entry : m->layers) if (!entry.lease.lease && !entry.borrowed && !entry.image) { slot = &entry; break; }
-        if (!slot || bytes > Impl::MAX_LAYER_BYTES || total > Impl::MAX_LAYER_BYTES - bytes) return std::nullopt;
+        if (bytes > Impl::MAX_LAYER_BYTES) return deny("acquire_layer: requested image exceeds byte budget");
+        Impl::LayerSlot *idle = nullptr;
+        std::uint64_t reclaimable = 0;
+        for (auto &entry : m->layers) {
+            if (entry.lease.lease || entry.borrowed) continue;
+            if (!entry.image) {
+                if (!slot) slot = &entry;
+            } else {
+                if (!idle) idle = &entry;
+                reclaimable += std::uint64_t(entry.image->m_size.x) * std::uint64_t(entry.image->m_size.y) * 4;
+            }
+        }
+        if (!slot) slot = idle;
+        if (!slot) return deny("acquire_layer: all layer slots are leased or borrowed");
+        if (total > Impl::MAX_LAYER_BYTES - bytes && total - (Impl::MAX_LAYER_BYTES - bytes) > reclaimable)
+            return deny("acquire_layer: byte budget held by leased or borrowed layers");
+
+        const auto evict = [&total](Impl::LayerSlot &entry) {
+            total -= std::uint64_t(entry.image->m_size.x) * std::uint64_t(entry.image->m_size.y) * 4;
+            entry.image.reset();
+            entry.output = {};
+            entry.scope = {};
+            entry.rendered = false;
+        };
+        // Prefer an empty slot, then evict idle images in stable slot order.
+        if (slot->image) evict(*slot);
+        for (auto &entry : m->layers) {
+            if (total <= Impl::MAX_LAYER_BYTES - bytes) break;
+            if (entry.image && !entry.lease.lease && !entry.borrowed) evict(entry);
+        }
         try {
             hyprimate::gl::CRawGlBracket<1> guard({.framebuffer = 0});
             auto image = hyprimate::gl::retain_native(g_pHyprRenderer->createFB("hyprimate continuation private"));
@@ -789,6 +817,8 @@ std::optional<hyprimate::shader::ContinuationLayer> CHyprStockContinuationOutput
         texture->m_size != Vector2D(double(width), double(height)) || !hyprimate::gl::native_current(slot->image)) {
         slot->image.reset();
         slot->output = {};
+        slot->scope = {};
+        slot->rendered = false;
         return std::nullopt;
     }
     slot->image->setImageDescription(encoding);
