@@ -19,6 +19,7 @@ int32_t hyprimate_continuation_publication_result_v4(uint32_t, HyprimateContinua
 int32_t hyprimate_continuation_acknowledge_v4(uint32_t, const uint64_t *);
 int32_t hyprimate_continuation_stage_records_v4(uint32_t, const HyprimateContinuationBatchV3 *, uint32_t);
 }
+#define HYPRIMATE_SCREEN_LAYER_IMPORTS_DECLARED 1
 #include "../../../../examples/shaders/wasm-bubble/simulation.cpp"
 
 namespace {

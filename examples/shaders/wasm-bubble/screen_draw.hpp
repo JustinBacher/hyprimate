@@ -6,7 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 
-#include "hyprimate_continuation_v1.h"
+#include "hyprimate_screen_layer_v1.hpp"
 #include "window/bubble/BubbleScreen.hpp"
 
 namespace bubble_draw {
@@ -18,19 +18,9 @@ constexpr std::size_t PER_PRODUCER = hyprimate::K_BUBBLE_WAKE_NODES * 6 +
 constexpr std::size_t MAX_PRODUCERS = 8, MAX_VERTICES = MAX_PRODUCERS * PER_PRODUCER;
 struct Vertex { Lane position{}, data0{}, data1{}, data2{}, data3{}; };
 static_assert(sizeof(Vertex) == 80);
-struct Frame {
-    HyprimateContinuationFrameResultV1 header{};
-    std::array<HyprimateContinuationDrawV1, MAX_PRODUCERS> draws{};
-};
-static_assert(offsetof(Frame, draws) == sizeof(HyprimateContinuationFrameResultV1));
-inline std::array<Vertex, MAX_VERTICES> vertices{};
-inline std::size_t used = 0;
-
-inline bool append(const Vertex &v) {
-    if (used == vertices.size()) return false;
-    vertices[used++] = v;
-    return true;
-}
+inline hyprimate::screen::Vertices<Vertex, MAX_VERTICES> buffer{};
+inline hyprimate::screen::Frame<MAX_PRODUCERS> frame{};
+inline bool append(const Vertex &v) { return buffer.append(v); }
 inline bool pack(const View &v, const HyprimateContinuationOutputV1 &output,
                  const HyprimateContinuationScreenV1 &screen) {
     const float scale = static_cast<float>(output.scale);
