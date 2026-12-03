@@ -302,10 +302,10 @@ std::array<std::string, SShaderModule::EVENT_COUNT> SShaderModule::refresh(Resou
                 next[i] = {std::move(candidate.program), std::move(candidate.values),
                     static_cast<float>(request.duration * 0.001), true, candidate.bundled_paper_crumple};
             } else {
-                // A failed reload must not replace a valid program or its duration.
-                // An invalid first request still directs this event to native fallback.
-                next[i].selected = true;
-                next[i].request_valid = false;
+                // Keep the explicit event selected, but never reuse a different
+                // prepared package when this request cannot be prepared.
+                next[i] = {.program = {}, .values = {}, .duration = 0,
+                    .selected = true, .request_valid = false};
             }
         }
         resources.requested[i] = std::move(request);

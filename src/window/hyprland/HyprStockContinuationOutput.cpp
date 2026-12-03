@@ -172,9 +172,39 @@ bool CHyprStockContinuationOutput::live_route(const Output &out, Render::CRender
         WorkspaceCaptureScope::for_context(ctx) == nullptr && !WorkspaceCaptureScope::is_destination_live(ctx) &&
         monitor->m_position.x == out.witness.logical_x && monitor->m_position.y == out.witness.logical_y &&
         monitor->m_size.x == out.witness.logical_width && monitor->m_size.y == out.witness.logical_height &&
+        m->port.workspace_identity(monitor->m_activeWorkspace) == out.witness.regular_workspace &&
+        m->port.workspace_identity(monitor->m_activeSpecialWorkspace) == out.witness.special_workspace &&
         monitor->m_scale == out.witness.scale &&
         monitor->m_transformedSize.x == out.witness.width && monitor->m_transformedSize.y == out.witness.height;
 }
+#ifdef HYPRIMATE_DIAGNOSTICS
+const char *CHyprStockContinuationOutput::live_route_failure(const Output &out, Render::CRenderContext &ctx) const noexcept {
+    const auto monitor = out.monitor.lock();
+    if (!monitor) return "monitor_mismatch";
+    if (!m->port.session_unlocked()) return "locked";
+    if (!ctx.active()) return "inactive";
+    if (ctx.m_mode != Render::RENDER_MODE_NORMAL) return "mode";
+    if (!ctx.m_swapchainAcquired) return "swapchain";
+    if (ctx.readOnlyEffects()) return "readonly";
+    if (ctx.m_renderingSnapshot) return "snapshot";
+    if (ctx.m_renderingCapture) return "capture";
+    if (ctx.m_gl.fakeFrame) return "fake";
+    if (ctx.m_gl.applyFinalShader) return "final_shader";
+    if (ctx.m_data.renderingTransformedSource) return "transformed_source";
+    if (ctx.m_data.mouseZoomFactor != 1.F) return "zoom";
+    if (ctx.m_data.pMonitor.lock() != monitor) return "monitor_mismatch";
+    if (&Render::IHyprRenderer::currentPass(ctx) != &ctx.m_pass) return "pass";
+    if (monitor->isMirror()) return "mirror";
+    if (WorkspaceCaptureScope::for_context(ctx) || WorkspaceCaptureScope::is_destination_live(ctx)) return "workspace_capture";
+    if (monitor->m_position.x != out.witness.logical_x || monitor->m_position.y != out.witness.logical_y) return "position";
+    if (monitor->m_size.x != out.witness.logical_width || monitor->m_size.y != out.witness.logical_height) return "size";
+    if (m->port.workspace_identity(monitor->m_activeWorkspace) != out.witness.regular_workspace) return "workspace";
+    if (m->port.workspace_identity(monitor->m_activeSpecialWorkspace) != out.witness.special_workspace) return "special_workspace";
+    if (monitor->m_scale != out.witness.scale) return "scale";
+    if (monitor->m_transformedSize.x != out.witness.width || monitor->m_transformedSize.y != out.witness.height) return "transformed_size";
+    return "unknown";
+}
+#endif
 
 void CHyprStockContinuationOutput::attach_present(const PHLMONITOR &monitor) noexcept {
     if (!monitor || !monitor->m_output) return;
@@ -209,8 +239,13 @@ void CHyprStockContinuationOutput::fail(Output &o, const char *reason) noexcept 
     m->broker.revoke_output(w.output);
     incarnation(id) += 1;
     m->discard_layers(w.output);
-    for (std::size_t i = 0; i < m->scopes.size(); ++i)
-        if (m->scopes[i] && m->scopes[i]->key.output == w.output) m->clear_scope(i);
+    for (std::size_t i = 0; i < m->scopes.size(); ++i) {
+        if (!m->scopes[i] || m->scopes[i]->key.output != w.output) continue;
+#ifdef HYPRIMATE_DIAGNOSTICS
+        m->report_sealed_retired(*m->scopes[i], "output");
+#endif
+        m->clear_scope(i);
+    }
     for (auto &tick : m->ticks) if (tick && tick->continuation.key.output == w.output) tick.reset();
     for (auto &sample : m->worker_samples)
         if (sample.token && sample.stamp.monitor == id) m->cancel_sample(sample);
@@ -293,7 +328,11 @@ void CHyprStockContinuationOutput::render_begin(const PHLMONITOR &monitor, Rende
     const bool work = std::ranges::any_of(m->pending, [](const auto &item) { return item.used; }) ||
         std::ranges::any_of(m->owners, [](const auto &owner) { return owner.used; }) ||
         std::ranges::any_of(m->scopes, [](const auto &scope) { return scope.has_value(); });
-    if (!work || !m->port.session_unlocked()) return;
+    if (!work) return;
+    if (!m->port.session_unlocked()) {
+        STOCK_DENY("render_begin not a live route reason=locked");
+        return;
+    }
     // Rotated outputs are not supported by the full-size private layer.
     if (static_cast<unsigned>(monitor->m_transform) != 0) { STOCK_DENY("rotated output"); return; }
     const FrameStamp *stamp = nullptr;
@@ -320,7 +359,13 @@ void CHyprStockContinuationOutput::render_begin(const PHLMONITOR &monitor, Rende
     candidate.used = true;
     candidate.monitor = PHLMONITORREF{monitor};
     candidate.witness = w;
-    if (!live_route(candidate, ctx)) { STOCK_DENY("render_begin not a live route"); return; }
+    if (!live_route(candidate, ctx)) {
+#ifdef HYPRIMATE_DIAGNOSTICS
+        std::fprintf(stderr, "[hyprimate] stock continuation denied: render_begin not a live route reason=%s monitor=%llu zoom=%.3f\n",
+            live_route_failure(candidate, ctx), static_cast<unsigned long long>(id), double(ctx.m_data.mouseZoomFactor));
+#endif
+        return;
+    }
     const Admission admission{.collect = true, .full_repair = false, .fence_available = false, .stock_available = true};
     if (!m->broker.acquire_submission(w, admission)) {
 #ifdef HYPRIMATE_DIAGNOSTICS
@@ -333,6 +378,132 @@ void CHyprStockContinuationOutput::render_begin(const PHLMONITOR &monitor, Rende
     candidate.active = true;
     *slot = candidate;
     m->callbacks->on_acquired(w, admission);
+    if (auto *out = find(w); out && out->active && live_route(*out, ctx) && m->validate_observations(w))
+        process_observations(*out, ctx);
+}
+
+void CHyprStockContinuationOutput::process_observations(Output &out, Render::CRenderContext &ctx) noexcept {
+    const auto w = out.witness;
+    if (!out.active || !live_route(out, ctx)) return;
+    const auto same_box = [](const hyprimate::Box &a, const hyprimate::Box &b) {
+        return a.x == b.x && a.y == b.y && a.w == b.w && a.h == b.h;
+    };
+    for (auto &item : m->pending) {
+#ifdef HYPRIMATE_DIAGNOSTICS
+        if (item.used && item.retained && item.stamp.monitor == w.output.monitor &&
+            item.staged.kind == PublicationKind::ApprovedPrepaintObservation &&
+            (!item.approved || item.sample.model_frame != w.model_frame))
+            std::fprintf(stderr, "[hyprimate] retained observation skipped reason=%s owner=%llu sample_frame=%llu frame=%llu\n",
+                !item.approved ? "unapproved" : "frame", static_cast<unsigned long long>(item.window),
+                static_cast<unsigned long long>(item.sample.model_frame), static_cast<unsigned long long>(w.model_frame));
+#endif
+        if (!item.used || !item.approved || item.stamp.monitor != w.output.monitor ||
+            item.sample.model_frame != w.model_frame ||
+            item.staged.kind != PublicationKind::ApprovedPrepaintObservation) continue;
+        if (m->refuse_sealed_observation(item)) continue;
+        const auto *decl = m->declaration(item.staged.producer.prepared_generation, item.staged.declaration);
+        bool valid = decl && decl->observation_scope ==
+            hyprimate::shader::ContinuationObservationScope::CurrentOutput && item.geometry.observation_requested;
+        if (valid) {
+            const auto overlaps = m->port.monitors_overlapping(item.geometry.footprint);
+            valid = current_output_footprint(item.geometry.footprint, w, overlaps);
+#ifdef HYPRIMATE_DIAGNOSTICS
+            if (!valid && std::ranges::any_of(overlaps, [&](auto id) { return id != w.output.monitor; }))
+                SCOPED_RECEIPT("scoped observation denied reason=overlap");
+            else if (!valid && !current_output_footprint(item.geometry.footprint, w, std::array{w.output.monitor}))
+                SCOPED_RECEIPT("scoped observation denied reason=containment");
+            else if (!valid)
+                SCOPED_RECEIPT("scoped observation denied reason=output");
+#endif
+        }
+        bool security_revoked = !m->port.session_unlocked();
+        ScopeKey scope{};
+        if (item.retained) {
+            const auto now = m->port.continuation_close_facts(item.fadeout.fadeout);
+            const auto privacy = m->port.owner_privacy(item.window);
+            const auto &before = item.fadeout;
+            security_revoked |= privacy.state == OwnerPrivacyState::Unknown || privacy.protected_owner ||
+                (now && now->no_screen_share);
+            if (valid && now && now->alive && now->image_available && now->no_screen_share)
+                SCOPED_RECEIPT("scoped observation denied reason=protected");
+            valid = valid && now && now->alive && now->image_available && !now->no_screen_share &&
+                now->continuation_owner && before.continuation_owner &&
+                *now->continuation_owner == *before.continuation_owner &&
+                now->continuation_owner->unambiguous && now->continuation_owner->window == item.window &&
+                m->close_producer(*now->continuation_owner, item.staged.producer) && now->monitor == before.monitor &&
+                now->monitor == w.output.monitor && now->workspace == before.workspace &&
+                now->workspace_bound == before.workspace_bound && now->scale == before.scale &&
+                now->blurred == before.blurred && now->pre_blur == before.pre_blur &&
+                now->pre_blur_info == before.pre_blur_info && same_box(now->native_box, before.native_box) &&
+                now->image_size.x == before.image_size.x && now->image_size.y == before.image_size.y;
+            if (valid) scope = now->continuation_owner->scope;
+        } else {
+            const auto now = m->port.observe_id(item.window);
+            const auto &before = item.observation;
+            security_revoked |= now && now->no_screen_share;
+            if (valid && now && now->mapped && !now->hidden && now->no_screen_share)
+                SCOPED_RECEIPT("scoped observation denied reason=protected");
+            valid = valid && now && now->mapped && !now->hidden && !now->no_screen_share &&
+                now->workspace_visible && !now->workspace_moving && now->window == before.window &&
+                now->monitor == before.monitor && now->monitor == w.output.monitor &&
+                now->workspace == before.workspace && now->pinned == before.pinned && now->scale == before.scale &&
+                same_box(now->body, before.body) && same_box(now->capture, before.capture) &&
+                same_box(now->screen, before.screen) && now->workspace_offset.x == before.workspace_offset.x &&
+                now->workspace_offset.y == before.workspace_offset.y && now->floating_offset.x == before.floating_offset.x &&
+                now->floating_offset.y == before.floating_offset.y;
+            if (valid) scope = now->pinned ? ScopeKey{ScopeKind::Pinned, 0} :
+                ScopeKey{now->workspace == w.special_workspace ? ScopeKind::Special : ScopeKind::Regular, now->workspace};
+        }
+        valid = valid && !security_revoked &&
+            (scope.kind == ScopeKind::Pinned ? !scope.workspace :
+                scope.workspace && scope.workspace ==
+                    (scope.kind == ScopeKind::Special ? w.special_workspace : w.regular_workspace));
+        const ScopedContinuation partition{{item.staged.producer.prepared_generation, item.staged.declaration, w.output}, scope};
+        const ObservationRoute route{w.output, w.exclusion_epoch, scope, w.time + std::chrono::seconds(2)};
+        if (valid && m->reserve_scope(partition) &&
+            m->broker.accept_observation({item.staged, w, scope, {&route, 1},
+                item.progress, item.geometry.event_seed, true})) {
+            if (auto *last = m->accepted(item); last && m->remember_observation(item, partition, w)) {
+                m->remember_scope(item.staged.producer, item.staged.declaration, w.output, scope);
+                *last = {item.staged.revision, item.geometry.event_seed, item.progress, true, false};
+                const auto kind = item.geometry.completed ? ProducerNoticeKind::Completed : ProducerNoticeKind::Progress;
+                const bool notified = m->broker.publish_notice({item.staged.producer, item.staged.declaration,
+                    item.staged.revision, kind, item.progress, item.geometry.event_seed});
+                last->finished = notified && item.geometry.completed;
+                if (!notified) m->broker.revoke_producer(item.staged.producer);
+#ifdef HYPRIMATE_DIAGNOSTICS
+                if (notified)
+                    std::fprintf(stderr, "[hyprimate] scoped observation accepted reason=current_output owner=%llu revision=%llu\n",
+                        static_cast<unsigned long long>(item.window),
+                        static_cast<unsigned long long>(item.staged.revision.value));
+#endif
+            } else {
+                m->broker.revoke_producer(item.staged.producer);
+                m->retire_scope(partition);
+            }
+        } else if (security_revoked || item.geometry.completed) {
+            m->broker.revoke_producer(item.staged.producer);
+        } else m->broker.discard_staged(item.staged);
+#ifdef HYPRIMATE_DIAGNOSTICS
+        if (item.retained && !valid) {
+            const auto now = m->port.fadeout_facts(item.fadeout.fadeout);
+            const char *why = !decl ? "declaration" : !item.geometry.observation_requested ? "not_requested" :
+                !now ? "fadeout_missing" : !now->alive ? "fadeout_dead" : !now->image_available ? "no_image" :
+                !now->continuation_owner ? "no_owner" : !item.fadeout.continuation_owner ? "no_prior_owner" :
+                !(*now->continuation_owner == *item.fadeout.continuation_owner) ? "owner_changed" :
+                !now->continuation_owner->unambiguous ? "ambiguous" :
+                now->continuation_owner->window != item.window ? "window" :
+                !m->close_producer(*now->continuation_owner, item.staged.producer) ? "producer" :
+                now->monitor != w.output.monitor ? "monitor" : now->workspace != item.fadeout.workspace ? "workspace" :
+                !same_box(now->native_box, item.fadeout.native_box) ? "box" :
+                (now->image_size.x != item.fadeout.image_size.x || now->image_size.y != item.fadeout.image_size.y) ? "image_size" :
+                security_revoked ? "security" : "scope_or_footprint";
+            std::fprintf(stderr, "[hyprimate] retained observation denied reason=%s owner=%llu revision=%llu\n", why,
+                static_cast<unsigned long long>(item.window), static_cast<unsigned long long>(item.staged.revision.value));
+        }
+#endif
+        item = {};
+    }
 }
 
 void CHyprStockContinuationOutput::process_owner(Output &out, Handle handle, const PHLWINDOWREF &window) noexcept {
@@ -433,6 +604,8 @@ void CHyprStockContinuationOutput::plan(const PHLMONITOR &monitor, Render::CRend
         return;
     }
     if (!live_route(*out, ctx)) { STOCK_DENY("plan: post-windows context is not a live route"); return; }
+    if (!m->validate_observations(out->witness)) return;
+    process_observations(*out, ctx);
     const auto w = out->witness;
     m_planning = true;
     m_plan_context = &ctx;
@@ -526,6 +699,7 @@ bool CHyprStockContinuationOutput::execute_element(const SubmissionWitness &w, s
 #endif
         return false;
     }
+    if (!m->validate_observations(w)) return false;
     std::array<hyprimate::Box, 64> rectangles{};
     std::size_t count = 0;
     bool overflow = false;
@@ -575,8 +749,9 @@ void CHyprStockContinuationOutput::render_end(const PHLMONITOR &monitor) noexcep
     if (!m->installed || !m->callbacks || !monitor) return;
     auto *out = find(monitor);
     if (!out || !out->active) {
-        // No submission this frame: whatever was drawn before has been repainted over.
-        if (auto *foot = footprint(m->port.monitor_identity(monitor), false)) foot->valid = false;
+        // A locked pass cannot certify repair of the live desktop backing.
+        if (m->port.session_unlocked())
+            if (auto *foot = footprint(m->port.monitor_identity(monitor), false)) foot->valid = false;
         return;
     }
     const auto w = out->witness;
@@ -612,7 +787,9 @@ void CHyprStockContinuationOutput::render_end(const PHLMONITOR &monitor) noexcep
         }
         binding.detached = any && all;
     }
-    if (!m->broker.seal_collection(w)) { fail(*out, "seal_collection refused"); return; }
+    if (!m->validate_observations(w) || !m->broker.seal_collection(w)) {
+        fail(*out, "seal_collection refused"); return;
+    }
     const CompositionReceipt receipt{w, std::nullopt, {}, ContinuationEvidence::Stock};
     out->composed = m->broker.composed(receipt);
     out->active = false;
@@ -630,6 +807,7 @@ void CHyprStockContinuationOutput::frame_presented(MonitorId monitor) noexcept {
     auto *out = find(monitor);
     if (!out || !out->composed || !out->queued || !m->callbacks) return;
     const auto w = out->witness;
+    if (!m->validate_observations(w)) { fail(*out, "observation revoked before present"); return; }
     const CommitReceipt receipt{w, out->commit_id, true, ContinuationEvidence::Stock};
     if (!m->broker.commit_result(receipt)) { fail(*out, "commit_result refused"); return; }
     m_result_authority = receipt;
@@ -649,6 +827,19 @@ void CHyprStockContinuationOutput::remove_monitor(const PHLMONITOR &monitor) noe
     if (!m->installed || !monitor) return;
     const auto id = m->port.monitor_identity(monitor);
     invalidate(PHLMONITORREF{monitor});
+    for (std::size_t i = 0; i < m->scopes.size(); ++i) {
+        if (!m->scopes[i] || m->scopes[i]->key.output.monitor != id) continue;
+#ifdef HYPRIMATE_DIAGNOSTICS
+        m->report_sealed_retired(*m->scopes[i], "output");
+#endif
+        const auto output = m->scopes[i]->key.output;
+        m->broker.revoke_output(output);
+        m->discard_layers(output);
+        m->clear_scope(i);
+    }
+    m->broker.revoke_output({id, incarnation(id)});
+    ++incarnation(id);
+    if (auto *foot = footprint(id, false)) *foot = {};
     for (auto &sample : m->worker_samples) if (sample.token && sample.stamp.monitor == id) m->cancel_sample(sample);
     for (auto &item : m->pending) if (item.used && item.stamp.monitor == id) {
         m->broker.revoke_staged(item.staged);
@@ -661,6 +852,8 @@ void CHyprStockContinuationOutput::remove_monitor(const PHLMONITOR &monitor) noe
 
 bool CHyprStockContinuationOutput::needs_frame(MonitorId monitor) const noexcept {
     if (!m->installed) return false;
+    for (const auto &proof : m->observation_proofs)
+        if (proof.used && proof.sealed && proof.scope.key.output.monitor == monitor) return true;
     if (const auto *foot = footprint(monitor); foot && foot->valid) return true; // erase the last drawing once
     for (const auto &o : m_outputs) if (o.used && o.witness.output.monitor == monitor && (o.composed || o.active)) return true;
     for (const auto &scope : m->scopes)
@@ -998,6 +1191,7 @@ bool CHyprStockContinuationOutput::begin_paint(const SubmissionWitness &w, std::
     if (!out || !ctx || out->witness != w || !out->active || !m_draw_damage || !token ||
         (m_draw_owner ? !under_token : token != m_draw_token) ||
         w.transform != 0 || m->rendering_layer || !live_route(*out, *ctx)) { STOCK_DENY("begin_paint: identity or route"); return false; }
+    if (!m->validate_observations(w)) return false;
     if (ctx->m_data.currentFB != ctx->m_data.mainFB ||
         (ctx->m_data.projectionType != Render::RPT_MONITOR && ctx->m_data.projectionType != Render::RPT_OUTPUT) ||
         (ctx->m_data.renderModif.enabled && !ctx->m_data.renderModif.modifs.empty())) {

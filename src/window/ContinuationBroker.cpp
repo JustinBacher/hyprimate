@@ -83,6 +83,7 @@ namespace hyprimate::animation {
             };
             std::array<Sample, MAX_SAMPLES_PER_PRODUCER> samples{};
             bool used = false, staged = false, accepted = false, finished = false, accepted_seed_known = false, detached = false;
+            bool observation_sealed = false;
             ProducerKey key{};
             std::uint8_t declaration = 0;
             PublicationKind kind{};
@@ -613,16 +614,29 @@ namespace hyprimate::animation {
         p->owner_proof_token = 0;
         p->accepted = true; p->staged = false; return true;
     }
+    bool ContinuationBroker::seal_observation(ProducerKey key, std::uint8_t declaration) noexcept {
+        auto *p = m->producer(key, declaration);
+        if (!p || p->kind != PublicationKind::ApprovedPrepaintObservation || !p->accepted_seed_known) return false;
+        p->observation_sealed = true;
+        return true;
+    }
+    bool ContinuationBroker::observation_sealed(ProducerKey key, std::uint8_t declaration) const noexcept {
+        const auto *p = m->producer(key, declaration);
+        return p && p->observation_sealed;
+    }
     bool ContinuationBroker::accept_observation(const ObservationApproval &r) {
         auto *p = m->producer(r.staged.producer, r.staged.declaration);
         const auto NOW = std::chrono::steady_clock::now();
-        if (!p || !p->staged || p->accepted || p->kind != PublicationKind::ApprovedPrepaintObservation ||
+        if (!p || p->observation_sealed || !p->staged || p->accepted || p->kind != PublicationKind::ApprovedPrepaintObservation ||
             r.staged.kind != p->kind || r.staged.revision.value != p->last_revision ||
             !m->admitted(r.witness) || r.witness.model_frame != p->sample.model_frame ||
             !valid_scope(r.scope) || !visible_scope(r.scope, r.witness) ||
             !std::isfinite(r.progress) || r.progress < 0 || r.progress > 1 ||
             NOW > p->stage_deadline ||
             r.routes.empty() || r.routes.size() > A || !p->has_free_sample()) return false;
+        if (r.witness.evidence == ContinuationEvidence::Stock &&
+            (r.routes.size() != 1 || r.routes.front().output != r.witness.output ||
+                r.routes.front().scope != r.scope)) return false;
         std::array<Impl::Aggregate *, A> destinations{};
         for (std::size_t i = 0; i < r.routes.size(); ++i) {
             const auto &route = r.routes[i];
@@ -763,6 +777,10 @@ namespace hyprimate::animation {
     bool ContinuationBroker::retained_work(const ScopedContinuation &id) const noexcept {
         const auto *a = m->aggregate(id);
         return a && a->retained_work();
+    }
+    bool ContinuationBroker::scope_settled(const ScopedContinuation &id) const noexcept {
+        const auto *a = m->aggregate(id);
+        return a && !a->retired && !a->in_flight && a->committed && !a->retained_work();
     }
     std::optional<ContinuationPacket> ContinuationBroker::packet(const ScreenTick &t, std::size_t i) const {
         auto *a = m->aggregate(t.continuation);

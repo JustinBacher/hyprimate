@@ -68,6 +68,9 @@ class CHyprContinuationOutput : public IHyprContinuationBinding {
     [[nodiscard]] virtual std::size_t ready_scopes(const hyprimate::animation::SubmissionWitness &,
         std::span<ReadyScope>) const noexcept;
     [[nodiscard]] bool retained_work(const hyprimate::animation::ScopedContinuation &) const noexcept;
+#ifdef HYPRIMATE_DIAGNOSTICS
+    void report_sealed_complete(const hyprimate::animation::ScopedContinuation &) const noexcept;
+#endif
     [[nodiscard]] virtual std::optional<hyprimate::animation::ScreenRevision> committed_revision(
         const hyprimate::animation::ScopedContinuation &, const hyprimate::animation::CommitReceipt &) const noexcept;
     virtual void require_clean(const hyprimate::animation::SubmissionWitness &) noexcept;

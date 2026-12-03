@@ -151,6 +151,7 @@ void CHyprContinuationOutput::Impl::event(const Event &event) {
             if (!item.used || !item.approved || item.sample.model_frame != witness.model_frame ||
                 item.stamp.monitor != monitor_id || item.staged.kind != PublicationKind::ApprovedPrepaintObservation)
                 continue;
+            if (refuse_sealed_observation(item)) continue;
             const auto same_box = [](const hyprimate::Box &a, const hyprimate::Box &b) {
                 return a.x == b.x && a.y == b.y && a.w == b.w && a.h == b.h;
             };
@@ -158,14 +159,23 @@ void CHyprContinuationOutput::Impl::event(const Event &event) {
             bool valid = port.session_unlocked();
             bool security_revoked = !valid;
             if (item.retained) {
-                const auto now = port.fadeout_facts(item.fadeout.fadeout);
-                security_revoked |= now && now->no_screen_share;
+                const auto now = port.continuation_close_facts(item.fadeout.fadeout);
+                const auto privacy = port.owner_privacy(item.window);
+                security_revoked |= privacy.state == OwnerPrivacyState::Unknown || privacy.protected_owner ||
+                    (now && now->no_screen_share);
+#ifdef HYPRIMATE_DIAGNOSTICS
+                if (valid && now && now->alive && now->image_available && now->no_screen_share) {
+                    const auto *decl = declaration(item.staged.producer.prepared_generation, item.staged.declaration);
+                    if (decl && decl->observation_scope == hyprimate::shader::ContinuationObservationScope::CurrentOutput)
+                        SCOPED_RECEIPT("scoped observation denied reason=protected");
+                }
+#endif
                 const auto &before = item.fadeout;
                 valid = valid && now && now->alive && now->image_available && !now->no_screen_share &&
                     now->continuation_owner && before.continuation_owner &&
                     *now->continuation_owner == *before.continuation_owner &&
                     now->continuation_owner->unambiguous && now->continuation_owner->window == item.window &&
-                    now->continuation_owner->producer == item.staged.producer &&
+                    close_producer(*now->continuation_owner, item.staged.producer) &&
                     now->monitor == before.monitor && now->workspace == before.workspace &&
                     now->workspace_bound == before.workspace_bound && now->scale == before.scale &&
                     now->blurred == before.blurred && now->pre_blur == before.pre_blur &&
@@ -175,6 +185,13 @@ void CHyprContinuationOutput::Impl::event(const Event &event) {
             } else {
                 const auto now = port.observe_id(item.window);
                 security_revoked |= now && now->no_screen_share;
+#ifdef HYPRIMATE_DIAGNOSTICS
+                if (valid && now && now->mapped && !now->hidden && now->no_screen_share) {
+                    const auto *decl = declaration(item.staged.producer.prepared_generation, item.staged.declaration);
+                    if (decl && decl->observation_scope == hyprimate::shader::ContinuationObservationScope::CurrentOutput)
+                        SCOPED_RECEIPT("scoped observation denied reason=protected");
+                }
+#endif
                 const auto &before = item.observation;
                 valid = valid && now && now->mapped && !now->hidden && !now->no_screen_share && now->workspace_visible &&
                     !now->workspace_moving && now->window == before.window && now->monitor == before.monitor &&
@@ -202,6 +219,24 @@ void CHyprContinuationOutput::Impl::event(const Event &event) {
                 item = {}; continue;
             }
 
+            const auto *decl = declaration(item.staged.producer.prepared_generation, item.staged.declaration);
+            const bool current_only = decl &&
+                decl->observation_scope == hyprimate::shader::ContinuationObservationScope::CurrentOutput;
+            const auto overlaps = current_only ? port.monitors_overlapping(item.geometry.footprint) : decltype(port.monitors_overlapping(item.geometry.footprint)){};
+            if (current_only && !current_output_footprint(item.geometry.footprint, witness, overlaps)) {
+#ifdef HYPRIMATE_DIAGNOSTICS
+                if (std::ranges::any_of(overlaps, [&](auto id) { return id != witness.output.monitor; }))
+                    SCOPED_RECEIPT("scoped observation denied reason=overlap");
+                else if (!current_output_footprint(item.geometry.footprint, witness, std::array{witness.output.monitor}))
+                    SCOPED_RECEIPT("scoped observation denied reason=containment");
+                else
+                    SCOPED_RECEIPT("scoped observation denied reason=output");
+#endif
+                broker.discard_staged(item.staged);
+                if (item.geometry.completed) broker.revoke_producer(item.staged.producer);
+                item = {}; continue;
+            }
+
             std::array<ObservationRoute, ContinuationBroker::MAX_AGGREGATES> routes{};
             std::size_t count = 0;
             bool ready = true;
@@ -214,20 +249,30 @@ void CHyprContinuationOutput::Impl::event(const Event &event) {
                         candidate.witness.output.incarnation == incarnation && candidate.witness.exclusion_epoch == exclusion)
                         target = &candidate;
                 }
-                if (!target || count == routes.size()) { ready = false; break; }
+                if (!target || count == routes.size() ||
+                    (current_only && target->witness.output != witness.output)) { ready = false; break; }
                 ScopeKey destination_scope{scope.kind, 0};
                 if (scope.kind == ScopeKind::Regular) destination_scope.workspace = target->witness.regular_workspace;
                 if (scope.kind == ScopeKind::Special && target->witness.special_workspace != scope.workspace) continue;
                 if (scope.kind == ScopeKind::Special) destination_scope.workspace = target->witness.special_workspace;
                 if (scope.kind != ScopeKind::Pinned && !destination_scope.workspace) { ready = false; break; }
+                if (current_only && destination_scope != scope) { ready = false; break; }
+                if (current_only && !reserve_scope({{item.staged.producer.prepared_generation,
+                        item.staged.declaration, target->witness.output}, destination_scope})) {
+                    ready = false; break;
+                }
                 routes[count++] = {target->witness.output, target->witness.exclusion_epoch,
                     destination_scope, witness.time + std::chrono::seconds(2)};
             }
             if (ready && count && broker.accept_observation({item.staged, witness, scope,
                     {routes.data(), count}, item.progress, item.geometry.event_seed, true})) {
                 auto *last = accepted(item);
-                if (!last) {
+                if (!last || (current_only && !remember_observation(item,
+                        {{item.staged.producer.prepared_generation, item.staged.declaration, witness.output}, scope},
+                        witness))) {
                     broker.revoke_producer(item.staged.producer);
+                    if (current_only) retire_scope({{item.staged.producer.prepared_generation,
+                        item.staged.declaration, witness.output}, scope});
                 } else {
                     for (std::size_t i = 0; i < count; ++i)
                         remember_scope(item.staged.producer, item.staged.declaration, routes[i].output, routes[i].scope);
@@ -237,6 +282,12 @@ void CHyprContinuationOutput::Impl::event(const Event &event) {
                         item.staged.revision, kind, item.progress, item.geometry.event_seed});
                     last->finished = notified && item.geometry.completed;
                     if (!notified) broker.revoke_producer(item.staged.producer);
+#ifdef HYPRIMATE_DIAGNOSTICS
+                    if (current_only && notified)
+                        std::fprintf(stderr, "[hyprimate] scoped observation accepted reason=current_output owner=%llu revision=%llu\n",
+                            static_cast<unsigned long long>(item.window),
+                            static_cast<unsigned long long>(item.staged.revision.value));
+#endif
                 }
                 item = {};
             } else {
@@ -456,7 +507,7 @@ void CHyprContinuationOutput::Impl::event(const Event &event) {
         }
     } else if (event.kind == E::COMPOSED && output->active) {
         if (event.commitID || (event.commitMode != Mode::SYNCHRONOUS && event.commitMode != Mode::ASYNCHRONOUS) ||
-            (event.admitted && !broker.seal_collection(output->witness))) {
+            (event.admitted && (!validate_observations(output->witness) || !broker.seal_collection(output->witness)))) {
             revoke_admission(*output);
             api->invalidate(plugin, event.monitor);
             return;
@@ -494,7 +545,15 @@ void CHyprContinuationOutput::Impl::event(const Event &event) {
 #ifdef HYPRIMATE_CONTINUATION_WITNESS
         if (body.witness == w) body = {};
 #endif
+        const bool observations_valid = !receipt.success || validate_observations(w);
         if (!broker.commit_result(receipt)) return;
+        if (!observations_valid) {
+            output->composed = false;
+            output->commit_mode = Mode::NONE;
+            revoke_admission(*output);
+            api->invalidate(plugin, event.monitor);
+            return;
+        }
         output->composed = false;
         output->commit_mode = Mode::NONE;
         if (receipt.success) result_authority = receipt;
@@ -721,6 +780,15 @@ void CHyprContinuationOutput::shutdown() noexcept {
     }
 }
 void CHyprContinuationOutput::revoke_handle(Handle handle) noexcept {
+    for (auto &proof : m->observation_proofs) if (proof.used && proof.sample.handle == handle) {
+        const auto scope = proof.scope;
+        const auto witness = proof.witness;
+#ifdef HYPRIMATE_DIAGNOSTICS
+        m->report_sealed_retired(scope, "producer");
+#endif
+        m->retire_scope(scope);
+        if (m->callbacks) m->callbacks->on_revoked(witness);
+    }
     for (auto &sample : m->worker_samples)
         if (sample.token && sample.handle == handle) m->cancel_sample(sample);
     for (auto &owner : m->owners) {
@@ -799,14 +867,58 @@ void CHyprContinuationOutput::retire_generation(std::uint64_t generation) noexce
         if (owner.used && owner.producer.prepared_generation == generation) owner = {};
     for (auto &entry : m->pending)
         if (entry.used && entry.staged.producer.prepared_generation == generation) entry = {};
-    for (std::size_t i = 0; i < m->scopes.size(); ++i)
-        if (m->scopes[i] && m->scopes[i]->key.prepared_generation == generation) m->clear_scope(i);
+    for (std::size_t i = 0; i < m->scopes.size(); ++i) {
+        if (!m->scopes[i] || m->scopes[i]->key.prepared_generation != generation) continue;
+#ifdef HYPRIMATE_DIAGNOSTICS
+        m->report_sealed_retired(*m->scopes[i], "producer");
+#endif
+        m->clear_scope(i);
+    }
     for (auto &entry : m->generations)
         if (entry.id == generation) entry = {};
     invalidate();
 }
 void CHyprContinuationOutput::frame(const PHLMONITOR &monitor, const FrameStamp &stamp) noexcept {
     if (!monitor || !stamp.monitor || !stamp.frame) return;
+    if (!m->port.session_unlocked()) {
+        for (auto &proof : m->observation_proofs) if (proof.used && proof.sealed) {
+            const auto witness = proof.witness;
+            const auto scope = proof.scope;
+#ifdef HYPRIMATE_DIAGNOSTICS
+            std::fprintf(stderr, "[hyprimate] sealed continuation retired reason=lock output=%llu incarnation=%llu generation=%llu declaration=%u\n",
+                static_cast<unsigned long long>(scope.key.output.monitor), static_cast<unsigned long long>(scope.key.output.incarnation),
+                static_cast<unsigned long long>(scope.key.prepared_generation), unsigned(scope.key.declaration));
+#endif
+            m->retire_scope(scope);
+            if (m->callbacks) m->callbacks->on_revoked(witness);
+        }
+    }
+    for (auto &proof : m->observation_proofs) {
+        if (!proof.used || !proof.sealed || proof.scope.key.output.monitor != stamp.monitor) continue;
+        auto current = proof.witness;
+        current.regular_workspace = m->port.workspace_identity(monitor->m_activeWorkspace);
+        current.special_workspace = m->port.workspace_identity(monitor->m_activeSpecialWorkspace);
+        current.logical_x = monitor->m_position.x;
+        current.logical_y = monitor->m_position.y;
+        current.logical_width = monitor->m_size.x;
+        current.logical_height = monitor->m_size.y;
+        current.scale = monitor->m_scale;
+        current.width = static_cast<std::uint32_t>(monitor->m_transformedSize.x);
+        current.height = static_cast<std::uint32_t>(monitor->m_transformedSize.y);
+        current.transform = static_cast<std::uint8_t>(monitor->m_transform);
+        const auto *failure = m->observation_host_failure(proof, current);
+        if (!failure && stamp.now - proof.sealed_at >= std::chrono::seconds(60)) failure = "cap";
+        if (!failure) continue;
+        const auto scope = proof.scope;
+        const auto witness = proof.witness;
+#ifdef HYPRIMATE_DIAGNOSTICS
+        std::fprintf(stderr, "[hyprimate] sealed continuation retired reason=%s output=%llu incarnation=%llu generation=%llu declaration=%u\n",
+            failure, static_cast<unsigned long long>(scope.key.output.monitor), static_cast<unsigned long long>(scope.key.output.incarnation),
+            static_cast<unsigned long long>(scope.key.prepared_generation), unsigned(scope.key.declaration));
+#endif
+        m->retire_scope(scope);
+        if (m->callbacks) m->callbacks->on_revoked(witness);
+    }
     m->broker.expire(stamp.now);
     for (auto &sample : m->worker_samples)
         if (sample.token && (stamp.now >= sample.expires ||
@@ -814,6 +926,15 @@ void CHyprContinuationOutput::frame(const PHLMONITOR &monitor, const FrameStamp 
              !(sample.kind == PublicationKind::AcceptedOwnerDraw && sample.owner_proof))))
             m->cancel_sample(sample);
     for (auto &entry : m->pending) {
+        if (entry.used && m->refuse_sealed_observation(entry)) continue;
+        // First-close samples may be rebound on a later frame, but cannot
+        // outlive the broker's staged-publication lifetime indefinitely.
+        if (entry.used && entry.sample.first_close_fadeout && !entry.approved &&
+            stamp.now >= entry.expires) {
+            m->broker.revoke_staged(entry.staged);
+            entry = {};
+            continue;
+        }
         if (entry.used && !entry.sample.first_close_fadeout &&
             ((entry.owner_proven && stamp.now >= entry.expires) ||
              (!entry.owner_proven && entry.sample.model_frame < stamp.frame && entry.stamp.monitor == stamp.monitor))) {
@@ -884,6 +1005,13 @@ void CHyprContinuationOutput::remove_monitor(const PHLMONITOR &monitor) noexcept
         item = {};
     }
     for (auto &frame : m->frames) if (frame.stamp.monitor == id) frame = {};
+    for (auto &proof : m->observation_proofs) if (proof.used && proof.sealed && proof.scope.key.output.monitor == id) {
+        const auto scope = proof.scope;
+#ifdef HYPRIMATE_DIAGNOSTICS
+        m->report_sealed_retired(scope, "output");
+#endif
+        m->retire_scope(scope);
+    }
     for (auto &out : m->outputs) if (out.used && out.witness.output.monitor == id)
         m->broker.revoke_output(out.witness.output);
     // A removed monitor is no longer admissible. Keep any outstanding
@@ -896,6 +1024,8 @@ void CHyprContinuationOutput::remove_monitor(const PHLMONITOR &monitor) noexcept
 }
 bool CHyprContinuationOutput::needs_frame(MonitorId monitor) const noexcept {
 #if defined(HYPRIMATE_HAS_CONTINUATION_FENCE)
+    for (const auto &proof : m->observation_proofs)
+        if (proof.used && proof.sealed && proof.scope.key.output.monitor == monitor) return true;
     for (const auto &output : m->outputs)
         if (output.used && output.witness.output.monitor == monitor && m->broker.needs_frame(output.witness.output)) return true;
 #else
@@ -923,6 +1053,16 @@ std::size_t CHyprContinuationOutput::ready_scopes(const SubmissionWitness &w, st
 bool CHyprContinuationOutput::retained_work(const ScopedContinuation &scope) const noexcept {
     return m->installed && m->broker.retained_work(scope);
 }
+#ifdef HYPRIMATE_DIAGNOSTICS
+void CHyprContinuationOutput::report_sealed_complete(const ScopedContinuation &scope) const noexcept {
+    if (!std::ranges::any_of(m->observation_proofs, [&](const auto &proof) {
+            return proof.used && proof.sealed && proof.scope == scope;
+        })) return;
+    std::fprintf(stderr, "[hyprimate] sealed continuation retired reason=complete output=%llu incarnation=%llu generation=%llu declaration=%u\n",
+        static_cast<unsigned long long>(scope.key.output.monitor), static_cast<unsigned long long>(scope.key.output.incarnation),
+        static_cast<unsigned long long>(scope.key.prepared_generation), unsigned(scope.key.declaration));
+}
+#endif
 std::optional<ScreenRevision> CHyprContinuationOutput::committed_revision(
     const ScopedContinuation &scope, const CommitReceipt &result) const noexcept {
 #if defined(HYPRIMATE_HAS_CONTINUATION_FENCE)
@@ -1267,18 +1407,48 @@ bool CHyprContinuationOutput::remember_staged(Handle handle, const StagedContinu
             source.reservation.producer == staged.producer && source.reservation.revision == staged.revision &&
             source.owner_proof) { stamp = &source.stamp; break; }
     if (!stamp) return false;
-    for (auto &entry : m->pending) {
-        if (entry.used && entry.handle == handle && entry.staged.declaration == staged.declaration) return false;
-    }
     auto owner = std::ranges::find_if(m->owners, [&](const auto &entry) {
         return entry.used && entry.handle == handle && entry.producer == staged.producer;
     });
     if (owner == m->owners.end() || !owner->native_token) return false;
     if (owner->window && owner->window != window) return false;
+    for (auto &entry : m->pending) {
+        if (!entry.used || entry.handle != handle || entry.staged.declaration != staged.declaration) continue;
+        if (entry.staged.producer == staged.producer) {
+            // Reaching this point means the broker accepted the new revision,
+            // so the old staged revision is no longer live there (for example,
+            // it expired just before this staging). Do not revoke the new one.
+            if (entry.sample.first_close_fadeout && !entry.approved &&
+                entry.staged.revision.value < staged.revision.value &&
+                entry.sample.model_frame < sample.model_frame) {
+                entry = {};
+                continue;
+            }
+#ifdef HYPRIMATE_DIAGNOSTICS
+            std::fprintf(stderr, "[hyprimate] staging refused reason=pending_same_producer approved=%u first_close=%llu old_rev=%llu new_rev=%llu\n",
+                unsigned(entry.approved), static_cast<unsigned long long>(entry.sample.first_close_fadeout),
+                static_cast<unsigned long long>(entry.staged.revision.value), static_cast<unsigned long long>(staged.revision.value));
+#endif
+            return false;
+        }
+        const auto previous = std::ranges::find_if(m->owners, [&](const auto &binding) {
+            return binding.used && binding.handle == handle && binding.producer == entry.staged.producer;
+        });
+        // Only a known, newer event can supersede an unconsumed publication.
+        // An older worker result must not displace the current event's sample.
+        if (previous == m->owners.end() || !previous->event_epoch || !owner->event_epoch ||
+            previous->event_epoch >= owner->event_epoch) return false;
+    }
+    for (auto &entry : m->pending) {
+        if (!entry.used || entry.handle != handle || entry.staged.declaration != staged.declaration) continue;
+        m->broker.revoke_staged(entry.staged);
+        entry = {};
+    }
     owner->window = window;
     for (auto &entry : m->pending) if (!entry.used) {
         entry.used = true; entry.handle = handle; entry.staged = staged; entry.sample = sample; entry.progress = progress;
         entry.stamp = *stamp;
+        if (sample.first_close_fadeout) entry.expires = Clock::now() + std::chrono::seconds(2);
         entry.window = window; entry.native_token = owner->native_token;
         return true;
     }
@@ -1312,15 +1482,26 @@ void CHyprContinuationOutput::approve_observation(Handle handle, const Observati
 }
 void CHyprContinuationOutput::approve_close_observation(Handle handle, const FadeoutFacts &facts, const FrameStamp &stamp,
     const ContinuationObservationGeometry &geometry) noexcept {
-    if (!m->installed || !geometry.observation_requested || !facts.alive || !facts.image_available || facts.no_screen_share ||
+    const auto privacy = facts.continuation_owner ? m->port.owner_privacy(facts.continuation_owner->window) : OwnerPrivacy{};
+    if (!m->installed || privacy.state == OwnerPrivacyState::Unknown || privacy.protected_owner ||
+        !m->port.session_unlocked() || !geometry.observation_requested || !facts.alive || !facts.image_available || facts.no_screen_share ||
         !facts.continuation_owner || !facts.continuation_owner->unambiguous || facts.monitor != stamp.monitor ||
         !stamp.frame || !hyprimate::is_usable(geometry.footprint) ||
         !std::isfinite(geometry.footprint.x + geometry.footprint.w) ||
-        !std::isfinite(geometry.footprint.y + geometry.footprint.h)) return;
+        !std::isfinite(geometry.footprint.y + geometry.footprint.h)) {
+#ifdef HYPRIMATE_DIAGNOSTICS
+        std::fprintf(stderr, "[hyprimate] close approval refused reason=%s\n",
+            !geometry.observation_requested ? "not_requested" : !facts.alive ? "dead" : !facts.image_available ? "no_image" :
+            facts.no_screen_share ? "protected" : !facts.continuation_owner ? "no_owner" :
+            !facts.continuation_owner->unambiguous ? "ambiguous" : facts.monitor != stamp.monitor ? "monitor" :
+            !stamp.frame ? "frame" : "footprint");
+#endif
+        return;
+    }
     for (auto &entry : m->worker_samples) {
         if (!entry.token || entry.claimed || entry.handle != handle ||
             entry.window != facts.continuation_owner->window ||
-            entry.reservation.producer != facts.continuation_owner->producer ||
+            !m->close_producer(*facts.continuation_owner, entry.reservation.producer) ||
             entry.kind != PublicationKind::ApprovedPrepaintObservation ||
             entry.sample.model_frame != stamp.frame || entry.stamp.monitor != stamp.monitor ||
             entry.stamp.now != stamp.now || entry.event_seed != geometry.event_seed) continue;
@@ -1332,13 +1513,41 @@ void CHyprContinuationOutput::approve_close_observation(Handle handle, const Fad
     }
     for (auto &entry : m->pending) {
         if (!entry.used || entry.handle != handle || entry.window != facts.continuation_owner->window ||
-            entry.staged.producer != facts.continuation_owner->producer ||
-            entry.staged.kind != PublicationKind::ApprovedPrepaintObservation) continue;
+            !m->close_producer(*facts.continuation_owner, entry.staged.producer) ||
+            entry.staged.kind != PublicationKind::ApprovedPrepaintObservation) {
+#ifdef HYPRIMATE_DIAGNOSTICS
+            if (entry.used && entry.handle == handle)
+                std::fprintf(stderr, "[hyprimate] close approval mismatch handle=%u window=%u producer=%u kind=%u inc=%llu/%llu gen=%llu/%llu\n",
+                    unsigned(entry.handle != handle), unsigned(entry.window != facts.continuation_owner->window),
+                    unsigned(!m->close_producer(*facts.continuation_owner, entry.staged.producer)),
+                    unsigned(entry.staged.kind != PublicationKind::ApprovedPrepaintObservation),
+                    static_cast<unsigned long long>(entry.staged.producer.incarnation),
+                    static_cast<unsigned long long>(facts.continuation_owner->producer.incarnation),
+                    static_cast<unsigned long long>(entry.staged.producer.prepared_generation),
+                    static_cast<unsigned long long>(facts.continuation_owner->producer.prepared_generation));
+#endif
+            continue;
+        }
         if (entry.sample.first_close_fadeout) {
             if (entry.sample.first_close_fadeout != facts.fadeout || entry.stamp.monitor != stamp.monitor ||
-                !m->broker.rebind_staged(entry.staged, entry.sample, ProducerSample{stamp.frame})) continue;
+                !m->broker.rebind_staged(entry.staged, entry.sample, ProducerSample{stamp.frame})) {
+#ifdef HYPRIMATE_DIAGNOSTICS
+                std::fprintf(stderr, "[hyprimate] close approval skipped reason=first_close_rebind\n");
+#endif
+                continue;
+            }
             entry.sample = ProducerSample{stamp.frame};
-        } else if (entry.sample.model_frame != stamp.frame) continue;
+        } else if (entry.sample.model_frame != stamp.frame) {
+#ifdef HYPRIMATE_DIAGNOSTICS
+            std::fprintf(stderr, "[hyprimate] close approval skipped reason=frame sample=%llu stamp=%llu\n",
+                static_cast<unsigned long long>(entry.sample.model_frame), static_cast<unsigned long long>(stamp.frame));
+#endif
+            continue;
+        }
+#ifdef HYPRIMATE_DIAGNOSTICS
+        std::fprintf(stderr, "[hyprimate] close approval matched owner=%llu revision=%llu\n",
+            static_cast<unsigned long long>(entry.window), static_cast<unsigned long long>(entry.staged.revision.value));
+#endif
         entry.fadeout = facts; entry.geometry = geometry; entry.stamp = stamp;
         entry.retained = true; entry.approved = true;
     }
@@ -1352,7 +1561,11 @@ std::optional<ContinuationCloseIdentity> CHyprContinuationOutput::close_identity
         if (!owner.used || owner.handle != handle) continue;
         if (!selected || owner.event_epoch > selected->event_epoch) selected = &owner;
     }
-    if (!selected || !selected->producer.incarnation || !selected->producer.prepared_generation) return std::nullopt;
+    // The Close event's producer is reserved after the fadeout is associated, so an identity may
+    // precede every producer of the handle. It then names only the handle; close_producer()
+    // admits the newest producer of that handle, never one from another lifecycle.
+    if (!selected) return ContinuationCloseIdentity{scope, ProducerKey{0, 0, handle.index, handle.generation}, window, true};
+    if (!selected->producer.incarnation || !selected->producer.prepared_generation) return std::nullopt;
     return ContinuationCloseIdentity{scope, selected->producer, window, true};
 }
 bool CHyprContinuationOutput::tag_transformer(const PHLWINDOWREF &window, Render::IWindowTransformer *transformer) noexcept {
@@ -1395,11 +1608,12 @@ bool CHyprContinuationOutput::publish_notice(const ProducerNotice &notice) noexc
     return m->installed && m->broker.publish_notice(notice);
 }
 bool CHyprContinuationOutput::seal_collection(const SubmissionWitness &w) noexcept {
-    return m->installed && m->broker.seal_collection(w);
+    return m->installed && m->validate_observations(w) && m->broker.seal_collection(w);
 }
 std::optional<ScreenTick> CHyprContinuationOutput::begin_output_tick(
     const ScopedContinuation &scope, const SubmissionWitness &w, Clock::time_point now, bool visible) noexcept {
     if (!m->installed) return std::nullopt;
+    if (!m->validate_observations(w)) return std::nullopt;
 #if defined(HYPRIMATE_CONTINUATION_WITNESS) && defined(HYPRIMATE_HAS_CONTINUATION_FENCE)
     if (body_witness()) {
         const auto *out = m->active(w);
@@ -1858,6 +2072,7 @@ bool CHyprContinuationOutput::begin_paint(const SubmissionWitness &w, std::uint6
 #if defined(HYPRIMATE_HAS_CONTINUATION_FENCE)
     auto *out = m->active(w);
     auto *ctx = out ? m->context_for(*out) : nullptr;
+    if (!m->validate_observations(w)) return false;
     const auto *event = m->callback_event;
 #ifdef HYPRIMATE_CONTINUATION_WITNESS
     if (!m->body_package.empty() && event && event->kind == Render::Continuation::eEvent::BODY) {

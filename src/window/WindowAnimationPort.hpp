@@ -118,6 +118,12 @@ namespace hyprimate::animation {
         bool unambiguous = false;
         bool operator==(const ContinuationCloseIdentity &) const = default;
     };
+    enum class OwnerPrivacyState : std::uint8_t { Unknown, Live, Destroyed };
+    struct OwnerPrivacy {
+        OwnerPrivacyState state = OwnerPrivacyState::Unknown;
+        bool protected_owner = true;
+        std::uint64_t destroy_serial = 0;
+    };
     struct FadeoutFacts {
         Clock::time_point now;
         std::uint64_t fadeout = 0;

@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <utility>
 
 #include <aquamarine/output/Output.hpp>
@@ -7,6 +8,7 @@
 #include <hyprland/src/desktop/view/types/Geometric.hpp>
 #include <hyprland/src/desktop/view/window/Window.hpp>
 #include <hyprland/src/desktop/view/window/WindowEffectsController.hpp>
+#include <hyprland/src/event/EventBus.hpp>
 #include <hyprland/src/desktop/view/window/WindowPresentation.hpp>
 #include <hyprland/src/layout/LayoutManager.hpp>
 #include <hyprland/src/managers/SessionLockManager.hpp>
@@ -45,6 +47,20 @@ namespace {
 
 void CHyprWindowPort::bind(HyprWindowAnimations &module) {
     m_module = &module;
+    m_privacy_rules = Event::bus()->m_events.window.updateRules.listen([this](PHLWINDOW window) {
+        if (!window) return;
+        for (const auto &owner : m_privacy_owners) {
+            if (owner->window.lock() != window || owner->revoked || !window->m_ruleApplicator ||
+                !window->m_ruleApplicator->noScreenShare().valueOrDefault()) continue;
+            owner->revoked = true;
+#ifdef HYPRIMATE_DIAGNOSTICS
+            std::fprintf(stderr, "[hyprimate] owner privacy revoked owner=%llu reason=rule\n",
+                static_cast<unsigned long long>(owner->id));
+#endif
+            revoke_continuation(owner->handle);
+            if (m_module) m_module->interrupt_public_close(owner->handle);
+        }
+    });
 }
 void CHyprWindowPort::bind_continuation(IHyprContinuationBinding *output) noexcept {
     m_continuation = output;
@@ -78,6 +94,76 @@ void CHyprWindowPort::stage_continuation_owner(Handle handle, const WindowRef &w
 void CHyprWindowPort::continuation_owner_drew(Handle handle, const WindowRef &window, Render::CRenderContext &ctx) {
     if (m_continuation) m_continuation->owner_live_draw(handle, window, ctx);
 }
+bool CHyprWindowPort::track_owner_privacy(WindowId id, Handle handle) {
+    for (const auto &owner : m_privacy_owners)
+        if (owner->id == id && owner->handle == handle) return !owner->revoked;
+    for (const auto &item : m_windows) {
+        if (item.id != id) continue;
+        const auto window = item.object.lock();
+        if (!window || !window->m_ruleApplicator || !session_unlocked() ||
+            window->m_ruleApplicator->noScreenShare().valueOrDefault()) return false;
+        auto owner = std::make_unique<PrivacyOwner>();
+        owner->id = id;
+        owner->handle = handle;
+        owner->window = item.object;
+        auto *state = owner.get();
+        auto *raw = window.get();
+        owner->destroy = window->m_events.destroy.listen([this, state, raw] {
+            state->destroy_serial = ++m_next_destroy_serial;
+            state->final_unprotected = session_unlocked() && raw->m_ruleApplicator &&
+                !raw->m_ruleApplicator->noScreenShare().valueOrDefault() && !state->revoked;
+#ifdef HYPRIMATE_DIAGNOSTICS
+            std::fprintf(stderr, "[hyprimate] owner privacy final owner=%llu protected=%u\n",
+                static_cast<unsigned long long>(state->id), unsigned(!state->final_unprotected));
+#endif
+            if (!state->final_unprotected) {
+                state->revoked = true;
+#ifdef HYPRIMATE_DIAGNOSTICS
+                std::fprintf(stderr, "[hyprimate] owner privacy revoked owner=%llu reason=destroy_protected\n",
+                    static_cast<unsigned long long>(state->id));
+#endif
+                revoke_continuation(state->handle);
+                if (m_module) m_module->interrupt_public_close(state->handle);
+            }
+        });
+        m_privacy_owners.push_back(std::move(owner));
+        return true;
+    }
+    return false;
+}
+OwnerPrivacy CHyprWindowPort::owner_privacy(WindowId id) const noexcept {
+    for (auto it = m_privacy_owners.rbegin(); it != m_privacy_owners.rend(); ++it) {
+        const auto &owner = *it;
+        if (owner->id != id) continue;
+        if (owner->destroy_serial)
+            return {OwnerPrivacyState::Destroyed, !owner->final_unprotected || owner->revoked, owner->destroy_serial};
+        if (const auto window = owner->window.lock())
+            return {OwnerPrivacyState::Live, owner->revoked || !window->m_ruleApplicator ||
+                window->m_ruleApplicator->noScreenShare().valueOrDefault(), 0};
+        return {};
+    }
+    return {};
+}
+std::optional<FadeoutFacts> CHyprWindowPort::continuation_close_facts(std::uint64_t fadeout) const {
+    if (!m_module || !session_unlocked()) return std::nullopt;
+    auto owned = m_module->continuation_close_facts(fadeout);
+    if (!owned) return std::nullopt;
+    if (!owned->continuation_owner || !owned->alive || !owned->image_available) return owned;
+    const auto privacy = owner_privacy(owned->continuation_owner->window);
+    if (privacy.state == OwnerPrivacyState::Unknown || privacy.protected_owner) {
+#ifdef HYPRIMATE_DIAGNOSTICS
+        std::fprintf(stderr, "[hyprimate] owner privacy revoked owner=%llu reason=%s\n",
+            static_cast<unsigned long long>(owned->continuation_owner->window),
+            privacy.state == OwnerPrivacyState::Unknown ? "unknown" :
+            privacy.state == OwnerPrivacyState::Destroyed ? "destroy_protected" : "rule");
+#endif
+        return std::nullopt;
+    }
+    // An owned close draws Hyprimate's retained snapshot at the recorded geometry; the native
+    // fadeout's animated render box is not the observation reference. Its privacy snapshot still is.
+    if (const auto native = fadeout_facts(fadeout); native && native->no_screen_share) owned->no_screen_share = true;
+    return owned;
+}
 std::optional<ContinuationCloseIdentity> CHyprWindowPort::associate_continuation_fadeout(
     std::uint64_t fadeout, Handle handle, WindowId window, const Place &place, const RetainedImage &image) {
     if (!m_continuation || !session_unlocked() || !fadeout || !window || !image) return std::nullopt;
@@ -96,7 +182,8 @@ std::optional<ContinuationCloseIdentity> CHyprWindowPort::associate_continuation
     else if (place.workspace && place.workspace == output->workspace) scope = {ScopeKind::Regular, place.workspace};
     else return std::nullopt;
     const auto owner = m_continuation->close_identity(handle, window, scope);
-    if (!owner || (found->continuation_owner && *found->continuation_owner != *owner)) return std::nullopt;
+    if (!owner || (found->continuation_owner && *found->continuation_owner != *owner) ||
+        !track_owner_privacy(window, handle)) return std::nullopt;
     found->continuation_image = WP<Render::IFramebuffer>{image};
     found->continuation_owner = *owner;
     return owner;
