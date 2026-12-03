@@ -200,7 +200,11 @@ private Mesa software cases on guest VKMS: fractional Open/Close and
 scale-1 Move/Resize, with interrupted and protected-source controls.
 These are real lifecycle witnesses, separate from the seeded replay;
 they are not Mesa hardware or comparative timing qualification.
-No native renderer is retired and no comparative performance claim is made.
+The [actual-native draw comparison](unified-runtime.md#actual-native-swarm-draw-acceptance)
+now reproduces the compositor's premultiplied entry state and passes the
+scale-1 visual gate on both backends. Copy removal has scoped Mesa timing
+benefits, but the strict native draw-time gates remain unmet. No native
+renderer is retired or blanket native-performance parity claimed.
 
 ## Native workspace styles
 

@@ -224,7 +224,7 @@ namespace {
         constexpr std::uint64_t close_seed = f::EVENT_SEED ^ 0x55ULL;
         std::uint64_t tick = 0;
         SP<Render::IFramebuffer> native_output;
-        std::vector<double> native_times, package_times;
+        std::vector<double> native_times, package_times, project_times, render_times;
         Json comparisons = Json::array();
         bool visual_ok = true;
         bool saw_coverage = false;
@@ -244,7 +244,7 @@ namespace {
             frame.width = width; frame.height = height; frame.scale = 1;
             frame.geometry = {float(capture.x), float(capture.y), float(capture.w), float(capture.h)};
             frame.previous_geometry = frame.geometry;
-            double native_ms = 0, package_ms = 0;
+            double native_ms = 0, package_ms = 0, project_ms = 0, render_ms = 0;
             const auto draw_package = [&] {
                 const hyprimate::gl::CRawGlBracket<9> bracket{{}};
                 output.reset();
@@ -254,11 +254,16 @@ namespace {
                 require(output && output->getTexture(), "cannot allocate package output");
                 target.framebuffer = framebuffer_name(output);
                 target.texture = output->getTexture()->m_texID;
+                const auto project_begin = Clock::now();
                 const bool projected = instance.project_window(wire, frame, error);
+                const auto render_begin = Clock::now();
+                project_ms = std::chrono::duration<double, std::milli>(render_begin - project_begin).count();
                 const bool drawn = projected && instance.render_window(source_view, target,
                     s::WindowDrawMode::Owner, wire.tick, error);
                 glFinish();
-                package_ms = std::chrono::duration<double, std::milli>(Clock::now() - begin).count();
+                const auto end = Clock::now();
+                package_ms = std::chrono::duration<double, std::milli>(end - begin).count();
+                render_ms = std::chrono::duration<double, std::milli>(end - render_begin).count();
                 require(projected && drawn, "guest Project/render: " + error);
                 const auto *committed = instance.window_pose(s::WindowPoseSelection::Committed);
                 require(committed && committed->tick == wire.tick, "actual guest raster did not commit this tick");
@@ -271,6 +276,14 @@ namespace {
                         std::to_string(committed->pose.bounds[i]) + " native=" + std::to_string(expected[i]));
             };
             const auto native_draw = [&] {
+                GLint src = 0, dst = 0, src_alpha = 0, dst_alpha = 0;
+                glGetIntegerv(GL_BLEND_SRC_RGB, &src);
+                glGetIntegerv(GL_BLEND_DST_RGB, &dst);
+                glGetIntegerv(GL_BLEND_SRC_ALPHA, &src_alpha);
+                glGetIntegerv(GL_BLEND_DST_ALPHA, &dst_alpha);
+                require(glIsEnabled(GL_BLEND) && src == GL_ONE && src_alpha == GL_ONE &&
+                        dst == GL_ONE_MINUS_SRC_ALPHA && dst_alpha == GL_ONE_MINUS_SRC_ALPHA,
+                    "native draw requires the production premultiplied compositor entry state");
                 native_output.reset();
                 glFinish();
                 const auto begin = Clock::now();
@@ -283,6 +296,7 @@ namespace {
             require(glGetError() == GL_NO_ERROR, "GL error after paired draw");
             if (measured) {
                 native_times.push_back(native_ms); package_times.push_back(package_ms);
+                project_times.push_back(project_ms); render_times.push_back(render_ms);
             }
             if (capture_pixels) {
                 const auto a = read_pixels(framebuffer_name(native_output), width, height);
@@ -371,6 +385,7 @@ namespace {
         const auto nat = swarm_acceptance::summarize(native_times);
         const auto pkg = swarm_acceptance::summarize(package_times);
         const bool timing_ok = swarm_acceptance::timing_pass(nat, pkg);
+        const auto &stats = instance.statistics();
         std::fprintf(stderr, "swarm-acceptance case=%s samples=%zu native_ms=%.6f/%.6f/%.6f "
             "package_ms=%.6f/%.6f/%.6f visual=%s timing=%s\n", name.c_str(), native_times.size(),
             nat.p50, nat.p95, nat.p99, pkg.p50, pkg.p95, pkg.p99,
@@ -378,6 +393,10 @@ namespace {
         std::fflush(stderr);
         return {{"name", name}, {"width", width}, {"height", height}, {"count", parameters.count},
             {"samples", native_times.size()}, {"native_ms", timing_json(nat)}, {"package_ms", timing_json(pkg)},
+            {"package_project_cpu_ms", timing_json(swarm_acceptance::summarize(project_times))},
+            {"package_render_wall_ms", timing_json(swarm_acceptance::summarize(render_times))},
+            {"package_resources", {{"allocations", stats.allocations}, {"allocated_bytes", stats.allocated_bytes},
+                {"draws", stats.draws}, {"upload_bytes", stats.upload_bytes}, {"copy_bytes", stats.copy_bytes}}},
             {"native_samples_ms", native_times}, {"package_samples_ms", package_times},
             {"comparisons", comparisons}, {"visual_pass", visual_ok}, {"timing_pass", timing_ok},
             {"pass", visual_ok && timing_ok}};
@@ -388,7 +407,12 @@ namespace {
         require(glGetError() == GL_NO_ERROR, "compositor entered probe with a GL error");
         const Render::GL::CFramebufferBindingGuard bindings{g_pHyprRenderer->glBackend()};
         const auto draw_state = ctx.saveDrawState();
-        const hyprimate::gl::CRawGlBracket<9> bracket{{}};
+        // Native final pieces inherit blending. Normal mapped drawing enters
+        // with premultiplied blending (Hyprland drawSurface -> blend(true)).
+        // The raw bracket's default ONE/ZERO unblended material baseline is
+        // not that caller contract: transparent overlapping pieces overwrite.
+        const hyprimate::gl::CRawGlBracket<9> bracket{{
+            .blend = true, .blend_src = GL_ONE, .blend_dst = GL_ONE_MINUS_SRC_ALPHA}};
         const std::string version = reinterpret_cast<const char *>(glGetString(GL_VERSION));
         const std::string renderer = reinterpret_cast<const char *>(glGetString(GL_RENDERER));
         GLint major = 0, minor = 0;
@@ -409,6 +433,8 @@ namespace {
             {"scale", 1}, {"clip", "full isolated window-sized canvas, identical on both paths"},
             {"timing_scope", "native mesh generation+layer/filter/final draw; package Project+prefix upload+render/final draw; both include isolated output work-buffer acquisition and glFinish; Observe/model advance and readback/report excluded"},
             {"timing_order", "alternating native/package first by tick"},
+            {"native_entry_blend", "enabled; GL_ONE, GL_ONE_MINUS_SRC_ALPHA for RGB and alpha; asserted before every native draw"},
+            {"split_timing_scope", "Project CPU includes guest projection and staging; render wall includes prefix upload, rendering and glFinish; splits do not add synchronization"},
             {"pixel_statistic", "per-pixel maximum absolute RGBA byte difference; mean and p99.9 over all pixels"},
             {"thresholds", {{"max_rgba", 5}, {"package_p50_extra_ms", 0.10}, {"package_p95_relative_to_native", 1.0}}},
             {"scenarios", Json::array()}, {"complete", false}, {"pass", true}};

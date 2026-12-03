@@ -27,8 +27,7 @@
     "atlas": {"path": "atlas.png", "filter": "linear"},
     "layer": {"format": "rgba8", "scale": [2, 1], "padding": [2, 1], "lifetime": "transient"},
     "field": {"format": "rgba16f", "scale": [1, 1], "lifetime": "transient"},
-    "smooth": {"format": "rgba8", "scale": [2, 1], "padding": [2, 1], "lifetime": "transient"},
-    "composed": {"format": "rgba8", "scale": [2, 1], "padding": [2, 1], "lifetime": "transient", "filter": "linear"}
+    "smooth": {"format": "rgba8", "scale": [2, 1], "padding": [2, 1], "lifetime": "transient", "filter": "linear"}
   },
   "buffers": {
     "mask_vertices": {"bytes": 115200},
@@ -55,9 +54,8 @@
     {"name": "disc_cuts", "phase": "render", "vertex": "layer.vert", "fragment": "mask.frag", "inputs": {"atlas": "atlas"}, "mesh": "cut", "blend": "destination_in", "clear": false, "outputs": ["layer"]},
     {"name": "standing_field", "phase": "render", "vertex": "field.vert", "fragment": "field.frag", "mesh": "field", "blend": "additive", "outputs": ["field"]},
     {"name": "smooth", "phase": "render", "fragment": "smooth.frag", "inputs": {"layer": "layer", "field": "field"}, "outputs": ["smooth"]},
-    {"name": "seed_composed", "phase": "render", "fragment": "copy.frag", "inputs": {"layer": "smooth"}, "outputs": ["composed"]},
-    {"name": "standing_creatures", "phase": "render", "vertex": "layer.vert", "fragment": "mask.frag", "inputs": {"atlas": "atlas"}, "mesh": "creatures", "blend": "premultiplied", "clear": false, "outputs": ["composed"]},
-    {"name": "window_source", "phase": "render", "vertex": "layer.vert", "fragment": "source.frag", "mesh": "content", "blend": "source_in", "clear": false, "outputs": ["composed"]},
-    {"name": "final_pieces", "phase": "render", "vertex": "pieces.vert", "fragment": "pieces.frag", "inputs": {"composedLayer": "composed"}, "mesh": "pieces", "blend": "premultiplied", "outputs": ["output"]}
+    {"name": "standing_creatures", "phase": "render", "vertex": "layer.vert", "fragment": "mask.frag", "inputs": {"atlas": "atlas"}, "mesh": "creatures", "blend": "premultiplied", "clear": false, "outputs": ["smooth"]},
+    {"name": "window_source", "phase": "render", "vertex": "layer.vert", "fragment": "source.frag", "mesh": "content", "blend": "source_in", "clear": false, "outputs": ["smooth"]},
+    {"name": "final_pieces", "phase": "render", "vertex": "pieces.vert", "fragment": "pieces.frag", "inputs": {"composedLayer": "smooth"}, "mesh": "pieces", "blend": "premultiplied", "outputs": ["output"]}
   ]
 }
