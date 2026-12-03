@@ -36,6 +36,8 @@ namespace hyprimate::shader {
         // The host alone decides whether this unclaimed producer may paint in
         // the post-windows fallback. Absence of a BODY callback is not a decision.
         bool fallback(Paint, const animation::SubmissionWitness &, std::uint64_t producer, std::uint64_t token);
+        // True when a draw of this candidate tick waits for the under-owner element of `window`.
+        bool under_pending(const animation::SubmissionWitness &, animation::WindowId) noexcept;
         // Called only for a positive host skip. Producer zero selects the whole logical placement.
         bool skip(const animation::SubmissionWitness &, ContinuationPlacement, std::uint64_t producer = 0) noexcept;
 

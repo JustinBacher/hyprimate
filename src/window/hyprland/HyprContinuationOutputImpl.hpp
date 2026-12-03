@@ -78,6 +78,8 @@ struct CHyprContinuationOutput::Impl {
         };
         std::array<Accepted, ContinuationBroker::MAX_DECLARATIONS> accepted{};
         std::uint64_t event_epoch = 0;
+        // Stock host: monitor of the last accepted sample, to judge whether its window drew.
+        std::uint64_t monitor = 0;
         bool detached = false;
     };
     struct WorkerSample {

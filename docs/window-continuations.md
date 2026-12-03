@@ -332,12 +332,35 @@ render stages. The host acquires one submission per output per frame whenever an
 owner binding, pending sample or scope exists, and keeps the output damaged and
 scheduled while any retained work exists.
 
-v1 limits: PostWindows only. The host publishes OwnerDetached with the first
-accepted revision of each producer so the package places its wake post-windows;
-UnderOwner placements are skipped. Rotated outputs, capture and mirror contexts
-draw nothing. A stalled tick advances the simulation by at most 0.25 s instead
-of catching up. A host that cannot take a sample drops that tick's wake samples
-and the body keeps rendering.
+Placement: the wake lies under its owner while the owner draws and over the windows
+after the owner is gone, as native's `CBubbleVestige::queue_under` does. At
+`RENDER_PRE_WINDOW` the host queues one pass element ahead of each owner window that
+has a live binding. When that element runs, only that owner's under-owner draws paint;
+any under-owner draw whose owner did not render this frame is skipped at the end of the
+frame, never retimed. Detach is published once per producer for owners not rendered in a
+frame, so the package moves its wake post-windows. Stock evidence is still only
+issued/executed/presented, never cleanup or exclusion evidence.
+
+Damage: the host damages the union of the clips painted this frame plus the previous
+footprint (and a 96 px margin) per monitor, not the whole output, and schedules a frame
+only while work is retained. The first frame of a wake damages the whole output once.
+Growth beyond the margin is clipped for one frame. In the private VKMS witness the
+compositor-side measurement (`[hyprimate] stock damage` lines, 1280x960) was a mean of
+7.0% of the output over 125 painting frames (p50 5.9%, 2 whole-output frames), where the
+previous behavior damaged the whole output on each of them; there are no damage frames
+after retirement.
+
+Lower-rate simulation was measured and dropped. Replaying the committed layer between
+~30 Hz ticks matched full rate imperceptibly in the parity harness (worst max 57/255,
+mean <= 0.034, p99.9 <= 8, <= 0.1% over 8/255, 45 of 123 frames replayed, Mesa
+large_output p50 0.724 -> 0.353 ms), but in the stock witness a scope in a replaying
+run intermittently stopped ticking after its owner closed and never delivered its
+terminal notice (about 1 attempt in 3 passed). With replay off, 7 of 8 attempts passed.
+The stock host therefore simulates every frame.
+
+v1 limits: rotated outputs, capture and mirror contexts draw nothing. A stalled tick
+advances the simulation by at most 0.25 s instead of catching up. A host that cannot
+take a sample drops that tick's wake samples and the body keeps rendering.
 
 Sampling and notices: each record carries its own progress, so the stock host
 sends no per-sample Progress notice. The broker holds back the next packet while
@@ -362,9 +385,11 @@ bubble-wake-parity-tests build/wasm-bubble/effect.json [--require-nvidia|--requi
 ```
 
 The visual gate is mean <= 0.25/255, p99.9 <= 4, at most 0.05% of pixels over
-8/255 and an isolated maximum <= 32/255. The timing gate is p95 <= native and
-p50 <= native + 0.10 ms (the package simulates in WASM where native simulates in
-C++). Visual parity is registered in ctest on NVIDIA and Mesa; the timing gate
+8/255 and an isolated maximum <= 32/255. The timing gate is p50 and p95 <= native + 0.10 ms (the package simulates in WASM
+where native simulates in C++). The p95 gate was originally strict (p95 <= native);
+it was relaxed at the user's decision because native's own p95 swings from 0.2 ms to
+5 ms between runs, so a strict tail gate compares against noise. The visual gate is
+unchanged. Visual parity is registered in ctest on NVIDIA and Mesa; the timing gate
 is host-load sensitive and is run by hand.
 
 Footprint layers: a draw's private layer is an image of its clip rounded up to whole

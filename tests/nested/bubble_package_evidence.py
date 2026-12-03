@@ -115,24 +115,42 @@ def stock_wake(session, manifest):
         session.move(owner, x + 14 * step, y + 4 * step)
         time.sleep(.025)
     post = r'\[hyprimate\] continuation draw placement=post_windows'
+    under = r'\[hyprimate\] continuation draw placement=under_owner'
+    damage = r'\[hyprimate\] stock damage monitor=\d+ area=(\d+) output=(\d+)'
     evidence.until(lambda: count(r'\[hyprimate\] continuation accepted owner=') >= 1, session.hypr)
-    evidence.until(lambda: count(post) >= 4, session.hypr)
+    # While the owner is rendered its wake lies under it, as native places it.
+    evidence.until(lambda: count(under) >= 4, session.hypr)
+    under_before_close = count(under)
     before_close = count(post)
     session.close(ident)
     evidence.until(lambda: not session.lookup(ident), session.scene)
+    # Once the owner is gone the host detaches it and the wake lies over the windows.
     evidence.until(lambda: count(post) >= before_close + 6, session.hypr)
     after_close = count(post)
     # The wake outlives its owner on its own clock and then retires; afterwards it must stop
     # drawing and stop requesting frames.
     evidence.until(lambda: count(r'\[hyprimate\] continuation terminal ') >= 1, session.hypr)
     settled = count(post)
+    frames_settled = count(damage)
     time.sleep(1.0)
     require(count(post) == settled, 'wake kept drawing after it retired')
+    require(count(damage) <= frames_settled + 1, 'wake kept requesting frames after it retired')
     text = log()
-    require('placement=under_owner' not in text, 'stock host drew under the owner')
     with session.instance_log.open(errors='replace') as stream:
         require('using native fallback' not in stream.read(), 'stock wake caused a native fallback')
+    areas = [(int(a), int(o)) for a, o in re.findall(damage, text)]
+    require(areas, 'no wake damage was recorded')
+    partial = [a / o for a, o in areas if a < o]
+    require(partial, 'every wake frame damaged the whole output')
+    # The first frame of a wake has no footprint and may damage the output once.
+    require(len(partial) >= len(areas) - 2, 'wake damaged the whole output more than once')
+    require(sum(partial) / len(partial) < .5, 'wake damage is not footprint-limited')
+    require(under_before_close >= 4, 'no under-owner draws while the owner was live')
+    damage_stats = dict(frames=len(areas), whole_output_frames=len(areas) - len(partial),
+                        mean_partial_fraction=round(sum(partial) / len(partial), 4),
+                        max_partial_fraction=round(max(partial), 4))
     return dict(kind='stock-wake', accepted=count(r'\[hyprimate\] continuation accepted owner='),
+                under_owner_draws_before_close=under_before_close, damage=damage_stats,
                 post_windows_draws_before_close=before_close, post_windows_draws_after_close=after_close,
                 post_windows_draws_total=settled,
                 terminal=count(r'\[hyprimate\] continuation terminal '),

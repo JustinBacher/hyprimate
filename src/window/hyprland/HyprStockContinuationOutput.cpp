@@ -28,12 +28,12 @@ namespace {
     class CStockPassElement final : public IPassElement {
       public:
         CStockPassElement(CHyprStockContinuationOutput *host, std::weak_ptr<int> alive, SubmissionWitness witness,
-            std::uint64_t token, CBox box, double scale)
+            std::uint64_t token, CBox box, double scale, WindowId owner = 0)
             : m_host(host), m_alive(std::move(alive)), m_witness(witness), m_token(token),
-              m_box(box), m_scale(scale) {}
+              m_box(box), m_scale(scale), m_owner(owner) {}
         std::vector<UP<IPassElement>> draw(Render::CRenderContext &ctx) override {
             if (!m_alive.lock() || !m_host) return {};
-            m_host->execute_element(m_witness, m_token, ctx, CRegion{m_box});
+            m_host->execute_element(m_witness, m_token, ctx, CRegion{m_box}, m_owner);
             return {};
         }
         bool needsLiveBlur(Render::CRenderContext &) override { return false; }
@@ -52,6 +52,7 @@ namespace {
         std::uint64_t m_token;
         CBox m_box;
         double m_scale;
+        WindowId m_owner;
     };
 }
 
@@ -168,15 +169,50 @@ void CHyprStockContinuationOutput::fail(Output &o, const char *reason) noexcept 
     if (m->callbacks) m->callbacks->on_revoked(w);
 }
 
+CHyprStockContinuationOutput::Footprint *CHyprStockContinuationOutput::footprint(MonitorId monitor, bool create) noexcept {
+    for (auto &entry : m_feet) if (entry.monitor == monitor && monitor) return &entry;
+    if (!create) return nullptr;
+    for (auto &entry : m_feet) if (!entry.monitor) { entry = {}; entry.monitor = monitor; return &entry; }
+    return nullptr;
+}
+const CHyprStockContinuationOutput::Footprint *CHyprStockContinuationOutput::footprint(MonitorId monitor) const noexcept {
+    for (const auto &entry : m_feet) if (entry.monitor == monitor && monitor) return &entry;
+    return nullptr;
+}
+
 void CHyprStockContinuationOutput::frame(const PHLMONITOR &monitor, const FrameStamp &stamp) noexcept {
     CHyprContinuationOutput::frame(monitor, stamp);
     if (!m->installed || !monitor) return;
     attach_present(monitor);
-    // Wakes are not window damage: keep the output repainting while any work is retained.
-    if (needs_frame(stamp.monitor)) {
-        monitor->m_damage.damageEntire();
-        monitor->scheduleFrame(Aquamarine::IOutput::AQ_SCHEDULE_ANIMATION);
+    // Wakes are not window damage. Damage only what they cover: the footprint drawn last frame plus
+    // a margin for this tick's growth. The first frame of a wake has no footprint yet and damages
+    // the output once.
+    if (!needs_frame(stamp.monitor)) {
+        if (auto *foot = footprint(stamp.monitor, false)) foot->primed = false;
+        return;
     }
+    auto *foot = footprint(stamp.monitor, true);
+    const double width = monitor->m_transformedSize.x, height = monitor->m_transformedSize.y;
+    double area = 0;
+    if (foot && foot->valid) {
+        constexpr double MARGIN = 96;
+        const double x0 = std::max(0.0, foot->last.x - MARGIN), y0 = std::max(0.0, foot->last.y - MARGIN);
+        const double x1 = std::min(width, foot->last.x + foot->last.w + MARGIN);
+        const double y1 = std::min(height, foot->last.y + foot->last.h + MARGIN);
+        if (x1 > x0 && y1 > y0) {
+            monitor->addDamage(CBox{x0, y0, x1 - x0, y1 - y0});
+            area = (x1 - x0) * (y1 - y0);
+        }
+    } else if (!foot || !foot->primed) {
+        monitor->m_damage.damageEntire();
+        area = width * height;
+        if (foot) foot->primed = true;
+    }
+#ifdef HYPRIMATE_DIAGNOSTICS
+    std::fprintf(stderr, "[hyprimate] stock damage monitor=%llu area=%.0f output=%.0f\n",
+        static_cast<unsigned long long>(stamp.monitor), area, width * height);
+#endif
+    monitor->scheduleFrame(Aquamarine::IOutput::AQ_SCHEDULE_ANIMATION);
 }
 
 void CHyprStockContinuationOutput::render_begin(const PHLMONITOR &monitor, Render::CRenderContext &ctx) noexcept {
@@ -276,22 +312,12 @@ void CHyprStockContinuationOutput::process_owner(Output &out, Handle handle, con
             if (auto *last = m->accepted(item)) {
                 *last = {item.staged.revision, item.geometry.event_seed, item.progress, true, false};
                 m->remember_scope(item.staged.producer, item.staged.declaration, w.output, scope);
-                // v1 draws post-windows only: detach with every accepted revision so
-                // the package places the wake there instead of under its owner.
-                // The broker accepts one OwnerDetached per producer; it stays detached. Each
-                // record carries its own progress, so no per-sample Progress notice is sent: a
-                // pending Progress notice would hold back the next frame's packet.
-                bool notified = true;
-                for (auto &binding : m->owners) {
-                    if (!notified || !binding.used || binding.handle != handle || binding.producer != item.staged.producer ||
-                        binding.detached) continue;
-                    notified = m->broker.publish_notice({item.staged.producer, item.staged.declaration,
-                        item.staged.revision, ProducerNoticeKind::OwnerDetached, item.progress, item.geometry.event_seed});
-                    binding.detached = notified;
-                }
-                if (!notified) m->broker.revoke_producer(item.staged.producer);
+                // No detach here: the wake stays under its owner while the owner is rendered.
+                for (auto &binding : m->owners)
+                    if (binding.used && binding.handle == handle && binding.producer == item.staged.producer)
+                        binding.monitor = w.output.monitor;
 #ifdef HYPRIMATE_DIAGNOSTICS
-                else std::fprintf(stderr, "[hyprimate] continuation accepted owner=%llu producer=%llu revision=%llu generation=%llu declaration=%u\n",
+                std::fprintf(stderr, "[hyprimate] continuation accepted owner=%llu producer=%llu revision=%llu generation=%llu declaration=%u\n",
                     static_cast<unsigned long long>(item.window), static_cast<unsigned long long>(item.native_token),
                     static_cast<unsigned long long>(item.staged.revision.value),
                     static_cast<unsigned long long>(item.staged.producer.prepared_generation), unsigned(item.staged.declaration));
@@ -354,6 +380,60 @@ void CHyprStockContinuationOutput::plan(const PHLMONITOR &monitor, Render::CRend
     m_plan_output = nullptr;
 }
 
+void CHyprStockContinuationOutput::before_window(const PHLMONITOR &monitor, Render::CRenderContext &ctx,
+    const PHLWINDOW &window) noexcept {
+    if (!m->installed || !m->callbacks || m_planning || !monitor || !window) return;
+    auto *out = find(monitor);
+    if (!out || !out->active || !live_route(*out, ctx)) return;
+    const auto id = m->port.identity(PHLWINDOWREF{window});
+    if (!id) return;
+    // A window can run this stage once per pass (main and popups); queue its wake once.
+    for (unsigned i = 0; i < out->seen_count && i < out->seen.size(); ++i) if (out->seen[i] == id) return;
+    if (out->seen_count < out->seen.size()) out->seen[out->seen_count] = id;
+    ++out->seen_count;
+    const bool live = std::ranges::any_of(m->owners, [&](const auto &owner) {
+        return owner.used && owner.window == id && !owner.detached && owner.monitor == out->witness.output.monitor &&
+            std::ranges::any_of(owner.accepted, [](const auto &last) { return last.valid; });
+    });
+    if (!live || m->next_lease == std::numeric_limits<std::uint64_t>::max() || m_next_token == UINT64_MAX) return;
+    const auto &w = out->witness;
+    try {
+        // Queued ahead of the window's own elements, exactly as native queue_under does. The
+        // draw is speculative: it paints only draws that exist for this owner when it runs.
+        Render::IHyprRenderer::addPassElement(ctx, makeUnique<CStockPassElement>(this, m_alive, w, ++m_next_token,
+            CBox{0, 0, double(w.width), double(w.height)}, w.scale, id));
+    } catch (...) {}
+}
+
+bool CHyprStockContinuationOutput::plan_body(const SubmissionWitness &w, const ScopedContinuation &scope,
+    std::uint64_t token) noexcept {
+    auto *out = find(w);
+    if (!out || !out->active || !token || !m_planning || m_plan_output != out || scope.key.output != w.output ||
+        out->under_count == out->under_tokens.size()) return false;
+    out->under_tokens[out->under_count++] = token;
+    return true;
+}
+
+std::optional<std::size_t> CHyprStockContinuationOutput::resolve_body_tokens(const SubmissionWitness &w,
+    WindowId window, std::span<std::uint64_t> tokens) const noexcept {
+    if (!window || tokens.empty()) return std::nullopt;
+    bool active = false;
+    for (const auto &o : m_outputs) active |= o.used && o.active && o.witness == w;
+    if (!active) return std::nullopt;
+    std::size_t count = 0;
+    for (const auto &owner : m->owners) {
+        if (!owner.used || owner.window != window || !owner.native_token || owner.monitor != w.output.monitor) continue;
+        if (count == tokens.size()) return std::nullopt;
+        tokens[count++] = owner.native_token;
+    }
+    return count;
+}
+
+bool CHyprStockContinuationOutput::accept_body(const SubmissionWitness &w, WindowId window) noexcept {
+    const auto *out = find(w);
+    return out && out->active && window && m_draw_output == out && m_draw_owner == window;
+}
+
 bool CHyprStockContinuationOutput::queue(const SubmissionWitness &w,
     hyprimate::shader::ContinuationPlanStage stage, std::uint64_t token) noexcept {
     auto *out = find(w);
@@ -369,7 +449,7 @@ bool CHyprStockContinuationOutput::queue(const SubmissionWitness &w,
 }
 
 bool CHyprStockContinuationOutput::execute_element(const SubmissionWitness &w, std::uint64_t token,
-    Render::CRenderContext &ctx, const CRegion &damage) noexcept {
+    Render::CRenderContext &ctx, const CRegion &damage, WindowId owner) noexcept {
     auto *out = find(w);
     if (!out || !out->active || !m->callbacks || m_draw_output) { STOCK_DENY("element: no active output or nested"); return false; }
     if (!live_route(*out, ctx)) {
@@ -394,13 +474,16 @@ bool CHyprStockContinuationOutput::execute_element(const SubmissionWitness &w, s
     m_draw_context = &ctx;
     m_draw_damage = &damage;
     m_draw_token = token;
+    m_draw_owner = owner;
     m_draw_output = out;
-    m->callbacks->on_draw(w, token, {rectangles.data(), count});
+    if (owner) m->callbacks->on_body(w, owner);
+    else m->callbacks->on_draw(w, token, {rectangles.data(), count});
     const auto *after = find(w);
     const bool executed = after && after->executed;
     m_draw_context = nullptr;
     m_draw_damage = nullptr;
     m_draw_token = 0;
+    m_draw_owner = 0;
     m_draw_output = nullptr;
     return executed;
 }
@@ -408,7 +491,11 @@ bool CHyprStockContinuationOutput::execute_element(const SubmissionWitness &w, s
 void CHyprStockContinuationOutput::render_end(const PHLMONITOR &monitor) noexcept {
     if (!m->installed || !m->callbacks || !monitor) return;
     auto *out = find(monitor);
-    if (!out || !out->active) return;
+    if (!out || !out->active) {
+        // No submission this frame: whatever was drawn before has been repainted over.
+        if (auto *foot = footprint(m->port.monitor_identity(monitor), false)) foot->valid = false;
+        return;
+    }
     const auto w = out->witness;
     const bool ticked = std::ranges::any_of(m->ticks, [&](const auto &tick) {
         return tick && tick->continuation.key.output == w.output && tick->submission == w.serial;
@@ -417,6 +504,31 @@ void CHyprStockContinuationOutput::render_end(const PHLMONITOR &monitor) noexcep
     // ran cannot be rolled back, so the output fails closed. A tick that issued
     // no element (nothing visible to draw) has nothing to execute.
     if (ticked && out->issued && !out->executed) { fail(*out, "tick began but element never executed"); return; }
+    m->callbacks->on_end(w);
+    out = find(w);
+    if (!out) return;
+    if (auto *foot = footprint(w.output.monitor, false)) {
+        foot->valid = foot->has_current;
+        foot->last = foot->current;
+        foot->has_current = false;
+    }
+    // An owner that was not rendered this frame has left: the wake goes over the windows. One
+    // OwnerDetached per producer, published with its last accepted revision, never retimed.
+    // (An overflowing window list proves nothing, so it detaches nobody.)
+    if (out->seen_count <= out->seen.size()) for (auto &binding : m->owners) {
+        if (!binding.used || binding.detached || !binding.window || binding.monitor != w.output.monitor ||
+            std::find(out->seen.begin(), out->seen.begin() + out->seen_count, binding.window) !=
+                out->seen.begin() + out->seen_count) continue;
+        bool all = true, any = false;
+        for (std::size_t declaration = 0; declaration < binding.accepted.size(); ++declaration) {
+            const auto &last = binding.accepted[declaration];
+            if (!last.valid) continue; // a finished wake still needs its placement
+            any = true;
+            all &= m->broker.publish_notice({binding.producer, static_cast<std::uint8_t>(declaration), last.revision,
+                ProducerNoticeKind::OwnerDetached, last.progress, last.event_seed});
+        }
+        binding.detached = any && all;
+    }
     if (!m->broker.seal_collection(w)) { fail(*out, "seal_collection refused"); return; }
     const CompositionReceipt receipt{w, std::nullopt, {}, ContinuationEvidence::Stock};
     out->composed = m->broker.composed(receipt);
@@ -466,6 +578,7 @@ void CHyprStockContinuationOutput::remove_monitor(const PHLMONITOR &monitor) noe
 
 bool CHyprStockContinuationOutput::needs_frame(MonitorId monitor) const noexcept {
     if (!m->installed) return false;
+    if (const auto *foot = footprint(monitor); foot && foot->valid) return true; // erase the last drawing once
     for (const auto &o : m_outputs) if (o.used && o.witness.output.monitor == monitor && (o.composed || o.active)) return true;
     for (const auto &scope : m->scopes)
         if (scope && scope->key.output.monitor == monitor && m->broker.retained_work(*scope)) return true;
@@ -694,7 +807,10 @@ bool CHyprStockContinuationOutput::begin_paint(const SubmissionWitness &w, std::
     const hyprimate::shader::ContinuationLayer &layer) noexcept {
     auto *out = m_draw_output;
     auto *ctx = m_draw_context;
-    if (!out || !ctx || out->witness != w || !out->active || !m_draw_damage || token != m_draw_token || !token ||
+    const bool under_token = m_draw_owner && out && std::ranges::find(out->under_tokens.begin(),
+        out->under_tokens.begin() + out->under_count, token) != out->under_tokens.begin() + out->under_count;
+    if (!out || !ctx || out->witness != w || !out->active || !m_draw_damage || !token ||
+        (m_draw_owner ? !under_token : token != m_draw_token) ||
         w.transform != 0 || m->rendering_layer || !live_route(*out, *ctx)) { STOCK_DENY("begin_paint: identity or route"); return false; }
     if (ctx->m_data.currentFB != ctx->m_data.mainFB ||
         (ctx->m_data.projectionType != Render::RPT_MONITOR && ctx->m_data.projectionType != Render::RPT_OUTPUT) ||
@@ -731,7 +847,20 @@ bool CHyprStockContinuationOutput::begin_paint(const SubmissionWitness &w, std::
             CBox{double(layer.geometry.destination.x), double(layer.geometry.destination.y),
                 double(layer.width), double(layer.height)}, data);
         const bool ok = glGetError() == GL_NO_ERROR && find(w) && Impl::same_layer(slot.lease, layer);
-        if (ok) out->executed = true;
+        if (ok) {
+            out->executed = true;
+            if (auto *foot = footprint(w.output.monitor, true)) {
+                const CBox box{double(clip.x), double(clip.y), double(clip.width), double(clip.height)};
+                if (!foot->has_current) foot->current = box;
+                else {
+                    const double x0 = std::min(foot->current.x, box.x), y0 = std::min(foot->current.y, box.y);
+                    const double x1 = std::max(foot->current.x + foot->current.w, box.x + box.w);
+                    const double y1 = std::max(foot->current.y + foot->current.h, box.y + box.h);
+                    foot->current = CBox{x0, y0, x1 - x0, y1 - y0};
+                }
+                foot->has_current = true;
+            }
+        }
         return ok;
     }
     return false;

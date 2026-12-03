@@ -434,6 +434,22 @@ namespace hyprimate::shader {
         return paint(mode, *layers, w, ContinuationPlacement::UnderOwner,
             {producers.data(), *count}, token, window);
     }
+    bool ContinuationConsumer::under_pending(const animation::SubmissionWitness &w, animation::WindowId window) noexcept {
+        Call call(*this);
+        if (!call || !window) return false;
+        if (!matching(w) || m_composed) return false;
+        const Layers *layers = &candidate();
+        std::array<std::uint64_t, animation::ContinuationBroker::MAX_PRODUCERS> producers{};
+        const auto count = m_host.resolve_body_tokens(w, window, producers);
+        if (!count || !*count || *count > producers.size()) return false;
+        for (std::size_t i = 0; i < layers->count; ++i) {
+            const auto &d = layers->draws[i];
+            if (!d.done && d.placement == ContinuationPlacement::UnderOwner &&
+                std::find(producers.begin(), producers.begin() + *count, d.producer) != producers.begin() + *count)
+                return true;
+        }
+        return false;
+    }
     bool ContinuationConsumer::fallback(Paint mode, const animation::SubmissionWitness &w,
         std::uint64_t producer, std::uint64_t token) {
         Call call(*this);
