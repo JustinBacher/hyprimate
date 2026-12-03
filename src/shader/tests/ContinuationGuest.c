@@ -47,3 +47,53 @@ HYPRIMATE_ENTRY("consumer_update") int consumer_update(void) {
     result.draw.clip[3] = (float)screen.height;
     return hyprimate_continuation_frame_result(&result.header);
 }
+
+// Used by the consumer's instance-prefix regression: populate the tail first,
+// then exercise an empty draw, a valid prefix, and a prefix that is too short.
+HYPRIMATE_ENTRY("instance_update") int instance_update(void) {
+    const float instances[4] = {1, 1, 1, 1};
+    const unsigned lengths[] = {4, 0, 2, 1};
+    const unsigned counts[] = {2, 0, 2, 2};
+    const unsigned step = updates < 4 ? updates++ : 3;
+    HyprimateParameterV1 count = {0};
+    count.type = HYPRIMATE_INT;
+    count.words[0] = counts[step];
+    HyprimateContinuationScreenV1 screen = {0};
+    if (hyprimate_continuation_screen(&screen) ||
+        hyprimate_upload(0, instances, lengths[step] * sizeof(float)) ||
+        hyprimate_set_parameter(0, &count)) return 1;
+    result.header.version = 1;
+    result.header.status = HYPRIMATE_CONTINUATION_RUNNING;
+    result.header.draw_count = 1;
+    result.header.reserved = 0;
+    result.header.footprint[2] = (float)screen.width;
+    result.header.footprint[3] = (float)screen.height;
+    result.draw.placement = HYPRIMATE_CONTINUATION_POST_WINDOWS;
+    result.draw.first = 0;
+    result.draw.count = 3;
+    result.draw.clip[2] = (float)screen.width;
+    result.draw.clip[3] = (float)screen.height;
+    return hyprimate_continuation_frame_result(&result.header);
+}
+
+// A shared vertex/instance buffer must be uploaded in full, even when the
+// partial upload covers both the drawn vertices and instances.
+HYPRIMATE_ENTRY("mixed_update") int mixed_update(void) {
+    const float values[4] = {1, 1, 1, 1};
+    const unsigned length = updates++ == 0 ? 4 : 3;
+    HyprimateContinuationScreenV1 screen = {0};
+    if (hyprimate_continuation_screen(&screen) ||
+        hyprimate_upload(0, values, length * sizeof(float))) return 1;
+    result.header.version = 1;
+    result.header.status = HYPRIMATE_CONTINUATION_RUNNING;
+    result.header.draw_count = 1;
+    result.header.reserved = 0;
+    result.header.footprint[2] = (float)screen.width;
+    result.header.footprint[3] = (float)screen.height;
+    result.draw.placement = HYPRIMATE_CONTINUATION_POST_WINDOWS;
+    result.draw.first = 0;
+    result.draw.count = 3;
+    result.draw.clip[2] = (float)screen.width;
+    result.draw.clip[3] = (float)screen.height;
+    return hyprimate_continuation_frame_result(&result.header);
+}

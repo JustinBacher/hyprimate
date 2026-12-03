@@ -606,6 +606,14 @@ namespace hyprimate::shader {
                 glUniform4fv(gpu.interactions, gpu.interaction_vectors, packed.data());
                 stats.upload_bytes += static_cast<std::size_t>(gpu.interaction_vectors) * 4 * sizeof(float);
             }
+            if (continuation_state && mesh && draw_count && draw_instances) {
+                for (const auto &attribute : mesh->attributes) {
+                    const auto &prefix = continuation_state->instance_prefixes[attribute.buffer.index];
+                    if (attribute.divisor && prefix &&
+                        (std::uint64_t{draw_instances} + attribute.divisor - 1) / attribute.divisor > *prefix)
+                        return fail(error, "continuation draw exceeds the uploaded instance prefix");
+                }
+            }
             std::uint64_t submitted_draws = 0;
             if (pass.transform_feedback) {
                 const auto &feedback_mesh = *mesh;
@@ -1163,6 +1171,9 @@ namespace hyprimate::shader {
         state.unread_notices = notices.size();
         state.result = {};
         state.result_written = false;
+        state.instance_prefixes.fill(std::nullopt);
+        state.prefix_uploaded = false;
+        state.prefix_vertices = 0;
         state.accounted.fill(false);
         state.updating = true;
         struct ClearInput {
@@ -1206,6 +1217,7 @@ namespace hyprimate::shader {
         }
         if (!updated || !state.result_written) {
             self.faulted = true;
+            state.instance_prefixes.fill(std::nullopt);
             if (error.empty()) error = "continuation update omitted frame result";
             return false;
         }
@@ -1227,7 +1239,11 @@ namespace hyprimate::shader {
         const auto slice = std::find_if(decl.slices.begin(), decl.slices.end(), [&](const auto &item) {
             return static_cast<unsigned>(item.placement) == state.draws[draw].placement;
         });
-        if (slice == decl.slices.end()) { m_impl->faulted = true; return fail(error, "undeclared placement"); }
+        if (slice == decl.slices.end()) {
+            state.instance_prefixes.fill(std::nullopt);
+            m_impl->faulted = true;
+            return fail(error, "undeclared placement");
+        }
         const auto &passes = m_impl->owner->package.passes;
         state.selected_has_mesh_output = std::any_of(passes.begin() + slice->begin, passes.begin() + slice->end,
             [](const Pass &item) {
@@ -1236,6 +1252,7 @@ namespace hyprimate::shader {
             });
         if (!render_impl({}, target, false, error, false, WindowDrawMode::Replay, 0, true)) {
             m_impl->faulted = true;
+            state.instance_prefixes.fill(std::nullopt);
             return false;
         }
         state.accounted[draw] = true;
@@ -1256,11 +1273,14 @@ namespace hyprimate::shader {
         if (!std::all_of(state.accounted.begin(), state.accounted.begin() + state.result.draw_count,
                 [](bool value) { return value; })) return false;
         state.candidate = false;
+        state.instance_prefixes.fill(std::nullopt);
         return true;
     }
     void Instance::reject_continuation() noexcept {
-        if (m_impl && m_impl->continuation_state && m_impl->continuation_state->candidate)
+        if (m_impl && m_impl->continuation_state && m_impl->continuation_state->candidate) {
+            m_impl->continuation_state->instance_prefixes.fill(std::nullopt);
             m_impl->faulted = true;
+        }
     }
 
     const WindowPose *Instance::retired_window_pose(std::uint64_t serial) const noexcept {
