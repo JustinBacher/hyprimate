@@ -347,6 +347,198 @@ void run(std::string wasm) {
         CHECK(candidate.retired() && host.loans == 0 && host.images.empty());
     }
 }
+
+void instance_prefix(std::string wasm) {
+    auto spec = package(std::move(wasm));
+    spec.parameters.push_back({.name = "instance_count",
+        .initial = Value{.type = ValueType::Int}, .minimum = 0, .maximum = 4});
+    spec.buffers.push_back({.name = "instances", .bytes = 4 * sizeof(float)});
+    spec.meshes.push_back({.name = "instanced", .count = 3, .instances = 4,
+        .drawInstancesParameter = 0,
+        .attributes = {{.location = 0, .components = 1, .stride = sizeof(float), .divisor = 1,
+            .buffer = {ResourceKind::Buffer, 0, Side::Single}}}});
+    spec.passes[5].cpu = "instance_update";
+    spec.passes[5].cpu_parameters = {0};
+    spec.passes[5].outputs = {{ResourceKind::Buffer, 0, Side::Single}};
+    spec.passes[6].mesh = 0;
+    spec.passes[6].vertex = R"(
+layout(location=0) in float instance_value;
+out vec2 hypr_uv;
+void main() {
+    vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);
+    hypr_uv = p;
+    gl_Position = vec4(p * 2.0 - 1.0, 0.0, instance_value);
+})";
+    CHECK(bool(validate_package(spec)));
+    auto values = parameter_values(spec); Program program; std::string error;
+    if (!values || !program.initialize_window(std::move(spec), *values, error, eglGetProcAddress)) {
+        std::fprintf(stderr, "instance prefix program: %s\n", error.c_str()); ++g_failures; return;
+    }
+    // The first update primes the instance through the ordinary scratch path.
+    // Subsequent buffer-only updates must not depend on a bound draw target.
+    {
+        Instance instance;
+        CHECK(!instance.can_update_continuation_buffers());
+        CHECK(instance.initialize_continuation(program, 0, 32, 32, error));
+        CHECK(!instance.can_update_continuation_buffers());
+        Image scratch, first_target, replacement;
+        HyprimateContinuationScreenV1 screen{};
+        screen.width = screen.height = 32;
+        HyprimateContinuationOutputV1 output{};
+        output.logical[2] = output.logical[3] = 32;
+        output.scale = 1; output.regular_scope = 2; output.stream_seed = 1;
+        HyprimateContinuationFrameResultV1 result{};
+        std::array<HyprimateContinuationDrawV1, 1> draws{};
+        screen.tick = 1;
+        CHECK(instance.update_continuation(screen, output, {},
+            {scratch.framebuffer, scratch.texture, 32, 32}, result, draws, error));
+        CHECK(instance.render_continuation(0, {first_target.framebuffer, first_target.texture, 32, 32}, error));
+        CHECK(first_target.pixel()[0] == 255);
+        CHECK(instance.accept_continuation(screen.tick));
+        CHECK(instance.can_update_continuation_buffers());
+        for (screen.tick = 2; screen.tick <= 4; ++screen.tick) {
+            glBindFramebuffer(GL_FRAMEBUFFER, 0);
+            glViewport(1, 2, 17, 19);
+            if (screen.tick == 2) {
+                auto invalid_output = output;
+                invalid_output.scale = 0;
+                CHECK(!instance.update_continuation_buffers(screen, invalid_output, {}, result, draws, error));
+            }
+            const auto before = instance.statistics();
+            CHECK(instance.update_continuation_buffers(screen, output, {}, result, draws, error));
+            GLint framebuffer = -1, viewport[4]{};
+            glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &framebuffer);
+            glGetIntegerv(GL_VIEWPORT, viewport);
+            CHECK(framebuffer == 0 && viewport[0] == 1 && viewport[1] == 2 &&
+                viewport[2] == 17 && viewport[3] == 19);
+            CHECK(instance.statistics().draws == before.draws &&
+                instance.statistics().render_passes == before.render_passes);
+            glBindFramebuffer(GL_FRAMEBUFFER, replacement.framebuffer);
+            const GLfloat clear[4] = {};
+            glClearBufferfv(GL_COLOR, 0, clear);
+            const bool painted = instance.render_continuation(0,
+                {replacement.framebuffer, replacement.texture, 32, 32}, error);
+            if (screen.tick == 4) {
+                CHECK(!painted && replacement.pixel()[0] == 0);
+                break;
+            }
+            CHECK(painted);
+            CHECK(replacement.pixel()[0] == (screen.tick == 2 ? 0 : 255));
+            CHECK(instance.accept_continuation(screen.tick));
+        }
+    }
+    Host host;
+    ContinuationConsumer consumer(host, host.scope);
+    for (std::uint64_t serial = 1; serial <= 4; ++serial) {
+        const auto w = host.witness(serial);
+        CHECK(host.acquire(w));
+        if (serial == 1) CHECK(host.reserve_scope(host.scope));
+        glBindFramebuffer(GL_FRAMEBUFFER, host.output.framebuffer);
+        const GLfloat clear[4] = {};
+        glClearBufferfv(GL_COLOR, 0, clear);
+        const auto updates = host.updates;
+        CHECK(consumer.begin(program, w, true, error));
+        // Host does not opt in: even warm updates use its scratch-target callback.
+        CHECK(host.updates == updates + 1);
+        const auto composites = host.composites;
+        const bool painted = consumer.draw(ContinuationConsumer::Paint::Candidate, w,
+            ContinuationPlacement::PostWindows, 42);
+        if (serial == 4) {
+            CHECK(!painted && consumer.retired());
+            CHECK(host.composites == composites && host.output.pixel()[0] == 0);
+            break;
+        }
+        CHECK(painted);
+        CHECK(host.output.pixel()[0] == (serial == 2 ? 0 : 255));
+        CHECK(host.broker.seal_collection(w));
+        const CommitReceipt receipt{w, serial, true};
+        CHECK(host.broker.composed({w, serial, {}}));
+        CHECK(consumer.composed({w, serial, {}}));
+        CHECK(host.broker.commit_result(receipt));
+        CHECK(consumer.result(receipt, host.broker.committed_revision(host.scope, receipt)));
+    }
+}
+
+void mixed_prefix(std::string wasm) {
+    auto spec = package(std::move(wasm));
+    spec.buffers.push_back({.name = "shared", .bytes = 4 * sizeof(float)});
+    spec.meshes.push_back({.name = "mixed", .count = 3, .instances = 2,
+        .attributes = {
+            {.location = 0, .components = 1, .stride = sizeof(float),
+                .buffer = {ResourceKind::Buffer, 0, Side::Single}},
+            {.location = 1, .components = 1, .stride = sizeof(float), .divisor = 1,
+                .buffer = {ResourceKind::Buffer, 0, Side::Single}}}});
+    spec.passes[5].cpu = "mixed_update";
+    spec.passes[5].outputs = {{ResourceKind::Buffer, 0, Side::Single}};
+    spec.passes[6].mesh = 0;
+    spec.passes[6].vertex = R"(
+layout(location=0) in float vertex_value;
+layout(location=1) in float instance_value;
+out vec2 hypr_uv;
+void main() {
+    vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);
+    hypr_uv = p;
+    gl_Position = vec4(p * 2.0 - 1.0, 0.0, (vertex_value + instance_value) * 0.5);
+})";
+    CHECK(bool(validate_package(spec)));
+    auto values = parameter_values(spec); Program program; std::string error;
+    if (!values || !program.initialize_window(std::move(spec), *values, error, eglGetProcAddress)) {
+        std::fprintf(stderr, "mixed prefix program: %s\n", error.c_str()); ++g_failures; return;
+    }
+    {
+        Instance instance;
+        CHECK(instance.initialize_continuation(program, 0, 32, 32, error));
+        Image scratch, target;
+        HyprimateContinuationScreenV1 screen{};
+        screen.width = screen.height = 32;
+        HyprimateContinuationOutputV1 output{};
+        output.logical[2] = output.logical[3] = 32;
+        output.scale = 1; output.regular_scope = 2; output.stream_seed = 1;
+        HyprimateContinuationFrameResultV1 result{};
+        std::array<HyprimateContinuationDrawV1, 1> draws{};
+        screen.tick = 1;
+        CHECK(instance.update_continuation(screen, output, {},
+            {scratch.framebuffer, scratch.texture, 32, 32}, result, draws, error));
+        CHECK(instance.render_continuation(0, {target.framebuffer, target.texture, 32, 32}, error));
+        CHECK(target.pixel()[0] == 255);
+        CHECK(instance.accept_continuation(screen.tick));
+        CHECK(!instance.update_continuation_buffers(screen, output, {}, result, draws, error));
+        glBindFramebuffer(GL_FRAMEBUFFER, target.framebuffer);
+        const GLfloat clear[4] = {};
+        glClearBufferfv(GL_COLOR, 0, clear);
+        CHECK(!instance.render_continuation(0, {target.framebuffer, target.texture, 32, 32}, error));
+        CHECK(target.pixel()[0] == 0);
+    }
+    Host host;
+    ContinuationConsumer consumer(host, host.scope);
+    for (std::uint64_t serial = 1; serial <= 2; ++serial) {
+        const auto w = host.witness(serial);
+        CHECK(host.acquire(w));
+        if (serial == 1) CHECK(host.reserve_scope(host.scope));
+        glBindFramebuffer(GL_FRAMEBUFFER, host.output.framebuffer);
+        const GLfloat clear[4] = {};
+        glClearBufferfv(GL_COLOR, 0, clear);
+        const auto composites = host.composites;
+        if (serial == 2) {
+            CHECK(!consumer.begin(program, w, true, error));
+            const bool painted = consumer.draw(ContinuationConsumer::Paint::Candidate, w,
+                ContinuationPlacement::PostWindows, 42);
+            CHECK(!painted && consumer.retired());
+            CHECK(host.composites == composites && host.output.pixel()[0] == 0);
+            break;
+        }
+        CHECK(consumer.begin(program, w, true, error));
+        const bool painted = consumer.draw(ContinuationConsumer::Paint::Candidate, w,
+            ContinuationPlacement::PostWindows, 42);
+        CHECK(painted && host.output.pixel()[0] == 255);
+        CHECK(host.broker.seal_collection(w));
+        const CommitReceipt receipt{w, serial, true};
+        CHECK(host.broker.composed({w, serial, {}}));
+        CHECK(consumer.composed({w, serial, {}}));
+        CHECK(host.broker.commit_result(receipt));
+        CHECK(consumer.result(receipt, host.broker.committed_revision(host.scope, receipt)));
+    }
+}
 }
 
 int main(int argc, char **argv) {
@@ -359,6 +551,8 @@ int main(int argc, char **argv) {
     std::ifstream file(argv[1], std::ios::binary);
     std::string wasm{std::istreambuf_iterator<char>{file}, std::istreambuf_iterator<char>{}};
     if (wasm.empty()) { std::fprintf(stderr, "missing guest fixture\n"); return 1; }
+    instance_prefix(wasm);
+    mixed_prefix(wasm);
     run(std::move(wasm));
     return g_failures ? 1 : 0;
 }

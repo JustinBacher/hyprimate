@@ -240,22 +240,41 @@ namespace hyprimate::shader {
             }
             if (op != wasm::Operation::Upload)
                 return reject("upload_indices requires a mesh index stream");
-            // A consumer update may upload only the used prefix of a mesh vertex buffer
-            // (whole vertices); its draws must then lie inside that prefix.
-            std::size_t vertex_stride = 0;
+            // Only exclusively instanced buffers with a coherent stride may use
+            // an instance prefix. Preserve the existing vertex-prefix behavior.
+            std::size_t vertex_stride = 0, instance_stride = 0;
+            bool has_vertex = false, has_instance = false, coherent_instances = true;
             if (!is_field && self.continuation_state && self.continuation_state->updating)
                 for (const auto &mesh : self.owner->package.meshes)
                     for (const auto &attribute : mesh.attributes)
-                        if (attribute.buffer == ref && !attribute.divisor) vertex_stride = attribute.stride;
+                        if (attribute.buffer.kind == ResourceKind::Buffer && attribute.buffer.index == ref.index) {
+                            if (attribute.divisor) {
+                                has_instance = true;
+                                if (!instance_stride) instance_stride = attribute.stride;
+                                if (!attribute.stride || instance_stride != attribute.stride)
+                                    coherent_instances = false;
+                            } else {
+                                has_vertex = true;
+                                if (attribute.buffer == ref) vertex_stride = attribute.stride;
+                            }
+                        }
+            if (has_instance && has_vertex) vertex_stride = 0;
+            const bool instance_prefix = has_instance && !has_vertex && coherent_instances && instance_stride;
             if (vertex_stride) {
                 if (data.size() > bytes || data.size() % vertex_stride)
                     return reject("output prefix must be whole vertices within the buffer");
                 self.continuation_state->prefix_vertices = data.size() / vertex_stride;
                 self.continuation_state->prefix_uploaded = true;
+            } else if (instance_prefix) {
+                if (data.size() > bytes || (data.size() != bytes && data.size() % instance_stride))
+                    return reject("output prefix must be whole instances within the buffer");
+                auto &prefix = self.continuation_state->instance_prefixes[ref.index];
+                if (data.size() == bytes) prefix.reset();
+                else prefix = data.size() / instance_stride;
             } else if (data.size() != bytes) {
                 return reject("output must be uploaded in full exactly once");
             }
-            const auto uploaded_bytes = vertex_stride ? data.size() : bytes;
+            const auto uploaded_bytes = vertex_stride || instance_prefix ? data.size() : bytes;
             if (is_field) {
                 auto &device = *self.owner->compute_device;
                 const auto before = device.statistics();
