@@ -136,6 +136,9 @@ namespace hyprimate::shader {
         bool clear_before_render = false;
         // In-place presentation of a single final pass over host pixels. Clips
         // are disjoint physical framebuffer rectangles within the viewport.
+        // Source-free continuation layers only: the full clear is restricted to this
+        // rectangle (target pixels, GL orientation). A host reads nothing outside it.
+        std::optional<Clip> clear_clip{};
         std::span<const Clip> clips{};
         bool composite = false;
         bool blur_mask = false;

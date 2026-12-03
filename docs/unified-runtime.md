@@ -176,7 +176,17 @@ where native places it under. Stock Mesa VKMS
 its owner), then no drawing; Open, Move→Close, Open→Close and an overlapping
 Move/Resize/Close stay package-owned with exact erase. The native control's
 Close is not required there: the one-second stale-bind gate can refuse it on
-the software guest. This is not hardware, refraction or visual-parity evidence.
+the software guest. This compositor run is not hardware or refraction evidence.
+
+Offscreen native parity is measured separately by `bubble-wake-parity-tests`
+([method and gates](window-continuations.md#native-parity-and-draw-time)): the
+same wake scenarios rendered by the native material and by the package through
+the real consumer. On NVIDIA GLES 3.2 and Mesa llvmpipe GLES 3.0 all six
+scenarios met the visual gate (worst pixel 23/255, mean at most 0.0015/255, at
+most 0.014% of pixels over 8/255) and the timing gate (package p95 below native
+p95; p50 within +0.10 ms of native). The measurements drove three changes:
+uploading only the used vertex prefix, no per-sample Progress notice (which
+halved the sampling rate), and clearing only the clipped draw region.
 
 The private patched host is a parity control only: its ABI3 VKMS worker proof
 ([captures](../build/bubble-lifecycle-evidence/private-abi3-worker-proof/))

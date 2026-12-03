@@ -278,9 +278,10 @@ void CHyprStockContinuationOutput::process_owner(Output &out, Handle handle, con
                 m->remember_scope(item.staged.producer, item.staged.declaration, w.output, scope);
                 // v1 draws post-windows only: detach with every accepted revision so
                 // the package places the wake there instead of under its owner.
-                // The broker accepts one OwnerDetached per producer; it stays detached.
-                bool notified = m->broker.publish_notice({item.staged.producer, item.staged.declaration,
-                    item.staged.revision, ProducerNoticeKind::Progress, item.progress, item.geometry.event_seed});
+                // The broker accepts one OwnerDetached per producer; it stays detached. Each
+                // record carries its own progress, so no per-sample Progress notice is sent: a
+                // pending Progress notice would hold back the next frame's packet.
+                bool notified = true;
                 for (auto &binding : m->owners) {
                     if (!notified || !binding.used || binding.handle != handle || binding.producer != item.staged.producer ||
                         binding.detached) continue;

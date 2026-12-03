@@ -240,7 +240,22 @@ namespace hyprimate::shader {
             }
             if (op != wasm::Operation::Upload)
                 return reject("upload_indices requires a mesh index stream");
-            if (data.size() != bytes) return reject("output must be uploaded in full exactly once");
+            // A consumer update may upload only the used prefix of a mesh vertex buffer
+            // (whole vertices); its draws must then lie inside that prefix.
+            std::size_t vertex_stride = 0;
+            if (!is_field && self.continuation_state && self.continuation_state->updating)
+                for (const auto &mesh : self.owner->package.meshes)
+                    for (const auto &attribute : mesh.attributes)
+                        if (attribute.buffer == ref && !attribute.divisor) vertex_stride = attribute.stride;
+            if (vertex_stride) {
+                if (data.size() > bytes || data.size() % vertex_stride)
+                    return reject("output prefix must be whole vertices within the buffer");
+                self.continuation_state->prefix_vertices = data.size() / vertex_stride;
+                self.continuation_state->prefix_uploaded = true;
+            } else if (data.size() != bytes) {
+                return reject("output must be uploaded in full exactly once");
+            }
+            const auto uploaded_bytes = vertex_stride ? data.size() : bytes;
             if (is_field) {
                 auto &device = *self.owner->compute_device;
                 const auto before = device.statistics();
@@ -257,11 +272,12 @@ namespace hyprimate::shader {
             } else {
                 const auto previous = static_cast<GLuint>(integer(GL_COPY_WRITE_BUFFER_BINDING));
                 glBindBuffer(GL_COPY_WRITE_BUFFER, self.buffer(ref));
-                glBufferSubData(GL_COPY_WRITE_BUFFER, 0, static_cast<GLsizeiptr>(bytes), data.data());
+                if (uploaded_bytes)
+                    glBufferSubData(GL_COPY_WRITE_BUFFER, 0, static_cast<GLsizeiptr>(uploaded_bytes), data.data());
                 glBindBuffer(GL_COPY_WRITE_BUFFER, previous);
                 if (!gl_ok(call.error, "uploading WASM buffer")) return -1;
             }
-            self.stats.upload_bytes += bytes;
+            self.stats.upload_bytes += uploaded_bytes;
             call.uploaded |= mask;
             return 0;
         };
@@ -353,8 +369,12 @@ namespace hyprimate::shader {
                         (draw.placement == HYPRIMATE_CONTINUATION_UNDER_OWNER ? !draw.producer_token : draw.producer_token != 0) ||
                         !valid_rect(draw.clip) || draw.clip[2] <= 0 || draw.clip[3] <= 0)
                         return reject("invalid continuation draw");
+                    if (state.prefix_uploaded && std::uint64_t{draw.first} + draw.count > state.prefix_vertices)
+                        return reject("continuation draw exceeds the uploaded vertex prefix");
                     state.draws[i] = draw;
                 }
+                state.prefix_uploaded = false;
+                state.prefix_vertices = 0;
                 state.result = result;
                 state.result_written = true;
                 return 0;

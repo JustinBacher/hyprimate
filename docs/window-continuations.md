@@ -339,6 +339,41 @@ draw nothing. A stalled tick advances the simulation by at most 0.25 s instead
 of catching up. A host that cannot take a sample drops that tick's wake samples
 and the body keeps rendering.
 
+Sampling and notices: each record carries its own progress, so the stock host
+sends no per-sample Progress notice. The broker holds back the next packet while
+a Progress or terminal notice is pending (they order against later data), but not
+for OwnerDetached; sending a Progress notice every frame would have halved the
+wake sampling rate. A consumer update may upload only the used whole-vertex prefix
+of a mesh vertex buffer, and its draws must lie inside that prefix; uploading
+the full capacity every tick cost most of the guest's per-frame time. Layers are
+cleared only inside the draw's clip rectangle, because a host reads nothing
+outside it.
+
+### Native parity and draw time
+
+`bubble-wake-parity-tests` renders the same deterministic wake scenarios through
+the shipped native Bubble material (a footprint-sized layer) and through the
+package screen (broker, `ContinuationConsumer`, real GL layers), then compares
+premultiplied RGBA8 and times both with `glFinish`:
+
+```
+bubble-wake-parity-tests build/wasm-bubble/effect.json [--require-nvidia|--require-es30] \
+    [--capture-dir DIR] [--skip-timing] [--report-only]
+```
+
+The visual gate is mean <= 0.25/255, p99.9 <= 4, at most 0.05% of pixels over
+8/255 and an isolated maximum <= 32/255. The timing gate is p95 <= native and
+p50 <= native + 0.10 ms (the package simulates in WASM where native simulates in
+C++). Visual parity is registered in ctest on NVIDIA and Mesa; the timing gate
+is host-load sensitive and is run by hand.
+
+Last measured (six scenarios: straight at scale 1.0 and 1.5, long trail,
+edge clip, 2560x1440 output, curved with microbubbles): NVIDIA GeForce RTX 5060
+Ti GLES 3.2 and Mesa llvmpipe GLES 3.0 all passed both gates. Package vs native
+p50 was 0.62-2.4x on NVIDIA (at most +0.09 ms) with the package p95 below native
+in every scenario, and 0.77-1.16x on llvmpipe. Worst pixel difference 23/255,
+mean at most 0.0015/255, at most 0.014% of pixels over 8/255.
+
 ## Safety and evidence gates
 
 Apply protection, session lock, output export/mirror, scope, and output retirement checks at both admission and deferred paint. Even source-free records can contain sensitive derived geometry; a shared guest store is appropriate only for mutually public records. If revoked data has already been mixed inseparably, invalidate the shared continuation instead of claiming selective erasure. Keep the current capture restrictions until explicit alternate transfers are proven safe.
