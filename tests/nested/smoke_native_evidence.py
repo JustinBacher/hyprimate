@@ -8,11 +8,16 @@ import argparse
 import json
 from pathlib import Path
 import time
-
 from PIL import Image, ImageChops
 
 import compute_evidence as evidence
 from cube_package_evidence import configure, difference
+
+FIXTURE_GL_ENV = {
+    'LIBGL_ALWAYS_SOFTWARE': 'true',
+    'GALLIUM_DRIVER': 'llvmpipe',
+    '__EGL_VENDOR_LIBRARY_FILENAMES': '/usr/share/glvnd/egl_vendor.d/50_mesa.json',
+}
 
 
 def smoke_settings(manifest=None, direction=None, *, bottom_open=False):
@@ -39,7 +44,31 @@ def smoke_settings(manifest=None, direction=None, *, bottom_open=False):
             'move={' + selection + '},resize={' + selection + '}')
 
 
-def verify(session, style='smoke', manifest=None, *, bottom_open=False):
+def scaled_monitor(session, scale):
+    # The nested KWin fixture supports 1440x900 at every explicit scale.
+    # DRM/VKMS retains its native 1280x960 mode at 1x and 1920x1440 otherwise.
+    width, height = ((1920, 1440) if isinstance(session, evidence.DrmSession) and scale != 1 else
+                     (1280, 960) if isinstance(session, evidence.DrmSession) else
+                     (1440, 900))
+    session.hc('eval', 'hl.monitor({output=' + json.dumps(session.output) +
+               f',mode="{width}x{height}@60",position="0x0",scale={scale}}})')
+    return evidence.until(
+        lambda: (m := session.monitor()) and m.get('width') == width and
+        m.get('height') == height and abs(m.get('scale', 0) - scale) < .001 and
+        m.get('transform') == 0 and abs(m.get('refreshRate', 0) - 60) <= .1 and m,
+        session.hypr)
+
+
+def verify(session, style='smoke', manifest=None, *, bottom_open=False, scale=None):
+    if scale is not None:
+        monitor = scaled_monitor(session, scale)
+    else:
+        monitor = evidence.until(
+            lambda: (m := session.monitor()) and m.get('transform') == 0 and
+            abs(m.get('refreshRate', 0) - 60) <= .1 and m, session.hypr)
+    backend_gl = [line for line in session.instance_log.read_text(errors='replace').splitlines()
+                  if 'Using: OpenGL ES ' in line or 'Renderer:' in line or
+                  'GL version:' in line]
     settings = {
         'smoke': smoke_settings(manifest, bottom_open=bottom_open),
         'bubble': 'movement={enabled=true,options={bubble={strength=0.65}}},'
@@ -73,8 +102,11 @@ def verify(session, style='smoke', manifest=None, *, bottom_open=False):
         return current if opaque_fixture and stable else None
 
     background = evidence.until(settled_background, session.hypr)
-    stages = {}
-
+    stages = {'monitor': {'requested_scale': scale, 'actual': monitor,
+                          'logical_geometry': [monitor['width'] / monitor['scale'],
+                                               monitor['height'] / monitor['scale']],
+                          'physical_geometry': [monitor['width'], monitor['height']]},
+              'backend_gl': backend_gl}
     def profile(name, action, offsets, settle, operation='shared', require_animation=True, *, flat=None):
         session.hc('hyprimate:profile', 'start')
         started = time.monotonic()
@@ -176,8 +208,17 @@ def verify(session, style='smoke', manifest=None, *, bottom_open=False):
         opening_offsets = (.28, .57, .89, 1.18, 1.7, 2.4, 3.4, 4.6)
         opening_settle = 6.0
     opened = profile('open', open_window, opening_offsets, opening_settle)
-    if difference(opened, background) < 4:
-        raise RuntimeError('settled window not visible')
+    monitor = session.monitor()
+    x, y = window['at']
+    width, height = window['size']
+    scale = monitor['scale']
+    origin_x, origin_y = monitor['x'], monitor['y']
+    box = (round((x - origin_x) * scale), round((y - origin_y) * scale),
+           round((x + width - origin_x) * scale),
+           round((y + height - origin_y) * scale))
+    if difference(opened.crop(box), background.crop(box)) < 4:
+        raise RuntimeError(('settled window not visible in its device-coordinate bounds',
+                            box, window, monitor))
     base = tuple(window['at']) + tuple(window['size'])
     selector = 'window="address:' + window['address'] + '"'
 
@@ -190,8 +231,8 @@ def verify(session, style='smoke', manifest=None, *, bottom_open=False):
             session.hc('eval', ';'.join(commands))
             time.sleep(.022)
 
-    moved = (135, 305, *base[2:])
-    resized = (135, 305, 690, 385)
+    moved = (100, 190, *base[2:])
+    resized = (100, 190, 690, 385)
     profile('move', lambda: sweep(base, moved), (.36, .65, 1.02), 2.8)
     if style == 'smoke':
         profile('resize', lambda: sweep(moved, resized), (.37, .68, 1.03), 2.8)
@@ -221,7 +262,7 @@ def verify(session, style='smoke', manifest=None, *, bottom_open=False):
             raise RuntimeError(('reference client did not resize to the requested extent', actual))
 
     def interrupt():
-        sweep(resized, (425, 480, *resized[2:]), 6)
+        sweep(resized, (250, 200, *resized[2:]), 6)
         if style != 'smoke':
             # Shared mapped draws prove this close actually interrupts a native
             # translation, not merely a move request or a previous phase.
@@ -252,6 +293,10 @@ def main():
     parser.add_argument('--plugin', required=True, type=Path)
     parser.add_argument('--render-node', required=True, type=Path)
     parser.add_argument('--style', choices=('smoke', 'bubble', 'swarm', 'cloth'), default='smoke')
+    parser.add_argument('--scale', type=float, choices=(0.75, 1.0, 1.5), default=1.0,
+                        help='Requested private output scale (default: 1)')
+    parser.add_argument('--es30', action='store_true',
+                        help='Force and verify software Mesa GLES 3.0')
     parser.add_argument('--package', type=Path, help='staged ordinary Smoke manifest')
     parser.add_argument('--bottom-open-only', action='store_true',
                         help='verify configured Bottom Open and exact flat handoff only')
@@ -267,8 +312,9 @@ def main():
         parser.error('expected a DRM render character device')
     out = args.output.resolve()
     result = evidence.session_run(out, plugin, node, 'native',
-        lambda session: verify(session, args.style, manifest, bottom_open=args.bottom_open_only),
-        compute=False)
+        lambda session: verify(session, args.style, manifest, bottom_open=args.bottom_open_only,
+                               scale=args.scale),
+        compute=False, es30=args.es30, parent_mode=(1440, 900), fixture_env=FIXTURE_GL_ENV)
     result['plugin_sha256'] = evidence.construction.digest(plugin)
     if manifest:
         result['package_artifacts'] = {

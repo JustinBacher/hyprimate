@@ -236,8 +236,11 @@ class Session(construction.Session):
     REQUIRE_NODE_LINE = True
 
     def __init__(self, runtime, out, plugin, node, route, *, cpu=False, es30=False,
-                 cpu_affinity=None, capture_boot=True):
+                 cpu_affinity=None, capture_boot=True, child_env=None, fixture_env=None):
         super().__init__(runtime, out, plugin, None, capture_boot=capture_boot)
+        self.child_env = dict(child_env or {})
+        self.fixture_env = dict(fixture_env or {})
+        self.fixture_processes = []
         self.route, self.cpu, self.es30 = route, cpu, es30
         self.cpu_affinity = cpu_affinity
         self.env['KWIN_RENDER_NODES'] = str(node)
@@ -252,7 +255,27 @@ class Session(construction.Session):
         self.unload_live_snapshot = None
 
     def start(self, log, argv, *, stdin=None, extra=None):
-        extra = dict(extra or {})
+        extra = self.child_env | dict(extra or {})
+        fixture_client = (self.fixture_env and len(argv) > 1 and
+                          Path(str(argv[1])).name == 'paper_scene.py')
+        if fixture_client:
+            extra.update(self.fixture_env)
+            provenance = dict(client='paper_scene.py', backend='Mesa llvmpipe',
+                              environment=self.fixture_env, processes=self.fixture_processes)
+            save(self.out / 'fixture-backend.json', provenance)
+        if Path(str(argv[0])).name == 'dbus-run-session' and 'kwin_wayland' in argv:
+            mode = getattr(self, 'parent_mode', None)
+            if mode is not None:
+                width, height = mode
+                config = Path(self.env['XDG_CONFIG_HOME'])
+                config.mkdir(parents=True, exist_ok=True)
+                (config / 'kwinrulesrc').write_text(
+                    '[General]\\ncount=1\\nrules=fixture-size\\n\\n[fixture-size]\\n'
+                    'Description=Private test output\\nwmclass=.*\\nwmclassmatch=3\\n'
+                    f'size={width},{height}\\nsizerule=2\\nnoborder=true\\nnoborderrule=2\\n')
+                argv = list(argv)
+                argv[argv.index('--width') + 1] = str(width)
+                argv[argv.index('--height') + 1] = str(height)
         if Path(str(argv[0])).name == 'Hyprland':
             extra['HYPRIMATE_COMPUTE_BACKEND'] = self.route
             extra['AQ_WAYLAND_OUTPUTS'] = '1'
@@ -264,7 +287,13 @@ class Session(construction.Session):
             self.child_environment = self.env | extra
             if self.cpu_affinity is not None:
                 argv = ['taskset', '--cpu-list', self.cpu_affinity, *argv]
-        return super().start(log, argv, stdin=stdin, extra=extra)
+        process = super().start(log, argv, stdin=stdin, extra=extra)
+        if fixture_client:
+            self.fixture_processes.append(dict(pid=process.pid))
+            save(self.out / 'fixture-backend.json', dict(
+                client='paper_scene.py', backend='Mesa llvmpipe',
+                environment=self.fixture_env, processes=self.fixture_processes))
+        return process
 
     def boot(self):
         instance = super().boot()
@@ -275,17 +304,18 @@ class Session(construction.Session):
         self.plugin_loaded = True
         save(self.out / 'cpu-affinity.json', dict(
             requested=self.cpu_affinity, actual=sorted(os.sched_getaffinity(self.hypr_pid))))
+        width, height = getattr(self, 'parent_mode', None) or (1280, 960)
         self.hc('eval', 'hl.monitor({output=' + json.dumps(self.output) +
-                ',mode="1280x960@60",position="0x0",scale=1})')
-        monitor = until(lambda: (m := self.monitor()) and m['width'] == 1280 and
-                        m['height'] == 960 and m['scale'] == 1 and
+                f',mode="{width}x{height}@60",position="0x0",scale=1}})')
+        monitor = until(lambda: (m := self.monitor()) and m['width'] == width and
+                        m['height'] == height and m['scale'] == 1 and
                         abs(m.get('refreshRate', 0) - 60) <= .1 and m, self.hypr)
         save(self.out / 'monitor.json', monitor)
         self.hc('eval', 'hl.window_rule({name="compute-protected",match={title="^PaperEvidence-protected$"},no_screen_share=true,no_blur=true})')
         save(self.out / 'session-environment.json', {
             key: self.child_environment.get(key) for key in (
                 'KWIN_RENDER_NODES', 'HYPRIMATE_COMPUTE_BACKEND',
-                'HYPRIMATE_COMPUTE_BENCH_CPU', 'MESA_GLES_VERSION_OVERRIDE',
+                'HYPRIMATE_OUTPUT_TIMING', 'MESA_GLES_VERSION_OVERRIDE',
                 'LIBGL_ALWAYS_SOFTWARE', '__EGL_VENDOR_LIBRARY_FILENAMES',
                 'WAYLAND_DISPLAY', 'AQ_BACKENDS', 'AQ_WAYLAND_OUTPUTS')})
         return instance
@@ -471,7 +501,8 @@ class DrmSession(Session):
 
 
 def session_run(out, plugin, node, route, fn, *, cpu=False, es30=False, compute=False,
-                cpu_affinity=None, runtime_root=None):
+                cpu_affinity=None, runtime_root=None, child_env=None, parent_mode=None,
+                fixture_env=None):
     out.mkdir(parents=True)
     root = Path(runtime_root if runtime_root is not None else
                 os.environ.get('HYPRIMATE_EVIDENCE_RUNTIME_ROOT', '/tmp'))
@@ -485,7 +516,9 @@ def session_run(out, plugin, node, route, fn, *, cpu=False, es30=False, compute=
         if not software:
             validate_render_node(node)
         session = (DrmSession if backend == 'drm-vkms' else Session)(
-            Path(temp), out, plugin, node, route, cpu=cpu, es30=software, cpu_affinity=cpu_affinity)
+            Path(temp), out, plugin, node, route, cpu=cpu, es30=software, cpu_affinity=cpu_affinity,
+            child_env=child_env, fixture_env=fixture_env)
+        session.parent_mode = parent_mode if backend == 'nested-wayland' else None
         session.expect_compute = compute
         try:
             session.boot()
