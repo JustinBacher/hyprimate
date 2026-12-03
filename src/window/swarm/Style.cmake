@@ -71,6 +71,24 @@ if(BUILD_TESTING)
     target_include_directories(swarm-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
     add_test(NAME swarm-tests COMMAND swarm-tests)
 
+    add_executable(swarm-acceptance-stats-tests src/window/swarm/tests/SwarmAcceptanceStatsTests.cpp)
+    add_test(NAME swarm-acceptance-stats-tests COMMAND swarm-acceptance-stats-tests)
+
+    # Private compositor pass using the shipped native renderer and package runtime.
+    add_library(swarm-native-pass-probe SHARED EXCLUDE_FROM_ALL
+        src/window/swarm/tests/SwarmNativePassProbe.cpp
+        src/window/swarm/tests/SwarmAcceptanceFixture.cpp)
+    set_target_properties(swarm-native-pass-probe PROPERTIES PREFIX "")
+    add_dependencies(swarm-native-pass-probe generate-config)
+    target_include_directories(swarm-native-pass-probe PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/src ${CONFIG_GENERATED_DIR})
+    cmake_language(DEFER CALL target_link_libraries swarm-native-pass-probe PRIVATE
+        hyprimate hyprimate-core shader-gles PkgConfig::HYPRLAND PkgConfig::PLANET_LUA
+        PkgConfig::TEST_EGL nlohmann_json::nlohmann_json)
+    target_compile_options(swarm-native-pass-probe PRIVATE
+        -frtti $<$<CXX_COMPILER_ID:GNU>:-fno-gnu-unique>)
+    target_link_options(swarm-native-pass-probe PRIVATE -Wl,--exclude-libs,ALL)
+
     add_executable(swarm-sprite-assets-tests src/window/swarm/tests/SwarmSpriteAssetsTests.cpp)
     target_link_libraries(swarm-sprite-assets-tests PRIVATE swarm-sprite-assets hyprimate-core)
     target_include_directories(swarm-sprite-assets-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
@@ -107,6 +125,7 @@ if(BUILD_TESTING)
         endif()
         add_executable(shader-swarm-package-replay EXCLUDE_FROM_ALL
             src/window/swarm/tests/SwarmPackageReplay.cpp
+            src/window/swarm/tests/SwarmAcceptanceFixture.cpp
             src/window/swarm/tests/SwarmRasterParity.cpp)
         # shader-gles and nlohmann_json are declared by the later shader style.
         cmake_language(DEFER CALL target_link_libraries shader-swarm-package-replay PRIVATE
