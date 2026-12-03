@@ -70,6 +70,9 @@ class CHyprStockContinuationOutput final : public CHyprContinuationOutput {
     std::optional<hyprimate::shader::ContinuationLayer> acquire_layer(const hyprimate::animation::SubmissionWitness &,
         const hyprimate::animation::ScopedContinuation &, hyprimate::animation::ScreenRevision, std::uint64_t, std::uint32_t,
         std::uint32_t, const hyprimate::shader::ContinuationGeometry &) noexcept override;
+    bool supports_buffer_update() const noexcept override;
+    bool with_buffer_update(const hyprimate::animation::SubmissionWitness &, const hyprimate::animation::ScreenTick &,
+        hyprimate::shader::ContinuationBufferUpdate, void *) noexcept override;
     bool with_layer_target(const hyprimate::animation::SubmissionWitness &, const hyprimate::shader::ContinuationLayer &,
         hyprimate::shader::ContinuationRender, void *) noexcept override;
     bool with_initialized_layer_target(const hyprimate::animation::SubmissionWitness &,
@@ -143,6 +146,7 @@ class CHyprStockContinuationOutput final : public CHyprContinuationOutput {
     Render::CRenderContext *m_plan_context = nullptr;
     Output *m_plan_output = nullptr;
     bool m_planning = false;
+    bool m_buffer_updating = false;
     // Set only for the synchronous duration of one element draw.
     Render::CRenderContext *m_draw_context = nullptr;
     const CRegion *m_draw_damage = nullptr;

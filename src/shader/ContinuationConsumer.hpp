@@ -79,7 +79,7 @@ namespace hyprimate::shader {
         Layers *select(Paint, const animation::SubmissionWitness &) noexcept;
         bool matching(const animation::SubmissionWitness &) const noexcept;
         bool account() noexcept;
-        bool update(Program &, const ContinuationTarget &, const ContinuationOutputFacts &,
+        bool update(Program &, const ContinuationTarget *, const ContinuationOutputFacts &,
             HyprimateContinuationFrameResultV1 &, std::span<HyprimateContinuationDrawV1>, std::string &);
         bool paint(Paint, Layers &, const animation::SubmissionWitness &, ContinuationPlacement,
             std::span<const std::uint64_t> producers, std::uint64_t token, animation::WindowId body = 0);

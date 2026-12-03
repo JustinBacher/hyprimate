@@ -934,7 +934,7 @@ std::optional<hyprimate::shader::ContinuationLayer> CHyprStockContinuationOutput
     };
     if (!ctx) return deny("acquire_layer: no plan context");
     if (!out->active) return deny("acquire_layer: output inactive");
-    if (m->rendering_layer) return deny("acquire_layer: already rendering a layer");
+    if (m->rendering_layer || m_buffer_updating) return deny("acquire_layer: already rendering a layer");
     if (!generation || !revision.value || !width || !height) return deny("acquire_layer: empty identity");
     if (w.transform != 0) return deny("acquire_layer: transformed output");
     if (width > 8192 || height > 8192 || d.x != c.x || d.y != c.y || d.width != width || d.height != height)
@@ -1044,6 +1044,59 @@ std::optional<hyprimate::shader::ContinuationLayer> CHyprStockContinuationOutput
     return slot->lease;
 }
 
+bool CHyprStockContinuationOutput::supports_buffer_update() const noexcept {
+    static const bool enabled = [] {
+        const char *value = std::getenv("HYPRIMATE_CONTINUATION_BUFFER_UPDATE");
+        return value && std::strcmp(value, "1") == 0;
+    }();
+    return enabled;
+}
+
+bool CHyprStockContinuationOutput::with_buffer_update(const SubmissionWitness &w, const ScreenTick &requested,
+    hyprimate::shader::ContinuationBufferUpdate update, void *data) noexcept {
+    if (!supports_buffer_update() || !update || m_buffer_updating || m->rendering_layer) return false;
+    const auto context = eglGetCurrentContext();
+    const auto display = eglGetCurrentDisplay();
+    auto *out = find(w);
+    auto *ctx = out && m_planning && m_plan_output == out ? m_plan_context : nullptr;
+    if (!ctx || context == EGL_NO_CONTEXT || display == EGL_NO_DISPLAY) return false;
+    const auto *generation = m->generation(requested.continuation.key.prepared_generation);
+    const auto program = generation ? generation->program : nullptr;
+    const auto owner = program ? program->owner : nullptr;
+    if (!program || !owner) return false;
+    const auto valid = [&]() {
+        if (!m->installed || !m_planning || m_plan_output != out || m_plan_context != ctx ||
+            find(w) != out || !out->active || w.transform != 0 ||
+            eglGetCurrentContext() != context || eglGetCurrentDisplay() != display ||
+            !live_route(*out, *ctx) || !m->declaration(requested.continuation.key.prepared_generation,
+                requested.continuation.key.declaration)) return false;
+        const auto *current_generation = m->generation(requested.continuation.key.prepared_generation);
+        if (!current_generation || current_generation->program != program || program->owner != owner ||
+            !owner->matches_compositor() ||
+            owner->classify_current() != hyprimate::gl::ContextOwnerState::current) return false;
+        const auto scene = ctx->m_data.mainFB;
+        if (!scene || hyprimate::shader::hyprland::alpha_format(scene->m_drmFormat) != DRM_FORMAT_ABGR8888 ||
+            !scene->imageDescription()) return false;
+        std::size_t matches = 0;
+        for (std::size_t i = 0; i < m->scopes.size(); ++i) {
+            if (!m->scopes[i] || *m->scopes[i] != requested.continuation || !m->ticks[i]) continue;
+            const auto &tick = *m->ticks[i];
+            if (tick.continuation == requested.continuation && tick.revision == requested.revision &&
+                tick.submission == requested.submission && tick.time == requested.time &&
+                tick.elapsed == requested.elapsed && tick.packets == requested.packets &&
+                tick.notices == requested.notices && tick.visible == requested.visible) ++matches;
+        }
+        return matches == 1 && requested.continuation.key.output == w.output &&
+            requested.submission == w.serial && requested.revision.value;
+    };
+    m_buffer_updating = true;
+    const bool admitted = valid() && m->validate_observations(w) && valid();
+    const bool ok = admitted && update(data);
+    const bool result = ok && valid() && m->validate_observations(w) && valid();
+    m_buffer_updating = false;
+    return result;
+}
+
 bool CHyprStockContinuationOutput::with_layer_target(const SubmissionWitness &w,
     const hyprimate::shader::ContinuationLayer &layer, hyprimate::shader::ContinuationRender render, void *data) noexcept {
     return with_layer_target_impl(w, layer, render, data, false);
@@ -1059,7 +1112,7 @@ bool CHyprStockContinuationOutput::with_layer_target_impl(const SubmissionWitnes
     bool initialized) noexcept {
     auto *out = find(w);
     auto *ctx = out ? context_for(*out) : nullptr;
-    if (!ctx || !out->active || !render || m->rendering_layer ||
+    if (!ctx || !out->active || !render || m->rendering_layer || m_buffer_updating ||
         layer.state != hyprimate::shader::ContinuationLayerState::Candidate ||
         eglGetCurrentContext() == EGL_NO_CONTEXT || eglGetCurrentDisplay() == EGL_NO_DISPLAY ||
         !live_route(*out, *ctx)) { STOCK_DENY("with_layer_target: context or route"); return false; }
