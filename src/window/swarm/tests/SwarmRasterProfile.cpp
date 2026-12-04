@@ -14,6 +14,7 @@
 
 #include "GlHarness.hpp"
 #include "shader/GlesRuntime.hpp"
+#include "SwarmAcceptanceStats.hpp"
 #include "SwarmAcceptanceFixture.hpp"
 #include "SwarmOffscreenDevice.hpp"
 
@@ -181,8 +182,95 @@ namespace {
         require(glGetError() == GL_NO_ERROR, "GLES error after instance release");
     }
 
+    // Fixed targets deliberately exclude the native probe's work-buffer acquisition.
+    void run_small_tail(const std::string &path) {
+        constexpr unsigned width = 440, height = 300;
+        auto package = s::load_package(path);
+        require(bool(package), package ? "" : package.error());
+        auto values = s::parameter_values(*package);
+        require(bool(values), values ? "" : values.error());
+        (void)matched_default_parameters(*package, *values);
+        (*values)[parameter_index(*package, "count")].integer = 250;
+        s::Program program;
+        std::string error;
+        require(program.initialize_window(std::move(*package), *values, error, resolve),
+            "program prepare: " + error);
+        Targets targets(width, height);
+        const auto source = targets.source();
+        const auto target = targets.target();
+        constexpr Box screen{0, 0, 1920, 1080};
+        constexpr std::uint32_t edge_sides = HYPRIMATE_WINDOW_EDGE_SIDES_AVAILABLE |
+            HYPRIMATE_WINDOW_EDGE_SIDES_ALONE;
+        using Clock = std::chrono::steady_clock;
+        for (const bool move : {false, true}) {
+            s::Instance instance;
+            require(instance.initialize(program, width, height, error), "instance initialize: " + error);
+            Box capture{300, 210, double(width), double(height)};
+            std::vector<double> totals, projects, renders;
+            totals.reserve(87); projects.reserve(87); renders.reserve(87);
+            for (std::uint64_t step = 1; step <= 95; ++step) {
+                const Box previous = capture;
+                if (move) {
+                    capture.x += (step / 8) % 2 ? -6 : 6;
+                    capture.y += (step / 11) % 2 ? -3 : 3;
+                }
+                auto wire = move ? move_observation(step, capture, &previous, true, screen) :
+                    observation(step, step * FRAME_SECONDS, capture, screen);
+                HyprimateWindowStepResultV1 result{};
+                require(instance.observe_window(wire, *values, result, error, move ? 0 : edge_sides),
+                    "observe tick " + std::to_string(step) + ": " + error);
+                require(result.status == HYPRIMATE_WINDOW_DRAW, "guest active status mismatch");
+                wire.phase = HYPRIMATE_WINDOW_PROJECT;
+                wire.delta_s = 0;
+                s::Frame frame{};
+                frame.tick = step; frame.seed = ACQUISITION_SEED;
+                frame.event = move ? s::Event::Move : s::Event::Open;
+                frame.elapsed = static_cast<float>(wire.event_elapsed_s);
+                frame.delta = static_cast<float>(FRAME_SECONDS);
+                frame.duration = static_cast<float>(DURATION_SECONDS);
+                frame.width = width; frame.height = height; frame.scale = 1;
+                frame.geometry = {float(capture.x), float(capture.y), float(capture.w), float(capture.h)};
+                frame.previous_geometry = frame.geometry;
+                const auto before = instance.statistics();
+                glFinish();
+                const auto begin = Clock::now();
+                const bool projected = instance.project_window(wire, frame, error);
+                const auto render_begin = Clock::now();
+                const bool drawn = projected && instance.render_window(source, target,
+                    s::WindowDrawMode::Owner, step, error);
+                glFinish();
+                const auto end = Clock::now();
+                require(projected && drawn, "project/render tick " + std::to_string(step) + ": " + error);
+                require(glGetError() == GL_NO_ERROR, "GLES error after small-tail sample");
+                const auto *committed = instance.window_pose(s::WindowPoseSelection::Committed);
+                require(committed && committed->tick == step, "small-tail render did not commit tick");
+                const auto after = instance.statistics();
+                if (step < 9) continue;
+                const double total_ms = std::chrono::duration<double, std::milli>(end - begin).count();
+                const double project_ms = std::chrono::duration<double, std::milli>(render_begin - begin).count();
+                const double render_ms = std::chrono::duration<double, std::milli>(end - render_begin).count();
+                totals.push_back(total_ms); projects.push_back(project_ms); renders.push_back(render_ms);
+                std::printf("SMALL_TAIL event=%s step=%llu total_ms=%.9f project_ms=%.9f render_ms=%.9f "
+                    "draws=%llu upload_bytes=%llu copy_bytes=%llu allocations=%llu allocated_bytes=%llu\n",
+                    move ? "move" : "open", static_cast<unsigned long long>(step), total_ms, project_ms, render_ms,
+                    static_cast<unsigned long long>(after.draws - before.draws),
+                    static_cast<unsigned long long>(after.upload_bytes - before.upload_bytes),
+                    static_cast<unsigned long long>(after.copy_bytes - before.copy_bytes),
+                    static_cast<unsigned long long>(after.allocations - before.allocations),
+                    static_cast<unsigned long long>(after.allocated_bytes - before.allocated_bytes));
+            }
+            const auto total = swarm_acceptance::summarize(totals);
+            const auto project = swarm_acceptance::summarize(projects);
+            const auto render = swarm_acceptance::summarize(renders);
+            std::printf("SMALL_TAIL_SUMMARY event=%s samples=%zu total_ms=%.9f/%.9f/%.9f "
+                "project_ms=%.9f/%.9f/%.9f render_ms=%.9f/%.9f/%.9f\n",
+                move ? "move" : "open", totals.size(), total.p50, total.p95, total.p99,
+                project.p50, project.p95, project.p99, render.p50, render.p95, render.p99);
+        }
+    }
+
     void run(const std::string &path, bool require_es30, std::string_view required_renderer,
-        std::string_view required_pci) {
+        std::string_view required_pci, bool small_tail) {
         gl_harness::CContext context(1280, 720);
         require(context.valid(), "cannot create GLES context");
         const auto *renderer = reinterpret_cast<const char *>(glGetString(GL_RENDERER));
@@ -199,24 +287,31 @@ namespace {
         if (require_es30)
             require(major == 3 && minor == 0 && std::string_view(renderer).find("llvmpipe") !=
                 std::string_view::npos, "--require-es30 requires actual GLES 3.0 llvmpipe");
-        run_dimension(path, 440, 300, 250);
-        run_dimension(path, 1280, 720, 400);
-        std::puts("DIAGNOSTIC_ONLY");
+        if (small_tail) {
+            run_small_tail(path);
+            std::puts("SMALL_TAIL_FIXED_TARGET_NOT_NATIVE_GATE");
+        } else {
+            run_dimension(path, 440, 300, 250);
+            run_dimension(path, 1280, 720, 400);
+            std::puts("DIAGNOSTIC_ONLY");
+        }
     }
 }
 
 int main(int argc, char **argv) {
     try {
         bool require_es30 = false;
+        bool small_tail = false;
         std::string_view required_renderer;
         std::string_view required_pci;
         if (argc < 2) {
-            std::fprintf(stderr, "usage: %s package.effect.json [--require-es30] [--require-renderer NAME] [--require-pci PCI]\n", argv[0]);
+            std::fprintf(stderr, "usage: %s package.effect.json [--small-tail] [--require-es30] [--require-renderer NAME] [--require-pci PCI]\n", argv[0]);
             return 2;
         }
         for (int i = 2; i < argc; ++i) {
             const std::string_view option{argv[i]};
-            if (option == "--require-es30" && !require_es30) require_es30 = true;
+            if (option == "--small-tail" && !small_tail) small_tail = true;
+            else if (option == "--require-es30" && !require_es30) require_es30 = true;
             else if (option == "--require-renderer" && required_renderer.empty() && i + 1 < argc) {
                 required_renderer = argv[++i];
                 if (required_renderer.empty()) {
@@ -234,9 +329,9 @@ int main(int argc, char **argv) {
                 return 2;
             }
         }
-        if (setenv("HYPRIMATE_RASTER_PASS_PROFILE", "1", 1) != 0)
+        if (!small_tail && setenv("HYPRIMATE_RASTER_PASS_PROFILE", "1", 1) != 0)
             throw std::runtime_error("cannot enable Swarm raster pass profiling");
-        run(argv[1], require_es30, required_renderer, required_pci);
+        run(argv[1], require_es30, required_renderer, required_pci, small_tail);
         return 0;
     } catch (const std::exception &error) {
         std::fprintf(stderr, "Swarm raster profile: %s\n", error.what());
