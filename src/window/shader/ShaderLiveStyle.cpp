@@ -718,6 +718,19 @@ namespace {
             return {.interrupted = true};
         }
 #ifdef HYPRIMATE_DIAGNOSTICS
+        const auto lifecycle_log = [&](const char *branch) {
+            if (!smoke_evidence::lifecycle_enabled() || state.event != shader::Event::Close) return;
+            std::fprintf(stderr, "[hyprimate] smoke-lifecycle model branch=%s window=%llu handle=%u:%u monitor=%llu fadeout=%llu frame=%llu tick=%llu event=%u requested_duration_s=%.17g delta_s=%.17g event_elapsed_s=%.17g\n",
+                branch, static_cast<unsigned long long>(step.window),
+                advance ? advance->handle.index : 0, advance ? advance->handle.generation : 0,
+                static_cast<unsigned long long>(step.monitor),
+                static_cast<unsigned long long>(advance ? advance->fadeout : 0),
+                static_cast<unsigned long long>(step.model_frame), static_cast<unsigned long long>(wire.tick),
+                wire.event, wire.requested_duration_s, wire.delta_s, wire.event_elapsed_s);
+        };
+        if (state.event_entry) lifecycle_log("entry");
+#endif
+#ifdef HYPRIMATE_DIAGNOSTICS
         if (smoke_evidence::enabled() && state.event == shader::Event::Close && state.event_entry) {
             const auto *committed = state.renderer->window_pose(shader::WindowPoseSelection::Committed);
             std::fprintf(stderr, "[hyprimate] smoke-evidence entry renderer=%p window=%llu handle=%u:%u monitor=%llu frame=%llu tick=%llu incoming=%llu acquisition=%llu previous=%u retained=%u fadeout=%llu\n",
@@ -746,6 +759,11 @@ namespace {
             observed = state.renderer->observe_window(wire, state.banks[static_cast<std::size_t>(state.event)].values,
                 result, error, step.workspace_bypass ? 0 : state.edge_sides, layout_snapshot);
         }
+#ifdef HYPRIMATE_DIAGNOSTICS
+        if (!observed) lifecycle_log("observe-failed");
+        else if (result.status == HYPRIMATE_WINDOW_DECLINE) lifecycle_log("decline");
+        else if (result.status == HYPRIMATE_WINDOW_COMPLETE) lifecycle_log("complete");
+#endif
         if (!observed) {
             trace_failure(state.event, error); return {.interrupted = true};
         }

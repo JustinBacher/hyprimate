@@ -280,6 +280,12 @@ namespace hyprimate::animation {
                 native_close_blur = window_lifecycle && Style::close_uses_native_blur(slot.state);
             }
         });
+#ifdef HYPRIMATE_DIAGNOSTICS
+        if (hyprimate::smoke_evidence::lifecycle_enabled() && result == CloseStart::Declined)
+            std::fprintf(stderr, "[hyprimate] smoke-lifecycle admission branch=style-declined window=%llu handle=%u:%u monitor=%llu fadeout=0\n",
+                static_cast<unsigned long long>(window_id), handle->index, handle->generation,
+                static_cast<unsigned long long>(observation->monitor));
+#endif
         if (result == CloseStart::Declined) {
             end(*handle, End::Interrupted);
             return;
@@ -448,6 +454,17 @@ namespace hyprimate::animation {
         if (entry == nullptr || entry->life != Life::PendingCapture ||
             window == nullptr || window->incarnation != INCARNATION ||
             window->handle != CURRENT_HANDLE) return;
+#ifdef HYPRIMATE_DIAGNOSTICS
+        const auto lifecycle_bind_terminal = [&](const char *branch) {
+            const auto *current = record(CURRENT_HANDLE);
+            if (!hyprimate::smoke_evidence::lifecycle_enabled() || !current || !current->window_lifecycle) return;
+            std::fprintf(stderr, "[hyprimate] smoke-lifecycle terminal branch=%s window=%llu handle=%u:%u monitor=%llu fadeout=%llu frame=0\n",
+                branch, static_cast<unsigned long long>(current->origin),
+                CURRENT_HANDLE.index, CURRENT_HANDLE.generation,
+                static_cast<unsigned long long>(current->monitor),
+                static_cast<unsigned long long>(fadeout.fadeout));
+        };
+#endif
         if (INITIALIZE_STYLE) {
             entry->last_step = fadeout.now;
             entry->last_frame = 0;
@@ -523,6 +540,9 @@ namespace hyprimate::animation {
                 }
             });
             if (entry->current.interrupted) {
+#ifdef HYPRIMATE_DIAGNOSTICS
+                lifecycle_bind_terminal("initial-frame-interrupted");
+#endif
                 end(CURRENT_HANDLE, End::Interrupted);
                 return;
             }
@@ -544,6 +564,9 @@ namespace hyprimate::animation {
                 std::fputs("[hyprimate] close bind rejected lifecycle geometry\n", stderr);
 #endif
             entry->life = Life::PendingCapture;
+#ifdef HYPRIMATE_DIAGNOSTICS
+            lifecycle_bind_terminal("initial-geometry-rejected");
+#endif
             end(CURRENT_HANDLE, End::Interrupted);
             return;
         }
@@ -552,6 +575,9 @@ namespace hyprimate::animation {
                 m_port.suppress_native(fadeout.fadeout, true);
             } catch (...) {
                 if (INITIALIZE_CLOSE) {
+#ifdef HYPRIMATE_DIAGNOSTICS
+                    lifecycle_bind_terminal("suppress-native-exception");
+#endif
                     end(CURRENT_HANDLE, End::Interrupted);
                 }
                 throw;
@@ -577,6 +603,9 @@ namespace hyprimate::animation {
             if (!entry->current.running) {
                 // An intentionally empty close still owns this fadeout; native must not flash.
                 const auto MONITOR = entry->monitor;
+#ifdef HYPRIMATE_DIAGNOSTICS
+                lifecycle_bind_terminal("initial-frame-completed");
+#endif
                 end(CURRENT_HANDLE, End::Completed);
                 m_port.schedule(MONITOR);
                 return;
@@ -745,8 +774,22 @@ namespace hyprimate::animation {
             return;
         }
         const auto CURRENT_HANDLE = entry.handle;
+#ifdef HYPRIMATE_DIAGNOSTICS
+        const auto lifecycle_terminal = [&](const char *branch) {
+            if (!smoke_evidence::lifecycle_enabled() || !entry.window_lifecycle) return;
+            std::fprintf(stderr, "[hyprimate] smoke-lifecycle terminal branch=%s window=%llu handle=%u:%u monitor=%llu fadeout=%llu frame=%llu\n",
+                branch, static_cast<unsigned long long>(entry.origin),
+                CURRENT_HANDLE.index, CURRENT_HANDLE.generation,
+                static_cast<unsigned long long>(entry.monitor),
+                static_cast<unsigned long long>(entry.fadeout),
+                static_cast<unsigned long long>(stamp.frame));
+        };
+#endif
         if (entry.life == Life::PendingCapture) {
             if (std::chrono::duration<double>(stamp.now - entry.pending_since).count() > 1.0) {
+#ifdef HYPRIMATE_DIAGNOSTICS
+                lifecycle_terminal("pending-capture-timeout");
+#endif
                 end(CURRENT_HANDLE, End::Interrupted);
             }
             return;
@@ -756,6 +799,9 @@ namespace hyprimate::animation {
         }
         const auto fadeout = entry.fadeout ? m_port.fadeout_facts(entry.fadeout) : std::nullopt;
         if (!refresh_fadeout(entry, fadeout)) {
+#ifdef HYPRIMATE_DIAGNOSTICS
+            lifecycle_terminal("refresh-fadeout-failed");
+#endif
             if (entry.no_screen_share || (fadeout && fadeout->no_screen_share) || !m_port.session_unlocked()) {
                 if constexpr (requires { m_port.revoke_continuation(CURRENT_HANDLE); })
                     m_port.revoke_continuation(CURRENT_HANDLE);
@@ -773,6 +819,9 @@ namespace hyprimate::animation {
         }
         if (entry.public_close_only && (entry.no_screen_share || !m_port.session_unlocked() ||
             (fadeout && !close_blur_allowed(entry, *fadeout)))) {
+#ifdef HYPRIMATE_DIAGNOSTICS
+            lifecycle_terminal("public-close-rejected");
+#endif
             if (entry.no_screen_share || (fadeout && fadeout->no_screen_share) || !m_port.session_unlocked()) {
                 if constexpr (requires { m_port.revoke_continuation(CURRENT_HANDLE); })
                     m_port.revoke_continuation(CURRENT_HANDLE);
@@ -794,6 +843,9 @@ namespace hyprimate::animation {
             }
             if (std::chrono::duration<double>(stamp.now - entry.last_step).count() >
                 STALL_WINDOW_SECONDS) {
+#ifdef HYPRIMATE_DIAGNOSTICS
+                lifecycle_terminal("presentation-timeout");
+#endif
                 interrupt_public_close(CURRENT_HANDLE);
                 return;
             }
@@ -853,9 +905,32 @@ namespace hyprimate::animation {
             m_port.schedule(stamp.monitor);
             return;
         }
+#ifdef HYPRIMATE_DIAGNOSTICS
+        const bool lifecycle_clock_log = smoke_evidence::lifecycle_enabled() && entry.window_lifecycle;
+        const double clock_elapsed = lifecycle_clock_log && entry.stepped
+            ? std::chrono::duration<double>(stamp.now - entry.last_step).count() : 0;
+#endif
         const auto ELAPSED = detail::step_clock(entry.stepped, entry.last_step,
             entry.last_frame, entry.stall_count, entry.stalls, stamp);
         if (!ELAPSED) {
+#ifdef HYPRIMATE_DIAGNOSTICS
+            if (lifecycle_clock_log) {
+                const char *reason = !std::isfinite(clock_elapsed) || clock_elapsed < 0
+                    ? "invalid-or-negative" : clock_elapsed > STALL_WINDOW_SECONDS
+                    ? "long-gap" : "stall-limit";
+                std::fprintf(stderr, "[hyprimate] smoke-lifecycle clock branch=%s window=%llu handle=%u:%u monitor=%llu fadeout=%llu frame=%llu elapsed_s=%.17g stall_count=%zu stalls_age_s=[",
+                    reason, static_cast<unsigned long long>(entry.origin),
+                    CURRENT_HANDLE.index, CURRENT_HANDLE.generation,
+                    static_cast<unsigned long long>(entry.monitor),
+                    static_cast<unsigned long long>(entry.fadeout),
+                    static_cast<unsigned long long>(stamp.frame), clock_elapsed, entry.stall_count);
+                for (std::size_t i = 0; i < entry.stall_count; ++i)
+                    std::fprintf(stderr, "%s%.17g", i ? "," : "",
+                        std::chrono::duration<double>(stamp.now - entry.stalls[i]).count());
+                std::fprintf(stderr, "]\n");
+            }
+            lifecycle_terminal("step-clock-nullopt");
+#endif
             if (entry.window_lifecycle) interrupt_public_close(CURRENT_HANDLE);
             else end(CURRENT_HANDLE, End::Interrupted);
             return;
@@ -894,11 +969,17 @@ namespace hyprimate::animation {
         const auto VIEW = dying_view(entry);
         if (entry.window_lifecycle && entry.current.running && entry.current.owner_pending && VIEW.bridge &&
             !lifecycle_close_geometry_allowed(entry, VIEW)) {
+#ifdef HYPRIMATE_DIAGNOSTICS
+            lifecycle_terminal("pending-geometry-rejected");
+#endif
             interrupt_public_close(CURRENT_HANDLE);
             return;
         }
         if (entry.window_lifecycle && entry.current.running && !entry.current.owner_pending) {
             if (!lifecycle_close_geometry_allowed(entry, VIEW)) {
+#ifdef HYPRIMATE_DIAGNOSTICS
+                lifecycle_terminal("geometry-rejected");
+#endif
                 interrupt_public_close(CURRENT_HANDLE);
                 return;
             }
@@ -913,6 +994,9 @@ namespace hyprimate::animation {
         const bool TERMINAL_OBSERVATION = !entry.current.running && !entry.current.interrupted &&
             entry.current.publish_continuation_observation;
         if (!entry.current.running && !TERMINAL_OBSERVATION) {
+#ifdef HYPRIMATE_DIAGNOSTICS
+            lifecycle_terminal(entry.current.interrupted ? "advance-interrupted" : "advance-completed");
+#endif
             if (entry.window_lifecycle && entry.current.interrupted) {
                 interrupt_public_close(CURRENT_HANDLE);
             } else {
@@ -930,6 +1014,10 @@ namespace hyprimate::animation {
         if (!OBSERVATION_REQUESTED || !TICKET.valid() ||
             m_continuation_revision != CONTINUATION_REVISION ||
             m_configure_revision != CONFIGURE_REVISION) {
+#ifdef HYPRIMATE_DIAGNOSTICS
+            if (TERMINAL_OBSERVATION && TICKET.valid() && record(CURRENT_HANDLE) == &entry)
+                lifecycle_terminal("terminal-observation-unavailable");
+#endif
             if (TERMINAL_OBSERVATION && TICKET.valid() && record(CURRENT_HANDLE))
                 end(CURRENT_HANDLE, End::Completed);
             return;
@@ -1002,6 +1090,10 @@ namespace hyprimate::animation {
         }
         };
         approve();
+#ifdef HYPRIMATE_DIAGNOSTICS
+        if (TERMINAL_OBSERVATION && TICKET.valid() && record(CURRENT_HANDLE) == &entry)
+            lifecycle_terminal("terminal-observation-completed");
+#endif
         if (TERMINAL_OBSERVATION && TICKET.valid() && record(CURRENT_HANDLE)) end(CURRENT_HANDLE, End::Completed);
     }
     template <class Port, class... Styles>

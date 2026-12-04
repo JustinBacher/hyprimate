@@ -360,6 +360,13 @@ namespace hyprimate::animation {
         }
         m_policy = policy;
         for (const auto ENDING_HANDLE : ending) {
+#ifdef HYPRIMATE_DIAGNOSTICS
+            if (const auto *entry = record(ENDING_HANDLE);
+                smoke_evidence::lifecycle_enabled() && entry && entry->window_lifecycle && entry->life != Life::Mapped)
+                std::fprintf(stderr, "[hyprimate] smoke-lifecycle terminal branch=policy-reconfigure window=%llu handle=%u:%u monitor=%llu fadeout=%llu frame=0\n",
+                    static_cast<unsigned long long>(entry->origin), ENDING_HANDLE.index, ENDING_HANDLE.generation,
+                    static_cast<unsigned long long>(entry->monitor), static_cast<unsigned long long>(entry->fadeout));
+#endif
             end(ENDING_HANDLE, End::Interrupted);
         }
         if (m_configure_revision != REVISION) return;
@@ -711,6 +718,12 @@ namespace hyprimate::animation {
         }
         for_each_entry_reverse([&](const Record &entry) {
             if (entry.monitor == monitor && entry.life != Life::Mapped) {
+#ifdef HYPRIMATE_DIAGNOSTICS
+                if (smoke_evidence::lifecycle_enabled() && entry.window_lifecycle)
+                    std::fprintf(stderr, "[hyprimate] smoke-lifecycle terminal branch=monitor-changed window=%llu handle=%u:%u monitor=%llu fadeout=%llu frame=0\n",
+                        static_cast<unsigned long long>(entry.origin), entry.handle.index, entry.handle.generation,
+                        static_cast<unsigned long long>(entry.monitor), static_cast<unsigned long long>(entry.fadeout));
+#endif
                 end(entry.handle, End::Interrupted);
             }
         });
@@ -790,6 +803,12 @@ namespace hyprimate::animation {
         }
         for_each_entry_reverse([&](const Record &entry) {
             if (!preserve_pinned || !entry.preserve_on_reload) {
+#ifdef HYPRIMATE_DIAGNOSTICS
+                if (smoke_evidence::lifecycle_enabled() && entry.window_lifecycle && entry.life != Life::Mapped)
+                    std::fprintf(stderr, "[hyprimate] smoke-lifecycle terminal branch=stop-cleanup window=%llu handle=%u:%u monitor=%llu fadeout=%llu frame=0\n",
+                        static_cast<unsigned long long>(entry.origin), entry.handle.index, entry.handle.generation,
+                        static_cast<unsigned long long>(entry.monitor), static_cast<unsigned long long>(entry.fadeout));
+#endif
                 end(entry.handle, End::Interrupted);
             }
         });

@@ -700,6 +700,45 @@ namespace {
         }
     };
 
+    void lifecycle_close_clock_interrupts_on_stalls_and_long_gap() {
+        for (const bool long_gap : {false, true}) {
+            LifecycleFixture fixture;
+            fixture.policy.closing = true;
+            fixture.policy.close_available = true;
+            fixture.module.configure(fixture.policy);
+            fixture.window(1, 1, false);
+            fixture.module.close(1, fixture.port.now);
+            const auto handle = fixture.module.pending_for(1);
+            CHECK(handle);
+            if (!handle) continue;
+            FadeoutFacts fade{.now = fixture.port.now, .fadeout = 987,
+                .monitor = 1, .workspace = 1,
+                .native_box = {.x = 95, .y = 95, .w = 110, .h = 90},
+                .image_size = {.x = 800, .y = 600}, .scale = 1, .alpha = 1,
+                .alive = true, .image_available = true};
+            fixture.port.fadeouts.emplace(fade.fadeout, fade);
+            fixture.module.bind_fadeout(1, fade, {.id = 87});
+            const auto view = fixture.module.dying_view_for(fade.fadeout);
+            CHECK(view && view->staged);
+            if (!view || !view->staged) continue;
+            CHECK(fixture.module.confirm_lifecycle_close_presented(
+                *handle, fade.fadeout, view->staged->revision, fixture.port.now));
+            fixture.frame();
+            CHECK(fixture.module.active(*handle));
+            if (long_gap) {
+                fixture.frame(1, STALL_WINDOW_SECONDS + 0.01);
+            } else {
+                fixture.frame(1, STALL_SECONDS + 0.01);
+                fixture.frame(1, STALL_SECONDS + 0.01);
+                CHECK(fixture.module.active(*handle));
+                fixture.frame(1, STALL_SECONDS + 0.01);
+            }
+            CHECK(!fixture.module.active(*handle));
+            CHECK(fixture.log().last_end == End::Interrupted);
+            CHECK(!fixture.module.suppresses(fade.fadeout));
+        }
+    }
+
     bool damaged(const LifecycleFixture &fixture, const Box &box) {
         return std::ranges::any_of(fixture.port.damage_log, [&box](const Box &damage) {
             return detail::same_box(damage, box);
@@ -7626,6 +7665,7 @@ namespace {
 
 }  // namespace
 int main() try {
+    lifecycle_close_clock_interrupts_on_stalls_and_long_gap();
     translated_source_and_retained_close_presentation_offsets();
     mapped_project_refreshes_presentation_offset_after_warp();
     continuation_stale_first_close_releases_producer_without_publication();
