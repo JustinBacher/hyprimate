@@ -1,12 +1,18 @@
 #!/usr/bin/env python3
 """Stage ordinary package inputs from the native Smoke shaders, without changing their math."""
+import argparse
 import json
 import re
 import sys
 from pathlib import Path
 
+parser = argparse.ArgumentParser()
+parser.add_argument('output')
+parser.add_argument('--pressure-iterations', type=int, choices=range(1, 23), default=22)
+parser.add_argument('--capture-state', action='store_true')
+args = parser.parse_args()
 root = Path(__file__).resolve().parents[3]
-out = Path(sys.argv[1])
+out = Path(args.output)
 out.mkdir(parents=True, exist_ok=True)
 shaders = root / 'src/window/smoke/shaders'
 
@@ -46,6 +52,25 @@ for name in ('velocity', 'divergence', 'pressure', 'project', 'advect', 'dye', '
         old = 'vec2 pixel = gl_FragCoord.xy + u_origin;\n    vec2 local = (pixel - u_source) / u_size;'
         assert old in text
         text = text.replace(old, 'vec2 local = hypr_physical_window_uv();')
+        # The fully formed opening interior returns the source unchanged below.
+        # Resolve it before sampling and shading the fluid that it cannot use.
+        old = '''    bool opening = u_order < 0.0;
+    vec4 solid = vec4(0.0);'''
+        assert old in text
+        text = text.replace(old, '''    bool opening = u_order < 0.0;
+    if (opening && within && u_smoke <= 0.0) {
+        frag = windowAt(local);
+        return;
+    }
+    vec4 solid = vec4(0.0);''')
+        old = '''        if (u_smoke <= 0.0) {
+            // The interior is already fully formed; only the escaped wisps are still visible.
+            frag = windowAt(local);
+            return;
+        }
+'''
+        assert old in text
+        text = text.replace(old, '')
     mapping = dict(fields)
     if name == 'smoke':
         mapping.update({'u_domain':'p21.xy', 'u_body_half':'p18.xy', 'u_body_offset':'p18.zw',
@@ -83,7 +108,23 @@ parameters = {
 }
 for i in range(22):
     parameters[f'p{i:02}'] = {'type':'vec4','default':[0,0,0,0]}
+model_params = [f'capture_model_{i:02}' for i in range(15)] + ['capture_model_color']
+history_params = [f'capture_history_{i:02}' for i in range(4)]
+if args.capture_state:
+    for name in model_params[:-1] + history_params:
+        parameters[name] = {'type':'vec4', 'default':[0,0,0,0]}
+    parameters['capture_model_color'] = {
+        'type':'int', 'default':0, 'min':-2147483648, 'max':2147483647}
 project_params = ['advance_fluid', 'grid_height', 'grid_width'] + [f'p{i:02}' for i in range(22)]
+def aliases(prefix, names):
+    return ''.join(f'constexpr unsigned {prefix}_{name.upper()} = {index};\n'
+                   for index, name in enumerate(names))
+header = '#pragma once\n' + aliases('PARAM', sorted(parameters))
+header += aliases('WRITE_PROJECT', project_params)
+if args.capture_state:
+    header += aliases('WRITE_OBSERVE', model_params)
+    header += aliases('WRITE_CAPTURE', project_params + history_params)
+(out / 'parameter_indices.hpp').write_text(header)
 textures = {}
 for name, fmt, ping in [('velocity','rg16f',True),('pressure','r16f',True),('dye','rgba16f',True),
                         ('age','r16f',True),('divergence','r16f',False),
@@ -105,7 +146,8 @@ passes = [
     {'name':'project_cpu','phase':'update','cpu':'project','parameters':project_params},
     step('velocity', fluid | noise_binding, ['velocity.write']),
     step('divergence', {'u_velocity_field':'velocity.read'}, ['divergence']),
-    step('pressure', {'u_pressure':'pressure.read','u_divergence':'divergence'}, ['pressure.write'], 22),
+    step('pressure', {'u_pressure':'pressure.read','u_divergence':'divergence'}, ['pressure.write'],
+         args.pressure_iterations),
     step('project', {'u_velocity_field':'velocity.read','u_pressure':'pressure.read'}, ['velocity.write']),
     step('advect', fluid | noise_binding, ['predicted','predicted_age']),
     step('dye', fluid | noise_binding | {'u_window':'source','u_predicted':'predicted','u_predicted_age':'predicted_age'}, ['dye.write','age.write']),
@@ -121,4 +163,9 @@ manifest = {'version':2, 'events':['open','close','move','resize'],
             'close':{'bounds':'screen','fallback':'bottom','preferred_parameter':'direction'}},
         'gpu_update':{'extent_parameters':['grid_width','grid_height'],'run_parameter':'advance_fluid'}},
     'parameters':parameters,'textures':textures,'passes':passes}
+if args.capture_state:
+    manifest['window_lifecycle']['capture_projection'] = {
+        'project':'capture_project', 'model_parameters':model_params,
+        'history_parameters':history_params}
+    passes[1]['parameters'] = model_params
 (out / 'effect.json').write_text(json.dumps(manifest, indent=2) + '\n')
