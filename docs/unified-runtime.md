@@ -2043,6 +2043,12 @@ images are nonempty. All three readbacks and pixel comparisons are outside timin
 Times below are milliseconds. Each window has eight pairs; nearest-rank p95
 and p99 are the maximum, not established tails. Outliers are retained.
 
+The historical harness re-uploaded only the candidate program's uniforms after
+warming it. Deferred uniform/program validation may therefore contribute to
+its draw clock. These timings are exploratory, not an isolated measurement of
+shader work; the pixel and canonical-output witnesses remain valid. Symmetric
+route-local priming and an identical-shader A/A control are still required.
+
 | Backend | Output | Open | Original p50 | Shortcut p50 | Original p95/p99 | Shortcut p95/p99 |
 |---|---|---|---:|---:|---:|---:|
 | NVIDIA | 440×300 | early | 0.017620 | 0.017339 | 0.025039 | 0.803139 |
@@ -2061,7 +2067,8 @@ and p99 are the maximum, not established tails. Outliers are retained.
 [NVIDIA](/var/tmp/smoke-opaque-interior-ab-v1/measurements-witness-v3/nvidia-result-v3.json)
 and [Mesa](/var/tmp/smoke-opaque-interior-ab-v1/measurements-witness-v3/mesa-result-v3.json)
 link raw pairs, program identities, canonical/nonempty witnesses and calling-thread
-CPU p50/p95/p99. A/B isolates the shortcut, not native-relative or full-frame cost.
+CPU p50/p95/p99. These A/B timings do not yet isolate shortcut work from setup
+cost or qualify native-relative or full-frame benefit.
 
 **True-native visual comparison.** Unchanged native Smoke versus the staged
 legacy shortcut passed all 2,772 full natural lifecycle/pending-replay comparisons.
