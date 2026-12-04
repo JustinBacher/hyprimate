@@ -1928,6 +1928,19 @@ advances no update/transfer/allocation counters, and retains both the old
 committed receipt and newer stage. This does not require native and package
 images to be byte-identical to each other.
 
+The same v3 binary also passed six bounded **owner-isolation controls**:
+2, 4 and 8 owners on each backend, each paired with an independent package
+store. Owners and controls advance in opposite orders for two Owner frames;
+pending-newer replay preserves pixels without solver, upload or allocation
+advancement. Releasing one owner leaves the others unchanged; fresh stores
+inherit no ghost field or receipt. Final live allocated-byte accounting is
+zero. See the exact commands and
+[NVIDIA](/var/tmp/smoke-remaining-gates-20261203/capture-host-owner-isolation-v3/nvidia-result-v1.json)
+and [Mesa](/var/tmp/smoke-remaining-gates-20261203/capture-host-owner-isolation-v3/mesa-result-v1.json)
+results. These compare independent package stores, not native images, and
+measure neither physical memory release nor concurrent draw cost, timing,
+long-lived churn or live-compositor ownership.
+
 [Six labeled contact sheets and raw-frame hashes](/var/tmp/smoke-remaining-gates-20261203/capture-host-natural-open-v3/contact-sheet-manifest.json)
 include the actual last drawable Open frame; the amplified difference
 column is presentation only. These are **offscreen material/runtime**
