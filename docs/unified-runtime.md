@@ -2017,6 +2017,58 @@ not pure GPU time. Four pairs do not establish a confidence interval or
 the native-relative gate. Both Mesa attempts hit their caps; partial rows
 remain diagnostics and must not be reported as complete timing runs.
 
+**Paired true-native Open draw split (diagnostic).** A subsequent unchanged-driver
+run completed both output sizes on the owned RTX 5060 Ti / GLES 3.2 and
+forced Mesa llvmpipe / GLES 3.0. Each case alternates native/package order
+on eight successive frames at each early/middle/late Open checkpoint,
+following the genuine 148-positive-frame trajectory to terminal tick 150.
+The native renderer is unchanged; this is the same read-only mixed-source
+snapshot above, not qualification of later shared-file integration.
+
+Full draw times below are milliseconds, fenced with `glFinish`; they are
+not GPU-query time or physical presentation. With eight samples,
+nearest-rank p95 and p99 are both the sample maximum, not established tails.
+
+| Backend | Output | Open | Native p50 | Package p50 | Native p95/p99 | Package p95/p99 |
+|---|---|---|---:|---:|---:|---:|
+| NVIDIA | 440×300 | early | 0.255471 | 0.286830 | 0.338698 | 0.346408 |
+| NVIDIA | 440×300 | middle | 0.284161 | 0.331368 | 1.606803 | 0.580770 |
+| NVIDIA | 440×300 | late | 0.282220 | 0.321619 | 0.376007 | 0.560471 |
+| NVIDIA | 1280×720 | early | 0.312339 | 0.380537 | 0.560690 | 0.612418 |
+| NVIDIA | 1280×720 | middle | 0.391276 | 0.365417 | 2.534340 | 2.882299 |
+| NVIDIA | 1280×720 | late | 0.309799 | 0.380147 | 1.415360 | 0.553210 |
+| Mesa | 440×300 | early | 30.227410 | 30.094234 | 62.304560 | 51.206325 |
+| Mesa | 440×300 | middle | 27.392257 | 27.448014 | 49.559478 | 71.496978 |
+| Mesa | 440×300 | late | 28.121930 | 27.476494 | 58.431197 | 45.183683 |
+| Mesa | 1280×720 | early | 31.664918 | 34.652957 | 66.741679 | 43.284894 |
+| Mesa | 1280×720 | middle | 52.190443 | 51.969552 | 68.969788 | 67.724155 |
+| Mesa | 1280×720 | late | 47.260689 | 44.498111 | 90.411140 | 94.298046 |
+
+Several p95 comparisons and Mesa's large/early p50 miss the draw targets.
+These small, noisy cohorts do **not** establish the paired 3% confidence
+interval or complete any live/performance retirement gate.
+
+Pixel comparisons occur outside timing. Across full/active native versus
+canonical/scratch comparisons, worst per-frame RGBA8-byte errors were:
+
+| Backend | Max | Channel mean | p99.9 | Pixels >2/255 | Pixels >8/255 |
+|---|---:|---:|---:|---:|---:|
+| NVIDIA | 1 | 1.16644965278e-05 | 0 | 0 | 0 |
+| Mesa | 1 | 0.00046875 | 1 | 0 | 0 |
+
+The [NVIDIA raw commands/results](/var/tmp/smoke-remaining-gates-20261203/current-native-split-measurements-v1/nvidia-result-v1.json)
+and [Mesa raw commands/results](/var/tmp/smoke-remaining-gates-20261203/current-native-split-measurements-v1/mesa-result-v1.json)
+link each case's 24 paired samples and p50/p95/p99 for full draw, all
+27 solver draws and the final composite, separately for calling-thread
+submission CPU and finish-delimited wall time. All sampled frames are
+nonempty, with 27 update draws and one composite. The solver is the larger
+component in these samples, particularly on llvmpipe; this is not a pure-GPU
+bottleneck attribution. CPU ends before the trailing finish. The model
+clock combines native model and Wasm Observe/Project, and diagnostic sample
+residual includes fence/validation CPU: neither measures package-only
+production bookkeeping. Source, native reference, binary, package, assets
+and required arguments matched their pins before and after both runs.
+
 Still required on current source, on both backends: publish and verify the
 runtime integration on stock Hyprland 0.57.2; phase-locked **live**
 workspace forward/reverse/cancel and fractional Open/Move/Resize/Close
