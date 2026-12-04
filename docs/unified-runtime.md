@@ -2224,6 +2224,19 @@ Paired same-process full material-step plus composite timings below are **native
 
 These are successful measurement runs, **not performance-target passes**: p50 ≤ native +0.10 ms passed 6/6 on the 5070 and 4/6 on Mesa; p95 ≤ native passed only 1/6 and 2/6 respectively. No 3% confidence interval is established by this N=8 diagnostic. Cold plugin setup, isolated WASM/upload cost, live capture/completion, missed-refresh, presentation and peak memory remain open. The separate four-variant 5070→VKMS bootstrap initialized NVIDIA GLES 3.2 but failed the VKMS secondary EGL/blit renderer; reversing device order aborted on a zero-sized framebuffer. This does not experimentally confirm the older LINEAR-buffer explanation. VKMS was left loaded because the existing desktop compositor holds it; no desktop process was stopped or module force-unloaded. **Retirement qualification remains 9/23; native Smoke and defaults remain unchanged.**
 
+**Stock 5070 headless compositor controls.** VKMS is not needed to create a private NVIDIA-rendered scene: stock Hyprland 0.57.2 initialized the 5070 GLES 3.2 renderer with only the 5070 DRM nodes exposed, and `output create headless smoke-5070-test` created a real 1920×1080 headless output ([bootstrap](/var/tmp/smoke-5070-headless-bootstrap-v1/result-v1.json)). This supplies no kernel page-flip clock. The following controls used the separately pinned complete plugin `77dc9cc33a6808075ee0babed29ce553883fc4fec377b0acb8ab1bd36a9b3051`, not the refreshed-core offscreen binaries or latest complete host integration.
+
+The [headless lifecycle result](/var/tmp/smoke-5070-headless-controls-v1/result-v1.json) passed Open/Move/Resize/Close at 0.75 and 1.5 on both native and package routes, with zero route mixing. Move reached `(128,180)`; Resize reached `320×288`. Four-owner controls preserved the two original survivors after partial close and left no mapped clients after final close. Draw counts are route/lifecycle witnesses, **not pixel or performance comparisons**:
+
+| Route | Scale | Open | Move | Resize | Close |
+|---|---:|---:|---:|---:|---:|
+| native | 0.75 | 149 | 89 | 91 | 131 |
+| package | 0.75 | 149 | 90 | 89 | 132 |
+| native | 1.5 | 149 | 90 | 90 | 131 |
+| package | 1.5 | 149 | 91 | 92 | 131 |
+
+Two fresh [workspace cohorts](/var/tmp/smoke-5070-headless-controls-v1/workspace-result-v1.json) also passed all 12 native/package × policy × forward/reverse/cancel controls. Each policy reached workspace destinations `2/1/1` with Rotation setup counts `4/4/1`. Package isolated-capture witnesses were `0/0/0` with suppression and `1/1/1` when enabled, including cancellation; all native-fallback/other-route checks remained enforced. These are actual stock gesture, geometry and admitted-route controls, not request-timed screenshots posing as phase-locked parity, native-relative costs, source/lock/export qualification, or hardware presentation. All test namespaces/children stopped and were reaped; the desktop GPU and host input/IPC were hidden. **No retirement gate or default is relaxed by these controls.**
+
 Still required on current source, on both backends: publish and verify the
 runtime integration on stock Hyprland 0.57.2; phase-locked **live**
 workspace forward/reverse/cancel and fractional Open/Move/Resize/Close

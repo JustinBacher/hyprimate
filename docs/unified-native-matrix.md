@@ -336,6 +336,11 @@ native renderer.
   publication, live workspace/scaled qualification or concurrent-cost proof.
   The N=8-per-state draw measurements still miss performance targets: p95
   passed only 1/6 on the 5070 and 2/6 on Mesa; no paired 3% CI is established.
+  A separately pinned complete plugin also passed stock-0.57.2 **headless**
+  5070 fractional lifecycle/four-owner survivor controls and all 12 native/package
+  workspace policy/forward/reverse/cancel controls. These verify route and geometry,
+  not phase-locked pixels, current complete host publication or native-relative
+  performance; a headless output supplies no kernel presentation clock.
   **Do not retire native Smoke or change the defaults.**
 
 ## Evidence and reproducible entry points
