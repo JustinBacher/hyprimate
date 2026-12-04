@@ -1587,6 +1587,11 @@ mechanisms, not Bubble's full material or backdrop.
 
 ## Smoke package candidate
 
+The material and live runs below retain their historical candidate scopes.
+They do not qualify later runtime edits. The
+[retirement ledger](#smoke-retirement-gate) identifies current reproducible
+material evidence and the gates that remain open.
+
 The [ordinary Smoke example](../examples/shaders/wasm-smoke/) compiles the
 original CPU model as WASM, stages the native GLSL, and uses the original
 noise volume, seven logical solver textures, format, extent, and 27
@@ -1816,6 +1821,114 @@ and per-run fallback checks. Reproduce with:
   --plugin build/hyprimate.so --manifest /tmp/smoke-package/effect.json \
   --render-node /dev/dri/renderD128 --out /tmp/smoke-paired --pairs 8
 ```
+
+### Smoke retirement gate
+
+Native Smoke has a separate workspace-source fluid field. The default
+`window.during_workspace_switch = false` suppresses window effects during
+a switch; enabling it makes workspace capture part of qualification, not
+an out-of-scope feature. Native Smoke and the ordinary 22-pressure-iteration
+default remain unchanged and selectable.
+
+#### Reproducible native material comparison
+
+The committed `smoke-visual-qualification` fixture compares the package
+against the unchanged native material, not an adjusted or mirrored
+reference. Its [exact-source and command manifests](/var/tmp/smoke-remaining-gates-20261203/qualification-publication-v1/)
+pin the executable, native sources and freshly built package. Both
+backends completed 988 frames across Open, inset Open, Move, Resize and
+Close at 440×300 and 1280×720, including 14 expected native-empty frames
+and six natural terminals.
+
+Errors below use full-output RGBA **byte** values. Mean is weighted by
+channel-sample count; p99.9 is the largest per-frame percentile of the
+pixel-maximum channel error, **not** a pooled percentile. Both
+over-threshold fractions are zero in every frame, not merely after rounding.
+
+| Backend | Maximum | Mean | Worst frame p99.9 | Pixels over 2/255 | Pixels over 8/255 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| RTX 5060 Ti, GLES 3.2 | 1 | 0.000009753 | 1 | 0 | 0 |
+| Mesa llvmpipe, GLES 3.0 | 2 | 0.000225754 | 1 | 0 | 0 |
+
+See [the aggregate and per-case results](/var/tmp/smoke-remaining-gates-20261203/qualification-publication-v1/visual-summary-v1.json)
+and the `nvidia-visual-v1` / `mesa-visual-v1` raw reports. This is synthetic,
+opaque, offscreen material evidence. It does **not** qualify live capture,
+workspace transitions, fractional scales, clipping/protection, compositor
+opening fade, draw timing or physical presentation.
+
+The manual target is excluded from the default build and is not registered
+as an unbuilt CTest executable. With a WASM-enabled testing build and a
+fresh ordinary package, its entry points are:
+
+```sh
+cmake --build build --target smoke-visual-qualification -j 2
+EGL_PLATFORM=surfaceless build/smoke-visual-qualification --qualify \
+  --package /absolute/path/to/smoke/effect.json --skip-timing \
+  --timing-json /absolute/path/to/nvidia-visual.json \
+  --require-nvidia \
+  --render-node /dev/dri/by-path/pci-0000:0a:00.0-render \
+  --require-pci 0000:0a:00.0
+EGL_PLATFORM=surfaceless LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe \
+  MESA_GLES_VERSION_OVERRIDE=3.0 \
+  __EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/50_mesa.json \
+  build/smoke-visual-qualification --qualify \
+  --package /absolute/path/to/smoke/effect.json --skip-timing \
+  --timing-json /absolute/path/to/mesa-visual.json --require-es30
+```
+
+#### Scope of older live and replay evidence
+
+Historical stock-Hyprland 0.57.2
+[RTX 5060 fractional witnesses](/var/tmp/smoke-remaining-gates-20261203/scene-5060-native-075/)
+and [workspace route/policy controls](/var/tmp/smoke-remaining-gates-20261203/workspace-5060-capture-v1/)
+retain their recorded lifecycle, forward/reverse/cancel and endpoint
+results. Their captures are request-timed, not phase-locked. The loaded
+plugin has not been tied completely to the current restored-native source;
+these runs do not qualify current-source workspace or fractional visuals.
+Historical Mesa VKMS results have the same limited route/state scope and
+are software, not NVIDIA hardware evidence. Wrong-device RTX 5070 runs are
+diagnostics only and must not be pooled with RTX 5060 qualification.
+
+The [physical-placement Mesa regression](/var/tmp/smoke-remaining-gates-20261203/physical-main-head-v1/software-regression-v1/results.json)
+executed committed-frame replay with a newer frame pending on actual
+GLES 3.0. It checked exact committed pixels and no solver, update,
+allocation or byte-counter advance while retaining the staged successor.
+This is pinned to that selected-source manifest, not proof of subsequent
+runtime edits, the NVIDIA replay case, or live workspace behavior.
+
+#### Performance remains unqualified
+
+The [historical RTX 5060 eight-pair cohort](/var/tmp/smoke-remaining-gates-20261203/final-evidence/5060-eight-pair-costs.json)
+completed Open, Close, Move, Resize and 1/2/4/8-window workloads but missed
+the predeclared 3% gate. Open GPU-query-sum package/native ratios were
+1.053635 at p50 (interval 1.046866–1.060347) and 1.074425 at p95
+(1.069594–1.183007). Close callback-window wall p50 was 1.115002
+(1.048921–1.191442). These are historical-candidate results, not a verdict
+on later runtime optimizations. Query sums are not whole-frame completion;
+callback windows are not physical presentation.
+
+New [same-process A/B component measurements](/var/tmp/smoke-remaining-gates-20261203/submission-ab-diagnostics-v2/)
+alternate original and repeated-pass setup on identical package states,
+with terminal `glFinish` and pixel comparison outside the timed section.
+They cover early/middle/late Open at active ticks 23/75/127, derived from
+the true native terminal rather than nominal duration. NVIDIA completed
+four pairs per checkpoint at typical and large sizes with zero A/B pixel
+differences. The [raw samples and p50/p95/p99](/var/tmp/smoke-remaining-gates-20261203/submission-ab-diagnostics-v2/nvidia-representative-v1/summary-v1.json)
+separate bookkeeping, all 27 solver draws and the final composite.
+GPU elapsed queries were **not measured**; finish-delimited wall time is
+not pure GPU time. Four pairs do not establish a confidence interval or
+the native-relative gate. Both Mesa attempts hit their caps; partial rows
+remain diagnostics and must not be reported as complete timing runs.
+
+Still required on current source, on both backends: phase-locked workspace
+forward/reverse/cancel and fractional Open/Move/Resize/Close comparisons;
+replay with a pending successor; native-relative single/concurrent costs
+and independent-owner cleanup; cold setup, CPU/upload and serialized
+completion/capture costs; presentation cadence, missed-refresh and peak
+memory; and the predeclared paired 3% confidence interval. Also report
+native-relative draw p50/p95/p99 for typical and large outputs: p95 must
+not exceed native, and p50 must fit native plus 0.10 ms. No existing gate
+is relaxed by the optimization diagnostics. **Native Smoke is not retired.**
 
 ## Portable compute in the pre-paint window profile
 

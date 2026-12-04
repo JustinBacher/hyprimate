@@ -304,13 +304,26 @@ native renderer.
     damage and retirement requirements. This adds no live qualification.
     See the [continuation contract](window-continuations.md) for placement,
     replay and trust boundaries.
-* **Smoke** has an ordinary candidate using ordered raster MRT and
-  ping-pong passes, 3D noise, and a fixed first-owner allocation through
-  resize. [Independent same-driver replay tests](unified-runtime.md#smoke-package-candidate)
-  retain all 27 solver draws and compare Move, Resize, replay, and Bottom
-  Close on both GLES contexts. Private references also include Open.
-  Workspace capture behavior, scaled and concurrent workloads, and
-  end-to-end cost still gate retirement.
+* **Smoke** retains its ordinary 22-pressure-iteration raster candidate and
+  native renderer. The reproducible offscreen fixture now compares all 988
+  frames of Open, inset Open, Move, Resize and Close at two output sizes
+  against the unchanged native material on the required RTX 5060 Ti and
+  actual Mesa GLES 3.0. See the metrics, exact-source manifests and limits in
+  [the retirement ledger](unified-runtime.md#smoke-retirement-gate).
+  This qualifies that synthetic material comparison, not live workspace,
+  fractional-scale, clipping/protection or presentation behavior.
+  Historical stock-Hyprland fractional and workspace witnesses retain their
+  route/state scope, but their request-timed captures are not phase-locked
+  visual comparisons; the loaded-plugin-to-current-source provenance is
+  also incomplete. They do not close the current-source visual gates.
+  The historical RTX 5060 eight-pair timing cohort missed the 3% gate;
+  newer same-process package A/B measurements are optimization diagnostics,
+  not a replacement native-relative confidence interval. Mesa timing
+  attempts remain incomplete. Current-source workspace/scaled/replay
+  qualification, concurrent costs, capture/completion, presentation,
+  missed-refresh and peak-memory gates remain open. Pressure-12 is an
+  approximate experiment, not the default or a qualified replacement.
+  **Do not retire native Smoke or change the defaults.**
 
 ## Evidence and reproducible entry points
 
