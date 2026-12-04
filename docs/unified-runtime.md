@@ -2190,6 +2190,40 @@ The existing stock input-gesture probe built separately at `-j 2` ([result](/var
 
 These are synthetic guest functional/admitted-route controls, not phase-locked image comparisons, capture-local source identity or tick independence, rendered retirement, privacy/protection/lock/export qualification, NVIDIA live evidence, native-relative timings, or the paired 3% CI. QEMU children were pidfd-stopped/reaped; no host DRM/input/sockets/network were exposed. Runtime inputs were hash-checked before and after successful runs. **Qualification remains 9/23; Native Smoke is not retired.**
 
+**RTX 5070 Ti and refreshed GLES-core component evidence.** The separately authorized GPU is PCI `0000:0b:00.0`, render node `renderD128`, NVIDIA GLES 3.2 driver 620.73.04. The fixture admits that exact GPU/model and rejects the older 5060 target before initialization; no native shader, solver, package default or safety gate was changed. All seven GLES core translation units were rebuilt with the current `GlesInstanceStorage.cpp` / `GlesRuntimePrivate.hpp` pair imported read-only into the frozen qualification source. This is not publication of the latest complete host integration. The [source manifest](/var/tmp/smoke-5070-current-core-v1/source.manifest.json), [build result](/var/tmp/smoke-5070-current-core-v1/build-result-v1.json) and [manifest-metadata rebuild](/var/tmp/smoke-5070-current-core-v1/metadata-build-result-v2.json) preserve provenance; the native reference files remain byte-identical. Both builds used parent-only `ninja -C /var/tmp/smoke-5070-current-core-v1 -j 2` (metadata rebuild adds `-f build-v2.ninja`), inside the recorded PID namespace/read-only-source wrapper.
+
+The [5070 run result](/var/tmp/smoke-5070-current-core-v1/runs-result-v1.json) and [Mesa run result](/var/tmp/smoke-5070-current-core-v1/mesa-runs-result-v1.json) passed all requested component cases. Each backend compared 1,386 seeded frames across scales 1, 0.75 and 1.5, including Open, Move, retained Resize, Bottom Close and missed/replayed frames. Values below are full-frame RGBA8-channel differences in 0–255 units: mean and p99.9 are the **worst per-frame** reported values, not pooled percentiles.
+
+| Backend | Scale | Frames | Max | Worst frame mean | Worst frame p99.9 | Max fraction >2/255 | Max fraction >8/255 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| RTX 5070 Ti | 1 | 462 | 1 | 0.000015 | 0 | 0.000000 | 0.000000 |
+| RTX 5070 Ti | 0.75 | 462 | 1 | 0.000041 | 0 | 0.000000 | 0.000000 |
+| RTX 5070 Ti | 1.5 | 462 | 1 | 0.000013 | 0 | 0.000000 | 0.000000 |
+| Mesa ES 3.0 | 1 | 462 | 1 | 0.000537 | 1 | 0.000000 | 0.000000 |
+| Mesa ES 3.0 | 0.75 | 462 | 1 | 0.000518 | 1 | 0.000000 | 0.000000 |
+| Mesa ES 3.0 | 1.5 | 462 | 1 | 0.000583 | 1 | 0.000000 | 0.000000 |
+
+Offscreen independent-owner/control comparisons also passed at 2, 4 and 8 instances on each backend. Five private workspace material/runtime comparisons passed per backend, including a pending newer frame and committed replay; max error was 1/255 and fractions over 2/255 and 8/255 were zero. Only `workspace-next` and `workspace-staged` contained native pixels; first/repeat/retry were exactly empty controls, not nonempty visual witnesses. Raw RGBA8 files and RGB preview contact sheets are linked in the [5070 observations](/var/tmp/smoke-5070-current-core-v1/observations-v2.json) and [Mesa observations](/var/tmp/smoke-5070-current-core-v1/mesa-observations-v1.json). These do not establish live workspace eligibility/source identity, live multiwindow cleanup or concurrent cost scaling.
+
+Paired same-process full material-step plus composite timings below are **native / package**, milliseconds, with `glFinish`. The typical output is 440×300 (client 160×120); large is 1280×720 (client 640×360). Each early/middle/late state has N=8, so nearest-rank p95 and p99 are both the sample maximum. Raw records also report calling-thread submission CPU p50/p95/p99 separately; neither fenced wall nor wall-minus-CPU is pure GPU time.
+
+| Backend | Output / Open state | Completion p50 | Completion p95 | Completion p99 |
+|---|---|---:|---:|---:|
+| RTX 5070 Ti | typical / early | 0.225702 / 0.257671 | 0.258231 / 0.349098 | 0.258231 / 0.349098 |
+| RTX 5070 Ti | typical / middle | 0.218852 / 0.241331 | 0.293900 / 0.329159 | 0.293900 / 0.329159 |
+| RTX 5070 Ti | typical / late | 0.234482 / 0.254001 | 0.275820 / 0.357738 | 0.275820 / 0.357738 |
+| RTX 5070 Ti | large / early | 0.346459 / 0.358967 | 0.562321 / 0.486613 | 0.562321 / 0.486613 |
+| RTX 5070 Ti | large / middle | 0.258211 / 0.282870 | 0.335918 / 0.378518 | 0.335918 / 0.378518 |
+| RTX 5070 Ti | large / late | 0.249791 / 0.281970 | 0.352638 / 0.447435 | 0.352638 / 0.447435 |
+| Mesa ES 3.0 | typical / early | 23.972352 / 20.123385 | 36.504719 / 61.872752 | 36.504719 / 61.872752 |
+| Mesa ES 3.0 | typical / middle | 26.171785 / 29.952694 | 57.708395 / 54.300124 | 57.708395 / 54.300124 |
+| Mesa ES 3.0 | typical / late | 23.886394 / 22.536941 | 56.677811 / 56.842145 | 56.677811 / 56.842145 |
+| Mesa ES 3.0 | large / early | 19.985159 / 24.694306 | 112.250529 / 124.933061 | 112.250529 / 124.933061 |
+| Mesa ES 3.0 | large / middle | 41.874612 / 38.691052 | 65.670250 / 67.101211 | 65.670250 / 67.101211 |
+| Mesa ES 3.0 | large / late | 33.538261 / 29.919475 | 50.850732 / 49.897424 | 50.850732 / 49.897424 |
+
+These are successful measurement runs, **not performance-target passes**: p50 ≤ native +0.10 ms passed 6/6 on the 5070 and 4/6 on Mesa; p95 ≤ native passed only 1/6 and 2/6 respectively. No 3% confidence interval is established by this N=8 diagnostic. Cold plugin setup, isolated WASM/upload cost, live capture/completion, missed-refresh, presentation and peak memory remain open. The separate four-variant 5070→VKMS bootstrap initialized NVIDIA GLES 3.2 but failed the VKMS secondary EGL/blit renderer; reversing device order aborted on a zero-sized framebuffer. This does not experimentally confirm the older LINEAR-buffer explanation. VKMS was left loaded because the existing desktop compositor holds it; no desktop process was stopped or module force-unloaded. **Retirement qualification remains 9/23; native Smoke and defaults remain unchanged.**
+
 Still required on current source, on both backends: publish and verify the
 runtime integration on stock Hyprland 0.57.2; phase-locked **live**
 workspace forward/reverse/cancel and fractional Open/Move/Resize/Close
