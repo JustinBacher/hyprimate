@@ -5,16 +5,19 @@
 #include <cstdint>
 
 #include "hyprimate_window_v1.h"
+#include "parameter_indices.hpp"
+#include "window/smoke/SmokeDetail.hpp"
 #include "window/smoke/Smoke.hpp"
 
 using namespace hyprimate;
 namespace {
-// Read slots are the manifest's lexicographically sorted parameter names.
-enum ConfigSlot : std::uint32_t {
-    CFG_COLOR = 1, CFG_DENSITY, CFG_DRAG, CFG_MASS, CFG_REFORM, CFG_ROUNDNESS,
-    CFG_SETTLE_SPEED, CFG_STRENGTH, CFG_TRAIL, CFG_TRAIL_LENGTH, CFG_LIFETIME,
-    CFG_THICKNESS, CFG_TRANSIT_TURBULENCE, CFG_TURBULENCE, CFG_VARIATION
-};
+constexpr auto CFG_COLOR=PARAM_CFG_COLOR, CFG_DENSITY=PARAM_CFG_DENSITY,
+    CFG_DRAG=PARAM_CFG_DRAG_FOLLOW, CFG_MASS=PARAM_CFG_MASS, CFG_REFORM=PARAM_CFG_REFORM,
+    CFG_ROUNDNESS=PARAM_CFG_ROUNDNESS, CFG_SETTLE_SPEED=PARAM_CFG_SETTLE_SPEED,
+    CFG_STRENGTH=PARAM_CFG_STRENGTH, CFG_TRAIL=PARAM_CFG_TRAIL,
+    CFG_TRAIL_LENGTH=PARAM_CFG_TRAIL_LENGTH, CFG_LIFETIME=PARAM_CFG_TRAIL_LIFETIME,
+    CFG_THICKNESS=PARAM_CFG_TRAIL_THICKNESS, CFG_TRANSIT_TURBULENCE=PARAM_CFG_TRANSIT_TURBULENCE,
+    CFG_TURBULENCE=PARAM_CFG_TURBULENCE, CFG_VARIATION=PARAM_CFG_VARIATION;
 struct Config {
     SmokeParams movement{};
     double transit_turbulence = 0.65;
@@ -61,11 +64,6 @@ bool read_config() {
        !scalar(CFG_TRANSIT_TURBULENCE,cfg.transit_turbulence)) return false;
     cfg.movement.trail_lifetime /= 1000.0;
     return true;
-}
-int put_vector(std::uint32_t index, const std::array<float,4>&v) {
-    HyprimateParameterV1 p{}; p.type = HYPRIMATE_VEC4;
-    for(unsigned i=0;i<4;++i) p.words[i]=std::bit_cast<std::uint32_t>(v[i]);
-    return hyprimate_set_parameter(index + 3, &p);
 }
 int put_bool(std::uint32_t i,bool v) {
     HyprimateParameterV1 p{HYPRIMATE_BOOL,0,{v?1u:0u,0,0,0}}; return hyprimate_set_parameter(i,&p);
@@ -133,9 +131,15 @@ int pack(const SmokeFrame &f, const FluidHistory &old, const FluidHistory &prese
             float(f.position.x - presented.frame.position.x),
             float(f.position.y - presented.frame.position.y)},
     }};
-    if (put_bool(0, advance) || put_int(2, width) || put_int(1, height)) return -1;
-    for (std::uint32_t i = 0; i < p.size(); ++i)
-        if (put_vector(i, p[i])) return -1;
+    if (put_bool(WRITE_PROJECT_ADVANCE_FLUID, advance) || put_int(WRITE_PROJECT_GRID_WIDTH, width) ||
+        put_int(WRITE_PROJECT_GRID_HEIGHT, height)) return -1;
+    std::array<HyprimateParameterV1, 22> values{};
+    for (std::size_t i = 0; i < p.size(); ++i) {
+        values[i].type = HYPRIMATE_VEC4;
+        for (unsigned j = 0; j < 4; ++j)
+            values[i].words[j] = std::bit_cast<std::uint32_t>(p[i][j]);
+    }
+    if (hyprimate_set_parameters(WRITE_PROJECT_P00, values.data(), values.size())) return -1;
     return 0;
 }
 void store(FluidHistory &h, const SmokeFrame &f, Vec2 d, Vec2 rate,
@@ -148,6 +152,9 @@ void store(FluidHistory &h, const SmokeFrame &f, Vec2 d, Vec2 rate,
     h.height = height;
     h.primed = true;
 }
+#ifdef HYPRIMATE_CAPTURE_STATE
+#include "capture_state.hpp"
+#endif
 } // namespace
 
 extern "C" HYPRIMATE_ENTRY("begin") std::int32_t begin() {
@@ -202,12 +209,15 @@ extern "C" HYPRIMATE_ENTRY("observe") std::int32_t observe() {
         result.action=HYPRIMATE_WINDOW_DRIVE;
         std::copy(std::begin(o.goal_body),std::end(o.goal_body),result.body);
     }
+#ifdef HYPRIMATE_CAPTURE_STATE
+    if (publish_model(model.frame(size))) return -1;
+#endif
     return hyprimate_window_step_result(&result);
 }
-extern "C" HYPRIMATE_ENTRY("project") std::int32_t project() {
-    HyprimateWindowObservationV1 o{};
-    if(!begun || hyprimate_window_observation(&o)!=0) return -1;
-    const auto f = model.frame({o.capture[2], o.capture[3]});
+namespace {
+int project_frame(const HyprimateWindowObservationV1 &o, const SmokeFrame &f,
+                  FluidHistory &history, bool capture) {
+    const auto &acknowledged = history;
     const auto d=domain(f);
     const bool first=!acknowledged.primed;
     const bool positive=!first && f.time>acknowledged.frame.time;
@@ -246,11 +256,37 @@ extern "C" HYPRIMATE_ENTRY("project") std::int32_t project() {
     if (pack(f, acknowledged, staged, dt, shift, rate, d, width, height,
             kind == PendingKind::Step)) return -1;
     HyprimateWindowPoseResultV1 pose{};
-    const auto bounds = model.bounds(f.size);
+    const Box bounds{(f.size.x - d.x) * .5 + f.offset.x,
+                     (f.size.y - d.y) * .5 + f.offset.y, d.x, d.y};
     pose.bounds[0] = bounds.x - 2;
     pose.bounds[1] = bounds.y - 2;
     pose.bounds[2] = bounds.w + 4;
     pose.bounds[3] = bounds.h + 4;
-    pending={o.tick,kind,staged};
+    if (capture) {
+#ifdef HYPRIMATE_CAPTURE_STATE
+        if (publish_history(staged)) return -1;
+#endif
+    } else {
+        pending={o.tick,kind,staged};
+    }
     return hyprimate_window_pose_result(&pose);
 }
+} // namespace
+
+extern "C" HYPRIMATE_ENTRY("project") std::int32_t project() {
+    HyprimateWindowObservationV1 o{};
+    if (!begun || hyprimate_window_observation(&o) != 0) return -1;
+    return project_frame(o, model.frame({o.capture[2], o.capture[3]}), acknowledged, false);
+}
+
+#ifdef HYPRIMATE_CAPTURE_STATE
+extern "C" HYPRIMATE_ENTRY("capture_project") std::int32_t capture_project() {
+    HyprimateWindowObservationV1 o{};
+    SmokeFrame f{};
+    FluidHistory history{};
+    if (hyprimate_window_observation(&o) != 0 || !read_model(f) || !read_history(history))
+        return -1;
+    f.size = smoke_detail::safe_size({o.capture[2], o.capture[3]});
+    return project_frame(o, f, history, true);
+}
+#endif
