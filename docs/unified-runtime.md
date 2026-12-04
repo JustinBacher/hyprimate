@@ -2152,6 +2152,22 @@ The adjacent [NVIDIA result](/var/tmp/smoke-formed-interior-candidates-v1/true-n
 
 The separate symmetric-helper correction is [b4beb17bfa2f51df52981871d5763d0175645ea8c8bb27fdc2b336dca4da902c](/var/tmp/smoke-symmetric-shader-ab-v1/measurements-v1/parent-null-assessment-v1.json): both programs' uniform sets were ready before warming; B's captured uniforms were uploaded once, while A retained its canonical captured values. Each route was warmed, cleared and fenced before one timed draw, with a strict identical-shader null before candidate. All 192 null/candidate pairs had zero pixel and canonical error. The NVIDIA identical-shader null retains first-timed-route order bias; timings remain exploratory, support no shader-causal claim, and must not be null-subtracted. Parent assessment SHA-256: `4250646e6a70321e04a2ce7cb4eaefb75afab310dd410b8f973273145066a88d`.
 
+
+**Byte-identical A/A phase attribution (intrusive diagnostic only).** The exact loaded package body `f2eb983f2e4f1b82734d44d752c85a576e3147c65bbcb84b60a29ba14e0ca429` is one leading newline plus raw composite shader `24634`: frozen `Package.cpp` lines 503–507 return helpers + `\n` + body. Prior A/A used the same raw file, but complete A/B compiler-input shader sources differed by that newline; this follow-up requires the same compiler-input fragment SHA-256 for A and B: `fd2d8b2abcfe1150c2d3967e9c4a75674c326055544590a73997ae39dba0a98c`.
+
+The strict guard first failed before Program initialization/timing; failure v1 is retained. Only the new fixture was fixed, with no guard/code weakening or rebuild. CPU `-j2` build and six poison-parser guards passed. Corrected NVIDIA GLES 3.2 cases passed 48 pairs / 96 routes: all pixel/canonical errors zero, all three late-image witnesses nonempty, 149 Owner renders, 148 positive ticks and terminal tick 150 per case; budget and finite-enclosed-clock checks passed. Existing pre-finish/submission/final-finish wall and thread-CPU instrumentation added no GL calls or GPU timer queries.
+
+Representative **same-sample** fence examples (not quantiles):
+
+| Case | First sample / tick | Trailing `glFinish` wall (ms) | Thread CPU (ms) |
+|---|---:|---:|---:|
+| Large / middle | 74 / 75 | 1.615142 | 1.609237 |
+| Typical / early | 21 / 22 | 5.615459 | 1.380501 |
+
+Some long fence tails charge CPU, while the largest example has a large wall-minus-CPU gap; this establishes neither universal busy-waiting nor GPU time, nor an OS/vendor cause. The first pre-drain follows canonical Owner rendering plus route warm/clear; the second follows its own warm/clear after the first route finished. Both pre-drains are outside the timed total; the amount of prior queued work is not inferred, and no causal history effect is claimed. [NVIDIA plan v2](/var/tmp/smoke-fence-phase-null-v1/measurements-v1/nvidia-plan-v2.json) SHA-256 `5175ebd7ac986207f8e3168fbf4f66a7b26723b4919d2eaaaa1a19cbd738af55` and [result v2](/var/tmp/smoke-fence-phase-null-v1/measurements-v1/nvidia-result-v2.json) contain full raw evidence. Parent cross-checked 96 metric groups / 768 raw values, including min/max, p50/p95/p99 and ordinary median ([assessment](/var/tmp/smoke-fence-phase-null-v1/measurements-v1/phase-assessment-parent-v1.json), SHA-256 `fea4bfd831ea5942d4eec5a0a4c8731afd6a64468b2afd542d37ad3d3169760a`); no outliers were dropped.
+
+This is not comparable to the prior cohort and establishes no shader benefit, native/full-frame result, 3% CI, qualification, adoption, live or capture publication, or retirement. Production composite shader `24634`, native/runtime3/VM, and qualification counts (9 of 23) remain unchanged.
+
 Still required on current source, on both backends: publish and verify the
 runtime integration on stock Hyprland 0.57.2; phase-locked **live**
 workspace forward/reverse/cancel and fractional Open/Move/Resize/Close
