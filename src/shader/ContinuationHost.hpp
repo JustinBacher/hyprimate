@@ -108,6 +108,9 @@ namespace hyprimate::shader {
         virtual void on_composed(const animation::CompositionReceipt &) noexcept = 0;
         virtual void on_queued(const animation::SubmissionWitness &, std::uint64_t commit_id) noexcept = 0;
         virtual void on_revoked(const animation::SubmissionWitness &) noexcept = 0;
+        // Revoke only this exact scope; retirement is synchronous, with destruction
+        // deferred until any reentrant callback using it has returned.
+        virtual void on_scope_revoked(const animation::ScopedContinuation &) noexcept = 0;
         virtual void on_result(const animation::CommitReceipt &) noexcept = 0;
         // After every element of the frame ran, before the submission is sealed.
         virtual void on_end(const animation::SubmissionWitness &) noexcept {}

@@ -19,6 +19,24 @@ hl.config({ plugin = { hyprimate = { window = {
 
 `duration` controls burn speed in milliseconds; `0` skips the plugin transition. `curl` bends the sheet locally at the front instead of contracting the entire window. Wind acts on detached material, not the location at which the sheet ignites. Wallpaper recovery has its own clock: `scorch_lifetime` is the cooling period, `healing_duration` is the subsequent restoration time. Neither setting prolongs the client's lifetime.
 
+## Portable package
+
+The opt-in [Burn package](../examples/shaders/wasm-burn/) is separate from the native `burn` style described below. Open has a warm rim around the advancing edge. After an eligible close, its source-free continuation composes textured char and procedural embers and debris in a post-windows layer on the current output, without sampling wallpaper or lower-scene pixels. Its optional `scorch_opacity` controls a temporary window-local soot veil and defaults to `0` (disabled); it does not create persistent wallpaper damage. The continuation is not native-equivalent wallpaper damage or detached debris.
+
+On stock Hyprland, an eligible unprotected close can leave an aftermath after the window is destroyed. The host checks the owner's live privacy rule and records its final state at destruction; protection or an unknown state denies or revokes the effect. Lock, output and workspace changes, incompatible geometry or producer changes can retire it. Cross-output footprints are denied. When the explicitly selected package is rejected or cannot run on a protected or unsupported route, no built-in animation is substituted; the normal compositor surface or close fade remains.
+
+The aftermath shares an output/workspace effect with other contributing windows. Unrelated window movement or departure does not erase a sealed aftermath, though the shared effect settles only when the other windows stop contributing.
+
+The aftermath is ordinary composited output content: an output screencopy such as `grim` includes it for an unprotected owner. Separate capture or snapshot re-render passes do not draw it. It only draws on the normal unlocked output route without zoom.
+
+The private `tests/nested/burn_package_evidence.py` harness offers `--blur` and `--mode` selectors and the phases `close`, `aftermath-concurrent`, `aftermath-lock`, `owner-revocation` and `cross-output`.
+
+In the latest matched stock Hyprland run with blur and shadows off, the package opened faster at the median and closed faster at both measured wall-time percentiles. The Open p95 and the aftermath were slower. These render-callback measurements do not establish overall performance parity or GPU speed. The new rim and scorch are closer to native, but the package does not retain the wallpaper print. See the [closeout plan](migration/liquid-burn-construction-closeouts.md#subsequent-burn-optimization-stage) for timings, visuals and reproduction.
+
+Blurred mapped Open, Move and Resize remain unsupported for Burn and Construction; Construction mapped blur remains unestablished.
+
+The package selects `native_unwarped` Close blur: the host draws its native, unwarped pre-blur rectangle as a component of the package presentation, rather than a blur shaped by the animated package. This is not a fallback to built-in Burn. The existing host does not support the mapped blur required for package Open; blurred mapped Move and Resize cannot begin either.
+
 ## Where the material comes from
 
 Burn samples the compositor's live window image on opening and its retained fadeout image on closing. A detached flake carries source coordinates from that image; the client need not remain mapped. Local bends use a depth-tested mesh, not a simulated rigid sheet. The intact foreground and cooler print come from the same texture.

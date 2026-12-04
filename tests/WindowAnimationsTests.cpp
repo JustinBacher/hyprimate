@@ -6202,6 +6202,96 @@ namespace {
         CHECK(!f.broker.acquire_submission(source, stock));
     }
 
+    void continuation_stock_observation_rejects_stale_output_witness() {
+        ContinuationFixture f;
+        auto old = f.submission(1, 1);
+        old.evidence = ContinuationEvidence::Stock;
+        old.stock_token = 1;
+        old.exclusion_epoch = old.physical_output = old.swapchain = old.buffer = old.renderbuffer = 0;
+        old.scene_resources = old.context = old.backend = old.egl_owner = 0;
+        old.primary_pass = old.main_fb = old.main_color = old.out_fb = 0;
+        constexpr Admission stock{true, false, false, true};
+        CHECK(f.broker.acquire_submission(old, stock));
+        f.broker.revoke_output(old.output);
+
+        auto current = old;
+        ++current.output.incarnation;
+        ++current.serial;
+        ++current.stock_token;
+        CHECK(f.broker.acquire_submission(current, stock));
+        auto scope = f.aggregate;
+        scope.key.output = current.output;
+        CHECK(f.broker.reserve_scope(scope, f.limits));
+        CHECK(f.broker.reserve_producer(f.producer, 0,
+            PublicationKind::ApprovedPrepaintObservation, f.limits, f.lanes));
+        const auto staged = f.stage(f.producer, current);
+        CHECK(staged);
+        if (!staged) return;
+        const ObservationRoute old_route{old.output, 0, f.scope, old.time + std::chrono::seconds(1)};
+        const ObservationRoute current_route{current.output, 0, f.scope, current.time + std::chrono::seconds(1)};
+        CHECK(!f.broker.accept_observation({*staged, old, f.scope, {&old_route, 1}}));
+        CHECK(!f.broker.accept_observation({*staged, old, f.scope, {&current_route, 1}}));
+        CHECK(!f.broker.accept_observation({*staged, current, f.scope, {&old_route, 1}}));
+        CHECK(!f.broker.retained_work(scope));
+        CHECK(f.broker.accept_observation({*staged, current, f.scope, {&current_route, 1}}));
+        CHECK(f.broker.retained_work(scope));
+    }
+
+    void continuation_stock_replaced_producer_rejects_old_stage_and_commit() {
+        ContinuationFixture f;
+        auto old = f.submission(1, 1);
+        old.evidence = ContinuationEvidence::Stock;
+        old.stock_token = 1;
+        old.exclusion_epoch = old.physical_output = old.swapchain = old.buffer = old.renderbuffer = 0;
+        old.scene_resources = old.context = old.backend = old.egl_owner = 0;
+        old.primary_pass = old.main_fb = old.main_color = old.out_fb = 0;
+        constexpr Admission stock{true, false, false, true};
+        CHECK(f.broker.acquire_submission(old, stock));
+        CHECK(f.broker.reserve_scope(f.aggregate, f.limits));
+        CHECK(f.broker.reserve_producer(f.producer, 0,
+            PublicationKind::ApprovedPrepaintObservation, f.limits, f.lanes));
+        const auto old_stage = f.stage(f.producer, old);
+        CHECK(old_stage);
+        if (!old_stage) return;
+        CHECK(f.broker.composed({old, 1, {}, ContinuationEvidence::Stock}));
+        CHECK(f.broker.commit_result({old, 1, true, ContinuationEvidence::Stock}));
+        f.broker.revoke_producer(f.producer);
+
+        auto replacement = f.producer;
+        ++replacement.incarnation;
+        CHECK(f.broker.reserve_producer(replacement, 0,
+            PublicationKind::ApprovedPrepaintObservation, f.limits, f.lanes));
+        auto current = old;
+        ++current.serial; ++current.model_frame; ++current.stock_token;
+        CHECK(f.broker.acquire_submission(current, stock));
+        const auto staged = f.stage(replacement, current);
+        CHECK(staged);
+        if (!staged) return;
+        const ObservationRoute route{current.output, 0, f.scope, current.time + std::chrono::seconds(1)};
+        CHECK(!f.broker.accept_observation({*old_stage, current, f.scope, {&route, 1}}));
+        CHECK(!f.broker.retained_work(f.aggregate));
+        CHECK(f.broker.accept_observation({*staged, current, f.scope, {&route, 1}}));
+        CHECK(f.broker.seal_collection(current));
+        CHECK(f.broker.composed({current, 2, {}, ContinuationEvidence::Stock}));
+        CHECK(!f.broker.commit_result({old, 1, true, ContinuationEvidence::Stock}));
+        CHECK(f.broker.commit_result({current, 2, true, ContinuationEvidence::Stock}));
+
+        auto next = current;
+        ++next.serial; ++next.model_frame; ++next.stock_token;
+        CHECK(f.broker.acquire_submission(next, stock));
+        const auto tick = f.broker.begin_output_tick(f.aggregate, next, f.port.now, true);
+        CHECK(tick && tick->packets == 1);
+        if (!tick) return;
+        const auto packet = f.broker.packet(*tick, 0);
+        CHECK(packet && packet->producer == replacement);
+        CHECK(f.paint(*tick, next));
+        CHECK(f.broker.composed({next, 3, {}, ContinuationEvidence::Stock}));
+        CHECK(!f.broker.commit_result({old, 1, true, ContinuationEvidence::Stock}));
+        CHECK(!f.broker.committed_revision(f.aggregate, {old, 1, true, ContinuationEvidence::Stock}));
+        CHECK(f.broker.commit_result({next, 3, true, ContinuationEvidence::Stock}));
+        CHECK(f.broker.committed_revision(f.aggregate, {next, 3, true, ContinuationEvidence::Stock}) == tick->revision);
+    }
+
     void continuation_failed_stock_present_does_not_retire_another_output() {
         ContinuationFixture f;
         auto first = f.submission(1, 1);
@@ -7711,6 +7801,8 @@ int main() try {
     continuation_stock_observation_rejects_cross_output_routes();
     continuation_revoked_stock_observation_cannot_publish();
     continuation_stock_output_replacement_does_not_inherit_queued_work();
+    continuation_stock_observation_rejects_stale_output_witness();
+    continuation_stock_replaced_producer_rejects_old_stage_and_commit();
     continuation_failed_stock_present_does_not_retire_another_output();
     continuation_observation_requires_explicit_final_approval();
     continuation_owner_does_not_approve_an_unsettled_observation();

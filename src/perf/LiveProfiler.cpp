@@ -66,7 +66,7 @@ namespace hyprimate::perf {
             Series draw_intervals, presentation_intervals, presentation_callback_intervals;
             std::uint64_t frame_gpu_incomplete = 0;
             std::uint64_t draws = 0, presentations = 0, untimestamped_presentations = 0;
-            std::uint64_t first_draw_monotonic_ns = 0;
+            std::uint64_t first_draw_monotonic_ns = 0, last_draw_monotonic_ns = 0;
             std::uint64_t late_draws = 0, late_presentations = 0;
             std::uint64_t estimated_missed_refreshes = 0;
             std::uint64_t rss_min = std::numeric_limits<std::uint64_t>::max(), rss_max = 0;
@@ -89,6 +89,10 @@ namespace hyprimate::perf {
             unsigned active = 0, gpu_pending = 0, gpu_queries = 0;
             bool closed = false, cpu_valid = true, gpu_valid = true, cpu_recorded = false;
         };
+        struct OutputFrame {
+            std::uint64_t end_monotonic_ns = 0, wall_ns = 0, thread_cpu_ns = 0, terminal_finish_wall_ns = 0;
+        };
+            std::array<OutputFrame, SAMPLES> frames{};
         struct State {
             std::array<Row, ROWS> rows;
             std::array<Monitor, MONITORS> monitors;
@@ -236,6 +240,8 @@ namespace hyprimate::perf {
         std::lock_guard lock(mutex);
         replace_state(enabled());
     }
+        const auto stamp = now();
+        slot->frames[slot->wall.count % SAMPLES] = {stamp, wall, cpu, finish};
     CpuScope::CpuScope(Key key, Phase phase) noexcept : m_key(key), m_phase(phase) {
         m_generation = token.load(std::memory_order_acquire);
         if ((m_generation & 1U) == 0) {
@@ -359,6 +365,7 @@ namespace hyprimate::perf {
         if (row.draws == 1) row.first_draw_monotonic_ns = stamp;
         else if (stamp && row.first_draw_monotonic_ns)
             row.first_draw_monotonic_ns = std::min(row.first_draw_monotonic_ns, stamp);
+        row.last_draw_monotonic_ns = std::max(row.last_draw_monotonic_ns, stamp);
         if (monitor->draw_frame[index] && monitor->draw_frame[index] + 1 == monitor->frame &&
             stamp > monitor->draw_time[index]) {
             const double interval = static_cast<double>(stamp - monitor->draw_time[index]) / 1e6;
@@ -559,6 +566,9 @@ namespace hyprimate::perf {
             series_json(out, row.presentation_callback_intervals);
             out << ",\"drawn_frames\":" << row.draws << ",\"first_draw_monotonic_ns\":";
             if (row.first_draw_monotonic_ns) out << row.first_draw_monotonic_ns;
+            else out << "null";
+            out << ",\"last_draw_monotonic_ns\":";
+            if (row.last_draw_monotonic_ns) out << row.last_draw_monotonic_ns;
             else out << "null";
             out << ",\"presentation_events\":" << row.presentations
                 << ",\"untimestamped_presentation_events\":" << row.untimestamped_presentations

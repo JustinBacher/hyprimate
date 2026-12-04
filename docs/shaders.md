@@ -118,16 +118,22 @@ hl.config({ plugin = { hyprimate = { window = {
 } } } })
 ```
 
-An empty `effect` uses the existing built-in style. `effect_duration = 0`
-disables that external effect. `window.movement.enabled` gates both move and
-resize; opening and closing have their own enable switches. Parameters are a
-strictly typed JSON object. Reload configuration to reread assets and GLSL at
-an unchanged path. A failed replacement retains the last valid selection.
-An active instance pins its program and parameters. Content-identical prepared
-generations reuse linked programs and immutable GPU assets in the same context.
+An empty `effect` uses the existing built-in style; selecting a bare native
+style is unchanged. `effect_duration = 0` disables that external effect.
+When an explicitly selected window package is invalid, rejected, or cannot run
+on an unsupported or protected route, no built-in animation is substituted.
+The compositor's normal surface presentation or close fade remains. A failed
+replacement retains the last valid selection, rather than substituting a
+built-in animation. `window.movement.enabled` gates both move and resize;
+opening and closing have their own enable switches. Parameters are a strictly
+typed JSON object. Reload configuration to reread assets and GLSL at an
+unchanged path. An active instance pins its program and parameters.
+Content-identical prepared generations reuse linked programs and immutable GPU
+assets in the same context.
 
 Mapped presentation has one owner. A tracked move or resize interrupts opening
-and hands the current sample to that event's selected effect or built-in style.
+and hands the current sample to that event's selected effect or, when its
+selector is empty, built-in style.
 A live resize grab takes precedence over movement; outside a grab, a sample
 that changes client-body dimensions is a resize. During ongoing motion progress
 is zero. After release/idle it advances from zero to one over `effect_duration`;

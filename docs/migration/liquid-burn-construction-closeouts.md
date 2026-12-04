@@ -1,149 +1,508 @@
-# Brief F — Liquid/Burn/Construction closeouts
+# Liquid, Burn and Construction package closeouts
 
-**Agent:** `senior-developer` for the Burn and Liquid portions (screen-scoped state design, recentered close authorization are safety-relevant runtime changes). If splitting into separate sessions: Construction portion can be handled by `mid-level-developer`.
+## Contract and decision
 
-**Subagents to spawn (via `task`):**
-- For the senior parent (Burn/Liquid):
-  - `intern-developer` × 2: one for NVIDIA GLES 3.2 evidence runs (Liquid + Burn full lifecycle), one for Mesa GLES 3.0 evidence runs. Each runs `tests/nested/liquid_package_evidence.py`, `tests/nested/burn_evidence.py` and produces capture directories + observations JSON.
-  - `mid-level-developer` × 1: implements the new runtime capabilities (screen-scoped state for Burn, recentered close authorization for Liquid) once the senior parent has designed the API. The parent reviews before evidence runs proceed.
-- For a separate mid-level session (Construction portion):
-  - `intern-developer` × 2: one for NVIDIA GLES 3.2 evidence runs (Construction full lifecycle with blur), one for Mesa GLES 3.0 evidence runs. Each runs `tests/nested/construction_evidence.py`, `tests/nested/construction_blur_evidence.py` and produces capture directories + observations JSON.
-  - No senior subagents needed for Construction.
+The original package-local constraint remains applicable to Liquid and
+Construction. For Burn it is superseded by the stock Hyprimate changes described
+below: the portable package uses the stock host's scoped continuation. This is
+not permission to patch Hyprland or depend on a patched compositor. Solver
+simplification and other package-local optimizations are allowed. The visual
+target is similarity in motion to an untrained eye, not pixel equality or
+identical internal state.
 
-## Objective
+Qualify each supported case separately. If existing host capabilities cannot
+express a case, leave it unqualified, record the precise limitation and the
+observed fallback, and do not imply that a package or native retirement covers
+it. Do not claim unsupported capture, blur, output ownership or detached paint.
+Native retirement is a separate decision requiring all cases it would replace
+to be covered; a partial package qualification is not retirement approval.
 
-Close the remaining named gaps for Liquid, Burn, and Construction. These three styles are largely qualified but have specific outstanding items that need to be resolved or documented as out-of-scope limitations.
+## Existing evidence and its limits
 
-## Current state (from docs)
+* **Liquid:** The ordinary `examples/shaders/wasm-liquid/` candidate has
+  placement and geometry comparisons, private compositor opening and movement
+  draws, and offscreen asymmetric-source comparisons on NVIDIA GLES and Mesa
+  GLES 3.0. Retimed Open and interrupted Open-to-Close comparisons used a
+  synthetic retained source. These do not establish live recentered-close
+  authorization, native blur or compositor capture coverage.
+* **Burn:** The `examples/shaders/wasm-burn/` diagnostic replay matched native
+  field and opening records and debris on both drivers; two independent Stores
+  covered a seeded Move/Resize sweep at two output origins, interruption and
+  terminal healing. The window-local package also has Open and Close frame
+  comparisons. These do not establish lower-scene sampling or native-equivalent
+  detached paint; later stock live continuation evidence is scoped below.
+* **Construction:** Unified replay covers its admitted scenarios, including
+  regional Close and event handoffs; targeted native regressions cover
+  capture, timing and artwork. A private compositor capture exists for
+  **native** Construction with blur enabled: opening, worker carry, intact
+  resize, regional close and tiled opening for a particular workload. Separately,
+  the private live **package** check covers Open/Move/Resize/Close with blur
+  configured for all three transports, but does not establish mapped shader
+  blur participation or changing pre-blur opacity. Neither is a general blur,
+  privacy, output-ownership or performance receipt.
+  Consult `docs/unified-runtime.md` and `docs/unified-native-matrix.md` for
+  exact scope and provenance; a local `/tmp` capture is not a durable baseline.
+
+## Latest closeout results and blockers
+
+These results do not qualify any case or authorize native retirement:
+
+* The staged packages built with `/tmp/wasi`. Liquid, Burn and Construction
+  GLES replay passed on NVIDIA GLES 3.2 and Mesa llvmpipe GLES 3.0. This is
+  offscreen replay evidence, not proof of live compositor correctness or
+  perceptual parity in motion.
+* Liquid's private live blur/fixed-close script passed (`/tmp/lq1`). The close
+  was fixed, not recentered; live recentered-close authorization and rendering
+  remain unverified.
+* Burn's earlier `/tmp/bu-scoped7`, `/tmp/bu-cases3` and `/tmp/bu-authority1`
+  runs recorded no Close continuation paint, commit or terminal cleanup.
+  With an owned Close, the native `CWindowFadeout` weak reference expires
+  immediately while Hyprimate draws its retained snapshot; observations were
+  never approved because `fadeout_facts` was null. The stock implementation
+  now obtains owned-close facts from `CWindowAnimations::continuation_close_facts`.
+* Close identity can predate the Close event producer. `close_producer()` admits
+  only the newest producer for the same handle and program generation, avoiding
+  stale Open-producer incarnation mismatches and allowing blur-on Close without
+  a prior producer.
+* `CHyprWindowPort::owner_privacy` reads the live `noScreenShare` rule at each
+  check; `track_owner_privacy` uses the stock window `updateRules` listener to
+  revoke immediately and the destroy listener to record the final rule state.
+  After destruction no rule can apply; without a live window or destroy
+  observation the state is unknown and fails closed. Protection revokes and
+  interrupts a public close, preserving ordinary compositor presentation.
+* When an owned close record ends after validated unprotected retained proof,
+  `seal_observation` closes producer input. Only geometry, seed, progress and
+  parameter records ever reached the continuation worker, not window pixels,
+  WASM memory or GPU buffers. Each sealed frame revalidates host facts: unlocked
+  session, output epoch/incarnation, geometry, scale, transform, regular and
+  special workspace, footprint containment, producer generation and owner
+  privacy. Protected or unknown privacy revokes. Native fadeout render and
+  pre-blur boxes animate during owned close and are not compared in long-lived
+  proof; footprint containment supplies the geometry bound. Comparing those
+  boxes had recreated blur-on proof about eight times per close.
+* The aggregate scope is shared per output and workspace, like native
+  `CBurnGround` areas, and settles only after other windows stop contributing.
+  If a sealed proof shares it, a mapped proof failing because its owner
+  changed or departed is released (`scoped proof released
+  reason=owner_changed|owner_departed`) rather than retiring the scope, provided
+  that proof is not protected and has no host failure. Previously it retired
+  the shared scope and present-time revalidation failed the output, bumping its
+  incarnation and erasing the aftermath. Protection still revokes producers and
+  the shared aggregate through acceptance and close paths.
+* The unchanged stock `live_route` requires the normal output pass, no capture
+  or snapshot re-render, an unlocked session, no zoom and the matching output.
+  Output screencopy such as `grim` includes the aftermath as ordinary
+  composited content from an unprotected owner; re-rendered capture and
+  snapshot passes exclude it. A `render_begin not a live route` denial with
+  `reason=zoom` on recreated monitor 2 was its startup zoom animation
+  (`mouseZoomFactor != 1`); `reason=locked` during lock was also correct.
+* Retirement on lock, output, workspace, geometry or producer changes, the
+  60-second cap, or completion goes through cleanup debt and repair. A unit
+  test checks that retirement leaves repair debt and a repair submission
+  settles it.
+* A sealed scope with committed material that is no longer running retires as
+  `complete` when broker `scope_settled` finds it committed, not in flight and
+  without retained work. Previously the idle scope later failed the stall guard
+  and bumped the output incarnation. When work is pending but the last drawing
+  footprint is empty, the stock host adds one pixel of damage so Hyprland runs
+  the render pass and continuation ticks; without damage the pass does not run.
+* The private nested stock Hyprland 0.57 package run `/tmp/bu-final4` on
+  NVIDIA renderD129 observed both blur modes: approval, owner destruction,
+  close-record end, sealed proof, draw and promoted results after sealing,
+  retirement for `complete`, terminal retirement, and final background
+  difference 0.0. Seal-to-retirement was 2.26 s blur-off and 2.19 s blur-on.
+  Timed output captures after sealing differed from background by mean
+  1.75→0.90→0.25 blur-off and 1.66→0.78→0.21 blur-on, showing a visible fading
+  aftermath. In both modes a sealed scope retired for `lock`, with no draw or
+  promotion after lock and unlocked background difference 0.0; blur-on harness
+  correlation was fixed after this run.
+* Protected blur-off recorded `owner_protected` revocation and denial and
+  protected Close fallback (admission result 2); protected blur-on Close also
+  used compositor fallback. Blur-off cross-output recorded overlap denial; in
+  both modes spanning Close rejected the bind crop and used compositor fallback.
+  Blur-on had no overlap receipt because mapped blur Open/Move is unsupported.
+  Output removal and recreation succeeded with final background difference 0.0.
+* The `/tmp/bu-final9` `aftermath-concurrent` phase opened a second window
+  after sealing and moved it six steps. Both blur modes kept the sealed
+  aftermath presenting: 114 promoted results during activity and zero
+  disruptions. After that window closed the shared scope retired for
+  `complete`, and the final capture matched the background (difference
+  0.0). Plain close seal-to-retirement was approximately 2.0–2.4 s across runs.
+  `tests/nested/burn_package_evidence.py` provides `--blur` and `--mode`
+  selectors and phases `close`, `aftermath-concurrent`, `aftermath-lock`,
+  `owner-revocation` and `cross-output`.
+* `window-animations-tests` covers sealing and privacy; shader-package and
+  continuation tests passed. Burn replay passed on NVIDIA GLES 3.2 and Mesa
+  llvmpipe GLES 3.0. The source-free current-output layer samples neither
+  wallpaper nor lower-scene pixels and does not establish native-equivalent
+  wallpaper damage or debris. The timing and visual observations below do not
+  establish perceptual similarity or independent visual confirmation.
+* The earlier private patched-compositor detached-owner receipt and fence ABI
+  proposal is superseded. Stock Hyprland is the supported basis; neither is a
+  dependency or next step.
+* The existing host disallows mapped shader blur for both Burn and
+  Construction: shader opening does not support required mapped blur, and
+  blurred mapped Move/Resize cannot begin. This is a host capability
+  limitation, distinct from the still-unproven visual fidelity of cases that
+  do render. Explicit Burn package selection does not fall back to built-in
+  Burn for these refused routes; ordinary compositor presentation remains.
+  No compositor change is authorized by this closeout.
+* The latest Construction private live blur run failed (`/tmp/cn2`), waiting
+  for opening shader frames. Its log shows native Construction resize events;
+  the mapped-blur restriction above applies, but the precise cause of this
+  particular failure has not been established. The earlier scoped live
+  package receipt above does not turn this failed run into a pass.
+
+The earlier fixed-wall-clock `/tmp/bb2` Burn and `/tmp/cb1` Construction
+profiles mix opening and idle time and are not comparable benchmarks.
+Construction's matched complete-path performance remains unmeasured; its
+qualitative and performance gates remain unqualified. Liquid's separate
+limitations above remain unchanged. Other live lifecycle, interruption,
+concurrency, output, blur/capture, fallback and cleanup gates remain unverified
+except for the explicitly scoped observations above. Local `/tmp` artifacts
+are not durable qualification evidence.
+
+### Burn phase-bounded timing and visual comparison
+
+One warm, single-pair diagnostic on stock Hyprland 0.57.2 used NVIDIA GLES 3.2
+on `/dev/dri/renderD129`, blur and shadow off, a 440×300 window at (96, 96),
+and 2400 ms durations for both routes. It included one warmup and native A/A
+controls alongside native/package trials. The table reports per-frame wall and
+render-thread CPU time in milliseconds, p50/p95, with native and package sample
+counts. Each phase is bounded to a common span; the tail starts after the
+actual last Close body draw.
+
+| Phase | Span | Native / package n | Native wall p50/p95 | Package wall p50/p95 | Native CPU p50/p95 | Package CPU p50/p95 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Open | 1.920 s | 116 / 112 | 1.009 / 3.510 | 1.212 / 11.689 | 0.945 / 2.121 | 1.191 / 3.077 |
+| Close body, exploratory | 1.920 s | 114 / 114 | 2.042 / 10.106 | 2.337 / 5.410 | 1.601 / 3.380 | 2.280 / 3.603 |
+| Aftermath tail | 2.036 s | 122 / 122 | 0.842 / 2.906 | 1.065 / 1.589 | 0.828 / 1.475 | 1.058 / 1.562 |
+
+The interval runs from after the pre-draw `glFinish` to the terminal
+`glFinish` at `RENDER_POST`; wall and thread CPU are draw-bounded, not present
+timestamps or GPU-only execution time. Terminal finish has a wall measurement
+only. Close body is exploratory: control B had 84 frames, below the 100-frame
+threshold, and its wall p95 was 35.218 ms. Lower package p95 in Close or the
+tail is not reliable evidence of a speedup. Two preliminary warm 1400 ms pairs
+also had higher package Open medians but fewer than 100 samples per group and
+were not admitted. Seeds were uncontrolled; there is only one adequately sampled
+run, no throughput, cadence, full GPU execution, blur-on or motion timing
+claim. The Mesa nested compositor aborted at startup (exit -6), before plugin
+measurement; offscreen GLES 3.0 replay passing is not a live benchmark.
+Analysis and raw trial profiles and provenance are in
+`/tmp/burn-timing-final.TQOaKY/nvidia/`, including `reanalyzed-phases.json`.
+
+Duration-matched 1800 ms NVIDIA blur-off recordings initially showed a bright
+warm native rim around the advancing tear and much denser textured wallpaper
+char, versus a ragged pale package edge and much fainter gridded tint. The
+package visual ground Y inversion was corrected and checked through asymmetric
+GLES replay; the diagnostic atlas was unaffected. In the corrected stock capture
+(`/tmp/burn-final-check.DUbDUE/motion`), both aftermaths stayed by the former
+window and cleared, but the pale rim and transparent, less textured scorch
+remained distinguishable. The perceptual gate is not met; no independent human
+trial was run, and native retirement is not authorized.
+
+### Subsequent Burn optimization stage
+
+The current package uses an inline warm Open rim, a source-free composed
+textured scorch and procedural particle shapes. The optional window-local
+scorch veil defaults to zero opacity. Ground rendering instances only affected
+cells with clips; Close retains the exact indexed 96×96 triangle geometry.
+The diagnostic oracle still receives Open, but production does not use a
+separate Open ground continuation. A separate Open ground rim was discarded
+because of its live cost, and adaptive tessellation was discarded because it
+did not satisfy strict parity.
+
+At fixed replay tick 48, geometry size fell from 3,096,576 to 982,912
+bytes (68.3% less), with zero replay uploads in both cases. This is a byte
+count, not a render-time measurement. Offscreen replay passed on NVIDIA GLES
+and Mesa GLES 3.0; it does not establish live perceptual or performance parity.
+The final stock pair repeated the 2400 ms, 440×300 NVIDIA workload with native
+A/A controls. These are output render-callback wall times, not GPU execution
+or presentation latency:
+
+| Phase | Span | Native / package n | Native p50 / p95 | Package p50 / p95 |
+| --- | ---: | ---: | ---: | ---: |
+| Open | 1.920 s | 115 / 115 | 1.007 / 1.523 ms | 0.761 / 1.740 ms |
+| Close body | 1.920 s | 115 / 115 | 1.616 / 8.523 ms | 1.459 / 3.876 ms |
+| Aftermath | 1.766 s | 106 / 106 | 0.713 / 2.248 ms | 1.006 / 2.996 ms |
+
+The Close body was faster on both wall percentiles in this pair. Open was
+faster at p50 but not at p95, and aftermath was slower on both. The single
+pair does not qualify performance parity. Raw results are in
+`/tmp/burn-recycle-timing.wd8zYI/results/`.
+
+Matched 1800 ms stock recordings show a warm rim and a localized, textured
+scorch that fades where the window was. Native still retains wallpaper print
+and has a less uniform, less saturated burn front; the source-free package
+does not sample wallpaper. The comparison is not an independent perceptual
+pass. See `/tmp/burn-terminal-control.zKG9xK/tuned/aligned-comparison.png`.
+
+The stock layer cache now reuses idle capacity as clipped layers change size.
+The strict lifecycle run observed owner destruction, close-record end,
+post-seal paint and promotion, complete retirement and a zero final background
+difference with blur off and on (`/tmp/burn-recycle-live.ymsvfX/results/`).
+There is no independent native fadeout-destruction receipt.
+
+### Burn aftermath cost attribution
+
+In a separate stock NVIDIA run with `--phase close --after-cost`, the
+package's matched aftermath had median compositor-thread CPU time of
+0.425 ms in the consumer update (guest, upload and enclosing target access),
+0.082 ms in private-layer raster submission, and 0.017 ms in stock
+compositing. These scopes omit part of the output callback and are not GPU
+execution timings. Raw samples are in `/tmp/burn-after-attrib.2L5Q0s/results/`.
+
+The package now visits only conservatively occupied cells, skips inactive
+channels and avoids heat computations guaranteed to round to zero.
+Matching seeded offscreen runs retained 96 drawn frames, 36,960 median
+uploaded bytes and completion on tick 301. The original update CPU p50 was
+0.184–0.312 ms in two trials; the sparse version measured 0.041 ms.
+
+Two uninstrumented stock pairs after this guest change measured native
+aftermath wall medians of 0.626 and 0.657 ms, versus 0.756 and 0.744 ms for
+the package. Raw results are in `/tmp/burn-sparse-timing.ZB0FP7/results/`.
+The guest win did not by itself establish native-relative parity.
+
+Stock Hyprimate also avoids resetting the full GLES state twice on warmed
+CPU-only continuation updates and material submissions that already use the
+runtime graphics-state guard. It still uses the full wrapper for initialization
+and GPU updates, and still validates the route, target attachments and
+submission identity. The follow-up attributed run measured package update,
+raster and composite CPU p50 of 0.109, 0.059 and 0.013 ms, respectively.
+
+| Stock aftermath pair | Native / package samples | Native wall p50 / p95 | Package wall p50 / p95 |
+| --- | ---: | ---: | ---: |
+| Uninstrumented 1 | 111 / 111 | 0.603 / 1.273 ms | 0.758 / 4.165 ms |
+| Uninstrumented 2 | 104 / 104 | 0.640 / 1.529 ms | 0.712 / 1.208 ms |
+| Attributed | 116 / 118 | 0.757 / 3.772 ms | 0.652 / 1.152 ms |
+
+The attributed pair was faster than its native comparison, but its two
+native A/A control medians were 0.599 and 0.621 ms. The package did not
+consistently beat native. Raw results are in
+`/tmp/burn-warm-guard-timing.z5JTYZ/results/` and
+`/tmp/burn-warm-guard-attrib.ELm2vJ/results/`. A standalone CPU-only continuation
+update that does not enter generic raster target validation is a candidate
+for further attribution; these measurements do not establish its savings.
+
+After the stock guard change, `--require-detached` passed with blur off and
+on (`/tmp/burn-final-after-live.X6wK2t/results/`). Both runs observed output
+submission after sealing, terminal retirement and zero residual scorch.
+Both GLES body replays and the ground oracle replay passed.
+
+### CPU-only continuation experiment
+
+Stock Hyprimate can run warmed buffer-only updates without borrowing a
+scratch framebuffer. The host revalidates the owning context, the output
+submission and the continuation tick around the callback. Cold and
+GPU-backed updates still use the framebuffer path, and both modes use the
+same paint and promotion checks. The experiment is opt-in via
+`HYPRIMATE_CONTINUATION_BUFFER_UPDATE=1` or the benchmark's
+`--continuation-update buffer`; the default is `framebuffer`.
+
+On stock NVIDIA, the same plugin and package were measured with
+`--phase close --duration-ms 2400 --after-cost` in both modes. Update CPU
+p50 dropped from 0.114 ms (framebuffer) to 0.077 and 0.074 ms (buffer).
+Raster CPU p50 was higher in the buffer runs (0.090 and 0.091 ms versus
+0.059 ms). Median CPU across all three measured scopes, joined by
+submission, was 0.190 ms versus 0.182 and 0.188 ms.
+
+| Update path | Native / package samples | Native aftermath wall p50 / p95 | Package aftermath wall p50 / p95 |
+| --- | ---: | ---: | ---: |
+| Framebuffer | 115 / 115 | 0.599 / 1.190 ms | 0.663 / 1.025 ms |
+| Buffer, pair 1 | 117 / 118 | 0.638 / 2.849 ms | 0.746 / 1.396 ms |
+| Buffer, pair 2 | 121 / 120 | 0.562 / 3.708 ms | 0.633 / 2.746 ms |
+
+These runs do not establish an end-to-end speedup or native parity. The
+buffer route passed strict detached lifecycle checks with blur off and on,
+with no built-in Burn draws or residual scorch. Raw bounded samples, stage
+receipts and build/device provenance are in `/tmp/burn-cpu-only-final.HN5jAE/`.
+
+**Raster follow-up.** Four counterbalanced Close-only trials on stock
+Hyprland (framebuffer, buffer, buffer, framebuffer) joined 301 post-body
+rasters to accepted submissions; 298 reused pooled images. Restricting
+the comparison to reused 512×384 images gave these thread CPU medians:
+
+| Update path, in run order | Samples | Raster total | GLES render callback | Stock composite |
+| --- | ---: | ---: | ---: | ---: |
+| Framebuffer | 54 | 74.79 µs | 33.04 µs | 16.19 µs |
+| Buffer | 51 | 87.47 µs | 43.58 µs | 14.37 µs |
+| Buffer | 46 | 79.56 µs | 38.21 µs | 13.87 µs |
+| Framebuffer | 39 | 66.97 µs | 28.60 µs | 14.33 µs |
+
+Most of the difference was inside the private GLES render callback, not
+in layer allocation or the final composite. Stock trials used the same
+binary, package and geometry, but not a controlled guest seed. The
+fixed-seed offscreen replay on the same RTX 5060 Ti did not reproduce the
+stock gap: render CPU p50 overlapped at 24–26 µs and separately timed
+post-update `glFinish` cost 25 µs wall in both modes. All six replays
+drew all 96 samples, completed at tick 301 and matched the final
+measured RGBA checksum. These observations do not demonstrate a driver
+stall or justify adding synchronization. Keep the buffer route opt-in.
+
+Stock receipts are in `/tmp/burn-stock-raster-abba-v2/`; the exact-device
+replay log is `/tmp/burn-raster-split-micro.log`. Stock detail requires
+`HYPRIMATE_BURN_TAIL_COST=1` and `HYPRIMATE_BURN_RASTER_DETAIL=1`. The
+offscreen replay accepts `--tail-cost --tail-update=framebuffer` or
+`--tail-cost --tail-update=buffer`; `--tail-finish-after-update` is an
+attribution probe only.
+
+The earlier package-only stock runs in `/tmp/burn-live-verified.5fnzMq` recorded zero
+built-in Burn frames in both blur configurations, including protected and
+spanning Close. Package Open drew with blur off, and package Close and
+aftermath cleanup were observed with blur off and on. The Move and Resize
+stages recorded no package draw; the blur-on spanning Close was rejected at
+the snapshot crop gate, not the later overlap gate. Secondary output removal
+and recreation succeeded in both runs.
+
+Those earlier stock runs used inner screencopy to observe the effect; they
+do not qualify ordinary capture exclusion. Keep display evidence separate
+from captures taken inside the test compositor. The stock display fixture
+must show pixels after detachment and after retirement, not just a clean
+terminal image. The capture fixture must show that a request made after
+visible paint excludes it and that the reused copy buffer has been repaired.
+
+The stock design separates simulation lifetime from permission to paint.
+A package requests the capability, but Hyprimate admits only an approved
+procedural observation on the owning output, then authorizes each live
+submission separately. It does not carry the window image, the fadeout
+texture, or window-guest memory into the detached renderer. The limited
+observation (including bounds and procedural parameters) is still treated as
+private. Ordinary capture and mirrors require a supported, version-checked
+stock copy path; on that path a copy request retires the observation and
+requires full-output repair before copying a previously painted buffer.
+Missing copy enforcement disables detached observation rather than falling
+back to native Burn or a private compositor ABI. These are implementation
+requirements, not live qualification results.
+
+The route rejections in the earlier stock lifecycle logs include session
+lock and the explicit unsupported zoom case (including the animation back
+to normal zoom). Neither denial implies that the continuation is reusing an
+expired submission, and neither is a reason to relax the route predicate.
+
+Reproduce with an already staged Burn package and a stock-built Hyprimate
+plugin, substituting absolute paths and the available render node:
+
+```sh
+python3 tests/nested/window_package_bench.py --style burn \
+  --manifest /absolute/path/to/effect.json --plugin /absolute/path/to/hyprimate.so \
+  --render-node /dev/dri/renderD129 --output /tmp/burn-timing \
+  --pairs 1 --warmup 1 --duration-ms 2400
+python3 tests/nested/burn_motion_compare.py /tmp/burn-motion \
+  --plugin /absolute/path/to/hyprimate.so --render-node /dev/dri/renderD129 \
+  --package /absolute/path/to/effect.json
+python3 tests/nested/burn_package_evidence.py /tmp/burn-evidence \
+  --plugin /absolute/path/to/hyprimate.so --render-node /dev/dri/renderD129 \
+  --package /absolute/path/to/effect.json --blur both --mode both --require-detached
+python3 tests/nested/burn_perceptual_compare.py /tmp/burn-perceptual \
+  --input /tmp/burn-evidence
+```
+
+These commands collect new observations, not the identical uncontrolled seeds
+or a guarantee of the recorded results. The perceptual comparison consumes
+the staged evidence; review recordings in motion independently rather than
+treating generated image comparisons as a perceptual pass.
+
+## Execution
+
+1. Inventory the existing package manifests, assets, host capabilities and
+   evidence harnesses for each case below. Identify the actual selection,
+   capture, blur and output-ownership paths before changing a package. Keep
+   work package-local except for the stock Hyprimate Burn changes already
+   described; record other unavailable capabilities as limitations instead.
+2. Implement or simplify package behavior within those capabilities. Preserve
+   safe interruption, resource cleanup and the host's existing fallback when
+   a source, authorization or output is unavailable. Never fabricate an
+   authorization, source image or successful receipt.
+3. Capture matched native and package runs on NVIDIA GLES 3.2 and Mesa GLES
+   3.0 where available. Use the same driver, output geometry and scale, scene,
+   source, event sequence, settings, durations and seed where available.
+   Record versions, hardware, hashes, configuration, commands, timestamps,
+   observations and raw captures. Use fresh native controls; historical
+   captures are references, not matched performance baselines.
+4. Compare representative phases and complete recordings in motion, including
+   handoffs and settled endpoints. Judge whether an untrained observer would
+   recognize the same effect; record visible differences and the reviewers'
+   assessment. Pixel metrics may diagnose differences but are not a parity
+   gate. Confirm correct ownership, no stale content, and cleanup separately.
+5. Measure native and package on matched representative workloads on each
+   backend, including the complete effect path, not just solver time. Record
+   warmup, sample counts, measurement method and comparable frame-time
+   distributions (including p95), plus CPU/GPU cost where measurable. The
+   package must be at least as fast as native on the matched workload; report
+   raw values and ratios. A missing measurement, incomparable run or slower
+   result is not a pass. Optimize package-local code and repeat as needed.
+
+## Case matrix
+
+For every effect exercise Open, Move, Resize and Close, including interruption
+and handoff, concurrent instances and output changes where applicable.
+Exercise blur on/off and compositor capture enabled/disabled where the host
+and harness expose them; distinguish unavailable configurations from passes.
+Record actual selection and whether the package, native path or compositor
+fallback rendered each case. Use protected or unusable sources only to verify
+the existing safe fallback, never to bypass capture policy.
 
 ### Liquid
-- The ordinary Liquid candidate (`examples/shaders/wasm-liquid/`) uses the shared CPU solver through WASM and passed:
-  - Numeric placement and geometry comparisons
-  - Private compositor open and movement draws
-  - Offscreen asymmetric-source raster comparison: 80 opening and 49 translated-movement frames on NVIDIA GLES and Mesa GLES 3.0. On common covered pixels, max RGB difference was 1/255 and alpha matched; Mesa had one coverage-edge difference in each sequence.
-  - Retimed Open and interrupted Open followed by Close matched within the same channel envelope using a synthetic retained source.
-- **Open blockers:**
-  - Recentered close cannot yet be authorized on the pinned compositor.
-  - The native implementation remains selected by name.
-  - Does not cover native blur or compositor capture.
+
+* Cover opening, translation, resize, retimed opening, interrupted Open-to-Move
+  and Open/Move-to-Close, including retained-source continuity and final
+  cleanup. Exercise both origin-edge and recentered close.
+* Investigate recentered-close authorization using the existing host path.
+  Qualify it only when an actual live close is authorized and rendered with
+  the correct retained source; otherwise record the pinned compositor and
+  host limitation and observed fallback. Do not implement an authorization
+  path in the host or assume a newer version supports it without evidence.
+* Run the blur/capture combinations and record whether native blur and
+  compositor capture actually participate. If unavailable or unsupported,
+  document the affected cases rather than treating offscreen replay as proof.
 
 ### Burn
-- The Burn diagnostic ground replay (`examples/shaders/wasm-burn/`) matched:
-  - Native RGBA8 field, ordered opening records and debris on both GLES drivers.
-  - Two independent Stores replayed an approved diagonal Move/Resize sweep over both output origins using separate seeded streams; the replay also covered interruption and terminal healing.
-  - The current window-local package matched 140 Open and 928 Close frames on each driver.
-- **Open blockers:**
-  - Needs screen-scoped state, background sampling gaps.
-  - The diagnostic does not sample wallpaper or authorize detached paint.
+
+* Cover window-local opening, movement, resize, close, interruptions and
+  healing. Exercise repeated windows, concurrent instances, workspace
+  switches, output origins and output removal/recreation.
+* Determine whether existing package resources can represent heat and damage
+  across window lifetimes on the same output/workspace. Demonstrate persistence
+  and isolation only if supported; otherwise document window-local scope.
+* Identify the actual background available to the package and compare its
+  treatment of wallpaper, lower scene, occlusion and retained fadeout with
+  native. Record any unavailable sampling rather than substituting a fake
+  background.
+* Exercise debris lifetime through close and output retirement. The stock
+  source-free current-output continuation has the scoped live evidence above,
+  but is not a wallpaper lease or proof of native-equivalent detached paint.
+  Claim that equivalence only when ownership, sampling, clock and live evidence
+  support it. Apply the common blur and capture matrix, including safe fallback.
 
 ### Construction
-- The revised Construction unified replay passed on both GLES drivers for the scenarios it admits, including regional Close and event handoffs.
-- Seven targeted native Construction regressions passed after capture, timing, and artwork fixes.
-- **Open blockers:**
-  - Neither result is a private compositor blur or output-ownership receipt.
-  - Preserve per-region live rendering (from matrix).
 
-## Scope
+* Exercise opening, worker carry, movement, intact resize, regional close,
+  tiled opening, interruptions and event handoffs. Compare per-region live
+  client rendering and staggered implosion in motion, not only settled frames.
+* Extend the existing scoped package blur evidence as needed: compare matched
+  native and package runs with blur on/off, including changing pre-blur
+  opacity where supported, and capture enabled/disabled. State exactly which
+  transports and cases were observed; do not conflate the native blur
+  baseline with the package receipt.
+* Exercise output removal and recreation during an active effect, then
+  confirm retirement, correct ownership and resource cleanup without stale
+  draws or crashes. If the host or harness cannot establish ownership or
+  resource behavior, record that case as unverified rather than passing it.
 
-### Liquid
-1. **Recentered close authorization:**
-   - The docs say "recentered close cannot yet be authorized on the pinned compositor." Determine why: is it a runtime limitation, a compositor version issue, or a missing package capability?
-   - If it's a runtime limitation, implement the needed authorization path.
-   - If it's a compositor version issue, document which versions support it and which don't.
-   - Qualify: recentered close on the pinned compositor (or the newest supported version).
+## Gates and deliverables
 
-2. **Native blur and compositor capture:**
-   - The current qualification does not cover native blur or compositor capture.
-   - Determine whether Liquid needs to work with blur enabled (the native Liquid likely interacts with the window's blur state).
-   - If yes, qualify: Liquid with blur on and off, with compositor capture enabled and disabled.
-   - If the package cannot express blur interaction, document that as a limitation.
+For each effect, backend and case, publish a table with **pass**, **fail**,
+**unsupported**, or **not run**, the renderer/fallback observed, evidence
+links and limitations. A pass requires the applicable live lifecycle,
+blur/capture and output cases, perceptual comparison, safety/cleanup evidence,
+and matched native-relative performance result above. Offscreen or replay
+evidence supports only the scenarios it exercises. Missing hardware, host
+capability, harness coverage or timing data remains explicitly unqualified.
 
-3. **Final qualification pass:**
-   - Run the full Liquid lifecycle (Open, Move, Resize, Close) on both GLES backends with all combinations of blur/capture.
-   - Compare against native on the same driver.
-   - If all gates pass, mark Liquid as qualified for retirement.
-
-### Burn
-1. **Screen-scoped state:**
-   - The native Burn has per-output/workspace damage/heat areas (96×64, maximum eight). These are screen-scoped, not window-scoped.
-   - Determine whether the package format can express screen-scoped persistent state (damage/heat that persists across window opens/closes on the same output).
-   - If not, implement the needed runtime capability (e.g., a wallpaper-level persistent state for Burn damage).
-   - Qualify: Burn damage persisting across multiple window opens/closes on the same output.
-
-2. **Background sampling:**
-   - The native Burn relies on the rendered background and compatible retained fadeout, not per-flake snapshots.
-   - Determine what "background sampling" means for the package: does it need to sample the wallpaper or the lower scene?
-   - Implement or document the needed capability.
-
-3. **Detached paint:**
-   - The diagnostic "does not sample wallpaper or authorize detached paint."
-   - Determine whether Burn's debris/embers can outlive the window (like Bubble's wakes). If yes, implement the independent clock mechanism (similar to Brief D for Bubble).
-   - If no, document that decision.
-
-4. **Final qualification pass:**
-   - Run the full Burn lifecycle (Open, Move, Resize, Close) on both GLES backends.
-   - Compare against native on the same driver.
-   - If all gates pass, mark Burn as qualified for retirement.
-
-### Construction
-1. **Private compositor blur receipt:**
-   - The docs say "neither result is a private compositor blur or output-ownership receipt."
-   - Run the Construction package in a private Hyprland session with blur enabled.
-   - Verify: opening, worker carry, intact resize, regional close, and tiled opening all work correctly with blur on.
-   - Compare against native (which has a captured baseline at `/tmp/hyprimate-unified-vimZxv/construction-native-baseline/`).
-
-2. **Output-ownership receipt:**
-   - Verify that the Construction package correctly handles output ownership: when an output is removed or recreated, the effect should retire cleanly.
-   - Test: open a window with Construction on one output, remove the output, verify no crash or resource leak.
-
-3. **Per-region live rendering:**
-   - The matrix says "Preserve per-region live..." (truncated). Read the full source to understand what this means.
-   - Qualify: Construction close with per-region implosion (different regions closing at different times).
-
-4. **Final qualification pass:**
-   - Run the full Construction lifecycle on both GLES backends with blur enabled.
-   - Compare against native on the same driver.
-   - If all gates pass, mark Construction as qualified for retirement.
-
-## Relevant files
-
-### Liquid
-- `src/window/liquid/LiquidLiveStyle.cpp` / `.hpp` — native style
-- `src/window/liquid/LiquidMesh.cpp` / `.hpp` — mesh tracking
-- `src/window/liquid/EdgeTransition.cpp` / `.hpp` — edge selection
-- `src/window/liquid/LiquidPose.cpp` / `.hpp` — pose computation
-- `examples/shaders/wasm-liquid/effect.json` + assets
-
-### Burn
-- `src/window/burn/BurnDynamics.cpp` / `.hpp` — dynamics (front, debris)
-- `src/window/burn/BurnGround.hpp` / `.cpp` — ground (damage/heat areas)
-- `src/window/burn/BurnGroundDraw.cpp` — ground drawing
-- `src/window/burn/BurnRenderer.cpp` / `.hpp` — rendering
-- `examples/shaders/wasm-burn/effect.json` + assets
-- `docs/burn.md` — Burn behavior documentation
-
-### Construction
-- `src/window/construction/ConstructionLiveStyle.cpp` / `.hpp` — native style
-- `src/window/construction/ConstructionRenderer.cpp` / `.hpp` — rendering
-- `src/window/construction/ConstructionCloseSite.cpp` / `.hpp` — close site (regional implosion)
-- `examples/shaders/wasm-construction/effect.json` + assets
-- `docs/construction.md` — Construction study
-
-### Shared
-- `src/shader/GlesRuntime.cpp` / `.hpp` — package runtime
-- `src/wasm/WindowWorker.cpp` — WASM worker bridge
-
-## Acceptance criteria
-
-For each style, on **both** NVIDIA GLES 3.2 and Mesa GLES 3.0:
-
-1. **Liquid:** Recentered close authorized; blur/capture combinations qualified; full lifecycle matches native.
-2. **Burn:** Screen-scoped state working; background sampling correct; full lifecycle matches native. Detached paint either implemented or documented as out of scope.
-3. **Construction:** Private compositor blur receipt obtained; output-ownership receipt obtained; per-region live rendering qualified; full lifecycle matches native.
-
-## Deliverables
-
-1. Updated `docs/unified-native-matrix.md` — Liquid, Burn, Construction sections: mark qualified sub-cases, document remaining gaps.
-2. Updated `docs/unified-runtime.md` — corresponding sections: update qualification status.
-3. New capture directories with observations JSON and contact sheets.
-4. If runtime changes are needed, commit them with clear messages referencing this brief.
+Deliver the applicable package and stock-host changes, reproducible commands
+and evidence artifacts (observations, matched captures and timing summaries).
+Update qualification records only where permitted by the assigned scope,
+preserving the distinction between case qualification and native retirement.
+Identify every limitation and any remaining unrun gate; do not prescribe
+compositor implementations or commits.

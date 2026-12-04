@@ -7,6 +7,9 @@
 #include <hyprland/src/desktop/state/Fadeout.hpp>
 #include <hyprland/src/desktop/state/WindowFadeout.hpp>
 #include <hyprland/src/plugins/HookSystem.hpp>
+#ifdef HYPRIMATE_DIAGNOSTICS
+#include <hyprland/src/helpers/signal/Signal.hpp>
+#endif
 #include <hyprland/src/plugins/PluginAPI.hpp>
 #include <hyprland/src/render/Renderer.hpp>
 
@@ -104,6 +107,19 @@ class CAnimationCloseRenderer {
         Desktop::eFadeoutPlane plane = Desktop::FADEOUT_PLANE_WINDOW_TILED;
         hyprimate::animation::CloseBatchKey key;
     };
+#ifdef HYPRIMATE_DIAGNOSTICS
+    struct FadeoutReceipt {
+        hyprimate::animation::WindowId owner;
+        std::uint64_t fadeout;
+        const void *address;
+        const void *owner_address;
+        WP<Desktop::IFadeout> native;
+        PHLWINDOWREF window;
+        bool fadeout_expired = false;
+        bool owner_expired = false;
+    };
+    void drain_expired_fadeouts();
+#endif
     void prune_records();
     template <class Emit>
     void collect_batch(Render::CRenderContext &ctx,
@@ -120,5 +136,9 @@ class CAnimationCloseRenderer {
     CFunctionHook *m_render_hook = nullptr;
     std::vector<Record> m_records;
     std::vector<Snapshot> m_snapshots;
+#ifdef HYPRIMATE_DIAGNOSTICS
+    std::vector<FadeoutReceipt> m_fadeout_receipts;
+    CHyprSignalListener m_fadeout_tick;
+#endif
     hyprimate::animation::CallbackLifetime m_callbacks;
 };

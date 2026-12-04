@@ -1,0 +1,511 @@
+#!/usr/bin/env python3
+"""Observe a stock nested Hyprland on a disposable KWin virtual display.
+
+Example (bounded; requires user namespaces, KWin, wayland-info, grim,
+dbus-python, PyGObject and an outer DMA-BUF):
+  timeout 95s python3 tests/nested/burn_capture_exclusion.py /tmp/burn-display \
+    --display-only --plugin /absolute/path/hyprimate.so \
+    --package /absolute/path/effect.json --render-node /dev/dri/renderD128
+
+Use --capture-exclusion for one inner screencopy after a visible sealed tail.
+The private network namespace contains no configured network; no host Wayland/X11
+socket, user D-Bus, physical output or user configuration is selected. KWin must
+use the requested hardware render node and its private scripting receipt must
+identify the sole mapped normal client as the nested compositor at fullscreen
+bounds. Unsupported KWin/driver combinations are reported as unavailable.
+"""
+import argparse
+import contextlib
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+
+from PIL import Image, ImageChops
+
+import compute_evidence as evidence
+from burn_evidence import until
+from cube_package_evidence import configure
+
+SIZE = (1280, 960)
+SEAL_KEYS = ('output', 'incarnation', 'generation', 'declaration')
+
+
+def fields(line):
+    return dict(re.findall(r'\b(\w+)=(\d+)', line))
+
+
+def same_seal(line, seal):
+    a, b = fields(line), fields(seal)
+    return all(key in b and a.get(key) == b[key] for key in SEAL_KEYS)
+
+
+class PrivateDisplaySession(evidence.Session):
+    """Nested session with separately addressed outer and inner Wayland clients."""
+
+    def __init__(self, runtime, out, plugin, node):
+        super().__init__(runtime, out, plugin, node, 'native', capture_boot=False,
+                         child_env={'HYPRIMATE_SMOKE_SYNCHRONOUS_EVIDENCE': '1',
+                                    'HYPRIMATE_SMOKE_PRIVATE_DIAGNOSTICS': 'lifecycle'})
+        self.parent_mode = SIZE
+        for key in ('SWAYSOCK', 'I3SOCK', 'WLR_BACKENDS', 'WLR_RENDERER',
+                    'WLR_RENDER_DRM_DEVICE', 'WLR_LIBINPUT_NO_DEVICES', 'XAUTHORITY',
+                    'SSH_AUTH_SOCK', 'PIPEWIRE_REMOTE', 'PULSE_SERVER', 'DBUS_SYSTEM_BUS_ADDRESS'):
+            self.env.pop(key, None)
+
+    def start_parent(self):
+        outer = self.env | {
+            'DRI_PRIME': 'pci-' + evidence.ALLOWED_PCI.replace(':', '_').replace('.', '_'),
+            'LIBSEAT_BACKEND': 'noop',
+        }
+        address_file = self.runtime / 'kwin-bus-address'
+        wrapper = self.runtime / 'kwin-wrapper.sh'
+        wrapper.write_text('#!/bin/sh\nprintf %s "$DBUS_SESSION_BUS_ADDRESS" >' +
+            str(address_file) + '\nexec "$@"\n')
+        wrapper.chmod(0o700)
+        self.parent = self.start(
+            self.out / 'kwin.log',
+            ['dbus-run-session', '--', str(wrapper), 'kwin_wayland', '--virtual',
+             '--width', '1280', '--height', '960', '--no-lockscreen',
+             '--no-global-shortcuts', '--socket', 'burn-outer'], extra=outer)
+        wayland = self.runtime / 'burn-outer'
+        until(lambda: wayland.is_socket(), self.parent)
+        self.outer_env = outer | {'WAYLAND_DISPLAY': str(wayland)}
+        self.env.update(WAYLAND_DISPLAY=str(wayland), AQ_BACKENDS='wayland')
+
+        def bus_address():
+            return address_file.read_text().strip() if address_file.exists() else None
+
+        address = until(bus_address, self.parent)
+        self.outer_env['DBUS_SESSION_BUS_ADDRESS'] = address
+        self.receipt = self.start(self.out / 'scene-service.log',
+            [sys.executable, str(Path(__file__).with_name('burn_scene_receipt.py')),
+             str(self.out / 'outer-scene.json')], extra=self.outer_env)
+        script = self.runtime / 'burn-scene.js'
+        script.write_text(r'''callDBus("org.hyprimate.BurnEvidence", "/org/hyprimate/BurnEvidence",
+    "org.hyprimate.BurnEvidence", "Publish", JSON.stringify(
+    workspace.windowList().map(w => ({pid:w.pid, normal:w.normalWindow,
+        minimized:w.minimized, hidden:w.hidden, x:w.frameGeometry.x,
+        y:w.frameGeometry.y, width:w.frameGeometry.width,
+        height:w.frameGeometry.height}))));''')
+        self.scene_script_id = None
+        self.scene_script = script
+
+        def outer_info():
+            result = subprocess.run(['wayland-info'], env=self.outer_env, capture_output=True,
+                                    text=True, timeout=8, check=True)
+            return result.stdout if 'wl_output' in result.stdout else None
+
+        info = until(outer_info, self.parent)
+        (self.out / 'outer-wayland-info.txt').write_text(info)
+        stanzas = re.split(r"(?=^interface:\s*')", info, flags=re.MULTILINE)
+        outputs = [s for s in stanzas if re.match(r"interface:\s*'wl_output'", s)]
+        match = re.search(r'main device:\s*0x[0-9A-Fa-f]+\s*\((?:/dev/dri/card\d+ or )?([^)]+)\)', info)
+        if not match or Path(match.group(1)).resolve() != self.node:
+            raise RuntimeError(('outer DMA-BUF main device mismatch', match.group(1) if match else None, str(self.node)))
+        dma = any(re.match(r"interface:\s*'zwp_linux_dmabuf_v1'", s) for s in stanzas)
+        required = {name: any(re.match(rf"interface:\s*'{name}'", s) and
+                    re.search(r'version:\s*([6-9]|\d{2,})', s) for s in stanzas)
+                    for name in ('wl_compositor', 'xdg_wm_base')}
+        modes = re.split(r'^[ \t]*mode:[ \t]*$', outputs[0], flags=re.MULTILINE) if len(outputs) == 1 else []
+        current = [m for m in modes[1:] if re.search(r'^[ \t]*flags:[^\n]*\bcurrent\b', m, re.MULTILINE)]
+        exact = (len(current) == 1 and
+                 re.search(r'\bwidth:\s*1280\s*px,\s*height:\s*960\s*px\b', current[0]))
+        if len(outputs) != 1 or not dma or not exact or not all(required.values()):
+            raise RuntimeError(('outer display lacks required protocols, sole exact mode or DMA-BUF',
+                                dict(output_count=len(outputs), dma=dma, protocols=required,
+                                     output=outputs[0][:4096] if len(outputs) == 1 else None)))
+        self.verify_outer_device()
+
+    def verify_outer_device(self):
+        if self.parent.poll() is not None:
+            raise RuntimeError('private KWin exited')
+        owned = {}
+        for child in Path(f'/proc/{self.parent.pid}/task/{self.parent.pid}/children').read_text().split():
+            if not child.isdigit():
+                continue
+            owned_fds = []
+            for fd in Path(f'/proc/{child}/fd').iterdir():
+                try:
+                    if fd.resolve(strict=True) == self.node:
+                        owned_fds.append(fd.name)
+                except OSError:
+                    continue
+            if owned_fds:
+                owned[child] = owned_fds
+        if len(owned) != 1:
+            raise RuntimeError(('KWin does not uniquely own the pinned render node', str(self.node), owned))
+        evidence.save(self.out / 'outer-device.json', dict(node=str(self.node), child_owned_fds=owned))
+
+    def verify_outer_surface(self):
+        self.verify_outer_device()
+        if self.hypr.poll() is not None:
+            raise RuntimeError('private nested compositor exited')
+        if self.scene_script_id is None:
+            result = subprocess.run(
+                ['busctl', '--user', 'call', 'org.kde.KWin', '/Scripting',
+                 'org.kde.kwin.Scripting', 'loadScript', 'ss', str(self.scene_script), 'burn-evidence'],
+                env=self.outer_env, capture_output=True, text=True, check=True, timeout=8)
+            match = re.fullmatch(r'i\s+(\d+)\s*', result.stdout)
+            if not match:
+                raise RuntimeError(('KWin script load returned no id', result.stdout, result.stderr))
+            self.scene_script_id = match.group(1)
+            subprocess.run(['busctl', '--user', 'call', 'org.kde.KWin',
+                '/Scripting/Script' + self.scene_script_id, 'org.kde.kwin.Script', 'run'],
+                env=self.outer_env, capture_output=True, text=True, check=True, timeout=8)
+        receipt_path = self.out / 'outer-scene.json'
+        until(lambda: receipt_path.exists(), self.parent)
+        receipt = json.loads(receipt_path.read_text())
+        if not isinstance(receipt, list):
+            raise RuntimeError(('invalid KWin scene receipt', receipt))
+        views = [w for w in receipt if w.get('normal') and not w.get('minimized') and not w.get('hidden')]
+        expected = {'pid': self.hypr.pid, 'x': 0, 'y': 0, 'width': SIZE[0], 'height': SIZE[1]}
+        if len(views) != 1 or any(views[0].get(key) != value for key, value in expected.items()):
+            raise RuntimeError(('outer scene is not the sole fullscreen nested view', views))
+        subprocess.run(['busctl', '--user', 'call', 'org.kde.KWin', '/Scripting',
+            'org.kde.kwin.Scripting', 'unloadScript', 's', 'burn-evidence'],
+            env=self.outer_env, capture_output=True, text=True, check=True, timeout=8)
+        self.scene_script_id = None
+
+
+    def snap(self, name):
+        raise RuntimeError('use the explicitly addressed outer or single inner capture')
+
+    def outer_snap(self, name):
+        if self.parent.poll() is not None or self.hypr.poll() is not None:
+            raise RuntimeError('private compositor exited before outer capture')
+        read_fd, write_fd = os.pipe()
+        result = None
+        try:
+            result = subprocess.run(
+                ['busctl', '--user', 'call', 'org.kde.KWin.ScreenShot2',
+                 '/org/kde/KWin/ScreenShot2', 'org.kde.KWin.ScreenShot2',
+                 'CaptureActiveScreen', 'a{sv}h', '0', str(write_fd)],
+                env=self.outer_env, pass_fds=(write_fd,), capture_output=True,
+                text=True, check=True, timeout=10)
+        finally:
+            os.close(write_fd)
+        try:
+            groups = dict(re.findall(r'"(format|height|width|stride|screen|type|scale)"\s+'
+                r'(?:u|d|s)\s+("(?:[^"\\]|\\.)*"|\d+(?:\.\d+)?)', result.stdout))
+            for key, value in groups.items():
+                if value.startswith('"'):
+                    groups[key] = json.loads(value)
+            expected = {'format': '16', 'height': '960', 'width': '1280', 'stride': '5120',
+                        'screen': 'Virtual-0', 'type': 'raw', 'scale': '1'}
+            if groups != expected:
+                raise RuntimeError(('outer raw capture metadata mismatch', groups, result.stdout))
+            with os.fdopen(read_fd, 'rb', closefd=True) as stream:
+                raw = stream.read(5120 * 960 + 1)
+            if len(raw) != 5120 * 960:
+                raise RuntimeError(('outer raw capture size mismatch', len(raw)))
+            path = self.out / (name + '.png')
+            with Image.frombytes('RGBA', SIZE, raw, 'raw', 'BGRA', 5120) as image:
+                image.save(path)
+            with Image.open(path) as image:
+                return image.convert('RGB')
+        finally:
+            try:
+                os.close(read_fd)
+            except OSError:
+                pass
+
+    def capture_inner_once(self):
+        path = self.out / 'inner-capture.png'
+        subprocess.run(['grim', '-l', '1', '-o', self.output, str(path)],
+                       env=self.env, check=True, timeout=10)
+        with Image.open(path) as image:
+            if image.size != SIZE:
+                raise RuntimeError(('inner capture has unexpected size', image.size))
+            return image.convert('RGB')
+
+
+@contextlib.contextmanager
+def private_session(out, plugin, node, runtime_root, *, session_type=PrivateDisplaySession):
+    """Own all compositor processes and their private runtime until cleanup."""
+    with tempfile.TemporaryDirectory(prefix='burn-display-', dir=runtime_root) as temp:
+        session = session_type(Path(temp), out, plugin, node)
+        try:
+            session.boot()
+            session.verify_outer_surface()
+            session.verify_device()
+            yield session
+            session.verify_outer_surface()
+        finally:
+            session.cleanup()
+
+
+def enter_private_network_namespace(argv, parent_net):
+    if parent_net is None:
+        argv = [sys.executable, str(Path(argv[0]).resolve()), *argv[1:],
+                '--private-net-parent', os.readlink('/proc/self/ns/net')]
+        os.execvp('unshare', ['unshare', '--user', f'--map-user={os.getuid()}',
+                              f'--map-group={os.getgid()}', '--net', '--', *argv])
+    if os.readlink('/proc/self/ns/net') == parent_net:
+        raise RuntimeError('private network namespace was not established')
+
+
+def observe(session, manifest, capture_exclusion=False):
+    # Outer screenshots always use the saved outer socket, never the inner one.
+    duration = 12000 if capture_exclusion else 1800
+    configure(session, 'workspace={enabled=false},window={enabled=true,style="burn",'
+              'movement={enabled=false},open={enabled=true,effect=' + json.dumps(str(manifest)) +
+              f',effect_duration={duration}' + '},close={enabled=true,effect=' + json.dumps(str(manifest)) +
+              f',effect_duration={duration}' + '}}')
+    for phase in ('open', 'close'):
+        option = json.loads(session.hc('-j', 'getoption', f'plugin:hyprimate:window:{phase}:effect'))
+        if option.get('str') != str(manifest):
+            raise RuntimeError(('package selection did not stick', phase, option))
+        duration_option = json.loads(session.hc('-j', 'getoption',
+                                                f'plugin:hyprimate:window:{phase}:effect_duration'))
+        if duration_option.get('int', duration_option.get('float')) != duration:
+            raise RuntimeError(('effect duration did not stick', phase, duration_option))
+    session.hc('dismissnotify', '-1')
+    time.sleep(1.5)
+    baseline = session.outer_snap('outer-background')
+    inner_baseline = session.capture_inner_once() if capture_exclusion else None
+    if inner_baseline:
+        inner_baseline.save(session.out / 'inner-background.png')
+    log = session.out / 'hyprland.log'
+    start = log.stat().st_size
+    window = session.open(101)
+    time.sleep(2.5)
+    session.close(101)
+    deadline = time.monotonic() + 20
+    seal = expiry = draw = promotion = retirement = terminal = None
+    captured = None
+    while time.monotonic() < deadline and session.hypr.poll() is None:
+        with log.open('rb') as stream:
+            stream.seek(start)
+            lines = stream.read().decode(errors='replace').splitlines()
+        address = int(window['address'], 16)
+        owners = {m.group(1) for line in lines if '[hyprimate] smoke-evidence mapped' in line
+                  if (m := re.search(r'\bwindow=(\d+)\s+address=(0x[0-9a-fA-F]+)\b', line))
+                  and int(m.group(2), 16) == address}
+        if len(owners) == 1:
+            owner = next(iter(owners))
+            owner_expiry = next(((i, line) for i, line in enumerate(lines)
+                                 if '[hyprimate] native close owner expired ' in line
+                                 and fields(line).get('owner') == owner
+                                 and (m := re.search(r'\baddress=(0x[0-9a-fA-F]+)\b', line))
+                                 and int(m.group(1), 16) == address), None)
+            if owner_expiry is None:
+                time.sleep(.02)
+                continue
+            tracked = [line for line in lines if '[hyprimate] native fadeout tracked ' in line
+                       and fields(line).get('owner') == owner
+                       and (m := re.search(r'\bowner_address=(0x[0-9a-fA-F]+)\b', line))
+                       and int(m.group(1), 16) == address]
+            for expiry_index, line in enumerate(lines):
+                match = re.search(r'\bowner=(\d+)\s+fadeout=(\d+)\s+address=(0x[0-9a-fA-F]+)\b', line)
+                if ('[hyprimate] native fadeout expired ' in line and match and
+                        match.group(1) == owner and any(
+                            fields(item).get('fadeout') == match.group(2) and
+                            (a := re.search(r'\baddress=(0x[0-9a-fA-F]+)\b', item)) and
+                            int(a.group(1), 16) == int(match.group(3), 16)
+                            for item in tracked)):
+                    expiry = line
+                    break
+            if expiry is None:
+                time.sleep(.02)
+                continue
+            for index, line in enumerate(lines):
+                if ('[hyprimate] scoped proof sealed reason=owner_detached ' in line and
+                        fields(line).get('owner') == owner and all(k in fields(line) for k in SEAL_KEYS)):
+                    seal = line
+                    for di in range(max(index, expiry_index, owner_expiry[0]) + 1, len(lines)):
+                        candidate = lines[di]
+                        submission = fields(candidate).get('submission')
+                        if ('[hyprimate] continuation draw placement=post_windows ' not in candidate or
+                                not submission or not same_seal(candidate, seal)):
+                            continue
+                        for pi in range(di + 1, len(lines)):
+                            candidate_promotion = lines[pi]
+                            if ('[hyprimate] continuation result promoted ' in candidate_promotion and
+                                    fields(candidate_promotion).get('submission') == submission and
+                                    same_seal(candidate_promotion, seal)):
+                                draw, promotion = candidate, candidate_promotion
+                                break
+                        if promotion:
+                            break
+                    break
+        if promotion and captured is None:
+            if any('[hyprimate] sealed continuation retired ' in line and same_seal(line, seal)
+                   for line in lines[lines.index(promotion) + 1:]):
+                raise RuntimeError('matching continuation retired before outer capture could begin')
+            pending = {}
+            def capture():
+                try:
+                    pending['image'] = session.outer_snap('outer-promoted')
+                    pending['completed_ns'] = time.monotonic_ns()
+                except Exception as error:
+                    pending['error'] = error
+            pending['requested_ns'] = time.monotonic_ns()
+            worker = threading.Thread(target=capture, name='burn-outer-capture', daemon=True)
+            worker.start()
+            while worker.is_alive():
+                if session.hypr.poll() is not None:
+                    raise RuntimeError('private compositor exited during outer capture')
+                worker.join(.01)
+            captured = pending.get('image')
+            if pending.get('error') is not None:
+                raise pending['error']
+            with log.open('rb') as stream:
+                stream.seek(start)
+                after_capture = stream.read().decode(errors='replace').splitlines()
+            retirement_during_capture = [line for line in after_capture[after_capture.index(promotion) + 1:]
+                if '[hyprimate] sealed continuation retired ' in line and same_seal(line, seal)]
+            if retirement_during_capture:
+                raise RuntimeError(('matching continuation retired during outer capture',
+                                    retirement_during_capture))
+            if capture_exclusion:
+                changed = ImageChops.difference(captured, baseline).getbbox()
+                if not changed:
+                    raise RuntimeError('sealed promoted tail has no visible outer difference')
+                # The offset is taken immediately before the sole inner request. A
+                # receipt from an earlier frame cannot satisfy this observation.
+                request_offset = log.stat().st_size
+                inner = session.capture_inner_once()
+                inner_difference = ImageChops.difference(inner, inner_baseline)
+                roi_difference = inner_difference.crop(changed).getbbox()
+                background_difference = inner_difference.getbbox()
+                if roi_difference or background_difference:
+                    raise RuntimeError(('inner capture differs from background', roi_difference,
+                                        background_difference))
+                def capture_receipts():
+                    with log.open('rb') as stream:
+                        stream.seek(request_offset)
+                        request_lines = stream.read().decode(errors='replace').splitlines()
+                    for ri, line in enumerate(request_lines):
+                        if ('[hyprimate] stock continuation capture scope revoked ' in line and
+                                same_seal(line, seal)):
+                            for repaired in request_lines[ri + 1:]:
+                                values = fields(repaired)
+                                if ('[hyprimate] stock continuation capture repaired ' in repaired and
+                                        values.get('output') == fields(seal)['output'] and
+                                        int(values.get('frame', '0')) > 0):
+                                    return line, repaired
+                    return None
+                revoked, repaired = until(capture_receipts, session.hypr)
+                time.sleep(.5)
+                final = session.outer_snap('outer-terminal')
+                remaining = ImageChops.difference(final, baseline).getbbox()
+                region_remaining = ImageChops.difference(final, baseline).crop(changed).getbbox()
+                with log.open('rb') as stream:
+                    stream.seek(request_offset)
+                    request_lines = stream.read().decode(errors='replace').splitlines()
+                revoked_index = request_lines.index(revoked)
+                late = [line for line in request_lines[revoked_index + 1:]
+                        if same_seal(line, seal) and
+                        ('[hyprimate] continuation draw ' in line or
+                         '[hyprimate] continuation result promoted ' in line)]
+                if late:
+                    raise RuntimeError(('old scope drew or promoted after capture revocation', late))
+                return {'seal': seal, 'owner_expiry': owner_expiry[1], 'expiry': expiry, 'draw': draw, 'promotion': promotion,
+                        'revocation': revoked, 'repair': repaired,
+                        'capture_requested_ns': pending['requested_ns'],
+                        'capture_completed_ns': pending['completed_ns'],
+                        'promoted_difference_bbox': changed,
+                        'inner_roi_difference_bbox': roi_difference,
+                        'inner_background_difference_bbox': background_difference,
+                        'inner_capture_baseline': 'pre-effect inner screencopy',
+                        'terminal_difference_bbox': remaining,
+                        'terminal_region_difference_bbox': region_remaining,
+                        'display_observation': 'visible difference',
+                        'terminal_outer_cleanup': 'aftermath region restored' if not region_remaining else
+                                                  'unavailable: residual pixels in aftermath region',
+                        'limitation': 'A frame sampled after promotion is not proof that its pixels came from that submission.',
+                        'capture_exclusion': 'observed'}
+        if promotion:
+            pi = lines.index(promotion)
+            for ri in range(pi + 1, len(lines)):
+                if ('[hyprimate] sealed continuation retired reason=complete ' in lines[ri] and
+                        same_seal(lines[ri], seal)):
+                    retirement = lines[ri]
+                    terminal = next((line for line in lines[ri + 1:]
+                                     if '[hyprimate] continuation terminal ' in line and
+                                     fields(line).get('retired') == '1' and same_seal(line, seal)), None)
+                    break
+        if terminal:
+            break
+        time.sleep(.02)
+    if not terminal or captured is None:
+        raise RuntimeError(('matching expiry, sealed, promoted and terminal receipts unavailable',
+                            expiry, seal, draw, promotion, retirement, terminal))
+    time.sleep(.5)
+    final = session.outer_snap('outer-terminal')
+    changed = ImageChops.difference(captured, baseline).getbbox()
+    remaining = ImageChops.difference(final, baseline).getbbox()
+    region_remaining = ImageChops.difference(final, baseline).crop(changed).getbbox()
+    return {'seal': seal, 'owner_expiry': owner_expiry[1], 'expiry': expiry, 'draw': draw, 'promotion': promotion, 'retirement': retirement,
+            'terminal': terminal, 'capture_requested_ns': pending['requested_ns'],
+            'capture_completed_ns': pending['completed_ns'],
+            'promoted_difference_bbox': changed,
+            'terminal_difference_bbox': remaining,
+            'terminal_region_difference_bbox': region_remaining,
+            'display_observation': 'visible difference' if changed else 'unavailable: no visible difference',
+            'terminal_outer_cleanup': 'aftermath region restored' if not region_remaining else
+                                      'unavailable: residual pixels in aftermath region',
+            'limitation': 'A frame sampled after promotion is not proof that its pixels came from that submission.',
+            'capture_exclusion': 'not tested'}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument('output', type=Path)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument('--display-only', action='store_true', help='run only the independent outer-display probe')
+    mode.add_argument('--capture-exclusion', action='store_true', help='request one inner screencopy during the sealed tail')
+    parser.add_argument('--plugin', required=True, type=Path)
+    parser.add_argument('--package', required=True, type=Path)
+    parser.add_argument('--render-node', required=True, type=Path)
+    parser.add_argument('--runtime-root', type=Path, default=Path('/tmp'))
+    parser.add_argument('--private-net-parent', help=argparse.SUPPRESS)
+    args = parser.parse_args()
+    enter_private_network_namespace(sys.argv, args.private_net_parent)
+    plugin, manifest, node = (p.resolve(strict=True) for p in (args.plugin, args.package, args.render_node))
+    if not plugin.is_file() or not manifest.is_file() or not node.is_char_device():
+        parser.error('expected plugin and manifest files and a DRM render character device')
+    if not {'open', 'close'}.issubset(json.loads(manifest.read_text()).get('events', [])):
+        parser.error('package must declare open and close events')
+    root = args.runtime_root.resolve(strict=True)
+    if not root.is_dir():
+        parser.error('runtime root must be an existing directory')
+    out = args.output.resolve()
+    out.mkdir(parents=True, exist_ok=False)
+    result = {'status': 'unavailable', 'capture_exclusion': 'unavailable' if args.capture_exclusion else 'not tested'}
+    try:
+        evidence.validate_render_node(node)
+        with private_session(out, plugin, node, root) as session:
+            result = observe(session, manifest, args.capture_exclusion)
+        if args.capture_exclusion:
+            lines = (out / 'hyprland.log').read_text(errors='replace').splitlines()
+            revoked_index = lines.index(result['revocation'])
+            late = [line for line in lines[revoked_index + 1:]
+                    if same_seal(line, result['seal']) and
+                    ('[hyprimate] continuation draw ' in line or
+                     '[hyprimate] continuation result promoted ' in line)]
+            if late:
+                raise RuntimeError(('old scope drew or promoted after capture revocation', late))
+        result['process_cleanup'] = 'completed'
+        result['status'] = ('observed' if result['promoted_difference_bbox'] and
+                            not result['terminal_region_difference_bbox'] else 'unavailable')
+    except Exception as error:
+        result['status'] = 'unavailable'
+        if args.capture_exclusion:
+            result['capture_exclusion'] = 'unavailable'
+        result['error'] = str(error)
+        result['note'] = 'Outer DMA-BUF, compositor, or receipt requirements may be unavailable; inspect retained logs.'
+    evidence.save(out / 'display-observation.json', result)
+    print(json.dumps(result, indent=2))
+    if result['status'] != 'observed':
+        raise SystemExit(1)
+
+
+if __name__ == '__main__':
+    main()

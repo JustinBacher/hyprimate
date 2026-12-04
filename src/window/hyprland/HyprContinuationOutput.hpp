@@ -53,6 +53,8 @@ class CHyprContinuationOutput : public IHyprContinuationBinding {
     virtual void before_window(const PHLMONITOR &, Render::CRenderContext &, const PHLWINDOW &) noexcept {}
     // True only for the stock profile (ordinary pass elements, no exclusion fence).
     [[nodiscard]] virtual bool stock_profile() const noexcept { return false; }
+    // Scoped observations require an independently established capture exclusion boundary.
+    [[nodiscard]] virtual bool scoped_observation_capture_exclusion() const noexcept { return false; }
     [[nodiscard]] std::optional<hyprimate::animation::FrameStamp> last_stamp(
         hyprimate::animation::MonitorId) const noexcept;
     // Synchronous borrow for the exact active mapped color transformer only.

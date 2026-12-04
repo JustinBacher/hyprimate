@@ -17,7 +17,13 @@ import time
 from PIL import ImageChops
 
 import compute_evidence as evidence
+from burn_capture_exclusion import PrivateDisplaySession, enter_private_network_namespace, private_session
 from cube_package_evidence import configure, difference
+
+
+class LifecycleDisplaySession(PrivateDisplaySession):
+    def snap(self, name):
+        return self.outer_snap(name)
 
 IDENT = 'burn-package-evidence'
 DURATION = 1800
@@ -103,33 +109,21 @@ def verify(session, manifest, mode, blur):
                                 'unavailable: no host mapping for fixture window')
         return result
 
-    def owner_continuation(start, end, owner_id):
-        lines = scoped_receipts(start, end, '[hyprimate] continuation draw placement=under_owner')
-        commits = scoped_receipts(start, end, 'hyprimate continuation committed')
-        keys = ('output', 'incarnation', 'submission', 'generation', 'declaration')
-        if owner_id is None:
-            return {'status': 'unavailable: fixture owner identity not established',
-                    'paint_receipts': lines, 'commit_receipts': commits}
-        for line in lines:
-            draw = fields(line)
-            if draw.get('owner') != owner_id or not all(key in draw for key in keys):
-                continue
-            for commit in commits:
-                values = fields(commit)
-                if all(values.get(key) == draw[key] for key in keys):
-                    return {'status': 'same-submission fixture owner paint and commit observed',
-                            'owner_id': owner_id, 'paint': line, 'commit': commit}
-        return {'status': 'unavailable: no matching fixture owner paint and commit',
-                'paint_receipts': lines, 'commit_receipts': commits}
-
     def wait_owner_continuation(start, window):
-        deadline = time.monotonic() + 1.2
+        deadline = time.monotonic() + 2.0
         while True:
             end = stderr_log.stat().st_size
             identity = fixture_owner(start, end, window)
-            result = owner_continuation(start, end, identity.get('owner_id'))
-            if 'paint' in result or time.monotonic() >= deadline or session.hypr.poll() is not None:
-                return identity, result
+            owner = identity.get('owner_id')
+            receipts = scoped_receipts(
+                start, end, '[hyprimate] scoped observation accepted reason=current_output')
+            receipts = [line for line in receipts if owner is not None and fields(line).get('owner') == owner]
+            if receipts:
+                return identity, {'status': 'current-output admission observed',
+                                  'acceptance_receipts': receipts}
+            if time.monotonic() >= deadline or session.hypr.poll() is not None:
+                return identity, {'status': 'unavailable: no matching current-output admission',
+                                  'acceptance_receipts': receipts}
             time.sleep(.05)
 
     def interval_lines(start, end=None):
@@ -244,10 +238,6 @@ def verify(session, manifest, mode, blur):
                                 ('[hyprimate] close approval matched ' in line or
                                  '[hyprimate] scoped observation accepted reason=current_output ' in line),
                                 'no matching owner approval or acceptance before seal')
-        destroyed = prerequisite('owner_destroyed', lambda line: owner_line(line) and
-                                 '[hyprimate] owner privacy final ' in line and
-                                 fields(line).get('protected') == '0',
-                                 'no public owner destruction before seal')
         ended = prerequisite('close_record_ended', lambda line: owner is not None and
                              '[hyprimate] smoke-evidence end ' in line and
                              fields(line).get('window') == owner and
@@ -259,12 +249,39 @@ def verify(session, manifest, mode, blur):
         sealed = seal_index is not None
         result['proof_sealed'] = ({'status': 'observed', 'receipt': seal} if sealed else
                                   {'status': 'unavailable: no matching detached seal'})
-        ready = approved and destroyed and ended and sealed
         position = seal_index if sealed else len(lines)
         start = position
+        address = int(close_identity.get('address', '0x0'), 16)
+        tracked = []
+        for line in before_seal:
+            match = re.search(r'\bowner=(\d+)\s+fadeout=(\d+)\s+address=(0x[0-9a-fA-F]+)\s+owner_address=(0x[0-9a-fA-F]+)', line)
+            if ('[hyprimate] native fadeout tracked ' in line and match and
+                    (owner is None or match.group(1) == owner) and
+                    (not address or int(match.group(4), 16) == address)):
+                tracked.append((match.group(1), match.group(2), int(match.group(3), 16), line))
+        owner_expired = next((line for line in before_seal if owner_line(line) and
+            '[hyprimate] native close owner expired ' in line and
+            (m := re.search(r'\baddress=(0x[0-9a-fA-F]+)', line)) and
+            (not address or int(m.group(1), 16) == address)), None)
+        fadeout_expired = None
+        for line in before_seal:
+            match = re.search(r'\bowner=(\d+)\s+fadeout=(\d+)\s+address=(0x[0-9a-fA-F]+)', line)
+            if '[hyprimate] native fadeout expired ' not in line or not match:
+                continue
+            if any(match.group(1) == owner_id and match.group(2) == fadeout_id and
+                   int(match.group(3), 16) == fadeout_address
+                   for owner_id, fadeout_id, fadeout_address, _ in tracked):
+                fadeout_expired = line
+                break
+        result['owner_destroyed'] = {'status': 'observed' if owner_expired else
+            'unavailable: no matching weak owner expiry before seal',
+            'receipt': owner_expired}
         result['native_fadeout_destruction'] = {
-            'status': 'unavailable: native fadeout destruction has no independent receipt',
-            'scope': 'close record retirement and sealing do not establish native fadeout destruction'}
+            'status': 'observed' if owner_expired and fadeout_expired else
+            'unavailable: matching weak owner and tracked fadeout expiry not both observed before seal',
+            'tracked_receipts': [line for _, _, _, line in tracked],
+            'owner_expiry': owner_expired, 'fadeout_expiry': fadeout_expired}
+        ready = approved and owner_expired is not None and fadeout_expired is not None and ended and sealed
         draws = [(i, line) for i, line in enumerate(lines) if i > start and ready and
                  '[hyprimate] continuation draw placement=post_windows ' in line and
                  same_seal(line, seal)]
@@ -648,7 +665,7 @@ def verify(session, manifest, mode, blur):
     prior_owner = owner_identity.get('owner_id')
     accepted = scoped_result(owner_start, owner_interval['prior_end'],
         '[hyprimate] scoped observation accepted reason=current_output', 'current_output',
-        'owner open through pre-protection continuation wait')
+        'owner open before protection; Burn admits its observation on Close')
     revocation = scoped_result(owner_interval['toggle_start'], owner_interval['end'],
         '[hyprimate] scoped observation revoked reason=owner_protected', 'owner_protected',
         'protection dispatch through owner-revocation stage')
@@ -877,7 +894,9 @@ def main():
     parser.add_argument('--mode', choices=('native', 'package', 'both'), default='both', help='renderers to run')
     parser.add_argument('--require-detached', action='store_true',
                         help='require complete detached aftermath evidence for package runs')
+    parser.add_argument('--private-net-parent', help=argparse.SUPPRESS)
     args = parser.parse_args()
+    enter_private_network_namespace(sys.argv, args.private_net_parent)
     if args.require_detached and args.mode == 'native':
         parser.error('--require-detached requires a package run')
     plugin = args.plugin.resolve(strict=True)
@@ -892,10 +911,10 @@ def main():
     for blur in [b for b in (False, True) if args.blur == 'both' or (args.blur == 'on') == b]:
         for mode in [m for m in ('native', 'package') if args.mode in ('both', m)]:
             out = output / ('blur-on' if blur else 'blur-off') / mode
-            result = evidence.session_run(out, plugin, node, 'native',
-                lambda session: verify(session, manifest, mode, blur), compute=False,
-                runtime_root=args.runtime_root,
-                child_env={'HYPRIMATE_SMOKE_SYNCHRONOUS_EVIDENCE': '1'})
+            out.mkdir(parents=True, exist_ok=False)
+            root = args.runtime_root.resolve(strict=True) if args.runtime_root else Path('/tmp')
+            with private_session(out, plugin, node, root, session_type=LifecycleDisplaySession) as session:
+                result = verify(session, manifest, mode, blur)
             result.update(invocation=sys.argv, plugin_sha256=sha256(plugin),
                           manifest_path=str(manifest), declared_events=declared,
                           package_artifacts={file.name: sha256(file) for file in sorted(manifest.parent.iterdir())
@@ -909,7 +928,7 @@ def main():
                     detached = result['phases']['close']['detached_aftermath']
                     required = ('close_approval', 'owner_destroyed', 'close_record_ended',
                                 'proof_sealed', 'draw', 'promoted', 'retired_complete',
-                                'terminal', 'final_background')
+                                'terminal', 'final_background', 'native_fadeout_destruction')
                     missing = {key: detached[key]['status'] for key in required
                                if detached[key]['status'] != 'observed'}
                     result['detached_qualification'] = {

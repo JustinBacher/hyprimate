@@ -26,6 +26,7 @@ class CHyprContinuationPresentation final : public hyprimate::shader::Continuati
     void on_queued(const hyprimate::animation::SubmissionWitness &, std::uint64_t) noexcept override;
     void on_result(const hyprimate::animation::CommitReceipt &) noexcept override;
     void on_revoked(const hyprimate::animation::SubmissionWitness &) noexcept override;
+    void on_scope_revoked(const hyprimate::animation::ScopedContinuation &) noexcept override;
 
   private:
     struct Scope {
