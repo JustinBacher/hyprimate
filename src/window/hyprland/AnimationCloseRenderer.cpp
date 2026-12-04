@@ -14,6 +14,9 @@
 #include <hyprland/src/desktop/state/WindowFadeout.hpp>
 #include <hyprland/src/desktop/view/window/Window.hpp>
 #include <hyprland/src/desktop/view/window/WindowPresentation.hpp>
+#ifdef HYPRIMATE_DIAGNOSTICS
+#include <hyprland/src/event/EventBus.hpp>
+#endif
 #include <hyprland/src/helpers/memory/Memory.hpp>
 #include <hyprland/src/plugins/PluginAPI.hpp>
 #include <hyprland/src/render/Context.hpp>
@@ -90,11 +93,41 @@ using namespace hyprimate::animation::close_detail;
 CAnimationCloseRenderer::CAnimationCloseRenderer(
     HANDLE handle, HyprWindowAnimations &animations, CHyprWindowPort &port)
     : m_handle(handle), m_animations(animations), m_port(port) {
+#ifdef HYPRIMATE_DIAGNOSTICS
+    if (hyprimate::smoke_evidence::lifecycle_enabled()) {
+        m_fadeout_tick = Event::bus()->m_events.tick.listen([this] { drain_expired_fadeouts(); });
+    }
+#endif
 }
 
 CAnimationCloseRenderer::~CAnimationCloseRenderer() {
+#ifdef HYPRIMATE_DIAGNOSTICS
+    m_fadeout_tick.reset();
+    drain_expired_fadeouts();
+    m_fadeout_receipts.clear();
+#endif
     unhook();
 }
+#ifdef HYPRIMATE_DIAGNOSTICS
+void CAnimationCloseRenderer::drain_expired_fadeouts() {
+    std::erase_if(m_fadeout_receipts, [](FadeoutReceipt &receipt) {
+        if (!receipt.fadeout_expired && receipt.native.expired()) {
+            std::fprintf(stderr, "[hyprimate] native fadeout expired owner=%llu fadeout=%llu address=%p\n",
+                static_cast<unsigned long long>(receipt.owner),
+                static_cast<unsigned long long>(receipt.fadeout), receipt.address);
+            receipt.fadeout_expired = true;
+        }
+        if (!receipt.owner_expired && receipt.window.expired()) {
+            std::fprintf(stderr, "[hyprimate] native close owner expired owner=%llu fadeout=%llu address=%p\n",
+                static_cast<unsigned long long>(receipt.owner),
+                static_cast<unsigned long long>(receipt.fadeout), receipt.owner_address);
+            receipt.owner_expired = true;
+        }
+        return receipt.fadeout_expired && receipt.owner_expired;
+    });
+}
+#endif
+
 
 
 void CAnimationCloseRenderer::prune_records() {

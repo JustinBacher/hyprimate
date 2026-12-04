@@ -11,6 +11,9 @@
 #include <hyprutils/math/Region.hpp>
 
 #include "HyprContinuationOutput.hpp"
+namespace Render::GL { class CHyprOpenGLImpl; }
+namespace Screenshare { class CScreenshareManager; }
+
 
 // Continuation host for STOCK Hyprland: no private fence, no exclusion proof.
 //
@@ -44,6 +47,7 @@ class CHyprStockContinuationOutput final : public CHyprContinuationOutput {
 
     [[nodiscard]] bool install() noexcept override;
     [[nodiscard]] bool stock_profile() const noexcept override { return true; }
+    [[nodiscard]] bool scoped_observation_capture_exclusion() const noexcept override { return m_capture_hooks_active; }
     void frame(const PHLMONITOR &, const hyprimate::animation::FrameStamp &) noexcept override;
     void render_begin(const PHLMONITOR &, Render::CRenderContext &) noexcept override;
     void plan(const PHLMONITOR &, Render::CRenderContext &, hyprimate::shader::ContinuationPlanStage) noexcept override;
@@ -95,6 +99,13 @@ class CHyprStockContinuationOutput final : public CHyprContinuationOutput {
   private:
     bool with_layer_target_impl(const hyprimate::animation::SubmissionWitness &,
         const hyprimate::shader::ContinuationLayer &, hyprimate::shader::ContinuationRender, void *, bool initialized) noexcept;
+    static bool save_mirror_hook(Render::GL::CHyprOpenGLImpl *, Render::CRenderContext &, const CBox &);
+    static void output_commit_hook(Screenshare::CScreenshareManager *, PHLMONITOR, bool);
+    void remove_capture_hooks() noexcept;
+    [[nodiscard]] bool observation_scope(const hyprimate::animation::ScopedContinuation &) const noexcept;
+    static CHyprStockContinuationOutput *s_capture_owner;
+    CFunctionHook *m_save_hook = nullptr, *m_commit_hook = nullptr;
+    bool m_capture_hooks_active = false;
     struct Output {
         bool used = false, active = false, composed = false, queued = false, issued = false, executed = false;
         bool ticked = false;
@@ -126,6 +137,9 @@ class CHyprStockContinuationOutput final : public CHyprContinuationOutput {
     // that drew nothing after a drawing one erases it once and stops.
     struct Footprint {
         hyprimate::animation::MonitorId monitor = 0;
+        PHLMONITORREF native_monitor;
+        std::uint64_t repair_frame = 0;
+        bool capture_dirty = false;
         CBox last{}, current{};
         bool valid = false, has_current = false, primed = false;
     };

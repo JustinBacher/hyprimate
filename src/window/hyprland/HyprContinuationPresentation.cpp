@@ -83,7 +83,8 @@ bool CHyprContinuationPresentation::supports(const ContinuationDeclaration &d) c
     const auto post = std::uint64_t{1} << static_cast<unsigned>(ContinuationPlacement::PostWindows);
     if (d.version != 1 || d.diagnostic_only) return false;
     if (d.ingress == PublicationKind::ApprovedPrepaintObservation)
-        return !body && d.observation_scope == ContinuationObservationScope::CurrentOutput &&
+        return !body && m_output.scoped_observation_capture_exclusion() &&
+            d.observation_scope == ContinuationObservationScope::CurrentOutput &&
             d.limits.placements == post && d.slices.size() == 1 &&
             d.slices.front().placement == ContinuationPlacement::PostWindows;
     if (d.ingress != PublicationKind::AcceptedOwnerDraw) return false;
@@ -466,5 +467,12 @@ void CHyprContinuationPresentation::on_revoked(const SubmissionWitness &w) noexc
     if (auto *submission = find_output(w.output.monitor); submission && submission->witness.output == w.output) {
         submission->phase = Phase::Revoked;
         submission->clean = false;
+    }
+}
+void CHyprContinuationPresentation::on_scope_revoked(const ScopedContinuation &scope) noexcept {
+    Dispatch dispatch{*this};
+    for (auto &s : m_scopes) if (s && !s->drop && s->id == scope) {
+        retire(*s);
+        return;
     }
 }

@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <cmath>
+#include <new>
 #include <ranges>
 
 #include <hyprland/src/debug/log/Logger.hpp>
@@ -99,6 +100,23 @@ void CAnimationCloseRenderer::on_fadeout_created(
         return;
     }
     const auto FADEOUT = created ? m_port.register_fadeout(created) : 0;
+#ifdef HYPRIMATE_DIAGNOSTICS
+    if (FADEOUT && hyprimate::smoke_evidence::lifecycle_enabled() &&
+        std::ranges::none_of(m_fadeout_receipts,
+            [&](const FadeoutReceipt &receipt) { return receipt.fadeout == FADEOUT; })) {
+        try {
+            m_fadeout_receipts.push_back({.owner = WINDOW_ID, .fadeout = FADEOUT,
+                .address = created.get(), .owner_address = window.get(),
+                .native = WP<Desktop::IFadeout>{created}, .window = PHLWINDOWREF{window}});
+            std::fprintf(stderr, "[hyprimate] native fadeout tracked owner=%llu fadeout=%llu address=%p owner_address=%p\n",
+                static_cast<unsigned long long>(WINDOW_ID),
+                static_cast<unsigned long long>(FADEOUT),
+                static_cast<void *>(created.get()), static_cast<void *>(window.get()));
+        } catch (const std::bad_alloc &) {
+            // Diagnostic bookkeeping must not prevent the native association.
+        }
+    }
+#endif
     auto facts =
         FADEOUT != 0 ? m_port.fadeout_facts(FADEOUT).value_or(FadeoutFacts{}) : FadeoutFacts{};
     facts.now = Clock::now();

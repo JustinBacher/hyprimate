@@ -1,86 +1,106 @@
 # Design: detached window-effect presentation
 
-This is a design for Bubble and Burn, not a supported manifest feature. Their native renderers remain the references. It does not authorize an effect to sample any part of the compositor at the point where it draws.
-The bounded broker and synchronous producer ingress are implementation groundwork,
-not production display authorization. Stock Hyprland 0.57.0 and the locked
-0.57.2 lack the exclusion fence through final copy and submission. Production
-builds leave the adapter uninstalled. The private `BUILD_TESTING=ON`,
-`HYPRIMATE_CONTINUATION_WITNESS=ON` build additionally requires an opt-in
-Hyprland fence ABI 2 at runtime. That build probes only ordinary source-free
-accepted-owner PostWindows placement; it does not authorize BODY, sampled
-wallpaper, lower-scene refraction or the Burn observation route. Diagnostic-only
-declarations never acquire native authority. No native renderer or default
-selection has changed.
+Stock Hyprland supports a source-free, current-output continuation for eligible
+Burn observations. Native Bubble and Burn remain the reference renderers;
+placement does not authorize sampling window pixels, wallpaper or lower-scene
+content. The earlier private patched-compositor detached-owner receipt and
+fence ABI proposal is superseded, not a dependency or next step.
 
-The [fixture and pinned patch](../tests/nested/fixtures/continuation_witness/)
-document the private build and the separate stock-refusal and first-export
-checks. Both hardware GLES and actual Mesa GLES 3.0 pass the synthetic
-fixture's isolated consumer test.
+## Owned Close and sealed aftermath
 
-The [private patched Hyprland 0.57.2 run](/var/tmp/hyprimate-first-export-oriented.VkA8mI/patched/patched/observations.json)
-accepted the synthetic window's draw at submission 56. Submission 57
-committed all 512 magenta pixels in the independently placed output
-patch. The first ext-image-copy request came after that commit and used
-the matching clean backing of submission 60, after the exclusion epoch
-advanced from 6 to 8. The exported patch exactly matched the opaque
-background. This proves first copy on this synthetic single-output
-Wayland scene, not mirror, lock, protected-window changes, asynchronous
-backend commits, multi-output cleanup or display presentation.
+With an owned Close, Hyprimate draws its retained snapshot while the native
+`CWindowFadeout` weak reference expires immediately. Earlier observations
+were never approved because `fadeout_facts` was null. The host now obtains
+owned-close facts from `CWindowAnimations::continuation_close_facts`. Close
+identity can be minted before its event producer exists: `close_producer()`
+admits only the newest producer of the same handle and program generation,
+avoiding a stale Open incarnation and allowing a blur-on close with no prior
+producer.
 
-**Asynchronous submission remains blocked.** The pinned Aquamarine
-interface advertises queued commits and can report a canceled result,
-but provides no operation to recall a specific queued commit before a
-late protection or export change becomes effective. A canceled status is
-not a cancellation barrier. While a continuation observer or native
-erase debt exists, the patched coordinator therefore uses synchronous
-commits. Do not qualify asynchronous presentation from a receipt-only
-test or from a synchronous VKMS page flip.
+`CHyprWindowPort::owner_privacy` reads the live `noScreenShare` rule at every
+check. `track_owner_privacy` installs a stock window `updateRules` listener
+that revokes immediately and a destroy listener that records the final rule
+state. After destruction no rule can apply. No live window and no destroy
+observation means unknown, which fails closed; protected state revokes and
+interrupts a public close while preserving native fallback.
 
-The optional [private first-mirror run](/var/tmp/hyprimate-continuation-first-mirror.UisdjK/evidence/patched/observations.json)
-kept the first-copy client parked and then enabled a real native mirror.
-Its first destination commit consumed the exact retained texture from
-the first export, after a new clean source commit. The destination patch
-matched the same exact background digest. This does not show a marker in
-the retained mirror texture, or admission during a dirty submission.
+When an owned close record ends after validated unprotected retained proof,
+the broker's `seal_observation` seals producer input: no later observations
+from that producer are accepted. The worker has received only geometry, seed,
+progress and parameter records, never window pixels, WASM memory or GPU
+buffers. A sealed scope continues with host-only validation each frame:
+session unlocked; same output epoch and incarnation, geometry, scale and
+transform; same regular and special workspace; footprint contained in the
+current output; same producer generation; and unprotected, known owner
+privacy. The native fadeout render box and pre-blur box animate during owned
+close and are not compared in long-lived proof; footprint containment bounds
+geometry. Comparing those boxes recreated blur-on proof about eight times per
+close.
 
-The separate [protected-window run](/var/tmp/hyprimate-continuation-protected.ZSQTqB/evidence/patched/observations.json)
-issued no capture request. A real `no_screen_share` change revoked the
-continuation after the last marker-bearing submission (61). The same
-cleanup serial transferred to and completed with a synchronous full
-repair commit (62) while protection was still active. The witness
-recorded metadata only while protected; after release, the first ordinary
-commit (67) had the exact background patch in the new epoch. This tests
-between-submission policy changes, not a change inside a draw or lock.
+The aggregate scope is shared per output and workspace, like native
+`CBurnGround` areas, and settles only after other windows stop contributing.
+If a sealed proof shares the scope, a mapped proof that fails because its
+owner moved, resized or departed is released with `scoped proof released
+reason=owner_changed|owner_departed` instead of retiring the scope, provided
+that proof is not protected and has no host failure. Previously such a failure
+retired the aggregate and present-time revalidation failed the entire output,
+bumping its incarnation and erasing the earlier aftermath. Protection still
+revokes producers and the shared aggregate through acceptance and close paths.
 
-In the [private session-lock run](/var/tmp/hyprimate-continuation-lock.rkI16Q/evidence/patched/observations.json),
-an actual `ext_session_lock_v1` client locked after the marker-bearing
-submission (87). The owner's `no_screen_share` rule stayed off. Revocation
-and the synchronous full repair (88) both recorded native session-lock
-state; the witness used metadata only until unlock. The first ordinary
-commit (95) then had the exact clean background patch in the new epoch.
-There were no capture requests. This covers a single output and a
-between-submission lock transition, not lock during an in-flight draw.
+Rendering also requires the unchanged stock `live_route`: normal output pass,
+not capture or snapshot re-render, unlocked, no zoom and matching output.
+`grim` output screencopy includes the aftermath as ordinary composited output
+content from an unprotected owner; re-rendered capture and snapshot passes
+exclude it. A `render_begin not a live route` denial with `reason=zoom` on
+recreated monitor 2 was the output's startup zoom animation
+(`mouseZoomFactor != 1`); `reason=locked` during session lock was also correct.
+Neither warrants weakening the predicate.
 
-In the [two-output reconfiguration run](/var/tmp/hyprimate-repair-live.mwYQas/reconfigure/patched/observations.json),
-changing one output from scale 1 to 2 and rotating it 180° invalidated
-the committed marker (86). Both invalidation notices carried the same
-old submission and cleanup serial. The matching synchronous repair
-(87) acquired a newer output incarnation, executed full scene and final
-damage, and committed with no magenta pixels and the exact expected
-background at the old and transformed footprints. The second output
-advanced its clean exclusion epoch after the layout notification but
-kept the same output, workspace, and exact full-frame digest across
-independently matched commits (57 and 62); it never inherited paint or
-erase debt. No capture client was launched. This does not cover a native
-state-only commit before the composed repair or every old swapchain buffer.
+Lock, output, workspace, geometry or producer changes, the 60-second cap,
+and completion retire via existing cleanup debt and repair. A unit test checks
+that retirement leaves repair debt and a repair submission settles it.
 
-The locked stock 0.57.2
-[private refusal control](/var/tmp/hyprimate-first-export-stock-pinned-short-20261127/stock/observations.json)
-and the [distribution stock control with the same fixture](/var/tmp/hyprimate-first-export-notices.fftqGY/stock-control/stock/observations.json)
-reported the missing fence and recorded no detached candidate, commit or
-capture request. The experimental patch changes native C++ object layouts
-and therefore has a distinct plugin API version and hash. Never substitute
-stock layouts or a header-only overlay for the complete patched SDK.
+A sealed scope whose committed material has stopped running retires as
+`complete` when broker `scope_settled` sees a committed scope with nothing in
+flight and no retained work. Previously an idle sealed scope later failed the
+stall guard, bumping the output incarnation. If work is pending but the last
+drawing footprint is empty, the stock host adds one pixel of damage so
+Hyprland runs the render pass and the continuation ticks; without damage there
+is no pass and the tick stalls.
+
+Private nested stock Hyprland 0.57 NVIDIA renderD129 package evidence
+(`/tmp/bu-final4`) covers both blur modes: approval, owner destroyed, close
+record end, sealed proof, draw and promoted results after sealing, retirement
+for `complete`, terminal retirement and final background difference 0.0.
+Seal-to-retirement was 2.26 s blur-off and 2.19 s blur-on. Timed output
+captures after sealing differed from background by mean 1.75→0.90→0.25
+blur-off and 1.66→0.78→0.21 blur-on, showing a visible fading aftermath.
+In both modes the aftermath-lock phase sealed then retired for `lock`, with no
+draw or promotion after lock and unlocked background difference 0.0; blur-on
+harness correlation was fixed after this run. Protected blur-off recorded
+`owner_protected` revocation, denial and protected Close fallback (admission
+result 2); protected blur-on Close also fell back natively. Blur-off
+cross-output recorded overlap denial; in both modes spanning Close rejected
+the bind crop and fell back natively. Blur-on had no overlap receipt because
+mapped blur Open/Move is unsupported. Output removal and recreation succeeded
+and final background difference was 0.0.
+
+In `/tmp/bu-final9`, the `aftermath-concurrent` phase opened a second window
+after sealing and moved it six steps. Both blur modes kept the sealed
+aftermath presenting, with 114 promoted results during activity and zero
+disruptions. After the second window closed the shared scope retired for
+`complete`, and the final capture matched the background (difference 0.0).
+Plain close seal-to-retirement was approximately 2.0–2.4 s across runs.
+The `tests/nested/burn_package_evidence.py` harness provides `--blur` and
+`--mode` selectors and phases `close`, `aftermath-concurrent`,
+`aftermath-lock`, `owner-revocation` and `cross-output`.
+
+`window-animations-tests` covers sealing and privacy, shader-package and
+continuation tests passed, and Burn replay passed on NVIDIA GLES 3.2 and Mesa
+llvmpipe GLES 3.0. These do not establish perceptual similarity to native,
+phase-matched native-relative performance, Construction mapped blur,
+Burn/Construction blurred mapped Open/Move/Resize, or independent visual
+confirmation of every frame beyond capture images.
 
 ## One ordinary package, separate ownership
 
@@ -100,7 +120,7 @@ One shared output instance is necessary where several windows contribute to a si
 A declared bounded record layout specifies finite typed values, maximum count and byte size, and ingress point. Copy the accepted payload once. The host, not the guest, stamps the output incarnation, generation, scope, producer identity, and revision. No texture names, compositor IDs, borrowed linear-memory addresses, or native pointers cross this boundary. Record notices carry physical progress, completion, interruption, and revocation as values, not as retained window references.
 
 * **Accepted owner draw.** Bubble submits impacts, wakes, and film on the first accepted live revision. Stage them during Project. Publish only after the mapped transformer result or retained close composite is accepted and revalidated. A successful private GLES render alone is not enough. A repeated owner receipt, matte, or replay never enqueues a record. Accept records after the collecting traversal so drawing later in the same traversal cannot see a mixture of old and new screen state.
-* **Approved pre-paint observation.** Burn can publish source-free stamps while its real window retains native presentation. Validate after the final post-apply checks, including retained close geometry and ownership where relevant. An explicitly permitted native-presentation result is not the same as fallback after denial. A declined or protected observation must not publish. The compositor, not the guest, can route an authorized footprint that intersects another ready output.
+* **Approved pre-paint observation.** Burn can publish source-free stamps while its real window retains native presentation. Validate after the final post-apply checks, including retained close geometry and ownership where relevant. An explicitly permitted native-presentation result is not the same as fallback after denial. A declined or protected observation must not publish. The stock current-output route denies footprints crossing outputs.
 
 The implemented [v2 producer receipt](wasm-effects.md#continuation-declarations-not-production-admitted)
 correlates a staged batch with its eventual broker outcome. Acceptance is
@@ -152,9 +172,8 @@ intermediate scene framebuffer is `mainFB`, not the distinct swapchain
 `outFB`. A workspace `DestinationLive` capture is not a normal output
 even when it borrows those scene resources. A missing or culled element
 does not commit a revision. `RENDER_POST` precedes output commit and does
-not prove presentation. The isolated first-copy and post-export mirror
-results do not qualify pending submissions under new protection or
-production use.
+not prove presentation. Historical isolated first-copy and post-export mirror
+experiments do not establish production exclusion or asynchronous submission.
 
 The [private Hyprland 0.57.0 probe](/var/tmp/hyprimate-post-windows-target.0sTE4s/host-ordering-static-host/observations.json)
 used the installed build at `0aa6745f705f`, not the repository's locked
@@ -167,8 +186,8 @@ binding declined the rectangle and preserved all three scene pixels.
 The first requested export after the accepted one-shot draw contained
 zero marker pixels. That export may have used a new full-damage render;
 it does not qualify a retained continuation, a pending/same-submission
-export, mirror reuse, or display presentation. The broker stays disabled.
-The three-pixel synchronous check runs only in the test plugin.
+export, mirror reuse, or display presentation. The three-pixel synchronous
+check ran only in the test plugin.
 
 The opt-in [retained-footprint witness](/var/tmp/hyprimate-retained-output.rAVNgz/evidence/retained-footprint/retained-receipt.json)
 proved preservation in the **acquired swapchain output**, not just
@@ -205,8 +224,8 @@ sentinel, excluding an untouched or newly blank mirror source.
 This proves a first **mirror** consumption after a prior authorized
 capture, not first-ever export, protected-content revocation, an actual
 continuation broker, asynchronous commits, or display presentation.
-The broker stays disabled. Normal first screencopy and initial mirror
-setup can force full damage, so a later screenshot alone is not this proof.
+Normal first screencopy and initial mirror setup can force full damage, so a
+later screenshot alone is not this proof.
 
 ```sh
 cmake --build build --target post-windows-target-probe
@@ -237,25 +256,16 @@ borrowed `$source` or any compositor image. Packages declaring borrowed
 inputs, wallpaper environment, blur, workspace capture, or window lifecycle
 are excluded from this entry point. Replay uses committed timing and never
 consumes a pending update. A failed live draw that might have mutated
-simulation invalidates the instance instead of publishing it. This is a
-standalone render capability, not an enabled output broker or a new scene
-capture path.
+simulation invalidates the instance instead of publishing it. This standalone
+capability does not itself authorize a compositor source.
 
 The [Bubble formation package](../examples/shaders/wasm-bubble-formation/)
 uses this entry point in a private GLES target. It does not replace native
 Bubble Open, publish detached records, or change capture admission.
-On the pinned Hyprland 0.57.2 path, `RENDER_LAST_MOMENT` precedes render-pass
-execution. [Final composition](https://github.com/hyprwm/Hyprland/blob/v0.57.2/src/render/OpenGL.cpp#L828-L838)
-then re-queries whether it needs a mirror copy; a draw-time export check is
-not an exclusion guarantee through that copy. The earlier first-mirror
-probe changes admission before the window draw, not inside this interval.
-Live package handoff still requires an upstream admission barrier or a
-verified pre-copy repaint of the old footprint on that submission.
-A test-only pass would run inside pass iteration. Admitting a real mirror
-there via `CMonitor::setMirror()` is not a safe substitute for the missing
-hook: it can move workspaces, change focus and emit monitor/layout events
-reentrantly. The probe leaves the earlier, supported injection point
-unchanged rather than editing native mirror state directly.
+Earlier private exclusion experiments do not establish capture exclusion for
+ordinary output content. The stock Burn route instead permits its unprotected
+source-free aftermath in output screencopy while excluding re-render passes,
+as described above.
 
 Burn ground flakes require a separate, positively authorized lease of the
 post-wallpaper image at that stage; original or processed wallpaper is not
@@ -270,8 +280,7 @@ Burn needs an executed checkpoint after Background roots and fadeouts,
 before Bottom-layer composition. Bubble needs a checkpoint before the
 matching owner's dim, decorations, blur and body, then a borrow scoped to
 its later color transform (never its matte). `RENDER_POST_WALLPAPER` and
-`RENDER_PRE_WINDOW` currently construct passes, and ABI 2 `BODY` executes
-too late for material sampling. Full damage alone is insufficient: pass
+`RENDER_PRE_WINDOW` currently construct passes. Full damage alone is insufficient:
 occlusion can still omit pixels behind an opaque owner. A positive lease
 must prove that every filter tap was freshly populated in the actual
 working color encoding and that the sampled layer cannot survive the
@@ -285,29 +294,19 @@ output raster passes. The runtime rejects input/output aliasing, does not retain
 the texture, and removes it from matte replay. This interface alone does not
 authorize an image: stock Hyprland supplies none.
 
-The private host must supply a physically isolated, fully populated crop at an
-executed pre-owner checkpoint, together with the physical crop rectangle and
-the exact owner, monitor, output, framebuffer, frame and submission identities,
-and the working color description. The host must prove all filter taps are
-fresh despite occlusion, reject unsupported transforms, scale and color
-encodings, and recheck protection, lock and export/mirror exclusion from copy
-through owner submission. A mismatch or revocation discards the lease. A fresh
-close has no mapped crop; an interrupted close may retain only a separately
-authorized last mapped copy, with the same revocation and output checks.
-The private ABI 3 fixture exposes a pre-owner checkpoint and synchronous
-revalidation for the existing synthetic BODY scene only. Its adapter copies a
-bounded crop and lends it to the matching mapped color transformer; it does
-not authorize normal windows or retained Close sampling. This fixture is not
-evidence of Bubble refraction qualification.
+A lower-scene lease would require a physically isolated, fully populated crop
+at an executed pre-owner checkpoint, with exact owner, output, framebuffer,
+frame and submission identities and working color description. Filter taps,
+transforms, scale, color encoding and privacy would need validation for the
+lease's lifetime. Stock Hyprland supplies no such authorized crop; earlier
+private synthetic experiments do not qualify Bubble refraction or retained
+Close sampling.
 
 ## Stock Hyprland host
 
-Stock Hyprland 0.57.2 has no exclusion fence, so the fence host cannot run
-there. `CHyprStockContinuationOutput` is the production host on stock; the
-patched fence host remains a parity control. The safety bar is **native
-parity**: native Bubble draws its wakes as ordinary pass elements, and the
-stock host draws package continuations the same way, source-free and sampling no
-window pixels.
+`CHyprStockContinuationOutput` is the production host on stock Hyprland.
+Native Bubble draws its wakes as ordinary pass elements, and the stock host
+draws package continuations source-free without sampling window pixels.
 
 Evidence is recorded as `ContinuationEvidence::Stock` and is deliberately weaker
 than the fence's:
@@ -358,9 +357,10 @@ run intermittently stopped ticking after its owner closed and never delivered it
 terminal notice (about 1 attempt in 3 passed). With replay off, 7 of 8 attempts passed.
 The stock host therefore simulates every frame.
 
-v1 limits: rotated outputs, capture and mirror contexts draw nothing. A stalled tick
-advances the simulation by at most 0.25 s instead of catching up. A host that cannot
-take a sample drops that tick's wake samples and the body keeps rendering.
+Bubble v1 limits: rotated outputs and capture or mirror contexts draw nothing.
+A stalled tick advances the simulation by at most 0.25 s instead of catching
+up. A host that cannot take a sample drops that tick's wake samples and the
+body keeps rendering. Burn's output screencopy behavior is described above.
 
 Sampling and notices: each record carries its own progress, so the stock host
 sends no per-sample Progress notice. The broker holds back the next packet while

@@ -9,6 +9,7 @@
 #include <limits>
 
 #include <aquamarine/output/Output.hpp>
+#include <hyprland/src/output/MonitorResources.hpp>
 #include <hyprland/src/render/pass/PassElement.hpp>
 
 #include "HyprContinuationOutputImpl.hpp"
@@ -112,16 +113,137 @@ namespace {
     };
 }
 
+CHyprStockContinuationOutput *CHyprStockContinuationOutput::s_capture_owner = nullptr;
+
+bool CHyprStockContinuationOutput::observation_scope(const ScopedContinuation &scope) const noexcept {
+    const auto *decl = m->declaration(scope.key.prepared_generation, scope.key.declaration);
+    return decl && decl->observation_scope == hyprimate::shader::ContinuationObservationScope::CurrentOutput;
+}
+
+void CHyprStockContinuationOutput::remove_capture_hooks() noexcept {
+    m_capture_hooks_active = false;
+    for (auto &foot : m_feet) {
+        if (!foot.capture_dirty) continue;
+        if (const auto monitor = foot.native_monitor.lock()) {
+            if (monitor->resources()) monitor->resources()->invalidateMirrorFB();
+            monitor->m_damage.damageEntire();
+            monitor->scheduleFrame(Aquamarine::IOutput::AQ_SCHEDULE_ANIMATION);
+        }
+    }
+    if (m_commit_hook) HyprlandAPI::removeFunctionHook(m->plugin, m_commit_hook);
+    if (m_save_hook) HyprlandAPI::removeFunctionHook(m->plugin, m_save_hook);
+    m_commit_hook = nullptr;
+    m_save_hook = nullptr;
+    if (s_capture_owner == this) s_capture_owner = nullptr;
+}
+
+bool CHyprStockContinuationOutput::save_mirror_hook(Render::GL::CHyprOpenGLImpl *gl,
+    Render::CRenderContext &ctx, const CBox &box) {
+    auto *self = s_capture_owner;
+    const auto original = reinterpret_cast<bool (*)(Render::GL::CHyprOpenGLImpl *, Render::CRenderContext &, const CBox &)>(
+        self->m_save_hook->m_original);
+    const auto monitor = ctx.m_data.pMonitor.lock();
+    auto *foot = monitor ? self->footprint(self->m->port.monitor_identity(monitor), false) : nullptr;
+    if (!monitor) {
+        bool dirty = false;
+        for (const auto &entry : self->m_feet) dirty |= entry.capture_dirty;
+        if (dirty) return false;
+    }
+    if (!foot || !foot->capture_dirty) return original(gl, ctx, box);
+    bool latest = false;
+    for (const auto &frame : self->m->frames)
+        if (frame.monitor.lock() == monitor && frame.stamp.frame && frame.stamp.frame == foot->repair_frame)
+            latest = true;
+    const auto size = monitor->m_transformedSize;
+    const bool positive_size = size.x > 0 && size.y > 0;
+    const bool hook_route = ctx.active() && ctx.m_mode == Render::RENDER_MODE_NORMAL &&
+        ctx.m_swapchainAcquired && !ctx.readOnlyEffects() && !ctx.m_renderingCapture &&
+        !ctx.m_renderingSnapshot && !ctx.m_gl.fakeFrame && positive_size;
+    CRegion missing;
+    if (hook_route) {
+        missing = CRegion{0, 0, size.x, size.y};
+        missing.subtract(ctx.m_data.finalDamage);
+    }
+    const bool repair = latest && foot->native_monitor.lock() == monitor && hook_route && missing.empty();
+    if (repair && original(gl, ctx, box)) {
+        const auto frame = foot->repair_frame;
+        foot->capture_dirty = false;
+        foot->repair_frame = 0;
+        std::fprintf(stderr, "[hyprimate] stock continuation capture repaired output=%llu frame=%llu\n",
+            static_cast<unsigned long long>(foot->monitor), static_cast<unsigned long long>(frame));
+        return true;
+    }
+    monitor->m_damage.damageEntire();
+    monitor->scheduleFrame(Aquamarine::IOutput::AQ_SCHEDULE_ANIMATION);
+    return false;
+}
+
+void CHyprStockContinuationOutput::output_commit_hook(Screenshare::CScreenshareManager *manager,
+    PHLMONITOR monitor, bool prepared) {
+    auto *self = s_capture_owner;
+    const auto original = reinterpret_cast<void (*)(Screenshare::CScreenshareManager *, PHLMONITOR, bool)>(
+        self->m_commit_hook->m_original);
+    const auto *foot = monitor ? self->footprint(self->m->port.monitor_identity(monitor), false) : nullptr;
+    const bool dirty = foot && foot->capture_dirty;
+    if (dirty && monitor->needsACopyFB()) {
+        monitor->m_damage.damageEntire();
+        monitor->scheduleFrame(Aquamarine::IOutput::AQ_SCHEDULE_ANIMATION);
+    }
+    original(manager, monitor, prepared && !dirty);
+}
+
 CHyprStockContinuationOutput::CHyprStockContinuationOutput(void *plugin, CHyprWindowPort &port, ContinuationBroker &broker)
     : CHyprContinuationOutput(plugin, port, broker) {}
 
 CHyprStockContinuationOutput::~CHyprStockContinuationOutput() {
+    remove_capture_hooks();
     m_alive.reset();
     m_present.clear();
 }
 
 bool CHyprStockContinuationOutput::install() noexcept {
     if (m->installed || !m->callbacks) return false;
+    const auto version = HyprlandAPI::getHyprlandVersion(m->plugin);
+    // This release implements dirty as GIT_DIRTY != "", which is true for both
+    // "clean" and "dirty". Pin every informative release field instead.
+    const bool supported_version = version.hash == "11cbc6c577b84ffb1edf4df3fc5b6128c3ae6947" &&
+        version.tag == "v0.57.2" && version.branch == "v0.57.2" &&
+        version.message == "VERSION: bump to 0.57.2" && version.commits == "8015";
+#ifdef HYPRIMATE_DIAGNOSTICS
+    std::fprintf(stderr, "[hyprimate] stock capture version=%s supported=%d occupied=%d\n",
+        version.hash.c_str(), int(supported_version), int(s_capture_owner != nullptr));
+#endif
+    if (!s_capture_owner && supported_version) {
+        const auto exact = [](const std::vector<SFunctionMatch> &matches, const char *signature) -> void * {
+            void *address = nullptr;
+            unsigned count = 0;
+            for (const auto &match : matches) if (match.demangled == signature) {
+                address = match.address;
+                ++count;
+            }
+            return count == 1 ? address : nullptr;
+        };
+        const auto save = exact(HyprlandAPI::findFunctionsByName(m->plugin, "saveBufferForMirror"),
+            "Render::GL::CHyprOpenGLImpl::saveBufferForMirror(Render::CRenderContext&, Hyprutils::Math::CBox const&)");
+        const auto commit = exact(HyprlandAPI::findFunctionsByName(m->plugin, "onOutputCommit"),
+            "Screenshare::CScreenshareManager::onOutputCommit(Hyprutils::Memory::CSharedPointer<Monitor::CMonitor>, bool)");
+#ifdef HYPRIMATE_DIAGNOSTICS
+        std::fprintf(stderr, "[hyprimate] stock capture hooks save=%d commit=%d\n",
+            int(save != nullptr), int(commit != nullptr));
+#endif
+        if (save && commit) {
+            s_capture_owner = this;
+            m_save_hook = HyprlandAPI::createFunctionHook(m->plugin, save, reinterpret_cast<const void *>(&save_mirror_hook));
+            m_commit_hook = HyprlandAPI::createFunctionHook(m->plugin, commit, reinterpret_cast<const void *>(&output_commit_hook));
+            if (m_save_hook && m_commit_hook && m_save_hook->hook() && m_commit_hook->hook())
+                m_capture_hooks_active = true;
+            else
+                remove_capture_hooks();
+        }
+    }
+#ifdef HYPRIMATE_DIAGNOSTICS
+    std::fprintf(stderr, "[hyprimate] stock capture enforcement active=%d\n", int(m_capture_hooks_active));
+#endif
     m->installed = true;
     return true;
 }
@@ -275,6 +397,25 @@ void CHyprStockContinuationOutput::frame(const PHLMONITOR &monitor, const FrameS
     CHyprContinuationOutput::frame(monitor, stamp);
     if (!m->installed || !monitor) return;
     attach_present(monitor);
+    if (monitor->needsACopyFB()) {
+        for (std::size_t i = 0; i < m->scopes.size(); ++i) {
+            if (!m->scopes[i] || m->scopes[i]->key.output.monitor != stamp.monitor ||
+                !observation_scope(*m->scopes[i])) continue;
+            const auto scope = *m->scopes[i];
+            m->retire_scope(scope);
+            if (m->callbacks) m->callbacks->on_scope_revoked(scope);
+            std::fprintf(stderr, "[hyprimate] stock continuation capture scope revoked output=%llu incarnation=%llu generation=%llu declaration=%llu\n",
+                static_cast<unsigned long long>(scope.key.output.monitor),
+                static_cast<unsigned long long>(scope.key.output.incarnation),
+                static_cast<unsigned long long>(scope.key.prepared_generation),
+                static_cast<unsigned long long>(scope.key.declaration));
+        }
+        if (auto *foot = footprint(stamp.monitor, false); foot && foot->capture_dirty) {
+            foot->repair_frame = stamp.frame;
+            monitor->m_damage.damageEntire();
+            monitor->scheduleFrame(Aquamarine::IOutput::AQ_SCHEDULE_ANIMATION);
+        }
+    }
     // Wakes are not window damage. Damage only what they cover: the footprint drawn last frame plus
     // a margin for this tick's growth. The first frame of a wake has no footprint yet and damages
     // the output once.
@@ -384,7 +525,8 @@ void CHyprStockContinuationOutput::render_begin(const PHLMONITOR &monitor, Rende
 
 void CHyprStockContinuationOutput::process_observations(Output &out, Render::CRenderContext &ctx) noexcept {
     const auto w = out.witness;
-    if (!out.active || !live_route(out, ctx)) return;
+    const auto monitor = out.monitor.lock();
+    if (!out.active || !monitor || !live_route(out, ctx)) return;
     const auto same_box = [](const hyprimate::Box &a, const hyprimate::Box &b) {
         return a.x == b.x && a.y == b.y && a.w == b.w && a.h == b.h;
     };
@@ -402,8 +544,13 @@ void CHyprStockContinuationOutput::process_observations(Output &out, Render::CRe
             item.staged.kind != PublicationKind::ApprovedPrepaintObservation) continue;
         if (m->refuse_sealed_observation(item)) continue;
         const auto *decl = m->declaration(item.staged.producer.prepared_generation, item.staged.declaration);
-        bool valid = decl && decl->observation_scope ==
+        bool valid = scoped_observation_capture_exclusion() && !monitor->needsACopyFB() && decl && decl->observation_scope ==
             hyprimate::shader::ContinuationObservationScope::CurrentOutput && item.geometry.observation_requested;
+#ifdef HYPRIMATE_DIAGNOSTICS
+        if (!scoped_observation_capture_exclusion())
+            std::fprintf(stderr, "[hyprimate] scoped observation denied reason=capture_exclusion_unavailable output=%llu owner=%llu\n",
+                static_cast<unsigned long long>(w.output.monitor), static_cast<unsigned long long>(item.window));
+#endif
         if (valid) {
             const auto overlaps = m->port.monitors_overlapping(item.geometry.footprint);
             valid = current_output_footprint(item.geometry.footprint, w, overlaps);
@@ -839,7 +986,10 @@ void CHyprStockContinuationOutput::remove_monitor(const PHLMONITOR &monitor) noe
     }
     m->broker.revoke_output({id, incarnation(id)});
     ++incarnation(id);
-    if (auto *foot = footprint(id, false)) *foot = {};
+    if (auto *foot = footprint(id, false)) {
+        if (foot->capture_dirty && monitor->resources()) monitor->resources()->invalidateMirrorFB();
+        *foot = {};
+    }
     for (auto &sample : m->worker_samples) if (sample.token && sample.stamp.monitor == id) m->cancel_sample(sample);
     for (auto &item : m->pending) if (item.used && item.stamp.monitor == id) {
         m->broker.revoke_staged(item.staged);
@@ -866,9 +1016,12 @@ std::size_t CHyprStockContinuationOutput::ready_scopes(const SubmissionWitness &
     const Output *out = nullptr;
     for (const auto &o : m_outputs) if (o.used && o.witness == w) { out = &o; break; }
     if (!out || !out->active || !m_planning || m_plan_output != out) return scopes.size() + 1;
+    const auto monitor = out->monitor.lock();
+    const bool copying = !monitor || monitor->needsACopyFB();
     std::size_t count = 0;
     for (const auto &scope : m->scopes) {
         if (!scope || !m->broker.scope_needs_tick(*scope, w)) continue;
+        if (copying && observation_scope(*scope)) continue;
         const auto *generation = m->generation(scope->key.prepared_generation);
         if (!generation || count == scopes.size()) return scopes.size() + 1;
         scopes[count++] = {*scope, generation->program};
@@ -1271,11 +1424,22 @@ bool CHyprStockContinuationOutput::begin_paint(const SubmissionWitness &w, std::
         auto damage = m_draw_damage->copy().intersect(clip.x, clip.y, clip.width, clip.height);
         if (!ctx->m_data.clipBox.empty()) damage.intersect(CRegion{ctx->m_data.clipBox});
         if (damage.empty()) { STOCK_DENY("begin_paint: empty damage"); return false; }
+        Footprint *capture_foot = nullptr;
+        if (observation_scope(slot.scope)) {
+            const auto monitor = out->monitor.lock();
+            if (!m_capture_hooks_active || !monitor || monitor->needsACopyFB() ||
+                !(capture_foot = footprint(w.output.monitor, true))) return false;
+            capture_foot->native_monitor = PHLMONITORREF{monitor};
+        }
         if (!m->broker.note_screen_paint(slot.scope, layer.revision, w)) { STOCK_DENY("begin_paint: note_screen_paint refused"); return false; }
         Render::GL::CHyprOpenGLImpl::STextureRenderData data{};
         data.damage = &damage;
         data.a = 1.F;
         const hyprimate::gl::NativeMeshSamplers samplers;
+        if (capture_foot) {
+            capture_foot->capture_dirty = true;
+            capture_foot->repair_frame = 0;
+        }
         Render::GL::g_pHyprOpenGL->renderTexture(*ctx, slot.image->getTexture(),
             CBox{double(layer.geometry.destination.x), double(layer.geometry.destination.y),
                 double(layer.width), double(layer.height)}, data);
