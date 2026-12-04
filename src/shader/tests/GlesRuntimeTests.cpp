@@ -1123,7 +1123,7 @@ void main() { color = vec4(0.25, 0.25, 0.25, 1.0); }
     }
 
 
-    Package diffusion() {
+    Package diffusion(int iterations = 2) {
         Package package;
         package.textures = {
             {.name = "state", .size = {.scale = {0.5F, 0.5F}}, .ping_pong = true},
@@ -1147,7 +1147,7 @@ void main() {
 )", {STATE_WRITE});
         step.phase = Phase::Update;
         step.inputs.push_back({"previous", STATE_READ});
-        step.iterations = 2;
+        step.iterations = iterations;
         constexpr Ref A{ResourceKind::Texture, 1}, B{ResourceKind::Texture, 2};
         auto mix = raster("mix", R"(
 uniform highp sampler2D stateField;
@@ -1223,6 +1223,15 @@ void main() {
         CHECK(!a.render(layers.source, layers.target, false, error));
         output(a, true, {16, 76, 0, 255});
         CHECK(a.statistics().allocated_bytes == 40);
+        Program odd_program;
+        Instance odd;
+        auto odd_package = diffusion(3);
+        CHECK(checked(odd_program.initialize(std::move(odd_package), {}, error, eglGetProcAddress), error));
+        CHECK(checked(odd.initialize(odd_program, 4, 4, error), error));
+        odd.advance({.tick = 1, .delta = 20.F / 255});
+        output(odd, true, {42, 76, 20, 255});
+        CHECK(odd.statistics().update_passes == 3);
+        CHECK(odd.statistics().initialize_passes == 1);
         a.release();
         CHECK(a.statistics().allocations == 0);
         CHECK(!a.render(layers.source, layers.target, true, error));
