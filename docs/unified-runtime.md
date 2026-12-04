@@ -2126,6 +2126,32 @@ binary, modules, assets, modes and required arguments matched their pins
 before and after successful runs. Setup failures are retained separately,
 with no partial data promoted into timing evidence.
 
+**Private preformation shader experiment (unadopted; diagnostic only).** Candidate `ab6cfb1e45ea13a03160285775f3f590c4bf8938ce1b42bb5140ef9cae6c6e89` changes only the candidate window shader: when `smoke >= 1` guarantees `formed == 0` for finite valid normalized R8 inputs, it skips opening-material noise calculations. It adds no approximation, API/field/ABI/iteration/safety change. Production composite shader `24634` and stage generator (SHA `d521`) are unchanged; native shader, native/runtime/solver/module and selected/default behavior are unchanged. No gate closed; adoption, live qualification, capture-runtime publication and retirement remain open (qualification counts remain 9/23/14 open). Source/mode hashes and leases are provenance, not gate qualification.
+
+Visual: all six 462-frame runs passed preflight, postflight, guards and exit (2,772 total): strict original natural Inside/Bottom Open, Move, Resize, Close and pending replay at scales 1/.75/1.5 on RTX 5060 Ti GLES 3.2 and forced Mesa GLES 3.0. Full stdout was byte-identical to the prior production-shader baseline; worst candidate/native per-frame full-output error was 1/255, with zero pixels over 2/255 or 8/255. The per-scale metrics exactly match the visual table above; see [observations](/var/tmp/smoke-formed-interior-candidates-v1/true-native-visual-v1/observations-v1.json) rather than duplicating it. Exact command arrays and their plan SHAs: [NVIDIA plan](/var/tmp/smoke-formed-interior-candidates-v1/true-native-visual-v1/nvidia-plan-v1.json) (`cfc18bdacbcf60bc9e0328e5520ae4c3b240211e0b49f120211df35465b9fe98`), [Mesa plan](/var/tmp/smoke-formed-interior-candidates-v1/true-native-visual-v1/mesa-plan-v1.json) (`d5e453eff3a09bdc04aa26009a9c9b98e2b9e10cf3e879d4c8b61421bbfb3384`); [NVIDIA](/var/tmp/smoke-formed-interior-candidates-v1/true-native-visual-v1/nvidia-result-v1.json) and [Mesa](/var/tmp/smoke-formed-interior-candidates-v1/true-native-visual-v1/mesa-result-v1.json) result manifests identify raw stdout/stderr paths, hashes and successful exit status.
+
+**True-native paired timing (diagnostic, not qualification).** The unchanged native renderer was measured by guarded true-native comparison harness binary SHA-256 `248d74d4304c91e6274e7588b3c0550b9a0fcaefeaf11ef8db098f8f7daf4e2a`; no symmetric helper was involved. Serial N=8 ABBA, `glFinish`-fenced, readbacks off-clock, same committed early/middle/late states; typical/large. Milliseconds, native / candidate; p99 equals p95 (N=8 nearest-rank maximum), outliers retained.
+
+| Backend | Case/state | p50 native/candidate | p95 native/candidate | p99 native/candidate |
+|---|---|---:|---:|---:|
+| NVIDIA | typical / early | 0.368287 / 0.416825 | 0.461274 / 0.512993 | 0.461274 / 0.512993 |
+| NVIDIA | typical / middle | 0.257581 / 0.287500 | 0.268910 / 0.350268 | 0.268910 / 0.350268 |
+| NVIDIA | typical / late | 0.255331 / 0.273861 | 0.371157 / 0.341328 | 0.371157 / 0.341328 |
+| NVIDIA | large / early | 0.276870 / 0.303889 | 0.435305 / 0.513762 | 0.435305 / 0.513762 |
+| NVIDIA | large / middle | 0.388997 / 0.426405 | 0.408376 / 0.488043 | 0.408376 / 0.488043 |
+| NVIDIA | large / late | 0.293289 / 0.307159 | 1.515227 / 1.474778 | 1.515227 / 1.474778 |
+| Mesa | typical / early | 20.090826 / 17.895314 | 52.543551 / 48.241811 | 52.543551 / 48.241811 |
+| Mesa | typical / middle | 20.141515 / 21.504538 | 49.367283 / 51.700610 | 49.367283 / 51.700610 |
+| Mesa | typical / late | 18.790302 / 17.805997 | 34.357668 / 51.174939 | 34.357668 / 51.174939 |
+| Mesa | large / early | 23.315524 / 22.704065 | 47.141030 / 35.508077 | 47.141030 / 35.508077 |
+| Mesa | large / middle | 30.669187 / 28.241742 | 41.707890 / 42.032979 | 41.707890 / 42.032979 |
+| Mesa | large / late | 29.293464 / 26.898998 | 37.235807 / 33.644562 | 37.235807 / 33.644562 |
+
+All four timing runs passed guards and exited successfully; these are not performance-target passes. NVIDIA p50 passed 6/6, p95 missed 4/6. Mesa p50 missed only typical/middle (+1.363023 ms); p95 missed typical/middle, typical/late and large/middle (3/6). The native-model CPU measure combines native model and package Observe/Project helper, not package-only; sample residual includes diagnostic sample/validation/fence CPU, not production bookkeeping. These small cohorts are not a 3% confidence interval, whole-plugin or production-bookkeeping timing, or a causal shader-speed claim. The observations JSON holds these quantiles; exact command arrays, plan SHAs, raw/result paths and log hashes are in the adjacent NVIDIA and Mesa result manifests below.
+The adjacent [NVIDIA result](/var/tmp/smoke-formed-interior-candidates-v1/true-native-timing-v1/nvidia-result-v1.json) and [Mesa result](/var/tmp/smoke-formed-interior-candidates-v1/true-native-timing-v1/mesa-result-v1.json) manifests record raw/result/log paths, hashes and exit status.
+
+The separate symmetric-helper correction is [b4beb17bfa2f51df52981871d5763d0175645ea8c8bb27fdc2b336dca4da902c](/var/tmp/smoke-symmetric-shader-ab-v1/measurements-v1/parent-null-assessment-v1.json): both programs' uniform sets were ready before warming; B's captured uniforms were uploaded once, while A retained its canonical captured values. Each route was warmed, cleared and fenced before one timed draw, with a strict identical-shader null before candidate. All 192 null/candidate pairs had zero pixel and canonical error. The NVIDIA identical-shader null retains first-timed-route order bias; timings remain exploratory, support no shader-causal claim, and must not be null-subtracted. Parent assessment SHA-256: `4250646e6a70321e04a2ce7cb4eaefb75afab310dd410b8f973273145066a88d`.
+
 Still required on current source, on both backends: publish and verify the
 runtime integration on stock Hyprland 0.57.2; phase-locked **live**
 workspace forward/reverse/cancel and fractional Open/Move/Resize/Close
