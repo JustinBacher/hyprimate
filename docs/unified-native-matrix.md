@@ -316,11 +316,15 @@ native renderer.
   route/state scope, but their request-timed captures are not phase-locked
   visual comparisons; the loaded-plugin-to-current-source provenance is
   also incomplete. They do not close the current-source visual gates.
+  A separately pinned, unpublished integration candidate also passed
+  offscreen private capture, pending-newer committed replay and complete
+  natural Open/Move/Resize/Close comparisons at 1.0, 0.75 and 1.5 on both
+  backends. The ledger distinguishes these component proofs from live
+  compositor qualification; capture runtime publication remains pending.
   The historical RTX 5060 eight-pair timing cohort missed the 3% gate;
-  newer same-process package A/B measurements are optimization diagnostics,
-  not a replacement native-relative confidence interval. Mesa timing
-  attempts remain incomplete. Current-source workspace/scaled/replay
-  qualification, concurrent costs, capture/completion, presentation,
+  newer same-process package A/B measurements remain diagnostics, not a
+  replacement confidence interval. Stock-host workspace/live fractional
+  verification, concurrent costs, capture/completion, presentation,
   missed-refresh and peak-memory gates remain open. Pressure-12 is an
   approximate experiment, not the default or a qualified replacement.
   **Do not retire native Smoke or change the defaults.**

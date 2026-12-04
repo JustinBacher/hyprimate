@@ -1876,6 +1876,64 @@ EGL_PLATFORM=surfaceless LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe \
   --timing-json /absolute/path/to/mesa-visual.json --require-es30
 ```
 
+#### Selected capture integration and natural replay
+
+A separately pinned, **unpublished runtime integration candidate** passed
+the isolated capture and replay oracles below on the required RTX 5060 Ti
+GLES 3.2 and forced Mesa llvmpipe GLES 3.0. Capture used the
+[v2 source manifest](/var/tmp/smoke-remaining-gates-20261203/capture-host-integrated-v2.manifest.json);
+natural replay used the [v3 source manifest](/var/tmp/smoke-remaining-gates-20261203/capture-host-integrated-v3.manifest.json),
+which extends the Open test schedule without changing the effect.
+[Observations with exact commands](/var/tmp/smoke-remaining-gates-20261203/capture-host-natural-open-v3/observations-v3.json)
+identify the latter runs. Neither result qualifies every outstanding
+worktree change or implies that the capture runtime has been published.
+
+The five private-capture cases cover first, repeat, subsequent, newer-model
+while an owner is pending, and rejected-then-retried capture. They preserve
+the live owner's image, solver state and pending successor. Against the
+unchanged native capture field, worst full-output RGBA byte metrics were:
+
+| Backend | Maximum | Worst reported frame mean | Worst frame p99.9 | Pixels over 2/255 | Pixels over 8/255 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| RTX 5060 Ti, GLES 3.2 | 1 | 0.000005 | 0 | 0 | 0 |
+| Mesa llvmpipe, GLES 3.0 | 1 | 0.000059 | 0 | 0 | 0 |
+
+See the [capture/replay observations](/var/tmp/smoke-remaining-gates-20261203/capture-host-guarded-oracles-v2/selected-scope-summary-v1.json).
+Capture timing was skipped; its timing records are empty, not zero-cost
+measurements. The original Mesa ordinary-replay attempt timed out and is
+retained as incomplete. The complete replay subsequently passed with the
+same source, assertions and 45-second cap using an optimized test driver;
+this is not a product-performance comparison.
+
+The Open oracle now follows actual native/package natural completion,
+not only the nominal 1.4-second schedule. Both Inside and Bottom Open
+rendered prime plus 148 positive frames and retired their receipts at tick
+150, elapsed 2.483 seconds, at every scale on both backends. Each case
+compared 462 frames across both Open routes, Move, Resize, Close and replay.
+Worst per-frame full-output byte metrics, not pooled percentiles, were:
+
+| Backend | Scale | Maximum | Worst reported frame mean | Worst frame p99.9 |
+| --- | ---: | ---: | ---: | ---: |
+| RTX 5060 Ti | 1.0 | 1 | 0.000015 | 0 |
+| RTX 5060 Ti | 0.75 | 1 | 0.000041 | 0 |
+| RTX 5060 Ti | 1.5 | 1 | 0.000013 | 0 |
+| Mesa llvmpipe | 1.0 | 1 | 0.000537 | 1 |
+| Mesa llvmpipe | 0.75 | 1 | 0.000518 | 1 |
+| Mesa llvmpipe | 1.5 | 1 | 0.000583 | 1 |
+
+Fractions over 2/255 and over 8/255 were zero in every frame. Means above
+are the printed six-decimal values. The pending-newer replay preserves
+the exact previously committed image on each route, runs neither solver,
+advances no update/transfer/allocation counters, and retains both the old
+committed receipt and newer stage. This does not require native and package
+images to be byte-identical to each other.
+
+[Six labeled contact sheets and raw-frame hashes](/var/tmp/smoke-remaining-gates-20261203/capture-host-natural-open-v3/contact-sheet-manifest.json)
+include the actual last drawable Open frame; the amplified difference
+column is presentation only. These are **offscreen material/runtime**
+proofs, not stock-compositor workspace gestures, live fractional placement,
+protection/lock/export eligibility, physical presentation or timing gates.
+
 #### Scope of older live and replay evidence
 
 Historical stock-Hyprland 0.57.2
@@ -1920,15 +1978,16 @@ not pure GPU time. Four pairs do not establish a confidence interval or
 the native-relative gate. Both Mesa attempts hit their caps; partial rows
 remain diagnostics and must not be reported as complete timing runs.
 
-Still required on current source, on both backends: phase-locked workspace
-forward/reverse/cancel and fractional Open/Move/Resize/Close comparisons;
-replay with a pending successor; native-relative single/concurrent costs
-and independent-owner cleanup; cold setup, CPU/upload and serialized
-completion/capture costs; presentation cadence, missed-refresh and peak
-memory; and the predeclared paired 3% confidence interval. Also report
-native-relative draw p50/p95/p99 for typical and large outputs: p95 must
-not exceed native, and p50 must fit native plus 0.10 ms. No existing gate
-is relaxed by the optimization diagnostics. **Native Smoke is not retired.**
+Still required on current source, on both backends: publish and verify the
+runtime integration on stock Hyprland 0.57.2; phase-locked **live**
+workspace forward/reverse/cancel and fractional Open/Move/Resize/Close
+comparisons; native-relative single/concurrent costs and independent-owner
+cleanup; cold setup, CPU/upload and serialized completion/capture costs;
+presentation cadence, missed-refresh and peak memory; and the predeclared
+paired 3% confidence interval. Also report native-relative draw p50/p95/p99
+for typical and large outputs: p95 must not exceed native, and p50 must fit
+native plus 0.10 ms. Reverify affected evidence when integration changes.
+No gate is relaxed by the diagnostics. **Native Smoke is not retired.**
 
 ## Portable compute in the pre-paint window profile
 
