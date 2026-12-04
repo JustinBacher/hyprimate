@@ -327,6 +327,15 @@ native renderer.
   verification, concurrent costs, capture/completion, presentation,
   missed-refresh and peak-memory gates remain open. Pressure-12 is an
   approximate experiment, not the default or a qualified replacement.
+  A newer [5070 Ti / Mesa component cohort](unified-runtime.md#smoke-retirement-gate)
+  rebuilt the GLES core with the current storage/private-header pair. On each
+  backend, 1,386 true-native frame comparisons passed at 1/0.75/1.5 with max
+  RGBA8 error 1/255; 2/4/8-owner isolation and five private workspace/replay
+  controls passed. Three workspace controls were exactly empty on both routes;
+  only next/staged were nonempty visual witnesses. This is not complete host
+  publication, live workspace/scaled qualification or concurrent-cost proof.
+  The N=8-per-state draw measurements still miss performance targets: p95
+  passed only 1/6 on the 5070 and 2/6 on Mesa; no paired 3% CI is established.
   **Do not retire native Smoke or change the defaults.**
 
 ## Evidence and reproducible entry points
