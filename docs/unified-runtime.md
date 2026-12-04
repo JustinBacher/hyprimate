@@ -1947,6 +1947,32 @@ column is presentation only. These are **offscreen material/runtime**
 proofs, not stock-compositor workspace gestures, live fractional placement,
 protection/lock/export eligibility, physical presentation or timing gates.
 
+#### Current repeated-pass runtime comparison
+
+A later [read-only mixed-provenance snapshot](/var/tmp/smoke-remaining-gates-20261203/current-runtime-diagnostic-prep-v3.manifest.json)
+includes the current repeated-pass binding optimization, rather than only
+the earlier capture-core candidate. Rebuilt against its pinned headers,
+it passed the same complete offscreen lifecycle and pending-replay schedule
+at all three scales on both required backends. The
+[raw per-frame metrics and exact commands](/var/tmp/smoke-remaining-gates-20261203/current-runtime-natural-visual-v1/observations-v1.json)
+report these worst per-frame byte metrics across the three scales:
+
+| Backend | Maximum | Worst reported frame mean | Worst frame p99.9 | Pixels over 2/255 | Pixels over 8/255 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| RTX 5060 Ti, GLES 3.2 | 1 | 0.000041 | 0 | 0 | 0 |
+| Mesa llvmpipe, GLES 3.0 | 1 | 0.000583 | 1 | 0 | 0 |
+
+Eight selected renderer/consumer correctness cases also passed across
+separate batches: normal software GLES 3.2 and the strict GLES 3.0 lifecycle
+case. Actual context identity was checked before shader work; two negative
+guards rejected missing or mismatched expected versions. Failed setup
+attempts remain recorded and are not counted as passing batches.
+
+This is private component evidence only. Mixed ownership is preserved;
+these runs do not publish the runtime, qualify the whole stock plugin,
+measure a speedup or confidence interval, or close the live, privacy,
+presentation, physical-memory or retirement gates.
+
 #### Scope of older live and replay evidence
 
 Historical stock-Hyprland 0.57.2
