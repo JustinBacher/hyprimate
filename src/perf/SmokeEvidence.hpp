@@ -6,12 +6,20 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 
 #include "window/WindowAnimationFacts.hpp"
 
 namespace hyprimate::smoke_evidence {
     inline bool enabled() noexcept {
         static const bool value = std::getenv("HYPRIMATE_SMOKE_SYNCHRONOUS_EVIDENCE") != nullptr;
+        return value;
+    }
+    inline bool lifecycle_enabled() noexcept {
+        static const bool value = [] {
+            const char *mode = std::getenv("HYPRIMATE_SMOKE_PRIVATE_DIAGNOSTICS");
+            return mode && std::strcmp(mode, "lifecycle") == 0;
+        }();
         return value;
     }
     struct Raster {
