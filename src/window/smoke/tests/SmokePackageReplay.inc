@@ -842,9 +842,12 @@ namespace {
                 std::uint64_t open_candidate_allocations = 0;
                 std::uint64_t open_native_draws = 0, open_candidate_passes = 0;
                 unsigned positive_open_ticks = 0;
+                std::optional<std::uint64_t> terminal_tick;
+                double terminal_elapsed = 0;
+                std::uint64_t last_rendered_tick = 0;
                 Worst open_full_worst, open_active_worst;
                 Image open_native_pixels, open_candidate_pixels;
-                for (unsigned sample = 0; sample < 84; ++sample) {
+                for (unsigned sample = 0; sample < 600; ++sample) {
                     const double elapsed = sample * FRAME_SECONDS;
                     const double delta = sample == 0 ? 0 : FRAME_SECONDS;
                     auto wire = make_observation(sample + 1, s::Event::Open,
@@ -855,8 +858,17 @@ namespace {
                         ACQUISITION_SEED + 3, edge, OPEN_SECONDS);
                     const auto state = observe_project(open_instance, open_native, open_params,
                         open_values, wire, native_open_origin, error);
-                    require(!state.terminal,
-                        "Smoke Open became terminal before completing the matched 1.4-second phase schedule");
+                    if (state.terminal) {
+                        require(positive_open_ticks >= 83 && last_rendered_tick + 1 == state.tick &&
+                                !open_instance.window_pose(s::WindowPoseSelection::Staged) &&
+                                !open_instance.window_pose(s::WindowPoseSelection::Committed),
+                            "terminal Smoke Open did not retire the last drawable receipt after the original coverage");
+                        save_pair(capture_dir, last_rendered_tick, std::string(route_name) + "-open-last",
+                            open_native_pixels, open_candidate_pixels);
+                        terminal_tick = state.tick;
+                        terminal_elapsed = elapsed;
+                        break;
+                    }
 
                     const auto native_target = target_for(open_box);
                     const auto source = source_for(open_box);
@@ -868,6 +880,7 @@ namespace {
                         open_grid_width, open_grid_height, open_native_allocations,
                         open_candidate_allocations, open_native_draws, open_candidate_passes);
                     if (sample != 0) ++positive_open_ticks;
+                    last_rendered_tick = state.tick;
 
                     const double native_phase = state.native_local_elapsed / OPEN_SECONDS;
                     const double candidate_phase = state.staged.frame.elapsed /
@@ -877,17 +890,17 @@ namespace {
                             std::to_string(state.tick) + ": native=" + std::to_string(native_phase) +
                             " candidate=" + std::to_string(candidate_phase));
                     const std::string label = std::string(route_name) +
-                        (sample == 0 ? "-open-prime" : sample == 1 ? "-open-first-step" :
-                            sample == 83 ? "-open-late" : "-open");
+                        (sample == 0 ? "-open-prime" : sample == 1 ? "-open-first-step" : "-open");
                     compare_and_capture(state, label, open_native_pixels, open_candidate_pixels,
                         capture_dir, open_full_worst, open_active_worst,
                         sample == 0 || sample == 1 || sample == 83);
                 }
-                require(positive_open_ticks == 83,
-                    "Smoke Open did not cover the complete matched phase schedule");
-                std::printf("%.*s Open: %u positive ticks; worst full RGBA8 mean=%.3f p99=%u max=%u; "
+                require(terminal_tick.has_value(), "Smoke Open did not terminate within 600 ticks");
+                std::printf("%.*s Open: %u positive ticks; natural terminal tick=%llu elapsed=%.3f; "
+                            "worst full RGBA8 mean=%.3f p99=%u max=%u; "
                             "worst active-union mean=%.3f p99=%u max=%u\n",
                     static_cast<int>(route_name.size()), route_name.data(), positive_open_ticks,
+                    static_cast<unsigned long long>(*terminal_tick), terminal_elapsed,
                     open_full_worst.mean, open_full_worst.p99, open_full_worst.maximum,
                     open_active_worst.mean, open_active_worst.p99, open_active_worst.maximum);
                 open_instance.release();
