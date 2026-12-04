@@ -2168,6 +2168,28 @@ Some long fence tails charge CPU, while the largest example has a large wall-min
 
 This is not comparable to the prior cohort and establishes no shader benefit, native/full-frame result, 3% CI, qualification, adoption, live or capture publication, or retirement. Production composite shader `24634`, native/runtime3/VM, and qualification counts (9 of 23) remain unchanged.
 
+**Stock 0.57.2 VM functional controls (not retirement qualification).** A complete private source epoch built with `cmake --build /var/tmp/smoke-stock-epoch-complete-build-v1/build --target hyprimate -j 2`; configure, link and stock symbol checks passed. [Build result](/var/tmp/smoke-stock-epoch-complete-build-v1/result-v1.json) pins plugin SHA-256 `77dc9cc33a6808075ee0babed29ce553883fc4fec377b0acb8ab1bd36a9b3051` and the [source manifest](/var/tmp/smoke-stock-epoch-complete-build-v1/source-manifest-v1.json). The epoch is frozen prep-v3 plus the existing real scope-revocation callback, not current-main publication or scoped-observation safety qualification; all four true-native control files remain byte-identical. The older retained plugin's one-argument shader helper was incompatible with the package's two-argument helper; no shader shim or safety bypass was added.
+
+[Scaled lifecycle result v9](/var/tmp/smoke-stock-vm-safe-v1/result-v9.json) passed on guest VKMS + llvmpipe GLES 3.0, stock Hyprland 0.57.2, with no native/package route mixing. Fractional outputs were 1920×1440 (1024×768 at 0.75 is invalid on stock and rounds to 0.8). Move reached `(128,180)` and Resize reached `320×288`; package Move/Resize durations were explicitly set to 1400 ms rather than inheriting the native control's cleared zero. Observed draw counts:
+
+| Route | Scale | Open | Move | Resize | Close |
+|---|---:|---:|---:|---:|---:|
+| Native | 0.75 | 23 | 1 | 22 | 26 |
+| Package | 0.75 | 15 | 22 | 22 | 25 |
+| Native | 1.5 | 33 | 15 | 14 | 15 |
+| Package | 1.5 | 31 | 14 | 16 | 15 |
+
+The same run's 1024×768 four-owner controls mapped four distinct addresses/PIDs, retained the exact two surviving owners after partial close, and left no mapped clients after final close. Counts establish selected-route activity and client lifecycle only, not independent fluid/GPU state, rendered cleanup, or scaling cost:
+
+| Route | Four-owner Open | Partial Close | Final Close |
+|---|---:|---:|---:|
+| Native | 13 | 13 | 15 |
+| Package | 11 | 14 | 15 |
+
+The existing stock input-gesture probe built separately at `-j 2` ([result](/var/tmp/smoke-stock-workspace-probe-v1/result-v1.json)); it invokes actual swipe begin/update/end handlers and does not manufacture rendering receipts. All six [native controls](/var/tmp/smoke-stock-vm-safe-v1/evidence-v12/progress.json) and six [fresh package controls](/var/tmp/smoke-stock-vm-safe-v1/result-v14.json) reached forward/reverse/cancel destinations `2/1/1`. Each policy had Rotation capture-setup counts `4/4/1`. With package `during_workspace_switch=false`, isolated-capture draw witnesses were `0/0/0`; with `true`, they were `1/2/1`, including cancellation. Every package case retained the zero-native-route/fallback checks. A mixed existing-native-to-package cohort failed that check (one remaining native draw); fresh package-selected fixtures resolved the cohort contamination without weakening the assertion. Startup failures and failed cases remain retained.
+
+These are synthetic guest functional/admitted-route controls, not phase-locked image comparisons, capture-local source identity or tick independence, rendered retirement, privacy/protection/lock/export qualification, NVIDIA live evidence, native-relative timings, or the paired 3% CI. QEMU children were pidfd-stopped/reaped; no host DRM/input/sockets/network were exposed. Runtime inputs were hash-checked before and after successful runs. **Qualification remains 9/23; Native Smoke is not retired.**
+
 Still required on current source, on both backends: publish and verify the
 runtime integration on stock Hyprland 0.57.2; phase-locked **live**
 workspace forward/reverse/cancel and fractional Open/Move/Resize/Close
