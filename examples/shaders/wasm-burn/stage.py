@@ -83,5 +83,8 @@ assert len(indices) == 64512 and max(indices) == 26767
 shutil.copyfile(package / 'ground.vert', out / 'ground.vert')
 shutil.copyfile(package / 'ground.frag', out / 'ground.frag')
 shutil.copyfile(package / 'visual.vert', out / 'visual.vert')
-shutil.copyfile(package / 'visual.frag', out / 'visual.frag')
+visual = (package / 'visual.frag').read_text()
+if visual.count('// NATIVE_COMMON') != 1:
+    raise RuntimeError('Burn visual adapter layout changed')
+(out / 'visual.frag').write_text(visual.replace('// NATIVE_COMMON', common.group(1)))
 shutil.copyfile(package / 'effect.json', out / 'effect.json')

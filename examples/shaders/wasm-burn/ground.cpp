@@ -144,7 +144,7 @@ static std::int32_t update(bool visual) {
                     const auto &a = upper[std::size_t(x)], &b = upper[std::size_t(x + 1)];
                     const auto &c = lower[std::size_t(x)], &d = lower[std::size_t(x + 1)];
                     const std::array<float, 4> damage{a[0], b[0], c[0], d[0]};
-                    if (*std::max_element(damage.begin(), damage.end()) <= 0) continue;
+                    if (*std::max_element(damage.begin(), damage.end()) <= 0.10F) continue;
                     visual_instances[visual_count++] = {{float(x)/CBurnGround::WIDTH, float(y)/CBurnGround::HEIGHT,
                         1.F/CBurnGround::WIDTH, 1.F/CBurnGround::HEIGHT}, damage,
                         {0, std::max({a[1], b[1], c[1], d[1]}), 0, 0}};
