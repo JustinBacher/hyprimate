@@ -985,6 +985,74 @@ void main() {
         }
         glDeleteTextures(1, &layers.source.destination_texture);
     }
+    void empty_raster_pass_preserves_pixels_but_not_required_clears() {
+        constexpr Ref scratch{ResourceKind::Texture, 0};
+        Layers layers(2, 2);
+        const auto empty_mesh = [](Package &package) {
+            package.parameters = {{.name = "instances",
+                .initial = {.type = ValueType::Int, .integer = 0}, .minimum = 0, .maximum = 1}};
+            package.meshes = {{.name = "empty", .count = 3, .instances = 1,
+                .drawInstancesParameter = 0}};
+        };
+        for (const bool clear : {false, true}) {
+            Package package;
+            package.version = 2;
+            package.textures = {{.name = "scratch", .lifetime = Lifetime::Transient}};
+            empty_mesh(package);
+            auto seed = raster("seed", R"(
+layout(location=0) out vec4 color;
+void main() { color = vec4(1,0,0,1); }
+)", {scratch});
+            auto empty = raster("empty", R"(
+layout(location=0) out vec4 color;
+void main() { color = vec4(0,0,1,1); }
+)", {scratch});
+            empty.mesh = 0;
+            empty.clear = clear;
+            auto present = raster("present", R"(
+uniform highp sampler2D saved;
+layout(location=0) out vec4 color;
+void main() { color = texture(saved,hypr_uv); }
+)");
+            present.inputs = {{"saved", scratch}};
+            package.passes = {std::move(seed), std::move(empty), std::move(present)};
+            Program program;
+            Instance instance;
+            std::string error;
+            const Values values{package.parameters[0].initial};
+            if (checked(program.initialize(std::move(package), values, error, eglGetProcAddress), error) &&
+                checked(instance.initialize(program, 2, 2, error), error) &&
+                checked(instance.render(layers.source, layers.target, true, error), error)) {
+                const Pixel expected = clear ? Pixel{} : Pixel{255, 0, 0, 255};
+                CHECK(near(pixel(layers.target, 0, 0), expected));
+                CHECK(near(pixel(layers.target, 1, 1), expected));
+            }
+        }
+        // An empty final pass still clears an explicitly private pooled output.
+        auto package = simple(R"(
+layout(location=0) out vec4 color;
+void main() { color = vec4(0,0,1,1); }
+)");
+        package.version = 2;
+        empty_mesh(package);
+        package.passes[0].mesh = 0;
+        package.passes[0].clear = false;
+        Program program;
+        Instance instance;
+        std::string error;
+        layers.target.clear_before_render = true;
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, layers.target.framebuffer);
+        constexpr std::array<GLfloat, 4> blue{0, 0, 1, 1};
+        glClearBufferfv(GL_COLOR, 0, blue.data());
+        const Values values{package.parameters[0].initial};
+        if (checked(program.initialize(std::move(package), values, error, eglGetProcAddress), error) &&
+            checked(instance.initialize(program, 2, 2, error), error) &&
+            checked(instance.render(layers.source, layers.target, true, error), error)) {
+            CHECK(near(pixel(layers.target, 0, 0), {}));
+            CHECK(near(pixel(layers.target, 1, 1), {}));
+        }
+    }
+
     void owned_texture_custom_blends_and_restore_state() {
         constexpr Ref scratch{ResourceKind::Texture, 0};
         struct Case {
@@ -2507,6 +2575,11 @@ int main(int argc, char **argv) {
     const auto *version = reinterpret_cast<const char *>(glGetString(GL_VERSION));
     const auto *renderer = reinterpret_cast<const char *>(glGetString(GL_RENDERER));
     (void)std::fprintf(stderr, "%s | %s\n", version, renderer);
+    if (argc == 2 && std::string_view(argv[1]) == "--require-5060" &&
+        (!renderer || !std::string_view(renderer).starts_with("NVIDIA GeForce RTX 5060 Ti/"))) {
+        (void)std::fprintf(stderr, "test requires the RTX 5060 Ti; no tests executed\n");
+        return 77;
+    }
     if (require_es30 && (integer(GL_MAJOR_VERSION) != 3 || integer(GL_MINOR_VERSION) != 0)) {
         (void)std::fprintf(stderr, "test requires an actual GLES 3.0 context\n");
         return 77;
@@ -2520,6 +2593,7 @@ int main(int argc, char **argv) {
     environment_borrows_only_nonaliased_images_and_clears_old_batches();
     borrowed_target_origin_clips_draw_and_clear();
     in_place_presentation_blends_only_damaged_pixels();
+    empty_raster_pass_preserves_pixels_but_not_required_clears();
     owned_texture_custom_blends_and_restore_state();
     multipass_ticks_resize_and_independent_instances();
     mutable_texture_capacity_reads_last_texel();
