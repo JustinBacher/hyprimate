@@ -17,8 +17,9 @@ namespace {
 }  // namespace
 
 SSmokeResources::SSmokeResources([[maybe_unused]] SSharedStyleResources &shared)
-    : renderer(std::make_shared<CSmokeRenderer>()) {
+    : renderer(std::make_unique<CSmokeRenderer>()) {
 }
+SSmokeResources::~SSmokeResources() = default;
 
 SSmokeModule::State SSmokeModule::start(
     [[maybe_unused]] const Resources &resources, std::uint64_t seed) {

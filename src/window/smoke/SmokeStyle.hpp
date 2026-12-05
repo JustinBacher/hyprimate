@@ -41,7 +41,8 @@ struct SSmokeResources : hyprimate::animation::ResourcesBase<SSmokeStyle,
                              hyprimate::config::SSmokeSettings,
                              SSmokePrepared> {
     explicit SSmokeResources(SSharedStyleResources &shared);
-    std::shared_ptr<CSmokeRenderer> renderer;
+    ~SSmokeResources();
+    std::unique_ptr<CSmokeRenderer> renderer;
     AnimationPool animations;
 };
 struct SSmokeModule {

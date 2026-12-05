@@ -94,6 +94,10 @@ Frame advance_motion(SConstructionStyle &state, const Step &step, construction::
 }
 }  // namespace
 
+SConstructionResources::SConstructionResources() = default;
+SConstructionResources::SConstructionResources(SSharedStyleResources &) {}
+SConstructionResources::~SConstructionResources() = default;
+
 SConstructionModule::Prepared SConstructionModule::prepare_settings(const Settings &settings) {
     using Mode = construction::TransportVariant;
     Mode mode = Mode::Native;
@@ -251,7 +255,7 @@ bool SConstructionModule::draw(State &state, const Draw<CHyprAnimationCanvas> &d
     if (!draw.canvas || !draw.image || !*draw.image) return false;
     if (state.close_site) {
         try {
-            if (!resources.renderer) resources.renderer = std::make_shared<CConstructionRenderer>();
+            if (!resources.renderer) resources.renderer = std::make_unique<CConstructionRenderer>();
             return resources.renderer->draw(*state.close_site, draw);
         } catch (const std::bad_alloc &) {
             return false;
@@ -263,7 +267,7 @@ bool SConstructionModule::draw(State &state, const Draw<CHyprAnimationCanvas> &d
     const Box body = state.site ? state.site->body() : state.motion->body();
     const Box capture = state.site ? state.site->capture() : state.motion->capture();
     try {
-        if (!resources.renderer) resources.renderer = std::make_shared<CConstructionRenderer>();
+        if (!resources.renderer) resources.renderer = std::make_unique<CConstructionRenderer>();
         const std::size_t quads = batch.count;
         const bool drawn = resources.renderer->draw(batch, body, capture, draw);
         if (drawn) {

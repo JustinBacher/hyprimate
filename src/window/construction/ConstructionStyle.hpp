@@ -39,10 +39,11 @@ struct ConstructionParams {
 
 struct SConstructionResources : hyprimate::animation::ResourcesBase<SConstructionStyle,
                                     hyprimate::config::SConstructionSettings, ConstructionParams> {
-    SConstructionResources() = default;
-    explicit SConstructionResources(SSharedStyleResources &) {}
+    SConstructionResources();
+    explicit SConstructionResources(SSharedStyleResources &);
+    ~SConstructionResources();
     AnimationPool animations;
-    std::shared_ptr<CConstructionRenderer> renderer;
+    std::unique_ptr<CConstructionRenderer> renderer;
 };
 
 struct SConstructionModule {
