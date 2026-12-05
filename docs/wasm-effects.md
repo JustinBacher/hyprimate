@@ -1,20 +1,20 @@
 # WASM effects — manifest v2, CPU ABI v1
 
-Use [GLSL](shaders.md) for ordinary rendering and [portable compute](compute.md) for GPU-resident parallel data. WASM is optional: use it for stateful logic or geometry that needs CPU computation. The same package can combine all three. WASM does not give access to the compositor or to OpenGL.
+Use [GLSL](shaders.md) for ordinary rendering and [portable compute](compute.md) for GPU-resident parallel data. WASM CPU passes are optional at the effect level; they are useful for stateful logic or geometry that needs CPU computation. The same package can combine all three. WASM does not give access to the compositor or to OpenGL.
 
-## Enable the runtime and build the example
+## Build the required runtime and example
 
-Provide the Wasmtime **51** C API SDK (headers and library) with Cranelift, for example from the [official v51.0.0 releases](https://github.com/bytecodealliance/wasmtime/releases/tag/v51.0.0). Make its shared library available to the dynamic loader when loading the plugin. The build is opt-in during this milestone; without the SDK, leave the option off. Ordinary GLSL and compute packages still work.
+Provide the Wasmtime **51** C API SDK (headers and shared library) with Cranelift, for example from the [official v51.0.0 releases](https://github.com/bytecodealliance/wasmtime/releases/tag/v51.0.0). The normal plugin build also requires a WASI SDK in `WASI_SDK_PATH` to generate the built-in `wasm-swarm` package. Configuration fails clearly if either build dependency is unavailable; disabling `HYPRIMATE_ENABLE_WASM` is not supported, and there is no native production fallback. Make the Wasmtime shared library available to the dynamic loader when loading the plugin.
 
 ```sh
-cmake -S . -B build-wasm -G Ninja \
+WASI_SDK_PATH=/opt/wasi-sdk cmake -S . -B build-wasm -G Ninja \
   -DHYPRIMATE_ENABLE_WASM=ON -DWASMTIME_ROOT=/path/to/wasmtime-c-api \
   -DBUILD_TESTING=ON
-cmake --build build-wasm --target hyprimate shader-wasm-package-tests shader-wasm-runtime-tests -j2
-ctest --test-dir build-wasm -R '^shader-wasm-' --output-on-failure
+cmake --build build-wasm --target hyprimate wasm-swarm-package shader-wasm-package-tests shader-wasm-runtime-tests -j2
+ctest --test-dir build-wasm -R "^shader-wasm-" --output-on-failure
 ```
 
-The combined example is staged at `build-wasm/wasm-compute/effect.json`. Copy that package directory to any location, and select it using the existing [effect path configuration](shaders.md#select-effects-independently). This milestone does not change the config selectors or bundle first-party replacements.
+The normal build generates the complete built-in `wasm-swarm` package; `cmake --install` installs it. The combined `wasm-compute` example remains a separately staged package at `build-wasm/wasm-compute/effect.json`; it is not a replacement for the built-in package or a config default. Copy that package directory to any location, and select it using the existing [effect path configuration](shaders.md#select-effects-independently).
 
 For a standalone 1920×1080 submission sample, build `shader-runtime-bench`
 and pass `--package build-wasm/wasm-compute/effect.json`. This does not measure
