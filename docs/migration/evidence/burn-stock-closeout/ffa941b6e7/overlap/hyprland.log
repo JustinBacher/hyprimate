@@ -1,0 +1,278 @@
+[1;32mDEBUG [0m]: [main] User-specified config location: '/tmp/hc.u85a199t/construction.lua'
+Welcome to Hyprland!
+
+
+                     YY    UJ
+                    YYY    UUJ
+                   XXXY    UUUU
+                  zXXXX    UUUUU
+                zzzzX        UUUUJ
+               cczzz          UUUUJ
+             vccccz            UUUUUJ
+            vvcccc              UUUUUJ
+           vvvvv                  UUUUJ
+          uuuvv                    UUUUJ
+         uuuuu                      UUUUU
+        nnnuu                        UUUUU
+       nnnnn                          YUUUU
+       xxnn                            YUUU
+       xxxn                            YYUU
+      xxxx                              YYUU
+      rxxx                              YYYY
+      rrrx                              YYYY
+       rrrx                            XXXY
+       rrrr                            XXXX
+        rrrr                          zzXX
+         rrrr                        zzzz
+          rrrrr                    ccczz
+           rrrrrx                vccccc
+             rrrrxxxx        uuvvvvvc
+                rrxxxxxxnnnnuuuuuv
+                    xxxxxnnnnu
+
+
+
+[!!WARNING!!] XDG_RUNTIME_DIR looks non-standard. Proceeding anyways...
+DEBUG ]: [CCompositor::bumpNofile] Old rlimit: soft -> 1048576, hard -> 2097152
+DEBUG ]: [CCompositor::bumpNofile] New rlimit: soft -> 2097152, hard -> 2097152
+WARN ]: [main] WARNING: Hyprland is being launched without start-hyprland. This is highly advised against.
+DEBUG ]: [CCompositor::initManagers] Creating the EventLoopManager!
+DEBUG ]: [CCompositor::initManagers] Creating the KeybindManager!
+DEBUG ]: [CCompositor::initManagers] Creating the AnimationManager!
+DEBUG ]: [CCompositor::initManagers] Creating the DynamicPermissionManager!
+DEBUG ]: [CCompositor::initManagers] Creating the MonitorState!
+DEBUG ]: [CCompositor::initManagers] Creating the WorkspaceState!
+DEBUG ]: [CCompositor::initManagers] Creating the ConfigManager!
+DEBUG ]: [Config::initConfigManager] [cfg] Config is either explicit or special
+DEBUG ]: [CCompositor::initManagers] Creating the Error Overlay!
+DEBUG ]: [CCompositor::initManagers] Creating the LayoutManager!
+DEBUG ]: [CCompositor::initManagers] Creating the TokenManager!
+DEBUG ]: [Config::Lua::CConfigManager::postConfigReload] Disabling stdout logs (debug.enable_stdout_logs = 0). Further logs will be written to /tmp/hc.u85a199t/hypr/11cbc6c577b84ffb1edf4df3fc5b6128c3ae6947_1796482076_758595630/hyprland.log
+DEBUG ]: [CCompositor::initManagers] Creating the PointerManager!
+DEBUG ]: [CCompositor::initManagers] Creating the AsyncResourceGatherer!
+
+(process:698888): dconf-WARNING **: 09:47:56.844: failed to commit changes to dconf: Cannot autolaunch D-Bus without X11 $DISPLAY
+
+(process:698888): dconf-WARNING **: 09:47:56.844: failed to commit changes to dconf: Cannot autolaunch D-Bus without X11 $DISPLAY
+
+(process:698888): dconf-WARNING **: 09:47:56.872: failed to commit changes to dconf: Cannot autolaunch D-Bus without X11 $DISPLAY
+
+(process:698888): dconf-WARNING **: 09:47:56.872: failed to commit changes to dconf: Cannot autolaunch D-Bus without X11 $DISPLAY
+[hyprimate] smoke-evidence ready
+[hyprimate] external effect open: bundled shader directory unavailable: /usr/local/share/hyprimate/shaders
+[hyprimate] external effect close: bundled shader directory unavailable: /usr/local/share/hyprimate/shaders
+[hyprimate] external effect move: bundled shader directory unavailable: /usr/local/share/hyprimate/shaders
+[hyprimate] stock capture version=11cbc6c577b84ffb1edf4df3fc5b6128c3ae6947 supported=1 occupied=0
+[hyprimate] stock capture hooks save=1 commit=1
+[hyprimate] stock capture enforcement active=1
+[hyprimate] stock continuation host installed
+[hyprimate] external effect open: bundled shader directory unavailable: /usr/local/share/hyprimate/shaders
+[hyprimate] external effect close: bundled shader directory unavailable: /usr/local/share/hyprimate/shaders
+[hyprimate] external effect move: bundled shader directory unavailable: /usr/local/share/hyprimate/shaders
+The XKEYBOARD keymap compiler (xkbcomp) reports:
+> Warning:          Unsupported maximum keycode 709, clipping.
+>                   X11 cannot support keycodes above 255.
+> Warning:          Virtual modifier Hyper multiply defined
+>                   Using 0, ignoring 0
+> Warning:          Virtual modifier ScrollLock multiply defined
+>                   Using 0, ignoring 0
+Errors from xkbcomp are not fatal to the X server
+[hyprimate] close request window=1 tracked=1
+[hyprimate] smoke close admission result=0 public=1 lifecycle=1
+[hyprimate] native fadeout tracked owner=1 fadeout=1 address=0x56397ac32450 owner_address=0x56397acb09a0
+[hyprimate] close bind request window=1 fadeout=1 tracked=1 handle=1
+[hyprimate] smoke close bind pending=1
+[hyprimate] smoke-lifecycle model branch=entry window=1 handle=0:1 monitor=1 fadeout=1 frame=578 tick=1 event=1 requested_duration_s=1.7999999523162842 delta_s=0 event_elapsed_s=0
+[hyprimate] smoke-evidence entry renderer=0x56397acb5650 window=1 handle=0:1 monitor=1 frame=578 tick=0 incoming=1 acquisition=0 previous=4294967295 retained=0 fadeout=1
+[hyprimate] continuation staged owner=1 revision=1 generation=1 declaration=1 records=1
+[hyprimate] smoke close bound initialized=1 running=1
+[hyprimate] owner privacy final owner=1 protected=0
+[hyprimate] native close owner expired owner=1 fadeout=1 address=0x56397acb09a0
+[hyprimate] stock damage monitor=1 area=1228800 output=1228800
+[hyprimate] close approval matched owner=1 revision=1
+[hyprimate] scoped observation denied reason=overlap
+[hyprimate] retained observation denied reason=box owner=1 revision=1
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x56397acb5650 context=0x5639754e3d20 monitor=1 frame=580 output=580 event=1 tick=1 acquisition=0 fadeout=1 revision=1 source=398,298,444,304 bounds=370.79999971389771,270.79999971389771,498.40000057220459,358.40000057220459
+[hyprimate] continuation staged owner=1 revision=2 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=2
+[hyprimate] scoped observation denied reason=overlap
+[hyprimate] retained observation denied reason=scope_or_footprint owner=1 revision=2
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x56397acb5650 context=0x5639754e3d20 monitor=1 frame=581 output=581 event=1 tick=2 acquisition=0 fadeout=1 revision=2 source=398,298,444,304 bounds=370.79999971389771,270.79999971389771,498.40000057220459,358.40000057220459
+[hyprimate] continuation staged owner=1 revision=3 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=3
+[hyprimate] scoped observation denied reason=overlap
+[hyprimate] retained observation denied reason=scope_or_footprint owner=1 revision=3
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x56397acb5650 context=0x5639754e3d20 monitor=1 frame=583 output=583 event=1 tick=3 acquisition=0 fadeout=1 revision=3 source=398,298,444,304 bounds=370.79999971389771,270.79999971389771,498.40000057220459,358.40000057220459
+[hyprimate] continuation staged owner=1 revision=4 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=4
+[hyprimate] scoped observation denied reason=overlap
+[hyprimate] retained observation denied reason=scope_or_footprint owner=1 revision=4
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x56397acb5650 context=0x5639754e3d20 monitor=1 frame=585 output=585 event=1 tick=4 acquisition=0 fadeout=1 revision=4 source=398,298,444,304 bounds=370.79999971389771,270.79999971389771,498.40000057220459,358.40000057220459
+[hyprimate] continuation staged owner=1 revision=5 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=5
+[hyprimate] scoped observation denied reason=overlap
+[hyprimate] retained observation denied reason=scope_or_footprint owner=1 revision=5
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x56397acb5650 context=0x5639754e3d20 monitor=1 frame=587 output=587 event=1 tick=5 acquisition=0 fadeout=1 revision=5 source=398,298,444,304 bounds=370.79999971389771,270.79999971389771,498.40000057220459,358.40000057220459
+[hyprimate] continuation staged owner=1 revision=6 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=6
+[hyprimate] scoped observation denied reason=overlap
+[hyprimate] retained observation denied reason=scope_or_footprint owner=1 revision=6
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x56397acb5650 context=0x5639754e3d20 monitor=1 frame=589 output=589 event=1 tick=6 acquisition=0 fadeout=1 revision=6 source=398,298,444,304 bounds=370.79999971389771,270.79999971389771,498.40000057220459,358.40000057220459
+[hyprimate] continuation staged owner=1 revision=7 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=7
+[hyprimate] scoped observation denied reason=overlap
+[hyprimate] retained observation denied reason=scope_or_footprint owner=1 revision=7
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x56397acb5650 context=0x5639754e3d20 monitor=1 frame=591 output=591 event=1 tick=7 acquisition=0 fadeout=1 revision=7 source=398,298,444,304 bounds=370.79999971389771,270.79999971389771,498.40000057220459,358.40000057220459
+[hyprimate] continuation staged owner=1 revision=8 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=8
+[hyprimate] scoped observation denied reason=overlap
+[hyprimate] retained observation denied reason=scope_or_footprint owner=1 revision=8
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x56397acb5650 context=0x5639754e3d20 monitor=1 frame=593 output=593 event=1 tick=8 acquisition=0 fadeout=1 revision=8 source=398,298,444,304 bounds=370.79999971389771,270.79999971389771,498.40000057220459,358.40000057220459
+[hyprimate] continuation staged owner=1 revision=9 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=9
+[hyprimate] scoped observation denied reason=overlap
+[hyprimate] retained observation denied reason=scope_or_footprint owner=1 revision=9
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x56397acb5650 context=0x5639754e3d20 monitor=1 frame=595 output=595 event=1 tick=9 acquisition=0 fadeout=1 revision=9 source=398,298,444,304 bounds=370.79999971389771,270.79999971389771,498.40000057220459,358.40000057220459
+[hyprimate] native fadeout expired owner=1 fadeout=1 address=0x56397ac32450
+[hyprimate] continuation staged owner=1 revision=10 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=10
+[hyprimate] scoped observation denied reason=overlap
+[hyprimate] retained observation denied reason=fadeout_missing owner=1 revision=10
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x56397acb5650 context=0x5639754e3d20 monitor=1 frame=597 output=597 event=1 tick=10 acquisition=0 fadeout=1 revision=10 source=398,298,444,304 bounds=370.79999971389771,270.79999971389771,498.40000057220459,358.40000057220459
+[hyprimate] continuation staged owner=1 revision=11 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=11
+[hyprimate] scoped observation denied reason=overlap
+[hyprimate] retained observation denied reason=fadeout_missing owner=1 revision=11
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x56397acb5650 context=0x5639754e3d20 monitor=1 frame=599 output=599 event=1 tick=11 acquisition=0 fadeout=1 revision=11 source=398,298,444,304 bounds=370.79999971389771,270.79999971389771,498.40000057220459,358.40000057220459
+[hyprimate] continuation staged owner=1 revision=12 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=12
+[hyprimate] scoped observation denied reason=overlap
+[hyprimate] retained observation denied reason=fadeout_missing owner=1 revision=12
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x56397acb5650 context=0x5639754e3d20 monitor=1 frame=601 output=601 event=1 tick=12 acquisition=0 fadeout=1 revision=12 source=398,298,444,304 bounds=370.79999971389771,270.79999971389771,498.40000057220459,358.40000057220459
+[hyprimate] continuation staged owner=1 revision=13 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=13
+[hyprimate] scoped observation denied reason=overlap
+[hyprimate] retained observation denied reason=fadeout_missing owner=1 revision=13
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x56397acb5650 context=0x5639754e3d20 monitor=1 frame=603 output=603 event=1 tick=13 acquisition=0 fadeout=1 revision=13 source=398,298,444,304 bounds=370.79999971389771,270.79999971389771,498.40000057220459,358.40000057220459
+[hyprimate] continuation staged owner=1 revision=14 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=14
+[hyprimate] scoped observation denied reason=overlap
+[hyprimate] retained observation denied reason=fadeout_missing owner=1 revision=14
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x56397acb5650 context=0x5639754e3d20 monitor=1 frame=605 output=605 event=1 tick=14 acquisition=0 fadeout=1 revision=14 source=398,298,444,304 bounds=370.79999971389771,270.79999971389771,498.40000057220459,358.40000057220459
+[hyprimate] continuation staged owner=1 revision=15 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=15
+[hyprimate] scoped observation denied reason=overlap
+[hyprimate] retained observation denied reason=fadeout_missing owner=1 revision=15
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x56397acb5650 context=0x5639754e3d20 monitor=1 frame=607 output=607 event=1 tick=15 acquisition=0 fadeout=1 revision=15 source=398,298,444,304 bounds=370.79999971389771,270.79999971389771,498.40000057220459,358.40000057220459
+[hyprimate] continuation staged owner=1 revision=16 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=16
+[hyprimate] scoped observation denied reason=overlap
+[hyprimate] retained observation denied reason=fadeout_missing owner=1 revision=16
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x56397acb5650 context=0x5639754e3d20 monitor=1 frame=609 output=609 event=1 tick=16 acquisition=0 fadeout=1 revision=16 source=398,298,444,304 bounds=370.79999971389771,270.79999971389771,498.40000057220459,358.40000057220459
+[hyprimate] continuation staged owner=1 revision=17 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=17
+[hyprimate] scoped observation denied reason=overlap
+[hyprimate] retained observation denied reason=fadeout_missing owner=1 revision=17
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x56397acb5650 context=0x5639754e3d20 monitor=1 frame=611 output=611 event=1 tick=17 acquisition=0 fadeout=1 revision=17 source=398,298,444,304 bounds=370.79999971389771,270.79999971389771,498.40000057220459,358.40000057220459
+[hyprimate] continuation staged owner=1 revision=18 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=18
+[hyprimate] scoped observation denied reason=overlap
+[hyprimate] retained observation denied reason=fadeout_missing owner=1 revision=18
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x56397acb5650 context=0x5639754e3d20 monitor=1 frame=613 output=613 event=1 tick=18 acquisition=0 fadeout=1 revision=18 source=398,298,444,304 bounds=370.79999971389771,270.79999971389771,498.40000057220459,358.40000057220459
+[hyprimate] continuation staged owner=1 revision=19 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=19
+[hyprimate] scoped observation denied reason=overlap
+[hyprimate] retained observation denied reason=fadeout_missing owner=1 revision=19
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x56397acb5650 context=0x5639754e3d20 monitor=1 frame=615 output=615 event=1 tick=19 acquisition=0 fadeout=1 revision=19 source=398,298,444,304 bounds=370.79999971389771,270.79999971389771,498.40000057220459,358.40000057220459
+[hyprimate] continuation staged owner=1 revision=20 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=20
+[hyprimate] scoped observation denied reason=overlap
+[hyprimate] retained observation denied reason=fadeout_missing owner=1 revision=20
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x56397acb5650 context=0x5639754e3d20 monitor=1 frame=617 output=617 event=1 tick=20 acquisition=0 fadeout=1 revision=20 source=398,298,444,304 bounds=370.79999971389771,270.79999971389771,498.40000057220459,358.40000057220459
+[hyprimate] continuation staged owner=1 revision=21 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=21
+[hyprimate] scoped observation denied reason=overlap
+[hyprimate] retained observation denied reason=fadeout_missing owner=1 revision=21
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x56397acb5650 context=0x5639754e3d20 monitor=1 frame=619 output=619 event=1 tick=21 acquisition=0 fadeout=1 revision=21 source=398,298,444,304 bounds=370.79999971389771,267.89492236873036,498.40000057220459,361.30507791737193
+[hyprimate] continuation staged owner=1 revision=22 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=22
+[hyprimate] scoped observation denied reason=overlap
+[hyprimate] retained observation denied reason=fadeout_missing owner=1 revision=22
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x56397acb5650 context=0x5639754e3d20 monitor=1 frame=621 output=621 event=1 tick=22 acquisition=0 fadeout=1 revision=22 source=398,298,444,304 bounds=370.79999971389771,267.33357514213674,498.40000057220459,361.86642514396556
+[hyprimate] continuation staged owner=1 revision=23 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=23
+[hyprimate] scoped observation denied reason=overlap
+[hyprimate] retained observation denied reason=fadeout_missing owner=1 revision=23
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x56397acb5650 context=0x5639754e3d20 monitor=1 frame=623 output=623 event=1 tick=23 acquisition=0 fadeout=1 revision=23 source=398,298,444,304 bounds=370.79999971389771,266.72925896044148,498.40000057220459,362.47074132566081
+[hyprimate] continuation staged owner=1 revision=24 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=24
+[hyprimate] scoped observation denied reason=overlap
+[hyprimate] retained observation denied reason=fadeout_missing owner=1 revision=24
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x56397acb5650 context=0x5639754e3d20 monitor=1 frame=625 output=625 event=1 tick=24 acquisition=0 fadeout=1 revision=24 source=398,298,444,304 bounds=370.79999971389771,266.09230370079803,498.40000057220459,363.10769658530427
+[hyprimate] continuation staged owner=1 revision=25 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=25
+[hyprimate] scoped observation denied reason=overlap
+[hyprimate] retained observation denied reason=fadeout_missing owner=1 revision=25
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x56397acb5650 context=0x5639754e3d20 monitor=1 frame=627 output=627 event=1 tick=25 acquisition=0 fadeout=1 revision=25 source=398,298,444,304 bounds=370.79999971389771,265.42351145072007,498.40000057220459,363.77648883538222
+[hyprimate] continuation staged owner=1 revision=26 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=26
+[hyprimate] scoped observation denied reason=overlap
+[hyprimate] retained observation denied reason=fadeout_missing owner=1 revision=26
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x56397acb5650 context=0x5639754e3d20 monitor=1 frame=629 output=629 event=1 tick=26 acquisition=0 fadeout=1 revision=26 source=398,298,444,304 bounds=370.79999971389771,264.72934458942768,498.40000057220459,364.47065569667461
+[hyprimate] continuation staged owner=1 revision=27 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=27
+[hyprimate] scoped observation denied reason=overlap
+[hyprimate] retained observation denied reason=fadeout_missing owner=1 revision=27
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x56397acb5650 context=0x5639754e3d20 monitor=1 frame=631 output=631 event=1 tick=27 acquisition=0 fadeout=1 revision=27 source=398,298,444,304 bounds=370.79999971389771,263.97956557260324,498.40000057220459,365.22043471349906
+[hyprimate] continuation staged owner=1 revision=28 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=28
+[hyprimate] scoped observation denied reason=overlap
+[hyprimate] retained observation denied reason=fadeout_missing owner=1 revision=28
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x56397acb5650 context=0x5639754e3d20 monitor=1 frame=633 output=633 event=1 tick=28 acquisition=0 fadeout=1 revision=28 source=398,298,444,304 bounds=370.79999971389771,263.23778991295075,498.40000057220459,365.96221037315155
+[hyprimate] continuation staged owner=1 revision=29 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=29
+[hyprimate] scoped observation denied reason=overlap
+[hyprimate] retained observation denied reason=fadeout_missing owner=1 revision=29
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x56397acb5650 context=0x5639754e3d20 monitor=1 frame=635 output=635 event=1 tick=29 acquisition=0 fadeout=1 revision=29 source=398,298,444,304 bounds=370.79999971389771,262.44912602915718,498.40000057220459,366.75087425694511
+[hyprimate] continuation staged owner=1 revision=30 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=30
+[hyprimate] scoped observation denied reason=overlap
+[hyprimate] retained observation denied reason=fadeout_missing owner=1 revision=30
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x56397acb5650 context=0x5639754e3d20 monitor=1 frame=637 output=637 event=1 tick=30 acquisition=0 fadeout=1 revision=30 source=398,298,444,304 bounds=370.79999971389771,261.62422187326956,498.40000057220459,367.57577841283273
+[hyprimate] continuation staged owner=1 revision=31 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=31
+[hyprimate] scoped observation denied reason=overlap
+[hyprimate] retained observation denied reason=fadeout_missing owner=1 revision=31
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x56397acb5650 context=0x5639754e3d20 monitor=1 frame=639 output=639 event=1 tick=31 acquisition=0 fadeout=1 revision=31 source=398,298,444,304 bounds=364.12270139866484,260.77444337582273,505.07729888743745,368.42555691027957
+[hyprimate] continuation staged owner=1 revision=32 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=32
+[hyprimate] scoped observation denied reason=overlap
+[hyprimate] retained observation denied reason=fadeout_missing owner=1 revision=32
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x56397acb5650 context=0x5639754e3d20 monitor=1 frame=641 output=641 event=1 tick=32 acquisition=0 fadeout=1 revision=32 source=398,298,444,304 bounds=364.12270139866484,259.88419030092643,505.07729888743745,369.31580998517586
+[hyprimate] continuation staged owner=1 revision=33 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=33
+[hyprimate] scoped observation denied reason=overlap
+[hyprimate] retained observation denied reason=fadeout_missing owner=1 revision=33
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x56397acb5650 context=0x5639754e3d20 monitor=1 frame=643 output=643 event=1 tick=33 acquisition=0 fadeout=1 revision=33 source=398,298,444,304 bounds=364.7433183126667,258.96182327271589,504.45668197343559,370.23817701338641
+[hyprimate] continuation staged owner=1 revision=34 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=34
+[hyprimate] scoped observation denied reason=overlap
+[hyprimate] retained observation denied reason=fadeout_missing owner=1 revision=34
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x56397acb5650 context=0x5639754e3d20 monitor=1 frame=645 output=645 event=1 tick=34 acquisition=0 fadeout=1 revision=34 source=398,298,444,304 bounds=365.37089389357863,258.01540663461742,503.82910639252367,372.54861161920871
+[hyprimate] continuation staged owner=1 revision=35 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=35
+[hyprimate] scoped observation denied reason=overlap
+[hyprimate] retained observation denied reason=fadeout_missing owner=1 revision=35
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x56397acb5650 context=0x5639754e3d20 monitor=1 frame=647 output=647 event=1 tick=35 acquisition=0 fadeout=1 revision=35 source=398,298,444,304 bounds=366.00092689231764,257.0441924569821,503.19907339378466,375.18206483182297
+[hyprimate] continuation staged owner=1 revision=36 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=36
+[hyprimate] scoped observation denied reason=overlap
+[hyprimate] retained observation denied reason=fadeout_missing owner=1 revision=36
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x56397acb5650 context=0x5639754e3d20 monitor=1 frame=649 output=649 event=1 tick=36 acquisition=0 fadeout=1 revision=36 source=398,298,444,304 bounds=366.63489234361793,256.01926618577022,502.56510794248436,377.95832314609788
+[hyprimate] stock continuation denied: invalidated
+gpu-stopwatch canvas.final-mesh: n=36 mean=5.9us p50=4.7us p95=9.3us max=13.2us dropped=0
+gpu-stopwatch style.outer-close: n=36 mean=132.3us p50=42.8us p95=55.1us max=3213.6us dropped=0
+[hyprimate] indexed-mesh: uninstall; elements_draws=0 passthrough=13565 uploaded=0 expanded=0 index_bytes=0 compares=0 mismatches=0 bytes_indexed=0 bytes_expanded=0 contract_broken=0 selftest=0 readback_failures=0
+[hyprimate] smoke-lifecycle terminal branch=stop-cleanup window=1 handle=0:1 monitor=1 fadeout=1 frame=0
+[hyprimate] smoke-evidence end window=1 handle=0:1 monitor=1 fadeout=1 life=2 ownership=0 why=1
+(EE) could not connect to wayland server
