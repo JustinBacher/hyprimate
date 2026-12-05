@@ -61,7 +61,6 @@ class CHyprAnimationCanvas {
     [[nodiscard]] static bool same_image(const Image &left, const Image &right) {
         return left == right;
     }
-    void composite(const hyprimate::Box &box, float alpha = 1.F);
     [[nodiscard]] Backdrop capture_wallpaper(const CBox &source, const CBox &bounds);
 
     [[nodiscard]] Render::CRenderContext &context() const {
