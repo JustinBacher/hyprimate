@@ -275,7 +275,7 @@ def verify(session, manifest, mode, blur):
                 break
         owner_expired = owner_expiry[1] if owner_expiry else None
         fadeout_expired = fadeout_expiry[1] if fadeout_expiry else None
-        expiries_before_seal = (owner_expiry is not None and fadeout_expiry is not None and
+        expiries_before_seal = (sealed and owner_expiry is not None and fadeout_expiry is not None and
                                 owner_expiry[0] < seal_index and fadeout_expiry[0] < seal_index)
         result['owner_destroyed'] = {'status': 'observed' if owner_expired else
             'unavailable: no matching weak owner expiry before seal',
