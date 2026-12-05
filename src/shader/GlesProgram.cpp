@@ -839,12 +839,16 @@ namespace hyprimate::shader {
         if (!spec.wasm.empty()) {
 #ifdef HYPRIMATE_ENABLE_WASM
             cpu_module = std::make_shared<wasm::Module>();
-            std::array<std::string_view, MAX_PASSES> exports{};
+            std::array<std::string_view, MAX_PASSES + 1> exports{};
             unsigned count = 0;
             for (std::size_t i = 0; i < spec.passes.size(); ++i) {
                 if (spec.passes[i].cpu.empty()) continue;
                 passes[i].cpu_function = count;
                 exports[count++] = spec.passes[i].cpu;
+            }
+            if (spec.window_lifecycle && spec.window_lifecycle->capture_projection) {
+                capture_export_index = count;
+                exports[count++] = spec.window_lifecycle->capture_projection->project;
             }
             const auto import_profile = spec.window_lifecycle ?
                 (spec.window_lifecycle->worker_version == 3 ?
@@ -860,6 +864,11 @@ namespace hyprimate::shader {
             if (auto ready = cpu_module->prepare(std::as_bytes(std::span(spec.wasm)),
                     {exports.data(), count}, import_profile, !spec.continuations.empty()); !ready)
                 return fail(error, "WASM module: " + ready.error());
+            if (capture_export_index) {
+                const auto maximum = cpu_module->declared_max_memory_bytes();
+                if (!maximum || *maximum > 16ULL * 1024 * 1024)
+                    return fail(error, "capture WASM memory must declare a maximum of at most 16 MiB");
+            }
 #else
             return fail(error, "this build does not enable the WASM effect runtime");
 #endif

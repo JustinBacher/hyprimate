@@ -5,6 +5,8 @@
 #include <atomic>
 #include <bitset>
 #include <cmath>
+#include <cstdlib>
+#include <cstring>
 #include <cstdio>
 #include <limits>
 #include <memory>
@@ -92,11 +94,17 @@ namespace hyprimate::perf {
         struct OutputFrame {
             std::uint64_t end_monotonic_ns = 0, wall_ns = 0, thread_cpu_ns = 0, terminal_finish_wall_ns = 0;
         };
+        struct OutputTiming {
+            std::uint64_t id = 0;
+            Series wall, cpu, finish;
             std::array<OutputFrame, SAMPLES> frames{};
+        };
         struct State {
             std::array<Row, ROWS> rows;
             std::array<Monitor, MONITORS> monitors;
             std::array<FrameAggregate, SAMPLES> frame_aggregates{};
+            std::array<OutputTiming, MONITORS> output_timing{};
+            std::array<std::uint64_t, 6> output_drops{};
             std::uint64_t next_frame_token = 0, dropped_frame_aggregates = 0;
             std::size_t row_count = 0;
             std::uint64_t started = now(), stopped = 0, memory_time = 0;
@@ -240,8 +248,27 @@ namespace hyprimate::perf {
         std::lock_guard lock(mutex);
         replace_state(enabled());
     }
+    void output_sample(std::uint64_t session, std::uint64_t id,
+        std::uint64_t wall, std::uint64_t cpu, std::uint64_t finish) noexcept {
         const auto stamp = now();
+        std::lock_guard lock(mutex);
+        if (!current(session) || !id) return;
+        OutputTiming *slot = nullptr;
+        for (auto &entry : state->output_timing) {
+            if (entry.id == id) { slot = &entry; break; }
+            if (!entry.id && !slot) slot = &entry;
+        }
+        if (!slot) { ++state->dropped_monitors; return; }
+        slot->id = id;
         slot->frames[slot->wall.count % SAMPLES] = {stamp, wall, cpu, finish};
+        slot->wall.add(static_cast<double>(wall) / 1e6);
+        slot->cpu.add(static_cast<double>(cpu) / 1e6);
+        slot->finish.add(static_cast<double>(finish) / 1e6);
+    }
+    void output_drop(std::uint64_t session, OutputDrop reason) noexcept {
+        std::lock_guard lock(mutex);
+        if (current(session)) ++state->output_drops[static_cast<std::size_t>(reason)];
+    }
     CpuScope::CpuScope(Key key, Phase phase) noexcept : m_key(key), m_phase(phase) {
         m_generation = token.load(std::memory_order_acquire);
         if ((m_generation & 1U) == 0) {
@@ -515,8 +542,45 @@ namespace hyprimate::perf {
             << ",\"dropped_style_samples\":" << data.dropped_rows
             << ",\"dropped_monitor_samples\":" << data.dropped_monitors
             << ",\"rejected_presentation_events\":" << data.rejected_presentations
+            << ",\"output_timing\":{\"enabled\":"
+            << (std::getenv("HYPRIMATE_OUTPUT_TIMING") &&
+                std::strcmp(std::getenv("HYPRIMATE_OUTPUT_TIMING"), "1") == 0 ? "true" : "false")
+            << ",\"normal_render_begin_required\":true,\"drops\":{\"preempted\":" << data.output_drops[0]
+            << ",\"unmatched\":" << data.output_drops[1] << ",\"non_normal\":" << data.output_drops[2]
+            << ",\"context\":" << data.output_drops[3] << ",\"clock\":" << data.output_drops[4]
+            << ",\"removed\":" << data.output_drops[5] << "},\"monitors\":[";
+        bool first_output = true;
+        for (const auto &entry : data.output_timing) {
+            if (!entry.id) continue;
+            if (!first_output) out << ',';
+            first_output = false;
+            out << "{\"id\":" << entry.id << ",\"wall\":";
+            series_json(out, entry.wall);
+            out << ",\"thread_cpu\":";
+            series_json(out, entry.cpu);
+            out << ",\"terminal_finish_wall\":";
+            series_json(out, entry.finish);
+            const auto count = static_cast<std::size_t>(std::min<std::uint64_t>(entry.wall.count, SAMPLES));
+            auto frames = entry.frames;
+            std::sort(frames.begin(), frames.begin() + count, [](const auto &a, const auto &b) {
+                return a.end_monotonic_ns < b.end_monotonic_ns;
+            });
+            out << ",\"dropped_frames\":" << entry.wall.count - count << ",\"frames\":[";
+            for (std::size_t i = 0; i < count; ++i) {
+                if (i) out << ',';
+                const auto &frame = frames[i];
+                out << "{\"end_monotonic_ns\":" << frame.end_monotonic_ns
+                    << ",\"wall_ns\":" << frame.wall_ns
+                    << ",\"thread_cpu_ns\":" << frame.thread_cpu_ns
+                    << ",\"terminal_finish_wall_ns\":" << frame.terminal_finish_wall_ns << '}';
+            }
+            out << "]}";
+        }
+        out << "]}"
             << ",\"notes\":[\"CPU is calling-thread CPU time; wall time includes waits. Scope samples are not whole-frame times.\","
                "\"Frame submission CPU sums explicitly attributed live window draw scopes per output frame; it excludes update, worker, capture and other compositor work.\","
+               "\"Output timing runs from immediately after an initial glFinish in the plugin render.pre callback through a terminal glFinish at the end of its RENDER_POST callback; listener work is included only between those boundaries. Initial drain is excluded.\","
+               "\"Output timing excludes earlier renderMonitor work including direct scanout, and later output commit, compositor frame scheduling and presentation. It includes other compositor work and is neither full-frame nor GPU-only or style-isolated; both finishes perturb execution.\","
                "\"Frame GPU query sums combine non-overlapping attributed query durations, not elapsed frame GPU duration; incomplete frames are omitted.\","
                "\"Percentiles cover the most recent retained samples; means, maxima and counts cover the session.\","
                "\"First draw timestamps are CLOCK_MONOTONIC observations at the style's live draw receipt boundary, not GPU completion or presentation.\","

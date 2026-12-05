@@ -31,12 +31,17 @@ int main(void) {
         mount("devtmpfs", "/dev", "devtmpfs", 0, NULL)) die("mount guest filesystems");
     mkdir("/dev/shm", 01777);
     if (mount("tmpfs", "/dev/shm", "tmpfs", 0, "mode=1777")) die("mount shared memory");
+    mkdir("/dev/pts", 0755);
+    if (mount("devpts", "/dev/pts", "devpts", 0, "mode=620,ptmxmode=666"))
+        die("mount guest pseudoterminals");
     mkdir("/dev/input", 0755);
     if (mount("tmpfs", "/dev/input", "tmpfs", 0, "mode=0755")) die("isolate guest input");
     load("/netfs.ko"); load("/9pnet.ko"); load("/9pnet_virtio.ko"); load("/9p.ko"); load("/vkms.ko");
     if (mount("runtime", "/mnt", "9p", MS_RDONLY, "trans=virtio,version=9p2000.L") ||
         mount("/mnt/usr", "/usr", NULL, MS_BIND | MS_RDONLY, NULL)) die("mount staged runtime");
-    if (!access("/mnt/swarm-mode", F_OK)) {
+    if (!access("/mnt/swarm-mode", F_OK) || !access("/mnt/smoke-manifest", F_OK) ||
+        !access("/mnt/bubble-manifest", F_OK) || !access("/mnt/worker-proof", F_OK)) {
+        int worker = !access("/mnt/worker-proof", F_OK);
         mkdir("/evidence", 0755);
         mkdir("/etc/fonts", 0755);
         if (worker) {

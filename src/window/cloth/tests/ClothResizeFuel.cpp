@@ -38,6 +38,7 @@ int main(int argc, char **argv) {
     std::vector<std::byte> storage(WorkerMaxPayloadBytes);
     WorkerExchange exchange{};
     exchange.handoff_bytes = 78008;
+    exchange.presentation_checkpoints = true;
     HyprimateWindowWorkerJobV1 job{};
     job.op = HYPRIMATE_WINDOW_WORKER_BEGIN; job.serial = 1;
     auto &o = job.observation;

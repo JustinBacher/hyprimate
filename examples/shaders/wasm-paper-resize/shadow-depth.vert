@@ -17,9 +17,6 @@ void main() {
     float depth = (surface_depths.y - dot(light_direction.xyz, p)) /
         (surface_depths.y - surface_depths.x);
     vec2 clip = (light_xy - light_bounds.xy) / light_bounds.zw;
-    // Render the live shadow viewport into the lower-left of the fixed backing.
-    vec2 live = paper_source_size() + vec2(64.0);
-    clip = (clip + 1.0) * live / hypr_target_size - 1.0;
     gl_Position = vec4(clip, 2.0 * depth - 1.0, 1.0);
     material_uv = paper_material_uv(gl_VertexID);
     hypr_uv = vec2(0.0);

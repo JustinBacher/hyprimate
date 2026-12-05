@@ -22,7 +22,8 @@ import construction_evidence as construction
 from cube_package_evidence import configure, difference
 from smoke_native_evidence import smoke_settings
 from swarm_close_evidence import configure_events, count_frames, profile, require
-from swarm_open_evidence import stable_wallpaper
+from swarm_open_evidence import (SWARM_OPTIONS, package_artifacts, require_package_selection,
+                                 stable_wallpaper)
 
 HERE = Path(__file__).resolve().parent
 MARKER = re.compile(r'window worker marker id=(\d+) event=(\w+) serial=(\d+) '
@@ -52,7 +53,7 @@ def select(session, style, mode, paper_move, paper_close, smoke, swarm, enabled)
                   'open={enabled=false},close={enabled=false},movement={enabled=false},'
                   'move={effect=""},resize={effect=""}}')
     elif style == 'swarm':
-        configure_events(session, swarm if package else None, 'move')
+        configure_events(session, None, 'move')
     elif style == 'smoke':
         settings = smoke_settings(smoke if package else None)
         configure(session, 'workspace={enabled=false},window={enabled=true,style="smoke",' + settings + '}')
@@ -130,6 +131,30 @@ def wait_draw_or_denial(session, route, operations, previous, offset):
             return dict(count=count, fallback=denial, report=report)
         return None
     return evidence.until(accepted, session.hypr)
+
+def wait_route_quiet(session, route, operations, *, stable_seconds=.36, timeout=8):
+    """Wait until output-wide counters stop advancing before attributing a request."""
+    previous = route_count(profile(session, 'report'), route, operations)
+    stable_since = None
+    quiet_samples = 0
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        time.sleep(.12)
+        report = profile(session, 'report')
+        current = route_count(report, route, operations)
+        now = time.monotonic()
+        if current == previous:
+            if stable_since is None:
+                stable_since = now
+            quiet_samples += 1
+            if now - stable_since >= stable_seconds:
+                return dict(draw_count=current, quiet_interval_ms=round((now - stable_since) * 1000),
+                            quiet_samples=quiet_samples, correlation='aggregate output profiler only')
+        else:
+            stable_since = None
+            quiet_samples = 0
+            previous = current
+    raise RuntimeError(('Swarm output-wide event counters did not quiesce', route, operations, previous))
 
 def smoke_rows(session):
     rows = []
@@ -418,6 +443,155 @@ def strict_smoke(session, args, background, processes, clients, monitor):
                 terminal_wallpaper_exact=True, qualification='synchronous-retained-handoff-observed')
 
 
+def protected_swarm_sibling(session, args, processes, background):
+    """Prove privacy blocks one owner while its sibling survives and rearms."""
+    configure_events(session, None, 'move')
+    clients = []
+    for index, (process, ident) in enumerate(zip(processes, IDS)):
+        send(process, 'open', ident, width=SIZE[0], height=SIZE[1],
+             construction='light' if index == 0 else 'dark')
+        client = evidence.until(lambda process=process, ident=ident: lookup(session, process, ident), process)
+        session.move(client, *START[index])
+        client = evidence.until(lambda process=process, ident=ident, at=START[index]:
+                                (c := lookup(session, process, ident)) and tuple(c['at']) == at and c, session.hypr)
+        clients.append(client)
+    require(len({c['address'] for c in clients}) == 2 and clients[0]['pid'] != clients[1]['pid'],
+            ('Swarm clients are not independent', clients))
+
+    protected = clients[0]
+    selector = 'address:' + protected['address']
+    session.hc('eval', 'assert(hl.dispatch(hl.dsp.window.set_prop({prop="no_screen_share",'
+               'value="1",window=' + json.dumps(selector) + '})).ok)')
+    require(session.hc('getprop', selector, 'no_screen_share') == 'true',
+            'protected sibling property did not take effect')
+    move_selection = require_package_selection(
+        session, args.swarm, 'move', SWARM_OPTIONS, None, builtin=True)
+    close_selection = require_package_selection(
+        session, args.swarm, 'close', SWARM_OPTIONS, 1400, builtin=True)
+    scale = args.scale
+    protected_origin_box = tuple(round(value * scale) for value in
+                                 (*START[0], START[0][0] + SIZE[0], START[0][1] + SIZE[1]))
+    protected_frame = session.snap('swarm-protected-owner-baseline')
+    protected_origin_delta = difference(
+        protected_frame.crop(protected_origin_box), background.crop(protected_origin_box))
+    require(protected_origin_delta == 0,
+            ('privacy-protected source appeared in capture', protected_origin_delta))
+
+    blocked_quiet_before = wait_route_quiet(session, 'swarm', ('move', 'shared'))
+    blocked_before = route_count(profile(session, 'report'), 'swarm', ('move', 'shared'))
+    blocked_ns = time.monotonic_ns()
+    session.move(protected, *END[0])
+    blocked_geometry = evidence.until(lambda: (c := lookup(session, processes[0], IDS[0])) and
+                                      tuple(c['at']) == END[0] and c, session.hypr)
+    protected_box = tuple(round(value * scale) for value in
+                          (*END[0], END[0][0] + SIZE[0], END[0][1] + SIZE[1]))
+    blocked_after = route_count(profile(session, 'report'), 'swarm', ('move', 'shared'))
+    blocked_frame = session.snap('swarm-protected-owner-blocked')
+    blocked_crop = difference(blocked_frame.crop(protected_box), background.crop(protected_box))
+    require(blocked_after == blocked_before and blocked_crop == 0,
+            ('privacy protection failed to block owner work or capture', blocked_before,
+             blocked_after, blocked_crop, blocked_geometry))
+
+    # Only B moves between the quiet profiler snapshots; its address and changed
+    # output crop provide request correlation, not a fabricated owner ID.
+    sibling_quiet_before = wait_route_quiet(session, 'swarm', ('move', 'shared'))
+    before = route_count(profile(session, 'report'), 'swarm', ('move', 'shared'))
+    log_offset = session.instance_log.stat().st_size
+    move_ns = time.monotonic_ns()
+    session.move(clients[1], *END[1])
+    current = evidence.until(lambda: (c := lookup(session, processes[1], IDS[1])) and
+                             tuple(c['at']) == END[1] and c, session.hypr)
+    outcome = wait_draw_or_denial(session, 'swarm', ('move', 'shared'), before, log_offset)
+    require(not outcome['fallback'] and outcome['count'] > before,
+            ('unprotected sibling builtin Swarm Move had no draw delta', outcome))
+    frame = session.snap('swarm-unprotected-sibling-move')
+    active_box = tuple(round(value * scale) for value in
+                       (END[1][0], END[1][1], END[1][0] + SIZE[0], END[1][1] + SIZE[1]))
+    protected_during = difference(frame.crop(protected_box), background.crop(protected_box))
+    sibling_during = difference(frame.crop(active_box), background.crop(active_box))
+    require(protected_during == 0 and sibling_during > 1,
+            ('privacy isolation or sibling visibility failed', protected_during, sibling_during, current))
+    sibling_quiet_after = wait_route_quiet(session, 'swarm', ('move', 'shared'))
+
+    # A's privacy-protected Close cannot displace B; after it completes, B is
+    # retargeted and must produce a fresh sequential draw delta and visible crop.
+    protected_close_before = route_count(profile(session, 'report'), 'swarm', ('close',))
+    protected_close_ns = time.monotonic_ns()
+    send(processes[0], 'close', IDS[0])
+    evidence.until(lambda: not lookup(session, processes[0], IDS[0]), processes[0])
+    protected_close_after = route_count(profile(session, 'report'), 'swarm', ('close',))
+    survivor = lookup(session, processes[1], IDS[1])
+    require(survivor and survivor['address'] == clients[1]['address'] and
+            protected_close_after == protected_close_before,
+            ('protected Close displaced a sibling or submitted package work', survivor,
+             protected_close_before, protected_close_after))
+    after_protected_close = session.snap('swarm-protected-sibling-close')
+    sibling_after_close = difference(after_protected_close.crop(active_box), background.crop(active_box))
+    protected_after_close = difference(after_protected_close.crop(protected_box), background.crop(protected_box))
+    require(sibling_after_close > 1 and protected_after_close == 0,
+            ('protected Close lost the sibling or leaked the protected source',
+             sibling_after_close, protected_after_close))
+    rearm_quiet_before = wait_route_quiet(session, 'swarm', ('move', 'shared', 'close'))
+    rearm_before_frame = session.snap('swarm-sibling-before-rearm')
+    rearm_before = route_count(profile(session, 'report'), 'swarm', ('move', 'shared'))
+    rearm_ns = time.monotonic_ns()
+    rearm_target = (END[1][0] - 35, END[1][1] - 20)
+    session.move(survivor, *rearm_target)
+    rearmed = evidence.until(lambda: (c := lookup(session, processes[1], IDS[1])) and
+                             tuple(c['at']) == rearm_target and c, session.hypr)
+    rearm = wait_draw_or_denial(session, 'swarm', ('move', 'shared'), rearm_before, log_offset)
+    rearm_frame = session.snap('swarm-sibling-rearmed')
+    rearm_box = tuple(round(value * scale) for value in
+                      (rearm_target[0], rearm_target[1],
+                       rearm_target[0] + SIZE[0], rearm_target[1] + SIZE[1]))
+    union = (min(active_box[0], rearm_box[0]), min(active_box[1], rearm_box[1]),
+             max(active_box[2], rearm_box[2]), max(active_box[3], rearm_box[3]))
+    rearm_change = difference(rearm_before_frame.crop(union), rearm_frame.crop(union))
+    rearm_visible = difference(rearm_frame.crop(rearm_box), background.crop(rearm_box))
+    require(not rearm['fallback'] and rearm['count'] > rearm_before and
+            rearm_change > 0 and rearm_visible > 1,
+            ('surviving Swarm owner did not rearm visibly', rearm_before, rearm['count'],
+             rearm_change, rearm_visible, rearmed))
+    rearm_quiet_after = wait_route_quiet(session, 'swarm', ('move', 'shared'))
+
+    close_before = route_count(profile(session, 'report'), 'swarm', ('close',))
+    close_ns = time.monotonic_ns()
+    send(processes[1], 'close', IDS[1])
+    evidence.until(lambda: not lookup(session, processes[1], IDS[1]), processes[1])
+    close_outcome = wait_draw_or_denial(session, 'swarm', ('close',), close_before, log_offset)
+    require(not close_outcome['fallback'] and close_outcome['count'] > close_before,
+            ('rearmed sibling Close route was not observed', close_outcome))
+    close_quiet_after = wait_route_quiet(session, 'swarm', ('move', 'shared', 'close'))
+    evidence.until(lambda: dual_exact(session.snap('swarm-sibling-terminal'), background), session.hypr)
+    return dict(
+        protected_owner=dict(pid=protected['pid'], address=protected['address'], no_screen_share_verified=True),
+        sibling_owner=dict(pid=clients[1]['pid'], address=clients[1]['address']),
+        move_selection=move_selection, close_selection=close_selection,
+        protected_move=dict(request_ns=blocked_ns, geometry=blocked_geometry['at'],
+                            profiler_before=blocked_before, profiler_after=blocked_after,
+                            origin_crop_difference=protected_origin_delta,
+                            protected_crop_difference=blocked_crop, quiet_before=blocked_quiet_before,
+                            quiet_after=sibling_quiet_before),
+        sibling_move=dict(request_ns=move_ns, geometry=current['at'],
+                          profiler_before=before, profiler_after=outcome['count'],
+                          profiler_draw_delta=outcome['count'] - before,
+                          protected_crop_difference=protected_during,
+                          sibling_crop_difference=sibling_during,
+                          quiet_before=sibling_quiet_before, quiet_after=sibling_quiet_after),
+        protected_close=dict(request_ns=protected_close_ns, profiler_before=protected_close_before,
+                             profiler_after=protected_close_after,
+                             sibling_crop_difference_after_close=sibling_after_close,
+                             protected_crop_difference_after_close=protected_after_close,
+                             quiet_before=sibling_quiet_after, quiet_after=rearm_quiet_before),
+        sibling_rearm=dict(request_ns=rearm_ns, owner_address=rearmed['address'], target=rearm_target,
+                           profiler_before=rearm_before, profiler_after=rearm['count'],
+                           profiler_draw_delta=rearm['count'] - rearm_before,
+                           visible_crop_changed=rearm_change, visible_crop_difference=rearm_visible,
+                           quiet_before=rearm_quiet_before, quiet_after=rearm_quiet_after),
+        sibling_close_request_ns=close_ns, terminal_wallpaper_exact=True,
+        close_quiet_after=close_quiet_after,
+        profiler_correlation='Aggregate output-wide route/operation counters require a 0.36-second quiet interval before sequential owner requests; mapped address/PID and visible crops correlate the sole changing request. There is no per-window profiler ID or post-present receipt.')
+
 
 def run(session, args):
     session.hc('eval', 'hl.monitor({output=' + json.dumps(session.output) +
@@ -453,54 +627,89 @@ def run(session, args):
     if args.strict_smoke:
         return strict_smoke(session, args, background, processes, clients, monitor)
     select(session, args.style, args.mode, args.paper_move, args.paper_close, args.smoke, args.swarm, True)
-    route = 'shader' if args.mode == 'package' else args.style
-    other = args.style if args.mode == 'package' else 'shader'
+    route = 'swarm' if args.style == 'swarm' else 'shader' if args.mode == 'package' else args.style
+    other = 'shader' if args.style == 'swarm' else args.style if args.mode == 'package' else 'shader'
+    if args.style == 'swarm' and args.mode == 'package':
+        require_package_selection(session, args.swarm, 'move', SWARM_OPTIONS, None, builtin=True)
+        require_package_selection(session, args.swarm, 'close', SWARM_OPTIONS, 1400, builtin=True)
     log_offset = session.instance_log.stat().st_size
     session.hc('hyprimate:profile', 'start')
     result = dict(style=args.style, mode=args.mode, requested_scale=args.scale, monitor=monitor,
                   route=route, clients=[dict(pid=c['pid'], address=c['address'], at=c['at'], size=c['size'])
                                         for c in clients], moves=[], closes=[],
                   qualification='incomplete', limitations=[
-                      'Profile counters are route/operation aggregates, not per-window receipts.',
+                      'Profile counters are output-wide route/operation aggregates, not per-window receipts.',
                       'Pixel witnesses are not exact committed-pose or phase-locked equivalence proofs.',
-                      'Receipt markers, when present, apply only to worker-rendered package poses.',
-                      'One marker is emitted per output frame; concurrent draws can suppress another handle. '
-                      'A nonmatching last observed marker does not prove a wrong selected handoff.'])
+                      ('Swarm ownership uses aggregate Swarm Move/Shared deltas only after a 0.36-second quiet interval; one mapped address/PID request and visible crop correlate the delta, never a per-window receipt.'
+                       if args.style == 'swarm' else
+                       'Owner attribution uses the selected style-specific evidence path; no presentation or scanout claim.')])
     if args.overlap_close:
-        result['limitations'][-1] = ('Private dual marker receipts identify accepted owners within one '
-                                     'draw-pass batch, not display scanout timing.')
+        result['limitations'][-1] = ('Private dual worker receipts identify accepted owners within one draw-pass batch, ' 
+                                     'not presentation or scanout timing.')
     evidence.save(session.out / 'progress.json', result)
     worker_handles = []
     for index, (process, ident, client) in enumerate(zip(processes, IDS, clients)):
+        quiet_before = (wait_route_quiet(session, route, ('move', 'shared'))
+                        if args.style == 'swarm' else None)
         before = route_count(profile(session, 'report'), route, ('move', 'shared'))
         action_log_offset = session.instance_log.stat().st_size
+        sibling_index = 1 - index
+        sibling = lookup(session, processes[sibling_index], IDS[sibling_index])
+        sibling_box = None
+        sibling_before_frame = None
+        if args.style == 'swarm':
+            require(sibling and sibling['address'] == clients[sibling_index]['address'] and
+                    sibling['pid'] == clients[sibling_index]['pid'],
+                    ('unmoved Swarm sibling identity changed', sibling_index, sibling))
+            sx, sy = sibling['at']
+            sibling_box = (round(sx * args.scale), round(sy * args.scale),
+                           round((sx + SIZE[0]) * args.scale), round((sy + SIZE[1]) * args.scale))
+            sibling_before_frame = session.snap(f'move-{index + 1}-sibling-before')
         started = time.monotonic_ns()
-        # Dispatch a real translation to the addressed mapped window.
+        # Dispatch a real translation to exactly one addressed mapped window.
         session.move(client, *END[index])
         current = evidence.until(lambda: (c := lookup(session, process, ident)) and
                                  tuple(c['at']) == END[index] and c, session.hypr)
         outcome = wait_draw_or_denial(session, route, ('move', 'shared'), before, action_log_offset)
-        if args.worker_receipts:
-            require(not outcome['fallback'], (ident, 'worker denied before identity receipt', outcome['fallback']))
-        if args.worker_receipts and not outcome['fallback']:
-            receipt = evidence.until(lambda: next((m for m in markers(session)
-                if m['event'] == 'move' and m['mono_ns'] >= started and
-                m['handle'] not in worker_handles), None), session.hypr)
-            worker_handles.append(receipt['handle'])
+        if args.style == 'swarm':
+            require(current['address'] == client['address'] and current['pid'] == client['pid'],
+                    (ident, 'Move changed the mapped owner identity', client, current))
+            require(not outcome['fallback'] and outcome['count'] > before,
+                    (ident, 'Swarm owner request had no package draw delta', outcome))
         image = session.snap(f'move-{index + 1}')
         x, y = END[index]
         box = (round(x * args.scale), round(y * args.scale),
                round((x + SIZE[0]) * args.scale), round((y + SIZE[1]) * args.scale))
         crop_difference = difference(image.crop(box), background.crop(box))
         require(crop_difference > 1, (ident, 'no visible mapped-window crop', crop_difference))
-        receipts = [m for m in markers(session) if m['event'] == 'move' and m['mono_ns'] >= started]
-        result['moves'].append(dict(client=ident, request_ns=started, geometry=current['at'],
-                                    profile_before=before, profile_after=outcome['count'],
-                                    crop_difference_from_wallpaper=crop_difference,
-                                    fallbacks=outcome['fallback'], worker_receipts=receipts))
+        sibling_change = sibling_visible = None
+        if args.style == 'swarm':
+            sibling_change = difference(sibling_before_frame.crop(sibling_box), image.crop(sibling_box))
+            sibling_visible = difference(image.crop(sibling_box), background.crop(sibling_box))
+            require(sibling_change == 0 and sibling_visible > 1,
+                    (ident, 'unrequested sibling changed or disappeared', sibling_change, sibling_visible))
+        quiet_after = (wait_route_quiet(session, route, ('move', 'shared'))
+                       if args.style == 'swarm' else None)
+        row = dict(client=ident, pid=current['pid'], address=current['address'],
+                   request_ns=started, geometry=current['at'], profile_before=before,
+                   profile_after=outcome['count'], profile_draw_delta=outcome['count'] - before,
+                   crop_difference_from_wallpaper=crop_difference, fallbacks=outcome['fallback'])
+        if args.style == 'swarm':
+            row['sibling_owner'] = dict(pid=sibling['pid'], address=sibling['address'])
+            row['sibling_unchanged_difference'] = sibling_change
+            row['sibling_crop_difference_from_wallpaper'] = sibling_visible
+            row['aggregate_quiet_before'] = quiet_before
+            row['aggregate_quiet_after'] = quiet_after
+        if args.worker_receipts:
+            row['worker_receipts'] = [m for m in markers(session)
+                                      if m['event'] == 'move' and m['mono_ns'] >= started]
+            worker_handles.append(evidence.until(lambda: next((m['handle'] for m in row['worker_receipts']), None), session.hypr))
+        result['moves'].append(row)
         evidence.save(session.out / f'move-{index + 1}-profile.json', outcome['report'])
         evidence.save(session.out / 'progress.json', result)
     for index, (process, ident) in enumerate(zip(processes, IDS)):
+        quiet_before = (wait_route_quiet(session, route, ('move', 'shared', 'close'))
+                        if args.style == 'swarm' else None)
         before = route_count(profile(session, 'report'), route, ('close',))
         action_log_offset = session.instance_log.stat().st_size
         started = time.monotonic_ns()
@@ -510,6 +719,9 @@ def run(session, args):
         if index == 0:
             require(survivor and survivor['address'] == clients[1]['address'], 'other client lost after first Close')
         outcome = wait_draw_or_denial(session, route, ('close',), before, action_log_offset)
+        if args.style == 'swarm':
+            require(not outcome['fallback'] and outcome['count'] > before,
+                    ('Swarm Close owner had no package draw delta', outcome))
         image = session.snap(f'close-{index + 1}')
         remaining_delta = None
         if survivor:
@@ -518,11 +730,20 @@ def run(session, args):
                    round((x + SIZE[0]) * args.scale), round((y + SIZE[1]) * args.scale))
             remaining_delta = difference(image.crop(box), background.crop(box))
             require(remaining_delta > 1, ('survivor not visible after first Close', remaining_delta))
-        receipts = [m for m in markers(session) if m['event'] == 'close' and m['mono_ns'] >= started]
-        result['closes'].append(dict(client=ident, request_ns=started, profile_before=before,
-                                     profile_after=outcome['count'], fallbacks=outcome['fallback'],
-                                     survivor_address=survivor['address'] if survivor else None,
-                                     survivor_crop_difference=remaining_delta, worker_receipts=receipts))
+        quiet_after = (wait_route_quiet(session, route, ('move', 'shared', 'close'))
+                       if args.style == 'swarm' else None)
+        row = dict(client=ident, pid=clients[index]['pid'], address=clients[index]['address'],
+                   request_ns=started, profile_before=before, profile_after=outcome['count'],
+                   profile_draw_delta=outcome['count'] - before, fallbacks=outcome['fallback'],
+                   survivor_address=survivor['address'] if survivor else None,
+                   survivor_crop_difference=remaining_delta)
+        if args.style == 'swarm':
+            row['aggregate_quiet_before'] = quiet_before
+            row['aggregate_quiet_after'] = quiet_after
+        if args.worker_receipts:
+            row['worker_receipts'] = [m for m in markers(session)
+                                      if m['event'] == 'close' and m['mono_ns'] >= started]
+        result['closes'].append(row)
         evidence.save(session.out / f'close-{index + 1}-profile.json', outcome['report'])
         evidence.save(session.out / 'progress.json', result)
         if index == 0 and args.overlap_close:
@@ -546,24 +767,51 @@ def run(session, args):
             require(lookup(session, processes[1], IDS[1]) is not None,
                     'second client disappeared while first source erased')
             result['first_source_interior_exactly_erased'] = True
-            # Re-arm B and require a fresh route observation before interrupting it.
+            # Re-arm B only after A's Close and any prior Move draw have gone
+            # quiet; correlate the new request with B's visible crop.
+            rearm_quiet_before = (wait_route_quiet(session, route, ('move', 'shared', 'close'))
+                                  if args.style == 'swarm' else None)
             before_move = route_count(profile(session, 'report'), route, ('move', 'shared'))
             move_log_offset = session.instance_log.stat().st_size
+            rearm_before_frame = session.snap('survivor-before-rearm')
             rearm_ns = time.monotonic_ns()
             rearm_target = (END[1][0] - 35, END[1][1] - 20)
             session.move(clients[1], *rearm_target)
-            evidence.until(lambda: (c := lookup(session, processes[1], IDS[1])) and
-                           tuple(c['at']) == rearm_target, session.hypr)
+            rearmed = evidence.until(lambda: (c := lookup(session, processes[1], IDS[1])) and
+                                     tuple(c['at']) == rearm_target and c, session.hypr)
             rearm = wait_draw_or_denial(session, route, ('move', 'shared'), before_move, move_log_offset)
-            rearm_receipt = None
+            rearm_frame = session.snap('survivor-after-rearm')
+            old_box = (round(END[1][0] * args.scale), round(END[1][1] * args.scale),
+                       round((END[1][0] + SIZE[0]) * args.scale),
+                       round((END[1][1] + SIZE[1]) * args.scale))
+            new_box = (round(rearm_target[0] * args.scale), round(rearm_target[1] * args.scale),
+                       round((rearm_target[0] + SIZE[0]) * args.scale),
+                       round((rearm_target[1] + SIZE[1]) * args.scale))
+            union = (min(old_box[0], new_box[0]), min(old_box[1], new_box[1]),
+                     max(old_box[2], new_box[2]), max(old_box[3], new_box[3]))
+            visible_change = difference(rearm_before_frame.crop(union), rearm_frame.crop(union))
+            rearm_crop = difference(rearm_frame.crop(new_box), background.crop(new_box))
+            if args.style == 'swarm':
+                require(not rearm['fallback'] and rearm['count'] > before_move and
+                        visible_change > 0 and rearm_crop > 1,
+                        ('Swarm survivor did not visibly rearm', before_move, rearm['count'],
+                         visible_change, rearm_crop, rearmed))
+            rearm_quiet_after = (wait_route_quiet(session, route, ('move', 'shared'))
+                                 if args.style == 'swarm' else None)
+            rearm_row = dict(request_ns=rearm_ns, target=rearm_target,
+                             owner_address=clients[1]['address'], owner_pid=clients[1]['pid'],
+                             profile_before=before_move, profile_after=rearm['count'],
+                             profile_draw_delta=rearm['count'] - before_move,
+                             fallbacks=rearm['fallback'], visible_crop_changed=visible_change,
+                             visible_crop_difference=rearm_crop)
+            if args.style == 'swarm':
+                rearm_row['aggregate_quiet_before'] = rearm_quiet_before
+                rearm_row['aggregate_quiet_after'] = rearm_quiet_after
             if args.worker_receipts and not rearm['fallback']:
-                # A new animation can reuse an index with a new generation; B
-                # is now the only mapped client, so the new receipt is its own.
-                rearm_receipt = evidence.until(lambda: next((m for m in markers(session)
-                    if m['event'] == 'move' and m['mono_ns'] >= rearm_ns), None), session.hypr)
-            result['survivor_rearm'] = dict(request_ns=rearm_ns, target=rearm_target,
-                                            profile_before=before_move, profile_after=rearm['count'],
-                                            fallbacks=rearm['fallback'], worker_receipt=rearm_receipt)
+                rearm_row['worker_receipt'] = evidence.until(
+                    lambda: next((m for m in markers(session)
+                                  if m['event'] == 'move' and m['mono_ns'] >= rearm_ns), None), session.hypr)
+            result['survivor_rearm'] = rearm_row
             evidence.save(session.out / 'survivor-rearm-profile.json', rearm['report'])
             evidence.save(session.out / 'progress.json', result)
         if index == 1 and args.overlap_close:
@@ -571,6 +819,9 @@ def run(session, args):
                 lambda: paired_receipts(markers(session), worker_handles, ('close', 'close'), started),
                 session.hypr)
             evidence.save(session.out / 'progress.json', result)
+    if args.style == 'swarm' and args.mode == 'package':
+        result['protected_sibling'] = protected_swarm_sibling(
+            session, args, processes, background)
     # Close draws must be observed before accepting the final matching wallpaper.
     evidence.until(lambda: (dual_exact if args.overlap_close else exact)(
         session.snap('terminal'), background), session.hypr)
@@ -630,10 +881,10 @@ def main():
     parser.add_argument('--style', choices=('paper', 'smoke', 'swarm'), required=True)
     parser.add_argument('--mode', choices=('native', 'package'), required=True)
     parser.add_argument('--scale', type=float, choices=(1, 1.25), required=True)
-    parser.add_argument('--paper-move', type=Path, required=True)
-    parser.add_argument('--paper-close', type=Path, required=True)
-    parser.add_argument('--smoke', type=Path, required=True)
-    parser.add_argument('--swarm', type=Path, required=True)
+    parser.add_argument('--paper-move', type=Path)
+    parser.add_argument('--paper-close', type=Path)
+    parser.add_argument('--smoke', type=Path)
+    parser.add_argument('--swarm', type=Path)
     parser.add_argument('--worker-receipts', action='store_true',
                         help='require private marker-enabled worker receipts (Paper package at scale 1)')
     parser.add_argument('--overlap-close', action='store_true',
@@ -642,18 +893,31 @@ def main():
                         help='require synchronous Smoke Move/Resize to overlapping Close receipts')
     parser.add_argument('--runtime-root', type=Path, default=Path('/var/tmp'))
     args = parser.parse_args()
+    if args.style == 'swarm' and args.mode != 'package':
+        parser.error('Swarm lifecycle evidence requires its ordinary package route; native is a separate oracle')
     if args.overlap_close and not args.worker_receipts:
         parser.error('--overlap-close requires --worker-receipts')
     if args.worker_receipts and (args.style != 'paper' or args.mode != 'package' or args.scale != 1):
-        parser.error('--worker-receipts requires Paper package at scale 1')
+        parser.error('--worker-receipts requires a Paper package at scale 1')
     if args.strict_smoke and (args.style != 'smoke' or args.mode != 'package' or
                               args.worker_receipts or args.overlap_close):
         parser.error('--strict-smoke requires Smoke package and excludes worker options')
     args.plugin = args.plugin.resolve(strict=True)
     args.render_node = args.render_node.resolve(strict=True)
     require(args.render_node.is_char_device(), 'render node must be a DRM character device')
-    for name in ('paper_move', 'paper_close', 'smoke', 'swarm'):
-        setattr(args, name, getattr(args, name).resolve(strict=True))
+    swarm_package = None
+    if args.mode == 'package':
+        required_manifests = {
+            'paper': ('paper_move', 'paper_close'),
+            'smoke': ('smoke',),
+            'swarm': ('swarm',),
+        }[args.style]
+        for name in required_manifests:
+            if getattr(args, name) is None:
+                parser.error(f'--{name.replace("_", "-")} is required for {args.style} package mode')
+            setattr(args, name, getattr(args, name).resolve(strict=True))
+        if args.style == 'swarm':
+            swarm_package = package_artifacts(args.swarm)
     if args.strict_smoke:
         os.environ.pop('HYPRIMATE_WINDOW_WORKER_RECEIPT_TRACE', None)
         os.environ['HYPRIMATE_SMOKE_SYNCHRONOUS_EVIDENCE'] = '1'
@@ -673,7 +937,10 @@ def main():
                           for path in sorted(package.rglob('*')) if path.is_file()}
         plugin_before = construction.digest(args.plugin)
     else:
-        os.environ['HYPRIMATE_WINDOW_WORKER_RECEIPT_TRACE'] = '1'
+        if args.worker_receipts:
+            os.environ['HYPRIMATE_WINDOW_WORKER_RECEIPT_TRACE'] = '1'
+        else:
+            os.environ.pop('HYPRIMATE_WINDOW_WORKER_RECEIPT_TRACE', None)
         if args.overlap_close:
             os.environ['HYPRIMATE_WINDOW_WORKER_RECEIPT_DUAL'] = '1'
         else:
@@ -687,8 +954,15 @@ def main():
         require(package_before == package_after and plugin_before == result['plugin_sha256'],
                 'plugin or Smoke package changed during evidence collection')
         result['smoke_package_sha256'] = package_before
+    manifest_names = {
+        'paper': ('paper_move', 'paper_close'),
+        'smoke': ('smoke',),
+        'swarm': ('swarm',),
+    }[args.style] if args.mode == 'package' else ()
     result['manifest_sha256'] = {name: construction.digest(getattr(args, name))
-                                 for name in ('paper_move', 'paper_close', 'smoke', 'swarm')}
+                                 for name in manifest_names}
+    if swarm_package:
+        result['swarm_package'] = swarm_package
     evidence.save(args.output / 'observations.json', result)
     print(json.dumps(dict(output=str(args.output), qualification=result['qualification'])), flush=True)
 

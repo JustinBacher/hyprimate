@@ -4,6 +4,7 @@
 #include "window/paper/PaperCrumple.hpp"
 #include "window/paper/PaperRenderMesh.hpp"
 
+#include <algorithm>
 #include <array>
 #include <bit>
 #include <chrono>
@@ -22,7 +23,10 @@ void box(double (&v)[4], double x, double y, double width, double height) {
 }
 }
 int main(int argc, char **argv) try {
-    if (argc != 2) return 2;
+    if (argc != 2 && argc != 4) return 2;
+    const std::uint64_t first = argc == 4 ? std::stoull(argv[2]) : 2;
+    const std::uint64_t last = argc == 4 ? std::stoull(argv[3]) : 1500;
+    require(first >= 2 && first <= last && last <= 1500, "invalid serial range");
     auto package=s::load_package(argv[1]); require(bool(package),package ? "" : package.error());
     auto values=s::parameter_values(*package,R"({"duration_ms":5000,"simulation_quality":1})");
     require(bool(values),values ? "" : values.error());
@@ -85,35 +89,53 @@ int main(int argc, char **argv) try {
     PaperSurface surface;
     CPaperRenderMesh mesh;
     using Clock=std::chrono::steady_clock;
-    double native_ms=0, wasm_ms=0; unsigned count=0;
+    double native_ms=0, wasm_ms=0, solver_ms=0, frame_ms=0, mesh_ms=0;
+    std::vector<double> native_samples, wasm_samples;
     std::uint64_t math_calls=0, fuel=0;
-    for (std::uint64_t serial=1;serial<=1500;++serial) {
+    for (std::uint64_t serial=1;serial<=last;++serial) {
         job.serial=serial; o.tick=serial; o.event_elapsed_s=(serial-1)/240.0;
         if (serial>1) { job.op=HYPRIMATE_WINDOW_WORKER_ADVANCE; job.advance_s=1.0/240; }
         auto start=Clock::now();
         if (serial>1) native.advance(job.advance_s);
+        const auto solver_end=Clock::now();
         native.frame(surface);
+        const auto frame_end=Clock::now();
         if (!surface.faces.empty()) require(mesh.build(surface),"native mesh");
-        auto mid=Clock::now();
+        const auto mid=Clock::now();
         w::ExecutionStatistics stats{};
         auto result=guest.run_worker(job,bank,specs,packet,storage,&stats,w::MaxWorkerFuelPerQuantum,&exchange);
         while (result && *result==w::WorkerStatus::Pending)
             result=guest.run_worker(job,bank,specs,packet,storage,&stats,w::MaxWorkerFuelPerQuantum,&exchange);
         auto end=Clock::now();
         require(bool(result), result ? "" : result.error());
-        if (serial>1) {
-            native_ms+=std::chrono::duration<double,std::milli>(mid-start).count();
-            math_calls += stats.math_calls;
-            fuel += stats.worker_fuel;
-            wasm_ms+=std::chrono::duration<double,std::milli>(end-mid).count(); ++count;
+        if (serial >= first) {
+            const auto ms=[](auto a, auto b) {
+                return std::chrono::duration<double,std::milli>(b-a).count();
+            };
+            const double native_slice=ms(start,mid), wasm_slice=ms(mid,end);
+            native_ms+=native_slice; wasm_ms+=wasm_slice;
+            solver_ms+=ms(start,solver_end); frame_ms+=ms(solver_end,frame_end);
+            mesh_ms+=ms(frame_end,mid);
+            native_samples.push_back(native_slice); wasm_samples.push_back(wasm_slice);
+            math_calls += stats.math_calls; fuel += stats.worker_fuel;
         }
-        if ((serial%100)==0 || *result==w::WorkerStatus::Complete) {
-            std::printf("serial=%llu slices=%u native_ms=%.6f wasm_ms=%.6f ratio=%.3f math_calls=%llu fuel=%llu\n",
-                static_cast<unsigned long long>(serial),count,native_ms,wasm_ms,native_ms ? wasm_ms/native_ms : 0,
-                static_cast<unsigned long long>(math_calls), static_cast<unsigned long long>(fuel));
-            native_ms=wasm_ms=0; count=0; math_calls=fuel=0;
+        if (serial == last || *result==w::WorkerStatus::Complete) {
+            if (argc == 2 && *result != w::WorkerStatus::Complete)
+                require(serial != last, "Close did not complete");
+            require(!native_samples.empty(), "Close completed before measured range");
+            const auto percentile=[](std::vector<double> &samples, double fraction) {
+                std::sort(samples.begin(),samples.end());
+                return samples[static_cast<std::size_t>(fraction*(samples.size()-1))];
+            };
+            const double count=static_cast<double>(native_samples.size());
+            std::printf("serials=%llu-%llu slices=%.0f native_avg_ms=%.6f solver_avg_ms=%.6f frame_avg_ms=%.6f mesh_avg_ms=%.6f native_p95_ms=%.6f wasm_avg_ms=%.6f wasm_p95_ms=%.6f ratio=%.3f math_calls=%llu fuel=%llu\n",
+                static_cast<unsigned long long>(first),static_cast<unsigned long long>(serial),count,
+                native_ms/count,solver_ms/count,frame_ms/count,mesh_ms/count,
+                percentile(native_samples,.95),wasm_ms/count,percentile(wasm_samples,.95),
+                native_ms ? wasm_ms/native_ms : 0,static_cast<unsigned long long>(math_calls),
+                static_cast<unsigned long long>(fuel));
+            return 0;
         }
-        if (*result==w::WorkerStatus::Complete) return 0;
     }
     throw std::runtime_error("Close did not complete");
 } catch (const std::exception &e) { std::fprintf(stderr,"Paper Close cost: %s\n",e.what()); return 1; }

@@ -20,6 +20,13 @@ namespace hyprimate::animation {
             box.y += offset.y;
             return box;
         }
+
+        template <class Port>
+        bool current_output_matches(Port &port, const Observation &observation) {
+            const auto facts = port.monitor_facts(observation.monitor);
+            return facts && facts->monitor == observation.monitor && facts->scale == observation.scale &&
+                same_box(facts->screen, observation.screen);
+        }
     }  // namespace detail
 
     template <class Port, class... Styles>
@@ -41,6 +48,7 @@ namespace hyprimate::animation {
             ...);
         return found;
     }
+
     template <class Port, class... Styles>
     template <class Function>
     bool CWindowAnimations<Port, StyleList<Styles...>>::visit(
@@ -75,6 +83,16 @@ namespace hyprimate::animation {
             }(),
             ...);
         return found;
+    }
+
+    template <class Port, class... Styles>
+    bool CWindowAnimations<Port, StyleList<Styles...>>::supports_output_geometry_changes(Handle handle) const {
+        bool result = false;
+        visit(handle, [&]<class Style>(const auto &, const auto &) {
+            if constexpr (requires { Style::SUPPORTS_OUTPUT_GEOMETRY_CHANGES; })
+                result = Style::SUPPORTS_OUTPUT_GEOMETRY_CHANGES;
+        });
+        return result;
     }
     template <class Port, class... Styles>
     auto CWindowAnimations<Port, StyleList<Styles...>>::tracked(WindowId window_id) -> Tracked * {
@@ -317,7 +335,19 @@ namespace hyprimate::animation {
         m_port.release_visuals(flight.handle);
     }
     template <class Port, class... Styles>
-    void CWindowAnimations<Port, StyleList<Styles...>>::configure(const Policy &policy) {
+    void CWindowAnimations<Port, StyleList<Styles...>>::configure(const Policy &requested) {
+        Policy policy = requested;
+        if (policy.movement && !policy.move_style) {
+            // Selected styles may opt their default Move event into this policy.
+            (
+                [&] {
+                    if constexpr (requires { Styles::DEFAULT_MAPPED_MOVE; }) {
+                        if (policy.style == Styles::KIND && Styles::DEFAULT_MAPPED_MOVE)
+                            policy.move_style = policy.style;
+                    }
+                }(),
+                ...);
+        }
         const auto REVISION = ++m_configure_revision;
         // Port calls can synchronously configure again and mutate the frame list.
         // Capture the affected Bubble outputs before making any such calls.
@@ -576,33 +606,41 @@ namespace hyprimate::animation {
                 return std::nullopt;
             }
             if (observation->monitor != stamp.monitor) {
-                if (entry->current.publish_projected_work && entry->monitor == stamp.monitor) {
-                    fail_mapped_lifecycle(entry->handle, stamp.monitor);
+                if (entry->monitor == stamp.monitor) {
+                    if (supports_output_geometry_changes(entry->handle)) {
+                        const auto handle = entry->handle;
+                        const auto footprint = entry->footprint;
+                        const auto old_monitor = entry->monitor;
+                        if (public_mapped_source_allowed(window, *observation) &&
+                            detail::current_output_matches(m_port, *observation)) {
+                            if (is_usable(footprint)) detail::damage_box(m_port, footprint, true);
+                            m_port.schedule(old_monitor);
+                            m_port.schedule(observation->monitor);
+                            m_port.recheck_scanout(old_monitor);
+                            m_port.recheck_scanout(observation->monitor);
+                        } else {
+                            end(handle, End::Interrupted);
+                        }
+                    } else if (entry->current.publish_projected_work) {
+                        fail_mapped_lifecycle(entry->handle, entry->monitor);
+                    }
                 }
                 return std::nullopt;
             }
         }
         if (!still_borrowed() || !usable_observation(window, observation) || !observation ||
-            !still_borrowed()) {
-            return std::nullopt;
-        }
-        if (observation->monitor != stamp.monitor) {
-            return std::nullopt;
-        }
+            !still_borrowed()) return std::nullopt;
+        if (observation->monitor != stamp.monitor) return std::nullopt;
         if (entry) {
-            if (entry != nullptr && entry->life != Life::Mapped) {
-                return std::nullopt;
-            }
-            if (entry != nullptr && entry->monitor != stamp.monitor && !entry->window_lifecycle) {
+            if (entry->life != Life::Mapped) return std::nullopt;
+            if (entry->monitor != stamp.monitor && !entry->window_lifecycle) {
                 entry->monitor = stamp.monitor;
                 entry->stepped = false;
                 entry->stall_count = 0;
                 window.previous = *observation;
             }
-            if (entry != nullptr && entry->monitor == stamp.monitor && entry->stepped &&
-                entry->last_frame == stamp.frame) {
+            if (entry->monitor == stamp.monitor && entry->stepped && entry->last_frame == stamp.frame)
                 return std::nullopt;
-            }
         }
         return observation;
     }
@@ -740,6 +778,36 @@ namespace hyprimate::animation {
         std::erase_if(
             m_screen_frames, [monitor](const auto &item) { return item.first == monitor; });
         m_port.recheck_scanout(monitor);
+    }
+
+    template <class Port, class... Styles>
+    void CWindowAnimations<Port, StyleList<Styles...>>::monitor_removed(MonitorId monitor) {
+        monitor_changed(monitor);
+        for_each_entry_reverse([&](const Record &entry) {
+            if (entry.life != Life::Mapped || entry.monitor != monitor ||
+                !supports_output_geometry_changes(entry.handle)) return;
+            const auto handle = entry.handle;
+            const auto id = entry.origin;
+            const auto footprint = entry.footprint;
+            const auto *window = tracked(id);
+            if (!window) { end(handle, End::Interrupted); return; }
+            const auto incarnation = window->incarnation;
+            const auto observation = m_port.observe(window->window);
+            window = tracked(id);
+            if (!window || window->incarnation != incarnation || window->handle != handle || !record(handle))
+                return;
+            if (observation && observation->monitor != monitor &&
+                public_mapped_source_allowed(*window, *observation) &&
+                detail::current_output_matches(m_port, *observation)) {
+                if (is_usable(footprint)) detail::damage_box(m_port, footprint, true);
+                m_port.schedule(monitor);
+                m_port.schedule(observation->monitor);
+                m_port.recheck_scanout(monitor);
+                m_port.recheck_scanout(observation->monitor);
+            } else {
+                end(handle, End::Interrupted);
+            }
+        });
     }
     template <class Port, class... Styles>
     void CWindowAnimations<Port, StyleList<Styles...>>::detach_transformers() {

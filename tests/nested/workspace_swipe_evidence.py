@@ -25,6 +25,12 @@ HYPRLAND = Path('/usr/bin/Hyprland')
 CASES = ('keyboard', 'forward', 'reverse', 'cancel', 'interrupt', 'continuous')
 CONFIGURATIONS = ('native', 'disabled', 'rotation')
 COLORS = {1: 'b03030', 2: '208050', 3: '3040b0'}
+# These settings belong only to the private Kitty witnesses, never either compositor.
+FIXTURE_GL_ENV = {
+    'LIBGL_ALWAYS_SOFTWARE': 'true',
+    'GALLIUM_DRIVER': 'llvmpipe',
+    '__EGL_VENDOR_LIBRARY_FILENAMES': '/usr/share/glvnd/egl_vendor.d/50_mesa.json',
+}
 # grim versions use either wlr-screencopy or ext-image-copy-capture. Both carry
 # a compositor-provided monotonic presentation timestamp, unlike file mtimes.
 PRESENTED = re.compile(r'(?:\.ready|\.presentation_time)\((\d+),\s*(\d+),\s*(\d+)\)')
@@ -39,7 +45,7 @@ def require(condition, message):
         raise RuntimeError(message)
 
 
-def preflight(args):
+def preflight(args, *, drm=False):
     global evidence, peer, Image
     # Import every transitive dependency before launching anything.
     import construction_evidence as evidence
@@ -47,10 +53,14 @@ def preflight(args):
     from PIL import Image
     for path in (args.plugin, args.probe, HYPRLAND):
         require(path.is_file() and os.access(path, os.R_OK), f'Missing readable file: {path}')
-    for tool in ('hyprctl', 'kwin_wayland', 'dbus-run-session', 'wayland-info',
-                 'grim', 'kitty', 'sleep', 'nm', 'objdump', 'gdb'):
+    tools = ('hyprctl', 'grim', 'kitty', 'sleep', 'nm', 'objdump')
+    if not drm:
+        tools += ('kwin_wayland', 'dbus-run-session', 'wayland-info', 'gdb')
+    for tool in tools:
         require(shutil.which(tool), f'Missing tool: {tool}')
     require(os.access(HYPRLAND, os.X_OK), f'Not executable: {HYPRLAND}')
+    require(Path(FIXTURE_GL_ENV['__EGL_VENDOR_LIBRARY_FILENAMES']).is_file(),
+            'Missing Mesa EGL vendor manifest for private Kitty fixtures')
     for path in (args.plugin, args.probe):
         require(path.open('rb').read(4) == b'\x7fELF', f'Not an ELF plugin: {path}')
     require(not args.out.exists() or (args.out.is_dir() and not any(args.out.iterdir())),
@@ -109,7 +119,22 @@ hl.gesture({fingers=3,direction="horizontal",action="workspace"})
 '''
 
 
-def boot(self, mode, probe, gdb):
+def logical_size(monitor):
+    width, height = monitor['width'], monitor['height']
+    if monitor['transform'] in (1, 3, 5, 7):
+        width, height = height, width
+    return (round(width / monitor['scale']), round(height / monitor['scale']))
+
+
+def capture_size(monitor):
+    # With one output, grim defaults to the greater of 1 and the output's
+    # screencopy-buffer-to-logical scale; it does not downscale below 1.
+    logical = logical_size(monitor)
+    scale = max(1, monitor['scale'])
+    return tuple(round(n * scale) for n in logical)
+
+
+def boot(self, mode, probe, gdb, *, drm=False):
     # Only boot/setup differs from construction_evidence.Session. Its inherited
     # start, hc and cleanup retain process-group ownership and private IPC.
     for key in ('XDG_CONFIG_HOME', 'XDG_CACHE_HOME', 'XDG_STATE_HOME', 'XDG_DATA_HOME'):
@@ -118,13 +143,14 @@ def boot(self, mode, probe, gdb):
                 'LD_LIBRARY_PATH', 'HYPRIMATE_FRAME_TRACE', 'XDG_ACTIVATION_TOKEN',
                 'DESKTOP_STARTUP_ID', 'SWAYSOCK', 'I3SOCK'):
         self.env.pop(key, None)
-    parent = self.start(self.out/'kwin.log', ['dbus-run-session', '--', 'kwin_wayland',
-                        '--virtual', '--width', '1280', '--height', '960', '--no-lockscreen',
-                        '--no-global-shortcuts', '--socket', 'workspace-swipe-parent'])
-    evidence.until(lambda: (self.runtime/'workspace-swipe-parent').is_socket(), parent)
-    self.env.update(WAYLAND_DISPLAY='workspace-swipe-parent', AQ_BACKENDS='wayland')
-    evidence.until(lambda: 'wl_output' in sp.run(['wayland-info'], env=self.env,
-                   capture_output=True, text=True, timeout=5).stdout, parent)
+    if not drm:
+        parent = self.start(self.out/'kwin.log', ['dbus-run-session', '--', 'kwin_wayland',
+                            '--virtual', '--width', '1280', '--height', '960', '--no-lockscreen',
+                            '--no-global-shortcuts', '--socket', 'workspace-swipe-parent'])
+        evidence.until(lambda: (self.runtime/'workspace-swipe-parent').is_socket(), parent)
+        self.env.update(WAYLAND_DISPLAY='workspace-swipe-parent', AQ_BACKENDS='wayland')
+        evidence.until(lambda: 'wl_output' in sp.run(['wayland-info'], env=self.env,
+                       capture_output=True, text=True, timeout=5).stdout, parent)
     config = self.runtime/'workspace-swipe.lua'
     config.write_text(configuration())
     shutil.copyfile(config, self.out/'hyprland.lua')
@@ -138,8 +164,12 @@ def boot(self, mode, probe, gdb):
                             'handle SIGPIPE nostop noprint pass\nrun\n'
                             'thread apply all bt full\ninfo registers\nx/16i $pc-16\nquit\n')
         argv = ['gdb', '--batch', '-x', str(commands), '--args', *argv]
-    self.hypr = self.start(self.out/'hyprland.log', argv,
-                          extra={'LIBSEAT_BACKEND': 'seatd', 'SEATD_SOCK': str(self.runtime/'no-seat')})
+    if drm:
+        require(not gdb, 'DRM workspace boot does not support gdb')
+        self.hypr = self.start_hyprland(str(config))
+    else:
+        self.hypr = self.start(self.out/'hyprland.log', argv,
+                              extra={'LIBSEAT_BACKEND': 'seatd', 'SEATD_SOCK': str(self.runtime/'no-seat')})
 
     def identify():
         raw = sp.run(['hyprctl', 'instances', '-j'], env=self.env, capture_output=True,
@@ -147,7 +177,9 @@ def boot(self, mode, probe, gdb):
         for item in json.loads(raw) if raw.startswith('[') else []:
             sig, sock = item['instance'], item['wl_socket']
             if (Path(sig).name != sig or Path(sock).name != sock or
-                    sock == 'workspace-swipe-parent' or (not gdb and item['pid'] != self.hypr.pid)):
+                    sock == 'workspace-swipe-parent' or
+                    (not gdb and not (self.owns_instance(item['pid']) if drm
+                                      else item['pid'] == self.hypr.pid))):
                 continue
             if gdb:
                 # GDB owns only this child; do not accept another private/host PID.
@@ -173,9 +205,11 @@ def boot(self, mode, probe, gdb):
                      if m['name'] != 'FALLBACK' and m['width'] > 0 and m['height'] > 0), None)
 
     try:
-        monitor = poll(self, ready_output, 'initial nested output', timeout=2)
+        monitor = poll(self, ready_output, 'initial output', timeout=30 if drm else 2)
     except RuntimeError as error:
         if not str(error).startswith('Timed out:'):
+            raise
+        if drm:
             raise
         # Same late-output setup as check-gl.sh, confined to our verified child.
         require(self.hc('output', 'create', 'wayland', 'workspace-swipe-test') == 'ok',
@@ -186,7 +220,8 @@ def boot(self, mode, probe, gdb):
         if other['name'] not in ('FALLBACK', self.output):
             require(self.hc('output', 'remove', other['name']) == 'ok',
                     'Could not isolate a single private output')
-    self.frame_size = (monitor['width'], monitor['height'])
+    self.frame_size = capture_size(monitor)
+    self.logical_size = logical_size(monitor)
     sp.run(['grim', '-o', self.output, self.out/'first-native-frame.png'], env=self.env,
            check=True, timeout=10)
     self.hc('plugin', 'load', str(probe))
@@ -206,13 +241,18 @@ def boot(self, mode, probe, gdb):
                 f'Workspace animation setting not applied: {actual}')
     errors = self.hc('configerrors')
     require(not errors or errors == 'ok', f'Private configuration errors: {errors}')
+    fixture_provenance = dict(client='kitty', backend='Mesa llvmpipe',
+                              environment=FIXTURE_GL_ENV, processes=[])
+    save(self.out/'fixture-backend.json', fixture_provenance)
     fixtures = []
     for workspace in (1, 2, 3):
         self.hc('dispatch', f'hl.dsp.focus({{workspace={workspace}}})')
         fixture = self.start(self.out/f'kitty-{workspace}.log', ['kitty', '--config', 'NONE',
                              '--title', f'WorkspaceSwipe-{workspace}', '-o', 'confirm_os_window_close=0',
                              '-o', f'background=#{COLORS[workspace]}', '-o', 'cursor_blink_interval=0',
-                             'sleep', 'infinity'])
+                             'sleep', 'infinity'], extra=FIXTURE_GL_ENV)
+        fixture_provenance['processes'].append(dict(workspace=workspace, pid=fixture.pid))
+        save(self.out/'fixture-backend.json', fixture_provenance)
         client = poll(self, lambda: next((c for c in json.loads(self.hc('-j', 'clients'))
                       if c['mapped'] and c['pid'] == fixture.pid and
                       c['title'] == f'WorkspaceSwipe-{workspace}'), None), 'kitty fixture')
@@ -240,10 +280,13 @@ def frame(session, label, newer_than=-1):
         if result.returncode == 0 and path.exists():
             with Image.open(path) as image:
                 image.load()
-                require(image.size == session.frame_size, f'Invalid native screenshot: {image.size}')
+                require(image.size == session.frame_size,
+                        f'Invalid native screenshot: {image.size}, expected {session.frame_size}')
                 # Exclude the native startup notification's independently ticking
                 # progress bar and the terminal caret, not workspace content.
-                interior = image.convert('RGB').crop((40, 80, image.width-40, image.height-40))
+                pixel_scale = session.frame_size[0] / session.logical_size[0]
+                left, top, bottom = (round(n * pixel_scale) for n in (40, 80, 40))
+                interior = image.convert('RGB').crop((left, top, image.width-left, image.height-bottom))
                 visual_digest = hashlib.sha256(interior.tobytes()).hexdigest()
             timestamps = [((int(hi) << 32) | int(lo))*1_000_000_000 + int(ns)
                           for hi, lo, ns in PRESENTED.findall(trace.read_text(errors='replace'))]

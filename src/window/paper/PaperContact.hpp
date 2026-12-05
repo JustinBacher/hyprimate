@@ -9,8 +9,8 @@
 namespace hyprimate::paper {
     class Topology;
 
-    // Self-contact for a linearly predicted substep. prev is never modified. Scratch
-    // indices live only within solve(); remeshing between calls is always safe.
+    // Self-contact for a linearly predicted substep. prev is never modified.
+    // Cached edges are reused only while every face index remains identical.
     class ContactSolver {
       public:
         enum class Quality { Standard, Compact };
@@ -50,6 +50,8 @@ namespace hyprimate::paper {
         // Direct VF and unique-edge sweeps emit each physical feature once.
         std::vector<std::array<std::uint32_t, 5>> features_;
         std::vector<std::array<std::uint32_t, 2>> edges_;
+        std::vector<std::array<std::uint32_t, 3>> edge_faces_;
+        bool edge_faces_valid_ = false;
         std::vector<std::uint32_t> active_;
         std::vector<Constraint> contacts_;
         std::vector<unsigned char> protected_;

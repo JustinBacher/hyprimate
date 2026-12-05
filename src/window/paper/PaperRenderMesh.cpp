@@ -250,10 +250,10 @@ std::size_t CPaperRenderMesh::build_bounds(
     if (count > 8) {
         const auto SPAN = subtract(bounds.high, bounds.low);
         const int AXIS = SPAN.x >= SPAN.y && SPAN.x >= SPAN.z ? 0 : (SPAN.y >= SPAN.z ? 1 : 2);
+        // Face normals are no longer needed after corners are built; their storage
+        // holds the identical centroid sums throughout hierarchy construction.
         const auto COORDINATE = [&](std::size_t face) {
-            Vec3 centroid{};
-            for (const auto vertex : surface.faces[face].vertex)
-                centroid = add(centroid, surface.points[vertex].position);
+            const auto centroid = m_normals[face];
             return AXIS == 0 ? centroid.x : (AXIS == 1 ? centroid.y : centroid.z);
         };
         const auto HALF = count / 2;
@@ -350,6 +350,12 @@ void CPaperRenderMesh::reconstruct(const hyprimate::PaperSurface &surface) {
             const double DISPLACEMENT = std::sqrt(dot(offset, offset));
             if (DISPLACEMENT > 1e-12) {
                 if (!bounds_ready) {
+                    for (std::size_t face = 0; face < surface.faces.size(); ++face) {
+                        Vec3 centroid{};
+                        for (const auto vertex : surface.faces[face].vertex)
+                            centroid = add(centroid, surface.points[vertex].position);
+                        m_normals[face] = centroid;
+                    }
                     m_order.resize(surface.faces.size());
                     std::iota(m_order.begin(), m_order.end(), std::size_t{0});
                     m_bounds.clear();

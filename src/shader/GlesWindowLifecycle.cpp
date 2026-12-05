@@ -378,9 +378,14 @@ namespace hyprimate::shader {
                     std::memcpy(data.data(), &wire, sizeof wire); return 0;
                 }
                 case wasm::Operation::SetParameter: {
-                    if (!c.pose || slot >= c.pass.cpu_parameters.size()) return reject("undeclared parameter write");
-                    HyprimateParameterV1 wire{}; std::memcpy(&wire, data.data(), sizeof wire);
+                    const auto &capture = c.self.owner->package.window_lifecycle->capture_projection;
+                    if (slot >= c.pass.cpu_parameters.size())
+                        return reject("undeclared parameter write");
                     const auto i = c.pass.cpu_parameters[slot];
+                    if (!c.pose && !(c.step && capture &&
+                        std::ranges::find(capture->model_parameters, i) != capture->model_parameters.end()))
+                        return reject("undeclared parameter write");
+                    HyprimateParameterV1 wire{}; std::memcpy(&wire, data.data(), sizeof wire);
                     if (!decode_window_parameter(wire, c.self.owner->package.parameters[i], cpu.values[i]))
                         return reject("invalid typed parameter value");
                     if (c.required) c.written |= std::uint64_t{1} << i;
@@ -442,6 +447,15 @@ namespace hyprimate::shader {
         if (!m_impl || !m_impl->owner->armed || m_impl->faulted || !m_impl->cpu || !m_impl->cpu->window)
             return fail(error, "no usable window lifecycle instance");
         auto &self = *m_impl;
+#ifdef HYPRIMATE_SMOKE_DIAGNOSTICS
+        auto &live = self.smoke_live;
+        const bool live_observe = input.event == HYPRIMATE_CLOSE && live.frames < 4 &&
+            !self.capture_lane_role && smoke_live_timing_enabled();
+        if (live_observe) {
+            live.tick = input.tick;
+            live.observe_wall = live.observe_cpu = live.project_wall = live.project_cpu = 0;
+        }
+#endif
         auto &w = *self.cpu->window;
         const auto &package = self.owner->package;
         const auto &profile = *package.window_lifecycle;
@@ -519,11 +533,28 @@ namespace hyprimate::shader {
             if (!self.run_window_cpu(0, wire, nullptr, nullptr, error)) { self.faulted = true; return false; }
             w.initialized = true; ++self.stats.initialize_passes;
         }
+#ifdef HYPRIMATE_SMOKE_DIAGNOSTICS
+        SmokeHostTimer observe_timer(live_observe ? &live.observe_wall : nullptr,
+            live_observe ? &live.observe_cpu : nullptr);
+#endif
         wire.phase = HYPRIMATE_WINDOW_OBSERVE;
         HyprimateWindowStepResultV1 step{};
-        if (!self.run_window_cpu(1, wire, &step, nullptr, error) ||
+        std::uint64_t required_model = 0;
+        if (profile.capture_projection)
+            for (const auto index : profile.capture_projection->model_parameters)
+                required_model |= std::uint64_t{1} << index;
+        const auto before_observe = profile.capture_projection ? self.cpu->values : Values{};
+        if (!self.run_window_cpu(1, wire, &step, nullptr, error, required_model) ||
+            (profile.capture_projection && !error.empty()) ||
             !step_ok(step, input.event, self.owner->package.window_lifecycle->drive_body)) {
+            if (profile.capture_projection) self.cpu->values = before_observe;
             self.faulted = true; if (error.empty()) error = "invalid window step result"; return false;
+        }
+        if (profile.capture_projection) {
+            w.capture_model_values = w.bank;
+            for (const auto index : profile.capture_projection->model_parameters)
+                w.capture_model_values[index] = self.cpu->values[index];
+            w.capture_model_observation = input;
         }
         ++self.stats.update_passes;
         w.accepted_tick = input.tick; w.observation = input; w.step = step;
@@ -559,6 +590,13 @@ namespace hyprimate::shader {
         if (!m_impl || !m_impl->owner->armed || m_impl->faulted || !m_impl->cpu || !m_impl->cpu->window)
             return fail(error, "no usable window lifecycle instance");
         auto &self = *m_impl;
+#ifdef HYPRIMATE_SMOKE_DIAGNOSTICS
+        auto &live = self.smoke_live;
+        const bool live_project = input.event == HYPRIMATE_CLOSE && live.frames < 4 &&
+            live.tick == input.tick && !self.capture_lane_role && smoke_live_timing_enabled();
+        SmokeHostTimer project_timer(live_project ? &live.project_wall : nullptr,
+            live_project ? &live.project_cpu : nullptr);
+#endif
         auto &w = *self.cpu->window;
         if (self.owner->package.window_lifecycle->worker_version)
             return fail(error, "worker profile requires worker projection");
@@ -601,6 +639,141 @@ namespace hyprimate::shader {
         return self.stage_window_pose(input, projected_frame, pose, error);
     }
 
+    const HyprimateWindowObservationV1 *Instance::capture_model_observation() const noexcept {
+        if (!m_impl || !m_impl->cpu || !m_impl->cpu->window) return nullptr;
+        const auto &snapshot = m_impl->cpu->window->capture_model_observation;
+        return snapshot ? &*snapshot : nullptr;
+    }
+    const WindowPose *Instance::capture_pose() const noexcept {
+        if (!m_impl || !m_impl->capture_lane || !m_impl->capture_lane->cpu ||
+            !m_impl->capture_lane->cpu->window || !m_impl->capture_lane->cpu->window->has_stage)
+            return nullptr;
+        return &m_impl->capture_lane->cpu->window->staged;
+    }
+    void Instance::discard_capture() noexcept {
+        if (m_impl) m_impl->capture_lane.reset();
+    }
+    bool Instance::project_capture(const HyprimateWindowObservationV1 &input, const Frame &frame,
+        std::string &error) {
+        error.clear();
+        const auto reject = [&](const char *message) {
+            discard_capture(); return fail(error, message);
+        };
+        if (!m_impl || !m_impl->owner->armed || m_impl->faulted || !m_impl->cpu ||
+            !m_impl->cpu->window || !m_impl->owner->package.window_lifecycle ||
+            !m_impl->owner->package.window_lifecycle->capture_projection ||
+            !m_impl->owner->capture_export_index)
+            return reject("no usable capture projection");
+        auto &parent = *m_impl;
+        auto &source = *parent.cpu->window;
+        const auto &profile = *parent.owner->package.window_lifecycle;
+        const auto &capture = *profile.capture_projection;
+        if (!source.capture_model_observation) return reject("capture model unavailable");
+        const auto &model = *source.capture_model_observation;
+        if (!observation_ok(input, HYPRIMATE_WINDOW_PROJECT) || input.delta_s != 0 ||
+            input.tick != model.tick || input.event != model.event ||
+            input.acquisition_seed != model.acquisition_seed || input.event_seed != model.event_seed ||
+            input.previous_event != model.previous_event || input.event_elapsed_s != model.event_elapsed_s ||
+            input.requested_duration_s != model.requested_duration_s || input.scale != model.scale ||
+            (input.flags & HYPRIMATE_WINDOW_WORKSPACE_BYPASS) ||
+            frame.tick != input.tick || static_cast<std::uint32_t>(frame.event) != input.event || !frame_ok(frame))
+            return reject("invalid capture projection");
+        auto projected_frame = frame;
+        if (!project_frame(projected_frame, input, parent.owner->window_input_demand))
+            return reject("capture bounds exceed GLSL range");
+        if (parent.capture_lane && parent.capture_lane->cpu->window->has_stage)
+            return reject("capture projection already staged");
+        if (!parent.capture_lane) {
+            auto lane = std::make_unique<Impl>();
+            lane->owner = parent.owner;
+            lane->capture_parent = &parent;
+            lane->capture_lane_role = true;
+            const auto maximum = parent.owner->cpu_module->declared_max_memory_bytes();
+            if (!maximum || *maximum > 16ULL * 1024 * 1024)
+                return reject("capture module memory is not bounded to 16 MiB");
+            lane->asset_budget_bytes = *maximum;
+            if (!lane->budget_fits(0, lane->asset_budget_bytes, 0))
+                return reject("shader instance exceeds its 128 MiB storage budget");
+            if (!lane->initialize_cpu(error)) return false;
+            for (const auto index : capture.history_parameters)
+                lane->cpu->values[index] = parent.owner->package.parameters[index].initial;
+            parent.capture_lane = std::move(lane);
+        }
+        auto &lane = *parent.capture_lane;
+        auto &cpu = *lane.cpu;
+        for (std::size_t i = 0; i < cpu.values.size(); ++i)
+            if (std::ranges::find(capture.history_parameters, i) == capture.history_parameters.end())
+                cpu.values[i] = source.capture_model_values[i];
+        if (auto started = cpu.instance.begin_tick(profile.fuel_per_quantum.value_or(wasm::FuelPerTick)); !started) {
+            error = "WASM capture tick: " + started.error();
+            discard_capture(); return false;
+        }
+        struct Call {
+            Impl &lane;
+            const HyprimateWindowObservationV1 &input;
+            const WindowCaptureProjection &capture;
+            HyprimateWindowPoseResultV1 pose{};
+            std::string &error;
+            std::uint64_t written = 0;
+            bool result = false, rejected = false;
+        } call{lane, input, capture, {}, error};
+        const auto callback = [](void *opaque, wasm::Operation op, std::uint32_t slot,
+                                 std::uint32_t, std::span<std::byte> data) -> std::int32_t {
+            auto &c = *static_cast<Call *>(opaque);
+            auto &values = c.lane.cpu->values;
+            const auto reject = [&](const char *message) {
+                c.rejected = true; c.error = message; return -1;
+            };
+            switch (op) {
+                case wasm::Operation::WindowObservation:
+                    std::memcpy(data.data(), &c.input, sizeof c.input); return 0;
+                case wasm::Operation::Parameter: {
+                    if (slot >= values.size()) return reject("capture parameter index out of range");
+                    const auto wire = encode_window_parameter(values[slot]);
+                    std::memcpy(data.data(), &wire, sizeof wire); return 0;
+                }
+                case wasm::Operation::SetParameter: {
+                    const auto &outputs = c.lane.owner->package.passes[
+                        c.lane.owner->package.window_lifecycle->project_pass()].cpu_parameters;
+                    const auto history_slot = slot >= outputs.size() ? slot - outputs.size() : 0;
+                    if (slot >= outputs.size() && history_slot >= c.capture.history_parameters.size())
+                        return reject("undeclared capture parameter write");
+                    const auto i = slot < outputs.size() ? outputs[slot] : c.capture.history_parameters[history_slot];
+                    HyprimateParameterV1 wire{};
+                    std::memcpy(&wire, data.data(), sizeof wire);
+                    if (!decode_window_parameter(wire, c.lane.owner->package.parameters[i], values[i]))
+                        return reject("invalid capture parameter value");
+                    c.written |= std::uint64_t{1} << i;
+                    return 0;
+                }
+                case wasm::Operation::WindowPoseResult:
+                    if (c.result) return reject("duplicate capture pose");
+                    std::memcpy(&c.pose, data.data(), sizeof c.pose); c.result = true; return 0;
+                default: return reject("operation unavailable to capture projection");
+            }
+        };
+        const auto executed = cpu.instance.run_window(*parent.owner->capture_export_index, callback, &call,
+            lane.wasm_profile ? &lane.wasm_stats : nullptr);
+        std::uint64_t required = 0;
+        if (profile.gpu_update) {
+            if (!lane.capture_storage_allocated && profile.gpu_update->extent_parameters &&
+                std::ranges::any_of(parent.owner->package.textures,
+                    [](const Texture &texture) { return texture.first_owner_extent; }))
+                for (const auto index : *profile.gpu_update->extent_parameters)
+                    required |= std::uint64_t{1} << index;
+            if (profile.gpu_update->run_parameter)
+                required |= std::uint64_t{1} << *profile.gpu_update->run_parameter;
+        }
+        if (!executed || call.rejected || !call.result || !pose_ok(call.pose) ||
+            (call.written & required) != required) {
+            if (error.empty()) error = executed ? "invalid capture projection result" : executed.error();
+            discard_capture(); return false;
+        }
+        if (!lane.stage_window_pose(input, projected_frame, call.pose, error)) {
+            discard_capture(); return false;
+        }
+        return true;
+    }
     namespace {
         template<class Call>
         bool with_continuation_ingress(WindowState &window, ContinuationIngress &ingress,
@@ -1382,6 +1555,12 @@ namespace hyprimate::shader {
 }  // namespace hyprimate::shader
 #else
 namespace hyprimate::shader {
+    const HyprimateWindowObservationV1 *Instance::capture_model_observation() const noexcept { return nullptr; }
+    const WindowPose *Instance::capture_pose() const noexcept { return nullptr; }
+    void Instance::discard_capture() noexcept { if (m_impl) m_impl->capture_lane.reset(); }
+    bool Instance::project_capture(const HyprimateWindowObservationV1 &, const Frame &, std::string &error) {
+        error = "this build does not enable the WASM effect runtime"; return false;
+    }
     WindowHandoff Instance::retire_window_worker_for_close(std::uint64_t) noexcept { return {}; }
     bool Instance::set_window_obstacles(const HyprimateWindowWorkerObstaclesV3 &) { return false; }
     bool Instance::observe_window_with_output_layout(const HyprimateWindowObservationV1 &, const Values &,

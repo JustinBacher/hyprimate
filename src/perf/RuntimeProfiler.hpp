@@ -17,6 +17,9 @@ namespace hyprimate::perf {
         RuntimeProfiler &operator=(const RuntimeProfiler &) = delete;
         RuntimeProfiler(RuntimeProfiler &&) = delete;
         RuntimeProfiler &operator=(RuntimeProfiler &&) = delete;
+        void output_pre(const PHLMONITOR &monitor) noexcept;
+        void output_begin(const PHLMONITOR &monitor, bool normal) noexcept;
+        void output_post(const PHLMONITOR &monitor) noexcept;
       private:
         class Impl;
         std::unique_ptr<Impl> m_impl;

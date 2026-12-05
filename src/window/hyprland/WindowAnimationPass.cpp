@@ -15,6 +15,8 @@
 #include "perf/GpuTimer.hpp"
 #include "perf/Diagnostics.hpp"
 #include "perf/SmokeEvidence.hpp"
+#include "perf/MonitorIdentity.hpp"
+#include "workspace/WorkspaceCaptureScope.hpp"
 
 using namespace hyprimate::animation;
 
@@ -40,10 +42,19 @@ std::vector<UP<IPassElement>> CWindowAnimationPass::draw(Render::CRenderContext 
             !m_data.animations->active(m_data.handle)) { return; }
         const auto PROFILE_KEY =
             profile_key(m_data.handle.style, m_data.retained_tail ? "shared" : "close");
-        const hyprimate::perf::GpuScope GPU_PROFILE{PROFILE_KEY};
+        const bool PROFILE_LIVE = hyprimate::perf::enabled() &&
+            ctx.m_mode == Render::RENDER_MODE_NORMAL && !ctx.m_renderingSnapshot &&
+            !ctx.m_renderingCapture && !ctx.readOnlyEffects() &&
+            !WorkspaceCaptureScope::for_context(ctx) && !WorkspaceCaptureScope::is_destination_live(ctx) &&
+            hyprimate::perf::monitor_identity(ctx.m_data.pMonitor.lock()) == m_data.monitor;
+        const hyprimate::perf::FrameScope FRAME_PROFILE{PROFILE_KEY,
+            PROFILE_LIVE ? m_data.monitor : 0};
+        std::optional<hyprimate::perf::GpuScope> GPU_PROFILE;
+        if (PROFILE_LIVE)
+            GPU_PROFILE.emplace(PROFILE_KEY, FRAME_PROFILE.token(), FRAME_PROFILE.session());
         HYPRIMATE_GPU_STOPWATCH("style.outer-close");
         CHyprAnimationCanvas canvas{ctx, *m_data.resources};
-        const bool shader = m_data.handle.style == hyprimate::config::Style::Shader;
+        const bool shader = hyprimate::window::is_shader_backed_style(m_data.handle.style);
         if (shader &&
             !(m_data.close_guard && (m_data.close_guard->pose || m_data.close_guard->bridge))) canvas.allow_direct();
         const Draw<CHyprAnimationCanvas> DRAW{.canvas = &canvas, .image = &m_data.image,

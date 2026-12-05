@@ -16,7 +16,8 @@
     "drive_body": false,
     "motion_trigger": "translation",
     "worker": {"version": 3, "normalized": true, "fuel_per_quantum": 128000000},
-    "handoff_bytes": 78008
+    "handoff_bytes": 78008,
+    "presentation_checkpoints": 8
   },
   "buffers": {
     "vertices": {"bytes": 129960},

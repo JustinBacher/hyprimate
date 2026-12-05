@@ -3,7 +3,7 @@
 #include <cstdint>
 
 namespace hyprimate::shader {
-    // Mapped lifecycle poses have always used a selected-pose viewport. A v3
+    // Mapped window lifecycle poses have always used a selected-pose viewport.
     // worker Close must use it too, so its inherited checkpoint is rasterized
     // through exactly the same domain. Other Close routes retain their layout.
     [[nodiscard]] constexpr bool canonical_receipt_viewport(

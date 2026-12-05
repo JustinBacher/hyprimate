@@ -57,7 +57,7 @@ namespace hyprimate::paper_interaction_handoff {
             return std::isfinite(value) && value >= 0 && value <= 1;
         }
         inline bool size(double value) noexcept {
-            return std::isfinite(value) && value >= 1 && value <= 960 && std::floor(value) == value;
+            return std::isfinite(value) && value >= 1 && value <= 960;
         }
     }
 

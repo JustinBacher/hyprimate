@@ -16,7 +16,7 @@
 #include "shader/GlesRuntime.hpp"
 #include "SwarmAcceptanceStats.hpp"
 #include "SwarmAcceptanceFixture.hpp"
-#include "SwarmOffscreenDevice.hpp"
+#include "../../../../tests/GlesOffscreenDevice.hpp"
 
 namespace {
     namespace s = hyprimate::shader;
@@ -276,8 +276,8 @@ namespace {
         const auto *renderer = reinterpret_cast<const char *>(glGetString(GL_RENDERER));
         require(renderer != nullptr, "cannot query GL renderer");
         const std::string_view actual_renderer{renderer};
-        swarm_offscreen_device::require_renderer(actual_renderer, required_renderer);
-        swarm_offscreen_device::require_owned_pci(required_pci);
+        offscreen_device::require_renderer(actual_renderer, required_renderer);
+        offscreen_device::require_owned_pci(required_pci);
         GLint major = 0, minor = 0;
         glGetIntegerv(GL_MAJOR_VERSION, &major);
         glGetIntegerv(GL_MINOR_VERSION, &minor);

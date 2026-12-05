@@ -263,8 +263,9 @@ int run(const char *manifest, const std::filesystem::path &out, unsigned mode) {
     auto package = load_package(manifest);
     require(bool(package), package ? "" : package.error());
     auto values = parameter_values(*package, mode == 0 ? "{}" : mode == 1
-        ? R"({"move_style":1})"
-        : R"({"move_style":1,"glide_corner_lift":0.8,"glide_edge_curl":0.75,"glide_friction":0.15,"glide_shadow_separation":0.9})");
+        ? R"({"move_style":1})" : mode == 2
+        ? R"({"move_style":1,"glide_corner_lift":0.8,"glide_edge_curl":0.75,"glide_friction":0.15,"glide_shadow_separation":0.9})"
+        : R"({"flutter_air_resistance":0.3,"flutter_frequency":2.2,"flutter_intensity":0.8,"flutter_lift":0.6,"flutter_torsion":0.7,"inertia":0.6,"settle_damping":0.7,"stiffness":0.4})");
     require(bool(values), values ? "" : values.error());
     Program program;
     std::string error;
@@ -298,7 +299,11 @@ int run(const char *manifest, const std::filesystem::path &out, unsigned mode) {
     params.settle_damping = .8F;
     params.flutter = {.air_resistance = .65F, .intensity = .5F,
         .frequency = 1.2F, .lift = .3F, .torsion = .4F};
-    if (mode) {
+    if (mode == 3) {
+        params.flutter = {.air_resistance=.3F, .intensity=.8F, .frequency=2.2F,
+            .lift=.6F, .torsion=.7F};
+        params.inertia=.6F; params.settle_damping=.7F; params.stiffness=.4F;
+    } else if (mode) {
         params.style = PaperMoveStyle::Glide;
         params.glide = mode == 1
             ? PaperInteractionParams::Glide{.friction = .6F, .corner_lift = .25F,
@@ -464,7 +469,8 @@ int main(int argc, char **argv) {
         const std::filesystem::path out(argv[2]);
         run(argv[1], out / "flutter-default", 0);
         run(argv[1], out / "glide-default", 1);
-        return run(argv[1], out / "glide-custom", 2);
+        run(argv[1], out / "glide-custom", 2);
+        return run(argv[1], out / "flutter-custom", 3);
     } catch (const std::exception &error) {
         std::fprintf(stderr, "%s\n", error.what());
         return 1;

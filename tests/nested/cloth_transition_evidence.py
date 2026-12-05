@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Capture private Cloth worker ownership and exact drawn-pose Close handoffs.
+"""Capture private Cloth worker ownership and drawn-pose Close handoffs.
 
 Records lossless VFR video with screencopy-ready monotonic timestamps. It fails
 closed when a worker receipt cannot be paired with an unambiguous captured
@@ -38,6 +38,8 @@ MARKER = re.compile(r'\[hyprimate\] window worker marker id=(\d+) event=(\w+) se
 HANDOFF = re.compile(r'\[hyprimate\] window worker handoff event=(\w+) serial=(\d+) mono_ns=(\d+)')
 REFUSED = re.compile(r'\[hyprimate\] window worker cross-package refused accepted=(\d+) candidate=(\d+)')
 RASTER = re.compile(r'\[hyprimate\] window worker raster event=(\w+) serial=(\d+) tick=(\d+) mono_ns=(\d+)')
+PROVENANCE = re.compile(r'\[hyprimate\] window worker continuation provenance=(exact|best-effort) '
+                        r'serial=(\d+) monitor=(\d+) frame=(\d+)')
 MARKER_BOX = (4, 4, 44, 28)
 
 
@@ -354,6 +356,7 @@ def run_case(session, transition, move, resize, case, fade, recorder, expect_sce
     close_index = captured[close_marker['id']][0]
     predecessor = None
     selected = None
+    predecessor_provenance = None
     before_index = None
     same_pose_frames = []
     if case != 'fresh':
@@ -362,6 +365,17 @@ def run_case(session, transition, move, resize, case, fade, recorder, expect_sce
         eligible_handoffs = [item for item in handoffs if item['event'] == expected_event and
                              request_ns <= item['mono_ns'] < close_marker['mono_ns']]
         selected = min(eligible_handoffs, key=lambda item: item['mono_ns'], default=None)
+        if selected:
+            case_trace = trace[trace_offset:]
+            selected_log = next((match for match in HANDOFF.finditer(case_trace)
+                                 if match[1] == selected['event'] and int(match[2]) == selected['serial'] and
+                                 int(match[3]) == selected['mono_ns']), None)
+            if selected_log:
+                provenance = [match for match in PROVENANCE.finditer(case_trace[:selected_log.start()])
+                              if int(match[2]) == selected['serial'] and
+                              int(match[3]) == close_marker['monitor']]
+                if provenance:
+                    predecessor_provenance = provenance[-1][1]
         require(selected and selected['serial'], (label, 'missing selected predecessor handoff serial'))
         if recorded_predecessor:
             last_accepted = max(
@@ -442,6 +456,7 @@ def run_case(session, transition, move, resize, case, fade, recorder, expect_sce
                   output=session.output, output_handle=(session.output, close_marker['monitor'],
                                                        close_marker['handle']),
                   predecessor_receipt=predecessor, selected_handoff=selected,
+                  predecessor_provenance=predecessor_provenance,
                   first_close_receipt=close_marker, first_close_frame=close_index,
                   predecessor_frame=before_index, same_pose_frame_range=(
                       [before_index, close_index] if before_index is not None else None),
@@ -499,7 +514,7 @@ def main():
                         for fade in {'off': (False,), 'on': (True,), 'both': (False, True)}[args.fade]
                         for case in cases]
         return dict(observations=observations, version=json.loads(session.hc('-j', 'version')),
-                    scope='Private NVIDIA compositor; lossless screencopy, not physical scanout timestamps.')
+                    scope='Private compositor; lossless screencopy, not physical scanout timestamps.')
     result = evidence.session_run(args.output.resolve(), args.plugin.resolve(strict=True), node, 'native', verify,
                                   compute=False, runtime_root=args.runtime_root)
     log = '\n'.join((args.output / name).read_text(errors='replace')

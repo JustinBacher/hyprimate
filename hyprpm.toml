@@ -4,4 +4,4 @@ name = "hyprimate"
 [hyprimate]
 description = "Viscous window deformation during movement"
 output = "build/hyprimate.so"
-build = ["cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DBUILD_TESTING=OFF", "cmake --build build --target hyprimate"]
+build = ["cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DBUILD_TESTING=OFF -DHYPRIMATE_ENABLE_WASM=ON -DCMAKE_INSTALL_PREFIX=\"$HOME/.local\" -DCMAKE_INSTALL_DATADIR=\"${XDG_DATA_HOME:-$HOME/.local/share}\"", "cmake --build build --target hyprimate", "cmake --install build"]

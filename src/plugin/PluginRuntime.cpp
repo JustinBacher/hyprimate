@@ -192,7 +192,7 @@ CPluginRuntime::Impl::Impl(HANDLE handle) : m_handle(handle) {
             if (m_continuation) m_continuation->remove_monitor(monitor);
             m_workspace->remove_monitor(monitor);
             m_port.forget_workspace_switch(monitor);
-            m_animations.monitor_changed(m_port.monitor_identity(monitor));
+            m_animations.monitor_removed(m_port.monitor_identity(monitor));
             restore_scanout();
         });
     m_pre = Event::bus()->m_events.render.pre.listen(
@@ -413,6 +413,7 @@ void CPluginRuntime::Impl::reload() {
 }
 
 void CPluginRuntime::Impl::render_pre(const PHLMONITOR &monitor) {
+    if (m_profiler) m_profiler->output_pre(monitor);
     m_glass->refresh();
     hyprimate::gl::collect_native_resources();
     if (m_warm_pending) {
@@ -436,11 +437,24 @@ void CPluginRuntime::Impl::render_pre(const PHLMONITOR &monitor) {
 }
 
 void CPluginRuntime::Impl::render_stage(const Event::SRenderStageEvent &event) {
+    if (m_profiler) {
+        if (event.stage == RENDER_BEGIN) {
+            bool normal = false;
+            if (event.monitor && event.context) {
+                auto &ctx = event.context->get();
+                normal = ctx.active() && ctx.m_mode == Render::RENDER_MODE_NORMAL &&
+                    !ctx.m_renderingSnapshot && !ctx.m_renderingCapture && !ctx.readOnlyEffects() &&
+                    ctx.m_data.pMonitor.lock() == event.monitor;
+            }
+            m_profiler->output_begin(event.monitor, normal);
+        }
+    }
 #ifdef HYPRIMATE_DIAGNOSTICS
     if (!event.monitor && event.stage == RENDER_POST && hyprimate::smoke_evidence::enabled())
         hyprimate::smoke_evidence::clear();
 #endif
     if (!event.monitor) {
+        if (m_profiler && event.stage == RENDER_POST) m_profiler->output_post(event.monitor);
         return;
     }
     const auto MONITOR = m_port.monitor_identity(event.monitor);
@@ -496,6 +510,7 @@ void CPluginRuntime::Impl::render_stage(const Event::SRenderStageEvent &event) {
     } else if (event.stage == RENDER_POST && needs_frame(MONITOR)) {
         event.monitor->scheduleFrame(Aquamarine::IOutput::AQ_SCHEDULE_ANIMATION);
     }
+    if (m_profiler && event.stage == RENDER_POST) m_profiler->output_post(event.monitor);
 }
 
 bool CPluginRuntime::Impl::needs_frame(hyprimate::animation::MonitorId monitor) const {

@@ -181,8 +181,14 @@ namespace {
                 percentile(50), percentile(95), percentile(99));
         }
         if (wasm_profile) {
-            const auto [entries, host_calls, math_calls, transfer_bytes, inclusive_ns, host_ns, worker_fuel] =
-                instance.wasm_statistics();
+            const auto stats = instance.wasm_statistics();
+            const auto entries = stats.entry_calls;
+            const auto host_calls = stats.host_calls;
+            const auto math_calls = stats.math_calls;
+            const auto transfer_bytes = stats.transfer_bytes;
+            const auto inclusive_ns = stats.inclusive_ns;
+            const auto host_ns = stats.host_ns;
+            const auto worker_fuel = stats.worker_fuel;
             // Residual includes engine-boundary/runtime overhead and instrumentation;
             // it is not pure guest execution time.
             const auto guest_bridge_ns = inclusive_ns >= host_ns ? inclusive_ns - host_ns : 0;

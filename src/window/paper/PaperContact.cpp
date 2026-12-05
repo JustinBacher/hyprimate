@@ -284,6 +284,8 @@ namespace hyprimate::paper {
         features_.clear();
         active_.clear();
         edges_.clear();
+        edge_faces_.clear();
+        edge_faces_valid_ = false;
         contacts_.clear();
         protected_.clear();
         node_diagonal_.clear();
@@ -687,17 +689,29 @@ namespace hyprimate::paper {
             return;
         }
         friction = std::isfinite(friction) ? std::max(0.0, friction) : 0;
-        // Topology is invariant during a solve, including elasticity callbacks.
-        // Canonicalize its edge list once, not once per contact rediscovery pass.
-        edges_.clear();
-        for (const auto &face : mesh.faces) {
-            for (unsigned i = 0; i < 3; ++i) {
-                const auto a = face.v[i], b = face.v[(i + 1) % 3];
-                edges_.push_back({std::min(a, b), std::max(a, b)});
+        // Faces are public and can be replaced without changing their count or
+        // storage, so compare the complete index sequence rather than an identity
+        // or a hash. Elasticity callbacks cannot remesh during a solve.
+        const bool same_faces = edge_faces_valid_ && edge_faces_.size() == mesh.faces.size() &&
+            std::equal(edge_faces_.begin(), edge_faces_.end(), mesh.faces.begin(),
+                [](const auto &cached, const auto &face) { return cached == face.v; });
+        if (!same_faces) {
+            // A failed allocation must not leave a partially rebuilt cache valid.
+            edge_faces_valid_ = false;
+            edges_.clear();
+            edge_faces_.clear();
+            edge_faces_.reserve(mesh.faces.size());
+            for (const auto &face : mesh.faces) {
+                edge_faces_.push_back(face.v);
+                for (unsigned i = 0; i < 3; ++i) {
+                    const auto a = face.v[i], b = face.v[(i + 1) % 3];
+                    edges_.push_back({std::min(a, b), std::max(a, b)});
+                }
             }
+            std::sort(edges_.begin(), edges_.end());
+            edges_.erase(std::unique(edges_.begin(), edges_.end()), edges_.end());
+            edge_faces_valid_ = true;
         }
-        std::sort(edges_.begin(), edges_.end());
-        edges_.erase(std::unique(edges_.begin(), edges_.end()), edges_.end());
         protected_.assign(mesh.nodes.size(), 0);
         // Refresh acceleration after projection too: corrections can introduce a
         // contact outside the original swept boxes. No all-pairs solver sweep.
@@ -771,7 +785,7 @@ namespace hyprimate::paper {
                     mesh.nodes[i].contact_age = std::max(mesh.nodes[i].contact_age, 4U);
             }
         }
-        // Deliberately retain capacities, never index relationships across calls.
+        // Retain scratch capacities; cached edges are checked against faces on reuse.
         contacts_.clear();
         features_.clear();
         active_.clear();

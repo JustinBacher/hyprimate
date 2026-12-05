@@ -273,6 +273,17 @@ if(BUILD_TESTING)
             tests/nested/ParkedCaptureClient.cpp ${CAPTURE_PROTOCOL_SOURCES})
         target_include_directories(capture-hold-client PRIVATE ${CAPTURE_PROTOCOL_DIR})
         target_link_libraries(capture-hold-client PRIVATE PkgConfig::CAPTURE_WAYLAND nlohmann_json::nlohmann_json)
+        set(SESSION_LOCK_XML ${WAYLAND_PROTOCOLS_DIR}/staging/ext-session-lock/ext-session-lock-v1.xml)
+        set(SESSION_LOCK_HEADER ${CAPTURE_PROTOCOL_DIR}/ext-session-lock-v1-client-protocol.h)
+        set(SESSION_LOCK_CODE ${CAPTURE_PROTOCOL_DIR}/ext-session-lock-v1-protocol.c)
+        add_custom_command(OUTPUT ${SESSION_LOCK_HEADER} ${SESSION_LOCK_CODE}
+            COMMAND ${WAYLAND_SCANNER} client-header ${SESSION_LOCK_XML} ${SESSION_LOCK_HEADER}
+            COMMAND ${WAYLAND_SCANNER} private-code ${SESSION_LOCK_XML} ${SESSION_LOCK_CODE}
+            DEPENDS ${SESSION_LOCK_XML} VERBATIM)
+        add_executable(swarm-session-lock-client EXCLUDE_FROM_ALL
+            tests/nested/SessionLockClient.c ${SESSION_LOCK_HEADER} ${SESSION_LOCK_CODE})
+        target_include_directories(swarm-session-lock-client PRIVATE ${CAPTURE_PROTOCOL_DIR})
+        target_link_libraries(swarm-session-lock-client PRIVATE PkgConfig::CAPTURE_WAYLAND)
     endif()
     add_executable(live-profiler-probe tests/LiveProfilerProbe.cpp)
     target_link_libraries(live-profiler-probe PRIVATE hyprimate-core)

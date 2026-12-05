@@ -42,7 +42,7 @@ constexpr int W = 320, H = 240, PAD = 64;
 constexpr double DT = 1.0 / 60.0;
 // Fractional scales: the guest simulates in logical capture units
 // (W x H) and projects into a device capture of ceil(W*scale) x
-// ceil(H*scale) pixels, matching ShaderRenderer::resize
+// ceil(H*scale) pixels, matching WindowRenderer::resize
 // (extent(ceil(capture.w * scale), ceil(capture.h * scale))) and the
 // native material's target.source = logical capture * scale placed at
 // canvas origin with texture_size = device source pixels.

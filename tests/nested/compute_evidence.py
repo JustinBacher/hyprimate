@@ -295,6 +295,9 @@ class Session(construction.Session):
                 environment=self.fixture_env, processes=self.fixture_processes))
         return process
 
+
+
+
     def boot(self):
         instance = super().boot()
         if not self.instance_log.exists():

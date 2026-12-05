@@ -46,6 +46,7 @@ struct State {
 alignas(State) std::byte storage[sizeof(State)];
 State *state = nullptr;
 alignas(4) std::array<std::uint16_t, MAX_VERTICES> indices{};
+std::size_t initialized_indices = 0;
 Material material{};
 alignas(8) paper_interaction_handoff::V3Buffer handoff{};
 
@@ -98,6 +99,11 @@ bool project(const HyprimateWindowObservationV1 &o) {
     if (!state->mesh.build(s)) return false;
     const auto vertices = state->mesh.vertices();
     if (vertices.empty() || vertices.size() > MAX_VERTICES) return false;
+    // The non-indexed reconstructed mesh always uses the same identity indices.
+    while (initialized_indices < vertices.size()) {
+        indices[initialized_indices] = static_cast<std::uint16_t>(initialized_indices);
+        ++initialized_indices;
+    }
     const Box capture = box(o.capture);
     const Vec3 light = normalized({-.32, -.42, 1});
     const Vec3 right = normalized({light.z, 0, -light.x});
@@ -111,7 +117,6 @@ bool project(const HyprimateWindowObservationV1 &o) {
         const Vec3 projected{dot(right,point), dot(up,point), dot(light,point)};
         low.x=std::min(low.x,projected.x); low.y=std::min(low.y,projected.y); low.z=std::min(low.z,projected.z);
         high.x=std::max(high.x,projected.x); high.y=std::max(high.y,projected.y); high.z=std::max(high.z,projected.z);
-        indices[i]=static_cast<std::uint16_t>(i);
     }
     const double pad = std::max(.01, static_cast<double>(s.thickness) * 4);
     material.words = {static_cast<float>(right.x),static_cast<float>(right.y),static_cast<float>(right.z),0,

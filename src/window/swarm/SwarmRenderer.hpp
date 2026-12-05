@@ -11,6 +11,7 @@
 #include <hyprland/src/render/Texture.hpp>
 
 #include "gl/CompositorContext.hpp"
+#include "window/swarm/SwarmAtlas.hpp"
 #include "window/swarm/SwarmLiveState.hpp"
 #include "window/swarm/SwarmSurface.hpp"
 
@@ -18,12 +19,7 @@
 // detached-piece rounding. Only alpha is used. Each sheet is decoded and measured once.
 class CSwarmSprites {
   public:
-    struct SSheet {
-        std::vector<hyprimate::SpriteFrame> frames;  // one per walk frame, in cycle order
-        double forward = 0.0;  // heading the creature faces in the sheet
-        double stride = 1.0;  // body lengths walked per cycle
-        double core_share = 0.0;  // solid body radius / fit, shared by every animated frame
-    };
+    using SSheet = hyprimate::SwarmSpriteSheet;
 
     // The creature's measurements; null when its sheet cannot be decoded. Touches no GL state.
     const SSheet *sheet(const std::string &creature);

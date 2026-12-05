@@ -1,4 +1,4 @@
-#include "window/shader/ShaderRenderer.hpp"
+#include "shader/hyprland/WindowRenderer.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -27,7 +27,7 @@
 #include "shader/GlesRuntime.hpp"
 #include "shader/hyprland/HyprEnvironment.hpp"
 #include "window/hyprland/HyprContinuationOutput.hpp"
-#include "window/shader/ShaderReceiptViewport.hpp"
+#include "shader/hyprland/WindowReceiptViewport.hpp"
 #include "perf/SmokeEvidence.hpp"
 
 namespace hyprimate::shader {
@@ -117,6 +117,7 @@ namespace hyprimate::shader {
         const std::uint64_t receipt_id;
         std::optional<Extent> size;
         double initial_scale = 0;
+        std::uint64_t minimum_pose_tick = 0;
         Box worker_source{};
         std::uint64_t worker_source_tick = 0;
         double worker_capture_width = 0, worker_capture_height = 0;
@@ -188,6 +189,11 @@ namespace hyprimate::shader {
         return profile && profile->settle_open_fade;
     }
 
+    bool WindowRenderer::uses_capture_projection() const noexcept {
+        const auto &profile = m_impl->program->program.package().window_lifecycle;
+        return profile && profile->capture_projection && !profile->worker_version;
+    }
+
     bool WindowRenderer::accepts_mapped_capture(const Box &capture, double scale) noexcept {
         return is_usable(capture) && std::isfinite(scale) && scale > 0 &&
             extent(std::ceil(capture.w * scale), std::ceil(capture.h * scale)).has_value();
@@ -198,6 +204,30 @@ namespace hyprimate::shader {
             return fail(error, "window lifecycle capture or scale changed outside its limits");
         const gl::ScopedCompositorContext context{*m_impl->program->owner};
         if (!context) return fail(error, "compositor GLES context changed");
+        return true;
+    }
+
+    bool WindowRenderer::rebind_window_lifecycle(const Box &capture, double scale,
+        std::uint64_t first_valid_tick, std::string &error) {
+        const auto &profile = m_impl->program->program.package().window_lifecycle;
+        if (!profile || profile->version != 1 || profile->worker_version ||
+            m_impl->program->origin != WindowProgramOrigin::TrustedSwarm || !m_impl->size ||
+            !first_valid_tick || !accepts_mapped_capture(capture, scale))
+            return fail(error, "invalid trusted package lifecycle rebind");
+        const gl::ScopedCompositorContext context{*m_impl->program->owner};
+        if (!context) return fail(error, "compositor GLES context changed");
+
+        if (m_impl->close_copy) glDeleteTextures(1, &m_impl->close_copy);
+        m_impl->close_copy = 0;
+        m_impl->close_copy_bytes = 0;
+        m_impl->close_image = nullptr;
+        m_impl->close_image_name = 0;
+        m_impl->close_backing_size.reset();
+        m_impl->close_box = {};
+        m_impl->close_source = {};
+        m_impl->close_interior_only = false;
+        m_impl->initial_scale = scale;
+        m_impl->minimum_pose_tick = first_valid_tick;
         return true;
     }
 
@@ -251,11 +281,11 @@ namespace hyprimate::shader {
         const Box &source_device, std::string &error, std::uint64_t source_token, std::uint8_t source_declarations,
         bool *source_queued) {
         if (uses_normalized_worker()) {
-            if (!is_usable(source_device) || m_impl->initial_scale != 1 ||
+            if (!is_usable(source_device) ||
                 !std::isfinite(source_device.x) || !std::isfinite(source_device.y) ||
-                source_device.w != m_impl->worker_capture_width ||
-                source_device.h != m_impl->worker_capture_height) {
-                error = "normalized worker requires a scale-1 current source: source=" +
+                source_device.w != m_impl->worker_capture_width * m_impl->initial_scale ||
+                source_device.h != m_impl->worker_capture_height * m_impl->initial_scale) {
+                error = "normalized worker requires a fixed-scale current source: source=" +
                     std::to_string(source_device.x) + "," + std::to_string(source_device.y) + "," +
                     std::to_string(source_device.w) + "," + std::to_string(source_device.h) +
                     " project=" + std::to_string(m_impl->worker_capture_width) + "," +
@@ -348,7 +378,8 @@ namespace hyprimate::shader {
     }
 
     const WindowPose *WindowRenderer::window_pose(WindowPoseSelection selection) const noexcept {
-        return m_impl->instance.window_pose(selection);
+        const auto *pose = m_impl->instance.window_pose(selection);
+        return pose && pose->tick >= m_impl->minimum_pose_tick ? pose : nullptr;
     }
 
     Box WindowRenderer::window_bounds(const Box &capture) const noexcept {
@@ -569,8 +600,14 @@ namespace hyprimate::shader {
         m_impl->instance.advance(frame);
     }
 
+    const HyprimateWindowObservationV1 *WindowRenderer::capture_model_observation() const noexcept {
+        const auto *observation = m_impl->instance.capture_model_observation();
+        return observation && observation->tick >= m_impl->minimum_pose_tick ? observation : nullptr;
+    }
+
     bool WindowRenderer::draw(const animation::Draw<CHyprAnimationCanvas> &draw, bool closing,
-        std::string &error, WindowRenderer *predecessor) {
+        std::string &error, WindowRenderer *predecessor, const HyprimateWindowObservationV1 *capture_input,
+        const Frame *capture_frame) {
         if (!draw.canvas || !draw.image || !*draw.image || !g_pHyprRenderer ||
             !m_impl->program->owner->ensure_current() || !is_usable(draw.source) ||
             !is_usable(draw.canvas_box)) {
@@ -593,6 +630,16 @@ namespace hyprimate::shader {
         const bool live = draw.real_pass && !draw.canvas->captures_pixels();
         const bool physical_owner = live && draw.canvas->pass() == animation::PassKind::Live;
         const bool bridge = predecessor != nullptr;
+        const bool capture = capture_input && capture_frame && !bridge && lifecycle &&
+            lifecycle->capture_projection && !lifecycle->worker_version &&
+            draw.canvas->pass() == animation::PassKind::WorkspaceSource;
+        if ((capture_input || capture_frame) && !capture)
+            return fail(error, "invalid isolated capture projection");
+        struct CaptureGuard {
+            Instance &instance;
+            bool staged = false;
+            ~CaptureGuard() { if (staged) instance.discard_capture(); }
+        } capture_guard{m_impl->instance};
         if (bridge && (!closing || !draw.close_bridge_serial || !physical_owner ||
                 draw.includes_desktop_pixels || draw.scale != 1 || m_impl->close_source.snapshot_sampling ||
                 !same_box(draw.source, m_impl->close_box) || !predecessor->bridge_eligible() ||
@@ -605,7 +652,7 @@ namespace hyprimate::shader {
         if (normalized && !physical_owner)
             return fail(error, "normalized worker permits only the physical owner");
         if (normalized && !bridge && (m_impl->worker_source_tick == 0 ||
-                !same_box(draw.source, m_impl->worker_source) || draw.scale != 1))
+                !same_box(draw.source, m_impl->worker_source)))
             return fail(error, "normalized worker source differs from authorized placement");
         if (profile) {
             if (draw.includes_desktop_pixels)
@@ -618,8 +665,8 @@ namespace hyprimate::shader {
                 staged = !bridge && pose != nullptr;
                 if (staged || !uses_window_worker() || normalized) mode = WindowDrawMode::Owner;
             }
-            if (!pose && !bridge) pose = window_pose(WindowPoseSelection::Committed);
-            if (!pose) return fail(error, "no authorized window lifecycle pose");
+            if (!pose && !bridge && !capture) pose = window_pose(WindowPoseSelection::Committed);
+            if (!pose && !capture) return fail(error, "no authorized window lifecycle pose");
         }
         const Render::GL::CFramebufferBindingGuard bindings{g_pHyprRenderer->glBackend()};
         const auto state = ctx.saveDrawState();
@@ -672,6 +719,15 @@ namespace hyprimate::shader {
                         static_cast<float>(draw.source.w), static_cast<float>(draw.source.h)}};
             }
         }
+        const auto &request = m_impl->program->program.package().environment;
+        if (!bridge && request.used() && draw.canvas->captures_pixels())
+            return fail(error, "environment-aware window presentation is not available in a workspace capture");
+        if (capture) {
+            capture_guard.staged = true;
+            if (!m_impl->instance.project_capture(*capture_input, *capture_frame, error)) return false;
+            pose = m_impl->instance.capture_pose();
+            if (!pose) return fail(error, "no isolated capture pose");
+        }
         Box pose_source = draw.source;
         const bool worker_motion = profile && !closing && !normalized && uses_window_worker() &&
             (pose->frame.event == Event::Move || pose->frame.event == Event::Resize);
@@ -684,14 +740,14 @@ namespace hyprimate::shader {
             }
             pose_source.w = pose->frame.width * draw.scale;
             pose_source.h = pose->frame.height * draw.scale;
-        } else if (profile && !closing && !staged && !normalized) {
+        } else if (profile && !closing && !staged && !normalized && !capture) {
             pose_source.w = pose->frame.width * draw.scale;
             pose_source.h = pose->frame.height * draw.scale;
             const Box backing{draw.image_origin.x, draw.image_origin.y, image->m_size.x, image->m_size.y};
             if (!encloses(backing, pose_source))
                 return fail(error, "replay source does not contain committed capture");
             source.uv = relative(pose_source, backing);
-        } else if (profile && !closing && !normalized &&
+        } else if (profile && !closing && !normalized && !capture &&
             (std::abs(draw.source.w - pose->frame.width * draw.scale) > 1.0 ||
              std::abs(draw.source.h - pose->frame.height * draw.scale) > 1.0)) {
             return fail(error, "window lifecycle capture changed after projection");
@@ -726,10 +782,6 @@ namespace hyprimate::shader {
             domain = relative(receipt, pose_source);
             viewport = Clip{static_cast<GLint>(x), static_cast<GLint>(y),
                 static_cast<GLsizei>(raster->width), static_cast<GLsizei>(raster->height)};
-        }
-        const auto &request = m_impl->program->program.package().environment;
-        if (!bridge && request.used() && draw.canvas->captures_pixels()) {
-            return fail(error, "environment-aware window presentation is not available in a workspace capture");
         }
         WindowEnvironment environment;
         if (!bridge && request.used()) {
@@ -843,6 +895,9 @@ namespace hyprimate::shader {
                 if (!predecessor->m_impl->instance.render_retired_window(source, *target,
                         draw.close_bridge_serial, static_cast<unsigned>(draw.source.w),
                         static_cast<unsigned>(draw.source.h), error)) return false;
+            } else if (capture) {
+                if (!m_impl->instance.render_capture(source, *target, error)) return false;
+                capture_guard.staged = false;
             } else if (!m_impl->instance.render_window_pair(source, *target, mode, receipt_tick, nullptr, error)) return false;
 #ifdef HYPRIMATE_DIAGNOSTICS
             if (!bridge && smoke_evidence::enabled() && smoke_evidence::current && physical_owner &&

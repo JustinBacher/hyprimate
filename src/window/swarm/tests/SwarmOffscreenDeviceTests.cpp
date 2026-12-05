@@ -1,4 +1,4 @@
-#include "SwarmOffscreenDevice.hpp"
+#include "../../../../tests/GlesOffscreenDevice.hpp"
 
 #include <cstdlib>
 #include <filesystem>
@@ -7,7 +7,7 @@
 #include <string_view>
 
 namespace fs = std::filesystem;
-namespace device = swarm_offscreen_device;
+namespace device = offscreen_device;
 
 int main() {
     char pattern[] = "/tmp/swarm-device-test-XXXXXX";

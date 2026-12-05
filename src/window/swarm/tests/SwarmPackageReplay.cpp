@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <bit>
 #include <array>
 #include <cmath>
 #include <cstddef>
@@ -25,10 +26,11 @@
 #include "window/swarm/Swarm.hpp"
 #include "window/swarm/SwarmGeometry.hpp"
 #include "window/swarm/SwarmSprite.hpp"
+#include "window/swarm/SwarmAtlas.hpp"
 #include "SwarmRasterParity.hpp"
 #include "SwarmAcceptanceFixture.hpp"
 #include "SwarmAcceptanceStats.hpp"
-#include "SwarmOffscreenDevice.hpp"
+#include "../../../../tests/GlesOffscreenDevice.hpp"
 
 namespace upload_probe {
     struct UploadedPrefix {
@@ -302,6 +304,69 @@ namespace {
         }
         return atlas;
     }
+    bool same_f64(double left, double right) {
+        return std::bit_cast<std::uint64_t>(left) == std::bit_cast<std::uint64_t>(right);
+    }
+
+    void compare_native_metadata(const NativeAtlas &staged,
+        const hyprimate::SwarmSpriteSheet &native) {
+        require(native.frames.size() == staged.frames.size(),
+            "native Swarm atlas did not produce eight measured frames");
+        require(same_f64(staged.core_share, native.core_share),
+            "staged atlas core_share does not preserve native f64 measurement");
+        for (std::size_t i = 0; i < staged.frames.size(); ++i) {
+            const auto &got = staged.frames[i];
+            const auto &expected = native.frames[i];
+            require(same_f64(got.centre.x, expected.centre.x) &&
+                    same_f64(got.centre.y, expected.centre.y) &&
+                    same_f64(got.core, expected.core) &&
+                    same_f64(got.reach, expected.reach),
+                "staged atlas frame " + std::to_string(i) +
+                    " does not preserve native f64 measurements");
+        }
+    }
+
+    void require_wire_parameter(const s::Package &package, std::size_t slot,
+        std::string_view name, s::ValueType type) {
+        require(slot < package.parameters.size() && parameter_index(package, name) == slot,
+            "Swarm parameter slot " + std::to_string(slot) + " is not " + std::string(name));
+        require(package.parameters[slot].initial.type == type,
+            "Swarm parameter " + std::string(name) + " has the wrong wire type");
+    }
+
+    void require_compact_wire_layout(const s::Package &package) {
+        constexpr std::array<std::string_view, 17> fixed_names{
+            "body_count", "cohesion", "content_count", "corner_radius", "count",
+            "creature_count", "cut_count", "layer_data", "lone_window_sides",
+            "mask_count", "output_inverse_size", "piece_count", "responsiveness",
+            "separation", "settling", "smoothing_present", "speed"};
+        constexpr std::array<s::ValueType, 17> fixed_types{
+            s::ValueType::Int, s::ValueType::Float, s::ValueType::Int, s::ValueType::Float,
+            s::ValueType::Int, s::ValueType::Int, s::ValueType::Int, s::ValueType::Vec4,
+            s::ValueType::Int, s::ValueType::Int, s::ValueType::Vec2, s::ValueType::Int,
+            s::ValueType::Float, s::ValueType::Float, s::ValueType::Float, s::ValueType::Int,
+            s::ValueType::Float};
+        constexpr std::array<std::string_view, 4> frame_fields{
+            "centre_x", "centre_y", "core", "reach"};
+        constexpr std::array<std::string_view, 4> trailing_names{
+            "stagger", "standing_present", "variation", "wander"};
+        constexpr std::array<s::ValueType, 4> trailing_types{
+            s::ValueType::Float, s::ValueType::Int, s::ValueType::Float, s::ValueType::Float};
+        require(package.parameters.size() == 54,
+            "compact Swarm manifest must contain exactly 54 parameters");
+        for (std::size_t slot = 0; slot < fixed_names.size(); ++slot)
+            require_wire_parameter(package, slot, fixed_names[slot], fixed_types[slot]);
+        require_wire_parameter(package, 17, "sprite_core_share", s::ValueType::Vec4);
+        for (std::size_t frame = 0; frame < 8; ++frame) {
+            for (std::size_t field = 0; field < frame_fields.size(); ++field) {
+                const auto name = "sprite_frame_" + std::to_string(frame) + "_" +
+                    std::string(frame_fields[field]);
+                require_wire_parameter(package, 18 + frame * 4 + field, name, s::ValueType::Vec4);
+            }
+        }
+        for (std::size_t i = 0; i < trailing_names.size(); ++i)
+            require_wire_parameter(package, 50 + i, trailing_names[i], trailing_types[i]);
+    }
 
 
     void require_swarm_package(const s::Package &package) {
@@ -331,9 +396,11 @@ namespace {
             require(index < package.parameters.size() && package.parameters[index].name == parameter_names[slot],
                 "Swarm project parameter slot " + std::to_string(slot) + " is incorrect");
         }
-        if (!expanded_control)
+        if (!expanded_control) {
+            require_compact_wire_layout(package);
             require(package.parameters[parameters.back()].initial.type == s::ValueType::Vec2,
                 "Swarm output_inverse_size must be a vec2");
+        }
         constexpr unsigned cell = hyprimate::swarm_geometry::CELL_PX;
         const auto atlas = std::ranges::find(package.textures, std::string_view{"atlas"}, &s::Texture::name);
         require(atlas != package.textures.end() && atlas->image_width == 10 * cell &&
@@ -397,7 +464,7 @@ namespace {
     }
 
     void compare_mesh_uploads(const hyprimate::SwarmMeshes<Vertex> &meshes,
-        const Swarm &native, const NativeAtlas &atlas, unsigned width, unsigned height,
+        const Swarm &native, const NativeAtlas &atlas, double width, double height,
         std::array<GLuint, PROJECT_OUTPUT_NAMES.size()> &buffers, std::uint64_t tick) {
         const auto size = native.size();
         const double scale_x = width / size.x, scale_y = height / size.y;
@@ -495,17 +562,29 @@ namespace {
         return pixels;
     }
 
-    void compare_native_atlas(NativeRaster &native_raster, const s::Package &package) {
+    void compare_native_atlas(NativeRaster &native_raster, const s::Package &package,
+        const std::vector<std::uint8_t> &baked_argb) {
         const auto atlas = std::ranges::find(package.textures, std::string_view{"atlas"},
             &s::Texture::name);
         require(atlas != package.textures.end() &&
                 atlas->image_width == native_raster.atlas_width() &&
                 atlas->image_height == native_raster.atlas_height(),
-            "staged Swarm atlas dimensions differ from the original native spider atlas");
-        const auto native_pixels = native_raster.atlas_pixels();
-        require(native_pixels.size() == atlas->image.size() &&
-                std::equal(native_pixels.begin(), native_pixels.end(), atlas->image.begin()),
-            "staged Swarm atlas pixels differ from the original native spider.png raster");
+            "staged Swarm atlas dimensions differ from the selected native sprite atlas");
+        const auto raster_rgba = native_raster.atlas_pixels();
+        require(raster_rgba.size() == atlas->image.size() &&
+                std::equal(raster_rgba.begin(), raster_rgba.end(), atlas->image.begin()),
+            "staged Swarm atlas pixels differ from the selected native sprite raster");
+        require(baked_argb.size() == raster_rgba.size(),
+            "selected native Swarm atlas has an unexpected byte size");
+        for (std::size_t offset = 0; offset < baked_argb.size(); offset += 4) {
+            std::uint32_t argb = 0;
+            std::memcpy(&argb, baked_argb.data() + offset, sizeof(argb));
+            require(raster_rgba[offset] == static_cast<std::uint8_t>(argb >> 16) &&
+                    raster_rgba[offset + 1] == static_cast<std::uint8_t>(argb >> 8) &&
+                    raster_rgba[offset + 2] == static_cast<std::uint8_t>(argb) &&
+                    raster_rgba[offset + 3] == static_cast<std::uint8_t>(argb >> 24),
+                "selected NativeRaster differs from the production Cairo atlas");
+        }
     }
 
     bool contains_sprite_art(const RasterMeshes &meshes) {
@@ -543,8 +622,9 @@ namespace {
 
     class ReplayTargets {
       public:
-        ReplayTargets(unsigned width = CANVAS_WIDTH, unsigned height = CANVAS_HEIGHT)
-            : m_width(width), m_height(height) {
+        ReplayTargets(unsigned width = CANVAS_WIDTH, unsigned height = CANVAS_HEIGHT,
+            bool fractional_source = false)
+            : m_width(width), m_height(height), m_fractional_source(fractional_source) {
             glGenTextures(1, &m_source);
             glBindTexture(GL_TEXTURE_2D, m_source);
             configure_texture();
@@ -561,19 +641,38 @@ namespace {
                     const unsigned green = 19U + ((5 * x + 23 * y) % 232);
                     const unsigned blue = 37U + ((19 * x + 11 * y) % 218);
                     const std::size_t pixel = (static_cast<std::size_t>(y) * width + x) * 4;
-                    pixels[pixel] = static_cast<std::uint8_t>((red * alpha + 127) / 255);
-                    pixels[pixel + 1] = static_cast<std::uint8_t>((green * alpha + 127) / 255);
-                    pixels[pixel + 2] = static_cast<std::uint8_t>((blue * alpha + 127) / 255);
-                    pixels[pixel + 3] = static_cast<std::uint8_t>(alpha);
+                    auto *rgba = pixels.data() + pixel;
+                    rgba[0] = static_cast<std::uint8_t>((red * alpha + 127) / 255);
+                    rgba[1] = static_cast<std::uint8_t>((green * alpha + 127) / 255);
+                    rgba[2] = static_cast<std::uint8_t>((blue * alpha + 127) / 255);
+                    rgba[3] = static_cast<std::uint8_t>(alpha);
+                    if (m_fractional_source && x == 400 && y <= 275) {
+                        rgba[0] = 32; rgba[1] = 220; rgba[2] = 250; rgba[3] = 255;
+                    }
+                    if (m_fractional_source && y == 275 && x <= 400) {
+                        rgba[0] = 250; rgba[1] = 120; rgba[2] = 20; rgba[3] = 255;
+                    }
+                    if (m_fractional_source && (x == 401 || y == 276)) {
+                        rgba[0] = 255; rgba[1] = 0; rgba[2] = 255; rgba[3] = 255;
+                    }
                 }
             }
             const auto alpha_at = [&](unsigned x, unsigned y) {
                 return pixels[(static_cast<std::size_t>(y) * width + x) * 4 + 3];
             };
-            require(alpha_at(0, 0) == 0 && alpha_at(width - 1, 0) != 0 &&
-                    alpha_at(0, height - 1) != 0 &&
-                    alpha_at(width - 1, height - 1) == 0,
-                "Swarm replay client fixture lost its asymmetric transparent corners");
+            if (m_fractional_source) {
+                const std::size_t partial = (static_cast<std::size_t>(275) * width + 400) * 4;
+                const std::size_t right_sentinel = (static_cast<std::size_t>(275) * width + 401) * 4;
+                const std::size_t bottom_sentinel = (static_cast<std::size_t>(276) * width + 400) * 4;
+                require(width == 402 && height == 277 && pixels[partial + 3] == 255 &&
+                        pixels[right_sentinel] == 255 && pixels[right_sentinel + 1] == 0 &&
+                        pixels[bottom_sentinel + 2] == 255,
+                    "fractional source fixture lost partial-edge texels or backing-only sentinels");
+            } else {
+                require(alpha_at(0, 0) == 0 && alpha_at(width - 1, 0) != 0 &&
+                        alpha_at(0, height - 1) != 0 && alpha_at(width - 1, height - 1) == 0,
+                    "Swarm replay client fixture lost its asymmetric transparent corners");
+            }
             require(pixels[(static_cast<std::size_t>(height / 3) * width + width / 5) * 4] !=
                     pixels[(static_cast<std::size_t>(height / 3) * width + 4 * width / 5) * 4],
                 "Swarm replay client fixture lost its asymmetric color pattern");
@@ -601,6 +700,12 @@ namespace {
         ReplayTargets &operator=(const ReplayTargets &) = delete;
 
         s::Source source() const { return {m_source, m_width, m_height}; }
+        s::Source source(double crop_width, double crop_height) const {
+            auto result = source();
+            result.uv = {0, 0, static_cast<float>(crop_width / m_width),
+                static_cast<float>(crop_height / m_height)};
+            return result;
+        }
         s::Target target() const {
             return {.framebuffer = m_framebuffer, .texture = m_output,
                 .width = m_width, .height = m_height, .clear_before_render = true};
@@ -615,6 +720,7 @@ namespace {
         }
 
         unsigned m_width, m_height;
+        bool m_fractional_source = false;
         GLuint m_source = 0, m_output = 0, m_framebuffer = 0;
     };
 
@@ -642,14 +748,15 @@ namespace {
         const SwarmParams &native_params, const NativeAtlas &atlas, NativeRaster &native_raster);
 
     void run_replay(const std::string &effect_path, const std::string &metadata_path,
-        bool require_es30, std::string_view required_renderer, std::string_view required_pci) {
+        bool require_es30, std::string_view required_renderer, std::string_view required_pci,
+        std::string_view native_sprite) {
         gl_harness::CContext context(CANVAS_WIDTH, CANVAS_HEIGHT);
         if (!context.valid()) fail("SKIP: no GLES context");
         const auto *renderer = reinterpret_cast<const char *>(glGetString(GL_RENDERER));
         require(renderer != nullptr, "cannot query GL renderer");
         const std::string_view actual_renderer{renderer};
-        swarm_offscreen_device::require_renderer(actual_renderer, required_renderer);
-        swarm_offscreen_device::require_owned_pci(required_pci);
+        offscreen_device::require_renderer(actual_renderer, required_renderer);
+        offscreen_device::require_owned_pci(required_pci);
         GLint major = 0, minor = 0;
         glGetIntegerv(GL_MAJOR_VERSION, &major);
         glGetIntegerv(GL_MINOR_VERSION, &minor);
@@ -657,18 +764,45 @@ namespace {
         std::fprintf(stderr, "%s | %s\n", glGetString(GL_VERSION), renderer);
         std::fprintf(stderr, "replay mode: %s%s\n", expanded_control ? "expanded control" : "compact",
             population_open_control ? " population 400 Open only" : "");
-        NativeRaster native_raster;
+        NativeRaster native_raster(native_sprite);
 
         const NativeAtlas atlas = load_native_atlas(metadata_path);
+        hyprimate::SwarmSpriteSheet native_sheet;
+        std::vector<std::uint8_t> native_baked_pixels;
+        const auto bake_status = hyprimate::bake_swarm_atlas(std::string(native_sprite),
+            SWARM_TEST_SPRITE_DIR, false, native_sheet, native_baked_pixels);
+        require(bake_status == CAIRO_STATUS_SUCCESS,
+            "cannot bake selected native Swarm atlas: " +
+                std::string(cairo_status_to_string(bake_status)));
+        compare_native_metadata(atlas, native_sheet);
         auto loaded = s::load_package(effect_path);
         require(static_cast<bool>(loaded), loaded ? "" : loaded.error());
         auto defaults = s::parameter_values(*loaded);
         require(static_cast<bool>(defaults), defaults ? "" : defaults.error());
+        if (!expanded_control) {
+            const auto encoded = [&](const std::string &name, double expected) {
+                const auto &value = (*defaults)[parameter_index(*loaded, name)];
+                require(value.type == s::ValueType::Vec4, name + " is not a vec4");
+                const auto bits = std::bit_cast<std::uint64_t>(expected);
+                for (unsigned lane = 0; lane < 4; ++lane)
+                    require(value.numbers[lane] == static_cast<float>((bits >> (16 * lane)) & 65535),
+                        name + " does not preserve atlas metadata bits");
+            };
+            encoded("sprite_core_share", atlas.core_share);
+            for (std::size_t i = 0; i < atlas.frames.size(); ++i) {
+                const auto prefix = "sprite_frame_" + std::to_string(i) + "_";
+                const auto &frame = atlas.frames[i];
+                encoded(prefix + "centre_x", frame.centre.x);
+                encoded(prefix + "centre_y", frame.centre.y);
+                encoded(prefix + "core", frame.core);
+                encoded(prefix + "reach", frame.reach);
+            }
+        }
         const auto native_params = matched_default_parameters(*loaded, *defaults);
         const auto close_variation_index = parameter_index(*loaded, "variation");
         const auto count_index = parameter_index(*loaded, "count");
         require_swarm_package(*loaded);
-        compare_native_atlas(native_raster, *loaded);
+        compare_native_atlas(native_raster, *loaded, native_baked_pixels);
 
         s::Program program;
         std::string error;
@@ -727,8 +861,8 @@ namespace {
             // internal 1/120-second accumulator; the package and native model receive the same delta.
             const bool native_active = native.advance(FRAME_SECONDS);
             HyprimateWindowStepResultV1 result{};
-            require(instance.observe_window(wire, fixture_values, result, error, edge_sides),
-                "observe tick " + std::to_string(tick) + ": " + error);
+            if (!instance.observe_window(wire, fixture_values, result, error, edge_sides))
+                fail("observe tick " + std::to_string(tick) + ": " + error);
             const auto native_status = native_active ? HYPRIMATE_WINDOW_DRAW : HYPRIMATE_WINDOW_COMPLETE;
             require(result.status == native_status,
                 "published Draw/Complete status differs at tick " + std::to_string(tick));
@@ -757,8 +891,8 @@ namespace {
             frame.geometry = {static_cast<float>(goal.x), static_cast<float>(goal.y),
                 static_cast<float>(goal.w), static_cast<float>(goal.h)};
             frame.previous_geometry = frame.geometry;
-            require(instance.project_window(wire, frame, error),
-                "project tick " + std::to_string(tick) + ": " + error);
+            if (!instance.project_window(wire, frame, error))
+                fail("project tick " + std::to_string(tick) + ": " + error);
 
             const auto *staged = instance.window_pose(s::WindowPoseSelection::Staged);
             require(staged && staged->tick == tick,
@@ -839,27 +973,26 @@ namespace {
 
     void replay_fractional_origins(s::Program &program, const s::Values &values,
         const SwarmParams &native_params, const NativeAtlas &atlas, NativeRaster &native_raster) {
-        constexpr double scale = 1.25;
+        double scale = 1.25;
         constexpr Box screen{0, 0, 1280, 960};
         constexpr std::uint32_t all_edges = HYPRIMATE_WINDOW_EDGE_SIDES_AVAILABLE |
             HYPRIMATE_WINDOW_EDGE_SIDES_ALONE;
         constexpr std::uint32_t close_edges = HYPRIMATE_WINDOW_EDGE_SIDES_AVAILABLE |
             HYPRIMATE_WINDOW_EDGE_SIDES_TOP | HYPRIMATE_WINDOW_EDGE_SIDES_LEFT;
         constexpr std::uint64_t close_seed = 0x27c8328a6cb31455ULL;
-        ReplayTargets targets(400, 275);
-        const auto source = targets.source();
-        const auto target = targets.target();
+        ReplayTargets targets(402, 277, true);
         evidence_scale = scale;
         EdgeSet sides, closing_sides;
         for (const auto edge : {Edge::Top, Edge::Bottom, Edge::Left, Edge::Right}) sides.add(edge);
         closing_sides.add(Edge::Top);
         closing_sides.add(Edge::Left);
         for (const bool moving : {false, true}) {
-            Box capture{45.0, 90.0, 320.0, 220.0};
+            Box capture{45.0, 90.0, 320.25, 220.25};
             Swarm native;
             s::Instance instance;
             std::string error;
-            require(instance.initialize(program, source.width, source.height, error),
+            const auto initial_source = targets.source(capture.w * scale, capture.h * scale);
+            require(instance.initialize(program, initial_source.width, initial_source.height, error),
                 "cannot initialize fractional-origin fixture: " + error);
             if (moving)
                 native.begin_movement(native_params, ACQUISITION_SEED,
@@ -874,6 +1007,13 @@ namespace {
             const auto project = [&](HyprimateWindowObservationV1 wire, s::Event event, bool sample) {
                 wire.phase = HYPRIMATE_WINDOW_PROJECT;
                 wire.delta_s = 0;
+                const double source_width = capture.w * scale;
+                const double source_height = capture.h * scale;
+                const auto source = targets.source(source_width, source_height);
+                const auto target = targets.target();
+                require(source.uv[2] < 1.F && source.uv[3] < 1.F,
+                    "fractional source fixture no longer leaves backing-only edge texels");
+                evidence_scale = scale;
                 s::Frame frame{};
                 frame.tick = wire.tick;
                 frame.seed = ACQUISITION_SEED;
@@ -889,19 +1029,21 @@ namespace {
                 const auto *staged = instance.window_pose(s::WindowPoseSelection::Staged);
                 require(staged && staged->tick == wire.tick, std::string(scenario) + " missing staged pose");
                 compare_box(staged->pose.bounds, padded_native_bounds(native), scenario, wire.tick);
-                hyprimate::SwarmMeshes<Vertex> meshes;
-                const hyprimate::swarm_geometry::Box box{0, 0, 400, 275};
+                hyprimate::SwarmMeshes<Vertex> meshes, native_meshes;
+                const hyprimate::swarm_geometry::Box box{0, 0, source_width, source_height};
                 hyprimate::swarm_geometry::fill(native, atlas.frames, -0.5 * std::numbers::pi, 1.0,
-                    atlas.core_share, box, box, {0, 0}, {400, 275}, meshes);
+                    atlas.core_share, box, box, {0, 0}, {source_width, source_height}, meshes);
+                hyprimate::swarm_geometry::fill(native, atlas.frames, -0.5 * std::numbers::pi, 1.0,
+                    atlas.core_share, box, box, {0, 0}, {source.width, source.height}, native_meshes);
                 {
                     CaptureUploads uploads;
                     require(instance.render_window(source, target, s::WindowDrawMode::Owner, wire.tick, error),
                         std::string(scenario) + " render: " + error);
                 }
-                compare_mesh_uploads(meshes, native, atlas, source.width, source.height, buffers, wire.tick);
+                compare_mesh_uploads(meshes, native, atlas, source_width, source_height, buffers, wire.tick);
                 const auto *committed = instance.window_pose(s::WindowPoseSelection::Committed);
                 require(committed && committed->tick == wire.tick, std::string(scenario) + " missing committed pose");
-                if (sample) compare_raster_frame(native_raster, meshes, source, target, wire.tick, scenario);
+                if (sample) compare_raster_frame(native_raster, native_meshes, source, target, wire.tick, scenario);
             };
             for (unsigned step = 1; step <= 24; ++step) {
                 ++tick;
@@ -909,11 +1051,18 @@ namespace {
                 if (moving) {
                     capture.x += 12.0;
                     capture.y += 12.0;
+                    if (step == 12) {
+                        capture.w = 320.5;
+                        capture.h = 220.5;
+                    }
+                    if (step == 20) scale = 1.0;
                     native.update_movement({.capture = capture, .body = capture, .screen = screen});
                     native.set_movement_params(native_params);
                 }
                 auto wire = moving ? move_observation(tick, capture, &previous, true, screen) :
                     observation(tick, step * FRAME_SECONDS, capture, screen);
+                if (moving && (step == 12 || step == 20))
+                    wire.motion_flags |= HYPRIMATE_WINDOW_RESIZED;
                 wire.scale = scale;
                 const bool active = native.advance(FRAME_SECONDS, moving);
                 HyprimateWindowStepResultV1 result{};
@@ -923,7 +1072,8 @@ namespace {
                 if (moving) require(result.action == HYPRIMATE_WINDOW_ACTION_NONE,
                     "fractional Move unexpectedly drove the body");
                 else compare_body_action(result, capture, step == 1, tick);
-                project(wire, moving ? s::Event::Move : s::Event::Open, step == 10 || step == 20);
+                project(wire, moving ? s::Event::Move : s::Event::Open,
+                    step == 10 || step == 12 || step == 20);
             }
             native.begin(Transition::Close, native_params, close_seed,
                 {.capture = capture, .body = capture, .screen = screen}, closing_sides,
@@ -1151,8 +1301,8 @@ namespace {
                     HyprimateWindowStepResultV1 result{};
                     const bool accepted = instance.observe_window(wire, values, result, error,
                         event == HYPRIMATE_MOVE ? 0 : all_edges);
-                    require(!accepted && error.find("status -15") != std::string::npos,
-                        "nonaligned scaled capture was not denied for event " + std::to_string(event) +
+                    require(expanded_control ? !accepted : accepted && result.status == HYPRIMATE_WINDOW_DRAW,
+                        "fractional scaled capture was rejected for event " + std::to_string(event) +
                             " component " + std::to_string(component) + ": " + error);
                 }
                 for (unsigned component = 0; component != 2; ++component) {
@@ -1195,8 +1345,113 @@ namespace {
                     wire.flags |= HYPRIMATE_WINDOW_EVENT_ENTRY | HYPRIMATE_WINDOW_RETAINED_EVENT_ENTRY;
                 }
                 const bool accepted = instance.observe_window(wire, values, result, error, all_edges);
-                require(!accepted && error.find("status -15") != std::string::npos,
-                    "mixed-scale lifecycle was not denied: " + error);
+                require(expanded_control ? !accepted : accepted && result.status == HYPRIMATE_WINDOW_DRAW,
+                    "active scale transition was rejected: " + error);
+            }
+            if (!expanded_control) {
+                s::Instance instance;
+                std::string error;
+                require(instance.initialize(program, CANVAS_WIDTH, CANVAS_HEIGHT, error),
+                    "cannot initialize active scale continuity fixture: " + error);
+                Swarm native;
+                native.begin(Transition::Open, native_params, EVENT_SEED,
+                    {.capture = aligned, .body = aligned, .screen = screen}, native_all_edges,
+                    DURATION_SECONDS * 1000.0);
+                for (std::uint64_t tick = 1; tick <= 40; ++tick) {
+                    auto wire = observation(tick, tick * FRAME_SECONDS, aligned, screen);
+                    wire.scale = tick <= 20 ? 1.25 : 1.0;
+                    const bool active = native.advance(FRAME_SECONDS);
+                    HyprimateWindowStepResultV1 result{};
+                    require(instance.observe_window(wire, values, result, error, all_edges) && active &&
+                        result.status == HYPRIMATE_WINDOW_DRAW,
+                        "active scale continuity Observe: " + error);
+                    wire.phase = HYPRIMATE_WINDOW_PROJECT;
+                    wire.delta_s = 0;
+                    s::Frame frame{};
+                    frame.tick = tick;
+                    frame.seed = ACQUISITION_SEED;
+                    frame.event = s::Event::Open;
+                    frame.elapsed = static_cast<float>(wire.event_elapsed_s);
+                    frame.delta = static_cast<float>(FRAME_SECONDS);
+                    frame.duration = static_cast<float>(DURATION_SECONDS);
+                    frame.width = static_cast<float>(aligned.w);
+                    frame.height = static_cast<float>(aligned.h);
+                    frame.scale = static_cast<float>(wire.scale);
+                    require(instance.project_window(wire, frame, error),
+                        "active scale continuity Project: " + error);
+                    const auto *pose = instance.window_pose(s::WindowPoseSelection::Staged);
+                    require(pose && pose->tick == tick, "scale transition lost staged pose");
+                    if (tick >= 9) compare_box(pose->pose.bounds, padded_native_bounds(native),
+                        "scale transition retained model", tick);
+                }
+            }
+            if (!expanded_control) {
+                s::Instance instance;
+                std::string error;
+                require(instance.initialize(program, CANVAS_WIDTH, CANVAS_HEIGHT, error),
+                    "cannot initialize live Move tuning fixture: " + error);
+                auto bank = values;
+                auto params = native_params;
+                const auto speed = parameter_index(program.package(), "speed");
+                const auto count = parameter_index(program.package(), "count");
+                Box capture = aligned;
+                Swarm native;
+                native.begin_movement(params, ACQUISITION_SEED,
+                    {.capture = capture, .body = capture, .screen = screen});
+                for (std::uint64_t tick = 1; tick <= 40; ++tick) {
+                    const Box previous = capture;
+                    capture.x += 8;
+                    auto wire = move_observation(tick, capture, &previous, true, screen);
+                    wire.scale = 1.25;
+                    if (tick == 10) {
+                        bank[speed].numbers[0] = 3500.0F;
+                        bank[count].integer = 1;
+                        params.speed = 3500.0;
+                        params.count = 1;
+                    }
+                    native.update_movement({.capture = capture, .body = capture, .screen = screen});
+                    native.set_movement_params(params);
+                    const bool active = native.advance(FRAME_SECONDS, true);
+                    HyprimateWindowStepResultV1 result{};
+                    require(instance.observe_window(wire, bank, result, error) && active &&
+                        result.status == HYPRIMATE_WINDOW_DRAW, "live Move tuning Observe: " + error);
+                    wire.phase = HYPRIMATE_WINDOW_PROJECT;
+                    wire.delta_s = 0;
+                    s::Frame frame{};
+                    frame.tick = tick;
+                    frame.seed = ACQUISITION_SEED;
+                    frame.event = s::Event::Move;
+                    frame.elapsed = static_cast<float>(wire.event_elapsed_s);
+                    frame.delta = static_cast<float>(FRAME_SECONDS);
+                    frame.duration = static_cast<float>(DURATION_SECONDS);
+                    frame.width = static_cast<float>(capture.w);
+                    frame.height = static_cast<float>(capture.h);
+                    frame.scale = 1.25F;
+                    require(instance.project_window(wire, frame, error), "live Move tuning Project: " + error);
+                    const auto *pose = instance.window_pose(s::WindowPoseSelection::Staged);
+                    require(pose && pose->tick == tick, "live Move tuning lost staged pose");
+                    compare_box(pose->pose.bounds, padded_native_bounds(native), "live Move tuning", tick);
+                }
+            }
+            if (!expanded_control) {
+                for (const auto event : {HYPRIMATE_OPEN, HYPRIMATE_CLOSE}) {
+                    for (const double duration : {-0.001, 0.0}) {
+                        s::Instance instance;
+                        std::string error;
+                        require(instance.initialize(program, CANVAS_WIDTH, CANVAS_HEIGHT, error),
+                            "cannot initialize natural duration fixture: " + error);
+                        auto wire = observation(1, FRAME_SECONDS, aligned, screen);
+                        wire.scale = 1.25;
+                        wire.event = event;
+                        wire.requested_duration_s = duration;
+                        if (event == HYPRIMATE_CLOSE)
+                            wire.flags = HYPRIMATE_WINDOW_EVENT_ENTRY | HYPRIMATE_WINDOW_DYING;
+                        HyprimateWindowStepResultV1 result{};
+                        const bool accepted = instance.observe_window(wire, values, result, error, all_edges);
+                        require(duration == 0.0 ? !accepted : accepted && result.status == HYPRIMATE_WINDOW_DRAW,
+                            "incorrect natural/disabled duration admission: " + error);
+                    }
+                }
             }
         }
         struct CloseFixture { std::uint32_t previous; unsigned prelude; bool grown; };
@@ -1562,6 +1817,8 @@ int main(int argc, char **argv) try {
     bool require_es30 = false;
     std::string_view required_renderer;
     std::string_view required_pci;
+    std::string native_sprite{"spider"};
+    bool sprite_specified = false;
     for (int i = 3; i < argc; ++i) {
         const std::string_view option{argv[i]};
         if (option == "--require-es30" && !require_es30) require_es30 = true;
@@ -1580,6 +1837,14 @@ int main(int argc, char **argv) try {
                 std::fprintf(stderr, "--require-pci requires a nonempty address\n");
                 return 2;
             }
+        }
+        else if (option == "--sprite" && !sprite_specified && i + 1 < argc) {
+            native_sprite = argv[++i];
+            if (native_sprite.empty()) {
+                std::fprintf(stderr, "--sprite requires a nonempty preset name or PNG path\n");
+                return 2;
+            }
+            sprite_specified = true;
         }
         else if ((option == "--prefix-record" || option == "--prefix-compare") && i + 1 < argc) {
             if (!prefix_record_path.empty() || !prefix_compare_path.empty()) {
@@ -1616,12 +1881,12 @@ int main(int argc, char **argv) try {
     }
     if (argc < 3) {
         std::fprintf(stderr,
-            "usage: %s <staged-effect.json> <atlas-frame-metadata.json> [--require-es30] [--require-renderer NAME] [--require-pci PCI] [--expanded-control] [--population-open-control] [--output DIR] [--prefix-record PATH | --prefix-compare PATH]\n",
+            "usage: %s <staged-effect.json> <atlas-frame-metadata.json> [--sprite PRESET_OR_PNG] [--require-es30] [--require-renderer NAME] [--require-pci PCI] [--expanded-control] [--population-open-control] [--output DIR] [--prefix-record PATH | --prefix-compare PATH]\n",
             argv[0]);
         return 2;
     }
     try {
-        run_replay(argv[1], argv[2], require_es30, required_renderer, required_pci);
+        run_replay(argv[1], argv[2], require_es30, required_renderer, required_pci, native_sprite);
         finish_prefix_comparison();
         save_prefix_record();
     } catch (const std::runtime_error &error) {
