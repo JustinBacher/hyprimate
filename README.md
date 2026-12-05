@@ -25,26 +25,26 @@ Windows flow, drape, crumple, scatter, burn and pop. Workspaces spin, fly and tu
 
 Pick one style and your windows use it when they **open**, **move** and **close**. Each of the three can be switched off on its own.
 
-| Style | Preview |
-|---|---|
-| **Liquid** (default)<br>Windows flow and stretch while you drag them, pop out of a screen edge when they open and drain into one when they close. | <img src="docs/media/previews/liquid.webp" width="320" alt="Liquid style: windows flow and stretch as they open, move and close"> |
-| **Cloth**<br>Windows hang and ripple like a curtain. | <img src="docs/media/previews/cloth.webp" width="320" alt="Cloth style: windows drape and ripple like a curtain"> |
-| **Paper**<br>Windows unfold when they open, crumple into a ball when they close, and flutter or glide when moved. | <img src="docs/media/previews/paper.webp" width="320" alt="Paper style: a window unfolds as it opens and crumples into a ball as it closes"> |
-| **Swarm**<br>Windows turn into a swarm of little creatures that scatter and regroup. | <img src="docs/media/previews/swarm.webp" width="320" alt="Swarm style: windows break into a swarm of creatures and reassemble"> |
-| **Bubble**<br>Windows wear a shimmering soap film that inflates out of small bubbles and bursts. | <img src="docs/media/previews/bubble.webp" width="320" alt="Bubble style: a window forms out of small bubbles and later bursts"> |
-| **Smoke**<br>Windows dissolve into drifting smoke and condense back. | <img src="docs/media/previews/smoke.webp" width="320" alt="Smoke style: windows turn into drifting smoke and re-form"> |
-| **Burn** (work in progress)<br>Windows burn away like a printed page and scorch your wallpaper. | <sub>Preview coming soon</sub> |
-| **Construction**<br>A tiny crew builds the window, carries it around and clears it away (experimental). | <img src="docs/media/previews/construction.webp" width="320" alt="Construction style: a tiny crew builds, moves and clears away windows"> |
+| Style                                                                                                                                             | Preview                                                                                                                                      |
+| ------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Liquid** (default)<br>Windows flow and stretch while you drag them, pop out of a screen edge when they open and drain into one when they close. | <img src="docs/media/previews/liquid.webp" width="320" alt="Liquid style: windows flow and stretch as they open, move and close">            |
+| **Cloth**<br>Windows hang and ripple like a curtain.                                                                                              | <img src="docs/media/previews/cloth.webp" width="320" alt="Cloth style: windows drape and ripple like a curtain">                            |
+| **Paper**<br>Windows unfold when they open, crumple into a ball when they close, and flutter or glide when moved.                                 | <img src="docs/media/previews/paper.webp" width="320" alt="Paper style: a window unfolds as it opens and crumples into a ball as it closes"> |
+| **Swarm**<br>Windows turn into a swarm of little creatures that scatter and regroup.                                                              | <img src="docs/media/previews/swarm.webp" width="320" alt="Swarm style: windows break into a swarm of creatures and reassemble">             |
+| **Bubble**<br>Windows wear a shimmering soap film that inflates out of small bubbles and bursts.                                                  | <img src="docs/media/previews/bubble.webp" width="320" alt="Bubble style: a window forms out of small bubbles and later bursts">             |
+| **Smoke**<br>Windows dissolve into drifting smoke and condense back.                                                                              | <img src="docs/media/previews/smoke.webp" width="320" alt="Smoke style: windows turn into drifting smoke and re-form">                       |
+| **Burn** (work in progress)<br>Windows burn away like a printed page and scorch your wallpaper.                                                   | <sub>Preview coming soon</sub>                                                                                                               |
+| **Construction**<br>A tiny crew builds the window, carries it around and clears it away (experimental).                                           | <img src="docs/media/previews/construction.webp" width="320" alt="Construction style: a tiny crew builds, moves and clears away windows">    |
 
 ### Workspace transitions
 
 Optional, and off by default (see [Configure](#configure)).
 
-| Transition | Preview |
-|---|---|
-| **Rotation**<br>Workspaces turn like the spokes of a wheel. | <img src="docs/media/previews/rotation.webp" width="320" alt="Rotation transition: workspaces turn like a wheel"> |
+| Transition                                                                                                        | Preview                                                                                                                                       |
+| ----------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Rotation**<br>Workspaces turn like the spokes of a wheel.                                                       | <img src="docs/media/previews/rotation.webp" width="320" alt="Rotation transition: workspaces turn like a wheel">                             |
 | **Planet Hop** (work in progress)<br>Every workspace becomes a planet, and the camera flies from one to the next. | <img src="docs/media/previews/planet-hop.webp" width="320" alt="Planet Hop transition: the camera flies between workspaces shown as planets"> |
-| **Cube**<br>Workspaces sit on the faces of a 3D cube, or on the walls of a room. | <img src="docs/media/previews/cube.webp" width="320" alt="Cube transition: workspaces turn on a 3D cube, then inside a room"> |
+| **Cube**<br>Workspaces sit on the faces of a 3D cube, or on the walls of a room.                                  | <img src="docs/media/previews/cube.webp" width="320" alt="Cube transition: workspaces turn on a 3D cube, then inside a room">                 |
 
 > [!TIP]
 > **Want an animation that isn't listed?** Write your own with GLSL shaders, optional GPU compute and WebAssembly. See [Custom effects](#custom-effects).
@@ -55,13 +55,13 @@ Hyprimate is built on your machine against your installed Hyprland, so you need 
 
 Hyprland's own packages bring OpenGL ES, EGL, cairo and (except on openSUSE) Lua 5.5, so those aren't listed. Install what's missing for your distro:
 
-| Distro | Install |
-|---|---|
-| **Arch**, Manjaro, EndeavourOS, CachyOS | `sudo pacman -S --needed hyprpm git ninja pkgconf gcc libpng nlohmann-json` |
-| **Debian** unstable / testing | `sudo apt install hyprland-dev git cmake meson cpio ninja-build pkg-config g++ libpng-dev nlohmann-json3-dev` |
-| **openSUSE** Tumbleweed | `sudo zypper install hyprland-devel git cmake ninja gcc-c++ pkgconf-pkg-config libpng16-devel nlohmann_json-devel lua55-devel`<br>openSUSE doesn't package `hyprpm`, so install with [Build by hand](#build-by-hand). |
-| **NixOS** | Nothing to install. Use the [flake](#nix). |
-| Fedora, Ubuntu, Alpine, others | Their current releases ship a Hyprland older than 0.57, which Hyprimate isn't built for. Get 0.57 first (for example with [Hyprland's Nix setup](https://wiki.hypr.land/nix/hyprland-on-any-distro-using-nix)), then install the list below. |
+| Distro                                  | Install                                                                                                                                                                                                                                      |
+| --------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Arch**, Manjaro, EndeavourOS, CachyOS | `sudo pacman -S --needed hyprpm git ninja pkgconf gcc libpng nlohmann-json`                                                                                                                                                                  |
+| **Debian** unstable / testing           | `sudo apt install hyprland-dev git cmake meson cpio ninja-build pkg-config g++ libpng-dev nlohmann-json3-dev`                                                                                                                                |
+| **openSUSE** Tumbleweed                 | `sudo zypper install hyprland-devel git cmake ninja gcc-c++ pkgconf-pkg-config libpng16-devel nlohmann_json-devel lua55-devel`<br>openSUSE doesn't package `hyprpm`, so install with [Build by hand](#build-by-hand).                        |
+| **NixOS**                               | Nothing to install. Use the [flake](#nix).                                                                                                                                                                                                   |
+| Fedora, Ubuntu, Alpine, others          | Their current releases ship a Hyprland older than 0.57, which Hyprimate isn't built for. Get 0.57 first (for example with [Hyprland's Nix setup](https://wiki.hypr.land/nix/hyprland-on-any-distro-using-nix)), then install the list below. |
 
 > [!NOTE]
 > The Debian and openSUSE package names come from those distros' package lists and haven't been tested on a fresh install. If one is wrong, please [open an issue](https://github.com/JustinBacher/hyprimate/issues).
@@ -155,6 +155,7 @@ window = {
     movement = { enabled = false },   -- windows move normally
 },
 ```
+
 </details>
 
 <details open>
@@ -167,6 +168,7 @@ window = {
     close   = { options = { paper = { duration = 300 } } },   -- closing only
 },
 ```
+
 </details>
 
 <details open>
@@ -175,6 +177,7 @@ window = {
 ```lua
 window = { options = { cloth = { strength = 1, flutter = 0.8 } } },
 ```
+
 </details>
 
 <details open>
@@ -203,27 +206,33 @@ Start with the [shader guide](docs/shaders.md) and the [examples](examples/shade
 
 ## Troubleshooting
 
-| Problem | Try this |
-|---|---|
-| Nothing animates | `hyprctl plugin list` should show `hyprimate`. If not, run `hyprpm reload`. Check that `window.enabled` is not set to `false`. |
-| Hyprland updated and the plugin stopped loading | `hyprpm update` rebuilds it for the new version. |
-| "Unknown option" errors for `plugin:hyprimate:*` right after installing | Load the plugin once with `hyprpm reload`, then reload your config. |
-| Windows wobble twice or look wrong | Set `decoration.wobble.enabled = false`. Hyprland's regular window and workspace animations can stay on. |
-| Hyprland crashes | `hyprpm disable hyprimate`, then please [open an issue](https://github.com/JustinBacher/hyprimate/issues). |
-| Upgrading from `liquid-glass` | The plugin is now `hyprimate` and its settings live under `plugin:hyprimate:*`. See [upgrading](docs/configuration.md#upgrading). |
+| Problem                                                                 | Try this                                                                                                                          |
+| ----------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| Nothing animates                                                        | `hyprctl plugin list` should show `hyprimate`. If not, run `hyprpm reload`. Check that `window.enabled` is not set to `false`.    |
+| Hyprland updated and the plugin stopped loading                         | `hyprpm update` rebuilds it for the new version.                                                                                  |
+| "Unknown option" errors for `plugin:hyprimate:*` right after installing | Load the plugin once with `hyprpm reload`, then reload your config.                                                               |
+| Windows wobble twice or look wrong                                      | Set `decoration.wobble.enabled = false`. Hyprland's regular window and workspace animations can stay on.                          |
+| Hyprland crashes                                                        | `hyprpm disable hyprimate`, then please [open an issue](https://github.com/JustinBacher/hyprimate/issues).                        |
+| Upgrading from `liquid-glass`                                           | The plugin is now `hyprimate` and its settings live under `plugin:hyprimate:*`. See [upgrading](docs/configuration.md#upgrading). |
 
 ## Docs
 
-| | |
-|---|---|
-| [Configuration reference](docs/configuration.md) | Every setting, per style |
-| [Shader effects](docs/shaders.md) · [WASM](docs/wasm-effects.md) · [GPU compute](docs/compute.md) | Writing your own effects |
-| [Planet Hop](docs/planet-hop.md) (work in progress) · [Burn](docs/burn.md) (work in progress) · [Construction](docs/construction.md) · [Lava](docs/lava.md) (work in progress) | Style guides |
-| [Architecture decisions](docs/adr/) · [Glossary](CONTEXT.md) · [Dev tooling](tools/dev/README.md) | For contributors |
+|                                                                                                                                                                                |                          |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------ |
+| [Configuration reference](docs/configuration.md)                                                                                                                               | Every setting, per style |
+| [Shader effects](docs/shaders.md) · [WASM](docs/wasm-effects.md) · [GPU compute](docs/compute.md)                                                                              | Writing your own effects |
+| [Planet Hop](docs/planet-hop.md) (work in progress) · [Burn](docs/burn.md) (work in progress) · [Construction](docs/construction.md) · [Lava](docs/lava.md) (work in progress) | Style guides             |
+| [Architecture decisions](docs/adr/) · [Glossary](CONTEXT.md) · [Dev tooling](tools/dev/README.md)                                                                              | For contributors         |
 
 ## Credits and license
 
 Hyprimate's code and documentation are licensed under the [Apache License 2.0](LICENSE); see also the [NOTICE](NOTICE). Bundled artwork and the demo media are **not** covered by that license: see [CREDITS](CREDITS.md) and [third-party notices](THIRD_PARTY_NOTICES.md).
+
+## Contributing and additional notes
+
+Contributions are welcomed! See [Contribution guide](CONTRIBUTING.md) for more info.
+
+Code generation is AI-assisted, human-reviewed. See [AI POLICY](/AI%20POLICY.md) for more.
 
 ## Star History
 
