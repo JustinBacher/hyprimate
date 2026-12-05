@@ -6,7 +6,6 @@ in vec3 vWorld;
 flat in float vHemisphere;
 flat in int vLayer;
 flat in int vSide;
-vec4 peel(vec4 c,vec4 b){return vec4(max(c.rgb-b.rgb*(1.0-c.a),vec3(0.0)),c.a);}
 vec4 recover(highp sampler2D image,highp sampler2D backdrop,highp sampler2D oldImage,highp sampler2D oldBackdrop,vec2 uv,float mixValue){
  if(mixValue<=0.0)return peel(textureLod(oldImage,uv,0.0),textureLod(oldBackdrop,uv,0.0));
  vec4 now=peel(textureLod(image,uv,0.0),textureLod(backdrop,uv,0.0));

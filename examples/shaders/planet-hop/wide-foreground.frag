@@ -2,7 +2,6 @@
 layout(location=0) out vec4 color;
 in vec2 vUV;
 flat in float vHemisphere;
-vec4 peel(vec4 c,vec4 b){return vec4(max(c.rgb-b.rgb*(1.0-c.a),vec3(0.0)),c.a);}
 void main(){
  if(vHemisphere<0.0)discard;
  float amount=hypr_item_material.y;

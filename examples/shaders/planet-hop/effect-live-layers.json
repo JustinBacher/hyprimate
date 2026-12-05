@@ -2,7 +2,7 @@
   "version": 2,
   "events": ["workspace"],
   "workspace_capture": {"profile": "scene_stack", "timing": "configured", "live_boundary": 0.22, "live_layers": true},
-  "helpers": ["planet-geometry.glsl"],
+  "helpers": ["planet-geometry.glsl", "capture.glsl"],
   "parameters": {
     "overlay_world": {"type": "bool", "default": false},
     "window_fade": {"type": "bool", "default": false}

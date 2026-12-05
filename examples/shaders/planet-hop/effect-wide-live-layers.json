@@ -2,7 +2,7 @@
   "version": 2,
   "events": ["workspace"],
   "workspace_capture": {"profile": "scene_stack", "timing": "configured", "live_boundary": 0.22, "live_layers": true, "scene": "planet_hop"},
-  "helpers": ["wide-geometry.glsl"],
+  "helpers": ["wide-geometry.glsl", "capture.glsl"],
   "textures": {"scene": {"format": "rgba16f", "lifetime": "transient"}},
   "meshes": {
     "worlds": {"primitive": "triangles", "count": 8450, "instances": 2, "indices": {"path": "worlds-indices.u32le"}},
