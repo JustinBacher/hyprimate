@@ -7,13 +7,13 @@ import argparse
 import json
 import os
 from pathlib import Path
-import subprocess
 import sys
 import threading
 import time
 
 import compute_evidence as evidence
 from burn_package_evidence import DURATION, IDENT, sha256
+from burn_capture_exclusion import enter_private_network_namespace, private_session
 from construction_evidence import until
 from cube_package_evidence import configure
 
@@ -25,9 +25,10 @@ AFTER_VISIBLE_SECONDS = 3.0
 CLEANUP_SECONDS = 1.0
 
 
-def record(session, manifest, mode):
+def record(session, manifest, mode, blur):
     session.hc('eval', 'hl.config({decoration={active_opacity=0.82,inactive_opacity=0.82,'
-               'rounding=22,shadow={enabled=false},blur={enabled=false,size=3,passes=2}}})')
+               'rounding=22,shadow={enabled=false},blur={enabled=' +
+               ('true' if blur else 'false') + ',size=3,passes=2}}})')
     session.hc('eval', 'hl.animation({leaf="windowsMove",enabled=false}); '
                'hl.animation({leaf="fade",enabled=false})')
     selection = ('effect=' + json.dumps(str(manifest)) + ',effect_duration=' + str(DURATION)
@@ -64,9 +65,9 @@ def record(session, manifest, mode):
         actual = value.get('int', value.get('float'))
         if actual is None or abs(actual - DURATION) > .0001:
             raise RuntimeError(('Burn duration not applied', phase, actual))
-    if readback['decoration:blur:enabled'].get('bool',
-            readback['decoration:blur:enabled'].get('int')):
-        raise RuntimeError('blur remained enabled')
+    if bool(readback['decoration:blur:enabled'].get('bool',
+            readback['decoration:blur:enabled'].get('int'))) != blur:
+        raise RuntimeError('blur setting did not stick')
     time.sleep(1.45)
     session.hc('dismissnotify', '-1')
     (session.out / 'construction.lua').write_text(
@@ -84,8 +85,7 @@ def record(session, manifest, mode):
             while not stop.is_set():
                 name = f'{len(frames):06d}.png'
                 start = time.monotonic_ns()
-                subprocess.run(['grim', '-l', '1', '-o', session.output, frames_dir / name],
-                               env=session.env, check=True, timeout=10)
+                session.outer_snap('frames/' + name.removesuffix('.png'))
                 end = time.monotonic_ns()
                 frames.append({'image': 'frames/' + name, 'capture_start_ns': start,
                                'capture_end_ns': end})
@@ -94,7 +94,7 @@ def record(session, manifest, mode):
             failures.append(exc)
             ready.set()
 
-    thread = threading.Thread(target=capture, name='grim-capture')
+    thread = threading.Thread(target=capture, name='outer-capture')
     thread.start()
     actions = {}
     try:
@@ -136,12 +136,12 @@ def record(session, manifest, mode):
                            'close' if start < actions['after_visible_period_start_ns'] else
                            'after_visible_period' if start < actions['cleanup_period_start_ns'] else
                            'cleanup_period')
-    return {'mode': mode, 'blur': False, 'fixture_id': IDENT, 'fixture': FIXTURE,
+    return {'mode': mode, 'blur': blur, 'fixture_id': IDENT, 'fixture': FIXTURE,
             'mapped_client': client, 'monitor': session.monitor(), 'configuration': settings,
             'configuration_readback': readback, 'package_duration_ms': DURATION,
             'actions_monotonic_ns': actions, 'recording_start_monotonic_ns': origin,
             'recording_end_monotonic_ns': end, 'frames': frames,
-            'limitations': ['Capture timestamps bracket grim execution, not compositor presentation.',
+            'limitations': ['Capture timestamps bracket outer display capture, not compositor presentation.',
                             'The after-visible and cleanup periods are scheduled labels, not proof that visible effects or resources ended.',
                             'Cleanup period precedes session teardown; it does not prove resource retirement.',
                             'Separate sessions and sampled frames do not establish route, visual, or timing equivalence.']}
@@ -175,7 +175,10 @@ def main():
     parser.add_argument('--render-node', required=True, type=Path)
     parser.add_argument('--package', required=True, type=Path, help='Burn package effect.json')
     parser.add_argument('--runtime-root', type=Path)
+    parser.add_argument('--blur', choices=('off', 'on', 'both'), default='both')
+    parser.add_argument('--private-net-parent', help=argparse.SUPPRESS)
     args = parser.parse_args()
+    enter_private_network_namespace(sys.argv, args.private_net_parent)
     plugin, node, manifest = (path.resolve(strict=True) for path in
                               (args.plugin, args.render_node, args.package))
     if not plugin.is_file() or not manifest.is_file() or not node.is_char_device():
@@ -185,22 +188,24 @@ def main():
         parser.error('package must declare open and close events')
     if os.environ.get('HYPRIMATE_EVIDENCE_BACKEND', 'nested-wayland') != 'nested-wayland':
         parser.error('this recording requires the stock nested-wayland backend')
-    for mode in ('native', 'package'):
-        out = args.output.resolve() / 'blur-off' / mode
-        result = evidence.session_run(out, plugin, node, 'native',
-            lambda session: record(session, manifest, mode), compute=False,
-            runtime_root=args.runtime_root)
-        result.update(invocation=sys.argv, plugin_sha256=sha256(plugin),
-                      manifest_path=str(manifest), declared_events=declared,
-                      package_artifacts={file.name: sha256(file) for file in sorted(manifest.parent.iterdir())
-                                         if file.is_file()})
-        fixture_dir = Path(__file__).resolve().parent
-        result['scene_provenance'] = {
-            name: {'path': str(fixture_dir / name), 'sha256': sha256(fixture_dir / name)}
-            for name in ('paper_scene.py', 'burn_evidence.py', 'hyprland.lua')}
-        evidence.save(out / 'motion.json', result)
-        write_player(out, result)
-        print(f'{mode}: recording written to {out}')
+    root = args.runtime_root.resolve(strict=True) if args.runtime_root else Path('/tmp')
+    for blur in [b for b in (False, True) if args.blur == 'both' or (args.blur == 'on') == b]:
+        for mode in ('native', 'package'):
+            out = args.output.resolve() / ('blur-on' if blur else 'blur-off') / mode
+            out.mkdir(parents=True, exist_ok=False)
+            with private_session(out, plugin, node, root) as session:
+                result = record(session, manifest, mode, blur)
+            result.update(invocation=sys.argv, plugin_sha256=sha256(plugin),
+                          manifest_path=str(manifest), declared_events=declared,
+                          package_artifacts={file.name: sha256(file) for file in sorted(manifest.parent.iterdir())
+                                             if file.is_file()})
+            fixture_dir = Path(__file__).resolve().parent
+            result['scene_provenance'] = {
+                name: {'path': str(fixture_dir / name), 'sha256': sha256(fixture_dir / name)}
+                for name in ('paper_scene.py', 'burn_evidence.py', 'hyprland.lua')}
+            evidence.save(out / 'motion.json', result)
+            write_player(out, result)
+            print(f'{mode}, blur {"on" if blur else "off"}: recording written to {out}')
 
 
 if __name__ == '__main__':
