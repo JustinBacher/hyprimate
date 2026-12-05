@@ -32,7 +32,7 @@ def lines_from(path, offset):
 def wait_for(session, offset, find, description, timeout=20):
     deadline = time.monotonic() + timeout
     while True:
-        lines = lines_from(session.instance_log, offset)
+        lines = lines_from(session.out / 'hyprland.log', offset)
         value = find(lines)
         if value is not None:
             return value
@@ -114,11 +114,11 @@ def select_package(session, manifest):
 
 
 def observe(session, original, replacement):
-    log = session.instance_log
+    log = session.out / 'hyprland.log'
     result = {'limitations': [
         'Receipts establish submitted and promoted compositor work, not the provenance of displayed pixels.',
         'No inner screencopy is requested after boot; capture exclusion is not tested.',
-        'No stale callback is injected; deliberate replay is covered separately by unit tests.',
+        'Live replacement drains the old scope after the promoted replacement; explicit producer revocation and replay are covered by unit tests.',
         'Stock damage is a repair request, not a receipt that a clean frame was presented.']}
 
     def save():
@@ -147,13 +147,9 @@ def observe(session, original, replacement):
 
     second_start = log.stat().st_size
     second = session.open(102)
-    time.sleep(2.5)
+    # Close while the first detached tail is still live; a full Open wait lets it expire normally.
+    time.sleep(.2)
     session.close(102)
-    retirement = wait_for(session, replacement_offset, lambda lines: next((line for line in lines
-        if '[hyprimate] sealed continuation retired reason=producer ' in line
-        and same_seal(line, first_tail['seal'])), None), 'old scope producer retirement')
-    result['old_scope_retirement'] = retirement
-    save()
     owner2, mapping2 = wait_for(session, second_start, lambda lines: owner_mapping(lines, second), 'second owner mapping')
     if owner1 == owner2:
         raise RuntimeError('the second fixture did not acquire a distinct owner identity')
@@ -165,6 +161,15 @@ def observe(session, original, replacement):
     if first_producer['producer'] == second_producer['producer']:
         raise RuntimeError('replacement did not produce a distinct producer identity')
     result['second'] = {'owner': owner2, 'mapping': mapping2, **second_tail, 'producer_submission': second_producer}
+
+    retirement = wait_for(session, replacement_offset, lambda lines: next((line for line in lines
+        if '[hyprimate] sealed continuation retired reason=' in line
+        and same_seal(line, first_tail['seal'])), None), 'old scope retirement after replacement')
+    after = lines_from(log, replacement_offset)
+    if after.index(retirement) <= after.index(second_tail['promotion']):
+        raise RuntimeError('first scope retired before the replacement tail was promoted')
+    result['old_scope_retirement'] = retirement
+    result['replacement_semantics'] = 'distinct live producer and generation promoted before old scope retirement'
     save()
 
     time.sleep(.5)
@@ -215,7 +220,7 @@ def main():
             runtime_root=args.runtime_root,
             child_env={'HYPRIMATE_SMOKE_SYNCHRONOUS_EVIDENCE': '1',
                        'HYPRIMATE_SMOKE_PRIVATE_DIAGNOSTICS': 'lifecycle'})
-        after = lines_from(output / 'private-hyprland.log', result['replacement_request_offset'])
+        after = lines_from(output / 'hyprland.log', result['replacement_request_offset'])
         retired_index = after.index(result['old_scope_retirement'])
         late = [line for line in after[retired_index + 1:]
                 if same_seal(line, result['first']['seal']) and
