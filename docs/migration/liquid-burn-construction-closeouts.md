@@ -369,8 +369,9 @@ submission, then a visible outer difference and clean terminal output. A
 separate inner-copy request revoked the scope and received a repair receipt;
 its inner image and the repaired outer image matched the background. The outer
 image was sampled after promotion but cannot be attributed to that exact
-submission. Raw local evidence is in `/tmp/burn-current-display-20261205-a`
-and `/tmp/burn-current-capture-20261205-a`; it is not a durable qualification.
+submission. The scoped receipts and fixture images are retained in the
+[stock evidence index](evidence/burn-stock-closeout/ffa941b6e7/index.json);
+they are not a complete qualification.
 
 On the same current package, an unculled reference matched six sampled tail
 frames byte-for-byte in both framebuffer and buffer update modes. At the next

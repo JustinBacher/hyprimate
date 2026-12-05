@@ -1,0 +1,1346 @@
+[1;32mDEBUG [0m]: [main] User-specified config location: '/tmp/burn-display-g5gxbat2/construction.lua'
+Welcome to Hyprland!
+
+
+                     YY    UJ
+                    YYY    UUJ
+                   XXXY    UUUU
+                  zXXXX    UUUUU
+                zzzzX        UUUUJ
+               cczzz          UUUUJ
+             vccccz            UUUUUJ
+            vvcccc              UUUUUJ
+           vvvvv                  UUUUJ
+          uuuvv                    UUUUJ
+         uuuuu                      UUUUU
+        nnnuu                        UUUUU
+       nnnnn                          YUUUU
+       xxnn                            YUUU
+       xxxn                            YYUU
+      xxxx                              YYUU
+      rxxx                              YYYY
+      rrrx                              YYYY
+       rrrx                            XXXY
+       rrrr                            XXXX
+        rrrr                          zzXX
+         rrrr                        zzzz
+          rrrrr                    ccczz
+           rrrrrx                vccccc
+             rrrrxxxx        uuvvvvvc
+                rrxxxxxxnnnnuuuuuv
+                    xxxxxnnnnu
+
+
+
+[!!WARNING!!] XDG_RUNTIME_DIR looks non-standard. Proceeding anyways...
+DEBUG ]: [CCompositor::bumpNofile] Old rlimit: soft -> 1048576, hard -> 2097152
+DEBUG ]: [CCompositor::bumpNofile] New rlimit: soft -> 2097152, hard -> 2097152
+WARN ]: [main] WARNING: Hyprland is being launched without start-hyprland. This is highly advised against.
+DEBUG ]: [CCompositor::initManagers] Creating the EventLoopManager!
+DEBUG ]: [CCompositor::initManagers] Creating the KeybindManager!
+DEBUG ]: [CCompositor::initManagers] Creating the AnimationManager!
+DEBUG ]: [CCompositor::initManagers] Creating the DynamicPermissionManager!
+DEBUG ]: [CCompositor::initManagers] Creating the MonitorState!
+DEBUG ]: [CCompositor::initManagers] Creating the WorkspaceState!
+DEBUG ]: [CCompositor::initManagers] Creating the ConfigManager!
+DEBUG ]: [Config::initConfigManager] [cfg] Config is either explicit or special
+DEBUG ]: [CCompositor::initManagers] Creating the Error Overlay!
+DEBUG ]: [CCompositor::initManagers] Creating the LayoutManager!
+DEBUG ]: [CCompositor::initManagers] Creating the TokenManager!
+DEBUG ]: [Config::Lua::CConfigManager::postConfigReload] Disabling stdout logs (debug.enable_stdout_logs = 0). Further logs will be written to /tmp/burn-display-g5gxbat2/hypr/11cbc6c577b84ffb1edf4df3fc5b6128c3ae6947_1796481863_851402387/hyprland.log
+DEBUG ]: [CCompositor::initManagers] Creating the PointerManager!
+DEBUG ]: [CCompositor::initManagers] Creating the AsyncResourceGatherer!
+
+(process:639555): dconf-WARNING **: 09:44:23.926: failed to commit changes to dconf: Cannot autolaunch D-Bus without X11 $DISPLAY
+
+(process:639555): dconf-WARNING **: 09:44:23.926: failed to commit changes to dconf: Cannot autolaunch D-Bus without X11 $DISPLAY
+
+(process:639555): dconf-WARNING **: 09:44:23.953: failed to commit changes to dconf: Cannot autolaunch D-Bus without X11 $DISPLAY
+
+(process:639555): dconf-WARNING **: 09:44:23.953: failed to commit changes to dconf: Cannot autolaunch D-Bus without X11 $DISPLAY
+[hyprimate] smoke-evidence ready
+[hyprimate] external effect open: bundled shader directory unavailable: /usr/local/share/hyprimate/shaders
+[hyprimate] external effect close: bundled shader directory unavailable: /usr/local/share/hyprimate/shaders
+[hyprimate] external effect move: bundled shader directory unavailable: /usr/local/share/hyprimate/shaders
+[hyprimate] stock capture version=11cbc6c577b84ffb1edf4df3fc5b6128c3ae6947 supported=1 occupied=0
+[hyprimate] stock capture hooks save=1 commit=1
+[hyprimate] stock capture enforcement active=1
+[hyprimate] stock continuation host installed
+[hyprimate] external effect open: bundled shader directory unavailable: /usr/local/share/hyprimate/shaders
+[hyprimate] external effect close: bundled shader directory unavailable: /usr/local/share/hyprimate/shaders
+[hyprimate] external effect move: bundled shader directory unavailable: /usr/local/share/hyprimate/shaders
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=44 output=44 event=0 tick=1 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=45 output=45 event=0 tick=2 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=46 output=46 event=0 tick=3 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=47 output=47 event=0 tick=4 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=48 output=48 event=0 tick=5 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=49 output=49 event=0 tick=6 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=50 output=50 event=0 tick=7 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=51 output=51 event=0 tick=8 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=52 output=52 event=0 tick=9 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=53 output=53 event=0 tick=10 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=54 output=54 event=0 tick=11 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=55 output=55 event=0 tick=12 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=56 output=56 event=0 tick=13 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=57 output=57 event=0 tick=14 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=58 output=58 event=0 tick=15 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=59 output=59 event=0 tick=16 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=60 output=60 event=0 tick=17 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=61 output=61 event=0 tick=18 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=62 output=62 event=0 tick=19 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=63 output=63 event=0 tick=20 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=64 output=64 event=0 tick=21 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=65 output=65 event=0 tick=22 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=66 output=66 event=0 tick=23 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=67 output=67 event=0 tick=24 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=68 output=68 event=0 tick=25 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=69 output=69 event=0 tick=26 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=70 output=70 event=0 tick=27 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=71 output=71 event=0 tick=28 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=72 output=72 event=0 tick=29 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=73 output=73 event=0 tick=30 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=74 output=74 event=0 tick=31 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=75 output=75 event=0 tick=32 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=76 output=76 event=0 tick=33 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=77 output=77 event=0 tick=34 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=78 output=78 event=0 tick=35 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=79 output=79 event=0 tick=36 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=80 output=80 event=0 tick=37 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=81 output=81 event=0 tick=38 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=82 output=82 event=0 tick=39 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=83 output=83 event=0 tick=40 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=84 output=84 event=0 tick=41 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=85 output=85 event=0 tick=42 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=86 output=86 event=0 tick=43 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=87 output=87 event=0 tick=44 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=88 output=88 event=0 tick=45 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=89 output=89 event=0 tick=46 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=90 output=90 event=0 tick=47 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=91 output=91 event=0 tick=48 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=92 output=92 event=0 tick=49 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=93 output=93 event=0 tick=50 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=94 output=94 event=0 tick=51 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=95 output=95 event=0 tick=52 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=96 output=96 event=0 tick=53 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=97 output=97 event=0 tick=54 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=98 output=98 event=0 tick=55 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=99 output=99 event=0 tick=56 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=100 output=100 event=0 tick=57 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=101 output=101 event=0 tick=58 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=102 output=102 event=0 tick=59 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=103 output=103 event=0 tick=60 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=104 output=104 event=0 tick=61 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=105 output=105 event=0 tick=62 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=106 output=106 event=0 tick=63 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=107 output=107 event=0 tick=64 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=108 output=108 event=0 tick=65 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=109 output=109 event=0 tick=66 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=110 output=110 event=0 tick=67 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=111 output=111 event=0 tick=68 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=112 output=112 event=0 tick=69 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=113 output=113 event=0 tick=70 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=114 output=114 event=0 tick=71 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=115 output=115 event=0 tick=72 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=116 output=116 event=0 tick=73 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=117 output=117 event=0 tick=74 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=118 output=118 event=0 tick=75 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=119 output=119 event=0 tick=76 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=120 output=120 event=0 tick=77 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=121 output=121 event=0 tick=78 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=122 output=122 event=0 tick=79 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=123 output=123 event=0 tick=80 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=124 output=124 event=0 tick=81 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=125 output=125 event=0 tick=82 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=126 output=126 event=0 tick=83 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=127 output=127 event=0 tick=84 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=128 output=128 event=0 tick=85 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=129 output=129 event=0 tick=86 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=130 output=130 event=0 tick=87 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=131 output=131 event=0 tick=88 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=132 output=132 event=0 tick=89 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=133 output=133 event=0 tick=90 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=134 output=134 event=0 tick=91 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=135 output=135 event=0 tick=92 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=136 output=136 event=0 tick=93 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=137 output=137 event=0 tick=94 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=138 output=138 event=0 tick=95 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=139 output=139 event=0 tick=96 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=140 output=140 event=0 tick=97 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=141 output=141 event=0 tick=98 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=142 output=142 event=0 tick=99 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=143 output=143 event=0 tick=100 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=144 output=144 event=0 tick=101 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=145 output=145 event=0 tick=102 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=146 output=146 event=0 tick=103 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=147 output=147 event=0 tick=104 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=148 output=148 event=0 tick=105 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=149 output=149 event=0 tick=106 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=150 output=150 event=0 tick=107 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=151 output=151 event=0 tick=108 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=152 output=152 event=0 tick=109 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=153 output=153 event=0 tick=110 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=154 output=154 event=0 tick=111 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=155 output=155 event=0 tick=112 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=156 output=156 event=0 tick=113 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=157 output=157 event=0 tick=114 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=158 output=158 event=0 tick=115 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=159 output=159 event=0 tick=116 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=160 output=160 event=0 tick=117 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=161 output=161 event=0 tick=118 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=162 output=162 event=0 tick=119 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=163 output=163 event=0 tick=120 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=164 output=164 event=0 tick=121 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=165 output=165 event=0 tick=122 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=166 output=166 event=0 tick=123 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=167 output=167 event=0 tick=124 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=168 output=168 event=0 tick=125 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=169 output=169 event=0 tick=126 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=170 output=170 event=0 tick=127 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=171 output=171 event=0 tick=128 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=172 output=172 event=0 tick=129 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=173 output=173 event=0 tick=130 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=174 output=174 event=0 tick=131 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=175 output=175 event=0 tick=132 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=176 output=176 event=0 tick=133 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=177 output=177 event=0 tick=134 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=178 output=178 event=0 tick=135 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=179 output=179 event=0 tick=136 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=180 output=180 event=0 tick=137 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=181 output=181 event=0 tick=138 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=182 output=182 event=0 tick=139 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=183 output=183 event=0 tick=140 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=184 output=184 event=0 tick=141 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=185 output=185 event=0 tick=142 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=186 output=186 event=0 tick=143 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=187 output=187 event=0 tick=144 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=188 output=188 event=0 tick=145 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=189 output=189 event=0 tick=146 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=190 output=190 event=0 tick=147 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=191 output=191 event=0 tick=148 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=192 output=192 event=0 tick=149 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=193 output=193 event=0 tick=150 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=194 output=194 event=0 tick=151 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=195 output=195 event=0 tick=152 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] smoke-evidence mapped window=1 address=0x55ecfc62b950 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=196 output=196 event=0 tick=153 acquisition=5956047458379419891 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] close request window=1 tracked=1
+[hyprimate] smoke close admission result=0 public=1 lifecycle=1
+[hyprimate] native fadeout tracked owner=1 fadeout=1 address=0x55ecfc588160 owner_address=0x55ecfc62b950
+[hyprimate] close bind request window=1 fadeout=1 tracked=1 handle=1
+[hyprimate] smoke close bind pending=1
+[hyprimate] smoke-lifecycle model branch=entry window=1 handle=0:1 monitor=1 fadeout=1 frame=196 tick=154 event=1 requested_duration_s=12 delta_s=0 event_elapsed_s=0
+[hyprimate] smoke-evidence entry renderer=0x55ecf6f55c20 window=1 handle=0:1 monitor=1 frame=196 tick=153 incoming=154 acquisition=5956047458379419891 previous=0 retained=1 fadeout=1
+[hyprimate] continuation staged owner=1 revision=1 generation=1 declaration=1 records=1
+[hyprimate] smoke close bound initialized=1 running=1
+[hyprimate] owner privacy final owner=1 protected=0
+[hyprimate] native close owner expired owner=1 fadeout=1 address=0x55ecfc62b950
+[hyprimate] stock damage monitor=1 area=1228800 output=1228800
+[hyprimate] close approval matched owner=1 revision=1
+[hyprimate] scoped observation accepted reason=current_output owner=1 revision=1
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=197 output=197 event=1 tick=154 acquisition=5956047458379419891 fadeout=1 revision=1 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] stock damage monitor=1 area=1 output=1228800
+[hyprimate] continuation staged owner=1 revision=2 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=2
+[hyprimate] continuation packet owner=1 producer=2 revision=1 generation=1 declaration=1 submission=155 records=1
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=198 output=198 event=1 tick=155 acquisition=5956047458379419891 fadeout=1 revision=2 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=155 generation=1 declaration=1 monotonic_ns=214686485539969
+hyprimate continuation candidate painted output=1 incarnation=1 submission=155 token=1 generation=1 declaration=1
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=155 commit=155 generation=1 declaration=1 monotonic_ns=214686492515096
+hyprimate continuation committed output=1 incarnation=1 submission=155 revision=1 generation=1 declaration=1
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=3 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=3
+[hyprimate] scoped observation accepted reason=current_output owner=1 revision=3
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=199 output=199 event=1 tick=156 acquisition=5956047458379419891 fadeout=1 revision=3 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=156 generation=1 declaration=1 monotonic_ns=214686494026765
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=156 commit=156 generation=1 declaration=1 monotonic_ns=214686509340482
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=4 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=4
+[hyprimate] continuation packet owner=1 producer=2 revision=3 generation=1 declaration=1 submission=157 records=1
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=200 output=200 event=1 tick=157 acquisition=5956047458379419891 fadeout=1 revision=4 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=157 generation=1 declaration=1 monotonic_ns=214686510764864
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=157 commit=157 generation=1 declaration=1 monotonic_ns=214686526012294
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=5 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=5
+[hyprimate] scoped observation accepted reason=current_output owner=1 revision=5
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=201 output=201 event=1 tick=158 acquisition=5956047458379419891 fadeout=1 revision=5 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=158 generation=1 declaration=1 monotonic_ns=214686527068179
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=158 commit=158 generation=1 declaration=1 monotonic_ns=214686542611138
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=6 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=6
+[hyprimate] continuation packet owner=1 producer=2 revision=5 generation=1 declaration=1 submission=159 records=1
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=202 output=202 event=1 tick=159 acquisition=5956047458379419891 fadeout=1 revision=6 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=159 generation=1 declaration=1 monotonic_ns=214686543586365
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=159 commit=159 generation=1 declaration=1 monotonic_ns=214686559319969
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=7 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=7
+[hyprimate] scoped observation accepted reason=current_output owner=1 revision=7
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=203 output=203 event=1 tick=160 acquisition=5956047458379419891 fadeout=1 revision=7 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=160 generation=1 declaration=1 monotonic_ns=214686560126122
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=160 commit=160 generation=1 declaration=1 monotonic_ns=214686575967561
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=8 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=8
+[hyprimate] continuation packet owner=1 producer=2 revision=7 generation=1 declaration=1 submission=161 records=1
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=204 output=204 event=1 tick=161 acquisition=5956047458379419891 fadeout=1 revision=8 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=161 generation=1 declaration=1 monotonic_ns=214686576884221
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=161 commit=161 generation=1 declaration=1 monotonic_ns=214686592680542
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=9 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=9
+[hyprimate] scoped observation accepted reason=current_output owner=1 revision=9
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=205 output=205 event=1 tick=162 acquisition=5956047458379419891 fadeout=1 revision=9 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=162 generation=1 declaration=1 monotonic_ns=214686593584542
+[hyprimate] native fadeout expired owner=1 fadeout=1 address=0x55ecfc588160
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=162 commit=162 generation=1 declaration=1 monotonic_ns=214686609508198
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=10 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=10
+[hyprimate] continuation packet owner=1 producer=2 revision=9 generation=1 declaration=1 submission=163 records=1
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=206 output=206 event=1 tick=163 acquisition=5956047458379419891 fadeout=1 revision=10 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=163 generation=1 declaration=1 monotonic_ns=214686610764026
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=163 commit=163 generation=1 declaration=1 monotonic_ns=214686626224628
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=11 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=11
+[hyprimate] scoped observation accepted reason=current_output owner=1 revision=11
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=207 output=207 event=1 tick=164 acquisition=5956047458379419891 fadeout=1 revision=11 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=164 generation=1 declaration=1 monotonic_ns=214686627211475
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=164 commit=164 generation=1 declaration=1 monotonic_ns=214686643044675
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=12 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=12
+[hyprimate] continuation packet owner=1 producer=2 revision=11 generation=1 declaration=1 submission=165 records=1
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=208 output=208 event=1 tick=165 acquisition=5956047458379419891 fadeout=1 revision=12 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=165 generation=1 declaration=1 monotonic_ns=214686644473158
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=165 commit=165 generation=1 declaration=1 monotonic_ns=214686661214647
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=13 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=13
+[hyprimate] scoped observation accepted reason=current_output owner=1 revision=13
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=209 output=209 event=1 tick=166 acquisition=5956047458379419891 fadeout=1 revision=13 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=166 generation=1 declaration=1 monotonic_ns=214686662510003
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=166 commit=166 generation=1 declaration=1 monotonic_ns=214686676639170
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=14 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=14
+[hyprimate] continuation packet owner=1 producer=2 revision=13 generation=1 declaration=1 submission=167 records=1
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=210 output=210 event=1 tick=167 acquisition=5956047458379419891 fadeout=1 revision=14 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=167 generation=1 declaration=1 monotonic_ns=214686678317254
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=167 commit=167 generation=1 declaration=1 monotonic_ns=214686695237578
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=15 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=15
+[hyprimate] scoped observation accepted reason=current_output owner=1 revision=15
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=211 output=211 event=1 tick=168 acquisition=5956047458379419891 fadeout=1 revision=15 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=168 generation=1 declaration=1 monotonic_ns=214686696504425
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=168 commit=168 generation=1 declaration=1 monotonic_ns=214686710147628
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=16 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=16
+[hyprimate] continuation packet owner=1 producer=2 revision=15 generation=1 declaration=1 submission=169 records=1
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=212 output=212 event=1 tick=169 acquisition=5956047458379419891 fadeout=1 revision=16 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=169 generation=1 declaration=1 monotonic_ns=214686715777290
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=169 commit=169 generation=1 declaration=1 monotonic_ns=214686726678005
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=17 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=17
+[hyprimate] scoped observation accepted reason=current_output owner=1 revision=17
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=213 output=213 event=1 tick=170 acquisition=5956047458379419891 fadeout=1 revision=17 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=170 generation=1 declaration=1 monotonic_ns=214686733410390
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=170 commit=170 generation=1 declaration=1 monotonic_ns=214686744559576
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=18 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=18
+[hyprimate] continuation packet owner=1 producer=2 revision=17 generation=1 declaration=1 submission=171 records=1
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=214 output=214 event=1 tick=171 acquisition=5956047458379419891 fadeout=1 revision=18 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=171 generation=1 declaration=1 monotonic_ns=214686745970909
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=171 commit=171 generation=1 declaration=1 monotonic_ns=214686760057677
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=19 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=19
+[hyprimate] scoped observation accepted reason=current_output owner=1 revision=19
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=215 output=215 event=1 tick=172 acquisition=5956047458379419891 fadeout=1 revision=19 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=172 generation=1 declaration=1 monotonic_ns=214686761245448
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=172 commit=172 generation=1 declaration=1 monotonic_ns=214686776719289
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=20 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=20
+[hyprimate] continuation packet owner=1 producer=2 revision=19 generation=1 declaration=1 submission=173 records=1
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=216 output=216 event=1 tick=173 acquisition=5956047458379419891 fadeout=1 revision=20 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=173 generation=1 declaration=1 monotonic_ns=214686778180311
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=173 commit=173 generation=1 declaration=1 monotonic_ns=214686793416190
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=21 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=21
+[hyprimate] scoped observation accepted reason=current_output owner=1 revision=21
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=217 output=217 event=1 tick=174 acquisition=5956047458379419891 fadeout=1 revision=21 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=174 generation=1 declaration=1 monotonic_ns=214686794572871
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=174 commit=174 generation=1 declaration=1 monotonic_ns=214686809917288
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=22 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=22
+[hyprimate] continuation packet owner=1 producer=2 revision=21 generation=1 declaration=1 submission=175 records=1
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=218 output=218 event=1 tick=175 acquisition=5956047458379419891 fadeout=1 revision=22 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=175 generation=1 declaration=1 monotonic_ns=214686810886745
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=175 commit=175 generation=1 declaration=1 monotonic_ns=214686826614989
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=23 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=23
+[hyprimate] scoped observation accepted reason=current_output owner=1 revision=23
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=219 output=219 event=1 tick=176 acquisition=5956047458379419891 fadeout=1 revision=23 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=176 generation=1 declaration=1 monotonic_ns=214686827567547
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=176 commit=176 generation=1 declaration=1 monotonic_ns=214686843272261
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=24 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=24
+[hyprimate] continuation packet owner=1 producer=2 revision=23 generation=1 declaration=1 submission=177 records=1
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=220 output=220 event=1 tick=177 acquisition=5956047458379419891 fadeout=1 revision=24 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=177 generation=1 declaration=1 monotonic_ns=214686844355465
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=177 commit=177 generation=1 declaration=1 monotonic_ns=214686860036569
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=25 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=25
+[hyprimate] scoped observation accepted reason=current_output owner=1 revision=25
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=221 output=221 event=1 tick=178 acquisition=5956047458379419891 fadeout=1 revision=25 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=178 generation=1 declaration=1 monotonic_ns=214686860872212
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=178 commit=178 generation=1 declaration=1 monotonic_ns=214686876686272
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=26 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=26
+[hyprimate] continuation packet owner=1 producer=2 revision=25 generation=1 declaration=1 submission=179 records=1
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=222 output=222 event=1 tick=179 acquisition=5956047458379419891 fadeout=1 revision=26 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=179 generation=1 declaration=1 monotonic_ns=214686877797575
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=179 commit=179 generation=1 declaration=1 monotonic_ns=214686893443751
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=27 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=27
+[hyprimate] scoped observation accepted reason=current_output owner=1 revision=27
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=223 output=223 event=1 tick=180 acquisition=5956047458379419891 fadeout=1 revision=27 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=180 generation=1 declaration=1 monotonic_ns=214686894339051
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=180 commit=180 generation=1 declaration=1 monotonic_ns=214686910163281
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=28 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=28
+[hyprimate] continuation packet owner=1 producer=2 revision=27 generation=1 declaration=1 submission=181 records=1
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=224 output=224 event=1 tick=181 acquisition=5956047458379419891 fadeout=1 revision=28 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=181 generation=1 declaration=1 monotonic_ns=214686911347851
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=181 commit=181 generation=1 declaration=1 monotonic_ns=214686926878182
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=29 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=29
+[hyprimate] scoped observation accepted reason=current_output owner=1 revision=29
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=225 output=225 event=1 tick=182 acquisition=5956047458379419891 fadeout=1 revision=29 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=182 generation=1 declaration=1 monotonic_ns=214686927999634
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=182 commit=182 generation=1 declaration=1 monotonic_ns=214686943545233
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=30 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=30
+[hyprimate] continuation packet owner=1 producer=2 revision=29 generation=1 declaration=1 submission=183 records=1
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=226 output=226 event=1 tick=183 acquisition=5956047458379419891 fadeout=1 revision=30 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=183 generation=1 declaration=1 monotonic_ns=214686944539150
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=183 commit=183 generation=1 declaration=1 monotonic_ns=214686960264654
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=31 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=31
+[hyprimate] scoped observation accepted reason=current_output owner=1 revision=31
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=227 output=227 event=1 tick=184 acquisition=5956047458379419891 fadeout=1 revision=31 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=184 generation=1 declaration=1 monotonic_ns=214686961114005
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=184 commit=184 generation=1 declaration=1 monotonic_ns=214686976908296
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=32 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=32
+[hyprimate] continuation packet owner=1 producer=2 revision=31 generation=1 declaration=1 submission=185 records=1
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=228 output=228 event=1 tick=185 acquisition=5956047458379419891 fadeout=1 revision=32 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=185 generation=1 declaration=1 monotonic_ns=214686977828995
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=185 commit=185 generation=1 declaration=1 monotonic_ns=214686993636466
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=33 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=33
+[hyprimate] scoped observation accepted reason=current_output owner=1 revision=33
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=229 output=229 event=1 tick=186 acquisition=5956047458379419891 fadeout=1 revision=33 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=186 generation=1 declaration=1 monotonic_ns=214686994502377
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=186 commit=186 generation=1 declaration=1 monotonic_ns=214687010523691
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=34 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=34
+[hyprimate] continuation packet owner=1 producer=2 revision=33 generation=1 declaration=1 submission=187 records=1
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=230 output=230 event=1 tick=187 acquisition=5956047458379419891 fadeout=1 revision=34 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=187 generation=1 declaration=1 monotonic_ns=214687012123537
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=187 commit=187 generation=1 declaration=1 monotonic_ns=214687027131405
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=35 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=35
+[hyprimate] scoped observation accepted reason=current_output owner=1 revision=35
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=231 output=231 event=1 tick=188 acquisition=5956047458379419891 fadeout=1 revision=35 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=188 generation=1 declaration=1 monotonic_ns=214687028167160
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=188 commit=188 generation=1 declaration=1 monotonic_ns=214687044087937
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=36 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=36
+[hyprimate] continuation packet owner=1 producer=2 revision=35 generation=1 declaration=1 submission=189 records=1
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=232 output=232 event=1 tick=189 acquisition=5956047458379419891 fadeout=1 revision=36 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=189 generation=1 declaration=1 monotonic_ns=214687045734742
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=189 commit=189 generation=1 declaration=1 monotonic_ns=214687060587445
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=37 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=37
+[hyprimate] scoped observation accepted reason=current_output owner=1 revision=37
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=233 output=233 event=1 tick=190 acquisition=5956047458379419891 fadeout=1 revision=37 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=190 generation=1 declaration=1 monotonic_ns=214687061728426
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=190 commit=190 generation=1 declaration=1 monotonic_ns=214687077264056
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=38 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=38
+[hyprimate] continuation packet owner=1 producer=2 revision=37 generation=1 declaration=1 submission=191 records=1
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=234 output=234 event=1 tick=191 acquisition=5956047458379419891 fadeout=1 revision=38 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=191 generation=1 declaration=1 monotonic_ns=214687078301051
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=191 commit=191 generation=1 declaration=1 monotonic_ns=214687094065704
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=39 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=39
+[hyprimate] scoped observation accepted reason=current_output owner=1 revision=39
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=235 output=235 event=1 tick=192 acquisition=5956047458379419891 fadeout=1 revision=39 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=192 generation=1 declaration=1 monotonic_ns=214687095233824
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=192 commit=192 generation=1 declaration=1 monotonic_ns=214687110686017
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=40 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=40
+[hyprimate] continuation packet owner=1 producer=2 revision=39 generation=1 declaration=1 submission=193 records=1
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=236 output=236 event=1 tick=193 acquisition=5956047458379419891 fadeout=1 revision=40 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=193 generation=1 declaration=1 monotonic_ns=214687111949724
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=193 commit=193 generation=1 declaration=1 monotonic_ns=214687127352789
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=41 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=41
+[hyprimate] scoped observation accepted reason=current_output owner=1 revision=41
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=237 output=237 event=1 tick=194 acquisition=5956047458379419891 fadeout=1 revision=41 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=194 generation=1 declaration=1 monotonic_ns=214687128440932
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=194 commit=194 generation=1 declaration=1 monotonic_ns=214687144031071
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=42 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=42
+[hyprimate] continuation packet owner=1 producer=2 revision=41 generation=1 declaration=1 submission=195 records=1
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=238 output=238 event=1 tick=195 acquisition=5956047458379419891 fadeout=1 revision=42 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=195 generation=1 declaration=1 monotonic_ns=214687145298448
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=195 commit=195 generation=1 declaration=1 monotonic_ns=214687160798859
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=43 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=43
+[hyprimate] scoped observation accepted reason=current_output owner=1 revision=43
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=239 output=239 event=1 tick=196 acquisition=5956047458379419891 fadeout=1 revision=43 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=196 generation=1 declaration=1 monotonic_ns=214687162030968
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=196 commit=196 generation=1 declaration=1 monotonic_ns=214687177445792
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=44 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=44
+[hyprimate] continuation packet owner=1 producer=2 revision=43 generation=1 declaration=1 submission=197 records=1
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=240 output=240 event=1 tick=197 acquisition=5956047458379419891 fadeout=1 revision=44 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=197 generation=1 declaration=1 monotonic_ns=214687178849545
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=197 commit=197 generation=1 declaration=1 monotonic_ns=214687194075815
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=45 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=45
+[hyprimate] scoped observation accepted reason=current_output owner=1 revision=45
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=241 output=241 event=1 tick=198 acquisition=5956047458379419891 fadeout=1 revision=45 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=198 generation=1 declaration=1 monotonic_ns=214687195088151
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=198 commit=198 generation=1 declaration=1 monotonic_ns=214687210737397
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=46 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=46
+[hyprimate] continuation packet owner=1 producer=2 revision=45 generation=1 declaration=1 submission=199 records=1
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=242 output=242 event=1 tick=199 acquisition=5956047458379419891 fadeout=1 revision=46 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=199 generation=1 declaration=1 monotonic_ns=214687212051333
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=199 commit=199 generation=1 declaration=1 monotonic_ns=214687227465607
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=47 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=47
+[hyprimate] scoped observation accepted reason=current_output owner=1 revision=47
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=243 output=243 event=1 tick=200 acquisition=5956047458379419891 fadeout=1 revision=47 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=200 generation=1 declaration=1 monotonic_ns=214687228537571
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=200 commit=200 generation=1 declaration=1 monotonic_ns=214687244170628
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=48 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=48
+[hyprimate] continuation packet owner=1 producer=2 revision=47 generation=1 declaration=1 submission=201 records=1
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=244 output=244 event=1 tick=201 acquisition=5956047458379419891 fadeout=1 revision=48 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=201 generation=1 declaration=1 monotonic_ns=214687245423115
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=201 commit=201 generation=1 declaration=1 monotonic_ns=214687260865358
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=49 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=49
+[hyprimate] scoped observation accepted reason=current_output owner=1 revision=49
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=245 output=245 event=1 tick=202 acquisition=5956047458379419891 fadeout=1 revision=49 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=202 generation=1 declaration=1 monotonic_ns=214687261960162
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=202 commit=202 generation=1 declaration=1 monotonic_ns=214687277432824
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=50 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=50
+[hyprimate] continuation packet owner=1 producer=2 revision=49 generation=1 declaration=1 submission=203 records=1
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=246 output=246 event=1 tick=203 acquisition=5956047458379419891 fadeout=1 revision=50 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=203 generation=1 declaration=1 monotonic_ns=214687278563376
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=203 commit=203 generation=1 declaration=1 monotonic_ns=214687294175413
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=51 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=51
+[hyprimate] scoped observation accepted reason=current_output owner=1 revision=51
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=247 output=247 event=1 tick=204 acquisition=5956047458379419891 fadeout=1 revision=51 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=204 generation=1 declaration=1 monotonic_ns=214687295187889
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=204 commit=204 generation=1 declaration=1 monotonic_ns=214687310846825
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=52 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=52
+[hyprimate] continuation packet owner=1 producer=2 revision=51 generation=1 declaration=1 submission=205 records=1
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=248 output=248 event=1 tick=205 acquisition=5956047458379419891 fadeout=1 revision=52 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=205 generation=1 declaration=1 monotonic_ns=214687311906890
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=205 commit=205 generation=1 declaration=1 monotonic_ns=214687327534916
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=53 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=53
+[hyprimate] scoped observation accepted reason=current_output owner=1 revision=53
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=249 output=249 event=1 tick=206 acquisition=5956047458379419891 fadeout=1 revision=53 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=206 generation=1 declaration=1 monotonic_ns=214687328269862
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=206 commit=206 generation=1 declaration=1 monotonic_ns=214687344299945
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=54 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=54
+[hyprimate] continuation packet owner=1 producer=2 revision=53 generation=1 declaration=1 submission=207 records=1
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=250 output=250 event=1 tick=207 acquisition=5956047458379419891 fadeout=1 revision=54 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=207 generation=1 declaration=1 monotonic_ns=214687345409478
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=207 commit=207 generation=1 declaration=1 monotonic_ns=214687360958197
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=55 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=55
+[hyprimate] scoped observation accepted reason=current_output owner=1 revision=55
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=251 output=251 event=1 tick=208 acquisition=5956047458379419891 fadeout=1 revision=55 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=208 generation=1 declaration=1 monotonic_ns=214687361703652
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=208 commit=208 generation=1 declaration=1 monotonic_ns=214687377628899
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=56 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=56
+[hyprimate] continuation packet owner=1 producer=2 revision=55 generation=1 declaration=1 submission=209 records=1
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=252 output=252 event=1 tick=209 acquisition=5956047458379419891 fadeout=1 revision=56 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=209 generation=1 declaration=1 monotonic_ns=214687378493120
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=209 commit=209 generation=1 declaration=1 monotonic_ns=214687394380288
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=57 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=57
+[hyprimate] scoped observation accepted reason=current_output owner=1 revision=57
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=253 output=253 event=1 tick=210 acquisition=5956047458379419891 fadeout=1 revision=57 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=210 generation=1 declaration=1 monotonic_ns=214687395190361
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=210 commit=210 generation=1 declaration=1 monotonic_ns=214687411199245
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=58 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=58
+[hyprimate] continuation packet owner=1 producer=2 revision=57 generation=1 declaration=1 submission=211 records=1
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=254 output=254 event=1 tick=211 acquisition=5956047458379419891 fadeout=1 revision=58 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=211 generation=1 declaration=1 monotonic_ns=214687412487262
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=211 commit=211 generation=1 declaration=1 monotonic_ns=214687427851887
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=59 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=59
+[hyprimate] scoped observation accepted reason=current_output owner=1 revision=59
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=255 output=255 event=1 tick=212 acquisition=5956047458379419891 fadeout=1 revision=59 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=212 generation=1 declaration=1 monotonic_ns=214687428870803
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=212 commit=212 generation=1 declaration=1 monotonic_ns=214687444548128
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=60 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=60
+[hyprimate] continuation packet owner=1 producer=2 revision=59 generation=1 declaration=1 submission=213 records=1
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=256 output=256 event=1 tick=213 acquisition=5956047458379419891 fadeout=1 revision=60 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=213 generation=1 declaration=1 monotonic_ns=214687445616162
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=213 commit=213 generation=1 declaration=1 monotonic_ns=214687461110213
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=61 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=61
+[hyprimate] scoped observation accepted reason=current_output owner=1 revision=61
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=257 output=257 event=1 tick=214 acquisition=5956047458379419891 fadeout=1 revision=61 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=214 generation=1 declaration=1 monotonic_ns=214687461919586
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=214 commit=214 generation=1 declaration=1 monotonic_ns=214687477831253
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=62 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=62
+[hyprimate] continuation packet owner=1 producer=2 revision=61 generation=1 declaration=1 submission=215 records=1
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=258 output=258 event=1 tick=215 acquisition=5956047458379419891 fadeout=1 revision=62 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=215 generation=1 declaration=1 monotonic_ns=214687478777272
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=215 commit=215 generation=1 declaration=1 monotonic_ns=214687494463017
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=63 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=63
+[hyprimate] scoped observation accepted reason=current_output owner=1 revision=63
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=259 output=259 event=1 tick=216 acquisition=5956047458379419891 fadeout=1 revision=63 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=216 generation=1 declaration=1 monotonic_ns=214687495322748
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=216 commit=216 generation=1 declaration=1 monotonic_ns=214687511180107
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=64 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=64
+[hyprimate] continuation packet owner=1 producer=2 revision=63 generation=1 declaration=1 submission=217 records=1
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=260 output=260 event=1 tick=217 acquisition=5956047458379419891 fadeout=1 revision=64 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=217 generation=1 declaration=1 monotonic_ns=214687512280500
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=217 commit=217 generation=1 declaration=1 monotonic_ns=214687527861578
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=65 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=65
+[hyprimate] scoped observation accepted reason=current_output owner=1 revision=65
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=261 output=261 event=1 tick=218 acquisition=5956047458379419891 fadeout=1 revision=65 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=218 generation=1 declaration=1 monotonic_ns=214687528509667
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=218 commit=218 generation=1 declaration=1 monotonic_ns=214687544565759
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=66 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=66
+[hyprimate] continuation packet owner=1 producer=2 revision=65 generation=1 declaration=1 submission=219 records=1
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=262 output=262 event=1 tick=219 acquisition=5956047458379419891 fadeout=1 revision=66 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=219 generation=1 declaration=1 monotonic_ns=214687545526527
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=219 commit=219 generation=1 declaration=1 monotonic_ns=214687561326588
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=67 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=67
+[hyprimate] scoped observation accepted reason=current_output owner=1 revision=67
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=263 output=263 event=1 tick=220 acquisition=5956047458379419891 fadeout=1 revision=67 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=220 generation=1 declaration=1 monotonic_ns=214687562133811
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=220 commit=220 generation=1 declaration=1 monotonic_ns=214687577963341
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=68 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=68
+[hyprimate] continuation packet owner=1 producer=2 revision=67 generation=1 declaration=1 submission=221 records=1
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=264 output=264 event=1 tick=221 acquisition=5956047458379419891 fadeout=1 revision=68 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=221 generation=1 declaration=1 monotonic_ns=214687578894039
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=221 commit=221 generation=1 declaration=1 monotonic_ns=214687594642952
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=69 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=69
+[hyprimate] scoped observation accepted reason=current_output owner=1 revision=69
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=265 output=265 event=1 tick=222 acquisition=5956047458379419891 fadeout=1 revision=69 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=222 generation=1 declaration=1 monotonic_ns=214687595437915
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=222 commit=222 generation=1 declaration=1 monotonic_ns=214687611347783
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=70 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=70
+[hyprimate] continuation packet owner=1 producer=2 revision=69 generation=1 declaration=1 submission=223 records=1
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=266 output=266 event=1 tick=223 acquisition=5956047458379419891 fadeout=1 revision=70 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=223 generation=1 declaration=1 monotonic_ns=214687612222033
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=223 commit=223 generation=1 declaration=1 monotonic_ns=214687628058843
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=71 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=71
+[hyprimate] scoped observation accepted reason=current_output owner=1 revision=71
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=267 output=267 event=1 tick=224 acquisition=5956047458379419891 fadeout=1 revision=71 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=224 generation=1 declaration=1 monotonic_ns=214687628908515
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=224 commit=224 generation=1 declaration=1 monotonic_ns=214687644802102
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=72 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=72
+[hyprimate] continuation packet owner=1 producer=2 revision=71 generation=1 declaration=1 submission=225 records=1
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=268 output=268 event=1 tick=225 acquisition=5956047458379419891 fadeout=1 revision=72 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=225 generation=1 declaration=1 monotonic_ns=214687645883316
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=225 commit=225 generation=1 declaration=1 monotonic_ns=214687661506033
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=73 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=73
+[hyprimate] scoped observation accepted reason=current_output owner=1 revision=73
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=269 output=269 event=1 tick=226 acquisition=5956047458379419891 fadeout=1 revision=73 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=226 generation=1 declaration=1 monotonic_ns=214687662341255
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=226 commit=226 generation=1 declaration=1 monotonic_ns=214687678401407
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=74 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=74
+[hyprimate] continuation packet owner=1 producer=2 revision=73 generation=1 declaration=1 submission=227 records=1
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=270 output=270 event=1 tick=227 acquisition=5956047458379419891 fadeout=1 revision=74 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=227 generation=1 declaration=1 monotonic_ns=214687680039122
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=227 commit=227 generation=1 declaration=1 monotonic_ns=214687695202205
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=75 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=75
+[hyprimate] scoped observation accepted reason=current_output owner=1 revision=75
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=271 output=271 event=1 tick=228 acquisition=5956047458379419891 fadeout=1 revision=75 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=228 generation=1 declaration=1 monotonic_ns=214687696367266
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=228 commit=228 generation=1 declaration=1 monotonic_ns=214687712181556
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=76 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=76
+[hyprimate] continuation packet owner=1 producer=2 revision=75 generation=1 declaration=1 submission=229 records=1
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=272 output=272 event=1 tick=229 acquisition=5956047458379419891 fadeout=1 revision=76 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=229 generation=1 declaration=1 monotonic_ns=214687713556560
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=229 commit=229 generation=1 declaration=1 monotonic_ns=214687728698933
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=77 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=77
+[hyprimate] scoped observation accepted reason=current_output owner=1 revision=77
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=273 output=273 event=1 tick=230 acquisition=5956047458379419891 fadeout=1 revision=77 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=230 generation=1 declaration=1 monotonic_ns=214687729857284
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=230 commit=230 generation=1 declaration=1 monotonic_ns=214687745207620
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=78 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=78
+[hyprimate] continuation packet owner=1 producer=2 revision=77 generation=1 declaration=1 submission=231 records=1
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=274 output=274 event=1 tick=231 acquisition=5956047458379419891 fadeout=1 revision=78 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=231 generation=1 declaration=1 monotonic_ns=214687746552975
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=231 commit=231 generation=1 declaration=1 monotonic_ns=214687761951450
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=79 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=79
+[hyprimate] scoped observation accepted reason=current_output owner=1 revision=79
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=275 output=275 event=1 tick=232 acquisition=5956047458379419891 fadeout=1 revision=79 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=232 generation=1 declaration=1 monotonic_ns=214687763073042
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=232 commit=232 generation=1 declaration=1 monotonic_ns=214687778458747
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=80 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=80
+[hyprimate] continuation packet owner=1 producer=2 revision=79 generation=1 declaration=1 submission=233 records=1
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=276 output=276 event=1 tick=233 acquisition=5956047458379419891 fadeout=1 revision=80 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=233 generation=1 declaration=1 monotonic_ns=214687779544030
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=233 commit=233 generation=1 declaration=1 monotonic_ns=214687795102259
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=81 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=81
+[hyprimate] scoped observation accepted reason=current_output owner=1 revision=81
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=277 output=277 event=1 tick=234 acquisition=5956047458379419891 fadeout=1 revision=81 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=234 generation=1 declaration=1 monotonic_ns=214687795953871
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=234 commit=234 generation=1 declaration=1 monotonic_ns=214687811858458
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=82 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=82
+[hyprimate] continuation packet owner=1 producer=2 revision=81 generation=1 declaration=1 submission=235 records=1
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=278 output=278 event=1 tick=235 acquisition=5956047458379419891 fadeout=1 revision=82 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=235 generation=1 declaration=1 monotonic_ns=214687813109316
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=235 commit=235 generation=1 declaration=1 monotonic_ns=214687828577299
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=83 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=83
+[hyprimate] scoped observation accepted reason=current_output owner=1 revision=83
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=279 output=279 event=1 tick=236 acquisition=5956047458379419891 fadeout=1 revision=83 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=236 generation=1 declaration=1 monotonic_ns=214687829558606
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=236 commit=236 generation=1 declaration=1 monotonic_ns=214687845280359
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=84 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=84
+[hyprimate] continuation packet owner=1 producer=2 revision=83 generation=1 declaration=1 submission=237 records=1
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=280 output=280 event=1 tick=237 acquisition=5956047458379419891 fadeout=1 revision=84 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=237 generation=1 declaration=1 monotonic_ns=214687846316454
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=237 commit=237 generation=1 declaration=1 monotonic_ns=214687862206942
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=85 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=85
+[hyprimate] scoped observation accepted reason=current_output owner=1 revision=85
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=281 output=281 event=1 tick=238 acquisition=5956047458379419891 fadeout=1 revision=85 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=238 generation=1 declaration=1 monotonic_ns=214687863299846
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=238 commit=238 generation=1 declaration=1 monotonic_ns=214687878939962
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=86 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=86
+[hyprimate] continuation packet owner=1 producer=2 revision=85 generation=1 declaration=1 submission=239 records=1
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=282 output=282 event=1 tick=239 acquisition=5956047458379419891 fadeout=1 revision=86 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=239 generation=1 declaration=1 monotonic_ns=214687880285827
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=239 commit=239 generation=1 declaration=1 monotonic_ns=214687895402571
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=87 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=87
+[hyprimate] scoped observation accepted reason=current_output owner=1 revision=87
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=283 output=283 event=1 tick=240 acquisition=5956047458379419891 fadeout=1 revision=87 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=240 generation=1 declaration=1 monotonic_ns=214687896345279
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=240 commit=240 generation=1 declaration=1 monotonic_ns=214687912149940
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=88 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=88
+[hyprimate] continuation packet owner=1 producer=2 revision=87 generation=1 declaration=1 submission=241 records=1
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=284 output=284 event=1 tick=241 acquisition=5956047458379419891 fadeout=1 revision=88 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=241 generation=1 declaration=1 monotonic_ns=214687913462796
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=241 commit=241 generation=1 declaration=1 monotonic_ns=214687928762424
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=89 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=89
+[hyprimate] scoped observation accepted reason=current_output owner=1 revision=89
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=285 output=285 event=1 tick=242 acquisition=5956047458379419891 fadeout=1 revision=89 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=242 generation=1 declaration=1 monotonic_ns=214687929772190
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=242 commit=242 generation=1 declaration=1 monotonic_ns=214687945406147
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=90 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=90
+[hyprimate] continuation packet owner=1 producer=2 revision=89 generation=1 declaration=1 submission=243 records=1
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=286 output=286 event=1 tick=243 acquisition=5956047458379419891 fadeout=1 revision=90 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=243 generation=1 declaration=1 monotonic_ns=214687946593737
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=243 commit=243 generation=1 declaration=1 monotonic_ns=214687962198274
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=91 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=91
+[hyprimate] scoped observation accepted reason=current_output owner=1 revision=91
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=287 output=287 event=1 tick=244 acquisition=5956047458379419891 fadeout=1 revision=91 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=244 generation=1 declaration=1 monotonic_ns=214687963194181
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=244 commit=244 generation=1 declaration=1 monotonic_ns=214687978844847
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=92 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=92
+[hyprimate] continuation packet owner=1 producer=2 revision=91 generation=1 declaration=1 submission=245 records=1
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=288 output=288 event=1 tick=245 acquisition=5956047458379419891 fadeout=1 revision=92 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=245 generation=1 declaration=1 monotonic_ns=214687980120714
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=245 commit=245 generation=1 declaration=1 monotonic_ns=214687995586036
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=93 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=93
+[hyprimate] scoped observation accepted reason=current_output owner=1 revision=93
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=289 output=289 event=1 tick=246 acquisition=5956047458379419891 fadeout=1 revision=93 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=246 generation=1 declaration=1 monotonic_ns=214687996629081
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=246 commit=246 generation=1 declaration=1 monotonic_ns=214688012266377
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=94 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=94
+[hyprimate] continuation packet owner=1 producer=2 revision=93 generation=1 declaration=1 submission=247 records=1
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=290 output=290 event=1 tick=247 acquisition=5956047458379419891 fadeout=1 revision=94 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=247 generation=1 declaration=1 monotonic_ns=214688013613443
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=247 commit=247 generation=1 declaration=1 monotonic_ns=214688028922520
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=95 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=95
+[hyprimate] scoped observation accepted reason=current_output owner=1 revision=95
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=291 output=291 event=1 tick=248 acquisition=5956047458379419891 fadeout=1 revision=95 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=248 generation=1 declaration=1 monotonic_ns=214688029994774
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=248 commit=248 generation=1 declaration=1 monotonic_ns=214688045610731
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=96 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=96
+[hyprimate] continuation packet owner=1 producer=2 revision=95 generation=1 declaration=1 submission=249 records=1
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=292 output=292 event=1 tick=249 acquisition=5956047458379419891 fadeout=1 revision=96 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=249 generation=1 declaration=1 monotonic_ns=214688046609787
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=249 commit=249 generation=1 declaration=1 monotonic_ns=214688062418728
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=97 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=97
+[hyprimate] scoped observation accepted reason=current_output owner=1 revision=97
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=293 output=293 event=1 tick=250 acquisition=5956047458379419891 fadeout=1 revision=97 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=250 generation=1 declaration=1 monotonic_ns=214688063462343
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=250 commit=250 generation=1 declaration=1 monotonic_ns=214688079057121
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=98 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=98
+[hyprimate] continuation packet owner=1 producer=2 revision=97 generation=1 declaration=1 submission=251 records=1
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=294 output=294 event=1 tick=251 acquisition=5956047458379419891 fadeout=1 revision=98 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=251 generation=1 declaration=1 monotonic_ns=214688080486883
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=251 commit=251 generation=1 declaration=1 monotonic_ns=214688095770471
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=99 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=99
+[hyprimate] scoped observation accepted reason=current_output owner=1 revision=99
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=295 output=295 event=1 tick=252 acquisition=5956047458379419891 fadeout=1 revision=99 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=252 generation=1 declaration=1 monotonic_ns=214688096856605
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=252 commit=252 generation=1 declaration=1 monotonic_ns=214688112538710
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=100 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=100
+[hyprimate] continuation packet owner=1 producer=2 revision=99 generation=1 declaration=1 submission=253 records=1
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=296 output=296 event=1 tick=253 acquisition=5956047458379419891 fadeout=1 revision=100 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=253 generation=1 declaration=1 monotonic_ns=214688114008451
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=253 commit=253 generation=1 declaration=1 monotonic_ns=214688129147653
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=101 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=101
+[hyprimate] scoped observation accepted reason=current_output owner=1 revision=101
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=297 output=297 event=1 tick=254 acquisition=5956047458379419891 fadeout=1 revision=101 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=254 generation=1 declaration=1 monotonic_ns=214688130154450
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=254 commit=254 generation=1 declaration=1 monotonic_ns=214688145875113
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=102 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=102
+[hyprimate] continuation packet owner=1 producer=2 revision=101 generation=1 declaration=1 submission=255 records=1
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=298 output=298 event=1 tick=255 acquisition=5956047458379419891 fadeout=1 revision=102 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=255 generation=1 declaration=1 monotonic_ns=214688147314895
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=255 commit=255 generation=1 declaration=1 monotonic_ns=214688162488977
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=103 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=103
+[hyprimate] scoped observation accepted reason=current_output owner=1 revision=103
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=299 output=299 event=1 tick=256 acquisition=5956047458379419891 fadeout=1 revision=103 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=256 generation=1 declaration=1 monotonic_ns=214688163405026
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=256 commit=256 generation=1 declaration=1 monotonic_ns=214688179229237
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=104 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=104
+[hyprimate] continuation packet owner=1 producer=2 revision=103 generation=1 declaration=1 submission=257 records=1
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=300 output=300 event=1 tick=257 acquisition=5956047458379419891 fadeout=1 revision=104 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=257 generation=1 declaration=1 monotonic_ns=214688180485645
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=257 commit=257 generation=1 declaration=1 monotonic_ns=214688195924178
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=105 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=105
+[hyprimate] scoped observation accepted reason=current_output owner=1 revision=105
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=301 output=301 event=1 tick=258 acquisition=5956047458379419891 fadeout=1 revision=105 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=258 generation=1 declaration=1 monotonic_ns=214688196955643
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=258 commit=258 generation=1 declaration=1 monotonic_ns=214688212616889
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=106 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=106
+[hyprimate] continuation packet owner=1 producer=2 revision=105 generation=1 declaration=1 submission=259 records=1
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=302 output=302 event=1 tick=259 acquisition=5956047458379419891 fadeout=1 revision=106 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=259 generation=1 declaration=1 monotonic_ns=214688213857647
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=259 commit=259 generation=1 declaration=1 monotonic_ns=214688229228552
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=107 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=107
+[hyprimate] scoped observation accepted reason=current_output owner=1 revision=107
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=303 output=303 event=1 tick=260 acquisition=5956047458379419891 fadeout=1 revision=107 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=260 generation=1 declaration=1 monotonic_ns=214688230054944
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=260 commit=260 generation=1 declaration=1 monotonic_ns=214688245885794
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=108 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=108
+[hyprimate] continuation packet owner=1 producer=2 revision=107 generation=1 declaration=1 submission=261 records=1
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=304 output=304 event=1 tick=261 acquisition=5956047458379419891 fadeout=1 revision=108 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=261 generation=1 declaration=1 monotonic_ns=214688247179421
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=261 commit=261 generation=1 declaration=1 monotonic_ns=214688262634874
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=109 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=109
+[hyprimate] scoped observation accepted reason=current_output owner=1 revision=109
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=305 output=305 event=1 tick=262 acquisition=5956047458379419891 fadeout=1 revision=109 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=262 generation=1 declaration=1 monotonic_ns=214688263533704
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=262 commit=262 generation=1 declaration=1 monotonic_ns=214688279263887
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=110 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=110
+[hyprimate] continuation packet owner=1 producer=2 revision=109 generation=1 declaration=1 submission=263 records=1
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=306 output=306 event=1 tick=263 acquisition=5956047458379419891 fadeout=1 revision=110 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=263 generation=1 declaration=1 monotonic_ns=214688280458707
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=263 commit=263 generation=1 declaration=1 monotonic_ns=214688295937358
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=111 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=111
+[hyprimate] scoped observation accepted reason=current_output owner=1 revision=111
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=307 output=307 event=1 tick=264 acquisition=5956047458379419891 fadeout=1 revision=111 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=264 generation=1 declaration=1 monotonic_ns=214688296747661
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=264 commit=264 generation=1 declaration=1 monotonic_ns=214688312599690
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=112 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=112
+[hyprimate] continuation packet owner=1 producer=2 revision=111 generation=1 declaration=1 submission=265 records=1
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=308 output=308 event=1 tick=265 acquisition=5956047458379419891 fadeout=1 revision=112 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=265 generation=1 declaration=1 monotonic_ns=214688313676784
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=265 commit=265 generation=1 declaration=1 monotonic_ns=214688329298621
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=113 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=113
+[hyprimate] scoped observation accepted reason=current_output owner=1 revision=113
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=309 output=309 event=1 tick=266 acquisition=5956047458379419891 fadeout=1 revision=113 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=266 generation=1 declaration=1 monotonic_ns=214688330259899
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=266 commit=266 generation=1 declaration=1 monotonic_ns=214688345982163
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=114 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=114
+[hyprimate] continuation packet owner=1 producer=2 revision=113 generation=1 declaration=1 submission=267 records=1
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=310 output=310 event=1 tick=267 acquisition=5956047458379419891 fadeout=1 revision=114 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=267 generation=1 declaration=1 monotonic_ns=214688346953840
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=267 commit=267 generation=1 declaration=1 monotonic_ns=214688362686093
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=115 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=115
+[hyprimate] scoped observation accepted reason=current_output owner=1 revision=115
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=311 output=311 event=1 tick=268 acquisition=5956047458379419891 fadeout=1 revision=115 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=268 generation=1 declaration=1 monotonic_ns=214688363555124
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=268 commit=268 generation=1 declaration=1 monotonic_ns=214688379446642
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=116 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=116
+[hyprimate] continuation packet owner=1 producer=2 revision=115 generation=1 declaration=1 submission=269 records=1
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=312 output=312 event=1 tick=269 acquisition=5956047458379419891 fadeout=1 revision=116 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=269 generation=1 declaration=1 monotonic_ns=214688380545905
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=269 commit=269 generation=1 declaration=1 monotonic_ns=214688396079695
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=117 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=117
+[hyprimate] scoped observation accepted reason=current_output owner=1 revision=117
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=313 output=313 event=1 tick=270 acquisition=5956047458379419891 fadeout=1 revision=117 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=270 generation=1 declaration=1 monotonic_ns=214688397033573
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=270 commit=270 generation=1 declaration=1 monotonic_ns=214688412784766
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=118 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=118
+[hyprimate] continuation packet owner=1 producer=2 revision=117 generation=1 declaration=1 submission=271 records=1
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=314 output=314 event=1 tick=271 acquisition=5956047458379419891 fadeout=1 revision=118 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=271 generation=1 declaration=1 monotonic_ns=214688413871019
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=271 commit=271 generation=1 declaration=1 monotonic_ns=214688429619642
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=119 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=119
+[hyprimate] scoped observation accepted reason=current_output owner=1 revision=119
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=315 output=315 event=1 tick=272 acquisition=5956047458379419891 fadeout=1 revision=119 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=272 generation=1 declaration=1 monotonic_ns=214688430683596
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=272 commit=272 generation=1 declaration=1 monotonic_ns=214688446835216
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=120 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=120
+[hyprimate] continuation packet owner=1 producer=2 revision=119 generation=1 declaration=1 submission=273 records=1
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=316 output=316 event=1 tick=273 acquisition=5956047458379419891 fadeout=1 revision=120 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=273 generation=1 declaration=1 monotonic_ns=214688448536478
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=273 commit=273 generation=1 declaration=1 monotonic_ns=214688463057912
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=121 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=121
+[hyprimate] scoped observation accepted reason=current_output owner=1 revision=121
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=317 output=317 event=1 tick=274 acquisition=5956047458379419891 fadeout=1 revision=121 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=274 generation=1 declaration=1 monotonic_ns=214688464095678
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=274 commit=274 generation=1 declaration=1 monotonic_ns=214688479616768
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=122 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=122
+[hyprimate] continuation packet owner=1 producer=2 revision=121 generation=1 declaration=1 submission=275 records=1
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=318 output=318 event=1 tick=275 acquisition=5956047458379419891 fadeout=1 revision=122 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=275 generation=1 declaration=1 monotonic_ns=214688480883245
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=275 commit=275 generation=1 declaration=1 monotonic_ns=214688496334358
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=123 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=123
+[hyprimate] scoped observation accepted reason=current_output owner=1 revision=123
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=319 output=319 event=1 tick=276 acquisition=5956047458379419891 fadeout=1 revision=123 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=276 generation=1 declaration=1 monotonic_ns=214688497337034
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=276 commit=276 generation=1 declaration=1 monotonic_ns=214688513139605
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=124 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=124
+[hyprimate] continuation packet owner=1 producer=2 revision=123 generation=1 declaration=1 submission=277 records=1
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=320 output=320 event=1 tick=277 acquisition=5956047458379419891 fadeout=1 revision=124 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=277 generation=1 declaration=1 monotonic_ns=214688514441771
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=277 commit=277 generation=1 declaration=1 monotonic_ns=214688529681971
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=125 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=125
+[hyprimate] scoped observation accepted reason=current_output owner=1 revision=125
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=321 output=321 event=1 tick=278 acquisition=5956047458379419891 fadeout=1 revision=125 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=278 generation=1 declaration=1 monotonic_ns=214688530645389
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=278 commit=278 generation=1 declaration=1 monotonic_ns=214688548625657
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=126 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=126
+[hyprimate] continuation packet owner=1 producer=2 revision=125 generation=1 declaration=1 submission=279 records=1
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=322 output=322 event=1 tick=279 acquisition=5956047458379419891 fadeout=1 revision=126 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=279 generation=1 declaration=1 monotonic_ns=214688549839806
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=279 commit=279 generation=1 declaration=1 monotonic_ns=214688562917928
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=127 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=127
+[hyprimate] scoped observation accepted reason=current_output owner=1 revision=127
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=323 output=323 event=1 tick=280 acquisition=5956047458379419891 fadeout=1 revision=127 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=280 generation=1 declaration=1 monotonic_ns=214688563719001
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=280 commit=280 generation=1 declaration=1 monotonic_ns=214688579620189
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=128 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=128
+[hyprimate] continuation packet owner=1 producer=2 revision=127 generation=1 declaration=1 submission=281 records=1
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=324 output=324 event=1 tick=281 acquisition=5956047458379419891 fadeout=1 revision=128 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=281 generation=1 declaration=1 monotonic_ns=214688580686363
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=281 commit=281 generation=1 declaration=1 monotonic_ns=214688596300300
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=129 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=129
+[hyprimate] scoped observation accepted reason=current_output owner=1 revision=129
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=325 output=325 event=1 tick=282 acquisition=5956047458379419891 fadeout=1 revision=129 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=282 generation=1 declaration=1 monotonic_ns=214688597037535
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=282 commit=282 generation=1 declaration=1 monotonic_ns=214688613019050
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=130 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=130
+[hyprimate] continuation packet owner=1 producer=2 revision=129 generation=1 declaration=1 submission=283 records=1
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=326 output=326 event=1 tick=283 acquisition=5956047458379419891 fadeout=1 revision=130 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=283 generation=1 declaration=1 monotonic_ns=214688613935669
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=283 commit=283 generation=1 declaration=1 monotonic_ns=214688629689542
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=131 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=131
+[hyprimate] scoped observation accepted reason=current_output owner=1 revision=131
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=327 output=327 event=1 tick=284 acquisition=5956047458379419891 fadeout=1 revision=131 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=284 generation=1 declaration=1 monotonic_ns=214688630497575
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=284 commit=284 generation=1 declaration=1 monotonic_ns=214688646367623
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=132 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=132
+[hyprimate] continuation packet owner=1 producer=2 revision=131 generation=1 declaration=1 submission=285 records=1
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=328 output=328 event=1 tick=285 acquisition=5956047458379419891 fadeout=1 revision=132 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=285 generation=1 declaration=1 monotonic_ns=214688647204175
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=285 commit=285 generation=1 declaration=1 monotonic_ns=214688663055734
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=133 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=133
+[hyprimate] scoped observation accepted reason=current_output owner=1 revision=133
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=329 output=329 event=1 tick=286 acquisition=5956047458379419891 fadeout=1 revision=133 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=286 generation=1 declaration=1 monotonic_ns=214688663817659
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=286 commit=286 generation=1 declaration=1 monotonic_ns=214688680075204
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=134 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=134
+[hyprimate] continuation packet owner=1 producer=2 revision=133 generation=1 declaration=1 submission=287 records=1
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=330 output=330 event=1 tick=287 acquisition=5956047458379419891 fadeout=1 revision=134 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=287 generation=1 declaration=1 monotonic_ns=214688681524396
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=287 commit=287 generation=1 declaration=1 monotonic_ns=214688696758046
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=135 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=135
+[hyprimate] scoped observation accepted reason=current_output owner=1 revision=135
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=331 output=331 event=1 tick=288 acquisition=5956047458379419891 fadeout=1 revision=135 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=288 generation=1 declaration=1 monotonic_ns=214688697955326
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=288 commit=288 generation=1 declaration=1 monotonic_ns=214688713648400
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=136 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=136
+[hyprimate] continuation packet owner=1 producer=2 revision=135 generation=1 declaration=1 submission=289 records=1
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=332 output=332 event=1 tick=289 acquisition=5956047458379419891 fadeout=1 revision=136 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=289 generation=1 declaration=1 monotonic_ns=214688714952986
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=289 commit=289 generation=1 declaration=1 monotonic_ns=214688730074770
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=137 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=137
+[hyprimate] scoped observation accepted reason=current_output owner=1 revision=137
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=333 output=333 event=1 tick=290 acquisition=5956047458379419891 fadeout=1 revision=137 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=290 generation=1 declaration=1 monotonic_ns=214688731169393
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=290 commit=290 generation=1 declaration=1 monotonic_ns=214688746889407
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=138 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=138
+[hyprimate] continuation packet owner=1 producer=2 revision=137 generation=1 declaration=1 submission=291 records=1
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=334 output=334 event=1 tick=291 acquisition=5956047458379419891 fadeout=1 revision=138 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=291 generation=1 declaration=1 monotonic_ns=214688748788733
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=291 commit=291 generation=1 declaration=1 monotonic_ns=214688763479821
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=139 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=139
+[hyprimate] scoped observation accepted reason=current_output owner=1 revision=139
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=335 output=335 event=1 tick=292 acquisition=5956047458379419891 fadeout=1 revision=139 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=292 generation=1 declaration=1 monotonic_ns=214688764952312
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=292 commit=292 generation=1 declaration=1 monotonic_ns=214688780126294
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=140 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=140
+[hyprimate] continuation packet owner=1 producer=2 revision=139 generation=1 declaration=1 submission=293 records=1
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=336 output=336 event=1 tick=293 acquisition=5956047458379419891 fadeout=1 revision=140 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=293 generation=1 declaration=1 monotonic_ns=214688781523327
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=293 commit=293 generation=1 declaration=1 monotonic_ns=214688796627851
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=141 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=141
+[hyprimate] scoped observation accepted reason=current_output owner=1 revision=141
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=337 output=337 event=1 tick=294 acquisition=5956047458379419891 fadeout=1 revision=141 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=294 generation=1 declaration=1 monotonic_ns=214688797458644
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=294 commit=294 generation=1 declaration=1 monotonic_ns=214688813456818
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=142 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=142
+[hyprimate] continuation packet owner=1 producer=2 revision=141 generation=1 declaration=1 submission=295 records=1
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=338 output=338 event=1 tick=295 acquisition=5956047458379419891 fadeout=1 revision=142 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=295 generation=1 declaration=1 monotonic_ns=214688814744875
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=295 commit=295 generation=1 declaration=1 monotonic_ns=214688830172658
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=143 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=143
+[hyprimate] scoped observation accepted reason=current_output owner=1 revision=143
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=339 output=339 event=1 tick=296 acquisition=5956047458379419891 fadeout=1 revision=143 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=296 generation=1 declaration=1 monotonic_ns=214688831126306
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=296 commit=296 generation=1 declaration=1 monotonic_ns=214688846739573
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=144 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=144
+[hyprimate] continuation packet owner=1 producer=2 revision=143 generation=1 declaration=1 submission=297 records=1
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=340 output=340 event=1 tick=297 acquisition=5956047458379419891 fadeout=1 revision=144 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=297 generation=1 declaration=1 monotonic_ns=214688847820137
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=297 commit=297 generation=1 declaration=1 monotonic_ns=214688863566690
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=145 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=145
+[hyprimate] scoped observation accepted reason=current_output owner=1 revision=145
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=341 output=341 event=1 tick=298 acquisition=5956047458379419891 fadeout=1 revision=145 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=298 generation=1 declaration=1 monotonic_ns=214688864645044
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=298 commit=298 generation=1 declaration=1 monotonic_ns=214688880168624
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=146 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=146
+[hyprimate] continuation packet owner=1 producer=2 revision=145 generation=1 declaration=1 submission=299 records=1
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=342 output=342 event=1 tick=299 acquisition=5956047458379419891 fadeout=1 revision=146 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=299 generation=1 declaration=1 monotonic_ns=214688881124982
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=299 commit=299 generation=1 declaration=1 monotonic_ns=214688896863724
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=147 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=147
+[hyprimate] scoped observation accepted reason=current_output owner=1 revision=147
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=343 output=343 event=1 tick=300 acquisition=5956047458379419891 fadeout=1 revision=147 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=300 generation=1 declaration=1 monotonic_ns=214688897844012
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=300 commit=300 generation=1 declaration=1 monotonic_ns=214688913598544
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=148 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=148
+[hyprimate] continuation packet owner=1 producer=2 revision=147 generation=1 declaration=1 submission=301 records=1
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=344 output=344 event=1 tick=301 acquisition=5956047458379419891 fadeout=1 revision=148 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=301 generation=1 declaration=1 monotonic_ns=214688914729346
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=301 commit=301 generation=1 declaration=1 monotonic_ns=214688930277566
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=149 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=149
+[hyprimate] scoped observation accepted reason=current_output owner=1 revision=149
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=345 output=345 event=1 tick=302 acquisition=5956047458379419891 fadeout=1 revision=149 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=302 generation=1 declaration=1 monotonic_ns=214688931115478
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=302 commit=302 generation=1 declaration=1 monotonic_ns=214688946937448
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=150 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=150
+[hyprimate] continuation packet owner=1 producer=2 revision=149 generation=1 declaration=1 submission=303 records=1
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=346 output=346 event=1 tick=303 acquisition=5956047458379419891 fadeout=1 revision=150 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=303 generation=1 declaration=1 monotonic_ns=214688948262983
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=303 commit=303 generation=1 declaration=1 monotonic_ns=214688963954088
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=151 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=151
+[hyprimate] scoped observation accepted reason=current_output owner=1 revision=151
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=347 output=347 event=1 tick=304 acquisition=5956047458379419891 fadeout=1 revision=151 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=304 generation=1 declaration=1 monotonic_ns=214688965261254
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=304 commit=304 generation=1 declaration=1 monotonic_ns=214688980348379
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=152 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=152
+[hyprimate] continuation packet owner=1 producer=2 revision=151 generation=1 declaration=1 submission=305 records=1
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=348 output=348 event=1 tick=305 acquisition=5956047458379419891 fadeout=1 revision=152 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=305 generation=1 declaration=1 monotonic_ns=214688981103373
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=305 commit=305 generation=1 declaration=1 monotonic_ns=214688997029290
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=153 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=153
+[hyprimate] scoped observation accepted reason=current_output owner=1 revision=153
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=349 output=349 event=1 tick=306 acquisition=5956047458379419891 fadeout=1 revision=153 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=306 generation=1 declaration=1 monotonic_ns=214688997705028
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=306 commit=306 generation=1 declaration=1 monotonic_ns=214689013700702
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=154 generation=1 declaration=1 records=1
+[hyprimate] close approval matched owner=1 revision=154
+[hyprimate] continuation packet owner=1 producer=2 revision=153 generation=1 declaration=1 submission=307 records=1
+[hyprimate] smoke-evidence close window=1 handle=0:1 renderer=0x55ecf6f55c20 context=0x55ecf6d72de0 monitor=1 frame=350 output=350 event=1 tick=307 acquisition=5956047458379419891 fadeout=1 revision=154 source=94,94,444,304 bounds=66.799999713897705,66.799999713897705,498.40000057220459,358.40000057220459
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=307 generation=1 declaration=1 monotonic_ns=214689014627141
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=307 commit=307 generation=1 declaration=1 monotonic_ns=214689030375193
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation staged owner=1 revision=155 generation=1 declaration=1 records=1
+[hyprimate] smoke-lifecycle model branch=complete window=1 handle=0:1 monitor=1 fadeout=1 frame=351 tick=308 event=1 requested_duration_s=12 delta_s=0.016669092 event_elapsed_s=2.5692639270000006
+[hyprimate] close approval matched owner=1 revision=155
+[hyprimate] smoke-lifecycle terminal branch=terminal-observation-completed window=1 handle=0:1 monitor=1 fadeout=1 frame=351
+[hyprimate] smoke-evidence end window=1 handle=0:1 monitor=1 fadeout=1 life=2 ownership=0 why=0
+[hyprimate] sealed observation refused owner=1
+[hyprimate] scoped proof sealed reason=owner_detached owner=1 generation=1 declaration=1 output=1 incarnation=1
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=308 generation=1 declaration=1 monotonic_ns=214689031884373
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=308 commit=308 generation=1 declaration=1 monotonic_ns=214689047114883
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=309 generation=1 declaration=1 monotonic_ns=214689047603587
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=309 commit=309 generation=1 declaration=1 monotonic_ns=214689065485398
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=310 generation=1 declaration=1 monotonic_ns=214689065954352
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=310 commit=310 generation=1 declaration=1 monotonic_ns=214689080629131
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=311 generation=1 declaration=1 monotonic_ns=214689081337837
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=311 commit=311 generation=1 declaration=1 monotonic_ns=214689097267033
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=312 generation=1 declaration=1 monotonic_ns=214689097800706
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=312 commit=312 generation=1 declaration=1 monotonic_ns=214689114177707
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=313 generation=1 declaration=1 monotonic_ns=214689114743948
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=313 commit=313 generation=1 declaration=1 monotonic_ns=214689130629066
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=314 generation=1 declaration=1 monotonic_ns=214689131146879
+[hyprimate] continuation result promoted output=1 incarnation=1 submission=314 commit=314 generation=1 declaration=1 monotonic_ns=214689147315047
+[hyprimate] stock continuation capture scope revoked output=1 incarnation=1 generation=1 declaration=1
+[hyprimate] stock damage monitor=1 area=332948 output=1228800
+[hyprimate] stock continuation capture repaired output=1 frame=358
+[hyprimate] stock continuation denied: invalidated
+[hyprimate] indexed-mesh: uninstall; elements_draws=0 passthrough=1760 uploaded=0 expanded=0 index_bytes=0 compares=0 mismatches=0 bytes_indexed=0 bytes_expanded=0 contract_broken=0 selftest=0 readback_failures=0
