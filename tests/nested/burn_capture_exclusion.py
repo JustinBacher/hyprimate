@@ -123,7 +123,7 @@ class PrivateDisplaySession(evidence.Session):
                                      output=outputs[0][:4096] if len(outputs) == 1 else None)))
         self.verify_outer_device()
 
-    def verify_outer_device(self):
+    def verify_outer_device(self, *, additional_views=()):
         """Require the KWin process itself to hold the pinned DRM node."""
         if self.parent.poll() is not None:
             raise RuntimeError('private KWin exited')
@@ -205,8 +205,12 @@ class PrivateDisplaySession(evidence.Session):
                 raise RuntimeError(('invalid KWin scene receipt', receipt))
             views = [w for w in receipt if w.get('normal') and not w.get('minimized') and not w.get('hidden')]
             expected = {'pid': self.hypr.pid, 'x': 0, 'y': 0, 'width': SIZE[0], 'height': SIZE[1]}
-            if len(views) != 1 or any(views[0].get(key) != value for key, value in expected.items()):
-                raise RuntimeError(('outer scene is not the sole fullscreen nested view', views))
+            expected_views = [expected, *additional_views]
+            keys = ('pid', 'x', 'y', 'width', 'height')
+            actual_views = sorted(tuple(view.get(key) for key in keys) for view in views)
+            wanted_views = sorted(tuple(view.get(key) for key in keys) for view in expected_views)
+            if actual_views != wanted_views:
+                raise RuntimeError(('outer scene does not match expected nested views', views))
             evidence.save(receipt_path.with_name('outer-scene-verified.json'),
                           dict(kwin_pid=kwin_pid, hypr_pid=self.hypr.pid, windows=receipt))
         finally:
