@@ -177,7 +177,8 @@ std::int32_t begin_event(const HyprimateWindowObservationV1 &observation) {
 extern "C" HYPRIMATE_ENTRY("observe") std::int32_t observe() {
     HyprimateWindowObservationV1 observation{};
     if (!state || hyprimate_window_observation(&observation) != 0) return -1;
-    if (!state->begun || observation.event != state->event) {
+    const bool entering = !state->begun || observation.event != state->event;
+    if (entering) {
         if (const auto error = begin_event(observation)) return error;
     }
     if (observation.scale != state->scale) return CaptureGeometry;
@@ -199,6 +200,8 @@ extern "C" HYPRIMATE_ENTRY("observe") std::int32_t observe() {
         }
     }
     if (observation.event == HYPRIMATE_MOVE) {
+        // begin_event already read this immutable observation's parameter bank.
+        if (!entering && !read_params()) return -1;
         if (!(observation.flags & HYPRIMATE_WINDOW_MOVEMENT_ENABLED)) {
             HyprimateWindowStepResultV1 result{};
             result.status = HYPRIMATE_WINDOW_COMPLETE;
