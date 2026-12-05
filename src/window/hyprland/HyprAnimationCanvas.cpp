@@ -75,23 +75,6 @@ hyprimate::Vec2 CHyprAnimationCanvas::image_size(const Image &image) {
     return {.x = SIZE.x, .y = SIZE.y};
 }
 
-void CHyprAnimationCanvas::composite(const hyprimate::Box &box, float alpha) {
-    if (!m_layer || !m_layer->getTexture()) {
-        return;
-    }
-    Render::GL::CHyprOpenGLImpl::STextureRenderData data{};
-    data.damage = &context().m_data.damage;
-    data.a = alpha;
-    data.allowCustomUV = true;
-    const hyprimate::gl::NativeMeshSamplers SAMPLERS;
-    HYPRIMATE_GPU_STOPWATCH("canvas.composite");
-    Render::GL::g_pHyprOpenGL->renderTextureMesh(context(),
-        m_layer->getTexture(),
-        CBox{box.x, box.y, box.w, box.h},
-        sheet_canvas_quad(),
-        data);
-}
-
 bool CHyprAnimationCanvas::indexed_meshes() {
     return hyprimate::gl::indexed_meshes_enabled();
 }
