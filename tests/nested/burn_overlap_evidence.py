@@ -100,6 +100,7 @@ def observe(session, manifest):
         if layout() is None:
             raise RuntimeError('monitor layout changed before close')
         offset = log.stat().st_size
+        session.hc('hyprimate:profile', 'start')
         session.close(OWNER)
         deadline = time.monotonic() + 5
         while time.monotonic() < deadline:
@@ -135,6 +136,22 @@ def observe(session, manifest):
                           and denial.get('revision') is not None and denial.get('revision') in line]
                 if not staged:
                     continue
+                # The denied owner leaves no continuation damage source. Open an
+                # unrelated client to schedule frames for the existing native Close
+                # fadeout; do not close it before attributing the Close blur route.
+                session.open('blur-frame-driver')
+                time.sleep(.5)
+                profile = json.loads(session.hc('hyprimate:profile', 'stop'))
+                evidence.save(session.out / 'overlap-profile.json', profile)
+                session.unload_plugin()
+                def blur_routes():
+                    # This fresh session has exactly one Close before this read.
+                    routes = [line for line in session.instance_log.read_text(
+                                  errors='replace').splitlines()
+                              if 'shader close blur queued:' in line]
+                    return routes if any('shader close blur queued: native_unwarped' in line
+                                         for line in routes) else None
+                close_blur_receipts = until(blur_routes, session.hypr)
                 return {'status': 'observed', 'owner': window, 'owner_id': owner,
                         'mapping_receipts': [line for _, line in mapped],
                         'monitors': monitors, 'owner_box': box,
@@ -142,7 +159,8 @@ def observe(session, manifest):
                         'staged': staged[-1],
                         'overlap_denial': lines[i - 1],
                         'retained_denial': lines[i],
-                        'close_blur_receipts': [],
+                        'close_blur_receipts': close_blur_receipts,
+                        'profile': 'overlap-profile.json',
                         'limitations': 'The identity-free overlap receipt is attributed only by its immediately adjacent retained denial and the sole staged owner in this isolated close interval.'}
         raise RuntimeError('no safely attributable staged close, overlap denial and retained denial before acceptance')
     finally:
