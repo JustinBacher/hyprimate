@@ -2,6 +2,8 @@
 
 The [native capability and migration matrix](unified-native-matrix.md) lists the references to preserve. The package runtime supports WASM CPU stages, portable compute, private depth, dynamic geometry and authorized workspace capture. Cube, Lava, no-HUD Rotation, focused Planet Hop, scoped Liquid and Smoke, device-aligned Swarm Open/Move/active resize/Close, and worker-backed Cloth and Paper movement have ordinary package candidates. Public style selection and the native renderers are unchanged; no native effect is qualified for retirement yet.
 
+**Evidence links:** This qualification log references temporary `/tmp` and `/var/tmp` artifacts from the original local runs. Those files are not included in the repository, so the absolute links will not resolve for other readers; this document records the qualification narrative, not checked-in copies of that evidence.
+
 ```mermaid
 flowchart LR
     A[effect.json and assets] --> B[Package validation and program preparation]
@@ -31,6 +33,49 @@ flowchart LR
 * **GL lifetime.** GPU objects remain owned and retired on the active GLES context as before. Typed uploads reuse portable field storage; generated vertex/instance buffers use a restored generic GLES buffer binding. Guest callbacks cannot issue arbitrary GL commands. No normal-path readback, filesystem read, or shader/module compilation occurs during a tick.
 
 See [WASM authoring](wasm-effects.md) for the manifest, ABI and dynamic topology, and [depth-tested geometry](shaders.md#depth-tested-geometry) for package-owned private depth. Remaining gaps in the matrix include richer depth/layering and window lifecycle, additional authorized scene inputs, and environment publication. The worker packages cover fixed-size translation, a normalized Resize profile, and scoped Paper Open; they do not replace all native Cloth or Paper paths.
+
+### Isolated window capture projection
+
+Synchronous window lifecycle v1 packages may opt in to
+`window_lifecycle.capture_projection`. Its `project` names an exported
+`() -> i32` CPU function; `model_parameters` names existing typed parameters
+written by Observe, and `history_parameters` names existing typed parameters
+private to capture. Names are unique, and history is disjoint from the model
+and normal Project outputs. Observe must write every declared model value;
+the host publishes the complete validated model and observation atomically
+after Observe succeeds, before any owner Project or promotion. Capture can
+therefore use the latest successful observation even when an owner frame is
+still staged. Parameter reads use absolute manifest indices. Writes use
+invocation-local output slots: Observe uses its declared output order, and
+capture Project uses normal Project outputs first, followed by history in
+declaration order. Existing type, range and finite-value checks apply.
+
+This capability is limited to synchronous lifecycles with GPU-owned mutable
+graphs; worker or normalized lifecycles, continuation producers, and mutable
+CPU-generated mesh or buffer outputs are not admitted. A lazy private WASM
+store and GPU lane share immutable prepared assets with the owner, but not
+the owner's mutable guest or GPU state. History starts at manifest defaults.
+Capture Project reads the actual authorized capture observation and the
+published model; it stages its outputs, pose and private history. They commit
+only after a successful private raster and state restoration. A projection
+or draw failure discards the entire private lane, including its store and
+history; a later permitted capture starts fresh. Program, context or resource
+invalidation resets the lane, and owner retirement destroys it.
+
+Capture is a distinct internal draw role, not an owner draw or a replay
+promotion. It creates no owner proof, receipt, continuation or notice, and
+adds no guest imports. Existing owner and Replay behavior, source and target
+authorization, alias and query checks, export and lock restrictions, protected
+content handling and fallback remain in force.
+
+An opted-in module must declare a linear-memory maximum of at most 16 MiB;
+both stores are charged at their bounded maxima and together fit the existing
+32 MiB linear-memory ceiling. Owner and capture also share the existing
+128 MiB instance-accounting ceiling, including all existing CPU and GPU
+charges, simultaneous old and new allocations, ancillary, depth and retired
+storage. Shared immutable assets are counted once; actual duplicates are
+charged separately. Existing table, fuel and host-call limits remain. These
+are admission/accounting limits, not a measurement of physical VRAM.
 
 ## References and retirement gates
 
@@ -903,9 +948,10 @@ lifecycle evidence, not worker receipts or bitwise selected-pose proof.
 
 ### Actual native Swarm draw acceptance
 
-The private `swarm-native-pass-probe` invokes the shipped `SSwarmModule::draw`
-with a real stock Hyprland 0.57.2 render context, including native mesh
-generation, layer/filter and final pieces. Both paths use the same generated
+The private `swarm-native-pass-probe` uses test-only `SNativeSwarmModule` as
+the unchanged native reference renderer in a real stock Hyprland 0.57.2 render
+context; it is not the shipped production Swarm draw path. Its native side
+includes native mesh generation, layer/filter and final pieces. Both paths use
 premultiplied RGBA source, scale 1, and full isolated canvas: 440×300 with
 250 agents and 1280×720 with 400 agents. Cases cover Open, held Move, fresh
 Close, retained Open→Close and retained Move→Close. No source capture,
@@ -1592,6 +1638,11 @@ They do not qualify later runtime edits. The
 [retirement ledger](#smoke-retirement-gate) identifies current reproducible
 material evidence and the gates that remain open.
 
+Earlier NVIDIA live-compositor workspace, fractional and paired captures in
+this section used RTX 5070 Ti rather than the required RTX 5060. They are
+diagnostic only, not RTX 5060 qualification. The separately identified
+RTX 5060 live, offscreen, owner and cost evidence uses the required device.
+
 The [ordinary Smoke example](../examples/shaders/wasm-smoke/) compiles the
 original CPU model as WASM, stages the native GLSL, and uses the original
 noise volume, seven logical solver textures, format, extent, and 27
@@ -1600,6 +1651,22 @@ the native `sampler2D` precision explicitly; inheriting the lifecycle
 preamble's `highp` default changed the resulting fluid on the same
 driver. This is raster feedback, not portable compute. It requires
 renderable half-float attachments, as native Smoke does.
+
+Smoke's `--capture-state` build option enables the isolated workspace
+capture projection; it is not enabled by default. The opted-in manifest
+uses 61 typed parameters: the original 41, 15 Vec4 model values, one
+signed integer preserving the color bits, and four Vec4 history values.
+The capture field has its own history and uses the actual capture size.
+The ordinary 22-pressure-iteration preset remains the default.
+
+Against the real native material, the strict capture-22 oracle passed on
+[NVIDIA GLES 3.2](/var/tmp/smoke-remaining-gates-20261203/capture-integration-v2/nvidia-capture22.log)
+and [Mesa GLES 3.0](/var/tmp/smoke-remaining-gates-20261203/capture-integration-v2/mesa-capture22.log)
+for first, repeated, subsequent, newer-staged and retry captures. Across
+these cases the largest channel difference was 1/255; exterior alpha
+matched. The short capture-12 comparison also passed, but does not
+qualify its full lifecycle. These are material/runtime comparisons, not
+compositor authorization or presentation evidence.
 
 Phase-locked native/package replay passed on NVIDIA GLES 3.2 and genuine
 Mesa GLES 3.0. Move → missed Project/replay → retained Resize → Bottom
@@ -1670,6 +1737,57 @@ EGL_PLATFORM=surfaceless build/smoke-package-replay --package /tmp/smoke-package
   --package /tmp/smoke-package/effect.json
 ```
 
+An optional **pressure-12** preset stages 12 pressure-solver iterations
+instead of the ordinary 22, reducing the pressure pass from 27 draws to
+17 per positive simulation frame. This is a performance/visual tradeoff,
+not a new default: it retains the same warm start and remains portable to
+GLES 3.0; native Smoke and the ordinary 22-iteration package are unchanged.
+Build the ordinary WASM package first, then restage its shaders and manifest
+with `stage.py` (do not rebuild the guest):
+
+```sh
+WASI_SDK_PATH=/opt/wasi-sdk bash examples/shaders/wasm-smoke/build.sh /tmp/smoke-package
+python3 examples/shaders/wasm-smoke/stage.py /tmp/smoke-package --pressure-iterations 12
+cmake --build build --target smoke-package-replay
+EGL_PLATFORM=surfaceless build/smoke-package-replay --package /tmp/smoke-package/effect.json
+/usr/bin/python tests/nested/smoke_native_evidence.py /tmp/smoke-pressure12 \
+  --plugin build/hyprimate.so --render-node /dev/dri/renderD128 \
+  --package /tmp/smoke-package/effect.json
+```
+
+In balanced quiet-lane runs across ten cases (two client sizes × Open,
+inset Open, Move, Resize and Close), the table gives the **median of the
+ten per-case quantiles**, native → package, in milliseconds. These are
+aggregates across cases, **not percentiles pooled from raw frames**.
+
+| Backend, pressure iterations | p50 | p95 | p99 |
+| --- | ---: | ---: | ---: |
+| NVIDIA GLES 3.2, 22 | 0.249 → 0.2685 | 0.345 → 0.3415 | 0.423 → 0.379 |
+| NVIDIA GLES 3.2, 12 | 0.2525 → 0.2195 | 0.3075 → 0.277 | 0.3695 → 0.3545 |
+| Mesa GLES 3.0, 22 | 17.352 → 18.1355 | 24.074 → 25.482 | 30.9205 → 30.45 |
+| Mesa GLES 3.0, 12 | 16.951 → 15.5245 | 22.33 → 20.414 | 28.46 → 23.568 |
+
+The [balanced summary](/var/tmp/smoke-perceptual/results/balanced-summary.json)
+contains all per-case p50/p95/p99 values for both settings and backends.
+The [Open-inset](/var/tmp/smoke-perceptual/compare-Open-inset.png),
+[Move](/var/tmp/smoke-perceptual/compare-Move.png),
+[Resize](/var/tmp/smoke-perceptual/compare-Resize.png), and
+[Close](/var/tmp/smoke-perceptual/compare-Close.png) comparison sheets show
+the inspected pressure-12 captures. On NVIDIA, worst-case max channel error,
+mean channel error, and p99 channel error were 250/255, 2.1908/255, and
+172/255; Mesa GLES 3.0 measured 251/255, 2.0549/255, and 168/255. Thus both
+backends exceed the old strict maximum/mean/p99 limits (2/255, 2/255, 8/255):
+pressure-12 fails that strict numerical gate. Static visual inspection found
+the overall effect recognizable, with slight differences an untrained eye
+may not notice, but it is not temporal inspection and does not qualify the
+preset or replace protection/qualification gates. Retain the 22-iteration
+default.
+
+Pressure-12 remains an approximate, report-only experiment: its
+full-lifecycle visual gate fails despite the recognizable static samples
+and the passing short capture comparison. Neither result qualifies it as
+a replacement for the default or for native Smoke.
+
 A later [private two-window run](/var/tmp/hyprimate-smoke-concurrent.UxG6kX)
 observed owning shader draws and exact first source-interior and terminal
 wallpaper erase at both 1.0 and 1.25 output scale, with no fallback. This
@@ -1689,6 +1807,10 @@ Both controls returned to the exact wallpaper. This is isolated lifecycle
 evidence, not physical scanout, workspace-capture, or performance evidence.
 
 ### Paired Smoke timing
+
+The historical NVIDIA paired measurements in this timing section used an
+RTX 5070 Ti, not the required RTX 5060. They are retained as diagnostics
+only and are excluded from RTX 5060 qualification.
 
 Eight independent private 1280×960, 60 Hz sessions on an RTX 5070 Ti
 used the same plugin and a 440×300 client, zero variation, one warm-up
