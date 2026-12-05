@@ -253,35 +253,39 @@ def verify(session, manifest, mode, blur):
         start = position
         address = int(close_identity.get('address', '0x0'), 16)
         tracked = []
-        for line in before_seal:
+        for index, line in enumerate(before_seal):
             match = re.search(r'\bowner=(\d+)\s+fadeout=(\d+)\s+address=(0x[0-9a-fA-F]+)\s+owner_address=(0x[0-9a-fA-F]+)', line)
             if ('[hyprimate] native fadeout tracked ' in line and match and
-                    (owner is None or match.group(1) == owner) and
-                    (not address or int(match.group(4), 16) == address)):
-                tracked.append((match.group(1), match.group(2), int(match.group(3), 16), line))
-        owner_expired = next((line for line in before_seal if owner_line(line) and
-            '[hyprimate] native close owner expired ' in line and
+                    owner is not None and match.group(1) == owner and
+                    address and int(match.group(4), 16) == address):
+                tracked.append((index, match.group(1), match.group(2), int(match.group(3), 16), line))
+        owner_expiry = next(((index, line) for index, line in enumerate(before_seal)
+            if owner_line(line) and '[hyprimate] native close owner expired ' in line and
             (m := re.search(r'\baddress=(0x[0-9a-fA-F]+)', line)) and
-            (not address or int(m.group(1), 16) == address)), None)
-        fadeout_expired = None
-        for line in before_seal:
+            address and int(m.group(1), 16) == address), None)
+        fadeout_expiry = None
+        for index, line in enumerate(before_seal):
             match = re.search(r'\bowner=(\d+)\s+fadeout=(\d+)\s+address=(0x[0-9a-fA-F]+)', line)
             if '[hyprimate] native fadeout expired ' not in line or not match:
                 continue
-            if any(match.group(1) == owner_id and match.group(2) == fadeout_id and
-                   int(match.group(3), 16) == fadeout_address
-                   for owner_id, fadeout_id, fadeout_address, _ in tracked):
-                fadeout_expired = line
+            if any(index > tracked_index and match.group(1) == owner_id and
+                   match.group(2) == fadeout_id and int(match.group(3), 16) == fadeout_address
+                   for tracked_index, owner_id, fadeout_id, fadeout_address, _ in tracked):
+                fadeout_expiry = (index, line)
                 break
+        owner_expired = owner_expiry[1] if owner_expiry else None
+        fadeout_expired = fadeout_expiry[1] if fadeout_expiry else None
+        expiries_before_seal = (owner_expiry is not None and fadeout_expiry is not None and
+                                owner_expiry[0] < seal_index and fadeout_expiry[0] < seal_index)
         result['owner_destroyed'] = {'status': 'observed' if owner_expired else
             'unavailable: no matching weak owner expiry before seal',
             'receipt': owner_expired}
         result['native_fadeout_destruction'] = {
             'status': 'observed' if owner_expired and fadeout_expired else
             'unavailable: matching weak owner and tracked fadeout expiry not both observed before seal',
-            'tracked_receipts': [line for _, _, _, line in tracked],
+            'tracked_receipts': [line for _, _, _, _, line in tracked],
             'owner_expiry': owner_expired, 'fadeout_expiry': fadeout_expired}
-        ready = approved and owner_expired is not None and fadeout_expired is not None and ended and sealed
+        ready = approved and expiries_before_seal and ended and sealed
         draws = [(i, line) for i, line in enumerate(lines) if i > start and ready and
                  '[hyprimate] continuation draw placement=post_windows ' in line and
                  same_seal(line, seal)]
@@ -848,6 +852,11 @@ def verify(session, manifest, mode, blur):
     subprocess.run(['grim', '-l', '1', '-o', secondary,
                     session.out / 'cross-output-secondary-recreated.png'],
                    env=session.env, check=True, timeout=10)
+    lifecycle['final_remove_result'] = session.hc('output', 'remove', secondary)
+    if lifecycle['final_remove_result'] != 'ok':
+        raise RuntimeError(('private output final removal failed', lifecycle))
+    evidence.until(lambda: not secondary_monitor(), session.hypr)
+    lifecycle['final_outputs_after_remove'] = monitors()
     time.sleep(2)
     final = session.snap('cross-output-final')
     cross['final_image'] = 'cross-output-final.png'
@@ -915,6 +924,7 @@ def main():
             root = args.runtime_root.resolve(strict=True) if args.runtime_root else Path('/tmp')
             with private_session(out, plugin, node, root, session_type=LifecycleDisplaySession) as session:
                 result = verify(session, manifest, mode, blur)
+                session.verify_outer_device()
             result.update(invocation=sys.argv, plugin_sha256=sha256(plugin),
                           manifest_path=str(manifest), declared_events=declared,
                           package_artifacts={file.name: sha256(file) for file in sorted(manifest.parent.iterdir())

@@ -18,6 +18,7 @@ import argparse
 import contextlib
 import json
 import os
+import stat
 from pathlib import Path
 import re
 import subprocess
@@ -123,40 +124,70 @@ class PrivateDisplaySession(evidence.Session):
         self.verify_outer_device()
 
     def verify_outer_device(self):
+        """Require the KWin process itself to hold the pinned DRM node."""
         if self.parent.poll() is not None:
             raise RuntimeError('private KWin exited')
-        owned = {}
-        child_infos = []
-        try:
-            children_raw = Path(f'/proc/{self.parent.pid}/task/{self.parent.pid}/children').read_text()
-        except OSError as exc:
-            children_raw = str(exc)
-        for child in (children_raw.split() if children_raw and not children_raw.startswith('Errno') else []):
-            if not child.isdigit():
-                continue
+        pending = [self.parent.pid]
+        kwin_pids = []
+        while pending:
+            pid = pending.pop()
+            proc = Path(f'/proc/{pid}')
             try:
-                st = os.stat(f'/proc/{child}')
-                child_infos.append((child, st.st_uid, st.st_gid))
+                proc_stat = (proc / 'stat').read_text().rsplit(')', 1)[1].split()
+                children = (proc / 'task' / str(pid) / 'children').read_text().split()
+                executable = (proc / 'exe').resolve(strict=True)
             except OSError as exc:
-                child_infos.append((child, 'ERR', str(exc)))
+                raise RuntimeError(('cannot inspect private KWin process tree', pid, str(exc))) from exc
+            if len(proc_stat) < 2 or proc_stat[0] == 'Z':
+                raise RuntimeError(('private KWin process disappeared during inspection', pid))
+            if executable.name == 'kwin_wayland':
+                kwin_pids.append(pid)
+            for child in children:
+                if not child.isdigit():
+                    raise RuntimeError(('invalid child PID in private KWin process tree', pid, child))
+                pending.append(int(child))
+        if not kwin_pids:
+            raise RuntimeError('cannot find kwin_wayland executable in private process tree')
+        pinned_rdev = self.node.stat().st_rdev
+        owners = {}
+        for pid in kwin_pids:
             owned_fds = []
             try:
-                for fd in Path(f'/proc/{child}/fd').iterdir():
+                fds = list(Path(f'/proc/{pid}/fd').iterdir())
+                for fd in fds:
                     try:
-                        if fd.resolve(strict=True) == self.node:
-                            owned_fds.append(fd.name)
-                    except OSError:
+                        descriptor = fd.stat()
+                    except FileNotFoundError:
+                        # KWin may close an FD after readdir; only ENOENT is a normal race.
                         continue
+                    except OSError as exc:
+                        raise RuntimeError(('cannot inspect KWin file descriptor', pid, fd.name, str(exc))) from exc
+                    if stat.S_ISCHR(descriptor.st_mode) and descriptor.st_rdev == pinned_rdev:
+                        owned_fds.append(fd.name)
             except OSError as exc:
-                pass
+                raise RuntimeError(('cannot inspect KWin file descriptors', pid, str(exc))) from exc
             if owned_fds:
-                owned[child] = owned_fds
-        if len(owned) > 1:
-            evidence.save(self.out / 'outer-device-diagnostics.json', {'node': str(self.node), 'children': child_infos})
-            raise RuntimeError(('KWin does not uniquely own the pinned render node', str(self.node), owned, child_infos))
-        # Allow empty ownership (len==0) to pass
-        evidence.save(self.out / 'outer-device.json', dict(node=str(self.node), child_owned_fds=owned))
-        if self.scene_script_id is None:
+                owners[pid] = owned_fds
+        if len(owners) != 1:
+            raise RuntimeError(('pinned render node is not uniquely owned by one private kwin_wayland process',
+                                str(self.node), owners, kwin_pids))
+        kwin_pid, owned_fds = next(iter(owners.items()))
+        evidence.save(self.out / 'outer-device.json',
+                      dict(node=str(self.node), kwin_pid=kwin_pid, kwin_owned_fds=owned_fds))
+        if not hasattr(self, 'hypr'):
+            return
+        receipt_path = self.out / 'outer-scene.json'
+        receipt_path.unlink(missing_ok=True)
+        if self.receipt.poll() is None:
+            self.receipt.terminate()
+            self.receipt.wait(timeout=5)
+        self.receipt = self.start(self.out / 'scene-service.log',
+            [sys.executable, str(Path(__file__).with_name('burn_scene_receipt.py')),
+             str(receipt_path)], extra=self.outer_env)
+        until(lambda: subprocess.run(['busctl', '--user', '--quiet', 'status',
+            'org.hyprimate.BurnEvidence'], env=self.outer_env, capture_output=True,
+            timeout=5).returncode == 0, self.parent)
+        try:
             result = subprocess.run(
                 ['busctl', '--user', 'call', 'org.kde.KWin', '/Scripting',
                  'org.kde.kwin.Scripting', 'loadScript', 'ss', str(self.scene_script), 'burn-evidence'],
@@ -168,30 +199,34 @@ class PrivateDisplaySession(evidence.Session):
             subprocess.run(['busctl', '--user', 'call', 'org.kde.KWin',
                 '/Scripting/Script' + self.scene_script_id, 'org.kde.kwin.Script', 'run'],
                 env=self.outer_env, capture_output=True, text=True, check=True, timeout=8)
-        if not hasattr(self, 'hypr'):
-            return
-        receipt_path = self.out / 'outer-scene.json'
-        until(lambda: receipt_path.exists(), self.parent)
-        receipt = json.loads(receipt_path.read_text())
-        if not isinstance(receipt, list):
-            raise RuntimeError(('invalid KWin scene receipt', receipt))
-        views = [w for w in receipt if w.get('normal') and not w.get('minimized') and not w.get('hidden')]
-        expected = {'pid': self.hypr.pid, 'x': 0, 'y': 0, 'width': SIZE[0], 'height': SIZE[1]}
-        if len(views) != 1 or any(views[0].get(key) != value for key, value in expected.items()):
-            raise RuntimeError(('outer scene is not the sole fullscreen nested view', views))
-        subprocess.run(['busctl', '--user', 'call', 'org.kde.KWin', '/Scripting',
-            'org.kde.kwin.Scripting', 'unloadScript', 's', 'burn-evidence'],
-            env=self.outer_env, capture_output=True, text=True, check=True, timeout=8)
-        self.scene_script_id = None
+            until(lambda: receipt_path.is_file() and receipt_path.stat().st_size > 0, self.parent)
+            receipt = json.loads(receipt_path.read_text())
+            if not isinstance(receipt, list) or any(not isinstance(w, dict) for w in receipt):
+                raise RuntimeError(('invalid KWin scene receipt', receipt))
+            views = [w for w in receipt if w.get('normal') and not w.get('minimized') and not w.get('hidden')]
+            expected = {'pid': self.hypr.pid, 'x': 0, 'y': 0, 'width': SIZE[0], 'height': SIZE[1]}
+            if len(views) != 1 or any(views[0].get(key) != value for key, value in expected.items()):
+                raise RuntimeError(('outer scene is not the sole fullscreen nested view', views))
+            evidence.save(receipt_path.with_name('outer-scene-verified.json'),
+                          dict(kwin_pid=kwin_pid, hypr_pid=self.hypr.pid, windows=receipt))
+        finally:
+            if self.scene_script_id is not None:
+                subprocess.run(['busctl', '--user', 'call', 'org.kde.KWin', '/Scripting',
+                    'org.kde.kwin.Scripting', 'unloadScript', 's', 'burn-evidence'],
+                    env=self.outer_env, capture_output=True, text=True, check=True, timeout=8)
+                self.scene_script_id = None
 
 
 
     def verify_outer_surface(self):
-        """Verify both nested compositors are alive after boot."""
+        """Verify compositor liveness and independently attribute its sole view."""
         if self.parent.poll() is not None:
             raise RuntimeError('private KWin exited')
         if self.hypr.poll() is not None:
             raise RuntimeError('private Hyprland exited')
+        self.verify_outer_device()
+
+
 
     def snap(self, name):
         raise RuntimeError('use the explicitly addressed outer or single inner capture')
@@ -299,6 +334,30 @@ def observe(session, manifest, capture_exclusion=False):
     deadline = time.monotonic() + 20
     seal = expiry = draw = promotion = retirement = terminal = None
     captured = None
+    pending = None
+    worker = None
+    promotion_seen_ns = None
+    def begin_capture():
+        capture_state = {}
+        request_started = threading.Event()
+        def capture():
+            try:
+                capture_state['requested_ns'] = time.monotonic_ns()
+                capture_state['in_flight'] = True
+                request_started.set()
+                try:
+                    capture_state['image'] = session.outer_snap('outer-promoted')
+                finally:
+                    capture_state['in_flight'] = False
+                capture_state['completed_ns'] = time.monotonic_ns()
+            except Exception as error:
+                capture_state['error'] = error
+                request_started.set()
+        capture_thread = threading.Thread(target=capture, name='burn-outer-capture', daemon=True)
+        capture_thread.start()
+        if not request_started.wait(2):
+            raise RuntimeError('outer capture request did not start')
+        return capture_state, capture_thread
     while time.monotonic() < deadline and session.hypr.poll() is None:
         with log.open('rb') as stream:
             stream.seek(start)
@@ -350,24 +409,14 @@ def observe(session, manifest, capture_exclusion=False):
                                     fields(candidate_promotion).get('submission') == submission and
                                     same_seal(candidate_promotion, seal)):
                                 draw, promotion = candidate, candidate_promotion
+                                promotion_seen_ns = time.monotonic_ns()
                                 break
                         if promotion:
                             break
                     break
         if promotion and captured is None:
-            if any('[hyprimate] sealed continuation retired ' in line and same_seal(line, seal)
-                   for line in lines[lines.index(promotion) + 1:]):
-                raise RuntimeError('matching continuation retired before outer capture could begin')
-            pending = {}
-            def capture():
-                try:
-                    pending['image'] = session.outer_snap('outer-promoted')
-                    pending['completed_ns'] = time.monotonic_ns()
-                except Exception as error:
-                    pending['error'] = error
-            pending['requested_ns'] = time.monotonic_ns()
-            worker = threading.Thread(target=capture, name='burn-outer-capture', daemon=True)
-            worker.start()
+            if worker is None:
+                pending, worker = begin_capture()
             while worker.is_alive():
                 if session.hypr.poll() is not None:
                     raise RuntimeError('private compositor exited during outer capture')
@@ -375,6 +424,8 @@ def observe(session, manifest, capture_exclusion=False):
             captured = pending.get('image')
             if pending.get('error') is not None:
                 raise pending['error']
+            if pending['requested_ns'] <= promotion_seen_ns:
+                raise RuntimeError('outer capture was not requested after accepted promotion')
             with log.open('rb') as stream:
                 stream.seek(start)
                 after_capture = stream.read().decode(errors='replace').splitlines()
@@ -416,6 +467,8 @@ def observe(session, manifest, capture_exclusion=False):
                 final = session.outer_snap('outer-terminal')
                 remaining = ImageChops.difference(final, baseline).getbbox()
                 region_remaining = ImageChops.difference(final, baseline).crop(changed).getbbox()
+                if region_remaining:
+                    raise RuntimeError(('residual pixels after capture repair', region_remaining))
                 with log.open('rb') as stream:
                     stream.seek(request_offset)
                     request_lines = stream.read().decode(errors='replace').splitlines()
@@ -460,8 +513,12 @@ def observe(session, manifest, capture_exclusion=False):
     time.sleep(.5)
     final = session.outer_snap('outer-terminal')
     changed = ImageChops.difference(captured, baseline).getbbox()
+    if not changed:
+        raise RuntimeError('sealed promoted tail has no visible outer difference')
     remaining = ImageChops.difference(final, baseline).getbbox()
     region_remaining = ImageChops.difference(final, baseline).crop(changed).getbbox()
+    if region_remaining:
+        raise RuntimeError(('residual pixels after terminal retirement', region_remaining))
     return {'seal': seal, 'owner_expiry': owner_expiry[1], 'expiry': expiry, 'draw': draw, 'promotion': promotion, 'retirement': retirement,
             'terminal': terminal, 'capture_requested_ns': pending['requested_ns'],
             'capture_completed_ns': pending['completed_ns'],
