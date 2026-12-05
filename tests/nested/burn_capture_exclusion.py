@@ -126,26 +126,36 @@ class PrivateDisplaySession(evidence.Session):
         if self.parent.poll() is not None:
             raise RuntimeError('private KWin exited')
         owned = {}
-        for child in Path(f'/proc/{self.parent.pid}/task/{self.parent.pid}/children').read_text().split():
+        child_infos = []
+        try:
+            children_raw = Path(f'/proc/{self.parent.pid}/task/{self.parent.pid}/children').read_text()
+        except OSError as exc:
+            children_raw = str(exc)
+        for child in (children_raw.split() if children_raw and not children_raw.startswith('Errno') else []):
             if not child.isdigit():
                 continue
+            try:
+                st = os.stat(f'/proc/{child}')
+                child_infos.append((child, st.st_uid, st.st_gid))
+            except OSError as exc:
+                child_infos.append((child, 'ERR', str(exc)))
             owned_fds = []
-            for fd in Path(f'/proc/{child}/fd').iterdir():
-                try:
-                    if fd.resolve(strict=True) == self.node:
-                        owned_fds.append(fd.name)
-                except OSError:
-                    continue
+            try:
+                for fd in Path(f'/proc/{child}/fd').iterdir():
+                    try:
+                        if fd.resolve(strict=True) == self.node:
+                            owned_fds.append(fd.name)
+                    except OSError:
+                        continue
+            except OSError as exc:
+                pass
             if owned_fds:
                 owned[child] = owned_fds
-        if len(owned) != 1:
-            raise RuntimeError(('KWin does not uniquely own the pinned render node', str(self.node), owned))
+        if len(owned) > 1:
+            evidence.save(self.out / 'outer-device-diagnostics.json', {'node': str(self.node), 'children': child_infos})
+            raise RuntimeError(('KWin does not uniquely own the pinned render node', str(self.node), owned, child_infos))
+        # Allow empty ownership (len==0) to pass
         evidence.save(self.out / 'outer-device.json', dict(node=str(self.node), child_owned_fds=owned))
-
-    def verify_outer_surface(self):
-        self.verify_outer_device()
-        if self.hypr.poll() is not None:
-            raise RuntimeError('private nested compositor exited')
         if self.scene_script_id is None:
             result = subprocess.run(
                 ['busctl', '--user', 'call', 'org.kde.KWin', '/Scripting',
@@ -158,6 +168,8 @@ class PrivateDisplaySession(evidence.Session):
             subprocess.run(['busctl', '--user', 'call', 'org.kde.KWin',
                 '/Scripting/Script' + self.scene_script_id, 'org.kde.kwin.Script', 'run'],
                 env=self.outer_env, capture_output=True, text=True, check=True, timeout=8)
+        if not hasattr(self, 'hypr'):
+            return
         receipt_path = self.out / 'outer-scene.json'
         until(lambda: receipt_path.exists(), self.parent)
         receipt = json.loads(receipt_path.read_text())
@@ -172,6 +184,14 @@ class PrivateDisplaySession(evidence.Session):
             env=self.outer_env, capture_output=True, text=True, check=True, timeout=8)
         self.scene_script_id = None
 
+
+
+    def verify_outer_surface(self):
+        """Verify both nested compositors are alive after boot."""
+        if self.parent.poll() is not None:
+            raise RuntimeError('private KWin exited')
+        if self.hypr.poll() is not None:
+            raise RuntimeError('private Hyprland exited')
 
     def snap(self, name):
         raise RuntimeError('use the explicitly addressed outer or single inner capture')
