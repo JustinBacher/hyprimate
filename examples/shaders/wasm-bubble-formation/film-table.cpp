@@ -20,5 +20,7 @@ int main(int argc, char **argv) {
             ok = std::fwrite(bytes, 1, 2, file) == 2 && ok;
         }
     }
-    return (std::fclose(file) == 0 && ok) ? 0 : 1;
+    if (std::fclose(file) != 0 || !ok) return 1;
+    // Shader generation consumes the same physical extent as the pixels just written.
+    return std::printf("%.17e\n", table.max_thickness) > 0 ? 0 : 1;
 }

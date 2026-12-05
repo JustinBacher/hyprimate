@@ -23,11 +23,18 @@ for i in "${!SOURCES[@]}"; do
 done
 "$CXX" "${COMMON[@]}" -nostartfiles "${OBJECTS[@]}" -Wl,--no-entry -Wl,--export-memory -Wl,--strip-all -o "$OUT/simulation.wasm"
 "${CXX_FOR_BUILD:-c++}" -std=c++23 -O2 -I"$ROOT/src" "$PACKAGE/film-table.cpp" "$ROOT/src/window/bubble/BubbleOptics.cpp" -o "$WORK/film-table"
-"$WORK/film-table" "$OUT/film.rgba16f"
+FILM_MAX_THICKNESS="$("$WORK/film-table" "$OUT/film.rgba16f")"
 # Adapt only the native shader interface required by ordinary packages.
-awk -v soap="$ROOT/src/window/bubble/shaders/soap.glsl" '
+awk -v soap="$ROOT/src/window/bubble/shaders/soap.glsl" -v film_max="$FILM_MAX_THICKNESS" '
     NR <= 2 {next}
-    /^#include "soap.glsl"$/ {while ((getline line < soap) > 0) print line; close(soap); includes++; next}
+    /^#include "soap.glsl"$/ {
+        while ((getline line < soap) > 0) {
+            if (line == "uniform float filmMaxThickness;")
+                print "const float filmMaxThickness=" film_max ";"
+            else print line
+        }
+        close(soap); includes++; next
+    }
     /^out vec4 colour;$/ {print "layout(location=0) out vec4 colour;"; outputs++; next}
     {print}
     END {if (includes != 1 || outputs != 1) exit 1}

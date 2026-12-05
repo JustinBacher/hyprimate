@@ -119,7 +119,7 @@ void main() {
     }
     if (coverage<=0.0) discard;
     vec3 n=normalize(filmNormal);
-    vec3 reflectance=texture(filmLut,vec2(clamp(sheet.thickness/1500.0,0.0,1.0),abs(n.z))).rgb;
+    vec3 reflectance=texture(filmLut,vec2(clamp(filmThicknessU(sheet.thickness),0.0,1.0),abs(n.z))).rgb;
     float lightAlpha=dot(reflectance,vec3(.2126,.7152,.0722));
     vec3 light=reflectance*soapLight(n.z<0.0 ? -n : n);
     vec4 imageColour=vec4(0);

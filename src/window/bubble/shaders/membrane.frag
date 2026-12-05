@@ -74,7 +74,7 @@ vec4 layer(Membrane s, vec2 p, vec2 screenPoint, vec3 point, vec3 normal, float 
         thick *= (1.0-.97*precursor)*(1.0-.45*stress);
         vec3 curled=normal;
         float curledView=clamp(curled.z,0.0,1.0);
-        vec3 R=texture(filmLut,vec2(clamp(thick/1500.0,0.0,1.0),curledView)).rgb;
+        vec3 R=texture(filmLut,vec2(clamp(filmThicknessU(thick),0.0,1.0),curledView)).rgb;
         vec3 reflectedNormal=back ? vec3(-curled.xy,curled.z) : curled;
         vec3 illumination=soapLight(reflectedNormal)+vec3(precursor);
         reflection=vec4(R*illumination*(back ? .45 : 1.0), luminance(R))*local*intact;

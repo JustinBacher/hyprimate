@@ -335,6 +335,14 @@ bool CBubbleMaterial::initialize(const SBubblePrograms &programs) {
             GL_FLOAT,
             rgba.data());
     }
+    GLint previous_program = 0;
+    glGetIntegerv(GL_CURRENT_PROGRAM, &previous_program);
+    for (const auto program : {m_membrane, m_curl, m_film, m_micro}) {
+        glUseProgram(program);
+        glUniform1f(glGetUniformLocation(program, "filmMaxThickness"),
+            static_cast<float>(TABLE.max_thickness));
+    }
+    glUseProgram(static_cast<GLuint>(previous_program));
     rollback.committed = true;
     return true;
 }

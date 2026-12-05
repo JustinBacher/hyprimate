@@ -447,6 +447,20 @@ namespace {
             }
         }
         CHECK(removed > 0);
+
+        // A detached sheet keeps its birth-time rim, not its parent's later amplitudes.
+        // Hide the attached surface so only the sheet geometry can affect these pixels.
+        surface.visibility = 0;
+        surface.rupture_visibility = 1;
+        surface.clock = last.birth + std::min(.01, (1 - last.birth) * .25);
+        for (auto &hole : surface.holes) hole.amplitude.fill(0);
+        const auto DETACHED =
+            fixture.render(frame, {fixture.window, fixture.scene}, {28, 28}, {200, 200});
+        CHECK(std::any_of(DETACHED.begin(), DETACHED.end(), [](const Pixel &pixel) { return pixel[3] != 0; }));
+        for (auto &hole : surface.holes) hole.amplitude.fill(.15);
+        const auto CHANGED_PARENT =
+            fixture.render(frame, {fixture.window, fixture.scene}, {28, 28}, {200, 200});
+        CHECK(CHANGED_PARENT == DETACHED);
     }
 
     void test_allocation_retry(Fixture &fixture) {

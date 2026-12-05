@@ -1,4 +1,6 @@
 // Helpers every soap-film fragment program shares.
+uniform float filmMaxThickness;
+float filmThicknessU(float thicknessNm) { return thicknessNm/filmMaxThickness; }
 float luminance(vec3 c) { return dot(c, vec3(.2126,.7152,.0722)); }
 float noise(vec3 p) {
     vec3 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f);

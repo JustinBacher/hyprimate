@@ -38,9 +38,9 @@ void main() {
     // can resolve (the steep border of a narrow strand) the fringes average out instead of
     // aliasing into a hard rainbow outline.
     float spread=min(fwidth(h)*1.5,250.0);
-    vec2 at=vec2(clamp(h/1500.0,0.0,1.0),.92);
-    vec3 R=(texture(filmLut,at).rgb+texture(filmLut,vec2(clamp((h-spread)/1500.0,0.0,1.0),.92)).rgb+
-            texture(filmLut,vec2(clamp((h+spread)/1500.0,0.0,1.0),.92)).rgb)/3.0;
+    vec2 at=vec2(clamp(filmThicknessU(h),0.0,1.0),.92);
+    vec3 R=(texture(filmLut,at).rgb+texture(filmLut,vec2(clamp(filmThicknessU(h-spread),0.0,1.0),.92)).rgb+
+            texture(filmLut,vec2(clamp(filmThicknessU(h+spread),0.0,1.0),.92)).rgb)/3.0;
     // The receding contact line holds a hair of extra liquid: a faint line at the drying front.
     float front=exp(-pow(h/(3.0*aa+6.0),2.0))*(1.0-.5*wet)*(1.0-smoothstep(.95,1.0,r))*step(.02,end);
     // A thread is a liquid cylinder: it also catches a highlight along its crest.

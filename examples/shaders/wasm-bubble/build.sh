@@ -31,8 +31,8 @@ done
 "$CXX" "${COMMON[@]}" -nostartfiles "$WORK/fuel-probe.o" "${OBJECTS[@]:1}" \
     -Wl,--no-entry -Wl,--export-memory -o "$OUT/fuel-probe.wasm"
 "${CXX_FOR_BUILD:-c++}" -std=c++23 -O2 -I"$ROOT/src" "$ROOT/examples/shaders/wasm-bubble-formation/film-table.cpp" "$ROOT/src/window/bubble/BubbleOptics.cpp" -o "$WORK/film-table"
-"$WORK/film-table" "$OUT/film.rgba16f"
-python3 "$PACKAGE/shaders.py" "$OUT"
+FILM_MAX_THICKNESS="$("$WORK/film-table" "$OUT/film.rgba16f")"
+python3 "$PACKAGE/shaders.py" "$OUT" "$FILM_MAX_THICKNESS"
 # Build the separate numerical replay guest as well as the drawable package guest.
 SCREEN_SOURCES=("$PACKAGE/screen.cpp" "$ROOT/examples/shaders/wasm-cxx-no-io.cpp"
     "$ROOT/src/window/bubble/BubbleFoam.cpp" "$ROOT/src/window/bubble/BubbleWake.cpp"

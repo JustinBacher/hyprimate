@@ -17,7 +17,7 @@ out vec4 colour;
 // Reflectance of film `thick` nm thick at viewing cosine `c`, averaged over a relative thickness
 // spread the pixel cannot resolve.
 vec3 film(float thick, float c, float spread) {
-    vec2 at=vec2(thick/1500.0,c);
+    vec2 at=vec2(filmThicknessU(thick),c);
     vec3 R=texture(filmLut,vec2(clamp(at.x,0.0,1.0),at.y)).rgb;
     if (spread<=.01) return R;
     vec3 lo=texture(filmLut,vec2(clamp(at.x*(1.0-spread),0.0,1.0),at.y)).rgb;

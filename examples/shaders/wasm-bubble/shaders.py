@@ -18,7 +18,9 @@ def change(text, old, new):
     return text.replace(old, new)
 
 membrane = load('membrane.glsl')
-soap = load('soap.glsl')
+# Package optics are immutable assets, so specialize their scale at build time.
+soap = change(load('soap.glsl'), 'uniform float filmMaxThickness;',
+              f'const float filmMaxThickness={float(sys.argv[2]):.17e};')
 blocks = '''
 layout(std140) uniform BubbleSurfaces { vec4 surfaceData[56]; };
 Membrane bubbleSurface(int index) {
