@@ -487,6 +487,8 @@ namespace swarm_replay_test {
         std::vector<std::uint8_t> render(GLuint source,
             unsigned source_width,
             unsigned source_height,
+            unsigned capture_width,
+            unsigned capture_height,
             const Meshes &meshes) {
             RasterStateGuard state;
             glActiveTexture(GL_TEXTURE0);
@@ -494,8 +496,8 @@ namespace swarm_replay_test {
             glDisable(GL_CULL_FACE);
             glDisable(GL_SCISSOR_TEST);
             glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-            const unsigned layer_width = 2 * source_width + 2;
-            const unsigned layer_height = source_height;
+            const unsigned layer_width = 2 * capture_width + 2;
+            const unsigned layer_height = capture_height;
             ensure_texture(layer_texture, layer_framebuffer, GL_RGBA8,
                 layer_width, layer_height, GL_LINEAR);
             glBindFramebuffer(GL_FRAMEBUFFER, layer_framebuffer);
@@ -541,8 +543,10 @@ namespace swarm_replay_test {
     std::vector<std::uint8_t> NativeRaster::render(GLuint source,
         unsigned source_width,
         unsigned source_height,
+        unsigned capture_width,
+        unsigned capture_height,
         const Meshes &meshes) {
-        return m_impl->render(source, source_width, source_height, meshes);
+        return m_impl->render(source, source_width, source_height, capture_width, capture_height, meshes);
     }
 
 }

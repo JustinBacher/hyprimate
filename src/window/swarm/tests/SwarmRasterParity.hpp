@@ -35,6 +35,8 @@ namespace swarm_replay_test {
         [[nodiscard]] std::vector<std::uint8_t> render(GLuint source,
             unsigned source_width,
             unsigned source_height,
+            unsigned capture_width,
+            unsigned capture_height,
             const Meshes &meshes);
 
       private:
