@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Record stock Burn producer replacement using compositor receipts only.
+"""Record stock Burn producer replacement on an independent outer display.
 
-No screencopy is requested after the session boots. This is a live replacement
-observation, not a replay of stale callbacks or a pixel-provenance test.
+The two owners occupy disjoint regions. Outer captures distinguish visible old-
+scope repair from continued replacement rendering; compositor receipts correlate
+the producer generations. This is not a replay of stale callbacks.
 """
 import argparse
 import hashlib
@@ -14,12 +15,15 @@ import sys
 import tempfile
 import time
 
+from PIL import ImageChops
+
 import compute_evidence as evidence
-from burn_capture_exclusion import fields, same_seal
+from burn_capture_exclusion import (PrivateDisplaySession, enter_private_network_namespace,
+                                    fields, private_session, same_seal)
 from cube_package_evidence import configure
 
 
-DURATION = 1800
+DURATION = 6000
 SCOPE_KEYS = ('output', 'incarnation', 'generation', 'declaration')
 
 
@@ -116,43 +120,57 @@ def select_package(session, manifest):
 def observe(session, original, replacement):
     log = session.out / 'hyprland.log'
     result = {'limitations': [
-        'Receipts establish submitted and promoted compositor work, not the provenance of displayed pixels.',
-        'No inner screencopy is requested after boot; capture exclusion is not tested.',
-        'Live replacement drains the old scope after the promoted replacement; explicit producer revocation and replay are covered by unit tests.',
-        'Stock damage is a repair request, not a receipt that a clean frame was presented.']}
+        'Outer captures independently observe KWin pixels; submission receipts do not by themselves prove pixel provenance.',
+        'No inner screencopy is requested; capture exclusion is tested by burn_capture_exclusion.py.',
+        'Replacement may serialize normal old-scope completion before the new promotion; explicit producer revocation and replay are covered by unit tests.']}
 
     def save():
         evidence.save(session.out / 'staged-replacement.json', result)
 
+    def retired(lines, seal):
+        return any('[hyprimate] sealed continuation retired ' in line and same_seal(line, seal)
+                   for line in lines)
+
+    session.hc('dismissnotify', '-1')
+    time.sleep(1.5)
+    baseline = session.outer_snap('outer-background')
     select_package(session, original)
     time.sleep(.5)
     start = log.stat().st_size
     first = session.open(101)
+    second = session.open(102)
+    # Map both owners before either Close so client startup cannot consume the
+    # first aftermath's bounded lifetime. Their regions remain disjoint.
+    session.move(second, 700, 520)
     time.sleep(2.5)
+    placed = session.lookup(102)
+    if not placed or placed['at'] != [700, 520]:
+        raise RuntimeError(('replacement owner did not reach its disjoint position', placed))
+    owner2, mapping2 = wait_for(session, start, lambda lines: owner_mapping(lines, second),
+                                'second owner mapping')
     session.close(101)
     owner1, mapping1 = wait_for(session, start, lambda lines: owner_mapping(lines, first), 'first owner mapping')
+    replacement_offset = log.stat().st_size
+    select_package(session, replacement)
+    result['replacement_request_offset'] = replacement_offset
+    second_start = log.stat().st_size
+    session.close(102)
+    if owner1 == owner2:
+        raise RuntimeError('the second fixture did not acquire a distinct owner identity')
     first_tail = wait_for(session, start, lambda lines: detached(lines, owner1), 'first sealed promotion')
     first_producer = wait_for(session, start, lambda lines: producer_submission(lines, owner1, first_tail['seal']),
                               'first accepted producer submission')
-    result['first'] = {'owner': owner1, 'mapping': mapping1, **first_tail, 'producer_submission': first_producer}
+    first_image = session.outer_snap('outer-first-promoted')
+    if retired(lines_from(log, start), first_tail['seal']):
+        raise RuntimeError('first scope retired before its independent outer capture completed')
+    first_difference = ImageChops.difference(first_image, baseline).getbbox()
+    if not first_difference:
+        raise RuntimeError('first promoted scope has no visible outer difference')
+    result['first'] = {'owner': owner1, 'mapping': mapping1, **first_tail,
+                       'producer_submission': first_producer,
+                       'promoted_difference_bbox': first_difference}
     save()
 
-    replacement_offset = log.stat().st_size
-    before_replacement = lines_from(log, start)
-    if any('[hyprimate] sealed continuation retired ' in line and same_seal(line, first_tail['seal'])
-           for line in before_replacement):
-        raise RuntimeError('first scope retired before replacement was requested')
-    select_package(session, replacement)
-    result['replacement_request_offset'] = replacement_offset
-
-    second_start = log.stat().st_size
-    second = session.open(102)
-    # Close while the first detached tail is still live; a full Open wait lets it expire normally.
-    time.sleep(.2)
-    session.close(102)
-    owner2, mapping2 = wait_for(session, second_start, lambda lines: owner_mapping(lines, second), 'second owner mapping')
-    if owner1 == owner2:
-        raise RuntimeError('the second fixture did not acquire a distinct owner identity')
     second_tail = wait_for(session, second_start, lambda lines: detached(lines, owner2), 'second sealed promotion')
     if fields(second_tail['seal'])['generation'] == fields(first_tail['seal'])['generation']:
         raise RuntimeError('replacement did not produce a distinct prepared generation')
@@ -160,19 +178,35 @@ def observe(session, original, replacement):
         lambda lines: producer_submission(lines, owner2, second_tail['seal']), 'second accepted producer submission')
     if first_producer['producer'] == second_producer['producer']:
         raise RuntimeError('replacement did not produce a distinct producer identity')
-    result['second'] = {'owner': owner2, 'mapping': mapping2, **second_tail, 'producer_submission': second_producer}
+    second_image = session.outer_snap('outer-replacement-promoted')
+    if not ImageChops.difference(second_image, baseline).getbbox():
+        raise RuntimeError('replacement promoted scope has no visible outer difference')
+    result['second'] = {'owner': owner2, 'mapping': mapping2, **second_tail,
+                        'producer_submission': second_producer, 'window': placed}
 
     retirement = wait_for(session, replacement_offset, lambda lines: next((line for line in lines
         if '[hyprimate] sealed continuation retired reason=' in line
         and same_seal(line, first_tail['seal'])), None), 'old scope retirement after replacement')
     after = lines_from(log, replacement_offset)
-    if after.index(retirement) <= after.index(second_tail['promotion']):
-        raise RuntimeError('first scope retired before the replacement tail was promoted')
     result['old_scope_retirement'] = retirement
-    result['replacement_semantics'] = 'distinct live producer and generation promoted before old scope retirement'
+    result['replacement_semantics'] = (
+        'distinct producer and generation; old scope retired after replacement promotion'
+        if after.index(retirement) > after.index(second_tail['promotion']) else
+        'distinct producer and generation; old scope completed before serialized replacement promotion')
     save()
 
     time.sleep(.5)
+    repaired = session.outer_snap('outer-old-retired')
+    old_region = (0, 0, 600, 500)
+    replacement_region = (640, 500, 1280, 960)
+    old_remaining = ImageChops.difference(repaired.crop(old_region), baseline.crop(old_region)).getbbox()
+    replacement_remaining = ImageChops.difference(
+        repaired.crop(replacement_region), baseline.crop(replacement_region)).getbbox()
+    if old_remaining:
+        raise RuntimeError(('old scope left residual outer pixels after retirement', old_remaining))
+    if not replacement_remaining:
+        raise RuntimeError('replacement scope was not visible after old-scope repair')
+
     after = lines_from(log, replacement_offset)
     retired_index = after.index(retirement)
     late = [line for line in after[retired_index + 1:] if same_seal(line, first_tail['seal']) and
@@ -182,8 +216,11 @@ def observe(session, original, replacement):
     damage = [line for line in after[retired_index + 1:] if '[hyprimate] stock damage ' in line
               and fields(line).get('monitor') == fields(first_tail['seal'])['output']]
     result['old_scope_after_retirement'] = {'late_draws_or_promotions': late,
-        'damage_requests': damage,
-        'repair': 'unverified: stock damage requests do not acknowledge a presented clean frame'}
+        'damage_requests': damage, 'old_region': old_region,
+        'replacement_region': replacement_region,
+        'old_region_difference_bbox': old_remaining,
+        'replacement_region_difference_bbox': replacement_remaining,
+        'repair': 'observed: old region restored while disjoint replacement remains visible'}
     save()
     return result
 
@@ -195,7 +232,9 @@ def main():
     parser.add_argument('--package', required=True, type=Path, help='staged Burn effect.json')
     parser.add_argument('--render-node', required=True, type=Path)
     parser.add_argument('--runtime-root', type=Path)
+    parser.add_argument('--private-net-parent', help=argparse.SUPPRESS)
     args = parser.parse_args()
+    enter_private_network_namespace(sys.argv, args.private_net_parent)
     plugin, manifest, node = (p.resolve(strict=True) for p in (args.plugin, args.package, args.render_node))
     if not plugin.is_file() or not manifest.is_file() or not node.is_char_device():
         parser.error('expected plugin and manifest files and a DRM render character device')
@@ -210,16 +249,16 @@ def main():
     if not parameter['min'] <= parameter['default'] <= parameter['max']:
         parser.error('package scorch_opacity range cannot accommodate a distinct safe default')
     output = args.output.resolve()
+    output.mkdir(parents=True, exist_ok=False)
+    root = args.runtime_root.resolve(strict=True) if args.runtime_root else Path('/tmp')
     with tempfile.TemporaryDirectory(prefix='burn-replacement-') as temp:
         package = Path(temp) / 'package'
         shutil.copytree(manifest.parent, package)
         replacement = package / manifest.name
         replacement.write_text(json.dumps(spec, indent=2) + '\n')
-        result = evidence.session_run(output, plugin, node, 'native',
-            lambda session: observe(session, manifest, replacement), compute=False,
-            runtime_root=args.runtime_root,
-            child_env={'HYPRIMATE_SMOKE_SYNCHRONOUS_EVIDENCE': '1',
-                       'HYPRIMATE_SMOKE_PRIVATE_DIAGNOSTICS': 'lifecycle'})
+        with private_session(output, plugin, node, root,
+                             session_type=PrivateDisplaySession) as session:
+            result = observe(session, manifest, replacement)
         after = lines_from(output / 'hyprland.log', result['replacement_request_offset'])
         retired_index = after.index(result['old_scope_retirement'])
         late = [line for line in after[retired_index + 1:]
