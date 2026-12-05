@@ -91,9 +91,10 @@ These results do not qualify any case or authorize native retirement:
   the shared aggregate through acceptance and close paths.
 * The unchanged stock `live_route` requires the normal output pass, no capture
   or snapshot re-render, an unlocked session, no zoom and the matching output.
-  Output screencopy such as `grim` includes the aftermath as ordinary
-  composited content from an unprotected owner; re-rendered capture and
-  snapshot passes exclude it. A `render_begin not a live route` denial with
+  Before the later capture guard, ordinary output screencopy such as `grim`
+  could include the aftermath. The current guarded stock path instead revokes
+  the observation and repairs the output before permitting a copy. Re-rendered
+  capture and snapshot passes remain excluded. A `render_begin not a live route` denial with
   `reason=zoom` on recreated monitor 2 was its startup zoom animation
   (`mouseZoomFactor != 1`); `reason=locked` during lock was also correct.
 * Retirement on lock, output, workspace, geometry or producer changes, the
@@ -361,6 +362,23 @@ from captures taken inside the test compositor. The stock display fixture
 must show pixels after detachment and after retirement, not just a clean
 terminal image. The capture fixture must show that a request made after
 visible paint excludes it and that the reused copy buffer has been repaired.
+
+The subsequent independent-display probe on the current source-built package
+observed owner and fadeout expiry, a later detached draw and matching promoted
+submission, then a visible outer difference and clean terminal output. A
+separate inner-copy request revoked the scope and received a repair receipt;
+its inner image and the repaired outer image matched the background. The outer
+image was sampled after promotion but cannot be attributed to that exact
+submission. Raw local evidence is in `/tmp/burn-current-display-20261205-a`
+and `/tmp/burn-current-capture-20261205-a`; it is not a durable qualification.
+
+On the same current package, an unculled reference matched six sampled tail
+frames byte-for-byte in both framebuffer and buffer update modes. At the next
+sample the reference frame was fully transparent and the candidate emitted no
+draw. This does not cover all field or particle edge cases. Separate single-pair
+stock timing diagnostics did not establish a repeatable culling benefit or
+native-relative performance; independent blinded motion assessment remains
+outstanding. The generated blinded stills are not a motion assessment.
 
 The stock design separates simulation lifetime from permission to paint.
 A package requests the capability, but Hyprimate admits only an approved
