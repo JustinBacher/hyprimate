@@ -107,24 +107,11 @@ EdgeSet allowed_sides(std::uint32_t wire, std::uint32_t lone_sides) {
     }
     return sides;
 }
-int set_int(std::uint32_t slot, std::uint32_t count) {
-    const HyprimateParameterV1 value{HYPRIMATE_INT, 0, {count, 0, 0, 0}};
-    return hyprimate_set_parameter(slot, &value);
+std::uint32_t float_word(float value) {
+    return std::bit_cast<std::uint32_t>(value);
 }
-int set_float(std::uint32_t slot, float value) {
-    const HyprimateParameterV1 wire{HYPRIMATE_FLOAT, 0, {std::bit_cast<std::uint32_t>(value), 0, 0, 0}};
-    return hyprimate_set_parameter(slot, &wire);
-}
-int set_layer(float width, float height, float standing, float radius) {
-    const HyprimateParameterV1 wire{HYPRIMATE_VEC4, 0,
-        {std::bit_cast<std::uint32_t>(width), std::bit_cast<std::uint32_t>(height),
-         std::bit_cast<std::uint32_t>(standing), std::bit_cast<std::uint32_t>(radius)}};
-    return hyprimate_set_parameter(5, &wire);
-}
-int set_output_inverse_size(float width, float height) {
-    const HyprimateParameterV1 wire{HYPRIMATE_VEC2, 0,
-        {std::bit_cast<std::uint32_t>(width), std::bit_cast<std::uint32_t>(height), 0, 0}};
-    return hyprimate_set_parameter(10, &wire);
+HyprimateParameterV1 int_value(std::uint32_t value) {
+    return {HYPRIMATE_INT, 0, {value, 0, 0, 0}};
 }
 template <typename T>
 int stage(std::uint32_t slot, const std::vector<T> &data) {
@@ -278,16 +265,26 @@ extern "C" HYPRIMATE_ENTRY("project") std::int32_t project() {
     const auto size = swarm_geometry::layer_size(source);
     const bool standing_present =
         std::ranges::any_of(state->swarm.agents(), swarm_geometry::visible_standing);
+    // Publish the same ordered values with one bounded SDK crossing, not eleven.
+    const std::array values{
+        int_value(meshes.bodies.size()),
+        int_value(meshes.content.size()),
+        int_value(meshes.creatures.size()),
+        int_value(meshes.walking_cut.size()),
+        HyprimateParameterV1{HYPRIMATE_FLOAT, 0, {float_word(meshes.corner_radius), 0, 0, 0}},
+        HyprimateParameterV1{HYPRIMATE_VEC4, 0,
+            {float_word(size.x), float_word(size.y), float_word(meshes.standing_at),
+             float_word(meshes.smoothing_radius)}},
+        int_value(meshes.mask.size()),
+        int_value(meshes.pieces.size()),
+        int_value(standing_present ? 1 : 0),
+        int_value(meshes.smoothing_radius > 0.0 ? 1 : 0),
+        HyprimateParameterV1{HYPRIMATE_VEC2, 0,
+            {float_word(1.0 / source.w), float_word(1.0 / source.h), 0, 0}},
+    };
     return stage(0, meshes.mask) || stage(1, meshes.walking_cut) ||
         stage(2, meshes.creatures) || stage(3, meshes.content) ||
         stage(4, meshes.pieces) || stage(5, meshes.bodies) ||
-        set_int(0, meshes.bodies.size()) || set_int(1, meshes.content.size()) ||
-        set_int(2, meshes.creatures.size()) || set_int(3, meshes.walking_cut.size()) ||
-        set_float(4, meshes.corner_radius) ||
-        set_layer(size.x, size.y, meshes.standing_at, meshes.smoothing_radius) ||
-        set_int(6, meshes.mask.size()) || set_int(7, meshes.pieces.size()) ||
-        set_int(8, standing_present ? 1 : 0) ||
-        set_int(9, meshes.smoothing_radius > 0.0 ? 1 : 0) ||
-        set_output_inverse_size(1.0 / source.w, 1.0 / source.h) ||
+        hyprimate_set_parameters(0, values.data(), static_cast<std::uint32_t>(values.size())) ||
         hyprimate_window_pose_result(&pose);
 }
