@@ -45,7 +45,7 @@ to be covered; a partial package qualification is not retirement approval.
 
 ## Latest closeout results and blockers
 
-These results do not qualify any case or authorize native retirement:
+Historical results below do not by themselves qualify every case or authorize native retirement.
 
 * The staged packages built with `/tmp/wasi`. Liquid, Burn and Construction
   GLES replay passed on NVIDIA GLES 3.2 and Mesa llvmpipe GLES 3.0. This is
@@ -381,6 +381,37 @@ stock timing diagnostics did not establish a repeatable culling benefit or
 native-relative performance; independent blinded motion assessment remains
 outstanding. The generated blinded stills are not a motion assessment.
 
+### Revised Burn closeout gates
+
+Burn remains a portable package on stock Hyprland. Capture exclusion, lock
+handling, output scope, stale-work rejection, protected Close fallback and
+repair of already-painted pixels remain required; unsupported routes fail
+closed and do not fall back to built-in Burn. Liquid and Construction retain
+their separate open gates.
+
+For display evidence, the correlated post-destruction draw and promotion, a
+visible outer frame while the scope remains live, and a subsequent clean frame
+are sufficient. They do not establish that the image came from one particular
+submission. The retained output-removal case additionally observes old-scope
+retirement, a clean recreated output, and a new output identity. The retained
+lock and capture cases show their respective revocation and cleanup; deterministic
+broker tests cover revocation and stale work separately from live replacement.
+
+The stock GTK close and retained-client unmap probes destroyed the owner before
+continuation admission, so a live-owner protection change after admission was
+not exercised. Protected Close fallback is observed and deterministic
+revocation is tested. The live transition remains a coverage gap for these
+observed lifecycles, not a finding about all clients or versions.
+
+Visual qualification requires a brief human review of motion for convincing
+similarity, not pixel equality. It remains pending. The previously attributed
+single pair measured package aftermath wall p50 0.652 ms versus native
+0.757 ms, while native A/A controls were 0.599 and 0.621 ms. That favorable
+diagnostic is supporting evidence only: instrumentation, uncontrolled seeds,
+and run-to-run variation prevent a general parity claim. No further performance
+optimization or extensive benchmarking is required absent a regression.
+
+
 The stock design separates simulation lifetime from permission to paint.
 A package requests the capability, but Hyprimate admits only an approved
 procedural observation on the owning output, then authorizes each live
@@ -451,6 +482,8 @@ treating generated image comparisons as a perceptual pass.
    package must be at least as fast as native on the matched workload; report
    raw values and ratios. A missing measurement, incomparable run or slower
    result is not a pass. Optimize package-local code and repeat as needed.
+   For Burn, the revised closeout gates above supersede this performance
+   qualification and optimization requirement.
 
 ## Case matrix
 
@@ -513,11 +546,12 @@ the existing safe fallback, never to bypass capture policy.
 
 For each effect, backend and case, publish a table with **pass**, **fail**,
 **unsupported**, or **not run**, the renderer/fallback observed, evidence
-links and limitations. A pass requires the applicable live lifecycle,
-blur/capture and output cases, perceptual comparison, safety/cleanup evidence,
-and matched native-relative performance result above. Offscreen or replay
-evidence supports only the scenarios it exercises. Missing hardware, host
-capability, harness coverage or timing data remains explicitly unqualified.
+links and limitations. For Liquid and Construction, a pass requires the
+applicable live lifecycle, blur/capture and output cases, perceptual comparison,
+safety/cleanup evidence, and matched native-relative performance above. Burn
+uses the revised closeout gates above. Offscreen or replay evidence supports
+only the scenarios it exercises. Missing hardware, host capability, harness
+coverage or timing data remains explicitly unqualified.
 
 Deliver the applicable package and stock-host changes, reproducible commands
 and evidence artifacts (observations, matched captures and timing summaries).

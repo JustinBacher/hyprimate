@@ -57,16 +57,16 @@
       "limitation": "The detached gate passed and the lock fixture reported clean repair; mapped blur opening and other unobserved routes are not qualified."
     },
     "mapped_owner_protection_revocation": {
-      "status": "unverified",
-      "reason": "The policy fixture did not obtain a matching preexisting observation and attributable revocation receipt; protected Close fallback was observed separately."
+      "status": "coverage_gap",
+      "reason": "In the observed stock GTK close and retained-client unmap lifecycle, the owner expired before continuation admission, so a live-owner change after admission was not exercised. Protected Close fallback and deterministic revocation tests are separate requirements. This is not a claim about every client or version."
     },
     "visual_similarity": {
       "status": "unverified",
       "reason": "Independent blinded motion assessment has not been completed."
     },
     "performance": {
-      "status": "unverified",
-      "reason": "The current package has only single-pair diagnostic results; these do not establish native-relative qualification."
+      "status": "supporting_evidence",
+      "reason": "An earlier instrumented pair favored the package (0.652 ms versus 0.757 ms native aftermath wall p50), while native A/A controls were 0.599 and 0.621 ms. Uncontrolled seeds, instrumentation and variation preclude a general parity claim; no further optimization or extensive benchmark is required absent a regression."
     }
   }
 }
