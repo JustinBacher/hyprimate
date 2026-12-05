@@ -520,8 +520,9 @@ namespace {
         const s::Target &target,
         std::uint64_t tick,
         const char *scenario) {
-        const auto native_pixels = native_raster.render(
-            source.texture, source.width, source.height, meshes);
+        const auto native_pixels = native_raster.render(source.texture, source.width, source.height,
+            static_cast<unsigned>(std::ceil(static_cast<double>(source.uv[2]) * source.width)),
+            static_cast<unsigned>(std::ceil(static_cast<double>(source.uv[3]) * source.height)), meshes);
         const auto package_pixels = read_rgba(target.framebuffer, target.width, target.height);
         const auto stats = swarm_acceptance::compare_rgba(native_pixels, package_pixels);
         save_evidence(native_pixels, package_pixels, target.width, target.height, tick, scenario, stats);
