@@ -38,6 +38,12 @@
       "evidence": "replacement/replacement-observations.json",
       "limitation": "The old scope completed normally before serialized replacement promotion; this does not demonstrate live producer revocation or stale replay."
     },
+    "active_output_removal_recreation": {
+      "status": "observed",
+      "command": "timeout 95s python3 tests/nested/burn_output_recreation_evidence.py /tmp/burn-active-output-removal-20261205-e --plugin $PWD/build-wasm/hyprimate.so --package /tmp/burn-current-evidence-20261205/effect.json --render-node /dev/dri/renderD129",
+      "evidence": "output-recreation/output-observation.json",
+      "limitation": "The recreated output's inner capture matched its synthetic baseline; this is not proof for every reusable buffer, and the prior outer frame is not tied to a particular submission."
+    },
     "policy_blur_off": {
       "status": "observed",
       "command": "timeout 160s python3 tests/nested/burn_package_evidence.py /tmp/burn-package-comparison-20261205-c --plugin $PWD/build-wasm/hyprimate.so --render-node /dev/dri/renderD129 --package /tmp/burn-current-evidence-20261205/effect.json --blur both --mode package --require-detached",
