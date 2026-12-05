@@ -38,6 +38,18 @@
       "evidence": "replacement/replacement-observations.json",
       "limitation": "The old scope completed normally before serialized replacement promotion; this does not demonstrate live producer revocation or stale replay."
     },
+    "policy_blur_off": {
+      "status": "observed",
+      "command": "timeout 160s python3 tests/nested/burn_package_evidence.py /tmp/burn-package-comparison-20261205-c --plugin $PWD/build-wasm/hyprimate.so --render-node /dev/dri/renderD129 --package /tmp/burn-current-evidence-20261205/effect.json --blur both --mode package --require-detached",
+      "evidence": "policy-off/observations.json",
+      "limitation": "The detached gate passed and the lock fixture reported clean repair; individual unobserved policy and route receipts remain unavailable as recorded."
+    },
+    "policy_blur_on": {
+      "status": "observed",
+      "command": "timeout 160s python3 tests/nested/burn_package_evidence.py /tmp/burn-package-comparison-20261205-c --plugin $PWD/build-wasm/hyprimate.so --render-node /dev/dri/renderD129 --package /tmp/burn-current-evidence-20261205/effect.json --blur both --mode package --require-detached",
+      "evidence": "policy-on/observations.json",
+      "limitation": "The detached gate passed and the lock fixture reported clean repair; mapped blur opening and other unobserved routes are not qualified."
+    },
     "mapped_owner_protection_revocation": {
       "status": "unverified",
       "reason": "The policy fixture did not obtain a matching preexisting observation and attributable revocation receipt; protected Close fallback was observed separately."
