@@ -7749,6 +7749,79 @@ namespace {
         fixture.log().during_advance = {};
     }
 
+    void reentrant_close_advance_reborrows_after_growth() {
+        Fixture f;
+        f.policy.close_style = Effect::KIND;
+        f.module.configure(f.policy);
+        const auto close = [&](WindowId id) {
+            f.window(id, 1, false);
+            f.module.close(id, f.port.now);
+            const auto handle = f.module.pending_for(id);
+            CHECK(handle.has_value());
+            f.module.bind_fadeout(id, f.fade(id), {static_cast<int>(id)});
+            if (handle) f.module.confirm_public_close_presented(*handle, f.port.now, true);
+            return handle;
+        };
+        const auto first = close(1), second = close(2);
+        if (!first || !second) return;
+        auto &log = f.resources.get<Effect>().log;
+        bool called = false;
+        log.during_advance = [&](WindowId id) {
+            if (id != 2 || called) return;
+            called = true;
+            for (WindowId added = 3; added != 19; ++added) {
+                f.window(added, 1, false);
+                f.module.close(added, f.port.now);
+                CHECK(f.module.pending_for(added).has_value());
+            }
+        };
+        f.frame(1);
+        log.during_advance = {};
+        CHECK(called);
+        CHECK(log.steps.size() == 2);
+        CHECK(log.steps[0].window == 2 && log.steps[1].window == 1);
+        CHECK(log.ends == 0);
+        for (const auto handle : {*first, *second}) {
+            const auto view = f.module.view(handle);
+            CHECK(view && view->running && view->bounds.w == 100 && view->bounds.h == 80);
+        }
+    }
+
+    void reentrant_close_advance_retires_exact_handle() {
+        for (const bool retire_self : {false, true}) {
+            Fixture f;
+            f.policy.close_style = Effect::KIND;
+            f.module.configure(f.policy);
+            std::array<Handle, 2> handles;
+            for (WindowId id = 1; id <= 2; ++id) {
+                f.window(id, 1, false);
+                f.module.close(id, f.port.now);
+                const auto handle = f.module.pending_for(id);
+                CHECK(handle.has_value());
+                if (!handle) return;
+                handles[id - 1] = *handle;
+                f.module.bind_fadeout(id, f.fade(id), {static_cast<int>(id)});
+                f.module.confirm_public_close_presented(*handle, f.port.now, true);
+            }
+            auto &log = f.resources.get<Effect>().log;
+            bool called = false;
+            log.during_advance = [&](WindowId id) {
+                if (id != 2 || called) return;
+                called = true;
+                f.module.interrupt_public_close(handles[retire_self ? 1 : 0]);
+                CHECK(log.ends == (retire_self ? 0 : 1));
+            };
+            f.frame(1);
+            log.during_advance = {};
+            CHECK(called && log.ends == 1 && log.last_end == End::Interrupted);
+            CHECK(!f.module.active(handles[retire_self ? 1 : 0]));
+            CHECK(f.module.active(handles[retire_self ? 0 : 1]));
+            CHECK(!f.module.suppresses(retire_self ? 2 : 1));
+            CHECK(f.module.suppresses(retire_self ? 1 : 2));
+            CHECK(log.steps.size() == (retire_self ? 2 : 1));
+        }
+    }
+
     void reentrant_warp_and_detach_release_once() {
         Fixture fixture;
         fixture.window(1);
@@ -8154,6 +8227,8 @@ int main() try {
     native_warp_reentrant_frame_waits();
     stale_transformer_detach_preserves_replacement();
     reentrant_unmap_during_advance_preserves_other_window();
+    reentrant_close_advance_reborrows_after_growth();
+    reentrant_close_advance_retires_exact_handle();
     close_after_unmap_inside_warp_keeps_snapshot_association();
     reentrant_warp_and_detach_release_once();
     reacquire_during_release_keeps_new_generation();

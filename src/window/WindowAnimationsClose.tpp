@@ -825,12 +825,13 @@ namespace hyprimate::animation {
         const auto CURRENT_HANDLE = entry.handle;
 #ifdef HYPRIMATE_DIAGNOSTICS
         const auto lifecycle_terminal = [&](const char *branch) {
-            if (!smoke_evidence::lifecycle_enabled() || !entry.window_lifecycle) return;
+            const auto *current = record(CURRENT_HANDLE);
+            if (!smoke_evidence::lifecycle_enabled() || !current || !current->window_lifecycle) return;
             std::fprintf(stderr, "[hyprimate] smoke-lifecycle terminal branch=%s window=%llu handle=%u:%u monitor=%llu fadeout=%llu frame=%llu\n",
-                branch, static_cast<unsigned long long>(entry.origin),
+                branch, static_cast<unsigned long long>(current->origin),
                 CURRENT_HANDLE.index, CURRENT_HANDLE.generation,
-                static_cast<unsigned long long>(entry.monitor),
-                static_cast<unsigned long long>(entry.fadeout),
+                static_cast<unsigned long long>(current->monitor),
+                static_cast<unsigned long long>(current->fadeout),
                 static_cast<unsigned long long>(stamp.frame));
         };
 #endif
@@ -1000,62 +1001,79 @@ namespace hyprimate::animation {
             detail::damage_box(m_port, entry.footprint, entry.window_lifecycle);
         }
         Effects effects;
-        visit(CURRENT_HANDLE, [&]<class Style>(auto &slot, auto &resources) {
-            const perf::CpuScope PROFILE{profile_key(Style::KIND, "close"), perf::Phase::Update};
-            if (perf::enabled()) {
-                perf::resource_sample(profile_key(Style::KIND, "close"), sizeof(slot.state), 0);
-            }
-            entry.current = Style::advance(slot.state, STEP, resources, effects);
-            if (entry.current.running && entry.current.publish_projected_work) {
-                bool authorized = false;
-                if constexpr (requires { Style::authorize_projected_mapped(slot.state, resources, entry.source_device, STEP); })
-                    authorized = Style::authorize_projected_mapped(slot.state, resources, entry.source_device, STEP);
-                else if constexpr (requires { Style::authorize_projected_mapped(slot.state, resources, entry.source_device); })
-                    authorized = Style::authorize_projected_mapped(slot.state, resources, entry.source_device);
-                if (!authorized) entry.current = {.interrupted = true};
-            }
-        });
-        const auto VIEW = dying_view(entry);
-        if (entry.window_lifecycle && entry.current.running && entry.current.owner_pending && VIEW.bridge &&
-            !lifecycle_close_geometry_allowed(entry, VIEW)) {
+        const auto SOURCE = entry.source_device;
+        const auto ADVANCE_TICKET = callback_ticket();
+        const auto ADVANCE_CONFIGURE_REVISION = m_configure_revision;
+        const auto ADVANCE_CONTINUATION_REVISION = m_continuation_revision;
+        const auto still_advancing = [&] {
+            return ADVANCE_TICKET.valid() && m_configure_revision == ADVANCE_CONFIGURE_REVISION &&
+                m_continuation_revision == ADVANCE_CONTINUATION_REVISION && record(CURRENT_HANDLE);
+        };
+        Frame next;
+        {
+            // Advance and authorization can retire this handle or grow the record vector.
+            InFlightDraw flight{*this, CURRENT_HANDLE};
+            visit(CURRENT_HANDLE, [&]<class Style>(auto &slot, auto &resources) {
+                const perf::CpuScope PROFILE{profile_key(Style::KIND, "close"), perf::Phase::Update};
+                if (perf::enabled()) {
+                    perf::resource_sample(profile_key(Style::KIND, "close"), sizeof(slot.state), 0);
+                }
+                next = Style::advance(slot.state, STEP, resources, effects);
+                if (!still_advancing()) return;
+                if (next.running && next.publish_projected_work) {
+                    bool authorized = false;
+                    if constexpr (requires { Style::authorize_projected_mapped(slot.state, resources, SOURCE, STEP); })
+                        authorized = Style::authorize_projected_mapped(slot.state, resources, SOURCE, STEP);
+                    else if constexpr (requires { Style::authorize_projected_mapped(slot.state, resources, SOURCE); })
+                        authorized = Style::authorize_projected_mapped(slot.state, resources, SOURCE);
+                    if (!authorized) next = {.interrupted = true};
+                }
+            });
+        }
+        if (!still_advancing()) return;
+        auto &current = *record(CURRENT_HANDLE);
+        current.current = next;
+        const auto VIEW = dying_view(current);
+        if (current.window_lifecycle && current.current.running && current.current.owner_pending && VIEW.bridge &&
+            !lifecycle_close_geometry_allowed(current, VIEW)) {
 #ifdef HYPRIMATE_DIAGNOSTICS
             lifecycle_terminal("pending-geometry-rejected");
 #endif
             interrupt_public_close(CURRENT_HANDLE);
             return;
         }
-        if (entry.window_lifecycle && entry.current.running && !entry.current.owner_pending) {
-            if (!lifecycle_close_geometry_allowed(entry, VIEW)) {
+        if (current.window_lifecycle && current.current.running && !current.current.owner_pending) {
+            if (!lifecycle_close_geometry_allowed(current, VIEW)) {
 #ifdef HYPRIMATE_DIAGNOSTICS
                 lifecycle_terminal("geometry-rejected");
 #endif
                 interrupt_public_close(CURRENT_HANDLE);
                 return;
             }
-            ++entry.close_revision;
-            if (!entry.committed_close && !entry.awaiting_close_presentation) {
-                entry.awaiting_close_presentation = true;
-                entry.last_step = stamp.now;
+            ++current.close_revision;
+            if (!current.committed_close && !current.awaiting_close_presentation) {
+                current.awaiting_close_presentation = true;
+                current.last_step = stamp.now;
             }
         }
-        if (entry.current.running && (!entry.current.owner_pending || VIEW.bridge))
-            damage_dying(entry, VIEW);
-        const bool TERMINAL_OBSERVATION = !entry.current.running && !entry.current.interrupted &&
-            entry.current.publish_continuation_observation;
-        if (!entry.current.running && !TERMINAL_OBSERVATION) {
+        if (current.current.running && (!current.current.owner_pending || VIEW.bridge))
+            damage_dying(current, VIEW);
+        const bool TERMINAL_OBSERVATION = !current.current.running && !current.current.interrupted &&
+            current.current.publish_continuation_observation;
+        if (!current.current.running && !TERMINAL_OBSERVATION) {
 #ifdef HYPRIMATE_DIAGNOSTICS
-            lifecycle_terminal(entry.current.interrupted ? "advance-interrupted" : "advance-completed");
+            lifecycle_terminal(current.current.interrupted ? "advance-interrupted" : "advance-completed");
 #endif
-            if (entry.window_lifecycle && entry.current.interrupted) {
+            if (current.window_lifecycle && current.current.interrupted) {
                 interrupt_public_close(CURRENT_HANDLE);
             } else {
-                end(CURRENT_HANDLE, entry.current.interrupted ? End::Interrupted : End::Completed);
+                end(CURRENT_HANDLE, current.current.interrupted ? End::Interrupted : End::Completed);
             }
             return;
         }
-        const bool OBSERVATION_REQUESTED = entry.current.publish_continuation_observation;
-        const auto FADEOUT_ID = entry.fadeout;
-        const auto REVISION = entry.close_revision;
+        const bool OBSERVATION_REQUESTED = current.current.publish_continuation_observation;
+        const auto FADEOUT_ID = current.fadeout;
+        const auto REVISION = current.close_revision;
         const auto CONTINUATION_REVISION = m_continuation_revision;
         const auto CONFIGURE_REVISION = m_configure_revision;
         const auto TICKET = callback_ticket();
@@ -1064,7 +1082,7 @@ namespace hyprimate::animation {
             m_continuation_revision != CONTINUATION_REVISION ||
             m_configure_revision != CONFIGURE_REVISION) {
 #ifdef HYPRIMATE_DIAGNOSTICS
-            if (TERMINAL_OBSERVATION && TICKET.valid() && record(CURRENT_HANDLE) == &entry)
+            if (TERMINAL_OBSERVATION && TICKET.valid() && record(CURRENT_HANDLE))
                 lifecycle_terminal("terminal-observation-unavailable");
 #endif
             if (TERMINAL_OBSERVATION && TICKET.valid() && record(CURRENT_HANDLE))
@@ -1140,7 +1158,7 @@ namespace hyprimate::animation {
         };
         approve();
 #ifdef HYPRIMATE_DIAGNOSTICS
-        if (TERMINAL_OBSERVATION && TICKET.valid() && record(CURRENT_HANDLE) == &entry)
+        if (TERMINAL_OBSERVATION && TICKET.valid() && record(CURRENT_HANDLE))
             lifecycle_terminal("terminal-observation-completed");
 #endif
         if (TERMINAL_OBSERVATION && TICKET.valid() && record(CURRENT_HANDLE)) end(CURRENT_HANDLE, End::Completed);
