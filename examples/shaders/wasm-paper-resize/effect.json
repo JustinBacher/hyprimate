@@ -159,15 +159,13 @@
       "format": "rgba8",
       "lifetime": "transient",
       "filter": "nearest",
-      "width": 1024,
-      "height": 1024
+      "padding": [64, 64]
     },
     "sheet_color": {
       "format": "rgba8",
       "lifetime": "transient",
       "filter": "nearest",
-      "width": 1024,
-      "height": 1024
+      "padding": [64, 64]
     }
   },
   "passes": [

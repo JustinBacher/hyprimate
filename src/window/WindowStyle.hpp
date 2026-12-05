@@ -16,10 +16,8 @@ namespace hyprimate::animation {
         Effects &effects,
         End why) {
         typename S::State;
-        typename S::Settings;
-        typename S::Prepared;
         requires std::derived_from<typename S::Resources,
-            ResourcesBase<typename S::State, typename S::Settings, typename S::Prepared>>;
+            ResourcesData<typename S::Settings, typename S::Prepared>>;
         requires std::movable<typename S::State>;
         requires std::same_as<decltype(resources.animations), CSlotPool<Slot<typename S::State>>>;
         { S::KIND } -> std::convertible_to<config::Style>;

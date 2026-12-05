@@ -23,14 +23,9 @@ target_sources(hyprimate-core PRIVATE
 
 target_sources(hyprimate PRIVATE
     src/window/swarm/SwarmLiveStyle.cpp
-    src/window/swarm/SwarmRenderer.cpp
-    src/window/swarm/SwarmSurface.cpp
 )
 
-add_dependencies(hyprimate generate-swarm-shaders)
-if(TARGET clang-tidy-check)
-    add_dependencies(clang-tidy-check generate-swarm-shaders)
-endif()
+# Native shader programs are required only by the independent test oracle.
 
 # At the old default directory, existing files win and missing built-ins fall
 # back to embedded data. This also applies to an explicit choice of that path.
@@ -56,7 +51,8 @@ add_custom_command(OUTPUT "${swarm_sprite_source}"
     VERBATIM)
 add_custom_target(generate-swarm-sprites DEPENDS "${swarm_sprite_source}")
 pkg_check_modules(SWARM_CAIRO REQUIRED IMPORTED_TARGET cairo)
-add_library(swarm-sprite-assets STATIC "${swarm_sprite_source}" src/window/swarm/SwarmSpriteLoader.cpp)
+add_library(swarm-sprite-assets STATIC "${swarm_sprite_source}" src/window/swarm/SwarmSpriteLoader.cpp
+    src/window/swarm/SwarmAtlas.cpp)
 add_dependencies(swarm-sprite-assets generate-swarm-sprites)
 target_include_directories(swarm-sprite-assets PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
 target_link_libraries(swarm-sprite-assets PUBLIC PkgConfig::SWARM_CAIRO PRIVATE hyprimate-core)
@@ -80,14 +76,21 @@ if(BUILD_TESTING)
     # Private compositor pass using the shipped native renderer and package runtime.
     add_library(swarm-native-pass-probe SHARED EXCLUDE_FROM_ALL
         src/window/swarm/tests/SwarmNativePassProbe.cpp
-        src/window/swarm/tests/SwarmAcceptanceFixture.cpp)
+        src/window/swarm/tests/NativeSwarmStyle.cpp
+        src/window/swarm/SwarmRenderer.cpp
+        src/window/swarm/SwarmSurface.cpp
+        src/window/swarm/tests/SwarmAcceptanceFixture.cpp
+        src/window/swarm/tests/SwarmHostSelectionProbe.cpp)
     set_target_properties(swarm-native-pass-probe PROPERTIES PREFIX "")
-    add_dependencies(swarm-native-pass-probe generate-config)
+    add_dependencies(swarm-native-pass-probe generate-config generate-swarm-shaders)
+    target_link_libraries(swarm-native-pass-probe PRIVATE swarm-sprite-assets)
     target_include_directories(swarm-native-pass-probe PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/src ${CONFIG_GENERATED_DIR})
     cmake_language(DEFER CALL target_link_libraries swarm-native-pass-probe PRIVATE
         hyprimate hyprimate-core shader-gles PkgConfig::HYPRLAND PkgConfig::PLANET_LUA
         PkgConfig::TEST_EGL nlohmann_json::nlohmann_json)
+    target_compile_definitions(swarm-native-pass-probe PRIVATE HYPRIMATE_SPRITE_DIR="${HYPRIMATE_SPRITE_DIR}"
+        HYPRIMATE_EMBED_BUILTIN_SPRITES=${swarm_embed_builtin})
     target_compile_options(swarm-native-pass-probe PRIVATE
         -frtti $<$<CXX_COMPILER_ID:GNU>:-fno-gnu-unique>)
     target_link_options(swarm-native-pass-probe PRIVATE -Wl,--exclude-libs,ALL)

@@ -44,11 +44,11 @@ namespace {
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     }
 
-    GLuint build_native_atlas(std::vector<std::uint8_t> &pixels) {
+    GLuint build_native_atlas(std::string_view sprite_name, std::vector<std::uint8_t> &pixels) {
         cairo_surface_t *sprite = hyprimate::load_swarm_sprite(
-            "spider", SWARM_TEST_SPRITE_DIR, false);
+            sprite_name, SWARM_TEST_SPRITE_DIR, false);
         require(sprite && cairo_surface_status(sprite) == CAIRO_STATUS_SUCCESS,
-            "cannot load original native Swarm spider.png");
+            "cannot load native Swarm sprite " + std::string(sprite_name));
         const double frame_width = static_cast<double>(cairo_image_surface_get_width(sprite)) / 4.0;
         const double frame_height = static_cast<double>(cairo_image_surface_get_height(sprite)) / 2.0;
         require(frame_width > 0.0 && frame_height > 0.0,
@@ -335,10 +335,10 @@ namespace swarm_replay_test {
         Impl &operator=(Impl &&) = delete;
 
 
-        Impl() {
+        explicit Impl(std::string_view sprite_name) {
             RasterStateGuard state;
             glActiveTexture(GL_TEXTURE0);
-            atlas_texture = build_native_atlas(atlas);
+            atlas_texture = build_native_atlas(sprite_name, atlas);
             mesh_program = gl_harness::build_program(MESH_VERTEX, MESH_FRAGMENT);
             field_program = gl_harness::build_program(FIELD_VERTEX, FIELD_FRAGMENT);
             surface_program = gl_harness::build_program(SURFACE_VERTEX, SURFACE_FRAGMENT);
@@ -531,7 +531,8 @@ namespace swarm_replay_test {
         }
     };
 
-    NativeRaster::NativeRaster() : m_impl(std::make_unique<Impl>()) {}
+    NativeRaster::NativeRaster() : NativeRaster("spider") {}
+    NativeRaster::NativeRaster(std::string_view sprite) : m_impl(std::make_unique<Impl>(sprite)) {}
     NativeRaster::~NativeRaster() = default;
 
     std::span<const std::uint8_t> NativeRaster::atlas_pixels() const noexcept {

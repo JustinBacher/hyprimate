@@ -184,6 +184,8 @@ namespace hyprimate::shader {
                 framebuffers[i].depth_index = index;
             }
         }
+        if (!budget_fits(bytes, 0, 0))
+            return fail(error, "shader instance exceeds its 128 MiB storage budget");
         return true;
     }
     GLuint Instance::Impl::texture(Ref ref, const Source &source) const {
@@ -253,13 +255,12 @@ namespace hyprimate::shader {
         }
     }
     bool Instance::Impl::prepare_framebuffer(DrawFramebuffer &fbo, const Pass &pass,
-        const std::array<TexturePair, MAX_TEXTURES> &storage, std::string &error) {
+        const std::array<TexturePair, MAX_TEXTURES> &storage, GLuint depth, std::string &error) {
         glGenFramebuffers(1, &fbo.name);
         if (fbo.name == 0) return fail(error, "cannot create shader output framebuffer");
         attach_outputs(fbo, pass, storage);
-        if (fbo.depth_index != MAX_PASSES) {
-            glFramebufferRenderbuffer(GL_DRAW_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER,
-                depth_attachments[fbo.depth_index].name);
+        if (depth) {
+            glFramebufferRenderbuffer(GL_DRAW_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, depth);
         }
         std::array<GLenum, MAX_TEXTURES> slots;
         for (std::size_t j = 0; j < pass.outputs.size(); ++j)
@@ -304,43 +305,49 @@ namespace hyprimate::shader {
     }
     bool Instance::Impl::resize_window_raster(Extent size, std::string &error,
         std::uint64_t scratch_bytes, Extent depth_size) {
-        if (size == capture) return true;
         if (!size.bounded() || !owner->limits.viewport_fits(size.width, size.height))
             return fail(error, "capture dimensions exceed the GLES/bounded extent");
         const auto &package = owner->package;
         std::uint32_t changed = 0, outputs = 0;
-        for (std::size_t i = 0; i < package.fields.size(); ++i) {
-            const auto &desc = package.fields[i];
-            if (!desc.scale) continue;
-            const auto next = texture_extent(Size{.scale = {*desc.scale, *desc.scale}}, size);
-            const auto domain = fields[i].descriptor.domain;
-            if (next.width != domain.x || next.height != domain.y)
-                return fail(error, "window lifecycle storage cannot be resized");
-        }
         std::uint64_t old_bytes = 0, new_bytes = 0;
+        const auto add = [](std::uint64_t &total, std::uint64_t amount) {
+            if (amount > MAX_INSTANCE_BYTES || total > MAX_INSTANCE_BYTES - amount) return false;
+            total += amount;
+            return true;
+        };
         std::array<Extent, MAX_TEXTURES> sizes{};
-        for (std::size_t i = 0; i < package.textures.size(); ++i) {
-            const auto &desc = package.textures[i];
-            if (!desc.image.empty() || desc.first_owner_extent) continue;
-            const auto next = texture_extent(desc.size, size);
-            if (next == textures[i].size) continue;
-            if (desc.lifetime != Lifetime::Transient || desc.ping_pong ||
-                !fields.empty() || !owner->compute_kernels.empty() || first_owner.textures)
-                return fail(error, "window lifecycle storage cannot be resized");
-            if (!next.bounded() || next.width > static_cast<unsigned>(owner->limits.texture) ||
-                next.height > static_cast<unsigned>(owner->limits.texture))
-                return fail(error, "texture dimensions exceed the GLES/bounded extent: " + desc.name);
-            sizes[i] = next;
-            changed |= std::uint32_t{1} << i;
-            const auto pixel_bytes = pixel_format(desc.format).bytes;
-            old_bytes += std::uint64_t{textures[i].size.width} * textures[i].size.height * pixel_bytes;
-            new_bytes += std::uint64_t{next.width} * next.height * pixel_bytes;
+        if (size != capture) {
+            for (std::size_t i = 0; i < package.fields.size(); ++i) {
+                const auto &desc = package.fields[i];
+                if (!desc.scale) continue;
+                const auto next = texture_extent(Size{.scale = {*desc.scale, *desc.scale}}, size);
+                const auto domain = fields[i].descriptor.domain;
+                if (next.width != domain.x || next.height != domain.y)
+                    return fail(error, "window lifecycle storage cannot be resized");
+            }
+            for (std::size_t i = 0; i < package.textures.size(); ++i) {
+                const auto &desc = package.textures[i];
+                if (!desc.image.empty() || desc.first_owner_extent) continue;
+                const auto next = texture_extent(desc.size, size);
+                if (next == textures[i].size) continue;
+                if (desc.lifetime != Lifetime::Transient || desc.ping_pong ||
+                    !fields.empty() || !owner->compute_kernels.empty() || first_owner.textures)
+                    return fail(error, "window lifecycle storage cannot be resized");
+                if (!next.bounded() || next.width > static_cast<unsigned>(owner->limits.texture) ||
+                    next.height > static_cast<unsigned>(owner->limits.texture))
+                    return fail(error, "texture dimensions exceed the GLES/bounded extent: " + desc.name);
+                sizes[i] = next;
+                changed |= std::uint32_t{1} << i;
+                const auto pixel_bytes = pixel_format(desc.format).bytes;
+                if (!add(old_bytes, std::uint64_t{textures[i].size.width} * textures[i].size.height * pixel_bytes) ||
+                    !add(new_bytes, std::uint64_t{next.width} * next.height * pixel_bytes))
+                    return fail(error, "shader instance exceeds its 128 MiB storage budget");
+            }
         }
-        if (!changed) return true;
         const auto changed_texture = [&](Ref ref) {
             return ref.kind == ResourceKind::Texture && (changed & (std::uint32_t{1} << ref.index));
         };
-        for (const auto &pass : package.passes) {
+        if (changed) for (const auto &pass : package.passes) {
             if (pass.phase == Phase::Render) continue;
             if (std::ranges::any_of(pass.outputs, changed_texture) ||
                 std::ranges::any_of(pass.inputs, [&](const Binding &binding) {
@@ -348,58 +355,143 @@ namespace hyprimate::shader {
                 }))
                 return fail(error, "window lifecycle storage cannot be resized");
         }
-        for (std::size_t i = 0; i < package.passes.size(); ++i) {
+
+        std::array<DepthAttachment, MAX_PASSES> depths{};
+        std::array<unsigned, MAX_PASSES> indices{};
+        indices.fill(MAX_PASSES);
+        unsigned count = 0;
+        GLint max_renderbuffer = 0;
+        if (changed) for (std::size_t i = 0; i < package.passes.size(); ++i) {
             const auto &pass = package.passes[i];
-            if (pass.outputs.empty() || pass.outputs.front().kind != ResourceKind::Texture) continue;
-            bool affected = false;
-            for (const auto ref : pass.outputs) affected |= (changed & (std::uint32_t{1} << ref.index)) != 0;
-            if (!affected) continue;
-            if (framebuffers[i].depth_index != MAX_PASSES)
-                return fail(error, "window lifecycle storage cannot be resized");
+            if (pass.outputs.empty() || pass.outputs.front().kind != ResourceKind::Texture ||
+                !framebuffers[i].name) continue;
             const auto output_size = [&](Ref ref) {
-                return (changed & (std::uint32_t{1} << ref.index)) ? sizes[ref.index] : textures[ref.index].size;
+                return changed_texture(ref) ? sizes[ref.index] : textures[ref.index].size;
             };
             const auto extent = output_size(pass.outputs.front());
             if (!owner->limits.viewport_fits(extent.width, extent.height) ||
                 std::ranges::any_of(pass.outputs, [&](Ref ref) { return output_size(ref) != extent; }))
                 return fail(error, "incompatible GLES output dimensions: " + pass.name);
-            outputs |= std::uint32_t{1} << i;
+            if (std::ranges::any_of(pass.outputs, changed_texture)) outputs |= std::uint32_t{1} << i;
+            if (framebuffers[i].depth_index == MAX_PASSES) continue;
+            if (!max_renderbuffer) max_renderbuffer = integer(GL_MAX_RENDERBUFFER_SIZE);
+            if (!extent.bounded() || max_renderbuffer <= 0 ||
+                extent.width > static_cast<unsigned>(max_renderbuffer) ||
+                extent.height > static_cast<unsigned>(max_renderbuffer))
+                return fail(error, "depth dimensions exceed the GLES renderbuffer limit: " + pass.name);
+            const bool named = pass.depth_attachment.has_value();
+            const std::string_view group = named ? pass.depth_attachment->name : std::string_view{};
+            unsigned index = 0;
+            while (index < count && (depths[index].named != named ||
+                (named ? depths[index].group != group : depths[index].size != extent))) ++index;
+            if (index < count && depths[index].size != extent)
+                return fail(error, "named depth attachment has incompatible color extents: " + std::string(group));
+            if (index == count) {
+                depths[count].size = extent;
+                depths[count].named = named;
+                depths[count].group = group;
+                ++count;
+            }
+            indices[i] = index;
         }
-        const auto retained = owned_budget_bytes() - old_bytes;
-        if (retained > MAX_INSTANCE_BYTES || new_bytes > MAX_INSTANCE_BYTES - retained ||
-            asset_budget_bytes > MAX_INSTANCE_BYTES - retained - new_bytes ||
-            ancillary_bytes > MAX_INSTANCE_BYTES - retained - new_bytes - asset_budget_bytes)
+
+        std::array<bool, MAX_PASSES> reused{}, created{};
+        if (changed) {
+            for (unsigned i = 0; i < count; ++i) {
+                auto &next = depths[i];
+                for (unsigned j = 0; j < depth_count; ++j) {
+                    const auto &old = depth_attachments[j];
+                    if (!reused[j] && old.named == next.named && old.size == next.size &&
+                        (!next.named || old.group == next.group)) {
+                        next.name = old.name;
+                        reused[j] = true;
+                        break;
+                    }
+                }
+                if (!next.name && !add(new_bytes, std::uint64_t{next.size.width} * next.size.height * 4))
+                    return fail(error, "shader instance exceeds its 128 MiB storage budget");
+            }
+            for (unsigned i = 0; i < depth_count; ++i) {
+                if (!reused[i] && !add(old_bytes, std::uint64_t{depth_attachments[i].size.width} *
+                    depth_attachments[i].size.height * 4))
+                    return fail(error, "shader instance exceeds its 128 MiB storage budget");
+            }
+            for (std::size_t i = 0; i < package.passes.size(); ++i) {
+                if (indices[i] != MAX_PASSES &&
+                    depths[indices[i]].name != depth_attachments[framebuffers[i].depth_index].name)
+                    outputs |= std::uint32_t{1} << i;
+            }
+        }
+        const auto owned = owned_budget_bytes();
+        const auto ancillary = std::max<std::uint64_t>(ancillary_bytes, scratch_bytes);
+        if (new_bytes > MAX_INSTANCE_BYTES || owned > MAX_INSTANCE_BYTES - new_bytes ||
+            !budget_fits(owned + new_bytes, asset_budget_bytes, ancillary))
             return fail(error, "shader instance exceeds its 128 MiB storage budget");
-        if (scratch_bytes) {
-            const auto depth = WindowOutputDepth::bytes(depth_size);
+        if (depth_size.width || depth_size.height) {
             const auto current_depth = WindowOutputDepth::bytes(window_depth.size);
-            const auto without_depth = retained - current_depth;
-            if (depth > MAX_INSTANCE_BYTES || without_depth > MAX_INSTANCE_BYTES - depth ||
-                new_bytes > MAX_INSTANCE_BYTES - without_depth - depth ||
-                asset_budget_bytes > MAX_INSTANCE_BYTES - without_depth - depth - new_bytes ||
-                scratch_bytes > MAX_INSTANCE_BYTES - without_depth - depth - new_bytes - asset_budget_bytes)
+            const auto next_depth = WindowOutputDepth::bytes(depth_size);
+            const auto retained = owned - old_bytes - current_depth;
+            if (next_depth > MAX_INSTANCE_BYTES || retained > MAX_INSTANCE_BYTES - next_depth ||
+                new_bytes > MAX_INSTANCE_BYTES - retained - next_depth ||
+                !budget_fits(retained + next_depth + new_bytes, asset_budget_bytes, ancillary))
                 return fail(error, "shader instance exceeds its 128 MiB storage budget");
         }
+        if (!changed) return true;
+
+        // Retiring a caller-bound private object would invalidate restored bindings.
+        const auto draw = static_cast<GLuint>(integer(GL_DRAW_FRAMEBUFFER_BINDING));
+        const auto read = static_cast<GLuint>(integer(GL_READ_FRAMEBUFFER_BINDING));
+        const auto renderbuffer = static_cast<GLuint>(integer(GL_RENDERBUFFER_BINDING));
+        for (auto mask = outputs; mask; mask &= mask - 1) {
+            const auto name = framebuffers[std::countr_zero(mask)].name;
+            if (name == draw || name == read) return fail(error, "cannot resize bound shader framebuffer");
+        }
+        for (unsigned i = 0; i < depth_count; ++i)
+            if (!reused[i] && depth_attachments[i].name == renderbuffer)
+                return fail(error, "cannot resize bound shader depth renderbuffer");
+        const auto active = integer(GL_ACTIVE_TEXTURE);
+        bool bound_texture = false;
+        for (GLint unit = 0; unit < owner->limits.samplers && !bound_texture; ++unit) {
+            glActiveTexture(GL_TEXTURE0 + unit);
+            const auto texture = static_cast<GLuint>(integer(GL_TEXTURE_BINDING_2D));
+            for (auto mask = changed; mask; mask &= mask - 1) {
+                if (textures[std::countr_zero(mask)].names[0] == texture) {
+                    bound_texture = true;
+                    break;
+                }
+            }
+        }
+        glActiveTexture(static_cast<GLenum>(active));
+        if (!gl_ok(error, "restoring caller texture unit after window resize validation")) return false;
+        if (bound_texture) return fail(error, "cannot resize bound shader texture");
 
         struct Candidate {
             std::array<TexturePair, MAX_TEXTURES> textures;
             std::array<DrawFramebuffer, MAX_PASSES> framebuffers{};
+            std::array<DepthAttachment, MAX_PASSES> &depths;
+            std::array<bool, MAX_PASSES> &created;
             std::uint32_t changed, outputs;
             ~Candidate() {
                 for (auto mask = outputs; mask; mask &= mask - 1) {
                     const auto name = framebuffers[std::countr_zero(mask)].name;
                     if (name) glDeleteFramebuffers(1, &name);
                 }
+                for (unsigned i = 0; i < MAX_PASSES; ++i)
+                    if (created[i] && depths[i].name) glDeleteRenderbuffers(1, &depths[i].name);
                 for (auto mask = changed; mask; mask &= mask - 1) {
                     const auto name = textures[std::countr_zero(mask)].names[0];
                     if (name) glDeleteTextures(1, &name);
                 }
             }
-        } candidate{textures, {}, changed, outputs};
+        } candidate{textures, {}, depths, created, changed, outputs};
         for (auto mask = changed; mask; mask &= mask - 1)
             candidate.textures[std::countr_zero(mask)] = {};
         {
             PrepareState saved(owner->color);
+            struct RenderbufferBinding {
+                GLint previous = integer(GL_RENDERBUFFER_BINDING);
+                ~RenderbufferBinding() { glBindRenderbuffer(GL_RENDERBUFFER, previous); }
+            } binding;
             for (auto mask = changed; mask; mask &= mask - 1) {
                 const auto i = std::countr_zero(mask);
                 auto &pair = candidate.textures[i];
@@ -408,11 +500,23 @@ namespace hyprimate::shader {
                 if (!gl_ok(error, "allocating resized window texture")) return false;
                 if (!pair.names[0]) return fail(error, "cannot create resized window texture");
             }
+            for (unsigned i = 0; i < count; ++i) {
+                auto &depth = depths[i];
+                if (depth.name) continue;
+                glGenRenderbuffers(1, &depth.name);
+                created[i] = depth.name != 0;
+                if (!depth.name) return fail(error, "cannot create depth renderbuffer");
+                glBindRenderbuffer(GL_RENDERBUFFER, depth.name);
+                glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, depth.size.width, depth.size.height);
+                if (!gl_ok(error, "allocating resized depth renderbuffer")) return false;
+            }
             for (auto mask = outputs; mask; mask &= mask - 1) {
                 const auto i = std::countr_zero(mask);
                 auto &fbo = candidate.framebuffers[i];
                 fbo.size = candidate.textures[package.passes[i].outputs.front().index].size;
-                if (!prepare_framebuffer(fbo, package.passes[i], candidate.textures, error)) return false;
+                fbo.depth_index = indices[i];
+                const auto depth = indices[i] == MAX_PASSES ? 0 : depths[indices[i]].name;
+                if (!prepare_framebuffer(fbo, package.passes[i], candidate.textures, depth, error)) return false;
             }
             if (!gl_ok(error, "preparing resized window storage")) return false;
         }
@@ -421,12 +525,29 @@ namespace hyprimate::shader {
             const auto i = std::countr_zero(mask);
             std::swap(framebuffers[i], candidate.framebuffers[i]);
         }
+        for (std::size_t i = 0; i < package.passes.size(); ++i)
+            if (indices[i] != MAX_PASSES) framebuffers[i].depth_index = indices[i];
         for (auto mask = changed; mask; mask &= mask - 1) {
             const auto i = std::countr_zero(mask);
             std::swap(textures[i], candidate.textures[i]);
             count_storage(stats, std::size_t{sizes[i].width} * sizes[i].height *
                 pixel_format(package.textures[i].format).bytes);
         }
+        // Old FBOs must release their attachments before old depth names are deleted.
+        for (auto mask = outputs; mask; mask &= mask - 1) {
+            auto &name = candidate.framebuffers[std::countr_zero(mask)].name;
+            if (name) glDeleteFramebuffers(1, &name);
+            name = 0;
+        }
+        for (unsigned i = 0; i < depth_count; ++i)
+            if (!reused[i] && depth_attachments[i].name)
+                glDeleteRenderbuffers(1, &depth_attachments[i].name);
+        for (unsigned i = 0; i < count; ++i) {
+            if (created[i]) count_storage(stats, std::size_t{depths[i].size.width} * depths[i].size.height * 4);
+            created[i] = false;
+        }
+        depth_attachments = depths;
+        depth_count = count;
         retired_raster_bytes += old_bytes;
         capture = size;
         return true;
@@ -472,7 +593,8 @@ namespace hyprimate::shader {
                 const auto i = std::countr_zero(mask);
                 auto &fbo = candidate.framebuffers[i];
                 fbo.size = size;
-                if (!prepare_framebuffer(fbo, package.passes[i], candidate.textures, error)) return false;
+                if (!prepare_framebuffer(fbo, package.passes[i], candidate.textures,
+                        fbo.depth_index == MAX_PASSES ? 0 : depth_attachments[fbo.depth_index].name, error)) return false;
             }
             if (!gl_ok(error, "preparing first-owner storage")) return false;
         }
@@ -491,6 +613,12 @@ namespace hyprimate::shader {
             framebuffers[i] = candidate.framebuffers[i];
             candidate.framebuffers[i].name = 0;
         }
+#ifdef HYPRIMATE_SMOKE_DIAGNOSTICS
+        if (!capture_lane_role && smoke_live_timing_enabled()) {
+            smoke_live.first_owner_extent = size;
+            smoke_live.first_owner_textures = first_owner.textures;
+        }
+#endif
         first_owner.reserved_bytes = 0;
         first_owner.textures = first_owner.framebuffers = 0;
         return true;
@@ -668,7 +796,8 @@ namespace hyprimate::shader {
             if (fbo.size.width == 0) {
                 continue;
             }
-            if (!prepare_framebuffer(fbo, package.passes[i], textures, error)) return false;
+            if (!prepare_framebuffer(fbo, package.passes[i], textures,
+                    fbo.depth_index == MAX_PASSES ? 0 : depth_attachments[fbo.depth_index].name, error)) return false;
         }
         for (unsigned i = 0; i < package.meshes.size(); ++i) {
             glGenVertexArrays(1, &vaos[i].name);
@@ -691,4 +820,146 @@ namespace hyprimate::shader {
         }
         return gl_ok(error, "preparing shader instance");
     }
+#ifdef HYPRIMATE_SMOKE_DIAGNOSTICS
+    namespace {
+        struct DiagnosticFramebufferState {
+            GLint read = integer(GL_READ_FRAMEBUFFER_BINDING);
+            GLint draw = integer(GL_DRAW_FRAMEBUFFER_BINDING);
+            GLint pack_buffer = integer(GL_PIXEL_PACK_BUFFER_BINDING);
+            std::array<GLint, 4> pack{};
+            bool scissor;
+            const IndexedColor &color;
+            std::array<GLuint, 2> fbos{};
+            explicit DiagnosticFramebufferState(const IndexedColor &api)
+                : scissor(api.scissor_test()), color(api) {
+                constexpr std::array<GLenum, 4> names{GL_PACK_ALIGNMENT, GL_PACK_ROW_LENGTH,
+                    GL_PACK_SKIP_ROWS, GL_PACK_SKIP_PIXELS};
+                for (std::size_t i = 0; i < names.size(); ++i) {
+                    pack[i] = integer(names[i]);
+                    glPixelStorei(names[i], i == 0 ? 1 : 0);
+                }
+                glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+                color.scissor_test(false);
+                glGenFramebuffers(2, fbos.data());
+            }
+            ~DiagnosticFramebufferState() {
+                glBindFramebuffer(GL_READ_FRAMEBUFFER, read);
+                glBindFramebuffer(GL_DRAW_FRAMEBUFFER, draw);
+                glDeleteFramebuffers(2, fbos.data());
+                color.scissor_test(scissor);
+                constexpr std::array<GLenum, 4> names{GL_PACK_ALIGNMENT, GL_PACK_ROW_LENGTH,
+                    GL_PACK_SKIP_ROWS, GL_PACK_SKIP_PIXELS};
+                for (std::size_t i = 0; i < names.size(); ++i) glPixelStorei(names[i], pack[i]);
+                glBindBuffer(GL_PIXEL_PACK_BUFFER, pack_buffer);
+            }
+            bool attach(GLenum target, GLuint fbo, GLuint texture, std::string &error) {
+                glBindFramebuffer(target, fbo);
+                glFramebufferTexture2D(target, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, texture, 0);
+                if (glCheckFramebufferStatus(target) != GL_FRAMEBUFFER_COMPLETE)
+                    return fail(error, "unsupported diagnostic texture framebuffer");
+                return gl_ok(error, "preparing diagnostic texture framebuffer");
+            }
+        };
+    }
+    bool Instance::Impl::diagnostic_copy_textures(const Impl &source, std::string &error) {
+        DiagnosticFramebufferState state(owner->color);
+        if (!state.fbos[0] || !state.fbos[1]) return fail(error, "cannot create diagnostic framebuffers");
+        const auto &descs = owner->package.textures;
+        for (std::size_t i = 0; i < descs.size(); ++i) {
+            if (!descs[i].image.empty()) continue;
+            auto &dst = textures[i];
+            const auto &src = source.textures[i];
+            if (src.size != dst.size || !src.size.bounded() || src.read > 1 ||
+                (!descs[i].ping_pong && src.read != 0))
+                return fail(error, "incompatible diagnostic texture extent or parity");
+            for (unsigned side = 0; side < (descs[i].ping_pong ? 2U : 1U); ++side) {
+                if (!src.names[side] || !dst.names[side] || src.names[side] == dst.names[side])
+                    return fail(error, "aliased diagnostic texture storage");
+                if (!state.attach(GL_READ_FRAMEBUFFER, state.fbos[0], src.names[side], error) ||
+                    !state.attach(GL_DRAW_FRAMEBUFFER, state.fbos[1], dst.names[side], error)) return false;
+                glBlitFramebuffer(0, 0, src.size.width, src.size.height, 0, 0,
+                    src.size.width, src.size.height, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+                if (!gl_ok(error, "copying diagnostic texture")) return false;
+            }
+            dst.read = src.read;
+        }
+        return true;
+    }
+    bool Instance::Impl::diagnostic_read_texture(unsigned index, DiagnosticTextureImage &image,
+        std::string &error) const {
+        const auto &desc = owner->package.textures[index];
+        const auto &pair = textures[index];
+        if (!desc.image.empty() || !pair.size.bounded() || !pair.names[0] || pair.read > 1)
+            return fail(error, "unavailable diagnostic mutable texture");
+        DiagnosticFramebufferState state(owner->color);
+        if (!state.fbos[0]) return fail(error, "cannot create diagnostic framebuffer");
+        DiagnosticTextureImage result;
+        result.name = desc.name;
+        result.width = pair.size.width;
+        result.height = pair.size.height;
+        result.read_side = pair.read;
+        switch (desc.format) {
+            case Format::R8: case Format::R16F: case Format::R32F: result.components = 1; break;
+            case Format::RG8: case Format::RG16F: case Format::RG32F: result.components = 2; break;
+            default: result.components = 4; break;
+        }
+        const bool normalized = desc.format == Format::R8 || desc.format == Format::RG8 ||
+            desc.format == Format::RGBA8;
+        const auto count = std::size_t{result.width} * result.height;
+        auto read = [&](unsigned side, std::vector<float> &pixels) {
+            if (!pair.names[side] ||
+                !state.attach(GL_READ_FRAMEBUFFER, state.fbos[0], pair.names[side], error)) return false;
+            pixels.resize(count * result.components);
+            if (normalized) {
+                std::vector<std::uint8_t> rgba(count * 4);
+                glReadPixels(0, 0, result.width, result.height, GL_RGBA, GL_UNSIGNED_BYTE, rgba.data());
+                if (!gl_ok(error, "reading diagnostic texture")) return false;
+                for (std::size_t i = 0; i < count; ++i)
+                    for (unsigned c = 0; c < result.components; ++c)
+                        pixels[i * result.components + c] = rgba[i * 4 + c] / 255.F;
+            } else {
+                const auto layout = static_cast<GLenum>(integer(GL_IMPLEMENTATION_COLOR_READ_FORMAT));
+                const auto type = static_cast<GLenum>(integer(GL_IMPLEMENTATION_COLOR_READ_TYPE));
+                const unsigned lanes = layout == GL_RED ? 1U : layout == GL_RG ? 2U :
+                    layout == GL_RGBA ? 4U : 0U;
+                const bool half_format = desc.format == Format::R16F || desc.format == Format::RG16F ||
+                    desc.format == Format::RGBA16F;
+                if (lanes < result.components || (type != GL_FLOAT && !(half_format && type == GL_HALF_FLOAT)))
+                    return fail(error, "unsupported exact diagnostic float readback");
+                if (type == GL_FLOAT) {
+                    std::vector<float> values(count * lanes);
+                    glReadPixels(0, 0, result.width, result.height, layout, type, values.data());
+                    if (!gl_ok(error, "reading diagnostic texture")) return false;
+                    for (std::size_t i = 0; i < count; ++i)
+                        for (unsigned c = 0; c < result.components; ++c)
+                            pixels[i * result.components + c] = values[i * lanes + c];
+                } else {
+                    std::vector<std::uint16_t> values(count * lanes);
+                    glReadPixels(0, 0, result.width, result.height, layout, type, values.data());
+                    if (!gl_ok(error, "reading diagnostic texture")) return false;
+                    const auto to_float = [](std::uint16_t value) {
+                        const std::uint32_t sign = std::uint32_t{value & 0x8000U} << 16;
+                        const unsigned exponent = (value >> 10) & 31U;
+                        const unsigned mantissa = value & 1023U;
+                        if (!exponent) {
+                            const float magnitude = std::ldexp(static_cast<float>(mantissa), -24);
+                            return sign ? -magnitude : magnitude;
+                        }
+                        const std::uint32_t bits = sign | (exponent == 31 ? 0x7f800000U :
+                            (exponent + 112U) << 23) | (mantissa << 13);
+                        return std::bit_cast<float>(bits);
+                    };
+                    for (std::size_t i = 0; i < count; ++i)
+                        for (unsigned c = 0; c < result.components; ++c)
+                            pixels[i * result.components + c] = to_float(values[i * lanes + c]);
+                }
+            }
+            return true;
+        };
+        if (!read(pair.read, result.pixels) ||
+            (desc.ping_pong && !read(pair.read ^ 1U, result.other_pixels))) return false;
+        image = std::move(result);
+        return true;
+    }
+#endif
 }  // namespace hyprimate::shader

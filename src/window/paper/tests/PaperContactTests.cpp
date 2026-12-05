@@ -90,6 +90,35 @@ namespace {
 }  // namespace
 
 int main() {
+    // Reusing scratch across remeshing must be identical to a fresh solver,
+    // even when the number of faces and nodes did not change.
+    {
+        ContactSolver reused;
+        const auto compare_fresh = [&](Topology input) {
+            auto expected = input;
+            ContactSolver fresh;
+            reused.solve(input, 0.01, 0.2);
+            fresh.solve(expected, 0.01, 0.2);
+            CHECK(input.nodes.size() == expected.nodes.size());
+            for (std::size_t i = 0; i < input.nodes.size(); ++i) {
+                CHECK(input.nodes[i].x.x == expected.nodes[i].x.x);
+                CHECK(input.nodes[i].x.y == expected.nodes[i].x.y);
+                CHECK(input.nodes[i].x.z == expected.nodes[i].x.z);
+                CHECK(input.nodes[i].contact == expected.nodes[i].contact);
+                CHECK(input.nodes[i].contact_age == expected.nodes[i].contact_age);
+            }
+        };
+        auto topology = layers(-0.4);
+        compare_fresh(topology);
+        std::swap(topology.faces[0], topology.faces[1]);
+        compare_fresh(topology);
+        topology.faces[0].v[0] = 0;
+        compare_fresh(topology);
+        compare_fresh(converged_tip(true));
+        compare_fresh(layers(-0.4));
+        reused.reset();
+        compare_fresh(topology);
+    }
     ContactSolver contact;
     auto mesh = layers(-0.4);
     contact.solve(mesh, 0.01, 0);

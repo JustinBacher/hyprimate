@@ -50,8 +50,8 @@ bool write_png(const char *path, cairo_surface_t *surface) {
 }
 
 int main(int argc, char **argv) {
-    if (argc != 4 && argc != 5) {
-        std::fprintf(stderr, "usage: %s input.png atlas.png frames.hpp [frame-metadata.json]\n", argv[0]);
+    if (argc != 4) {
+        std::fprintf(stderr, "usage: %s input.png atlas.png frame-metadata.json\n", argv[0]);
         return 2;
     }
     Surface image{cairo_image_surface_create_from_png(argv[1]), cairo_surface_destroy};
@@ -108,34 +108,19 @@ int main(int argc, char **argv) {
         core_share = std::min(core_share, f.reach > 0 ? f.core / f.reach : 0.0);
     }
     if (!write_png(argv[2], atlas.get())) return 1;
-    FILE *header = std::fopen(argv[3], "w");
-    if (!header) {
+    FILE *metadata = std::fopen(argv[3], "w");
+    if (!metadata) {
         std::perror(argv[3]);
         return 1;
     }
-    bool ok = std::fprintf(header, "#pragma once\n#include <array>\n#include \"window/swarm/SwarmSprite.hpp\"\n"
-        "inline constexpr double swarm_core_share = %a;\n"
-        "inline constexpr std::array<hyprimate::SpriteFrame, 8> swarm_frames{{\n", core_share) >= 0;
-    for (const auto &f : measured)
-        ok = (std::fprintf(header, "    {{%a, %a}, %a, %a},\n", f.centre.x, f.centre.y, f.core, f.reach) >= 0) && ok;
-    ok = (std::fprintf(header, "}};\n") >= 0) && ok;
-    ok = (std::fclose(header) == 0) && ok;
-    if (!ok) std::fprintf(stderr, "cannot write %s\n", argv[3]);
-    if (ok && argc == 5) {
-        FILE *metadata = std::fopen(argv[4], "w");
-        if (!metadata) {
-            std::perror(argv[4]);
-            return 1;
-        }
-        ok = std::fprintf(metadata, "{\"core_share\":%.17g,\"frames\":[", core_share) >= 0;
-        for (int i = 0; i < frames; ++i) {
-            const auto &f = measured[i];
-            ok = (std::fprintf(metadata, "%s{\"centre\":[%.17g,%.17g],\"core\":%.17g,\"reach\":%.17g}",
-                i ? "," : "", f.centre.x, f.centre.y, f.core, f.reach) >= 0) && ok;
-        }
-        ok = (std::fprintf(metadata, "]}\n") >= 0) && ok;
-        ok = (std::fclose(metadata) == 0) && ok;
-        if (!ok) std::fprintf(stderr, "cannot write %s\n", argv[4]);
+    bool ok = std::fprintf(metadata, "{\"core_share\":%.17g,\"frames\":[", core_share) >= 0;
+    for (int i = 0; i < frames; ++i) {
+        const auto &f = measured[i];
+        ok = (std::fprintf(metadata, "%s{\"centre\":[%.17g,%.17g],\"core\":%.17g,\"reach\":%.17g}",
+            i ? "," : "", f.centre.x, f.centre.y, f.core, f.reach) >= 0) && ok;
     }
+    ok = (std::fprintf(metadata, "]}\n") >= 0) && ok;
+    ok = (std::fclose(metadata) == 0) && ok;
+    if (!ok) std::fprintf(stderr, "cannot write %s\n", argv[3]);
     return ok ? 0 : 1;
 }

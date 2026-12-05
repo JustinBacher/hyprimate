@@ -5,6 +5,8 @@
 #include <cmath>
 #include <optional>
 
+#include "perf/SmokeEvidence.hpp"
+
 namespace hyprimate::animation {
     template <class Port, class... Styles>
     void CWindowAnimations<Port, StyleList<Styles...>>::close(
@@ -281,6 +283,11 @@ namespace hyprimate::animation {
             }
         });
 #ifdef HYPRIMATE_DIAGNOSTICS
+        if (hyprimate::smoke_evidence::enabled())
+            std::fprintf(stderr, "[hyprimate] smoke close admission result=%u public=%d lifecycle=%d\n",
+                static_cast<unsigned>(result), public_only, window_lifecycle);
+#endif
+#ifdef HYPRIMATE_DIAGNOSTICS
         if (hyprimate::smoke_evidence::lifecycle_enabled() && result == CloseStart::Declined)
             std::fprintf(stderr, "[hyprimate] smoke-lifecycle admission branch=style-declined window=%llu handle=%u:%u monitor=%llu fadeout=0\n",
                 static_cast<unsigned long long>(window_id), handle->index, handle->generation,
@@ -333,6 +340,11 @@ namespace hyprimate::animation {
         const auto INCARNATION = window->incarnation;
         const auto CALLBACK = callback_ticket();
         auto *entry = record(CURRENT_HANDLE);
+#ifdef HYPRIMATE_DIAGNOSTICS
+        if (hyprimate::smoke_evidence::enabled())
+            std::fprintf(stderr, "[hyprimate] smoke close bind pending=%d\n",
+                entry != nullptr && entry->life == Life::PendingCapture);
+#endif
         if (entry == nullptr || entry->life != Life::PendingCapture) {
             return;
         }
@@ -376,6 +388,19 @@ namespace hyprimate::animation {
             !std::isfinite(fadeout.image_size.x) || !std::isfinite(fadeout.image_size.y) ||
             fadeout.image_size.x <= 0 || fadeout.image_size.y <= 0 ||
             !close_blur_allowed(*entry, fadeout) || ALREADY_BOUND || COUNT >= 16) {
+#ifdef HYPRIMATE_DIAGNOSTICS
+            if (hyprimate::smoke_evidence::enabled())
+                std::fprintf(stderr, "[hyprimate] smoke close bind rejected facts: observation=%d "
+                    "monitor=%d scale=%d age=%.6f fadeout=%d alive=%d image=%d alpha=%.6f "
+                    "blur_allowed=%d already_bound=%d count=%zu\n",
+                    observation.has_value(), observation && observation->monitor == entry->monitor &&
+                        fadeout.monitor == entry->monitor,
+                    observation && observation->scale == entry->captured_scale &&
+                        fadeout.scale == entry->captured_scale,
+                    std::chrono::duration<double>(fadeout.now - entry->pending_since).count(),
+                    fadeout.fadeout != 0, fadeout.alive, fadeout.image_available, fadeout.alpha,
+                    close_blur_allowed(*entry, fadeout), ALREADY_BOUND, static_cast<std::size_t>(COUNT));
+#endif
             end(CURRENT_HANDLE, End::Interrupted);
             return;
         }
@@ -397,6 +422,13 @@ namespace hyprimate::animation {
                 !close_blur_allowed(*entry, fadeout) ||
                 (proof && (!detail::same_box(proof->source_device, source) ||
                     !encloses(CROP, proof->bounds_device)))) {
+#ifdef HYPRIMATE_DIAGNOSTICS
+                if (hyprimate::smoke_evidence::enabled())
+                    std::fprintf(stderr, "[hyprimate] smoke close bind rejected crop: "
+                        "source=(%.3f,%.3f %.3fx%.3f) image=%.3fx%.3f proof=%d\n",
+                        source.x, source.y, source.w, source.h, fadeout.image_size.x,
+                        fadeout.image_size.y, proof.has_value());
+#endif
                 end(CURRENT_HANDLE, End::Interrupted);
                 return;
             }
@@ -433,6 +465,10 @@ namespace hyprimate::animation {
                 }
             });
             if (!source_allowed) {
+#ifdef HYPRIMATE_DIAGNOSTICS
+                if (hyprimate::smoke_evidence::enabled())
+                    std::fputs("[hyprimate] smoke close bind rejected style crop\n", stderr);
+#endif
                 end(CURRENT_HANDLE, End::Interrupted);
                 return;
             }
@@ -446,6 +482,10 @@ namespace hyprimate::animation {
         }
         if (!CALLBACK.valid()) return;
         if (!retained) {
+#ifdef HYPRIMATE_DIAGNOSTICS
+            if (hyprimate::smoke_evidence::enabled())
+                std::fputs("[hyprimate] smoke close bind rejected retained image\n", stderr);
+#endif
             end(CURRENT_HANDLE, End::Interrupted);
             return;
         }
@@ -541,6 +581,10 @@ namespace hyprimate::animation {
             });
             if (entry->current.interrupted) {
 #ifdef HYPRIMATE_DIAGNOSTICS
+                if (hyprimate::smoke_evidence::enabled())
+                    std::fputs("[hyprimate] smoke close bind rejected initial frame\n", stderr);
+#endif
+#ifdef HYPRIMATE_DIAGNOSTICS
                 lifecycle_bind_terminal("initial-frame-interrupted");
 #endif
                 end(CURRENT_HANDLE, End::Interrupted);
@@ -555,6 +599,11 @@ namespace hyprimate::animation {
         if (entry->window_lifecycle) {
             entry->close_revision = 1;
         }
+#ifdef HYPRIMATE_DIAGNOSTICS
+        if (hyprimate::smoke_evidence::enabled())
+            std::fprintf(stderr, "[hyprimate] smoke close bound initialized=%d running=%d\n",
+                INITIALIZE_STYLE, entry->current.running);
+#endif
         entry->life = entry->ownership == CloseStart::Owned ? Life::DyingOwned : Life::DyingNative;
         const auto initial_view = INITIALIZE_CLOSE ? std::optional{dying_view(*entry)} : std::nullopt;
         if (entry->window_lifecycle && entry->current.running && !entry->current.owner_pending &&

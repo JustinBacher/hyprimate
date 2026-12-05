@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <memory>
 #include <span>
+#include <string_view>
 #include <vector>
 
 #include <GLES3/gl3.h>
@@ -22,6 +23,7 @@ namespace swarm_replay_test {
     class NativeRaster {
       public:
         NativeRaster();
+        explicit NativeRaster(std::string_view sprite);
         ~NativeRaster();
         NativeRaster(const NativeRaster &) = delete;
         NativeRaster &operator=(const NativeRaster &) = delete;

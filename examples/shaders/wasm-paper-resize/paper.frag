@@ -13,7 +13,7 @@ layout(std140) uniform PaperMaterial {
 layout(location = 0) out vec4 color;
 
 float paper_shadow(vec3 p, vec3 n) {
-    vec2 shadow_size = paper_source_size() + vec2(64.0);
+    vec2 shadow_size = vec2(textureSize(lightDepthPacked, 0));
     vec2 light_xy = vec2(dot(light_right.xyz, p), dot(light_up.xyz, p));
     vec2 coord = (light_xy - light_bounds.xy) / light_bounds.zw * 0.5 + 0.5;
     float receiver = dot(light_direction.xyz, p);

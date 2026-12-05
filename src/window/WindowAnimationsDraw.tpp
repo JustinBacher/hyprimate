@@ -81,9 +81,54 @@ namespace hyprimate::animation {
     bool CWindowAnimations<Port, StyleList<Styles...>>::draw(
         Handle handle, const Draw<Canvas> &draw_info) {
         auto *entry = record(handle);
+#ifdef HYPRIMATE_DIAGNOSTICS
+        // The transformer opens this scope only for a live, non-capture shader pass.
+        const auto refuse = [&](const char *reason, const Observation *actual = nullptr,
+                                const Observation *previous = nullptr) {
+            if (!smoke_evidence::current || !smoke_evidence::enabled()) return;
+            const Box actual_source = actual ? detail::source_device(*actual) : Box{};
+            const Box previous_source = previous ? detail::source_device(*previous) : Box{};
+            const Box bounds = entry ? entry->current.bounds : Box{};
+            std::fprintf(stderr,
+                "[hyprimate] smoke-evidence draw-refused reason=%s handle=%u:%u window=%llu "
+                "draw_window=%llu monitor=%llu owner_monitor=%llu frame=%llu owner_frame=%llu "
+                "scale=%.17g owner_scale=%.17g lifecycle=%d publication=%d owner_pending=%d "
+                "real_pass=%d desktop_pixels=%d actual=%d previous=%d "
+                "actual_monitor=%llu previous_monitor=%llu actual_scale=%.17g previous_scale=%.17g "
+                "actual_workspace=%llu previous_workspace=%llu "
+                "source=%.17g,%.17g,%.17g,%.17g actual_source=%.17g,%.17g,%.17g,%.17g "
+                "previous_source=%.17g,%.17g,%.17g,%.17g bounds=%.17g,%.17g,%.17g,%.17g\n",
+                reason, handle.index, handle.generation,
+                static_cast<unsigned long long>(entry ? entry->origin : 0),
+                static_cast<unsigned long long>(draw_info.window),
+                static_cast<unsigned long long>(draw_info.monitor),
+                static_cast<unsigned long long>(entry ? entry->monitor : 0),
+                static_cast<unsigned long long>(draw_info.frame),
+                static_cast<unsigned long long>(entry ? entry->last_frame : 0),
+                draw_info.scale, entry ? entry->captured_scale : 0.0,
+                entry && entry->window_lifecycle, entry && entry->current.publish_projected_work,
+                entry && entry->current.owner_pending, draw_info.real_pass, draw_info.includes_desktop_pixels,
+                actual != nullptr, previous != nullptr,
+                static_cast<unsigned long long>(actual ? actual->monitor : 0),
+                static_cast<unsigned long long>(previous ? previous->monitor : 0),
+                actual ? actual->scale : 0.0, previous ? previous->scale : 0.0,
+                static_cast<unsigned long long>(actual ? actual->workspace : 0),
+                static_cast<unsigned long long>(previous ? previous->workspace : 0),
+                draw_info.source.x, draw_info.source.y, draw_info.source.w, draw_info.source.h,
+                actual_source.x, actual_source.y, actual_source.w, actual_source.h,
+                previous_source.x, previous_source.y, previous_source.w, previous_source.h,
+                bounds.x, bounds.y, bounds.w, bounds.h);
+        };
+#endif
         if (draw_info.canvas == nullptr || !allows_draw(*draw_info.canvas) || entry == nullptr ||
             !entry->current.running || entry->mapped_failed ||
             (entry->life == Life::Mapped && entry->current.native_presentation)) {
+#ifdef HYPRIMATE_DIAGNOSTICS
+            refuse(draw_info.canvas == nullptr ? "no-canvas" :
+                !allows_draw(*draw_info.canvas) ? "workspace-bypass" :
+                entry == nullptr ? "no-record" : !entry->current.running ? "not-running" :
+                entry->mapped_failed ? "mapped-failed" : "native-presentation");
+#endif
             return false;
         }
         if (entry->public_close_only && entry->life == Life::PendingCapture) {
@@ -121,11 +166,22 @@ namespace hyprimate::animation {
             return false;
         }
         const bool PUBLIC_MAPPED = entry->life == Life::Mapped && entry->public_mapped_only;
+        std::optional<Observation> capture_observation;
         const auto mapped_source_allowed = [&] {
+            capture_observation.reset();
             const auto *window = tracked(entry->origin);
             const auto observation = window != nullptr ? m_port.observe(window->window) : std::nullopt;
-            if (!observation || !public_mapped_source_allowed(*window, *observation) ||
-                (!entry->allows_mapped_blur && m_port.mapped_blur_required(window->window))) {
+            if (!observation || !public_mapped_source_allowed(*window, *observation)) {
+#ifdef HYPRIMATE_DIAGNOSTICS
+                refuse(!observation ? "no-observation" : "source-admission");
+#endif
+                return false;
+            }
+            if (!entry->allows_mapped_blur && m_port.mapped_blur_required(window->window)) {
+#ifdef HYPRIMATE_DIAGNOSTICS
+                refuse("blur-required", &*observation,
+                    window->previous ? &*window->previous : nullptr);
+#endif
                 return false;
             }
             // A read-only replay may not use a worker pose from another owner,
@@ -133,16 +189,54 @@ namespace hyprimate::animation {
             if (entry->window_lifecycle && entry->current.publish_projected_work &&
                 (observation->monitor != entry->monitor || !window->previous ||
                     observation->workspace != window->previous->workspace)) {
+#ifdef HYPRIMATE_DIAGNOSTICS
+                refuse("projected-owner-mismatch", &*observation,
+                    window->previous ? &*window->previous : nullptr);
+#endif
                 return false;
             }
             const bool PROFILE_OWNER = entry->window_lifecycle && REAL_PASS &&
                 !draw_info.canvas->captures_pixels() && draw_info.monitor != 0 &&
                 draw_info.monitor == entry->monitor;
-            return !PROFILE_OWNER ||
+            // The compositor freezes its source box when queuing the window pass.
+            // Decorations can update their cached extents while that pass executes.
+            // A pass-bound observation proves the old box belonged to this same
+            // window; it does not authorize a changed body, output, or privacy state.
+            const auto queued_source_matches = [&] {
+                if (!draw_info.queued_source || !window->previous) return false;
+                const auto &queued = *draw_info.queued_source;
+                auto current = *observation;
+                current.capture = queued.capture;
+                return detail::same_observation(queued, *window->previous) &&
+                    detail::same_observation(queued, current) &&
+                    queued.output_transform == observation->output_transform &&
+                    queued.output_transform == window->previous->output_transform &&
+                    detail::same_box(draw_info.source, detail::source_device(queued));
+            };
+            const bool allowed = !PROFILE_OWNER ||
                 (observation->monitor == entry->monitor && observation->scale == entry->captured_scale &&
                     window->previous &&
-                    detail::same_box(draw_info.source, detail::source_device(*observation)) &&
+                    (detail::same_box(draw_info.source, detail::source_device(*observation)) ||
+                        queued_source_matches()) &&
                     detail::same_box(draw_info.source, detail::source_device(*window->previous)));
+#ifdef HYPRIMATE_DIAGNOSTICS
+            if (!allowed) refuse("owner-source-mismatch", &*observation,
+                window->previous ? &*window->previous : nullptr);
+#endif
+            if (allowed && draw_info.canvas->pass() == PassKind::WorkspaceSource &&
+                draw_info.canvas->captures_pixels() && !draw_info.includes_desktop_pixels && window->previous &&
+                observation->monitor == entry->monitor && observation->scale == entry->captured_scale &&
+                (!draw_info.window || draw_info.window == entry->origin) &&
+                draw_info.monitor == observation->monitor && draw_info.scale == observation->scale &&
+                draw_info.output_transform == observation->output_transform &&
+                window->previous->output_transform == observation->output_transform &&
+                detail::same_observation(*observation, *window->previous) &&
+                detail::same_box(draw_info.source, detail::source_device(*observation))) {
+                const auto output = m_port.monitor_facts(observation->monitor);
+                if (output && output->monitor == observation->monitor && output->scale == observation->scale &&
+                    detail::same_box(output->screen, observation->screen)) capture_observation = *observation;
+            }
+            return allowed;
         };
         if (PUBLIC_MAPPED && !mapped_source_allowed()) {
             if (entry->window_lifecycle && REAL_PASS && !draw_info.canvas->captures_pixels() &&
@@ -153,6 +247,12 @@ namespace hyprimate::animation {
         }
         const auto CALLBACK = callback_ticket();
         auto isolated_draw = draw_info;
+        if (entry->life == Life::Mapped && draw_info.canvas->pass() == PassKind::WorkspaceSource &&
+            draw_info.canvas->captures_pixels()) {
+            // The compositor's queued observation is not a capture authorization.
+            // Only expose the actual observation proved against this physical source.
+            isolated_draw.queued_source = capture_observation ? &*capture_observation : nullptr;
+        }
         if (isolated_draw.monitor == 0) {
             isolated_draw.monitor = entry->monitor;
         }
@@ -165,10 +265,27 @@ namespace hyprimate::animation {
                                   REAL_PASS && !draw_info.canvas->captures_pixels() &&
                                   isolated_draw.monitor == entry->monitor &&
                                   (!entry->window_lifecycle || draw_info.monitor != 0);
-        if (entry->current.owner_pending && !BRIDGE_REQUEST) {
-            if (!MAPPED_OWNER || draw_info.includes_desktop_pixels) return false;
+        bool capture_pending = false;
+        if (entry->current.owner_pending && capture_observation) {
+            visit(handle, [&]<class Style>(auto &slot, auto &resources) {
+                if constexpr (requires { Style::supports_mapped_capture(slot.state, resources); })
+                    capture_pending = Style::supports_mapped_capture(slot.state, resources);
+            });
+        }
+        if (entry->current.owner_pending && !BRIDGE_REQUEST && !capture_pending) {
+            if (!MAPPED_OWNER || draw_info.includes_desktop_pixels) {
+#ifdef HYPRIMATE_DIAGNOSTICS
+                refuse(!MAPPED_OWNER ? "pending-not-owner" : "pending-desktop-pixels");
+#endif
+                return false;
+            }
             if constexpr (requires { draw_info.canvas->blur_mask(); })
-                if (draw_info.canvas->blur_mask()) return false;
+                if (draw_info.canvas->blur_mask()) {
+#ifdef HYPRIMATE_DIAGNOSTICS
+                    refuse("pending-blur-mask");
+#endif
+                    return false;
+                }
             entry->open_pending_owned = true;
             return true; // Transformer clears an independent work buffer.
         }
@@ -201,6 +318,9 @@ namespace hyprimate::animation {
             }
         }
         if (!is_usable(entry->current.bounds)) {
+#ifdef HYPRIMATE_DIAGNOSTICS
+            refuse("unusable-bounds");
+#endif
             return true;
         }
         isolated_draw.real_pass = REAL_PASS && (!PUBLIC_MAPPED ||
@@ -262,9 +382,14 @@ namespace hyprimate::animation {
         auto *current = record(handle);
         if (current == nullptr ||
             (current->life == Life::Mapped && current->current.native_presentation)) {
+#ifdef HYPRIMATE_DIAGNOSTICS
+            entry = current;
+            refuse(current == nullptr ? "record-lost-after-draw" : "native-after-draw");
+#endif
             return false;
         }
         if (PUBLIC_MAPPED) {
+            const auto admitted_capture = capture_observation;
             entry = current;
             if (!mapped_source_allowed()) {
                 if (MAPPED_OWNER && current->window_lifecycle) {
@@ -272,10 +397,17 @@ namespace hyprimate::animation {
                 }
                 return false;
             }
+            if (admitted_capture && (!capture_observation ||
+                !detail::same_observation(*admitted_capture, *capture_observation) ||
+                admitted_capture->output_transform != capture_observation->output_transform)) return false;
         }
         if (MAPPED_OWNER && drawn && current->open_pending_owned)
             current->open_visible_pose = true;
         if (MAPPED_OWNER && current->window_lifecycle && !drawn) {
+#ifdef HYPRIMATE_DIAGNOSTICS
+            entry = current;
+            refuse("style-draw-failed");
+#endif
             fail_mapped_lifecycle(handle, isolated_draw.monitor);
             return false;
         }

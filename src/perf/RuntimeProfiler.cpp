@@ -2,6 +2,10 @@
 
 #include <algorithm>
 #include <stdexcept>
+#include <cstdlib>
+#include <cstring>
+#include <time.h>
+#include <GLES3/gl3.h>
 #include <string_view>
 #include <vector>
 #include <aquamarine/output/Output.hpp>
@@ -13,6 +17,7 @@
 #include <hyprland/src/render/pass/RectPassElement.hpp>
 #endif
 #include <hyprland/src/state/MonitorState.hpp>
+#include "OutputTimingPair.hpp"
 
 #include "GpuTimer.hpp"
 #include "LiveProfiler.hpp"
@@ -28,6 +33,11 @@ namespace hyprimate::perf {
         constexpr std::string_view COMMAND = "hyprimate:profile";
         using PresentationCallback = std::function<void(std::uint64_t)>;
         constexpr const char *PRESENTATION_PASS = "hyprimate-profile-presentation";
+        std::uint64_t output_clock(clockid_t clock) noexcept {
+            timespec value{};
+            if (clock_gettime(clock, &value) != 0) return 0;
+            return static_cast<std::uint64_t>(value.tv_sec) * 1'000'000'000ULL + value.tv_nsec;
+        }
 #ifdef HYPRIMATE_WORKER_RECEIPT_MARKER
         void paint_worker_receipt(Render::CRenderContext &ctx, std::uint64_t monitor) {
             const bool dual = worker_receipt::dual_enabled();
@@ -143,6 +153,11 @@ namespace hyprimate::perf {
             });
             m_removed = Event::bus()->m_events.monitor.preRemoved.listen([this](const PHLMONITOR &monitor) {
                 if (!monitor) return;
+                const auto session = m_output_pair.session();
+                if (m_output_pair.remove(monitor_identity(monitor))) {
+                    output_drop(session, OutputDrop::Removed);
+                    clear_output();
+                }
                 remove_monitor(m_port.monitor_identity(monitor));
                 std::erase_if(m_outputs, [&](const auto &entry) { return entry.monitor.lock() == monitor; });
             });
@@ -173,6 +188,77 @@ namespace hyprimate::perf {
             stop();
             release_gpu();
             if (identity_port == &m_port) identity_port = nullptr;
+        }
+        void output_pre(const PHLMONITOR &monitor) noexcept {
+            if (!m_output_enabled || !enabled() || !monitor) return;
+            const auto previous_session = m_output_pair.session();
+            if (m_output_pair.preempt()) {
+                output_drop(previous_session, OutputDrop::Preempted);
+                clear_output();
+            }
+            const auto session = generation();
+            const auto id = monitor_identity(monitor);
+            if (!id) { output_drop(session, OutputDrop::Unmatched); return; }
+            gl::ScopedCompositorContext context;
+            gl::CompositorContextOwner owner;
+            if (!context || !owner.ensure_current()) {
+                output_drop(session, OutputDrop::Context);
+                return;
+            }
+            glFinish();
+            const auto wall = output_clock(CLOCK_MONOTONIC);
+            const auto cpu = output_clock(CLOCK_THREAD_CPUTIME_ID);
+            if (!wall || !cpu) { output_drop(session, OutputDrop::Clock); return; }
+            m_output_owner = std::move(owner);
+            m_output_pair.start(id, session);
+            m_output_wall = wall;
+            m_output_cpu = cpu;
+        }
+        void output_begin(const PHLMONITOR &monitor, bool normal) noexcept {
+            if (!m_output_enabled || !enabled() || !m_output_pair.monitor()) return;
+            const auto session = m_output_pair.session();
+            const auto result = m_output_pair.begin(monitor ? monitor_identity(monitor) : 0, generation(), normal);
+            if (result == OutputTimingPair::Result::NonNormal) output_drop(session, OutputDrop::NonNormal);
+            if (result != OutputTimingPair::Result::Ready) clear_output();
+        }
+        void output_post(const PHLMONITOR &monitor) noexcept {
+            if (!m_output_enabled || !enabled()) return;
+            const auto session = m_output_pair.session();
+            const auto id = m_output_pair.monitor();
+            const auto result = m_output_pair.post(monitor ? monitor_identity(monitor) : 0, generation());
+            if (result != OutputTimingPair::Result::Ready) {
+                if (result == OutputTimingPair::Result::Empty) output_drop(generation(), OutputDrop::Unmatched);
+                else if (result == OutputTimingPair::Result::Unmatched) output_drop(session, OutputDrop::Unmatched);
+                clear_output();
+                return;
+            }
+            gl::ScopedCompositorContext context{m_output_owner};
+            if (m_output_pair.finish(context && m_output_owner.ensure_current()) != OutputTimingPair::Result::Ready) {
+                output_drop(session, OutputDrop::Context);
+                clear_output();
+                return;
+            }
+            const auto finish_start = output_clock(CLOCK_MONOTONIC);
+            glFinish();
+            const auto wall = output_clock(CLOCK_MONOTONIC);
+            const auto cpu = output_clock(CLOCK_THREAD_CPUTIME_ID);
+            if (!finish_start || wall < finish_start || wall < m_output_wall || cpu < m_output_cpu) {
+                output_drop(session, OutputDrop::Clock);
+                clear_output();
+                return;
+            }
+            output_sample(session, id, wall - m_output_wall,
+                cpu - m_output_cpu, wall - finish_start);
+            clear_output();
+        }
+        void clear_output() noexcept {
+            m_output_pair.clear();
+            m_output_wall = m_output_cpu = 0;
+            m_output_owner.reset();
+        }
+        void discard_output(OutputDrop reason) noexcept {
+            if (m_output_pair.monitor()) output_drop(m_output_pair.session(), reason);
+            clear_output();
         }
       private:
         struct Output {
@@ -207,16 +293,19 @@ namespace hyprimate::perf {
             while (!request.empty() && request.front() == ' ') request.remove_prefix(1);
             while (!request.empty() && request.back() == ' ') request.remove_suffix(1);
             if (request == "start") {
+                discard_output(OutputDrop::Unmatched);
                 release_gpu();
                 start();
                 return "ok";
             }
             if (request == "reset") {
+                discard_output(OutputDrop::Unmatched);
                 release_gpu();
                 reset();
                 return "ok";
             }
             if (request == "stop") {
+                discard_output(OutputDrop::Unmatched);
                 if (enabled()) {
                     const gl::ScopedCompositorContext context{};
                     if (context) poll_gpu();
@@ -240,10 +329,20 @@ namespace hyprimate::perf {
         std::shared_ptr<PresentationCallback> m_presented;
         CHyprSignalListener m_stage, m_added, m_removed;
         std::vector<Output> m_outputs;
+        const bool m_output_enabled = [] {
+            const char *value = std::getenv("HYPRIMATE_OUTPUT_TIMING");
+            return value && std::strcmp(value, "1") == 0;
+        }();
+        gl::CompositorContextOwner m_output_owner;
+        OutputTimingPair m_output_pair;
+        std::uint64_t m_output_wall = 0, m_output_cpu = 0;
     };
 
     RuntimeProfiler::RuntimeProfiler(HANDLE handle, CHyprWindowPort &port,
         std::function<void(std::uint64_t)> presented)
         : m_impl(std::make_unique<Impl>(handle, port, std::move(presented))) {}
     RuntimeProfiler::~RuntimeProfiler() = default;
+    void RuntimeProfiler::output_pre(const PHLMONITOR &monitor) noexcept { m_impl->output_pre(monitor); }
+    void RuntimeProfiler::output_begin(const PHLMONITOR &monitor, bool normal) noexcept { m_impl->output_begin(monitor, normal); }
+    void RuntimeProfiler::output_post(const PHLMONITOR &monitor) noexcept { m_impl->output_post(monitor); }
 }

@@ -572,7 +572,7 @@ void compare_rgba(const std::vector<std::uint8_t> &native,
         ", package=" + std::to_string(package[first_edge * 4 + 3]) + ")");
 }
 
-void run(const char *manifest, bool require_es30, bool shading_enabled) {
+void run(const char *manifest, bool require_es30, bool shading_enabled, float scale) {
     gl_harness::CContext context(WIDTH, HEIGHT);
     if (!context.valid()) throw std::runtime_error("SKIP: no GLES context");
     GLint major = 0, minor = 0;
@@ -622,6 +622,7 @@ void run(const char *manifest, bool require_es30, bool shading_enabled) {
     ClothPhysics physics;
     ClothFlutter native;
     Box capture = REST;
+    if (scale != 1) { capture.x += .25; capture.y += .5; }
     unsigned native_complete = 0, package_complete = 0, compared = 0;
     std::vector<NativePose> native_poses(MAX_TICKS + 1);
     std::vector<SheetFrame> native_frames(MAX_TICKS + 1);
@@ -653,6 +654,7 @@ void run(const char *manifest, bool require_es30, bool shading_enabled) {
         else if (!native_complete) native_complete = static_cast<unsigned>(tick);
 
         auto wire = observation(tick, capture, previous, moved);
+        wire.scale = scale;
         HyprimateWindowStepResultV1 result{};
         const bool observed = instance.observe_window(wire, *defaults, result, error);
         require(observed, "worker observe: " + error);
@@ -669,7 +671,7 @@ void run(const char *manifest, bool require_es30, bool shading_enabled) {
         frame.width = WIDTH;
         frame.height = HEIGHT;
         frame.duration = 0;
-        frame.scale = 1;
+        frame.scale = scale;
         frame.geometry = {static_cast<float>(capture.x), static_cast<float>(capture.y),
             static_cast<float>(WIDTH), static_cast<float>(HEIGHT)};
         frame.previous_geometry = {static_cast<float>(previous.x), static_cast<float>(previous.y),
@@ -731,10 +733,10 @@ void run(const char *manifest, bool require_es30, bool shading_enabled) {
             std::to_string(native_complete));
     require(render_errors.visible_frames > 0, "native pixel reference produced no visible pixels");
     require(compared > HELD_TICKS, "too few poses compared");
-    std::printf("shading=%s poses=%u native_complete=%u package_complete=%u "
+    std::printf("scale=%.2f shading=%s poses=%u native_complete=%u package_complete=%u "
                 "max_position_error=%.3g max_shade_step_error=%d max_bounds_error=%.3g "
                 "max_alpha_error=%.3g max_rgba_error=%d max_edge_pixels=%zu\n",
-        shading_enabled ? "enabled" : "disabled", compared, native_complete, package_complete,
+        static_cast<double>(scale), shading_enabled ? "enabled" : "disabled", compared, native_complete, package_complete,
         static_cast<double>(errors.position), errors.shade_steps, errors.bounds,
         static_cast<double>(errors.alpha), render_errors.max_channel_error,
         render_errors.max_edge_pixels);
@@ -747,8 +749,10 @@ int main(int argc, char **argv) try {
         std::fprintf(stderr, "usage: %s effect.json [--require-es30]\n", argv[0]);
         return 2;
     }
-    run(argv[1], es30, true);
-    run(argv[1], es30, false);
+    run(argv[1], es30, true, 1);
+    run(argv[1], es30, false, 1);
+    run(argv[1], es30, true, 1.25F);
+    run(argv[1], es30, false, 2);
     return 0;
 } catch (const std::exception &e) {
     if (std::string_view(e.what()).starts_with("SKIP:")) {

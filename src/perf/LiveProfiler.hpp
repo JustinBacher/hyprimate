@@ -23,6 +23,10 @@ namespace hyprimate::perf {
     void stop() noexcept;
     void reset();
     [[nodiscard]] std::string report();
+    enum class OutputDrop { Preempted, Unmatched, NonNormal, Context, Clock, Removed };
+    void output_sample(std::uint64_t session, std::uint64_t monitor,
+        std::uint64_t wall, std::uint64_t cpu, std::uint64_t finish) noexcept;
+    void output_drop(std::uint64_t session, OutputDrop reason) noexcept;
 
     class CpuScope {
       public:

@@ -350,6 +350,38 @@ namespace {
             restored.thickness == test.surface.thickness && restored.opacity == test.surface.opacity &&
             restored.shading == test.surface.shading);
         CHECK(difference(test.surface, restored) == 0);
+        // Logical capture dimensions can be fractional at any output scale.
+        auto fractional = test.surface;
+        fractional.size = {320.25, 240.5};
+        handoff::Buffer fractional_v2{};
+        CHECK(handoff::encode(fractional, 43, fractional_v2));
+        PaperSurface fractional_restored;
+        CHECK(handoff::decode(fractional_v2, 43, fractional_restored));
+        CHECK(fractional_restored.size.x == fractional.size.x &&
+            fractional_restored.size.y == fractional.size.y && difference(fractional, fractional_restored) == 0);
+        handoff::V3Buffer fractional_v3{};
+        CHECK(handoff::encode(fractional, 44, test.interaction.snapshot(), fractional_v3));
+        std::optional<PaperInteraction::Snapshot> fractional_snapshot;
+        CHECK(handoff::decode(fractional_v3, 44, fractional_restored, fractional_snapshot));
+        CHECK(fractional_snapshot && fractional_restored.size.x == fractional.size.x &&
+            fractional_restored.size.y == fractional.size.y && difference(fractional, fractional_restored) == 0);
+        for (double bad_size : {0.5, 960.5, std::numeric_limits<double>::infinity(),
+                 std::numeric_limits<double>::quiet_NaN()}) {
+            auto invalid_size = fractional;
+            invalid_size.size.x = bad_size;
+            CHECK(!handoff::encode(invalid_size, 43, fractional_v2));
+            CHECK(!handoff::encode(invalid_size, 44, test.interaction.snapshot(), fractional_v3));
+            auto bad_v2 = fractional_v2;
+            std::memcpy(bad_v2.data() + 24, &bad_size, sizeof bad_size);
+            auto hash = handoff::detail::checksum(std::span(bad_v2).first(bad_v2.size() - 8));
+            std::memcpy(bad_v2.data() + bad_v2.size() - 8, &hash, sizeof hash);
+            CHECK(!handoff::decode(bad_v2, 43, fractional_restored));
+            auto bad_v3 = fractional_v3;
+            std::memcpy(bad_v3.data() + 24, &bad_size, sizeof bad_size);
+            hash = handoff::detail::checksum(std::span(bad_v3).first(bad_v3.size() - 8));
+            std::memcpy(bad_v3.data() + bad_v3.size() - 8, &hash, sizeof hash);
+            CHECK(!handoff::decode(bad_v3, 44, fractional_restored, fractional_snapshot));
+        }
         for (std::size_t i = 0; i < test.surface.points.size(); ++i)
             CHECK(restored.points[i].uv.x == test.surface.points[i].uv.x &&
                 restored.points[i].uv.y == test.surface.points[i].uv.y);

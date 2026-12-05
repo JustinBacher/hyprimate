@@ -53,6 +53,10 @@ namespace {
         int bridge_releases = 0, mapped_presentations = 0;
         std::uint64_t drawn_open_serial = 0, prepared_drawn_close_serial = 0;
         std::uint64_t confirmed_open_serial = 0;
+        MonitorId output_monitor = 0;
+        double output_scale = 1;
+        int output_rebinds = 0;
+        bool allow_output_rebind = true;
     };
     struct Log {
         int opens = 0, closes = 0, ends = 0, prepares = 0;
@@ -448,6 +452,8 @@ namespace {
         bool publish_projected_work = false, native_presentation = false, authorize = true;
         bool continuation_observation = false, project_native_fallback = false;
         bool owner_pending = false;
+        bool capture_projection = false;
+        std::optional<Observation> captured_observation;
         bool recenter_close = false;
         bool native_close_blur = false;
         bool close_owner_pending = false;
@@ -522,6 +528,9 @@ namespace {
         static bool accepts_mapped_capture(const Box &, double) noexcept {
             return true;
         }
+        static bool supports_mapped_capture(const State &, Resources &resources) noexcept {
+            return resources.lifecycle.capture_projection;
+        }
         static bool confirm_mapped_worker_presented(State &state, const Draw<FakeCanvas> &) noexcept {
             ++state.mapped_presentations;
             return true;
@@ -551,6 +560,11 @@ namespace {
         static void release_close_bridge(State &state) noexcept { ++state.bridge_releases; }
         static void invalidate_mapped_publication(State &, Resources &) noexcept = delete;
         static bool draw(State &state, const Draw<FakeCanvas> &draw, Resources &resources) {
+            if (resources.lifecycle.capture_projection &&
+                draw.canvas->pass() == PassKind::WorkspaceSource) {
+                if (!draw.queued_source) return false;
+                resources.lifecycle.captured_observation = *draw.queued_source;
+            }
             resources.lifecycle.draws.push_back({.source = draw.source,
                 .monitor = draw.monitor,
                 .window = draw.window,
@@ -605,6 +619,237 @@ namespace {
             }
         }
     };
+    struct SwarmLifecycleStyle : LifecycleStyle {
+        using Base = LifecycleStyle;
+        struct Resources : Base::Resources {};
+        static constexpr auto KIND = config::Style::Swarm;
+        static constexpr bool SUPPORTS_OUTPUT_GEOMETRY_CHANGES = true;
+        static constexpr bool MAP_TRANSLATED_RESIZE_TO_MOVE = true;
+        static constexpr bool DEFAULT_MAPPED_MOVE = true;
+        static bool rebind_window_lifecycle(State &state, const Step &step) noexcept {
+            ++state.output_rebinds;
+            if (!state.allow_output_rebind) return false;
+            state.output_monitor = step.monitor;
+            state.output_scale = step.scale;
+            return true;
+        }
+    };
+    using SwarmLifecycleModule =
+        CWindowAnimations<FakeWindowPort, StyleList<SwarmLifecycleStyle, LifecycleStyle>>;
+    struct SwarmLifecycleFixture {
+        FakeWindowPort port;
+        SwarmLifecycleModule::Resources resources;
+        SwarmLifecycleModule module{port, resources};
+        Policy policy{.style = SwarmLifecycleStyle::KIND,
+            .open_style = SwarmLifecycleStyle::KIND,
+            .enabled = true,
+            .opening = true,
+            .movement = true,
+            .workspace_movement = true};
+        FrameId frame_a = 0, frame_b = 0;
+        SwarmLifecycleFixture(bool shader_move = false, bool shader_resize = false) {
+            if (shader_move) policy.move_style = LifecycleStyle::KIND;
+            if (shader_resize) policy.resize_style = LifecycleStyle::KIND;
+            port.monitors.emplace(1, ScreenFacts{.monitor = 1,
+                .screen = {.x = 0, .y = 0, .w = 800, .h = 600},
+                .work_area = {.x = 0, .y = 0, .w = 800, .h = 600}});
+            port.monitors.emplace(2, ScreenFacts{.monitor = 2,
+                .screen = {.x = 800, .y = 0, .w = 800, .h = 600},
+                .work_area = {.x = 800, .y = 0, .w = 800, .h = 600}, .scale = 1.5});
+            port.overlapping = {1, 2};
+            module.configure(policy);
+            module.update_settings<SwarmLifecycleStyle>({1});
+            module.update_settings<LifecycleStyle>({1});
+        }
+        ~SwarmLifecycleFixture() { module.end_all(); }
+        void window(bool opening = true) {
+            port.windows.emplace(1, Observation{.window = 1, .monitor = 1, .workspace = 1,
+                .body = {.x = 100, .y = 100, .w = 100, .h = 80},
+                .capture = {.x = 95, .y = 95, .w = 110, .h = 90},
+                .goal_body = {.x = 100, .y = 100, .w = 100, .h = 80},
+                .screen = port.monitors.at(1).screen, .work_area = port.monitors.at(1).work_area,
+                .mapped = true, .animating_in = opening});
+            module.track(1);
+        }
+        void frame(MonitorId monitor) {
+            auto &number = monitor == 1 ? frame_a : frame_b;
+            module.frame({.monitor = monitor, .frame = ++number, .now = port.advance(.016)});
+        }
+        Handle handle() { return port.transformers.at(1); }
+        State *state(Handle h) {
+            return &resources.get<SwarmLifecycleStyle>().animations
+                .get({.index = h.index, .generation = h.generation})->state;
+        }
+        LifecycleProbe &probe() { return resources.get<SwarmLifecycleStyle>().lifecycle; }
+        LifecycleProbe &shader_probe() { return resources.get<LifecycleStyle>().lifecycle; }
+    };
+    void swarm_translated_resize_uses_move_without_stealing_other_events() {
+        {
+            SwarmLifecycleFixture fixture;
+            fixture.window(false);
+            fixture.frame(1);
+            auto &current = fixture.port.windows.at(1);
+            current.body.w += 30;
+            current.capture.w += 30;
+            current.goal_body = current.body;
+            fixture.frame(1);
+            CHECK(!fixture.port.transformers.contains(1));
+            current.body = {.x = 90, .y = 95, .w = 140, .h = 85};
+            current.capture = {.x = 85, .y = 90, .w = 150, .h = 95};
+            current.goal_body = current.body;
+            fixture.frame(1);
+            CHECK(fixture.handle().style == SwarmLifecycleStyle::KIND);
+            CHECK(fixture.probe().motions_started.back() == MotionKind::Move);
+            CHECK(fixture.shader_probe().motions_started.empty());
+        }
+        {
+            SwarmLifecycleFixture fixture(true, false);
+            fixture.window(false);
+            fixture.frame(1);
+            auto &current = fixture.port.windows.at(1);
+            current.body.x += 10;
+            current.capture.x += 10;
+            current.goal_body = current.body;
+            fixture.frame(1);
+            CHECK(fixture.handle().style == LifecycleStyle::KIND);
+            CHECK(fixture.shader_probe().motions_started.back() == MotionKind::Move);
+            CHECK(fixture.probe().motions_started.empty());
+        }
+        {
+            SwarmLifecycleFixture fixture(true, true);
+            fixture.window(false);
+            fixture.frame(1);
+            auto &current = fixture.port.windows.at(1);
+            current.body = {.x = 90, .y = 95, .w = 110, .h = 85};
+            current.capture = {.x = 85, .y = 90, .w = 120, .h = 95};
+            current.goal_body = current.body;
+            fixture.frame(1);
+            CHECK(fixture.handle().style == LifecycleStyle::KIND);
+            CHECK(fixture.shader_probe().motions_started.back() == MotionKind::Resize);
+            CHECK(fixture.probe().motions_started.empty());
+        }
+    }
+
+    void swarm_failed_rebind_retires_then_restarts_fresh_owner() {
+        SwarmLifecycleFixture fixture;
+        fixture.window();
+        fixture.frame(1);
+        const auto old_handle = fixture.handle();
+        fixture.state(old_handle)->allow_output_rebind = false;
+        const auto projected = fixture.probe().projected.size();
+        auto &current = fixture.port.windows.at(1);
+        current.monitor = 2;
+        current.scale = 1.5;
+        current.body = {.x = 900, .y = 100, .w = 100, .h = 80};
+        current.capture = {.x = 895, .y = 95, .w = 110, .h = 90};
+        current.goal_body = current.body;
+        current.screen = fixture.port.monitors.at(2).screen;
+        current.work_area = fixture.port.monitors.at(2).work_area;
+        fixture.frame(2);
+        CHECK(!fixture.module.active(old_handle));
+        CHECK(fixture.probe().projected.size() == projected);
+        CHECK(fixture.port.detached.size() == 1);
+        // Recovery requires a new motion event, not an automatic retry of the failed Open.
+        current.animating_in = false;
+        current.body.x += 20;
+        current.capture.x += 20;
+        current.goal_body = current.body;
+        fixture.frame(2);
+        CHECK(fixture.module.active(fixture.handle()));
+        CHECK(fixture.handle() != old_handle);
+    }
+
+    void swarm_lifecycle_rebind_keeps_state_and_damages_both_outputs() {
+        SwarmLifecycleFixture fixture;
+        fixture.window();
+        fixture.frame(1);
+        const auto handle = fixture.handle();
+        auto *const state = fixture.state(handle);
+        const auto seed = state->seed;
+        const auto starts = fixture.probe().starts;
+        const auto previous_steps = fixture.probe().observed.size();
+        Box old_footprint = fixture.probe().project_bounds;
+        old_footprint.x += fixture.port.windows.at(1).capture.x;
+        old_footprint.y += fixture.port.windows.at(1).capture.y;
+        fixture.port.damage_log.clear();
+        fixture.port.scheduled.clear();
+        auto &current = fixture.port.windows.at(1);
+        current.monitor = 2;
+        current.scale = 1.5;
+        current.body = {.x = 900, .y = 100, .w = 100, .h = 80};
+        current.capture = {.x = 895, .y = 95, .w = 110, .h = 90};
+        current.goal_body = current.body;
+        current.screen = fixture.port.monitors.at(2).screen;
+        current.work_area = fixture.port.monitors.at(2).work_area;
+        fixture.frame(2);
+        CHECK(fixture.module.active(handle));
+        CHECK(fixture.handle() == handle);
+        CHECK(fixture.state(handle) == state);
+        CHECK(state->seed == seed);
+        CHECK(fixture.probe().starts == starts);
+        CHECK(state->output_rebinds == 1);
+        CHECK(state->output_monitor == 2);
+        CHECK(state->output_scale == 1.5);
+        CHECK(fixture.probe().observed.size() == previous_steps + 1);
+        CHECK(fixture.probe().observed.back().monitor == 2);
+        CHECK(fixture.probe().observed.back().scale == 1.5);
+        CHECK(std::ranges::find(fixture.port.scheduled, 1) != fixture.port.scheduled.end());
+        CHECK(std::ranges::find(fixture.port.scheduled, 2) != fixture.port.scheduled.end());
+        CHECK(std::ranges::any_of(fixture.port.damage_log, [&](const Box &box) {
+            return box.x == old_footprint.x && box.y == old_footprint.y &&
+                box.w == old_footprint.w && box.h == old_footprint.h;
+        }));
+        CHECK(std::ranges::any_of(fixture.port.damage_log, [](const Box &box) {
+            return box.x == 905 && box.y == 107 && box.w == 40 && box.h == 30;
+        }));
+    }
+    void swarm_lifecycle_rebinds_scale_only_and_rejects_protected_source() {
+        {
+            SwarmLifecycleFixture fixture;
+            fixture.window();
+            fixture.frame(1);
+            const auto handle = fixture.handle();
+            auto *const state = fixture.state(handle);
+            const auto seed = state->seed;
+            fixture.port.monitors.at(1).scale = 2;
+            fixture.port.windows.at(1).scale = 2;
+            fixture.frame(1);
+            CHECK(fixture.module.active(handle));
+            CHECK(fixture.handle() == handle);
+            CHECK(fixture.state(handle) == state);
+            CHECK(state->seed == seed);
+            CHECK(state->output_rebinds == 1);
+            CHECK(state->output_scale == 2);
+        }
+        {
+            SwarmLifecycleFixture fixture;
+            fixture.window();
+            fixture.frame(1);
+            const auto handle = fixture.handle();
+            auto &current = fixture.port.windows.at(1);
+            current.monitor = 2;
+            current.scale = 1.5;
+            current.body = {.x = 900, .y = 100, .w = 100, .h = 80};
+            current.capture = {.x = 895, .y = 95, .w = 110, .h = 90};
+            current.goal_body = current.body;
+            current.screen = fixture.port.monitors.at(2).screen;
+            current.work_area = fixture.port.monitors.at(2).work_area;
+            current.no_screen_share = true;
+            fixture.frame(2);
+            CHECK(!fixture.module.active(handle));
+            CHECK(fixture.port.detached.size() == 1);
+        }
+        {
+            SwarmLifecycleFixture fixture;
+            fixture.window();
+            fixture.frame(1);
+            const auto handle = fixture.handle();
+            fixture.port.monitors.erase(1);
+            fixture.module.monitor_removed(1);
+            CHECK(!fixture.module.active(handle));
+            CHECK(fixture.port.detached.size() == 1);
+        }
+    }
     struct LifecyclePort : FakeWindowPort {
         bool allow_drawn_worker_close = false;
         OwnerPrivacy privacy{OwnerPrivacyState::Live, false, 0};
@@ -4512,6 +4757,100 @@ namespace {
         }
         CHECK(fixture.module.active(handle));
     }
+    void mapped_lifecycle_accepts_pass_bound_source_before_shadow_reposition() {
+        enum class Change { Shadow, NoReceipt, WrongReceipt, Body, Protection };
+        for (const auto change : {Change::Shadow, Change::NoReceipt, Change::WrongReceipt,
+                 Change::Body, Change::Protection}) {
+            LifecycleFixture fixture;
+            auto &monitor = fixture.port.monitors.at(1);
+            monitor.screen = monitor.work_area = {0, 0, 1464, 855};
+            fixture.window();
+            auto &current = fixture.port.windows.at(1);
+            current.body = current.goal_body = {250, 170, 700, 430};
+            current.capture = {248, 168, 704, 434};
+            fixture.frame();
+            const auto handle = fixture.handle();
+            auto queued = current;
+            current.capture = {236, 156, 728, 458};
+            if (change == Change::WrongReceipt) queued.capture.x += 1;
+            if (change == Change::Body) current.body.x += 1;
+            if (change == Change::Protection) current.no_screen_share = true;
+            FakeCanvas canvas;
+            FakeCanvas::Image image{.id = 75};
+            Draw<FakeCanvas> owner{.canvas = &canvas, .image = &image,
+                .source = {248, 168, 704, 434}, .real_pass = true, .monitor = 1,
+                .queued_source = change == Change::NoReceipt ? nullptr : &queued};
+            CHECK(fixture.module.draw(handle, owner) == (change == Change::Shadow));
+            if (change == Change::Shadow) {
+                fixture.frame();
+                owner.source = detail::source_device(current);
+                owner.queued_source = nullptr;
+                CHECK(fixture.module.draw(handle, owner));
+            }
+        }
+    }
+    void mapped_capture_requires_admitted_actual_source_without_revoking_owner() {
+        enum class Change { None, Source, Body, Workspace, Protection, Scale, Transform, Output, Desktop, DuringDraw };
+        for (const bool pending : {false, true}) {
+            for (const auto change : {Change::None, Change::Source, Change::Body, Change::Workspace,
+                     Change::Protection, Change::Scale, Change::Transform, Change::Output, Change::Desktop,
+                     Change::DuringDraw}) {
+                LifecycleFixture fixture;
+                fixture.policy.close_available = true;
+                fixture.module.configure(fixture.policy);
+                fixture.window();
+                fixture.probe().capture_projection = true;
+                fixture.probe().owner_pending = pending;
+                fixture.probe().publish_projected_work = pending;
+                fixture.frame();
+                const auto handle = fixture.handle();
+                auto &actual = fixture.port.windows.at(1);
+                const auto original = actual;
+                auto untrusted_queued = original;
+                untrusted_queued.capture.x += 17;
+                FakeCanvas canvas;
+                canvas.pass_kind = PassKind::WorkspaceSource;
+                FakeCanvas::Image image{.id = 76};
+                Draw<FakeCanvas> capture{.canvas = &canvas, .image = &image,
+                    .source = detail::source_device(original), .real_pass = true, .monitor = 1,
+                    .queued_source = &untrusted_queued};
+                switch (change) {
+                    case Change::None: break;
+                    case Change::Source: capture.source.x += 1; break;
+                    case Change::Body: actual.body.x += 1; break;
+                    case Change::Workspace: actual.workspace += 1; break;
+                    case Change::Protection: actual.no_screen_share = true; break;
+                    case Change::Scale: capture.scale = 2; break;
+                    case Change::Transform: capture.output_transform = 1; break;
+                    case Change::Output: fixture.port.monitors.at(1).screen.w -= 1; break;
+                    case Change::Desktop: capture.includes_desktop_pixels = true; break;
+                    case Change::DuringDraw:
+                        fixture.log().during_draw = [&] { actual.no_screen_share = true; };
+                        break;
+                }
+                const bool accepted = fixture.module.draw(handle, capture);
+                CHECK(accepted == (change == Change::None));
+                CHECK(fixture.module.active(handle));
+                CHECK(fixture.probe().captured_observation.has_value() ==
+                    (change == Change::None || change == Change::DuringDraw));
+                if (fixture.probe().captured_observation) {
+                    const auto &received = *fixture.probe().captured_observation;
+                    CHECK(detail::same_observation(received, original));
+                    CHECK(received.output_transform == original.output_transform);
+                    CHECK(detail::same_box(detail::source_device(received), capture.source));
+                }
+                actual = original;
+                fixture.log().during_draw = {};
+                fixture.port.monitors.at(1).screen = original.screen;
+                canvas.pass_kind = PassKind::Live;
+                Draw<FakeCanvas> owner{.canvas = &canvas, .image = &image,
+                    .source = detail::source_device(original), .real_pass = true, .monitor = 1};
+                CHECK(fixture.module.draw(handle, owner));
+                CHECK(fixture.module.active(handle));
+            }
+        }
+    }
+
     void mapped_worker_pending_owner_requires_close_snapshot_hook() {
         LifecycleFixture fixture;
         fixture.window();
@@ -7827,6 +8166,7 @@ int main() try {
     motion_overrides_preserve_samples_and_pin_the_active_generation();
     motion_override_hands_off_open_and_falls_back_without_reading_private_pixels();
     motion_override_respects_the_acquired_blur_capability();
+    swarm_lifecycle_rebind_keeps_state_and_damages_both_outputs();
     closing_override_replaces_mapped_state_and_restores_native_on_failure();
     completed_override_close_stays_suppressed_across_reload();
     external_effect_declines_unsupported_blur_before_ownership();
@@ -7920,6 +8260,12 @@ int main() try {
     mapped_lifecycle_workspace_bypass_releases_without_projecting();
     mapped_lifecycle_rehome_and_physical_failure_are_owner_scoped();
     mapped_lifecycle_draw_requires_exact_physical_source();
+    mapped_lifecycle_accepts_pass_bound_source_before_shadow_reposition();
+    mapped_capture_requires_admitted_actual_source_without_revoking_owner();
+    swarm_lifecycle_rebinds_scale_only_and_rejects_protected_source();
+    swarm_lifecycle_rebind_keeps_state_and_damages_both_outputs();
+    swarm_translated_resize_uses_move_without_stealing_other_events();
+    swarm_failed_rebind_retires_then_restarts_fresh_owner();
     mapped_worker_source_denial_revokes_without_destroying_the_draw();
     mapped_worker_pending_owner_requires_close_snapshot_hook();
     mapped_worker_pending_owner_cancels_to_blank_close();

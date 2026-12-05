@@ -11,6 +11,10 @@
 #include <string>
 #include <string_view>
 #include <vector>
+#ifdef HYPRIMATE_SMOKE_DIAGNOSTICS
+#include <cstdlib>
+#include <ctime>
+#endif
 
 #include "../compute/Compute.hpp"
 #include "GlesState.hpp"
@@ -30,6 +34,35 @@ namespace hyprimate::shader::gles_detail {
     inline constexpr std::uint64_t MAX_PIXELS = 16'777'216;
     inline constexpr std::array<GLfloat, 4> TRANSPARENT{};
     inline constexpr Statistics EMPTY_STATS{};
+#ifdef HYPRIMATE_SMOKE_DIAGNOSTICS
+    inline bool smoke_live_timing_enabled() noexcept {
+        static const bool enabled = [] {
+            const auto *value = std::getenv("HYPRIMATE_SMOKE_PRIVATE_DIAGNOSTICS");
+            return value && std::string_view{value} == "timing";
+        }();
+        return enabled;
+    }
+    inline double smoke_thread_cpu_ms() noexcept {
+        timespec value{};
+        return clock_gettime(CLOCK_THREAD_CPUTIME_ID, &value) == 0 ?
+            double(value.tv_sec) * 1000.0 + double(value.tv_nsec) / 1'000'000.0 : 0;
+    }
+    struct SmokeHostTimer {
+        double *wall, *cpu;
+        std::chrono::steady_clock::time_point start{};
+        double cpu_start = 0;
+        SmokeHostTimer(double *w, double *c) : wall(w), cpu(c) {
+            if (wall) { start = std::chrono::steady_clock::now(); cpu_start = smoke_thread_cpu_ms(); }
+        }
+        ~SmokeHostTimer() {
+            if (wall) {
+                *wall += std::chrono::duration<double, std::milli>(
+                    std::chrono::steady_clock::now() - start).count();
+                *cpu += smoke_thread_cpu_ms() - cpu_start;
+            }
+        }
+    };
+#endif
 
     struct PixelFormat {
         GLenum internal, layout, type;
@@ -317,6 +350,7 @@ namespace hyprimate::shader {
         bool compute_only_simulation = false;
 #ifdef HYPRIMATE_ENABLE_WASM
         std::shared_ptr<wasm::Module> cpu_module;
+        std::optional<unsigned> capture_export_index;
 #endif
 #ifdef HYPRIMATE_COMPUTE_BENCH_ADAPTER
         std::optional<compute::fixture::Workload> benchmark_workload;
@@ -409,6 +443,8 @@ namespace hyprimate::shader {
         WindowPose staged, committed;
         std::array<double, 2> staged_capture_pixels{};
         HyprimateWindowObservationV1 observation{};
+        std::optional<HyprimateWindowObservationV1> capture_model_observation;
+        Values capture_model_values;
         HyprimateWindowWorkerObstaclesV3 obstacles{};
         struct HandoffReceipt {
             WindowHandoff handoff;
@@ -437,6 +473,11 @@ namespace hyprimate::shader {
 #endif
 
     struct Instance::Impl {
+        std::unique_ptr<Impl> capture_lane;
+        Impl *capture_parent = nullptr;
+        bool capture_lane_role = false;
+        bool capture_storage_allocated = false;
+        bool budget_fits(std::uint64_t owned, std::uint64_t assets, std::uint64_t ancillary) const noexcept;
         std::shared_ptr<Program::Impl> owner;
         std::optional<unsigned> continuation;
         struct ContinuationState {
@@ -475,6 +516,18 @@ namespace hyprimate::shader {
         double diagnostic_phase_cpu_ms = 0;
         const gles_detail::CompiledPass *diagnostic_alternative = nullptr;
         bool diagnostic_enabled = false, diagnostic_active = false;
+        bool solver_scratch = false, solver_ready = false, solver_running = false;
+        bool solver_measure = false;
+        DiagnosticSolverSample solver_sample;
+        std::weak_ptr<Impl> solver_canonical;
+        struct SmokeLiveTiming {
+            unsigned frames = 0;
+            bool active = false;
+            std::uint64_t tick = 0;
+            double observe_wall = 0, observe_cpu = 0, project_wall = 0, project_cpu = 0;
+            gles_detail::Extent first_owner_extent{};
+            std::uint32_t first_owner_textures = 0;
+        } smoke_live;
 #endif
         bool wasm_profile = false;
 #ifdef HYPRIMATE_ENABLE_WASM
@@ -540,7 +593,7 @@ namespace hyprimate::shader {
         static void attach_outputs(gles_detail::DrawFramebuffer &fbo, const Pass &pass,
             const std::array<gles_detail::TexturePair, MAX_TEXTURES> &storage);
         bool prepare_framebuffer(gles_detail::DrawFramebuffer &fbo, const Pass &pass,
-            const std::array<gles_detail::TexturePair, MAX_TEXTURES> &storage, std::string &error);
+            const std::array<gles_detail::TexturePair, MAX_TEXTURES> &storage, GLuint depth, std::string &error);
         bool clear_texture(gles_detail::PrepareState &saved, GLuint name,
             gles_detail::PixelFormat format, gles_detail::Extent size, std::string &error);
         bool allocate(std::string &error);
@@ -548,6 +601,10 @@ namespace hyprimate::shader {
         bool resize_window_raster(gles_detail::Extent extent, std::string &error,
             std::uint64_t scratch_bytes = 0, gles_detail::Extent depth_size = {});
         bool prepare_window_depth(gles_detail::Extent size, std::string &error);
+#ifdef HYPRIMATE_SMOKE_DIAGNOSTICS
+        bool diagnostic_copy_textures(const Impl &source, std::string &error);
+        bool diagnostic_read_texture(unsigned index, DiagnosticTextureImage &image, std::string &error) const;
+#endif
         std::uint64_t owned_budget_bytes() const noexcept {
             return stats.allocated_bytes - retired_raster_bytes - window_depth.allocated +
                 WindowOutputDepth::bytes(window_depth.size) + first_owner.reserved_bytes;

@@ -115,13 +115,77 @@ namespace {
                   "installed Paper selector retains its handoff worker contract");
         }
     }
+
+    void sheet_packages(const fs::path &installed_root, const fs::path &build_root) {
+        struct Case {
+            const char *name;
+            Event event;
+            bool transition;
+            bool cloth;
+        };
+        constexpr Case cases[] = {
+            {"wasm-cloth", Event::Move, false, true},
+            {"wasm-cloth-resize", Event::Resize, false, true},
+            {"wasm-cloth-transition", Event::Open, true, true},
+            {"wasm-paper-worker", Event::Move, false, false},
+            {"wasm-paper-resize", Event::Resize, false, false},
+            {"wasm-paper-crumple", Event::Open, true, false},
+        };
+        Fixture external;
+        for (const auto &test : cases) {
+            const auto installed_dir = installed_root / test.name;
+            const auto build_dir = build_root / test.name;
+            const auto external_dir = external.directory / test.name;
+            const auto resolved = resolve_package_selection(std::string("bundled:") + test.name, installed_root);
+            check(bool(resolved), "installed sheet selector resolution");
+            auto installed_package = load_package(*resolved);
+            auto build_package = load_package((build_dir / "effect.json").string());
+            if (!installed_package) throw std::runtime_error(std::string(test.name) + ": " + installed_package.error());
+            if (!build_package) throw std::runtime_error(std::string(test.name) + ": " + build_package.error());
+            fs::copy(installed_dir, external_dir, fs::copy_options::recursive);
+            auto external_package = load_package((external_dir / "effect.json").string());
+            if (!external_package) throw std::runtime_error(std::string(test.name) + ": " + external_package.error());
+            for (const auto event : {Event::Open, Event::Close, Event::Move, Event::Resize,
+                     Event::Workspace, Event::Wallpaper})
+                check(installed_package->supports(event) ==
+                          (event == test.event || (event == Event::Close && test.transition)),
+                      "sheet package event capabilities");
+            const auto &lifecycle = installed_package->window_lifecycle;
+            check(lifecycle && lifecycle->worker_version == 3 && lifecycle->presentation_checkpoints &&
+                      lifecycle->handoff_bytes && lifecycle->continue_open_to_close == test.transition,
+                  "sheet package retains worker and continuation capabilities");
+            for (const auto *asset : {"effect.json", "simulation.wasm"})
+                check(fs::is_regular_file(installed_dir / asset), "sheet runtime asset missing");
+            if (test.cloth) {
+                for (const auto *asset : {"cloth.vert", "cloth.frag"})
+                    check(fs::is_regular_file(installed_dir / asset), "cloth runtime asset missing");
+            } else {
+                for (const auto *asset : {"paper-common.glsl", "paper.vert", "paper.frag", "present.frag",
+                         "shadow-depth.vert", "shadow-depth.frag", "desktop-shadow.vert", "desktop-shadow.frag"})
+                    check(fs::is_regular_file(installed_dir / asset), "paper runtime asset missing");
+                if (!test.transition)
+                    check(fs::is_regular_file(installed_dir / "surface-indices.u32le"), "paper indices missing");
+            }
+            installed_package->path.clear();
+            build_package->path.clear();
+            external_package->path.clear();
+            check(*installed_package == *build_package && *installed_package == *external_package,
+                  "build, installed and external packages have identical content");
+            check(fs::remove(external_dir / (test.cloth ? "cloth.vert" : "paper.frag")), "remove copied asset");
+            check(!load_package((external_dir / "effect.json").string()), "missing copied shader must fail to load");
+        }
+    }
 }
 
 int main(int argc, char **argv) {
     try {
-        check(argc == 3, "expected installed shader directory and Paper staging flag");
-        selectors();
-        installed(argv[1], std::string_view(argv[2]) == "ON");
+        if (argc == 4 && std::string_view(argv[1]) == "--sheet") {
+            sheet_packages(argv[2], argv[3]);
+        } else {
+            check(argc == 3, "expected installed shader directory and Paper staging flag");
+            selectors();
+            installed(argv[1], std::string_view(argv[2]) == "ON");
+        }
         std::cout << "PackageSelectionTests passed\n";
         return 0;
     } catch (const std::exception &error) {

@@ -27,8 +27,11 @@ namespace hyprimate::shader {
         bool uses_window_worker() const noexcept;
         bool uses_normalized_worker() const noexcept;
         bool settles_open_alpha() const noexcept;
+        bool uses_capture_projection() const noexcept;
         static bool accepts_mapped_capture(const Box &capture, double scale) noexcept;
         bool validate_window_capture(const Box &capture, double scale, std::string &error) const;
+        bool rebind_window_lifecycle(const Box &capture, double scale,
+            std::uint64_t first_valid_tick, std::string &error);
         bool set_window_obstacles(const HyprimateWindowWorkerObstaclesV3 &obstacles);
         bool observe_window(const HyprimateWindowObservationV1 &observation, const Values &values,
             HyprimateWindowStepResultV1 &result, std::string &error, std::uint32_t edge_sides,
@@ -77,8 +80,10 @@ namespace hyprimate::shader {
         bool bind_interior_close_source(const Box &source, Vec2 backing_size,
             const CHyprAnimationCanvas::Image &image, std::string &error);
         void advance(const Frame &frame) noexcept;
+        const HyprimateWindowObservationV1 *capture_model_observation() const noexcept;
         bool draw(const animation::Draw<CHyprAnimationCanvas> &draw, bool closing, std::string &error,
-            WindowRenderer *predecessor = nullptr);
+            WindowRenderer *predecessor = nullptr, const HyprimateWindowObservationV1 *capture_input = nullptr,
+            const Frame *capture_frame = nullptr);
 
       private:
         struct Impl;

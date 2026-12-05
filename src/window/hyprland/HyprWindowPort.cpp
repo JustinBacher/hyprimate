@@ -471,7 +471,7 @@ bool CHyprWindowPort::bind_fadeout(
     if (!CONTEXT || !image || !image->getTexture() || !cache.fadeout_owner.ensure_current()) {
         return false;
     }
-    if (handle.style == SShaderModule::KIND) {
+    if (hyprimate::window::is_shader_backed_style(handle.style)) {
         const auto found = std::ranges::find_if(m_fadeouts, [fadeout](const auto &item) {
             return item.id == fadeout;
         });

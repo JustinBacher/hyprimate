@@ -36,7 +36,7 @@ struct State {
     PaperSurface surface;
     PaperInteractionParams params;
     double width = 0, height = 0;
-    std::array<std::uint32_t, 6> parameter_words{};
+    std::array<std::uint32_t, 14> parameter_words{};
     std::uint64_t serial = 0;
     std::array<Checkpoint, 8> checkpoints{};
 };
@@ -52,51 +52,42 @@ alignas(8) paper_interaction_handoff::V3Buffer handoff{};
 Box box(const double (&values)[4]) { return {values[0], values[1], values[2], values[3]}; }
 
 // The manifest's parameter bank is ordered by name.
-bool parameters(std::array<std::uint32_t, 6> &words) {
+bool parameters(std::array<std::uint32_t, 14> &words) {
     for (std::uint32_t index = 0; index < words.size(); ++index) {
         HyprimateParameterV1 parameter{};
-        const auto type = index == 4 ? HYPRIMATE_INT : HYPRIMATE_FLOAT;
+        const auto type = index == 10 ? HYPRIMATE_INT : HYPRIMATE_FLOAT;
         if (hyprimate_parameter(index, &parameter) != 0 || parameter.type != type)
             return false;
         words[index] = parameter.words[0];
-        if (index == 4) {
+        if (index == 10) {
             if (words[index] > 1) return false;
         } else {
             const float value = std::bit_cast<float>(words[index]);
-            if (!std::isfinite(value) || value < 0 || value > 1) return false;
+            if (!std::isfinite(value) || value < (index == 1 ? .1F : 0.F) ||
+                value > (index == 1 ? 4.F : 1.F)) return false;
         }
     }
     return true;
 }
 
-void configure(State &value, const std::array<std::uint32_t, 6> &words) {
+void configure(State &value, const std::array<std::uint32_t, 14> &words) {
     value.parameter_words = words;
-    // Native configuration stores these values as floats before preparing
-    // the double-precision interaction parameters.
-    value.params.stiffness = .75F;
-    value.params.inertia = .45F;
-    value.params.settle_damping = .8F;
-    value.params.flutter = {.air_resistance = .65F, .intensity = .5F,
-        .frequency = 1.2F, .lift = .3F, .torsion = .4F};
-    value.params.glide.corner_lift = std::bit_cast<float>(words[0]);
-    value.params.glide.edge_curl = std::bit_cast<float>(words[1]);
-    value.params.glide.friction = std::bit_cast<float>(words[2]);
-    value.params.glide.shadow_separation = std::bit_cast<float>(words[3]);
-    value.params.style = words[4] == 0 ? PaperMoveStyle::Flutter : PaperMoveStyle::Glide;
-    value.surface.shading = std::bit_cast<float>(words[5]);
+    const auto p = [&](unsigned i) { return std::bit_cast<float>(words[i]); };
+    value.params.flutter = {.air_resistance=p(0), .intensity=p(2), .frequency=p(1),
+        .lift=p(3), .torsion=p(4)};
+    value.params.glide = {.friction=p(7), .corner_lift=p(5), .edge_curl=p(6),
+        .shadow_separation=p(8)};
+    value.params.inertia=p(9); value.params.settle_damping=p(11);
+    value.surface.shading=p(12); value.params.stiffness=p(13);
+    value.params.style = words[10] ? PaperMoveStyle::Glide : PaperMoveStyle::Flutter;
 }
 
 bool project(const HyprimateWindowObservationV1 &observation) {
     const Box capture = box(observation.capture);
     const Box body = box(observation.body);
-    const double target_width = capture.w + 64, target_height = capture.h + 64;
     if (!is_usable(capture) || capture.w != state->width || capture.h != state->height ||
         state->surface.points.size() != POINTS || state->surface.faces.size() != FACES ||
-        observation.scale != 1.0 || std::floor(capture.w) != capture.w ||
-        std::floor(capture.h) != capture.h || !is_usable(body) ||
-        std::floor(body.x) != body.x || std::floor(body.y) != body.y ||
-        std::floor(body.w) != body.w || std::floor(body.h) != body.h ||
-        target_width > 1024 || target_height > 1024) {
+        !std::isfinite(observation.scale) || observation.scale <= 0 || !is_usable(body)) {
         return false;
     }
     for (auto &count : adjacent_count) count = 0;
@@ -149,9 +140,20 @@ bool project(const HyprimateWindowObservationV1 &observation) {
     material.words = block;
     const Box bounds = paper_bounds(state->surface, capture);
     if (!is_usable(bounds)) return false;
+    const double padding = 32 / observation.scale;
+    const double pixel = 1 / observation.scale;
+    const double left = std::clamp(bounds.x, -padding, capture.w + padding - pixel);
+    const double top = std::clamp(bounds.y, -padding, capture.h + padding - pixel);
+    const double clipped_right = std::clamp(bounds.x + bounds.w, left + pixel, capture.w + padding);
+    const double bottom = std::clamp(bounds.y + bounds.h, top + pixel, capture.h + padding);
     HyprimateWindowPoseResultV1 pose{};
-    pose.bounds[0] = bounds.x; pose.bounds[1] = bounds.y;
-    pose.bounds[2] = bounds.w; pose.bounds[3] = bounds.h;
+    pose.bounds[0] = left; pose.bounds[1] = top;
+    pose.bounds[2] = clipped_right - left; pose.bounds[3] = bottom - top;
+    if (left != bounds.x || top != bounds.y || clipped_right != bounds.x + bounds.w ||
+        bottom != bounds.y + bounds.h) {
+        pose.flags = HYPRIMATE_WINDOW_CLIP_PRESENT;
+        std::copy(std::begin(pose.bounds), std::end(pose.bounds), std::begin(pose.clip));
+    }
     return hyprimate_window_stage_output(0, vertices.data(), sizeof(vertices)) == 0 &&
            hyprimate_window_stage_output(1, &material, sizeof(material)) == 0 &&
            hyprimate_window_pose_result(&pose) == 0 &&
@@ -194,7 +196,7 @@ extern "C" HYPRIMATE_ENTRY("simulate") std::int32_t simulate() {
         publication.open_to_close || publication.publish_eligible > 1) return -1;
     const auto &observation = job.observation;
     if (job.op == HYPRIMATE_WINDOW_WORKER_BEGIN) {
-        std::array<std::uint32_t, 6> words{};
+        std::array<std::uint32_t, 14> words{};
         if (state || job.advance_s != 0 || !is_usable(box(observation.capture)) ||
             !parameters(words)) return -1;
         state = new (storage) State{};
@@ -216,7 +218,7 @@ extern "C" HYPRIMATE_ENTRY("simulate") std::int32_t simulate() {
             state->interaction.advance(state->surface, state->params, initial);
         }
     } else if (job.op == HYPRIMATE_WINDOW_WORKER_ADVANCE) {
-        std::array<std::uint32_t, 6> words{};
+        std::array<std::uint32_t, 14> words{};
         if (!state || job.serial <= state->serial || job.advance_s < 0 ||
             observation.capture[2] != state->width || observation.capture[3] != state->height ||
             (observation.motion_flags & HYPRIMATE_WINDOW_RESIZED) ||

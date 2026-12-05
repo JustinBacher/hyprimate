@@ -9,7 +9,6 @@
 #include "hyprimate_window_v1.h"
 #include "../hyprimate_math_v1.h"
 #include "projection.hpp"
-#include "swarm-frames.hpp"
 
 using namespace hyprimate;
 
@@ -17,7 +16,8 @@ namespace {
 enum Parameter : std::uint32_t {
     BodyCount, Cohesion, ContentCount, CornerRadius, Count, CreatureCount, CutCount,
     LayerData, LoneWindowSides, MaskCount, OutputInverseSize, PieceCount, Responsiveness, Separation,
-    Settling, SmoothingPresent, Speed, Stagger, StandingPresent, Variation, Wander
+    Settling, SmoothingPresent, Speed, SpriteCoreShare, SpriteFrame0, Stagger = SpriteFrame0 + 32,
+    StandingPresent, Variation, Wander
 };
 // Guest policy rejections are distinct from -1 (failed imports or output publication).
 // These statuses identify the unsupported contract at the failing observation.
@@ -30,6 +30,8 @@ enum Rejection : std::int32_t {
 struct State {
     Swarm swarm;
     SwarmParams params{};
+    std::array<SpriteFrame, 8> frames{};
+    double core_share = 0;
     swarm_projection::Projection meshes;
     std::uint32_t lone_sides = 15;
     std::uint32_t event = HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT;
@@ -51,8 +53,7 @@ bool fixed_capture(const HyprimateWindowObservationV1 &observation, const double
     const double width = capture[2] * scale;
     const double height = capture[3] * scale;
     return std::isfinite(scale) && scale > 0 && is_usable(box(capture)) && width > 0 && height > 0 &&
-        std::isfinite(x) && std::isfinite(y) && std::isfinite(width) && std::isfinite(height) &&
-        std::floor(width) == width && std::floor(height) == height;
+        std::isfinite(x) && std::isfinite(y) && std::isfinite(width) && std::isfinite(height);
 }
 void remember_placement(const double (&capture)[4], const double (&body)[4], const double (&screen)[4]) {
     state->placement_capture = box(capture);
@@ -78,6 +79,28 @@ bool integer(std::uint32_t index, std::uint32_t &value) {
     HyprimateParameterV1 wire{};
     if (!parameter(index, HYPRIMATE_INT, wire)) return false;
     value = wire.words[0];
+    return true;
+}
+bool encoded_double(std::uint32_t index, double &result) {
+    HyprimateParameterV1 wire{};
+    if (!parameter(index, HYPRIMATE_VEC4, wire)) return false;
+    std::uint64_t bits = 0;
+    for (unsigned i = 0; i < 4; ++i) {
+        const float chunk = std::bit_cast<float>(wire.words[i]);
+        if (!std::isfinite(chunk) || chunk < 0 || chunk > 65535 || std::floor(chunk) != chunk) return false;
+        bits |= std::uint64_t(static_cast<std::uint32_t>(chunk)) << (16 * i);
+    }
+    result = std::bit_cast<double>(bits);
+    return std::isfinite(result);
+}
+bool read_sprite() {
+    if (!encoded_double(SpriteCoreShare, state->core_share)) return false;
+    for (std::uint32_t i = 0; i < state->frames.size(); ++i) {
+        auto &frame = state->frames[i];
+        const auto base = SpriteFrame0 + 4 * i;
+        if (!encoded_double(base, frame.centre.x) || !encoded_double(base + 1, frame.centre.y) ||
+            !encoded_double(base + 2, frame.core) || !encoded_double(base + 3, frame.reach)) return false;
+    }
     return true;
 }
 bool read_params() {
@@ -131,8 +154,7 @@ std::int32_t begin_event(const HyprimateWindowObservationV1 &observation) {
     if ((state->begun && (!retained || observation.previous_event != state->event)) ||
         (!state->begun && retained)) return Continuity;
     if (!read_params()) return -1;
-    if (state->begun && observation.scale != state->scale) return CaptureGeometry;
-    if (state->begun && !same_box(box(observation.screen), state->placement_screen)) return ScreenChanged;
+    if (!state->begun && !read_sprite()) return -1;
     if (observation.event == HYPRIMATE_MOVE) {
         // A retained Open-to-Move changes the native routing, not just the event label.
         if (state->begun) return TransitionMode;
@@ -152,7 +174,8 @@ std::int32_t begin_event(const HyprimateWindowObservationV1 &observation) {
                 return TransitionMode;
             if (const auto error = placement_error(observation)) return error;
         }
-        if (!(observation.requested_duration_s > 0)) return Duration;
+        if (observation.requested_duration_s == 0 ||
+            (observation.requested_duration_s < 0 && observation.requested_duration_s != -0.001)) return Duration;
         if (!fixed_capture(observation, closing ? observation.capture : observation.rest_capture))
             return CaptureGeometry;
         const auto reported = hyprimate_window_edge_sides();
@@ -164,7 +187,8 @@ std::int32_t begin_event(const HyprimateWindowObservationV1 &observation) {
         const auto &body = closing ? observation.body : observation.goal_body;
         state->swarm.begin(closing ? Transition::Close : Transition::Open, state->params,
             observation.event_seed, {.capture = box(capture), .body = box(body),
-            .screen = box(observation.screen)}, sides, observation.requested_duration_s * 1000.0);
+            .screen = box(observation.screen)}, sides,
+            observation.requested_duration_s == -0.001 ? -1.0 : observation.requested_duration_s * 1000.0);
         remember_placement(capture, body, observation.screen);
     } else return TransitionMode;
     if (!state->swarm.active()) return ModelInactive;
@@ -181,8 +205,8 @@ extern "C" HYPRIMATE_ENTRY("observe") std::int32_t observe() {
     if (entering) {
         if (const auto error = begin_event(observation)) return error;
     }
-    if (observation.scale != state->scale) return CaptureGeometry;
-    if (!same_box(box(observation.screen), state->placement_screen)) return ScreenChanged;
+    if (!std::isfinite(observation.scale) || observation.scale <= 0) return CaptureGeometry;
+    state->scale = observation.scale;
     if (observation.event == HYPRIMATE_CLOSE) {
         if (!fixed_capture(observation, observation.capture)) return CaptureGeometry;
         if (const auto error = placement_error(observation)) return error;
@@ -236,16 +260,14 @@ extern "C" HYPRIMATE_ENTRY("project") std::int32_t project() {
         observation.event != state->event) return -1;
     // Native projects the current painted capture, not a later rest-only update.
     const auto &capture = observation.capture;
-    if (observation.scale != state->scale ||
-        !same_box(box(observation.screen), state->placement_screen) ||
-        !fixed_capture(observation, capture)) return CaptureGeometry;
+    if (observation.scale != state->scale || !fixed_capture(observation, capture)) return CaptureGeometry;
     const double width = capture[2] * observation.scale;
     const double height = capture[3] * observation.scale;
     const swarm_geometry::Box source{0, 0, width, height};
     auto &meshes = state->meshes;
     constexpr double forward = -0.5 * std::numbers::pi;
-    swarm_projection::fill(state->swarm, swarm_frames, forward, 1.0,
-        swarm_core_share, source, source, {0, 0}, {width, height}, meshes);
+    swarm_projection::fill(state->swarm, state->frames, forward, 1.0,
+        state->core_share, source, source, {0, 0}, {width, height}, meshes);
     if (meshes.mask.size() > 400 || meshes.creatures.size() > 400 ||
         meshes.walking_cut.size() > 1600 || meshes.content.size() > 12 ||
         meshes.pieces.size() > 401 || meshes.bodies.size() > SWARM_MAX_AGENTS) return -1;

@@ -180,6 +180,19 @@ namespace hyprimate::shader {
         std::uint64_t solver_draws = 0, composite_draws = 0;
         std::uint64_t pressure_draws = 0, other_solver_draws = 0;
     };
+    struct DiagnosticSolverSample {
+        std::uint64_t tick = 0;
+        unsigned grid_width = 0, grid_height = 0;
+        std::uint64_t update_draws = 0, composite_draws = 0;
+        bool timing_measured = false;
+        double update_finish_wall_ms = 0, update_submit_cpu_ms = 0;
+        double composite_finish_wall_ms = 0, composite_submit_cpu_ms = 0;
+    };
+    struct DiagnosticTextureImage {
+        std::string name;
+        unsigned width = 0, height = 0, components = 0, read_side = 0;
+        std::vector<float> pixels, other_pixels;
+    };
 #endif
     using GlProc = void (GL_APIENTRYP)();
     using GlResolver = GlProc (*)(const char *);
@@ -230,6 +243,21 @@ namespace hyprimate::shader {
         ~Instance();
         Instance(const Instance &) = delete;
         Instance &operator=(const Instance &) = delete;
+#ifdef HYPRIMATE_SMOKE_DIAGNOSTICS
+        void diagnostic_timing(bool enabled) noexcept;
+        DiagnosticTiming diagnostic_timing() const noexcept;
+        DiagnosticTiming diagnostic_replay_timing() const noexcept;
+        bool diagnostic_committed_values(Values &out) const;
+        bool diagnostic_replay(const Program &alternative, const Source &source,
+            const Target &target, std::uint64_t tick, bool measure_timings, std::string &error);
+        // HYPRIMATE_RASTER_PASS_PROFILE must be unset from process start.
+        bool diagnostic_solver_reset(const Instance &canonical, std::uint64_t staged_tick,
+            std::string &error);
+        bool diagnostic_solver_sample(const Source &source, const Target &target,
+            DiagnosticSolverSample &sample, std::string &error, bool measure_timings);
+        bool diagnostic_solver_read_texture(std::string_view name, DiagnosticTextureImage &image,
+            std::string &error) const;
+#endif
         // Matching resolved attachment dimensions preserve simulation. Otherwise
         // allocate transactionally and replay initialization. ancillary_bytes
         // reserves the shared instance budget for retained host-owned targets.
@@ -285,6 +313,12 @@ namespace hyprimate::shader {
             const HyprimateWindowOutputLayoutV1 *layout = nullptr);
         bool project_window(const HyprimateWindowObservationV1 &input, const Frame &frame,
             std::string &error);
+        bool project_capture(const HyprimateWindowObservationV1 &input, const Frame &frame,
+            std::string &error);
+        const HyprimateWindowObservationV1 *capture_model_observation() const noexcept;
+        const WindowPose *capture_pose() const noexcept;
+        bool render_capture(const Source &source, const Target &target, std::string &error);
+        void discard_capture() noexcept;
         bool project_window_with_continuations(const HyprimateWindowObservationV1 &input,
             const Frame &frame, ContinuationIngress &ingress, std::string &error);
         WindowProjectStatus project_worker_window(const HyprimateWindowObservationV1 &input,

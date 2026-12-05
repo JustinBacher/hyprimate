@@ -6,6 +6,76 @@ include(GNUInstallDirs)
 set(HYPRIMATE_BUNDLED_SHADER_DIR "${CMAKE_INSTALL_FULL_DATADIR}/hyprimate/shaders")
 set(HYPRIMATE_STAGED_SHADER_DIR "" CACHE PATH
     "Directory containing explicitly staged first-party WASM shader packages")
+option(HYPRIMATE_ENABLE_WASM "Build the required ABI v1 WASM CPU runtime with Wasmtime 51" ON)
+if(NOT HYPRIMATE_ENABLE_WASM)
+    message(FATAL_ERROR "Production Swarm requires HYPRIMATE_ENABLE_WASM=ON; native production fallback is not available")
+endif()
+option(HYPRIMATE_BUILD_SHEET_SHADERS "Build and install the Cloth and Paper WASM shader packages" OFF)
+set(sheet_shader_packages wasm-cloth wasm-cloth-resize wasm-cloth-transition
+    wasm-paper-worker wasm-paper-resize wasm-paper-crumple)
+
+if(HYPRIMATE_BUILD_SHEET_SHADERS)
+    if(NOT HYPRIMATE_ENABLE_WASM)
+        message(FATAL_ERROR "HYPRIMATE_BUILD_SHEET_SHADERS requires HYPRIMATE_ENABLE_WASM=ON")
+    endif()
+    if("$ENV{WASI_SDK_PATH}" STREQUAL "" OR NOT EXISTS "$ENV{WASI_SDK_PATH}/bin/clang++")
+        message(FATAL_ERROR "HYPRIMATE_BUILD_SHEET_SHADERS requires WASI_SDK_PATH to name a WASI SDK")
+    endif()
+
+    # The standalone scripts compile several translation units without exposing depfiles.
+    # Track project headers conservatively so indirect include changes rebuild the guests.
+    file(GLOB_RECURSE sheet_shader_headers CONFIGURE_DEPENDS
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/*.h" "${CMAKE_CURRENT_SOURCE_DIR}/src/*.hpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders/*.h" "${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders/*.hpp")
+    file(GLOB sheet_shader_model_sources CONFIGURE_DEPENDS
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/window/cloth/*.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/window/paper/*.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/window/shared/*.cpp")
+    set(sheet_shader_inputs ${sheet_shader_headers} ${sheet_shader_model_sources}
+        "${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders/wasm-cxx-no-io.cpp")
+    foreach(package IN LISTS sheet_shader_packages)
+        file(GLOB package_inputs CONFIGURE_DEPENDS
+            "${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders/${package}/*.cpp"
+            "${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders/${package}/*.sh"
+            "${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders/${package}/*.py"
+            "${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders/${package}/*.json"
+            "${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders/${package}/*.glsl"
+            "${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders/${package}/*.vert"
+            "${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders/${package}/*.frag")
+        list(APPEND sheet_shader_inputs ${package_inputs})
+    endforeach()
+
+    set(sheet_shader_outputs)
+    foreach(package IN LISTS sheet_shader_packages)
+        if(HYPRIMATE_STAGED_SHADER_DIR AND EXISTS "${HYPRIMATE_STAGED_SHADER_DIR}/${package}")
+            message(FATAL_ERROR "Shader package ${package} is both generated and externally staged")
+        endif()
+        set(package_assets effect.json simulation.wasm)
+        if(package MATCHES "^wasm-cloth")
+            list(APPEND package_assets cloth.vert cloth.frag)
+        else()
+            list(APPEND package_assets paper-common.glsl paper.vert paper.frag present.frag
+                shadow-depth.vert shadow-depth.frag desktop-shadow.vert desktop-shadow.frag)
+            if(NOT package STREQUAL "wasm-paper-crumple")
+                list(APPEND package_assets surface-indices.u32le)
+            endif()
+        endif()
+        set(package_outputs)
+        foreach(asset IN LISTS package_assets)
+            list(APPEND package_outputs "${CMAKE_CURRENT_BINARY_DIR}/sheet-shaders/${package}/${asset}")
+        endforeach()
+        add_custom_command(OUTPUT ${package_outputs}
+            COMMAND ${CMAKE_COMMAND} -E env "WASI_SDK_PATH=$ENV{WASI_SDK_PATH}"
+                bash "${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders/${package}/build.sh"
+                "${CMAKE_CURRENT_BINARY_DIR}/sheet-shaders/${package}"
+            DEPENDS ${sheet_shader_inputs}
+            VERBATIM)
+        list(APPEND sheet_shader_outputs ${package_outputs})
+        install(FILES ${package_outputs} DESTINATION "${CMAKE_INSTALL_DATADIR}/hyprimate/shaders/${package}"
+            COMPONENT sheet-shaders)
+    endforeach()
+    add_custom_target(sheet-shader-packages DEPENDS ${sheet_shader_outputs})
+endif()
 
 # Checked-in packages contain their complete runtime assets. Generated guests are
 # installed only from an explicitly supplied staging directory.
@@ -20,13 +90,19 @@ foreach(package IN LISTS bundled_shader_packages)
         PATTERN "*.glsl" PATTERN "*.u32le" PATTERN "*.png")
 endforeach()
 set(paper_shader_staged OFF)
+if(HYPRIMATE_BUILD_SHEET_SHADERS)
+    set(paper_shader_staged ON)
+endif()
 if(HYPRIMATE_STAGED_SHADER_DIR)
     if(NOT HYPRIMATE_ENABLE_WASM)
         message(FATAL_ERROR "HYPRIMATE_STAGED_SHADER_DIR requires HYPRIMATE_ENABLE_WASM=ON")
     endif()
     set(staged_shader_count 0)
+    if(EXISTS "${HYPRIMATE_STAGED_SHADER_DIR}/wasm-swarm")
+        message(FATAL_ERROR "wasm-swarm is built from the checked-in source and cannot be externally staged")
+    endif()
     foreach(package wasm-burn wasm-claw wasm-cloth wasm-cloth-resize wasm-cloth-transition wasm-construction wasm-liquid
-            wasm-paper-crumple wasm-paper-resize wasm-paper-worker wasm-smoke wasm-swarm)
+            wasm-paper-crumple wasm-paper-resize wasm-paper-worker wasm-smoke)
         set(staged "${HYPRIMATE_STAGED_SHADER_DIR}/${package}")
         if(EXISTS "${staged}")
             if(NOT EXISTS "${staged}/effect.json" OR NOT EXISTS "${staged}/simulation.wasm")
@@ -77,11 +153,21 @@ if(HYPRIMATE_WORKER_RECEIPT_MARKER)
     target_compile_definitions(shader-gles PRIVATE HYPRIMATE_WORKER_RECEIPT_MARKER=1)
 endif()
 
-option(HYPRIMATE_ENABLE_WASM "Enable ABI v1 WASM CPU stages with Wasmtime 51" OFF)
 if(HYPRIMATE_ENABLE_WASM)
     set(WASMTIME_ROOT "" CACHE PATH "Path to the Wasmtime 51 C API SDK")
-    find_path(WASMTIME_INCLUDE_DIR wasmtime.h HINTS "${WASMTIME_ROOT}" PATH_SUFFIXES include REQUIRED)
-    find_library(WASMTIME_LIBRARY NAMES wasmtime HINTS "${WASMTIME_ROOT}" PATH_SUFFIXES lib REQUIRED)
+    if("$ENV{WASI_SDK_PATH}" STREQUAL "" OR
+        NOT EXISTS "$ENV{WASI_SDK_PATH}/bin/clang++" OR
+        NOT EXISTS "$ENV{WASI_SDK_PATH}/share/wasi-sysroot")
+        message(FATAL_ERROR
+            "Production Swarm requires a build-time WASI SDK; set WASI_SDK_PATH to an SDK with bin/clang++ and share/wasi-sysroot")
+    endif()
+    find_path(WASMTIME_INCLUDE_DIR wasmtime.h HINTS "${WASMTIME_ROOT}" PATH_SUFFIXES include)
+    find_library(WASMTIME_LIBRARY NAMES wasmtime HINTS "${WASMTIME_ROOT}" PATH_SUFFIXES lib)
+    if(NOT WASMTIME_INCLUDE_DIR OR NOT EXISTS "${WASMTIME_INCLUDE_DIR}/wasmtime.h"
+        OR NOT WASMTIME_LIBRARY OR NOT EXISTS "${WASMTIME_LIBRARY}")
+        message(FATAL_ERROR "Production Swarm requires the Wasmtime 51 C API development package (wasmtime.h and shared libwasmtime.so); set WASMTIME_ROOT or install it")
+    endif()
+
     if(NOT WASMTIME_LIBRARY MATCHES "\\.so(\\.[0-9]+)*$")
         message(FATAL_ERROR "Hyprimate requires the shared Wasmtime library to preserve trap handler lifetime")
     endif()
@@ -106,6 +192,54 @@ if(HYPRIMATE_ENABLE_WASM)
     target_compile_definitions(shader-gles PRIVATE HYPRIMATE_ENABLE_WASM)
     target_link_libraries(shader-gles PRIVATE shader-wasm)
 endif()
+# Swarm is a complete first-party package in every normal install. Build it once
+# with the configured SDK; installed users need only the packaged WASM module.
+set(swarm_guest_dir "${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders/wasm-swarm")
+set(swarm_guest_output "${CMAKE_CURRENT_BINARY_DIR}/swarm-shaders/wasm-swarm")
+file(GLOB swarm_guest_shader_sources CONFIGURE_DEPENDS
+    "${swarm_guest_dir}/*.vert" "${swarm_guest_dir}/*.frag")
+set(swarm_guest_outputs
+    "${swarm_guest_output}/effect.json"
+    "${swarm_guest_output}/simulation.wasm"
+    "${swarm_guest_output}/atlas.png")
+foreach(shader_source IN LISTS swarm_guest_shader_sources)
+    get_filename_component(shader_name "${shader_source}" NAME)
+    list(APPEND swarm_guest_outputs "${swarm_guest_output}/${shader_name}")
+endforeach()
+file(GLOB swarm_guest_package_inputs CONFIGURE_DEPENDS
+    "${swarm_guest_dir}/*.cpp" "${swarm_guest_dir}/*.sh" "${swarm_guest_dir}/*.py"
+    "${swarm_guest_dir}/*.json" "${swarm_guest_dir}/*.hpp"
+    "${swarm_guest_dir}/*.vert" "${swarm_guest_dir}/*.frag")
+file(GLOB_RECURSE swarm_guest_headers CONFIGURE_DEPENDS
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/window/swarm/*.h"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/window/swarm/*.hpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/shared/*.h"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/shared/*.hpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders/*.h"
+    "${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders/*.hpp")
+add_custom_command(OUTPUT ${swarm_guest_outputs}
+    COMMAND ${CMAKE_COMMAND} -E env "WASI_SDK_PATH=$ENV{WASI_SDK_PATH}"
+        "HYPRIMATE_SWARM_MATH_MODE=5" bash "${swarm_guest_dir}/build.sh"
+        "${swarm_guest_output}" "${CMAKE_CURRENT_SOURCE_DIR}/src/window/swarm/sprites/spider.png"
+    DEPENDS ${swarm_guest_package_inputs} ${swarm_guest_headers}
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/window/swarm/sprites/spider.png"
+        "${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders/wasm-cxx-no-io.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/window/swarm/Swarm.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/window/swarm/SwarmStep.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/window/swarm/SwarmSpriteProjection.cpp"
+    VERBATIM)
+add_custom_target(wasm-swarm-package DEPENDS ${swarm_guest_outputs})
+add_dependencies(hyprimate wasm-swarm-package)
+install(FILES ${swarm_guest_outputs}
+    DESTINATION "${CMAKE_INSTALL_DATADIR}/hyprimate/shaders/wasm-swarm")
+
+option(HYPRIMATE_SMOKE_DIAGNOSTICS "Enable intrusive Smoke qualification diagnostics" OFF)
+if(HYPRIMATE_SMOKE_DIAGNOSTICS)
+    if(NOT BUILD_TESTING OR NOT HYPRIMATE_ENABLE_WASM)
+        message(FATAL_ERROR "HYPRIMATE_SMOKE_DIAGNOSTICS requires BUILD_TESTING and HYPRIMATE_ENABLE_WASM")
+    endif()
+    target_compile_definitions(shader-gles PUBLIC HYPRIMATE_SMOKE_DIAGNOSTICS=1)
+endif()
 
 option(HYPRIMATE_COMPUTE_BENCH_ADAPTER "Build the nested CPU comparator into a test-only plugin" OFF)
 if(HYPRIMATE_COMPUTE_BENCH_ADAPTER)
@@ -120,7 +254,8 @@ endif()
 
 target_sources(hyprimate PRIVATE
     src/window/shader/ShaderLiveStyle.cpp
-    src/window/shader/ShaderRenderer.cpp
+    src/window/shared/PackageWindowStyle.cpp
+    src/shader/hyprland/WindowRenderer.cpp
     src/shader/hyprland/HyprShaderProgram.cpp
     src/shader/hyprland/HyprShaderTarget.cpp
     src/shader/hyprland/SceneShader.cpp
@@ -190,6 +325,8 @@ if(BUILD_TESTING)
         "-Dstaging=${CMAKE_CURRENT_BINARY_DIR}/shader-install-test"
         "-Dshader_dir=${HYPRIMATE_BUNDLED_SHADER_DIR}"
         "-Dpaper_staged=${paper_shader_staged}"
+        "-Dsheet_shaders=${HYPRIMATE_BUILD_SHEET_SHADERS}"
+        "-Dsheet_build_dir=${CMAKE_CURRENT_BINARY_DIR}/sheet-shaders"
         "-Dtest_executable=$<TARGET_FILE:shader-package-selection-tests>"
         "-Dconfig=$<CONFIG>"
         -P "${CMAKE_CURRENT_SOURCE_DIR}/src/shader/tests/PackageInstallationTest.cmake")
@@ -309,6 +446,27 @@ if(BUILD_TESTING)
         set(window_lifecycle_guest "${CMAKE_CURRENT_BINARY_DIR}/shader-window-lifecycle.wasm")
         compile_wasm_guest("${window_lifecycle_guest}"
             "${CMAKE_CURRENT_SOURCE_DIR}/src/shader/tests/WindowLifecycleGuest.c")
+        set(capture_lifecycle_guest "${CMAKE_CURRENT_BINARY_DIR}/shader-capture-lifecycle.wasm")
+        set(capture_large_guest "${CMAKE_CURRENT_BINARY_DIR}/shader-capture-large.wasm")
+        set(capture_unbounded_guest "${CMAKE_CURRENT_BINARY_DIR}/shader-capture-unbounded.wasm")
+        compile_wasm_guest("${capture_unbounded_guest}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/src/shader/tests/CaptureLifecycleGuest.c")
+        foreach(pair IN ITEMS "capture_lifecycle_guest;16777216" "capture_large_guest;16842752")
+            list(GET pair 0 guest_variable)
+            list(GET pair 1 memory_limit)
+            set(output "${${guest_variable}}")
+            add_custom_command(OUTPUT "${output}"
+                COMMAND "${WASM_CLANG}" --target=wasm32 -O2 -ffreestanding
+                    -I "${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders"
+                    -MMD -MF "${output}.d" -MT "${output}" -c
+                    "${CMAKE_CURRENT_SOURCE_DIR}/src/shader/tests/CaptureLifecycleGuest.c" -o "${output}.o"
+                COMMAND "${WASM_LD}" --no-entry --export-memory --max-memory=${memory_limit}
+                    "${output}.o" -o "${output}"
+                DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/shader/tests/CaptureLifecycleGuest.c"
+                DEPFILE "${output}.d"
+                BYPRODUCTS "${output}.o"
+                VERBATIM)
+        endforeach()
         set(window_worker_guest "${CMAKE_CURRENT_BINARY_DIR}/shader-window-worker.wasm")
         compile_wasm_guest("${window_worker_guest}"
             "${CMAKE_CURRENT_SOURCE_DIR}/src/shader/tests/WorkerLifecycleGuest.c")
@@ -319,15 +477,22 @@ if(BUILD_TESTING)
         compile_wasm_guest("${window_close_guest}"
             "${CMAKE_CURRENT_SOURCE_DIR}/src/shader/tests/WindowCloseGuest.c")
         add_custom_target(shader-window-lifecycle-test-guest DEPENDS
-            "${window_lifecycle_guest}" "${window_worker_guest}" "${window_handoff_guest}" "${window_close_guest}")
+            "${window_lifecycle_guest}" "${window_worker_guest}" "${window_handoff_guest}" "${window_close_guest}"
+            "${capture_lifecycle_guest}" "${capture_large_guest}" "${capture_unbounded_guest}")
         add_executable(shader-window-lifecycle-tests src/shader/tests/WindowLifecycleTests.cpp
             src/wasm/WindowWorker.cpp)
         target_compile_definitions(shader-window-lifecycle-tests PRIVATE HYPRIMATE_WORKER_TEST_HOOK)
+        target_compile_definitions(shader-window-lifecycle-tests PRIVATE
+            HYPRIMATE_CAPTURE_GUEST="${capture_lifecycle_guest}"
+            HYPRIMATE_CAPTURE_LARGE_GUEST="${capture_large_guest}"
+            HYPRIMATE_CAPTURE_UNBOUNDED_GUEST="${capture_unbounded_guest}")
         add_dependencies(shader-window-lifecycle-tests shader-window-lifecycle-test-guest)
         target_link_libraries(shader-window-lifecycle-tests PRIVATE shader-gles PkgConfig::TEST_EGL)
         target_link_options(shader-window-lifecycle-tests PRIVATE
             "LINKER:--wrap=glBufferSubData" "LINKER:--wrap=glDrawArrays"
-            "LINKER:--wrap=glDrawElements" "LINKER:--wrap=glTexStorage2D" "LINKER:--wrap=glRenderbufferStorage")
+            "LINKER:--wrap=glDrawElements" "LINKER:--wrap=glTexStorage2D" "LINKER:--wrap=glRenderbufferStorage"
+            "LINKER:--wrap=glFinish" "LINKER:--wrap=glCheckFramebufferStatus"
+            "LINKER:--wrap=glBindRenderbuffer")
         target_include_directories(shader-window-lifecycle-tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/tests")
         add_test(NAME shader-window-lifecycle-tests COMMAND shader-window-lifecycle-tests
             "${window_lifecycle_guest}" "${window_worker_guest}" "${window_handoff_guest}" "${window_close_guest}")

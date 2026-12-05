@@ -32,7 +32,9 @@ struct State {
     Edge edge = Edge::Bottom;
     Transition kind = Transition::Open;
     std::uint64_t serial = 0, candidate_serial = 0, drawn_serial = 0;
-    handoff::Buffer candidate{}, drawn{}, incoming{};
+    handoff::Buffer candidate{}, incoming{};
+    std::array<handoff::Buffer, 8> drawn{};
+    std::array<std::uint64_t, 8> drawn_serials{};
     NormalizedSheet sheet{};
     bool ready = false;
 };
@@ -72,7 +74,7 @@ bool parameters(const HyprimateWindowObservationV1 &o, ClothParams &params,
 bool begin(const HyprimateWindowObservationV1 &o, const ClothParams &params,
     const std::array<std::uint32_t, 4> &words, bool inherited, std::uint64_t inherited_serial) {
     State &s = *state;
-    if (!valid_box(box(o.capture)) || !valid_box(box(o.screen)) || o.scale != 1 || !edge(o.edge, s.edge)) return false;
+    if (!valid_box(box(o.capture)) || !valid_box(box(o.screen)) || !edge(o.edge, s.edge)) return false;
     s.capture = box(o.capture);
     s.screen = box(o.screen);
     s.kind = o.event == HYPRIMATE_OPEN ? Transition::Open : Transition::Close;
@@ -203,7 +205,21 @@ extern "C" HYPRIMATE_ENTRY("simulate") std::int32_t simulate() {
     if (state && state->kind == Transition::Open && publication.last_drawn_serial &&
         publication.last_drawn_serial != state->drawn_serial) {
         if (publication.last_drawn_serial != state->candidate_serial) return -1;
-        state->drawn.swap(state->candidate);
+        std::size_t slot = state->drawn_serials.size();
+        for (std::size_t i = 0; i < state->drawn_serials.size(); ++i) {
+            if (!state->drawn_serials[i]) { slot = i; break; }
+            if (publication.retain_from_serial &&
+                state->drawn_serials[i] < publication.retain_from_serial &&
+                (slot == state->drawn_serials.size() ||
+                 state->drawn_serials[i] < state->drawn_serials[slot])) slot = i;
+        }
+        if (slot == state->drawn_serials.size()) {
+            slot = 0;
+            for (std::size_t i = 1; i < state->drawn_serials.size(); ++i)
+                if (state->drawn_serials[i] < state->drawn_serials[slot]) slot = i;
+        }
+        state->drawn[slot].swap(state->candidate);
+        state->drawn_serials[slot] = state->candidate_serial;
         state->drawn_serial = std::exchange(state->candidate_serial, 0);
     }
     if (job.op == HYPRIMATE_WINDOW_WORKER_BEGIN) {
@@ -218,18 +234,21 @@ extern "C" HYPRIMATE_ENTRY("simulate") std::int32_t simulate() {
         }
         if (!begin(o, params, words, inherited, publication.last_drawn_serial)) return -1;
     } else if (job.op == HYPRIMATE_WINDOW_WORKER_ADVANCE && publication.open_to_close) {
+        const auto serial = publication.rollback_serial;
         if (!state || state->kind != Transition::Open || o.event != HYPRIMATE_CLOSE ||
-            job.serial <= state->serial || job.advance_s != 0 || !state->drawn_serial ||
-            publication.last_drawn_serial != state->drawn_serial) return -1;
-        state->incoming.swap(state->drawn);
-        const auto serial = state->drawn_serial;
+            job.serial <= state->serial || job.advance_s != 0 || !serial) return -1;
+        std::size_t slot = state->drawn_serials.size();
+        for (std::size_t i = 0; i < state->drawn_serials.size(); ++i)
+            if (state->drawn_serials[i] == serial) { slot = i; break; }
+        if (slot == state->drawn_serials.size()) return -1;
+        state->incoming.swap(state->drawn[slot]);
         state->candidate_serial = state->drawn_serial = 0;
         state->serial = job.serial;
         if (!begin(o, params, words, true, serial)) return -1;
     } else if (job.op == HYPRIMATE_WINDOW_WORKER_ADVANCE) {
         if (!state || job.serial <= state->serial || words != state->words ||
             o.event != (state->kind == Transition::Open ? HYPRIMATE_OPEN : HYPRIMATE_CLOSE) ||
-            !same_box(box(o.capture), state->capture) || !same_box(box(o.screen), state->screen) || o.scale != 1)
+            !same_box(box(o.capture), state->capture) || !same_box(box(o.screen), state->screen))
             return -1;
         state->serial = job.serial;
         if (!state->ready) {

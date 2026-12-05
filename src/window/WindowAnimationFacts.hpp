@@ -166,6 +166,7 @@ namespace hyprimate::animation {
         double scale = 0;
         std::uint32_t output_transform = 0;
     };
+    struct Observation;
     template <class Canvas>
     struct Draw {
         // Non-null borrows; the canvas and image handle outlive this synchronous draw.
@@ -186,6 +187,9 @@ namespace hyprimate::animation {
         MappedWorkerRaster *worker_raster = nullptr;
         std::uint64_t worker_raster_serial = 0;
         std::uint32_t output_transform = 0;
+        // Observation captured when the native window source pass was queued.
+        // Borrowed only for the synchronous draw; absent for unverified passes.
+        const Observation *queued_source = nullptr;
     };
     struct ScreenFacts {
         MonitorId monitor = 0;

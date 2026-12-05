@@ -279,10 +279,16 @@ TrackResult drive(s::Instance &instance, const s::Values &values, hyprimate::was
                 }
                 require(instance.accept_window_worker_raster(result.accepted_serial),
                     "scene-acceptance gate rejected the selected raster");
+                require(instance.note_owner_draw(result.accepted_serial, 1, tick) &&
+                    instance.confirm_presented(result.accepted_serial, 1, tick,
+                        s::PresentationProvenance::Exact), "presentation confirmation");
                 result.accepted_pixels = actual;
             }
+            const bool outside = native_frame.max_position.x <= -.5 || native_frame.min_position.x >= .5 ||
+                native_frame.max_position.y <= -.5 || native_frame.min_position.y >= .5;
             compare_appearance(expected, actual, event, tick, staged->frame.tick, reference.native,
-                (event == s::Event::Open && !visible) || (held_fade && event == s::Event::Close && drawn));
+                (event == s::Event::Open && !visible) ||
+                (event == s::Event::Close && (outside || (held_fade && drawn))));
             for (std::size_t i = 3, pixels = 0; i < actual.size() && !visible; i += 4)
                 if (actual[i] > 2 && ++pixels > 32) visible = true;
             if (held_fade && event == s::Event::Close && drawn && !visible_close_motion &&

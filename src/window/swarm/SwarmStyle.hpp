@@ -1,89 +1,59 @@
 #pragma once
 
-#include <hyprland/src/config/ConfigValue.hpp>
-#include <hyprland/src/config/values/types/BoolValue.hpp>
-#include <hyprland/src/config/values/types/ColorValue.hpp>
-#include <hyprland/src/config/values/types/FloatValue.hpp>
-#include <hyprland/src/config/values/types/IntValue.hpp>
-#include <hyprland/src/config/values/types/StringValue.hpp>
-#include <hyprland/src/plugins/PluginAPI.hpp>
+#include <array>
+#include <optional>
+#include <string>
+#include <utility>
 
-#include "config_generated.hpp"
-#include "window/WindowAnimationEntry.hpp"
-#include "window/shared/SheetResources.hpp"
-#include "window/swarm/SwarmLiveState.hpp"
-#include "window/swarm/SwarmRenderer.hpp"
+#include "config_settings_generated.hpp"
+#include "window/shared/PackageWindowStyle.hpp"
 
-class CHyprAnimationCanvas;
 struct SSharedStyleResources;
 
-struct SSwarmPrepared {
-    hyprimate::SwarmParams open;
-    hyprimate::SwarmParams close;
-    hyprimate::SwarmParams movement;
-    hyprimate::EdgeSet open_sides;
-    hyprimate::EdgeSet close_sides;
-    double open_duration_ms = -1.0;
-    double close_duration_ms = -1.0;
+struct SSwarmState : SPackageWindowState {
+    SSwarmState() = default;
+    explicit SSwarmState(SPackageWindowState &&base) : SPackageWindowState(std::move(base)) {}
 };
 
-struct SSwarmResources : hyprimate::animation::ResourcesBase<SSwarmStyle,
-                             hyprimate::config::SSwarmSettings,
-                             SSwarmPrepared> {
-    explicit SSwarmResources([[maybe_unused]] SSharedStyleResources &shared) {
-    }
-    SP<CSwarmSprites> sprites = makeShared<CSwarmSprites>();
+struct SSwarmResources : SPackageWindowBackend::ResourceData {
+    using AnimationPool = hyprimate::CSlotPool<hyprimate::animation::Slot<SSwarmState>>;
+    explicit SSwarmResources(SSharedStyleResources &) {}
     AnimationPool animations;
+    std::optional<hyprimate::config::SSwarmSettings> swarm_settings;
 };
-struct SSwarmModule {
-    using State = SSwarmStyle;
-    using Prepared = SSwarmPrepared;
+
+struct SSwarmModule : SPackageWindowBackend {
+    using State = SSwarmState;
     using Resources = SSwarmResources;
-    using Settings = hyprimate::config::SSwarmSettings;
-    static const Settings &settings(const auto &config) {
+    using Settings = SPackageWindowBackend::Settings;
+    using Prepared = SPackageWindowBackend::Prepared;
+    static constexpr auto KIND = hyprimate::config::Style::Swarm;
+    static constexpr bool DEFAULT_MAPPED_MOVE = true;
+    static constexpr bool SUPPORTS_OUTPUT_GEOMETRY_CHANGES = true;
+    static constexpr bool MAP_TRANSLATED_RESIZE_TO_MOVE = true;
+
+    static State start(const Resources &resources, std::uint64_t seed) {
+        return State{SPackageWindowBackend::start(resources, seed)};
+    }
+    static bool begin_motion(State &state, const hyprimate::animation::Place &place,
+        Resources &resources, hyprimate::animation::MotionKind kind);
+    static hyprimate::animation::CloseStart close(State &state, const hyprimate::animation::Place &place,
+        Resources &resources);
+    static hyprimate::animation::Frame initial_close_frame(State &state,
+        const hyprimate::animation::Step &step, Resources &resources) noexcept;
+    static hyprimate::animation::Frame advance(State &state, const hyprimate::animation::Step &step,
+        Resources &resources, hyprimate::animation::Effects &effects);
+    static bool refresh_selection_values(hyprimate::shader::Values &target,
+        const hyprimate::shader::Values &source) noexcept;
+    // Called by the controller only after it authorizes the current owner/source.
+    static bool rebind_window_lifecycle(State &state, const hyprimate::animation::Step &step) noexcept;
+
+    static const hyprimate::config::SSwarmSettings &requests(const auto &config) {
         return config.swarm;
     }
-    static constexpr auto KIND = hyprimate::config::Style::Swarm;
-    // The monitor-sized fadeout snapshot must be sampled at the captured window,
-    // not recentered inside the monitor-sized native render box.
-    static constexpr bool FIXED_CLOSE_PLACEMENT = true;
-    static constexpr bool DRAWS_UNDER_BLUR = false;
-    static Prepared prepare_settings(const Settings &settings);
-    static State start(const Resources &resources, std::uint64_t seed);
-    static bool open(State &state,
-        const hyprimate::animation::Place &place,
-        Resources &resources,
-        hyprimate::animation::Effects &effects);
-    static hyprimate::animation::Frame advance(State &state,
-        const hyprimate::animation::Step &step,
-        Resources &resources,
-        hyprimate::animation::Effects &effects);
-    static hyprimate::animation::CloseStart close(
-        State &state, const hyprimate::animation::Place &place, Resources &resources);
-    static void end(State &state, Resources &resources, hyprimate::animation::End why) noexcept;
-    static bool moves(const hyprimate::animation::Motion &motion, const Resources &resources);
-    template <class Canvas>
-    static bool draw(
-        State &state, const hyprimate::animation::Draw<Canvas> &draw, Resources &resources) {
-        return draw_canvas(state,
-            *draw.canvas,
-            *draw.image,
-            draw.source,
-            draw.output,
-            draw.canvas_box,
-            draw.image_origin,
-            draw.image_size,
-            resources);
+    static std::array<std::string, EVENT_COUNT> refresh(Resources &resources,
+        const hyprimate::config::SSwarmSettings &settings, bool force);
+    static std::array<bool, EVENT_COUNT> event_overrides(const Resources &) noexcept {
+        return {};
     }
-
-  private:
-    static bool draw_canvas(State &state,
-        CHyprAnimationCanvas &canvas,
-        const SP<Render::IFramebuffer> &image,
-        hyprimate::Box source,
-        hyprimate::Box output,
-        hyprimate::Box canvas_box,
-        hyprimate::Vec2 image_origin,
-        hyprimate::Vec2 image_size,
-        Resources &resources);
 };

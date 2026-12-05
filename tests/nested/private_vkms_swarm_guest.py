@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run real Swarm evidence cases against the disposable guest's vkms output."""
+"""Run real Swarm evidence on private VKMS or nested Mesa headless outputs."""
 import json
 import os
 from pathlib import Path
@@ -17,7 +17,8 @@ OUT = Path('/evidence')
 PLUGIN = Path('/mnt/artifacts/hyprimate.so')
 PACKAGE = Path('/mnt/artifacts/swarm/effect.json')
 NODE = Path('/dev/dri/card0')
-os.environ['HYPRIMATE_EVIDENCE_BACKEND'] = 'drm-vkms'
+BACKEND_FILE = Path('/mnt/swarm-backend')
+BACKENDS = ('drm-vkms', 'nested-wayland')
 
 class GuestDrmSession(evidence.DrmSession):
     # The VM has its own devtmpfs and no input device passthrough. Avoid a
@@ -32,16 +33,31 @@ evidence.DrmSession = GuestDrmSession
 def main():
     if list(Path('/dev/input').glob('event*')):
         raise RuntimeError('guest unexpectedly has input devices')
+    backend = (BACKEND_FILE.read_text().strip() if BACKEND_FILE.exists() else
+               os.environ.get('HYPRIMATE_EVIDENCE_BACKEND', 'drm-vkms'))
+    if backend not in BACKENDS:
+        raise ValueError(('unknown private Swarm backend', backend, BACKENDS))
+    os.environ['HYPRIMATE_EVIDENCE_BACKEND'] = backend
     modes = {p.parent.name: p.read_text() for p in Path('/sys/class/drm').glob('card*-*/modes')}
     (OUT / 'available-modes.json').write_text(json.dumps(modes, indent=2) + '\n')
-    print('HYPR_VKMS_MODES', json.dumps(modes), flush=True)
+    backend_record = dict(selected=backend, renderer='Mesa GLES 3.0',
+                          required_secondary_output='private Wayland output create/remove and real source crossing')
+    (OUT / 'backend.json').write_text(json.dumps(backend_record, indent=2) + '\n')
+    print('HYPR_SWARM_BACKEND', json.dumps(backend_record), flush=True)
+    output_size = (1920, 1440)
     cases = [
-        ('open-075', lambda s: opening.verify(s, PACKAGE, .75, output_size=(1920, 1440))),
-        ('close-075', lambda s: closing.verify(s, PACKAGE, .75, output_size=(1920, 1440))),
-        ('open-150', lambda s: opening.verify(s, PACKAGE, 1.5, output_size=(1920, 1440))),
-        ('close-150', lambda s: closing.verify(s, PACKAGE, 1.5, output_size=(1920, 1440))),
+        ('open-075', lambda s: opening.verify(s, PACKAGE, .75, output_size=output_size)),
+        ('close-075', lambda s: closing.verify(s, PACKAGE, .75, output_size=output_size)),
+        ('open-150', lambda s: opening.verify(s, PACKAGE, 1.5, output_size=output_size)),
+        ('close-150', lambda s: closing.verify(s, PACKAGE, 1.5, output_size=output_size)),
         ('move-100', lambda s: moving.verify(s, PACKAGE)),
-        ('resize-100', lambda s: resizing.verify(s, PACKAGE)),
+        ('move-075', lambda s: moving.verify(s, PACKAGE, .75, output_size)),
+        ('move-125', lambda s: moving.verify(s, PACKAGE, 1.25, output_size)),
+        ('move-150', lambda s: moving.verify(s, PACKAGE, 1.5, output_size)),
+        ('resize-100', lambda s: resizing.verify(s, PACKAGE, 1.0, output_size)),
+        ('resize-075', lambda s: resizing.verify(s, PACKAGE, .75, output_size)),
+        ('resize-125', lambda s: resizing.verify(s, PACKAGE, 1.25, output_size)),
+        ('resize-150', lambda s: resizing.verify(s, PACKAGE, 1.5, output_size)),
     ]
     selection = Path('/mnt/swarm-mode').read_text().strip()
     if selection != 'all':
@@ -53,7 +69,9 @@ def main():
         print('HYPR_SWARM_CASE', name, flush=True)
         output = OUT / name
         try:
-            result = evidence.session_run(output, PLUGIN, NODE, 'native', workload, es30=True)
+            result = evidence.session_run(
+                output, PLUGIN, NODE, 'native', workload, es30=True,
+                parent_mode=output_size if backend == 'nested-wayland' else None)
             evidence.save(output / 'session.json', result)
         except Exception:
             failed.append(name)

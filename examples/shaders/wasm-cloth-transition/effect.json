@@ -17,7 +17,8 @@
       "close": {"bounds": "screen", "fallback": "bottom", "side": "auto"}
     },
     "worker": {"version": 3, "continue_open_to_close": true, "obstacles": true, "fuel_per_quantum": 128000000},
-    "handoff_bytes": 78008
+    "handoff_bytes": 78008,
+    "presentation_checkpoints": 8
   },
   "buffers": {"vertices": {"bytes": 129960}, "material": {"bytes": 16}},
   "meshes": {

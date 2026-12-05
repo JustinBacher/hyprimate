@@ -9,7 +9,7 @@
 #include <string_view>
 #include <system_error>
 
-namespace swarm_offscreen_device {
+namespace offscreen_device {
     struct Roots {
         std::filesystem::path fds = "/proc/self/fd";
         std::filesystem::path drm = "/sys/class/drm";

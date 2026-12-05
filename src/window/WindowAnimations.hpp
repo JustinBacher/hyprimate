@@ -63,6 +63,7 @@ namespace hyprimate::animation {
         void after_windows(MonitorId monitor, Canvas &canvas);
         bool needs_frame(MonitorId monitor) const;
         void monitor_changed(MonitorId monitor);
+        void monitor_removed(MonitorId monitor);
         void reload();
         bool active(Handle handle) const;
         std::optional<Frame> view(Handle handle) const;
@@ -253,6 +254,7 @@ namespace hyprimate::animation {
         void end(Handle handle, End why);
         void reset(bool preserve_pinned);
         bool public_mapped_source_allowed(const Tracked &window, const Observation &observation) const;
+        bool supports_output_geometry_changes(Handle handle) const;
         bool mapped_worker_draw_valid(Handle handle, const Draw<Canvas> &draw,
             Observation *observation = nullptr) const;
         void release_drive(Tracked &tracked);
@@ -266,7 +268,8 @@ namespace hyprimate::animation {
             const std::optional<Motion> &motion) const;
         void begin_mapped(
             Tracked &window, std::optional<Observation> &observation, const std::optional<Motion> &motion,
-            std::optional<MotionKind> active_motion);
+            std::optional<MotionKind> active_motion,
+            std::optional<config::Style> motion_style_override);
         void present_mapped(Tracked &window, Record &entry, const Observation &observation);
         void frame_mapped(Tracked &window, const FrameStamp &stamp);
         bool refresh_fadeout(Record &entry, const std::optional<FadeoutFacts> &fadeout);

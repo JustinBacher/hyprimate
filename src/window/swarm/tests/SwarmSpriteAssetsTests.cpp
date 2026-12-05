@@ -11,6 +11,7 @@
 #include <cairo/cairo.h>
 
 #include "Check.hpp"
+#include "window/swarm/SwarmAtlas.hpp"
 #include "window/swarm/SwarmEmbeddedSprites.hpp"
 #include "window/swarm/SwarmSprite.hpp"
 #include "window/swarm/SwarmSpriteLoader.hpp"
@@ -78,6 +79,26 @@ namespace {
         const Surface explicit_file{hyprimate::load_swarm_sprite(
             (directory / "cat.png").string(), "/unused", true), cairo_surface_destroy};
         CHECK(same_image(explicit_file.get(), bird.get()));
+
+        // The runtime package must use the selected sheet, not the embedded
+        // default, for both atlas pixels and the guest's measured geometry.
+        hyprimate::SwarmSpriteSheet selected_sheet, bird_sheet;
+        std::vector<std::uint8_t> selected_atlas, bird_atlas;
+        CHECK(hyprimate::bake_swarm_atlas("cat", directory.string(), true,
+                  selected_sheet, selected_atlas) == CAIRO_STATUS_SUCCESS);
+        CHECK(hyprimate::bake_swarm_atlas(bird_path.string(), directory.string(), false,
+                  bird_sheet, bird_atlas) == CAIRO_STATUS_SUCCESS);
+        CHECK(selected_atlas == bird_atlas);
+        CHECK(selected_sheet.frames.size() == 8 && bird_sheet.frames.size() == 8);
+        CHECK(selected_sheet.core_share == bird_sheet.core_share);
+        if (selected_sheet.frames.size() == 8 && bird_sheet.frames.size() == 8) {
+            for (std::size_t i = 0; i < 8; ++i) {
+                CHECK(selected_sheet.frames[i].centre.x == bird_sheet.frames[i].centre.x);
+                CHECK(selected_sheet.frames[i].centre.y == bird_sheet.frames[i].centre.y);
+                CHECK(selected_sheet.frames[i].core == bird_sheet.frames[i].core);
+                CHECK(selected_sheet.frames[i].reach == bird_sheet.frames[i].reach);
+            }
+        }
 
         std::ofstream{directory / "cat.png", std::ios::binary | std::ios::trunc} << "not a PNG";
         const Surface invalid{hyprimate::load_swarm_sprite("cat", directory.string(), true), cairo_surface_destroy};

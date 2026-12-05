@@ -280,7 +280,8 @@ namespace hyprimate::animation {
     template <class Port, class... Styles>
     void CWindowAnimations<Port, StyleList<Styles...>>::begin_mapped(
         Tracked &window, std::optional<Observation> &sample, const std::optional<Motion> &motion,
-        std::optional<MotionKind> active_motion) {
+        std::optional<MotionKind> active_motion,
+        std::optional<config::Style> motion_style_override) {
         const auto &observation = *sample;
         const auto WINDOW_ID = window.id;
         const auto INCARNATION = window.incarnation;
@@ -357,7 +358,7 @@ namespace hyprimate::animation {
         auto *current = window.handle ? record(*window.handle) : nullptr;
         bool retain_open_motion = false;
         if (current && current->window_lifecycle && !current->mapped_motion && active_motion &&
-            m_policy.move_style == current->handle.style &&
+            (motion_style_override ? motion_style_override : m_policy.move_style) == current->handle.style &&
             (*active_motion == MotionKind::Move || !m_policy.resize_style)) {
             visit(current->handle, [&]<class Style>(auto &slot, auto &resources) {
                 if constexpr (requires { Style::retain_open_during_motion(slot.state, resources); }) {
@@ -371,6 +372,7 @@ namespace hyprimate::animation {
         }
         auto motion_style = active_motion == MotionKind::Resize ? m_policy.resize_style :
             active_motion == MotionKind::Move ? m_policy.move_style : std::nullopt;
+        if (active_motion && motion_style_override) motion_style = motion_style_override;
         if (active_motion && current && current->mapped_motion == active_motion) {
             motion_style = current->handle.style;  // Keep the acquired generation through reload.
         }
@@ -651,24 +653,73 @@ namespace hyprimate::animation {
         }
         if (window.handle) {
             auto *active = record(*window.handle);
-            if (active && active->window_lifecycle &&
-                (active->mapped_failed || observation->monitor != active->monitor ||
-                    observation->scale != active->captured_scale ||
+            if (active && active->window_lifecycle) {
+                const bool dynamic_geometry = supports_output_geometry_changes(active->handle);
+                const bool geometry_changed = observation->monitor != active->monitor ||
+                    observation->scale != active->captured_scale;
+                if (active->mapped_failed || (!dynamic_geometry && geometry_changed) ||
                     !public_mapped_source_allowed(window, *observation) ||
-                    (!active->allows_mapped_blur && m_port.mapped_blur_required(window.window)))) {
+                    (dynamic_geometry && !detail::current_output_matches(m_port, *observation)) ||
+                    (!active->allows_mapped_blur && m_port.mapped_blur_required(window.window))) {
 #ifdef HYPRIMATE_DIAGNOSTICS
-                if (observation->no_screen_share && smoke_evidence::enabled())
-                    std::fprintf(stderr, "[hyprimate] smoke-evidence denied window=%llu handle=%u:%u reason=protected\n",
-                        static_cast<unsigned long long>(window.id), active->handle.index, active->handle.generation);
+                    if (observation->no_screen_share && smoke_evidence::enabled())
+                        std::fprintf(stderr, "[hyprimate] smoke-evidence denied window=%llu handle=%u:%u reason=protected\n",
+                            static_cast<unsigned long long>(window.id), active->handle.index, active->handle.generation);
 #endif
-                if (observation->no_screen_share || !m_port.session_unlocked()) {
-                    if constexpr (requires { m_port.revoke_continuation(active->handle); })
-                        m_port.revoke_continuation(active->handle);
+                    if (observation->no_screen_share || !m_port.session_unlocked()) {
+                        if constexpr (requires { m_port.revoke_continuation(active->handle); })
+                            m_port.revoke_continuation(active->handle);
+                    }
+                    if (active->mapped_motion) window.rejected_motion = active->mapped_motion;
+                    end(active->handle, End::Interrupted);
+                    if (still_borrowed()) window.previous = m_port.observe(window.window);
+                    return;
                 }
-                if (active->mapped_motion) window.rejected_motion = active->mapped_motion;
-                end(active->handle, End::Interrupted);
-                window.previous = m_port.observe(window.window);
-                return;
+                if (geometry_changed) {
+                    const auto handle = active->handle;
+                    const auto old_monitor = active->monitor;
+                    const auto old_footprint = active->footprint;
+                    const Step rebound_step{.body = observation->body, .capture = observation->capture,
+                        .goal_body = observation->goal_body,
+                        .rest_capture = detail::rest_capture(*observation, observation->goal_body),
+                        .screen = observation->screen, .work_area = observation->work_area,
+                        .monitor = observation->monitor, .workspace = observation->workspace,
+                        .window = window.id, .scale = observation->scale, .model_frame = stamp.frame};
+                    bool rebound = false;
+                    visit(handle, [&]<class Style>(auto &slot, auto &) {
+                        if constexpr (requires { Style::rebind_window_lifecycle(slot.state, rebound_step); })
+                            rebound = Style::rebind_window_lifecycle(slot.state, rebound_step);
+                    });
+                    if (!still_borrowed()) return;
+                    active = record(handle);
+                    if (!active || active->life != Life::Mapped || window.handle != handle) return;
+                    if (!rebound) {
+                        end(handle, End::Interrupted);
+                        if (still_borrowed()) {
+                            window.previous = *observation;
+                            window.previous_sample = stamp.now;
+                            window.workspace_movement = m_policy.workspace_movement && !observation->pinned;
+                        }
+                        return;
+                    }
+                    active->monitor = observation->monitor;
+                    active->workspace = observation->workspace;
+                    active->captured_scale = observation->scale;
+                    active->publication_frame = 0;
+                    active->source_device = {};
+                    active->current.publish_projected_work = false;
+                    if (old_monitor != observation->monitor) {
+                        active->stepped = false;
+                        active->stall_count = 0;
+                    }
+                    m_port.release_mapped_image(handle);
+                    if (is_usable(old_footprint)) detail::damage_box(m_port, old_footprint, true);
+                    m_port.schedule(old_monitor);
+                    m_port.schedule(observation->monitor);
+                    m_port.recheck_scanout(old_monitor);
+                    m_port.recheck_scanout(observation->monitor);
+                    if (!still_borrowed() || !record(handle)) return;
+                }
             }
         }
         const bool WORKSPACE_BYPASS =
@@ -731,6 +782,18 @@ namespace hyprimate::animation {
             }
         }
         auto ACTIVE_MOTION = motion_kind(window, bypass_sample ? *bypass_sample : *observation, motion);
+        std::optional<config::Style> motion_style_override;
+        if (ACTIVE_MOTION == MotionKind::Resize && !m_policy.resize_style && motion && motion->translated) {
+            bool translated_resize = false;
+            selected(m_policy.style, [&]<class Style>(auto &) {
+                if constexpr (requires { Style::MAP_TRANSLATED_RESIZE_TO_MOVE; })
+                    translated_resize = Style::MAP_TRANSLATED_RESIZE_TO_MOVE;
+            });
+            if (translated_resize) {
+                ACTIVE_MOTION = MotionKind::Move;
+                motion_style_override = m_policy.style;
+            }
+        }
         if (ACTIVE_MOTION == MotionKind::Resize && !m_policy.resize_style && window.handle) {
             const auto *entry = record(*window.handle);
             if (entry && entry->window_lifecycle && entry->mapped_motion == MotionKind::Move) {
@@ -745,7 +808,7 @@ namespace hyprimate::animation {
         }
         window.previous_sample = stamp.now;
         window.workspace_movement = WORKSPACE_MOVEMENT;
-        begin_mapped(window, observation, motion, ACTIVE_MOTION);
+        begin_mapped(window, observation, motion, ACTIVE_MOTION, motion_style_override);
         if (!observation || !still_borrowed()) {
             return;
         }

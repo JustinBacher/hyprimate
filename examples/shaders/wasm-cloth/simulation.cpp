@@ -9,8 +9,7 @@
 // the native display sees when the worker keeps up. Each function below names its native
 // counterpart; keep them in step.
 //
-// Scope: a fresh translated move (no inherited open/close pose), unscaled integer capture
-// sizes, no resize while moving.
+// Scope: a fresh translated move (no inherited open/close pose); Move keeps fixed extents.
 #include <algorithm>
 #include <array>
 #include <bit>
@@ -458,7 +457,7 @@ extern "C" HYPRIMATE_ENTRY("simulate") std::int32_t simulate() {
     const auto &observation = job.observation;
     HyprimateWindowWorkerPublicationV3 publication{};
     if (hyprimate_worker_publication(&publication) != 0 || publication.reserved ||
-        publication.open_to_close || publication.publish_eligible > 1) return -1;
+        publication.open_to_close || publication.rollback_serial || publication.publish_eligible > 1) return -1;
     const Box capture = box(observation.capture);
     ClothMovementParams params{};
     if (!read_params(params) || !sanitize(params)) return -1;
@@ -472,14 +471,7 @@ extern "C" HYPRIMATE_ENTRY("simulate") std::int32_t simulate() {
         model->serial = job.serial;
         model->width = capture.w;
         model->height = capture.h;
-        // The v1 Move path retains its integral capture restriction.
-        if (observation.scale != 1 ||
-#ifndef HYPRIMATE_CLOTH_RESIZE
-            std::floor(capture.x) != capture.x || std::floor(capture.y) != capture.y ||
-            std::floor(capture.w) != capture.w || std::floor(capture.h) != capture.h ||
-            capture.w + 64 > 4096 || capture.h + 64 > 4096 ||
-#endif
-            !begin_movement(params, observation.acquisition_seed, box(observation.motion_from_capture))) {
+        if (!begin_movement(params, observation.acquisition_seed, box(observation.motion_from_capture))) {
             model = nullptr;
             return -1;
         }
@@ -489,12 +481,7 @@ extern "C" HYPRIMATE_ENTRY("simulate") std::int32_t simulate() {
             capture.w != model->width || capture.h != model->height ||
             (observation.motion_flags & HYPRIMATE_WINDOW_RESIZED) ||
 #endif
-            !finite_box(capture) ||
-#ifndef HYPRIMATE_CLOTH_RESIZE
-            std::floor(capture.x) != capture.x || std::floor(capture.y) != capture.y ||
-            std::floor(capture.w) != capture.w || std::floor(capture.h) != capture.h ||
-#endif
-            observation.scale != 1) return -1;
+            !finite_box(capture)) return -1;
         model->serial = job.serial;
         // ClothLiveStyle.cpp advance().
         if (!same(params, model->params)) {
