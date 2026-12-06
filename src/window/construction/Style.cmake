@@ -56,7 +56,8 @@ if(BUILD_TESTING)
     add_construction_test(construction-close-site-tests tests/ConstructionCloseSiteTests.cpp)
     add_executable(construction-material-tests
         ${construction_dir}/tests/ConstructionMaterialTests.cpp
-        ${construction_dir}/ConstructionMaterial.cpp)
+        ${construction_dir}/ConstructionMaterial.cpp
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/gl/GlProgram.cpp)
     add_dependencies(construction-material-tests generate-construction-atlas)
     target_include_directories(construction-material-tests PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/src ${CMAKE_CURRENT_SOURCE_DIR}/tests ${CONFIG_GENERATED_DIR})
@@ -69,7 +70,8 @@ if(BUILD_TESTING)
     if(HYPRIMATE_ENABLE_WASM)
         add_executable(shader-construction-package-replay EXCLUDE_FROM_ALL
             ${construction_dir}/tests/ConstructionPackageReplay.cpp
-            ${construction_dir}/ConstructionMaterial.cpp)
+            ${construction_dir}/ConstructionMaterial.cpp
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/gl/GlProgram.cpp)
         add_dependencies(shader-construction-package-replay generate-construction-atlas)
         cmake_language(DEFER CALL target_link_libraries shader-construction-package-replay PRIVATE
             shader-gles hyprimate-core PkgConfig::TEST_EGL PNG::PNG)

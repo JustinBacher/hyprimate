@@ -48,7 +48,8 @@ if(BUILD_TESTING)
 
     add_executable(planet-curves-tests
         src/workspace/planet_hop/tests/PlanetCurvesTests.cpp
-        src/workspace/planet_hop/PlanetCurves.cpp)
+        src/workspace/planet_hop/PlanetCurves.cpp
+        src/workspace/planet_hop/PlanetSpring.cpp)
     target_include_directories(planet-curves-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
     target_compile_options(planet-curves-tests PRIVATE -ffunction-sections -fdata-sections)
     target_link_options(planet-curves-tests PRIVATE "LINKER:--gc-sections"
