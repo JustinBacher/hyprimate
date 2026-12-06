@@ -10,6 +10,10 @@
 using namespace hyprimate;
 using namespace hyprimate::animation;
 
+const hyprimate::PaperSurface &SPaperStyle::surface() const {
+    return closing_from ? *closing_from : display;
+}
+
 namespace {
     PaperParams material(const config::SPaperTransition &settings, double inertia) {
         constexpr std::array ORIGINS{PaperOrigin::Center,

@@ -1,3 +1,7 @@
+#include <algorithm>
+#include <cmath>
+#include <utility>
+
 #include "window/bubble/BubbleStyle.hpp"
 
 namespace {
@@ -13,6 +17,50 @@ namespace {
         return hyprimate::BubbleShape::Pillow;
     }
 }  // namespace
+CBubbleImpactLease &CBubbleImpactLease::operator=(CBubbleImpactLease &&other) noexcept {
+    if (this != &other) {
+        release();
+        m_clock = std::move(other.m_clock);
+    }
+    return *this;
+}
+
+CBubbleImpactLease::~CBubbleImpactLease() {
+    release();
+}
+
+void CBubbleImpactLease::start() {
+    release();
+    m_clock = makeShared<SBubbleImpactClock>();
+}
+
+void CBubbleImpactLease::advance(double elapsed) {
+    if (m_clock && std::isfinite(elapsed) && elapsed > 0) {
+        m_clock->time += std::min(elapsed, hyprimate::STALL_SECONDS);
+    }
+}
+
+void CBubbleImpactLease::cancel() {
+    if (m_clock) {
+        m_clock->cancelled = true;
+    }
+    m_clock.reset();
+}
+
+void CBubbleImpactLease::release() {
+    if (m_clock) {
+        m_clock->ended = true;
+    }
+    m_clock.reset();
+}
+
+bool CBubbleImpactLease::running() const {
+    return static_cast<bool>(m_clock);
+}
+
+const SP<SBubbleImpactClock> &CBubbleImpactLease::clock() const {
+    return m_clock;
+}
 
 SBubbleModule::Prepared SBubbleModule::prepare_settings(const Settings &settings) {
     const auto &movement = settings.movement;

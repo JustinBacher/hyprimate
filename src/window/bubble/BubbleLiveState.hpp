@@ -1,9 +1,6 @@
 #pragma once
 
-#include <algorithm>
-#include <array>
-#include <cmath>
-#include <span>
+#include <cstdint>
 
 #include "Bubble.hpp"
 #include "BubbleVestige.hpp"
@@ -18,44 +15,15 @@ class CBubbleImpactLease {
     CBubbleImpactLease(const CBubbleImpactLease &) = delete;
     CBubbleImpactLease &operator=(const CBubbleImpactLease &) = delete;
     CBubbleImpactLease(CBubbleImpactLease &&) noexcept = default;
-    CBubbleImpactLease &operator=(CBubbleImpactLease &&other) noexcept {
-        if (this != &other) {
-            release();
-            m_clock = std::move(other.m_clock);
-        }
-        return *this;
-    }
-    ~CBubbleImpactLease() {
-        release();
-    }
+    CBubbleImpactLease &operator=(CBubbleImpactLease &&other) noexcept;
+    ~CBubbleImpactLease();
 
-    void start() {
-        release();
-        m_clock = makeShared<SBubbleImpactClock>();
-    }
-    void advance(double elapsed) {
-        if (m_clock && std::isfinite(elapsed) && elapsed > 0) {
-            m_clock->time += std::min(elapsed, hyprimate::STALL_SECONDS);
-        }
-    }
-    void cancel() {
-        if (m_clock) {
-            m_clock->cancelled = true;
-        }
-        m_clock.reset();
-    }
-    void release() {
-        if (m_clock) {
-            m_clock->ended = true;
-        }
-        m_clock.reset();
-    }
-    [[nodiscard]] bool running() const {
-        return static_cast<bool>(m_clock);
-    }
-    [[nodiscard]] const SP<SBubbleImpactClock> &clock() const {
-        return m_clock;
-    }
+    void start();
+    void advance(double elapsed);
+    void cancel();
+    void release();
+    [[nodiscard]] bool running() const;
+    [[nodiscard]] const SP<SBubbleImpactClock> &clock() const;
 
   private:
     SP<SBubbleImpactClock> m_clock;

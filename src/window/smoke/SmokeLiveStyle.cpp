@@ -1,7 +1,8 @@
 #include <algorithm>
 
+#include "config_settings_generated.hpp"
+#include "window/shared/EdgeFrame.hpp"
 #include "window/smoke/SmokeRenderer.hpp"
-#include "window/smoke/SmokeRoute.hpp"
 #include "window/smoke/SmokeStyle.hpp"
 
 namespace {
@@ -13,6 +14,52 @@ namespace {
             .neighbours = place.near.tiled_goals,
             .origin = std::nullopt,
             .last_window = place.near.alone};
+    }
+
+    // Where opening smoke enters or closing smoke leaves. A configured screen edge is used when
+    // the window faces it, as liquid's preferred edges are; otherwise liquid's edge choice
+    // decides. No usable edge falls back to inside.
+    hyprimate::SmokeRoute smoke_route(
+        hyprimate::config::Direction direction, const hyprimate::EdgeInput &input) noexcept {
+        using hyprimate::Edge;
+        Edge preferred = Edge::Bottom;
+        switch (direction) {
+            case hyprimate::config::Direction::Inside:
+                return {};
+            case hyprimate::config::Direction::Top:
+                preferred = Edge::Top;
+                break;
+            case hyprimate::config::Direction::Bottom:
+                preferred = Edge::Bottom;
+                break;
+            case hyprimate::config::Direction::Left:
+                preferred = Edge::Left;
+                break;
+            case hyprimate::config::Direction::Right:
+                preferred = Edge::Right;
+                break;
+        }
+        const auto FRAME = hyprimate::resolve_edge_frame(
+            input.body, input.capture, input.screen, input.neighbours, preferred, true);
+        if (!FRAME) {
+            return {};
+        }
+        hyprimate::SmokeRoute route{.edge = true, .direction = {}, .reach = FRAME->edge_distance};
+        switch (FRAME->edge) {
+            case Edge::Top:
+                route.direction = {.x = 0, .y = -1};
+                break;
+            case Edge::Bottom:
+                route.direction = {.x = 0, .y = 1};
+                break;
+            case Edge::Left:
+                route.direction = {.x = -1, .y = 0};
+                break;
+            case Edge::Right:
+                route.direction = {.x = 1, .y = 0};
+                break;
+        }
+        return route;
     }
 }  // namespace
 
@@ -39,7 +86,7 @@ bool SSmokeModule::open(State &state,
     state.smoke.begin(hyprimate::Transition::Open,
         resources.prepared.open_duration,
         {place.rest_capture.w, place.rest_capture.h},
-        hyprimate::smoke_route(resources.prepared.open_direction, edge_input(place, true)));
+        smoke_route(resources.prepared.open_direction, edge_input(place, true)));
     effects.snap_to_goal = true;
     effects.settle_native_open_alpha = true;
     return true;
@@ -101,7 +148,7 @@ hyprimate::animation::CloseStart SSmokeModule::close(
     state.smoke.begin(hyprimate::Transition::Close,
         resources.prepared.close_duration,
         {.x = place.capture.w, .y = place.capture.h},
-        hyprimate::smoke_route(resources.prepared.close_direction, edge_input(place, false)));
+        smoke_route(resources.prepared.close_direction, edge_input(place, false)));
     return hyprimate::animation::CloseStart::Owned;
 }
 

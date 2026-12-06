@@ -15,7 +15,5 @@ struct SPaperStyle {
     std::optional<hyprimate::Box> running_bounds;
     const hyprimate::PaperPoint *running_bounds_points = nullptr;
     hyprimate::Vec2 bounds_capture;
-    [[nodiscard]] const hyprimate::PaperSurface &surface() const {
-        return closing_from ? *closing_from : display;
-    }
+    [[nodiscard]] const hyprimate::PaperSurface &surface() const;
 };
