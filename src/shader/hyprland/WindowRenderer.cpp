@@ -283,8 +283,8 @@ namespace hyprimate::shader {
         if (uses_normalized_worker()) {
             if (!is_usable(source_device) ||
                 !std::isfinite(source_device.x) || !std::isfinite(source_device.y) ||
-                source_device.w != m_impl->worker_capture_width * m_impl->initial_scale ||
-                source_device.h != m_impl->worker_capture_height * m_impl->initial_scale) {
+                std::abs(source_device.w - m_impl->worker_capture_width * m_impl->initial_scale) > 1e-6 ||
+                std::abs(source_device.h - m_impl->worker_capture_height * m_impl->initial_scale) > 1e-6) {
                 error = "normalized worker requires a fixed-scale current source: source=" +
                     std::to_string(source_device.x) + "," + std::to_string(source_device.y) + "," +
                     std::to_string(source_device.w) + "," + std::to_string(source_device.h) +

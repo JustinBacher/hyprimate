@@ -23,8 +23,7 @@ namespace hyprimate::shader::hyprland {
 
     std::optional<Extent> extent(double width, double height, unsigned max_pixels) noexcept {
         if (!(width >= 1 && height >= 1 && width <= MAX_EDGE && height <= MAX_EDGE &&
-                width * height <= max_pixels && std::floor(width) == width &&
-                std::floor(height) == height)) {
+                width * height <= max_pixels)) {
             return std::nullopt;
         }
         return Extent{static_cast<unsigned>(width), static_cast<unsigned>(height)};

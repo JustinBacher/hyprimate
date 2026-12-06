@@ -190,9 +190,7 @@ Resize alone still starts no native Swarm movement; resizing an active
 Open or Move re-cuts its tile homes. There is no separate Swarm Resize
 effect or native workspace style to port. Workspace transition alone must
 not spawn agents; optional window tails during a workspace switch remain
-outside this qualification. Fractional device-pixel origins are supported;
-fractional capture extents and monitor scale changes within one lifecycle
-remain unsupported. The exact texture,
+outside this qualification. Fractional capture extents are now supported;
 layer order and blend factors are documented in the
 [runtime contract](unified-runtime.md#swarm-window-rendering-contract).
 Earlier [private-compositor qualification](unified-runtime.md#swarm-full-event-qualification)
