@@ -2080,7 +2080,7 @@ DEBUG ]: [CHookSystem::getAddressForTrampo] getAddressForTrampo: Returning addr 
 DEBUG ]: [CHookSystem::getAddressForTrampo] getAddressForTrampo: Returning addr 0x55b94de5d3e0 for page at 0x55b94de5d000
 DEBUG ]: [CHookSystem::getAddressForTrampo] getAddressForTrampo: Returning addr 0x55b94de5d400 for page at 0x55b94de5d000
 DEBUG ]: [CHookSystem::getAddressForTrampo] getAddressForTrampo: Returning addr 0x55b94de5d420 for page at 0x55b94de5d000
-DEBUG ]: [std::__cxx11::basic_string<char> > CPluginSystem::loadPluginInternal]  [PluginSystem] Plugin hyprimate loaded. Handle: 55b98028b2a0, path: "/home/justin/projects/hypr-bubble/build-wasm/hyprimate.so", author: "", description: "Viscous window deformation during movement, opening, and closing", version: "0.1.0"
+DEBUG ]: [std::__cxx11::basic_string<char> > CPluginSystem::loadPluginInternal]  [PluginSystem] Plugin hyprimate loaded. Handle: 55b98028b2a0, path: "hyprimate.so", author: "", description: "Viscous window deformation during movement, opening, and closing", version: "0.1.0"
 WARN ]: [Config::CMonitorRuleManager::get] No rule found for WAYLAND-1, trying to use the first.
 DEBUG ]: [Monitor::CMonitor::applyMonitorRule] Applying monitor rule for WAYLAND-1
 DEBUG ]: [Monitor::CMonitor::applyMonitorRule] Monitor WAYLAND-1: requested preferred, using preferred mode 1280x720@60.00Hz

@@ -48,7 +48,7 @@ def main():
         output.mkdir(parents=True, exist_ok=True)
         (output / 'failure.txt').write_text(traceback.format_exc())
         raise
-    print('HYPR_BUBBLE_EVIDENCE_COMPLETE', flush=True)
+    print('HYPRPRIMATE_EVIDENCE_COMPLETE', flush=True)
 
 
 if __name__ == '__main__':

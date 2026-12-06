@@ -157,7 +157,7 @@ def main():
     except Exception:
         (OUT / 'failure.txt').write_text(traceback.format_exc())
         raise
-    print('HYPR_BUBBLE_WAKE_COMPLETE', flush=True)
+    print('HYPRPRIMATE_WAKE_COMPLETE', flush=True)
 
 
 if __name__ == '__main__':

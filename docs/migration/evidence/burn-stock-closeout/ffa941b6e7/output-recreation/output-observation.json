@@ -1,10 +1,10 @@
 {
   "fadeout_expiry": "[hyprimate] native fadeout expired owner=1 fadeout=1 address=0x55f77dc729b0",
   "invocation": [
-    "/home/justin/projects/hypr-bubble/tests/nested/burn_output_recreation_evidence.py",
+    "burn_output_recreation_evidence.py",
     "/tmp/burn-active-output-removal-20261205-e",
     "--plugin",
-    "/home/justin/projects/hypr-bubble/build-wasm/hyprimate.so",
+    "hyprimate.so",
     "--package",
     "/tmp/burn-current-evidence-20261205/effect.json",
     "--render-node",

@@ -547,7 +547,7 @@ def main():
         print(f'Private worker proof receipts: {evidence_output}')
         return
     if args.bubble_wake:
-        if proc.returncode or 'HYPR_GUEST_EXIT 0' not in text or 'HYPR_BUBBLE_WAKE_COMPLETE' not in text:
+        if proc.returncode or 'HYPR_GUEST_EXIT 0' not in text or 'HYPRPRIMATE_WAKE_COMPLETE' not in text:
             raise RuntimeError(f'Bubble wake witness failed; evidence: {evidence_output}; serial log: {log}')
         print(f'Private Bubble wake receipts: {evidence_output}')
         return
@@ -587,7 +587,7 @@ def main():
         print(f'Private Smoke captures: {evidence_output}')
         return
     if args.bubble:
-        if proc.returncode or 'HYPR_GUEST_EXIT 0' not in text or 'HYPR_BUBBLE_EVIDENCE_COMPLETE' not in text:
+        if proc.returncode or 'HYPR_GUEST_EXIT 0' not in text or 'HYPRPRIMATE_EVIDENCE_COMPLETE' not in text:
             raise RuntimeError(f'Bubble workload failed; evidence: {evidence_output}; serial log: {log}')
         print(f'Private Bubble captures: {evidence_output}')
         return

@@ -178,10 +178,10 @@
     "seal": "[hyprimate] scoped proof sealed reason=owner_detached owner=1 generation=1 declaration=1 output=1 incarnation=1"
   },
   "invocation": [
-    "/home/justin/projects/hypr-bubble/tests/nested/burn_replacement_evidence.py",
+    "burn_replacement_evidence.py",
     "/tmp/burn-current-replacement-20261205",
     "--plugin",
-    "/home/justin/projects/hypr-bubble/build-wasm/hyprimate.so",
+    "hyprimate.so",
     "--package",
     "/tmp/burn-current-evidence-20261205/effect.json",
     "--render-node",

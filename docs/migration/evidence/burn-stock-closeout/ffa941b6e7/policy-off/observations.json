@@ -19,10 +19,10 @@
     "status": "passed"
   },
   "invocation": [
-    "/home/justin/projects/hypr-bubble/tests/nested/burn_package_evidence.py",
+    "burn_package_evidence.py",
     "/tmp/burn-package-comparison-20261205-c",
     "--plugin",
-    "/home/justin/projects/hypr-bubble/build-wasm/hyprimate.so",
+    "hyprimate.so",
     "--render-node",
     "/dev/dri/renderD129",
     "--package",

@@ -1,4 +1,4 @@
-# hypr-bubble domain glossary
+# hyprimate domain glossary
 
 **Window animation**: everything one window does, from its opening, through any movement, to the end of its close, as one continuous state. It may outlive the window: once the window is gone, its close carries on from wherever the animation was (mid-settle, mid-opening) until it finishes.
 _Avoid_: live (as opposed to closing), lifecycle, phase.
