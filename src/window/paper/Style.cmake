@@ -134,6 +134,7 @@ if(BUILD_TESTING)
                     src/window/paper/PaperInteractionHandoff.hpp
                     src/window/paper/PaperRenderMesh.cpp src/window/paper/PaperRenderMesh.hpp
                     src/window/paper/PaperRenderMeshMath.hpp src/window/paper/PaperBounds.hpp
+                    src/window/paper/PaperBounds.cpp
                     src/window/paper/PaperSurface.hpp src/shared/Core.hpp
                 VERBATIM)
             add_custom_target(paper-open-package-guest DEPENDS

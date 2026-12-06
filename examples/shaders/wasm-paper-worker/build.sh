@@ -20,6 +20,7 @@ SOURCES=(
     "$PACKAGE/simulation.cpp"
     "$ROOT/examples/shaders/wasm-cxx-no-io.cpp"
     "$ROOT/src/window/paper/PaperInteraction.cpp"
+    "$ROOT/src/window/paper/PaperBounds.cpp"
 )
 OBJECTS=()
 for i in "${!SOURCES[@]}"; do

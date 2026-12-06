@@ -15,7 +15,8 @@ COMMON=(--target=wasm32-wasi --sysroot="$WASI_SDK_PATH/share/wasi-sysroot" -std=
     -ffunction-sections -fdata-sections -I"$ROOT/src" -I"$ROOT/examples/shaders")
 SOURCES=("$PACKAGE/simulation.cpp" "$ROOT/src/window/paper/PaperCrumple.cpp"
     "$ROOT/src/window/paper/PaperTopology.cpp" "$ROOT/src/window/paper/PaperContact.cpp"
-    "$ROOT/src/window/paper/PaperInteraction.cpp" "$ROOT/examples/shaders/wasm-cxx-no-io.cpp")
+    "$ROOT/src/window/paper/PaperInteraction.cpp" "$ROOT/src/window/paper/PaperBounds.cpp"
+    "$ROOT/examples/shaders/wasm-cxx-no-io.cpp")
 OBJECTS=()
 for i in "${!SOURCES[@]}"; do
     object="$WORK/$i.o"

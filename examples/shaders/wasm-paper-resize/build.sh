@@ -18,7 +18,7 @@ COMMON=(--target=wasm32-wasi --sysroot="$WASI_SDK_PATH/share/wasi-sysroot" -std=
     -D'_LIBCPP_VERBOSE_ABORT(...)=(__builtin_trap())'
     -ffunction-sections -fdata-sections -I"$ROOT/src" -I"$ROOT/examples/shaders")
 SOURCES=("$PACKAGE/simulation.cpp" "$ROOT/examples/shaders/wasm-cxx-no-io.cpp"
-    "$ROOT/src/window/paper/PaperInteraction.cpp")
+    "$ROOT/src/window/paper/PaperInteraction.cpp" "$ROOT/src/window/paper/PaperBounds.cpp")
 OBJECTS=()
 for i in "${!SOURCES[@]}"; do
     object="$WORK/$i.o"
