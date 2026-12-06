@@ -191,6 +191,8 @@ if(HYPRIMATE_ENABLE_WASM)
     target_sources(shader-gles PRIVATE src/shader/GlesWasm.cpp src/shader/ContinuationConsumer.cpp)
     target_compile_definitions(shader-gles PRIVATE HYPRIMATE_ENABLE_WASM)
     target_link_libraries(shader-gles PRIVATE shader-wasm)
+    # Install Wasmtime shared library into the lib directory
+    install(FILES "${WASMTIME_LIBRARY}" DESTINATION "${CMAKE_INSTALL_LIBDIR}/wasmtime")
 endif()
 # Swarm is a complete first-party package in every normal install. Build it once
 # with the configured SDK; installed users need only the packaged WASM module.
