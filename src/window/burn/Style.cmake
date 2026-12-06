@@ -31,7 +31,8 @@ if(BUILD_TESTING)
     add_executable(burn-material-tests
         src/window/burn/tests/BurnMaterialTests.cpp
         src/window/burn/BurnGroundDebris.cpp
-        src/window/burn/BurnMaterial.cpp)
+        src/window/burn/BurnMaterial.cpp
+        src/gl/GlProgram.cpp)
     target_include_directories(burn-material-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
     target_link_libraries(burn-material-tests PRIVATE hyprimate-core PkgConfig::TEST_EGL gl-allocation-fault)
     target_link_options(burn-material-tests PRIVATE "LINKER:--wrap=glDeleteProgram")
@@ -41,7 +42,8 @@ if(BUILD_TESTING)
     if(HYPRIMATE_ENABLE_WASM)
         add_executable(shader-burn-package-replay EXCLUDE_FROM_ALL
             src/window/burn/tests/BurnPackageReplay.cpp
-            src/window/burn/BurnMaterial.cpp)
+            src/window/burn/BurnMaterial.cpp
+            src/gl/GlProgram.cpp)
         cmake_language(DEFER CALL target_link_libraries shader-burn-package-replay PRIVATE
             shader-gles hyprimate-core PkgConfig::TEST_EGL)
         target_include_directories(shader-burn-package-replay PRIVATE

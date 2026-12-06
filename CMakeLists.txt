@@ -123,6 +123,7 @@ add_library(hyprimate-core STATIC
     src/window/WindowAnimationGeometry.cpp
     src/window/shared/EdgeFrame.cpp
     src/window/shared/SheetFrame.cpp
+    src/window/paper/PaperBounds.cpp
     src/workspace/WorkspaceTransition.cpp
     src/window/WindowTracker.cpp
     src/perf/LiveProfiler.cpp
@@ -152,12 +153,15 @@ add_library(hyprimate SHARED
     src/window/hyprland/StyleContract.cpp
     src/window/hyprland/NativeFadeoutPass.cpp
     src/gl/CompositorContext.cpp
+    src/gl/GlProgram.cpp
+    src/gl/NativeFramebuffer.cpp
     src/gl/IndexedMesh.cpp
     src/gl/GotRedirect.cpp
     src/gl/NativeResource.cpp
     src/window/shared/SheetRenderer.cpp
     src/window/shared/SolidFill.cpp
     src/workspace/WorkspaceCapture.cpp
+    src/workspace/WorkspaceCaptureViews.cpp
     src/workspace/WorkspaceAnimation.cpp
     src/workspace/WorkspaceCaptureBuffers.cpp
     src/workspace/WorkspacePreviews.cpp
