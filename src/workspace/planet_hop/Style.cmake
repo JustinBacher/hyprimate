@@ -34,12 +34,14 @@ target_include_directories(planet-gl PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_link_libraries(planet-gl PUBLIC hyprimate-core PkgConfig::PLANET_GLES PRIVATE PNG::PNG)
 target_compile_options(planet-gl PRIVATE -frtti $<$<CXX_COMPILER_ID:GNU>:-fno-gnu-unique>)
 pkg_search_module(PLANET_LUA REQUIRED IMPORTED_TARGET ${HYPRIMATE_LUA_MODULES})
-target_sources(hyprimate PRIVATE src/workspace/planet_hop/PlanetRenderer.cpp src/workspace/planet_hop/PlanetCurves.cpp)
+target_sources(hyprimate PRIVATE src/workspace/planet_hop/PlanetRenderer.cpp
+    src/workspace/planet_hop/PlanetCurves.cpp src/workspace/planet_hop/PlanetSpring.cpp)
 target_link_libraries(hyprimate PRIVATE planet-gl PkgConfig::PLANET_LUA)
 
 if(BUILD_TESTING)
     pkg_check_modules(PLANET_HYPRUTILS REQUIRED IMPORTED_TARGET hyprutils)
-    add_executable(planet-spring-tests src/workspace/planet_hop/tests/PlanetSpringTests.cpp)
+    add_executable(planet-spring-tests src/workspace/planet_hop/tests/PlanetSpringTests.cpp
+        src/workspace/planet_hop/PlanetSpring.cpp)
     target_include_directories(planet-spring-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
     target_link_libraries(planet-spring-tests PRIVATE hyprimate-core PkgConfig::PLANET_HYPRUTILS)
     add_test(NAME planet-spring-tests COMMAND planet-spring-tests)

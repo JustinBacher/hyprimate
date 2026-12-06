@@ -162,6 +162,7 @@ add_library(hyprimate SHARED
     src/workspace/WorkspaceCaptureBuffers.cpp
     src/workspace/WorkspacePreviews.cpp
     src/workspace/WorkspaceStyleDispatch.cpp
+    src/workspace/WorkspaceSpring.cpp
 )
 if(BUILD_TESTING AND HYPRIMATE_CONTINUATION_WITNESS)
     target_compile_definitions(hyprimate PRIVATE HYPRIMATE_CONTINUATION_WITNESS=1)
