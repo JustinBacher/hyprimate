@@ -1103,8 +1103,12 @@ integral device-pixel widths/heights at a fixed monitor scale. Capture
 origins may be fractional in device pixels: projection is capture-local,
 and the SDK owns output placement. Quarter/half-device origins now pass
 seeded replay and real two-window Move→Close at scale 1.25 without fallback.
-Nonfinite origins, fractional device extents, scale changes and inconsistent
-retained placement remain rejected; this is not a general crop-policy waiver.
+Nonfinite origins, scale changes and inconsistent retained placement remain
+rejected; this is not a general crop-policy waiver. Fractional device extents
+are no longer rejected by the shared target `extent()` helper (`6ffaeba`,
+which truncates to whole pixels), but they are unqualified: the Close-bridge
+compatibility check and `SwarmSurface` still require integral sizes, and no
+replay or live case covers them.
 The declared field maximum is 400 instances, with a five-float/20-byte
 body record. Each published pose supplies its actual body count and finite
 mesh prefixes, including empty prefixes; backing capacity is not a draw count.

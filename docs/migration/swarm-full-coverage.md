@@ -34,7 +34,9 @@ See the [qualification and rendering contract](../unified-runtime.md#swarm-full-
 and [capability matrix](../unified-native-matrix.md) for evidence and limits.
 Resize alone does not start native Swarm movement; active resize is covered.
 Native Swarm has no workspace style, so no workspace animation was added.
-Fractional capture extents are now supported. Monitor scale is fixed per lifecycle.
+Fractional capture extents are not qualified: the shared `extent()` check was
+relaxed in `6ffaeba`, but no replay or live evidence covers them and other
+layers still require integral sizes. Monitor scale is fixed per lifecycle.
 This completion does not authorize native-renderer retirement.
 
 ## Original execution brief
@@ -58,7 +60,7 @@ Qualify the Swarm package candidate for all window events (Open, Close, Move, Re
   - Private Open and held-pointer Move runs exercised visible assembly/deformation and exact settled endpoints with no fallback.
   - Fresh and retained Open/Move-to-Close additionally matched native meshes and sampled frames on both drivers.
 - Previously open blockers (explicitly stated in `docs/unified-native-matrix.md`), now resolved:
-- Resize, fractional/scaled placement and workspace motion are qualified. Fractional capture extents are now supported. Workspace tails are documented as not applicable (no native workspace style).
+  - Resize, fractional-origin/scaled placement and workspace motion are qualified. Fractional capture extents are not (see Status). Workspace tails do not apply: Swarm has no native workspace style.
   - Swarm needs continuous agents and RNG state across an interrupted open-to-close transition, and exact docking after translation.
   - Its source-over tiles, additive material and destination-alpha sprite passes need a rendering contract as well as bounded instancing.
   - The Open port still needs to publish exact texture, mesh, and blend stages, including the native `2 × rounded width + 2` layer and its standing-half field; the edge-set ABI supplies its seeded spawn sides.
