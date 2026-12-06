@@ -2370,6 +2370,14 @@ for typical and large outputs: p95 must not exceed native, and p50 must fit
 native plus 0.10 ms. Reverify affected evidence when integration changes.
 No gate is relaxed by the diagnostics. **Native Smoke is not retired.**
 
+**User decision (2026-12-04):** NVIDIA GLES timing is accepted as sufficient
+for Smoke; the user directed that remaining effort go to Mesa. This records
+acceptance of the RTX 5070 Ti timing result (p95 passed 1/6 cases), as with
+Swarm's accepted exceptions. It waives no other gate and does not change the
+strict p95 criterion, which Mesa also still misses (2/6). Mesa timing, live
+phase-locked visuals, hardware presentation, concurrent cost, missed-refresh
+and peak-memory gates remain open. Native Smoke is not retired.
+
 ## Portable compute in the pre-paint window profile
 
 Window Project may now stage parameters that a portable kernel consumes

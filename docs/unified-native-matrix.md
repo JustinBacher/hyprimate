@@ -215,6 +215,20 @@ the two small timing differences as non-blocking and closed the
 timing gate is unchanged. No native renderer is retired or blanket
 native-performance parity claimed.
 
+Burn now has a **stock-Hyprland** portable package path (source-free scorch and
+debris continuation) judged against revised closeout gates, not the earlier
+native-parity bar; see
+[the revised gates](migration/liquid-burn-construction-closeouts.md#revised-burn-closeout-gates).
+Stock evidence covers capture exclusion, session lock, output scoping,
+stale-work rejection, output removal/recreation, overlap denial, replacement
+and repair of painted pixels; unsupported or protected routes fail closed
+without falling back to built-in Burn. A brief human motion review for
+convincing similarity is **still pending**. The package does not sample
+lower-scene or wallpaper pixels and is not claimed native-equivalent detached
+paint. Mapped shader blur for Open, Move and Resize is refused by the host and
+uses ordinary compositor presentation. No further performance optimization is
+required absent a regression. Native Burn is not retired.
+
 ## Native workspace styles
 
 All rows below are the `workspace` event, not wallpaper events.
@@ -342,6 +356,23 @@ native renderer.
   not phase-locked pixels, current complete host publication or native-relative
   performance; a headless output supplies no kernel presentation clock.
   **Do not retire native Smoke or change the defaults.**
+
+  **User decision (2026-12-04):** NVIDIA GLES timing is accepted as
+  sufficient for Smoke; the user directed that remaining effort go to Mesa. This
+  records acceptance of the RTX 5070 Ti timing result (p95 passed 1/6 cases),
+  as with Swarm's accepted exceptions. It waives no other gate and does not
+  change the strict p95 criterion, which Mesa also still misses (2/6). Mesa
+  timing, live phase-locked visuals, hardware presentation, concurrent cost,
+  missed-refresh and peak-memory gates remain open.
+
+  Later changes not otherwise reflected above (2026-12-05): a reentrant Close
+  advancement fix in the window animation core (`177c29d`); Bubble optical
+  scaling derived from generated film-table metadata for both portable
+  packages with the native comparator aligned (`9874d3b`); Planet Hop package
+  capture reconstruction shared across package variants (`5ba1c00`); and Swarm
+  parameter-update and replay-layer sizing fixes (`90bd1c7`, `e963713`,
+  `143ddff`). None of these change a qualification status or retire a native
+  renderer.
 
 ## Evidence and reproducible entry points
 
