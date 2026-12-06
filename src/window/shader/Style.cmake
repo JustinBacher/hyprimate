@@ -1,5 +1,3 @@
-find_package(PNG REQUIRED)
-find_package(nlohmann_json 3.11 REQUIRED)
 pkg_check_modules(SHADER_GLES REQUIRED IMPORTED_TARGET glesv2)
 
 include(GNUInstallDirs)

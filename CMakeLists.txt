@@ -17,6 +17,40 @@ option(BUILD_TESTING "Build Hyprimate's development tests" OFF)
 option(HYPRIMATE_DIAGNOSTICS "Enable indexed mesh comparisons and experimental GPU instrumentation" OFF)
 option(HYPRIMATE_CAPTURE_HOLD_CLIENT "Enable the private nested capture witness target" OFF)
 option(HYPRIMATE_CONTINUATION_WITNESS "Enable private continuation presentation evidence" OFF)
+# -----------------------------------------------------------------
+# Third-party dependencies: use system packages when available,
+# otherwise vendor them at build time via FetchContent.
+# -----------------------------------------------------------------
+include(FetchContent)
+find_package(PNG QUIET)
+if(NOT PNG_FOUND)
+    message(STATUS "libpng not found -- vendoring it")
+    FetchContent_Declare(
+        libpng
+        GIT_REPOSITORY https://github.com/glennrp/libpng.git
+        GIT_TAG v1.6.43
+    )
+    FetchContent_Populate(libpng)
+    set(PNG_STATIC ON CACHE BOOL "" FORCE)
+    set(PNG_SHARED OFF CACHE BOOL "" FORCE)
+    set(PNG_TESTS OFF CACHE BOOL "" FORCE)
+    set(PNG_EXECUTABLES OFF CACHE BOOL "" FORCE)
+    add_subdirectory(${libpng_SOURCE_DIR} ${libpng_BINARY_DIR} EXCLUDE_FROM_ALL)
+    add_library(PNG::PNG ALIAS png)
+endif()
+find_package(nlohmann_json QUIET)
+if(NOT nlohmann_json_FOUND)
+    message(STATUS "nlohmann-json not found -- vendoring it")
+    FetchContent_Declare(
+        nlohmann_json
+        GIT_REPOSITORY https://github.com/nlohmann/json.git
+        GIT_TAG v3.11.3
+    )
+    FetchContent_MakeAvailable(nlohmann_json)
+    add_library(nlohmann_json::nlohmann_json INTERFACE IMPORTED)
+    set_target_properties(nlohmann_json::nlohmann_json PROPERTIES
+        INTERFACE_INCLUDE_DIRECTORIES "${nlohmann_json_SOURCE_DIR}")
+endif()
 
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(HYPRLAND REQUIRED IMPORTED_TARGET hyprland)

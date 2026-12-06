@@ -8,7 +8,6 @@ add_custom_command(OUTPUT ${construction_header}
     DEPENDS ${construction_embed} ${construction_png}
     VERBATIM)
 add_custom_target(generate-construction-atlas DEPENDS ${construction_header})
-find_package(PNG REQUIRED)
 
 target_sources(hyprimate-core PRIVATE
     ${construction_dir}/ConstructionSite.cpp

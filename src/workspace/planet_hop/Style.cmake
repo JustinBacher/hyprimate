@@ -21,7 +21,6 @@ if(TARGET clang-tidy-check)
     add_dependencies(clang-tidy-check generate-planet-shaders)
 endif()
 
-find_package(PNG REQUIRED)
 pkg_check_modules(PLANET_GLES REQUIRED IMPORTED_TARGET glesv2)
 target_sources(hyprimate-core PRIVATE src/workspace/planet_hop/PlanetScene.cpp)
 add_library(planet-gl STATIC
