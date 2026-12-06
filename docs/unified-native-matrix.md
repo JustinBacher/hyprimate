@@ -167,6 +167,24 @@ cross-package fractional scale remain open. `paper-crumple-tests` has
 failed since before this work: git HEAD and the current tree both show
 1,576 failed checks with the same failure-message distribution. Native
 Paper and default selections remain unchanged.
+
+**Re-measurement (2026-12-06).** `paper-close-cost` on the current tree
+(after the Dec 5 contact-edge cache, render-normal reuse and index-prefix
+changes; 320×240 seed 41, 5 s Close, `RelWithDebInfo`, Wasmtime 51, CPU only)
+measured serials 1057–1120 three times at 64 slices each: native 6.9–7.7 ms
+(p95 7.8–8.7) versus WASM 11.7–13.2 ms (p95 14.4–15.6), a ratio of
+**1.69–1.71×**, unchanged from the earlier ≈1.7×. Serials 300–320 measured
+2.36× (0.55 ms versus 0.23 ms) and the full Close (serials 2–1201) 1.88×
+(WASM 6.68 ms average, p95 17.5 ms; native 3.56 ms, p95 9.9 ms). The machine
+was at load average about 15 on 12 threads, so absolute milliseconds are not
+comparable to the quiet-machine 7.9/4.7 ms figures; only the ratios are.
+Native late-Close slices still exceed the 4.17 ms real-time budget, so Close
+still stretches. The ratio is unchanged, so the gap to native is not closed.
+No before/after was taken at matched load, so the absolute effect of the
+contact-edge cache (shared by the native and guest solvers) is unmeasured. The
+scheduler is unchanged: the host still caps unsent time at 50 ms and
+completes at 4× duration. The cadence gate remains open.
+
 The [Swarm candidate](../examples/shaders/wasm-swarm/) has same-seed,
 same-driver native/package replay for Open, translated Move, fresh Close,
 and Close interrupted from Open or Move. Coverage includes capture growth

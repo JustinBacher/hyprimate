@@ -402,6 +402,20 @@ failed since before this work: git HEAD and the current tree both show
 1,576 failed checks with the same failure-message distribution. Native
 Paper and default selections remain unchanged.
 
+**Re-measurement (2026-12-06).** `paper-close-cost` on the current tree
+(after the Dec 5 contact-edge cache, render-normal reuse and index-prefix
+changes; 320×240 seed 41, 5 s Close, `RelWithDebInfo`, Wasmtime 51, CPU only)
+measured serials 1057–1120 three times at 64 slices each: native 6.9–7.7 ms
+(p95 7.8–8.7) versus WASM 11.7–13.2 ms (p95 14.4–15.6), a ratio of
+**1.69–1.71×**, unchanged from the earlier ≈1.7×. Serials 300–320 measured
+2.36× and the full Close (serials 2–1201) 1.88× (WASM 6.68 ms average, p95
+17.5 ms; native 3.56 ms, p95 9.9 ms). The machine was at load average about 15
+on 12 threads, so absolute milliseconds are not comparable to the
+quiet-machine 7.9/4.7 ms figures; only the ratios are. The ratio is unchanged,
+so the gap to native is not closed. No before/after was taken at matched load,
+so the absolute effect of the shared contact-edge cache is unmeasured. The
+cadence gate remains open.
+
 The [Burn diagnostic ground replay](../examples/shaders/wasm-burn/) matched
 the native RGBA8 field, ordered opening records and debris on both GLES
 drivers. Two independent Stores replayed an approved diagonal Move/Resize
