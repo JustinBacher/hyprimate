@@ -3,7 +3,7 @@
   "events": ["open", "close", "move", "resize"],
   "blur_mask": true,
   "wasm": {"path": "simulation.wasm", "abi": 1},
-  "window_lifecycle": {"version": 1, "drive_body": true, "settle_open_fade": true, "close_blur": "native_unwarped"},
+  "window_lifecycle": {"version": 1, "drive_body": true, "settle_open_fade": true, "mapped_blur": true, "blur_source": "shape", "close_blur": "native_unwarped"},
   "parameters": {
     "closing": {"type": "int", "default": 0, "min": 0, "max": 1},
     "consume": {"type": "int", "default": 0, "min": 0, "max": 1},

@@ -17,6 +17,10 @@ sheet = re.search(r'\n(vec3 sheet\(vec2 q\) \{.*?\n\})\nvoid main\(\)', text, re
 if not common or not fragment or not sheet:
     raise RuntimeError('native Burn material layout changed')
 body = fragment.group(1)
+particles = 'if(kind>1.5) {'
+if body.count(particles) != 1:
+    raise RuntimeError('native Burn particle branch changed')
+body = body.replace(particles, particles + '\n        if(hypr_blur_mask) discard;')
 source = 'texture(image,clamp(uvTransform.xy+sampleUV*uvTransform.zw,uvBounds.xy,uvBounds.zw))'
 if body.count(source) != 1:
     raise RuntimeError('native Burn source sampling changed')
@@ -24,7 +28,7 @@ body = body.replace(source, 'hypr_sample_source(clamp(sampleUV, 0.5 / hypr_size,
 material = 'vec3 content=texel.a>0.0001 ? texel.rgb/texel.a : vec3(0.0);'
 if body.count(material) != 1:
     raise RuntimeError('native Burn material sampling changed')
-body = body.replace(material, 'float windowCoverage=kind<0.5 ? hypr_window_rounding_coverage(materialUV) : 1.0;\n    ' + material)
+body = body.replace(material, 'float windowCoverage=kind<0.5 ? hypr_window_rounding_coverage(materialUV) : 1.0;\n    ' + material + '''\n    if(hypr_blur_mask) {\n        float mask=texel.r*opacity*coverage;\n        if(mask<0.001) discard;\n        color=vec4(mask);\n        return;\n    }''')
 alpha = 'float a=texel.a*opacity*coverage;'
 if body.count(alpha) != 1:
     raise RuntimeError('native Burn output alpha changed')
@@ -36,6 +40,7 @@ if body.count(discard) != 1:
     raise RuntimeError('native Burn sheet mask changed')
 body = body.replace(discard, '''if(kind<0.5 && threshold<=0.0) discard;
     if(kind<0.5 && threshold<1.0 && distance<0.0) {
+        if(hypr_blur_mask) discard;
         float fade=4.0*threshold*(1.0-threshold);
         float edge=smoothstep(0.0,0.055,-distance);
         float sootAlpha=0.0;

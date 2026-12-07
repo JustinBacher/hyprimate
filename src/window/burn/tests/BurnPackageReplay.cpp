@@ -286,8 +286,10 @@ int main(int argc, char **argv) try {
     if (exact_context) {
         const auto *renderer=reinterpret_cast<const char *>(glGetString(GL_RENDERER));
         const auto *version=reinterpret_cast<const char *>(glGetString(GL_VERSION));
-        require(renderer && std::string_view(renderer).find("RTX 5060 Ti")!=std::string_view::npos &&
-            version && major==3 && minor==2,"timing requires RTX 5060 Ti with GLES 3.2");
+        const std::string_view name=renderer?renderer:"";
+        require(renderer && version && major>=3 && name.find("llvmpipe")==name.npos &&
+            name.find("softpipe")==name.npos && name.find("SwiftShader")==name.npos,
+            "timing requires a hardware GLES 3 context on the requested device");
         std::fprintf(stderr,"Tail device: node=%.*s renderer=%s version=%s\n",
             int(render_node.size()),render_node.data(),renderer,version);
     }
@@ -904,23 +906,175 @@ int main(int argc, char **argv) try {
         require(projected && terminal,"offscreen close did not finish");
         glDeleteFramebuffers(1,&fbo); glDeleteTextures(1,&color);
     }
-    for (const auto event : {HYPRIMATE_MOVE, HYPRIMATE_RESIZE}) {
-        s::Instance motion; require(motion.initialize(program,WIDTH,HEIGHT,error),error);
-        auto wire=observation(1); wire.event=event;
-        wire.flags|=HYPRIMATE_WINDOW_MOVEMENT_ENABLED;
-        wire.motion_flags=HYPRIMATE_WINDOW_MOTION_SAMPLE|HYPRIMATE_WINDOW_TRANSLATED;
-        if (event==HYPRIMATE_RESIZE) wire.motion_flags|=HYPRIMATE_WINDOW_RESIZED;
-        put(wire.motion_from_body,CAPTURE); put(wire.motion_from_capture,CAPTURE);
-        put(wire.motion_body,{CAPTURE.x+12,CAPTURE.y+8,CAPTURE.w,CAPTURE.h});
-        put(wire.motion_capture,{CAPTURE.x+12,CAPTURE.y+8,CAPTURE.w,CAPTURE.h});
-        wire.sample_s=DT;
-        HyprimateWindowStepResultV1 step{};
-        require(motion.observe_window(wire,*defaults,step,error),"motion observe: "+error);
-        require(step.status==HYPRIMATE_WINDOW_NATIVE,"motion must leave the client native");
-        wire.tick++; wire.flags&=~HYPRIMATE_WINDOW_EVENT_ENTRY;
-        wire.motion_flags|=HYPRIMATE_WINDOW_WORKSPACE_SHIFTED;
-        require(motion.observe_window(wire,*defaults,step,error),"shifted motion observe: "+error);
-        require(step.status==HYPRIMATE_WINDOW_DECLINE,"workspace displacement must decline");
+    // Native Shape coverage is independent of client alpha and is not rounded twice.
+    {
+        constexpr unsigned backing_w=128, backing_h=96;
+        std::vector<unsigned char> client_pixels(backing_w*backing_h*4);
+        for (unsigned y=0;y<backing_h;++y) for (unsigned x=0;x<backing_w;++x) {
+            const auto p=(std::size_t(y)*backing_w+x)*4;
+            const unsigned a=48+(x*7+y*11)%208;
+            client_pixels[p]=(31+(x*73)%192)*a/255;
+            client_pixels[p+1]=(29+(y*113)%198)*a/255;
+            client_pixels[p+2]=(51+(x*17+y*29)%180)*a/255;
+            client_pixels[p+3]=a;
+        }
+        std::vector<unsigned char> shape_pixels(backing_w*backing_h*4);
+        const GLuint client_texture=texture(backing_w,backing_h,client_pixels.data());
+        const GLuint shape_texture=texture(backing_w,backing_h);
+        const GLuint matte_texture=texture(CANVAS_W,CANVAS_H), matte_fbo=framebuffer(matte_texture);
+        s::Source shape{shape_texture,backing_w,backing_h};
+        s::WindowMatteTarget matte{matte_fbo,matte_texture,&shape};
+        const auto upload_shape=[&](unsigned width,unsigned height,bool empty=false) {
+            std::fill(shape_pixels.begin(),shape_pixels.end(),0);
+            bool fractional=false;
+            for (unsigned y=0;y<backing_h;++y) for (unsigned x=0;x<backing_w;++x) {
+                const auto p=(std::size_t(y)*backing_w+x)*4;
+                shape_pixels[p+3]=255;
+                if (empty || x>=width || y>=height) continue;
+                const double qx=std::abs(x+.5-width*.5)-(width*.5-10);
+                const double qy=std::abs(y+.5-height*.5)-(height*.5-10);
+                const double distance=std::hypot(std::max(qx,0.0),std::max(qy,0.0))+
+                    std::min(std::max(qx,qy),0.0)-10;
+                const auto r=static_cast<unsigned char>(std::lround(std::clamp(.5-distance,0.0,1.0)*255));
+                shape_pixels[p]=shape_pixels[p+1]=shape_pixels[p+2]=r;
+                fractional|=r>0 && r<255;
+            }
+            require(empty || fractional,"rounded Shape fixture lacks fractional coverage");
+            glBindTexture(GL_TEXTURE_2D,shape_texture);
+            glTexSubImage2D(GL_TEXTURE_2D,0,0,0,backing_w,backing_h,GL_RGBA,GL_UNSIGNED_BYTE,shape_pixels.data());
+            shape.uv={0,0,float(width)/backing_w,float(height)/backing_h};
+        };
+        const auto target_for=[&](unsigned width,unsigned height) {
+            auto result=target;
+            result.domain={-144.F/width,-96.F/height,float(CANVAS_W)/width,float(CANVAS_H)/height};
+            return result;
+        };
+        const auto project=[&](s::Instance &subject,HyprimateWindowObservationV1 &wire,unsigned width,unsigned height) {
+            wire.phase=HYPRIMATE_WINDOW_PROJECT; wire.delta_s=0;
+            s::Frame frame{.tick=wire.tick,.seed=SEED,.event=static_cast<s::Event>(wire.event),
+                .elapsed=float(wire.event_elapsed_s),.duration=float(DURATION),.scale=1};
+            frame.width=width; frame.height=height;
+            require(subject.project_window(wire,frame,error),"mapped project: "+error);
+        };
+        const auto check_identity_matte=[&](unsigned width,unsigned height) {
+            const auto mask=pixels(matte_fbo);
+            for (unsigned y=0;y<CANVAS_H;++y) for (unsigned x=0;x<CANVAS_W;++x) {
+                const int expected=x>=144 && x<144+width && y>=96 && y<96+height ?
+                    shape_pixels[(std::size_t(y-96)*backing_w+x-144)*4] : 0;
+                const auto p=(std::size_t(y)*CANVAS_W+x)*4;
+                for (unsigned c=0;c<4;++c)
+                    require(std::abs(int(mask[p+c])-expected)<=2,"idle matte changed native Shape coverage");
+            }
+        };
+        for (const auto event : {HYPRIMATE_MOVE,HYPRIMATE_RESIZE}) {
+            const unsigned width=WIDTH+(event==HYPRIMATE_RESIZE?8:0);
+            const unsigned height=HEIGHT+(event==HYPRIMATE_RESIZE?6:0);
+            const Box capture{CAPTURE.x+12,CAPTURE.y+8,double(width),double(height)};
+            for (const bool transparent : {false,true}) {
+                auto input=client_pixels;
+                if (transparent) std::fill(input.begin(),input.end(),0);
+                glBindTexture(GL_TEXTURE_2D,client_texture);
+                glTexSubImage2D(GL_TEXTURE_2D,0,0,0,backing_w,backing_h,GL_RGBA,GL_UNSIGNED_BYTE,input.data());
+                upload_shape(width,height);
+                s::Source client{client_texture,backing_w,backing_h,shape.uv};
+                auto destination=target_for(width,height);
+                s::Instance motion; require(motion.initialize(program,width,height,error),error);
+                auto wire=observation(1); wire.event=event; wire.flags|=HYPRIMATE_WINDOW_MOVEMENT_ENABLED;
+                wire.motion_flags=HYPRIMATE_WINDOW_MOTION_SAMPLE|HYPRIMATE_WINDOW_TRANSLATED;
+                if (event==HYPRIMATE_RESIZE) wire.motion_flags|=HYPRIMATE_WINDOW_RESIZED;
+                put(wire.body,capture); put(wire.capture,capture); put(wire.goal_body,capture); put(wire.rest_capture,capture);
+                put(wire.motion_from_body,CAPTURE); put(wire.motion_from_capture,CAPTURE);
+                put(wire.motion_body,capture); put(wire.motion_capture,capture); wire.sample_s=DT;
+                HyprimateWindowStepResultV1 step{};
+                require(motion.observe_window(wire,*defaults,step,error),"motion observe: "+error);
+                require(step.status==HYPRIMATE_WINDOW_DRAW,"motion must draw native client identity");
+                project(motion,wire,width,height);
+                require(motion.render_window_pair(client,destination,s::WindowDrawMode::Owner,1,&matte,error),"idle pair: "+error);
+                const auto color=pixels(pkg_fbo);
+                for (unsigned y=0;y<height;++y) for (unsigned x=0;x<width;++x) {
+                    const auto p=(std::size_t(y+96)*CANVAS_W+x+144)*4;
+                    const auto q=(std::size_t(y)*backing_w+x)*4;
+                    for (unsigned c=0;c<4;++c)
+                        require(std::abs(int(color[p+c])-int(input[q+c]))<=3,"idle motion changed client pixels");
+                }
+                check_identity_matte(width,height);
+                destination.window_rounding=11;
+                require(motion.render_window_pair(client,destination,s::WindowDrawMode::Replay,1,&matte,error),"rounded pair replay: "+error);
+                check_identity_matte(width,height);
+                upload_shape(width,height,true);
+                require(motion.render_window_pair(client,destination,s::WindowDrawMode::Replay,1,&matte,error),"red-zero pair: "+error);
+                const auto zero=pixels(matte_fbo);
+                require(std::all_of(zero.begin(),zero.end(),[](auto c){return c==0;}),"red-zero/alpha-one Shape produced matte");
+                wire.phase=HYPRIMATE_WINDOW_OBSERVE; wire.delta_s=DT; ++wire.tick;
+                wire.flags&=~HYPRIMATE_WINDOW_EVENT_ENTRY; wire.motion_flags|=HYPRIMATE_WINDOW_WORKSPACE_SHIFTED;
+                require(motion.observe_window(wire,*defaults,step,error),"shifted motion observe: "+error);
+                require(step.status==HYPRIMATE_WINDOW_DECLINE,"workspace displacement must decline");
+            }
+        }
+        glBindTexture(GL_TEXTURE_2D,client_texture);
+        glTexSubImage2D(GL_TEXTURE_2D,0,0,0,backing_w,backing_h,GL_RGBA,GL_UNSIGNED_BYTE,client_pixels.data());
+        s::Instance moving; require(moving.initialize(program,WIDTH,HEIGHT,error),error);
+        hyprimate::BurnSimulation moving_native; moving_native.open(CAPTURE,params,SEED);
+        Box previous=CAPTURE;
+        for (unsigned tick=1;tick<=36;++tick) {
+            const auto event=tick<=12?HYPRIMATE_OPEN:tick<=24?HYPRIMATE_MOVE:HYPRIMATE_RESIZE;
+            Box capture=CAPTURE;
+            if (tick>12) { capture.x+=std::min(tick-12,12U); capture.y+=2*std::min(tick-12,12U); }
+            if (tick>24) { capture.w+=tick-24; capture.h+=(tick-24)/2; }
+            const auto width=static_cast<unsigned>(capture.w),height=static_cast<unsigned>(capture.h);
+            auto wire=observation(tick); wire.event=event;
+            put(wire.body,capture); put(wire.capture,capture); put(wire.goal_body,capture); put(wire.rest_capture,capture);
+            if (event!=HYPRIMATE_OPEN) {
+                wire.flags|=HYPRIMATE_WINDOW_MOVEMENT_ENABLED;
+                wire.motion_flags=HYPRIMATE_WINDOW_MOTION_SAMPLE|
+                    (event==HYPRIMATE_MOVE?HYPRIMATE_WINDOW_TRANSLATED:HYPRIMATE_WINDOW_RESIZED);
+                wire.previous_event=event==HYPRIMATE_MOVE?HYPRIMATE_OPEN:HYPRIMATE_MOVE;
+                wire.event_elapsed_s=(tick-(event==HYPRIMATE_MOVE?12:24))*DT;
+                if (tick==13 || tick==25) wire.flags|=HYPRIMATE_WINDOW_EVENT_ENTRY|HYPRIMATE_WINDOW_RETAINED_EVENT_ENTRY;
+                put(wire.motion_from_body,previous); put(wire.motion_from_capture,previous);
+                put(wire.motion_body,capture); put(wire.motion_capture,capture); wire.sample_s=DT;
+            }
+            moving_native.advance(DT,capture);
+            HyprimateWindowStepResultV1 step{};
+            require(moving.observe_window(wire,native_values,step,error),"retained motion observe: "+error);
+            require(step.status==HYPRIMATE_WINDOW_DRAW,"active Open material was lost during motion");
+            project(moving,wire,width,height);
+            const auto *pose=moving.window_pose(s::WindowPoseSelection::Staged);
+            require(pose,"missing retained motion pose");
+            auto bounds=moving_native.bounds(); bounds.x-=capture.x; bounds.y-=capture.y;
+            const std::array expected{bounds.x,bounds.y,bounds.w,bounds.h};
+            for (unsigned i=0;i<4;++i) require(std::abs(pose->pose.bounds[i]-expected[i])<.002,"retained material bounds differ");
+            upload_shape(width,height);
+            s::Source client{client_texture,backing_w,backing_h,shape.uv};
+            auto destination=target_for(width,height);
+            require(moving.render_window_pair(client,destination,s::WindowDrawMode::Owner,tick,&matte,error),"retained motion pair: "+error);
+            auto native_placement=placement;
+            native_placement.source.w=width; native_placement.source.h=height;
+            native_placement.texture_size={backing_w,backing_h};
+            require(material.draw(moving_native,native_placement,client_texture,ref_fbo),"native retained material draw");
+            compare(pixels(ref_fbo),pixels(pkg_fbo),tick);
+            previous=capture;
+        }
+        // A visible source-free opening rim must never become blur coverage.
+        {
+            std::vector<unsigned char> transparent(client_pixels.size(),0);
+            glBindTexture(GL_TEXTURE_2D,client_texture);
+            glTexSubImage2D(GL_TEXTURE_2D,0,0,0,backing_w,backing_h,GL_RGBA,GL_UNSIGNED_BYTE,transparent.data());
+            upload_shape(WIDTH,HEIGHT,true);
+            s::Source client{client_texture,backing_w,backing_h,shape.uv};
+            auto destination=target_for(WIDTH,HEIGHT);
+            s::Instance rim; require(rim.initialize(program,WIDTH,HEIGHT,error),error);
+            auto wire=observation(1); wire.delta_s=DURATION*.4; wire.event_elapsed_s=wire.delta_s;
+            HyprimateWindowStepResultV1 step{};
+            require(rim.observe_window(wire,*defaults,step,error),"rim observe: "+error);
+            project(rim,wire,WIDTH,HEIGHT);
+            require(rim.render_window_pair(client,destination,s::WindowDrawMode::Owner,1,&matte,error),"rim pair: "+error);
+            const auto color=pixels(pkg_fbo),mask=pixels(matte_fbo);
+            require(std::any_of(color.begin(),color.end(),[](auto c){return c!=0;}),"opening rim fixture was not visible");
+            require(std::all_of(mask.begin(),mask.end(),[](auto c){return c==0;}),"source-free opening emission leaked into matte");
+        }
+        glDeleteFramebuffers(1,&matte_fbo);
+        glDeleteTextures(1,&matte_texture); glDeleteTextures(1,&shape_texture); glDeleteTextures(1,&client_texture);
     }
     require(close_compared>0,"no close frames compared");
     material.release(); glDeleteProgram(native_program);

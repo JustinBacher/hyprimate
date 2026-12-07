@@ -8,20 +8,23 @@ the host fade only after an accepted mapped projection; Close runs until both th
 sheet and debris have disappeared. At that point it completes rather than
 presenting the original flat window.
 
-The generation declares Move and Resize as native-presentation observations and
-includes a **diagnostic-only** output-scoped ground consumer. The latter emits
-raw field channels for private replay; it is not a displayable Burn material.
-Production continuation admission must reject it. Detached wallpaper rim,
-scorch and debris remain unavailable until the separately authorized wallpaper
-lease and output broker are integrated. No scene or output pixels are borrowed.
-Close requires the host's authorized fixed, unblurred source crop;
-blurred, recentered and other unavailable producer/crop modes fail closed.
-Only stationary integral captures at scale 1 are supported. A retained
-Open-to-Close transition is accepted only when its latest positive Open history
-was committed, and capture, screen and placement remain unchanged; other
-retained transitions are rejected. Move and Resize do not draw a window pose.
-If the native Close bounds are entirely offscreen, a transparent one-pixel
-pose keeps the solver running until its real terminal state.
+Open, Move and Resize opt into the generic adapter's synchronous Shape-source
+mapped blur path. The adapter prepares the native Shape coverage, private color
+and matte as one transaction; mapped admission rejects workers, normalized
+profiles and non-Shape blur sources. The matte represents surviving material
+coverage independently of client alpha and excludes source-free rim, soot and
+diagnostic ground/visual emissions. Move and Resize do not start a Burn
+open/close animation; native Burn state continues according to its existing
+movement behavior.
+
+Close keeps its existing native-unwarped blur behavior and requires the host's
+authorized fixed, unblurred source crop; blurred, recentered and other
+unavailable producer/crop modes fail closed. Only stationary integral captures
+at scale 1 are supported for lifecycle Open and Close. A retained Open-to-Close
+transition is accepted only when its latest positive Open history was committed,
+and capture, screen and placement remain unchanged; other retained transitions
+are rejected. If native Close bounds are entirely offscreen, a transparent
+one-pixel pose keeps the solver running until its real terminal state.
 
 Build with `WASI_SDK_PATH=/path/to/wasi-sdk ./examples/shaders/wasm-burn/build.sh
 /path/to/staging/wasm-burn`. Select the staged `effect.json` for window events
@@ -93,17 +96,17 @@ every direction; the default-density small crop cannot emit flakes. It also cove
 native state bounds, retained positive-history Open-to-Close, uncommitted and
 zero-history rejection, fixed-placement rejection, offscreen
 completion and exact terminal transparency. It also checks committed replay
-does not run the guest or upload again. The current generation passed 140
-Open and 928 Close frames per context on NVIDIA GLES 3.2 and actual Mesa
-GLES 3.0.
+does not run the guest or upload again. The current generation passed 140 Open
+and 928 Close frames per context on hardware GLES 3.2 and Mesa GLES 3.0.
 
+The harness defaults to the active compositor's render device; pass --render-node
+only to select a device explicitly for headless or CI runs.
 ```sh
 python tests/nested/window_open_lifecycle_evidence.py /tmp/burn-local-live \
-  --plugin build/hyprimate.so --render-node /dev/dri/renderD128 \
-  --style burn --close --manifest /path/to/staging/wasm-burn/effect.json
+  --plugin build/hyprimate.so --style burn --close --manifest /path/to/staging/wasm-burn/effect.json
 ```
 
-The [private NVIDIA Close run](/var/tmp/hyprimate-burn-construction-final.r5cnrR/burn-close/observations.json)
+The [private hardware-backed Close run](/var/tmp/hyprimate-burn-construction-final.r5cnrR/burn-close/observations.json)
 verified isolated crops, fresh curl and consume, and an interrupted package
 Open. The three owning closes erased exactly to the background; the protected
 control had zero package draws and no source copy. These are lifecycle

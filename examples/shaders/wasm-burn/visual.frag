@@ -6,6 +6,7 @@ layout(location=0) out vec4 color;
 
 // NATIVE_COMMON
 void main() {
+    if (hypr_blur_mask) discard;
     if (misc.x < 0.5) {
         // Every possible grain threshold is at least 0.10.
         if (damage <= 0.10) {
