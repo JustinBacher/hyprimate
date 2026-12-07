@@ -11,7 +11,7 @@ class GpuRoutingTests(unittest.TestCase):
     def test_node_guard_runs_before_launch(self):
         for pci, allowed in [('0000:0b:00.0', False), (evidence.ALLOWED_PCI, True), (None, False)]:
             with self.subTest(pci=pci), tempfile.TemporaryDirectory() as tmp:
-                node_name = 'renderD128' if pci == '0000:0b:00.0' else 'renderD129'
+                node_name = 'renderD130' if allowed else 'renderD129'
                 requested = '/dev/dri/' + node_name
                 node = Mock()
                 node.name = node_name

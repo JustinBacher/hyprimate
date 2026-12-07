@@ -28,8 +28,8 @@ from burn_evidence import ROOT, until
 from shader_evidence import client_box, settings
 
 FIXTURES = ROOT / 'examples/shaders'
-RENDERER = 'NVIDIA GeForce RTX 5060 Ti'
-ALLOWED_PCI = '0000:0a:00.0'
+RENDERER = 'NVIDIA GeForce RTX 2070 SUPER'
+ALLOWED_PCI = '0000:04:00.0'
 PLUGIN_UNLOADED = re.compile(r'\bPlugin\s+hyprimate\s+unloaded\b', re.IGNORECASE)
 
 
