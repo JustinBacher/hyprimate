@@ -102,10 +102,40 @@ The Liquid intervals are cadence, near the 16.67 ms refresh, like the others; th
 ## Interpretation and bottlenecks
 
 - **Cadence is unaffected where it could be measured.** Every output-callback cadence median ratio is within ±1% across Burn, Construction, Smoke, Lava, Cube and Liquid. The Lava and Cube summaries report at most two late draw intervals per observation and no late presentation intervals. This shows the display loop held 60 Hz, which does not bound CPU cost.
-- **Close draw cost is higher for packages in Burn and Construction.** Burn Close: draw wall +17% at p50 (1.36 to 1.56 ms, about +0.20 ms), with the per-pair range (1.13–1.23) entirely above the control range (0.93–1.12); p95 is about even. Construction Close: +12–13% at p50 and +10–12% at p95 (about +0.06 to +0.11 ms), with a per-pair range that overlaps the control range. Burn Open and Construction Open show no excess (Burn Open is faster at p50). These exceed a 3% margin on that metric, but the harness does not gate it, no confidence interval was computed, and seeds are uncontrolled. **No workload here can be called passing or failing the retirement gate.**
-- **Terminal `glFinish` is longer for the Burn package** (0.08 to 0.16 ms Open; 0.16 to 0.57 ms Close at p50) with a per-pair range far above control. It is a synchronization proxy, not GPU execution time, so I cannot attribute it to GPU work, WASM, or uploads from these summaries.
-- **Cause not isolated.** The per-pair profiles under `run3-rerun/*/NNN/` carry CPU setup, host-call and upload counters that I have not analyzed. Whether the Close cost is a runtime issue (fixable) or inherent WASM overhead is unknown; the earlier combined-example measurement in `unified-runtime.md` shows host calls dominate guest time there, which is consistent with, but does not establish, a host-crossing cost.
+- **Close output-span cost is higher for packages in Burn and Construction.** Burn Close: +17% at p50 (1.36 to 1.56 ms, about +0.20 ms), with the per-pair range (1.13–1.23) entirely above the control range (0.93–1.12); p95 is about even. Construction Close: +12–13% at p50 and +10–12% at p95 (about +0.06 to +0.11 ms), with a per-pair range that overlaps the control range. Burn Open and Construction Open show no excess. These exceed a 3% margin on that metric, but the harness does not gate it, no confidence interval was computed, and seeds are uncontrolled. **No workload here can be called passing or failing the retirement gate.** The cause of each is analyzed below.
 - **Same-route controls are noisy on this lane.** Native-versus-native control pair ratios span 0.74–1.50 on p95 draw wall, so small differences on those metrics are not resolvable here.
+
+## Why Burn and Construction Close cost more
+
+Pooled bounded close-body frames from the 8 pairs (`run3-rerun`), p50 in ms. "Submission" is output-span wall minus the terminal `glFinish` wait.
+
+| Workload / phase | Route | Output span | Terminal `glFinish` | Submission |
+|---|---|---|---|---|
+| Burn Close | native | 1.300 | 0.145 | 1.131 |
+| | package | 1.481 | 0.544 | 0.924 |
+| Burn Open | native / package | 0.892 / 0.846 | 0.096 / 0.156 | 0.785 / 0.646 |
+| Construction Close | native | 0.522 | 0.143 | 0.360 |
+| | package | 0.585 | 0.142 | 0.426 |
+
+**Construction Close is WASM stage CPU.** The terminal wait is equal, and the whole excess is submission (+0.066 ms). The profiler's per-scope CPU (mean per output frame) attributes +0.056 ms to the package's `update` scope, which runs the guest Observe/Project stages; the draw scope is equal (0.092 versus 0.087 ms, native versus package). So about 85% of the gap is the per-frame WASM stage, which native does not have. I did not split it into guest execution versus host calls: the compositor path does not collect `ExecutionStatistics`.
+
+**Burn Close is a GPU-side wait for a per-frame vertex upload, not CPU or WASM cost.** Package submission is *lower* than native (0.924 versus 1.131 ms), and package per-scope CPU is also lower (all attributed scopes 0.22 versus 0.64 ms mean per frame). The whole excess is the terminal wait (+0.40 ms), and it follows the frame timeline: 0.54–0.59 ms for the first 70% of the close body, then 0.25–0.27 ms; native stays at 0.11–0.16 ms.
+
+Evidence for upload as the cause:
+
+- The Burn package stages its sheet vertices from WASM every frame (`project` output `vertices`; `buffers.vertices` is 1,499,008 bytes at stride 56). The runtime copies the staged prefix with `glBufferSubData` into the same `GL_DYNAMIC_COPY` buffer each frame (`src/shader/GlesWindowLifecycle.cpp:1878`, buffer created at `src/shader/GlesInstanceStorage.cpp:725`). Native Burn uses an immutable tessellation with no per-frame grid upload (`src/window/burn/BurnMaterial.cpp:92`) and uploads only the debris vertices (`BurnMaterial.cpp:356`).
+- Measured upload per Close frame (offscreen replay of the staged package): about 983 KB for most of the close, falling to 336 bytes at the end. The terminal wait has the same shape.
+- A probe on the RTX 2070 SUPER (`shader-burn-package-replay`, patched to `glFinish` around each call; `.benchmarks/.../burn-close-upload-probe.txt`) renders each tick twice: Owner (uploads) and Replay (same draw, no upload). Owner: submit 102–112 µs and finish wait 337–340 µs. Replay: submit 41–48 µs and finish wait 50–54 µs. In the last quarter of the close (336 bytes uploaded) the Owner finish wait is 27 µs. The difference, about 285 µs of GPU-side wait and about 60 µs of submission per 983 KB, is of the same order as the +400 µs seen in the compositor.
+- Ablations of the package manifest (close only, 4 pairs each; package terminal `glFinish` p50 against 0.544 ms baseline for the same 4 pairs): ember, fragment and smoke density set to 0, 0.526 ms; `blur_mask` and `close_blur` removed, 0.540 ms; `depth_test` removed, 0.544 ms. None of the instanced particles, the blur matte path, or depth testing is responsible.
+
+What I did not establish: whether the wait is upload bandwidth (983 KB over about 0.3 ms is roughly 3 GB/s, far below PCIe) or implicit synchronization on the reused buffer; the probe has only two upload sizes. It also does not show that upload is the only contributor. The probe is offscreen and unloaded, and its +0.285 ms is smaller than the compositor's +0.40 ms.
+
+Candidate fixes, none implemented or measured: compute the sheet curl in the vertex shader from a few uniforms, as native does, so no per-frame vertex stream is needed; shrink the 56-byte vertex format; orphan or double-buffer the `GL_DYNAMIC_COPY` buffer before each `glBufferSubData`. Each changes the package or runtime and needs the same paired measurement.
+
+Raw ablation runs and the probe output are in `.benchmarks/wasm-workloads-2026-12-07/burn-close-ablations/` and `burn-close-upload-probe.txt` (with the patched probe source). The probe and ablations ran from the same pinned snapshot, on a lane shared with other agents; the control pairs in the ablation runs were noisier than in the main run (control output-span p50 1.55–1.74 ms against 1.32 ms).
+
+Disclosure: before pinning it, I ran the unmodified replay twice (its default EGL device, a short offscreen run each). I did not check which GPU it picked, so one of them may have been a GPU other than the RTX 2070 SUPER. The probe results above are from the pinned 2070 run.
+
 
 ## Not done
 
