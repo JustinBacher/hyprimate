@@ -601,6 +601,58 @@ motion with Cloth-owned drawn-pose handoffs. Resize retains ordered target
 segments under bounded integration debt. Earlier v2 Resize fuel measurements
 do not qualify the v3 build; its fuel and presentation costs need new evidence.
 
+## Worker scheduling model
+
+This describes the WASM window-worker pool (`src/wasm/WindowWorker.cpp`) and
+the two native worker pools that remain until Cloth and Paper retire.
+
+**Threads and ownership.** One `WindowWorkerPool` exists per plugin lifetime.
+It starts `clamp(hardware_concurrency / 3, 1, 4)` lane threads and never
+grows. Only lane threads touch a worker's Wasmtime Store; admission, offers,
+selection, pin release and revocation run on the compositor thread. A Store is
+used by exactly one lane thread. Guests cannot create threads, share memory
+between Stores, or reach a GL context: lanes never call GL, and the compositor
+thread alone consumes published packets.
+
+**Admission.** A run needs a free global store reservation (16 live Stores
+across all profiles), a free staging reservation (16) and a free slot on the
+least-loaded lane (16 per lane). Any shortage is a refusal: the effect instance
+faults with a worker-admission error and is retired; nothing queues for admission.
+
+**Scheduling.** Each lane serves its runs round-robin and gives one fuel
+quantum to a runnable run before moving on, so a long step cannot starve a peer
+on the same lane beyond one quantum. A step that exceeds its quantum yields
+and resumes on a later turn, up to 16 quanta and a 750 ms wall deadline per
+invocation. New invocations on a lane are spaced at least 2.083334 ms apart;
+the lane sleeps through that gap, so a peer on the same lane can wait up to
+that long. Resumptions do not take another start slot. Per-run queues are
+bounded: 32 input jobs, 50 ms of queued integration time, and four output
+slots. When a run is Paused or revoked its Store is released unless a v3
+Open-to-Close continuation still needs it.
+
+**Relation to compositor frames.** Workers run asynchronously. The owning
+frame samples the latest ready serial, offers new work and draws; it never
+waits for a lane. A late result is simply not selected, and Move presents the
+native window until one exists. By contrast, the synchronous lifecycle and
+legacy CPU stages run on the compositor thread inside the frame, bounded only
+by fuel (32 million by default), 64 host calls and 8 MiB of transfers.
+
+**Bounds.** Fuel per quantum, the 16-quantum and 750 ms invocation limits,
+per-quantum host-call, transfer and math budgets, the 50 ms integration bound,
+the Store and staging reservations and the lane cap together bound CPU use. A
+trap, invalid output, deadline or fuel exhaustion retires only that run. The
+wall deadline is checked between polls, not inside a running quantum; a
+single quantum is bounded by its fuel, not by wall time.
+
+**Native pools (not WASM; to be retired with their styles).**
+Paper's `PaperWorkers` uses `jthread`s with the same
+`clamp(hardware_concurrency / 3, 1, 4)` cap, started lazily per simultaneous
+window; they never touch GL or window state. Cloth's registry
+(`src/window/cloth/ClothWorkers.cpp`) starts one `std::thread` per run with
+no cap: the count is bounded only by the number of simultaneously animating
+windows. This is an accepted, unbounded exception while Cloth remains native.
+Moving Cloth to its WASM package puts it under the lane cap above.
+
 ## Continuation declarations (not production-admitted)
 
 A manifest v2 lifecycle package may declare a `continuations` array. Each
