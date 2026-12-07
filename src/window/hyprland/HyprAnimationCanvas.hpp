@@ -1,5 +1,7 @@
 #pragma once
 
+#include <cstdint>
+#include <utility>
 #include <vector>
 
 #include <hyprland/src/desktop/DesktopTypes.hpp>
@@ -62,6 +64,25 @@ class CHyprAnimationCanvas {
         return left == right;
     }
     [[nodiscard]] Backdrop capture_wallpaper(const CBox &source, const CBox &bounds);
+    [[nodiscard]] Image mapped_shape(const CBox &source_box, const CBox &shape_box,
+        Vector2D backing_size, int rounding, float rounding_power);
+    void request_mapped_blur(const CBox &source, const CBox &shape, Vector2D backing,
+        int rounding, float power) {
+        m_blur_request = {source, shape, backing, rounding, power};
+        m_pair_requested = true;
+    }
+    [[nodiscard]] bool mapped_blur_requested() const { return m_pair_requested; }
+    bool prepare_mapped_blur() {
+        const auto &r = m_blur_request;
+        m_pair_shape = mapped_shape(r.source, r.shape, r.backing, r.rounding, r.power);
+        return static_cast<bool>(m_pair_shape);
+    }
+    [[nodiscard]] const Image &mapped_blur_shape() const { return m_pair_shape; }
+    [[nodiscard]] Image &matte_layer() { return m_matte_layer; }
+    [[nodiscard]] unsigned &paired_event() { return m_paired_event; }
+    [[nodiscard]] std::uint64_t &paired_tick() { return m_paired_tick; }
+    bool copy_native_layer(const Image &target, const Image &source,
+        const CBox &source_box, const CBox &output_box);
 
     [[nodiscard]] Render::CRenderContext &context() const {
         return *m_context;
@@ -79,7 +100,17 @@ class CHyprAnimationCanvas {
     Resources *m_resources;
     IHyprContinuationBinding *m_scene_provider = nullptr;
     PHLWINDOWREF m_scene_owner;
-    Image m_layer;
+    Image m_layer, m_pair_shape, m_matte_layer;
+    struct MappedBlurRequest {
+        CBox source, shape;
+        Vector2D backing;
+        int rounding = 0;
+        float power = 2;
+    };
+    MappedBlurRequest m_blur_request;
+    bool m_pair_requested = false;
+    std::uint64_t m_paired_tick = 0;
+    unsigned m_paired_event = 0;
     bool m_blur_mask = false;
     double m_mask_rounding = 0;
     double m_mask_rounding_power = 2;

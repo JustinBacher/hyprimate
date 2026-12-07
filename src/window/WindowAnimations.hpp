@@ -68,6 +68,14 @@ namespace hyprimate::animation {
         bool active(Handle handle) const;
         std::optional<Frame> view(Handle handle) const;
         std::optional<Frame> mapped_view(Handle handle) const;
+        [[nodiscard]] bool mapped_blur_safe(Handle handle) const {
+            bool safe = false;
+            visit(handle, [&]<class Style>(const auto &slot, const auto &) {
+                if constexpr (requires { Style::mapped_blur_safe(slot.state); })
+                    safe = Style::mapped_blur_safe(slot.state);
+            });
+            return safe;
+        }
         std::optional<Handle> pending_for(WindowId window_id) const;
         // Frozen placement for checking the snapshot producer before retaining pixels.
         std::optional<PendingPublicClose> pending_public_close(Handle handle) const;

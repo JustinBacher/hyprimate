@@ -3,7 +3,7 @@
   "events": ["close"],
   "wasm": {"path": "simulation.wasm", "abi": 1},
   "blur_mask": true,
-  "window_lifecycle": {"version": 1, "blur_source": "shape"},
+  "window_lifecycle": {"version": 1, "mapped_blur": true, "blur_source": "shape"},
   "parameters": {
     "count": {"type": "int", "default": 0, "min": 0, "max": 512},
     "geometry": {"type": "vec4", "default": [0, 0, 0, 0]},

@@ -1,3 +1,5 @@
+#include <cmath>
+#include <hyprland/src/render/pass/RectPassElement.hpp>
 #include <hyprland/src/output/MonitorResources.hpp>
 #include <hyprland/src/render/OpenGL.hpp>
 #include <hyprland/src/render/Renderer.hpp>
@@ -65,6 +67,48 @@ CHyprAnimationCanvas::Backdrop CHyprAnimationCanvas::capture_wallpaper(
     auto backdrop = makeShared<SBubbleWallpaper>();
     queue_bubble_wallpaper(context(), backdrop, source, true, bounds, PassKind::Live);
     return backdrop;
+}
+CHyprAnimationCanvas::Image CHyprAnimationCanvas::mapped_shape(const CBox &source_box,
+    const CBox &shape_box, Vector2D backing_size, int rounding, float rounding_power) {
+    if (source_box.empty() || shape_box.empty() || backing_size.x <= 0 || backing_size.y <= 0 ||
+        !std::isfinite(rounding_power) || rounding_power < 1 || rounding < 0) return nullptr;
+    auto image = hyprimate::gl::get_work_buffer(context(), backing_size);
+    if (!image || image == context().m_data.currentFB) return nullptr;
+    const Render::GL::CFramebufferBindingGuard bindings{g_pHyprRenderer->glBackend()};
+    const auto state = context().saveDrawState();
+    g_pHyprRenderer->bindFB(context(), image);
+    context().m_data.fbSize = backing_size;
+    context().m_data.damage = CRegion{0, 0, backing_size.x, backing_size.y};
+    context().m_data.clipBox = {};
+    context().m_data.renderModif = {};
+    context().m_data.renderModif.modifs.emplace_back(
+        Render::SRenderModifData::RMOD_TYPE_TRANSLATE, Vector2D{-source_box.x, -source_box.y});
+    g_pHyprRenderer->setProjectionType(context(), Render::RPT_EXPORT);
+    g_pHyprRenderer->draw(context(), CClearPassElement::SClearData{CHyprColor(0, 0, 0, 1)});
+    g_pHyprRenderer->draw(context(), CRectPassElement::SRectData{.box = shape_box,
+        .color = CHyprColor(1, 1, 1, 1), .round = rounding, .roundingPower = rounding_power},
+        CRegion{0, 0, backing_size.x, backing_size.y});
+    return image;
+}
+
+bool CHyprAnimationCanvas::copy_native_layer(const Image &target, const Image &source,
+    const CBox &source_box, const CBox &output_box) {
+    if (!target || !source || !source->getTexture() || target == source) return false;
+    const Render::GL::CFramebufferBindingGuard bindings{g_pHyprRenderer->glBackend()};
+    const auto state = context().saveDrawState();
+    g_pHyprRenderer->bindFB(context(), target);
+    context().m_data.fbSize = output_box.size();
+    context().m_data.damage = CRegion{0, 0, output_box.w, output_box.h};
+    context().m_data.clipBox = {};
+    context().m_data.renderModif = {};
+    context().m_data.renderModif.modifs.emplace_back(
+        Render::SRenderModifData::RMOD_TYPE_TRANSLATE, -output_box.pos());
+    g_pHyprRenderer->setProjectionType(context(), Render::RPT_EXPORT);
+    g_pHyprRenderer->draw(context(), CClearPassElement::SClearData{CHyprColor(0, 0, 0, 0)});
+    Render::GL::CHyprOpenGLImpl::STextureRenderData data{};
+    data.allowDim = false;
+    Render::GL::g_pHyprOpenGL->renderTexture(context(), source->getTexture(), source_box, data);
+    return true;
 }
 
 hyprimate::Vec2 CHyprAnimationCanvas::image_size(const Image &image) {

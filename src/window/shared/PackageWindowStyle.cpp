@@ -43,6 +43,15 @@ namespace {
             (selection.duration < 0 && trusted_package(selection)));
     }
 
+    bool mapped_blur_supported(const SPackageWindowSelection &selection) noexcept {
+        if (!selection.program) return false;
+        const auto &package = selection.program->program.package();
+        const auto &profile = package.window_lifecycle;
+        return package.blur_mask && profile && profile->mapped_blur && !profile->worker_version &&
+            !profile->normalized_worker() &&
+            profile->blur_source.value_or(shader::WindowBlurSource::Shape) == shader::WindowBlurSource::Shape;
+    }
+
     bool same_value_bits(const shader::Value &left, const shader::Value &right) noexcept {
         if (left.type != right.type || left.integer != right.integer) return false;
         for (std::size_t i = 0; i < left.numbers.size(); ++i)
@@ -529,8 +538,7 @@ bool SPackageWindowBackend::recenter_close(const State &state) noexcept {
 }
 bool SPackageWindowBackend::can_begin_motion(const ResourceData &resources, MotionKind kind, bool blurred) noexcept {
     const auto &selection = resources.prepared[motion_index(kind)];
-    // The Hyprland adapter cannot accept an exact posed color/matte pair.
-    return active_duration(selection) && !blurred;
+    return active_duration(selection) && (!blurred || mapped_blur_supported(selection));
 }
 bool SPackageWindowBackend::requests_large_sweep(const ResourceData &resources, MotionKind kind) noexcept {
     const auto &selection = resources.prepared[motion_index(kind)];
@@ -543,12 +551,12 @@ bool SPackageWindowBackend::requests_large_sweep(const ResourceData &resources, 
         });
 }
 
-bool SPackageWindowBackend::supports_open_blur(const ResourceData &) noexcept {
-    return false;
+bool SPackageWindowBackend::supports_open_blur(const ResourceData &resources) noexcept {
+    return mapped_blur_supported(resources.prepared[OPEN]);
 }
 
-bool SPackageWindowBackend::mapped_blur_safe(const State &) noexcept {
-    return false;
+bool SPackageWindowBackend::mapped_blur_safe(const State &state) noexcept {
+    return mapped_blur_supported(state.banks[static_cast<std::size_t>(state.event)]);
 }
 
 bool SPackageWindowBackend::close_blur_safe(const State &state) noexcept {

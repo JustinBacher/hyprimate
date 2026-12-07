@@ -2,13 +2,13 @@
 
 ## Contract and decision
 
-The original package-local constraint remains applicable to Liquid and
-Construction. For Burn it is superseded by the stock Hyprimate changes described
-below: the portable package uses the stock host's scoped continuation. This is
-not permission to patch Hyprland or depend on a patched compositor. Solver
-simplification and other package-local optimizations are allowed. The visual
-target is similarity in motion to an untrained eye, not pixel equality or
-identical internal state.
+The original package-local constraint remains applicable to Liquid. Construction
+uses the generic stock-Hyprland mapped-blur adapter for explicitly opted-in
+Open/Move/Resize packages. Burn uses the stock host's scoped continuation as
+described below. Neither path permits patching Hyprland or depending on a patched
+compositor. Solver simplification and package-local optimizations are allowed.
+The visual target is similarity in motion to an untrained eye, not pixel equality
+or identical internal state.
 
 Qualify each supported case separately. If existing host capabilities cannot
 express a case, leave it unqualified, record the precise limitation and the
@@ -141,18 +141,17 @@ Historical results below do not by themselves qualify every case or authorize na
 * The earlier private patched-compositor detached-owner receipt and fence ABI
   proposal is superseded. Stock Hyprland is the supported basis; neither is a
   dependency or next step.
-* The existing host disallows mapped shader blur for both Burn and
-  Construction: shader opening does not support required mapped blur, and
-  blurred mapped Move/Resize cannot begin. This is a host capability
-  limitation, distinct from the still-unproven visual fidelity of cases that
-  do render. Explicit Burn package selection does not fall back to built-in
-  Burn for these refused routes; ordinary compositor presentation remains.
-  No compositor change is authorized by this closeout.
-* The latest Construction private live blur run failed (`/tmp/cn2`), waiting
+* Burn remains opted out of mapped shader blur: blurred Open/Move/Resize use
+  ordinary compositor presentation, not built-in Burn. Construction opts into
+  the generic synchronous `shape`-matte adapter for those mapped events. It
+  prepares color and coverage together and reuses that coverage in the stock
+  matte callback; unsupported geometry, capture and transformer chains still
+  decline. This does not establish exact scene acceptance, native-equivalent
+  blur fidelity or posed Close support. No compositor change is authorized.
+* The historical Construction private live blur run failed (`/tmp/cn2`), waiting
   for opening shader frames. Its log shows native Construction resize events;
-  the mapped-blur restriction above applies, but the precise cause of this
-  particular failure has not been established. The earlier scoped live
-  package receipt above does not turn this failed run into a pass.
+  that run predates the current adapter and does not qualify its behavior. The
+  precise cause of that historical failure has not been established.
 
 The earlier fixed-wall-clock `/tmp/bb2` Burn and `/tmp/cb1` Construction
 profiles mix opening and idle time and are not comparable benchmarks.

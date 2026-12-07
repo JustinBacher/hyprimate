@@ -162,6 +162,15 @@ continued motion of the same kind reuses the active instance. Changing the kind
 or closing ends that instance. Shader opening leaves Hyprland's native fade
 active; its alpha is already in the borrowed raster.
 
+Synchronous lifecycle packages may explicitly opt into the stock mapped-blur
+adapter with `window_lifecycle.mapped_blur: true`. Admission also requires
+`blur_mask: true` and rejects worker and normalized-worker profiles. The adapter
+is a package capability, not a style-name exception; it uses a transaction-bound
+color/matte pair and returns the host rasters on both callbacks if the pair
+cannot be completed. Only the Construction lifecycle examples initially opt in.
+This does not enable posed Close blur or change any native style default.
+
+
 `workspace.effect`, `workspace.effect_parameters` and `workspace.effect_duration`
 select a transition when `workspace.enabled` is true. An empty `effect` or
 `effect_duration = 0` leaves the selected native workspace transition in use. Without
@@ -528,12 +537,15 @@ coverage to red; neither source option infers coverage from color output.
 `window_lifecycle.close_blur` defaults to `"posed"`; `"native_unwarped"`
 instead requests the host's unwarped pre-blur rectangle before the closing
 package draw, without a close matte replay. Either explicit value requires a
-Close event and `blur_mask: true`. Mapped blur is always posed; normalized
-workers cannot replay a matte. Stock Hyprland has no acceptance hook for an
-exact pair: its mapped color and matte callbacks are separate, and the Close
-draw has no result confirming both were consumed. Hyprimate declines package
-posed blur on that adapter. The authored `native_unwarped` Close policy is
-separate and is never used as a fallback for a rejected pair.
+Close event and `blur_mask: true`. Mapped blur is always posed. On stock Hyprland,
+`window_lifecycle.mapped_blur: true` opts a synchronous, non-worker lifecycle
+package into paired Open/Move/Resize with the `shape` source. Construction opts
+in; Burn and Paper do not. The adapter prepares both rasters before returning
+color and supplies the cached matching matte, restoring native rasters on
+rejection. Unsupported source geometry and transformer chains use ordinary
+compositor presentation. This is not exact scene acceptance: stock has no
+post-composition receipt. Posed Close remains unsupported; the authored
+`native_unwarped` Close policy is separate, never a substitute for a rejected pair.
 
 ## Minimal package
 

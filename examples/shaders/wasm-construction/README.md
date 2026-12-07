@@ -33,15 +33,18 @@ the visible faces and departing workers, never guesses source pixels, and
 declines an attached crane. Native-seated, unpromoted, or stale publications
 are not claimed as retained regional Close.
 
-All manifests declare lifecycle blur using the generic `shape` source:
-the native rounded matte is warped by client geometry, while Construction art
-is excluded. Close uses the same rounded source-space body mask. The owner
-pose is replayed without advancing it, and capture authorization remains with
-the host. Exact matte equivalence and compositor admission require the generic
-lifecycle blur route, not a Construction-specific continuation API.
-Public retained Close associates its pre-blur box, alpha and rounding once;
-offscreen source-space matte replay does not prove parity for dynamically
-changing pre-blur properties during a real compositor Close.
+The manifests opt in to the generic mapped-blur adapter with
+`window_lifecycle.mapped_blur: true` and `blur_source: "shape"`. It uses the
+host's pre-paint rounded shape, not Construction artwork or backdrop pixels,
+and renders color and matte as one transaction. The opt-in is limited to
+synchronous, non-normalized lifecycle profiles. It does not enable posed Close
+blur; native Close behavior remains unchanged. A failed pair returns both
+native color and matte outputs. Exact scene acceptance is not available from
+stock Hyprland's transformer callback, so generated color or a matte receipt
+must not be described as proof that the scene accepted the pair.
+
+The existing native rounded-matte comparisons cover package replay only; they
+do not establish stock compositor admission or dynamic pre-paint property parity.
 
 ## Build and stage
 

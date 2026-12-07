@@ -623,6 +623,8 @@ namespace hyprimate::shader {
             !ctx.shouldRenderContent(false)) {
             return fail(error, "unsupported framebuffer source for native shader");
         }
+        const auto &mapped_shape = draw.canvas->mapped_blur_shape();
+        const bool mapped_pair = draw.canvas->mapped_blur_requested();
         if (draw.canvas->blur_mask()) return fail(error, "native adapter cannot accept a posed pair");
         const auto &lifecycle = m_impl->program->program.package().window_lifecycle;
         const auto worker_version = lifecycle ? lifecycle->worker_version.value_or(0) : 0;
@@ -635,6 +637,10 @@ namespace hyprimate::shader {
             draw.canvas->pass() == animation::PassKind::WorkspaceSource;
         if ((capture_input || capture_frame) && !capture)
             return fail(error, "invalid isolated capture projection");
+        if (mapped_pair && (!physical_owner || closing || bridge || capture || !lifecycle ||
+                !lifecycle->mapped_blur || uses_window_worker() ||
+                lifecycle->blur_source.value_or(WindowBlurSource::Shape) != WindowBlurSource::Shape))
+            return fail(error, "mapped blur requires a physical synchronous shape owner");
         struct CaptureGuard {
             Instance &instance;
             bool staged = false;
@@ -816,13 +822,40 @@ namespace hyprimate::shader {
                 return true;
             }
         }
-        const auto bytes_per_pixel = input->m_drmFormat == DRM_FORMAT_ABGR16161616F ? 8U : 4U;
+        const auto format = input->m_drmFormat;
+        const bool wide_input = format == DRM_FORMAT_ABGR16161616F || format == DRM_FORMAT_XBGR16161616F ||
+            format == DRM_FORMAT_ARGB16161616F || format == DRM_FORMAT_XRGB16161616F ||
+            format == DRM_FORMAT_ABGR16161616 || format == DRM_FORMAT_XBGR16161616 ||
+            format == DRM_FORMAT_ARGB16161616 || format == DRM_FORMAT_XRGB16161616;
+        const unsigned bytes_per_pixel = wide_input ? 8U : 4U;
         const auto target_bytes = image_bytes(output_size->width, output_size->height, bytes_per_pixel);
-        const auto ancillary = m_impl->close_copy_bytes + target_bytes;
+        Image matte_layer;
+        std::optional<Target> matte_target;
+        std::optional<Source> shape_source;
+        if (mapped_pair && !extent(source.width, source.height))
+            return fail(error, "mapped blur source dimensions exceed limits");
+        const auto matte_estimate = mapped_pair ? target_bytes +
+            image_bytes(source.width, source.height, bytes_per_pixel) : 0;
+        const auto ancillary = m_impl->close_copy_bytes + target_bytes + matte_estimate;
         if (profile ? !m_impl->instance.fits_window_output(
                           output_size->width, output_size->height, ancillary) :
                       !m_impl->instance.fits_ancillary(ancillary))
             return fail(error, "window output and simulation exceed the shader storage budget");
+        if (mapped_pair) {
+            if (!draw.canvas->prepare_mapped_blur())
+                return fail(error, "native mapped blur shape allocation failed");
+            const Vector2D size{static_cast<double>(output_size->width), static_cast<double>(output_size->height)};
+            matte_layer = gl::get_work_buffer(ctx, size);
+            matte_target = private_target(matte_layer, *output_size, domain, true);
+            const auto shape_texture = mapped_shape->getTexture();
+            if (!matte_target || !shape_texture || !shape_texture->m_texID ||
+                    mapped_shape == input || mapped_shape == ctx.m_data.currentFB ||
+                    shape_texture->m_size.x != source.width || shape_texture->m_size.y != source.height ||
+                    matte_layer == input || matte_layer == ctx.m_data.currentFB ||
+                    matte_target->texture == source.texture || matte_target->texture == shape_texture->m_texID)
+                return fail(error, "invalid mapped blur matte or shape backing");
+            shape_source = Source{shape_texture->m_texID, source.width, source.height, source.uv};
+        }
         const Vector2D size{static_cast<double>(output_size->width), static_cast<double>(output_size->height)};
         Image layer;
         if (closing) {
@@ -846,6 +879,13 @@ namespace hyprimate::shader {
         target->final_viewport = viewport;
         target->physical_placement = PhysicalPlacement{{float(canvas.x), float(canvas.y)},
             {float(pose_source.x), float(pose_source.y), float(pose_source.w), float(pose_source.h)}};
+        if (mapped_pair) {
+            if (mapped_shape == layer || matte_layer == layer || matte_target->texture == target->texture ||
+                    matte_target->framebuffer == target->framebuffer)
+                return fail(error, "mapped blur matte aliases the color output");
+            matte_target->final_viewport = viewport;
+            matte_target->physical_placement = target->physical_placement;
+        }
         if (profile) {
             std::uint64_t scene_bytes = 0;
             if (!bridge && !closing && physical_owner && draw.scale == 1 && draw.output_transform == 0) {
@@ -859,13 +899,18 @@ namespace hyprimate::shader {
             }
             // The mapped work buffer can have a different encoding from the
             // captured source. Charge its actual retained color allocation.
-            const auto format = layer->m_drmFormat;
-            const bool wide = format == DRM_FORMAT_ABGR16161616F || format == DRM_FORMAT_XBGR16161616F ||
-                format == DRM_FORMAT_ARGB16161616F || format == DRM_FORMAT_XRGB16161616F ||
-                format == DRM_FORMAT_ABGR16161616 || format == DRM_FORMAT_XBGR16161616 ||
-                format == DRM_FORMAT_ARGB16161616 || format == DRM_FORMAT_XRGB16161616;
+            const auto allocation_bytes = [](const Image &image) {
+                const auto texture = image->getTexture();
+                const auto format = image->m_drmFormat;
+                const bool allocation_wide = format == DRM_FORMAT_ABGR16161616F || format == DRM_FORMAT_XBGR16161616F ||
+                    format == DRM_FORMAT_ARGB16161616F || format == DRM_FORMAT_XRGB16161616F ||
+                    format == DRM_FORMAT_ABGR16161616 || format == DRM_FORMAT_XBGR16161616 ||
+                    format == DRM_FORMAT_ARGB16161616 || format == DRM_FORMAT_XRGB16161616;
+                return image_bytes(texture->m_size.x, texture->m_size.y, allocation_wide ? 8U : 4U);
+            };
+            const auto matte_bytes = mapped_pair ? allocation_bytes(matte_layer) + allocation_bytes(mapped_shape) : 0;
             const auto actual_ancillary = m_impl->close_copy_bytes + scene_bytes +
-                image_bytes(output_size->width, output_size->height, wide ? 8U : 4U);
+                allocation_bytes(layer) + matte_bytes;
             if (!m_impl->instance.fits_window_output(output_size->width, output_size->height, actual_ancillary))
                 return fail(error, "window work buffer and depth exceed the shader storage budget");
             if (bridge && !predecessor->m_impl->instance.fits_window_output(
@@ -891,6 +936,9 @@ namespace hyprimate::shader {
             const auto receipt_tick = normalized ? m_impl->worker_source_tick : pose->tick;
             if (!bridge && !closing && physical_owner && uses_window_worker())
                 m_impl->instance.note_owner_frame(draw.monitor, draw.frame);
+            WindowMatteTarget matte_request{};
+            if (mapped_pair)
+                matte_request = {matte_target->framebuffer, matte_target->texture, &*shape_source};
             if (bridge) {
                 if (!predecessor->m_impl->instance.render_retired_window(source, *target,
                         draw.close_bridge_serial, static_cast<unsigned>(draw.source.w),
@@ -898,7 +946,15 @@ namespace hyprimate::shader {
             } else if (capture) {
                 if (!m_impl->instance.render_capture(source, *target, error)) return false;
                 capture_guard.staged = false;
-            } else if (!m_impl->instance.render_window_pair(source, *target, mode, receipt_tick, nullptr, error)) return false;
+            } else {
+                if (!m_impl->instance.render_window_pair(source, *target, mode, receipt_tick,
+                        mapped_pair ? &matte_request : nullptr, error)) return false;
+                if (mapped_pair) {
+                    draw.canvas->matte_layer() = std::move(matte_layer);
+                    draw.canvas->paired_event() = static_cast<unsigned>(pose->frame.event);
+                    draw.canvas->paired_tick() = receipt_tick;
+                }
+            }
 #ifdef HYPRIMATE_DIAGNOSTICS
             if (!bridge && smoke_evidence::enabled() && smoke_evidence::current && physical_owner &&
                 !uses_window_worker()) {

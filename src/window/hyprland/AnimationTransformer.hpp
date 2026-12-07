@@ -62,6 +62,14 @@ class CAnimationTransformer final : public Render::IWindowTransformer {
 
   private:
     class CContentSourcePass;
+    struct BlurShape {
+        CBox box;
+        int rounding = 0;
+        float rounding_power = 2;
+        double scale = 0;
+        PHLWINDOWREF owner;
+        PHLMONITORREF monitor;
+    };
     struct ContentSource {
         WP<Render::IFramebuffer> framebuffer;
         Render::CRenderContext *context = nullptr;
@@ -70,8 +78,22 @@ class CAnimationTransformer final : public Render::IWindowTransformer {
         CContentSourcePass *underlay_pass = nullptr;
         bool includes_underlay = false;
         bool requires_blur = false;
+        std::optional<BlurShape> shape;
+        std::uint64_t serial = 0;
     };
     ContentSource m_content_source;
+    struct MappedBlurPair {
+        Render::CRenderContext *context = nullptr;
+        CContentSourcePass *receipt = nullptr;
+        std::uint64_t serial = 0, tick = 0;
+        unsigned event = 0;
+        Render::SWindowTransformContext placement;
+        CBox input_box, output_box;
+        SP<Render::IFramebuffer> native_color, native_shape, color, matte;
+        double scale = 0;
+        std::uint32_t transform = 0;
+    };
+    std::optional<MappedBlurPair> m_blur_pair;
     struct MappedSceneCandidate {
         WP<Render::IFramebuffer> input, output;
         Render::CRenderContext *context = nullptr;
