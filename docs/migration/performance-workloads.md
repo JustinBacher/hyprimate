@@ -137,6 +137,26 @@ Raw ablation runs and the probe output are in `.benchmarks/wasm-workloads-2026-1
 Disclosure: before pinning it, I ran the unmodified replay twice (its default EGL device, a short offscreen run each). I did not check which GPU it picked, so one of them may have been a GPU other than the RTX 2070 SUPER. The probe results above are from the pinned 2070 run.
 
 
+### Trial: keep the static sheet on the GPU
+
+Burn's per-frame upload is almost entirely the sheet grid, which never changes: of the 17,552 staged vertices, the 96×96 grid is fixed and the vertex shader already computes the curl from `uv` (`burn.vert`). Only the detached debris varies. I tried a package-only fix in the private snapshot: the quad and grid go in an immutable buffer loaded once (`sheet-vertices.f32le`), and only debris vertices are staged. This needs three render passes (flat sheet, grid sheet, debris) instead of one mesh, because a mesh's staged prefix must cover every vertex it draws. The patch scripts and package are in `.benchmarks/wasm-workloads-2026-12-07/` (`patch_sim.py`, `patch_pkg.py`, `burn-v2-package/`); nothing was changed in the repository's `wasm-burn`.
+
+Measured on the same lane and harness (8 pairs, 2400 ms):
+
+| Burn Close, pooled bounded frames, p50 ms | Output span | Terminal `glFinish` | Submission |
+|---|---|---|---|
+| native | 1.311 | 0.137 | 1.165 |
+| package, original | 1.481 | 0.544 | 0.924 |
+| package, static sheet | 1.133 | 0.275 | 0.846 |
+
+- Per-pair package-over-native output-span ratio: p50 0.857 (range 0.74–1.06; native/native control range 0.86–1.14), p95 0.923 (0.76–1.13; control 0.88–1.16). The original was 1.174 (1.13–1.23). Cadence is unchanged (ratio 0.999). Burn Open is 0.930 (0.84–1.04).
+- Replay probe (offscreen, pinned RTX 2070 SUPER): upload per Close frame falls from 983 KB to 0 bytes (336 bytes at the end); Owner-frame finish wait falls from about 340 µs to about 38 µs, equal to Replay (about 48 µs). This confirms the upload as the cause.
+- A residual +0.14 ms terminal wait over native remains (0.275 versus 0.137 ms); not investigated. Three passes (two extra state setups and depth clears) are the likely suspects, unconfirmed.
+
+**This variant is not pixel-equivalent.** The replay compares each tick with the native renderer. The original package matches at every tick. The static-sheet package exceeds the replay's tolerance in 7 of 12 comparisons: 5 pixels of 1,799 at tick 56 (first debris; tolerance 4), and 414–558 of about 68,000 in a later case (tolerance 136). A pass that uses depth testing clears depth at its start (`GlesRuntime.cpp:573-596`), and named depth attachments are not allowed on final passes, so debris no longer depth-tests against the sheet; debris behind the curled sheet is drawn in front of it. Native draws both in one depth buffer.
+
+Exact parity needs the sheet and debris in one draw. That needs a small runtime feature that the package alone cannot supply: a staged buffer with an immutable prefix that is excluded from staging. The runtime would need a manifest field on the buffer, the coverage rule at `GlesWindowLifecycle.cpp:1843` to subtract that prefix, and the upload at `GlesWindowLifecycle.cpp:1878` to write at that offset. I have not implemented it. The flat quad would also be drawn as the grid, since a mesh cannot skip a prefix of its index list.
+
 ## Not done
 
-Cloth, Paper, Swarm, Bubble, Rotation and Planet Hop paired timing; complex versus typical configurations; Mesa GLES 3.0 window workloads (nested Hyprland aborts); GPU timers; peak memory; confidence intervals for Burn and Construction; a quiet lane.
+Cloth, Paper, Swarm, Bubble, Rotation and Planet Hop paired timing; a pixel-exact fix for the Burn Close upload; complex versus typical configurations; Mesa GLES 3.0 window workloads (nested Hyprland aborts); GPU timers; peak memory; confidence intervals for Burn and Construction; a quiet lane.
