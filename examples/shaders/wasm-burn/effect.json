@@ -26,7 +26,7 @@
     "wind_direction": {"type": "float", "default": 0, "min": 0, "max": 360},
     "wind_strength": {"type": "float", "default": 100, "min": 0, "max": 1000}
   },
-  "buffers": {"vertices": {"bytes": 1499008}, "ground_vertices": {"bytes": 1769472}, "visual_instances": {"bytes": 356352}},
+  "buffers": {"vertices": {"bytes": 1499008}, "ground_vertices": {"bytes": 1769472}, "visual_instances": {"bytes": 475136}},
   "meshes": {"material": {"primitive": "triangles", "count": 64512, "draw_count": "particle_count", "indices": {"path": "burn-indices.u32le"}, "attributes": [
     {"location": 0, "buffer": "vertices", "components": 3, "stride": 56, "offset": 0},
     {"location": 1, "buffer": "vertices", "components": 2, "stride": 56, "offset": 12},
@@ -39,9 +39,10 @@
       {"location": 1, "buffer": "ground_vertices", "components": 4, "stride": 24, "offset": 8}
     ]},
     "visual_field": {"primitive": "triangle_strip", "count": 4, "instances": 7424, "draw_instances": "visual_count", "attributes": [
-      {"location": 0, "buffer": "visual_instances", "components": 4, "stride": 48, "divisor": 1},
-      {"location": 1, "buffer": "visual_instances", "components": 4, "stride": 48, "offset": 16, "divisor": 1},
-      {"location": 2, "buffer": "visual_instances", "components": 4, "stride": 48, "offset": 32, "divisor": 1}
+      {"location": 0, "buffer": "visual_instances", "components": 4, "stride": 64, "divisor": 1},
+      {"location": 1, "buffer": "visual_instances", "components": 4, "stride": 64, "offset": 16, "divisor": 1},
+      {"location": 2, "buffer": "visual_instances", "components": 4, "stride": 64, "offset": 32, "divisor": 1},
+      {"location": 3, "buffer": "visual_instances", "components": 4, "stride": 64, "offset": 48, "divisor": 1}
     ]}
   },
   "passes": [

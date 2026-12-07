@@ -14,7 +14,7 @@ constexpr std::size_t MAX_RECORDS = 256;
 constexpr std::size_t CELLS = CBurnGround::WIDTH * CBurnGround::HEIGHT;
 struct BurnGroundVertex { float x, y, r, g, b, a; };
 std::array<BurnGroundVertex, CELLS * 12> vertices{};
-struct VisualInstance { std::array<float, 4> rect, values, misc; };
+struct VisualInstance { std::array<float, 4> rect, values, movement, misc; };
 constexpr std::size_t MAX_VISUAL = CELLS + CBurnGround::MAX_AREAS * (CBurnGround::MAX_PARTICLES + 32);
 std::array<VisualInstance, MAX_VISUAL> visual_instances{};
 std::array<std::array<std::uint8_t, 4>, CELLS> atlas{}, field{};
@@ -97,14 +97,19 @@ static std::int32_t update(bool visual) {
                 if (!cell.active()) continue;
                 const float scorch = cell.severity > 0 ? cell.damage() : 0;
                 const float movement = cell.movement_active() ? cell.movement_damage() : 0;
-                const auto damage = visual_byte(std::max(scorch, movement));
-                field[i][0] = std::max(field[i][0], damage);
-                if (damage) {
+                if (scorch > 0) {
+                    field[i][0] = std::max(field[i][0], visual_byte(scorch));
+                    field[i][1] = std::max(field[i][1], visual_byte(cell.heat()));
+                }
+                if (movement > 0) {
+                    field[i][2] = std::max(field[i][2], visual_byte(movement));
+                    field[i][3] = std::max(field[i][3], visual_byte(cell.movement_heat()));
+                }
+                if (scorch > 0 || movement > 0) {
                     const int x = int(i % CBurnGround::WIDTH), y = int(i / CBurnGround::WIDTH);
                     min_x = std::min(min_x, x); min_y = std::min(min_y, y);
                     max_x = std::max(max_x, x); max_y = std::max(max_y, y);
                 }
-                field[i][1] = std::max(field[i][1], visual_byte(cell.visual_heat()));
             }
         }
         // Each lattice corner averages its four neighboring cell centers. Reuse
@@ -113,7 +118,7 @@ static std::int32_t update(bool visual) {
             min_x = std::max(0, min_x - 1); min_y = std::max(0, min_y - 1);
             max_x = std::min(int(CBurnGround::WIDTH) - 1, max_x + 1);
             max_y = std::min(int(CBurnGround::HEIGHT) - 1, max_y + 1);
-            using Corner = std::array<float, 2>;
+            using Corner = std::array<float, 4>;
             using Row = std::array<Corner, CBurnGround::WIDTH + 1>;
             Row rows[2];
             const std::size_t field_start = visual_count;
@@ -127,7 +132,7 @@ static std::int32_t update(bool visual) {
                     const auto &b = field[std::size_t(y0) * CBurnGround::WIDTH + std::size_t(x1)];
                     const auto &c = field[std::size_t(y1) * CBurnGround::WIDTH + std::size_t(x0)];
                     const auto &d = field[std::size_t(y1) * CBurnGround::WIDTH + std::size_t(x1)];
-                    for (int channel = 0; channel < 2; ++channel) {
+                    for (int channel = 0; channel < 4; ++channel) {
                         float value = .25F * (a[channel] / 255.F);
                         value += .25F * (b[channel] / 255.F);
                         value += .25F * (c[channel] / 255.F);
@@ -143,11 +148,13 @@ static std::int32_t update(bool visual) {
                 for (int x = min_x; x <= max_x; ++x) {
                     const auto &a = upper[std::size_t(x)], &b = upper[std::size_t(x + 1)];
                     const auto &c = lower[std::size_t(x)], &d = lower[std::size_t(x + 1)];
-                    const std::array<float, 4> damage{a[0], b[0], c[0], d[0]};
-                    if (*std::max_element(damage.begin(), damage.end()) <= 0.10F) continue;
+                    const std::array<float, 4> scorch{a[0], b[0], c[0], d[0]};
+                    const std::array<float, 4> motion{a[2], b[2], c[2], d[2]};
+                    if(std::max(*std::max_element(scorch.begin(), scorch.end()),
+                            *std::max_element(motion.begin(), motion.end())) <= 0.02F) continue;
                     visual_instances[visual_count++] = {{float(x)/CBurnGround::WIDTH, float(y)/CBurnGround::HEIGHT,
-                        1.F/CBurnGround::WIDTH, 1.F/CBurnGround::HEIGHT}, damage,
-                        {0, std::max({a[1], b[1], c[1], d[1]}), 0, 0}};
+                        1.F/CBurnGround::WIDTH, 1.F/CBurnGround::HEIGHT}, scorch, motion,
+                        {0, std::max({a[1], b[1], c[1], d[1]}), std::max({a[3], b[3], c[3], d[3]}), 0}};
                 }
             }
             if (visual_count != field_start) {
@@ -166,7 +173,7 @@ static std::int32_t update(bool visual) {
                 append({{float((p.position.x-p.size-box.x)/box.w), float((p.position.y-p.size-box.y)/box.h),
                     float(2*p.size/box.w), float(2*p.size/box.h)},
                     {fade, float(p.angle), float(p.char_depth), float(p.shape)},
-                    {2.F + float(p.kind), 0, 0, 0}});
+                    {0, 0, 0, 0}, {2.F + float(p.kind), 0, 0, 0}});
             }
         }
         const HyprimateParameterV1 visual_parameter{HYPRIMATE_INT, 0, {static_cast<std::uint32_t>(visual_count), 0, 0, 0}};
