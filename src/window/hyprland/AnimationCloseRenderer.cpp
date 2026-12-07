@@ -416,6 +416,8 @@ void CAnimationCloseRenderer::draw_item(
                     .image_owner = m_port.visual_cache(FOUND->handle).fadeout_owner,
                     .source = guard.bridge->presentation, .output = bounds, .canvas_box = stable,
                     .image_origin = {}, .image_size = FOUND->image_size, .scale = FOUND->scale,
+                    .window_rounding = FOUND->window_rounding,
+                    .window_rounding_power = FOUND->window_rounding_power,
                     .alpha = 1.F, .frame = guard.bridge->frame, .monitor = FOUND->monitor,
                     .damage = native.damage(), .close_guard = guard});
             }, [] {}, SUBMIT);
@@ -523,6 +525,8 @@ void CAnimationCloseRenderer::draw_item(
                     .image_origin = {},
                     .image_size = FOUND->image_size,
                     .scale = FOUND->scale,
+                    .window_rounding = FOUND->window_rounding,
+                    .window_rounding_power = FOUND->window_rounding_power,
                     // Stock MONITOR capture already premultiplied these host alpha channels.
                     .alpha = FOUND->public_close_only ? 1.F : FOUND->alpha,
                     .monitor = FOUND->monitor,

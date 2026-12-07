@@ -158,6 +158,9 @@ namespace hyprimate::shader {
         std::optional<WindowScratch> window_scratch{};
         // Trusted-host placement for final physical-coordinate shader helpers.
         std::optional<PhysicalPlacement> physical_placement{};
+        // Native presentation rounding, in device pixels, retained-material coverage only.
+        float window_rounding = 0;
+        float window_rounding_power = 2;
     };
     struct WindowMatteTarget {
         GLuint framebuffer = 0, texture = 0;

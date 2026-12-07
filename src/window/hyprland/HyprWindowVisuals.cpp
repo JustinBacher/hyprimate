@@ -86,6 +86,8 @@ void CHyprWindowPort::queue_tail(
     data.image_origin = draw.image_origin;
     data.image_size = draw.image_size;
     data.scale = draw.scale;
+    data.window_rounding = draw.window_rounding;
+    data.window_rounding_power = draw.window_rounding_power;
     data.alpha = draw.alpha;
     data.monitor = draw.monitor;
     data.frame = draw.frame;

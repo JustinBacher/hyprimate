@@ -37,6 +37,19 @@ uniform bool hypr_window_cursor_valid, hypr_drag_velocity_valid;
 uniform sampler2D hypr_lower_scene;
 uniform bool hypr_lower_scene_available;
 uniform vec4 hypr_lower_scene_uv;
+uniform float hypr_window_rounding;
+uniform float hypr_window_rounding_power;
+float hypr_window_rounding_coverage(vec2 uv) {
+    float radius = hypr_window_rounding;
+    if (radius <= 0.0) return 1.0;
+    vec2 fullSize = hypr_size;
+    vec2 p = abs(uv * fullSize - fullSize * 0.5) - (fullSize * 0.5 - radius) + 1.0 / fullSize;
+    if (p.x + p.y <= radius) return 1.0;
+    float power = hypr_window_rounding_power;
+    float distance = pow(pow(p.x, power) + pow(p.y, power), 1.0 / power);
+    const float smoothing = 3.14159265 / 5.34665793;
+    return 1.0 - smoothstep(0.0, 1.0, (distance - radius + smoothing) / (2.0 * smoothing));
+}
 )";
         if (package.workspace_capture.profile == WorkspaceCaptureProfile::Legacy) {
             source += R"(uniform sampler2D hypr_source, hypr_destination;

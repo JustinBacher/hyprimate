@@ -69,6 +69,52 @@ void compare(const std::vector<unsigned char> &a, const std::vector<unsigned cha
     require(bad <= std::max<std::size_t>(4,covered/500),
         "RGBA mismatch at tick " + std::to_string(tick) + ": " + std::to_string(bad));
 }
+template <typename ConfigureRounding>
+void check_rounded_replay(s::Instance &instance, const s::Source &source, const s::Target &target,
+    unsigned tick, std::string &error, const std::vector<unsigned char> &baseline,
+    unsigned canvas_width, unsigned canvas_height, unsigned window_x, unsigned window_y,
+    unsigned window_width, unsigned window_height, ConfigureRounding configure) {
+    const auto render = [&](float radius, float power) {
+        auto candidate = target;
+        configure(candidate, radius, power);
+        require(instance.render_window(source, candidate, s::WindowDrawMode::Replay, tick, error),
+            "rounded replay: " + error);
+        return pixels(candidate.framebuffer, canvas_width, canvas_height);
+    };
+    const auto square = render(0, 2);
+    const auto circle = render(12, 2);
+    const auto superellipse = render(12, 4);
+    compare(baseline, square, tick);
+    const auto alpha = [&](const std::vector<unsigned char> &frame, unsigned x, unsigned y) {
+        return frame[(std::size_t(window_y + y) * canvas_width + window_x + x) * 4 + 3];
+    };
+    const std::array<std::array<unsigned,2>,4> corners{{{2,2},{window_width-3,2},
+        {2,window_height-3},{window_width-3,window_height-3}}};
+    unsigned checked_corners = 0;
+    for (const auto &corner : corners) {
+        const auto [x,y] = corner;
+        if (alpha(square,x,y) <= 16) continue;
+        require(alpha(circle,x,y) + 4 < alpha(square,x,y),
+            "circular rounding did not remove retained material at a visible corner");
+        require(alpha(superellipse,x,y) > alpha(circle,x,y) + 8,
+            "rounding exponent did not change superelliptical corner coverage");
+        ++checked_corners;
+    }
+    require(checked_corners > 0, "rounded replay fixture has no visible corner probes");
+    const auto edge = (std::size_t(window_y + 3) * canvas_width + window_x + 3) * 4;
+    const int square_alpha = square[edge+3], rounded_alpha = circle[edge+3];
+    require(square_alpha > 16 && rounded_alpha * 4 > square_alpha && rounded_alpha * 4 < square_alpha * 3,
+        "rounded-edge probe is not partially covering translucent source");
+    for (unsigned c = 0; c < 3; ++c)
+        require(std::abs(int(circle[edge+c]) * square_alpha - int(square[edge+c]) * rounded_alpha) <=
+            2 * square_alpha, "premultiplied edge RGB did not scale with rounded alpha");
+    const unsigned center_x = window_width / 2, center_y = window_height / 2;
+    const auto center = (std::size_t(window_y + center_y) * canvas_width + window_x + center_x) * 4;
+    for (unsigned c = 0; c < 4; ++c)
+        require(std::abs(int(square[center+c])-int(circle[center+c])) <= 3 &&
+            std::abs(int(square[center+c])-int(superellipse[center+c])) <= 3,
+            "rounding changed central source content");
+}
 double thread_cpu_ms() {
     timespec t{};
     require(clock_gettime(CLOCK_THREAD_CPUTIME_ID,&t)==0,"thread CPU clock failed");
@@ -296,7 +342,7 @@ int main(int argc, char **argv) try {
     params.curl=static_cast<float>(.8); params.ember_density=static_cast<float>(.65);
     params.fragment_density=static_cast<float>(.55); params.variation=static_cast<float>(.7);
     hyprimate::BurnSimulation native; native.open(CAPTURE,params,SEED);
-    unsigned compared=0, complete=0; bool particles=false, opening_rim=false;
+    unsigned compared=0, complete=0; bool particles=false, opening_rim=false, open_rounding_checked=false;
     for (unsigned tick=1;tick<300;++tick) {
         auto wire=observation(tick); native.advance(DT,CAPTURE);
         HyprimateWindowStepResultV1 step{};
@@ -328,6 +374,19 @@ int main(int argc, char **argv) try {
         require(instance.statistics().upload_bytes==gpu && instance.wasm_statistics().host_calls==calls,
             "replay mutated guest or uploaded data");
         compare(actual,pixels(pkg_fbo),tick);
+        if (!open_rounding_checked) {
+            const auto edge = (std::size_t(99) * CANVAS_W + 147) * 4 + 3;
+            const auto center = (std::size_t(96 + HEIGHT/2) * CANVAS_W + 144 + WIDTH/2) * 4 + 3;
+            if (actual[edge] > 16 && actual[center] > 16) {
+                check_rounded_replay(instance,source,target,tick,error,actual,
+                    CANVAS_W,CANVAS_H,144,96,WIDTH,HEIGHT,
+                    [](s::Target &candidate, float radius, float power) {
+                        candidate.window_rounding=radius;
+                        candidate.window_rounding_power=power;
+                    });
+                open_rounding_checked=true;
+            }
+        }
         require(!instance.render_window(source,target,s::WindowDrawMode::Replay,tick+1,error),"wrong-tick replay admitted");
         require(default_open.project_window(wire,frame,error),"default open project: "+error);
         require(default_open.render_window(source,target,s::WindowDrawMode::Owner,tick,error),
@@ -339,6 +398,7 @@ int main(int argc, char **argv) try {
                 warm[p]>warm[p+1]+2 && warm[p+1]>warm[p+2]+1;
         }
     }
+    require(open_rounding_checked,"opening never exposed the rounded-corner regression probe");
     require(compared>96 && particles && complete>96,"opening or debris handoff not exercised");
     require(opening_rim,"default opening lacks an orange rim outside the revealed client shape");
     require(native.front().progress==1 && native.particles().empty(),"native handoff is not settled");
@@ -354,7 +414,7 @@ int main(int argc, char **argv) try {
     require(!unsupported.observe_window(invalid,*defaults,rejected,error),"fractional scale was accepted");
     const auto consume_index=parameter_index("consume");
     const auto direction_index=parameter_index("debris_direction");
-    unsigned close_compared=0;
+    unsigned close_compared=0; bool close_rounding_checked=false;
     for (unsigned mode=0;mode<2;++mode) for (unsigned direction=0;direction<4;++direction) {
         auto values=native_values;
         values[consume_index].integer=static_cast<int>(mode);
@@ -408,6 +468,19 @@ int main(int argc, char **argv) try {
             require(closing.statistics().upload_bytes==uploads && closing.wasm_statistics().host_calls==calls,
                 "close replay mutated guest or uploaded");
             compare(actual,pixels(pkg_fbo),tick);
+            if (!close_rounding_checked && mode==0 && direction==0) {
+                const auto edge = (std::size_t(99) * CANVAS_W + 147) * 4 + 3;
+                const auto center = (std::size_t(96 + HEIGHT/2) * CANVAS_W + 144 + WIDTH/2) * 4 + 3;
+                if (actual[edge] > 16 && actual[center] > 16) {
+                    check_rounded_replay(closing,source,target,tick,error,actual,
+                        CANVAS_W,CANVAS_H,144,96,WIDTH,HEIGHT,
+                        [](s::Target &candidate, float radius, float power) {
+                            candidate.window_rounding=radius;
+                            candidate.window_rounding_power=power;
+                        });
+                    close_rounding_checked=true;
+                }
+            }
             if (tick==48) {
                 require(closing.render_window(isolated,target,s::WindowDrawMode::Replay,tick,error),
                     "isolated crop replay: "+error);
@@ -426,6 +499,7 @@ int main(int argc, char **argv) try {
         require(std::all_of(terminal_pixels.begin(),terminal_pixels.end(),[](unsigned char c) { return c==0; }),
             "close terminal is not transparent");
     }
+    require(close_rounding_checked,"closing never exposed the rounded-corner regression probe");
     // Default density on the small crop is intentionally too low to emit a
     // flake. Exercise the same material with a larger crop and the supported
     // maximum densities, retaining separate coverage for every close direction.
@@ -453,6 +527,7 @@ int main(int argc, char **argv) try {
             glReadPixels(0,0,CW,CH,GL_RGBA,GL_UNSIGNED_BYTE,out.data());
             return out;
         };
+        bool escaped_debris_rounding_checked=false;
         for (unsigned mode=0;mode<2;++mode) for (unsigned direction=0;direction<4;++direction) {
             auto values=native_values;
             values[consume_index].integer=static_cast<int>(mode);
@@ -489,6 +564,24 @@ int main(int argc, char **argv) try {
                 require(closing.project_window(wire,frame,error),"large close project: "+error);
                 require(closing.render_window(large_source,large_target,s::WindowDrawMode::Owner,tick,error),
                     "large close render: "+error);
+                if (!escaped_debris_rounding_checked && mode==0 && direction==0 && tail) {
+                    const auto square = read_large(large_pkg_fbo);
+                    auto rounded = large_target;
+                    rounded.window_rounding=12;
+                    rounded.window_rounding_power=2;
+                    require(closing.render_window(large_source,rounded,s::WindowDrawMode::Replay,tick,error),
+                        "rounded escaped-debris replay: "+error);
+                    const auto masked = read_large(large_pkg_fbo);
+                    std::size_t visible = 0;
+                    for (std::size_t p=0;p<square.size();p+=4) {
+                        visible += square[p+3] > 4;
+                        for (unsigned c=0;c<4;++c)
+                            require(std::abs(int(square[p+c])-int(masked[p+c]))<=3,
+                                "rounded-window coverage clipped escaped Burn debris");
+                    }
+                    require(visible>0,"post-sheet debris fixture rendered no visible pixels");
+                    escaped_debris_rounding_checked=true;
+                }
                 require(material.draw(expected,large_placement,large_src,large_ref_fbo),"large native close draw");
                 compare(read_large(large_ref_fbo),read_large(large_pkg_fbo),tick);
                 compared_aged |= aged; compared_child |= child; compared_tail |= tail;
@@ -499,6 +592,7 @@ int main(int argc, char **argv) try {
             require(mode!=0 || compared_child,"no subdivided curl fragment was compared"+case_name);
             require(compared_tail,"no post-sheet debris was compared"+case_name);
         }
+        require(escaped_debris_rounding_checked,"rounded mask never overlapped post-sheet debris replay");
         glDeleteFramebuffers(1,&large_pkg_fbo); glDeleteFramebuffers(1,&large_ref_fbo);
         glDeleteTextures(1,&large_src); glDeleteTextures(1,&large_pkg); glDeleteTextures(1,&large_ref);
     }

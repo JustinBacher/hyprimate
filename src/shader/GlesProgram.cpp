@@ -64,6 +64,8 @@ namespace hyprimate::shader {
             {"hypr_window_cursor", GL_FLOAT_VEC2}, {"hypr_window_cursor_valid", GL_BOOL},
             {"hypr_drag_velocity", GL_FLOAT_VEC2}, {"hypr_drag_velocity_valid", GL_BOOL},
             {"hypr_lower_scene_available", GL_BOOL}, {"hypr_lower_scene_uv", GL_FLOAT_VEC4},
+            {"hypr_window_rounding", GL_FLOAT},
+            {"hypr_window_rounding_power", GL_FLOAT},
             {"hypr_scene_projection", GL_FLOAT_MAT4}, {"hypr_scene_inverse", GL_FLOAT_MAT4},
             {"hypr_scene_from", GL_FLOAT_VEC4}, {"hypr_scene_to", GL_FLOAT_VEC4},
             {"hypr_scene_camera", GL_FLOAT_VEC4}, {"hypr_scene_origin", GL_FLOAT_VEC4},

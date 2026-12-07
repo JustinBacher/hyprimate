@@ -5,6 +5,8 @@
 
 #include <hyprland/src/debug/log/Logger.hpp>
 #include <hyprland/src/desktop/state/Fadeout.hpp>
+#include <hyprland/src/desktop/view/window/Window.hpp>
+#include <hyprland/src/desktop/view/window/WindowPresentation.hpp>
 #include <hyprland/src/render/Context.hpp>
 #include <hyprland/src/render/Framebuffer.hpp>
 #include <hyprland/src/render/scene/SceneSelection.hpp>
@@ -120,6 +122,10 @@ void CAnimationCloseRenderer::on_fadeout_created(
     auto facts =
         FADEOUT != 0 ? m_port.fadeout_facts(FADEOUT).value_or(FadeoutFacts{}) : FadeoutFacts{};
     facts.now = Clock::now();
+    const auto FADEOUT_MONITOR = created ? created->monitor().lock() : PHLMONITOR{};
+    facts.window_rounding = window->presentation().rounding() *
+        (FADEOUT_MONITOR ? FADEOUT_MONITOR->m_scale : 1.0);
+    facts.window_rounding_power = window->presentation().roundingPower();
     const auto IMAGE = created ? created->framebuffer(Render::eSceneMode::MONITOR) : nullptr;
     WP<Render::IFramebuffer> verified_producer;
     std::uint32_t verified_transform = 0;

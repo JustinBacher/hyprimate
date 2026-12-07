@@ -809,6 +809,8 @@ namespace hyprimate::shader {
                 target->physical_placement = PhysicalPlacement{
                     {float(canvas.x - target->origin_x), float(canvas.y - target->origin_y)},
                     {float(pose_source.x), float(pose_source.y), float(pose_source.w), float(pose_source.h)}};
+                target->window_rounding = draw.window_rounding;
+                target->window_rounding_power = draw.window_rounding_power;
                 const bool drawn = m_impl->instance.render(source, *target, true, error);
                 if (!drawn && !submitted) return false;
                 if (!drawn) LOG(Log::WARN, "[hyprimate] direct close submission failed: {}", error);
@@ -879,6 +881,8 @@ namespace hyprimate::shader {
         target->final_viewport = viewport;
         target->physical_placement = PhysicalPlacement{{float(canvas.x), float(canvas.y)},
             {float(pose_source.x), float(pose_source.y), float(pose_source.w), float(pose_source.h)}};
+        target->window_rounding = draw.window_rounding;
+        target->window_rounding_power = draw.window_rounding_power;
         if (mapped_pair) {
             if (mapped_shape == layer || matte_layer == layer || matte_target->texture == target->texture ||
                     matte_target->framebuffer == target->framebuffer)

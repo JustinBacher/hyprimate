@@ -25,6 +25,7 @@ namespace hyprimate::animation {
         Box body, capture, goal_body, screen, work_area;
         Vec2 workspace_offset{}, floating_offset{};
         double scale = 1;
+        float window_rounding = 0, window_rounding_power = 2;
         bool mapped = false, fullscreen = false, hidden = false, floating = false;
         bool animating_in = false, layout_animated = false, held = false;
         bool workspace_visible = true, workspace_moving = false, pinned = false;
@@ -44,6 +45,7 @@ namespace hyprimate::animation {
         Box source, output, canvas_box;
         Vec2 image_origin, image_size;
         double scale = 1;
+        float window_rounding = 0, window_rounding_power = 2;
         float alpha = 1;
         MonitorId monitor = 0;
         FrameId frame = 0;
@@ -133,6 +135,7 @@ namespace hyprimate::animation {
         Box native_box;
         Vec2 image_size;
         double scale = 1;
+        float window_rounding = 0, window_rounding_power = 2;
         float alpha = 1;
         bool alive = false, blurred = false, image_available = false;
         bool no_screen_share = false;
@@ -181,6 +184,7 @@ namespace hyprimate::animation {
         Box source_device, render_box, bounds_device;
         Vec2 image_size;
         double scale = 1;
+        float window_rounding = 0, window_rounding_power = 2;
         float alpha = 1;
         bool workspace_bound = false, no_screen_share = false;
         bool public_close_only = false;

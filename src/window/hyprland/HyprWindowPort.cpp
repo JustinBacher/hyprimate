@@ -282,6 +282,8 @@ std::optional<Observation> CHyprWindowPort::observe(const WindowRef &ref) const 
     result.workspace_offset = vec_of(PRESENTATION.workspaceOffset);
     result.floating_offset = vec_of(PRESENTATION.floatingOffset);
     result.scale = MONITOR->m_scale;
+    result.window_rounding = WINDOW->presentation().rounding() * MONITOR->m_scale;
+    result.window_rounding_power = WINDOW->presentation().roundingPower();
     result.output_transform = static_cast<std::uint32_t>(MONITOR->m_transform);
     result.mapped = WINDOW->mapped();
     result.fullscreen = Fullscreen::controller()->isFullscreen(WINDOW);

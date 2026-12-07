@@ -21,6 +21,14 @@ source = 'texture(image,clamp(uvTransform.xy+sampleUV*uvTransform.zw,uvBounds.xy
 if body.count(source) != 1:
     raise RuntimeError('native Burn source sampling changed')
 body = body.replace(source, 'hypr_sample_source(clamp(sampleUV, 0.5 / hypr_size, 1.0 - 0.5 / hypr_size))')
+material = 'vec3 content=texel.a>0.0001 ? texel.rgb/texel.a : vec3(0.0);'
+if body.count(material) != 1:
+    raise RuntimeError('native Burn material sampling changed')
+body = body.replace(material, 'float windowCoverage=kind<0.5 ? hypr_window_rounding_coverage(materialUV) : 1.0;\n    ' + material)
+alpha = 'float a=texel.a*opacity*coverage;'
+if body.count(alpha) != 1:
+    raise RuntimeError('native Burn output alpha changed')
+body = body.replace(alpha, 'float a=texel.a*opacity*coverage*windowCoverage;')
 # The exposed side can carry a source-free Open rim and an optional soot veil.
 # Neither samples the screen or changes the native retained Close material.
 discard = 'if(kind<0.5 && (threshold<=0.0 || (threshold<1.0 && distance<0.0))) discard;'

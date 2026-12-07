@@ -60,7 +60,9 @@ std::vector<UP<IPassElement>> CWindowAnimationPass::draw(Render::CRenderContext 
         const Draw<CHyprAnimationCanvas> DRAW{.canvas = &canvas, .image = &m_data.image,
             .source = m_data.source, .output = m_data.output, .canvas_box = m_data.canvas_box,
             .image_origin = m_data.image_origin, .image_size = m_data.image_size,
-            .scale = m_data.scale, .alpha = m_data.alpha,
+            .scale = m_data.scale,
+            .window_rounding = m_data.window_rounding,
+            .window_rounding_power = m_data.window_rounding_power, .alpha = m_data.alpha,
             .real_pass = !m_data.close_guard || !m_data.close_guard->pose ||
                 m_data.close_guard->pose_is_owner,
             .monitor = m_data.monitor, .frame = m_data.frame,

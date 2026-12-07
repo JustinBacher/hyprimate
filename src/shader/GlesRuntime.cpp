@@ -168,7 +168,7 @@ namespace hyprimate::shader {
 
         void frame_uniforms(const CompiledPass &gpu, const Timing &time, const Source &source,
             Extent extent, const std::array<float, 4> &domain, unsigned iter, unsigned iterations,
-            bool blur_mask) {
+            bool blur_mask, float window_rounding, float window_rounding_power) {
             const auto &u = gpu.uniforms;
             const auto &f = time.frame;
             // Skip optimized-out uniforms rather than issuing no-op driver calls.
@@ -197,6 +197,8 @@ namespace hyprimate::shader {
             if (u[Held] >= 0) glUniform1i(u[Held], f.held);
             if (u[Settling] >= 0) glUniform1i(u[Settling], f.settling);
             if (u[BlurMask] >= 0) glUniform1i(u[BlurMask], blur_mask);
+            if (u[WindowRounding] >= 0) glUniform1f(u[WindowRounding], window_rounding);
+            if (u[WindowRoundingPower] >= 0) glUniform1f(u[WindowRoundingPower], window_rounding_power);
             if (u[WindowBody] >= 0) glUniform4fv(u[WindowBody], 1, f.window_body.data());
             if (u[WindowGoalBody] >= 0) glUniform4fv(u[WindowGoalBody], 1, f.window_goal_body.data());
             if (u[WindowCursor] >= 0) glUniform2fv(u[WindowCursor], 1, f.window_cursor.data());
@@ -714,7 +716,7 @@ namespace hyprimate::shader {
                 }
                 active_blocks = gpu.block_count;
                 frame_uniforms(gpu, time, source, raster, final ? target.domain : FULL_DOMAIN, iteration,
-                    pass.iterations, target.blur_mask);
+                    pass.iterations, target.blur_mask, target.window_rounding, target.window_rounding_power);
             } else if (gpu.uniforms[Iteration] >= 0) {
                 glUniform1i(gpu.uniforms[Iteration], static_cast<GLint>(iteration));
             }
@@ -2465,6 +2467,9 @@ namespace hyprimate::shader {
             (target.framebuffer != 0 && !glIsFramebuffer(target.framebuffer))) {
             return fail(error, "invalid or aliased borrowed shader texture/framebuffer");
         }
+        if (!std::isfinite(target.window_rounding) || target.window_rounding < 0 ||
+            !std::isfinite(target.window_rounding_power) || target.window_rounding_power <= 0)
+            return fail(error, "invalid native window rounding metadata");
         if (!instance.continuation && program.uses_destination &&
             (!source.destination_texture || source.destination_texture == target.texture ||
                 instance.owns_texture(source.destination_texture) ||

@@ -730,6 +730,8 @@ namespace hyprimate::animation {
                 retained->image_origin,
                 retained->image_size,
                 facts->scale,
+                window.previous->window_rounding,
+                window.previous->window_rounding_power,
                 1,
                 monitor,
                 facts->frame,

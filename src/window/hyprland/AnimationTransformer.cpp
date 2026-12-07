@@ -8,6 +8,7 @@
 #include <aquamarine/output/Output.hpp>
 #include <hyprland/src/debug/log/Logger.hpp>
 #include <hyprland/src/desktop/view/window/Window.hpp>
+#include <hyprland/src/desktop/view/window/WindowPresentation.hpp>
 #include <hyprland/src/desktop/view/window/WindowEffectsController.hpp>
 #include <hyprland/src/output/Monitor.hpp>
 #include <hyprland/src/protocols/core/Compositor.hpp>
@@ -570,6 +571,11 @@ SWindowTransformBuffer CAnimationTransformer::transform(CRenderContext &ctx,
         GPU_PROFILE.emplace(profile_key(m_handle.style), FRAME_PROFILE.token(), FRAME_PROFILE.session());
     HYPRIMATE_GPU_STOPWATCH("style.outer");
     MappedWorkerRaster worker_raster;
+    const auto rounding_window = m_window.lock();
+    const float window_rounding = rounding_window ?
+        rounding_window->presentation().rounding() * context.monitor->m_scale : 0.F;
+    const float window_rounding_power = rounding_window ?
+        rounding_window->presentation().roundingPower() : 2.F;
     const Draw<CHyprAnimationCanvas> DRAW{.canvas = &canvas,
         .image = &input.framebuffer,
         .source = to_box(SOURCE),
@@ -578,6 +584,7 @@ SWindowTransformBuffer CAnimationTransformer::transform(CRenderContext &ctx,
         .image_origin = {.x = input.box.x, .y = input.box.y},
         .image_size = {.x = SIZE.x, .y = SIZE.y},
         .scale = SCALE,
+        .window_rounding = window_rounding, .window_rounding_power = window_rounding_power,
         .real_pass = !BLUR_MASK,
         .monitor = m_port.monitor_identity(context.monitor.lock()),
         .includes_desktop_pixels = m_content_source.includes_underlay &&

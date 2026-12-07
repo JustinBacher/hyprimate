@@ -22,6 +22,7 @@ class CWindowAnimationPass final : public IPassElement {
         hyprimate::Box source, output, canvas_box;
         hyprimate::Vec2 image_origin, image_size;
         double scale = 1;
+        float window_rounding = 0, window_rounding_power = 2;
         float alpha = 1;
         hyprimate::animation::FrameId frame = 0;
         hyprimate::animation::MonitorId monitor = 0;

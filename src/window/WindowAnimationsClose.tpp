@@ -707,6 +707,9 @@ namespace hyprimate::animation {
             entry.no_screen_share = true;
         }
         if (fadeout && fadeout->alive) {
+            auto refreshed = *fadeout;
+            refreshed.window_rounding = entry.fadeout_info.window_rounding;
+            refreshed.window_rounding_power = entry.fadeout_info.window_rounding_power;
             if (entry.window_lifecycle) {
                 const auto &old_proof = entry.fadeout_info.snapshot_paint;
                 const auto &new_proof = fadeout->snapshot_paint;
@@ -725,10 +728,10 @@ namespace hyprimate::animation {
                     return false;
                 }
                 if (!entry.awaiting_close_presentation) {
-                    entry.fadeout_info = *fadeout;
+                    entry.fadeout_info = refreshed;
                 }
             } else if (!entry.public_close_only || entry.life != Life::DyingOwned) {
-                entry.fadeout_info = *fadeout;
+                entry.fadeout_info = refreshed;
             }
         } else if (entry.life == Life::DyingNative) {
             return false;
@@ -1393,6 +1396,8 @@ namespace hyprimate::animation {
             planned,
             facts.image_size,
             facts.scale,
+            facts.window_rounding,
+            facts.window_rounding_power,
             entry.life == Life::DyingOwned ? entry.captured_alpha : facts.alpha,
             facts.workspace_bound,
             entry.no_screen_share,
