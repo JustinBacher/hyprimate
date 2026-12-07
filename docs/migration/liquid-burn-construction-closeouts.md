@@ -2,11 +2,12 @@
 
 ## Contract and decision
 
-The original package-local constraint remains applicable to Liquid. Construction
-uses the generic stock-Hyprland mapped-blur adapter for explicitly opted-in
-Open/Move/Resize packages. Burn uses the stock host's scoped continuation as
-described below. Neither path permits patching Hyprland or depending on a patched
-compositor. Solver simplification and package-local optimizations are allowed.
+The original package-local constraint remains applicable to Liquid. Burn and
+Construction use the generic stock-Hyprland mapped-blur adapter for explicitly
+opted-in Open/Move/Resize packages. Burn also uses the stock host's scoped
+continuation as described below. Neither path permits patching Hyprland or
+depending on a patched compositor. Solver simplification and package-local
+optimizations are allowed.
 The visual target is similarity in motion to an untrained eye, not pixel equality
 or identical internal state.
 
@@ -141,13 +142,13 @@ Historical results below do not by themselves qualify every case or authorize na
 * The earlier private patched-compositor detached-owner receipt and fence ABI
   proposal is superseded. Stock Hyprland is the supported basis; neither is a
   dependency or next step.
-* Burn remains opted out of mapped shader blur: blurred Open/Move/Resize use
-  ordinary compositor presentation, not built-in Burn. Construction opts into
-  the generic synchronous `shape`-matte adapter for those mapped events. It
-  prepares color and coverage together and reuses that coverage in the stock
-  matte callback; unsupported geometry, capture and transformer chains still
-  decline. This does not establish exact scene acceptance, native-equivalent
-  blur fidelity or posed Close support. No compositor change is authorized.
+* Burn and Construction opt into the generic synchronous `shape`-matte adapter
+  for Open/Move/Resize. They prepare color and coverage together and reuse that
+  coverage in the stock matte callback; unsupported geometry, capture and
+  transformer chains still use ordinary compositor presentation, not a built-in
+  style fallback. This does not establish exact scene acceptance, native-equivalent
+  blur fidelity or posed Close support. Burn's `native_unwarped` Close policy
+  remains separate. No compositor change is authorized.
 * The historical Construction private live blur run failed (`/tmp/cn2`), waiting
   for opening shader frames. Its log shows native Construction resize events;
   that run predates the current adapter and does not qualify its behavior. The

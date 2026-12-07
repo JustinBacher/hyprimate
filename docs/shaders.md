@@ -167,7 +167,7 @@ adapter with `window_lifecycle.mapped_blur: true`. Admission also requires
 `blur_mask: true` and rejects worker and normalized-worker profiles. The adapter
 is a package capability, not a style-name exception; it uses a transaction-bound
 color/matte pair and returns the host rasters on both callbacks if the pair
-cannot be completed. Only the Construction lifecycle examples initially opt in.
+cannot be completed. Burn and Construction lifecycle examples opt in.
 This does not enable posed Close blur or change any native style default.
 
 
@@ -539,8 +539,8 @@ instead requests the host's unwarped pre-blur rectangle before the closing
 package draw, without a close matte replay. Either explicit value requires a
 Close event and `blur_mask: true`. Mapped blur is always posed. On stock Hyprland,
 `window_lifecycle.mapped_blur: true` opts a synchronous, non-worker lifecycle
-package into paired Open/Move/Resize with the `shape` source. Construction opts
-in; Burn and Paper do not. The adapter prepares both rasters before returning
+package into paired Open/Move/Resize with the `shape` source. Burn and Construction
+opt in; Paper does not. The adapter prepares both rasters before returning
 color and supplies the cached matching matte, restoring native rasters on
 rejection. Unsupported source geometry and transformer chains use ordinary
 compositor presentation. This is not exact scene acceptance: stock has no

@@ -77,7 +77,7 @@ The current unified guest passed on NVIDIA GLES 3.2 and actual Mesa GLES
 [private NVIDIA Hyprland 0.57.0 runs](/var/tmp/hyprimate-construction-live.7u4tGK)
 showed owning shader Open, Move, Resize and Close draws with blur enabled for
 all three transport modes, and exact final wallpaper erase. Reproduce with
-`tests/nested/construction_package_blur_evidence.py --transport MODE` and the
+`tests/nested/mapped_package_blur_evidence.py --transport MODE` and the
 unified manifest. This verifies lifecycle ownership under blur configuration,
 not dynamically changing pre-blur properties.
 
