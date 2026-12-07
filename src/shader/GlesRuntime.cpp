@@ -1891,17 +1891,39 @@ namespace hyprimate::shader {
         mask.texture = matte->texture;
         mask.blur_mask = true;
         mask.submitted = nullptr;
+        struct PairTransactionGuard {
+            Impl &instance;
+            ~PairTransactionGuard() {
+                instance.pair_replay_staged = false;
+                instance.defer_pair_promotion = false;
+                instance.pair_stateful_update = false;
+            }
+        } transaction{*m_impl};
+        m_impl->defer_pair_promotion = mode == WindowDrawMode::Owner;
+        m_impl->pair_stateful_update = false;
         if (!render_window(source, color, mode, expected_tick, error)) return false;
         auto mask_source = source;
         mask_source.lower_scene = 0;
-        if (!shape) return render_window(mask_source, mask, WindowDrawMode::Replay, expected_tick, error);
-
-        // Change only the primary sampler to the host's pre-approved shape.
-        // A matte cannot introduce a second destination, environment or view.
-        // Do not lend the lower-scene image to the matte.
-        mask_source.texture = matte->shape->texture;
-        mask_source.snapshot_sampling.reset();
-        return render_window(mask_source, mask, WindowDrawMode::Replay, expected_tick, error);
+        m_impl->pair_replay_staged = mode == WindowDrawMode::Owner;
+        if (shape) {
+            // Change only the primary sampler to the host pre-approved shape.
+            // Do not lend the lower-scene image to the matte.
+            mask_source.texture = matte->shape->texture;
+            mask_source.snapshot_sampling.reset();
+        }
+        const bool matte_rendered = render_window(mask_source, mask, WindowDrawMode::Replay, expected_tick, error);
+        m_impl->pair_replay_staged = false;
+        if (!matte_rendered) {
+            if (mode == WindowDrawMode::Owner && m_impl->pair_stateful_update) {
+                m_impl->faulted = true;
+#ifdef HYPRIMATE_ENABLE_WASM
+                m_impl->cancel_window_worker();
+#endif
+            }
+            return false;
+        }
+        if (mode == WindowDrawMode::Owner) m_impl->promote_window_owner();
+        return true;
     }
     bool Instance::render_retired_window(const Source &source, const Target &target,
         std::uint64_t serial, unsigned width, unsigned height, std::string &error) {
@@ -2128,6 +2150,35 @@ namespace hyprimate::shader {
     }
 #endif
 
+    void Instance::Impl::promote_window_owner() {
+#ifdef HYPRIMATE_ENABLE_WASM
+        if (!cpu || !cpu->window || !cpu->window->has_stage) return;
+        auto &w = *cpu->window;
+        if (w.worker) {
+            for (std::size_t i = 0; i < owner->package.meshes.size(); ++i)
+                if (owner->package.meshes[i].index_stream) vaos[i].index_count = w.staged_index_counts[i];
+        }
+        w.committed = w.staged;
+        w.committed_values = w.staged_values;
+        w.has_commit = true;
+        w.has_stage = false;
+        if (w.worker && w.worker->pin) {
+            const auto handoff = w.worker->pin.handoff();
+            try {
+                if (w.committed_handoff.serial > w.worker->accepted_serial) {
+                    w.handoff_receipts[w.next_handoff_receipt].handoff = std::move(w.committed_handoff);
+                    w.next_handoff_receipt = (w.next_handoff_receipt + 1) % w.handoff_receipts.size();
+                } else w.committed_handoff = {};
+                w.committed_handoff.bytes.assign(handoff.begin(), handoff.end());
+                w.committed_handoff.serial = handoff.empty() ? 0 : w.worker->pin.serial();
+            } catch (...) { w.committed_handoff = {}; }
+        } else {
+            std::swap(w.committed_handoff, w.staged_handoff);
+        }
+        commit_window_worker();
+#endif
+    }
+
     bool Instance::render_impl(const Source &source, const Target &target, bool advance_simulation,
         std::string &error, bool window, WindowDrawMode mode, std::uint64_t expected_tick,
         bool source_free, bool update_only, unsigned retired_width, unsigned retired_height) {
@@ -2181,7 +2232,7 @@ namespace hyprimate::shader {
                 return fail(error, "retired window target clip does not match its receipt");
         }
         const bool capture_intent = instance.capture_lane_role;
-        bool uses_staged_pose = capture_intent;
+        bool uses_staged_pose = capture_intent || instance.pair_replay_staged;
 #ifdef HYPRIMATE_SMOKE_DIAGNOSTICS
         const bool solver_execution = window && instance.solver_running;
         uses_staged_pose |= solver_execution;
@@ -2217,17 +2268,18 @@ namespace hyprimate::shader {
                     (window_state->observation.event == HYPRIMATE_CLOSE &&
                         !instance.window_worker_owner_authorized(window_state->accepted_tick))))
                 return fail(error, "worker window render lease is not authorized");
-            if (mode == WindowDrawMode::Owner && window_state->has_stage &&
+            if ((mode == WindowDrawMode::Owner || instance.pair_replay_staged) && window_state->has_stage &&
                 window_state->staged.tick == expected_tick) {
-                if (!instance.window_worker_owner_authorized(expected_tick))
+                if (mode == WindowDrawMode::Owner && !instance.window_worker_owner_authorized(expected_tick))
                     return fail(error, "worker window owner receipt has not been authorized");
-                promote = true;
+                promote = mode == WindowDrawMode::Owner;
             } else if (!window_state->has_commit ||
                 (!normalized && window_state->committed.tick != expected_tick) ||
-                (mode == WindowDrawMode::Owner && window_state->has_stage)) {
+                (mode == WindowDrawMode::Owner && window_state->has_stage && !instance.pair_replay_staged)) {
                 return fail(error, "window draw receipt is stale");
             }
-            const auto &receipt = promote ? window_state->staged : window_state->committed;
+            const auto &receipt = (promote || instance.pair_replay_staged)
+                ? window_state->staged : window_state->committed;
             if (target.blur_mask && receipt.frame.event == Event::Close &&
                 program.package.window_lifecycle->close_blur == WindowCloseBlur::NativeUnwarped)
                 return fail(error, "native unwarped close does not replay a posed blur mask");
@@ -2746,8 +2798,16 @@ namespace hyprimate::shader {
             if (instance.smoke_live.active && !step_window_update)
                 std::fprintf(stderr, "smoke-live-update ran=0 primed=%u draws=0 reason=no_update\n",
                     instance.primed ? 1U : 0U);
+            if (step_window_update && instance.defer_pair_promotion &&
+                std::ranges::any_of(program.package.passes,
+                    [](const Pass &pass) { return pass.phase == Phase::Update && pass.cpu.empty() && !pass.outputs.empty(); }))
+                instance.pair_stateful_update = true;
             if (step_window_update && !live_update()) {
 #else
+            if (step_window_update && instance.defer_pair_promotion &&
+                std::ranges::any_of(program.package.passes,
+                    [](const Pass &pass) { return pass.phase == Phase::Update && pass.cpu.empty() && !pass.outputs.empty(); }))
+                instance.pair_stateful_update = true;
             if (step_window_update && !instance.phase(Phase::Update, timing, source, target,
                     active_blocks, clear_final, error, raster_begin)) {
 #endif
@@ -2774,7 +2834,7 @@ namespace hyprimate::shader {
                 return false;
             }
 #ifdef HYPRIMATE_WORKER_RECEIPT_MARKER
-            if (mode == WindowDrawMode::Owner && w.worker) {
+            if (mode == WindowDrawMode::Owner && w.worker && !instance.defer_pair_promotion) {
                 const auto serial = promote && w.worker->pin ? w.worker->pin.serial() : w.worker->committed_serial;
                 perf::worker_receipt::stage(static_cast<std::uint32_t>(pose.frame.event), serial, expected_tick);
             }
@@ -2786,33 +2846,8 @@ namespace hyprimate::shader {
                 w.has_stage = false;
                 instance.primed = true;
             }
-            if (promote) {
-                if (w.worker) {
-                    for (std::size_t i = 0; i < program.package.meshes.size(); ++i)
-                        if (program.package.meshes[i].index_stream)
-                            instance.vaos[i].index_count = w.staged_index_counts[i];
-                }
-                w.committed = w.staged;
-                w.committed_values = w.staged_values;
-                w.has_commit = true;
-                w.has_stage = false;
-                if (w.worker && w.worker->pin) {
-                    const auto handoff = w.worker->pin.handoff();
-                    try {
-                        if (w.committed_handoff.serial > w.worker->accepted_serial) {
-                            w.handoff_receipts[w.next_handoff_receipt].handoff =
-                                std::move(w.committed_handoff);
-                            w.next_handoff_receipt = (w.next_handoff_receipt + 1) % w.handoff_receipts.size();
-                        } else w.committed_handoff = {};
-                        w.committed_handoff.bytes.assign(handoff.begin(), handoff.end());
-                        w.committed_handoff.serial = handoff.empty() ? 0 : w.worker->pin.serial();
-                    } catch (...) {
-                        w.committed_handoff = {};
-                    }
-                } else {
-                    std::swap(w.committed_handoff, w.staged_handoff);
-                }
-                instance.commit_window_worker();
+            if (promote && !instance.defer_pair_promotion) {
+                instance.promote_window_owner();
             }
             return true;
         }

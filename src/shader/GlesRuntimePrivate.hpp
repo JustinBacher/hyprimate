@@ -477,6 +477,10 @@ namespace hyprimate::shader {
         Impl *capture_parent = nullptr;
         bool capture_lane_role = false;
         bool capture_storage_allocated = false;
+        bool pair_replay_staged = false;
+        bool defer_pair_promotion = false;
+        bool pair_stateful_update = false;
+        void promote_window_owner();
         bool budget_fits(std::uint64_t owned, std::uint64_t assets, std::uint64_t ancillary) const noexcept;
         std::shared_ptr<Program::Impl> owner;
         std::optional<unsigned> continuation;

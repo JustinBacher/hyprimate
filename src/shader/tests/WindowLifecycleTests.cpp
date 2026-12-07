@@ -3781,10 +3781,28 @@ namespace {
     void lifecycle_blur_pair_pose(const std::string &wasm) {
         for (const float scale : {1.F, 1.25F}) {
             const unsigned extent = static_cast<unsigned>(32.F * scale);
+            const bool stateful_pair = scale > 1.F;
             auto package = make_package(wasm);
             package.blur_mask = true;
             package.window_lifecycle->blur_source = WindowBlurSource::Shape;
             package.window_lifecycle->close_blur = WindowCloseBlur::Posed;
+            if (stateful_pair) {
+                Texture pair_history;
+                pair_history.name = "pair_history";
+                pair_history.ping_pong = true;
+                package.textures.push_back(pair_history);
+                Pass pair_update;
+                pair_update.name = "pair_history_update";
+                pair_update.phase = Phase::Update;
+                pair_update.vertex = default_vertex();
+                pair_update.fragment = R"(
+                    layout(location = 0) out highp vec4 color;
+                    void main() { color = vec4(0.25); }
+                )";
+                pair_update.outputs = {Ref{ResourceKind::Texture, 0, Side::Write}};
+                pair_update.clear = false;
+                package.passes.insert(package.passes.end() - 1, std::move(pair_update));
+            }
             package.passes.back().vertex = R"(
                 in highp vec2 position;
                 in highp vec4 vertex_color;
@@ -4039,8 +4057,46 @@ namespace {
                     CHECK(color.pixel(static_cast<int>(x), static_cast<int>(y)) == Pixel{});
                     CHECK(matte.pixel(static_cast<int>(x), static_cast<int>(y)) == Pixel{});
                 }
+
             instance.release();
             CHECK(!raster_pair(WindowDrawMode::Replay, 3));
+
+            // Exercise failure on a live Open-to-Move lifecycle, independently
+            // of the completed Close and its terminal erasure above.
+            Instance failure_instance;
+            const bool initialized = failure_instance.initialize(program, extent, extent, error);
+            CHECK(initialized);
+            if (!initialized) continue;
+            color.target.private_clip.reset();
+            if (!observe_project(failure_instance, input_for(1, Event::Open, {4.0, 4.0, 24.0, 24.0}),
+                    red, error)) continue;
+            CHECK(failure_instance.render_window_pair(color_source.source, color.target,
+                WindowDrawMode::Owner, 1, &pair_matte, error));
+            if (!observe_project(failure_instance, input_for(2, Event::Move, {6.0, 7.0, 20.0, 18.0}),
+                    bank(0.F, 0.F, 1.F), error)) continue;
+            const auto pending_move = failure_instance.window_pose(WindowPoseSelection::Staged);
+            CHECK(pending_move && pending_move->tick == 2);
+            GLuint incomplete_framebuffer = 0;
+            glGenFramebuffers(1, &incomplete_framebuffer);
+            const WindowMatteTarget broken_matte{incomplete_framebuffer, matte.target.texture,
+                &shape_source.source};
+            CHECK(!failure_instance.render_window_pair(color_source.source, color.target,
+                WindowDrawMode::Owner, 2, &broken_matte, error));
+            const auto before_retry = failure_instance.window_pose(WindowPoseSelection::Committed);
+            if (stateful_pair) {
+                CHECK(!before_retry);
+                CHECK(!failure_instance.window_pose(WindowPoseSelection::Staged));
+            } else {
+                CHECK(before_retry && before_retry->tick == 1);
+                CHECK(failure_instance.window_pose(WindowPoseSelection::Staged) == pending_move);
+            }
+            glDeleteFramebuffers(1, &incomplete_framebuffer);
+            const bool retried = failure_instance.render_window_pair(color_source.source, color.target,
+                WindowDrawMode::Owner, 2, &pair_matte, error);
+            CHECK(retried == !stateful_pair);
+            const auto committed = failure_instance.window_pose(WindowPoseSelection::Committed);
+            CHECK(stateful_pair ? !committed : committed && committed->tick == 2);
+            failure_instance.release();
         }
     }
 
