@@ -408,6 +408,33 @@ namespace {
             }
         }
     }
+    // Each run owns a thread: admission is capped like PaperWorkers and recovers when runs finish.
+    void worker_thread_cap() {
+        const auto LIMIT = std::clamp(std::thread::hardware_concurrency() / 3U, 1U, 4U);
+        ClothPhysics::pause_workers_for_testing(true);
+        std::vector<ClothFlutter> admitted(LIMIT);
+        for (auto &cloth : admitted) {
+            cloth.begin(Transition::Open, params(), 1, WINDOW, {});
+            CHECK(cloth.active());
+        }
+        ClothFlutter refused;
+        refused.begin(Transition::Open, params(), 1, WINDOW, {});
+        CHECK(!refused.active());
+        ClothFlutter refused_movement;
+        refused_movement.begin_movement({}, 1, WINDOW);
+        CHECK(!refused_movement.moving());
+        ClothPhysics::pause_workers_for_testing(false);
+        admitted.clear();
+        const auto DEADLINE = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+        bool recovered = false;
+        while (!recovered && std::chrono::steady_clock::now() < DEADLINE) {
+            ClothFlutter retry;
+            retry.begin(Transition::Open, params(), 1, WINDOW, {});
+            recovered = retry.active();
+            if (!recovered) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        }
+        CHECK(recovered);
+    }
     void starvation() {
         ClothPhysics::pause_workers_for_testing(true);
         ClothFlutter opening;
@@ -1435,6 +1462,7 @@ int main(int argc, char **argv) {
         invalid();
         be12_duration_admission();
         be12_close_inherited_extreme_duration();
+        worker_thread_cap();
         starvation();
         publication_recovery();
         movement_publication_recovery();

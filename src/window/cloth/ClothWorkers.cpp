@@ -65,6 +65,19 @@ namespace hyprimate {
                 }
                 runs.clear();
             }
+            // Each run owns a thread, so cap the runs that are still simulating for a live
+            // playback. A released run has been asked to stop and is winding down, so it does not
+            // block its replacement. Only the admission holder (under the lifecycle lock) launches,
+            // so a true result stays valid. Match PaperWorkers: leave CPU headroom for Hyprland
+            // and other clients.
+            [[nodiscard]] bool has_capacity() {
+                static const auto LIMIT = std::clamp(std::thread::hardware_concurrency() / 3U, 1U, 4U);
+                const std::scoped_lock LOCK(mutex);
+                const auto RUNNING = std::ranges::count_if(runs, [](const std::shared_ptr<Run> &run) {
+                    return !run->finished() && !run->released.load(std::memory_order_acquire);
+                });
+                return static_cast<unsigned>(RUNNING) < LIMIT;
+            }
             template <typename Work>
             void launch(const std::shared_ptr<Run> &run, Work &&work) {
                 const std::scoped_lock LOCK(mutex);
@@ -149,7 +162,7 @@ namespace hyprimate {
         }
 
         bool WorkerAdmission::available() const noexcept {
-            return bool(s_registry);
+            return s_registry && s_registry->has_capacity();
         }
 
         std::shared_ptr<Lease> WorkerAdmission::launch_transition(

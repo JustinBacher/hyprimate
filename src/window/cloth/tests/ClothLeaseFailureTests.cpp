@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <bit>
@@ -17,6 +18,7 @@
 #include <system_error>
 #include <thread>
 #include <utility>
+#include <vector>
 
 #include <dlfcn.h>
 #include <pthread.h>
@@ -923,10 +925,12 @@ int main() {
         std::fputs("interrupted cloth close allocation failure/retry failed\n", stderr);
         passed = false;
     }
-    // Filling 16 slots establishes capacity; reaping the first run leaves one free slot.
-    // The warm attempt can own retained registry storage and must outlive physics.
+    // Filling every admissible slot (admission caps live runs) sizes the registry; reaping the
+    // first run leaves one free slot. The warm attempt can own retained registry storage and
+    // must outlive physics.
     {
-        std::array<ClothFlutter, 16> warm;
+        const auto WARM_COUNT = std::clamp(std::thread::hardware_concurrency() / 3U, 1U, 4U);
+        std::vector<ClothFlutter> warm(WARM_COUNT);
         current_attempt() = &warm_attempt;
         start(warm.front(), Startup::Movement);
         current_attempt() = nullptr;
