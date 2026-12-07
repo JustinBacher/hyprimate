@@ -645,10 +645,11 @@ WindowEdgeFrame window_edge_frame(const Package &package, const Json &json, bool
 }
 void window_lifecycle(Package &package, const Json &json) {
     fields(json, {"version", "drive_body", "settle_open_fade", "motion_trigger", "close_placement",
-        "blur_source", "close_blur", "edge_frame", "edge_sides", "output_layout", "gpu_update", "worker", "handoff_bytes",
+        "blur_source", "close_blur", "mapped_blur", "edge_frame", "edge_sides", "output_layout", "gpu_update", "worker", "handoff_bytes",
         "fuel_per_quantum", "presentation_checkpoints", "capture_projection"});
     require(package.version == 2, "window_lifecycle requires manifest version 2");
     WindowLifecycle profile;
+    if (json.contains("mapped_blur")) profile.mapped_blur = boolean(json.at("mapped_blur"));
     if (json.contains("fuel_per_quantum"))
         profile.fuel_per_quantum = natural(json.at("fuel_per_quantum"), 1, MAX_FUEL_PER_QUANTUM);
     profile.version = static_cast<unsigned>(natural(json.at("version"), 1, 1));

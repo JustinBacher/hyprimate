@@ -77,6 +77,7 @@ namespace hyprimate::shader {
         WindowClosePlacement close_placement = WindowClosePlacement::Fixed;
         std::optional<WindowBlurSource> blur_source;
         std::optional<WindowCloseBlur> close_blur;
+        bool mapped_blur = false;
         std::optional<WindowEdgeFrame> open_edge, close_edge;
         bool edge_sides = false;
         bool output_layout = false;

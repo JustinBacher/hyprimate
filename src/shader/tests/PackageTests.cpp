@@ -1017,6 +1017,7 @@ void window_lifecycle_manifest() {
     check(loaded->window_lifecycle->version == 1 &&
               !loaded->window_lifecycle->drive_body &&
               !loaded->window_lifecycle->settle_open_fade &&
+              !loaded->window_lifecycle->mapped_blur &&
               loaded->window_lifecycle->motion_trigger == WindowMotionTrigger::Selected &&
               loaded->window_lifecycle->close_placement == WindowClosePlacement::Fixed &&
               !loaded->window_lifecycle->open_edge && !loaded->window_lifecycle->close_edge,
@@ -1151,6 +1152,16 @@ void window_lifecycle_manifest() {
     invalid["blur_mask"] = true;
     auto matte = f.load(invalid);
     check(matte && !matte->window_lifecycle->blur_source, "lifecycle blur defaults to shape");
+    invalid["window_lifecycle"]["mapped_blur"] = true;
+    auto mapped = f.load(invalid);
+    check(mapped && mapped->window_lifecycle->mapped_blur, "mapped blur admission opt-in parses");
+    invalid["window_lifecycle"]["mapped_blur"] = "true";
+    check(!f.load(invalid), "mapped blur admission requires a boolean");
+    invalid["window_lifecycle"]["mapped_blur"] = true;
+    invalid["blur_mask"] = false;
+    check(!f.load(invalid), "mapped blur admission requires blur mask");
+    invalid = manifest;
+    invalid["blur_mask"] = true;
     invalid["window_lifecycle"]["blur_source"] = "window_alpha";
     matte = f.load(invalid);
     check(matte && matte->window_lifecycle->blur_source == WindowBlurSource::WindowAlpha,
@@ -1342,6 +1353,10 @@ void window_worker_contract() {
               loaded->window_lifecycle->project_pass() == 0 &&
               loaded->window_lifecycle->raster_begin() == 1,
         "Paper-shaped worker package and pass helpers accepted with default fuel");
+    auto mapped_worker = worker;
+    mapped_worker["blur_mask"] = true;
+    mapped_worker["window_lifecycle"]["mapped_blur"] = true;
+    check(!f.load(mapped_worker), "mapped blur admission rejects valid worker profile");
     auto open_worker = worker;
     open_worker["events"] = {"open"};
     open_worker["window_lifecycle"]["motion_trigger"] = "selected";
