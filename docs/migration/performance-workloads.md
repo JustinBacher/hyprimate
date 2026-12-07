@@ -1,0 +1,112 @@
+# Package versus native workload timing (RTX 2070 SUPER)
+
+Observational paired timing of WASM package effects against their native renderers, collected with the repository's existing nested-compositor harnesses on 2026-12-07. **This is not a retirement qualification.** It does not pass or fail the 3% gate in [unified-runtime.md](../unified-runtime.md#references-and-retirement-gates); it reports what the available harnesses could measure and what they could not.
+
+## Method
+
+| Item | Value |
+|---|---|
+| Source | commit `e10082909fbc75a5cb73aa9fcbf0315890d4563c`, exported with `git archive` so other agents' uncommitted edits are excluded. Plugin SHA-256 `cd2123732895a4053b0880640dc9d3113deae04fd7a1e3d0baebd01f56b0485f` (RelWithDebInfo, Wasmtime 51) |
+| Harness change | The snapshot's `compute_evidence.py` constants were set to the RTX 2070 SUPER (`ALLOWED_PCI=0000:04:00.0`), matching later commit `17ebdb3` |
+| GPU / driver | NVIDIA GeForce RTX 2070 SUPER, 620.73.04, GLES 3.2; kernel 7.3.6-3-cachyos; 12 CPUs |
+| Environment control | `bench_env.sh`: CPU governor `performance`, graphics clock locked at 1500 MHz, memory clock 7000 MHz, restored after each workload |
+| Lane | Shared machine, **not** quiet: load average 1.8–7.8 across runs (recorded in `progress.log`). The harness refuses to start while `cc1plus`/`ninja`/`clang++` run and I waited for that, but other agents' work, a local inference server and the user's desktop remained. The run was interrupted twice to hand the GPU to other agents (between Smoke and the Construction/Liquid/Lava/Cube block, and between Construction and Liquid) |
+| Schedule | 8 pairs per workload; each pair is one fresh private nested compositor with interleaved native/native controls and native/package observations; the harness gates require 100 or more frames per bounded sample |
+| Timing scope | Stock `render.pre` to terminal `glFinish`, output-callback cadence, and `thread_cpu`. Not whole-frame, not GPU-only, not physical presentation |
+| Seeds | Production seeds and exact animation phases are uncontrolled |
+
+Raw data (91 MB, git-ignored): `.benchmarks/wasm-workloads-2026-12-07/` with the runner scripts. `run1-first-pass/` holds Smoke, Lava and Cube; `run3-rerun/` holds Burn, Construction and Liquid at 2400 ms. The first-pass Burn, Construction and Liquid result trees were dropped from the archive because every pair failed the sample gate (their logs remain).
+
+## Coverage
+
+| Effect | Paired harness | Run? | Notes |
+|---|---|---|---|
+| Burn | `window_package_bench.py` | Open and Close, 2400 ms | |
+| Construction | `window_package_bench.py` | Open and Close, 2400 ms | `effect-unified.json` (all four events) |
+| Liquid | `liquid_package_bench.py` | Open only, 2400 ms | Harness profiles Open only. Manifest copy with `close_placement` changed from `fixed` to `recenter`, which the harness requires; no other change |
+| Smoke | `smoke_package_bench.py` | Open, Close, Move, Resize | Default workload |
+| Lava | `workspace_package_bench.py` | `melt_with_workspace`, `burn_up` | |
+| Cube | `workspace_package_bench.py` | `cube_solid`, `cube_inside_out` | |
+| Cloth, Paper, Swarm, Bubble, Rotation, Planet Hop | none | **no** | No paired native-versus-package timing harness exists for these; only evidence/replay scripts |
+| Complex versus typical configuration | none | **no** | Each harness runs one fixed workload; none has a configuration axis |
+| Mesa llvmpipe GLES 3.0, window workloads | `--es30` on `window_package_bench.py` | **no, failed** | The nested Hyprland 0.57.2 aborts (`SIGABRT`) in `CHyprOpenGLImpl::CHyprOpenGLImpl()` at startup under `MESA_GLES_VERSION_OVERRIDE=3.0`, so no sample was collected (`run3-rerun/burn-mesa/000/hyprlandCrashReport*.txt`). Not investigated further. The other harnesses have no Mesa option |
+| GPU timers, peak memory, missed-refresh counts per workload | | **no** | GPU timers and memory were not measured. The Lava, Cube and Smoke summaries report late draw intervals (at most 2 per observation; 0 for Smoke and Cube inside-out) and no late presentation intervals; estimated missed refreshes are not available (`null`). Burn, Construction and Liquid late counts were not examined |
+
+## Results
+
+Ratio is package over native. "Range" is the minimum to maximum of the 8 per-pair ratios; "control" is the same statistic for native/native control pairs (the noise floor). The 3% margin is ±0.03.
+
+### Lava and Cube (workspace transitions)
+
+Median of 8 pair ratios with the harness's confidence interval [low, high]. "Within" means the harness's interval fits ±3% and its control gates passed.
+
+| Workload | Metric | Native median ms | Package median ms | Ratio [CI] | Verdict |
+|---|---|---|---|---|---|
+| Lava melt | draw interval p50 | 16.6644 | 16.6650 | 1.0001 [0.9996, 1.0006] | within |
+| | p95 | 16.9472 | 16.9719 | 1.0026 [0.9938, 1.0114] | within |
+| | p99 | 17.3124 | 17.4735 | 1.0086 [0.9899, 1.0219] | within |
+| | callback interval p50 / p95 / p99 | 16.668 / 16.801 / 16.988 | 16.667 / 16.816 / 16.982 | 1.0000 / 1.0009 / 1.0006 | within / within / inconclusive |
+| Lava burn-up | draw interval p50 / p95 / p99 | 16.6615 / 17.0454 / 17.4758 | 16.6630 / 17.0438 / 17.4154 | 1.0002 / 1.0005 / 0.9907 | within / within / inconclusive |
+| | callback interval p50 / p95 / p99 | 16.668 / 16.787 / 16.907 | 16.668 / 16.792 / 16.933 | 1.0000 / 1.0007 / 1.0000 | within / within / inconclusive |
+| Cube solid | draw interval p50 / p95 / p99 | 16.6651 / 16.9590 / 17.3602 | 16.6645 / 16.9289 / 17.2021 | 1.0001 / 0.9990 / 0.9883 | within / within / inconclusive |
+| | callback interval p50 / p95 / p99 | 16.668 / 16.809 / 16.934 | 16.669 / 16.794 / 16.946 | 1.0001 / 0.9988 / 1.0003 | within / within / within |
+| Cube inside-out | draw interval p50 / p95 / p99 | 16.6637 / 16.9918 / 17.2728 | 16.6616 / 16.9755 / 17.3695 | 1.0000 / 1.0008 / 1.0050 | within / within / inconclusive |
+| | callback interval p50 / p95 / p99 | 16.668 / 16.830 / 16.972 | 16.666 / 16.809 / 16.945 | 1.0000 / 0.9997 / 0.9985 | within / within / inconclusive |
+
+Timestamped presentation intervals were inconclusive for all four workloads (too few retained samples). Submission wall time (`submission_wall_ms`) is reported by the harness as non-comparable: the native and package scopes cover different work.
+
+### Smoke
+
+| Phase | Draw interval p50 / p95 / p99 | Callback interval p50 / p95 / p99 |
+|---|---|---|
+| Open | 1.0003 within / 1.0032 within / 1.0038 within | 1.0001 within / 1.0006 within / 1.0031 within |
+| Close | 1.0005 within / 1.0029 within / 1.0012 inconclusive (CI 0.91–1.17) | 1.0000 within / 1.0024 within / 1.0048 inconclusive |
+| Move | 0.9997 within / 0.9995 inconclusive / 1.0091 inconclusive | 0.9999 within / 1.0012 within / 1.0018 inconclusive |
+| Resize | 0.9997 within / 1.0009 inconclusive (CI 0.89–1.06) / control gate failed | 1.0000 within / 0.9988 inconclusive / 0.9976 inconclusive |
+
+Package-over-native median ratios; all cadence medians sit within ±1%. Inconclusive means the confidence interval or a control gate did not support a verdict, not that the package was slower. Frame submission CPU (Open) was inconclusive because the same-route control failed (CV 0.20 against a 0.10 limit).
+
+### Burn and Construction (2400 ms)
+
+Per-pair p50/p95 values aggregated across 8 pairs; ratio is the median of per-pair ratios. The harness computes no confidence interval for these two, so only the per-pair range is shown. At least 115 bounded draw samples per group (114 for cadence).
+
+| Workload | Metric | Native p50 / p95 ms | Package p50 / p95 ms | Ratio p50 (range; control range) | Ratio p95 (range; control range) |
+|---|---|---|---|---|---|
+| Burn open | draw wall | 0.743 / 1.442 | 0.667 / 1.362 | 0.878 (0.79–0.99; 0.84–1.25) | 0.965 (0.68–1.09; 0.74–1.50) |
+| | thread CPU | 0.733 / 1.418 | 0.657 / 1.337 | 0.878 (0.79–0.96; 0.86–1.27) | 0.966 (0.69–1.05; 0.81–1.43) |
+| | terminal `glFinish` | 0.078 / 0.173 | 0.162 / 0.203 | 2.136 (1.79–2.46; 0.65–1.28) | 1.261 (0.42–5.53; 0.34–6.25) |
+| | cadence | 16.664 / 17.221 | 16.659 / 17.182 | 0.9997 (0.9989–1.0009) | 0.992 (0.975–1.025) |
+| Burn close | draw wall | 1.360 / 2.250 | 1.560 / 2.314 | **1.174 (1.13–1.23; 0.93–1.12)** | 1.001 (0.96–1.10; 0.83–1.19) |
+| | thread CPU | 1.347 / 2.212 | 1.549 / 2.299 | **1.171 (1.14–1.23; 0.93–1.12)** | 1.026 (0.96–1.16; 0.81–1.23) |
+| | terminal `glFinish` | 0.161 / 0.602 | 0.572 / 0.668 | 3.536 (3.42–3.86; 0.97–1.07) | 1.310 (0.68–3.35; 0.33–2.95) |
+| | cadence | 16.654 / 17.657 | 16.647 / 17.503 | 0.9985 (0.996–1.004) | 0.988 (0.981–1.005) |
+| Construction open | draw wall | 0.932 / 1.573 | 0.922 / 1.514 | 0.957 (0.79–1.21; 0.93–1.12) | 1.003 (0.53–1.35; 0.82–1.82) |
+| | thread CPU | 0.920 / 1.465 | 0.913 / 1.424 | 0.954 (0.79–1.23; 0.93–1.10) | 1.003 (0.61–1.25; 0.86–1.19) |
+| | terminal `glFinish` | 0.135 / 0.453 | 0.114 / 0.268 | 0.902 (0.55–1.19; 0.68–1.40) | 0.841 (0.30–2.78; 0.36–1.91) |
+| | cadence | 16.670 / 17.446 | 16.662 / 17.389 | 0.9994 (0.9986–1.0012) | 1.002 (0.965–1.030) |
+| Construction close | draw wall | 0.519 / 0.834 | 0.581 / 0.941 | 1.129 (0.92–1.45; 0.85–1.12) | 1.116 (0.91–1.43; 0.83–1.60) |
+| | thread CPU | 0.501 / 0.819 | 0.577 / 0.935 | 1.122 (0.93–1.48; 0.85–1.10) | 1.098 (0.99–1.53; 0.73–1.59) |
+| | terminal `glFinish` | 0.145 / 0.343 | 0.145 / 0.262 | 1.019 (0.93–1.07; 0.97–1.08) | 1.118 (0.40–3.64; 0.47–4.46) |
+| | cadence | 16.664 / 17.117 | 16.662 / 17.112 | 0.9999 (0.9991–1.0012) | 0.9935 (0.982–1.027) |
+
+### Liquid (Open, 2400 ms)
+
+| Metric | Ratio median | Harness CI | Verdict |
+|---|---|---|---|
+| draw interval p50 / p95 / p99 | 0.9998 / 0.9839 / n/a | [0.9948, 1.0035] / [0.9432, 0.9969] / control gate failed | inconclusive for all three |
+| callback interval p50 / p95 / p99 | 1.0005 / 0.9979 / 0.9782 | [0.9999, 1.001] / [0.9838, 0.9999] / [0.9222, 1.0056] | inconclusive for all three |
+| timestamped presentation intervals | | | inconclusive (insufficient retained samples) |
+
+The Liquid intervals are cadence, near the 16.67 ms refresh, like the others; the harness marks them inconclusive because the control drift or noise gate did not pass. They do not show a regression.
+
+## Interpretation and bottlenecks
+
+- **Cadence is unaffected where it could be measured.** Every output-callback cadence median ratio is within ±1% across Burn, Construction, Smoke, Lava, Cube and Liquid. The Lava and Cube summaries report at most two late draw intervals per observation and no late presentation intervals. This shows the display loop held 60 Hz, which does not bound CPU cost.
+- **Close draw cost is higher for packages in Burn and Construction.** Burn Close: draw wall +17% at p50 (1.36 to 1.56 ms, about +0.20 ms), with the per-pair range (1.13–1.23) entirely above the control range (0.93–1.12); p95 is about even. Construction Close: +12–13% at p50 and +10–12% at p95 (about +0.06 to +0.11 ms), with a per-pair range that overlaps the control range. Burn Open and Construction Open show no excess (Burn Open is faster at p50). These exceed a 3% margin on that metric, but the harness does not gate it, no confidence interval was computed, and seeds are uncontrolled. **No workload here can be called passing or failing the retirement gate.**
+- **Terminal `glFinish` is longer for the Burn package** (0.08 to 0.16 ms Open; 0.16 to 0.57 ms Close at p50) with a per-pair range far above control. It is a synchronization proxy, not GPU execution time, so I cannot attribute it to GPU work, WASM, or uploads from these summaries.
+- **Cause not isolated.** The per-pair profiles under `run3-rerun/*/NNN/` carry CPU setup, host-call and upload counters that I have not analyzed. Whether the Close cost is a runtime issue (fixable) or inherent WASM overhead is unknown; the earlier combined-example measurement in `unified-runtime.md` shows host calls dominate guest time there, which is consistent with, but does not establish, a host-crossing cost.
+- **Same-route controls are noisy on this lane.** Native-versus-native control pair ratios span 0.74–1.50 on p95 draw wall, so small differences on those metrics are not resolvable here.
+
+## Not done
+
+Cloth, Paper, Swarm, Bubble, Rotation and Planet Hop paired timing; complex versus typical configurations; Mesa GLES 3.0 window workloads (nested Hyprland aborts); GPU timers; peak memory; confidence intervals for Burn and Construction; a quiet lane.
