@@ -57,7 +57,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--plugin', required=True, type=Path)
     parser.add_argument('--manifest', required=True, type=Path)
-    parser.add_argument('--render-node', required=True, type=Path)
+    parser.add_argument('--render-node', type=Path,
+                        help='override the active compositor GPU DRM render node')
     parser.add_argument('--out', required=True, type=Path)
     parser.add_argument('--backend', choices=('auto', 'native', 'slibs'), default='auto')
     parser.add_argument('--require-es30', action='store_true')
@@ -66,7 +67,7 @@ def main():
         parser.error('native compute cannot run on GLES 3.0')
     manifest = args.manifest.resolve(strict=True)
     result = evidence.session_run(args.out.resolve(), args.plugin.resolve(strict=True),
-                                  args.render_node.resolve(strict=True), args.backend,
+                                  args.render_node, args.backend,
                                   lambda session: observe(session, manifest), compute=True, es30=args.require_es30)
     receipts = result['receipts']
     instances = receipts['instance_retire']

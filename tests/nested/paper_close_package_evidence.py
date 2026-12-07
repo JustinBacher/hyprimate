@@ -445,7 +445,8 @@ def main():
     parser.add_argument('--plugin', type=Path, required=True)
     parser.add_argument('--hyprland', type=Path,
                         help='private Hyprland executable (must be named Hyprland)')
-    parser.add_argument('--render-node', type=Path, required=True)
+    parser.add_argument('--render-node', type=Path,
+                        help='override the active compositor GPU DRM render node')
     parser.add_argument('--manifest', required=True)
     parser.add_argument('--move-manifest', required=True)
     parser.add_argument('--resize-manifest', required=True)
@@ -472,7 +473,7 @@ def main():
                 '--record-after-drawn requires only --cases open and diagnostic tracing')
         global DURATION
         DURATION = 5000
-    require(args.render_node.is_char_device(), 'render node must be a character device')
+    args.render_node = evidence.resolve_render_node(args.render_node)
     recorder = shutil.which('wf-recorder') or str(Path(__file__).resolve().parents[2] /
                                                   '.project-manager/tools/usr/bin/wf-recorder')
     require(Path(recorder).is_file(), 'wf-recorder is required')
@@ -487,10 +488,10 @@ def main():
                                  args.allow_disabled_profile)
                         for fade in args.fades for case in args.cases]
         return dict(observations=observations, version=json.loads(session.hc('-j', 'version')),
-                    scope='Private NVIDIA compositor; 60 Hz lossless screencopy; not phase-matched parity.')
+                    scope='Private compositor; 60 Hz lossless screencopy; not phase-matched parity.')
     try:
         result = evidence.session_run(args.output.resolve(), args.plugin.resolve(strict=True),
-                                      args.render_node.resolve(strict=True), 'native', verify)
+                                      args.render_node, 'native', verify)
     finally:
         if args.worker_receipts:
             traces = (args.output / 'private-hyprland.log', args.output / 'hyprland.log')

@@ -4,7 +4,7 @@
 Example (requires the private nested-Wayland hardware/DMA-BUF setup):
   timeout 90s python3 tests/nested/burn_overlap_evidence.py /tmp/burn-overlap \
     --plugin /absolute/path/hyprimate.so --package /absolute/path/effect.json \
-    --render-node /dev/dri/renderD128
+    [--render-node CURRENT_COMPOSITOR_NODE]
 
 Only the session's synthetic boot frame may be captured; the active effect is
 observed through diagnostics, not inner screencopy. Unsupported output layouts,
@@ -176,12 +176,14 @@ def main():
     parser.add_argument('output', type=Path)
     parser.add_argument('--plugin', required=True, type=Path)
     parser.add_argument('--package', required=True, type=Path)
-    parser.add_argument('--render-node', required=True, type=Path)
+    parser.add_argument('--render-node', type=Path,
+                        help='override the active compositor GPU DRM render node')
     parser.add_argument('--runtime-root', type=Path, default=Path('/tmp'))
     args = parser.parse_args()
-    plugin, manifest, node = (p.resolve(strict=True) for p in (args.plugin, args.package, args.render_node))
-    if not plugin.is_file() or not manifest.is_file() or not node.is_char_device():
-        parser.error('expected plugin and package files and a DRM render character device')
+    plugin, manifest = (p.resolve(strict=True) for p in (args.plugin, args.package))
+    node = evidence.resolve_render_node(args.render_node)
+    if not plugin.is_file() or not manifest.is_file():
+        parser.error('expected plugin and package files')
     if not {'open', 'close'}.issubset(json.loads(manifest.read_text()).get('events', [])):
         parser.error('package must declare open and close events')
     if os.environ.get('HYPRIMATE_EVIDENCE_BACKEND', 'nested-wayland') != 'nested-wayland':

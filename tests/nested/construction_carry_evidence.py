@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Witness native and staged Construction crew-carry on a private NVIDIA runtime.
+"""Witness native and staged Construction crew-carry on a private compositor runtime.
 
 The staged case requires the separately named effect-crew-carry.json manifest.
 Both cases use the printed PaperEvidence specimen, the default crew_carry selector,
@@ -146,7 +146,7 @@ def run_mode(session, manifest, background, flat_mid, flat_base):
 def verify(session, manifest):
     monitor = session.monitor()
     require((monitor['width'], monitor['height'], monitor['scale'], monitor['transform']) == (1280, 960, 1, 0),
-            ('expected native integral private NVIDIA output', monitor))
+            ('expected native integral private output', monitor))
     session.hc('eval', 'hl.animation({leaf="windowsMove",enabled=false}); '
                'hl.animation({leaf="windowsIn",enabled=false}); '
                'hl.animation({leaf="fade",enabled=false})')
@@ -170,23 +170,23 @@ def verify(session, manifest):
             session, package, background, flat_mid, flat_base)
     return dict(modes=modes, native_geometry=[*BASE, *SIZE], mid_geometry=[*MID, *SIZE],
                 fixture='printed asymmetric PaperEvidence Construction specimen',
-                scope='Live NVIDIA transport ownership, reversal and exact native handoff; no timing benchmark.')
+                scope='Live transport ownership, reversal and exact native handoff; no timing benchmark.')
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('output', type=Path)
     parser.add_argument('--plugin', type=Path, required=True)
-    parser.add_argument('--render-node', type=Path, required=True)
+    parser.add_argument('--render-node', type=Path,
+                        help='override the active compositor GPU DRM render node')
     parser.add_argument('--manifest', type=Path, required=True,
                         help='Staged effect-crew-carry.json; must be the named crew-carry selector')
     args = parser.parse_args()
     plugin = args.plugin.resolve(strict=True)
-    node = args.render_node.resolve(strict=True)
+    node = evidence.resolve_render_node(args.render_node)
     manifest = args.manifest.resolve(strict=True)
     require(manifest.name == 'effect-crew-carry.json',
             ('expected the separate named crew-carry manifest', manifest))
-    require(node.is_char_device(), ('render-node must be a DRM character device', node))
     result = evidence.session_run(args.output.resolve(), plugin, node, 'native',
                                   lambda session: verify(session, manifest), compute=False)
     result['plugin_sha256'] = evidence.construction.digest(plugin)

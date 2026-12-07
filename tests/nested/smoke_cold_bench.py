@@ -171,21 +171,26 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--plugin', type=Path, required=True)
     parser.add_argument('--manifest', type=Path, required=True)
-    parser.add_argument('--render-node', type=Path, required=True)
+    parser.add_argument('--render-node', type=Path,
+                        help='override the active compositor GPU DRM render node')
     parser.add_argument('--output', '--out', type=Path, required=True)
     parser.add_argument('--pairs', type=int, default=10)
     parser.add_argument('--cpu-affinity')
     args = parser.parse_args()
     if args.pairs < 1:
         parser.error('--pairs must be positive')
-    plugin, manifest, node = (path.resolve(strict=True) for path in
-                              (args.plugin, args.manifest, args.render_node))
-    if not node.is_char_device():
-        parser.error('--render-node must be a DRM character device')
+    plugin = args.plugin.resolve(strict=True)
+    manifest = args.manifest.resolve(strict=True)
     backend = os.environ.get('HYPRIMATE_EVIDENCE_BACKEND', 'nested-wayland')
     if backend not in ('nested-wayland', 'drm-vkms'):
         parser.error('unknown HYPRIMATE_EVIDENCE_BACKEND')
     root = Path(os.environ.get('HYPRIMATE_EVIDENCE_RUNTIME_ROOT', '/tmp'))
+    if backend == 'drm-vkms':
+        node = args.render_node.resolve(strict=True) if args.render_node is not None else None
+    else:
+        node = evidence.resolve_render_node(args.render_node)
+    if node is not None and not node.is_char_device():
+        parser.error('--render-node must be a DRM character device')
     if not root.is_absolute() or not root.is_dir():
         parser.error('HYPRIMATE_EVIDENCE_RUNTIME_ROOT must be an absolute existing directory')
     out = args.output.resolve()
@@ -195,7 +200,7 @@ def main():
         'plugin_sha256': evidence.construction.digest(plugin), 'manifest': str(manifest),
         'package_files_sha256': {str(p): evidence.construction.digest(p)
                                  for p in sorted(manifest.parent.iterdir()) if p.is_file()},
-        'render_node': str(node), 'cpu_affinity': args.cpu_affinity, 'pairs': args.pairs,
+        'render_node': str(node) if node is not None else None,
         'backend': backend, 'clock': 'Python time.monotonic_ns (CLOCK_MONOTONIC on Linux)',
         'schedule': 'native cold, package cold, native warm, package warm; reversed on odd pairs',
         'independence': 'fresh compositor and private HOME/cache per observation; OS and GPU caches are not flushed',
@@ -209,7 +214,10 @@ def main():
               for route in ('native', 'package')}
     with open('/tmp/hyprimate-compute-timing.lock', 'w') as lane:
         fcntl.flock(lane, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        (guest_quiet_environment if backend == 'drm-vkms' else evidence.quiet_environment)(out)
+        if backend == 'drm-vkms':
+            guest_quiet_environment(out)
+        else:
+            evidence.quiet_environment(out, node=node)
         for pair in range(args.pairs):
             order = list(groups)
             if pair % 2:

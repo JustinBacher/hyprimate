@@ -877,7 +877,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('output', type=Path)
     parser.add_argument('--plugin', type=Path, required=True)
-    parser.add_argument('--render-node', type=Path, required=True)
+    parser.add_argument('--render-node', type=Path,
+                        help='override the active compositor GPU DRM render node')
     parser.add_argument('--style', choices=('paper', 'smoke', 'swarm'), required=True)
     parser.add_argument('--mode', choices=('native', 'package'), required=True)
     parser.add_argument('--scale', type=float, choices=(1, 1.25), required=True)
@@ -903,8 +904,7 @@ def main():
                               args.worker_receipts or args.overlap_close):
         parser.error('--strict-smoke requires Smoke package and excludes worker options')
     args.plugin = args.plugin.resolve(strict=True)
-    args.render_node = args.render_node.resolve(strict=True)
-    require(args.render_node.is_char_device(), 'render node must be a DRM character device')
+    args.render_node = evidence.resolve_render_node(args.render_node)
     swarm_package = None
     if args.mode == 'package':
         required_manifests = {

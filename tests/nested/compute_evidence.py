@@ -28,8 +28,6 @@ from burn_evidence import ROOT, until
 from shader_evidence import client_box, settings
 
 FIXTURES = ROOT / 'examples/shaders'
-RENDERER = 'NVIDIA GeForce RTX 2070 SUPER'
-ALLOWED_PCI = '0000:04:00.0'
 PLUGIN_UNLOADED = re.compile(r'\bPlugin\s+hyprimate\s+unloaded\b', re.IGNORECASE)
 
 
@@ -220,16 +218,107 @@ def matched_interval(left, right):
                                   'outside' if high < .97 or low > 1.03 else 'inconclusive'))
 
 
+def _node_attribution(node):
+    resolved = Path(node).resolve(strict=True)
+    if not resolved.is_char_device() or not re.fullmatch(r'renderD\d+', resolved.name):
+        raise ValueError('not a DRM render-node character device')
+    pci = (Path('/sys/class/drm') / resolved.name / 'device').resolve(strict=True).name
+    return resolved, pci
+
+
 def validate_render_node(node):
     try:
-        resolved = Path(node).resolve(strict=True)
-        if not resolved.is_char_device():
-            raise ValueError('not a character device')
-        device = (Path('/sys/class/drm') / resolved.name / 'device').resolve(strict=True)
-        if device.name != ALLOWED_PCI:
-            raise ValueError(f'PCI device is {device.name}')
+        return _node_attribution(node)[0]
     except (OSError, ValueError) as error:
-        raise RuntimeError(f'render node {node} is not on allowed PCI device {ALLOWED_PCI}: {error}') from error
+        raise RuntimeError(f'invalid DRM render node {node}: {error}') from error
+
+
+
+def _logged_compositor_render_node(instance_log, sys_drm):
+    """Read the current Hyprland GL renderer's EGL device from its own startup log."""
+    renderer_device = None
+    renderer_devices = set()
+    pattern = re.compile(r'Using device (/dev/dri/(?:card|renderD)\d+)')
+    try:
+        with instance_log.open(errors='replace') as log:
+            for line in log:
+                if 'CHyprOpenGLImpl::eglDeviceFromDRMFD' in line:
+                    match = pattern.search(line)
+                    renderer_device = match.group(1) if match else None
+                elif ('CHyprOpenGLImpl::CHyprOpenGLImpl' in line and
+                      'Renderer:' in line and renderer_device is not None):
+                    renderer_devices.add(renderer_device)
+    except OSError:
+        return None
+    if not renderer_devices:
+        return None
+    if len(renderer_devices) != 1:
+        raise ValueError(f'Hyprland renderer log identifies {len(renderer_devices)} DRM devices')
+    device = Path(next(iter(renderer_devices)))
+    if re.fullmatch(r'renderD\d+', device.name):
+        return Path('/dev/dri') / device.name
+    if not re.fullmatch(r'card\d+', device.name):
+        raise ValueError('Hyprland renderer log identifies an unsupported DRM device')
+    card_device = (sys_drm / device.name / 'device').resolve(strict=True)
+    render_nodes = [entry.parent.name for entry in sys_drm.glob('renderD*/device')
+                    if entry.resolve(strict=True) == card_device]
+    if len(render_nodes) != 1:
+        raise ValueError(f'Hyprland renderer card maps to {len(render_nodes)} render nodes')
+    return Path('/dev/dri') / render_nodes[0]
+def _current_compositor_render_node():
+    signature, runtime = (os.environ.get('HYPRLAND_INSTANCE_SIGNATURE'),
+                          os.environ.get('XDG_RUNTIME_DIR'))
+    if not signature or not runtime:
+        raise RuntimeError('cannot identify calling Hyprland instance; pass --render-node explicitly')
+    socket = Path(runtime) / 'hypr' / signature / '.socket.sock'
+    try:
+        instances = json.loads(sp.check_output(['hyprctl', '-j', 'instances'], text=True))
+        instance = next((item for item in instances if item.get('instance') == signature), None)
+        if not instance or not instance.get('pid') or not socket.exists():
+            raise ValueError('Hyprland IPC instance/socket is unavailable')
+        proc = Path(f"/proc/{instance['pid']}")
+        sys_drm = Path('/sys/class/drm')
+        nodes = {}
+        cards = set()
+        for fd in (proc / 'fd').iterdir():
+            try:
+                target = fd.readlink()
+                if target.parent != Path('/dev/dri'):
+                    continue
+                if re.fullmatch(r'renderD\d+', target.name):
+                    resolved, pci = _node_attribution(target)
+                    nodes[str(resolved)] = pci
+                elif re.fullmatch(r'card\d+', target.name):
+                    cards.add((sys_drm / target.name / 'device').resolve(strict=True))
+            except OSError:
+                continue
+        if not nodes:
+            for drm_device in sys_drm.glob('renderD*/device'):
+                try:
+                    if drm_device.resolve(strict=True) in cards:
+                        name = drm_device.parent.name
+                        resolved, pci = _node_attribution(Path('/dev/dri') / name)
+                        nodes[str(resolved)] = pci
+                except OSError:
+                    continue
+        log = Path(runtime) / 'hypr' / signature / 'hyprland.log'
+        logged_node = _logged_compositor_render_node(log, sys_drm)
+        if logged_node is not None:
+            selected, _ = _node_attribution(logged_node)
+            selected_device = (sys_drm / selected.name / 'device').resolve(strict=True)
+            if str(selected) not in nodes and selected_device not in cards:
+                raise ValueError('Hyprland GL renderer log selects a device not owned by its process')
+            return selected
+        if len(nodes) != 1:
+            raise ValueError(f'compositor ownership maps to {len(nodes)} distinct render nodes and has no primary GL renderer attribution')
+        return Path(next(iter(nodes)))
+    except (OSError, ValueError, StopIteration, sp.CalledProcessError) as error:
+        raise RuntimeError(f'cannot unambiguously identify calling compositor GPU; pass --render-node explicitly: {error}') from error
+
+
+def resolve_render_node(node=None) -> Path:
+    """Resolve explicit node or the unambiguous DRM render node owned by current Hyprland."""
+    return validate_render_node(_current_compositor_render_node() if node is None else node)
 
 
 class Session(construction.Session):
@@ -237,18 +326,25 @@ class Session(construction.Session):
 
     def __init__(self, runtime, out, plugin, node, route, *, cpu=False, es30=False,
                  cpu_affinity=None, capture_boot=True, child_env=None, fixture_env=None):
+        node = Path(node) if es30 and node is not None else None if es30 else resolve_render_node(node)
         super().__init__(runtime, out, plugin, None, capture_boot=capture_boot)
         self.child_env = dict(child_env or {})
         self.fixture_env = dict(fixture_env or {})
         self.fixture_processes = []
         self.route, self.cpu, self.es30 = route, cpu, es30
         self.cpu_affinity = cpu_affinity
-        self.env['KWIN_RENDER_NODES'] = str(node)
+        if node is not None:
+            self.env['KWIN_RENDER_NODES'] = str(node)
         for key in ('HYPRIMATE_COMPUTE_BACKEND', 'HYPRIMATE_COMPUTE_BENCH_CPU',
                     'MESA_GLES_VERSION_OVERRIDE', 'LIBGL_ALWAYS_SOFTWARE',
                     '__EGL_VENDOR_LIBRARY_FILENAMES', 'LD_PRELOAD', 'LD_LIBRARY_PATH'):
             self.env.pop(key, None)
         self.node = node
+        self.node_pci = _node_attribution(node)[1] if node is not None and not es30 else None
+        self.gpu_driver = None
+        if self.node_pci is not None:
+            driver = Path('/sys/class/drm') / node.name / 'device' / 'driver'
+            self.gpu_driver = driver.resolve(strict=True).name if driver.exists() else None
         self.plugin_loaded = False
         self.expect_compute = False
         self.unload_requested = False
@@ -361,31 +457,37 @@ class Session(construction.Session):
 
     def verify_device(self, hardware=True):
         log = self.instance_log.read_text(errors='replace')
-        device = [line for line in log.splitlines() if re.search(r'Got node|eglDeviceFromDRMFD|\b(?:Vendor|Renderer|GL version):', line)]
+        lines = log.splitlines()
+        device = [line for line in lines if re.search(
+            r'Got node|eglDeviceFromDRMFD|\b(?:Vendor|Renderer|GL version):', line)]
         if not hardware:
-            device.extend(line for line in log.splitlines()
-                          if re.search(r'\bUsing: OpenGL ES ', line))
+            device.extend(line for line in lines if re.search(r'\bUsing: OpenGL ES ', line))
         result = dict(requested_node=str(self.node), lines=device, hardware=hardware,
-                      pci_device=ALLOWED_PCI if hardware else None,
-                      owned_drm_fds=[])
+                      pci_device=self.node_pci if hardware else None, owned_drm_fds=[])
         if hardware:
             if self.REQUIRE_NODE_LINE and not any(f'Got node {self.node}' in line for line in device):
                 raise RuntimeError(('nested DMA-BUF node not verified', result))
-            if not any('Renderer:' in line and re.fullmatch(
-                    re.escape(RENDERER) + r'(?:/PCIe/SSE2)?',
-                    line.split('Renderer:', 1)[1].strip()) for line in device):
+            renderer = next((line.split('Renderer:', 1)[1].strip() for line in device if 'Renderer:' in line), '')
+            if not renderer or any(name in renderer.lower() for name in ('llvmpipe', 'softpipe', 'software rasterizer')):
                 raise RuntimeError(('nested hardware renderer not verified', result))
+            selected_node, selected_pci = _node_attribution(self.node)
+            result['pci_device'] = selected_pci
+            primary_node = _logged_compositor_render_node(
+                self.instance_log, Path('/sys/class/drm'))
+            if primary_node is None:
+                raise RuntimeError(('nested primary EGL renderer device not attributable', result))
+            primary_node = validate_render_node(primary_node)
+            result['primary_renderer_node'] = str(primary_node)
+            if primary_node != selected_node:
+                raise RuntimeError(('nested primary EGL renderer differs from selected render node', result))
             proc = Path(f'/proc/{self.hypr_pid}')
+            selected_fd = False
             for fd in (proc / 'fd').iterdir():
                 try:
                     target = fd.readlink()
-                    if (target.parent != Path('/dev/dri') or
-                            not re.fullmatch(r'(?:card|renderD)\d+', target.name) or
-                            not target.is_char_device()):
+                    if target.parent != Path('/dev/dri') or not re.fullmatch(r'(?:card|renderD)\d+', target.name) or not target.is_char_device():
                         continue
                     pci = (Path('/sys/class/drm') / target.name / 'device').resolve(strict=True).name
-                    if pci != ALLOWED_PCI:
-                        continue
                     info = (proc / 'fdinfo' / fd.name).read_text()
                 except OSError:
                     continue
@@ -394,11 +496,14 @@ class Session(construction.Session):
                     key, separator, value = line.partition(':')
                     if separator and key in ('drm-pdev', 'drm-driver'):
                         metadata[key] = value.strip()
-                if 'drm-pdev' in metadata and metadata['drm-pdev'] != ALLOWED_PCI:
-                    raise RuntimeError('owned DRM descriptor PCI metadata does not match allowed GPU')
-                result['owned_drm_fds'].append(dict(fd=fd.name, device=str(target), **metadata))
-            if not result['owned_drm_fds']:
-                raise RuntimeError('nested compositor has no owned DRM descriptor on allowed GPU')
+                if metadata.get('drm-pdev') and metadata['drm-pdev'] != pci:
+                    raise RuntimeError('owned DRM descriptor metadata disagrees with sysfs GPU attribution')
+                selected_fd |= target.name == Path(self.node).name and pci == selected_pci
+                result['owned_drm_fds'].append(dict(
+                    fd=fd.name, device=str(target), pci_device=pci,
+                    selected_gpu=pci == selected_pci, **metadata))
+            if not selected_fd:
+                raise RuntimeError('nested compositor does not own the selected DRM render-node descriptor')
         elif not any('Renderer:' in line and ('llvmpipe' in line.lower() or 'softpipe' in line.lower()) for line in device):
             raise RuntimeError(('constrained software renderer not verified', result))
         elif not any(re.search(r'\bUsing: OpenGL ES 3\.0(?:\s|$)', line) for line in device):
@@ -516,10 +621,9 @@ def session_run(out, plugin, node, route, fn, *, cpu=False, es30=False, compute=
         if backend not in ('nested-wayland', 'drm-vkms'):
             raise RuntimeError(('unknown HYPRIMATE_EVIDENCE_BACKEND', backend))
         software = es30 or backend == 'drm-vkms'
-        if not software:
-            validate_render_node(node)
+        selected_node = None if backend == 'drm-vkms' else node
         session = (DrmSession if backend == 'drm-vkms' else Session)(
-            Path(temp), out, plugin, node, route, cpu=cpu, es30=software, cpu_affinity=cpu_affinity,
+            Path(temp), out, plugin, selected_node, route, cpu=cpu, es30=software, cpu_affinity=cpu_affinity,
             child_env=child_env, fixture_env=fixture_env)
         session.parent_mode = parent_mode if backend == 'nested-wayland' else None
         session.expect_compute = compute
@@ -685,18 +789,21 @@ def correctness(session, fixture):
     return metrics
 
 
-def quiet_environment(out, *, hardware=True):
+def quiet_environment(out, *, hardware=True, node=None):
     names = ('cc1plus', 'ninja', 'clang++', 'compute-bench', 'glmark2', 'gpu-burn')
     ps = sp.run(['ps', '-C', ','.join(names), '-o', 'pid=,ppid=,comm='],
                 text=True, capture_output=True)
     if ps.returncode not in (0, 1):
         raise RuntimeError('cannot inspect named timing competitors')
     (out / 'processes.txt').write_text(ps.stdout)
-    if hardware:
-        usage = sp.run(['nvidia-smi', '-i', ALLOWED_PCI,
-                        '--query-gpu=utilization.gpu,clocks.gr,clocks.mem,power.draw,temperature.gpu',
-                        '--format=csv,noheader'], text=True, capture_output=True)
-        (out / 'gpu-environment.txt').write_text(usage.stdout + usage.stderr)
+    if hardware and node is not None:
+        _, pci = _node_attribution(node)
+        driver = (Path('/sys/class/drm') / Path(node).name / 'device' / 'driver')
+        if driver.exists() and driver.resolve(strict=True).name == 'nvidia' and shutil.which('nvidia-smi'):
+            usage = sp.run(['nvidia-smi', '-i', pci,
+                            '--query-gpu=utilization.gpu,clocks.gr,clocks.mem,power.draw,temperature.gpu',
+                            '--format=csv,noheader'], text=True, capture_output=True)
+            (out / 'gpu-environment.txt').write_text(usage.stdout + usage.stderr)
     rows = [line for line in ps.stdout.splitlines() if len(line.split()) == 3]
     competitors = [line for line in rows if line.split()[2] in names[:3]]
     if competitors:
@@ -834,10 +941,10 @@ def profile_trial(session, workload, count):
     start = snapshot_process(session.hypr_pid)
     samples = [start]
     gpu_sampler = None
-    if not session.es30:
+    if not session.es30 and session.gpu_driver == 'nvidia' and shutil.which('nvidia-smi'):
         gpu_samples = (session.out / 'gpu-samples.csv').open('w')
         gpu_sampler = sp.Popen(
-            ['nvidia-smi', '-i', ALLOWED_PCI,
+            ['nvidia-smi', '-i', session.node_pci,
              '--query-gpu=timestamp,utilization.gpu,clocks.gr,clocks.mem,pstate',
              '--format=csv,noheader', '-l', '1'], stdout=gpu_samples, stderr=sp.STDOUT,
             start_new_session=True)
@@ -890,7 +997,8 @@ def main():
     parser.add_argument('output', type=Path)
     parser.add_argument('--plugin', type=Path, required=True)
     parser.add_argument('--baseline', type=Path, required=True)
-    parser.add_argument('--render-node', type=Path, required=True)
+    parser.add_argument('--render-node', type=Path,
+                        help='override the active compositor GPU DRM render node')
     parser.add_argument('--benchmark', action='store_true')
     parser.add_argument('--bench-plugin', type=Path)
     parser.add_argument('--cpu-affinity', metavar='CPU_LIST')
@@ -898,9 +1006,18 @@ def main():
     if args.cpu_affinity is not None and not shutil.which('taskset'):
         parser.error('--cpu-affinity requires the taskset executable')
     for command in ('kwin_wayland', 'dbus-run-session', 'Hyprland', 'hyprctl',
-                    'grim', 'wayland-info', 'nvidia-smi'):
+                    'grim', 'wayland-info'):
         if not shutil.which(command):
             raise RuntimeError(f'missing nested evidence dependency: {command}')
+    backend = os.environ.get('HYPRIMATE_EVIDENCE_BACKEND', 'nested-wayland')
+    node = None if backend == 'drm-vkms' else resolve_render_node(args.render_node)
+    node_pci = _node_attribution(node)[1] if node is not None else None
+    node_driver = None
+    if node is not None:
+        driver = Path('/sys/class/drm') / node.name / 'device' / 'driver'
+        node_driver = driver.resolve(strict=True).name if driver.exists() else None
+    if node_driver == 'nvidia' and not shutil.which('nvidia-smi'):
+        raise RuntimeError('NVIDIA telemetry requires nvidia-smi on the selected GPU')
     for name in ('compute-stencil', 'compute-particles'):
         fixture = FIXTURES / name / 'effect.json'
         if not fixture.is_file():
@@ -908,14 +1025,11 @@ def main():
     plugin = args.plugin.resolve(strict=True)
     baseline = args.baseline.resolve(strict=True)
     bench = args.bench_plugin.resolve(strict=True) if args.bench_plugin else None
-    node = args.render_node.resolve(strict=True)
-    if not node.is_char_device():
-        raise RuntimeError(f'not a DRM character device: {node}')
     if args.benchmark and not bench:
         raise RuntimeError('--benchmark requires --bench-plugin built with the test-only CPU adapter')
     out = args.output.resolve()
     out.mkdir(parents=True, exist_ok=False)
-    provenance = dict(command=sys.argv, render_node=str(node), pci_device=ALLOWED_PCI,
+    provenance = dict(command=sys.argv, render_node=str(node) if node else None, pci_device=node_pci,
                       artifacts={str(path): construction.digest(path) for path in (plugin, baseline, bench) if path},
                       fixture_hashes={str(path): construction.digest(path) for name in ('compute-stencil', 'compute-particles')
                                       for path in (FIXTURES / name).glob('*') if path.is_file()},
@@ -958,7 +1072,7 @@ def main():
         # The lock coordinates cooperating evidence runs; process checks detect nonparticipants.
         with open('/tmp/hyprimate-compute-timing.lock', 'w') as lane:
             fcntl.flock(lane, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            quiet_environment(out, hardware=os.environ.get('HYPRIMATE_EVIDENCE_BACKEND', 'nested-wayland') != 'drm-vkms')
+            quiet_environment(out, hardware=backend != 'drm-vkms', node=node)
             groups = {}
             # Same-binary controls first. Fresh processes for every observation.
             compute_modes = [('control-a', bench, 'native', False), ('control-b', bench, 'native', False),

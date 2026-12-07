@@ -359,7 +359,8 @@ def main():
     parser.add_argument('--style', choices=('burn', 'construction'), required=True)
     parser.add_argument('--manifest', type=Path, required=True)
     parser.add_argument('--plugin', type=Path, required=True)
-    parser.add_argument('--render-node', type=Path, required=True)
+    parser.add_argument('--render-node', type=Path,
+                        help='override the active compositor GPU DRM render node')
     parser.add_argument('--output', '--out', type=Path, required=True)
     parser.add_argument('--pairs', type=int, default=MIN_PAIRS)
     parser.add_argument('--warmup', type=int, default=1)
@@ -378,7 +379,7 @@ def main():
         parser.error('pairs and warmup must be positive; duration must be 200–10000 ms')
     plugin = args.plugin.resolve(strict=True)
     manifest = args.manifest.resolve(strict=True)
-    node = args.render_node.resolve(strict=True)
+    node = evidence.resolve_render_node(args.render_node)
     if not node.is_char_device():
         parser.error('--render-node must be a DRM character device')
     phases = ('open', 'close') if args.phase == 'all' else (args.phase,)
@@ -419,7 +420,7 @@ def main():
     lane = open(lock, 'a') if args.timing_lock_fd is None else os.fdopen(os.dup(args.timing_lock_fd), 'r')
     with lane:
         fcntl.flock(lane, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        evidence.quiet_environment(out)
+        evidence.quiet_environment(out, node=node)
         for pair in range(args.pairs):
             path = out / f'{pair:03d}'
             result = evidence.session_run(

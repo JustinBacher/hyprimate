@@ -293,11 +293,12 @@ def main():
     if args.layers:
         paint_layers()
         return
-    if not all((args.output, args.plugin, args.probe, args.render_node)):
-        parser.error('output, --plugin, --probe and --render-node are required')
+    if not all((args.output, args.plugin, args.probe)):
+        parser.error('output, --plugin and --probe are required')
     output = args.output.resolve()
     plugin, probe = args.plugin.resolve(strict=True), args.probe.resolve(strict=True)
-    node, manifest = args.render_node.resolve(strict=True), args.package.resolve(strict=True)
+    node = evidence.resolve_render_node(args.render_node)
+    manifest = args.package.resolve(strict=True)
     if not node.is_char_device():
         parser.error('render-node must be a DRM character device')
     if output.exists():

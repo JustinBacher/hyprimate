@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Render the mixed v2 package and unload/reload in a private compositor.
 
-Uses the existing private compute harness. The render node is explicit; no
-configuration, socket or plugin in the user's running compositor is touched.
+Uses the private compute harness and defaults to the active compositor GPU;
+pass --render-node to override. No configuration, socket or plugin in the user's running compositor is touched.
 """
 import argparse
 from pathlib import Path
@@ -73,13 +73,14 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('output', type=Path)
     parser.add_argument('--plugin', type=Path, required=True)
-    parser.add_argument('--render-node', type=Path, required=True)
+    parser.add_argument('--render-node', type=Path,
+                        help='override the active compositor GPU DRM render node')
     parser.add_argument('--package', type=Path, required=True)
     parser.add_argument('--backend', choices=('native', 'slibs'), default='native')
     args = parser.parse_args()
     plugin = args.plugin.resolve(strict=True)
     manifest = args.package.resolve(strict=True)
-    node = args.render_node.resolve(strict=True)
+    node = evidence.resolve_render_node(args.render_node)
     if not manifest.is_file() or not node.is_char_device():
         parser.error('expected a package manifest and a DRM render character device')
     out = args.output.resolve()

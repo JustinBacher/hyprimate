@@ -125,12 +125,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('output', type=Path)
     parser.add_argument('--plugin', type=Path, required=True)
-    parser.add_argument('--render-node', type=Path, required=True)
+    parser.add_argument('--render-node', type=Path,
+                        help='override the active compositor GPU DRM render node')
     parser.add_argument('--effect', help='Manifest path or installed bundled selector')
     parser.add_argument('--hud', action='store_true', help='Verify stationary, repainting live shells')
     args = parser.parse_args()
-    node = args.render_node.resolve(strict=True)
-    require(node.is_char_device(), 'Expected a character device render node')
+    node = evidence.resolve_render_node(args.render_node)
     selector = args.effect or str(PACKAGE.with_name('effect-live-layers.json') if args.hud else PACKAGE)
     result = evidence.session_run(args.output.resolve(), args.plugin.resolve(strict=True), node, 'native',
                                   lambda session: verify(session, selector, args.hud))

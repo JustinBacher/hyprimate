@@ -90,12 +90,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('output', type=Path)
     parser.add_argument('--plugin', required=True, type=Path)
-    parser.add_argument('--render-node', required=True, type=Path)
+    parser.add_argument('--render-node', type=Path,
+                        help='override the active compositor GPU DRM render node')
     parser.add_argument('--package', required=True, type=Path)
     args = parser.parse_args()
     plugin = args.plugin.resolve(strict=True)
     manifest = args.package.resolve(strict=True)
-    node = args.render_node.resolve(strict=True)
+    node = evidence.resolve_render_node(args.render_node)
     if not manifest.is_file() or not node.is_char_device():
         parser.error('expected a package manifest and DRM render character device')
     for variant in ('solid', 'inside_out'):

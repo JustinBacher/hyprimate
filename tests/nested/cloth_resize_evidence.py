@@ -172,9 +172,10 @@ def main():
     parser.add_argument('output', type=Path)
     parser.add_argument('--plugin', type=Path, required=True)
     parser.add_argument('--manifest', type=Path, required=True)
-    parser.add_argument('--render-node', type=Path, required=True)
+    parser.add_argument('--render-node', type=Path,
+                        help='override the active compositor GPU DRM render node')
     args = parser.parse_args()
-    node = args.render_node.resolve(strict=True)
+    node = evidence.resolve_render_node(args.render_node)
     require(node.is_char_device(), 'render node must be a DRM character device')
     os.environ['HYPRIMATE_CLOTH_RESIZE_TRACE'] = '1'
     result = evidence.session_run(args.output.resolve(), args.plugin.resolve(strict=True), node, 'auto',

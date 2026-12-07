@@ -199,17 +199,16 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('output', type=Path)
     parser.add_argument('--plugin', type=Path, required=True)
-    parser.add_argument('--render-node', type=Path, required=True)
+    parser.add_argument('--render-node', type=Path,
+                        help='override the active compositor GPU DRM render node')
     parser.add_argument('--backend', choices=('native', 'slibs'), required=True)
     args = parser.parse_args()
     for command in ('kwin_wayland', 'dbus-run-session', 'Hyprland', 'hyprctl',
-                    'grim', 'wayland-info', 'nvidia-smi', 'tesseract'):
+                    'grim', 'wayland-info', 'tesseract'):
         if not shutil.which(command):
             raise RuntimeError(f'missing nested evidence dependency: {command}')
     plugin = args.plugin.resolve(strict=True)
-    node = args.render_node.resolve(strict=True)
-    if not node.is_char_device():
-        raise RuntimeError(f'not a DRM character device: {node}')
+    node = evidence.resolve_render_node(args.render_node)
     out = args.output.resolve()
     out.mkdir(parents=True, exist_ok=False)
     evidence.save(out / 'provenance.json', dict(command=sys.argv, plugin=str(plugin),

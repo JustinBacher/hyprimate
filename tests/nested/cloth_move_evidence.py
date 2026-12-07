@@ -135,16 +135,17 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('output', type=Path)
     parser.add_argument('--plugin', type=Path, required=True)
-    parser.add_argument('--render-node', type=Path, required=True)
+    parser.add_argument('--render-node', type=Path,
+                        help='override the active compositor GPU DRM render node')
     route = parser.add_mutually_exclusive_group(required=True)
     route.add_argument('--native-only', action='store_true')
     route.add_argument('--manifest', type=Path)
     args = parser.parse_args()
     output = args.output.resolve()
     plugin = args.plugin.resolve(strict=True)
-    render_node = args.render_node.resolve(strict=True)
+    render_node = args.render_node
     manifest = args.manifest.resolve(strict=True) if args.manifest else None
-    require(render_node.is_char_device(), 'render-node must be a DRM character device')
+    # The shared session resolves omitted nodes from the active compositor.
     result = evidence.session_run(output, plugin, render_node, 'auto',
                                   lambda session: verify(session, manifest), compute=False)
     evidence.save(output / 'observations.json', result)

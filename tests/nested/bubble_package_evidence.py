@@ -251,17 +251,15 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('output', type=Path)
     parser.add_argument('--plugin', required=True, type=Path)
-    parser.add_argument('--render-node', required=True, type=Path)
+    parser.add_argument('--render-node', type=Path,
+                        help='override the active compositor GPU DRM render node')
     parser.add_argument('--package', required=True, type=Path)
     parser.add_argument('--runtime-root', type=Path, default=Path('/var/tmp'),
                         help='short directory for disposable compositor sockets and runtime state')
     args = parser.parse_args()
-    plugin, node, manifest = (p.resolve(strict=True) for p in (args.plugin, args.render_node, args.package))
-    if not node.is_char_device():
-        parser.error('expected a DRM render character device')
+    plugin, manifest = (p.resolve(strict=True) for p in (args.plugin, args.package))
+    node = args.render_node
     out = args.output.resolve()
-    # The harness still checks both the requested DRM node and the private PID.
-    evidence.RENDERER = 'NVIDIA'
     result = evidence.session_run(out, plugin, node, 'native',
                                   lambda session: verify(session, manifest),
                                   runtime_root=args.runtime_root.resolve(strict=True))

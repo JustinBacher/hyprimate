@@ -639,7 +639,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--plugin', type=Path, required=True)
     parser.add_argument('--manifest', type=Path, required=True, help='staged ordinary Smoke package effect.json')
-    parser.add_argument('--render-node', type=Path, required=True)
+    parser.add_argument('--render-node', type=Path,
+                        help='override the active compositor GPU DRM render node')
     parser.add_argument('--output', '--out', type=Path, required=True)
     parser.add_argument('--concurrency', type=int, choices=CONCURRENT_COUNTS, nargs='+',
                         default=[], metavar='N',
@@ -675,7 +676,7 @@ def main():
             parser.error('--phase-duration-ms with concurrency requires --phase move')
     plugin = args.plugin.resolve(strict=True)
     manifest = args.manifest.resolve(strict=True)
-    node = args.render_node.resolve(strict=True)
+    node = evidence.resolve_render_node(args.render_node)
     if not node.is_char_device():
         parser.error('--render-node must be a DRM character device')
     phases = (tuple(PHASES) if args.phase == 'all' else (args.phase,)) + tuple(
@@ -768,7 +769,7 @@ def main():
                 'qualified': False})
         selected = missing[:args.max_new_pairs]
         if selected:
-            evidence.quiet_environment(out)
+            evidence.quiet_environment(out, node=node)
         for pair in selected:
             path = out / f'{pair:03d}'
             if path.exists():

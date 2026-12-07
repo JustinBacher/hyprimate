@@ -159,7 +159,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('output', type=Path)
     parser.add_argument('--plugin', type=Path, required=True)
-    parser.add_argument('--render-node', type=Path, required=True)
+    parser.add_argument('--render-node', type=Path,
+                        help='override the active compositor GPU DRM render node')
     parser.add_argument('--manifest', type=Path, required=True, help='ordinary Swarm effect.json')
     parser.add_argument('--scale', type=float, choices=(.75, 1, 1.25, 1.5), default=1)
     parser.add_argument('--output-size', type=int, nargs=2, metavar=('W', 'H'))
@@ -168,7 +169,7 @@ def main():
     output = args.output.resolve()
     plugin = args.plugin.resolve(strict=True)
     manifest = args.manifest.resolve(strict=True)
-    render_node = args.render_node.resolve(strict=True)
+    render_node = evidence.resolve_render_node(args.render_node)
     require(render_node.is_char_device(), 'render-node must be an actual DRM character device')
     package = package_artifacts(manifest)
     result = evidence.session_run(output, plugin, render_node, 'native',

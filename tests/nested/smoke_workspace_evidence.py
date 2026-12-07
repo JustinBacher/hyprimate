@@ -219,7 +219,7 @@ def main():
     parser.add_argument('--plugin', required=True, type=lambda p: Path(p).resolve(strict=True))
     parser.add_argument('--probe', required=True, type=lambda p: Path(p).resolve(strict=True))
     parser.add_argument('--package', required=True, type=lambda p: Path(p).resolve(strict=True))
-    parser.add_argument('--render-node', required=True, type=lambda p: Path(p).resolve(strict=True))
+    parser.add_argument('--render-node', type=lambda p: Path(p).resolve(strict=True))
     parser.add_argument('--out', required=True, type=lambda p: Path(p).resolve())
     parser.add_argument('--es30', action='store_true', help='Force and verify software Mesa GLES 3.0')
     parser.add_argument('--scale', type=float, choices=(0.75, 1.0, 1.5), default=1.0,
@@ -229,7 +229,8 @@ def main():
     if backend not in ('nested-wayland', 'drm-vkms'):
         parser.error(f'unknown evidence backend: {backend}')
     drm = backend == 'drm-vkms'
-    if not args.render_node.is_char_device():
+    args.render_node = args.render_node if drm else compute.resolve_render_node(args.render_node)
+    if args.render_node is not None and not args.render_node.is_char_device():
         parser.error('--render-node must be a DRM character device')
     try:
         metadata = swipe.preflight(args, drm=drm)
@@ -242,7 +243,7 @@ def main():
     shutil.copyfile(args.probe, probe)
     swipe.require(swipe.evidence.digest(plugin) == metadata['plugin_sha256'] and
                   swipe.evidence.digest(probe) == metadata['probe_sha256'], 'Plugin changed during copy')
-    metadata.update(command=sys.argv, render_node=str(args.render_node), es30=args.es30 or drm,
+    metadata.update(command=sys.argv, render_node=str(args.render_node) if args.render_node else None, es30=args.es30 or drm,
                     evidence_backend=backend, requested_scale=args.scale,
                     package=str(args.package), package_files_sha256={p.name: swipe.evidence.digest(p)
                     for p in sorted(args.package.parent.iterdir()) if p.is_file()},

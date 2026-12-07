@@ -230,14 +230,16 @@ def main():
     parser.add_argument('output', type=Path)
     parser.add_argument('--plugin', required=True, type=Path)
     parser.add_argument('--package', required=True, type=Path, help='staged Burn effect.json')
-    parser.add_argument('--render-node', required=True, type=Path)
+    parser.add_argument('--render-node', type=Path,
+                        help='override the active compositor GPU DRM render node')
     parser.add_argument('--runtime-root', type=Path)
     parser.add_argument('--private-net-parent', help=argparse.SUPPRESS)
     args = parser.parse_args()
     enter_private_network_namespace(sys.argv, args.private_net_parent)
-    plugin, manifest, node = (p.resolve(strict=True) for p in (args.plugin, args.package, args.render_node))
-    if not plugin.is_file() or not manifest.is_file() or not node.is_char_device():
-        parser.error('expected plugin and manifest files and a DRM render character device')
+    plugin, manifest = (p.resolve(strict=True) for p in (args.plugin, args.package))
+    node = evidence.resolve_render_node(args.render_node)
+    if not plugin.is_file() or not manifest.is_file():
+        parser.error('expected plugin and manifest files')
     spec = json.loads(manifest.read_text())
     if not {'open', 'close'}.issubset(spec.get('events', [])):
         parser.error('package must declare open and close events')

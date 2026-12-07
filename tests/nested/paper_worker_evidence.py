@@ -4,7 +4,7 @@
 This is visual/ownership evidence for worker-backed movement, not native Paper
 material or performance parity. Invocation follows compute_evidence.py's
 artifact convention:
-  python tests/nested/paper_worker_evidence.py OUTPUT --plugin FILE --render-node NODE --manifest FILE
+  python tests/nested/paper_worker_evidence.py OUTPUT --plugin FILE [--render-node NODE] --manifest FILE
 """
 import argparse
 import json
@@ -227,14 +227,15 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('output', type=Path)
     parser.add_argument('--plugin', type=Path, required=True)
-    parser.add_argument('--render-node', type=Path, required=True)
+    parser.add_argument('--render-node', type=Path,
+                        help='override the active compositor GPU DRM render node')
     parser.add_argument('--manifest', type=Path, help='Omit to verify native movement')
     parser.add_argument('--move-style', choices=('flutter', 'glide'), default='flutter')
     parser.add_argument('--route', choices=('auto', 'native', 'slibs'), default='auto')
     args = parser.parse_args()
     plugin = args.plugin.resolve(strict=True)
     manifest = args.manifest.resolve(strict=True) if args.manifest else None
-    node = args.render_node.resolve(strict=True)
+    node = args.render_node
     output = args.output.resolve()
     result = evidence.session_run(output, plugin, node, args.route,
                                   lambda session: verify(session, manifest, args.move_style), compute=False)

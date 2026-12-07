@@ -198,17 +198,18 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('output', type=Path)
     parser.add_argument('--plugin', required=True, type=Path)
-    parser.add_argument('--render-node', required=True, type=Path)
+    parser.add_argument('--render-node', type=Path,
+                        help='override the active compositor GPU DRM render node')
     parser.add_argument('--package', required=True, type=Path, help='Burn package effect.json')
     parser.add_argument('--runtime-root', type=Path)
     parser.add_argument('--blur', choices=('off', 'on', 'both'), default='both')
     parser.add_argument('--private-net-parent', help=argparse.SUPPRESS)
     args = parser.parse_args()
     enter_private_network_namespace(sys.argv, args.private_net_parent)
-    plugin, node, manifest = (path.resolve(strict=True) for path in
-                              (args.plugin, args.render_node, args.package))
-    if not plugin.is_file() or not manifest.is_file() or not node.is_char_device():
-        parser.error('expected a plugin, package manifest and DRM render character device')
+    plugin, manifest = (path.resolve(strict=True) for path in (args.plugin, args.package))
+    node = evidence.resolve_render_node(args.render_node)
+    if not plugin.is_file() or not manifest.is_file():
+        parser.error('expected a plugin and package manifest')
     declared = json.loads(manifest.read_text()).get('events', [])
     if not {'open', 'close'}.issubset(declared):
         parser.error('package must declare open and close events')

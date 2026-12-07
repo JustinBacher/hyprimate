@@ -114,13 +114,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('output', type=Path)
     parser.add_argument('--plugin', type=Path, required=True)
-    parser.add_argument('--render-node', type=Path, required=True)
+    parser.add_argument('--render-node', type=Path,
+                        help='override the active compositor GPU DRM render node')
     parser.add_argument('--package', type=Path, required=True)
     args = parser.parse_args()
     plugin = args.plugin.resolve(strict=True)
-    node = args.render_node.resolve(strict=True)
+    node = evidence.resolve_render_node(args.render_node)
     manifest = args.package.resolve(strict=True)
-    require(node.is_char_device(), 'render-node must be an actual DRM character device')
     result = evidence.session_run(args.output.resolve(), plugin, node, 'native',
                                   lambda session: verify(session, manifest))
     result['plugin_sha256'] = evidence.construction.digest(plugin)

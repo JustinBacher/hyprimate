@@ -266,7 +266,8 @@ def main():
     parser.add_argument('--candidate-plugin', type=Path, required=True)
     parser.add_argument('--baseline-package', type=Path, required=True)
     parser.add_argument('--candidate-package', type=Path, required=True)
-    parser.add_argument('--render-node', type=Path, required=True)
+    parser.add_argument('--render-node', type=Path,
+                        help='override the active compositor GPU DRM render node')
     parser.add_argument('--counts', type=int, nargs='+', default=[1, 17, 250, 400])
     parser.add_argument('--windows', type=int, nargs='+', choices=[1, 2], default=[1, 2])
     parser.add_argument('--repetitions', type=int, default=3)
@@ -285,10 +286,11 @@ def main():
         package = getattr(args, label + '_package').resolve(strict=True)
         packages[label] = package_artifacts(package)
     results = {}
+    node = evidence.resolve_render_node(args.render_node)
     for label in ('baseline', 'candidate'):
         package = getattr(args, label + '_package').resolve(strict=True)
         results[label] = evidence.session_run(args.output / label, plugins[label],
-                                              args.render_node.resolve(strict=True), 'auto',
+                                              node, 'auto',
                                               lambda session, package=package, public=(label == 'candidate' and args.public_candidate):
                                                   run(session, package, args, public_candidate=public))
         results[label]['plugin_sha256'] = digest(plugins[label])

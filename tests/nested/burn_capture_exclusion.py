@@ -5,7 +5,7 @@ Example (bounded; requires user namespaces, KWin, wayland-info, grim,
 dbus-python, PyGObject and an outer DMA-BUF):
   timeout 95s python3 tests/nested/burn_capture_exclusion.py /tmp/burn-display \
     --display-only --plugin /absolute/path/hyprimate.so \
-    --package /absolute/path/effect.json --render-node /dev/dri/renderD128
+    --package /absolute/path/effect.json [--render-node CURRENT_COMPOSITOR_NODE]
 
 Use --capture-exclusion for one inner screencopy after a visible sealed tail.
 The private network namespace contains no configured network; no host Wayland/X11
@@ -61,7 +61,7 @@ class PrivateDisplaySession(evidence.Session):
 
     def start_parent(self):
         outer = self.env | {
-            'DRI_PRIME': 'pci-' + evidence.ALLOWED_PCI.replace(':', '_').replace('.', '_'),
+            'DRI_PRIME': 'pci-' + self.node_pci.replace(':', '_').replace('.', '_'),
             'LIBSEAT_BACKEND': 'noop',
         }
         address_file = self.runtime / 'kwin-bus-address'
@@ -544,14 +544,16 @@ def main():
     mode.add_argument('--capture-exclusion', action='store_true', help='request one inner screencopy during the sealed tail')
     parser.add_argument('--plugin', required=True, type=Path)
     parser.add_argument('--package', required=True, type=Path)
-    parser.add_argument('--render-node', required=True, type=Path)
+    parser.add_argument('--render-node', type=Path,
+                        help='override the active compositor GPU DRM render node')
     parser.add_argument('--runtime-root', type=Path, default=Path('/tmp'))
     parser.add_argument('--private-net-parent', help=argparse.SUPPRESS)
     args = parser.parse_args()
     enter_private_network_namespace(sys.argv, args.private_net_parent)
-    plugin, manifest, node = (p.resolve(strict=True) for p in (args.plugin, args.package, args.render_node))
-    if not plugin.is_file() or not manifest.is_file() or not node.is_char_device():
-        parser.error('expected plugin and manifest files and a DRM render character device')
+    plugin, manifest = (p.resolve(strict=True) for p in (args.plugin, args.package))
+    node = evidence.resolve_render_node(args.render_node)
+    if not plugin.is_file() or not manifest.is_file():
+        parser.error('expected plugin and manifest files')
     if not {'open', 'close'}.issubset(json.loads(manifest.read_text()).get('events', [])):
         parser.error('package must declare open and close events')
     root = args.runtime_root.resolve(strict=True)

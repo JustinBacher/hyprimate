@@ -158,12 +158,14 @@ def main():
     parser.add_argument('output', type=Path)
     parser.add_argument('--plugin', required=True, type=Path)
     parser.add_argument('--package', required=True, type=Path)
-    parser.add_argument('--render-node', required=True, type=Path)
+    parser.add_argument('--render-node', type=Path,
+                        help='override the active compositor GPU DRM render node')
     parser.add_argument('--runtime-root', type=Path)
     parser.add_argument('--private-net-parent', help=argparse.SUPPRESS)
     args = parser.parse_args()
     enter_private_network_namespace(sys.argv, args.private_net_parent)
-    plugin, manifest, node = (p.resolve(strict=True) for p in (args.plugin, args.package, args.render_node))
+    plugin, manifest = (p.resolve(strict=True) for p in (args.plugin, args.package))
+    node = evidence.resolve_render_node(args.render_node)
     out = args.output.resolve()
     out.mkdir(parents=True, exist_ok=False)
     try:

@@ -753,7 +753,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('output', type=Path)
     parser.add_argument('--plugin', required=True, type=Path)
-    parser.add_argument('--render-node', required=True, type=Path)
+    parser.add_argument('--render-node', type=Path,
+                        help='override the active compositor GPU DRM render node')
     parser.add_argument('--package', required=True, type=Path,
                         help='selected private-install Swarm effect manifest (effect.json)')
     parser.add_argument('--private-package-root', type=Path, required=True,
@@ -769,7 +770,7 @@ def main():
     if args.output_size and min(args.output_size) <= 0:
         parser.error('output size must be positive')
     plugin = args.plugin.resolve(strict=True)
-    node = args.render_node.resolve(strict=True)
+    node = evidence.resolve_render_node(args.render_node)
     manifest = args.package.resolve(strict=True)
     private_root = args.private_package_root.resolve(strict=True)
     if plugin.parent.name != 'build' or len(plugin.parents) < 2:

@@ -247,10 +247,14 @@ def verify(session, probe, client, repair):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('output', type=Path)
-    for flag in ('plugin', 'probe', 'client', 'render-node'):
-        parser.add_argument('--' + flag, required=True, type=lambda p: Path(p).resolve(strict=True))
+    parser.add_argument('--plugin', required=True, type=lambda p: Path(p).resolve(strict=True))
+    parser.add_argument('--probe', required=True, type=lambda p: Path(p).resolve(strict=True))
+    parser.add_argument('--client', required=True, type=lambda p: Path(p).resolve(strict=True))
+    parser.add_argument('--render-node', type=lambda p: Path(p).resolve(strict=True),
+                        help='override the active compositor GPU DRM render node')
     args = parser.parse_args()
     output = args.output.resolve()
+    args.render_node = evidence.resolve_render_node(args.render_node)
     if output.exists() or not args.render_node.is_char_device():
         parser.error('need a new output directory and a DRM render character device')
     for mode, repair in (('control', False), ('repair', True)):

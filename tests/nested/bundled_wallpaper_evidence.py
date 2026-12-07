@@ -50,14 +50,15 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('output', type=Path)
     parser.add_argument('--plugin', type=Path, required=True)
-    parser.add_argument('--render-node', type=Path, required=True)
+    parser.add_argument('--render-node', type=Path,
+                        help='override the active compositor GPU DRM render node')
     parser.add_argument('--shader-dir', type=Path, required=True)
     args = parser.parse_args()
     shader_dir = args.shader_dir.resolve(strict=True)
-    if not (shader_dir / 'wallpaper/effect.json').is_file() or not args.render_node.is_char_device():
-        parser.error('expected an installed shader data directory and DRM render node')
+    if not (shader_dir / 'wallpaper/effect.json').is_file():
+        parser.error('expected an installed shader data directory')
     result = evidence.session_run(args.output.resolve(), args.plugin.resolve(strict=True),
-                                  args.render_node.resolve(strict=True), 'native',
+                                  args.render_node, 'native',
                                   lambda session: verify(session, shader_dir))
     evidence.save(args.output / 'observations.json', result)
     print(f'Installed wallpaper evidence written to {args.output}', flush=True)

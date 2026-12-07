@@ -291,7 +291,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('output', type=Path)
     parser.add_argument('--plugin', required=True, type=Path)
-    parser.add_argument('--render-node', required=True, type=Path)
+    parser.add_argument('--render-node', type=Path,
+                        help='override the active compositor GPU DRM render node')
     parser.add_argument('--style', choices=('smoke', 'bubble', 'swarm', 'cloth'), default='smoke')
     parser.add_argument('--scale', type=float, choices=(0.75, 1.0, 1.5), default=1.0,
                         help='Requested private output scale (default: 1)')
@@ -307,8 +308,8 @@ def main():
         parser.error('--bottom-open-only is supported only for Smoke')
     manifest = args.package.resolve(strict=True) if args.package else None
     plugin = args.plugin.resolve(strict=True)
-    node = args.render_node.resolve(strict=True)
-    if not node.is_char_device():
+    node = args.render_node
+    if node is not None and not node.is_char_device():
         parser.error('expected a DRM render character device')
     out = args.output.resolve()
     result = evidence.session_run(out, plugin, node, 'native',

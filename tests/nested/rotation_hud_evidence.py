@@ -282,12 +282,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('output', type=Path)
     parser.add_argument('--plugin', required=True, type=Path)
-    parser.add_argument('--render-node', required=True, type=Path)
+    parser.add_argument('--render-node', type=Path,
+                        help='override the active compositor GPU DRM render node')
     parser.add_argument('--package', type=Path, default=PACKAGE)
     args = parser.parse_args()
     output = args.output.resolve()
     plugin = args.plugin.resolve(strict=True)
-    node = args.render_node.resolve(strict=True)
+    node = evidence.resolve_render_node(args.render_node)
     manifest = args.package.resolve(strict=True)
     if output.exists():
         parser.error('evidence directory already exists')

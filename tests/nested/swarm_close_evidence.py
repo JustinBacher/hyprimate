@@ -441,7 +441,8 @@ def main():
                         help='test-only ext-image-copy-capture client executable')
     parser.add_argument('output', type=Path)
     parser.add_argument('--plugin', type=Path, required=True)
-    parser.add_argument('--render-node', type=Path, required=True)
+    parser.add_argument('--render-node', type=Path,
+                        help='override the active compositor GPU DRM render node')
     parser.add_argument('--package', type=Path, required=True,
                         help='installed built-in Swarm effect.json for asset/hash audit only')
     parser.add_argument('--scale', type=float, choices=(.75, 1, 1.25, 1.5), default=1)
@@ -457,7 +458,7 @@ def main():
     if args.output_size and min(args.output_size) <= 0:
         parser.error('output size must be positive')
     plugin = args.plugin.resolve(strict=True)
-    node = args.render_node.resolve(strict=True)
+    node = evidence.resolve_render_node(args.render_node)
     manifest = args.package.resolve(strict=True)
     require(node.is_char_device(), 'render-node must be an actual DRM character device')
     package = package_artifacts(manifest)

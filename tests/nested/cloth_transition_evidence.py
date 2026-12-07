@@ -483,7 +483,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('output', type=Path)
     parser.add_argument('--plugin', type=Path, required=True)
-    parser.add_argument('--render-node', type=Path, required=True)
+    parser.add_argument('--render-node', type=Path,
+                        help='override the active compositor GPU DRM render node')
     parser.add_argument('--manifest', type=Path, required=True)
     parser.add_argument('--move-manifest', type=Path, required=True)
     parser.add_argument('--resize-manifest', type=Path, required=True)
@@ -498,7 +499,7 @@ def main():
     parser.add_argument('--expect-scene-receipt-unavailable', action='store_true',
                         help='negative stock control: require refusal of unpresented motion handoff')
     args = parser.parse_args()
-    node = args.render_node.resolve(strict=True)
+    node = evidence.resolve_render_node(args.render_node)
     require(node.is_char_device(), 'render node must be a DRM character device')
     recorder = construction.recorder_path(args.recorder)
     os.environ['HYPRIMATE_WINDOW_WORKER_RECEIPT_TRACE'] = '1'

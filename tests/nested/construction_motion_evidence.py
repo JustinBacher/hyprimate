@@ -1149,6 +1149,9 @@ def analyze_close(out, takes):
 
 
 def launch(args):
+    # Resolve lazily: construction_evidence imports this module's helpers.
+    from compute_evidence import resolve_render_node
+    args.render_node = resolve_render_node(args.render_node)
     require(args.take and re.fullmatch(r'take-[0-9]+', args.take), 'Use a fresh --take take-NN')
     build = HERE.parents[1]/'build'
     stock = build/'upstream-stock-948ac1ab'
@@ -1196,9 +1199,10 @@ def launch(args):
     for name in ('fonts', 'dbus-1', 'passwd', 'group', 'machine-id', 'nsswitch.conf', 'ld.so.cache', 'localtime'):
         path = '/etc/'+name
         sandbox.extend(('--ro-bind-try', path, path))
-    for name in ('dri/renderD128', 'dri/renderD129', 'nvidiactl', 'nvidia0', 'nvidia1', 'nvidia-uvm'):
-        path = '/dev/'+name
-        sandbox.extend(('--dev-bind-try', path, path))
+    for name in ('dri/' + args.render_node.name, 'nvidiactl', 'nvidia0', 'nvidia1', 'nvidia-uvm'):
+        path = '/dev/' + name
+        sandbox.extend(('--dev-bind-try', str(args.render_node) if name.startswith('dri/') else path,
+                        '/dev/' + name))
     nested = Path('/opt/slice/tests/nested')
     snapshot = take/'fixture'
     snapshot.mkdir(mode=0o700)
@@ -1209,7 +1213,7 @@ def launch(args):
         fixture_digests[name] = evidence.digest(path)
         sandbox.extend(('--ro-bind', str(path), str(nested/name)))
     env = dict(PATH='/opt/bin:/usr/bin', LANG='C.UTF-8',
-               KWIN_RENDER_NODES='/dev/dri/renderD128', GBM_BACKEND='nvidia-drm',
+               KWIN_RENDER_NODES='/dev/dri/' + args.render_node.name, GBM_BACKEND='nvidia-drm',
                HOME='/tmp/home', XDG_RUNTIME_DIR='/tmp/runtime', XDG_SESSION_TYPE='wayland',
                GDK_BACKEND='wayland', GSETTINGS_BACKEND='memory', NO_AT_BRIDGE='1', QT_ACCESSIBILITY='0')
     if not args.installed_abi:
@@ -1229,6 +1233,8 @@ def launch(args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--sealed-sha256', required=True)
+    parser.add_argument('--render-node', type=Path,
+                        help='override the active compositor GPU DRM render node')
     parser.add_argument('--take', help='fresh take-NN in the selected build directory')
     parser.add_argument('--installed-abi', action='store_true', help='use sealed build/construction-remaining-01')
     parser.add_argument('--inside', action='store_true', help=argparse.SUPPRESS)

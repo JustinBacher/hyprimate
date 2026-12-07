@@ -393,21 +393,21 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('output', type=Path)
     parser.add_argument('--plugin', type=Path, required=True)
-    parser.add_argument('--render-node', type=Path, required=True)
+    parser.add_argument('--render-node', type=Path, default=None)
     parser.add_argument('--manifest', required=True, help='Manifest path or installed bundled selector')
     parser.add_argument('--style', required=True, choices=('burn', 'construction', 'paper'))
     parser.add_argument('--close', action='store_true', help='Exercise isolated fixed Close acquisition')
     args = parser.parse_args()
     if args.style == 'paper' and args.close:
         parser.error('paper is an Open-only package; preparation-close is included without --close')
-    if not args.render_node.is_char_device():
+    if args.render_node is not None and not args.render_node.is_char_device():
         parser.error('expected a DRM render node')
     manifest = args.manifest if args.manifest.startswith('bundled:') else Path(args.manifest).resolve(strict=True)
     check = (lambda session: verify_close(session, manifest, args.style)) if args.close else (
         (lambda session: verify_paper(session, manifest)) if args.style == 'paper' else
         (lambda session: verify(session, manifest, args.style)))
     result = evidence.session_run(args.output.resolve(), args.plugin.resolve(strict=True),
-                                  args.render_node.resolve(strict=True), 'native',
+                                  args.render_node.resolve(strict=True) if args.render_node is not None else None, 'native',
                                   check)
     if args.close:
         # Log delivery may lag quiet output; check it after compositor cleanup.

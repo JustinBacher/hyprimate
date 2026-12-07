@@ -119,15 +119,16 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('output', type=Path)
     parser.add_argument('--plugin', type=Path, required=True)
-    parser.add_argument('--render-node', type=Path, required=True)
+    parser.add_argument('--render-node', type=Path,
+                        help='override the active compositor GPU DRM render node')
     parser.add_argument('--manifest', required=True, help='Manifest path or installed bundled selector')
     parser.add_argument('--style', choices=('paper', 'construction'), required=True)
     args = parser.parse_args()
-    if not args.render_node.is_char_device():
+    if args.render_node is not None and not args.render_node.is_char_device():
         parser.error('expected a DRM render node')
     manifest = args.manifest if args.manifest.startswith('bundled:') else Path(args.manifest).resolve(strict=True)
     result = evidence.session_run(args.output.resolve(), args.plugin.resolve(strict=True),
-                                  args.render_node.resolve(strict=True), 'native',
+                                  args.render_node, 'native',
                                   lambda session: verify(session, manifest, args.style))
     evidence.save(args.output / 'observations.json', result)
     print(f'{args.style} Resize live evidence written to {args.output}')

@@ -155,7 +155,8 @@ def compare(a, b, ca, cb, name, percentile):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--plugin', required=True, type=Path)
-    parser.add_argument('--render-node', required=True, type=Path)
+    parser.add_argument('--render-node', type=Path,
+                        help='override the active compositor GPU DRM render node')
     parser.add_argument('--output', '--out', required=True, type=Path)
     parser.add_argument('--packages', type=Path, help='override the selected package directory')
     parser.add_argument('--behavior', choices=MATERIALS,
@@ -168,7 +169,7 @@ def main():
     if args.pairs < MIN_PAIRS or args.legs < 2 or args.legs % 2 or args.warmup < 2 or args.warmup % 2:
         parser.error('require at least 8 pairs and positive even --legs and --warmup (at least 2)')
     plugin = args.plugin.resolve(strict=True)
-    node = args.render_node.resolve(strict=True)
+    node = evidence.resolve_render_node(args.render_node)
     if not node.is_char_device():
         parser.error('--render-node must be a DRM character device')
     workloads = (args.behavior,) if args.behavior else ('melt_with_workspace', 'burn_up')
@@ -195,7 +196,7 @@ def main():
     all_results = {}
     with open('/tmp/hyprimate-compute-timing.lock', 'w') as lane:
         fcntl.flock(lane, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        evidence.quiet_environment(out)
+        evidence.quiet_environment(out, node=node)
         for behavior, (native_key, native, package, _) in configurations.items():
             groups = {name: [] for name in ('control_a', 'control_b', 'native', 'package')}
             for pair in range(args.pairs):

@@ -3,7 +3,7 @@
 
 The test loads a test-only render-stage probe into the private compositor started
 by compute_evidence.Session. It requires the matching Hyprland ABI, the nested
-session dependencies, an NVIDIA render node, and Pillow. No host compositor or
+session dependencies, the selected render node, and Pillow. No host compositor or
 configuration is used.
 """
 import argparse
@@ -186,10 +186,11 @@ def main():
     parser.add_argument('output', type=Path)
     parser.add_argument('--plugin', required=True, type=lambda path: Path(path).resolve(strict=True))
     parser.add_argument('--probe', required=True, type=lambda path: Path(path).resolve(strict=True))
-    parser.add_argument('--render-node', required=True, type=lambda path: Path(path).resolve(strict=True))
+    parser.add_argument('--render-node', type=lambda path: Path(path).resolve(strict=True))
     parser.add_argument('--package', type=lambda path: Path(path).resolve(strict=True), default=PACKAGE)
     args = parser.parse_args()
     output = args.output.resolve()
+    args.render_node = evidence.resolve_render_node(args.render_node)
     if not args.render_node.is_char_device():
         parser.error('render-node must be a DRM character device')
     if not args.package.is_file():

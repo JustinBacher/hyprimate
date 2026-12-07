@@ -72,23 +72,28 @@ def main():
     parser.add_argument('--plugin', type=Path, required=True, help='stock-built hyprimate.so')
     parser.add_argument('--probe', type=Path, required=True, help='swarm-native-pass-probe.so')
     parser.add_argument('--package', type=Path, required=True, help='staged Swarm effect.json')
-    parser.add_argument('--render-node', type=Path, required=True)
+    parser.add_argument('--render-node', type=Path,
+                        help='override the active compositor GPU DRM render node')
     parser.add_argument('--backend', choices=('nvidia', 'mesa'), required=True)
     parser.add_argument('--require-es30', action='store_true', help='require Mesa software GLES 3.0')
     parser.add_argument('--runtime-root', type=Path, default=Path('/var/tmp'))
     args = parser.parse_args()
     if args.require_es30 != (args.backend == 'mesa'):
         parser.error('Mesa requires --require-es30; NVIDIA must not use it')
-    plugin, probe, package, node = (path.resolve(strict=True) for path in
-                                    (args.plugin, args.probe, args.package, args.render_node))
-    if not node.is_char_device():
+    plugin, probe, package = (path.resolve(strict=True) for path in
+                              (args.plugin, args.probe, args.package))
+    if args.backend == 'mesa':
+        node = args.render_node.resolve(strict=True) if args.render_node is not None else None
+    else:
+        node = evidence.resolve_render_node(args.render_node)
+    if node is not None and not node.is_char_device():
         parser.error('render-node must be a DRM character device')
     output = args.output.resolve()
     if output.exists():
         parser.error(f'evidence directory already exists: {output}')
     output.mkdir(parents=True)
     summary = {'pass': False, 'backend': args.backend, 'plugin': str(plugin),
-               'probe': str(probe), 'package': str(package), 'render_node': str(node)}
+               'probe': str(probe), 'package': str(package), 'render_node': str(node) if node else None}
     try:
         with patch.dict('os.environ', {'HYPRIMATE_SWARM_ACCEPTANCE_PROBE': '1'}):
             result = evidence.session_run(output / 'session', plugin, node, 'native',
