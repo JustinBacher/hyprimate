@@ -1,11 +1,21 @@
 #ifndef HYPRIMATE_WASM_V1_H
 #define HYPRIMATE_WASM_V1_H
 
+#include <stddef.h>
 #include <stdint.h>
 
 #ifdef __cplusplus
 extern "C" {
 #endif
+
+/* ABI 1 is wasm32: little-endian integers and IEEE-754 binary32, never native
+ * pointers. Import offsets are 4-byte aligned (including FrameV1); record sizes
+ * are fixed. Host reads/writes are synchronous and retain no guest address.
+ * All imports return zero on success; invalid use traps even if ignored.
+ * Exports are () -> i32; nonzero status or a trap retires the effect instance.
+ * Existing layouts, enum values and import signatures must not be repurposed;
+ * incompatible changes require a new ABI namespace and manifest ABI version.
+ * See docs/wasm-effects.md for per-import bounds, ownership and lifetimes. */
 
 enum HyprimateEventV1 {
     HYPRIMATE_OPEN, HYPRIMATE_CLOSE, HYPRIMATE_MOVE, HYPRIMATE_RESIZE,
@@ -46,6 +56,22 @@ typedef struct {
     // Buffers have zero type.
     uint32_t type;
 } HyprimateOutputV1;
+
+#ifdef __cplusplus
+#define HYPRIMATE_WIRE_ASSERT(c, m) static_assert(c, m)
+#else
+#define HYPRIMATE_WIRE_ASSERT(c, m) _Static_assert(c, m)
+#endif
+HYPRIMATE_WIRE_ASSERT(sizeof(HyprimateFrameV1) == 128, "frame wire size");
+HYPRIMATE_WIRE_ASSERT(offsetof(HyprimateFrameV1, event) == 16, "frame event offset");
+HYPRIMATE_WIRE_ASSERT(offsetof(HyprimateFrameV1, progress) == 36, "frame progress offset");
+HYPRIMATE_WIRE_ASSERT(offsetof(HyprimateFrameV1, geometry) == 76, "frame geometry offset");
+HYPRIMATE_WIRE_ASSERT(offsetof(HyprimateFrameV1, reserved) == 124, "frame reserved offset");
+HYPRIMATE_WIRE_ASSERT(sizeof(HyprimateParameterV1) == 24, "parameter wire size");
+HYPRIMATE_WIRE_ASSERT(offsetof(HyprimateParameterV1, words) == 8, "parameter payload offset");
+HYPRIMATE_WIRE_ASSERT(sizeof(HyprimateOutputV1) == 24, "output wire size");
+HYPRIMATE_WIRE_ASSERT(offsetof(HyprimateOutputV1, type) == 20, "output type offset");
+#undef HYPRIMATE_WIRE_ASSERT
 
 #if defined(__wasm32__)
 #define HYPRIMATE_IMPORT(name) __attribute__((import_module("hyprimate_v1"), import_name(name)))

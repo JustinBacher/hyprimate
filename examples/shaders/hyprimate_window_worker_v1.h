@@ -3,6 +3,15 @@
 
 #include "hyprimate_window_v1.h"
 
+/* Worker profile versions are independent of manifest version 2 / CPU ABI 1.
+ * v2 reuses these records with normalized Resize semantics; v3 adds a separate
+ * import namespace without changing job/result. Incompatible records or call
+ * semantics require a new profile/namespace, not reinterpretation of v1 bytes.
+ * job/result records require 8-byte-aligned guest offsets. Imports return zero
+ * on success; invalid pointers, ordering, duplicates or records trap. job writes
+ * a guest-owned copy once per invocation; result synchronously reads a copy.
+ * Neither import retains guest pointers. See docs/wasm-effects.md. */
+
 #ifdef __cplusplus
 extern "C" {
 #define HYPRIMATE_WORKER_ALIGN8 alignas(8)
@@ -24,7 +33,7 @@ enum HyprimateWindowWorkerStatusV1 {
 /* Little-endian; reserved fields are zero. BEGIN has zero advance; on ADVANCE,
  * advance_s is the integration delta, not the original observation.sample_s.
  * observation is a mapped Project observation and has delta_s = 0. Worker
- * profile v1 permits Move; the normalized worker profile v2 permits Resize. */
+ * profile v1 permits sole-event Open or Move; normalized profile v2 permits Resize. */
 typedef struct {
     uint32_t op, reserved;
     uint64_t serial;
