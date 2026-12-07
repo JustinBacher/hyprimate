@@ -20,6 +20,8 @@ from cube_package_evidence import configure
 
 FIXTURE = {'width': 440, 'height': 300, 'construction': 'light'}
 OPEN_SECONDS = 3.5
+MOVE_SECONDS = 3.5
+RESIZE_SECONDS = 3.5
 CLOSE_SECONDS = 3.5
 AFTER_VISIBLE_SECONDS = 3.0
 CLEANUP_SECONDS = 1.0
@@ -108,6 +110,25 @@ def record(session, manifest, mode, blur):
         if client['size'] != [FIXTURE['width'], FIXTURE['height']]:
             raise RuntimeError(('unexpected fixture size', client))
         time.sleep(max(0, actions['open_request_ns'] / 1e9 + OPEN_SECONDS - time.monotonic()))
+        move_to = [client['at'][0] + 120, client['at'][1] + 80]
+        selector = json.dumps('address:' + client['address'])
+        actions['move_request_ns'] = time.monotonic_ns()
+        session.hc('eval', f'assert(hl.dispatch(hl.dsp.window.move({{x={move_to[0]},y={move_to[1]},'
+                   f'relative=false,window={selector}}})).ok)')
+        actions['move_dispatch_return_ns'] = time.monotonic_ns()
+        moved = until(lambda: (item := session.lookup(IDENT)) and
+                      item['address'] == client['address'] and item['at'] == move_to and item, session.scene)
+        actions['move_geometry_observed_ns'] = time.monotonic_ns()
+        time.sleep(max(0, actions['move_request_ns'] / 1e9 + MOVE_SECONDS - time.monotonic()))
+        resize_to = [FIXTURE['width'] + 80, FIXTURE['height'] + 60]
+        actions['resize_request_ns'] = time.monotonic_ns()
+        session.hc('eval', f'assert(hl.dispatch(hl.dsp.window.resize({{x={resize_to[0]},y={resize_to[1]},'
+                   f'relative=false,window={selector}}})).ok)')
+        actions['resize_dispatch_return_ns'] = time.monotonic_ns()
+        resized = until(lambda: (item := session.lookup(IDENT)) and
+                        item['address'] == client['address'] and item['size'] == resize_to and item, session.scene)
+        actions['resize_geometry_observed_ns'] = time.monotonic_ns()
+        time.sleep(max(0, actions['resize_request_ns'] / 1e9 + RESIZE_SECONDS - time.monotonic()))
         actions['close_request_ns'] = time.monotonic_ns()
         session.send('close', IDENT)
         actions['close_send_return_ns'] = time.monotonic_ns()
@@ -128,16 +149,21 @@ def record(session, manifest, mode, blur):
         start = frame['capture_start_ns']
         frame['recording_offset_seconds'] = (start - origin) / 1e9
         frame['open_offset_seconds'] = (start - actions['open_request_ns']) / 1e9
+        frame['move_offset_seconds'] = (start - actions['move_request_ns']) / 1e9
+        frame['resize_offset_seconds'] = (start - actions['resize_request_ns']) / 1e9
         frame['close_offset_seconds'] = (start - actions['close_request_ns']) / 1e9
         frame['duration_seconds'] = ((frames[index + 1]['capture_start_ns'] if index + 1 < len(frames)
                                       else end) - start) / 1e9
         frame['period'] = ('before_open' if start < actions['open_request_ns'] else
-                           'open' if start < actions['close_request_ns'] else
+                           'open' if start < actions['move_request_ns'] else
+                           'move' if start < actions['resize_request_ns'] else
+                           'resize' if start < actions['close_request_ns'] else
                            'close' if start < actions['after_visible_period_start_ns'] else
                            'after_visible_period' if start < actions['cleanup_period_start_ns'] else
                            'cleanup_period')
     return {'mode': mode, 'blur': blur, 'fixture_id': IDENT, 'fixture': FIXTURE,
-            'mapped_client': client, 'monitor': session.monitor(), 'configuration': settings,
+            'mapped_client': client, 'moved_client': moved, 'resized_client': resized,
+            'monitor': session.monitor(), 'configuration': settings,
             'configuration_readback': readback, 'package_duration_ms': DURATION,
             'actions_monotonic_ns': actions, 'recording_start_monotonic_ns': origin,
             'recording_end_monotonic_ns': end, 'frames': frames,
