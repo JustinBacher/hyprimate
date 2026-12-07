@@ -420,6 +420,57 @@ bool run_package(const std::string &package_dir, hyprimate::compute::Backend bac
         CHECK(glGetError() == GL_NO_ERROR);
         return g_failures == 0;
     }
+
+    bool hostile_instances_retire(const std::string &package_dir,
+        hyprimate::compute::Backend backend, const hyprimate::compute::GlResolver &resolver) {
+        auto loaded = load_package(package_dir + "/effect.json");
+        CHECK(loaded.has_value());
+        if (!loaded) return false;
+        auto values = parameter_values(*loaded);
+        CHECK(values.has_value());
+        if (!values) return false;
+        std::ifstream guest(HYPRIMATE_WASM_TEST_GUEST, std::ios::binary);
+        const std::string binary{std::istreambuf_iterator<char>{guest}, std::istreambuf_iterator<char>{}};
+        CHECK(!binary.empty());
+        if (binary.empty()) return false;
+        std::string error;
+        Program healthy_program;
+        CHECK(healthy_program.initialize(*loaded, *values, error, eglGetProcAddress, resolver, backend));
+        Images target({20, 128, 30, 255}), peer_target({220, 64, 10, 255});
+        CHECK(target.valid && peer_target.valid);
+        if (!target.valid || !peer_target.valid) return false;
+        // Each hostile export must retire only its own rendering instance and
+        // leave the target and a sibling program untouched.
+        for (const auto attack : {"trap", "fuel", "call_budget", "bad_range", "bad_alignment",
+                                  "direct_oob", "healthy"}) {
+            Package hostile = *loaded;
+            hostile.wasm = binary;
+            for (auto &pass : hostile.passes) if (!pass.cpu.empty()) pass.cpu = attack;
+            Program program;
+            if (!program.initialize(std::move(hostile), *values, error, eglGetProcAddress, resolver, backend)) {
+                std::fprintf(stderr, "prepare %s: %s\n", attack, error.c_str());
+                CHECK(false);
+                continue;
+            }
+            Instance bad, peer;
+            CHECK(bad.initialize(program, 32, 32, error));
+            CHECK(peer.initialize(healthy_program, 32, 32, error));
+            glBindFramebuffer(GL_FRAMEBUFFER, target.target.framebuffer);
+            glClearColor(0.25F, 0.5F, 0.75F, 1.0F);
+            glClear(GL_COLOR_BUFFER_BIT);
+            CHECK(!render(bad, target, true, error));
+            CHECK(!error.empty());
+            CHECK(pixel_is(target.center(), {64, 128, 191, 255}, attack));
+            bad.advance({.tick = 2, .delta = 0.01F});
+            CHECK(!render(bad, target, true, error));
+            CHECK(!render(bad, target, false, error));
+            CHECK(render(peer, peer_target, true, error));
+            CHECK(pixel_is(peer_target.center(), {72, 64, 8, 255}, "sibling after hostile export"));
+            CHECK(glGetError() == GL_NO_ERROR);
+        }
+        return g_failures == 0;
+    }
+
 }
 
 int main(int argc, char **argv) {
@@ -477,6 +528,7 @@ int main(int argc, char **argv) {
         std::fprintf(stderr, "Checking WASM pipeline on %s\n",
             backend == hyprimate::compute::Backend::Native ? "native" : "SLIBS");
         passed &= run_package(package_dir, backend, major, minor, compute_resolver);
+        passed &= hostile_instances_retire(package_dir, backend, compute_resolver);
     }
     return !ran ? 77 : passed && g_failures == 0 ? 0 : 1;
 }

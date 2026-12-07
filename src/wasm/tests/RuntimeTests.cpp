@@ -15,6 +15,7 @@
 #include <initializer_list>
 #include <fstream>
 #include <iostream>
+#include <memory>
 #include <limits>
 #include <iterator>
 #include <span>
@@ -1794,6 +1795,140 @@ namespace {
         expect(healthy_host.set_parameter_calls == 1 && healthy_host.last_word == 0x51a7u,
                "healthy instance reaches its callback with expected payload");
     }
+
+    Bytes compile_wat(std::string_view wat) {
+        wasm_byte_vec_t binary{};
+        if (auto* error = wasmtime_wat2wasm(wat.data(), wat.size(), &binary)) {
+            wasmtime_error_delete(error);
+            expect(false, "hostile WAT fixture compiles");
+            return {};
+        }
+        Bytes bytes(binary.data, binary.data + binary.size);
+        wasm_byte_vec_delete(&binary);
+        return bytes;
+    }
+
+    void sandbox_admission_and_tables() {
+        constexpr std::array<std::string_view, 1> exports{"run"};
+        const auto prepare = [&](Module& module, std::string_view wat) {
+            const auto bytes = compile_wat(wat);
+            return module.prepare(std::as_bytes(std::span(bytes)), exports);
+        };
+        for (const auto wat : {
+            R"((module (memory (export "memory") 513) (func (export "run") (result i32) i32.const 0)))",
+            R"((module (import "wasi_snapshot_preview1" "fd_write" (func (param i32) (result i32)))
+                (memory (export "memory") 1) (func (export "run") (result i32) i32.const 0)))",
+            R"((module (import "hyprimate_v1" "frame" (func (param i64) (result i32)))
+                (memory (export "memory") 1) (func (export "run") (result i32) i32.const 0)))",
+            R"((module (memory (export "memory") 1) (func $start) (start $start)
+                (func (export "run") (result i32) i32.const 0)))"}) {
+            Module rejected;
+            expect(!prepare(rejected, wat), "unsupported capability or initial memory rejects preparation");
+        }
+        for (const auto wat : {
+            R"((module (memory (export "memory") 1) (table 4097 funcref)
+                (func (export "run") (result i32) i32.const 0)))",
+            R"((module (memory (export "memory") 1) (table 1 funcref) (table 1 funcref)
+                (func (export "run") (result i32) i32.const 0)))"}) {
+            Module rejected;
+            if (!prepare(rejected, wat)) { expect(false, "table fixture prepares"); continue; }
+            Instance instance;
+            expect(!instance.initialize(rejected), "store rejects excess table size or count");
+        }
+        Module module;
+        if (!prepare(module, R"((module (memory (export "memory") 1) (table 4096 funcref)
+            (func (export "run") (result i32)
+                ref.null func i32.const 1 table.grow 0 i32.const -1 i32.ne)))")) {
+            expect(false, "table growth fixture prepares"); return;
+        }
+        Instance instance;
+        HostState host;
+        expect(instance.initialize(module).has_value(), "table at exact cap instantiates");
+        if (begin_tick(instance, "table growth"))
+            expect(run(instance, 0, host, "table growth"), "table growth above cap fails with minus one");
+    }
+
+    void stack_and_direct_memory_traps() {
+        // Addition after the recursive call prevents tail-call elimination.
+        const std::array bodies{Bytes{0x10, 0, 0x41, 1, 0x6a},
+                                Bytes{0x41, 0, 0x28, 2, 0xff, 0xff, 0xff, 0xff, 0x0f, 0x1a, 0x41, 0},
+                                Bytes{0x41, 0}};
+        const auto bytes = fixture({}, bodies);
+        constexpr std::array<std::string_view, 3> exports{"f0", "f1", "f2"};
+        Module module;
+        expect(module.prepare(std::as_bytes(std::span(bytes)), exports).has_value(), "recursive fixture prepares");
+        Instance hostile, sibling;
+        expect(hostile.initialize(module).has_value() && sibling.initialize(module).has_value(),
+               "stack and memory isolation stores initialize");
+        HostState host;
+        for (std::size_t i = 0; i < 2; ++i) {
+            if (!begin_tick(hostile, "stack or direct load")) continue;
+            const auto trapped = hostile.run(i, host_callback, &host);
+            expect(!trapped, "recursion and direct out-of-bounds load trap");
+            if (!trapped) std::cerr << "INFO: hostile trap " << i << ": " << trapped.error() << '\n';
+            if (begin_tick(sibling, "sibling after hostile trap"))
+                expect(run(sibling, 2, host, "sibling"), "sibling remains callable after each trap");
+        }
+    }
+
+    void compilation_and_live_caps() {
+        constexpr std::array<std::string_view, 1> exports{"f0"};
+        const std::array bodies{Bytes{0x41, 0}};
+        const auto bytes = fixture({}, bodies);
+        const auto reject_code = [&](const Bytes& code, std::string_view reason) {
+            Bytes hostile{0, 97, 115, 109, 1, 0, 0, 0};
+            section(hostile, 10, code);
+            Module module;
+            const auto result = module.prepare(std::as_bytes(std::span(hostile)), exports);
+            expect(!result && result.error().find(reason) != std::string::npos,
+                   "compile preflight rejects expansion before engine compilation");
+        };
+        Bytes code;
+        uleb(code, 4097);
+        reject_code(code, "4096 function bodies");
+        code.clear(); uleb(code, 1); uleb(code, 128 * 1024 + 1);
+        code.resize(code.size() + 128 * 1024 + 1);
+        reject_code(code, "128 KiB");
+        code.clear(); uleb(code, 17);
+        for (unsigned i = 0; i < 17; ++i) {
+            Bytes body{1}; uleb(body, 4096); body.insert(body.end(), {0x7f, 0x41, 0, 0x0b});
+            uleb(code, static_cast<std::uint32_t>(body.size()));
+            code.insert(code.end(), body.begin(), body.end());
+        }
+        reject_code(code, "65536 expanded locals");
+        {
+            auto exact = bytes;
+            // Custom section header is a 1-byte ID plus a 3-byte length.
+            section(exact, 0, Bytes(MaxModuleBytes - exact.size() - 4, 0));
+            expect(exact.size() == MaxModuleBytes, "module fixture reaches exact byte limit");
+            Module at_limit, over_limit;
+            expect(at_limit.prepare(std::as_bytes(std::span(exact)), exports).has_value(),
+                   "module at exact size cap prepares");
+            exact.push_back(0);
+            const auto rejected = over_limit.prepare(std::as_bytes(std::span(exact)), exports);
+            expect(!rejected && rejected.error().find("512 KiB") != std::string::npos,
+                   "module over size cap rejects before parsing");
+        }
+        std::array<std::unique_ptr<Module>, 16> modules;
+        for (auto& module : modules) {
+            module = std::make_unique<Module>();
+            expect(module->prepare(std::as_bytes(std::span(bytes)), exports).has_value(), "admit module up to global cap");
+        }
+        Module extra;
+        expect(!extra.prepare(std::as_bytes(std::span(bytes)), exports), "seventeenth module rejects");
+        modules.back().reset();
+        expect(extra.prepare(std::as_bytes(std::span(bytes)), exports).has_value(), "module destruction returns reservation");
+        std::array<std::unique_ptr<Instance>, 16> instances;
+        for (auto& instance : instances) {
+            instance = std::make_unique<Instance>();
+            expect(instance->initialize(*modules.front()).has_value(), "admit store up to global cap");
+        }
+        Instance overflow;
+        expect(!overflow.initialize(*modules.front()), "seventeenth store rejects");
+        instances.back().reset();
+        expect(overflow.initialize(*modules.front()).has_value(), "store destruction returns reservation");
+    }
+
 }
 
 int main(int argc, char **argv) {
@@ -1822,6 +1957,9 @@ int main(int argc, char **argv) {
     worker_profile_and_publication();
     worker_v3_obstacle_snapshot();
     worker_v3_handoff_is_exact_and_bounded();
+    sandbox_admission_and_tables();
+    stack_and_direct_memory_traps();
+    compilation_and_live_caps();
     Module module;
     const auto prepared = module.prepare(bytes, GuestExports);
     expect(prepared.has_value(), "valid guest module prepares");

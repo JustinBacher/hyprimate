@@ -116,3 +116,8 @@ int32_t parameter_batch_overflow(void) {
     const HyprimateParameterV1 values[2] = {0};
     return hyprimate_set_parameters(UINT32_MAX, values, 2);
 }
+
+HYPRIMATE_ENTRY("direct_oob")
+int32_t direct_oob(void) {
+    return *(volatile int32_t *)(uintptr_t)0x7ffffff0u;
+}
