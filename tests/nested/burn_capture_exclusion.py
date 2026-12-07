@@ -247,6 +247,9 @@ class PrivateDisplaySession(evidence.Session):
                  'CaptureActiveScreen', 'a{sv}h', '0', str(write_fd)],
                 env=self.outer_env, pass_fds=(write_fd,), capture_output=True,
                 text=True, check=True, timeout=10)
+        except BaseException:
+            os.close(read_fd)
+            raise
         finally:
             os.close(write_fd)
         try:
@@ -259,7 +262,7 @@ class PrivateDisplaySession(evidence.Session):
                         'screen': 'Virtual-0', 'type': 'raw', 'scale': '1'}
             if groups != expected:
                 raise RuntimeError(('outer raw capture metadata mismatch', groups, result.stdout))
-            with os.fdopen(read_fd, 'rb', closefd=True) as stream:
+            with os.fdopen(read_fd, 'rb', closefd=False) as stream:
                 raw = stream.read(5120 * 960 + 1)
             if len(raw) != 5120 * 960:
                 raise RuntimeError(('outer raw capture size mismatch', len(raw)))
@@ -269,10 +272,7 @@ class PrivateDisplaySession(evidence.Session):
             with Image.open(path) as image:
                 return image.convert('RGB')
         finally:
-            try:
-                os.close(read_fd)
-            except OSError:
-                pass
+            os.close(read_fd)
 
     def capture_inner_once(self):
         path = self.out / 'inner-capture.png'
