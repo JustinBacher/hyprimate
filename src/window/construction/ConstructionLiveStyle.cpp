@@ -8,11 +8,13 @@
 
 #include <hyprland/src/debug/log/Logger.hpp>
 #include <hyprland/src/render/Framebuffer.hpp>
+#include <hyprland/src/output/Monitor.hpp>
 
 #include "window/hyprland/HyprAnimationCanvas.hpp"
 #include "window/construction/ConstructionArt.hpp"
 #include "window/construction/ConstructionRenderer.hpp"
 
+#include "perf/SmokeEvidence.hpp"
 using namespace hyprimate;
 using namespace hyprimate::animation;
 
@@ -239,7 +241,9 @@ Frame SConstructionModule::initial_close_frame(State &state, const Step &step, R
     trace_event("regional-close-start", state.seed);
     return state.close_site->advance(step);
 }
-void SConstructionModule::end(State &state, Resources &, End) noexcept {
+void SConstructionModule::end(State &state, Resources &resources, End) noexcept {
+    const bool retired = state.site || state.motion || state.close_site;
+    const auto seed = state.seed;
     if (state.site) {
         trace_event("end", state.seed);
         trace_resources(state);
@@ -249,6 +253,7 @@ void SConstructionModule::end(State &state, Resources &, End) noexcept {
     state.close_site.reset();
     state.motion.reset();
     state.site.reset();
+    if (retired && resources.renderer) resources.renderer->diagnostic_snapshot(seed);
 }
 
 bool SConstructionModule::moves(const Motion &motion, const Resources &resources) noexcept {
@@ -274,6 +279,21 @@ bool SConstructionModule::draw(State &state, const Draw<CHyprAnimationCanvas> &d
         if (!resources.renderer) resources.renderer = std::make_unique<CConstructionRenderer>();
         const std::size_t quads = batch.count;
         const bool drawn = resources.renderer->draw(batch, body, capture, draw);
+#ifdef HYPRIMATE_DIAGNOSTICS
+            if (drawn && draw.real_pass && !draw.canvas->captures_pixels() && !draw.canvas->blur_mask() &&
+                draw.monitor == state.monitor && smoke_evidence::enabled()) {
+                const auto monitor = draw.canvas->context().m_data.pMonitor.lock();
+                if (monitor) {
+                    const auto now = std::chrono::duration_cast<std::chrono::nanoseconds>(
+                        Clock::now().time_since_epoch()).count();
+                    std::fprintf(stderr, "[hyprimate] construction draw seed=%llu backend=native mono_ns=%llu monitor=%s output_generation=%llu real_pass=1 site=%llu source_x=%.9g source_y=%.9g source_w=%.9g source_h=%.9g\n",
+                        static_cast<unsigned long long>(state.seed), static_cast<unsigned long long>(now),
+                        monitor->m_name.c_str(), static_cast<unsigned long long>(reinterpret_cast<std::uintptr_t>(monitor.get())),
+                        static_cast<unsigned long long>(state.seed),
+                        draw.source.x, draw.source.y, draw.source.w, draw.source.h);
+                }
+            }
+#endif
         if (drawn) {
             if (draw.real_pass && !draw.canvas->captures_pixels() && draw.monitor == state.monitor) {
                 const double x = draw.image_origin.x - draw.source.x;

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <array>
 #include <memory>
 #include <optional>
@@ -65,8 +66,12 @@ class CConstructionMaterial {
         GLuint output_texture) const noexcept;
     [[nodiscard]] bool draw_close(const construction::studies::RegionalClose::Frame &frame,
         const ConstructionBatch &effects, const View &view, GLuint image, GLuint output_texture) noexcept;
+    void set_diagnostic_identity(std::uint64_t owner, std::uint64_t seed) noexcept {
+        m_diagnostic_owner = owner;
+        m_diagnostic_seed = seed;
+    }
+    void diagnostic_context_unavailable() const noexcept;
     void release() noexcept;
-
   private:
     struct Uniforms {
         GLint pivot, canvas, crop, client_map, sample_bounds, inverse_image, texel_grid, rgbx;
@@ -77,6 +82,15 @@ class CConstructionMaterial {
         std::array<float, 3> position;
         std::array<float, 2> source;
     };
+    std::uint64_t m_diagnostic_owner = 0, m_diagnostic_seed = 0;
+    std::uint64_t m_vao_allocation = 0, m_instances_allocation = 0;
+    std::uint64_t m_atlas_allocation = 0, m_sampler_allocation = 0;
+    std::uint64_t m_close_vao_allocation = 0, m_close_vertices_allocation = 0;
+    std::uint64_t m_close_indices_allocation = 0;
+    std::uint64_t m_instances_bytes = 0, m_atlas_bytes = 0;
+    std::uint64_t m_close_vertices_bytes = 0, m_close_indices_bytes = 0;
+    bool m_instances_bytes_known = false, m_atlas_bytes_known = false;
+    bool m_close_vertices_bytes_known = false, m_close_indices_bytes_known = false;
 
     [[nodiscard]] bool upload_atlas() noexcept;
     [[nodiscard]] bool initialize_close() noexcept;

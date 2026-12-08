@@ -15,6 +15,7 @@ class CConstructionRenderer {
   public:
     CConstructionRenderer();
     ~CConstructionRenderer();
+    void diagnostic_snapshot(std::uint64_t seed) const noexcept;
     CConstructionRenderer(const CConstructionRenderer &) = delete;
     CConstructionRenderer &operator=(const CConstructionRenderer &) = delete;
     CConstructionRenderer(CConstructionRenderer &&) = delete;

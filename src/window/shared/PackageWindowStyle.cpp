@@ -9,6 +9,7 @@
 #include <utility>
 
 #include <hyprland/src/debug/log/Logger.hpp>
+#include <hyprland/src/output/Monitor.hpp>
 
 #include "shader/GlesRuntime.hpp"
 #include "shader/hyprland/HyprShaderProgram.hpp"
@@ -25,6 +26,15 @@ namespace {
         shader::Event::Move, shader::Event::Resize};
     constexpr std::array EVENT_NAMES{"open", "close", "move", "resize"};
     constexpr std::size_t OPEN = 0, CLOSE = 1, MOVE = 2, RESIZE = 3;
+#ifdef HYPRIMATE_DIAGNOSTICS
+    void trace_package_window_event(const char *event, std::uint64_t seed) noexcept {
+        if (!smoke_evidence::enabled()) return;
+        const auto ns = std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now().time_since_epoch());
+        std::fprintf(stderr, "[hyprimate] package-window event=%s seed=%llu mono_ns=%llu backend=package\n",
+            event, static_cast<unsigned long long>(seed), static_cast<unsigned long long>(ns.count()));
+    }
+#endif
+
 
     constexpr std::size_t motion_index(MotionKind kind) noexcept {
         return kind == MotionKind::Move ? MOVE : RESIZE;
@@ -260,7 +270,8 @@ namespace {
         const auto &selection = settings[static_cast<std::size_t>(event)];
         if (!active_duration(selection) || !is_usable(place.capture)) return false;
         const bool profile = selection.program->program.package().window_lifecycle.has_value();
-        auto renderer = std::make_unique<shader::WindowRenderer>(selection.program);
+        const auto seed = state.seed;
+        auto renderer = std::make_unique<shader::WindowRenderer>(selection.program, profile ? seed : place.seed);
         if (!handoff.bytes.empty() && !renderer->set_window_handoff(std::move(handoff))) return false;
         std::string error;
         const auto &initial_capture = profile && event == shader::Event::Open &&
@@ -270,7 +281,6 @@ namespace {
             trace_failure(event, error);
             return false;
         }
-        const auto seed = state.seed;
         state = SPackageWindowState{.renderer = std::move(renderer), .seed = profile ? seed : place.seed,
             .duration = selection.duration, .event = event};
         if (profile) {
@@ -400,6 +410,9 @@ SPackageWindowBackend::State SPackageWindowBackend::start(const ResourceData &, 
 bool SPackageWindowBackend::open(State &state, const Place &place, ResourceData &resources, Effects &effects) {
     // Keep the compositor fade live for native fallback.
     if (!begin(state, place, resources.prepared, EVENTS[OPEN])) return false;
+#ifdef HYPRIMATE_DIAGNOSTICS
+    trace_package_window_event("open", state.seed);
+#endif
     if (state.edge_frame) effects.opening_edge = state.edge_frame->edge;
     return true;
 }
@@ -1407,6 +1420,20 @@ bool SPackageWindowBackend::draw(State &state, const Draw<CHyprAnimationCanvas> 
                     : draw_mapped_capture(state, draw, error))
                 : state.renderer->draw(draw, state.event == shader::Event::Close, error))) {
 #ifdef HYPRIMATE_DIAGNOSTICS
+            if (live && state.seed && smoke_evidence::enabled()) {
+                const auto monitor = draw.canvas->context().m_data.pMonitor.lock();
+                if (monitor) {
+                    const auto now = std::chrono::duration_cast<std::chrono::nanoseconds>(
+                        Clock::now().time_since_epoch()).count();
+                    std::fprintf(stderr, "[hyprimate] package-window draw seed=%llu backend=package mono_ns=%llu monitor=%s output_generation=%llu real_pass=1 site=%llu source_x=%.9g source_y=%.9g source_w=%.9g source_h=%.9g\n",
+                        static_cast<unsigned long long>(state.seed), static_cast<unsigned long long>(now),
+                        monitor->m_name.c_str(), static_cast<unsigned long long>(reinterpret_cast<std::uintptr_t>(monitor.get())),
+                        static_cast<unsigned long long>(state.seed),
+                        draw.source.x, draw.source.y, draw.source.w, draw.source.h);
+                }
+            }
+#endif
+#ifdef HYPRIMATE_DIAGNOSTICS
             capture_result("drawn", projected_workspace_capture ? "isolated-capture" : "renderer-replay", "none");
 #endif
             if (live && state.event != shader::Event::Close && state.renderer->uses_window_worker()) {
@@ -1434,6 +1461,11 @@ bool SPackageWindowBackend::draw(State &state, const Draw<CHyprAnimationCanvas> 
 }
 
 void SPackageWindowBackend::end(State &state, ResourceData &, End) noexcept {
+    const auto seed = state.seed;
+    const bool retired = bool(state.renderer) || bool(state.close_bridge);
     state.renderer.reset();
     state.close_bridge.reset();
+#ifdef HYPRIMATE_DIAGNOSTICS
+    if (retired) trace_package_window_event("end", seed);
+#endif
 }

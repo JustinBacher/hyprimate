@@ -236,12 +236,185 @@ Historical results below do not by themselves qualify every case or authorize na
 
 The earlier fixed-wall-clock `/tmp/bb2` Burn and `/tmp/cb1` Construction
 profiles mix opening and idle time and are not comparable benchmarks.
-Construction's matched complete-path performance remains unmeasured; its
-qualitative and performance gates remain unqualified. Liquid's separate
-limitations above remain unchanged. Other live lifecycle, interruption,
-concurrency, output, blur/capture, fallback and cleanup gates remain unverified
-except for the explicitly scoped observations above. Local `/tmp` artifacts
-are not durable qualification evidence.
+Construction's matched phase-bounded Open diagnostic is now measured below,
+but it is not a complete-effect-path benchmark. Matched complete-path
+performance and Close, Move, Resize and terminal-aftermath timing remain
+unverified. Construction's qualitative and performance gates remain
+unqualified. Liquid's separate limitations above remain unchanged. Other live
+lifecycle, interruption, concurrency, output, blur/capture, fallback and
+cleanup gates remain unverified except for explicitly scoped observations
+below. Local artifacts remain scoped diagnostics, not durable qualification
+evidence.
+
+### Construction phase-bounded Open timing diagnostic
+
+A matched Open-only diagnostic used the package manifest's sole `open` event
+on stock Hyprland with NVIDIA GeForce RTX 2070 SUPER (PCI `0000:04:00.0`,
+`/dev/dri/renderD130`). It used one 440×300 light fixture at (96, 96), blur and
+shadow off, 3000 ms duration, one warmup per phase/group and eight matched
+pairs. Each pair used a fresh private compositor; native/native controls and
+native/package trials alternated order across pairs. All eight pairs were
+admitted with a 2.400 s common draw-bounded span. For each pair, control A,
+control B and native each had 143 cadence intervals and 144 wall, thread-CPU
+and terminal-finish samples; package had 143–144 cadence intervals and 144–145
+samples for the other metrics.
+
+The following p50/p95 values pool samples from all eight pairs. Counts are
+pooled totals (cadence / wall, thread CPU and terminal finish):
+
+| Group | Samples | Output cadence interval (ms) | Callback wall (ms) | Callback thread CPU (ms) | Terminal `glFinish` wall proxy (ms) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Native control A | 1144 / 1152 | 16.662 / 17.759 | 1.016 / 2.052 | 1.004 / 1.991 | 0.217 / 1.008 |
+| Native control B | 1144 / 1152 | 16.673 / 18.117 | 1.085 / 2.369 | 1.064 / 2.319 | 0.233 / 1.199 |
+| Native | 1144 / 1152 | 16.666 / 17.836 | 1.077 / 2.098 | 1.066 / 2.074 | 0.228 / 1.126 |
+| Package | 1145 / 1153 | 16.679 / 18.170 | 1.069 / 2.488 | 1.045 / 2.392 | 0.221 / 1.279 |
+
+Pair-level ratios compare control B/control A for native A/A and package/native
+for A/B. Each cell is the median across the eight pair-wise ratios of the
+indicated p50 or p95 metric; values above 1 mean the second group was larger:
+
+| Comparison | Metric | p50 ratio | p95 ratio |
+| --- | --- | ---: | ---: |
+| Native A/A | Output cadence interval | 1.002 | 1.024 |
+| Native A/A | Callback wall | 1.070 | 1.198 |
+| Native A/A | Callback thread CPU | 1.082 | 1.171 |
+| Native A/A | Terminal `glFinish` wall proxy | 1.072 | 1.366 |
+| Package/native | Output cadence interval | 1.002 | 1.005 |
+| Package/native | Callback wall | 0.977 | 1.148 |
+| Package/native | Callback thread CPU | 0.970 | 1.118 |
+| Package/native | Terminal `glFinish` wall proxy | 0.954 | 1.218 |
+
+The timing interval runs from after the initial pre-draw `glFinish` through
+the terminal `glFinish` at `RENDER_POST`. These are draw-bounded callback wall
+and thread-CPU measurements, not complete-frame CPU/GPU times, GPU-only
+execution or physical presentation latency; terminal finish is only a
+synchronization proxy. Production seeds were uncontrolled and identical seeds
+were not established. The harness summary marks qualification false. No
+perceptual or lifecycle qualification follows from these measurements.
+
+Reproduction command:
+
+```sh
+python tests/nested/window_package_bench.py --style construction --phase open \
+  --duration-ms 3000 --pairs 8 --warmup 1 \
+  --plugin build/construction-clips-sdk24/hyprimate.so \
+  --manifest /tmp/hyprimate-construction-timing-package/effect.json \
+  --output .project-manager/evidence/construction-timing-open-2026-12-08-run2
+```
+
+The plugin SHA256 is `deba5c2d47e20e8037fb343c16faea2613f084ae2a0a34d802dd455f3352c790`;
+the manifest SHA256 is `9fb9f3535d8ad74e42bd2222e25de4b364ef3fdb68eaf7fe4fd3a59e4dc4be7a`.
+The retained `summary.json` and `provenance.json`, per-pair
+`000`–`007/paired-result.json` and raw profiles are under
+`.project-manager/evidence/construction-timing-open-2026-12-08-run2/`.
+
+### Construction output removal and recreation
+
+The `native-final-digest-coverage` and `package-final-digest-coverage` runs under
+`.project-manager/evidence/construction-output-recreation-2026-12-08/` used a
+private nested stock Hyprland session on the NVIDIA GeForce RTX 2070 SUPER and
+removed/recreated the primary `WAYLAND-1` output (1280×720@60 at 1920,0) while a
+Construction effect was active.
+
+Both runs were active at the removal request (`active_at_remove_request`: true)
+with recent draw receipts near it (15.40 ms native, 11.97 ms package). Both
+lifecycles ended after the removal request but before the output disappeared.
+Both recorded zero draw receipts after lifecycle end (`stale_draw_check_status`:
+`no-post-end-receipts`) and no effect draw after recreation
+(`post_recreation_draw_observed`: false). The settled captures matched the
+pre-effect control (`settled_matches_pre_effect_control`: true).
+
+Ownership snapshots cover C++ owner objects only, not GL names/bytes, borrowed
+pools or driver allocations. Package observed a balanced target animation-owner
+acquire/release (`package_animation_owner_balance_observed`: true) with
+backend-global counts of zero live owners and zero resources after target release
+(`package_global_live_owners_after_target_release`: 0,
+`package_global_resource_count_after_target_release`: 0). Native's shared-cache
+snapshot after target release showed one live owner and one resource
+(`live_owners`: 1, `resource_count`: 1).
+
+The package run also recorded a bundle digest consistency check: the digest
+matched before and after the run, but it is caller-supplied and does not verify trusted
+Construction package provenance (`provenance`: "caller-supplied digest; trusted
+Construction package origin not verified").
+
+Both runs carry verdict `unverified`; this is not a pass and does not claim
+leak-free. Remaining limitations:
+
+* The output-instance token is the live monitor object address, not an
+  authoritative lifecycle epoch; address reuse cannot be ruled out
+  (`output_instance_changed`: false, but `output_instance_attribution` is
+  unverified).
+* Owner counters cover C++ renderer/instance objects only, not GL names/bytes,
+  borrowed pools or driver allocations, so they do not prove leak absence.
+* Sparse receipts cannot rule out stale draws between frames.
+* Bundle digest consistency does not verify trusted Construction package
+  provenance (package run only).
+
+Captures (`primary-before-effect.png`, `primary-recreated-during-effect.png`,
+`secondary-after-recreation.png`, `primary-settled.png`), receipts and logs are
+in `.project-manager/evidence/construction-output-recreation-2026-12-08/native-final-digest-coverage/`
+and `.project-manager/evidence/construction-output-recreation-2026-12-08/package-final-digest-coverage/`.
+
+### Construction paired Open capture
+
+The paired Open recording is 620 ms at 800×550 on NVIDIA GLES 3.2, with
+native on the left and package on the right. The runs are sequential and use
+different seeds, so this is not matched-seed evidence. Human review is pending;
+the recording is not a visual pass. The video, sources and `pair.json` are
+colocated at `build/construction-clips-sdk24/evidence-paired-02/`; these
+build-tree artifacts are local and non-durable.
+
+### Construction sampled stale-after-end and GPU-memory checks
+
+The sampled stale checks are `native-sampled-final-8` and
+`package-sampled-final-3`. Their screenshot gaps were 200.24 ms and 157.81 ms,
+respectively, so screenshots are sparse samples, not continuous observation.
+There were no receipts after lifecycle end and no post-ready draw observed.
+The package exit cleanup in these initial runs failed. A cleanup-fixed follow-up
+used `native-sampled-cleanupfix-9` and `package-sampled-cleanupfix-4`; both exited
+0 and each collected 60 samples at approximately 100 ms maximum intervals, with
+one failure each. This follow-up is improved sampled evidence, not continuous
+coverage or proof of absence of stale draws. The sampled stale cases remain
+**unverified**, with no pass.
+
+The scoped memory experiment `native-package-gpu-memory-cycles-4-2026-12-08`
+used one warmup and two measured cycles for each of native and package, with
+three idle samples on the same compositor. RSS changed from 266816 to 296404
+KiB; global GPU memory changed from 2458 to 2483 MiB. Per-process GPU memory
+was unavailable. These process/global readings do not isolate allocations or
+attribute change to a renderer; no GPU-leak conclusion follows. All GPU-memory
+leak cases remain **unverified**, with no pass. GPU instrumentation is under
+test; it is not proof.
+
+Follow-up Construction GPU-resource receipts `native-gpu-resource-seed0-final-2026-12-08`
+and `package-gpu-resource-seed0-final-2026-12-08` both exited 0 on NVIDIA. The
+native receipt tracked five allocations and five delete requests, and reported
+zero tracked shared objects after teardown. Accounting is incomplete, and a
+delete request does not establish driver reclamation. The package opening path
+reported a coverage gap for shared-program/Instance resources and recorded no
+allocations or deletes. Samples were taken at approximately 100 ms intervals,
+with one failure in each run and no post-recreation receipts. Stale-draw and
+physical GPU leak freedom remain **unverified**; these receipts are not proof.
+
+### Construction output-recreation soak
+
+A private NVIDIA RTX 2070 SUPER soak exercised 10 measured active output
+removal/recreation cycles per backend after warmup, plus five idle controls per
+backend. Each active cycle drew before removal and a fresh effect drew on the
+recreated output. No post-end draw receipts were observed. Package animation
+owners balanced, with zero tracked objects at plugin unload; these receipts do
+not prove driver memory reclamation. Matched-idle RSS/PSS declined in the native
+sequence and remained nearly flat in the package sequence. Device-wide GPU
+memory is not process-attributed.
+
+The run recorded pre-transition and fresh-effect segments for every measured
+cycle. Human review remains pending; sample gaps and recorder termination mean
+the clips are not continuous proof. Fifteen recorder stops required SIGKILL;
+all recorded segments decoded and all launched process groups exited. The
+renderer was the RTX 2070 SUPER on renderD130, though the private process group
+also opened other render nodes. Evidence and the review checklist are in
+`.project-manager/evidence/construction-output-recreation-2026-12-08/pragmatic-soak-2070s-160253573858200/`.
 
 ### Burn phase-bounded timing and visual comparison
 

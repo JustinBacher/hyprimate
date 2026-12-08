@@ -143,7 +143,7 @@ namespace hyprimate::shader::test {
             return fail(error, "failed Swarm preparation reused stale selection state");
 
         SPackageWindowState lifecycle_state;
-        lifecycle_state.renderer = std::make_unique<WindowRenderer>(trusted.program);
+        lifecycle_state.renderer = std::make_unique<WindowRenderer>(trusted.program, 0);
         const hyprimate::Box capture{0, 0, 32, 32};
         std::string rebind_error;
         if (!lifecycle_state.renderer->resize(capture, 1, rebind_error))
@@ -167,7 +167,7 @@ namespace hyprimate::shader::test {
             lifecycle_state.renderer->capture_model_observation())
             return fail(error, "trusted Swarm monitor/scale rebind did not retain and fence its active renderer");
         SPackageWindowState generic_state;
-        generic_state.renderer = std::make_unique<WindowRenderer>(user.program);
+        generic_state.renderer = std::make_unique<WindowRenderer>(user.program, 0);
         generic_state.banks[0] = {.program = user.program, .values = values, .duration = 0.001F,
             .selected = true, .request_valid = true};
         generic_state.monitor = 1;

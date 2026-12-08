@@ -29,7 +29,11 @@
 #include "window/hyprland/HyprContinuationOutput.hpp"
 #include "shader/hyprland/WindowReceiptViewport.hpp"
 #include "perf/SmokeEvidence.hpp"
+#include "window/construction/ConstructionOwnershipDiagnostics.hpp"
+#include "window/construction/ConstructionGpuDiagnostics.hpp"
 
+    namespace ownership_diagnostics = hyprimate::construction::ownership_diagnostics;
+    namespace gpu_diagnostics = hyprimate::construction::gpu_diagnostics;
 namespace hyprimate::shader {
     namespace {
         using hyprland::ClipList;
@@ -110,11 +114,21 @@ namespace hyprimate::shader {
     }
 
     struct WindowRenderer::Impl {
-        explicit Impl(std::shared_ptr<WindowProgram> prepared)
-            : program(std::move(prepared)), receipt_id(next_compute_instance_id()) {}
+        explicit Impl(std::shared_ptr<WindowProgram> prepared, std::uint64_t seed)
+            : program(std::move(prepared)), receipt_id(next_compute_instance_id()),
+              diagnostic_seed(seed), diagnostic_tracked(ownership_diagnostics::enabled()) {
+            if (diagnostic_tracked) {
+                diagnostic_owner = ownership_diagnostics::new_owner();
+                ownership_diagnostics::acquired("package", "animation", diagnostic_seed, diagnostic_owner);
+                gpu_diagnostics::coverage_gap("package", "window-renderer",
+                    "shared-program-and-instance-GL-allocations-not-intercepted", diagnostic_seed, diagnostic_owner);
+            }
+        }
         std::shared_ptr<WindowProgram> program;
         Instance instance;
         const std::uint64_t receipt_id;
+        std::uint64_t diagnostic_seed = 0, diagnostic_owner = 0;
+        bool diagnostic_tracked = false;
         std::optional<Extent> size;
         double initial_scale = 0;
         std::uint64_t minimum_pose_tick = 0;
@@ -123,8 +137,6 @@ namespace hyprimate::shader {
         double worker_capture_width = 0, worker_capture_height = 0;
         double worker_capture_x = 0, worker_capture_y = 0;
         Event worker_event = Event::Open;
-        // Only individual source identity is retained, never a second ownership
-        // reference to the host's snapshot. Its lease is owned by the window port.
         const Render::IFramebuffer *close_image = nullptr;
         GLuint close_image_name = 0, close_copy = 0;
         std::optional<Extent> close_backing_size;
@@ -132,13 +144,13 @@ namespace hyprimate::shader {
         Source close_source{};
         bool close_interior_only = false;
         std::uint64_t close_copy_bytes = 0;
+        std::uint64_t close_copy_allocation = 0;
         WindowHandoff pending_handoff;
         bool direct_reported = false;
     };
 
-
-    WindowRenderer::WindowRenderer(std::shared_ptr<WindowProgram> program)
-        : m_impl(std::make_unique<Impl>(std::move(program))) {}
+    WindowRenderer::WindowRenderer(std::shared_ptr<WindowProgram> program, std::uint64_t diagnostic_seed)
+        : m_impl(std::make_unique<Impl>(std::move(program), diagnostic_seed)) {}
 
     WindowRenderer::~WindowRenderer() {
         if (m_impl->program->has_compute && m_impl->size)
@@ -154,11 +166,27 @@ namespace hyprimate::shader {
         const gl::ScopedCompositorContext context{owner};
         if (context) {
             m_impl->instance.release();
-            if (m_impl->close_copy) glDeleteTextures(1, &m_impl->close_copy);
+            if (m_impl->close_copy) {
+                glDeleteTextures(1, &m_impl->close_copy);
+                gpu_diagnostics::deleted("package", "window-owned-close-snapshot", "texture", m_impl->close_copy,
+                    m_impl->close_copy_allocation, m_impl->diagnostic_seed, m_impl->diagnostic_owner,
+                    m_impl->close_copy_bytes, true);
+            }
         } else {
             m_impl->instance.abandon();
+            gpu_diagnostics::unavailable("package", "window-owned-close-snapshot", "texture",
+                m_impl->close_copy, m_impl->close_copy_allocation, m_impl->diagnostic_seed,
+                m_impl->diagnostic_owner, m_impl->close_copy_bytes, true);
+        }
+        if (m_impl->diagnostic_tracked) {
+            ownership_diagnostics::released("package", "animation", m_impl->diagnostic_seed,
+                m_impl->diagnostic_owner);
+            m_impl->diagnostic_tracked = false;
+            gpu_diagnostics::snapshot("package", "window-owned-close-snapshot", m_impl->diagnostic_seed,
+                m_impl->diagnostic_owner, context ? "borrowed" : "context-unavailable");
         }
     }
+
 
     Box WindowRenderer::bounds(const Box &capture) const noexcept {
         const auto &pad = m_impl->program->program.package().bounds;
@@ -217,8 +245,14 @@ namespace hyprimate::shader {
         const gl::ScopedCompositorContext context{*m_impl->program->owner};
         if (!context) return fail(error, "compositor GLES context changed");
 
-        if (m_impl->close_copy) glDeleteTextures(1, &m_impl->close_copy);
+        if (m_impl->close_copy) {
+            glDeleteTextures(1, &m_impl->close_copy);
+            gpu_diagnostics::deleted("package", "window-owned-close-snapshot", "texture", m_impl->close_copy,
+                m_impl->close_copy_allocation, m_impl->diagnostic_seed, m_impl->diagnostic_owner,
+                m_impl->close_copy_bytes, true);
+        }
         m_impl->close_copy = 0;
+        m_impl->close_copy_allocation = 0;
         m_impl->close_copy_bytes = 0;
         m_impl->close_image = nullptr;
         m_impl->close_image_name = 0;
@@ -503,9 +537,15 @@ namespace hyprimate::shader {
             GLuint copy = 0, copy_fbo = 0;
             glGenTextures(1, &copy);
             glGenFramebuffers(1, &copy_fbo);
+            const auto copy_allocation = gpu_diagnostics::allocated("package", "window-owned-close-snapshot",
+                "texture", copy, m_impl->diagnostic_seed, m_impl->diagnostic_owner);
+            const auto copy_fbo_allocation = gpu_diagnostics::allocated("package", "window-owned-close-snapshot",
+                "framebuffer", copy_fbo, m_impl->diagnostic_seed, m_impl->diagnostic_owner);
             glBindTexture(GL_TEXTURE_2D, copy);
             glTexStorage2D(GL_TEXTURE_2D, 1, fp16 ? GL_RGBA16F : GL_RGBA8,
                 static_cast<GLsizei>(cropped->width), static_cast<GLsizei>(cropped->height));
+            gpu_diagnostics::storage("package", "window-owned-close-snapshot", "texture", copy,
+                copy_allocation, m_impl->diagnostic_seed, m_impl->diagnostic_owner, copy_storage_bytes, true);
             glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
             glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
             glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
@@ -528,12 +568,18 @@ namespace hyprimate::shader {
             }
             success = glGetError() == GL_NO_ERROR && success;
             glDeleteFramebuffers(1, &copy_fbo);
+            gpu_diagnostics::deleted("package", "window-owned-close-snapshot", "framebuffer", copy_fbo,
+                copy_fbo_allocation, m_impl->diagnostic_seed, m_impl->diagnostic_owner, 0, false);
             if (!success) {
                 glDeleteTextures(1, &copy);
+                gpu_diagnostics::deleted("package", "window-owned-close-snapshot", "texture", copy,
+                    copy_allocation, m_impl->diagnostic_seed, m_impl->diagnostic_owner,
+                    copy_storage_bytes, true);
                 return fail(error, "could not isolate the native close snapshot");
             }
             m_impl->close_copy = copy;
             m_impl->close_copy_bytes = copy_storage_bytes;
+            m_impl->close_copy_allocation = copy_allocation;
             copy_bytes = static_cast<std::size_t>(right - left) * static_cast<std::size_t>(bottom - top) *
                 (fp16 ? 8U : 4U);
             isolated = {copy, cropped->width, cropped->height, relative(source, crop)};

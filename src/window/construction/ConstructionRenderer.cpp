@@ -27,7 +27,11 @@
 #include "gl/FramebufferAllocationState.hpp"
 #include "gl/NativeFramebuffer.hpp"
 #include "gl/RawGlBracket.hpp"
+#include "window/construction/ConstructionOwnershipDiagnostics.hpp"
+#include "window/construction/ConstructionGpuDiagnostics.hpp"
 
+namespace ownership_diagnostics = hyprimate::construction::ownership_diagnostics;
+namespace gpu_diagnostics = hyprimate::construction::gpu_diagnostics;
 using namespace hyprimate;
 using Draw = animation::Draw<CHyprAnimationCanvas>;
 
@@ -85,8 +89,14 @@ struct CConstructionRenderer::Impl {
 
     hyprimate::gl::CompositorContextOwner owner;
     GLuint program = 0;
+    std::uint64_t program_allocation = 0;
     hyprimate::CConstructionMaterial material;
     std::unique_ptr<CloseScratch> close_scratch;
+    std::uint64_t diagnostic_owner = 0;
+    bool diagnostic_tracked = false;
+    GLuint diagnostic_last_client_image = 0, diagnostic_last_work_texture = 0;
+    GLuint diagnostic_last_work_framebuffer = 0;
+
     const std::thread::id render_thread = std::this_thread::get_id();
     bool drawing = false;
 
@@ -96,9 +106,14 @@ struct CConstructionRenderer::Impl {
             // The material owns its VAO and uniform bindings. CShader cannot adopt this
             // program and its dynamic compiler leaks GL names on compile/link failures.
             program = gl::build_program(VERTEX.data(), FRAGMENT.data(), "Construction");
+            program_allocation = gpu_diagnostics::allocated("native", "renderer-owned-shared-cache", "program",
+                program, 0, diagnostic_owner);
+            gpu_diagnostics::coverage_gap("native", "renderer-owned-shared-cache",
+                "shader-helper-temporary-objects-and-driver-storage-not-intercepted", 0, diagnostic_owner);
         }
         // Retain a linked program through transient material allocation failure; the material
         // releases every partially acquired object before returning false, and retries lazily.
+        material.set_diagnostic_identity(diagnostic_owner, 0);
         return material.initialize(program);
     }
 
@@ -106,21 +121,55 @@ struct CConstructionRenderer::Impl {
         const construction::CloseSite *close, const Draw &draw);
 };
 
-CConstructionRenderer::CConstructionRenderer() : m_impl(std::make_unique<Impl>()) {}
+CConstructionRenderer::CConstructionRenderer() : m_impl(std::make_unique<Impl>()) {
+    if (ownership_diagnostics::enabled()) {
+        m_impl->diagnostic_owner = ownership_diagnostics::new_owner();
+        m_impl->diagnostic_tracked = true;
+        ownership_diagnostics::acquired("native", "shared-cache", 0, m_impl->diagnostic_owner);
+    }
+}
 
 CConstructionRenderer::~CConstructionRenderer() {
+    const auto RETIRE_OWNER = [&]() noexcept {
+        if (m_impl->diagnostic_tracked) {
+            ownership_diagnostics::released("native", "shared-cache", 0, m_impl->diagnostic_owner);
+            m_impl->diagnostic_tracked = false;
+        }
+    };
+    const auto SNAPSHOT_GPU = [&]() noexcept {
+        if (m_impl->diagnostic_tracked)
+            gpu_diagnostics::snapshot("native", "renderer-owned-shared-cache", 0, m_impl->diagnostic_owner);
+    };
     if (m_impl->program == 0) {
+        SNAPSHOT_GPU();
+        RETIRE_OWNER();
         return;  // No material objects are created without a linked program.
     }
     const hyprimate::gl::ScopedCompositorContext CONTEXT{m_impl->owner};
     if (!CONTEXT) {
         // Leave names to EGL teardown; never delete them from an unrelated context.
+        m_impl->material.diagnostic_context_unavailable();
+        gpu_diagnostics::unavailable("native", "renderer-owned-shared-cache", "program",
+            m_impl->program, m_impl->program_allocation, 0, m_impl->diagnostic_owner);
+        SNAPSHOT_GPU();
+        RETIRE_OWNER();
         return;
     }
     const Render::GL::CFramebufferBindingGuard BINDINGS{g_pHyprRenderer->glBackend()};
     const hyprimate::gl::CRawGlBracket<2> BRACKET{{}};
     m_impl->material.release();
     glDeleteProgram(m_impl->program);
+    gpu_diagnostics::deleted("native", "renderer-owned-shared-cache", "program", m_impl->program,
+        m_impl->program_allocation, 0, m_impl->diagnostic_owner, 0, false);
+    SNAPSHOT_GPU();
+    RETIRE_OWNER();
+}
+
+void CConstructionRenderer::diagnostic_snapshot(std::uint64_t seed) const noexcept {
+    if (m_impl->diagnostic_tracked) {
+        ownership_diagnostics::snapshot("native", "shared-cache", seed, m_impl->diagnostic_owner, true);
+        gpu_diagnostics::snapshot("native", "renderer-owned-shared-cache", seed, m_impl->diagnostic_owner);
+    }
 }
 
 bool CConstructionRenderer::supports_snapshot(Render::IFramebuffer &snapshot) {
@@ -199,6 +248,23 @@ bool CConstructionRenderer::Impl::submit(const ConstructionBatch *batch, Box bod
     // NOLINTNEXTLINE(cppcoreguidelines-pro-type-static-cast-downcast)
     const GLuint FRAMEBUFFER = static_cast<Render::GL::CGLFramebuffer *>(LAYER.get())->getFBID();
     if (!FRAMEBUFFER) return false;
+    if (diagnostic_tracked) {
+        if (diagnostic_last_client_image != IMAGE->m_texID) {
+            gpu_diagnostics::borrowed("native", "borrowed-client-image", "texture", IMAGE->m_texID,
+                0, diagnostic_owner);
+            diagnostic_last_client_image = IMAGE->m_texID;
+        }
+        if (diagnostic_last_work_texture != TEXTURE->m_texID) {
+            gpu_diagnostics::borrowed("native", "borrowed-compositor-work-buffer", "texture", TEXTURE->m_texID,
+                0, diagnostic_owner);
+            diagnostic_last_work_texture = TEXTURE->m_texID;
+        }
+        if (diagnostic_last_work_framebuffer != FRAMEBUFFER) {
+            gpu_diagnostics::borrowed("native", "borrowed-compositor-work-buffer", "framebuffer", FRAMEBUFFER,
+                0, diagnostic_owner);
+            diagnostic_last_work_framebuffer = FRAMEBUFFER;
+        }
+    }
     const gl::CRawGlBracket<2> BRACKET{{.viewport_width = VIEW->width,
         .viewport_height = VIEW->height, .framebuffer = FRAMEBUFFER}};
     if (!initialize()) return false;

@@ -16,7 +16,7 @@ namespace hyprimate::shader {
     // framebuffer or an isolated copy of the authorized native close snapshot.
     class WindowRenderer {
       public:
-        explicit WindowRenderer(std::shared_ptr<WindowProgram> program);
+        explicit WindowRenderer(std::shared_ptr<WindowProgram> program, std::uint64_t diagnostic_seed);
         ~WindowRenderer();
         WindowRenderer(const WindowRenderer &) = delete;
         WindowRenderer &operator=(const WindowRenderer &) = delete;

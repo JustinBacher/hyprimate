@@ -14,8 +14,10 @@
 
 #include "construction_atlas_generated.hpp"
 #include "gl/Storage.hpp"
+#include "window/construction/ConstructionGpuDiagnostics.hpp"
 
 namespace hyprimate {
+namespace gpu_diagnostics = construction::gpu_diagnostics;
 namespace {
 
 static_assert(std::is_standard_layout_v<ConstructionQuad> && sizeof(ConstructionQuad) <= 64);
@@ -208,6 +210,8 @@ bool CConstructionMaterial::upload_atlas() noexcept {
     }
 
     glGenTextures(1, &m_atlas);
+    m_atlas_allocation = gpu_diagnostics::allocated("native", "renderer-owned-shared-cache", "texture", m_atlas,
+        m_diagnostic_seed, m_diagnostic_owner);
     if (!m_atlas) return false;
     const gl::TextureUploadBinding BINDING;
     glBindTexture(GL_TEXTURE_2D, m_atlas);
@@ -216,6 +220,10 @@ bool CConstructionMaterial::upload_atlas() noexcept {
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     if (!gl::allocate_texture_2d(GL_RGBA8, WIDTH, HEIGHT)) return false;
+    m_atlas_bytes = BYTES;
+    m_atlas_bytes_known = true;
+    gpu_diagnostics::storage("native", "renderer-owned-shared-cache", "texture", m_atlas,
+        m_atlas_allocation, m_diagnostic_seed, m_diagnostic_owner, m_atlas_bytes, true);
     const gl::ClientPixelUnpack UNPACK;
     glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, WIDTH, HEIGHT, GL_RGBA, GL_UNSIGNED_BYTE, pixels.get());
     return true;
@@ -247,6 +255,12 @@ bool CConstructionMaterial::initialize(GLuint program) noexcept {
     glGenVertexArrays(1, &m_vao);
     glGenBuffers(1, &m_instances);
     glGenSamplers(1, &m_client_sampler);
+    m_vao_allocation = gpu_diagnostics::allocated("native", "renderer-owned-shared-cache", "vertex-array", m_vao,
+        m_diagnostic_seed, m_diagnostic_owner);
+    m_instances_allocation = gpu_diagnostics::allocated("native", "renderer-owned-shared-cache", "buffer", m_instances,
+        m_diagnostic_seed, m_diagnostic_owner);
+    m_sampler_allocation = gpu_diagnostics::allocated("native", "renderer-owned-shared-cache", "sampler", m_client_sampler,
+        m_diagnostic_seed, m_diagnostic_owner);
     if (!m_vao || !m_instances || !m_client_sampler) {
         release();
         return false;
@@ -263,6 +277,10 @@ bool CConstructionMaterial::initialize(GLuint program) noexcept {
         release();
         return false;
     }
+    m_instances_bytes = sizeof(ConstructionBatch::quads);
+    m_instances_bytes_known = true;
+    gpu_diagnostics::storage("native", "renderer-owned-shared-cache", "buffer", m_instances,
+        m_instances_allocation, m_diagnostic_seed, m_diagnostic_owner, m_instances_bytes, true);
     instance_attribute(0, 3, GL_FLOAT, GL_FALSE, offsetof(ConstructionQuad, origin));
     instance_attribute(1, 3, GL_FLOAT, GL_FALSE, offsetof(ConstructionQuad, u));
     instance_attribute(2, 3, GL_FLOAT, GL_FALSE, offsetof(ConstructionQuad, v));
@@ -290,6 +308,12 @@ bool CConstructionMaterial::initialize_close() noexcept {
     glGenVertexArrays(1, &m_close_vao);
     glGenBuffers(1, &m_close_vertices);
     glGenBuffers(1, &m_close_indices);
+    m_close_vao_allocation = gpu_diagnostics::allocated("native", "renderer-owned-shared-cache", "vertex-array", m_close_vao,
+        m_diagnostic_seed, m_diagnostic_owner);
+    m_close_vertices_allocation = gpu_diagnostics::allocated("native", "renderer-owned-shared-cache", "buffer", m_close_vertices,
+        m_diagnostic_seed, m_diagnostic_owner);
+    m_close_indices_allocation = gpu_diagnostics::allocated("native", "renderer-owned-shared-cache", "buffer", m_close_indices,
+        m_diagnostic_seed, m_diagnostic_owner);
     if (!m_close_vao || !m_close_vertices || !m_close_indices) {
         release_close();
         return false;
@@ -304,6 +328,14 @@ bool CConstructionMaterial::initialize_close() noexcept {
         release_close();
         return false;
     }
+    m_close_vertices_bytes = Frame::MAX_VERTICES * sizeof(MeshVertex);
+    m_close_vertices_bytes_known = true;
+    gpu_diagnostics::storage("native", "renderer-owned-shared-cache", "buffer", m_close_vertices,
+        m_close_vertices_allocation, m_diagnostic_seed, m_diagnostic_owner, m_close_vertices_bytes, true);
+    m_close_indices_bytes = Frame::MAX_TRIANGLES * sizeof(IndexFace);
+    m_close_indices_bytes_known = true;
+    gpu_diagnostics::storage("native", "renderer-owned-shared-cache", "buffer", m_close_indices,
+        m_close_indices_allocation, m_diagnostic_seed, m_diagnostic_owner, m_close_indices_bytes, true);
     m_close_upload.reset(new (std::nothrow) MeshVertex[Frame::MAX_VERTICES]);
     if (!m_close_upload) {
         release_close();
@@ -403,20 +435,75 @@ bool CConstructionMaterial::draw_close(const construction::studies::RegionalClos
 }
 
 void CConstructionMaterial::release_close() noexcept {
-    if (m_close_vao) glDeleteVertexArrays(1, &m_close_vao);
-    if (m_close_vertices) glDeleteBuffers(1, &m_close_vertices);
-    if (m_close_indices) glDeleteBuffers(1, &m_close_indices);
+    if (m_close_vao) {
+        glDeleteVertexArrays(1, &m_close_vao);
+        gpu_diagnostics::deleted("native", "renderer-owned-shared-cache", "vertex-array", m_close_vao,
+            m_close_vao_allocation, m_diagnostic_seed, m_diagnostic_owner, 0, false);
+    }
+    if (m_close_vertices) {
+        glDeleteBuffers(1, &m_close_vertices);
+        gpu_diagnostics::deleted("native", "renderer-owned-shared-cache", "buffer", m_close_vertices,
+            m_close_vertices_allocation, m_diagnostic_seed, m_diagnostic_owner, m_close_vertices_bytes,
+            m_close_vertices_bytes_known);
+    }
+    if (m_close_indices) {
+        glDeleteBuffers(1, &m_close_indices);
+        gpu_diagnostics::deleted("native", "renderer-owned-shared-cache", "buffer", m_close_indices,
+            m_close_indices_allocation, m_diagnostic_seed, m_diagnostic_owner, m_close_indices_bytes,
+            m_close_indices_bytes_known);
+    }
+    m_close_vao_allocation = m_close_vertices_allocation = m_close_indices_allocation = 0;
+    m_close_vertices_bytes = m_close_indices_bytes = 0;
+    m_close_vertices_bytes_known = m_close_indices_bytes_known = false;
     m_close_vao = m_close_vertices = m_close_indices = 0;
     m_close_upload.reset();
+}
+void CConstructionMaterial::diagnostic_context_unavailable() const noexcept {
+    gpu_diagnostics::unavailable("native", "renderer-owned-shared-cache", "vertex-array", m_vao,
+        m_vao_allocation, m_diagnostic_seed, m_diagnostic_owner);
+    gpu_diagnostics::unavailable("native", "renderer-owned-shared-cache", "buffer", m_instances,
+        m_instances_allocation, m_diagnostic_seed, m_diagnostic_owner, m_instances_bytes, m_instances_bytes_known);
+    gpu_diagnostics::unavailable("native", "renderer-owned-shared-cache", "texture", m_atlas,
+        m_atlas_allocation, m_diagnostic_seed, m_diagnostic_owner, m_atlas_bytes, m_atlas_bytes_known);
+    gpu_diagnostics::unavailable("native", "renderer-owned-shared-cache", "sampler", m_client_sampler,
+        m_sampler_allocation, m_diagnostic_seed, m_diagnostic_owner);
+    gpu_diagnostics::unavailable("native", "renderer-owned-shared-cache", "vertex-array", m_close_vao,
+        m_close_vao_allocation, m_diagnostic_seed, m_diagnostic_owner);
+    gpu_diagnostics::unavailable("native", "renderer-owned-shared-cache", "buffer", m_close_vertices,
+        m_close_vertices_allocation, m_diagnostic_seed, m_diagnostic_owner, m_close_vertices_bytes,
+        m_close_vertices_bytes_known);
+    gpu_diagnostics::unavailable("native", "renderer-owned-shared-cache", "buffer", m_close_indices,
+        m_close_indices_allocation, m_diagnostic_seed, m_diagnostic_owner, m_close_indices_bytes,
+        m_close_indices_bytes_known);
 }
 
 void CConstructionMaterial::release() noexcept {
     release_close();
-    glDeleteSamplers(1, &m_client_sampler);
-    glDeleteTextures(1, &m_atlas);
-    glDeleteVertexArrays(1, &m_vao);
-    glDeleteBuffers(1, &m_instances);
+    if (m_client_sampler) {
+        glDeleteSamplers(1, &m_client_sampler);
+        gpu_diagnostics::deleted("native", "renderer-owned-shared-cache", "sampler", m_client_sampler,
+            m_sampler_allocation, m_diagnostic_seed, m_diagnostic_owner, 0, false);
+    }
+    if (m_atlas) {
+        glDeleteTextures(1, &m_atlas);
+        gpu_diagnostics::deleted("native", "renderer-owned-shared-cache", "texture", m_atlas,
+            m_atlas_allocation, m_diagnostic_seed, m_diagnostic_owner, m_atlas_bytes, m_atlas_bytes_known);
+    }
+    if (m_vao) {
+        glDeleteVertexArrays(1, &m_vao);
+        gpu_diagnostics::deleted("native", "renderer-owned-shared-cache", "vertex-array", m_vao,
+            m_vao_allocation, m_diagnostic_seed, m_diagnostic_owner, 0, false);
+    }
+    if (m_instances) {
+        glDeleteBuffers(1, &m_instances);
+        gpu_diagnostics::deleted("native", "renderer-owned-shared-cache", "buffer", m_instances,
+            m_instances_allocation, m_diagnostic_seed, m_diagnostic_owner, m_instances_bytes,
+            m_instances_bytes_known);
+    }
     m_program = m_vao = m_instances = m_atlas = m_client_sampler = 0;
+    m_vao_allocation = m_instances_allocation = m_atlas_allocation = m_sampler_allocation = 0;
+    m_instances_bytes = m_atlas_bytes = 0;
+    m_instances_bytes_known = m_atlas_bytes_known = false;
 }
 
 }  // namespace hyprimate
