@@ -327,6 +327,37 @@ void run_carry(const char *open_path, Images &images, CConstructionMaterial &mat
         require(saw_draw && finished, "held-stationary carry missed draw or completion");
     }
     {
+        // Held grab released without movement: the pending deferral must
+        // complete, not wait forever. A sample-less entry that was never
+        // held completes immediately.
+        s::Instance released; require(released.initialize(program, W, H, error), error);
+        HyprimateWindowStepResultV1 result{};
+        for (unsigned tick = 1; tick <= 3; ++tick) {
+            auto o = observation(tick); o.event = HYPRIMATE_MOVE;
+            o.flags = HYPRIMATE_WINDOW_MOVEMENT_ENABLED | HYPRIMATE_WINDOW_WORKSPACE_VISIBLE |
+                HYPRIMATE_WINDOW_MOVE_HELD | (tick == 1 ? HYPRIMATE_WINDOW_EVENT_ENTRY : 0);
+            require(released.observe_window(o, *values, result, error) &&
+                result.status == HYPRIMATE_WINDOW_NATIVE,
+                "held-stationary carry did not defer natively: " + error);
+        }
+        {
+            auto o = observation(4); o.event = HYPRIMATE_MOVE;
+            o.flags = HYPRIMATE_WINDOW_MOVEMENT_ENABLED | HYPRIMATE_WINDOW_WORKSPACE_VISIBLE;
+            require(released.observe_window(o, *values, result, error) &&
+                result.status == HYPRIMATE_WINDOW_COMPLETE,
+                "released stationary carry did not complete: " + error);
+        }
+        s::Instance unheld; require(unheld.initialize(program, W, H, error), error);
+        {
+            auto o = observation(1); o.event = HYPRIMATE_MOVE;
+            o.flags = HYPRIMATE_WINDOW_EVENT_ENTRY | HYPRIMATE_WINDOW_MOVEMENT_ENABLED |
+                HYPRIMATE_WINDOW_WORKSPACE_VISIBLE;
+            require(unheld.observe_window(o, *values, result, error) &&
+                result.status == HYPRIMATE_WINDOW_COMPLETE,
+                "unheld sample-less carry entry did not complete: " + error);
+        }
+    }
+    {
         s::Instance programmatic; require(programmatic.initialize(program, W, H, error), error);
         construction::MotionSite reference(7, variant);
         Box moved = BODY; moved.x += 24;
@@ -629,6 +660,39 @@ void run_resize(const char *open_path, Images &images, CConstructionMaterial &ma
             if (!frame.running) { finished = true; break; }
         }
         require(saw_draw && finished, "held-stationary resize missed draw or completion");
+    }
+    {
+        // Edge grab released without a resize sample: pending completes.
+        s::Instance released; require(released.initialize(program, W, H, error), error);
+        HyprimateWindowStepResultV1 result{};
+        const Box release_capture = capture_for(BODY);
+        for (unsigned tick = 1; tick <= 3; ++tick) {
+            auto o = observation(tick); o.event = HYPRIMATE_RESIZE;
+            o.flags = HYPRIMATE_WINDOW_MOVEMENT_ENABLED | HYPRIMATE_WINDOW_WORKSPACE_VISIBLE |
+                HYPRIMATE_WINDOW_RESIZE_HELD | (tick == 1 ? HYPRIMATE_WINDOW_EVENT_ENTRY : 0);
+            put(o.capture, release_capture);
+            require(released.observe_window(o, *values, result, error) &&
+                result.status == HYPRIMATE_WINDOW_NATIVE,
+                "held-stationary resize did not defer natively: " + error);
+        }
+        {
+            auto o = observation(4); o.event = HYPRIMATE_RESIZE;
+            o.flags = HYPRIMATE_WINDOW_MOVEMENT_ENABLED | HYPRIMATE_WINDOW_WORKSPACE_VISIBLE;
+            put(o.capture, release_capture);
+            require(released.observe_window(o, *values, result, error) &&
+                result.status == HYPRIMATE_WINDOW_COMPLETE,
+                "released stationary resize did not complete: " + error);
+        }
+        s::Instance unheld; require(unheld.initialize(program, W, H, error), error);
+        {
+            auto o = observation(1); o.event = HYPRIMATE_RESIZE;
+            o.flags = HYPRIMATE_WINDOW_EVENT_ENTRY | HYPRIMATE_WINDOW_MOVEMENT_ENABLED |
+                HYPRIMATE_WINDOW_WORKSPACE_VISIBLE;
+            put(o.capture, release_capture);
+            require(unheld.observe_window(o, *values, result, error) &&
+                result.status == HYPRIMATE_WINDOW_COMPLETE,
+                "unheld sample-less resize entry did not complete: " + error);
+        }
     }
     {
         s::Instance hidden; require(hidden.initialize(program, W, H, error), error);

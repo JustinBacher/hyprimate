@@ -236,16 +236,21 @@ bool observe_motion(const HyprimateWindowObservationV1 &o, Box body, Box capture
         if (*variant == TransportVariant::Native) return true;
         // A held grab can arrive before any geometry moves (button press
         // first, motion later): there is no sample to admit yet. Stay
-        // pending with native presentation instead of faulting the
-        // instance; the first admitted sample creates the site below.
+        // pending (native presentation) only while the grab is held;
+        // the first admitted sample creates the site below. Released
+        // with no sample ever admitted, the motion simply completes.
         if (!state->motion && !step.motion) {
-            frame = {.running = true, .native_presentation = true};
+            if (resize ? step.resize_held : step.held)
+                frame = {.running = true, .native_presentation = true};
             return true;
         }
     } else if (!state->motion) {
         if (state->transport == TransportVariant::Native) return true;
         if (!step.motion) {
-            frame = {.running = true, .native_presentation = true};
+            // Pending only while held; a grab released without movement
+            // completes (default frame) instead of deferring forever.
+            if (resize ? step.resize_held : step.held)
+                frame = {.running = true, .native_presentation = true};
             return true;
         }
     }
