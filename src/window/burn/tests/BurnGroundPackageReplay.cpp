@@ -62,6 +62,39 @@ struct FieldShape {
         }
         return max_width > min_width;
     }
+    bool ragged_outer_contour(Box footprint, Box screen, std::size_t &row_samples,
+            std::size_t &column_samples, std::size_t &horizontal_spread,
+            std::size_t &vertical_spread) const {
+        const int left = int(std::floor((footprint.x-screen.x)*96/screen.w));
+        const int right = int(std::ceil((footprint.x+footprint.w-screen.x)*96/screen.w));
+        const int top = int(std::floor((screen.y+screen.h-footprint.y-footprint.h)*64/screen.h));
+        const int bottom = int(std::ceil((screen.y+screen.h-footprint.y)*64/screen.h));
+        const int x0 = std::clamp(left-4, 0, 96), x1 = std::clamp(right+4, 0, 96);
+        const int y0 = std::clamp(top-4, 0, 64), y1 = std::clamp(bottom+4, 0, 64);
+        int min_left=96, max_left=-1, min_right=96, max_right=-1;
+        int min_top=64, max_top=-1, min_bottom=64, max_bottom=-1;
+        row_samples = column_samples = horizontal_spread = vertical_spread = 0;
+        const auto shown = [&](int px, int py) { return rgba[(std::size_t(py)*96+std::size_t(px))*4+3] > 8; };
+        for (int py=std::max(0,top+3); py<std::min(64,bottom-3); ++py) {
+            int first=96, last=-1;
+            for (int px=x0; px<x1; ++px) if (shown(px,py)) { first=std::min(first,px); last=px; }
+            if (last < first) continue;
+            ++row_samples; min_left=std::min(min_left,first); max_left=std::max(max_left,first);
+            min_right=std::min(min_right,last); max_right=std::max(max_right,last);
+        }
+        for (int px=std::max(0,left+3); px<std::min(96,right-3); ++px) {
+            int first=64, last=-1;
+            for (int py=y0; py<y1; ++py) if (shown(px,py)) { first=std::min(first,py); last=py; }
+            if (last < first) continue;
+            ++column_samples; min_top=std::min(min_top,first); max_top=std::max(max_top,first);
+            min_bottom=std::min(min_bottom,last); max_bottom=std::max(max_bottom,last);
+        }
+        horizontal_spread = row_samples ? std::max(std::size_t(max_left-min_left),
+            std::size_t(max_right-min_right)) : 0;
+        vertical_spread = column_samples ? std::max(std::size_t(max_top-min_top),
+            std::size_t(max_bottom-min_bottom)) : 0;
+        return row_samples>=8 && column_samples>=8 && horizontal_spread>0 && vertical_spread>0;
+    }
     std::size_t visible_in_x(Box screen, double left, double right) const {
         const auto first = std::clamp(int(std::floor((left - screen.x) * 96 / screen.w)), 0, 96);
         const auto last = std::clamp(int(std::ceil((right - screen.x) * 96 / screen.w)), 0, 96);
@@ -266,12 +299,18 @@ int main(int argc, char **argv) try {
         move_visual_pixels.differs(no_debris_pixels),
         "POST_WINDOWS rendering omitted movement debris instances");
     require(no_debris_pixels.warm > 0, "movement heat was not visible in the source-free visual output");
-    auto close_record = record(HYPRIMATE_CLOSE, visual_close, visual_close, .9F, 402);
+    auto close_record = record(HYPRIMATE_CLOSE, visual_close, visual_close, 0.F, 402);
     close_visual({close_record}, .016);
     require(close_visual_pixels.visible > 0, "POST_WINDOWS Close rendered no visible pixels: " +
         std::to_string(close_visual_pixels.visible));
-    require(close_visual_pixels.ragged_visual_edge(), "POST_WINDOWS Close edge profile is rectangular across " +
-        std::to_string(close_visual_pixels.visible) + " visible pixels");
+    require(particle_count(close_visual_native) == 0, "Close-only contour fixture unexpectedly contains particles");
+    std::size_t contour_rows=0, contour_columns=0, horizontal_spread=0, vertical_spread=0;
+    const bool ragged_contour = close_visual_pixels.ragged_outer_contour(visual_close, visual_screen,
+        contour_rows, contour_columns, horizontal_spread, vertical_spread);
+    require(ragged_contour, "POST_WINDOWS Close outer alpha contour is rectangular or undersampled: rows=" +
+        std::to_string(contour_rows) + " columns=" + std::to_string(contour_columns) +
+        " horizontal spread=" + std::to_string(horizontal_spread) +
+        " vertical spread=" + std::to_string(vertical_spread));
     const std::vector<BurnGroundRecord> visual_overlap{close_record, move_record};
     overlap_visual(visual_overlap, .016);
     const auto close_only_exclusive = close_visual_pixels.visible_in_x(visual_screen, 150, 350);
@@ -290,6 +329,27 @@ int main(int argc, char **argv) try {
     for (int i = 0; i < 200; ++i) overlap_visual({}, .025);
     require(overlap_visual({}, .025) == HYPRIMATE_CONTINUATION_COMPLETE && overlap_visual_pixels.visible == 0,
         "POST_WINDOWS visual continuation did not clean up after healing");
+    s::Instance visual_left_consumer, visual_right_consumer;
+    require(visual_left_consumer.initialize_continuation(program, 1, 96, 64, error) &&
+        visual_right_consumer.initialize_continuation(program, 1, 96, 64, error),
+        "cross-output visual consumer initialization: " + error);
+    CBurnGround visual_left_native, visual_right_native;
+    FieldShape visual_left_pixels, visual_right_pixels;
+    const Box left_screen{0, 0, 960, 640}, right_screen{960, 0, 960, 640};
+    auto visual_left = runner(visual_left_consumer, visual_left_native, left_screen, 11, 7101, visual_left_pixels, true);
+    auto visual_right = runner(visual_right_consumer, visual_right_native, right_screen, 21, 8101, visual_right_pixels, true);
+    const Box across_outputs{795, 80, 250, 240};
+    const auto shared_close = record(HYPRIMATE_CLOSE, across_outputs, across_outputs, 0.F, 505);
+    visual_left({shared_close}, .016);
+    visual_right({shared_close}, .016);
+    const auto left_world_coverage = visual_left_pixels.visible_in_x(left_screen, 820, 940);
+    const auto right_world_coverage = visual_right_pixels.visible_in_x(right_screen, 980, 1030);
+    require(left_world_coverage > 0 && right_world_coverage > 0,
+        "same Close geometry was not visible in both output scopes: left=" + std::to_string(left_world_coverage) +
+        " right=" + std::to_string(right_world_coverage));
+    require(visual_left_pixels.visible_in_x(left_screen, 100, 700) == 0 &&
+        visual_right_pixels.visible_in_x(right_screen, 1100, 1900) == 0,
+        "nonzero-origin visual output escaped its world-space Close footprint");
     // The same approved world geometry reaches both independent output Stores.
     // Their references see only the approved route and use independent RNG streams.
     const Box cross_a{795, 80, 250, 240}, cross_b{905, 104, 260, 225}, cross_c{985, 183, 220, 282};

@@ -15,7 +15,7 @@ constexpr std::size_t CELLS = CBurnGround::WIDTH * CBurnGround::HEIGHT;
 struct BurnGroundVertex { float x, y, r, g, b, a; };
 std::array<BurnGroundVertex, CELLS * 12> vertices{};
 struct VisualInstance { std::array<float, 4> rect, values, movement, misc; };
-constexpr std::size_t MAX_VISUAL = CELLS + CBurnGround::MAX_AREAS * (CBurnGround::MAX_PARTICLES + 32);
+constexpr std::size_t MAX_VISUAL = 2 * CELLS + CBurnGround::MAX_AREAS * CBurnGround::MAX_PARTICLES;
 std::array<VisualInstance, MAX_VISUAL> visual_instances{};
 std::array<std::array<std::uint8_t, 4>, CELLS> atlas{}, field{};
 std::array<BurnGroundRecord, MAX_RECORDS> records{};
@@ -31,6 +31,47 @@ std::uint8_t visual_byte(float f) {
     if (f >= 1) return 255;
     const float scaled = f * 255;
     return static_cast<std::uint8_t>(static_cast<unsigned>(static_cast<double>(scaled) + .5));
+}
+float visual_hash(float x, float y) {
+    float px, py;
+    float pz = x * 0.0973F - std::floor(x * 0.0973F);
+    px = x * 0.1031F - std::floor(x * 0.1031F);
+    py = y * 0.1030F - std::floor(y * 0.1030F);
+    const float dot = px * (py + 33.33F) + py * (pz + 33.33F) + pz * (px + 33.33F);
+    px += dot; py += dot; pz += dot;
+    const float value = (px + py) * pz;
+    return value - std::floor(value);
+}
+float visual_grain(float x, float y) {
+    const float cx = std::floor(x), cy = std::floor(y);
+    const float fx = x - cx, fy = y - cy;
+    const float tx = fx * fx * (3.F - 2.F * fx), ty = fy * fy * (3.F - 2.F * fy);
+    const float a = visual_hash(cx, cy), b = visual_hash(cx + 1.F, cy);
+    const float c = visual_hash(cx, cy + 1.F), d = visual_hash(cx + 1.F, cy + 1.F);
+    return (a + (b - a) * tx) + ((c + (d - c) * tx) - (a + (b - a) * tx)) * ty;
+}
+float sample_visual_field(float x, float y, unsigned channel) {
+    x = std::clamp(x, 0.F, float(CBurnGround::WIDTH - 1));
+    y = std::clamp(y, 0.F, float(CBurnGround::HEIGHT - 1));
+    const int x0 = int(std::floor(x)), y0 = int(std::floor(y));
+    const int x1 = std::min(x0 + 1, int(CBurnGround::WIDTH) - 1);
+    const int y1 = std::min(y0 + 1, int(CBurnGround::HEIGHT) - 1);
+    const float fx = x - x0, fy = y - y0;
+    const float a = field[std::size_t(y0) * CBurnGround::WIDTH + std::size_t(x0)][channel] / 255.F;
+    const float b = field[std::size_t(y0) * CBurnGround::WIDTH + std::size_t(x1)][channel] / 255.F;
+    const float c = field[std::size_t(y1) * CBurnGround::WIDTH + std::size_t(x0)][channel] / 255.F;
+    const float d = field[std::size_t(y1) * CBurnGround::WIDTH + std::size_t(x1)][channel] / 255.F;
+    return (a + (b - a) * fx) + ((c + (d - c) * fx) - (a + (b - a) * fx)) * fy;
+}
+std::array<float, 2> warped_visual_field(float x, float y, float screen_x, float screen_y,
+        float screen_w, float screen_h) {
+    const float u = x / CBurnGround::WIDTH, v = y / CBurnGround::HEIGHT;
+    const float px = screen_x + u * screen_w, py = screen_y + v * screen_h;
+    const float dx = 2.F * visual_grain(px * 0.038F, py * 0.038F) - 1.F;
+    const float dy = 2.F * visual_grain(px * 0.038F + 29.4F, py * 0.038F + 13.8F) - 1.F;
+    const float sample_x = (u + dx * 12.F / screen_w) * CBurnGround::WIDTH - 0.5F;
+    const float sample_y = (v + dy * 12.F / screen_h) * CBurnGround::HEIGHT - 0.5F;
+    return {sample_visual_field(sample_x, sample_y, 0), sample_visual_field(sample_x, sample_y, 1)};
 }
 }
 extern "C" HYPRIMATE_ENTRY("ground_begin") std::int32_t ground_begin() {
@@ -83,6 +124,7 @@ static std::int32_t update(bool visual) {
         };
         field.fill({});
         int min_x = int(CBurnGround::WIDTH), min_y = int(CBurnGround::HEIGHT), max_x = -1, max_y = -1;
+        bool has_scorch = false, has_movement = false;
         for (const auto &area : model.ground.areas()) {
             if (area.monitor != 1 || (area.workspace && area.workspace != screen.workspace &&
                     area.workspace != screen.special_workspace)) continue;
@@ -98,10 +140,12 @@ static std::int32_t update(bool visual) {
                 const float scorch = cell.severity > 0 ? cell.damage() : 0;
                 const float movement = cell.movement_active() ? cell.movement_damage() : 0;
                 if (scorch > 0) {
+                    has_scorch = true;
                     field[i][0] = std::max(field[i][0], visual_byte(scorch));
                     field[i][1] = std::max(field[i][1], visual_byte(cell.heat()));
                 }
                 if (movement > 0) {
+                    has_movement = true;
                     field[i][2] = std::max(field[i][2], visual_byte(movement));
                     field[i][3] = std::max(field[i][3], visual_byte(cell.movement_heat()));
                 }
@@ -118,11 +162,10 @@ static std::int32_t update(bool visual) {
             min_x = std::max(0, min_x - 1); min_y = std::max(0, min_y - 1);
             max_x = std::min(int(CBurnGround::WIDTH) - 1, max_x + 1);
             max_y = std::min(int(CBurnGround::HEIGHT) - 1, max_y + 1);
-            using Corner = std::array<float, 4>;
+            using Corner = std::array<float, 6>;
             using Row = std::array<Corner, CBurnGround::WIDTH + 1>;
-            Row rows[2];
             const std::size_t field_start = visual_count;
-            const auto make_row = [&](Row &row, int y) {
+            const auto make_row = [&](Row &row, int y, bool warp_scorch) {
                 const int y0 = std::clamp(y - 1, 0, int(CBurnGround::HEIGHT) - 1);
                 const int y1 = std::clamp(y, 0, int(CBurnGround::HEIGHT) - 1);
                 for (int x = min_x; x <= max_x + 1; ++x) {
@@ -132,31 +175,46 @@ static std::int32_t update(bool visual) {
                     const auto &b = field[std::size_t(y0) * CBurnGround::WIDTH + std::size_t(x1)];
                     const auto &c = field[std::size_t(y1) * CBurnGround::WIDTH + std::size_t(x0)];
                     const auto &d = field[std::size_t(y1) * CBurnGround::WIDTH + std::size_t(x1)];
-                    for (int channel = 0; channel < 4; ++channel) {
-                        float value = .25F * (a[channel] / 255.F);
-                        value += .25F * (b[channel] / 255.F);
-                        value += .25F * (c[channel] / 255.F);
-                        value += .25F * (d[channel] / 255.F);
-                        row[std::size_t(x)][channel] = value;
+                    auto &corner = row[std::size_t(x)];
+                    corner = {};
+                    for (unsigned channel = 0; channel < 4; ++channel)
+                        corner[channel] = (a[channel] + b[channel] + c[channel] + d[channel]) / (4.F * 255.F);
+                    if (warp_scorch) {
+                        const auto warped = warped_visual_field(float(x), float(y), float(box.x), float(box.y),
+                            float(box.w), float(box.h));
+                        corner[4] = warped[0];
+                        corner[5] = warped[1];
                     }
                 }
             };
-            make_row(rows[0], min_y);
-            for (int y = min_y; y <= max_y; ++y) {
-                auto &upper = rows[(y - min_y) & 1], &lower = rows[(y - min_y + 1) & 1];
-                make_row(lower, y + 1);
-                for (int x = min_x; x <= max_x; ++x) {
-                    const auto &a = upper[std::size_t(x)], &b = upper[std::size_t(x + 1)];
-                    const auto &c = lower[std::size_t(x)], &d = lower[std::size_t(x + 1)];
-                    const std::array<float, 4> scorch{a[0], b[0], c[0], d[0]};
-                    const std::array<float, 4> motion{a[2], b[2], c[2], d[2]};
-                    if(std::max(*std::max_element(scorch.begin(), scorch.end()),
-                            *std::max_element(motion.begin(), motion.end())) <= 0.02F) continue;
-                    visual_instances[visual_count++] = {{float(x)/CBurnGround::WIDTH, float(y)/CBurnGround::HEIGHT,
-                        1.F/CBurnGround::WIDTH, 1.F/CBurnGround::HEIGHT}, scorch, motion,
-                        {0, std::max({a[1], b[1], c[1], d[1]}), std::max({a[3], b[3], c[3], d[3]}), 0}};
+            const auto emit_field = [&](bool movement_pass) {
+                Row rows[2];
+                make_row(rows[0], min_y, !movement_pass && has_scorch);
+                for (int y = min_y; y <= max_y; ++y) {
+                    auto &upper = rows[(y - min_y) & 1], &lower = rows[(y - min_y + 1) & 1];
+                    make_row(lower, y + 1, !movement_pass && has_scorch);
+                    for (int x = min_x; x <= max_x; ++x) {
+                        const auto &a = upper[std::size_t(x)], &b = upper[std::size_t(x + 1)];
+                        const auto &c = lower[std::size_t(x)], &d = lower[std::size_t(x + 1)];
+                        const std::array<float, 4> coarse{a[0], b[0], c[0], d[0]};
+                        const std::array<float, 4> motion{a[2], b[2], c[2], d[2]};
+                        const std::array<float, 4> warped{a[4], b[4], c[4], d[4]};
+                        const std::array<float, 4> rect{float(x)/CBurnGround::WIDTH, float(y)/CBurnGround::HEIGHT,
+                            1.F/CBurnGround::WIDTH, 1.F/CBurnGround::HEIGHT};
+                        if (movement_pass) {
+                            if (*std::max_element(motion.begin(), motion.end()) <= 0.02F) continue;
+                            visual_instances[visual_count++] = {rect, motion, {},
+                                {1, 0, std::max({a[3], b[3], c[3], d[3]}), 0}};
+                        } else {
+                            if (*std::max_element(coarse.begin(), coarse.end()) <= 0) continue;
+                            visual_instances[visual_count++] = {rect, coarse, warped,
+                                {0, std::max({a[5], b[5], c[5], d[5]}), 0, 0}};
+                        }
+                    }
                 }
-            }
+            };
+            if (has_scorch) emit_field(false);
+            if (has_movement) emit_field(true);
             if (visual_count != field_start) {
                 left = std::min(left, float(min_x) / CBurnGround::WIDTH);
                 top = std::min(top, float(min_y) / CBurnGround::HEIGHT);
@@ -176,17 +234,26 @@ static std::int32_t update(bool visual) {
                     {0, 0, 0, 0}, {2.F + float(p.kind), 0, 0, 0}});
             }
         }
-        const HyprimateParameterV1 visual_parameter{HYPRIMATE_INT, 0, {static_cast<std::uint32_t>(visual_count), 0, 0, 0}};
+        const HyprimateParameterV1 visual_parameter{HYPRIMATE_INT, 0,
+            {static_cast<std::uint32_t>(visual_count), 0, 0, 0}};
+        const HyprimateParameterV1 logical_screen_parameter{HYPRIMATE_VEC4, 0,
+            {std::bit_cast<std::uint32_t>(static_cast<float>(box.x)),
+                std::bit_cast<std::uint32_t>(static_cast<float>(box.y)),
+                std::bit_cast<std::uint32_t>(static_cast<float>(box.w)),
+                std::bit_cast<std::uint32_t>(static_cast<float>(box.h))}};
         if (hyprimate_set_parameter(0, &visual_parameter) ||
+                hyprimate_set_parameter(1, &logical_screen_parameter) ||
                 hyprimate_upload(0, visual_instances.data(), visual_count * sizeof(VisualInstance))) return -1;
         struct Result { HyprimateContinuationFrameResultV1 header; HyprimateContinuationDrawV1 draw; } result{};
         result.header.version = 1;
         result.header.status = model.ground.active(1) ? HYPRIMATE_CONTINUATION_RUNNING : HYPRIMATE_CONTINUATION_COMPLETE;
         if (result.header.status == HYPRIMATE_CONTINUATION_RUNNING && visual_count) {
-            const float x0 = std::max(0.F, std::floor(left * clock.width) - 1.F);
-            const float y0 = std::max(0.F, std::floor(top * clock.height) - 1.F);
-            const float x1 = std::min(float(clock.width), std::ceil(right * clock.width) + 1.F);
-            const float y1 = std::min(float(clock.height), std::ceil(bottom * clock.height) + 1.F);
+            const float pad_x = std::ceil(12.F * clock.width / float(box.w)) + 1.F;
+            const float pad_y = std::ceil(12.F * clock.height / float(box.h)) + 1.F;
+            const float x0 = std::max(0.F, std::floor(left * clock.width) - pad_x);
+            const float y0 = std::max(0.F, std::floor(top * clock.height) - pad_y);
+            const float x1 = std::min(float(clock.width), std::ceil(right * clock.width) + pad_x);
+            const float y1 = std::min(float(clock.height), std::ceil(bottom * clock.height) + pad_y);
             result.header.draw_count = 1;
             result.draw.placement = HYPRIMATE_CONTINUATION_POST_WINDOWS;
             result.draw.count = 4;

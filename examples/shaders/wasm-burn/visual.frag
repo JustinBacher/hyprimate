@@ -58,12 +58,14 @@ vec4 movementSurface(vec2 paper, float state, float heat) {
     float outerEdge=1.0-smoothstep(0.015,0.055,abs(singe-0.12));
     float glow=smoothstep(0.63,0.85,fiber)*smoothstep(0.20,0.85,heat);
     vec3 surface=mix(print,backing,hole)+vec3(0.53,0.15,0.025)*glow*max(edge,0.22*outerEdge);
-    return vec4(surface*opacity,opacity);
+    // No source capture: let the existing print show through paper; keep cut backing opaque.
+    float alpha=opacity*mix(0.8,1.0,hole);
+    return vec4(surface*alpha,alpha);
 }
 void main() {
     if(hypr_blur_mask) discard;
-    vec2 paper=hypr_uv*hypr_size;
-    if(misc.x>=0.5) {
+    vec2 paper=visual_logical_screen.xy+hypr_uv*visual_logical_screen.zw;
+    if(misc.x>=1.5) {
         vec2 q=localUV*2.0-1.0;
         float coverage; vec3 rgb; float alpha;
         if(misc.x<2.5) {
@@ -79,19 +81,16 @@ void main() {
         }
         color=vec4(rgb*alpha,alpha); return;
     }
-    float scorch=damage, move=movementDamage;
-    vec4 scorchLayer=vec4(0.0);
-    if(scorch>0.025) {
+    if(misc.x<0.5) {
+        if(damage<=0.0) discard;
         float grain=burnFbm(paper*0.019);
-        float edge=(burnGrain(paper*0.044+vec2(13.7,29.1))-0.5)*0.095+
-            (burnGrain(paper*0.13+vec2(4.7,19.2))-0.5)*0.035;
-        float body=smoothstep(0.10+0.19*(1.0-grain)+edge,0.90,scorch);
-        if(body>0.001) {
-            vec3 scorched=burnChar(vec3(0.42),(1.0-body)*0.055*2.6,0.055,paper/800.0,misc.y);
-            scorchLayer=vec4(scorched*body,body);
-        }
+        float scorch=smoothstep(0.10+0.19*(1.0-grain),0.90,movementDamage);
+        if(scorch<=0.001) discard;
+        float heat=misc.y*(0.25+1.25*grain);
+        vec3 scorched=burnChar(vec3(0.42),(1.0-scorch)*0.055*2.6,0.055,paper/800.0,heat);
+        color=vec4(scorched*scorch,scorch); return;
     }
+    float move=damage;
     vec4 movementLayer=move>0.02 ? movementSurface(paper,move,misc.z) : vec4(0.0);
-    // Movement cuts and folds cover old scorch; retained burn alpha-overs its trail.
-    color=movementLayer+scorchLayer*(1.0-movementLayer.a);
+    color=movementLayer;
 }

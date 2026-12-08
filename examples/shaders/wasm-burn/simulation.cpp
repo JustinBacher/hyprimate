@@ -16,7 +16,8 @@ namespace {
 // Input and Project parameter slots are sorted independently by name.
 enum Input : std::uint32_t { Closing, Consume, Curl, DebrisDirection, EmberDensity,
     FragmentDensity, GravityStrength, HealingDuration, MaterialCurl, OpeningRim, ParticleCount, ScorchLifetime,
-    ScorchOpacity, SeedPhase, SmokeDensity, Threshold, Variation, VisualCount, WindDirection, WindStrength };
+    ScorchOpacity, SeedPhase, SmokeDensity, Threshold, Variation, VisualCount, VisualLogicalScreen,
+    WindDirection, WindStrength };
 enum Project : std::uint32_t { OutClosing, OutCurl, OutCount, OutSeed, OutThreshold };
 struct Vertex { float x, y, z, u, v, local_u, local_v, nx, ny, nz, kind, heat, opacity, age; };
 constexpr std::size_t GRID = 96;

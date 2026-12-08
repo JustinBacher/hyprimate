@@ -22,11 +22,12 @@
     "smoke_density": {"type": "float", "default": 0.22, "min": 0, "max": 2},
     "threshold": {"type": "float", "default": 0, "min": 0, "max": 1},
     "variation": {"type": "float", "default": 0.7, "min": 0, "max": 1},
-    "visual_count": {"type": "int", "default": 0, "min": 0, "max": 7424},
+    "visual_count": {"type": "int", "default": 0, "min": 0, "max": 13312},
+    "visual_logical_screen": {"type": "vec4", "default": [0, 0, 1, 1]},
     "wind_direction": {"type": "float", "default": 0, "min": 0, "max": 360},
     "wind_strength": {"type": "float", "default": 100, "min": 0, "max": 1000}
   },
-  "buffers": {"vertices": {"bytes": 1499008}, "ground_vertices": {"bytes": 1769472}, "visual_instances": {"bytes": 475136}},
+  "buffers": {"vertices": {"bytes": 1499008}, "ground_vertices": {"bytes": 1769472}, "visual_instances": {"bytes": 851968}},
   "meshes": {"material": {"primitive": "triangles", "count": 64512, "draw_count": "particle_count", "indices": {"path": "burn-indices.u32le"}, "attributes": [
     {"location": 0, "buffer": "vertices", "components": 3, "stride": 56, "offset": 0},
     {"location": 1, "buffer": "vertices", "components": 2, "stride": 56, "offset": 12},
@@ -38,7 +39,7 @@
       {"location": 0, "buffer": "ground_vertices", "components": 2, "stride": 24},
       {"location": 1, "buffer": "ground_vertices", "components": 4, "stride": 24, "offset": 8}
     ]},
-    "visual_field": {"primitive": "triangle_strip", "count": 4, "instances": 7424, "draw_instances": "visual_count", "attributes": [
+    "visual_field": {"primitive": "triangle_strip", "count": 4, "instances": 13312, "draw_instances": "visual_count", "attributes": [
       {"location": 0, "buffer": "visual_instances", "components": 4, "stride": 64, "divisor": 1},
       {"location": 1, "buffer": "visual_instances", "components": 4, "stride": 64, "offset": 16, "divisor": 1},
       {"location": 2, "buffer": "visual_instances", "components": 4, "stride": 64, "offset": 32, "divisor": 1},
@@ -57,7 +58,7 @@
     {"name": "ground_field", "phase": "render", "vertex": "ground.vert", "fragment": "ground.frag",
       "mesh": "ground_field", "outputs": ["output"]},
     {"name": "visual_begin", "phase": "initialize", "cpu": "ground_begin"},
-    {"name": "visual_update", "phase": "update", "cpu": "visual_update", "outputs": ["visual_instances"], "parameters": ["visual_count"]},
+    {"name": "visual_update", "phase": "update", "cpu": "visual_update", "outputs": ["visual_instances"], "parameters": ["visual_count", "visual_logical_screen"]},
     {"name": "visual_field", "phase": "render", "vertex": "visual.vert", "fragment": "visual.frag",
       "mesh": "visual_field", "blend": "premultiplied", "outputs": ["output"]}
   ],

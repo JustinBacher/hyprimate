@@ -348,9 +348,11 @@ int main(int argc, char **argv) try {
     for (unsigned tick=1;tick<300;++tick) {
         auto wire=observation(tick); native.advance(DT,CAPTURE);
         HyprimateWindowStepResultV1 step{};
-        require(instance.observe_window(wire,native_values,step,error),"observe: "+error);
+        const bool observed=instance.observe_window(wire,native_values,step,error);
+        require(observed,"observe tick "+std::to_string(tick)+": "+error);
         HyprimateWindowStepResultV1 default_step{};
-        require(default_open.observe_window(wire,*defaults,default_step,error),"default open observe: "+error);
+        const bool default_observed=default_open.observe_window(wire,*defaults,default_step,error);
+        require(default_observed,"default open observe tick "+std::to_string(tick)+": "+error);
         require(default_step.status==step.status && default_step.action==step.action,
             "opening rim changed lifecycle");
         require(step.status==(native.active()?HYPRIMATE_WINDOW_DRAW:HYPRIMATE_WINDOW_COMPLETE),"handoff tick differs");
