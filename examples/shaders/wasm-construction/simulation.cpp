@@ -52,6 +52,22 @@ struct State {
 };
 alignas(State) std::byte storage[sizeof(State)];
 State *state;
+// Opt-in rejection diagnostics: with HYPRIMATE_CONSTRUCTION_DIAG the guest
+// returns a distinct negative code per rejection guard (the host treats any
+// nonzero status identically and logs the number); without it every code is
+// -1, so behavior is unchanged. No guard logic depends on these values.
+#ifdef HYPRIMATE_CONSTRUCTION_DIAG
+constexpr int REJECT_OBSERVE = -101, REJECT_STALL = -102, REJECT_SEQUENCE = -103;
+constexpr int REJECT_OPEN_ENABLED = -201, REJECT_OPEN_SIZE = -202, REJECT_OPEN_FIXED = -203,
+    REJECT_OPEN_ENCLOSES = -204, REJECT_OPEN_INACTIVE = -205, REJECT_OPEN_BODY = -206,
+    REJECT_OPEN_LIVE_FIXED = -207, REJECT_OPEN_LIVE_ENCLOSES = -208, REJECT_OPEN_OVERFLOW = -209;
+#else
+constexpr int REJECT_OBSERVE = -1, REJECT_STALL = -1, REJECT_SEQUENCE = -1;
+constexpr int REJECT_OPEN_ENABLED = -1, REJECT_OPEN_SIZE = -1, REJECT_OPEN_FIXED = -1,
+    REJECT_OPEN_ENCLOSES = -1, REJECT_OPEN_INACTIVE = -1, REJECT_OPEN_BODY = -1,
+    REJECT_OPEN_LIVE_FIXED = -1, REJECT_OPEN_LIVE_ENCLOSES = -1, REJECT_OPEN_OVERFLOW = -1;
+#endif
+int reject_code = -1;
 
 Box box(const double (&a)[4]) { return {a[0], a[1], a[2], a[3]}; }
 bool same(Box a, Box b) {
@@ -276,22 +292,49 @@ bool observe_motion(const HyprimateWindowObservationV1 &o, Box body, Box capture
 
 bool observe_open(const HyprimateWindowObservationV1 &o, bool entry, Box &body, Box &capture,
     animation::Frame &frame, HyprimateWindowStepResultV1 &result) {
-    if (!(o.flags & HYPRIMATE_WINDOW_OPEN_ENABLED)) return false;
+    if (!(o.flags & HYPRIMATE_WINDOW_OPEN_ENABLED)) {
+        reject_code = REJECT_OPEN_ENABLED;
+        return false;
+    }
     if (entry) {
         const auto size = worker_size();
         body = box(o.goal_body); capture = box(o.rest_capture);
-        if (!size || !fixed(o, capture) || !encloses(capture, body)) return false;
+        if (!size) {
+            reject_code = REJECT_OPEN_SIZE;
+            return false;
+        }
+        if (!fixed(o, capture)) {
+            reject_code = REJECT_OPEN_FIXED;
+            return false;
+        }
+        if (!encloses(capture, body)) {
+            reject_code = REJECT_OPEN_ENCLOSES;
+            return false;
+        }
         state->motion.reset();
         state->open.emplace().build(body, capture, box(o.work_area),
             o.event_seed, o.requested_duration_s, *size);
-        if (!state->open->active()) return false;
-    } else if (!same(body, state->body) || !fixed(o, capture) || !encloses(capture, body)) {
+        if (!state->open->active()) {
+            reject_code = REJECT_OPEN_INACTIVE;
+            return false;
+        }
+    } else if (!same(body, state->body)) {
+        reject_code = REJECT_OPEN_BODY;
+        return false;
+    } else if (!fixed(o, capture)) {
+        reject_code = REJECT_OPEN_LIVE_FIXED;
+        return false;
+    } else if (!encloses(capture, body)) {
+        reject_code = REJECT_OPEN_LIVE_ENCLOSES;
         return false;
     }
     auto &site = *state->open;
     site.step({.elapsed = o.delta_s, .capture = capture});
     const auto &batch = site.batch();
-    if (batch.overflow) return false;
+    if (batch.overflow) {
+        reject_code = REJECT_OPEN_OVERFLOW;
+        return false;
+    }
     frame = {.running = site.active(), .bounds = site.bounds(),
         .native_presentation = site.active() && construction::is_capture_identity(batch, capture)};
     if (entry && frame.running && !frame.native_presentation) {
@@ -358,9 +401,10 @@ extern "C" HYPRIMATE_ENTRY("begin") std::int32_t begin() {
 
 extern "C" HYPRIMATE_ENTRY("observe") std::int32_t observe() {
     HyprimateWindowObservationV1 o{};
-    if (!state || hyprimate_window_observation(&o) != 0 ||
-        (o.flags & (HYPRIMATE_WINDOW_STALLED | HYPRIMATE_WINDOW_WORKSPACE_MOVING |
-            HYPRIMATE_WINDOW_WORKSPACE_BYPASS)) || o.delta_s > STALL_SECONDS) return -1;
+    reject_code = -1;
+    if (!state || hyprimate_window_observation(&o) != 0) return REJECT_OBSERVE;
+    if ((o.flags & (HYPRIMATE_WINDOW_STALLED | HYPRIMATE_WINDOW_WORKSPACE_MOVING |
+            HYPRIMATE_WINDOW_WORKSPACE_BYPASS)) || o.delta_s > STALL_SECONDS) return REJECT_STALL;
     const bool entry = o.flags & HYPRIMATE_WINDOW_EVENT_ENTRY;
     const bool retained = o.flags & HYPRIMATE_WINDOW_RETAINED_EVENT_ENTRY;
     const bool fresh = state->event == HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT;
@@ -368,7 +412,7 @@ extern "C" HYPRIMATE_ENTRY("observe") std::int32_t observe() {
             (!same_scope(o) || (entry ? (!retained || o.previous_event != state->event ||
                 o.event == state->event || state->event == HYPRIMATE_CLOSE || o.event == HYPRIMATE_OPEN) :
                 (retained || o.event != state->event || o.previous_event != state->previous_event))))
-        return -1;
+        return REJECT_SEQUENCE;
     Box body = box(o.body), capture = box(o.capture);
     animation::Frame frame{};
     HyprimateWindowStepResultV1 result{};
@@ -378,8 +422,10 @@ extern "C" HYPRIMATE_ENTRY("observe") std::int32_t observe() {
         if (o.flags & HYPRIMATE_WINDOW_DYING) return -1;
         if (mapped_motion(o.event)) {
             if (!observe_motion(o, body, capture, entry, retained, frame)) return -1;
-        } else if (o.event != HYPRIMATE_OPEN || !observe_open(o, entry, body, capture, frame, result)) {
+        } else if (o.event != HYPRIMATE_OPEN) {
             return -1;
+        } else if (!observe_open(o, entry, body, capture, frame, result)) {
+            return reject_code;
         }
         if (state->driven && result.action != HYPRIMATE_WINDOW_DRIVE) {
             result.action = HYPRIMATE_WINDOW_RELEASE;
