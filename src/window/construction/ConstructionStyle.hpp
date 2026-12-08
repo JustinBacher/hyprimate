@@ -74,5 +74,6 @@ struct SConstructionModule {
         using Mode = hyprimate::construction::TransportVariant;
         return resources.prepared.transport == Mode::Crane || resources.prepared.transport == Mode::PieceByPiece;
     }
+    static bool mapped_blur_safe(const State &state) noexcept;
     static bool draw(State &, const hyprimate::animation::Draw<CHyprAnimationCanvas> &, Resources &);
 };

@@ -143,16 +143,20 @@ Historical results below do not by themselves qualify every case or authorize na
   proposal is superseded. Stock Hyprland is the supported basis; neither is a
   dependency or next step.
 * Burn and Construction opt into the generic synchronous `shape`-matte adapter
-  for Open/Move/Resize. They prepare color and coverage together and reuse that
-  coverage in the stock matte callback; unsupported geometry, capture and
-  transformer chains still use ordinary compositor presentation, not a built-in
-  style fallback. This does not establish exact scene acceptance, native-equivalent
-  blur fidelity or posed Close support. Burn's `native_unwarped` Close policy
-  remains separate. No compositor change is authorized.
+  for Open/Move/Resize. Stock Hyprland refuses mapped shader blur for these
+  cases, which fall back to ordinary compositor presentation; no workaround is
+  used. This does not establish native-equivalent blur fidelity or posed Close
+  support. Burn's `native_unwarped` Close policy remains separate.
 * The historical Construction private live blur run failed (`/tmp/cn2`), waiting
-  for opening shader frames. Its log shows native Construction resize events;
-  that run predates the current adapter and does not qualify its behavior. The
-  precise cause of that historical failure has not been established.
+  for opening shader frames. Its artifacts were unavailable for the follow-up,
+  so its precise cause remains unconfirmed. A fresh reproduction also failed:
+  Construction was not marked safe for mapped windows with native blur, so the
+  transformer rejected its draws before the style callback. The stock Hyprimate
+  fix admits active Construction and motion sites without relaxing protected
+  source checks. The fresh `tests/nested/construction_blur_evidence.py` run
+  passed at `/tmp/cn2-restored-gate-20261208`, with nonzero geometry for open,
+  tiled open, carry and resize. This native-blur receipt does not establish
+  mapped shader blur participation or broader qualification.
 
 The earlier fixed-wall-clock `/tmp/bb2` Burn and `/tmp/cb1` Construction
 profiles mix opening and idle time and are not comparable benchmarks.

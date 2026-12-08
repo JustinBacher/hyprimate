@@ -551,10 +551,13 @@ package draw, without a close matte replay. Either explicit value requires a
 Close event and `blur_mask: true`. Mapped blur is always posed. On stock Hyprland,
 `window_lifecycle.mapped_blur: true` opts a synchronous, non-worker lifecycle
 package into paired Open/Move/Resize with the `shape` source. Burn and Construction
-opt in; Paper does not. The adapter prepares both rasters before returning
-color and supplies the cached matching matte, restoring native rasters on
-rejection. Unsupported source geometry and transformer chains use ordinary
-compositor presentation. This is not exact scene acceptance: stock has no
+opt in; Paper does not. Stock Hyprland refuses mapped shader blur for Open,
+Move and Resize and falls back to ordinary compositor presentation. This
+documented host limitation is not worked around. The adapter prepares both
+rasters before returning color and supplies the cached matching matte,
+restoring native rasters on rejection. Unsupported source geometry and
+transformer chains use ordinary compositor presentation. This is not exact
+scene acceptance: stock has no
 post-composition receipt. Posed Close remains unsupported; the authored
 `native_unwarped` Close policy is separate, never a substitute for a rejected pair.
 

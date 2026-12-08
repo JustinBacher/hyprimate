@@ -168,6 +168,10 @@ Frame SConstructionModule::advance(State &state, const Step &step, Resources &re
     }
     return {.running = state.site->active(), .bounds = state.site->bounds(), .native_presentation = native};
 }
+bool SConstructionModule::mapped_blur_safe(const State &state) noexcept {
+    // Construction uses an image-shaped mask when the live pass is blur-isolated.
+    return static_cast<bool>(state.site) || static_cast<bool>(state.motion);
+}
 
 void SConstructionModule::invalidate_mapped_publication(State &state, Resources &) noexcept {
     state.publication.known = false;
