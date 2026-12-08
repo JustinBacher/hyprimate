@@ -20,6 +20,11 @@ namespace hyprimate {
         // then moves it. Rest this long after the opening ends completes it.
         constexpr double OPEN_STALL_REST = 0.25;
         constexpr double CLOSE_FADE_START = 0.88;
+        // Once a long Close is fading out, every FADE_DOUBLE_STRIDE-th solver step covers two
+        // ticks. Whole ticks keep the completion tick unchanged; short Closes are cheap and
+        // keep the normal step.
+        constexpr unsigned FADE_DOUBLE_STRIDE = 4;
+        constexpr double FADE_STEP_MIN_DURATION = 1.0;
         constexpr unsigned ELASTICITY_SWEEPS = 32, FADE_ELASTICITY_SWEEPS = 20;
         constexpr double PI = std::numbers::pi;
         constexpr std::uint32_t BOUNDARY = std::numeric_limits<std::uint32_t>::max();
@@ -885,6 +890,17 @@ namespace hyprimate {
             m_fraction =
                 std::clamp(m_fraction + (closing ? m_step : -m_step) / m_params.duration, 0.0, 1.0);
             step(closing);
+#ifdef HYPRIMATE_PAPER_COMPACT_CLOSE_CONTACT
+            // Past the fade start the sheet is mostly gone; the occasional double step costs a
+            // few percent of silhouette. The accumulator keeps its seconds, so only the
+            // interpolation weight changes. The last ticks run at the normal step so the Close completes on the same tick.
+            if (closing && (m_step == STEP || m_step == 2 * STEP))
+                m_step = m_fraction >= CLOSE_FADE_START && m_params.duration >= FADE_STEP_MIN_DURATION &&
+                                 (1 - m_fraction) * m_params.duration >= 4 * STEP &&
+                                 m_tick % FADE_DOUBLE_STRIDE == FADE_DOUBLE_STRIDE - 1
+                             ? 2 * STEP
+                             : STEP;
+#endif
             if (closing && m_fraction >= 1 - 1e-12) {
                 m_fraction = 1;
                 m_phase = Phase::Closed;
