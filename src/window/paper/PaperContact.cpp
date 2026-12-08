@@ -390,22 +390,30 @@ namespace hyprimate::paper {
             const auto coordinate = [axis](Vec3 p) {
                 return axis == 0 ? p.x : (axis == 1 ? p.y : p.z);
             };
-            std::sort(bounds_.begin(), bounds_.end(), [&](const Bounds &a, const Bounds &b) {
+            sweep_keys_.resize(bounds_.size());
+            for (std::uint32_t i = 0; i < bounds_.size(); ++i)
+                sweep_keys_[i] = {coordinate(bounds_[i].lo), coordinate(bounds_[i].hi),
+                    bounds_[i].face, i};
+            std::sort(sweep_keys_.begin(), sweep_keys_.end(),
+                [&](const SweepKey &a, const SweepKey &b) {
 #ifdef HYPRIMATE_PAPER_CONTACT_METER
                 if (contact_meter::receipt.active) ++contact_meter::receipt.comparisons;
 #endif
-                const double x = coordinate(a.lo), y = coordinate(b.lo);
-                return x == y ? a.face < b.face : x < y;
+                return a.lo == b.lo ? a.face < b.face : a.lo < b.lo;
             });
+            sweep_sorted_.resize(bounds_.size());
+            for (std::size_t i = 0; i < sweep_keys_.size(); ++i)
+                sweep_sorted_[i] = bounds_[sweep_keys_[i].source];
+            bounds_.swap(sweep_sorted_);
             active_.clear();
             for (std::uint32_t i = 0; i < bounds_.size(); ++i) {
                 PAPER_METER(Prune, active_.size());
                 const auto &a = bounds_[i];
-                std::erase_if(
-                    active_, [&](auto j) { return coordinate(bounds_[j].hi) < coordinate(a.lo); });
+                const double start = sweep_keys_[i].lo;
+                std::erase_if(active_, [start](const ActiveBox &box) { return box.hi < start; });
                 PAPER_METER(Candidate, active_.size());
-                for (const auto j : active_) {
-                    const auto &b = bounds_[j];
+                for (const auto &entry : active_) {
+                    const auto &b = bounds_[entry.index];
                     if (vf && ((a.face ^ b.face) & vertex_bit) == 0) continue;
                     if (a.lo.x > b.hi.x || b.lo.x > a.hi.x || a.lo.y > b.hi.y || b.lo.y > a.hi.y ||
                         a.lo.z > b.hi.z || b.lo.z > a.hi.z)
@@ -439,7 +447,7 @@ namespace hyprimate::paper {
                         features_.push_back({1, u[0], u[1], v[0], v[1]});
                     }
                 }
-                active_.push_back(i);
+                active_.push_back({sweep_keys_[i].hi, i});
             }
         };
         sweep(true);

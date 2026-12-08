@@ -185,6 +185,20 @@ contact-edge cache (shared by the native and guest solvers) is unmeasured. The
 scheduler is unchanged: the host still caps unsent time at 50 ms and
 completes at 4× duration. The cadence gate remains open.
 
+**Package-local build and sweep changes (2026-12-08).** The contact sweep now
+sorts 24-byte keys instead of 56-byte boxes and keeps a compact interval list
+(same candidate order and predicates, so the same features), and the Paper
+guest is built without `-ffreestanding` (which made `std::sqrt` a call
+instead of `f64.sqrt`) and with bulk-memory and non-trapping float-to-int
+operations. Interleaved at one load, serials 1057–1120 measured WASM
+9.2–9.7 ms against 9.8–10.3 ms for the previous guest (about −7%), and guest
+fuel fell from 5.768 G to 5.485 G (−4.9%). Native late-Close slices remain
+above the 4.17 ms budget, so the gate remains open. Remaining cost is the
+~7,800 swept feature tests per slice, which is shared solver work; with the
+32 MiB memory reservation Wasmtime likely keeps explicit bounds checks; a
+trial 8 GiB reservation looked faster but was not measured at matched load
+and was not adopted (a shared runtime setting). The shared scheduler is unchanged.
+
 The [Swarm candidate](../examples/shaders/wasm-swarm/) has same-seed,
 same-driver native/package replay for Open, translated Move, fresh Close,
 and Close interrupted from Open or Move. Coverage includes capture growth

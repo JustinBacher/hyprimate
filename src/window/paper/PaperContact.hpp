@@ -52,7 +52,19 @@ namespace hyprimate::paper {
         std::vector<std::array<std::uint32_t, 2>> edges_;
         std::vector<std::array<std::uint32_t, 3>> edge_faces_;
         bool edge_faces_valid_ = false;
-        std::vector<std::uint32_t> active_;
+        // Sweep order keys and the live interval list stay compact; sorting
+        // moves 24 bytes per box instead of the full 56-byte record.
+        struct SweepKey {
+            double lo, hi;
+            std::uint32_t face, source;
+        };
+        struct ActiveBox {
+            double hi;
+            std::uint32_t index;
+        };
+        std::vector<SweepKey> sweep_keys_;
+        std::vector<Bounds> sweep_sorted_;
+        std::vector<ActiveBox> active_;
         std::vector<Constraint> contacts_;
         std::vector<unsigned char> protected_;
         // Per-solve impact zones; retain capacity, never reuse node identities.
