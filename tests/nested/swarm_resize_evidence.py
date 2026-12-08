@@ -441,14 +441,18 @@ def verify(session, manifest, scale=1, output_size=None):
     profile(session, 'start')
     with held_move(session, 'package-close', origin, extent) as (pointer, close_peer, trace):
         close_before = active(session, 'package-close-before-resize', background, 'swarm', scale)
-        held_geometry(session, client, TARGET, RESIZED, trace)
+        held_geometry(session, client, TARGET, FRACTIONAL_SIZE, trace)
         close_after = active(session, 'package-close-after-resize', background, 'swarm', scale)
+        close_device_extent = tuple(value * scale for value in close_after['geometry']['size'])
+        if scale == 1.25:
+            require(all(value != round(value) for value in close_device_extent),
+                    ('Close did not retain fractional device extents', close_device_extent))
         trace.append(dict(kind='close', mono_ns=time.monotonic_ns()))
         session.close(IDENT)
     samples = []
     started = time.monotonic()
     box = tuple(round(value * scale) for value in
-                (TARGET[0] - 2, TARGET[1] - 2, TARGET[0] + RESIZED[0] + 2, TARGET[1] + RESIZED[1] + 2))
+                (TARGET[0] - 2, TARGET[1] - 2, TARGET[0] + FRACTIONAL_SIZE[0] + 2, TARGET[1] + FRACTIONAL_SIZE[1] + 2))
     for index, offset in enumerate((.12, .30, .55, .81, 1.08), 1):
         time.sleep(max(0, started + offset - time.monotonic()))
         samples.append(changed_pixels_outside(
@@ -481,6 +485,7 @@ def verify(session, manifest, scale=1, output_size=None):
                                       sample=fractional_sample),
         active_same_window_scale_changes=scale_rows, move_resize_only=resize_sample,
         close_before_resize=close_before, close_after_resize=close_after,
+        close_device_extent=close_device_extent,
         close_draws=close_draws, close_outside_pixels=samples,
         exact_flat_handoff=True, exact_wallpaper_erase=True, fallback_lines=fallback)
     observations['package']['monitor_crossing'] = monitor_crossing(
