@@ -123,8 +123,18 @@ flattening. Maximum faces were 467 (limit 1,006).
 Low seed 41 Open and fresh/interaction Close raster replay passed at scales
 0.75 and 1.5 on both backends
 ([fractional observations](../build/paper-brief-b-fractional/observations.json)).
-Cross-package fractional scale remains open. Motion handoff/replay evidence
-and malformed v3 rejection are recorded in
+Paper Move and Resize to Close at fractional output scale is verified in a private
+nested stock Hyprland 0.57.2 session on an NVIDIA RTX 5070 Ti: at scales 0.75
+(1200×960 output), 1.25 (1280×960) and 1.5 (1440×960), with fade off and on, plus a
+scale-1 control with fade off and on. Hyprland only accepts a scale whose logical
+extent is integral, so each scale used an output mode that divides evenly. Each
+preceding motion produced one scene-confirmed handoff, Close worker rasters followed
+it, and there was no refusal, native fallback or flat intermediate frame. This is
+lifecycle and visual evidence, not phase-matched native parity, and was not repeated
+on Mesa GLES 3.0
+([nested observations](../build/paper-brief-b-fractional-close/);
+`tests/nested/paper_close_package_evidence.py --scale`).
+Motion handoff/replay evidence and malformed v3 rejection are recorded in
 ([handoff logs](../build/paper-brief-b-handoff/)).
 
 Native High settling now has a safe final flattening phase in the shared

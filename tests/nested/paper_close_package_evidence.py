@@ -32,6 +32,27 @@ CLOSE_PROBE_DELAY = .1
 FRESH_CLOSE_PROBE_DELAY = 1.0
 RESIZED = (520, 356)
 MOVE_END = (360, 290)
+# Output scale of the private compositor. Window geometry stays logical; snapshots
+# and the recorded video are physical, so image boxes are scaled by this factor.
+SCALE = 1.0
+
+
+# Hyprland only accepts a fractional scale whose logical extent is integral, so each
+# scale selects an output mode that divides evenly by it.
+OUTPUT_MODES = {0.75: (1200, 960), 1.25: (1280, 960), 1.5: (1440, 960)}
+
+
+def set_output_scale(session, scale):
+    width, height = OUTPUT_MODES[scale]
+    session.hc('eval', 'hl.monitor({output=' + json.dumps(session.output) +
+               f',mode="{width}x{height}@60",position="0x0",scale={scale}}})')
+    return evidence.until(
+        lambda: (m := session.monitor()) and m['width'] == width and m['height'] == height and
+        abs(m['scale'] - scale) < .001 and m, session.hypr)
+
+
+def device_box(box):
+    return tuple(round(value * SCALE) for value in box)
 
 
 def diff(a, b):
@@ -142,7 +163,7 @@ def same(session, name, reference, worker_receipts=False):
         shot = session.snap(name)
         delta = ImageChops.difference(shot, reference)
         if worker_receipts:
-            delta.paste((0, 0, 0), (4, 4, 44, 28))
+            delta.paste((0, 0, 0), device_box((4, 4, 44, 28)))
         return shot if not delta.getbbox() else None
     return evidence.until(match, session.hypr)
 
@@ -171,7 +192,7 @@ def run_case(session, close, move, resize, case, fade, recorder, worker_receipts
         resize_client(session, client, RESIZED)
     time.sleep(.7)
     flat = session.snap(label + '-flat')
-    print_fiducial(flat, (*final_at, *final_size))
+    print_fiducial(flat, device_box((*final_at, *final_size)))
     if case == 'open':
         session.close(IDENT)
         same(session, label + '-flat-erased', background, worker_receipts)
@@ -203,7 +224,7 @@ def run_case(session, close, move, resize, case, fade, recorder, worker_receipts
                                errors='replace').splitlines())
             evidence.until(open_drawn, session.hypr)
             recording = start_open_recorder()
-        crop = (ORIGIN[0]-32, ORIGIN[1]-32, ORIGIN[0]+SIZE[0]+32, ORIGIN[1]+SIZE[1]+32)
+        crop = device_box((ORIGIN[0]-32, ORIGIN[1]-32, ORIGIN[0]+SIZE[0]+32, ORIGIN[1]+SIZE[1]+32))
         def visible_open():
             require_manifest_loaded(session, close)
             shot = session.snap(label + '-open-probe')
@@ -239,7 +260,7 @@ def run_case(session, close, move, resize, case, fade, recorder, worker_receipts
             evidence.until(lambda: len(receipt_serials(session, 'marker', case)) > motion_marker_count,
                            session.hypr)
         before = session.snap(label + '-before')
-    crop = (final_at[0]-32, final_at[1]-32, final_at[0]+final_size[0]+32, final_at[1]+final_size[1]+32)
+    crop = device_box((final_at[0]-32, final_at[1]-32, final_at[0]+final_size[0]+32, final_at[1]+final_size[1]+32))
     if case != 'fresh':
         require(diff(before.crop(crop), flat.crop(crop)) > .5,
                 (label, 'preceding event had no visible non-flat pose'))
@@ -287,7 +308,7 @@ def run_case(session, close, move, resize, case, fade, recorder, worker_receipts
                 during = evidence.until(visible_close, session.hypr)
             else:
                 during = session.snap(label + '-close')
-            printed_source_seen = printed_pixels(during, (*final_at, *final_size)) > 1000
+            printed_source_seen = printed_pixels(during, device_box((*final_at, *final_size))) > 1000
             if case != 'fresh':
                 require(printed_source_seen, (label, 'printed source missing during Close'))
             time.sleep(max(0, started + max(3.5, DURATION / 1000 + 1) - time.monotonic()))
@@ -457,6 +478,8 @@ def main():
                         help='enable the private worker receipt marker in the child compositor')
     parser.add_argument('--record-after-drawn', action='store_true',
                         help='diagnostic stock Open only: start capture after a confirmed private drawn checkpoint')
+    parser.add_argument('--scale', type=float, choices=(0.75, 1, 1.25, 1.5), default=1,
+                        help='compositor output scale; window geometry stays logical')
     parser.add_argument('--allow-disabled-profile', action='store_true',
                         help='allow pixel-only Open evidence when runtime profiling is disabled')
     args = parser.parse_args()
@@ -483,11 +506,30 @@ def main():
         os.environ.pop('HYPRIMATE_WINDOW_WORKER_RECEIPT_TRACE', None)
     os.environ.pop('HYPRIMATE_WINDOW_WORKER_RECEIPT_DUAL', None)
     def verify(session):
+        global SCALE
+        if args.scale != 1:
+            set_output_scale(session, args.scale)
+            time.sleep(.35)
+
+            # grim upsamples to the logical size below scale 1 unless asked for the
+            # physical output, which is what the recorder captures.
+            def physical_snap(name):
+                path = session.out / (name + '.png')
+                subprocess.run(['grim', '-l', '1', '-s', str(args.scale), '-o', session.output, path],
+                               env=session.env, check=True, timeout=10)
+                with Image.open(path) as image:
+                    return image.convert('RGB')
+            session.snap = physical_snap
+        monitor = session.monitor()
+        require(abs(monitor['scale'] - args.scale) < .001 and monitor['transform'] == 0,
+                ('unexpected monitor scale or transform', monitor))
+        SCALE = args.scale
         observations = [run_case(session, args.manifest, args.move_manifest, args.resize_manifest,
                                  case, bool(fade), recorder, args.worker_receipts, args.record_after_drawn,
                                  args.allow_disabled_profile)
                         for fade in args.fades for case in args.cases]
-        return dict(observations=observations, version=json.loads(session.hc('-j', 'version')),
+        return dict(observations=observations, scale=args.scale, monitor=monitor,
+                    version=json.loads(session.hc('-j', 'version')),
                     scope='Private compositor; 60 Hz lossless screencopy; not phase-matched parity.')
     try:
         result = evidence.session_run(args.output.resolve(), args.plugin.resolve(strict=True),
