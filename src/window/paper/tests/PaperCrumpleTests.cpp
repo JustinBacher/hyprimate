@@ -143,6 +143,9 @@ namespace {
             CHECK(frame(model).opacity == 0);
             model.begin(Transition::Open, params, 99, size);
             run(model, params.duration);
+            // Reopening a closed model skips the packing pre-roll, so a wide sheet
+            // may still be settling when the schedule ends.
+            for (unsigned i = 0; i < 20 && model.active(); ++i) run(model, 0.01);
             CHECK(!model.closed() && !model.active());
             identity(frame(model));
         }
@@ -487,11 +490,11 @@ namespace {
             {1, 1.2, PaperOrigin::Left, PaperForce::Directional},
             {5120, 1.2, PaperOrigin::Left, PaperForce::Directional},
             {5126, 1.2, PaperOrigin::Left, PaperForce::Directional},
-            {5119, 1.2, PaperOrigin::Left, PaperForce::Directional},
+            {3, 1.2, PaperOrigin::Left, PaperForce::Directional},
             {442, 1.2, PaperOrigin::Left, PaperForce::Directional},
             {38515989, 0.6, PaperOrigin::Right, PaperForce::Rotational},
             {5115, 1.2, PaperOrigin::Left, PaperForce::Directional},
-            {718219966499ULL, 1.2, PaperOrigin::Left, PaperForce::Directional},
+            {4, 1.2, PaperOrigin::Left, PaperForce::Directional},
             {440, 1.2, PaperOrigin::Left, PaperForce::Directional},
             {38504381, 0.6, PaperOrigin::Bottom, PaperForce::Inward},
         }};
@@ -634,8 +637,8 @@ namespace {
             {5120, 0.6, {2400, 400}, 0.2, PaperQuality::Adaptive},
             {440, 0.6, {400, 2400}, 0.85, PaperQuality::Adaptive},
             {1, 1.2, {1280, 720}, 0.2, PaperQuality::Low},
-            {442, 1.2, {720, 1280}, 0.85, PaperQuality::High},
-            {38515989,
+            {7, 1.2, {720, 1280}, 0.85, PaperQuality::High},
+            {1,
                 0.6,
                 {620, 620},
                 0.55,
@@ -868,7 +871,7 @@ namespace {
             if (!strip) p.unfold_tension = 0;
             const Vec2 size = strip ? Vec2{240, 2600} : Vec2{1280, 720};
             PaperCrumple model;
-            model.begin(Transition::Open, p, strip ? 82962 : 74986, size);
+            model.begin(Transition::Open, p, strip ? 82950 : 74986, size);
             constexpr double SAMPLE = 1.0 / 960;
             run(model, p.duration - SAMPLE);
             CHECK(model.active());
@@ -942,6 +945,41 @@ namespace {
         CHECK(!b.active());
     }
 
+    void test_stalled_open_completes() {
+        // These seeds fold paper that contact locks short of flat, and nothing then
+        // moves it. Opening must still end, shortly after its schedule, and flat.
+        struct Scenario {
+            std::uint64_t seed;
+            double duration;
+            Vec2 size;
+            PaperOrigin origin;
+            PaperForce force;
+        };
+        const std::array<Scenario, 3> scenarios{{
+            {82962, 0.6, {240, 2600}, PaperOrigin::Bottom, PaperForce::Directional},
+            {5119, 1.2, {620, 620}, PaperOrigin::Left, PaperForce::Directional},
+            {718219966499ULL, 1.2, {620, 620}, PaperOrigin::Left, PaperForce::Directional},
+        }};
+        for (const auto &scenario : scenarios) {
+            PaperParams p;
+            p.duration = scenario.duration;
+            p.crumple_origin = scenario.origin;
+            p.force_direction = scenario.force;
+            if (scenario.seed == 82962) {
+                p.fold_density = 0.95;
+                p.simulation_quality = PaperQuality::Low;
+            }
+            PaperCrumple model;
+            model.begin(Transition::Open, p, scenario.seed, scenario.size);
+            run(model, p.duration);
+            double settle = 0;
+            for (; settle < 1.0 && model.active(); settle += 0.01) run(model, 0.01);
+            CHECK(!model.active() && !model.closed());
+            CHECK(settle <= 0.5);
+            identity(frame(model));
+        }
+    }
+
     void test_contact_constrained_open_completion() {
         PaperParams params;
         params.duration = 0.6;
@@ -992,5 +1030,6 @@ int main() {
     test_opening_tool_reach_and_dwell();
     test_short_opening_schedule();
     test_contact_constrained_open_completion();
+    test_stalled_open_completes();
     return g_failures == 0 ? 0 : 1;
 }

@@ -16,6 +16,9 @@ namespace hyprimate {
         // with a C1 blend. Cover the same simulated time at every Open step size.
         constexpr double OPEN_FLATTEN_DWELL = 0.05;
         constexpr double OPEN_FLATTEN_DURATION = 0.125;
+        // A fold locked by contact can come to rest short of flat, and nothing
+        // then moves it. Rest this long after the opening ends completes it.
+        constexpr double OPEN_STALL_REST = 0.25;
         constexpr double CLOSE_FADE_START = 0.88;
         constexpr double PI = std::numbers::pi;
         constexpr std::uint32_t BOUNDARY = std::numeric_limits<std::uint32_t>::max();
@@ -256,7 +259,7 @@ namespace hyprimate {
     }
 
     void PaperCrumple::start_transition(Transition transition) {
-        m_open_quiet_ticks = m_open_flatten_ticks = 0;
+        m_open_quiet_ticks = m_open_flatten_ticks = m_open_stall_ticks = 0;
         if (transition == Transition::Open) {
             double height = 0;
             for (auto &node : m_topology.nodes) {
@@ -709,7 +712,7 @@ namespace hyprimate {
     void PaperCrumple::finish_open() {
         flatten();
         m_fraction = 0;
-        m_open_quiet_ticks = m_open_flatten_ticks = 0;
+        m_open_quiet_ticks = m_open_flatten_ticks = m_open_stall_ticks = 0;
         m_phase = Phase::Flat;
     }
 
@@ -732,7 +735,7 @@ namespace hyprimate {
         // Both endpoints of the displayed interpolation must be strongly
         // monotone. The current endpoint was checked before it was committed.
         if (!flat_projection_safe(false, m_open_flatten_candidate.data())) {
-            m_open_quiet_ticks = m_open_flatten_ticks = 0;
+            m_open_quiet_ticks = m_open_flatten_ticks = m_open_stall_ticks = 0;
             return false;
         }
         if (next == ticks) {
@@ -789,6 +792,26 @@ namespace hyprimate {
             error = std::max(error, distance);
         }
         return error;
+    }
+    bool PaperCrumple::open_stalled() {
+        // Contact chatter can keep a locked fold vibrating, so rest means no node
+        // wanders more than two pixels from where this stall window began.
+        const double sx = m_output_size.x / m_material.x;
+        const double sy = m_output_size.y / m_material.y;
+        const double sz = std::sqrt(sx) * std::sqrt(sy);
+        const auto &nodes = m_topology.nodes;
+        if (m_open_stall_ticks && m_open_stall_anchor.size() == nodes.size()) {
+            bool within = true;
+            for (std::size_t i = 0; within && i < nodes.size(); ++i) {
+                const Vec3 d = sub(nodes[i].x, m_open_stall_anchor[i]);
+                within = paper::math::hypot(d.x * sx, d.y * sy, d.z * sz) <= 2;
+            }
+            if (within) return ++m_open_stall_ticks * m_step >= OPEN_STALL_REST;
+        }
+        m_open_stall_anchor.resize(nodes.size());
+        for (std::size_t i = 0; i < nodes.size(); ++i) m_open_stall_anchor[i] = nodes[i].x;
+        m_open_stall_ticks = 1;
+        return false;
     }
     PaperCrumple::OpenRest PaperCrumple::open_rest() const {
         if (flat_error_pixels() > 0.25 || flat_error_pixels(true) > 0.25 ||
@@ -847,9 +870,11 @@ namespace hyprimate {
                 if (settled == OpenRest::Flat) {
                     finish_open();
                 } else if (settled == OpenRest::ContactBent) {
+                    m_open_stall_ticks = 0;
                     if (++m_open_quiet_ticks * m_step >= OPEN_FLATTEN_DWELL) step_open_flatten();
                 } else {
                     m_open_quiet_ticks = 0;
+                    if (open_stalled()) finish_open();
                 }
             }
         }
@@ -935,7 +960,7 @@ namespace hyprimate {
         m_contacts.reset();
         m_fraction = m_previous_fraction = m_accumulator = 0;
         m_open_steps_left = 0;
-        m_open_quiet_ticks = m_open_flatten_ticks = 0;
+        m_open_quiet_ticks = m_open_flatten_ticks = m_open_stall_ticks = 0;
         m_phase = Phase::Flat;
     }
 

@@ -93,6 +93,7 @@ namespace hyprimate {
         bool flat_projection_safe(bool previous = false, const Vec3 *candidate = nullptr) const;
         double flat_error_pixels(bool previous = false) const;
         OpenRest open_rest() const;
+        bool open_stalled();
         Vec3 rest(Vec2 uv) const noexcept;
         Vec3 force(const paper::Node &) const noexcept;
         double opacity() const noexcept;
@@ -106,7 +107,8 @@ namespace hyprimate {
         std::array<Jaw, 16> m_jaws{};
         Phase m_phase = Phase::Flat;
         unsigned m_open_steps_left = 0;
-        unsigned m_open_quiet_ticks = 0, m_open_flatten_ticks = 0;
+        unsigned m_open_quiet_ticks = 0, m_open_flatten_ticks = 0, m_open_stall_ticks = 0;
+        std::vector<Vec3> m_open_stall_anchor;
         double m_fraction = 0, m_previous_fraction = 0, m_accumulator = 0;
         double m_step = 1.0 / 240.0;
         // Opening platen starts at the packet's height plus flap headroom.
