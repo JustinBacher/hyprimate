@@ -1141,8 +1141,11 @@ Nonfinite origins, scale changes and inconsistent retained placement remain
 rejected; this is not a general crop-policy waiver. Fractional device extents
 are accepted and truncated by the shared target extent helper, but remain
 unqualified: the Close bridge and native Swarm surface retain integral-size
-constraints, and a fixed-scale 1.25× Move→Close replay exceeded the existing
-raster gate (20/255 maximum channel error versus the 8/255 limit).
+constraints. A fixed-scale 1.25× Move→Close replay sampled at every step leaves
+isolated antialiased fringe pixels beyond the 8/255 perceptual limit (at most
+three pixels, worst single pixel 88/255, identical on NVIDIA and llvmpipe); it
+is gated by a bounded-fringe limit (at most six pixels over 8/255, maximum
+128/255) rather than the perceptual gate.
 The declared field maximum is 400 instances, with a five-float/20-byte
 body record. Each published pose supplies its actual body count and finite
 mesh prefixes, including empty prefixes; backing capacity is not a draw count.
