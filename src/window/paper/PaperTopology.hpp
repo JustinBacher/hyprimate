@@ -51,6 +51,21 @@ namespace hyprimate::paper {
         void rebuild();
         void adapt(const PaperParams &params, std::uint64_t tick);
 
+        // Hinge indices in an order that gives the same result as 0..n-1 for any
+        // relaxation that only reads and writes the nodes of the hinge it visits.
+        // Hinges are grouped so none in a group shares a node with another; the
+        // order of hinges that do share a node is unchanged. Empty when the
+        // hinges were edited since the last rebuild; callers then use natural order.
+        // bend_schedule() omits boundary hinges, which have no bend to relax.
+        [[nodiscard]] std::span<const std::uint32_t> strain_schedule() const noexcept {
+            return scheduled_hinges_ == hinges.size() ? std::span<const std::uint32_t>{strain_schedule_}
+                                                      : std::span<const std::uint32_t>{};
+        }
+        [[nodiscard]] std::span<const std::uint32_t> bend_schedule() const noexcept {
+            return scheduled_hinges_ == hinges.size() ? std::span<const std::uint32_t>{bend_schedule_}
+                                                      : std::span<const std::uint32_t>{};
+        }
+
       private:
         struct EdgeState {
             std::uint64_t a = 0, b = 0;
@@ -87,6 +102,9 @@ namespace hyprimate::paper {
             double score = 0;
             std::size_t target = 0, order = 0;
         };
+        std::vector<std::uint32_t> strain_schedule_, bend_schedule_, schedule_level_, schedule_node_level_;
+        std::size_t scheduled_hinges_ = SIZE_MAX;
+        void schedule_hinges();
         std::vector<unsigned> distance_scratch_;
         std::vector<double> strain_scratch_;
         std::vector<Candidate> candidate_scratch_;

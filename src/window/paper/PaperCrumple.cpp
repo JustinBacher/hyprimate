@@ -385,23 +385,31 @@ namespace hyprimate {
     void PaperCrumple::project_strain() {
         // Every material edge, including boundaries, gets an actual length constraint.
         // The immutable UV metric is never reconstructed from a compressed world mesh.
-        for (const auto &h : m_topology.hinges) {
+        const double stiffness = 0.88 + 0.115 * m_params.paper_stiffness;
+        const auto relax = [&](const paper::Hinge &h) {
             auto &a = m_topology.nodes[h.a];
             auto &b = m_topology.nodes[h.b];
             const Vec3 delta = sub(b.x, a.x);
             const double length = norm(delta), weight = a.inv_mass + b.inv_mass;
-            if (length < 1e-12 || weight <= 0 || h.length <= 0) continue;
-            const double stiffness = 0.88 + 0.115 * m_params.paper_stiffness;
+            if (length < 1e-12 || weight <= 0 || h.length <= 0) return;
             const Vec3 correction = mul(delta, stiffness * (length - h.length) / (length * weight));
             a.x = add(a.x, mul(correction, a.inv_mass));
             b.x = sub(b.x, mul(correction, b.inv_mass));
+        };
+        // Visiting independent edges back to back lets their square roots and divisions
+        // overlap; the schedule keeps the order of edges that share a node, so the result
+        // is the same as walking the edges in order.
+        if (const auto schedule = m_topology.strain_schedule(); !schedule.empty()) {
+            for (const auto index : schedule) relax(m_topology.hinges[index]);
+        } else {
+            for (const auto &h : m_topology.hinges) relax(h);
         }
     }
 
     void PaperCrumple::project_bends(double gap) {
-        for (std::size_t index = 0; index < m_topology.hinges.size(); ++index) {
+        const auto bend = [&](std::size_t index) {
             const auto &h = m_topology.hinges[index];
-            if (h.d == BOUNDARY) continue;
+            if (h.d == BOUNDARY) return;
             auto &a = m_topology.nodes[h.a];
             auto &b = m_topology.nodes[h.b];
             auto &c = m_topology.nodes[h.c];
@@ -410,14 +418,14 @@ namespace hyprimate {
             const double e2 = dot(e, e), length = std::sqrt(e2);
             const Vec3 n1 = cross(e, r), n2 = cross(s, e);
             const double area1 = dot(n1, n1), area2 = dot(n2, n2);
-            if (e2 < 1e-16 || area1 < 1e-18 || area2 < 1e-18) continue;
+            if (e2 < 1e-16 || area1 < 1e-18 || area2 < 1e-18) return;
             const Vec3 qc = mul(n1, -length / area1), qd = mul(n2, -length / area2);
             const double tc = dot(r, e) / e2, td = dot(s, e) / e2;
             const Vec3 qa = add(mul(qc, tc - 1), mul(qd, td - 1));
             const Vec3 qb = add(mul(qc, -tc), mul(qd, -td));
             const double denominator = a.inv_mass * dot(qa, qa) + b.inv_mass * dot(qb, qb) +
                                        c.inv_mass * dot(qc, qc) + d.inv_mass * dot(qd, qd);
-            if (denominator < 1e-12) continue;
+            if (denominator < 1e-12) return;
             const double theta = paper::math::atan2(dot(mul(e, 1 / length), cross(n1, n2)), dot(n1, n2));
             const double target = h.rest_angle + h.memory;
             // Creased hinges soften, concentrating deformation instead of rubber-sheet bending.
@@ -470,6 +478,12 @@ namespace hyprimate {
             b.x = add(b.x, mul(qb, lambda * b.inv_mass));
             c.x = add(c.x, mul(qc, lambda * c.inv_mass));
             d.x = add(d.x, mul(qd, lambda * d.inv_mass));
+        };
+        // Same idea as project_strain: hinges that share no node are visited back to back.
+        if (const auto schedule = m_topology.bend_schedule(); !schedule.empty()) {
+            for (const auto index : schedule) bend(index);
+        } else {
+            for (std::size_t index = 0; index < m_topology.hinges.size(); ++index) bend(index);
         }
     }
     double PaperCrumple::previous_hinge_angle(std::size_t index) {

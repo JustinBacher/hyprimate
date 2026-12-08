@@ -423,6 +423,38 @@ namespace hyprimate::paper {
             if (nodes[i].inv_mass > 0) nodes[i].inv_mass = 1 / std::max(areas[i] * density, 1e-18);
         adjacency_nodes_ = nodes.size();
         adjacency_valid_ = true;
+        schedule_hinges();
+    }
+
+    void Topology::schedule_hinges() {
+        const auto build = [&](std::vector<std::uint32_t> &order, bool bends) {
+            const std::size_t count = hinges.size();
+            schedule_level_.assign(count, 0);
+            schedule_node_level_.assign(nodes.size(), 0);
+            std::uint32_t depth = 0;
+            for (std::size_t i = 0; i < count; ++i) {
+                const auto &h = hinges[i];
+                if (bends && h.d == UINT32_MAX) continue;
+                std::uint32_t level = std::max(schedule_node_level_[h.a], schedule_node_level_[h.b]);
+                if (bends) level = std::max({level, schedule_node_level_[h.c], schedule_node_level_[h.d]});
+                ++level;
+                schedule_level_[i] = level;
+                schedule_node_level_[h.a] = schedule_node_level_[h.b] = level;
+                if (bends) schedule_node_level_[h.c] = schedule_node_level_[h.d] = level;
+                depth = std::max(depth, level);
+            }
+            // Stable counting sort by level: equal levels keep their natural order.
+            std::vector<std::uint32_t> start(static_cast<std::size_t>(depth) + 2, 0);
+            for (std::size_t i = 0; i < count; ++i)
+                if (schedule_level_[i]) ++start[schedule_level_[i] + 1];
+            std::partial_sum(start.begin(), start.end(), start.begin());
+            order.assign(start.back(), 0);
+            for (std::size_t i = 0; i < count; ++i)
+                if (schedule_level_[i]) order[start[schedule_level_[i]]++] = static_cast<std::uint32_t>(i);
+        };
+        build(strain_schedule_, false);
+        build(bend_schedule_, true);
+        scheduled_hinges_ = hinges.size();
     }
 
     std::size_t Topology::refinement_edge(std::size_t index, unsigned depth) const {
