@@ -74,6 +74,26 @@ struct Native {
         require(material.draw(surface, description, source, target.fbo), "native Paper material draw failed");
     }
 };
+// Use the same native mesh/depth path, but omit lighting and projected desktop shadows.
+constexpr std::string_view FLAT_COVERAGE_FRAGMENT = R"GLSL(#version 300 es
+precision highp float;
+precision highp int;
+in vec2 materialUV;
+uniform sampler2D image;
+uniform vec4 uvTransform, uvBounds;
+uniform float opacity;
+uniform int depthPass;
+out vec4 color;
+void main() {
+    if (depthPass == 2) discard;
+    if (depthPass != 0) { color = vec4(0.0); return; }
+    vec2 uv = clamp(uvTransform.xy + materialUV * uvTransform.zw, uvBounds.xy, uvBounds.zw);
+    float alpha = texture(image, uv).a;
+    if (alpha <= 0.001) discard;
+    color = vec4(alpha * opacity);
+}
+)GLSL";
+
 
 void save(const std::filesystem::path &path, unsigned w, unsigned h, std::span<const Pixel> frame) {
     png_image description{};
@@ -99,7 +119,81 @@ std::vector<Pixel> specimen() {
     return pixels;
 }
 
+std::vector<Pixel> rounded_shape() {
+    constexpr int radius = 48;
+    std::vector<Pixel> pixels(W * H);
+    for (int y = 0; y < H; ++y) for (int x = 0; x < W; ++x) {
+        const int cx = std::clamp(x, radius, W - radius - 1);
+        const int cy = std::clamp(y, radius, H - radius - 1);
+        const bool inside = (x - cx) * (x - cx) + (y - cy) * (y - cy) <= radius * radius;
+        const auto red = static_cast<unsigned char>(inside ? 64 + x * 160 / W : 0);
+        pixels[y * W + x] = {red, 17, 239, 255};
+    }
+    return pixels;
+}
+
+std::vector<Pixel> shape_color(const std::vector<Pixel> &shape) {
+    std::vector<Pixel> pixels(W * H);
+    for (int y = 0; y < H; ++y) for (int x = 0; x < W; ++x) {
+        const auto alpha = shape[y * W + x][0];
+        pixels[y * W + x] = {
+            static_cast<unsigned char>(alpha * (24 + x * 170 / W) / 255),
+            static_cast<unsigned char>(alpha * (205 - y * 150 / H) / 255),
+            static_cast<unsigned char>(alpha * (35 + (x + y) * 150 / (W + H)) / 255),
+            alpha};
+    }
+    return pixels;
+}
+
+std::vector<Pixel> transparent_glass() {
+    std::vector<Pixel> pixels(W * H);
+    for (auto &pixel : pixels) pixel = {231, 13, 197, 0};
+    return pixels;
+}
+
 void box(double (&to)[4], Box value) { to[0]=value.x; to[1]=value.y; to[2]=value.w; to[3]=value.h; }
+
+void verify_desktop_shadow_matte(Instance &instance, const Source &window_source,
+    const Target &target, std::uint64_t request_tick, std::uint64_t source_tick,
+    const PaperSurface &surface, const Image &package_image, const Image &control,
+    Native &coverage_renderer) {
+    const auto shape_pixels = rounded_shape();
+    const auto color_pixels = shape_color(shape_pixels);
+    Image shape_image(W, H, shape_pixels), color_image(W, H, color_pixels), matte(CW, CH);
+    const Source shape_source{.texture = shape_image.texture, .width = W, .height = H};
+    const WindowMatteTarget matte_target{
+        .framebuffer = matte.fbo, .texture = matte.texture, .shape = &shape_source};
+
+    coverage_renderer.render(surface, color_image.texture, control);
+    const auto expected_matte = control.pixels();
+    coverage_renderer.render(surface, window_source.texture, control);
+    const auto expected_window = control.pixels();
+    std::string error;
+    const bool rendered = instance.render_window_pair(window_source, target,
+        WindowDrawMode::Replay, request_tick, &matte_target, error);
+    const std::string detail = error.empty() ? "no renderer diagnostic" : error;
+    require(rendered, "Paper desktop-shadow shape matte replay: " + detail);
+
+    const auto color = package_image.pixels();
+    const auto coverage = matte.pixels();
+    unsigned desktop_only = 0;
+    for (std::size_t pixel = 0; pixel < coverage.size(); ++pixel) {
+        const auto expected = expected_matte[pixel][3];
+        for (unsigned channel = 0; channel < 4; ++channel)
+            require(std::abs(int(coverage[pixel][channel]) - int(expected)) <= 4,
+                "Paper desktop shadow leaked into shape matte");
+        if (color[pixel][3] > expected_window[pixel][3] + 3) {
+            ++desktop_only;
+            require(std::abs(int(coverage[pixel][3]) - int(expected)) <= 4,
+                "Paper desktop shadow leaked into shape matte");
+        }
+    }
+    require(desktop_only > 0, "Paper desktop-shadow exclusion fixture had no shadow coverage");
+    const auto *committed = instance.window_pose(WindowPoseSelection::Committed);
+    require(committed && committed->tick == request_tick && committed->frame.tick == source_tick,
+        "Paper desktop-shadow matte changed the selected worker pose");
+}
+
 
 // Separately exercise self-occlusion, which the fixed Flutter trace does
 // not produce measurably. Give both renderers the same two parallel panels
@@ -107,7 +201,7 @@ void box(double (&to)[4], Box value) { to[0]=value.x; to[1]=value.y; to[2]=value
 void folded_witness(Package package, const Values &values, wasm::WindowWorkerPool &pool,
     const Source &source, const Target &target, const Image &native_image,
     const Image &package_image, const Image &control, Native &native, Native &without_self,
-    const std::filesystem::path &directory) {
+    Native &coverage_renderer, const std::filesystem::path &directory) {
     PaperInteraction generator;
     PaperSurface fold;
     animation::Step step{};
@@ -127,6 +221,7 @@ void folded_witness(Package package, const Values &values, wasm::WindowWorkerPoo
         fold.faces.push_back({{panel[0], panel[2], panel[3]}, {}});
         indices.insert(indices.end(), {panel[0], panel[1], panel[2], panel[0], panel[2], panel[3]});
     }
+    fold.opacity = .75F;
     fold.shadow_strength = .65;
     native.render(fold, source.texture, native_image);
     const auto reference = native_image.pixels();
@@ -239,6 +334,9 @@ void folded_witness(Package package, const Values &values, wasm::WindowWorkerPoo
         }
         const bool drew = instance.render_window(source, target, WindowDrawMode::Owner, tick, error);
         require(drew, error);
+        const auto *selected = instance.window_pose(WindowPoseSelection::Committed);
+        require(selected != nullptr, "Paper owner draw did not commit its selected pose");
+        const auto source_tick = selected->frame.tick;
         const auto actual = package_image.pixels();
         unsigned darkened = 0, candidate_agrees = 0;
         for (std::size_t i = 0; i < actual.size(); ++i) {
@@ -254,6 +352,56 @@ void folded_witness(Package package, const Values &values, wasm::WindowWorkerPoo
         std::printf("fold_self_shadow_pixels=%u agreeing_pixels=%u\n", darkened, candidate_agrees);
         require(darkened > 100 && 100ULL * candidate_agrees >= 98ULL * darkened,
             "fold did not demonstrate a matching self-shadow");
+        const auto shape_pixels = rounded_shape();
+        const auto color_pixels = shape_color(shape_pixels);
+        const auto glass_pixels = transparent_glass();
+        Image shape_image(W, H, shape_pixels), color_image(W, H, color_pixels);
+        Image glass_image(W, H, glass_pixels), matte(CW, CH), glass_output(CW, CH);
+        const Source shape_source{.texture = shape_image.texture, .width = W, .height = H};
+        const Source color_source{.texture = color_image.texture, .width = W, .height = H};
+        const Source glass_source{.texture = glass_image.texture, .width = W, .height = H};
+        const WindowMatteTarget matte_target{
+            .framebuffer = matte.fbo, .texture = matte.texture, .shape = &shape_source};
+        coverage_renderer.render(fold, color_image.texture, control);
+        const auto flat_coverage = control.pixels();
+
+        std::string matte_error;
+        require(instance.render_window_pair(color_source, target, WindowDrawMode::Replay, tick,
+                    &matte_target, matte_error),
+            "Paper colored shape matte replay: " + matte_error);
+        const auto shaped_matte = matte.pixels();
+        for (std::size_t pixel = 0; pixel < shaped_matte.size(); ++pixel) {
+            const auto expected = flat_coverage[pixel][3];
+            for (unsigned channel = 0; channel < 4; ++channel)
+                require(std::abs(int(shaped_matte[pixel][channel]) - int(expected)) <= 4,
+                    "Paper matte lost selected depth, shape-red coverage, or opacity");
+        }
+
+        auto glass_target = target;
+        glass_target.framebuffer = glass_output.fbo;
+        glass_target.texture = glass_output.texture;
+        matte_error.clear();
+        const bool glass_rendered = instance.render_window_pair(glass_source, glass_target,
+            WindowDrawMode::Replay, tick, &matte_target, matte_error);
+        require(glass_rendered, "Paper transparent-glass shape matte replay: " + matte_error);
+        const auto glass_color = glass_output.pixels();
+        const auto glass_matte = matte.pixels();
+        unsigned transparent_covered = 0;
+        for (std::size_t pixel = 0; pixel < glass_matte.size(); ++pixel) {
+            require(glass_matte[pixel] == shaped_matte[pixel],
+                "transparent color alpha incorrectly suppressed valid shape blur");
+            if (glass_matte[pixel][0] > 0 && glass_color[pixel][3] == 0)
+                ++transparent_covered;
+        }
+        require(transparent_covered > 0,
+            "Paper transparent source had no matte-covered pixel with zero color alpha");
+        const auto corner = static_cast<std::size_t>(PAD + 8) * CW + PAD + 8;
+        const auto interior = static_cast<std::size_t>(PAD + H / 4) * CW + PAD + W / 4;
+        require(glass_matte[corner] == Pixel{} && glass_matte[interior][0] > 0,
+            "Paper rounded source corner hole or interior shape coverage was lost");
+        const auto *committed = instance.window_pose(WindowPoseSelection::Committed);
+        require(committed && committed->frame.tick == source_tick,
+            "Paper paired matte changed the selected worker pose");
         return;
     }
     throw std::runtime_error("fixed fold pose never reached an authorized draw");
@@ -290,6 +438,7 @@ int run(const char *manifest, const std::filesystem::path &out, unsigned mode) {
     require(where != std::string::npos, "native shadow control expression changed");
     no_self.replace(where, expression.size(), "0.0");
     Native without_self(no_self);
+    Native flat_coverage(FLAT_COVERAGE_FRAGMENT);
     PaperInteraction solver;
     PaperSurface surface;
     std::array<PaperSurface, 300> poses;
@@ -322,6 +471,7 @@ int run(const char *manifest, const std::filesystem::path &out, unsigned mode) {
     std::uint64_t last_rendered = 0;
     double highest_mean = 0;
     bool complete = false, settled = false;
+    bool desktop_matte_checked = false;
     for (std::uint64_t tick = 1; tick <= poses.size(); ++tick) {
         const auto to = offsets[std::min<std::size_t>(tick, offsets.size() - 1)];
         const auto from = offsets[std::min<std::size_t>(tick - 1, offsets.size() - 1)];
@@ -416,9 +566,17 @@ int run(const char *manifest, const std::filesystem::path &out, unsigned mode) {
                     auto no_desktop=reference; no_desktop.shadow_strength=0;
                     native.render(no_desktop,source.texture,control);
                     const auto ungrounded=control.pixels();
+                    unsigned frame_desktop_witness = 0;
                     for (std::size_t i=0; i<a.size(); ++i) {
                         self_witness += int(no_shadow[i][0])-int(a[i][0])>2;
-                        desktop_witness += int(a[i][3])-int(ungrounded[i][3])>2;
+                        const bool shadow = int(a[i][3])-int(ungrounded[i][3])>2;
+                        desktop_witness += shadow;
+                        frame_desktop_witness += shadow;
+                    }
+                    if (!mode && !desktop_matte_checked && frame_desktop_witness > 0) {
+                        verify_desktop_shadow_matte(instance, source, target, tick, source_tick,
+                            reference, package_image, control, flat_coverage);
+                        desktop_matte_checked = true;
                     }
                 }
                 std::printf("tick=%llu mae=%.8f max=%u differing_pixels_gt16=%u\n",
@@ -431,7 +589,8 @@ int run(const char *manifest, const std::filesystem::path &out, unsigned mode) {
     }
     std::printf("poses=%u warm_motion_misses=%u max_mae=%.8f self_shadow_pixels=%u desktop_shadow_pixels=%u complete=%d\n",
         compared,missed,highest_mean,self_witness,desktop_witness,int(complete));
-    require(compared >= 20 && complete && settled && (mode || desktop_witness),
+    require(compared >= 20 && complete && settled && (mode || desktop_witness) &&
+        (mode || desktop_matte_checked),
         "fixture did not observe pose, exact release, and native desktop shadow contribution");
     for (int tick : {5,8,11}) require(std::filesystem::exists(out/(std::to_string(tick)+"-package.png")),
         "fixture missed a required live pose during async handoff");
@@ -446,7 +605,7 @@ int run(const char *manifest, const std::filesystem::path &out, unsigned mode) {
             folded->meshes.front().indices.end()) == 624,
         "shadow control requires the Paper package's 25 by 25 mesh");
     folded_witness(std::move(*folded), *values, *pool, source, target, native_image, package_image,
-        control, native, without_self, out);
+        control, native, without_self, flat_coverage, out);
     // Native raster drawing leaves a program bound; do not leave a
     // pending-deletion binding for the next variant's GL state guard.
     glUseProgram(0);

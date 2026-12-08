@@ -75,8 +75,8 @@ constexpr std::size_t VERTEX_BYTES = 2 * SHEET_GRID_VERTICES * 5 * sizeof(float)
 constexpr std::size_t INDEX_BYTES = SHEET_TRIANGLES * 3 * sizeof(std::uint16_t);
 constexpr std::size_t MATERIAL_BYTES = 4 * sizeof(float);
 
-void require(bool ok, const std::string &message) {
-    if (!ok) throw std::runtime_error(message);
+void require(bool ok, std::string_view message) {
+    if (!ok) throw std::runtime_error(std::string(message));
 }
 
 void box_wire(double (&out)[4], const Box &b) {

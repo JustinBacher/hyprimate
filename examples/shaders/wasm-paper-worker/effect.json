@@ -1,5 +1,6 @@
 {
   "version": 2,
+  "blur_mask": true,
   "events": ["move"],
   "wasm": {"path": "simulation.wasm", "abi": 1},
   "helpers": ["paper-common.glsl"],
@@ -20,6 +21,8 @@
     "stiffness": {"type": "float", "default": 0.75, "min": 0.0, "max": 1.0}
   },
   "window_lifecycle": {
+    "mapped_blur": true,
+    "blur_source": "shape",
     "version": 1,
     "drive_body": false,
     "motion_trigger": "translation",

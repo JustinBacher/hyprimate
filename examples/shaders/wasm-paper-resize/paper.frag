@@ -42,6 +42,11 @@ float paper_shadow(vec3 p, vec3 n) {
 }
 
 void main() {
+    if (hypr_blur_mask) {
+        float coverage = hypr_sample_source(clamp(material_uv, vec2(0.0), vec2(1.0))).r * paper_values.y;
+        color = vec4(coverage);
+        return;
+    }
     vec4 texel = hypr_sample_source(material_uv);
     if (texel.a <= 0.001) discard;
     vec3 n = normalize(surface_normal);

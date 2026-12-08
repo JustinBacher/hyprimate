@@ -11,6 +11,7 @@ layout(std140) uniform PaperMaterial {
 layout(location = 0) out vec4 color;
 
 void main() {
+    if (hypr_blur_mask) discard;
     vec2 uv = material_uv;
     float height = max(surface_position.z, 0.0);
     vec2 footprint = max(fwidth(material_uv), vec2(0.000001));

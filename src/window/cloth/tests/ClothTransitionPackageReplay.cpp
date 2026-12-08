@@ -166,6 +166,139 @@ void compare_continuity(const std::vector<std::uint8_t> &previous,
     require(difference < std::uint64_t{previous.size()} * 160, "specimen motion discontinuity");
 }
 
+std::vector<std::uint8_t> blur_shape_pixels() {
+    std::vector<std::uint8_t> pixels(RGBA_BYTES);
+    constexpr double radius = .24;
+    for (unsigned y = 0; y < HEIGHT; ++y) for (unsigned x = 0; x < WIDTH; ++x) {
+        const double u = double(x) / (WIDTH - 1), v = double(y) / (HEIGHT - 1);
+        const double cx = std::clamp(u, radius, 1.0 - radius);
+        const double cy = std::clamp(v, radius, 1.0 - radius);
+        const bool inside = (u - cx) * (u - cx) + (v - cy) * (v - cy) <= radius * radius;
+        const std::size_t offset = (std::size_t(y) * WIDTH + x) * 4;
+        pixels[offset] = inside ? 192 : 0;
+        pixels[offset + 1] = 13;
+        pixels[offset + 2] = 241;
+        pixels[offset + 3] = 255;
+    }
+    return pixels;
+}
+
+std::vector<std::uint8_t> transparent_glass_pixels() {
+    std::vector<std::uint8_t> pixels(RGBA_BYTES);
+    for (std::size_t offset = 0; offset < pixels.size(); offset += 4) {
+        pixels[offset] = 231;
+        pixels[offset + 1] = 17;
+        pixels[offset + 2] = 197;
+        pixels[offset + 3] = 0;
+    }
+    return pixels;
+}
+
+std::size_t vertex_at_uv(Vec2 wanted) {
+    std::size_t closest = 0;
+    double best = 1e9;
+    for (std::size_t id = 0; id < SHEET_GRID_VERTICES; ++id) {
+        const auto uv = sheet_uv(id);
+        const double distance = (uv.x - wanted.x) * (uv.x - wanted.x) +
+            (uv.y - wanted.y) * (uv.y - wanted.y);
+        if (distance < best) { best = distance; closest = id; }
+    }
+    return closest;
+}
+
+std::array<int, 2> frame_pixel(const SheetFrame &frame, std::size_t id) {
+    const auto &position = frame.position[id];
+    return {static_cast<int>(std::lround(WIDTH * (.5 + position.x))),
+        static_cast<int>(std::lround(HEIGHT * (.5 + position.y)))};
+}
+
+void verify_shape_matte(s::Instance &instance, Targets &targets, const SheetFrame &frame,
+    std::uint64_t request_tick, std::uint64_t pose_tick, float opacity) {
+    const auto shape_pixels = blur_shape_pixels();
+    const auto glass_pixels = transparent_glass_pixels();
+    struct SampleTextures {
+        GLuint ids[2]{};
+        SampleTextures() {
+            glGenTextures(2, ids);
+            for (const auto id : ids) {
+                glBindTexture(GL_TEXTURE_2D, id);
+                glTexStorage2D(GL_TEXTURE_2D, 1, GL_RGBA8, WIDTH, HEIGHT);
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+            }
+        }
+        ~SampleTextures() { glDeleteTextures(2, ids); }
+    } samples;
+    const auto upload = [](GLuint texture, const std::vector<std::uint8_t> &pixels) {
+        glBindTexture(GL_TEXTURE_2D, texture);
+        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, WIDTH, HEIGHT, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+        require(glGetError() == GL_NO_ERROR, "shape matte fixture upload failed");
+    };
+    upload(samples.ids[0], shape_pixels);
+    upload(samples.ids[1], glass_pixels);
+
+    const s::Source shape{.texture = samples.ids[0], .width = WIDTH, .height = HEIGHT};
+    const s::Source glass{.texture = samples.ids[1], .width = WIDTH, .height = HEIGHT};
+    const s::WindowMatteTarget matte{
+        .framebuffer = targets.native_shade_framebuffer, .texture = targets.native_shade, .shape = &shape};
+
+    const auto inside_frame = [](const std::array<int, 2> &p) {
+        return p[0] >= 0 && p[0] < static_cast<int>(WIDTH) &&
+            p[1] >= 0 && p[1] < static_cast<int>(HEIGHT);
+    };
+    const auto center_id = vertex_at_uv({.5, .5});
+    const auto center = frame_pixel(frame, center_id);
+    require(inside_frame(center), "fractional-opacity Cloth center is outside the raster target");
+
+    auto target = targets.dst();
+    std::string error;
+    const bool rendered = instance.render_window_pair(glass, target, s::WindowDrawMode::Replay,
+        request_tick, &matte, error);
+    const std::string detail = error.empty() ? "no renderer diagnostic" : error;
+    require(rendered, "Cloth transparent-glass shape matte replay: " + detail);
+    std::vector<std::uint8_t> pixels(RGBA_BYTES), color(RGBA_BYTES);
+    read_rgba(targets.native_shade_framebuffer, pixels);
+    read_rgba(targets.framebuffer, color);
+
+    for (unsigned y = 0; y < HEIGHT; ++y) for (unsigned x = 0; x < WIDTH; ++x) {
+        const std::size_t offset = (std::size_t(y) * WIDTH + x) * 4;
+        require(color[offset + 3] == 0, "transparent Cloth source unexpectedly contributed color alpha");
+        require(pixels[offset] == pixels[offset + 1] && pixels[offset] == pixels[offset + 2] &&
+                pixels[offset] == pixels[offset + 3],
+            "Cloth shape red coverage was tinted by lighting, source RGB, or alpha");
+    }
+
+    const int expected = static_cast<int>(std::lround(192.0 * opacity));
+    bool opacity_witness = false;
+    for (int y = center[1] - 3; y <= center[1] + 3; ++y) for (int x = center[0] - 3; x <= center[0] + 3; ++x) {
+        if (x < 0 || x >= static_cast<int>(WIDTH) || y < 0 || y >= static_cast<int>(HEIGHT)) continue;
+        const auto offset = (std::size_t(y) * WIDTH + x) * 4;
+        opacity_witness |= std::abs(int(pixels[offset]) - expected) <= 2;
+    }
+    require(opacity_witness, "Cloth matte did not preserve selected animation opacity");
+
+    bool corner_checked = false;
+    constexpr std::array<Vec2, 4> corners{{{1.0 / 24.0, 1.0 / 24.0},
+        {23.0 / 24.0, 1.0 / 24.0}, {1.0 / 24.0, 23.0 / 24.0}, {23.0 / 24.0, 23.0 / 24.0}}};
+    for (const auto uv : corners) {
+        const auto point = frame_pixel(frame, vertex_at_uv(uv));
+        if (!inside_frame(point) || point[0] < 2 || point[1] < 2 ||
+            point[0] + 2 >= static_cast<int>(WIDTH) || point[1] + 2 >= static_cast<int>(HEIGHT)) continue;
+        for (int y = point[1] - 2; y <= point[1] + 2; ++y) for (int x = point[0] - 2; x <= point[0] + 2; ++x) {
+            const auto offset = (std::size_t(y) * WIDTH + x) * 4;
+            require(pixels[offset] == 0, "Cloth rounded source corner hole filled in the shape matte");
+        }
+        corner_checked = true;
+        break;
+    }
+    require(corner_checked, "fractional-opacity Cloth pose had no visible rounded-corner witness");
+    const auto *committed = instance.window_pose(s::WindowPoseSelection::Committed);
+    require(committed && committed->tick == request_tick && committed->frame.tick == pose_tick,
+        "Cloth paired matte changed the selected worker pose");
+}
+
 TrackResult drive(s::Instance &instance, const s::Values &values, hyprimate::wasm::WindowWorkerPool &pool,
     Targets &targets, NativeSheetRenderer &renderer, ClothFlutter &native, s::Event event,
     Box start, std::uint64_t &tick, unsigned stop_after_draws, bool from_open,
@@ -187,6 +320,7 @@ TrackResult drive(s::Instance &instance, const s::Values &values, hyprimate::was
     bool visible = false;
     bool visible_close_motion = false;
     double elapsed = 0;
+    bool shape_mask_checked = false;
     for (unsigned iteration = 0; iteration < LIMIT; ++iteration) {
         const bool first = iteration == 0 && !prepared_first;
         if (playback_enabled && (playback_index == playback_inputs.size() ||
@@ -257,10 +391,12 @@ TrackResult drive(s::Instance &instance, const s::Values &values, hyprimate::was
         const auto status = instance.project_worker_window(input, frame, error);
         require(status != s::WindowProjectStatus::Error, "project: " + error);
         if (status == s::WindowProjectStatus::Complete) { complete = true; break; }
-        require(instance.authorize_worker_window(tick, pool, error), "authorize: " + error);
+        const bool authorized = instance.authorize_worker_window(tick, pool, error);
+        require(authorized, "authorize: " + error);
         if (status == s::WindowProjectStatus::Staged) {
             const auto *staged = instance.window_pose(s::WindowPoseSelection::Staged);
             require(staged && staged->frame.tick < references.size(), "invalid receipt provenance");
+            const auto pose_tick = staged->frame.tick;
             const auto &reference = references[static_cast<std::size_t>(staged->frame.tick)];
             SheetFrame native_frame;
             reference.native.frame({result.capture.w, result.capture.h}, native_frame);
@@ -269,6 +405,16 @@ TrackResult drive(s::Instance &instance, const s::Values &values, hyprimate::was
             read_rgba(targets.framebuffer, actual);
             renderer.render(native_frame, static_cast<float>(reference.native.opacity()), material.shading > 0, targets);
             read_rgba(targets.native_output_framebuffer, expected);
+            bool shape_visible = false;
+            std::size_t shape_visible_pixels = 0;
+            for (std::size_t i = 3; i < actual.size() && shape_visible_pixels <= 32; i += 4)
+                if (actual[i] > 2 && ++shape_visible_pixels > 32) shape_visible = true;
+            if (!shape_mask_checked && event == s::Event::Open && shape_visible &&
+                reference.native.opacity() > .15 && reference.native.opacity() < .9) {
+                verify_shape_matte(instance, targets, native_frame, tick, pose_tick,
+                    static_cast<float>(reference.native.opacity()));
+                shape_mask_checked = true;
+            }
             if ((!drawn || accept_every) &&
                 (event == s::Event::Move || event == s::Event::Resize || event == s::Event::Open)) {
                 result.accepted_serial = instance.window_worker_serial(false);
@@ -316,6 +462,8 @@ TrackResult drive(s::Instance &instance, const s::Values &values, hyprimate::was
     }
     require(result.draws > 0, "worker produced no owner draws");
     require(event != s::Event::Open || visible, "Open never reached a visible native/package pose");
+    require(event != s::Event::Open || shape_mask_checked,
+        "Open missed a visible fractional-opacity shape matte pose");
     if (!stop_after_draws) require(complete, "worker did not complete");
     if (held_fade && event == s::Event::Close) {
         require(visible && result.draws > 1 && visible_close_motion,
@@ -471,7 +619,8 @@ void replay_retired_predecessor(s::Instance &instance, s::Program &close_program
     const auto status = close_instance.project_worker_window(input, frame, error);
     require(status == s::WindowProjectStatus::Awaiting,
         "new Close did not begin without polling a result: " + error);
-    require(close_instance.authorize_worker_window(close_tick, pool, error), "Close authorize: " + error);
+    const bool close_authorized = close_instance.authorize_worker_window(close_tick, pool, error);
+    require(close_authorized, "Close authorize: " + error);
 
     IsolatedRasterSource isolated;
     require(isolated.texture != targets.source && glIsTexture(isolated.texture),
@@ -625,7 +774,9 @@ void run_case(const char *transition_manifest, const char *motion_manifest, s::E
         native = opened.native;
         capture = opened.capture;
         predecessor_pixels = std::move(opened.pixels);
-        require(instance.suspend_window_worker_for_close(), "suspend Open");
+        const auto selected = instance.select_continuation();
+        require(selected && instance.suspend_window_worker_for_drawn_close(selected),
+            "suspend exact-presented Open checkpoint");
     } else if (motion) {
         auto moved = drive(instance, motion->values, *pool, targets, renderer, native,
             predecessor, capture, tick, scratch_negative ? 12U : retired_only ? 1U : 24U, false,

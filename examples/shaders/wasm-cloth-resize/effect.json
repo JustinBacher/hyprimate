@@ -1,5 +1,6 @@
 {
   "version": 2,
+  "blur_mask": true,
   "events": ["resize"],
   "wasm": {"path": "simulation.wasm", "abi": 1},
   "parameters": {
@@ -12,6 +13,8 @@
     "gravity": {"type": "float", "default": 1.0, "min": 0.0, "max": 3.0}
   },
   "window_lifecycle": {
+    "mapped_blur": true,
+    "blur_source": "shape",
     "version": 1,
     "drive_body": false,
     "motion_trigger": "translation",

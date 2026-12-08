@@ -53,19 +53,23 @@ in vec2 source_uv;
 uniform sampler2D image;
 uniform vec4 material_color;
 uniform bool sample_image;
+uniform bool shape_mask;
 uniform vec4 source_rect;
 layout(location = 0) out vec4 color;
 void main() {
-    color = sample_image ? texture(image, source_rect.xy + source_uv * source_rect.zw) :
-        vec4(material_color.rgb * material_color.a, material_color.a);
+    if (sample_image) {
+        vec4 sampled = texture(image, source_rect.xy + source_uv * source_rect.zw);
+        color = shape_mask ? vec4(sampled.r) : sampled;
+    } else color = vec4(material_color.rgb * material_color.a, material_color.a);
 }
 )");
         require(m_program != 0, "native Liquid raster shader");
         m_image = glGetUniformLocation(m_program, "image");
         m_material_color = glGetUniformLocation(m_program, "material_color");
         m_sample_image = glGetUniformLocation(m_program, "sample_image");
+        m_shape_mask = glGetUniformLocation(m_program, "shape_mask");
         m_source_rect = glGetUniformLocation(m_program, "source_rect");
-        require(m_image >= 0 && m_material_color >= 0 && m_sample_image >= 0 && m_source_rect >= 0,
+        require(m_image >= 0 && m_material_color >= 0 && m_sample_image >= 0 && m_shape_mask >= 0 && m_source_rect >= 0,
             "native Liquid raster uniforms");
         glGenVertexArrays(1, &m_vao);
         glGenBuffers(1, &m_vertices);
@@ -84,7 +88,8 @@ void main() {
         GLsizei height,
         std::span<const LiquidVertex> surface,
         std::span<const LiquidVertex> meniscus,
-        animation::Rgba meniscus_color, std::array<float, 4> source_rect = {0, 0, 1, 1}) {
+        animation::Rgba meniscus_color, std::array<float, 4> source_rect = {0, 0, 1, 1},
+        bool shape_mask = false) {
         glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
         glViewport(0, 0, width, height);
         glDisable(GL_SCISSOR_TEST);
@@ -101,11 +106,12 @@ void main() {
         glBindSampler(0, 0); // Native meshes use the source texture's own linear/clamp state.
         glUniform1i(m_image, 0);
         glUniform4fv(m_source_rect, 1, source_rect.data());
+        glUniform1i(m_shape_mask, shape_mask ? GL_TRUE : GL_FALSE);
 
         glEnable(GL_BLEND);
         glBlendEquationSeparate(GL_FUNC_ADD, GL_FUNC_ADD);
         glBlendFuncSeparate(GL_ONE, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
-        if (!meniscus.empty()) {
+        if (!meniscus.empty() && !shape_mask) {
             glUniform1i(m_sample_image, GL_FALSE);
             glUniform4f(m_material_color, meniscus_color.r, meniscus_color.g,
                 meniscus_color.b, meniscus_color.a);
@@ -134,7 +140,7 @@ void main() {
     }
 
     GLuint m_program = 0, m_vao = 0, m_vertices = 0;
-    GLint m_image = -1, m_material_color = -1, m_sample_image = -1, m_source_rect = -1;
+    GLint m_image = -1, m_material_color = -1, m_sample_image = -1, m_shape_mask = -1, m_source_rect = -1;
 };
 
 struct OutputOracle {
@@ -517,7 +523,7 @@ int main(int argc, char **argv) try {
                 glBindFramebuffer(GL_FRAMEBUFFER, fbo);
                 glReadPixels(0, 0, 96, 64, GL_RGBA, GL_UNSIGNED_BYTE, package_pixels.data());
                 native_raster.render(native_fbo, textures[4], 96, 64, native_surface_span,
-                    native_meniscus_span, native_meniscus_color);
+                    {}, native_meniscus_color, {0, 0, 1, 1}, true);
                 glBindFramebuffer(GL_FRAMEBUFFER, native_fbo);
                 glReadPixels(0, 0, 96, 64, GL_RGBA, GL_UNSIGNED_BYTE, native_pixels.data());
                 compare_rgba(native_pixels, package_pixels, tick, "native blur shape", matte_oracle);

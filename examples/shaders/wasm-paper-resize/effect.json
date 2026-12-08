@@ -1,5 +1,6 @@
 {
   "version": 2,
+  "blur_mask": true,
   "events": [
     "resize"
   ],
@@ -115,6 +116,8 @@
     }
   },
   "window_lifecycle": {
+    "mapped_blur": true,
+    "blur_source": "shape",
     "version": 1,
     "drive_body": false,
     "handoff_bytes": 15304,

@@ -8,6 +8,11 @@ vec4 ramp(float texel) {
     return vec4(vec3(light), light + shadow);
 }
 void main() {
+    if (hypr_blur_mask) {
+        float coverage = hypr_sample_source(clamp(hypr_uv, vec2(0.0), vec2(1.0))).r * cloth_alpha;
+        color = vec4(coverage);
+        return;
+    }
     float texel = 128.0 + shade_coord * 127.0;
     float lower = floor(texel);
     vec4 shade = mix(ramp(lower), ramp(lower + 1.0), fract(texel));

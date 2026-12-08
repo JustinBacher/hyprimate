@@ -9,6 +9,8 @@
     "motion_trigger": "translation",
     "close_placement": "fixed",
     "close_blur": "native_unwarped",
+    "mapped_blur": true,
+    "blur_source": "shape",
     "edge_frame": {
       "open": {"bounds": "screen", "fallback": "bottom"},
       "close": {"bounds": "screen", "fallback": "bottom", "side": "auto"}
