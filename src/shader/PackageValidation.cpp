@@ -542,9 +542,22 @@ namespace hyprimate::shader::package_detail {
             require(slice_next == decl.end && placements == l.placements,
                 "continuation placement mask or coverage mismatch");
             require(!decl.observation_scope ||
-                        placements == (std::uint64_t{1} << static_cast<unsigned>(ContinuationPlacement::PostWindows)),
-                "current-output observation requires only post-windows placement");
+                        (decl.wallpaper == ContinuationWallpaper::Original ?
+                            placements == (std::uint64_t{1} << static_cast<unsigned>(ContinuationPlacement::PostWallpaper)) :
+                            placements == (std::uint64_t{1} << static_cast<unsigned>(ContinuationPlacement::PostWindows))),
+                "current-output observation requires its declared placement only");
+            if (decl.wallpaper == ContinuationWallpaper::Original)
+                require(env.original && decl.observation_scope == ContinuationObservationScope::CurrentOutput &&
+                            placements == (std::uint64_t{1} << static_cast<unsigned>(ContinuationPlacement::PostWallpaper)),
+                    "original wallpaper sampling requires environment.original, current_output and post_wallpaper only");
         }
+        if (p.window_lifecycle && env.used())
+            require(env.original && !env.processed && !env.interactions && !env.publish && !env.sample_state &&
+                        !env.settle_ms && env.channel.empty() && !env.state && !env.emit &&
+                        std::ranges::any_of(p.continuations, [](const ContinuationDeclaration &decl) {
+                            return decl.wallpaper == ContinuationWallpaper::Original;
+                        }),
+                "window lifecycle environment access requires original wallpaper continuation capability only");
         require(next == p.passes.size(), "unclaimed continuation passes");
         const bool has_cpu = std::ranges::any_of(p.passes, [](const Pass &pass) {
             return !pass.cpu.empty();
@@ -646,9 +659,15 @@ namespace hyprimate::shader::package_detail {
             require((!profile.open_edge || valid_edge(*profile.open_edge, false)) &&
                         (!profile.close_edge || valid_edge(*profile.close_edge, true)),
                 "invalid window edge frame");
+            const bool continuation_wallpaper = env.original && !env.processed && !env.interactions &&
+                !env.publish && !env.sample_state && !env.settle_ms && env.channel.empty() &&
+                !env.state && !env.emit && std::ranges::any_of(p.continuations,
+                    [](const ContinuationDeclaration &decl) {
+                        return decl.wallpaper == ContinuationWallpaper::Original;
+                    });
             require(events.size() <= 4 && !events.contains(Event::Workspace) &&
-                        !events.contains(Event::Wallpaper) && !env.used() && env.channel.empty() &&
-                        env.settle_ms == 0 && capture.profile == WorkspaceCaptureProfile::Legacy &&
+                        !events.contains(Event::Wallpaper) && (!env.used() || continuation_wallpaper) &&
+                        env.channel.empty() && env.settle_ms == 0 && capture.profile == WorkspaceCaptureProfile::Legacy &&
                         std::ranges::all_of(p.bounds, [](float b) { return b == 0; }),
                 "window_lifecycle cannot combine with workspace, environment or legacy bounds");
             require(!profile.blur_source || (p.blur_mask &&

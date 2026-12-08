@@ -1631,7 +1631,8 @@ namespace hyprimate::shader {
         return true;
     }
 
-    bool Instance::render_continuation(unsigned draw, const Target &target, std::string &error) {
+    bool Instance::render_continuation(unsigned draw, const Target &target,
+        const EnvironmentInputs *borrowed_environment, std::string &error) {
         error.clear();
         if (!m_impl || !m_impl->continuation_state || m_impl->faulted ||
             !m_impl->continuation_state->candidate || draw >= m_impl->continuation_state->result.draw_count ||
@@ -1654,7 +1655,25 @@ namespace hyprimate::shader {
                 return item.mesh >= 0 && std::ranges::any_of(item.outputs,
                     [](Ref ref) { return ref.kind == ResourceKind::Output; });
             });
-        if (!render_impl({}, target, false, error, false, WindowDrawMode::Replay, 0, true)) {
+        const bool wallpaper = decl.wallpaper == ContinuationWallpaper::Original;
+        if (!wallpaper && borrowed_environment)
+            return fail(error, "continuation wallpaper input is not declared");
+        Source source{};
+        if (borrowed_environment) {
+            const auto &env = *borrowed_environment;
+            const auto finite = [](const auto &values) {
+                return std::ranges::all_of(values, [](float value) { return std::isfinite(value); });
+            };
+            if (!env.original || env.processed || env.state || env.disturbances || !env.interactions.empty() ||
+                env.original == target.texture || m_impl->owns_texture(env.original) || !glIsTexture(env.original) ||
+                !finite(env.output_origin) ||
+                !std::isfinite(env.output_origin[0] + env.output_size[0]) ||
+                !std::isfinite(env.output_origin[1] + env.output_size[1]) ||
+                !valid_source_uv(env.output_rect) || !valid_source_uv(env.original_uv))
+                return fail(error, "invalid or aliased borrowed wallpaper input");
+            source.environment = env;
+        }
+        if (!render_impl(source, target, false, error, false, WindowDrawMode::Replay, 0, true)) {
             m_impl->faulted = true;
             state.instance_prefixes.fill(std::nullopt);
             return false;
@@ -2191,6 +2210,12 @@ namespace hyprimate::shader {
         auto &instance = *m_impl;
         const auto &program = *instance.owner;
         const bool retired = retired_width != 0 && retired_height != 0;
+        if (window && program.package.environment.original &&
+            std::ranges::any_of(program.package.continuations, [](const ContinuationDeclaration &decl) {
+                return decl.wallpaper == ContinuationWallpaper::Original;
+            }) && (source.environment.original || source.environment.processed || source.environment.state ||
+                source.environment.disturbances || !source.environment.interactions.empty()))
+            return fail(error, "window lifecycle cannot borrow continuation wallpaper environment inputs");
         if (instance.is_retired_window() != retired)
             return fail(error, "retired window requires its dedicated draw route");
         if (instance.continuation ? (window || !source_free) : program.package.window_lifecycle.has_value() != window)

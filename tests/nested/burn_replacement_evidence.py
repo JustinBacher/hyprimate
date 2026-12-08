@@ -65,7 +65,7 @@ def detached(lines, owner, generation=None):
         for di in range(si + 1, len(lines)):
             draw = lines[di]
             submission = fields(draw).get('submission')
-            if ('[hyprimate] continuation draw placement=post_windows ' not in draw or
+            if (not re.search(r'\[hyprimate\] continuation draw placement=post_(?:windows|wallpaper) ', draw) or
                     not submission or not same_seal(draw, seal)):
                 continue
             for promotion in lines[di + 1:]:
@@ -93,7 +93,7 @@ def producer_submission(lines, owner, seal):
             continue
         for di in range(index + 1, len(lines)):
             draw = lines[di]
-            if ('[hyprimate] continuation draw placement=post_windows ' not in draw or
+            if (not re.search(r'\[hyprimate\] continuation draw placement=post_(?:windows|wallpaper) ', draw) or
                     not same_seal(draw, seal) or fields(draw).get('submission') != p['submission']):
                 continue
             promotion = next((line for line in lines[di + 1:]

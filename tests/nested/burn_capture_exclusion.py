@@ -45,6 +45,24 @@ def same_seal(line, seal):
     a, b = fields(line), fields(seal)
     return all(key in b and a.get(key) == b[key] for key in SEAL_KEYS)
 
+def original_wallpaper_sample(log, start, draw, seal):
+    if ('placement=post_wallpaper ' not in draw or not same_seal(draw, seal)):
+        return None
+    expected = fields(draw)
+    if expected.get('output') is None or expected.get('submission') is None:
+        return None
+    with log.open('rb') as stream:
+        stream.seek(start)
+        lines = stream.read().decode(errors='replace').splitlines()
+    for line in lines:
+        if '[hyprimate] continuation original wallpaper sampled ' not in line:
+            continue
+        actual = fields(line)
+        if (actual.get('output') == expected['output'] and
+                actual.get('submission') == expected['submission']):
+            return line
+    return None
+
 
 class PrivateDisplaySession(evidence.Session):
     """Nested session with separately addressed outer and inner Wayland clients."""
@@ -309,10 +327,12 @@ def enter_private_network_namespace(argv, parent_net):
         raise RuntimeError('private network namespace was not established')
 
 
-def observe(session, manifest, capture_exclusion=False):
+def observe(session, manifest, capture_exclusion=False, require_original_wallpaper_sample=False):
     # Outer screenshots always use the saved outer socket, never the inner one.
     duration = 12000 if capture_exclusion else 1800
-    configure(session, 'workspace={enabled=false},window={enabled=true,style="burn",'
+    wallpaper_settings = ('wallpaper={source_namespace="burn-evidence"},'
+                          if require_original_wallpaper_sample else '')
+    configure(session, wallpaper_settings + 'workspace={enabled=false},window={enabled=true,style="burn",'
               'movement={enabled=false},open={enabled=true,effect=' + json.dumps(str(manifest)) +
               f',effect_duration={duration}' + '},close={enabled=true,effect=' + json.dumps(str(manifest)) +
               f',effect_duration={duration}' + '}}')
@@ -324,6 +344,11 @@ def observe(session, manifest, capture_exclusion=False):
                                                 f'plugin:hyprimate:window:{phase}:effect_duration'))
         if duration_option.get('int', duration_option.get('float')) != duration:
             raise RuntimeError(('effect duration did not stick', phase, duration_option))
+    if require_original_wallpaper_sample:
+        value = json.loads(session.hc('-j', 'getoption',
+                                      'plugin:hyprimate:wallpaper:source_namespace'))
+        if value.get('str', '') != 'burn-evidence':
+            raise RuntimeError(('original wallpaper source namespace not applied', value))
     session.hc('dismissnotify', '-1')
     time.sleep(1.5)
     baseline = session.outer_snap('outer-background')
@@ -404,7 +429,7 @@ def observe(session, manifest, capture_exclusion=False):
                     for di in range(max(index, expiry_index, owner_expiry[0]) + 1, len(lines)):
                         candidate = lines[di]
                         submission = fields(candidate).get('submission')
-                        if ('[hyprimate] continuation draw placement=post_windows ' not in candidate or
+                        if (not re.search(r'\[hyprimate\] continuation draw placement=post_(?:windows|wallpaper) ', candidate) or
                                 not submission or not same_seal(candidate, seal)):
                             continue
                         for pi in range(di + 1, len(lines)):
@@ -442,8 +467,13 @@ def observe(session, manifest, capture_exclusion=False):
                 changed = ImageChops.difference(captured, baseline).getbbox()
                 if not changed:
                     raise RuntimeError('sealed promoted tail has no visible outer difference')
-                # The offset is taken immediately before the sole inner request. A
-                # receipt from an earlier frame cannot satisfy this observation.
+                # The pre-effect inner baseline above is not this capture probe. A successful
+                # sample for this sealed scope must be logged before the single inner request.
+                sample_receipt = None
+                if require_original_wallpaper_sample:
+                    sample_receipt = original_wallpaper_sample(log, start, draw, seal)
+                    if sample_receipt is None:
+                        raise RuntimeError('original wallpaper source unavailable or no successful sample for sealed scope before inner screencopy')
                 request_offset = log.stat().st_size
                 inner = session.capture_inner_once()
                 inner_difference = ImageChops.difference(inner, inner_baseline)
@@ -485,6 +515,7 @@ def observe(session, manifest, capture_exclusion=False):
                     raise RuntimeError(('old scope drew or promoted after capture revocation', late))
                 return {'seal': seal, 'owner_expiry': owner_expiry[1], 'expiry': expiry, 'draw': draw, 'promotion': promotion,
                         'revocation': revoked, 'repair': repaired,
+                        'original_wallpaper_sample': sample_receipt,
                         'capture_requested_ns': pending['requested_ns'],
                         'capture_completed_ns': pending['completed_ns'],
                         'promoted_difference_bbox': changed,
@@ -542,6 +573,9 @@ def main():
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument('--display-only', action='store_true', help='run only the independent outer-display probe')
     mode.add_argument('--capture-exclusion', action='store_true', help='request one inner screencopy during the sealed tail')
+    parser.add_argument('--require-original-wallpaper-sample', action='store_true',
+                        help='require a successful sample from this package’s detached PostWallpaper draw before the inner screencopy; '
+                             'requires a diagnostics plugin built with -DHYPRIMATE_DIAGNOSTICS=ON')
     parser.add_argument('--plugin', required=True, type=Path)
     parser.add_argument('--package', required=True, type=Path)
     parser.add_argument('--render-node', type=Path,
@@ -549,13 +583,24 @@ def main():
     parser.add_argument('--runtime-root', type=Path, default=Path('/tmp'))
     parser.add_argument('--private-net-parent', help=argparse.SUPPRESS)
     args = parser.parse_args()
+    if args.require_original_wallpaper_sample and not args.capture_exclusion:
+        parser.error('--require-original-wallpaper-sample requires --capture-exclusion')
     enter_private_network_namespace(sys.argv, args.private_net_parent)
     plugin, manifest = (p.resolve(strict=True) for p in (args.plugin, args.package))
     node = evidence.resolve_render_node(args.render_node)
     if not plugin.is_file() or not manifest.is_file():
         parser.error('expected plugin and manifest files')
-    if not {'open', 'close'}.issubset(json.loads(manifest.read_text()).get('events', [])):
+    manifest_data = json.loads(manifest.read_text())
+    if not {'open', 'close'}.issubset(manifest_data.get('events', [])):
         parser.error('package must declare open and close events')
+    if args.require_original_wallpaper_sample:
+        environment = manifest_data.get('environment')
+        continuations = manifest_data.get('continuations')
+        if (not isinstance(environment, dict) or environment.get('original') is not True or
+                not isinstance(continuations, list) or
+                not any(isinstance(item, dict) and item.get('wallpaper') == 'original'
+                        for item in continuations)):
+            parser.error('--require-original-wallpaper-sample needs environment.original and a wallpaper: original continuation')
     root = args.runtime_root.resolve(strict=True)
     if not root.is_dir():
         parser.error('runtime root must be an existing directory')
@@ -565,7 +610,8 @@ def main():
     try:
         evidence.validate_render_node(node)
         with private_session(out, plugin, node, root) as session:
-            result = observe(session, manifest, args.capture_exclusion)
+            result = observe(session, manifest, args.capture_exclusion,
+                             args.require_original_wallpaper_sample)
         if args.capture_exclusion:
             lines = (out / 'hyprland.log').read_text(errors='replace').splitlines()
             revoked_index = lines.index(result['revocation'])

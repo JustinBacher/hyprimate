@@ -1880,6 +1880,21 @@ bool CHyprContinuationOutput::with_post_wallpaper(const SubmissionWitness &,
     const hyprimate::shader::PostWallpaperRequest &, hyprimate::shader::PostWallpaperRender, void *) noexcept {
     return false;
 }
+bool CHyprContinuationOutput::with_original_wallpaper(const SubmissionWitness &,
+    const hyprimate::shader::OriginalWallpaperRequest &,
+    hyprimate::shader::OriginalWallpaperRender, void *) noexcept {
+    return false;
+}
+bool CHyprContinuationOutput::validate_original_wallpaper(const SubmissionWitness &,
+    const hyprimate::shader::OriginalWallpaperRequest &,
+    const hyprimate::shader::OriginalWallpaperEvidence &) noexcept {
+    return false;
+}
+bool CHyprContinuationOutput::original_wallpaper_identity_still_authorized(const SubmissionWitness &,
+    const hyprimate::shader::OriginalWallpaperRequest &,
+    const hyprimate::shader::OriginalWallpaperEvidence &) noexcept {
+    return false;
+}
 std::optional<hyprimate::shader::ContinuationLayer> CHyprContinuationOutput::acquire_layer(
     const SubmissionWitness &w, const ScopedContinuation &scope, ScreenRevision revision, std::uint64_t placement,
     std::uint32_t width, std::uint32_t height, const hyprimate::shader::ContinuationGeometry &geometry) noexcept {

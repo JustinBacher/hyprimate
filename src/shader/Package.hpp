@@ -240,6 +240,7 @@ namespace hyprimate::shader {
     };
     enum class ContinuationPlacement : std::uint8_t { PostWallpaper, UnderOwner, PostWindows };
     enum class ContinuationObservationScope : std::uint8_t { CurrentOutput };
+    enum class ContinuationWallpaper : std::uint8_t { Original };
     struct ContinuationSlice {
         ContinuationPlacement placement{};
         unsigned begin = 0, end = 0; // Half-open indices in Package::passes.
@@ -256,6 +257,7 @@ namespace hyprimate::shader {
         unsigned begin = 0, end = 0; // Half-open, isolated Initialize/Update/Render group.
         unsigned max_draws = 0;
         std::vector<ContinuationSlice> slices;
+        std::optional<ContinuationWallpaper> wallpaper;
         bool operator==(const ContinuationDeclaration &) const = default;
     };
     struct Package {

@@ -38,11 +38,24 @@ Package package(std::string wasm) {
     d.slices.push_back({ContinuationPlacement::PostWindows, 6, 7});
     p.continuations.push_back(std::move(d)); return p;
 }
+Package wallpaper_package(std::string wasm) {
+    auto p = package(std::move(wasm));
+    p.environment.original = true;
+    p.passes[6].fragment = "layout(location=0) out vec4 color; void main(){color=hypr_wallpaper_original_available?texture(hypr_wallpaper_original,vec2(0.25,0.25)):vec4(0.0,0.4,0.8,1.0);}";
+    p.continuations[0].wallpaper = ContinuationWallpaper::Original;
+    p.continuations[0].slices[0].placement = ContinuationPlacement::PostWallpaper;
+    p.continuations[0].ingress = PublicationKind::ApprovedPrepaintObservation;
+    p.continuations[0].observation_scope = ContinuationObservationScope::CurrentOutput;
+    p.continuations[0].limits.placements = std::uint64_t{1} << static_cast<unsigned>(ContinuationPlacement::PostWallpaper);
+    return p;
+}
 struct Image {
     GLuint texture = 0, framebuffer = 0;
     Image() {
         glGenTextures(1, &texture); glBindTexture(GL_TEXTURE_2D, texture);
         glTexStorage2D(GL_TEXTURE_2D, 1, GL_RGBA8, 32, 32);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
         glGenFramebuffers(1, &framebuffer); glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
         glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, texture, 0);
     }
@@ -64,6 +77,13 @@ struct Host final : ContinuationHost {
     RecordLane lane{.offset = 0, .kind = RecordLaneKind::F32};
     std::map<std::uint64_t, std::unique_ptr<Image>> images;
     Image output;
+    Image wallpaper;
+    bool wallpaper_available = false, wallpaper_protected = false, capture_active = false, locked = false;
+    bool wallpaper_mode = false;
+    std::uint64_t wallpaper_identity = 1, wallpaper_owner = 2, wallpaper_revision = 3, wallpaper_privacy = 4;
+    unsigned wallpaper_borrows = 0, wallpaper_validations = 0;
+    unsigned wallpaper_identity_checks = 0;
+    std::optional<OriginalWallpaperEvidence> last_wallpaper_evidence;
     std::uint64_t next = 1, last_painted = 0;
     unsigned updates = 0, composites = 0, promotions = 0;
     bool deny_after_paint = false, revoke_on_release = false;
@@ -117,7 +137,7 @@ struct Host final : ContinuationHost {
     std::optional<ContinuationOutputFacts> output_facts(const ScopedContinuation &s,
         const SubmissionWitness &w) const noexcept override {
         if (s != scope || w != active) return {};
-        return ContinuationOutputFacts{{0, 0, 32, 32}, 1, 1, 0, 1};
+        return ContinuationOutputFacts{{0, 0, 32, 32}, 1, 1, 0, wallpaper_mode ? 2u : 1u};
     }
     std::optional<ContinuationPacket> packet(const ScreenTick &t, std::size_t i) const noexcept override { return broker.packet(t, i); }
     std::optional<ProducerNotice> notice(const ScreenTick &t, std::size_t i) const noexcept override { return broker.notice(t, i); }
@@ -135,8 +155,41 @@ struct Host final : ContinuationHost {
     }
     void retire_scope(const ScopedContinuation &s) noexcept override { broker.retire_scope(s); }
     bool with_post_wallpaper(const SubmissionWitness &, const PostWallpaperRequest &, PostWallpaperRender, void *) noexcept override { return false; }
+    bool with_original_wallpaper(const SubmissionWitness &w, const OriginalWallpaperRequest &,
+        OriginalWallpaperRender render, void *context) noexcept override {
+        ++wallpaper_borrows;
+        if (w != active || !wallpaper_available || wallpaper_protected || capture_active || locked || !render) return false;
+        OriginalWallpaperEvidence evidence{}; evidence.witness=w; evidence.texture_identity=wallpaper_identity;
+        evidence.owner_identity=wallpaper_owner; evidence.content_revision=wallpaper_revision;
+        evidence.context_owner=w.context; evidence.egl_owner=w.egl_owner; evidence.privacy_epoch=wallpaper_privacy;
+        evidence.uv={0,0,1,1}; evidence.width=evidence.height=32; evidence.source_public=true;
+        last_wallpaper_evidence = evidence;
+        return render(context,{evidence,wallpaper.texture});
+    }
+    bool validate_original_wallpaper(const SubmissionWitness &w, const OriginalWallpaperRequest &,
+        const OriginalWallpaperEvidence &e) noexcept override {
+        ++wallpaper_validations;
+        return w == active && wallpaper_available && !wallpaper_protected && !capture_active && !locked &&
+            e.witness == w && e.texture_identity == wallpaper_identity && e.owner_identity == wallpaper_owner &&
+            e.content_revision == wallpaper_revision && e.context_owner == w.context && e.egl_owner == w.egl_owner &&
+            e.privacy_epoch == wallpaper_privacy && e.uv == std::array<float,4>{0,0,1,1} &&
+            e.width == 32 && e.height == 32 && e.source_public;
+    }
+    bool original_wallpaper_identity_still_authorized(const SubmissionWitness &w,
+        const OriginalWallpaperRequest &request, const OriginalWallpaperEvidence &e) noexcept override {
+        ++wallpaper_identity_checks;
+        return w == active && w.output == e.witness.output && wallpaper_available &&
+            !wallpaper_protected && !capture_active && !locked && e.source_public &&
+            e.texture_identity == wallpaper_identity && e.owner_identity == wallpaper_owner &&
+            e.content_revision == wallpaper_revision && e.context_owner == w.context &&
+            e.egl_owner == w.egl_owner && e.privacy_epoch == wallpaper_privacy &&
+            e.uv == std::array<float,4>{0,0,1,1} && e.width == 32 && e.height == 32 &&
+            request.logical_crop.x == w.logical_x && request.logical_crop.y == w.logical_y &&
+            request.logical_crop.w == w.logical_width && request.logical_crop.h == w.logical_height &&
+            !request.max_bilinear_taps;
+    }
     bool queue(const SubmissionWitness &w, ContinuationPlanStage stage, std::uint64_t token) noexcept override {
-        return w == active && stage == ContinuationPlanStage::PostWindows && token == 42;
+        return w == active && (stage == ContinuationPlanStage::PostWindows || stage == ContinuationPlanStage::PostWallpaper) && token == 42;
     }
     std::optional<ContinuationLayer> acquire_layer(const SubmissionWitness &w, const ScopedContinuation &s,
         ScreenRevision revision, std::uint64_t placement, std::uint32_t width, std::uint32_t height,
@@ -539,6 +592,102 @@ void main() {
         CHECK(consumer.result(receipt, host.broker.committed_revision(host.scope, receipt)));
     }
 }
+void wallpaper_continuation(std::string wasm) {
+    auto spec=wallpaper_package(std::move(wasm));
+    CHECK(bool(validate_package(spec)));
+    auto values=parameter_values(spec); Program program; std::string error;
+    if (!values || !program.initialize_window(std::move(spec),*values,error,eglGetProcAddress)) {
+        std::fprintf(stderr,"wallpaper program: %s\n",error.c_str()); ++g_failures; return;
+    }
+    Host host;
+    host.wallpaper_mode=true;
+    host.limits.placements=std::uint64_t{1}<<static_cast<unsigned>(ContinuationPlacement::PostWallpaper);
+    const auto first=host.witness(1); CHECK(host.acquire(first)); CHECK(host.reserve_scope(host.scope));
+    CHECK(host.broker.reserve_producer(host.producer,0,PublicationKind::AcceptedOwnerDraw,host.limits,std::span(&host.lane,1)));
+    const float record=1;
+    auto staged=host.broker.stage_records(host.producer,0,{1},{first.model_frame,0},1,std::as_bytes(std::span(&record,1)));
+    CHECK(staged.has_value()); if (!staged) return;
+    CHECK(host.broker.accept_owner({*staged,first,host.scope.scope,OwnerDrawProof::FinalMappedBody,.5F,9,true}));
+    CHECK(host.broker.publish_notice({host.producer,0,{1},ProducerNoticeKind::Interrupted,.5F,9,{}}));
+    CHECK(host.close(first,101));
+    std::array<unsigned char,32*32*4> source{};
+    for (unsigned y=0;y<32;++y) for (unsigned x=0;x<32;++x) {
+        const auto i=(y*32+x)*4; source[i]=static_cast<unsigned char>(x*7);
+        source[i+1]=static_cast<unsigned char>(y*7); source[i+2]=64; source[i+3]=255;
+    }
+    glBindTexture(GL_TEXTURE_2D,host.wallpaper.texture);
+    glTexSubImage2D(GL_TEXTURE_2D,0,0,0,32,32,GL_RGBA,GL_UNSIGNED_BYTE,source.data());
+    host.wallpaper_available=true;
+    const auto second=host.witness(2); CHECK(host.acquire(second));
+    ContinuationConsumer consumer(host,host.scope);
+    CHECK(consumer.begin(program,second,true,error));
+    CHECK(consumer.plan(ContinuationConsumer::Paint::Candidate,second,ContinuationPlacement::PostWallpaper,42));
+    CHECK(consumer.draw(ContinuationConsumer::Paint::Candidate,second,ContinuationPlacement::PostWallpaper,42));
+    const auto sampled=host.output.pixel();
+    CHECK(host.wallpaper_borrows==1 && sampled[0]>35 && sampled[0]<75 &&
+        sampled[1]>35 && sampled[1]<75 && sampled[2]>55 && sampled[2]<75);
+    CHECK(host.broker.seal_collection(second)); CHECK(host.broker.composed({second,102,{}}));
+    CHECK(consumer.composed({second,102,{}})); CHECK(host.broker.commit_result({second,102,true}));
+    const CommitReceipt accepted{second,102,true};
+    CHECK(consumer.result(accepted,host.broker.committed_revision(host.scope,accepted)));
+    CHECK(host.last_wallpaper_evidence.has_value());
+    const auto third=host.witness(3);
+    const OriginalWallpaperRequest request{{second.logical_x,second.logical_y,second.logical_width,second.logical_height},0};
+    if (host.last_wallpaper_evidence)
+        CHECK(host.validate_original_wallpaper(second,request,*host.last_wallpaper_evidence));
+    const auto painted_before_replay=host.composites;
+    CHECK(host.acquire(third));
+    if (host.last_wallpaper_evidence) {
+        CHECK(!host.validate_original_wallpaper(third,request,*host.last_wallpaper_evidence));
+        CHECK(host.original_wallpaper_identity_still_authorized(third,request,*host.last_wallpaper_evidence));
+    }
+    glBindFramebuffer(GL_FRAMEBUFFER,host.output.framebuffer); const GLfloat clear[4]={};
+    glClearBufferfv(GL_COLOR,0,clear);
+    CHECK(consumer.plan(ContinuationConsumer::Paint::Replay,third,ContinuationPlacement::PostWallpaper,42));
+    CHECK(consumer.draw(ContinuationConsumer::Paint::Replay,third,ContinuationPlacement::PostWallpaper,42));
+    CHECK(!consumer.retired() && host.composites==painted_before_replay &&
+        host.output.pixel()[3]==0 && host.images.size()==1 && host.wallpaper_identity_checks>0);
+    CHECK(host.close(third,103));
+    const auto fourth=host.witness(4); CHECK(host.acquire(fourth));
+    ++host.wallpaper_owner;
+    if (host.last_wallpaper_evidence)
+        CHECK(!host.original_wallpaper_identity_still_authorized(fourth,request,*host.last_wallpaper_evidence));
+    --host.wallpaper_owner; host.wallpaper_available=false;
+    glBindFramebuffer(GL_FRAMEBUFFER,host.output.framebuffer); glClearBufferfv(GL_COLOR,0,clear);
+    CHECK(consumer.plan(ContinuationConsumer::Paint::Replay,fourth,ContinuationPlacement::PostWallpaper,42));
+    CHECK(!consumer.draw(ContinuationConsumer::Paint::Replay,fourth,ContinuationPlacement::PostWallpaper,42));
+    CHECK(consumer.retired() && host.wallpaper_identity_checks>1 && host.output.pixel()[3]==0);
+    CHECK(host.images.empty());
+
+    for (unsigned denied=0;denied<3;++denied) {
+        Host protected_host;
+        protected_host.limits.placements=std::uint64_t{1}<<static_cast<unsigned>(ContinuationPlacement::PostWallpaper);
+        protected_host.wallpaper_mode=true;
+        const auto owner=protected_host.witness(1); CHECK(protected_host.acquire(owner));
+        CHECK(protected_host.reserve_scope(protected_host.scope));
+        CHECK(protected_host.broker.reserve_producer(protected_host.producer,0,PublicationKind::AcceptedOwnerDraw,
+            protected_host.limits,std::span(&protected_host.lane,1)));
+        auto packet=protected_host.broker.stage_records(protected_host.producer,0,{1},{owner.model_frame,0},1,
+            std::as_bytes(std::span(&record,1)));
+        CHECK(packet.has_value()); if (!packet) continue;
+        CHECK(protected_host.broker.accept_owner({*packet,owner,protected_host.scope.scope,
+            OwnerDrawProof::FinalMappedBody,.5F,9,true}));
+        CHECK(protected_host.broker.publish_notice({protected_host.producer,0,{1},
+            ProducerNoticeKind::Interrupted,.5F,9,{}})); CHECK(protected_host.close(owner,201));
+        protected_host.wallpaper_available=true;
+        if (denied==0) protected_host.wallpaper_protected=true;
+        if (denied==1) protected_host.capture_active=true;
+        if (denied==2) protected_host.locked=true;
+        const auto w=protected_host.witness(2); CHECK(protected_host.acquire(w));
+        ContinuationConsumer fallback(protected_host,protected_host.scope);
+        CHECK(fallback.begin(program,w,true,error));
+        CHECK(fallback.plan(ContinuationConsumer::Paint::Candidate,w,ContinuationPlacement::PostWallpaper,42));
+        CHECK(fallback.draw(ContinuationConsumer::Paint::Candidate,w,ContinuationPlacement::PostWallpaper,42));
+        const auto pixel=protected_host.output.pixel();
+        CHECK(pixel[0]<3 && pixel[1]>95 && pixel[1]<110 && pixel[2]>195 && pixel[2]<212 && pixel[3]==255);
+        CHECK(protected_host.wallpaper_borrows==1);
+    }
+}
 }
 
 int main(int argc, char **argv) {
@@ -553,6 +702,7 @@ int main(int argc, char **argv) {
     if (wasm.empty()) { std::fprintf(stderr, "missing guest fixture\n"); return 1; }
     instance_prefix(wasm);
     mixed_prefix(wasm);
+    wallpaper_continuation(wasm);
     run(std::move(wasm));
     return g_failures ? 1 : 0;
 }

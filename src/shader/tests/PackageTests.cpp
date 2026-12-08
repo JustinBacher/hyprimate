@@ -805,6 +805,47 @@ void continuation_manifest() {
     unscoped_prepaint["continuations"][0]["ingress"] = "approved_prepaint_observation";
     unscoped_prepaint["continuations"][0]["diagnostic_only"] = true;
     check(bool(f.load(unscoped_prepaint)), "unscoped prepaint diagnostic remains valid");
+    auto wallpaper = manifest;
+    wallpaper["environment"] = {{"original", true}};
+    wallpaper["continuations"][0]["ingress"] = "approved_prepaint_observation";
+    wallpaper["continuations"][0]["observation_scope"] = "current_output";
+    wallpaper["continuations"][0]["wallpaper"] = "original";
+    wallpaper["continuations"][0]["slices"][0]["placement"] = "post_wallpaper";
+    const auto wallpaper_package = f.load(wallpaper);
+    check(wallpaper_package && wallpaper_package->continuations[0].wallpaper ==
+            ContinuationWallpaper::Original, "original wallpaper continuation is admitted explicitly");
+    check(!loaded->continuations[0].wallpaper, "legacy continuation has no wallpaper capability by default");
+    check(wallpaper_package && *wallpaper_package != *loaded,
+        "wallpaper capability participates in package generation equality");
+    if (wallpaper_package) {
+        auto invalid_capability = *wallpaper_package;
+        invalid_capability.environment.original = false;
+        check(!validate_package(invalid_capability), "programmatic wallpaper capability requires original environment");
+        invalid_capability = *wallpaper_package;
+        invalid_capability.continuations[0].observation_scope.reset();
+        check(!validate_package(invalid_capability), "programmatic wallpaper capability requires output scope");
+        invalid_capability = *wallpaper_package;
+        invalid_capability.continuations[0].slices[0].placement = ContinuationPlacement::PostWindows;
+        check(!validate_package(invalid_capability), "programmatic wallpaper capability requires PostWallpaper slice");
+    }
+    auto invalid_wallpaper = wallpaper;
+    invalid_wallpaper["continuations"][0].erase("wallpaper");
+    invalid_wallpaper.erase("environment");
+    invalid_wallpaper["continuations"][0].erase("observation_scope");
+    invalid_wallpaper["continuations"][0]["ingress"] = "accepted_owner_draw";
+    check(bool(f.load(invalid_wallpaper)), "wallpaper-free continuation remains source-free");
+    invalid_wallpaper = wallpaper; invalid_wallpaper["environment"]["original"] = false;
+    check(!f.load(invalid_wallpaper), "wallpaper sampling requires original environment capability");
+    invalid_wallpaper = wallpaper; invalid_wallpaper["continuations"][0].erase("observation_scope");
+    check(!f.load(invalid_wallpaper), "wallpaper sampling requires current-output scope");
+    invalid_wallpaper = wallpaper; invalid_wallpaper["continuations"][0]["observation_scope"] = "all_outputs";
+    check(!f.load(invalid_wallpaper), "wallpaper sampling rejects cross-output scope");
+    invalid_wallpaper = wallpaper; invalid_wallpaper["continuations"][0]["slices"][0]["placement"] = "post_windows";
+    check(!f.load(invalid_wallpaper), "wallpaper sampling requires post-wallpaper rendering");
+    invalid_wallpaper = wallpaper; invalid_wallpaper["continuations"][0]["wallpaper"] = "composed_desktop";
+    check(!f.load(invalid_wallpaper), "unknown wallpaper capability rejected");
+    invalid_wallpaper = wallpaper; invalid_wallpaper["continuations"][0]["wallpaper"] = true;
+    check(!f.load(invalid_wallpaper), "wallpaper capability requires a string");
     if (scoped_package) {
         auto invalid = *scoped_package;
         invalid.continuations[0].observation_scope = static_cast<ContinuationObservationScope>(255);
@@ -1214,7 +1255,11 @@ void window_lifecycle_manifest() {
     check(!f.load(invalid), "profile rejects explicit bounds");
     invalid = manifest;
     invalid["environment"] = Json::object();
-    check(!f.load(invalid), "profile rejects explicit environment");
+    check(!f.load(invalid), "profile rejects explicit empty environment");
+    invalid["environment"] = {{"original", true}};
+    check(!f.load(invalid), "original environment requires an opted-in continuation");
+    invalid["environment"] = {{"processed", true}};
+    check(!f.load(invalid), "lifecycle rejects processed environment access");
 
     manifest["textures"]["state"] = {{"ping_pong", true}};
     manifest["passes"].insert(manifest["passes"].begin() + 3, Json{

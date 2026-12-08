@@ -209,7 +209,7 @@ detached output.
 
 The continuation v2 publication receipt now correlates producer batches with
 broker enqueue or a terminal failure; it is not a presentation receipt
-([contract](wasm-effects.md#continuation-declarations-not-production-admitted)).
+([contract](wasm-effects.md#continuation-declarations)).
 The Bubble package has a v4 FIFO wake producer (up to eight outstanding batch
 IDs) and a screen consumer that packs up to eight producers per output. A host
 that cannot take a sample for a tick (no route, receipts outstanding, a

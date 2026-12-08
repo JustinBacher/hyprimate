@@ -725,8 +725,11 @@ namespace hyprimate::shader {
                         static_cast<float>(draw.source.w), static_cast<float>(draw.source.h)}};
             }
         }
-        const auto &request = m_impl->program->program.package().environment;
-        if (!bridge && request.used() && draw.canvas->captures_pixels())
+        const auto &package = m_impl->program->program.package();
+        const bool continuation_original = std::any_of(package.continuations.begin(), package.continuations.end(),
+            [](const auto &declaration) { return declaration.wallpaper == ContinuationWallpaper::Original; });
+        const auto &request = package.environment;
+        if (!bridge && !continuation_original && request.used() && draw.canvas->captures_pixels())
             return fail(error, "environment-aware window presentation is not available in a workspace capture");
         if (capture) {
             capture_guard.staged = true;
@@ -790,13 +793,13 @@ namespace hyprimate::shader {
                 static_cast<GLsizei>(raster->width), static_cast<GLsizei>(raster->height)};
         }
         WindowEnvironment environment;
-        if (!bridge && request.used()) {
+        if (!bridge && !continuation_original && request.used()) {
             environment = window_environment(ctx, request,
                 {float(draw.source.x), float(draw.source.y), float(draw.source.w), float(draw.source.h)});
             source.environment = environment.inputs;
         }
         const auto emit = [&] {
-            if (!bridge && live && request.emit) {
+            if (!bridge && !continuation_original && live && request.emit) {
                 emit_environment(ctx, request, draw.window, m_impl->instance.exported_texture(*request.emit));
             }
         };

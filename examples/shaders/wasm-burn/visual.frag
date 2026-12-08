@@ -24,7 +24,7 @@ vec3 movementGrain(vec2 point) {
     vec2 slope=mix(vec2(b-a,c-a),vec2(d-c,d-b),t.yx)*6.0*f*(1.0-f);
     return vec3(mix(mix(a,b,t.x),mix(c,d,t.x),t.y),slope);
 }
-vec4 movementSurface(vec2 paper, float state, float heat) {
+vec4 movementSurface(vec2 paper, float state, float heat, vec3 source) {
     const mat2 TURN=mat2(0.8,-0.6,0.6,0.8);
     vec3 stock=movementGrain(paper*0.0105+vec2(9.3,18.7));
     vec3 broad=movementGrain(paper*0.032);
@@ -48,7 +48,7 @@ vec4 movementSurface(vec2 paper, float state, float heat) {
     float ash=smoothstep(0.58,0.84,broad.x)*smoothstep(0.36,0.73,fiber)*depth;
     float seam=abs(fiber-0.48), branch=abs(rag.x-0.49)+0.3*seam;
     float fracture=(1.0-smoothstep(0.012,0.063,min(seam,branch)))*smoothstep(0.28,0.66,broad.x);
-    vec3 print=burnPrintedChar(vec3(0.42),depth,ash);
+    vec3 print=burnPrintedChar(source,depth,ash);
     print*=1.0+curl*(0.12+0.29*facing)-0.23*edge-fracture*0.46*depth;
     print+=vec3(0.105,0.073,0.046)*curl*max(facing,0.0);
     print+=vec3(0.21,0.20,0.17)*edge*smoothstep(0.42,0.72,fiber);
@@ -91,6 +91,16 @@ void main() {
         color=vec4(scorched*scorch,scorch); return;
     }
     float move=damage;
-    vec4 movementLayer=move>0.02 ? movementSurface(paper,move,misc.z) : vec4(0.0);
+    vec4 movementLayer=vec4(0.0);
+    if(move>0.02) {
+        vec3 source=vec3(0.42);
+        if(hypr_wallpaper_original_available) {
+            vec2 globalLogical=hypr_output_origin+hypr_uv*hypr_output_size;
+            vec2 outputUV=(globalLogical-hypr_output_origin)/hypr_output_size;
+            vec4 wallpaper=hypr_sample_wallpaper_original(outputUV);
+            if(wallpaper.a>0.0001) source=wallpaper.rgb/wallpaper.a;
+        }
+        movementLayer=movementSurface(paper,move,misc.z,source);
+    }
     color=movementLayer;
 }

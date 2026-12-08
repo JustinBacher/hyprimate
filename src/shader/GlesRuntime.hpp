@@ -282,7 +282,11 @@ namespace hyprimate::shader {
             const HyprimateContinuationOutputV1 &output, std::span<const ContinuationInput> inputs,
             HyprimateContinuationFrameResultV1 &result, std::span<HyprimateContinuationDrawV1> draws,
             std::string &error, std::span<const HyprimateContinuationNoticeV1> notices = {});
-        bool render_continuation(unsigned draw, const Target &target, std::string &error);
+        bool render_continuation(unsigned draw, const Target &target,
+            const EnvironmentInputs *borrowed_environment, std::string &error);
+        bool render_continuation(unsigned draw, const Target &target, std::string &error) {
+            return render_continuation(draw, target, nullptr, error);
+        }
         bool skip_continuation_draw(unsigned draw) noexcept;
         bool accept_continuation(std::uint64_t tick) noexcept;
         void reject_continuation() noexcept;

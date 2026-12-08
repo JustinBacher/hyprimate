@@ -255,7 +255,7 @@ static std::int32_t update(bool visual) {
             const float x1 = std::min(float(clock.width), std::ceil(right * clock.width) + pad_x);
             const float y1 = std::min(float(clock.height), std::ceil(bottom * clock.height) + pad_y);
             result.header.draw_count = 1;
-            result.draw.placement = HYPRIMATE_CONTINUATION_POST_WINDOWS;
+            result.draw.placement = HYPRIMATE_CONTINUATION_POST_WALLPAPER;
             result.draw.count = 4;
             result.header.footprint[0] = result.draw.clip[0] = x0;
             result.header.footprint[1] = result.draw.clip[1] = y0;

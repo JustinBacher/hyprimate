@@ -443,6 +443,8 @@ struct CHyprContinuationOutput::Impl {
         for (auto &owner : owners) owner.scopes[index] = false;
     }
     void retire_scope(const ScopedContinuation &scope) noexcept {
+        bool registered = false;
+        for (const auto &entry : scopes) registered |= entry && *entry == scope;
         for (auto &sample : worker_samples)
             if (sample.token && sample.owner_proof &&
                 sample.reservation.producer.prepared_generation == scope.key.prepared_generation &&
@@ -466,6 +468,9 @@ struct CHyprContinuationOutput::Impl {
         }
         for (std::size_t i = 0; i < scopes.size(); ++i)
             if (scopes[i] && *scopes[i] == scope) clear_scope(i);
+        // A fresh broker aggregate restarts its revision clock; drop the matching consumer before
+        // a later reservation can reuse this scope key with its old Instance.
+        if (registered && callbacks) callbacks->on_scope_revoked(scope);
     }
 #ifdef HYPRIMATE_CONTINUATION_WITNESS
     void prune_body_reservations() noexcept {

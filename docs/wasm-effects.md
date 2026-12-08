@@ -653,7 +653,7 @@ no cap: the count is bounded only by the number of simultaneously animating
 windows. This is an accepted, unbounded exception while Cloth remains native.
 Moving Cloth to its WASM package puts it under the lane cap above.
 
-## Continuation declarations (not production-admitted)
+## Continuation declarations
 
 A manifest v2 lifecycle package may declare a `continuations` array. Each
 version-1 declaration has an `id`, an `ingress` of `accepted_owner_draw` or
@@ -663,9 +663,16 @@ version-1 declaration has an `id`, an `ingress` of `accepted_owner_draw` or
 `offset` and `type` (`f32`, `i32`, `u32`, or `zero`); integer lanes can also
 declare both `min` and `max`. Slices name `begin` and `end` passes and one of
 `post_wallpaper`, `under_owner`, or `post_windows`. Pass endpoints are inclusive.
-The consumer pass group is a source-free suffix, distinct from the ordinary
-window-lifecycle group. Optional `diagnostic_only: true` marks a declaration
-for private testing, not compositor admission.
+The consumer pass group is a separate suffix, distinct from the ordinary
+window-lifecycle group. Its simulation is source-free. An optional
+`"wallpaper": "original"` grants the render slice the original-wallpaper
+sampler when authorized; it requires package `environment.original`,
+`approved_prepaint_observation` ingress, `observation_scope: "current_output"`,
+and only `post_wallpaper` placement.
+See [original and reactive wallpaper](shaders.md#original-and-reactive-wallpaper)
+for source eligibility, availability, and coordinate conventions. Optional
+`diagnostic_only: true` marks a declaration for private testing, not
+compositor admission.
 
 The opt-in `hyprimate_continuation_v1` imports are declared in
 [`hyprimate_continuation_v1.h`](../examples/shaders/hyprimate_continuation_v1.h).
@@ -679,8 +686,9 @@ its Store. Regular and special tags are nonzero when present; both tags zero
 denotes the output-wide pinned partition, whose records and notices carry
 tag zero. The seed is not derived from hidden records. No guest pointer survives an import. A rejected
 candidate retires its Store; replay composites only an already committed,
-host-owned layer. The compositor must certify all identities and placement
-facts before admission. Stock Hyprland continuation admission remains disabled.
+host-owned layer when its source remains authorized. The compositor must
+certify all identities and placement facts before admission. Stock Hyprland
+admission is limited to the supported current-output route.
 
 The optional `hyprimate_continuation_v2` producer imports in the same header
 add publication receipts without changing the version-1 declaration or

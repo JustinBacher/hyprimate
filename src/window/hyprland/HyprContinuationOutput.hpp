@@ -125,6 +125,15 @@ class CHyprContinuationOutput : public IHyprContinuationBinding {
     void retire_scope(const hyprimate::animation::ScopedContinuation &) noexcept override;
     bool with_post_wallpaper(const hyprimate::animation::SubmissionWitness &, const hyprimate::shader::PostWallpaperRequest &,
         hyprimate::shader::PostWallpaperRender, void *) noexcept override;
+    bool with_original_wallpaper(const hyprimate::animation::SubmissionWitness &,
+        const hyprimate::shader::OriginalWallpaperRequest &, hyprimate::shader::OriginalWallpaperRender,
+        void *) noexcept override;
+    bool validate_original_wallpaper(const hyprimate::animation::SubmissionWitness &,
+        const hyprimate::shader::OriginalWallpaperRequest &,
+        const hyprimate::shader::OriginalWallpaperEvidence &) noexcept override;
+    bool original_wallpaper_identity_still_authorized(const hyprimate::animation::SubmissionWitness &,
+        const hyprimate::shader::OriginalWallpaperRequest &,
+        const hyprimate::shader::OriginalWallpaperEvidence &) noexcept override;
     bool queue(const hyprimate::animation::SubmissionWitness &, hyprimate::shader::ContinuationPlanStage,
         std::uint64_t) noexcept override;
     std::optional<hyprimate::shader::ContinuationLayer> acquire_layer(const hyprimate::animation::SubmissionWitness &,

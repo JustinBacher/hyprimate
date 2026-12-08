@@ -333,6 +333,8 @@ namespace hyprimate::shader {
         if (w.output != m_scope.key.output || !m_scope.key.prepared_generation ||
             m_scope.key.declaration >= program.package().continuations.size() || !w.width || !w.height ||
             w.width > compute::MAX_EXTENT || w.height > compute::MAX_EXTENT) return false;
+        m_wallpaper_original = program.package().continuations[m_scope.key.declaration].wallpaper ==
+            ContinuationWallpaper::Original;
         const auto facts = m_host.output_facts(m_scope, w);
         if (!facts || m_revoke) return false;
         m_tick = m_host.begin_output_tick(m_scope, w, w.time, visible);
@@ -475,35 +477,48 @@ namespace hyprimate::shader {
             detail->width = layer->width;
             detail->height = layer->height;
         }
+        std::optional<OriginalWallpaperRequest> wallpaper_request;
+        if (m_wallpaper_original) wallpaper_request.emplace(OriginalWallpaperRequest{
+            {m_witness.logical_x, m_witness.logical_y, m_witness.logical_width, m_witness.logical_height}, 0});
         struct RenderCall {
             ContinuationConsumer &self; unsigned index; Clip view; std::string error; RasterDetail *detail;
-            bool invoked = false, ok = false;
-            static bool run(void *opaque, const ContinuationTarget &target) noexcept {
-                auto &c = *static_cast<RenderCall *>(opaque);
-                if (c.invoked || !target.framebuffer || !target.texture) return false;
-                c.invoked = true;
-                if (c.detail) {
-                    c.detail->invoked = true;
-                    c.detail->framebuffer = target.framebuffer;
-                    c.detail->mark(c.detail->callback_start);
-                }
+            const OriginalWallpaperRequest *wallpaper_request = nullptr;
+            ContinuationTarget target{};
+            std::optional<OriginalWallpaperEvidence> evidence;
+            bool invoked = false, wallpaper_invoked = false, ok = false;
+            bool render(const ContinuationTarget &target, const EnvironmentInputs *environment) noexcept {
+                if (invoked || !target.framebuffer || !target.texture) return false;
+                invoked = true;
+                if (detail) { detail->invoked = true; detail->framebuffer = target.framebuffer; detail->mark(detail->callback_start); }
                 try {
                     const Target private_target{.framebuffer = target.framebuffer, .texture = target.texture,
-                        .width = target.width, .height = target.height, .clear_before_render = true,
-                        .final_viewport = c.view};
-                    if (c.detail) {
-                        c.detail->rendered = true;
-                        c.detail->mark(c.detail->render_start);
-                    }
-                    c.ok = c.self.m_instance.render_continuation(c.index, private_target, c.error);
-                } catch (...) {
-                    c.ok = false;
+                        .width = target.width, .height = target.height, .clear_before_render = true, .final_viewport = view};
+                    if (detail) { detail->rendered = true; detail->mark(detail->render_start); }
+                    ok = self.m_instance.render_continuation(index, private_target, environment, error);
+                } catch (...) { ok = false; }
+                if (detail) { if (detail->rendered) detail->mark(detail->render_end); detail->mark(detail->callback_end); }
+                return ok;
+            }
+            static bool run_source(void *opaque, const OriginalWallpaperView &source) noexcept {
+                auto &c = *static_cast<RenderCall *>(opaque);
+                if (c.wallpaper_invoked || !source.texture || source.evidence.witness != c.self.m_witness) return false;
+                c.wallpaper_invoked = true; c.evidence = source.evidence;
+                EnvironmentInputs env{}; env.original = source.texture; env.original_uv = source.evidence.uv;
+                env.output_size = {static_cast<float>(c.self.m_witness.logical_width), static_cast<float>(c.self.m_witness.logical_height)};
+                env.output_origin = {static_cast<float>(c.self.m_witness.logical_x), static_cast<float>(c.self.m_witness.logical_y)};
+                return c.render(c.target, &env);
+            }
+            static bool run(void *opaque, const ContinuationTarget &target) noexcept {
+                auto &c = *static_cast<RenderCall *>(opaque);
+                c.target = target;
+                if (c.wallpaper_request) {
+                    const bool borrowed = c.self.m_host.with_original_wallpaper(c.self.m_witness,
+                        *c.wallpaper_request, &RenderCall::run_source, &c);
+                    if (c.wallpaper_invoked) return borrowed && c.ok;
+                    if (!borrowed) return c.render(target, nullptr);
+                    return false;
                 }
-                if (c.detail) {
-                    if (c.detail->rendered) c.detail->mark(c.detail->render_end);
-                    c.detail->mark(c.detail->callback_end);
-                }
-                return c.ok;
+                return c.render(target, nullptr);
             }
         } state{*this, index,
             // The guest draws in output pixels. The layer is an upright GL image whose top
@@ -513,7 +528,7 @@ namespace hyprimate::shader {
             {-item.geometry.clip.x,
                 static_cast<GLint>(layer->height) - static_cast<GLint>(m_witness.height) + item.geometry.clip.y,
                 static_cast<GLsizei>(m_witness.width), static_cast<GLsizei>(m_witness.height)},
-            {}, detail ? &*detail : nullptr};
+            {}, detail ? &*detail : nullptr, wallpaper_request ? &*wallpaper_request : nullptr, {}, std::nullopt};
         if (detail) {
             detail->wrapped = true;
             detail->mark(detail->wrapper_start);
@@ -526,6 +541,10 @@ namespace hyprimate::shader {
             return false;
         }
         item.layer = std::move(layer);
+        if (state.evidence) {
+            item.wallpaper_request = wallpaper_request;
+            item.wallpaper_evidence = state.evidence;
+        }
         return true;
     }
 
@@ -540,6 +559,19 @@ namespace hyprimate::shader {
                     std::find(producers.begin(), producers.end(), d.producer) == producers.end()) ||
                 (mode == Paint::Replay && !d.layer)) continue;
             found = true;
+            if (d.wallpaper_evidence) {
+                if (!d.wallpaper_request) { retire(); return false; }
+                if (mode == Paint::Replay) {
+                    if (!m_host.original_wallpaper_identity_still_authorized(w, *d.wallpaper_request, *d.wallpaper_evidence)) {
+                        retire(); return false;
+                    }
+                    d.done = true;
+                    continue;
+                }
+                if (!m_host.validate_original_wallpaper(w, *d.wallpaper_request, *d.wallpaper_evidence)) {
+                    retire(); return false;
+                }
+            }
             if ((mode == Paint::Candidate && !raster(d, static_cast<unsigned>(i), token)) || m_revoke ||
                 !m_host.begin_paint(w, token, *d.layer) || m_revoke) {
                 retire();

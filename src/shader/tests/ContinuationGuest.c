@@ -20,7 +20,7 @@ HYPRIMATE_ENTRY("consumer_update") int consumer_update(void) {
     HyprimateContinuationRecordInfoV1 info[16] = {{0}};
     float record = 0;
     if (hyprimate_continuation_screen(&screen) || hyprimate_continuation_output(&output) ||
-        output.scale != 1.0 || output.stream_seed != 1) return 1;
+        (output.stream_seed != 1 && output.stream_seed != 2)) return 1;
     const uint32_t scope = output.regular_scope ? output.regular_scope : output.special_scope;
     const int count = hyprimate_continuation_record_count();
     if (count < 0 || (count && hyprimate_continuation_read_records(0, &record, 1))) return 1;
@@ -40,7 +40,8 @@ HYPRIMATE_ENTRY("consumer_update") int consumer_update(void) {
     result.header.draw_count = 1;
     result.header.footprint[2] = (float)screen.width;
     result.header.footprint[3] = (float)screen.height;
-    result.draw.placement = HYPRIMATE_CONTINUATION_POST_WINDOWS;
+    result.draw.placement = output.stream_seed == 2 ?
+        HYPRIMATE_CONTINUATION_POST_WALLPAPER : HYPRIMATE_CONTINUATION_POST_WINDOWS;
     result.draw.first = 0;
     result.draw.count = 3;
     result.draw.clip[2] = (float)screen.width;

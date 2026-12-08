@@ -1,8 +1,10 @@
 # Design: detached window-effect presentation
 
-Stock Hyprland supports a source-free, current-output continuation for eligible
-Burn observations. Native Bubble and Burn remain the reference renderers;
-placement does not authorize sampling window pixels, wallpaper or lower-scene
+Stock Hyprland supports current-output continuations for eligible Burn
+observations. They are source-free by default; an explicit original-wallpaper
+opt-in permits only the separately authorized wallpaper source described in
+[the shader package guide](shaders.md#original-and-reactive-wallpaper).
+Placement alone does not authorize sampling window pixels or lower-scene
 content. The earlier private patched-compositor detached-owner receipt and
 fence ABI proposal is superseded, not a dependency or next step.
 
@@ -47,14 +49,12 @@ retired the aggregate and present-time revalidation failed the entire output,
 bumping its incarnation and erasing the earlier aftermath. Protection still
 revokes producers and the shared aggregate through acceptance and close paths.
 
-Rendering also requires the unchanged stock `live_route`: normal output pass,
-not capture or snapshot re-render, unlocked, no zoom and matching output.
-`grim` output screencopy includes the aftermath as ordinary composited output
-content from an unprotected owner; re-rendered capture and snapshot passes
-exclude it. A `render_begin not a live route` denial with `reason=zoom` on
-recreated monitor 2 was the output's startup zoom animation
-(`mouseZoomFactor != 1`); `reason=locked` during session lock was also correct.
-Neither warrants weakening the predicate.
+Rendering also requires the unchanged stock `live_route`: a normal output pass,
+not a capture or snapshot re-render, with the session unlocked, no zoom and a
+matching output. Stock capture guards revoke the affected continuation scope
+and repair its previous footprint; capture and snapshot re-renders do not
+borrow wallpaper or paint the continuation. A `render_begin not a live route`
+denial for zoom or a locked session is not a reason to weaken the predicate.
 
 Lock, output, workspace, geometry or producer changes, the 60-second cap,
 and completion retire via existing cleanup debt and repair. A unit test checks
@@ -122,7 +122,7 @@ A declared bounded record layout specifies finite typed values, maximum count an
 * **Accepted owner draw.** Bubble submits impacts, wakes, and film on the first accepted live revision. Stage them during Project. Publish only after the mapped transformer result or retained close composite is accepted and revalidated. A successful private GLES render alone is not enough. A repeated owner receipt, matte, or replay never enqueues a record. Accept records after the collecting traversal so drawing later in the same traversal cannot see a mixture of old and new screen state.
 * **Approved pre-paint observation.** Burn can publish source-free stamps while its real window retains native presentation. Validate after the final post-apply checks, including retained close geometry and ownership where relevant. An explicitly permitted native-presentation result is not the same as fallback after denial. A declined or protected observation must not publish. The stock current-output route denies footprints crossing outputs.
 
-The implemented [v2 producer receipt](wasm-effects.md#continuation-declarations-not-production-admitted)
+The implemented [v2 producer receipt](wasm-effects.md#continuation-declarations)
 correlates a staged batch with its eventual broker outcome. Acceptance is
 enqueue after the applicable approval, not screen presentation. Rejection,
 expiry or revocation can terminate pending work; later revocation of accepted
@@ -140,7 +140,7 @@ unused or invalidated. A result arriving in a later frame cannot be
 reinterpreted as that frame's observation, and the first Close fadeout is
 not eligible for this reservation. Missing reservation or approval denies
 publication rather than granting it from the worker's readiness. The
-[worker import contract](wasm-effects.md#continuation-declarations-not-production-admitted)
+[worker import contract](wasm-effects.md#continuation-declarations)
 describes the token and receipt. This is bounded ingress groundwork, not
 authorization to display a continuation or sample a compositor source.
 
@@ -267,13 +267,12 @@ ordinary output content. The stock Burn route instead permits its unprotected
 source-free aftermath in output screencopy while excluding re-render passes,
 as described above.
 
-Burn ground flakes require a separate, positively authorized lease of the
-post-wallpaper image at that stage; original or processed wallpaper is not
-proof of equivalence to all native background roots and fadeouts. Bubble
-refraction needs a different lower-scene lease cropped at the owner's
-z-position, with validated UV/provenance and protection. It is not an input
-to the detached simulation. Neither lease follows from a screenshot of the
-live monitor or a GLSL UV clamp.
+The original-wallpaper opt-in samples the selected source texture, not a
+composite of all native Background roots and fadeouts. Exact native Burn ground
+flakes would require a separately authorized lease of that post-wallpaper image.
+Bubble refraction needs a different lower-scene lease cropped at the owner's
+z-position, with validated UV/provenance and protection. Neither lease follows
+from a screenshot of the live monitor or a GLSL UV clamp.
 
 The two inputs can share a bounded crop primitive, not an admission rule.
 Burn needs an executed checkpoint after Background roots and fadeouts,
@@ -305,15 +304,16 @@ Close sampling.
 ## Stock Hyprland host
 
 `CHyprStockContinuationOutput` is the production host on stock Hyprland.
-Native Bubble draws its wakes as ordinary pass elements, and the stock host
-draws package continuations source-free without sampling window pixels.
+Native Bubble draws its wakes as ordinary pass elements. Package continuations
+do not sample window pixels; those explicitly requesting original wallpaper
+may borrow a validated source for a post-wallpaper render.
 
 Evidence is recorded as `ContinuationEvidence::Stock` and is deliberately weaker
 than the fence's:
 
 | Class | Meaning |
 | --- | --- |
-| issued | a PostWindows pass element was added for this frame |
+| issued | a PostWallpaper or PostWindows pass element was added for this frame |
 | executed | its draw ran in a live, real, non-capture, non-snapshot, non-read-only target on the intended monitor with the session unlocked |
 | presented | the monitor's output present event arrived for that frame |
 
@@ -325,11 +325,11 @@ witness cannot satisfy a Fence-only path or the reverse.
 
 Owner proof is the owner's own live, real animation draw in the same frame
 (`CHyprWindowPort::continuation_owner_drew`); a sample whose owner did not draw
-is discarded, never retimed. Consumer begin runs at `RENDER_POST_WINDOWS`
-because samples are staged during the owner's draw, which executes after the
-render stages. The host acquires one submission per output per frame whenever an
-owner binding, pending sample or scope exists, and keeps the output damaged and
-scheduled while any retained work exists.
+is discarded, never retimed. The host plans each continuation at its declared
+post-wallpaper or post-windows stage and collects approved observations for a
+later eligible tick. It acquires one submission per output per frame whenever
+an owner binding, pending sample or scope exists, and keeps the output damaged
+and scheduled while any retained work exists.
 
 Placement: the wake lies under its owner while the owner draws and over the windows
 after the owner is gone, as native's `CBubbleVestige::queue_under` does. At

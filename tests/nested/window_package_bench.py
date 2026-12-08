@@ -130,6 +130,7 @@ def trial(session, style, manifest, route, phase, warmup, duration_ms, out):
             stderr = stream.read().decode(errors='replace')
         for line in stderr.splitlines():
             for name, marker in (('draw', 'continuation draw placement=post_windows '),
+                                 ('draw', 'continuation draw placement=post_wallpaper '),
                                  ('promoted', 'continuation result promoted ')):
                 if marker in line:
                     fields = dict(re.findall(r'(\w+)=(\d+)', line))

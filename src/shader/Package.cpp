@@ -760,7 +760,7 @@ void continuations(Package &package, const Json &json) {
     for (const auto &item : json) {
         fields(item, {"version", "id", "ingress", "stride", "lanes", "packet_records",
             "packet_bytes", "tick_records", "tick_bytes", "begin", "end", "max_draws", "slices",
-            "diagnostic_only", "observation_scope"});
+            "diagnostic_only", "observation_scope", "wallpaper"});
         ContinuationDeclaration declaration;
         declaration.version = natural(item.at("version"), 1, 1);
         declaration.id = text(item.at("id"));
@@ -772,6 +772,9 @@ void continuations(Package &package, const Json &json) {
         if (item.contains("observation_scope"))
             declaration.observation_scope = choice<ContinuationObservationScope>(item.at("observation_scope"),
                 {{"current_output", ContinuationObservationScope::CurrentOutput}});
+        if (item.contains("wallpaper"))
+            declaration.wallpaper = choice<ContinuationWallpaper>(item.at("wallpaper"),
+                {{"original", ContinuationWallpaper::Original}});
         auto &limits = declaration.limits;
         limits.stride = natural(item.at("stride"), 4, ContinuationBroker::MAX_LANES * 4);
         limits.packet_records = natural(item.at("packet_records"), 1, ContinuationBroker::MAX_PACKET_RECORDS);
@@ -898,8 +901,12 @@ std::expected<Package,std::string> load_package(const std::string &path) {
             for(const auto &e:root.at("events"))package.events.push_back(choice<Event>(e,{{"open",Event::Open},{"close",Event::Close},{"move",Event::Move},{"resize",Event::Resize},{"workspace",Event::Workspace},{"wallpaper",Event::Wallpaper}}));
         }
         if (root.contains("window_lifecycle")) {
-            require(!root.contains("bounds") && !root.contains("environment"),
-                "window_lifecycle cannot declare bounds or environment");
+            const bool original_environment = root.contains("environment") &&
+                root.at("environment").is_object() && root.at("environment").contains("original") &&
+                root.at("environment").at("original").is_boolean() &&
+                root.at("environment").at("original").get<bool>();
+            require(!root.contains("bounds") && (!root.contains("environment") || original_environment),
+                "window_lifecycle cannot declare bounds or environment without original wallpaper continuation");
         }
         if (root.contains("workspace_capture")) {
             const auto &capture = root.at("workspace_capture");

@@ -34,7 +34,7 @@ def frames(report, style):
                if row.get('domain') == 'window' and row.get('style') == style)
 
 
-def verify(session, manifest, mode, blur):
+def verify(session, manifest, mode, blur, require_original_wallpaper_sample=False):
     session.hc('eval', 'hl.config({decoration={active_opacity=0.82,inactive_opacity=0.82,'
                'rounding=22,shadow={enabled=false},blur={enabled=' +
                ('true' if blur else 'false') + ',size=3,passes=2}}})')
@@ -42,7 +42,9 @@ def verify(session, manifest, mode, blur):
                'hl.animation({leaf="fade",enabled=false})')
     selection = ('effect=' + json.dumps(str(manifest)) + ',effect_duration=' + str(DURATION)
                  if mode == 'package' else 'effect=""')
-    configure(session, 'workspace={enabled=false},window={enabled=true,style="burn",'
+    wallpaper_settings = ('wallpaper={source_namespace="burn-evidence"},'
+                          if require_original_wallpaper_sample else '')
+    configure(session, wallpaper_settings + 'workspace={enabled=false},window={enabled=true,style="burn",'
               'movement={enabled=true},open={enabled=true,' + selection + '},'
               'close={enabled=true,' + selection + '},move={' + selection + '},'
               'resize={' + selection + '}}')
@@ -58,6 +60,11 @@ def verify(session, manifest, mode, blur):
         value = json.loads(session.hc('-j', 'getoption', option))
         if value.get('str', '') != (str(manifest) if mode == 'package' else ''):
             raise RuntimeError(('effect selection not applied', option, value))
+    if require_original_wallpaper_sample:
+        value = json.loads(session.hc('-j', 'getoption',
+                                      'plugin:hyprimate:wallpaper:source_namespace'))
+        if value.get('str', '') != 'burn-evidence':
+            raise RuntimeError(('original wallpaper source namespace not applied', value))
 
     time.sleep(1.45)
     session.hc('dismissnotify', '-1')
@@ -90,6 +97,21 @@ def verify(session, manifest, mode, blur):
 
     def fields(line):
         return dict(re.findall(r'(\w+)=(\d+)', line))
+
+    def original_wallpaper_sample_for_draw(lines, draw):
+        if 'placement=post_wallpaper ' not in draw:
+            return None
+        expected = fields(draw)
+        if expected.get('output') is None or expected.get('submission') is None:
+            return None
+        for line in lines:
+            if '[hyprimate] continuation original wallpaper sampled ' not in line:
+                continue
+            actual = fields(line)
+            if (actual.get('output') == expected['output'] and
+                    actual.get('submission') == expected['submission']):
+                return line
+        return None
 
     def fixture_owner(start, end, window):
         lines = scoped_receipts(start, end, '[hyprimate] smoke-evidence mapped')
@@ -287,7 +309,7 @@ def verify(session, manifest, mode, blur):
             'owner_expiry': owner_expired, 'fadeout_expiry': fadeout_expired}
         ready = approved and expiries_before_seal and ended and sealed
         draws = [(i, line) for i, line in enumerate(lines) if i > start and ready and
-                 '[hyprimate] continuation draw placement=post_windows ' in line and
+                 re.search(r'\[hyprimate\] continuation draw placement=post_(?:windows|wallpaper) ', line) and
                  same_seal(line, seal)]
         promotions = [(i, line) for i, line in enumerate(lines) if i > start and ready and
                       '[hyprimate] continuation result promoted ' in line and
@@ -296,6 +318,11 @@ def verify(session, manifest, mode, blur):
                      if promoted[0] > draw[0] and
                      fields(draw[1]).get('submission') is not None and
                      fields(draw[1]).get('submission') == fields(promoted[1]).get('submission')), None)
+        wallpaper_sample = original_wallpaper_sample_for_draw(lines, pair[0][1]) if pair else None
+        result['original_wallpaper_sample'] = {
+            'status': 'observed' if wallpaper_sample else
+                      'unavailable: no successful wallpaper sample matched a detached draw',
+            'receipt': wallpaper_sample}
         result['draw'] = {'status': 'observed' if draws else
                           'unavailable: no matching post-seal draw (declined or not observed)',
                           'receipts': [line for _, line in draws]}
@@ -883,6 +910,12 @@ def verify(session, manifest, mode, blur):
             'observed_route': cross['observed_route'],
             'route_evidence': cross['route_evidence']},
         'limitations': 'Denials and fallback diagnostics do not establish compositor paint; phase counts are not fixture-specific.'}
+    if mode == 'package':
+        invalid_ticks = scoped_receipts(0, stderr_log.stat().st_size,
+                                        'invalid or duplicate continuation screen tick')
+        if invalid_ticks:
+            raise RuntimeError(('invalid or duplicate continuation screen tick in positive package evidence',
+                                invalid_ticks))
     evidence.save(session.out / 'staged-results.json', observations)
     return observations
 
@@ -902,21 +935,35 @@ def main():
     parser.add_argument('--runtime-root', type=Path, help='absolute existing directory for private sockets')
     parser.add_argument('--blur', choices=('off', 'on', 'both'), default='both', help='blur configurations to run')
     parser.add_argument('--mode', choices=('native', 'package', 'both'), default='both', help='renderers to run')
+    parser.add_argument('--require-original-wallpaper-sample', action='store_true',
+                        help='require a sampled Burn wallpaper continuation and visible detached aftermath; '
+                             'requires a package with wallpaper: original, environment.original, and a '
+                             'diagnostics plugin built with -DHYPRIMATE_DIAGNOSTICS=ON')
     parser.add_argument('--require-detached', action='store_true',
                         help='require complete detached aftermath evidence for package runs')
     parser.add_argument('--private-net-parent', help=argparse.SUPPRESS)
     args = parser.parse_args()
     enter_private_network_namespace(sys.argv, args.private_net_parent)
-    if args.require_detached and args.mode == 'native':
-        parser.error('--require-detached requires a package run')
+    require_detached = args.require_detached or args.require_original_wallpaper_sample
+    if require_detached and args.mode == 'native':
+        parser.error('--require-detached and --require-original-wallpaper-sample require a package run')
     plugin = args.plugin.resolve(strict=True)
     manifest = args.package.resolve(strict=True)
     node = evidence.resolve_render_node(args.render_node)
     if not plugin.is_file() or not manifest.is_file():
         parser.error('expected a plugin and package manifest')
-    declared = json.loads(manifest.read_text()).get('events', [])
+    manifest_data = json.loads(manifest.read_text())
+    declared = manifest_data.get('events', [])
     if not {'open', 'close'}.issubset(declared):
         parser.error('package must declare open and close events')
+    if args.require_original_wallpaper_sample:
+        environment = manifest_data.get('environment')
+        continuations = manifest_data.get('continuations')
+        if (not isinstance(environment, dict) or environment.get('original') is not True or
+                not isinstance(continuations, list) or
+                not any(isinstance(item, dict) and item.get('wallpaper') == 'original'
+                        for item in continuations)):
+            parser.error('--require-original-wallpaper-sample needs environment.original and a wallpaper: original continuation')
     output = args.output.resolve()
     for blur in [b for b in (False, True) if args.blur == 'both' or (args.blur == 'on') == b]:
         for mode in [m for m in ('native', 'package') if args.mode in ('both', m)]:
@@ -924,14 +971,15 @@ def main():
             out.mkdir(parents=True, exist_ok=False)
             root = args.runtime_root.resolve(strict=True) if args.runtime_root else Path('/tmp')
             with private_session(out, plugin, node, root, session_type=LifecycleDisplaySession) as session:
-                result = verify(session, manifest, mode, blur)
+                result = verify(session, manifest, mode, blur,
+                                args.require_original_wallpaper_sample and mode == 'package')
                 session.verify_outer_device()
             result.update(invocation=sys.argv, plugin_sha256=sha256(plugin),
                           manifest_path=str(manifest), declared_events=declared,
                           package_artifacts={file.name: sha256(file) for file in sorted(manifest.parent.iterdir())
                                              if file.is_file()},
                           png_sha256={file.name: sha256(file) for file in sorted(out.glob('*.png'))})
-            if args.require_detached:
+            if require_detached:
                 if mode == 'native':
                     result['detached_qualification'] = {
                         'status': 'not applicable: native mode does not select the package'}
@@ -940,13 +988,19 @@ def main():
                     required = ('close_approval', 'owner_destroyed', 'close_record_ended',
                                 'proof_sealed', 'draw', 'promoted', 'retired_complete',
                                 'terminal', 'final_background', 'native_fadeout_destruction')
+                    if args.require_original_wallpaper_sample:
+                        required += ('original_wallpaper_sample',)
                     missing = {key: detached[key]['status'] for key in required
                                if detached[key]['status'] != 'observed'}
+                    if args.require_original_wallpaper_sample:
+                        visible = result['phases']['close']['aftermath_capture']
+                        if visible['status'] != 'observed':
+                            missing['visible_detached_aftermath'] = visible['status']
                     result['detached_qualification'] = {
                         'status': 'failed' if missing else 'passed', 'missing': missing,
                         'limitation': detached['native_fadeout_destruction']['status']}
             evidence.save(out / 'observations.json', result)
-            if args.require_detached and result['detached_qualification']['status'] == 'failed':
+            if require_detached and result['detached_qualification']['status'] == 'failed':
                 raise RuntimeError(('detached aftermath qualification failed',
                                     result['detached_qualification']['missing'], str(out)))
             print(f'{mode}, blur {"on" if blur else "off"}: evidence written to {out}')

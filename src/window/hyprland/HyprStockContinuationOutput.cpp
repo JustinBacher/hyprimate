@@ -13,6 +13,7 @@
 #include <hyprland/src/render/pass/PassElement.hpp>
 
 #include "HyprContinuationOutputImpl.hpp"
+#include "shader/hyprland/HyprWallpaperSource.hpp"
 #include "workspace/WorkspaceCaptureScope.hpp"
 
 using namespace hyprimate::animation;
@@ -79,9 +80,10 @@ namespace {
 
     constexpr auto UNDER = std::uint64_t{1} << static_cast<unsigned>(hyprimate::shader::ContinuationPlacement::UnderOwner);
     constexpr auto POST = std::uint64_t{1} << static_cast<unsigned>(hyprimate::shader::ContinuationPlacement::PostWindows);
+    constexpr auto POST_WALLPAPER = std::uint64_t{1} << static_cast<unsigned>(hyprimate::shader::ContinuationPlacement::PostWallpaper);
 
-    // Plugin-owned pass element for one PostWindows continuation placement. It
-    // carries only host-issued identity; every fact is revalidated at execution.
+    // Plugin-owned pass element for a continuation placement.
+    // It carries only host-issued identity; every fact is revalidated at execution.
     class CStockPassElement final : public IPassElement {
       public:
         CStockPassElement(CHyprStockContinuationOutput *host, std::weak_ptr<int> alive, SubmissionWitness witness,
@@ -277,8 +279,7 @@ CHyprStockContinuationOutput::Output *CHyprStockContinuationOutput::find(const S
 }
 
 Render::CRenderContext *CHyprStockContinuationOutput::context_for(const Output &out) const noexcept {
-    // The only two synchronous windows in which a layer may be leased and painted:
-    // consumer planning at RENDER_POST_WINDOWS, and the element's own draw.
+    // consumer planning at RENDER_POST_WALLPAPER or RENDER_POST_WINDOWS, and the element's own draw.
     if (m_planning && m_plan_output == &out) return m_plan_context;
     if (m_draw_output == &out) return m_draw_context;
     return nullptr;
@@ -403,7 +404,6 @@ void CHyprStockContinuationOutput::frame(const PHLMONITOR &monitor, const FrameS
                 !observation_scope(*m->scopes[i])) continue;
             const auto scope = *m->scopes[i];
             m->retire_scope(scope);
-            if (m->callbacks) m->callbacks->on_scope_revoked(scope);
             std::fprintf(stderr, "[hyprimate] stock continuation capture scope revoked output=%llu incarnation=%llu generation=%llu declaration=%llu\n",
                 static_cast<unsigned long long>(scope.key.output.monitor),
                 static_cast<unsigned long long>(scope.key.output.incarnation),
@@ -737,10 +737,12 @@ void CHyprStockContinuationOutput::owner_live_draw(Handle handle, const PHLWINDO
 void CHyprStockContinuationOutput::plan(const PHLMONITOR &monitor, Render::CRenderContext &ctx,
     hyprimate::shader::ContinuationPlanStage stage) noexcept {
     if (!m->installed || !m->callbacks || m_planning || !monitor ||
-        stage != hyprimate::shader::ContinuationPlanStage::PostWindows) {
+        (stage != hyprimate::shader::ContinuationPlanStage::PostWallpaper &&
+            stage != hyprimate::shader::ContinuationPlanStage::PostWindows)) {
 #ifdef HYPRIMATE_DIAGNOSTICS
-        if (stage == hyprimate::shader::ContinuationPlanStage::PostWindows)
-            std::fprintf(stderr, "[hyprimate] stock continuation denied: plan early installed=%d callbacks=%d planning=%d\n",
+        if (stage == hyprimate::shader::ContinuationPlanStage::PostWallpaper ||
+            stage == hyprimate::shader::ContinuationPlanStage::PostWindows)
+            std::fprintf(stderr, "[hyprimate] stock continuation denied: plan placement installed=%d callbacks=%d planning=%d\n",
                 int(m->installed), int(m->callbacks != nullptr), int(m_planning));
 #endif
         return;
@@ -750,8 +752,7 @@ void CHyprStockContinuationOutput::plan(const PHLMONITOR &monitor, Render::CRend
         // No admitted submission this frame: nothing to plan (not an error).
         return;
     }
-    if (!live_route(*out, ctx)) { STOCK_DENY("plan: post-windows context is not a live route"); return; }
-    if (!m->validate_observations(out->witness)) return;
+    if (!live_route(*out, ctx)) { STOCK_DENY("plan: placement context is not a live route"); return; }
     process_observations(*out, ctx);
     const auto w = out->witness;
     m_planning = true;
@@ -821,12 +822,14 @@ bool CHyprStockContinuationOutput::queue(const SubmissionWitness &w,
     hyprimate::shader::ContinuationPlanStage stage, std::uint64_t token) noexcept {
     auto *out = find(w);
     if (!token || !out || !out->active || !m_planning || m_plan_output != out || !m_plan_context ||
-        stage != hyprimate::shader::ContinuationPlanStage::PostWindows || m->rendering_layer ||
+        (stage != hyprimate::shader::ContinuationPlanStage::PostWallpaper &&
+            stage != hyprimate::shader::ContinuationPlanStage::PostWindows) || m->rendering_layer ||
         !live_route(*out, *m_plan_context)) return false;
     try {
         Render::IHyprRenderer::addPassElement(*m_plan_context, makeUnique<CStockPassElement>(this, m_alive, w, token,
             CBox{0, 0, double(w.width), double(w.height)}, w.scale));
     } catch (...) { return false; }
+    if (stage == hyprimate::shader::ContinuationPlanStage::PostWallpaper) out->wallpaper_token = token;
     out->issued = true;
     return true;
 }
@@ -1057,9 +1060,105 @@ std::optional<hyprimate::shader::ContinuationOutputFacts> CHyprStockContinuation
         scope.scope.kind == ScopeKind::Regular ? static_cast<std::uint32_t>(index + 1) : 0u,
         scope.scope.kind == ScopeKind::Special ? static_cast<std::uint32_t>(index + 1) : 0u, seed};
 }
+bool CHyprStockContinuationOutput::with_original_wallpaper(const SubmissionWitness &w,
+    const hyprimate::shader::OriginalWallpaperRequest &request,
+    hyprimate::shader::OriginalWallpaperRender render, void *data) noexcept {
+    using namespace hyprimate::shader;
+    auto *out = find(w);
+    auto *ctx = out && m_draw_output == out ? m_draw_context : nullptr;
+    const auto monitor = out ? out->monitor.lock() : PHLMONITOR{};
+    const auto exact_crop = request.logical_crop.x == w.logical_x && request.logical_crop.y == w.logical_y &&
+        request.logical_crop.w == w.logical_width && request.logical_crop.h == w.logical_height;
+    const auto egl_context = eglGetCurrentContext();
+    const auto egl_display = eglGetCurrentDisplay();
+    const auto authorized = [&]() -> std::optional<OriginalWallpaper> {
+        if (!m->installed || !m_capture_hooks_active || !out || !out->active || out->witness != w ||
+            !ctx || !render || !exact_crop || request.max_bilinear_taps || !monitor || monitor->needsACopyFB() ||
+            !m->port.session_unlocked() || !live_route(*out, *ctx) || !m->validate_observations(w) ||
+            !m_draw_token || m_draw_token != out->wallpaper_token || egl_context == EGL_NO_CONTEXT || egl_display == EGL_NO_DISPLAY ||
+            eglGetCurrentContext() != egl_context || eglGetCurrentDisplay() != egl_display)
+            return std::nullopt;
+        auto source = original_wallpaper(monitor, configured_wallpaper_namespace());
+        if (!source || !source.texture->m_texID || !source.texture->ok()) return std::nullopt;
+        return source;
+    };
+    const auto source = authorized();
+    if (!source) return false;
+    const auto owner = source->owner.lock();
+    OriginalWallpaperEvidence evidence{.witness = w,
+        .texture_identity = reinterpret_cast<std::uintptr_t>(source->texture.get()),
+        .owner_identity = reinterpret_cast<std::uintptr_t>(owner.get()), .content_revision = 0,
+        .context_owner = reinterpret_cast<std::uintptr_t>(ctx),
+        .egl_owner = reinterpret_cast<std::uintptr_t>(egl_context),
+        .egl_display_owner = reinterpret_cast<std::uintptr_t>(egl_display), .privacy_epoch = 0,
+        .uv = source->uv, .width = static_cast<std::uint32_t>(source->texture->m_size.x),
+        .height = static_cast<std::uint32_t>(source->texture->m_size.y), .source_public = true};
+    if (!evidence.texture_identity || !evidence.width || !evidence.height) return false;
+    const OriginalWallpaperView view{evidence, source->texture->m_texID};
+    const bool rendered = render(data, view);
+    const auto after = authorized();
+    if (!rendered || !after || after->texture.get() != source->texture.get() || after->owner.lock() != owner ||
+        after->uv != source->uv || after->texture->m_size != source->texture->m_size) return false;
+#ifdef HYPRIMATE_DIAGNOSTICS
+    std::fprintf(stderr, "[hyprimate] continuation original wallpaper sampled output=%llu submission=%llu\n",
+        static_cast<unsigned long long>(w.output.monitor), static_cast<unsigned long long>(w.serial));
+#endif
+    return true;
+}
+
+bool CHyprStockContinuationOutput::validate_original_wallpaper(const SubmissionWitness &w,
+    const hyprimate::shader::OriginalWallpaperRequest &request,
+    const hyprimate::shader::OriginalWallpaperEvidence &evidence) noexcept {
+    if (evidence.witness != w || !evidence.source_public || !evidence.texture_identity ||
+        evidence.context_owner != reinterpret_cast<std::uintptr_t>(m_draw_context) ||
+        evidence.egl_owner != reinterpret_cast<std::uintptr_t>(eglGetCurrentContext()) ||
+        evidence.egl_display_owner != reinterpret_cast<std::uintptr_t>(eglGetCurrentDisplay()) ||
+        evidence.content_revision != 0 || request.max_bilinear_taps ||
+        request.logical_crop.x != w.logical_x || request.logical_crop.y != w.logical_y ||
+        request.logical_crop.w != w.logical_width || request.logical_crop.h != w.logical_height) return false;
+    auto *out = find(w);
+    const auto monitor = out ? out->monitor.lock() : PHLMONITOR{};
+    if (!m->installed || !m_capture_hooks_active || !out || !out->active || !monitor ||
+        monitor->needsACopyFB() || !m->port.session_unlocked() || !m_draw_context ||
+        m_draw_output != out || m_draw_token != out->wallpaper_token || !live_route(*out, *m_draw_context) ||
+        !m->validate_observations(w)) return false;
+    const auto source = hyprimate::shader::original_wallpaper(monitor,
+        hyprimate::shader::configured_wallpaper_namespace());
+    const auto owner = source.owner.lock();
+    return source && source.texture->ok() && source.texture->m_texID &&
+        reinterpret_cast<std::uintptr_t>(source.texture.get()) == evidence.texture_identity &&
+        reinterpret_cast<std::uintptr_t>(owner.get()) == evidence.owner_identity &&
+        source.uv == evidence.uv && static_cast<std::uint32_t>(source.texture->m_size.x) == evidence.width &&
+        static_cast<std::uint32_t>(source.texture->m_size.y) == evidence.height;
+}
+
+bool CHyprStockContinuationOutput::original_wallpaper_identity_still_authorized(const SubmissionWitness &w,
+    const hyprimate::shader::OriginalWallpaperRequest &request,
+    const hyprimate::shader::OriginalWallpaperEvidence &evidence) noexcept {
+    if (evidence.witness.output != w.output || evidence.content_revision != 0 || request.max_bilinear_taps ||
+        request.logical_crop.x != w.logical_x || request.logical_crop.y != w.logical_y ||
+        request.logical_crop.w != w.logical_width || request.logical_crop.h != w.logical_height) return false;
+    auto *out = find(w);
+    auto *ctx = out && m_draw_output == out ? m_draw_context : nullptr;
+    const auto monitor = out ? out->monitor.lock() : PHLMONITOR{};
+    if (!m->installed || !m_capture_hooks_active || !out || !out->active || !monitor || !ctx ||
+        monitor->needsACopyFB() || !m->port.session_unlocked() || m_draw_token != out->wallpaper_token ||
+        !live_route(*out, *ctx) || !m->validate_observations(w)) return false;
+    const auto source = hyprimate::shader::original_wallpaper(monitor,
+        hyprimate::shader::configured_wallpaper_namespace());
+    const auto owner = source.owner.lock();
+    // The old raster is never presented: this only decides whether its simulator can
+    // remain alive while the prior footprint is repaired by this frame's damage.
+    return source && source.texture->ok() && source.texture->m_texID &&
+        reinterpret_cast<std::uintptr_t>(source.texture.get()) == evidence.texture_identity &&
+        reinterpret_cast<std::uintptr_t>(owner.get()) == evidence.owner_identity &&
+        source.uv == evidence.uv && static_cast<std::uint32_t>(source.texture->m_size.x) == evidence.width &&
+        static_cast<std::uint32_t>(source.texture->m_size.y) == evidence.height;
+}
+
 
 bool CHyprStockContinuationOutput::stage_screen(const ScreenTick &t, const ScreenMaterial &s) noexcept {
-    if (s.placements & ~(UNDER | POST)) { STOCK_DENY("stage_screen: unsupported placement"); return false; }
+    if (s.placements & ~(UNDER | POST | POST_WALLPAPER)) { STOCK_DENY("stage_screen: unsupported placement"); return false; }
     const auto *out = find(t.continuation.key.output.monitor);
     if (!(m->installed && out && out->active && out->witness.output == t.continuation.key.output &&
           out->witness.serial == t.submission)) { STOCK_DENY("stage_screen: output mismatch"); return false; }

@@ -357,6 +357,8 @@ namespace hyprimate::shader {
         }
     }  // namespace
 
+    std::string_view configured_wallpaper_namespace() noexcept { return source_namespace; }
+
     WindowEnvironment window_environment(Render::CRenderContext &ctx, const Environment &request,
         const std::array<float, 4> &physical_box) {
         WindowEnvironment result;

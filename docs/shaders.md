@@ -423,6 +423,17 @@ When a root or its lease is replaced, the simulation restarts. A producer
 that paints new pixels into the same accepted SHM texture simply changes the
 next sample; it does not reset the simulation on every repaint.
 
+Detached window continuations can opt into the same original source by setting
+`"wallpaper": "original"` on the continuation declaration. The package must
+also declare `environment.original`, use `approved_prepaint_observation` ingress
+and `observation_scope: "current_output"`, and render at `post_wallpaper`. The
+sampler is available only
+during an authorized render of that output; the WASM consumer does not receive
+a texture handle or desktop capture. Check `hypr_wallpaper_original_available`
+and render a source-free alternative when it is false. A changed or protected
+source is not replayed from an earlier sampled layer. This is the selected
+original image, not a composite of all background layers.
+
 | `environment` key | Allowed on | Contract |
 | --- | --- | --- |
 | `original` | Window, wallpaper | Read-only original wallpaper and its UV affine |

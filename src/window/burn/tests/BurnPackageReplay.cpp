@@ -715,7 +715,7 @@ int main(int argc, char **argv) try {
         require(visual.update_continuation(screen,output,std::span(&input,1),visual_target,result,draws,error),
             "nonempty visual update: "+error);
         require(result.status==HYPRIMATE_CONTINUATION_RUNNING && result.draw_count==1 &&
-            draws[0].count>0 && draws[0].placement==HYPRIMATE_CONTINUATION_POST_WINDOWS,
+            draws[0].count>0 && draws[0].placement==HYPRIMATE_CONTINUATION_POST_WALLPAPER,
             "scoped visual record did not produce a draw");
         require(visual.statistics().upload_bytes>empty_upload_bytes,
             "nonempty visual prefix was not uploaded");

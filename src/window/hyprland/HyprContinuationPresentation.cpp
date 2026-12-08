@@ -81,14 +81,21 @@ bool CHyprContinuationPresentation::supports(const ContinuationDeclaration &d) c
     const bool body = m_output.body_witness();
     const auto under = std::uint64_t{1} << static_cast<unsigned>(ContinuationPlacement::UnderOwner);
     const auto post = std::uint64_t{1} << static_cast<unsigned>(ContinuationPlacement::PostWindows);
+    const auto post_wallpaper = std::uint64_t{1} << static_cast<unsigned>(ContinuationPlacement::PostWallpaper);
     if (d.version != 1 || d.diagnostic_only) return false;
+    if (d.wallpaper == ContinuationWallpaper::Original)
+        return !body && m_output.stock_profile() && m_output.scoped_observation_capture_exclusion() &&
+            d.ingress == PublicationKind::ApprovedPrepaintObservation &&
+            d.observation_scope == ContinuationObservationScope::CurrentOutput &&
+            d.limits.placements == post_wallpaper && d.slices.size() == 1 &&
+            d.slices.front().placement == ContinuationPlacement::PostWallpaper;
     if (d.ingress == PublicationKind::ApprovedPrepaintObservation)
         return !body && m_output.scoped_observation_capture_exclusion() &&
             d.observation_scope == ContinuationObservationScope::CurrentOutput &&
             d.limits.placements == post && d.slices.size() == 1 &&
             d.slices.front().placement == ContinuationPlacement::PostWindows;
     if (d.ingress != PublicationKind::AcceptedOwnerDraw) return false;
-    // Stock v1: PostWindows is drawn; UnderOwner is declared but always skipped.
+    // Stock: PostWallpaper and PostWindows are drawn; UnderOwner is declared but always skipped.
     if (!body && m_output.stock_profile())
         return (d.limits.placements == post && d.slices.size() == 1 &&
                 d.slices.front().placement == ContinuationPlacement::PostWindows) ||
@@ -180,7 +187,14 @@ void CHyprContinuationPresentation::on_acquired(const SubmissionWitness &w, Admi
 void CHyprContinuationPresentation::on_plan(const SubmissionWitness &w, ContinuationPlanStage stage) noexcept {
     Dispatch dispatch{*this};
     auto *submission = find_submission(w);
-    if (m_stopping || !submission || submission->phase != Phase::Acquired || stage != ContinuationPlanStage::PostWindows) {
+    const bool initial = submission && submission->phase == Phase::Acquired;
+    const bool second_stage = submission && submission->phase == Phase::Planned &&
+        stage == ContinuationPlanStage::PostWindows && submission->post_wallpaper_planned &&
+        !submission->post_windows_planned;
+    if (m_stopping || !submission || (stage != ContinuationPlanStage::PostWallpaper &&
+        stage != ContinuationPlanStage::PostWindows) || (!initial && !second_stage) ||
+        (stage == ContinuationPlanStage::PostWallpaper ? submission->post_wallpaper_planned :
+            submission->post_windows_planned)) {
 #ifdef HYPRIMATE_DIAGNOSTICS
         if (m_output.stock_profile())
             std::fprintf(stderr, "[hyprimate] stock continuation denied: on_plan submission=%d phase=%d\n",
@@ -188,6 +202,8 @@ void CHyprContinuationPresentation::on_plan(const SubmissionWitness &w, Continua
 #endif
         return;
     }
+    if (stage == ContinuationPlanStage::PostWallpaper) submission->post_wallpaper_planned = true;
+    else submission->post_windows_planned = true;
     submission->phase = Phase::Planned;
     std::array<CHyprContinuationOutput::ReadyScope, MAX_SCOPES> ready{};
     const auto count = m_output.ready_scopes(w, ready);
@@ -217,6 +233,10 @@ void CHyprContinuationPresentation::on_plan(const SubmissionWitness &w, Continua
     for (std::size_t i = 0; i < count; ++i) {
         if (submission->phase != Phase::Planned) return;
         auto &r = ready[i];
+        const auto &declarations = r.program->program.package().continuations;
+        if (r.scope.key.declaration >= declarations.size()) continue;
+        const bool wallpaper = declarations[r.scope.key.declaration].wallpaper == ContinuationWallpaper::Original;
+        if (wallpaper != (stage == ContinuationPlanStage::PostWallpaper)) continue;
         Scope *scope = nullptr;
         for (auto &s : m_scopes) if (s && !s->drop && s->id == r.scope) { scope = s.get(); break; }
         if (scope && scope->program != r.program) { retire(*scope); submission->clean = true; return; }
@@ -233,6 +253,8 @@ void CHyprContinuationPresentation::on_plan(const SubmissionWitness &w, Continua
         scope->attempted = true;
         scope->composed = scope->drawn = scope->post_drawn = false;
         scope->token = scope->post_token = 0;
+        scope->post_placement = stage == ContinuationPlanStage::PostWallpaper ?
+            ContinuationPlacement::PostWallpaper : ContinuationPlacement::PostWindows;
         const gl::ScopedCompositorContext context{*scope->program->owner};
         if (!context) { retire(*scope); submission->clean = true; return; }
         try {
@@ -270,13 +292,13 @@ void CHyprContinuationPresentation::on_plan(const SubmissionWitness &w, Continua
                     retire(*scope); submission->clean = true; return;
                 }
             }
-            if (scope->consumer.has_candidate_placement(ContinuationPlacement::PostWindows)) {
+            if (scope->consumer.has_candidate_placement(scope->post_placement)) {
                 if (m_next_token == std::numeric_limits<std::uint64_t>::max()) {
                     retire(*scope); submission->clean = true; return;
                 }
                 scope->post_token = ++m_next_token;
                 if (!scope->consumer.plan(ContinuationConsumer::Paint::Candidate, w,
-                        ContinuationPlacement::PostWindows, scope->post_token)) {
+                        scope->post_placement, scope->post_token)) {
                     retire(*scope); submission->clean = true; return;
                 }
             }
@@ -341,11 +363,12 @@ void CHyprContinuationPresentation::on_draw(const SubmissionWitness &w, std::uin
         const gl::ScopedCompositorContext context{*s->program->owner};
         bool painted = false;
         if (context) try {
-            painted = s->consumer.draw(ContinuationConsumer::Paint::Candidate, w, ContinuationPlacement::PostWindows, token);
+            painted = s->consumer.draw(ContinuationConsumer::Paint::Candidate, w, s->post_placement, token);
         } catch (...) {}
         if (!painted || s->drop) { retire(*s); submission->clean = true; return; }
 #ifdef HYPRIMATE_DIAGNOSTICS
-        std::fprintf(stderr, "[hyprimate] continuation draw placement=post_windows output=%llu incarnation=%llu submission=%llu generation=%llu declaration=%u monotonic_ns=%llu\n",
+        std::fprintf(stderr, "[hyprimate] continuation draw placement=%s output=%llu incarnation=%llu submission=%llu generation=%llu declaration=%u monotonic_ns=%llu\n",
+            s->post_placement == ContinuationPlacement::PostWallpaper ? "post_wallpaper" : "post_windows",
             static_cast<unsigned long long>(w.output.monitor), static_cast<unsigned long long>(w.output.incarnation),
             static_cast<unsigned long long>(w.serial), static_cast<unsigned long long>(s->id.key.prepared_generation),
             unsigned(s->id.key.declaration), monotonic_ns());

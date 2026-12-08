@@ -134,7 +134,8 @@ int main(int argc, char **argv) try {
     CBurnGround native, other_native;
     FieldShape native_field, other_field;
     auto runner = [&](s::Instance &consumer, CBurnGround &reference, Box logical,
-                      std::uint32_t scope, std::uint64_t seed, FieldShape &field_shape, bool visual = false) {
+                      std::uint32_t scope, std::uint64_t seed, FieldShape &field_shape, bool visual = false,
+                      const s::EnvironmentInputs *environment = nullptr) {
         require(reference.initialize_stream(seed), "native reference stream initialization");
         ScreenFacts screen{};
         screen.monitor = 1;
@@ -143,7 +144,7 @@ int main(int argc, char **argv) try {
         screen.scale = 1;
         screen.workspace = scope;
         const HyprimateContinuationOutputV1 output{{logical.x, logical.y, logical.w, logical.h}, 1, scope, 0, seed};
-        return [&, screen, output, visual, tick = std::uint64_t{0}, time = 0.0](
+        return [&, screen, output, visual, environment, tick = std::uint64_t{0}, time = 0.0](
                    const std::vector<BurnGroundRecord> &batch, double dt,
                    std::span<const HyprimateContinuationNoticeV1> notices = {}) mutable {
         const auto &[x, y, w, h] = screen.screen;
@@ -182,7 +183,7 @@ int main(int argc, char **argv) try {
             "draw count differs at tick " + std::to_string(tick));
         field_shape = {};
         if (result.draw_count) {
-            require(consumer.render_continuation(0,target,error),"draw: "+error);
+            require(consumer.render_continuation(0,target,environment,error),"draw: "+error);
             std::array<unsigned char,96*64*4> actual{}, expected{};
             glBindFramebuffer(GL_FRAMEBUFFER,fbo); glReadPixels(0,0,96,64,GL_RGBA,GL_UNSIGNED_BYTE,actual.data());
             field_shape.sample(actual);
@@ -274,7 +275,7 @@ int main(int argc, char **argv) try {
         no_debris_consumer.initialize_continuation(program, 1, 96, 64, error) &&
         close_visual_consumer.initialize_continuation(program, 1, 96, 64, error) &&
         overlap_visual_consumer.initialize_continuation(program, 1, 96, 64, error),
-        "POST_WINDOWS visual consumer initialization: " + error);
+        "POST_WALLPAPER visual consumer initialization: " + error);
     CBurnGround move_visual_native, no_debris_native, close_visual_native, overlap_visual_native;
     FieldShape move_visual_pixels, no_debris_pixels, close_visual_pixels, overlap_visual_pixels;
     auto move_visual = runner(move_visual_consumer, move_visual_native, {0, 0, 960, 640}, 11, 4101, move_visual_pixels, true);
@@ -286,7 +287,7 @@ int main(int argc, char **argv) try {
     auto move_record = record(HYPRIMATE_MOVE, visual_from, visual_to, 1.F, 401);
     move_visual({move_record}, .016);
     require(move_visual_pixels.visible > 0 && move_visual_pixels.ragged_visual_edge(),
-        "POST_WINDOWS Move trail is invisible or has a rectangular edge");
+        "POST_WALLPAPER Move trail is invisible or has a rectangular edge");
     auto quiet_move_record = move_record;
     quiet_move_record.fragment_density = quiet_move_record.smoke_density = quiet_move_record.ember_density = 0;
     no_debris({quiet_move_record}, .016);
@@ -297,17 +298,17 @@ int main(int argc, char **argv) try {
     };
     require(particle_count(move_visual_native) > particle_count(no_debris_native) &&
         move_visual_pixels.differs(no_debris_pixels),
-        "POST_WINDOWS rendering omitted movement debris instances");
+        "POST_WALLPAPER rendering omitted movement debris instances");
     require(no_debris_pixels.warm > 0, "movement heat was not visible in the source-free visual output");
     auto close_record = record(HYPRIMATE_CLOSE, visual_close, visual_close, 0.F, 402);
     close_visual({close_record}, .016);
-    require(close_visual_pixels.visible > 0, "POST_WINDOWS Close rendered no visible pixels: " +
+    require(close_visual_pixels.visible > 0, "POST_WALLPAPER Close rendered no visible pixels: " +
         std::to_string(close_visual_pixels.visible));
     require(particle_count(close_visual_native) == 0, "Close-only contour fixture unexpectedly contains particles");
     std::size_t contour_rows=0, contour_columns=0, horizontal_spread=0, vertical_spread=0;
     const bool ragged_contour = close_visual_pixels.ragged_outer_contour(visual_close, visual_screen,
         contour_rows, contour_columns, horizontal_spread, vertical_spread);
-    require(ragged_contour, "POST_WINDOWS Close outer alpha contour is rectangular or undersampled: rows=" +
+    require(ragged_contour, "POST_WALLPAPER Close outer alpha contour is rectangular or undersampled: rows=" +
         std::to_string(contour_rows) + " columns=" + std::to_string(contour_columns) +
         " horizontal spread=" + std::to_string(horizontal_spread) +
         " vertical spread=" + std::to_string(vertical_spread));
@@ -323,12 +324,12 @@ int main(int argc, char **argv) try {
     require(move_only_exclusive > 0 && move_overlap_exclusive > 0,
         "Move contribution missing from its exclusive region: move=" + std::to_string(move_only_exclusive) +
         " overlap=" + std::to_string(move_overlap_exclusive));
-    require(overlap_visual_pixels.visible > 0, "POST_WINDOWS overlap rendered no visible pixels");
-    require(overlap_visual_pixels.differs(move_visual_pixels), "POST_WINDOWS overlap did not add Close to the identical Move output");
-    require(overlap_visual_pixels.differs(close_visual_pixels), "POST_WINDOWS overlap did not add Move to Close output");
+    require(overlap_visual_pixels.visible > 0, "POST_WALLPAPER overlap rendered no visible pixels");
+    require(overlap_visual_pixels.differs(move_visual_pixels), "POST_WALLPAPER overlap did not add Close to the identical Move output");
+    require(overlap_visual_pixels.differs(close_visual_pixels), "POST_WALLPAPER overlap did not add Move to Close output");
     for (int i = 0; i < 200; ++i) overlap_visual({}, .025);
     require(overlap_visual({}, .025) == HYPRIMATE_CONTINUATION_COMPLETE && overlap_visual_pixels.visible == 0,
-        "POST_WINDOWS visual continuation did not clean up after healing");
+        "POST_WALLPAPER visual continuation did not clean up after healing");
     s::Instance visual_left_consumer, visual_right_consumer;
     require(visual_left_consumer.initialize_continuation(program, 1, 96, 64, error) &&
         visual_right_consumer.initialize_continuation(program, 1, 96, 64, error),
@@ -366,6 +367,50 @@ int main(int argc, char **argv) try {
         "ground replay did not preserve independent, overlapping scorch and movement channels");
     require(native_field.ragged_movement_edge(), "movement damage edge collapsed to a rectangular footprint");
     require(destination({}, .02) == HYPRIMATE_CONTINUATION_RUNNING, "destination clock advances independently");
+    // The opt-in visual continuation samples each output's own asymmetric source.
+    std::vector<unsigned char> source_a(96*64*4), source_b(96*64*4);
+    for (unsigned y=0; y<64; ++y) for (unsigned x=0; x<96; ++x) {
+        const auto i=(std::size_t(y)*96+x)*4;
+        source_a[i]=static_cast<unsigned char>(x*2); source_a[i+1]=static_cast<unsigned char>(y*3);
+        source_a[i+2]=static_cast<unsigned char>((x+2*y)*255/222); source_a[i+3]=255;
+        source_b[i]=static_cast<unsigned char>(255-x*2); source_b[i+1]=static_cast<unsigned char>(x*2);
+        source_b[i+2]=static_cast<unsigned char>(255-y*3); source_b[i+3]=255;
+    }
+    const auto source_texture = [](const std::vector<unsigned char> &pixels) {
+        GLuint id=0; glGenTextures(1,&id); glBindTexture(GL_TEXTURE_2D,id);
+        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
+        glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA8,96,64,0,GL_RGBA,GL_UNSIGNED_BYTE,pixels.data());
+        return id;
+    };
+    const GLuint source_texture_a=source_texture(source_a), source_texture_b=source_texture(source_b);
+    s::EnvironmentInputs environment_a, environment_b;
+    environment_a.original=source_texture_a; environment_b.original=source_texture_b;
+    environment_a.output_size=environment_b.output_size={960,640};
+    environment_a.output_origin={0,0}; environment_b.output_origin={960,0};
+    environment_a.output_rect=environment_b.output_rect={0,0,1,1};
+    environment_a.original_uv=environment_b.original_uv={0,0,1,1};
+    s::Instance wallpaper_left_consumer, wallpaper_right_consumer;
+    require(wallpaper_left_consumer.initialize_continuation(program,1,96,64,error) &&
+        wallpaper_right_consumer.initialize_continuation(program,1,96,64,error),
+        "wallpaper visual consumer initialization: "+error);
+    CBurnGround wallpaper_left_native, wallpaper_right_native;
+    FieldShape wallpaper_left_pixels, wallpaper_right_pixels;
+    auto wallpaper_left=runner(wallpaper_left_consumer,wallpaper_left_native,left_screen,11,9401,
+        wallpaper_left_pixels,true,&environment_a);
+    auto wallpaper_right=runner(wallpaper_right_consumer,wallpaper_right_native,right_screen,21,9401,
+        wallpaper_right_pixels,true,&environment_b);
+    const Box wallpaper_from{400,180,320,220}, wallpaper_to{650,200,320,220};
+    wallpaper_left({record(HYPRIMATE_MOVE,wallpaper_from,wallpaper_to,1.F,9401)},.016);
+    const Box wallpaper_from_right{1360,180,320,220}, wallpaper_to_right{1610,200,320,220};
+    wallpaper_right({record(HYPRIMATE_MOVE,wallpaper_from_right,wallpaper_to_right,1.F,9401)},.016);
+    require(wallpaper_left_pixels.visible>0 && wallpaper_right_pixels.visible>0,
+        "wallpaper-backed Burn movement rendered no visible visual field");
+    require(wallpaper_left_pixels.differs(wallpaper_right_pixels),
+        "Burn visual continuation ignored asymmetric output-local original wallpapers");
+    glDeleteTextures(1,&source_texture_a); glDeleteTextures(1,&source_texture_b);
     const Box a{100,100,250,190}, b{160,145,250,190}, c{200,145,180,240};
     run({record(HYPRIMATE_OPEN,a,a,.4F,1)},.016);
     run({record(HYPRIMATE_OPEN,a,a,1.F,1),record(HYPRIMATE_CLOSE,a,a,.55F,2)},.016);
@@ -379,6 +424,6 @@ int main(int argc, char **argv) try {
     require(native_field.scorch == 0 && native_field.movement == 0 && native_field.overlap == 0,
         "healed continuation retained visible scorch or movement field data");
     glDeleteFramebuffers(1,&fbo); glDeleteTextures(1,&texture);
-    std::puts("Burn ground replay: separate channels, rendered POST_WINDOWS edges and debris, overlap cleanup, and cross-output sweep passed");
+    std::puts("Burn ground replay: separate channels, rendered POST_WALLPAPER edges and debris, overlap cleanup, and cross-output sweep passed");
     return 0;
 } catch (const std::exception &e) { std::fprintf(stderr,"Burn ground replay: %s\n",e.what()); return 1; }

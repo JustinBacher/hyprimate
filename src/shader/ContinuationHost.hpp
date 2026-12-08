@@ -91,6 +91,18 @@ namespace hyprimate::shader {
         std::uint32_t texture = 0;
     };
     using PostWallpaperRender = bool (*)(void *, const PostWallpaperView &) noexcept;
+    // Original source is authorized separately from a composed wallpaper checkpoint.
+    struct OriginalWallpaperRequest { Box logical_crop; std::uint8_t max_bilinear_taps = 0; };
+    struct OriginalWallpaperEvidence {
+        animation::SubmissionWitness witness;
+        std::uint64_t texture_identity = 0, owner_identity = 0, content_revision = 0;
+        std::uint64_t context_owner = 0, egl_owner = 0, egl_display_owner = 0, privacy_epoch = 0;
+        std::array<float, 4> uv{};
+        std::uint32_t width = 0, height = 0;
+        bool source_public = false;
+    };
+    struct OriginalWallpaperView { OriginalWallpaperEvidence evidence; std::uint32_t texture = 0; };
+    using OriginalWallpaperRender = bool (*)(void *, const OriginalWallpaperView &) noexcept;
 
     enum class ContinuationPlanStage : std::uint8_t { PostWallpaper, PostWindows };
 
@@ -182,6 +194,16 @@ namespace hyprimate::shader {
         // The host revalidates every witness/privacy/crop/tap fact synchronously.
         virtual bool with_post_wallpaper(const animation::SubmissionWitness &, const PostWallpaperRequest &,
             PostWallpaperRender, void *) noexcept = 0;
+        // A source-specific borrow; evidence is not a post-wallpaper composite proof.
+        virtual bool with_original_wallpaper(const animation::SubmissionWitness &, const OriginalWallpaperRequest &,
+            OriginalWallpaperRender, void *) noexcept { return false; }
+        // Re-resolves source identity and authorization on every candidate/replay use.
+        virtual bool validate_original_wallpaper(const animation::SubmissionWitness &, const OriginalWallpaperRequest &,
+            const OriginalWallpaperEvidence &) noexcept { return false; }
+        // True only permits retaining simulation while suppressing the stale raster; it never
+        // authorizes painting or reusing its sampled pixels.
+        virtual bool original_wallpaper_identity_still_authorized(const animation::SubmissionWitness &,
+            const OriginalWallpaperRequest &, const OriginalWallpaperEvidence &) noexcept { return false; }
         // Planning only. BODY paints synchronously; it must never queue.
         virtual bool queue(const animation::SubmissionWitness &, ContinuationPlanStage, std::uint64_t placement_token) noexcept = 0;
         // Host issues and owns the generation/context-bound private target.

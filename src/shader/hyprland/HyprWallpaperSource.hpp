@@ -22,4 +22,5 @@ namespace hyprimate::shader {
     // An empty namespace selects only the compositor's stock wallpaper.
     OriginalWallpaper original_wallpaper(
         const PHLMONITOR &monitor, std::string_view source_namespace);
+    std::string_view configured_wallpaper_namespace() noexcept;
 }  // namespace hyprimate::shader

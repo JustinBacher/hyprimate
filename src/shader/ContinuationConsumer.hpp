@@ -65,6 +65,8 @@ namespace hyprimate::shader {
             std::uint64_t producer;
             ContinuationGeometry geometry;
             std::optional<ContinuationLayer> layer;
+            std::optional<OriginalWallpaperRequest> wallpaper_request;
+            std::optional<OriginalWallpaperEvidence> wallpaper_evidence;
             bool done = false;
         };
         struct Layers {
@@ -101,5 +103,6 @@ namespace hyprimate::shader {
         bool m_initialized = false, m_accepted = false, m_composed = false;
         bool m_busy = false, m_revoke = false, m_retired = false;
         bool m_abandon = false;
+        bool m_wallpaper_original = false;
     };
 } // namespace hyprimate::shader

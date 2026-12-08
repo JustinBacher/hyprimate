@@ -2,6 +2,7 @@
   "version": 2,
   "events": ["open", "close", "move", "resize"],
   "blur_mask": true,
+  "environment": {"original": true},
   "wasm": {"path": "simulation.wasm", "abi": 1},
   "window_lifecycle": {"version": 1, "drive_body": true, "settle_open_fade": true, "mapped_blur": true, "blur_source": "shape", "close_blur": "native_unwarped"},
   "parameters": {
@@ -90,7 +91,8 @@
     "observation_scope": "current_output",
     "stride": 120, "packet_records": 1, "packet_bytes": 120, "tick_records": 256, "tick_bytes": 30720,
     "begin": "visual_begin", "end": "visual_field", "max_draws": 1,
-    "slices": [{"placement": "post_windows", "begin": "visual_field", "end": "visual_field"}],
+    "wallpaper": "original",
+    "slices": [{"placement": "post_wallpaper", "begin": "visual_field", "end": "visual_field"}],
     "lanes": [
       {"offset": 0, "type": "u32", "min": 0, "max": 3},
       {"offset": 4, "type": "u32"}, {"offset": 8, "type": "u32"},

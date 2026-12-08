@@ -35,6 +35,7 @@ class CHyprContinuationPresentation final : public hyprimate::shader::Continuati
         hyprimate::shader::ContinuationConsumer consumer;
         hyprimate::animation::SubmissionWitness witness{};
         std::uint64_t token = 0, post_token = 0;
+        hyprimate::shader::ContinuationPlacement post_placement = hyprimate::shader::ContinuationPlacement::PostWindows;
         bool attempted = false, composed = false, drawn = false, post_drawn = false, drop = false;
         bool reported_draw = false, reported_commit = false;
         Scope(CHyprContinuationOutput &, hyprimate::animation::ScopedContinuation,
@@ -46,7 +47,7 @@ class CHyprContinuationPresentation final : public hyprimate::shader::Continuati
         hyprimate::animation::SubmissionWitness witness{};
         Phase phase = Phase::Idle;
         std::optional<std::uint64_t> commit_id;
-        bool clean = false;
+        bool clean = false, post_wallpaper_planned = false, post_windows_planned = false;
     };
 
     Submission *find_output(std::uint64_t monitor) noexcept;

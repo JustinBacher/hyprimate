@@ -17,11 +17,11 @@ namespace Screenshare { class CScreenshareManager; }
 
 // Continuation host for STOCK Hyprland: no private fence, no exclusion proof.
 //
-// Safety bar is native parity. Native Bubble draws its wakes as ordinary pass
-// elements; this host draws package continuations the same way, source-free
-// and over the windows. Its evidence is deliberately weaker than the fence's
-// and is recorded as ContinuationEvidence::Stock:
-//   issued    a PostWindows pass element was added for this frame;
+// Ordinary continuations remain source-free and draw over the windows; opt-in
+// original-wallpaper continuations borrow only the authorized original source
+// and draw at PostWallpaper. Their stock evidence is deliberately weaker than
+// the fence's and is recorded as ContinuationEvidence::Stock:
+//   issued    a PostWallpaper or PostWindows pass element was added for this frame;
 //   executed  that element's draw ran in a live, real, non-capture target on
 //             the intended monitor with the session unlocked;
 //   presented the monitor's output present event arrived after execution.
@@ -70,6 +70,15 @@ class CHyprStockContinuationOutput final : public CHyprContinuationOutput {
     std::optional<hyprimate::shader::ContinuationOutputFacts> output_facts(const hyprimate::animation::ScopedContinuation &,
         const hyprimate::animation::SubmissionWitness &) const noexcept override;
     bool stage_screen(const hyprimate::animation::ScreenTick &, const hyprimate::animation::ScreenMaterial &) noexcept override;
+    bool with_original_wallpaper(const hyprimate::animation::SubmissionWitness &,
+        const hyprimate::shader::OriginalWallpaperRequest &, hyprimate::shader::OriginalWallpaperRender,
+        void *) noexcept override;
+    bool validate_original_wallpaper(const hyprimate::animation::SubmissionWitness &,
+        const hyprimate::shader::OriginalWallpaperRequest &,
+        const hyprimate::shader::OriginalWallpaperEvidence &) noexcept override;
+    bool original_wallpaper_identity_still_authorized(const hyprimate::animation::SubmissionWitness &,
+        const hyprimate::shader::OriginalWallpaperRequest &,
+        const hyprimate::shader::OriginalWallpaperEvidence &) noexcept override;
     bool queue(const hyprimate::animation::SubmissionWitness &, hyprimate::shader::ContinuationPlanStage, std::uint64_t) noexcept override;
     std::optional<hyprimate::shader::ContinuationLayer> acquire_layer(const hyprimate::animation::SubmissionWitness &,
         const hyprimate::animation::ScopedContinuation &, hyprimate::animation::ScreenRevision, std::uint64_t, std::uint32_t,
@@ -115,6 +124,7 @@ class CHyprStockContinuationOutput final : public CHyprContinuationOutput {
         std::array<hyprimate::animation::WindowId, 32> seen{};
         std::array<std::uint64_t, 8> under_tokens{};
         unsigned seen_count = 0, under_count = 0;
+        std::uint64_t wallpaper_token = 0;
         hyprimate::animation::SubmissionWitness witness{};
         std::uint64_t commit_id = 0;
     };
