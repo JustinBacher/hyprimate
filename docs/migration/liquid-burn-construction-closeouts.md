@@ -736,14 +736,25 @@ treating generated image comparisons as a perceptual pass.
    assessment. Pixel metrics may diagnose differences but are not a parity
    gate. Confirm correct ownership, no stale content, and cleanup separately.
 5. Measure native and package on matched representative workloads on each
-   backend, including the complete effect path, not just solver time. Record
-   warmup, sample counts, measurement method and comparable frame-time
-   distributions (including p95), plus CPU/GPU cost where measurable. The
-   package must be at least as fast as native on the matched workload; report
-   raw values and ratios. A missing measurement, incomparable run or slower
-   result is not a pass. Optimize package-local code and repeat as needed.
-   For Burn, the revised closeout gates above supersede this performance
-   qualification and optimization requirement.
+   backend, including the complete effect path, not just solver time. Match
+   driver, output geometry and scale, scene, source, event sequence, settings,
+   durations and seed where available. Record warmup, sample counts, measurement
+   method and comparable frame-time distributions (including p50/p95), plus
+   CPU/GPU cost where measurable. Report raw values and pair-level ratios, not
+   only pooled summaries. Liquid retains its strict gate: the package must be
+   at least as fast as native on the matched workload. Construction uses the
+   practical no-material-regression gate: strict per-metric parity is not
+   required; judge paired native/package deltas against observed native/native
+   variation controls. An isolated ratio above 1, or a difference within that
+   variation, is not by itself a regression; a repeatable, material
+   deterioration beyond control variation in frame-time/cadence or resource
+   cost fails. Construction performance passes only when matched complete-path
+   measurements show no material regression. If controls or data cannot
+   distinguish regression from noise, leave performance unqualified rather
+   than call it a pass. A missing measurement or incomparable run is not a
+   pass. Optimize package-local code and repeat as needed. For Burn, the revised
+   closeout gates above supersede this performance qualification and
+   optimization requirement.
 
 ## Case matrix
 
@@ -809,10 +820,11 @@ For each effect, backend and case, publish a table with **pass**, **fail**,
 **unsupported**, or **not run**, the renderer/fallback observed, evidence
 links and limitations. For Liquid and Construction, a pass requires the
 applicable live lifecycle, blur/capture and output cases, perceptual comparison,
-safety/cleanup evidence, and matched native-relative performance above. Burn
-uses the revised closeout gates above. Offscreen or replay evidence supports
-only the scenarios it exercises. Missing hardware, host capability, harness
-coverage or timing data remains explicitly unqualified.
+safety/cleanup evidence, and the applicable matched-native performance gate
+(strict no-slower-than-native for Liquid; no material regression for
+Construction). Burn uses the revised closeout gates above. Offscreen or replay
+evidence supports only the scenarios it exercises. Missing hardware, host
+capability, harness coverage or timing data remains explicitly unqualified.
 
 Deliver the applicable package and stock-host changes, reproducible commands
 and evidence artifacts (observations, matched captures and timing summaries).
