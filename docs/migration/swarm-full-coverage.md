@@ -34,9 +34,9 @@ See the [qualification and rendering contract](../unified-runtime.md#swarm-full-
 and [capability matrix](../unified-native-matrix.md) for evidence and limits.
 Resize alone does not start native Swarm movement; active resize is covered.
 Native Swarm has no workspace style, so no workspace animation was added.
-Fractional capture extents are not qualified: the shared `extent()` check was
-relaxed in `6ffaeba`, but no replay or live evidence covers them and other
-layers still require integral sizes. Monitor scale is fixed per lifecycle.
+Fractional capture extents remain unqualified. The shared target extent helper
+accepts them and truncates to whole pixels; the Close bridge and native Swarm
+surface retain integral-size constraints. Monitor scale is fixed per lifecycle.
 This completion does not authorize native-renderer retirement.
 
 ## Original execution brief

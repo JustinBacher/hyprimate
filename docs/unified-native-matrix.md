@@ -241,11 +241,15 @@ Open or Move re-cuts its tile homes. There is no separate Swarm Resize
 effect or native workspace style to port. Workspace transition alone must
 not spawn agents; optional window tails during a workspace switch remain
 outside this qualification. Fractional device-pixel origins are supported.
-Fractional capture extents are **not qualified**: commit `6ffaeba` dropped the
-integral check in the shared `extent()` helper, but no replay or live evidence
-covers them, and the Close-bridge compatibility check and `SwarmSurface`
-still require integral sizes. Monitor scale changes within one lifecycle
-remain unsupported. The exact texture,
+Fractional capture extents are **not qualified**: the shared target extent
+helper accepts and truncates fractional dimensions, while the Close bridge and
+native Swarm surface retain integral-size constraints. A fixed-scale 1.25×
+Move→Close replay exceeded the existing raster gate (20/255 maximum channel
+error versus the 8/255 limit). Monitor scale changes within one lifecycle
+remain unsupported. The [private 1.25× live witness](/var/tmp/swarm-fractional-live-focused-staged/observations.json)
+exercised a 551.25×376.25 device-pixel Move→Close on the RTX 5060 Ti:
+85 Close draws, no fallback, and exact wallpaper erasure. This witnesses
+lifecycle behavior, not phase-matched live visual parity. The exact texture,
 layer order and blend factors are documented in the
 [runtime contract](unified-runtime.md#swarm-window-rendering-contract).
 Earlier [private-compositor qualification](unified-runtime.md#swarm-full-event-qualification)
