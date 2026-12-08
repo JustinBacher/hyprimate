@@ -11,12 +11,14 @@
     "curl": {"type": "float", "default": 0.8, "min": 0, "max": 1},
     "debris_direction": {"type": "int", "default": 0, "min": 0, "max": 3},
     "ember_density": {"type": "float", "default": 0.65, "min": 0, "max": 2},
+    "flat_count": {"type": "int", "default": 0, "min": 0, "max": 6},
     "fragment_density": {"type": "float", "default": 0.55, "min": 0, "max": 2},
     "gravity_strength": {"type": "float", "default": 300, "min": 0, "max": 1800},
+    "grid_count": {"type": "int", "default": 0, "min": 0, "max": 55296},
     "healing_duration": {"type": "float", "default": 1.8, "min": 0.001, "max": 60},
     "material_curl": {"type": "float", "default": 0, "min": 0, "max": 1},
     "opening_rim": {"type": "float", "default": 1, "min": 0, "max": 1},
-    "particle_count": {"type": "int", "default": 0, "min": 0, "max": 64512},
+    "particle_count": {"type": "int", "default": 0, "min": 0, "max": 9216},
     "scorch_lifetime": {"type": "float", "default": 1.4, "min": 0, "max": 60},
     "scorch_opacity": {"type": "float", "default": 0, "min": 0, "max": 1},
     "seed_phase": {"type": "float", "default": 0, "min": 0, "max": 54},
@@ -28,13 +30,27 @@
     "wind_direction": {"type": "float", "default": 0, "min": 0, "max": 360},
     "wind_strength": {"type": "float", "default": 100, "min": 0, "max": 1000}
   },
-  "buffers": {"vertices": {"bytes": 1499008}, "ground_vertices": {"bytes": 1769472}, "visual_instances": {"bytes": 851968}},
-  "meshes": {"material": {"primitive": "triangles", "count": 64512, "draw_count": "particle_count", "indices": {"path": "burn-indices.u32le"}, "attributes": [
-    {"location": 0, "buffer": "vertices", "components": 3, "stride": 56, "offset": 0},
-    {"location": 1, "buffer": "vertices", "components": 2, "stride": 56, "offset": 12},
-    {"location": 2, "buffer": "vertices", "components": 2, "stride": 56, "offset": 20},
-    {"location": 3, "buffer": "vertices", "components": 3, "stride": 56, "offset": 28},
-    {"location": 4, "buffer": "vertices", "components": 4, "stride": 56, "offset": 40}
+  "buffers": {"sheet_vertices": {"bytes": 527240, "path": "sheet-vertices.f32le"}, "debris_vertices": {"bytes": 516096}, "ground_vertices": {"bytes": 1769472}, "visual_instances": {"bytes": 851968}},
+  "meshes": {"sheet_flat": {"primitive": "triangles", "count": 6, "draw_count": "flat_count", "indices": {"path": "sheet-flat.u32le"}, "attributes": [
+    {"location": 0, "buffer": "sheet_vertices", "components": 3, "stride": 56, "offset": 0},
+    {"location": 1, "buffer": "sheet_vertices", "components": 2, "stride": 56, "offset": 12},
+    {"location": 2, "buffer": "sheet_vertices", "components": 2, "stride": 56, "offset": 20},
+    {"location": 3, "buffer": "sheet_vertices", "components": 3, "stride": 56, "offset": 28},
+    {"location": 4, "buffer": "sheet_vertices", "components": 4, "stride": 56, "offset": 40}
+  ]},
+    "sheet_grid": {"primitive": "triangles", "count": 55296, "draw_count": "grid_count", "indices": {"path": "sheet-grid.u32le"}, "attributes": [
+    {"location": 0, "buffer": "sheet_vertices", "components": 3, "stride": 56, "offset": 0},
+    {"location": 1, "buffer": "sheet_vertices", "components": 2, "stride": 56, "offset": 12},
+    {"location": 2, "buffer": "sheet_vertices", "components": 2, "stride": 56, "offset": 20},
+    {"location": 3, "buffer": "sheet_vertices", "components": 3, "stride": 56, "offset": 28},
+    {"location": 4, "buffer": "sheet_vertices", "components": 4, "stride": 56, "offset": 40}
+  ]},
+    "debris": {"primitive": "triangles", "count": 9216, "draw_count": "particle_count", "indices": {"path": "debris-indices.u32le"}, "attributes": [
+    {"location": 0, "buffer": "debris_vertices", "components": 3, "stride": 56, "offset": 0},
+    {"location": 1, "buffer": "debris_vertices", "components": 2, "stride": 56, "offset": 12},
+    {"location": 2, "buffer": "debris_vertices", "components": 2, "stride": 56, "offset": 20},
+    {"location": 3, "buffer": "debris_vertices", "components": 3, "stride": 56, "offset": 28},
+    {"location": 4, "buffer": "debris_vertices", "components": 4, "stride": 56, "offset": 40}
   ]},
     "ground_field": {"primitive": "triangles", "count": 73728, "attributes": [
       {"location": 0, "buffer": "ground_vertices", "components": 2, "stride": 24},
@@ -50,10 +66,14 @@
   "passes": [
     {"name": "begin", "phase": "initialize", "cpu": "begin"},
     {"name": "observe", "phase": "update", "cpu": "observe"},
-    {"name": "project", "phase": "update", "cpu": "project", "outputs": ["vertices"],
-      "parameters": ["closing", "material_curl", "particle_count", "seed_phase", "threshold"]},
-    {"name": "material", "phase": "render", "vertex": "burn.vert", "fragment": "burn.frag",
-      "mesh": "material", "blend": "premultiplied", "depth_test": "less_equal", "outputs": ["output"]},
+    {"name": "project", "phase": "update", "cpu": "project", "outputs": ["debris_vertices"],
+      "parameters": ["closing", "flat_count", "grid_count", "material_curl", "particle_count", "seed_phase", "threshold"]},
+    {"name": "material_flat", "phase": "render", "vertex": "burn.vert", "fragment": "burn.frag",
+      "mesh": "sheet_flat", "blend": "premultiplied", "depth_test": "less_equal", "outputs": ["output"]},
+    {"name": "material_grid", "phase": "render", "vertex": "burn.vert", "fragment": "burn.frag",
+      "mesh": "sheet_grid", "blend": "premultiplied", "depth_test": "less_equal", "clear": false, "outputs": ["output"]},
+    {"name": "material_debris", "phase": "render", "vertex": "burn.vert", "fragment": "burn.frag",
+      "mesh": "debris", "blend": "premultiplied", "depth_test": "less_equal", "clear": false, "outputs": ["output"]},
     {"name": "ground_begin", "phase": "initialize", "cpu": "ground_begin"},
     {"name": "ground_update", "phase": "update", "cpu": "ground_update", "outputs": ["ground_vertices"]},
     {"name": "ground_field", "phase": "render", "vertex": "ground.vert", "fragment": "ground.frag",

@@ -572,8 +572,11 @@ namespace hyprimate::shader {
                 pass.blend == BlendMode::None && pass.workspace_items == WorkspaceItems::None &&
                 std::none_of(gpu.samplers.begin(), gpu.samplers.begin() + gpu.sampler_count,
                     [](const auto &ref) { return ref.kind == ResourceKind::Field; });
+            // A window's final passes share one depth buffer: only the pass that clears the color
+            // target also clears depth, so later passes (clear=false) depth-test against earlier ones.
             const bool depth_clear = pass.depth_test != DepthTest::Disabled &&
-                (!pass.depth_attachment || pass.depth_attachment->clear);
+                (pass.depth_attachment ? pass.depth_attachment->clear :
+                    (!final || pass.clear || clear_final));
             std::optional<DepthState> depth;
             if (pass.depth_test != DepthTest::Disabled)
                 depth.emplace(pass.depth_test, depth_clear,

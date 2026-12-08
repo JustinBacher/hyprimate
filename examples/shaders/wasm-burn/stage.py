@@ -75,21 +75,27 @@ for source_name, replacement in (
 if vertex.count('// NATIVE_COMMON') != 1 or vertex.count('// NATIVE_SHEET') != 1:
     raise RuntimeError('Burn vertex adapter layout changed')
 vertex = vertex.replace('// NATIVE_COMMON', common.group(1)).replace('// NATIVE_SHEET', sheet_body)
-# The expanded prefix also supports flat sheets and debris with an identity draw.
+# The flat quad and the 96x96 sheet grid are immutable GPU data; only debris is staged per frame.
 grid = 96
-prefix_rows = 17
-prefix_vertices = prefix_rows * grid * 6
-indices = list(range(prefix_vertices))
-for y in range(prefix_rows, grid):
+corners = ((0, 0), (1, 0), (1, 1), (0, 0), (1, 1), (0, 1))
+def sheet_vertex(u, v):
+    return struct.pack('<14f', 0, 0, 0, u, v, u, v, 0, 0, 1, 0, 1, 1, 0)
+sheet = b''.join(sheet_vertex(c[0], c[1]) for c in corners)
+sheet += b''.join(sheet_vertex(x / grid, y / grid) for y in range(grid + 1) for x in range(grid + 1))
+assert len(sheet) == (6 + (grid + 1) * (grid + 1)) * 56
+grid_indices = []
+for y in range(grid):
     for x in range(grid):
-        a = prefix_vertices + (y - prefix_rows) * (grid + 1) + x
+        a = 6 + y * (grid + 1) + x
         b, d = a + 1, a + grid + 1
         c = d + 1
-        indices.extend((a, b, c, a, c, d))
-sheet_vertices = prefix_vertices + (grid + 1) * (grid - prefix_rows + 1)
-indices.extend(range(sheet_vertices, sheet_vertices + 9216))
-assert len(indices) == 64512 and max(indices) == 26767
-(out / 'burn-indices.u32le').write_bytes(struct.pack(f'<{len(indices)}I', *indices))
+        grid_indices.extend((a, b, c, a, c, d))
+assert len(grid_indices) == grid * grid * 6
+debris = 9216
+(out / 'sheet-vertices.f32le').write_bytes(sheet)
+(out / 'sheet-flat.u32le').write_bytes(struct.pack('<6I', *range(6)))
+(out / 'sheet-grid.u32le').write_bytes(struct.pack(f'<{len(grid_indices)}I', *grid_indices))
+(out / 'debris-indices.u32le').write_bytes(struct.pack(f'<{debris}I', *range(debris)))
 (out / 'burn.vert').write_text(vertex)
 (out / 'burn.frag').write_text('in vec2 materialUV, localUV;\nin vec3 surfacePosition, surfaceNormal;\n'
     'in vec4 properties;\nlayout(location=0) out vec4 color;\n' + common.group(1) + body)

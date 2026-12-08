@@ -1116,6 +1116,54 @@ namespace {
         }
     }
 
+    // Final passes after the first (clear=false) depth-test against the earlier ones.
+    void lifecycle_final_depth_shared(const std::string &wasm, SourceImage &source) {
+        auto package = make_package(wasm);
+        auto &first = package.passes.back();
+        first.depth_test = DepthTest::Less;
+        first.clear = true;
+        first.vertex = R"(
+            layout(location = 0) in highp vec2 position;
+            layout(location = 1) in highp vec4 vertex_color;
+            out highp vec2 hypr_uv;
+            void main() {
+                const vec2 points[3] = vec2[3](vec2(-1.0, -1.0), vec2(3.0, -1.0), vec2(-1.0, 3.0));
+                vec2 p = points[gl_VertexID % 3] + 0.0001 * (position + vertex_color.xy);
+                gl_Position = vec4(p, 0.0, 1.0);
+                hypr_uv = position * 0.5 + 0.5;
+            }
+        )";
+        first.fragment = R"(
+            layout(location = 0) out highp vec4 color;
+            void main() { gl_FragDepth = 0.25; color = vec4(1, 0, 0, 1); }
+        )";
+        auto second = first;
+        second.name = "shared_depth_second";
+        second.clear = false;
+        second.fragment = R"(
+            layout(location = 0) out highp vec4 color;
+            void main() { gl_FragDepth = 0.25; color = vec4(0, 1, 0, 1); }
+        )";
+        package.passes.push_back(second);
+        const auto values = parameter_values(package);
+        Program program;
+        Instance instance;
+        TargetImage target(32, 32);
+        std::string error;
+        const bool ready = values && target.valid &&
+            program.initialize_window(std::move(package), *values, error, eglGetProcAddress) &&
+            instance.initialize(program, 32, 32, error) &&
+            observe_project(instance, observation(1, Event::Open), *values, error);
+        if (!ready) std::fprintf(stderr, "shared final depth setup: %s\n", error.c_str());
+        CHECK(ready);
+        if (!ready) return;
+        target.target.window_scratch = WindowScratch{32, 32, 32 * 32 * 4};
+        target.fill(OLD_PIXEL);
+        CHECK(render(instance, source, target, WindowDrawMode::Owner, 1, error));
+        CHECK(pixel_is(target.pixel(16, 16), {255, 0, 0, 255}, "later final pass depth-tests against the first"));
+        glDisable(GL_DEPTH_TEST);
+    }
+
     std::uint32_t initial_rng(std::uint64_t acquisition_seed, std::uint64_t event_seed) {
         std::uint32_t state = static_cast<std::uint32_t>(acquisition_seed ^ event_seed ^ 0x9e3779b9u);
         return state == 0 ? 1u : state;
@@ -5314,6 +5362,7 @@ namespace {
         lifecycle_private_intermediates(wasm);
         lifecycle_transient_resize(wasm);
         lifecycle_output_depth(wasm, source);
+        lifecycle_final_depth_shared(wasm, source);
         lifecycle_block_destination_over(wasm);
         snapshot_affine(wasm, source, healthy_target);
         lower_scene_input(wasm, source, healthy_target);

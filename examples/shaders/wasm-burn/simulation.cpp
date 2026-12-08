@@ -14,29 +14,24 @@
 using namespace hyprimate;
 namespace {
 // Input and Project parameter slots are sorted independently by name.
-enum Input : std::uint32_t { Closing, Consume, Curl, DebrisDirection, EmberDensity,
-    FragmentDensity, GravityStrength, HealingDuration, MaterialCurl, OpeningRim, ParticleCount, ScorchLifetime,
+enum Input : std::uint32_t { Closing, Consume, Curl, DebrisDirection, EmberDensity, FlatCount,
+    FragmentDensity, GravityStrength, GridCount, HealingDuration, MaterialCurl, OpeningRim, ParticleCount, ScorchLifetime,
     ScorchOpacity, SeedPhase, SmokeDensity, Threshold, Variation, VisualCount, VisualLogicalScreen,
     WindDirection, WindStrength };
-enum Project : std::uint32_t { OutClosing, OutCurl, OutCount, OutSeed, OutThreshold };
+enum Project : std::uint32_t { OutClosing, OutFlat, OutGrid, OutCurl, OutCount, OutSeed, OutThreshold };
 struct Vertex { float x, y, z, u, v, local_u, local_v, nx, ny, nz, kind, heat, opacity, age; };
+// The flat quad and the 96x96 sheet grid are immutable GPU data (sheet-vertices.f32le); only
+// the detached debris is staged each frame.
 constexpr std::size_t GRID = 96;
-constexpr std::size_t PREFIX_ROWS = 17;
-constexpr std::size_t PREFIX_VERTICES = PREFIX_ROWS * GRID * 6;
 constexpr std::size_t SHEET_INDICES = GRID * GRID * 6;
-constexpr std::size_t SHEET_VERTICES = PREFIX_VERTICES + (GRID + 1) * (GRID - PREFIX_ROWS + 1);
 constexpr std::size_t MAX_DEBRIS = BurnSimulation::MAX_FRAGMENTS * 24 + BurnSimulation::MAX_PARTICLES * 6;
-constexpr std::size_t MAX_VERTICES = SHEET_VERTICES + MAX_DEBRIS;
-static_assert(6 + MAX_DEBRIS <= PREFIX_VERTICES);
-static_assert(SHEET_INDICES + MAX_DEBRIS == 64512);
-static_assert(MAX_VERTICES == 26768 && sizeof(Vertex) * MAX_VERTICES == 1499008);
+constexpr std::size_t MAX_VERTICES = MAX_DEBRIS;
+static_assert(MAX_DEBRIS == 9216 && sizeof(Vertex) * MAX_VERTICES == 516096);
 constexpr std::array<std::array<float, 2>, 6> corners{{
     {0,0}, {1,0}, {1,1}, {0,0}, {1,1}, {0,1}}};
 BurnSimulation simulation;
 BurnParams params;
 std::array<Vertex, MAX_VERTICES> vertices;
-std::size_t sheet_count = 0;
-bool sheet_prefix_valid = false;
 Box original, screen;
 Box movement_capture;
 std::uint64_t movement_seed = 0;
@@ -135,7 +130,6 @@ bool stage_ground(const HyprimateWindowObservationV1 &o, const BurnFront &front)
 
 extern "C" HYPRIMATE_ENTRY("begin") std::int32_t begin() {
     simulation.reset(); begun = false; positive_open = false; last_open_tick = 0;
-    sheet_count = 0; sheet_prefix_valid = false;
     movement_frame = false; moved_capture_valid = false;
     event = HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT; return 0;
 }
@@ -237,51 +231,21 @@ extern "C" HYPRIMATE_ENTRY("project") std::int32_t project() {
     const Box pose_origin = movement_frame || (event == HYPRIMATE_OPEN && moved_capture_valid &&
         same(movement_capture, box(o.capture))) ? movement_capture : original;
     if (movement_frame && !simulation.initialized()) {
-        std::size_t count = 0;
-        for (const auto &c : corners)
-            vertices[count++] = {0,0,0,c[0],c[1],c[0],c[1],0,0,1,0,1,1,0};
         HyprimateWindowPoseResultV1 pose{};
         pose.bounds[2] = movement_capture.w; pose.bounds[3] = movement_capture.h;
-        return hyprimate_window_stage_output(0, vertices.data(), static_cast<std::uint32_t>(count * sizeof(Vertex))) ||
-            set_int(OutClosing, 0) || set_float(OutCurl, 0) || set_int(OutCount, static_cast<std::uint32_t>(count)) ||
-            set_float(OutSeed, burn_phase(movement_seed)) || set_float(OutThreshold, 1) ||
+        return hyprimate_window_stage_output(0, nullptr, 0) ||
+            set_int(OutClosing, 0) || set_float(OutCurl, 0) || set_int(OutFlat, 6) || set_int(OutGrid, 0) ||
+            set_int(OutCount, 0) || set_float(OutSeed, burn_phase(movement_seed)) || set_float(OutThreshold, 1) ||
             hyprimate_window_pose_result(&pose);
     }
     std::size_t count = 0;
-    std::size_t draw_count = 0;
+    std::size_t flat_count = 0, grid_count = 0;
     if (simulation.front().progress > 0) {
         const bool grid = simulation.front().closing && !params.consume && params.curl > 0 &&
             simulation.front().progress < 1;
-        if (grid) {
-            if (!sheet_prefix_valid) {
-                sheet_count = 0;
-                for (std::size_t y = 0; y < PREFIX_ROWS; ++y)
-                    for (std::size_t x = 0; x < GRID; ++x)
-                        for (const auto &c : corners) {
-                            const float u = (static_cast<float>(x) + c[0]) / static_cast<float>(GRID);
-                            const float v = (static_cast<float>(y) + c[1]) / static_cast<float>(GRID);
-                            vertices[sheet_count++] = {0,0,0,u,v,u,v,0,0,1,0,1,1,0};
-                        }
-                for (std::size_t y = PREFIX_ROWS; y <= GRID; ++y)
-                    for (std::size_t x = 0; x <= GRID; ++x) {
-                        const float u = static_cast<float>(x) / static_cast<float>(GRID);
-                        const float v = static_cast<float>(y) / static_cast<float>(GRID);
-                        vertices[sheet_count++] = {0,0,0,u,v,u,v,0,0,1,0,1,1,0};
-                    }
-                sheet_prefix_valid = true;
-            }
-            count = sheet_count;
-            draw_count = SHEET_INDICES;
-        } else {
-            sheet_prefix_valid = false;
-            for (const auto &c : corners)
-                vertices[count++] = {0,0,0,c[0],c[1],c[0],c[1],0,0,1,0,1,1,0};
-            draw_count = count;
-        }
-    } else {
-        sheet_prefix_valid = false;
+        if (grid) grid_count = SHEET_INDICES;
+        else flat_count = 6;
     }
-    const std::size_t debris_start = count;
     for (const auto &flake : simulation.fragments()) {
         const double bend = std::min(flake.size.x, flake.size.y) *
             (.18 + simulation.params().curl * (.6 + .8 * flake.age / flake.lifetime));
@@ -309,7 +273,6 @@ extern "C" HYPRIMATE_ENTRY("project") std::int32_t project() {
     }
     count += burn_particle_vertices<Vertex>(std::span{vertices}.subspan(count),
         simulation.particles(), pose_origin, {0, 0, pose_origin.w, pose_origin.h}, {0, 0});
-    draw_count += count - debris_start;
     auto bounds = simulation.bounds();
     if ((o.flags & HYPRIMATE_WINDOW_DYING) && is_usable(screen)) {
         const double right = std::min(bounds.x + bounds.w, screen.x + screen.w);
@@ -324,7 +287,7 @@ extern "C" HYPRIMATE_ENTRY("project") std::int32_t project() {
         if (bounds.w == 0 || bounds.h == 0) {
             bounds = {screen.x, screen.y, 1, 1};
             count = 0;
-            draw_count = 0;
+            flat_count = grid_count = 0;
         }
     }
     bounds.x -= pose_origin.x; bounds.y -= pose_origin.y;
@@ -335,7 +298,9 @@ extern "C" HYPRIMATE_ENTRY("project") std::int32_t project() {
         static_cast<std::uint32_t>(count * sizeof(Vertex))) ||
         set_int(OutClosing, simulation.front().closing ? 1 : 0) ||
         set_float(OutCurl, params.consume ? 0.F : static_cast<float>(params.curl)) ||
-        set_int(OutCount, static_cast<std::uint32_t>(draw_count)) ||
+        set_int(OutFlat, static_cast<std::uint32_t>(flat_count)) ||
+        set_int(OutGrid, static_cast<std::uint32_t>(grid_count)) ||
+        set_int(OutCount, static_cast<std::uint32_t>(count)) ||
         set_float(OutSeed, burn_phase(simulation.front().seed)) ||
         set_float(OutThreshold, static_cast<float>(simulation.front().progress)) ||
         hyprimate_window_pose_result(&pose);
