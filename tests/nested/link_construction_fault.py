@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Relink the clean Ninja build for the private negative control; wrap only Construction's host call."""
+"""Relink the clean Ninja build for the private negative control; deny the native host work-buffer lease."""
 import argparse
 import json
 from pathlib import Path
@@ -22,7 +22,7 @@ def link(build, output):
     args = command[start:command.index('&&', start)]
     args = [a for a in args if not a.startswith('-Wl,--dependency-file=')]
     args[args.index('-o') + 1] = str(output)
-    obj, = (arg for arg in args if arg.endswith('/ConstructionRenderer.cpp.o'))
+    obj, = (arg for arg in args if arg.endswith('/NativeFramebuffer.cpp.o'))
     imports = sp.check_output(['nm', '-u', build / obj], text=True).splitlines()
     symbol, = (line.split()[-1] for line in imports if '13getWorkBufferE' in line)
     cflags = shlex.split(sp.check_output(['pkg-config', '--cflags', 'hyprland'], text=True))
@@ -34,9 +34,11 @@ def link(build, output):
         # An out-of-line inline helper is a weak COMDAT. Give this object's helper
         # a fixture-local identity or the final link can select a clean style's copy.
         original = build / obj
-        helpers = [line.split()[0] for line in sp.check_output(
-            ['nm', '-P', '--defined-only', original], text=True).splitlines()
-            if '15get_work_bufferE' in line.split()[0]]
+        helpers = []
+        for line in sp.check_output(['nm', '-P', '--defined-only', original], text=True).splitlines():
+            parts = line.split()
+            if len(parts) > 1 and parts[1] in ('W', 'w') and '15get_work_bufferE' in parts[0]:
+                helpers.append(parts[0])
         if helpers:
             helper, = helpers
             private = Path(temporary) / 'isolated.o'
