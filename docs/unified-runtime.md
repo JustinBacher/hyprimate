@@ -15,6 +15,15 @@ flowchart LR
     E -->|Fault| G[Retire instance; adapter applies safe fallback]
 ```
 
+The [stock compositor-owned blur adapter](shaders.md#native-blur) now covers
+synchronous, worker and normalized-worker mapped color/shape pairs, plus
+authorized fixed posed Close. Only raster replay is duplicated; simulation,
+uploads, worker promotion and handoff remain single-owner. Hyprland owns the
+backdrop, blur and final composition. This does not add stock recentered source
+proof, normalized Close, blurred worker-predecessor handoff, capture re-render
+qualification or an exact scene receipt. Historical measurements below retain
+their original build scope.
+
 ## Contract and ownership
 
 * **One schedule.** The version 2 CPU stage extends the existing phase order. It publishes typed parameters, complete buffers and compute fields, or a validated index-stream prefix. Rendering uses the existing GLES meshes and raster stages. Portable dispatch, hazards, backend selection and field sampling stay in the compute library; WASM sees no GL object names and cannot request readback. Version 1 and GLSL-only content do not instantiate WASM.

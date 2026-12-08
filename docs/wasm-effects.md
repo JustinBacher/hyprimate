@@ -257,10 +257,15 @@ Shaders choose their coverage via `hypr_blur_mask` and output it in red.
 before the package Close without a closing matte replay; it tracks and erases
 the previous and current blur footprints. Either explicit policy requires a
 Close event and `blur_mask: true`. A requested posed matte reuses the selected
-color pose without stepping WASM or uploading geometry. Normalized workers
-cannot replay blur masks. Stock Hyprland cannot confirm the exact pair and uses
-native presentation for posed blur instead; see [Native blur](shaders.md#native-blur).
-Blur capability does not override native policy or protected-source denial.
+color pose without stepping WASM or uploading geometry. Synchronous, worker and
+normalized-worker mapped pairs require `mapped_blur: true` and the `shape` source;
+normalized replay is permitted only inside this current-owner pair, not as an
+arbitrary capture replay. Fixed posed Close requires an authorized retained crop
+and original native shape. Hyprland owns backdrop blur and composition; packages
+receive no backdrop sampler. Failed pairs use native fallback, and stock lacks
+an exact post-composition receipt. Blur capability does not override native
+policy, protected-source denial or recentered snapshot proof. See
+[Native blur](shaders.md#native-blur) for route and capture restrictions.
 
 The [Liquid candidate](../examples/shaders/wasm-liquid/) demonstrates the
 profile with reproducible WASM builds. It remains an opt-in candidate rather

@@ -55,6 +55,12 @@ rendered from an isolated retained crop; only its blur-on case recorded
 authorize recentered source access or qualify capture re-renders. The current
 candidate selects fixed Close; native Liquid remains selected by name.
 
+The current [stock blur adapter](shaders.md#native-blur) pairs package color
+and native-shape coverage for synchronous and worker mapped effects, including
+the Liquid, Cloth and Paper candidates. Authorized fixed Close can select posed
+native blur; recentered authorization, capture re-render and exact scene-receipt
+limitations remain separate. This capability does not retire a native style.
+
 The opt-in Cloth packages now share the native solver for
 [Move](../examples/shaders/wasm-cloth/),
 [Resize](../examples/shaders/wasm-cloth-resize/), and

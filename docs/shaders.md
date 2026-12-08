@@ -162,13 +162,13 @@ continued motion of the same kind reuses the active instance. Changing the kind
 or closing ends that instance. Shader opening leaves Hyprland's native fade
 active; its alpha is already in the borrowed raster.
 
-Synchronous lifecycle packages may explicitly opt into the stock mapped-blur
-adapter with `window_lifecycle.mapped_blur: true`. Admission also requires
-`blur_mask: true` and rejects worker and normalized-worker profiles. The adapter
-is a package capability, not a style-name exception; it uses a transaction-bound
-color/matte pair and returns the host rasters on both callbacks if the pair
-cannot be completed. Burn and Construction lifecycle examples opt in.
-This does not enable posed Close blur or change any native style default.
+Lifecycle packages may explicitly opt into the stock mapped-blur adapter with
+`window_lifecycle.mapped_blur: true`, `blur_mask: true` and the `shape` source.
+Synchronous, worker and normalized-worker packages use the same transaction-bound
+color/matte contract. Failed preparation restores the host rasters on both
+callbacks. Liquid, Cloth, Paper, Burn and Construction examples opt in; native
+style defaults are unchanged. See [Native blur](#native-blur) for supported Close
+and capture boundaries.
 
 
 `workspace.effect`, `workspace.effect_parameters` and `workspace.effect_duration`
@@ -549,17 +549,30 @@ coverage to red; neither source option infers coverage from color output.
 instead requests the host's unwarped pre-blur rectangle before the closing
 package draw, without a close matte replay. Either explicit value requires a
 Close event and `blur_mask: true`. Mapped blur is always posed. On stock Hyprland,
-`window_lifecycle.mapped_blur: true` opts a synchronous, non-worker lifecycle
-package into paired Open/Move/Resize with the `shape` source. Burn and Construction
-opt in; Paper does not. Stock Hyprland refuses mapped shader blur for Open,
-Move and Resize and falls back to ordinary compositor presentation. This
-documented host limitation is not worked around. The adapter prepares both
-rasters before returning color and supplies the cached matching matte,
-restoring native rasters on rejection. Unsupported source geometry and
-transformer chains use ordinary compositor presentation. This is not exact
-scene acceptance: stock has no
-post-composition receipt. Posed Close remains unsupported; the authored
-`native_unwarped` Close policy is separate, never a substitute for a rejected pair.
+`window_lifecycle.mapped_blur: true` opts synchronous, worker and normalized-worker
+lifecycle packages into paired Open/Move/Resize with the `shape` source. The
+adapter prepares both rasters before returning color and supplies the cached
+matching matte. Worker replay keeps the selected packet, dynamic index counts
+and clipping; it never invokes the guest or uploads geometry a second time.
+Neither pose promotion nor handoff publication occurs before pair completion.
+A late matte failure after mutable GPU writes retires the instance rather than
+exposing those writes as an older pose. Unsupported sources, additional
+transformers, workspace/capture re-renders and rejected pairs use native
+presentation. These local paired submissions are not exact scene acceptance:
+stock Hyprland provides no post-composition receipt.
+
+Fixed Close can use the same posed color/coverage pair with an authorized
+isolated retained crop. Hyprland performs the masked backdrop blur and final
+composition; the package never receives a backdrop texture. The shape, rounding
+and base blur opacity come from the originally retained window, not its moving
+native exit rectangle. Native blur policy still controls whether blur is needed
+and whether its live or precomputed route is used. Enabling blur after an
+unblurred bind cannot invent the missing original shape and falls back.
+`native_unwarped` remains a separate authored policy, not a substitute for a
+rejected posed pair. Normalized Close and blurred worker predecessor handoff are
+not enabled. Recentered Close still requires certified snapshot exterior; this
+adapter does not supply that proof. Output screencopy may copy the final composed
+frame, but does not qualify a package capture re-render or authorize new sources.
 
 ## Minimal package
 
