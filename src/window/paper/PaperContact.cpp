@@ -325,24 +325,34 @@ namespace hyprimate::paper {
         impact_fraction_.clear();
         impact_mass_.clear();
         impact_fixed_.clear();
+        candidates_valid_ = false;
     }
 
-    void ContactSolver::broadphase(const Topology &mesh, double thickness) {
-        PAPER_METER(Bounds, mesh.nodes.size() + mesh.faces.size() + edges_.size() +
-                mesh.nodes.size() + mesh.faces.size());
-        bounds_.clear();
-        features_.clear();
-        node_bounds_.resize(mesh.nodes.size());
-        node_diagonal_.resize(mesh.nodes.size());
-        face_diagonal_.resize(mesh.faces.size());
-        edge_diagonal_.resize(edges_.size());
+    namespace {
+        constexpr std::uint32_t VERTEX_BIT = 1U << 31U;
+        // Candidate pairs are collected with every node's box widened beyond its swept range,
+        // by twice that range's length (at least half and at most four separation
+        // radii). Later calls whose boxes stay inside the widened ones reuse the pairs.
+        constexpr double MARGIN_MOTION = 2.0, MARGIN_MIN = 0.5, MARGIN_MAX = 4.0;
+    }  // namespace
+
+    void ContactSolver::node_boxes(const Topology &mesh, double thickness, bool widen,
+        std::vector<Bounds> &bounds, std::vector<DiagonalBounds> &diagonals) const {
+        bounds.resize(mesh.nodes.size());
+        diagonals.resize(mesh.nodes.size());
         for (std::size_t i = 0; i < mesh.nodes.size(); ++i) {
             const auto &node = mesh.nodes[i];
-            const double padding = thickness * 0.5;
-            node_bounds_[i].lo = {std::min(node.prev.x, node.x.x) - padding,
+            double margin = 0;
+            if (widen) {
+                const double travel = std::max({std::abs(node.x.x - node.prev.x),
+                    std::abs(node.x.y - node.prev.y), std::abs(node.x.z - node.prev.z)});
+                margin = std::clamp(MARGIN_MOTION * travel, MARGIN_MIN * thickness, MARGIN_MAX * thickness);
+            }
+            const double padding = thickness * 0.5 + margin;
+            bounds[i].lo = {std::min(node.prev.x, node.x.x) - padding,
                 std::min(node.prev.y, node.x.y) - padding,
                 std::min(node.prev.z, node.x.z) - padding};
-            node_bounds_[i].hi = {std::max(node.prev.x, node.x.x) + padding,
+            bounds[i].hi = {std::max(node.prev.x, node.x.x) + padding,
                 std::max(node.prev.y, node.x.y) + padding,
                 std::max(node.prev.z, node.x.z) + padding};
             const auto project = [](Vec3 p) {
@@ -351,28 +361,39 @@ namespace hyprimate::paper {
             };
             const auto before = project(node.prev), after = project(node.x);
             // Each feature receives half the separation radius along length-sqrt2
-            // axes. Padding is outward, including roundoff at normalized scales.
-            const double diagonal_padding = thickness * 0.7071067811865476 + 1e-12;
+            // axes. Padding is outward, including roundoff at normalized scales. A
+            // widened box moves a diagonal coordinate by up to twice its margin.
+            const double diagonal_padding = thickness * 0.7071067811865476 + 1e-12 + 2 * margin;
             for (unsigned axis = 0; axis < 6; ++axis) {
-                node_diagonal_[i].lo[axis] = std::min(before[axis], after[axis]) - diagonal_padding;
-                node_diagonal_[i].hi[axis] = std::max(before[axis], after[axis]) + diagonal_padding;
+                diagonals[i].lo[axis] = std::min(before[axis], after[axis]) - diagonal_padding;
+                diagonals[i].hi[axis] = std::max(before[axis], after[axis]) + diagonal_padding;
             }
         }
-        const auto extend = [](Bounds &box, const Bounds &other) {
+    }
+
+    namespace {
+        template<typename Box>
+        void extend(Box &box, const Box &other) {
             box.lo = {std::min(box.lo.x, other.lo.x),
                 std::min(box.lo.y, other.lo.y),
                 std::min(box.lo.z, other.lo.z)};
             box.hi = {std::max(box.hi.x, other.hi.x),
                 std::max(box.hi.y, other.hi.y),
                 std::max(box.hi.z, other.hi.z)};
-        };
-        const auto extend_diagonal = [](DiagonalBounds &box, const DiagonalBounds &other) {
+        }
+        template<typename Diagonal>
+        void extend_diagonal(Diagonal &box, const Diagonal &other) {
             for (unsigned axis = 0; axis < 6; ++axis) {
                 box.lo[axis] = std::min(box.lo[axis], other.lo[axis]);
                 box.hi[axis] = std::max(box.hi[axis], other.hi[axis]);
             }
-        };
-        constexpr std::uint32_t vertex_bit = 1U << 31U;
+        }
+    }  // namespace
+
+    // Faces first, then vertices, in the order the sweep and its tie-breaks expect.
+    void ContactSolver::vertex_face_boxes(const Topology &mesh) {
+        bounds_.clear();
+        face_diagonal_.resize(mesh.faces.size());
         for (std::uint32_t f = 0; f < mesh.faces.size(); ++f) {
             const auto &face = mesh.faces[f].v;
             auto box = node_bounds_[face[0]];
@@ -387,122 +408,14 @@ namespace hyprimate::paper {
         }
         for (std::uint32_t i = 0; i < node_bounds_.size(); ++i) {
             auto box = node_bounds_[i];
-            box.face = i | vertex_bit;
+            box.face = i | VERTEX_BIT;
             bounds_.push_back(box);
         }
-        // Sweep actual features, not face pairs expanded into 15 redundant tests.
-        // Each VF and each unordered EE candidate is emitted exactly once.
-        const auto sweep = [&](bool vf) {
-#ifdef HYPRIMATE_PAPER_CONTACT_METER
-            if (contact_meter::receipt.active && !contact_meter::receipt.cut) {
-                contact_meter::receipt.sweep = vf ? 1 : 2;
-                if (vf) ++contact_meter::receipt.vf_sweeps;
-                else ++contact_meter::receipt.ee_sweeps;
-            }
-#endif
-            PAPER_METER(Bounds, bounds_.size());
-            PAPER_METER(Sort, contact_meter::sort_charge(bounds_.size()));
-            if (bounds_.empty()) return;
-            Vec3 span{}, lo = bounds_[0].lo, hi = bounds_[0].hi;
-            for (const auto &box : bounds_) {
-                span = add(span, sub(box.hi, box.lo));
-                lo = {std::min(lo.x, box.lo.x), std::min(lo.y, box.lo.y), std::min(lo.z, box.lo.z)};
-                hi = {std::max(hi.x, box.hi.x), std::max(hi.y, box.hi.y), std::max(hi.z, box.hi.z)};
-            }
-            const Vec3 extent = sub(hi, lo);
-            const Vec3 score{extent.x / std::max(span.x, 1e-30),
-                extent.y / std::max(span.y, 1e-30),
-                extent.z / std::max(span.z, 1e-30)};
-            const unsigned axis =
-                score.z > score.x && score.z > score.y ? 2U : (score.y > score.x ? 1U : 0U);
-            const auto coordinate = [axis](Vec3 p) {
-                return axis == 0 ? p.x : (axis == 1 ? p.y : p.z);
-            };
-            sweep_keys_.resize(bounds_.size());
-            for (std::uint32_t i = 0; i < bounds_.size(); ++i)
-                sweep_keys_[i] = {coordinate(bounds_[i].lo), coordinate(bounds_[i].hi),
-                    bounds_[i].face, i};
-            std::sort(sweep_keys_.begin(), sweep_keys_.end(),
-                [&](const SweepKey &a, const SweepKey &b) {
-#ifdef HYPRIMATE_PAPER_CONTACT_METER
-                if (contact_meter::receipt.active) ++contact_meter::receipt.comparisons;
-#endif
-                return a.lo == b.lo ? a.face < b.face : a.lo < b.lo;
-            });
-            sweep_sorted_.resize(bounds_.size());
-            for (std::size_t i = 0; i < sweep_keys_.size(); ++i)
-                sweep_sorted_[i] = bounds_[sweep_keys_[i].source];
-            bounds_.swap(sweep_sorted_);
-            active_.clear();
-            active_vertices_.clear();
-            // The two axes the sweep does not order by; the sweep axis itself is already
-            // settled by membership of the active list (earlier start, later end).
-            const unsigned across[2] = {(axis + 1) % 3, (axis + 2) % 3};
-            const auto component = [](const Vec3 &p, unsigned k) { return k == 0 ? p.x : (k == 1 ? p.y : p.z); };
-            for (std::uint32_t i = 0; i < bounds_.size(); ++i) {
-                const auto &a = bounds_[i];
-                const double start = sweep_keys_[i].lo;
-                const double a_lo[2] = {component(a.lo, across[0]), component(a.lo, across[1])};
-                const double a_hi[2] = {component(a.hi, across[0]), component(a.hi, across[1])};
-                // A box scans the list of the opposite kind in a vertex-face sweep.
-                const bool vertex = vf && (a.face & vertex_bit) != 0;
-                auto &own = vertex ? active_vertices_ : active_;
-                auto &scan = vf && !vertex ? active_vertices_ : active_;
-#ifdef HYPRIMATE_PAPER_CONTACT_METER
-                PAPER_METER(Prune, active_.size() + active_vertices_.size());
-                for (auto *list : {&active_, &active_vertices_})
-                    std::erase_if(*list, [start](const ActiveBox &box) { return box.hi < start; });
-                PAPER_METER(Candidate, active_.size() + active_vertices_.size());
-#endif
-                std::size_t ended = 0;
-                for (const auto &entry : scan) {
-                    // An interval that has ended is rejected here rather than erased before
-                    // every box; the list is compacted once enough of them have ended.
-                    const bool over = entry.hi < start;
-                    ended += over;
-                    if (over | (a_lo[0] > entry.across_hi[0]) | (entry.across_lo[0] > a_hi[0]) |
-                        (a_lo[1] > entry.across_hi[1]) | (entry.across_lo[1] > a_hi[1]))
-                        continue;
-                    // Neighbouring features share a vertex or an edge node and are never
-                    // emitted. Most boxes that touch are neighbours, so reject them before
-                    // the costlier diagonal-axis test.
-                    std::array<std::uint32_t, 4> feature{};
-                    if (vf) {
-                        const auto node = vertex ? a.face & ~vertex_bit : entry.face & ~vertex_bit;
-                        const auto face = mesh.faces[vertex ? entry.face : a.face].v;
-                        if (node == face[0] || node == face[1] || node == face[2]) continue;
-                        feature = {node, face[0], face[1], face[2]};
-                    } else {
-                        const auto &u = edges_[a.face];
-                        const auto &v = edges_[entry.face];
-                        if (u[0] == v[0] || u[0] == v[1] || u[1] == v[0] || u[1] == v[1]) continue;
-                        feature = {u[0], u[1], v[0], v[1]};
-                    }
-                    const auto diagonal_for = [&](std::uint32_t id) -> const DiagonalBounds & {
-                        if (!vf) return edge_diagonal_[id];
-                        return (id & vertex_bit) ? node_diagonal_[id & ~vertex_bit] : face_diagonal_[id];
-                    };
-                    const auto &ad = diagonal_for(a.face);
-                    const auto &bd = diagonal_for(entry.face);
-                    bool separated = false;
-                    for (unsigned diagonal = 0; diagonal < 6; ++diagonal) {
-                        if (ad.lo[diagonal] > bd.hi[diagonal] ||
-                            bd.lo[diagonal] > ad.hi[diagonal]) {
-                            separated = true;
-                            break;
-                        }
-                    }
-                    if (separated) continue;
-                    features_.push_back({vf ? 0U : 1U, feature[0], feature[1], feature[2], feature[3]});
-                }
-                if (ended >= 8)
-                    std::erase_if(scan, [start](const ActiveBox &box) { return box.hi < start; });
-                own.push_back({sweep_keys_[i].hi, {a_lo[0], a_lo[1]}, {a_hi[0], a_hi[1]}, a.face});
-            }
-        };
-        sweep(true);
-        PAPER_METER_CUT();
+    }
+
+    void ContactSolver::edge_boxes() {
         bounds_.clear();
+        edge_diagonal_.resize(edges_.size());
         for (std::uint32_t e = 0; e < edges_.size(); ++e) {
             auto box = node_bounds_[edges_[e][0]];
             extend(box, node_bounds_[edges_[e][1]]);
@@ -512,7 +425,254 @@ namespace hyprimate::paper {
             extend_diagonal(diagonal, node_diagonal_[edges_[e][1]]);
             edge_diagonal_[e] = diagonal;
         }
-        sweep(false);
+    }
+
+    // The axis the sweep orders by: the one along which the boxes are most spread out
+    // relative to their own size.
+    unsigned ContactSolver::sweep_axis() const {
+        Vec3 span{}, lo = bounds_[0].lo, hi = bounds_[0].hi;
+        for (const auto &box : bounds_) {
+            span = add(span, sub(box.hi, box.lo));
+            lo = {std::min(lo.x, box.lo.x), std::min(lo.y, box.lo.y), std::min(lo.z, box.lo.z)};
+            hi = {std::max(hi.x, box.hi.x), std::max(hi.y, box.hi.y), std::max(hi.z, box.hi.z)};
+        }
+        const Vec3 extent = sub(hi, lo);
+        const Vec3 score{extent.x / std::max(span.x, 1e-30),
+            extent.y / std::max(span.y, 1e-30),
+            extent.z / std::max(span.z, 1e-30)};
+        return score.z > score.x && score.z > score.y ? 2U : (score.y > score.x ? 1U : 0U);
+    }
+
+    // Do the current boxes lie inside the widened ones the cached pairs were collected with?
+    // Then every pair the current boxes could report is among them. NaN fails the test.
+    bool ContactSolver::candidates_cover(const Topology &mesh) const {
+        if (!candidates_valid_ || build_node_bounds_.size() != mesh.nodes.size()) return false;
+        for (std::size_t i = 0; i < mesh.nodes.size(); ++i) {
+            const auto &now = node_bounds_[i], &then = build_node_bounds_[i];
+            if (!(now.lo.x >= then.lo.x && now.lo.y >= then.lo.y && now.lo.z >= then.lo.z &&
+                    now.hi.x <= then.hi.x && now.hi.y <= then.hi.y && now.hi.z <= then.hi.z))
+                return false;
+            const auto &d_now = node_diagonal_[i], &d_then = build_node_diagonal_[i];
+            for (unsigned axis = 0; axis < 6; ++axis)
+                if (!(d_now.lo[axis] >= d_then.lo[axis] && d_now.hi[axis] <= d_then.hi[axis])) return false;
+        }
+        return true;
+    }
+
+    // Sweep actual features, not face pairs expanded into 15 redundant tests.
+    // Each VF and each unordered EE candidate is emitted exactly once.
+    void ContactSolver::sweep_pairs(const Topology &mesh, bool vf, std::vector<std::array<std::uint32_t, 2>> &out) {
+        constexpr std::uint32_t vertex_bit = VERTEX_BIT;
+#ifdef HYPRIMATE_PAPER_CONTACT_METER
+        if (contact_meter::receipt.active && !contact_meter::receipt.cut) {
+            contact_meter::receipt.sweep = vf ? 1 : 2;
+            if (vf) ++contact_meter::receipt.vf_sweeps;
+            else ++contact_meter::receipt.ee_sweeps;
+        }
+#endif
+        PAPER_METER(Bounds, bounds_.size());
+        PAPER_METER(Sort, contact_meter::sort_charge(bounds_.size()));
+        if (bounds_.empty()) return;
+        const unsigned axis = sweep_axis();
+        const auto coordinate = [axis](Vec3 p) {
+            return axis == 0 ? p.x : (axis == 1 ? p.y : p.z);
+        };
+        sweep_keys_.resize(bounds_.size());
+        for (std::uint32_t i = 0; i < bounds_.size(); ++i)
+            sweep_keys_[i] = {coordinate(bounds_[i].lo), coordinate(bounds_[i].hi),
+                bounds_[i].face, i};
+        std::sort(sweep_keys_.begin(), sweep_keys_.end(),
+            [&](const SweepKey &a, const SweepKey &b) {
+#ifdef HYPRIMATE_PAPER_CONTACT_METER
+            if (contact_meter::receipt.active) ++contact_meter::receipt.comparisons;
+#endif
+            return a.lo == b.lo ? a.face < b.face : a.lo < b.lo;
+        });
+        sweep_sorted_.resize(bounds_.size());
+        for (std::size_t i = 0; i < sweep_keys_.size(); ++i)
+            sweep_sorted_[i] = bounds_[sweep_keys_[i].source];
+        bounds_.swap(sweep_sorted_);
+
+        active_.clear();
+        active_vertices_.clear();
+        // The two axes the sweep does not order by; the sweep axis itself is already
+        // settled by membership of the active list (earlier start, later end).
+        const unsigned across[2] = {(axis + 1) % 3, (axis + 2) % 3};
+        const auto component = [](const Vec3 &p, unsigned k) { return k == 0 ? p.x : (k == 1 ? p.y : p.z); };
+        for (std::uint32_t i = 0; i < bounds_.size(); ++i) {
+            const auto &a = bounds_[i];
+            const double start = sweep_keys_[i].lo;
+            const double a_lo[2] = {component(a.lo, across[0]), component(a.lo, across[1])};
+            const double a_hi[2] = {component(a.hi, across[0]), component(a.hi, across[1])};
+            // A box scans the list of the opposite kind in a vertex-face sweep.
+            const bool vertex = vf && (a.face & vertex_bit) != 0;
+            auto &own = vertex ? active_vertices_ : active_;
+            auto &scan = vf && !vertex ? active_vertices_ : active_;
+#ifdef HYPRIMATE_PAPER_CONTACT_METER
+            PAPER_METER(Prune, active_.size() + active_vertices_.size());
+            for (auto *list : {&active_, &active_vertices_})
+                std::erase_if(*list, [start](const ActiveBox &box) { return box.hi < start; });
+            PAPER_METER(Candidate, active_.size() + active_vertices_.size());
+#endif
+            std::size_t ended = 0;
+            for (const auto &entry : scan) {
+                // An interval that has ended is rejected here rather than erased before
+                // every box; the list is compacted once enough of them have ended.
+                const bool over = entry.hi < start;
+                ended += over;
+                if (over | (a_lo[0] > entry.across_hi[0]) | (entry.across_lo[0] > a_hi[0]) |
+                    (a_lo[1] > entry.across_hi[1]) | (entry.across_lo[1] > a_hi[1]))
+                    continue;
+                // Neighbouring features share a vertex or an edge node and are never
+                // emitted. Most boxes that touch are neighbours, so reject them before
+                // the costlier diagonal-axis test.
+                std::array<std::uint32_t, 2> pair{};
+                if (vf) {
+                    const auto node = vertex ? a.face & ~vertex_bit : entry.face & ~vertex_bit;
+                    const auto face_index = vertex ? entry.face : a.face;
+                    const auto face = mesh.faces[face_index].v;
+                    if (node == face[0] || node == face[1] || node == face[2]) continue;
+                    pair = {node, face_index};
+                } else {
+                    const auto &u = edges_[a.face];
+                    const auto &v = edges_[entry.face];
+                    if (u[0] == v[0] || u[0] == v[1] || u[1] == v[0] || u[1] == v[1]) continue;
+                    pair = {a.face, entry.face};
+                }
+                const auto diagonal_for = [&](std::uint32_t id) -> const DiagonalBounds & {
+                    if (!vf) return edge_diagonal_[id];
+                    return (id & vertex_bit) ? node_diagonal_[id & ~vertex_bit] : face_diagonal_[id];
+                };
+                const auto &ad = diagonal_for(a.face);
+                const auto &bd = diagonal_for(entry.face);
+                bool separated = false;
+                for (unsigned diagonal = 0; diagonal < 6; ++diagonal) {
+                    if (ad.lo[diagonal] > bd.hi[diagonal] ||
+                        bd.lo[diagonal] > ad.hi[diagonal]) {
+                        separated = true;
+                        break;
+                    }
+                }
+                if (separated) continue;
+                out.push_back(pair);
+            }
+            if (ended >= 8)
+                std::erase_if(scan, [start](const ActiveBox &box) { return box.hi < start; });
+            own.push_back({sweep_keys_[i].hi, {a_lo[0], a_lo[1]}, {a_hi[0], a_hi[1]}, a.face});
+        }
+
+    }
+
+    // Collect the pairs whose boxes, widened as above, overlap.
+    void ContactSolver::collect_candidates(const Topology &mesh) {
+        // The sweeps read the node boxes: swap the widened ones in and back out.
+        node_boxes(mesh, full_thickness_, true, build_node_bounds_, build_node_diagonal_);
+        node_bounds_.swap(build_node_bounds_);
+        node_diagonal_.swap(build_node_diagonal_);
+        pairs_vf_.clear();
+        pairs_ee_.clear();
+        vertex_face_boxes(mesh);
+        sweep_pairs(mesh, true, pairs_vf_);
+        edge_boxes();
+        sweep_pairs(mesh, false, pairs_ee_);
+        node_bounds_.swap(build_node_bounds_);
+        node_diagonal_.swap(build_node_diagonal_);
+#ifdef HYPRIMATE_PAPER_CONTACT_METER
+        candidates_valid_ = !contact_meter::receipt.cut;  // a cut sweep leaves the pairs incomplete
+#else
+        candidates_valid_ = true;
+#endif
+    }
+
+    namespace {
+        template<typename Box>
+        bool boxes_meet(const Box &a, const Box &b) {
+            return !(a.lo.x > b.hi.x || b.lo.x > a.hi.x || a.lo.y > b.hi.y || b.lo.y > a.hi.y ||
+                a.lo.z > b.hi.z || b.lo.z > a.hi.z);
+        }
+        template<typename Diagonal>
+        bool diagonals_meet(const Diagonal &ad, const Diagonal &bd) {
+            for (unsigned diagonal = 0; diagonal < 6; ++diagonal)
+                if (ad.lo[diagonal] > bd.hi[diagonal] || bd.lo[diagonal] > ad.hi[diagonal]) return false;
+            return true;
+        }
+    }  // namespace
+
+    // The features the current boxes report, in the order a fresh sweep would emit them:
+    // by the later box of each pair in sweep order, then by the earlier one.
+    void ContactSolver::emit_features(const Topology &mesh) {
+        const auto ordered = [](const Hit &x, const Hit &y) {
+            if (x.later_lo != y.later_lo) return x.later_lo < y.later_lo;
+            if (x.later != y.later) return x.later < y.later;
+            if (x.earlier_lo != y.earlier_lo) return x.earlier_lo < y.earlier_lo;
+            return x.earlier < y.earlier;
+        };
+        // Which of a pair's boxes comes later in the sweep: lower start, ties by id.
+        const auto place = [](Hit &hit, std::uint32_t first, double first_lo, std::uint32_t second,
+                               double second_lo) {
+            const bool first_earlier = first_lo == second_lo ? first < second : first_lo < second_lo;
+            hit.later = first_earlier ? second : first;
+            hit.later_lo = first_earlier ? second_lo : first_lo;
+            hit.earlier = first_earlier ? first : second;
+            hit.earlier_lo = first_earlier ? first_lo : second_lo;
+        };
+        vertex_face_boxes(mesh);
+        if (!bounds_.empty()) {
+            const unsigned axis = sweep_axis();
+            const auto lo = [axis](const Bounds &box) {
+                return axis == 0 ? box.lo.x : (axis == 1 ? box.lo.y : box.lo.z);
+            };
+            hits_.clear();
+            const std::size_t faces = mesh.faces.size();
+            for (const auto &pair : pairs_vf_) {
+                const auto &vertex = bounds_[faces + pair[0]], &face = bounds_[pair[1]];
+                if (!boxes_meet(vertex, face) ||
+                    !diagonals_meet(node_diagonal_[pair[0]], face_diagonal_[pair[1]]))
+                    continue;
+                Hit hit{};
+                place(hit, pair[0] | VERTEX_BIT, lo(vertex), pair[1], lo(face));
+                hit.first = pair[0];
+                hit.second = pair[1];
+                hits_.push_back(hit);
+            }
+            std::sort(hits_.begin(), hits_.end(), ordered);
+            for (const auto &hit : hits_) {
+                const auto &face = mesh.faces[hit.second].v;
+                features_.push_back({0, hit.first, face[0], face[1], face[2]});
+            }
+        }
+        edge_boxes();
+        if (!bounds_.empty()) {
+            const unsigned axis = sweep_axis();
+            const auto lo = [axis](const Bounds &box) {
+                return axis == 0 ? box.lo.x : (axis == 1 ? box.lo.y : box.lo.z);
+            };
+            hits_.clear();
+            for (const auto &pair : pairs_ee_) {
+                const auto &first = bounds_[pair[0]], &second = bounds_[pair[1]];
+                if (!boxes_meet(first, second) ||
+                    !diagonals_meet(edge_diagonal_[pair[0]], edge_diagonal_[pair[1]]))
+                    continue;
+                Hit hit{};
+                place(hit, pair[0], lo(first), pair[1], lo(second));
+                hits_.push_back(hit);
+            }
+            std::sort(hits_.begin(), hits_.end(), ordered);
+            for (const auto &hit : hits_) {
+                const auto &u = edges_[hit.later];
+                const auto &v = edges_[hit.earlier];
+                features_.push_back({1, u[0], u[1], v[0], v[1]});
+            }
+        }
+    }
+
+    void ContactSolver::broadphase(const Topology &mesh, double thickness) {
+        PAPER_METER(Bounds, mesh.nodes.size() + mesh.faces.size() + edges_.size() +
+                mesh.nodes.size() + mesh.faces.size());
+        features_.clear();
+        node_boxes(mesh, thickness, false, node_bounds_, node_diagonal_);
+        if (!candidates_cover(mesh)) collect_candidates(mesh);
+        emit_features(mesh);
     }
 
     void ContactSolver::narrowphase(const Topology &mesh, double thickness) {
@@ -747,6 +907,7 @@ namespace hyprimate::paper {
             return;
         }
         friction = std::isfinite(friction) ? std::max(0.0, friction) : 0;
+        full_thickness_ = thickness;
         // Faces are public and can be replaced without changing their count or
         // storage, so compare the complete index sequence rather than an identity
         // or a hash. Elasticity callbacks cannot remesh during a solve.
@@ -756,6 +917,7 @@ namespace hyprimate::paper {
         if (!same_faces) {
             // A failed allocation must not leave a partially rebuilt cache valid.
             edge_faces_valid_ = false;
+            candidates_valid_ = false;
             edges_.clear();
             edge_faces_.clear();
             edge_faces_.reserve(mesh.faces.size());

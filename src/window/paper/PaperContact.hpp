@@ -77,6 +77,28 @@ namespace hyprimate::paper {
         std::vector<double> impact_fraction_, impact_mass_;
         std::vector<unsigned char> impact_fixed_;
 
+        // Candidate pairs are collected with widened boxes and reused while the current boxes
+        // stay inside them; every call still reports exactly the features a fresh sweep would.
+        struct Hit {
+            std::uint32_t later = 0, earlier = 0, first = 0, second = 0;
+            double later_lo = 0, earlier_lo = 0;
+        };
+        std::vector<Bounds> build_node_bounds_;
+        std::vector<DiagonalBounds> build_node_diagonal_;
+        std::vector<std::array<std::uint32_t, 2>> pairs_vf_, pairs_ee_;
+        std::vector<Hit> hits_;
+        double full_thickness_ = 0;
+        bool candidates_valid_ = false;
+
+        void node_boxes(const Topology &mesh, double thickness, bool widen, std::vector<Bounds> &bounds,
+            std::vector<DiagonalBounds> &diagonals) const;
+        void vertex_face_boxes(const Topology &mesh);
+        void edge_boxes();
+        [[nodiscard]] unsigned sweep_axis() const;
+        [[nodiscard]] bool candidates_cover(const Topology &mesh) const;
+        void sweep_pairs(const Topology &mesh, bool vf, std::vector<std::array<std::uint32_t, 2>> &out);
+        void collect_candidates(const Topology &mesh);
+        void emit_features(const Topology &mesh);
         void broadphase(const Topology &mesh, double thickness);
         void narrowphase(const Topology &mesh, double thickness);
         void resolve_impacts(Topology &mesh, double thickness);
