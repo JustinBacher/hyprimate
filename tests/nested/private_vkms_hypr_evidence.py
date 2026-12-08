@@ -108,6 +108,8 @@ def main():
     mode.add_argument('--swarm-case', choices=('open-075', 'close-075', 'open-150', 'close-150',
                                                 'move-100', 'resize-100'),
                       help='run one Swarm case for staging diagnostics')
+    mode.add_argument('--paper', metavar='SCALE:FADE_OR_all', nargs='?', const='all',
+                      help='run Paper Move/Resize-to-Close snapshot evidence (e.g. 1.25:0, or all)')
     mode.add_argument('--swarm-acceptance', action='store_true',
                       help='run the native Swarm acceptance probe on guest vkms')
     mode.add_argument('--smoke-evidence', action='store_true',
@@ -154,6 +156,9 @@ def main():
                         help='run the Smoke workspace witness in the private guest')
     parser.add_argument('--workspace-probe', type=Path,
                         help='matching BUILD_TESTING workspace swipe probe')
+    parser.add_argument('--paper-close', type=Path, help='Paper crumple Close package effect.json')
+    parser.add_argument('--paper-move', type=Path, help='Paper Move package effect.json')
+    parser.add_argument('--paper-resize', type=Path, help='Paper Resize package effect.json')
     parser.add_argument('--swarm-package', type=Path, help='ordinary Swarm package effect.json')
     parser.add_argument('--swarm-acceptance-probe', type=Path,
                         help='prebuilt native Swarm acceptance probe DSO')
@@ -193,6 +198,11 @@ def main():
     if args.worker_proof and (args.four_window_smoke or args.workspace_smoke or args.close_diagnostics):
         parser.error('--worker-proof cannot be combined with other witnesses')
     swarm = args.swarm or bool(args.swarm_case)
+    if args.paper:
+        if not (args.paper_close and args.paper_move and args.paper_resize):
+            parser.error('--paper requires --paper-close, --paper-move and --paper-resize')
+        if args.paper != 'all' and not re.fullmatch(r'(0\.75|1|1\.25|1\.5):[01]', args.paper):
+            parser.error('--paper must be all or SCALE:FADE with scale 0.75, 1, 1.25 or 1.5')
     cube = args.cube_pairs or args.cube_preflight
     if args.workspace_smoke and not args.workspace_probe:
         parser.error('--workspace-probe is required for --workspace-smoke')
@@ -319,6 +329,15 @@ def main():
         shutil.copytree(package.parent, stage / 'artifacts/swarm')
         (stage / 'swarm-mode').write_text((args.swarm_case or 'all') + '\n')
         copy(HERE / 'private_vkms_swarm_guest.py', '/private_vkms_swarm_guest.py')
+    if args.paper:
+        for name, source in (('close', args.paper_close), ('move', args.paper_move),
+                             ('resize', args.paper_resize)):
+            source = source.resolve(strict=True)
+            if source.name != 'effect.json':
+                parser.error('Paper packages must name effect.json')
+            shutil.copytree(source.parent, stage / 'artifacts/paper' / name)
+        (stage / 'paper-mode').write_text(args.paper + '\n')
+        copy(HERE / 'private_vkms_paper_guest.py', '/private_vkms_paper_guest.py')
     if args.swarm_acceptance:
         # PID 1 uses the Swarm marker to mount writable evidence and staged fonts.
         (stage / 'swarm-mode').write_text('acceptance\n')
@@ -360,10 +379,11 @@ def main():
         if smoke_pairs:
             (stage / 'smoke-pairs').write_text(str(args.smoke_pairs) + '\n')
             (stage / 'smoke-warmup').write_text(str(args.smoke_warmup) + '\n')
-    if swarm or args.swarm_acceptance or smoke_guest or args.bubble or args.bubble_wake or args.worker_proof:
+    if args.paper or swarm or args.swarm_acceptance or smoke_guest or args.bubble or args.bubble_wake or args.worker_proof:
         # Include the session's subprocess entry points as well as Python imports;
         # construction_evidence starts both by filename, not through imports.
-        pending = (['first_export_continuation_evidence', 'paper_scene', 'burn_evidence'] if args.worker_proof or args.bubble_wake else
+        pending = (['paper_close_package_evidence', 'paper_scene', 'burn_evidence'] if args.paper else
+                   ['first_export_continuation_evidence', 'paper_scene', 'burn_evidence'] if args.worker_proof or args.bubble_wake else
                    ['bubble_package_evidence', 'paper_scene', 'burn_evidence'] if args.bubble else
                    ['swarm_acceptance_evidence', 'paper_scene', 'burn_evidence'] if args.swarm_acceptance else
                    ['swarm_open_evidence', 'swarm_close_evidence', 'swarm_move_evidence',
@@ -437,8 +457,9 @@ def main():
                 if font_dir.is_dir() and not destination.exists():
                     shutil.copytree(font_dir, destination, symlinks=True)
         evidence_output = seed_smoke_resume(resume_source, output)
-    if args.swarm_acceptance or smoke_guest or args.bubble or args.bubble_wake or args.worker_proof:
-        guest_script = ('private_vkms_swarm_acceptance_guest.py' if args.swarm_acceptance else
+    if args.paper or args.swarm_acceptance or smoke_guest or args.bubble or args.bubble_wake or args.worker_proof:
+        guest_script = ('private_vkms_paper_guest.py' if args.paper else
+                        'private_vkms_swarm_acceptance_guest.py' if args.swarm_acceptance else
                         'private_vkms_worker_guest.py' if args.worker_proof else
                         'private_vkms_bubble_wake_guest.py' if args.bubble_wake else
                         'private_vkms_bubble_guest.py' if args.bubble else 'private_vkms_smoke_guest.py')
@@ -473,13 +494,13 @@ def main():
                '-virtfs', f'local,path={stage},mount_tag=runtime,security_model=none,readonly=on',
                '-kernel', str(kernel), '-initrd', str(image),
                '-append', 'console=ttyS0 rdinit=/init quiet panic=1']
-    if swarm or args.swarm_acceptance or smoke_guest or args.bubble or args.bubble_wake or args.worker_proof:
+    if args.paper or swarm or args.swarm_acceptance or smoke_guest or args.bubble or args.bubble_wake or args.worker_proof:
         command[command.index('-kernel'):command.index('-kernel')] = [
             '-virtfs', f'local,path={evidence_output},mount_tag=evidence,security_model=none']
         def sha256(path):
             with path.open('rb') as stream:
                 return hashlib.file_digest(stream, 'sha256').hexdigest()
-        kind = 'worker' if args.worker_proof else 'bubble' if args.bubble or args.bubble_wake else 'swarm' if swarm or args.swarm_acceptance else 'smoke'
+        kind = 'paper' if args.paper else 'worker' if args.worker_proof else 'bubble' if args.bubble or args.bubble_wake else 'swarm' if swarm or args.swarm_acceptance else 'smoke'
         guest_name = 'swarm_acceptance' if args.swarm_acceptance else 'bubble_wake' if args.bubble_wake else kind
         sources = [stage / 'artifacts/hyprimate.so', stage / f'private_vkms_{guest_name}_guest.py',
                    stage / 'smoke.sh', *sorted((stage / f'artifacts/{kind}').rglob('*')),
@@ -550,6 +571,11 @@ def main():
         if proc.returncode or 'HYPR_GUEST_EXIT 0' not in text or 'HYPRPRIMATE_WAKE_COMPLETE' not in text:
             raise RuntimeError(f'Bubble wake witness failed; evidence: {evidence_output}; serial log: {log}')
         print(f'Private Bubble wake receipts: {evidence_output}')
+        return
+    if args.paper:
+        if proc.returncode or 'HYPR_GUEST_EXIT 0' not in text or 'HYPR_PAPER_COMPLETE' not in text:
+            raise RuntimeError(f'Paper workload failed; evidence: {evidence_output}; serial log: {log}')
+        print(f'Private Paper evidence: {evidence_output}')
         return
     if args.swarm_acceptance:
         if proc.returncode or 'HYPR_GUEST_EXIT 0' not in text or 'HYPR_SWARM_ACCEPTANCE_COMPLETE' not in text:

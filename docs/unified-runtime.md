@@ -364,9 +364,14 @@ scale-1 control with fade off and on. Hyprland only accepts a scale whose logica
 extent is integral, so each scale used an output mode that divides evenly. Each
 preceding motion produced one scene-confirmed handoff, Close worker rasters followed
 it, and there was no refusal, native fallback or flat intermediate frame. This is
-lifecycle and visual evidence, not phase-matched native parity, and was not repeated
-on Mesa GLES 3.0
-([nested observations](../build/paper-brief-b-fractional-close/);
+lifecycle and visual evidence, not phase-matched native parity. The same eight
+scale and fade cases also passed on Mesa llvmpipe GLES 3.0 in the private KVM guest
+on vkms (1920×1440 output; `tests/nested/private_vkms_hypr_evidence.py --paper`),
+using periodic physical snapshots instead of a lossless recording, so a flat frame
+between samples cannot be excluded there. One case (scale 1, fade on) failed its
+first run on a snapshot-timing precondition and passed on rerun
+([NVIDIA nested observations](../build/paper-brief-b-fractional-close/);
+[Mesa guest evidence](../build/paper-brief-b-fractional-close/mesa-gles30-vkms/);
 `tests/nested/paper_close_package_evidence.py --scale`).
 Motion handoff and v3 rejection evidence:
 ([handoff logs](../build/paper-brief-b-handoff/)).
