@@ -58,13 +58,17 @@ namespace hyprimate::paper {
             double lo, hi;
             std::uint32_t face, source;
         };
+        // Interval that may still overlap later boxes: its end along the sweep axis,
+        // its extent across the other two axes, and its box id.
         struct ActiveBox {
-            double hi;
-            std::uint32_t index;
+            double hi, across_lo[2], across_hi[2];
+            std::uint32_t face;
         };
         std::vector<SweepKey> sweep_keys_;
         std::vector<Bounds> sweep_sorted_;
-        std::vector<ActiveBox> active_;
+        // Vertex-face sweeps pair boxes of opposite kinds only, so faces and vertices
+        // keep separate lists (active_ holds faces, or every edge in an edge sweep).
+        std::vector<ActiveBox> active_, active_vertices_;
         std::vector<Constraint> contacts_;
         std::vector<unsigned char> protected_;
         // Per-solve impact zones; retain capacity, never reuse node identities.

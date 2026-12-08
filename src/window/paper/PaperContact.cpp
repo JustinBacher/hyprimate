@@ -310,6 +310,7 @@ namespace hyprimate::paper {
         node_bounds_.clear();
         features_.clear();
         active_.clear();
+        active_vertices_.clear();
         edges_.clear();
         edge_faces_.clear();
         edge_faces_valid_ = false;
@@ -433,25 +434,56 @@ namespace hyprimate::paper {
                 sweep_sorted_[i] = bounds_[sweep_keys_[i].source];
             bounds_.swap(sweep_sorted_);
             active_.clear();
+            active_vertices_.clear();
+            // The two axes the sweep does not order by; the sweep axis itself is already
+            // settled by membership of the active list (earlier start, later end).
+            const unsigned across[2] = {(axis + 1) % 3, (axis + 2) % 3};
+            const auto component = [](const Vec3 &p, unsigned k) { return k == 0 ? p.x : (k == 1 ? p.y : p.z); };
             for (std::uint32_t i = 0; i < bounds_.size(); ++i) {
-                PAPER_METER(Prune, active_.size());
                 const auto &a = bounds_[i];
                 const double start = sweep_keys_[i].lo;
-                std::erase_if(active_, [start](const ActiveBox &box) { return box.hi < start; });
-                PAPER_METER(Candidate, active_.size());
-                for (const auto &entry : active_) {
-                    const auto &b = bounds_[entry.index];
-                    if (vf && ((a.face ^ b.face) & vertex_bit) == 0) continue;
-                    if (a.lo.x > b.hi.x || b.lo.x > a.hi.x || a.lo.y > b.hi.y || b.lo.y > a.hi.y ||
-                        a.lo.z > b.hi.z || b.lo.z > a.hi.z)
+                const double a_lo[2] = {component(a.lo, across[0]), component(a.lo, across[1])};
+                const double a_hi[2] = {component(a.hi, across[0]), component(a.hi, across[1])};
+                // A box scans the list of the opposite kind in a vertex-face sweep.
+                const bool vertex = vf && (a.face & vertex_bit) != 0;
+                auto &own = vertex ? active_vertices_ : active_;
+                auto &scan = vf && !vertex ? active_vertices_ : active_;
+#ifdef HYPRIMATE_PAPER_CONTACT_METER
+                PAPER_METER(Prune, active_.size() + active_vertices_.size());
+                for (auto *list : {&active_, &active_vertices_})
+                    std::erase_if(*list, [start](const ActiveBox &box) { return box.hi < start; });
+                PAPER_METER(Candidate, active_.size() + active_vertices_.size());
+#endif
+                std::size_t ended = 0;
+                for (const auto &entry : scan) {
+                    // An interval that has ended is rejected here rather than erased before
+                    // every box; the list is compacted once enough of them have ended.
+                    const bool over = entry.hi < start;
+                    ended += over;
+                    if (over | (a_lo[0] > entry.across_hi[0]) | (entry.across_lo[0] > a_hi[0]) |
+                        (a_lo[1] > entry.across_hi[1]) | (entry.across_lo[1] > a_hi[1]))
                         continue;
-                    const auto diagonal_for = [&](const Bounds &box) -> const DiagonalBounds & {
-                        if (!vf) return edge_diagonal_[box.face];
-                        return (box.face & vertex_bit) ? node_diagonal_[box.face & ~vertex_bit]
-                                                       : face_diagonal_[box.face];
+                    // Neighbouring features share a vertex or an edge node and are never
+                    // emitted. Most boxes that touch are neighbours, so reject them before
+                    // the costlier diagonal-axis test.
+                    std::array<std::uint32_t, 4> feature{};
+                    if (vf) {
+                        const auto node = vertex ? a.face & ~vertex_bit : entry.face & ~vertex_bit;
+                        const auto face = mesh.faces[vertex ? entry.face : a.face].v;
+                        if (node == face[0] || node == face[1] || node == face[2]) continue;
+                        feature = {node, face[0], face[1], face[2]};
+                    } else {
+                        const auto &u = edges_[a.face];
+                        const auto &v = edges_[entry.face];
+                        if (u[0] == v[0] || u[0] == v[1] || u[1] == v[0] || u[1] == v[1]) continue;
+                        feature = {u[0], u[1], v[0], v[1]};
+                    }
+                    const auto diagonal_for = [&](std::uint32_t id) -> const DiagonalBounds & {
+                        if (!vf) return edge_diagonal_[id];
+                        return (id & vertex_bit) ? node_diagonal_[id & ~vertex_bit] : face_diagonal_[id];
                     };
-                    const auto &ad = diagonal_for(a);
-                    const auto &bd = diagonal_for(b);
+                    const auto &ad = diagonal_for(a.face);
+                    const auto &bd = diagonal_for(entry.face);
                     bool separated = false;
                     for (unsigned diagonal = 0; diagonal < 6; ++diagonal) {
                         if (ad.lo[diagonal] > bd.hi[diagonal] ||
@@ -461,20 +493,11 @@ namespace hyprimate::paper {
                         }
                     }
                     if (separated) continue;
-                    if (vf) {
-                        const auto vertex =
-                            (a.face & vertex_bit) ? a.face & ~vertex_bit : b.face & ~vertex_bit;
-                        const auto face = mesh.faces[(a.face & vertex_bit) ? b.face : a.face].v;
-                        if (vertex == face[0] || vertex == face[1] || vertex == face[2]) continue;
-                        features_.push_back({0, vertex, face[0], face[1], face[2]});
-                    } else {
-                        const auto &u = edges_[a.face];
-                        const auto &v = edges_[b.face];
-                        if (u[0] == v[0] || u[0] == v[1] || u[1] == v[0] || u[1] == v[1]) continue;
-                        features_.push_back({1, u[0], u[1], v[0], v[1]});
-                    }
+                    features_.push_back({vf ? 0U : 1U, feature[0], feature[1], feature[2], feature[3]});
                 }
-                active_.push_back({sweep_keys_[i].hi, i});
+                if (ended >= 8)
+                    std::erase_if(scan, [start](const ActiveBox &box) { return box.hi < start; });
+                own.push_back({sweep_keys_[i].hi, {a_lo[0], a_lo[1]}, {a_hi[0], a_hi[1]}, a.face});
             }
         };
         sweep(true);
@@ -824,6 +847,7 @@ namespace hyprimate::paper {
         contacts_.clear();
         features_.clear();
         active_.clear();
+        active_vertices_.clear();
         bounds_.clear();
     }
 }  // namespace hyprimate::paper
