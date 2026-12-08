@@ -155,6 +155,8 @@ Measured on the same lane and harness (8 pairs, 2400 ms):
 
 **This variant is not pixel-equivalent.** The replay compares each tick with the native renderer. The original package matches at every tick. The static-sheet package exceeds the replay's tolerance in 7 of 12 comparisons: 5 pixels of 1,799 at tick 56 (first debris; tolerance 4), and 414–558 of about 68,000 in a later case (tolerance 136). A pass that uses depth testing clears depth at its start (`GlesRuntime.cpp:573-596`), and named depth attachments are not allowed on final passes, so debris no longer depth-tests against the sheet; debris behind the curled sheet is drawn in front of it. Native draws both in one depth buffer.
 
+In the replay the static-sheet package differs (any pixel more than 3 levels) in 12 of 2,188 native comparisons (the original: 0). The largest is 558 of about 68,000 covered pixels. The visible effect is a faint dark ghost of a charred flake over the sheet, and slightly brighter ember pixels, where native hides them behind the sheet. Side-by-side images and zoomed crops are in `.benchmarks/wasm-workloads-2026-12-07/burn-v2-visual/`. The replay uses a synthetic 96×64 test pattern on a 384×256 canvas, not a real window.
+
 Exact parity needs the sheet and debris in one draw. That needs a small runtime feature that the package alone cannot supply: a staged buffer with an immutable prefix that is excluded from staging. The runtime would need a manifest field on the buffer, the coverage rule at `GlesWindowLifecycle.cpp:1843` to subtract that prefix, and the upload at `GlesWindowLifecycle.cpp:1878` to write at that offset. I have not implemented it. The flat quad would also be drawn as the grid, since a mesh cannot skip a prefix of its index list.
 
 ## Not done
