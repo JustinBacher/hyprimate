@@ -10,6 +10,7 @@ import argparse
 import json
 from pathlib import Path
 import subprocess as sp
+import sys
 import tempfile
 import time
 
@@ -56,7 +57,7 @@ def wait_capture_rows(path, process, count, detail, timeout=8.0):
         if len(rows) >= count or process.poll() is not None:
             return rows
         time.sleep(0.05)
-    return rows_from_log(path)
+    raise RuntimeError((detail, "timed out waiting for capture protocol result", rows_from_log(path)))
 
 
 def markers(image):
@@ -127,7 +128,7 @@ def lifecycle_log(session, backend):
     return session.instance_log if backend == "native" else session.out / "hyprland.log"
 
 
-def open_effect(session, backend, manifest, ident, duration, case_dir, *, configure=True):
+def open_effect(session, backend, manifest, ident, duration, *, configure=True):
     if configure:
         soak.configure_backend(session, backend, duration, manifest)
     life = lifecycle_log(session, backend)
@@ -168,9 +169,9 @@ def wait_end(session, backend, effect, detail, timeout=10.0):
     return wait_for(ended, session.hypr, (backend, detail, "end event"), timeout)
 
 
-def run_privacy_revocation(session, backend, manifest, capture_client, case_dir):
+def run_privacy_revocation(session, backend, manifest, capture_client, duration, case_dir):
     case_dir.mkdir()
-    effect = open_effect(session, backend, manifest, 40, DURATION, case_dir)
+    effect = open_effect(session, backend, manifest, 40, duration)
     before_path = case_dir / "before-revocation.png"
     before = recreation.capture(session, session.output, before_path)
     before_markers = markers(before)
@@ -245,9 +246,12 @@ def run_privacy_revocation(session, backend, manifest, capture_client, case_dir)
             "draws_after_revocation": len(post_draws), "draws_after_end": len(end_draws)}
 
 
-    soak.configure_backend(session, backend, DURATION, manifest)
-    first = open_effect(session, backend, manifest, 50, DURATION, case_dir, configure=False)
-    second = open_effect(session, backend, manifest, 51, DURATION, case_dir, configure=False)
+def run_overlap(session, backend, manifest, duration, case_dir):
+    case_dir.mkdir()
+    soak.configure_backend(session, backend, duration, manifest)
+    first = open_effect(session, backend, manifest, 50, duration, configure=False)
+    second = open_effect(session, backend, manifest, 51, duration, configure=False)
+    second_first_ns = second["first_draws"][0]["mono_ns"]
     overlap_draws = wait_for(
         lambda: [row for row in effect_receipts(session, backend, first["seed"],
                                                  first["draw_offset"], second_first_ns)],
@@ -279,15 +283,14 @@ def run_privacy_revocation(session, backend, manifest, capture_client, case_dir)
             "stale_draws_after_first_end": len(stale), "overlap_capture": str(overlap_path)}
 
 
-def run_lock(session, backend, manifest, lock_client, capture_client, case_dir):
+def run_lock(session, backend, manifest, lock_client, capture_client, duration, case_dir):
     case_dir.mkdir()
-    effect = open_effect(session, backend, manifest, 60, DURATION, case_dir)
+    effect = open_effect(session, backend, manifest, 60, duration)
     pre_lock_path = case_dir / "before-lock.png"
     pre_lock = recreation.capture(session, session.output, pre_lock_path)
     pre_lock_markers = markers(pre_lock)
     require(marker_count(pre_lock_markers) > 0,
             (backend, "pre-lock positive control has no visible source sentinel", pre_lock_markers))
-    log = session.out / "hyprland.log"
     lock_log = case_dir / "session-lock.log"
     lock = session.start(lock_log, [str(lock_client)])
     locked_text = wait_for(
@@ -358,10 +361,10 @@ def run_backend(output, plugin, manifest, recorder, backend,
         try:
             session.boot()
             privacy = run_privacy_revocation(session, backend, manifest, capture_client,
-                                              backend_out / "privacy-revocation")
-            overlap = run_overlap(session, backend, manifest, backend_out / "overlap")
+                                              duration, backend_out / "privacy-revocation")
+            overlap = run_overlap(session, backend, manifest, duration, backend_out / "overlap")
             lock = run_lock(session, backend, manifest, lock_client, capture_client,
-                            backend_out / "lock")
+                            duration, backend_out / "lock")
             return {"privacy_revocation": privacy, "overlap": overlap, "lock": lock,
                     "private_instance": getattr(session, "signature", None)}
         finally:
@@ -415,7 +418,7 @@ def main():
         result["status"] = "failed"
         result["error"] = str(exc)
         evidence.save(output / "failure.json", result)
-        print(f"{output}: {exc}", file=__import__("sys").stderr)
+        print(f"{output}: {exc}", file=sys.stderr)
         return 1
 
 
