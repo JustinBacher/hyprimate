@@ -23,10 +23,13 @@ void box(double (&v)[4], double x, double y, double width, double height) {
 }
 }
 int main(int argc, char **argv) try {
-    if (argc != 2 && argc != 4) return 2;
-    const std::uint64_t first = argc == 4 ? std::stoull(argv[2]) : 2;
-    const std::uint64_t last = argc == 4 ? std::stoull(argv[3]) : 1500;
+    if (argc != 2 && argc != 4 && argc != 5) return 2;
+    const std::uint64_t first = argc >= 4 ? std::stoull(argv[2]) : 2;
+    const std::uint64_t last = argc >= 4 ? std::stoull(argv[3]) : 1500;
+    // Slices per publication; the host offers up to 12 per tick and publishes the last.
+    const std::uint64_t batch = argc == 5 ? std::stoull(argv[4]) : 1;
     require(first >= 2 && first <= last && last <= 1500, "invalid serial range");
+    require(batch >= 1 && batch <= 12, "invalid batch size");
     auto package=s::load_package(argv[1]); require(bool(package),package ? "" : package.error());
     auto values=s::parameter_values(*package,R"({"duration_ms":5000,"simulation_quality":1})");
     require(bool(values),values ? "" : values.error());
@@ -98,9 +101,12 @@ int main(int argc, char **argv) try {
         auto start=Clock::now();
         if (serial>1) native.advance(job.advance_s);
         const auto solver_end=Clock::now();
-        native.frame(surface);
+        // Only the last slice of a batch is published; the others advance the solver alone.
+        const bool publish = serial == 1 || serial % batch == 0;
+        exchange.publish_eligible = publish;
+        if (publish) native.frame(surface);
         const auto frame_end=Clock::now();
-        if (!surface.faces.empty()) require(mesh.build(surface),"native mesh");
+        if (publish && !surface.faces.empty()) require(mesh.build(surface),"native mesh");
         const auto mid=Clock::now();
         w::ExecutionStatistics stats{};
         auto result=guest.run_worker(job,bank,specs,packet,storage,&stats,w::MaxWorkerFuelPerQuantum,&exchange);
