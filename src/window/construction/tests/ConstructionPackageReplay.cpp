@@ -1527,8 +1527,45 @@ void run(const char *path, bool require_es30) {
             "integral scale Open rejected: " + error);
         o = observation(2);
         o.scale = 2;
-        o.body[0] += 1;
-        require(!scaled.observe_window(o, *values, result, error), "changed body was accepted");
+        o.goal_body[0] += 1;
+        require(!scaled.observe_window(o, *values, result, error), "changed goal was accepted");
+    }
+    {
+        // Live-fractional regression (-207): the compositor presents
+        // fractional intermediate body/capture during its own opening
+        // animation. Live open ticks must anchor on goal/rest geometry
+        // and keep running instead of faulting.
+        s::Instance presented; require(presented.initialize(program, W, H, error), error);
+        HyprimateWindowStepResultV1 result{};
+        auto o = observation(1);
+        require(presented.observe_window(o, *values, result, error) &&
+            result.status == HYPRIMATE_WINDOW_DRAW && result.action == HYPRIMATE_WINDOW_DRIVE,
+            "presented-geometry open entry rejected: " + error);
+        for (unsigned tick = 2; tick <= 4; ++tick) {
+            o = observation(tick);
+            o.body[0] += .5; o.body[1] += .25; o.body[2] -= 1.5; o.body[3] -= .75;
+            o.capture[0] += .25; o.capture[1] += .5; o.capture[2] -= .5; o.capture[3] -= 1.25;
+            // Host recomputes rest_capture from presented margins each
+            // tick, so it goes fractional too; entry geometry must anchor.
+            o.rest_capture[0] += .25; o.rest_capture[2] -= .5;
+            // Tick 2 legitimately carries RELEASE after tick 1's DRIVE;
+            // the regression is that it must not fault or re-drive.
+            require(presented.observe_window(o, *values, result, error) &&
+                (result.status == HYPRIMATE_WINDOW_DRAW || result.status == HYPRIMATE_WINDOW_NATIVE) &&
+                result.action != HYPRIMATE_WINDOW_DRIVE,
+                "fractional presented open geometry faulted the instance: " + error);
+            if (result.status == HYPRIMATE_WINDOW_DRAW) {
+                o.phase = HYPRIMATE_WINDOW_PROJECT; o.delta_s = 0;
+                s::Frame project{};
+                project.tick = tick; project.event = s::Event::Open;
+                project.width = W; project.height = H; project.scale = 1;
+                project.duration = DURATION; project.elapsed = tick * DT; project.delta = DT;
+                require(presented.project_window(o, project, error),
+                    "fractional presented open project rejected: " + error);
+                const auto pose = presented.window_pose(s::WindowPoseSelection::Staged);
+                require(pose && pose->tick == tick, "missing fractional presented staged pose");
+            }
+        }
     }
     run_carry(path, images, material, shadow);
     for (const auto variant : {construction::TransportVariant::Crane, construction::TransportVariant::PieceByPiece})

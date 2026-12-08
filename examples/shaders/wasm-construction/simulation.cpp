@@ -318,15 +318,28 @@ bool observe_open(const HyprimateWindowObservationV1 &o, bool entry, Box &body, 
             reject_code = REJECT_OPEN_INACTIVE;
             return false;
         }
-    } else if (!same(body, state->body)) {
-        reject_code = REJECT_OPEN_BODY;
-        return false;
-    } else if (!fixed(o, capture)) {
-        reject_code = REJECT_OPEN_LIVE_FIXED;
-        return false;
-    } else if (!encloses(capture, body)) {
-        reject_code = REJECT_OPEN_LIVE_ENCLOSES;
-        return false;
+    } else {
+        // Live ticks anchor on the goal/rest geometry admitted at entry,
+        // not the presented body/capture: the compositor's own opening
+        // animation presents fractional intermediate geometry, which the
+        // native timeline ignores (it steps on elapsed + rest capture).
+        // A changed goal still rejects; the host restarts the timeline
+        // if the goal moves mid-open. Anchor on the entry-admitted
+        // geometry (state->capture), not this tick's rest_capture: the
+        // host recomputes rest from presented fractional margins.
+        body = box(o.goal_body); capture = state->capture;
+        if (!same(body, state->body)) {
+            reject_code = REJECT_OPEN_BODY;
+            return false;
+        }
+        if (!fixed(o, capture)) {
+            reject_code = REJECT_OPEN_LIVE_FIXED;
+            return false;
+        }
+        if (!encloses(capture, body)) {
+            reject_code = REJECT_OPEN_LIVE_ENCLOSES;
+            return false;
+        }
     }
     auto &site = *state->open;
     site.step({.elapsed = o.delta_s, .capture = capture});
@@ -367,11 +380,18 @@ bool project_close(unsigned &identity, unsigned &count) {
 
 int project_pose(bool mesh) {
     HyprimateWindowObservationV1 o{};
-    if (!state || hyprimate_window_observation(&o) != 0 || o.tick != state->observed_tick ||
-        o.event != state->event || !same_scope(o) || !state->frame.running ||
-        state->frame.native_presentation || !fixed(o, box(o.capture)) ||
-        !same(box(o.body), state->body) || !same(box(o.capture), state->capture)) return -1;
+    if (!state || hyprimate_window_observation(&o) != 0) return -1;
     const bool closing = o.event == HYPRIMATE_CLOSE;
+    // Open projects anchor on the entry-admitted goal/rest geometry;
+    // the presented body/capture are fractional mid-open-animation.
+    // Other events keep presented-geometry semantics.
+    const bool opening = o.event == HYPRIMATE_OPEN;
+    const Box expected_body = opening ? box(o.goal_body) : box(o.body);
+    const Box expected_capture = opening ? state->capture : box(o.capture);
+    if (o.tick != state->observed_tick ||
+        o.event != state->event || !same_scope(o) || !state->frame.running ||
+        state->frame.native_presentation || !fixed(o, expected_capture) ||
+        !same(expected_body, state->body) || !same(expected_capture, state->capture)) return -1;
     if (closing && !mesh) return -1;
     if (mesh) {
         unsigned on_grid = 0, count = 0;
