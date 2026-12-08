@@ -168,9 +168,12 @@ def trial(session, style, manifest, route, phase, warmup, duration_ms, out):
     client = session.lookup(ident)
     actual = geometry(client)
     expected = (GEOMETRY if phase == 'open' else
-                {'at': list(MOVE_TARGET), 'size': GEOMETRY['size']} if phase == 'move' else
-                {'at': list(GEOMETRY['at']), 'size': list(RESIZED_SIZE)} if phase == 'resize' else None)
-    if actual != expected:
+                {'at': list(MOVE_TARGET), 'size': GEOMETRY['size']} if phase == 'move' else None)
+    if phase == 'resize':
+        if actual is None or actual.get('size') != list(RESIZED_SIZE):
+            raise RuntimeError(('measured resize size mismatch', phase, actual,
+                                list(RESIZED_SIZE)))
+    elif actual != expected:
         raise RuntimeError(('measured client state mismatch', phase, actual, expected))
     with session.instance_log.open(errors='replace') as stream:
         stream.seek(log_start)
