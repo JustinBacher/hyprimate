@@ -20,6 +20,7 @@ namespace hyprimate {
         // then moves it. Rest this long after the opening ends completes it.
         constexpr double OPEN_STALL_REST = 0.25;
         constexpr double CLOSE_FADE_START = 0.88;
+        constexpr unsigned ELASTICITY_SWEEPS = 32, FADE_ELASTICITY_SWEEPS = 20;
         constexpr double PI = std::numbers::pi;
         constexpr std::uint32_t BOUNDARY = std::numeric_limits<std::uint32_t>::max();
         double thickness(const PaperParams &params) {
@@ -501,9 +502,17 @@ namespace hyprimate {
                                    ? paper::math::exp(-m_step * time_scale * (3 + 12 * m_params.settling) /
                                               (1 + (m_params.inertia - 0.45)))
                                    : 0;
+#ifdef HYPRIMATE_PAPER_COMPACT_CLOSE_CONTACT
+        // While the sheet fades out, a few fewer elasticity sweeps are invisible. Fewer
+        // relaxation iterations are not: they shift the folds by tens of pixels.
+        const bool fading = closing && m_previous_fraction >= CLOSE_FADE_START;
+#else
+        constexpr bool fading = false;
+#endif
         const unsigned iterations = m_params.simulation_quality == PaperQuality::Low    ? 8
                                     : m_params.simulation_quality == PaperQuality::High ? 16
                                                                                         : 12;
+        m_elasticity_sweeps = fading ? FADE_ELASTICITY_SWEEPS : ELASTICITY_SWEEPS;
         double gap = 0, tool_travel = 0;
         Vec2 inverse_reach{1, 1};
         if (closing) {
@@ -659,7 +668,7 @@ namespace hyprimate {
             0.35 + 0.35 * m_params.settling,
             [](void *context) {
                 auto &model = *static_cast<PaperCrumple *>(context);
-                for (unsigned i = 0; i < 32; ++i) model.project_strain();
+                for (unsigned i = 0; i < model.m_elasticity_sweeps; ++i) model.project_strain();
             },
             this,
 #ifdef HYPRIMATE_PAPER_COMPACT_CLOSE_CONTACT

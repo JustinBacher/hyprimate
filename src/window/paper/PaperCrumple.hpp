@@ -110,6 +110,8 @@ namespace hyprimate {
         unsigned m_open_quiet_ticks = 0, m_open_flatten_ticks = 0, m_open_stall_ticks = 0;
         std::vector<Vec3> m_open_stall_anchor;
         double m_fraction = 0, m_previous_fraction = 0, m_accumulator = 0;
+        // Strain sweeps per contact solve, read by the elasticity callback.
+        unsigned m_elasticity_sweeps = 32;
         double m_step = 1.0 / 240.0;
         // Opening platen starts at the packet's height plus flap headroom.
         double m_press_height = 0;
