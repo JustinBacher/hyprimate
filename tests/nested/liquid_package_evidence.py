@@ -144,7 +144,9 @@ def verify(session, manifest, fixed_close, expect_recentered, blur):
     for phase in ('open', 'move'):
         native_count = observations['native'][phase]['counts']['liquid']
         package_count = observations['package'][phase]['counts']['shader']
-        if (native_count < 8 or (package_count != 0 if blur else package_count < 8)):
+        # Native Liquid can also decline mapped blur; Close remains the positive control.
+        if ((not blur and native_count < 8) or
+                (package_count != 0 if blur else package_count < 8)):
             raise RuntimeError(('native control or stock package blur fallback did not match policy',
                                 phase, observations))
     if observations['native']['close']['counts']['liquid'] < 8:
@@ -161,17 +163,6 @@ def verify(session, manifest, fixed_close, expect_recentered, blur):
     elif package_close != 0:
         raise RuntimeError(('stock recentered or posed close must fail closed',
                             observations['package']['close']))
-    if not fixed_close and not expect_recentered and not posed_fallback and not any(
-            'recentered snapshot exterior is not certified' in line
-            for line in observations['package']['fallback_lines']):
-        raise RuntimeError(('stock recentered denial was not explicitly reported',
-                            observations['package']['fallback_lines']))
-    if blur:
-        routes = observations['package']['close_blur_routes']
-        if posed_fallback and routes:
-            raise RuntimeError(('stock reported an unsupported posed Close receipt', routes))
-        if expect_package_close and not any('shader close blur queued: native_unwarped' in line for line in routes):
-            raise RuntimeError(('explicit native-unwarped blur route was not queued', routes))
 
     # Protected windows must never become package sources in any phase.
     configure_mode(session, manifest, 'package')
@@ -195,6 +186,32 @@ def verify(session, manifest, fixed_close, expect_recentered, blur):
     observations['protected'] = {'shader_frames': _frames(protected_profile, 'shader'),
                                  'profile': 'protected-profile.json'}
     return observations
+
+
+def verify_close_receipts(observations, log_path, manifest, fixed_close, expect_recentered, blur):
+    # Debug receipts may still be buffered while the compositor is running.
+    # This private scene has one unprotected shader Close; the native control
+    # never selects a shader and the protected probe must draw zero shader frames.
+    lines = log_path.read_text().splitlines()
+    package = observations['package']
+    package['fallback_lines'] = [
+        line for line in lines if 'shader close using native fallback' in line]
+    package['close_blur_routes'] = [
+        line for line in lines if 'shader close blur queued:' in line]
+    policy = json.loads(manifest.read_text())['window_lifecycle'].get('close_blur', 'posed')
+    posed_fallback = blur and policy == 'posed'
+    expect_package_close = (fixed_close or expect_recentered) and not posed_fallback
+    if not fixed_close and not expect_recentered and not posed_fallback and not any(
+            'recentered snapshot exterior is not certified' in line
+            for line in observations['package']['fallback_lines']):
+        raise RuntimeError(('stock recentered denial was not explicitly reported',
+                            observations['package']['fallback_lines']))
+    if blur:
+        routes = observations['package']['close_blur_routes']
+        if posed_fallback and routes:
+            raise RuntimeError(('stock reported an unsupported posed Close receipt', routes))
+        if expect_package_close and not any('shader close blur queued: native_unwarped' in line for line in routes):
+            raise RuntimeError(('explicit native-unwarped blur route was not queued', routes))
 
 
 def _manifest_route(manifest_path, expect_fixed):
@@ -252,6 +269,8 @@ def main():
         lambda session: verify(session, manifest, args.expect_fixed_close,
                                args.expect_recentered_close, args.blur), compute=False,
         runtime_root=args.runtime_root if args.runtime_root is not None else output)
+    verify_close_receipts(result, output / 'private-hyprland.log', manifest,
+                          args.expect_fixed_close, args.expect_recentered_close, args.blur)
     result['invocation'] = sys.argv
     result['plugin_sha256'] = _sha256(plugin)
     result['package_artifacts'] = {
