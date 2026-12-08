@@ -406,11 +406,14 @@ measured 7.28 seconds in an earlier quieter single run and 10.5–14.6
 seconds over three runs at load average ~12; timing is load-dependent
 ([paced runs](../build/paper-brief-b-q5/paced/)). Close still stretches
 because native late-Close slices also exceed the 4.17 ms real-time budget.
-Close cadence under CPU load (WASM about 1.7× native), native blur and
-cross-package fractional scale remain open. `paper-crumple-tests` has
-failed since before this work: git HEAD and the current tree both show
-1,576 failed checks with the same failure-message distribution. Native
-Paper and default selections remain unchanged.
+Close cadence under CPU load (WASM about 1.7× native) and native blur
+remain open. `paper-crumple-tests` has
+failed since before this work (1,576 failed checks at HEAD). A bounded
+stall fallback now ends an Open that contact leaves at rest short of flat, and
+the suite's expectations were aligned with it; 18 checks remain, all
+`rebound[worst]` and `detour` bounds in `test_opening_material_trajectory`,
+which also failed in November. Native Paper and default selections remain
+unchanged.
 
 **Re-measurement (2026-12-06).** `paper-close-cost` on the current tree
 (after the Dec 5 contact-edge cache, render-normal reuse and index-prefix
