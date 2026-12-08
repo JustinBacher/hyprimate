@@ -157,6 +157,105 @@ namespace hyprimate::paper {
 
         // Advance only while a separating plane proves the features remain apart;
         // unlike temporal sampling this cannot skip a thin contact interval.
+        // The vertex-pair loops are fixed by the feature kind, so each kind compiles
+        // to straight-line code: a vertex against a face's three vertices, or an
+        // edge's two against the other edge's two.
+        template<bool VF>
+        bool swept_kind(const Topology &mesh,
+            const std::array<std::uint32_t, 4> &index,
+            double thickness,
+            Witness &witness,
+            Vec3 &normal,
+            double &impact) {
+            constexpr unsigned PAIRS = VF ? 3U : 4U;
+            constexpr std::array<unsigned, 4> FIRST = VF ? std::array<unsigned, 4>{0, 0, 0, 0}
+                                                         : std::array<unsigned, 4>{0, 0, 1, 1};
+            constexpr std::array<unsigned, 4> SECOND = VF ? std::array<unsigned, 4>{1, 2, 3, 3}
+                                                          : std::array<unsigned, 4>{2, 3, 2, 3};
+            std::array<Vec3, 4> x{}, movement{}, start{};
+            for (unsigned i = 0; i < 4; ++i) {
+                start[i] = mesh.nodes[index[i]].prev;
+                movement[i] = sub(mesh.nodes[index[i]].x, start[i]);
+            }
+            const double tolerance = std::max(1e-10, thickness * 1e-5);
+            // Relative motion of each vertex pair is fixed for the whole sweep.
+            std::array<Vec3, PAIRS> relative_motion{}, motion_span{};
+            for (unsigned k = 0; k < PAIRS; ++k) {
+                const auto &ma = movement[FIRST[k]];
+                const auto &mb = movement[SECOND[k]];
+                relative_motion[k] = sub(ma, mb);
+                motion_span[k] = {std::abs(ma.x) + std::abs(mb.x), std::abs(ma.y) + std::abs(mb.y),
+                    std::abs(ma.z) + std::abs(mb.z)};
+            }
+            double t = 0;
+            for (unsigned iteration = 0; iteration < 160; ++iteration) {
+                PAPER_METER_BOOL(Ccd, 1);
+                for (unsigned i = 0; i < 4; ++i) x[i] = add(start[i], mul(movement[i], t));
+                witness = VF ? vertex_face(x) : edges(x);
+                const double distance = length(witness.delta);
+                const Vec3 axis = distance > 0 ? mul(witness.delta, 1 / distance) : Vec3{};
+                // Reaching contact needs neither bound; only a surviving feature does.
+                bool reached = distance <= thickness + tolerance || iteration == 159;
+                if (!reached) {
+                    const Vec3 axis_abs{std::abs(axis.x), std::abs(axis.y), std::abs(axis.z)};
+                    std::array<double, PAIRS> along{};
+                    double lower_bound = std::numeric_limits<double>::infinity();
+                    double projection_error = 0;
+                    for (unsigned k = 0; k < PAIRS; ++k) {
+                        const auto &xa = x[FIRST[k]];
+                        const auto &xb = x[SECOND[k]];
+                        along[k] = dot(sub(xa, xb), axis);
+                        lower_bound = std::min(lower_bound, along[k]);
+                        projection_error = std::max(projection_error,
+                            (std::abs(xa.x) + std::abs(xb.x)) * axis_abs.x +
+                                (std::abs(xa.y) + std::abs(xb.y)) * axis_abs.y +
+                                (std::abs(xa.z) + std::abs(xb.z)) * axis_abs.z);
+                    }
+                    projection_error *= 16 * std::numeric_limits<double>::epsilon();
+                    lower_bound -= projection_error;
+                    reached = lower_bound <= thickness;
+                    if (!reached) {
+                        // A witness distance is an upper bound unless its axis separates
+                        // both entire features. Endpoint projections provide the lower
+                        // bound needed for rejection, including near-parallel edges.
+                        // Projected vertex-pair gaps evolve linearly, giving a safe
+                        // advance even as the features rotate.
+                        double advance = std::numeric_limits<double>::infinity();
+                        for (unsigned k = 0; k < PAIRS; ++k) {
+                            const double closing_error =
+                                16 * std::numeric_limits<double>::epsilon() *
+                                (motion_span[k].x * axis_abs.x + motion_span[k].y * axis_abs.y +
+                                    motion_span[k].z * axis_abs.z);
+                            const double closing = -dot(relative_motion[k], axis) + closing_error;
+                            if (closing <= 0) continue;
+                            const double gap = along[k] - projection_error;
+                            advance = std::min(advance, std::max(0.0, gap - thickness) / closing);
+                        }
+                        if (advance > 1 - t) return false;
+                        t += 0.9 * advance;
+                        continue;
+                    }
+                }
+                // Exhausted advancement remains conservative: retain the last safe
+                // witness rather than silently accept a possible grazing crossing.
+                if (distance > 1e-14)
+                    normal = mul(witness.delta, 1 / distance);
+                else {
+                    Vec3 motion{};
+                    for (unsigned i = 0; i < 4; ++i)
+                        motion = add(motion, mul(movement[i], witness.weight[i]));
+                    normal = witness.fallback;
+                    if (length(normal) < 1e-14) normal = mul(motion, -1);
+                    if (length(normal) < 1e-14) normal = {0, 0, 1};
+                    normal = mul(normal, 1 / length(normal));
+                    if (dot(normal, motion) > 0) normal = mul(normal, -1);
+                }
+                impact = t;
+                return true;
+            }
+            return false;
+        }
+
         bool swept(const Topology &mesh,
             const std::array<std::uint32_t, 4> &index,
             bool vf,
@@ -164,80 +263,8 @@ namespace hyprimate::paper {
             Witness &witness,
             Vec3 &normal,
             double &impact) {
-            std::array<Vec3, 4> x{}, movement{}, start{};
-            for (unsigned i = 0; i < 4; ++i) {
-                start[i] = mesh.nodes[index[i]].prev;
-                movement[i] = sub(mesh.nodes[index[i]].x, start[i]);
-            }
-            const double tolerance = std::max(1e-10, thickness * 1e-5);
-            const unsigned a_count = vf ? 1U : 2U;
-            const unsigned b_begin = vf ? 1U : 2U;
-            double t = 0;
-            for (unsigned iteration = 0; iteration < 160; ++iteration) {
-                PAPER_METER_BOOL(Ccd, 1);
-                for (unsigned i = 0; i < 4; ++i) x[i] = add(start[i], mul(movement[i], t));
-                witness = vf ? vertex_face(x) : edges(x);
-                const double distance = length(witness.delta);
-                const Vec3 axis = distance > 0 ? mul(witness.delta, 1 / distance) : Vec3{};
-                double lower_bound = std::numeric_limits<double>::infinity();
-                double projection_error = 0;
-                for (unsigned a = 0; a < a_count; ++a) {
-                    for (unsigned b = b_begin; b < 4; ++b) {
-                        lower_bound = std::min(lower_bound, dot(sub(x[a], x[b]), axis));
-                        projection_error = std::max(projection_error,
-                            (std::abs(x[a].x) + std::abs(x[b].x)) * std::abs(axis.x) +
-                                (std::abs(x[a].y) + std::abs(x[b].y)) * std::abs(axis.y) +
-                                (std::abs(x[a].z) + std::abs(x[b].z)) * std::abs(axis.z));
-                    }
-                }
-                projection_error *= 16 * std::numeric_limits<double>::epsilon();
-                lower_bound -= projection_error;
-                if (distance <= thickness + tolerance || lower_bound <= thickness ||
-                    iteration == 159) {
-                    // Exhausted advancement remains conservative: retain the last safe
-                    // witness rather than silently accept a possible grazing crossing.
-                    if (distance > 1e-14)
-                        normal = mul(witness.delta, 1 / distance);
-                    else {
-                        Vec3 motion{};
-                        for (unsigned i = 0; i < 4; ++i)
-                            motion = add(motion, mul(movement[i], witness.weight[i]));
-                        normal = witness.fallback;
-                        if (length(normal) < 1e-14) normal = mul(motion, -1);
-                        if (length(normal) < 1e-14) normal = {0, 0, 1};
-                        normal = mul(normal, 1 / length(normal));
-                        if (dot(normal, motion) > 0) normal = mul(normal, -1);
-                    }
-                    impact = t;
-                    return true;
-                }
-                // A witness distance is an upper bound unless its axis separates
-                // both entire features. Endpoint projections provide the lower
-                // bound needed for rejection, including near-parallel edges.
-                // Projected vertex-pair gaps evolve linearly, giving a safe
-                // advance even as the features rotate.
-                double advance = std::numeric_limits<double>::infinity();
-                for (unsigned a = 0; a < a_count; ++a) {
-                    for (unsigned b = b_begin; b < 4; ++b) {
-                        const double closing_error =
-                            16 * std::numeric_limits<double>::epsilon() *
-                            ((std::abs(movement[a].x) + std::abs(movement[b].x)) *
-                                    std::abs(axis.x) +
-                                (std::abs(movement[a].y) + std::abs(movement[b].y)) *
-                                    std::abs(axis.y) +
-                                (std::abs(movement[a].z) + std::abs(movement[b].z)) *
-                                    std::abs(axis.z));
-                        const double closing =
-                            -dot(sub(movement[a], movement[b]), axis) + closing_error;
-                        if (closing <= 0) continue;
-                        const double gap = dot(sub(x[a], x[b]), axis) - projection_error;
-                        advance = std::min(advance, std::max(0.0, gap - thickness) / closing);
-                    }
-                }
-                if (advance > 1 - t) return false;
-                t += 0.9 * advance;
-            }
-            return false;
+            return vf ? swept_kind<true>(mesh, index, thickness, witness, normal, impact)
+                      : swept_kind<false>(mesh, index, thickness, witness, normal, impact);
         }
 
         bool residual_impact(const Topology &mesh,
