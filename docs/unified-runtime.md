@@ -647,6 +647,8 @@ verified `A → B` followed by `B → C` in the completed log. Both packages
 declined a subsequent turn with protected content (zero package frames).
 [Final captures, protection and queue receipts](/tmp/hyprimate-unified-vimZxv/lava-authored-qualified/).
 
+The Lava qualification was signed off on 2026-12-08: `lava-package-tests` passed on NVIDIA GLES 3.2 (RTX 2070 SUPER, driver 620.73.04), `lava-package-es30-tests` passed on Mesa llvmpipe GLES 3.0 (Mesa 26.3.1), and `workspace-turn-tests` (forward/reverse, cancellation, protection, queued turns) and `workspace-transition-tests` passed. The Lava workspace-qualification criterion is met; the cutover and retirement caveats below still apply.
+
 The following earlier, matched-fixture profiles are from
 [the visual comparison run](/tmp/hyprimate-unified-vimZxv/lava-package-live/comparison-contact-sheet.png).
 

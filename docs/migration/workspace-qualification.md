@@ -1,5 +1,7 @@
 # Brief G — Workspace qualification
 
+> **Status (2026-12-08): the Lava portion is complete.** Acceptance criterion 5 is met on NVIDIA GLES 3.2 and Mesa GLES 3.0: the paired four-variant Lava packages matched native RGBA8 renders across both window modes, both directions and six phases; package endpoints were exact on genuine Mesa GLES 3.0 (the native burn comparator requires GLES 3.1 texture-level queries); the `burn_up` before/after-window and full-shell capture planes are implemented and were live-witnessed with protection and queued-turn controls. A 2026-12-08 test re-run passed `lava-package-tests`, `lava-package-es30-tests`, `workspace-turn-tests` and `workspace-transition-tests`. The Rotation, Cube and Planet Hop portions remain open. See [Outcome](#outcome).
+
 **Agent:** `senior-developer` for the Planet Hop and Lava portions (material parity reasoning, burn_up capture plane design). If splitting into separate sessions: Cube and Rotation portions can be handled by `mid-level-developer`.
 
 **Subagents to spawn (via `task`):**
@@ -163,3 +165,14 @@ For each style, on **both** NVIDIA GLES 3.2 and Mesa GLES 3.0:
 2. Updated `docs/unified-runtime.md` — workspace sections: update qualification status.
 3. New capture directories with observations JSON and contact sheets.
 4. Benchmark reports with raw data files.
+
+## Outcome
+
+The Lava portion was completed and signed off on 2026-12-08. Current results live in the Lava sections of [unified-native-matrix.md](../unified-native-matrix.md) and [unified-runtime.md](../unified-runtime.md).
+
+| Criterion | Result |
+|---|---|
+| 5. Lava | All four flow variants (`cooling_flow`, `basalt_flow`, `pahoehoe`, `crust_plates`) qualified. Paired native/package RGBA8 matches on NVIDIA GLES 3.2 across both modes (`melt_with_workspace`, `burn_up`), both directions and six phases; exact package endpoints on Mesa GLES 3.0 (llvmpipe). The `burn_up` window contribution and shielding are implemented as before/after-window and full-shell capture planes, not documented as out of scope. Workspace policy checks (forward/reverse, cancel, protection, queued turn) passed in the 2026-12-08 re-run. |
+
+Remaining work beyond this brief's criteria is recorded in [unified-runtime.md](../unified-runtime.md): output scale/transform, live callbacks, reload, context replacement, gestures and boundary revocation before production cutover; burn-up concurrent and larger-output workloads unmeasured; the paired cadence run is melt-only. The native renderer is retained; Lava is not qualified for retirement.
+
