@@ -59,7 +59,7 @@ body = body.replace(discard, '''if(kind<0.5 && threshold<=0.0) discard;
             veil=vec4(rgb*alpha,alpha)+veil*(1.0-alpha);
         }
         if(veil.a<0.001) discard;
-        color=veil;
+        color=veil*(kind<0.5 ? hypr_window_rounding_coverage(materialUV) : 1.0);
         return;
     }''')
 body = re.sub(r'\bseedPhase\b', 'seed_phase', body)
@@ -67,9 +67,12 @@ body = re.sub(r'\bfrontWidth\b', '0.055', body)
 vertex = (package / 'burn.vert').read_text()
 sheet_body = sheet.group(1)
 for source_name, replacement in (
-    ('source.xy', 'vec2(0.0)'), ('source.zw', 'hypr_size'),
-    ('source.z', 'hypr_size.x'), ('source.w', 'hypr_size.y'),
-    ('seedPhase', 'seed_phase'), ('frontWidth', '0.055'), ('curl', 'material_curl')
+    ('source.xy', 'vec2(0.0)'),
+    ('source.zw', 'hypr_size'),
+    ('source.z', 'hypr_size.x'),
+    ('source.w', 'hypr_size.y'),
+    ('seedPhase', 'seed_phase'),
+    ('frontWidth', '0.055'),
 ):
     sheet_body = sheet_body.replace(source_name, replacement)
 if vertex.count('// NATIVE_COMMON') != 1 or vertex.count('// NATIVE_SHEET') != 1:
@@ -87,8 +90,9 @@ grid_indices = []
 for y in range(grid):
     for x in range(grid):
         a = 6 + y * (grid + 1) + x
-        b, d = a + 1, a + grid + 1
-        c = d + 1
+        b = a + 1
+        c = b + grid + 1
+        d = a + grid + 1
         grid_indices.extend((a, b, c, a, c, d))
 assert len(grid_indices) == grid * grid * 6
 debris = 9216

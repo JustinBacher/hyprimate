@@ -115,6 +115,44 @@ void check_rounded_replay(s::Instance &instance, const s::Source &source, const 
             std::abs(int(square[center+c])-int(superellipse[center+c])) <= 3,
             "rounding changed central source content");
 }
+
+bool check_open_rim_rounding(s::Instance &instance, const s::Source &source, const s::Target &target,
+    unsigned tick, std::string &error, const std::vector<unsigned char> &unrounded,
+    const std::vector<unsigned char> &source_only) {
+    auto square_target = target;
+    square_target.window_rounding = 0;
+    square_target.window_rounding_power = 2;
+    require(instance.render_window(source, square_target, s::WindowDrawMode::Replay, tick, error),
+        "square Open rim replay: " + error);
+    const auto square = pixels(square_target.framebuffer, CANVAS_W, CANVAS_H);
+    compare(unrounded, square, tick);
+    auto rounded_target = target;
+    rounded_target.window_rounding = 12;
+    rounded_target.window_rounding_power = 2;
+    require(instance.render_window(source, rounded_target, s::WindowDrawMode::Replay, tick, error),
+        "rounded Open rim replay: " + error);
+    const auto rounded = pixels(rounded_target.framebuffer, CANVAS_W, CANVAS_H);
+    const std::array<std::array<unsigned,2>,4> corners{{{0,0},{WIDTH-13,0},
+        {0,HEIGHT-13},{WIDTH-13,HEIGHT-13}}};
+    for (const auto &[corner_x,corner_y] : corners) {
+        for (unsigned dy=0;dy<13;++dy) for (unsigned dx=0;dx<13;++dx) {
+            const unsigned x=corner_x+dx, y=corner_y+dy;
+            constexpr float radius=12.0F, smoothing=0.58788F;
+            const unsigned edge_x=corner_x==0 ? dx : 12-dx;
+            const unsigned edge_y=corner_y==0 ? dy : 12-dy;
+            const float px=12.0F-(static_cast<float>(edge_x)+0.5F)+1.0F/static_cast<float>(WIDTH);
+            const float py=12.0F-(static_cast<float>(edge_y)+0.5F)+1.0F/static_cast<float>(HEIGHT);
+            if (px+py<=radius || std::hypot(px,py)<=radius+smoothing+0.5F) continue;
+            const auto p = (std::size_t(96+y)*CANVAS_W+144+x)*4;
+            if (source_only[p+3] != 0 || square[p+3] <= 3 ||
+                square[p] <= square[p+1]+2 || square[p+1] <= square[p+2]+1) continue;
+            require(rounded[p] <= 3 && rounded[p+1] <= 3 && rounded[p+2] <= 3 && rounded[p+3] <= 3,
+                "rounded Open sheet leaked rim RGB or alpha beyond the window corner");
+            return true;
+        }
+    }
+    return false;
+}
 double thread_cpu_ms() {
     timespec t{};
     require(clock_gettime(CLOCK_THREAD_CPUTIME_ID,&t)==0,"thread CPU clock failed");
@@ -313,6 +351,9 @@ int main(int argc, char **argv) try {
     require((*defaults)[scorch_index].numbers[0]==0,"default window scorch must be disabled");
     auto native_values=*defaults;
     native_values[parameter_index("opening_rim")].numbers[0]=0;
+    auto rim_values=*defaults;
+    rim_values[parameter_index("ember_density")].numbers[0]=0;
+    rim_values[parameter_index("fragment_density")].numbers[0]=0;
     std::vector<unsigned char> image(WIDTH*HEIGHT*4);
     for (unsigned y=0;y<HEIGHT;++y) for (unsigned x=0;x<WIDTH;++x) {
         const unsigned i=(y*WIDTH+x)*4, alpha=48+(x*7+y*11)%208;
@@ -339,12 +380,15 @@ int main(int argc, char **argv) try {
     target.window_scratch=s::WindowScratch{CANVAS_W,CANVAS_H,CANVAS_W*CANVAS_H*4};
     s::Instance instance; require(instance.initialize(program,WIDTH,HEIGHT,error),error);
     s::Instance default_open; require(default_open.initialize(program,WIDTH,HEIGHT,error),error);
+    s::Instance rim_open; require(rim_open.initialize(program,WIDTH,HEIGHT,error),error);
     instance.profile_wasm(true);
     hyprimate::BurnParams params; params.duration=DURATION;
     params.curl=static_cast<float>(.8); params.ember_density=static_cast<float>(.65);
     params.fragment_density=static_cast<float>(.55); params.variation=static_cast<float>(.7);
     hyprimate::BurnSimulation native; native.open(CAPTURE,params,SEED);
     unsigned compared=0, complete=0; bool particles=false, opening_rim=false, open_rounding_checked=false;
+    std::array<float,2> open_rim_progress_samples{};
+    unsigned open_rim_probe_count=0;
     for (unsigned tick=1;tick<300;++tick) {
         auto wire=observation(tick); native.advance(DT,CAPTURE);
         HyprimateWindowStepResultV1 step{};
@@ -353,6 +397,9 @@ int main(int argc, char **argv) try {
         HyprimateWindowStepResultV1 default_step{};
         const bool default_observed=default_open.observe_window(wire,*defaults,default_step,error);
         require(default_observed,"default open observe tick "+std::to_string(tick)+": "+error);
+        HyprimateWindowStepResultV1 rim_step{};
+        require(rim_open.observe_window(wire,rim_values,rim_step,error),
+            "Open rim probe observe tick "+std::to_string(tick)+": "+error);
         require(default_step.status==step.status && default_step.action==step.action,
             "opening rim changed lifecycle");
         require(step.status==(native.active()?HYPRIMATE_WINDOW_DRAW:HYPRIMATE_WINDOW_COMPLETE),"handoff tick differs");
@@ -396,6 +443,16 @@ int main(int argc, char **argv) try {
         require(default_open.render_window(source,target,s::WindowDrawMode::Owner,tick,error),
             "default open render: "+error);
         const auto warm=pixels(pkg_fbo);
+        if (rim_step.status==HYPRIMATE_WINDOW_DRAW) {
+            require(rim_open.project_window(wire,frame,error),"Open rim probe project: "+error);
+            require(rim_open.render_window(source,target,s::WindowDrawMode::Owner,tick,error),
+                "Open rim probe render: "+error);
+            const auto rim_image=pixels(pkg_fbo);
+            if (open_rim_probe_count<open_rim_progress_samples.size() &&
+                check_open_rim_rounding(rim_open,source,target,tick,error,rim_image,reference))
+                open_rim_progress_samples[open_rim_probe_count++]=
+                    static_cast<float>(native.front().progress);
+        }
         for (unsigned y=96;y<96+HEIGHT;++y) for (unsigned x=144;x<144+WIDTH;++x) {
             const auto p=(y*CANVAS_W+x)*4;
             opening_rim |= reference[p+3]==0 && warm[p+3]>3 &&
@@ -405,6 +462,8 @@ int main(int argc, char **argv) try {
     require(open_rounding_checked,"opening never exposed the rounded-corner regression probe");
     require(compared>96 && particles && complete>96,"opening or debris handoff not exercised");
     require(opening_rim,"default opening lacks an orange rim outside the revealed client shape");
+    require(open_rim_probe_count==2 && open_rim_progress_samples[1]>open_rim_progress_samples[0],
+        "Open rim rounding was not verified at two distinct progress points");
     require(native.front().progress==1 && native.particles().empty(),"native handoff is not settled");
     require(material.draw(native,placement,src,ref_fbo),"native settled draw");
     const auto settled=pixels(ref_fbo);
