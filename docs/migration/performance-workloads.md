@@ -137,29 +137,28 @@ Raw ablation runs and the probe output are in `.benchmarks/wasm-workloads-2026-1
 Disclosure: before pinning it, I ran the unmodified replay twice (its default EGL device, a short offscreen run each). I did not check which GPU it picked, so one of them may have been a GPU other than the RTX 2070 SUPER. The probe results above are from the pinned 2070 run.
 
 
-### Trial: keep the static sheet on the GPU
+### Burn Close: keep the static sheet on the GPU
 
-Burn's per-frame upload is almost entirely the sheet grid, which never changes: of the 17,552 staged vertices, the 96×96 grid is fixed and the vertex shader already computes the curl from `uv` (`burn.vert`). Only the detached debris varies. I tried a package-only fix in the private snapshot: the quad and grid go in an immutable buffer loaded once (`sheet-vertices.f32le`), and only debris vertices are staged. This needs three render passes (flat sheet, grid sheet, debris) instead of one mesh, because a mesh's staged prefix must cover every vertex it draws. The patch scripts and package are in `.benchmarks/wasm-workloads-2026-12-07/` (`patch_sim.py`, `patch_pkg.py`, `burn-v2-package/`); nothing was changed in the repository's `wasm-burn`.
+Burn's per-frame upload was almost entirely the sheet grid, which never changes: of the 17,552 staged vertices, the 96×96 grid is fixed and the vertex shader already computes the curl from `uv` (`burn.vert`). The package now stores the flat quad and grid as immutable buffers loaded once (`sheet-vertices.f32le`) and stages only the detached debris (516 KB buffer). The sheet and debris are three final passes (flat sheet, grid sheet, debris) because a mesh's staged prefix must cover every vertex it draws.
 
-Measured on the same lane and harness (8 pairs, 2400 ms):
+Final passes of a window share one depth buffer: only the pass that clears the colour target now clears depth (`GlesRuntime.cpp`), so later `clear: false` passes depth-test against earlier ones, as one native draw does. Before that rule, each depth-tested pass cleared depth, and debris behind the curled sheet drew in front of it; an earlier trial without the rule failed the native pixel comparison in 12 of 2,188 replay comparisons (largest 558 of about 68,000 covered pixels). With the rule, the stock Burn package replay passes its native comparison at every tick, and a lifecycle test (`lifecycle_final_depth_shared`) fails without it. Only Burn uses depth in a window's final passes.
 
-| Burn Close, pooled bounded frames, p50 ms | Output span | Terminal `glFinish` | Submission |
-|---|---|---|---|
-| native | 1.311 | 0.137 | 1.165 |
-| package, original | 1.481 | 0.544 | 0.924 |
-| package, static sheet | 1.133 | 0.275 | 0.846 |
+Replay probe (offscreen, pinned RTX 2070 SUPER, earlier trial): upload per Close frame fell from 983 KB to 0 bytes (336 bytes at the end), and the Owner-frame finish wait from about 340 µs to about 38 µs, equal to the Replay frame (about 48 µs).
 
-- Per-pair package-over-native output-span ratio: p50 0.857 (range 0.74–1.06; native/native control range 0.86–1.14), p95 0.923 (0.76–1.13; control 0.88–1.16). The original was 1.174 (1.13–1.23). Cadence is unchanged (ratio 0.999). Burn Open is 0.930 (0.84–1.04).
-- Replay probe (offscreen, pinned RTX 2070 SUPER): upload per Close frame falls from 983 KB to 0 bytes (336 bytes at the end); Owner-frame finish wait falls from about 340 µs to about 38 µs, equal to Replay (about 48 µs). This confirms the upload as the cause.
-- A residual +0.14 ms terminal wait over native remains (0.275 versus 0.137 ms); not investigated. Three passes (two extra state setups and depth clears) are the likely suspects, unconfirmed.
+Paired benchmark on the same lane and harness (8 pairs, 2400 ms, pooled bounded frames, p50 ms), before and after at the same commit otherwise:
 
-**This variant is not pixel-equivalent.** The replay compares each tick with the native renderer. The original package matches at every tick. The static-sheet package exceeds the replay's tolerance in 7 of 12 comparisons: 5 pixels of 1,799 at tick 56 (first debris; tolerance 4), and 414–558 of about 68,000 in a later case (tolerance 136). A pass that uses depth testing clears depth at its start (`GlesRuntime.cpp:573-596`), and named depth attachments are not allowed on final passes, so debris no longer depth-tests against the sheet; debris behind the curled sheet is drawn in front of it. Native draws both in one depth buffer.
+| Burn | Package | Output span | Terminal `glFinish` | Submission | Native span |
+|---|---|---|---|---|---|
+| Close | before | 1.571 | 0.550 | 1.020 | 1.415 |
+| Close | after | 1.265 | 0.268 | 0.960 | 1.426 |
+| Open | before | 0.996 | 0.154 | 0.747 | 0.958 |
+| Open | after | 1.013 | 0.153 | 0.777 | 0.959 |
 
-In the replay the static-sheet package differs (any pixel more than 3 levels) in 12 of 2,188 native comparisons (the original: 0). The largest is 558 of about 68,000 covered pixels. The visible effect is a faint dark ghost of a charred flake over the sheet, and slightly brighter ember pixels, where native hides them behind the sheet. Side-by-side images and zoomed crops are in `.benchmarks/wasm-workloads-2026-12-07/burn-v2-visual/`. The replay uses a synthetic 96×64 test pattern on a 384×256 canvas, not a real window.
+- Per-pair Close span ratio (package over native): p50 1.158 before (range 0.80–1.37; native/native control 0.91–1.46) and 0.918 after (0.47–0.99; control 0.81–1.29); p95 1.119 before and 0.942 after. Cadence ratio is 1.00 in all four. These ranges are wide, so the pooled medians carry the result.
+- A residual +0.13 ms terminal wait over native remains on Close (0.268 versus 0.134 ms); not investigated. The two extra passes are the likely suspects, unconfirmed.
+- Open is unchanged within noise (p50 ratio 0.943 after).
 
 A real-window capture (440×300 fixture, 1280×960 private nested session, blur off, about 12 captured frames per second, fixed plugin seed through a private snapshot hook) of native, the original package and the static-sheet package closing is in `burn-v2-visual/real-window-close-strip*.png`. The original and static-sheet packages look alike frame for frame: the same hole shape and flames at the same stage. Both differ from native much more than from each other (differing pixels above 24 levels at matched offsets: 640–25,000 between the two packages, 6,600–67,000 between native and either package). Native has a ragged flame edge; both packages show a softer dark rectangular halo. That difference is not caused by the static-sheet change: it is the package's source-free scorch continuation (`burn_ground_visual`, drawn by `visual.vert`/`visual.frag` from instance rectangles over the window footprint), which replaces native's wallpaper print. With that continuation's fragment shader set to `discard` in a private copy, the dark and blue field disappears entirely and the remaining sheet, with the same seed, shows a hole and flame edge like native's (`burn-v2-visual/cause-visual-strip.png`). The repository docs already state that the package does not sample wallpaper and is not native-equivalent for this layer (`docs/burn.md`, closeout plan). Removing the continuation, passes and buffers from the manifest instead made the window disappear without a logged reason; that variant is not a valid comparison and I did not diagnose it. Capture timing is not synchronised, so these counts are rough, and a fixed-seed match between native and package sessions is not proven.
-
-Exact parity needs the sheet and debris in one draw. That needs a small runtime feature that the package alone cannot supply: a staged buffer with an immutable prefix that is excluded from staging. The runtime would need a manifest field on the buffer, the coverage rule at `GlesWindowLifecycle.cpp:1843` to subtract that prefix, and the upload at `GlesWindowLifecycle.cpp:1878` to write at that offset. I have not implemented it. The flat quad would also be drawn as the grid, since a mesh cannot skip a prefix of its index list.
 
 ## Not done
 
