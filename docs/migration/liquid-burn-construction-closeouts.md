@@ -44,6 +44,82 @@ to be covered; a partial package qualification is not retirement approval.
   Consult `docs/unified-runtime.md` and `docs/unified-native-matrix.md` for
   exact scope and provenance; a local `/tmp` capture is not a durable baseline.
 
+## Stock Liquid recentered Close investigation (2026-12-08)
+
+**Result: the tested off-centre recentered Close cannot be authorized from
+stock Hyprland's retained-snapshot contract.** No Hyprland patch or source
+authorization bypass was added. The checked-in Liquid manifest currently selects
+`fixed`; the recentered diagnostic changes only `close_placement` to `recenter`.
+Fixed Close is not a substitute qualification for recentered Close.
+
+The private host was stock Hyprland 0.57.2 (`hyprland 0.57.2-2.1`), clean commit
+`11cbc6c577b84ffb1edf4df3fc5b6128c3ae6947`, on NVIDIA RTX 2070 SUPER,
+PCI `0000:04:00.0`, `/dev/dri/renderD130`, at 1280×960, scale 1. The fixture
+settled at (480,330), size 440×300, before Close. Blur-on used 0.82 opacity,
+22-pixel rounding, blur size 3 and two passes.
+
+### Exact retained-source limitation
+
+Stock `CWindowFadeout::create(window, snapshot, sourceAlpha, workspaceSnapshot)`
+supplies a framebuffer, not its final post-transform paint extent. The installed
+headers and exported symbol have no `SWindowSnapshotGeometry`, `paintBox()` or
+`CRenderContext::m_snapshotGeometry`; the existing CMake snapshot-paint probe
+rejects all three. The historical capable-host results below used a different
+contract and do not establish a stock solution.
+
+[`AnimationCloseAssociation.cpp`](../../src/window/hyprland/AnimationCloseAssociation.cpp)
+can associate the actual monitor-snapshot producer with its owner and output.
+That association does not certify transparent, owner-only pixels outside the
+known source crop. Recentring this off-centre presentation needs that exterior;
+[`WindowAnimationsClose.tpp`](../../src/window/WindowAnimationsClose.tpp) rejects
+it before taking Close ownership. [`WindowRenderer.cpp`](../../src/shader/hyprland/WindowRenderer.cpp)
+must isolate the exposed texture: guest GLSL can ignore the supplied UV range,
+so giving it the full monitor framebuffer is not an authorization workaround.
+Cropping or clearing guessed exterior cannot establish that the correct retained
+paint was preserved. Reusing a mapped work buffer also lacks proof of final
+scene acceptance and equality with the eventual Close snapshot
+([`AnimationTransformer.cpp`](../../src/window/hyprland/AnimationTransformer.cpp)).
+No existing stock receipt closes that gap; no synthetic proof or stale-source
+substitution was introduced. This finding covers the tested off-centre route,
+not a claim about every possible custom replacement of the host capture path.
+
+### Observed cases: blur and capture are separate
+
+| Package Close case | Retained compositor source | Observed Close | Native blur participation | Output screencopy |
+| --- | --- | --- | --- | --- |
+| Recenter, blur off | Snapshot observed; exterior not authorized | Zero shader and zero native Liquid frames; ordinary compositor fallback | Disabled | Captured fallback and exact erase |
+| Recenter, blur on | Snapshot observed; exterior not authorized | Zero shader and zero native Liquid frames; ordinary compositor fallback | No package Close blur submission; fallback compositor blur not separately witnessed | Captured fallback and exact erase |
+| Fixed, blur off | Isolated retained owner crop accepted | Shader Close rendered; no native Liquid substitution | Disabled | Captured shader Close and exact erase |
+| Fixed, blur on | Isolated retained owner crop accepted | Shader Close rendered; no native Liquid substitution | `shader close blur queued: native_unwarped` receipt | Captured shader Close and exact erase |
+
+Both recentered cases explicitly logged `recentered snapshot exterior is not
+certified`. Their sampled Close output was already the background; this harness
+disables the independent fade animation, so it does not witness a visible
+fallback fade. All four Close endpoints and later stable RGB captures exactly
+matched the pre-window background. Native Liquid Close remained a drawing
+positive control. Blur-on native and package Open/Move both drew zero effect
+frames; those mapped fallbacks are not native-blur effect passes.
+
+Here **retained compositor source** means the window Close snapshot; **output
+screencopy** means the harness's `grim` captures of the private compositor. A
+screencopy neither grants source authorization nor proves a capture re-render
+executed the effect. Workspace snapshots, portal capture, capture re-renders,
+interrupted Close, fractional scales and other outputs were not qualified by
+these cases. The native-unwarped receipt is routing evidence, not deformed-blur
+fidelity or performance qualification.
+
+Artifacts, staged fixed/recenter variants, profiles, logs, PNG hashes and exact
+invocations are retained locally under
+`.project-manager/evidence/liquid-recenter-stock-2026-12-08/`; use the
+`final-*-blur-*` directories and their `observations.json`, not preliminary
+`staged-results.json`. These local artifacts are not a versioned visual baseline.
+The witness now permits the existing native mapped-blur fallback while keeping
+the native Close positive control and protected-source checks, and validates
+Close receipts from the finalized compositor log rather than a buffered live
+log. Reproduce each route with `tests/nested/liquid_package_evidence.py`,
+`--render-node /dev/dri/renderD130`, the corresponding staged `--package`, and
+`--runtime-root /tmp`; add `--expect-fixed-close` for fixed and `--blur` for blur-on.
+
 ## Latest closeout results and blockers
 
 Historical results below do not by themselves qualify every case or authorize native retirement.
@@ -52,9 +128,9 @@ Historical results below do not by themselves qualify every case or authorize na
   GLES replay passed on NVIDIA GLES 3.2 and Mesa llvmpipe GLES 3.0. This is
   offscreen replay evidence, not proof of live compositor correctness or
   perceptual parity in motion.
-* Liquid's private live blur/fixed-close script passed (`/tmp/lq1`). The close
-  was fixed, not recentered; live recentered-close authorization and rendering
-  remain unverified.
+* Liquid's earlier private live blur/fixed-close script passed (`/tmp/lq1`). That
+  run did not test recentered Close; the stock-host investigation above now
+  records its explicit authorization denial and observed fallback.
 * Burn's earlier `/tmp/bu-scoped7`, `/tmp/bu-cases3` and `/tmp/bu-authority1`
   runs recorded no Close continuation paint, commit or terminal cleanup.
   With an owned Close, the native `CWindowFadeout` weak reference expires

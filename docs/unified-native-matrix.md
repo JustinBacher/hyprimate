@@ -47,9 +47,13 @@ covered pixels the maximum RGB difference was 1/255 and alpha matched;
 Mesa had one coverage-edge difference in each sequence. Retimed Open and
 interrupted Open followed by Close matched within the same channel
 envelope using a synthetic retained source. These comparisons do not
-cover native blur or compositor capture. Recentered close cannot yet be
-authorized on the pinned compositor, and the native implementation
-remains selected by name.
+cover native blur or compositor capture. The [stock 0.57.2 live investigation](migration/liquid-burn-construction-closeouts.md#stock-liquid-recentered-close-investigation-2026-12-08)
+observed off-centre recentered Close denied for uncertified snapshot exterior,
+with ordinary compositor fallback, both with and without blur. Fixed Close
+rendered from an isolated retained crop; only its blur-on case recorded
+`native_unwarped`. Output screencopies were collected separately and do not
+authorize recentered source access or qualify capture re-renders. The current
+candidate selects fixed Close; native Liquid remains selected by name.
 
 The opt-in Cloth packages now share the native solver for
 [Move](../examples/shaders/wasm-cloth/),

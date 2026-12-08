@@ -1545,6 +1545,15 @@ and [posed matte](/var/tmp/hyprimate-liquid-completion.LWQt71/capable-recenter-p
 This witnesses that specific capable-host path, not stock recentered support
 or the broader visual and performance retirement gates.
 
+The [2026-12-08 stock-host investigation](migration/liquid-burn-construction-closeouts.md#stock-liquid-recentered-close-investigation-2026-12-08)
+supersedes the open stock recentered-authorization question for its tested
+off-centre case: stock 0.57.2 rejects the uncertified snapshot exterior, with
+ordinary compositor fallback, blur off and on. Fixed Close renders with the
+retained owner crop; its blur-on case records native-unwarped blur submission.
+The checked-in candidate now selects fixed placement. Source authorization,
+native blur submission and output screencopy are recorded separately; the
+historical capable-host result above is not a stock solution.
+
 The same single-instance diagnostic captured CPU scopes, material GPU
 queries, and time between draw submissions. Values are median / p95 /
 p99 in milliseconds:
