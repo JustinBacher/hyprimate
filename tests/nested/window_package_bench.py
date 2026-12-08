@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Collect matched, draw-bounded stock compositor timing diagnostics.
 
-The output callback span is not a complete compositor frame or GPU-only time.
-Results are observations, not effect qualification.
+Open, Move, Resize, and Close use one fixture with interleaved native/native
+controls and native/package observations. Results are diagnostic, not qualification.
 """
 import argparse
 import fcntl
@@ -17,88 +17,161 @@ import compute_evidence as evidence
 from cube_package_evidence import configure
 from liquid_package_bench import GEOMETRY, GROUPS, geometry
 from smoke_package_bench import monitor_evidence
-from workspace_package_bench import MIN_PAIRS, MIN_SAMPLES
+from workspace_package_bench import MIN_PAIRS, MIN_SAMPLES, compare as compare_timing
 
 
 DROPS = ('preempted', 'unmatched', 'non_normal', 'context', 'clock', 'removed')
 METRICS = ('wall_ns', 'thread_cpu_ns', 'terminal_finish_wall_ns', 'cadence_ns')
+MOVE_TARGET = (420, 340)
+RESIZED_SIZE = (690, 385)
+MOTION_STEPS = 60
 
 
 def configure_route(session, style, manifest, route, phase, duration_ms):
-    selection = ('effect=' + json.dumps(str(manifest)) + ',effect_duration=' + str(duration_ms)
-                 if route == 'package' else 'effect=""')
+    package = route == 'package'
+    movement = phase in ('move', 'resize')
     settings = []
     for event in ('open', 'close'):
         active = event == phase
+        selection = ('effect=' + json.dumps(str(manifest)) + ',effect_duration=' + str(duration_ms)
+                     if package and active else 'effect=""')
         settings.append(event + '={enabled=' + str(active).lower() + ',' + selection +
                         ',options={' + style + '={duration=' + str(duration_ms) + '}}}')
+    for event in ('move', 'resize'):
+        active = event == phase
+        selection = ('effect=' + json.dumps(str(manifest)) + ',effect_duration=' + str(duration_ms)
+                     if package and active else 'effect=""')
+        settings.append(event + '={' + selection + '}')
+    movement_settings = ('movement={enabled=true,options={construction={variant="crew_carry"}}}'
+                         if movement else 'movement={enabled=false}')
     configure(session, 'workspace={enabled=false},window={enabled=true,style=' + json.dumps(style) +
-              ',movement={enabled=false},' + ','.join(settings) + '}')
+              ',' + movement_settings + ',' + ','.join(settings) + '}')
     session.hc('eval', 'hl.config({decoration={blur={enabled=false},shadow={enabled=false}}})')
     session.hc('eval', 'hl.animation({leaf="windowsMove",enabled=false}); '
                'hl.animation({leaf="fade",enabled=false})')
-    for key, expected in [('style', style), (phase + ':effect', str(manifest) if route == 'package' else '')]:
-        value = json.loads(session.hc('-j', 'getoption', 'plugin:hyprimate:window:' + key))
-        if value.get('str', '') != expected:
-            raise RuntimeError(('window setting did not stick', key, expected, value))
+    style_value = json.loads(session.hc('-j', 'getoption', 'plugin:hyprimate:window:style'))
+    if style_value.get('str', '') != style:
+        raise RuntimeError(('window style setting did not stick', style, style_value))
+    expected_effect = str(manifest) if package else ''
+    key = phase + ':effect'
+    value = json.loads(session.hc('-j', 'getoption', 'plugin:hyprimate:window:' + key))
+    if value.get('str', '') != expected_effect:
+        raise RuntimeError(('window effect setting did not stick', key, expected_effect, value))
     for event in ('open', 'close'):
         value = json.loads(session.hc('-j', 'getoption', 'plugin:hyprimate:window:' + event + ':enabled'))
         if value.get('int', value.get('bool')) != (event == phase):
             raise RuntimeError(('phase enable setting did not stick', event, value))
-    keys = [phase + ':options:' + style + ':duration']
-    if route == 'package':
-        keys.append(phase + ':effect_duration')
-    for key in keys:
+    if movement:
+        value = json.loads(session.hc('-j', 'getoption', 'plugin:hyprimate:window:movement:enabled'))
+        if value.get('int', value.get('bool')) not in (1, True):
+            raise RuntimeError(('Construction movement is not enabled', value))
+        value = json.loads(session.hc('-j', 'getoption',
+                                      'plugin:hyprimate:window:movement:options:construction:variant'))
+        if value.get('str') != 'crew_carry':
+            raise RuntimeError(('Construction movement variant did not stick', value))
+        if package:
+            key = phase + ':effect_duration'
+            value = json.loads(session.hc('-j', 'getoption', 'plugin:hyprimate:window:' + key))
+            if value.get('int', value.get('float')) != duration_ms:
+                raise RuntimeError(('movement duration not applied', key, duration_ms, value))
+    else:
+        key = phase + ':options:' + style + ':duration'
         value = json.loads(session.hc('-j', 'getoption', 'plugin:hyprimate:window:' + key))
         if value.get('int', value.get('float')) != duration_ms:
             raise RuntimeError(('duration not applied', key, duration_ms, value))
+        if package:
+            key = phase + ':effect_duration'
+            value = json.loads(session.hc('-j', 'getoption', 'plugin:hyprimate:window:' + key))
+            if value.get('int', value.get('float')) != duration_ms:
+                raise RuntimeError(('duration not applied', key, duration_ms, value))
     blur = json.loads(session.hc('-j', 'getoption', 'decoration:blur:enabled'))
     if blur.get('int', blur.get('bool')) not in (0, False):
         raise RuntimeError(('blur is not disabled', blur))
 
 
+def motion_sweep(session, client, phase, duration_ms, request_ns):
+    selector = json.dumps('address:' + client['address'])
+    if phase == 'move':
+        starts, targets = tuple(client['at']), MOVE_TARGET
+    else:
+        starts, targets = tuple(client['size']), RESIZED_SIZE
+    steps = []
+    for index in range(1, MOTION_STEPS + 1):
+        scheduled_ns = request_ns + duration_ms * 1_000_000 * index // MOTION_STEPS
+        time.sleep(max(0, (scheduled_ns - time.monotonic_ns()) / 1e9))
+        values = tuple(round(a + (b - a) * index / MOTION_STEPS) for a, b in zip(starts, targets))
+        before_ns = time.monotonic_ns()
+        if phase == 'move':
+            command = (f'assert(hl.dispatch(hl.dsp.window.move({{x={values[0]},y={values[1]},'
+                       f'relative=false,window={selector}}})).ok)')
+        else:
+            command = (f'assert(hl.dispatch(hl.dsp.window.resize({{x={values[0]},y={values[1]},'
+                       f'relative=false,window={selector}}})).ok)')
+        session.hc('eval', command)
+        steps.append({'index': index, 'scheduled_monotonic_ns': scheduled_ns,
+                      'request_monotonic_ns': before_ns, 'reply_monotonic_ns': time.monotonic_ns(),
+                      'geometry_value': list(values)})
+    return steps
+
+
 def trial(session, style, manifest, route, phase, warmup, duration_ms, out):
     configure_route(session, style, manifest, route, phase, duration_ms)
     settle = max(4.5, duration_ms / 1000 + 3.0)
-    # Opening is disabled in close-only trials; it needs geometry to settle,
-    # not another full close animation and aftermath interval.
-    open_settle = 1.0 if phase == 'close' else settle
+    open_settle = 1.0 if phase in ('close', 'move', 'resize') else settle
     time.sleep(open_settle)
     session.hc('dismissnotify', '-1')
     ident = 'window-package-bench'
     warmup_geometry = []
     for _ in range(warmup):
-        session.open(ident)
+        client = session.open(ident)
         time.sleep(open_settle)
         actual = geometry(session.lookup(ident))
         warmup_geometry.append(actual)
         if actual != GEOMETRY:
             raise RuntimeError(('warmup geometry mismatch', actual, GEOMETRY))
-        session.close(ident)
-        time.sleep(settle)
-    if phase == 'close':
-        session.open(ident)
+        if phase in ('move', 'resize'):
+            motion_sweep(session, client, phase, duration_ms, time.monotonic_ns())
+            time.sleep(settle)
+            session.close(ident)
+            time.sleep(settle)
+        elif phase == 'close':
+            session.close(ident)
+            time.sleep(settle)
+        else:
+            time.sleep(settle)
+            session.close(ident)
+            time.sleep(settle)
+    client = None
+    if phase in ('close', 'move', 'resize'):
+        client = session.open(ident)
         time.sleep(open_settle)
         actual = geometry(session.lookup(ident))
         if actual != GEOMETRY:
-            raise RuntimeError(('close source geometry mismatch', actual, GEOMETRY))
+            raise RuntimeError(('source geometry mismatch', phase, actual, GEOMETRY))
     log_start = session.instance_log.stat().st_size
     stderr_log = session.out / 'hyprland.log'
     stderr_start = stderr_log.stat().st_size
     session.hc('hyprimate:profile', 'start')
     request_ns = time.monotonic_ns()
+    motion_steps = []
     if phase == 'open':
         session.send('open', ident, width=440, height=300, construction='light')
-    else:
+    elif phase == 'close':
         session.send('close', ident)
+    else:
+        motion_steps = motion_sweep(session, client, phase, duration_ms, request_ns)
     time.sleep(max(0, request_ns / 1e9 + settle - time.monotonic()))
     report = json.loads(session.hc('hyprimate:profile', 'stop'))
     stopped_ns = time.monotonic_ns()
     profile_path = out / 'profile.json'
     evidence.save(profile_path, report)
-    actual = geometry(session.lookup(ident))
-    if actual != (GEOMETRY if phase == 'open' else None):
-        raise RuntimeError(('measured client state mismatch', phase, actual))
+    client = session.lookup(ident)
+    actual = geometry(client)
+    expected = (GEOMETRY if phase == 'open' else
+                {'at': list(MOVE_TARGET), 'size': GEOMETRY['size']} if phase == 'move' else
+                {'at': list(GEOMETRY['at']), 'size': list(RESIZED_SIZE)} if phase == 'resize' else None)
+    if actual != expected:
+        raise RuntimeError(('measured client state mismatch', phase, actual, expected))
     with session.instance_log.open(errors='replace') as stream:
         stream.seek(log_start)
         log = stream.read()
@@ -157,7 +230,6 @@ def trial(session, style, manifest, route, phase, warmup, duration_ms, out):
     ends = [frame['end_monotonic_ns'] for frame in frames]
     if ends != sorted(set(ends)):
         raise RuntimeError('output frame timestamps are duplicate or unordered')
-    # If the profiler ring wrapped, the beginning of the phase cannot be recovered.
     if (timing.get('dropped_frames', 0) or monitors[0].get('dropped_frames', 0)
             or ends[0] - frames[0]['wall_ns'] > first or ends[-1] < last):
         raise RuntimeError(('raw output samples do not cover draw boundaries', first, last, ends[0], ends[-1]))
@@ -169,7 +241,7 @@ def trial(session, style, manifest, route, phase, warmup, duration_ms, out):
             'request_monotonic_ns': request_ns, 'profile_stop_reply_monotonic_ns': stopped_ns,
             'first_draw_monotonic_ns': first, 'last_draw_monotonic_ns': last,
             'draw_span_ms': (last - first) / 1e6, 'warmup_geometry': warmup_geometry,
-            'geometry_after': actual, 'fallback_lines': fallback,
+            'geometry_after': actual, 'movement_steps': motion_steps, 'fallback_lines': fallback,
             'gpu_status': report.get('gpu_status'),
             'gpu_disjoint_events': report.get('gpu_disjoint_events'),
             'gpu_dropped_samples': report.get('gpu_dropped_samples'),
@@ -177,6 +249,7 @@ def trial(session, style, manifest, route, phase, warmup, duration_ms, out):
             'continuation_receipts': receipts, 'continuation_log': str(stderr_log),
             'continuation_log_start_byte': stderr_start,
             'ground_row': ground[0] if len(ground) == 1 else None}
+
 
 
 def run_pair(session, pair, style, manifest, warmup, duration_ms, phases):
@@ -246,6 +319,19 @@ def matched_pair(items, duration_ms):
     return {'admitted': True, 'common_span_ns': span, 'groups': groups,
             'package_over_native': ratios,
             'note': 'Draw-bounded output callback span only; unknown seeds and unmeasured phases prevent qualification.'}
+
+
+def compare_phase(pairs, phase, metric, percentile):
+    groups = {name: [] for name in GROUPS}
+    for pair in pairs:
+        details = pair['phases'].get(phase, {}).get('groups', {})
+        for name in GROUPS:
+            series = details.get(name, {}).get('metrics', {}).get(metric, {})
+            groups[name].append({'row': {metric: {
+                'retained_samples': series.get('count', 0),
+                'p50_ms': series.get('p50_ms'), 'p95_ms': series.get('p95_ms')}}})
+    return compare_timing(groups['native'], groups['package'], groups['control_a'],
+                          groups['control_b'], metric, percentile)
 
 
 def aftermath_pair(items):
@@ -366,7 +452,7 @@ def main():
     parser.add_argument('--pairs', type=int, default=MIN_PAIRS)
     parser.add_argument('--warmup', type=int, default=1)
     parser.add_argument('--duration-ms', type=int, default=1400)
-    parser.add_argument('--phase', choices=('open', 'close', 'all'), default='all')
+    parser.add_argument('--phase', choices=('open', 'move', 'resize', 'close', 'all'), default='all')
     parser.add_argument('--cpu-affinity', metavar='CPU_LIST')
     parser.add_argument('--es30', action='store_true', help='use the existing Mesa GLES 3.0 nested environment')
     parser.add_argument('--after-cost', action='store_true',
@@ -383,9 +469,14 @@ def main():
     node = evidence.resolve_render_node(args.render_node)
     if not node.is_char_device():
         parser.error('--render-node must be a DRM character device')
-    phases = ('open', 'close') if args.phase == 'all' else (args.phase,)
-    if not set(phases).issubset(json.loads(manifest.read_text()).get('events', [])):
+    available_events = json.loads(manifest.read_text()).get('events', [])
+    event_order = ('open', 'move', 'resize', 'close')
+    phases = (tuple(event for event in event_order if event in available_events)
+              if args.phase == 'all' else (args.phase,))
+    if not phases or not set(phases).issubset(available_events):
         parser.error('--manifest must declare each selected event')
+    if args.style != 'construction' and any(phase in ('move', 'resize') for phase in phases):
+        parser.error('Move and Resize timing currently require --style construction')
     out = args.output.resolve()
     out.mkdir(parents=True, exist_ok=False)
     evidence.save(out / 'provenance.json', {
@@ -394,7 +485,14 @@ def main():
         'package_files_sha256': {str(p): evidence.construction.digest(p)
                                  for p in sorted(manifest.parent.iterdir()) if p.is_file()},
         'render_node': str(node), 'duration_ms': args.duration_ms, 'phases': phases,
-        'geometry': GEOMETRY, 'workload': 'one 440x300 light fixture; blur and shadow disabled',
+        'geometry': GEOMETRY,
+        'movement_workloads': {
+            'move': {'from': GEOMETRY['at'], 'to': list(MOVE_TARGET), 'steps': MOTION_STEPS,
+                     'duration_ms': args.duration_ms},
+            'resize': {'from': GEOMETRY['size'], 'to': list(RESIZED_SIZE), 'steps': MOTION_STEPS,
+                       'duration_ms': args.duration_ms, 'anchor': GEOMETRY['at']},
+        },
+        'workload': 'one 440x300 light fixture; blur and shadow disabled',
         'seed': 'production seed uncontrolled and unobserved; identical seed not established',
         'pairs': args.pairs, 'warmup_per_phase_and_group': args.warmup,
         'schedule': 'one private compositor per pair; native/native controls and native/package, reversed each pair',
@@ -441,8 +539,18 @@ def main():
                 body['aftermath'] = (aftermath_pair(result['close'])
                     if 'groups' in body else {'admitted': False, 'reason': body['reason']})
             pairs.append({'pair': pair, 'phases': phase_results})
+    comparisons = {
+        phase: {metric: {percentile: compare_phase(pairs, phase, metric, percentile)
+                         for percentile in ('p50', 'p95')}
+                for metric in METRICS}
+        for phase in phases}
     evidence.save(out / 'summary.json', {
-        'pairs': pairs, 'qualification': False,
+        'pairs': pairs, 'comparisons': comparisons, 'qualification': False,
+        'comparison_policy': {
+            'minimum_pairs': MIN_PAIRS, 'minimum_bounded_samples_per_observation': MIN_SAMPLES,
+            'native_native_control': 'CV <= 10%, median drift < 3%',
+            'package_native_margin': 'exact paired 95% interval within +/- 3%',
+        },
         'qualification_note': 'Unknown seed; stock callback span is not complete frame CPU/GPU; '
                               'no perceptual or lifecycle qualification.',
         'aftermath': {'status': 'see per-pair admission and bounded observations',
