@@ -247,14 +247,17 @@ extern "C" HYPRIMATE_ENTRY("simulate") std::int32_t simulate() {
                 const HyprimateWindowWorkerResultV1 done{HYPRIMATE_WINDOW_WORKER_COMPLETE,0};
                 return hyprimate_worker_result(&done);
             }
-            state->solver.frame(state->surface);
+            if (publication.publish_eligible) state->solver.frame(state->surface);
         }
     } else return -1;
     if (state->event == HYPRIMATE_OPEN && publication.publish_eligible) {
         state->candidate = state->solver;
         state->candidate_serial = job.serial;
     }
-    if (state->surface.opacity == 0) {
+    // A job the host will not publish only advances the solver: its pose is discarded, so
+    // skip building and staging the mesh (the host offers up to twelve slices per display
+    // tick and publishes only the last). The next published job rebuilds from solver state.
+    if (!publication.publish_eligible || state->surface.opacity == 0) {
         HyprimateWindowPoseResultV1 pose{};
         // Finalization can still be transparent: signal readiness independently
         // of whether this pose contains geometry.
