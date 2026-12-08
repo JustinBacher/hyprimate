@@ -249,7 +249,12 @@ void run_carry(const char *open_path, Images &images, CConstructionMaterial &mat
         put(o.motion_from_body, BODY); put(o.motion_from_capture, BODY);
         Box moved = BODY; moved.x += 2;
         put(o.body, moved); put(o.capture, moved); put(o.motion_body, moved); put(o.motion_capture, moved);
-        if (invalid == 0) o.motion_flags = 0;
+        if (invalid == 0) {
+            // No-sample wire shape: flags clear and motion boxes zeroed.
+            o.motion_flags = 0;
+            put(o.motion_from_body, Box{}); put(o.motion_from_capture, Box{});
+            put(o.motion_body, Box{}); put(o.motion_capture, Box{});
+        }
         if (invalid == 1) o.motion_flags |= HYPRIMATE_WINDOW_RESIZED;
         if (invalid == 2) o.motion_flags |= HYPRIMATE_WINDOW_WORKSPACE_SHIFTED;
         if (invalid == 3) o.flags |= HYPRIMATE_WINDOW_RETAINED_EVENT_ENTRY;
@@ -257,7 +262,69 @@ void run_carry(const char *open_path, Images &images, CConstructionMaterial &mat
         if (invalid == 5) o.scale = 1.25;
         if (invalid == 6) o.motion_from_capture[2] += 1;
         HyprimateWindowStepResultV1 result{};
-        require(!denied.observe_window(o, *values, result, error), "unsupported carry accepted");
+        if (invalid == 0) {
+            // A held entry with no motion sample yet defers natively and
+            // stays pending; it must not fault the instance (the grab may
+            // simply not have moved yet). Malformed samples still reject.
+            require(denied.observe_window(o, *values, result, error) &&
+                result.status == HYPRIMATE_WINDOW_NATIVE,
+                "stationary held carry entry faulted: " + error);
+        } else {
+            require(!denied.observe_window(o, *values, result, error), "unsupported carry accepted");
+        }
+    }
+    {
+        // Held-stationary regression: a physical grab presses the button
+        // before the pointer moves, so entry arrives with no motion
+        // sample. The same instance must defer natively while stationary
+        // (not fault), then play the transport identically to a moving
+        // entry once the first admitted sample arrives.
+        s::Instance held; require(held.initialize(program, W, H, error), error);
+        HyprimateWindowStepResultV1 result{};
+        for (unsigned tick = 1; tick <= 3; ++tick) {
+            auto o = observation(tick); o.event = HYPRIMATE_MOVE;
+            o.flags = HYPRIMATE_WINDOW_MOVEMENT_ENABLED | HYPRIMATE_WINDOW_WORKSPACE_VISIBLE |
+                HYPRIMATE_WINDOW_MOVE_HELD | (tick == 1 ? HYPRIMATE_WINDOW_EVENT_ENTRY : 0);
+            require(held.observe_window(o, *values, result, error) &&
+                result.status == HYPRIMATE_WINDOW_NATIVE,
+                "stationary held carry did not defer natively: " + error);
+        }
+        construction::MotionSite reference(7, variant);
+        Box previous = BODY;
+        bool saw_draw = false, finished = false;
+        for (unsigned tick = 4; tick <= 183; ++tick) {
+            const unsigned k = tick - 3;
+            Box body = BODY;
+            body.x += k <= 30 ? 2 * int(k) : k <= 45 ? int(60 - 2 * (k - 30)) : 30;
+            auto o = observation(tick); o.event = HYPRIMATE_MOVE;
+            o.flags = HYPRIMATE_WINDOW_MOVEMENT_ENABLED | HYPRIMATE_WINDOW_WORKSPACE_VISIBLE |
+                (k <= 75 ? HYPRIMATE_WINDOW_MOVE_HELD : 0);
+            put(o.body, body); put(o.capture, body);
+            animation::Step step{};
+            step.elapsed = DT; step.body = body; step.capture = body;
+            step.screen = SCREEN; step.work_area = SCREEN; step.movement_enabled = true;
+            step.held = k <= 75;
+            if (body.x != previous.x) {
+                o.motion_flags = HYPRIMATE_WINDOW_MOTION_SAMPLE | HYPRIMATE_WINDOW_TRANSLATED |
+                    HYPRIMATE_WINDOW_CAPTURE_CHANGED;
+                o.sample_s = DT;
+                put(o.motion_from_body, previous); put(o.motion_from_capture, previous);
+                put(o.motion_body, body); put(o.motion_capture, body);
+                step.motion = animation::Motion{.from_body = previous, .from_capture = previous,
+                    .body = body, .capture = body, .translated = true, .capture_changed = true,
+                    .sample_seconds = DT};
+            }
+            const auto frame = reference.advance(step);
+            require(!frame.interrupted && held.observe_window(o, *values, result, error),
+                "held-stationary carry failed after deferral: " + error);
+            const auto expected = !frame.running ? HYPRIMATE_WINDOW_COMPLETE :
+                frame.native_presentation ? HYPRIMATE_WINDOW_NATIVE : HYPRIMATE_WINDOW_DRAW;
+            require(result.status == expected, "held-stationary carry lifecycle mismatch");
+            saw_draw |= expected == HYPRIMATE_WINDOW_DRAW;
+            previous = body;
+            if (!frame.running) { finished = true; break; }
+        }
+        require(saw_draw && finished, "held-stationary carry missed draw or completion");
     }
     {
         s::Instance programmatic; require(programmatic.initialize(program, W, H, error), error);
@@ -482,7 +549,12 @@ void run_resize(const char *open_path, Images &images, CConstructionMaterial &ma
         put(o.body, body); put(o.capture, capture_for(body));
         put(o.motion_from_body, BODY); put(o.motion_from_capture, capture_for(BODY));
         put(o.motion_body, body); put(o.motion_capture, capture_for(body));
-        if (invalid == 0) o.motion_flags = 0;
+        if (invalid == 0) {
+            // No-sample wire shape: flags clear and motion boxes zeroed.
+            o.motion_flags = 0;
+            put(o.motion_from_body, Box{}); put(o.motion_from_capture, Box{});
+            put(o.motion_body, Box{}); put(o.motion_capture, Box{});
+        }
         if (invalid == 1) o.flags |= HYPRIMATE_WINDOW_RETAINED_EVENT_ENTRY;
         if (invalid >= 2 && invalid <= 4) o.previous_event = invalid == 2 ? HYPRIMATE_MOVE :
             invalid == 3 ? HYPRIMATE_OPEN : HYPRIMATE_CLOSE;
@@ -494,7 +566,69 @@ void run_resize(const char *open_path, Images &images, CConstructionMaterial &ma
         if (invalid == 10) o.motion_from_capture[0] += .5;
         if (invalid == 11) o.motion_flags &= ~HYPRIMATE_WINDOW_RESIZED;
         HyprimateWindowStepResultV1 result{};
-        require(!denied.observe_window(o, *values, result, error), "unsupported resize accepted");
+        if (invalid == 0) {
+            require(denied.observe_window(o, *values, result, error) &&
+                result.status == HYPRIMATE_WINDOW_NATIVE,
+                "stationary held resize entry faulted: " + error);
+        } else {
+            require(!denied.observe_window(o, *values, result, error), "unsupported resize accepted");
+        }
+    }
+    {
+        // Held-stationary regression (resize): a physical edge grab presses
+        // before any resize sample exists. Defer natively on the same
+        // instance, then match the native lifecycle from the first sample.
+        s::Instance held; require(held.initialize(program, W, H, error), error);
+        HyprimateWindowStepResultV1 result{};
+        const Box rest_capture = capture_for(BODY);
+        for (unsigned tick = 1; tick <= 3; ++tick) {
+            auto o = observation(tick); o.event = HYPRIMATE_RESIZE;
+            o.flags = HYPRIMATE_WINDOW_MOVEMENT_ENABLED | HYPRIMATE_WINDOW_WORKSPACE_VISIBLE |
+                HYPRIMATE_WINDOW_RESIZE_HELD | (tick == 1 ? HYPRIMATE_WINDOW_EVENT_ENTRY : 0);
+            put(o.capture, rest_capture);
+            require(held.observe_window(o, *values, result, error) &&
+                result.status == HYPRIMATE_WINDOW_NATIVE,
+                "stationary held resize did not defer natively: " + error);
+        }
+        construction::MotionSite reference(7, variant);
+        Box previous = BODY;
+        bool saw_draw = false, finished = false;
+        for (unsigned tick = 4; tick <= 223; ++tick) {
+            const unsigned k = tick - 3;
+            const int d = k <= 20 ? int(2 * k) : k <= 50 ? int(40 - 2 * (k - 20)) :
+                k <= 60 ? int(-20 + 2 * (k - 50)) : 0;
+            Box body{BODY.x - d, BODY.y, BODY.w + d, BODY.h + d / 2};
+            const Box capture = capture_for(body), old_capture = capture_for(previous);
+            const bool changed = body.x != previous.x || body.w != previous.w || body.h != previous.h;
+            auto o = observation(tick); o.event = HYPRIMATE_RESIZE;
+            o.flags = HYPRIMATE_WINDOW_MOVEMENT_ENABLED | HYPRIMATE_WINDOW_WORKSPACE_VISIBLE |
+                (k <= 75 ? HYPRIMATE_WINDOW_RESIZE_HELD : 0);
+            put(o.body, body); put(o.capture, capture);
+            animation::Step step{};
+            step.elapsed = DT; step.body = body; step.capture = capture;
+            step.screen = SCREEN; step.work_area = SCREEN; step.movement_enabled = true;
+            step.resize_held = k <= 75;
+            if (changed) {
+                o.motion_flags = HYPRIMATE_WINDOW_MOTION_SAMPLE | HYPRIMATE_WINDOW_TRANSLATED |
+                    HYPRIMATE_WINDOW_RESIZED | HYPRIMATE_WINDOW_CAPTURE_CHANGED;
+                o.sample_s = DT;
+                put(o.motion_from_body, previous); put(o.motion_from_capture, old_capture);
+                put(o.motion_body, body); put(o.motion_capture, capture);
+                step.motion = animation::Motion{.from_body = previous, .from_capture = old_capture,
+                    .body = body, .capture = capture, .translated = true, .resized = true,
+                    .capture_changed = true, .sample_seconds = DT};
+            }
+            const auto frame = reference.advance(step);
+            require(!frame.interrupted && held.observe_window(o, *values, result, error),
+                "held-stationary resize failed after deferral: " + error);
+            const auto expected = !frame.running ? HYPRIMATE_WINDOW_COMPLETE :
+                frame.native_presentation ? HYPRIMATE_WINDOW_NATIVE : HYPRIMATE_WINDOW_DRAW;
+            require(result.status == expected, "held-stationary resize lifecycle mismatch");
+            saw_draw |= expected == HYPRIMATE_WINDOW_DRAW;
+            previous = body;
+            if (!frame.running) { finished = true; break; }
+        }
+        require(saw_draw && finished, "held-stationary resize missed draw or completion");
     }
     {
         s::Instance hidden; require(hidden.initialize(program, W, H, error), error);

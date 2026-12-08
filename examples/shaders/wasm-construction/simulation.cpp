@@ -234,17 +234,32 @@ bool observe_motion(const HyprimateWindowObservationV1 &o, Box body, Box capture
         state->open.reset();
         state->transport = *variant;
         if (*variant == TransportVariant::Native) return true;
-        if (!state->motion) {
-            if (!step.motion || !MotionSite::admits(*step.motion) ||
-                !fixed(o, step.motion->from_capture) ||
-                (resize ? (!(o.motion_flags & HYPRIMATE_WINDOW_RESIZED) ||
-                    same_size(step.motion->from_body, step.motion->body)) :
-                    !same_insets(body, capture, step.motion->from_body, step.motion->from_capture))) return false;
-            state->motion.emplace(o.acquisition_seed, *variant, *size);
-            state->worker_size = *size;
+        // A held grab can arrive before any geometry moves (button press
+        // first, motion later): there is no sample to admit yet. Stay
+        // pending with native presentation instead of faulting the
+        // instance; the first admitted sample creates the site below.
+        if (!state->motion && !step.motion) {
+            frame = {.running = true, .native_presentation = true};
+            return true;
         }
     } else if (!state->motion) {
-        return state->transport == TransportVariant::Native;
+        if (state->transport == TransportVariant::Native) return true;
+        if (!step.motion) {
+            frame = {.running = true, .native_presentation = true};
+            return true;
+        }
+    }
+    if (!state->motion) {
+        const auto size = worker_size();
+        const auto variant = transport();
+        if (!size || !variant || *variant != state->transport) return false;
+        if (!step.motion || !MotionSite::admits(*step.motion) ||
+            !fixed(o, step.motion->from_capture) ||
+            (resize ? (!(o.motion_flags & HYPRIMATE_WINDOW_RESIZED) ||
+                same_size(step.motion->from_body, step.motion->body)) :
+                !same_insets(body, capture, step.motion->from_body, step.motion->from_capture))) return false;
+        state->motion.emplace(o.acquisition_seed, *variant, *size);
+        state->worker_size = *size;
     }
     if (!resize && !entry && !same_insets(body, capture, state->body, state->capture)) return false;
     if (!resize && (state->transport == TransportVariant::Crane ||
