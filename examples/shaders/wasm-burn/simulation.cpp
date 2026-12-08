@@ -14,11 +14,11 @@
 using namespace hyprimate;
 namespace {
 // Input and Project parameter slots are sorted independently by name.
-enum Input : std::uint32_t { Closing, Consume, Curl, DebrisDirection, EmberDensity, FlatCount,
+enum Input : std::uint32_t { BodyCapture, Closing, Consume, Curl, DebrisDirection, EmberDensity, FlatCount,
     FragmentDensity, GravityStrength, GridCount, HealingDuration, MaterialCurl, OpeningRim, ParticleCount, ScorchLifetime,
     ScorchOpacity, SeedPhase, SmokeDensity, Threshold, Variation, VisualCount, VisualLogicalScreen,
     WindDirection, WindStrength };
-enum Project : std::uint32_t { OutClosing, OutFlat, OutGrid, OutCurl, OutCount, OutSeed, OutThreshold };
+enum Project : std::uint32_t { OutBodyCapture, OutClosing, OutFlat, OutGrid, OutCurl, OutCount, OutSeed, OutThreshold };
 struct Vertex { float x, y, z, u, v, local_u, local_v, nx, ny, nz, kind, heat, opacity, age; };
 // The flat quad and the 96x96 sheet grid are immutable GPU data (sheet-vertices.f32le); only
 // the detached debris is staged each frame.
@@ -67,6 +67,12 @@ int set_float(std::uint32_t slot, float value) {
 }
 int set_int(std::uint32_t slot, std::uint32_t value) {
     const HyprimateParameterV1 wire{HYPRIMATE_INT, 0, {value, 0, 0, 0}};
+    return hyprimate_set_parameter(slot, &wire);
+}
+int set_vec4(std::uint32_t slot, const std::array<float, 4> &value) {
+    const HyprimateParameterV1 wire{HYPRIMATE_VEC4, 0, {
+        std::bit_cast<std::uint32_t>(value[0]), std::bit_cast<std::uint32_t>(value[1]),
+        std::bit_cast<std::uint32_t>(value[2]), std::bit_cast<std::uint32_t>(value[3])}};
     return hyprimate_set_parameter(slot, &wire);
 }
 Vec3 rotate(Vec3 point, Vec3 sine, Vec3 cosine) {
@@ -228,13 +234,19 @@ extern "C" HYPRIMATE_ENTRY("project") std::int32_t project() {
         (!same(original, box(o.capture)) && !(event == HYPRIMATE_OPEN && moved_capture_valid &&
             same(movement_capture, box(o.capture)))) || !same(screen, box(o.screen)) ||
         !fixed(o, box(o.capture))) return -1;
+    const Box capture = box(o.capture), body = box(o.body);
+    if (!is_usable(capture) || !is_usable(body)) return -1;
+    const std::array<float, 4> body_capture{
+        static_cast<float>((body.x - capture.x) / capture.w),
+        static_cast<float>((body.y - capture.y) / capture.h),
+        static_cast<float>(body.w / capture.w), static_cast<float>(body.h / capture.h)};
     const Box pose_origin = movement_frame || (event == HYPRIMATE_OPEN && moved_capture_valid &&
         same(movement_capture, box(o.capture))) ? movement_capture : original;
     if (movement_frame && !simulation.initialized()) {
         HyprimateWindowPoseResultV1 pose{};
         pose.bounds[2] = movement_capture.w; pose.bounds[3] = movement_capture.h;
         return hyprimate_window_stage_output(0, nullptr, 0) ||
-            set_int(OutClosing, 0) || set_float(OutCurl, 0) || set_int(OutFlat, 6) || set_int(OutGrid, 0) ||
+            set_vec4(OutBodyCapture, body_capture) || set_int(OutClosing, 0) || set_float(OutCurl, 0) || set_int(OutFlat, 6) || set_int(OutGrid, 0) ||
             set_int(OutCount, 0) || set_float(OutSeed, burn_phase(movement_seed)) || set_float(OutThreshold, 1) ||
             hyprimate_window_pose_result(&pose);
     }
@@ -296,7 +308,7 @@ extern "C" HYPRIMATE_ENTRY("project") std::int32_t project() {
     pose.bounds[2] = bounds.w; pose.bounds[3] = bounds.h;
     return hyprimate_window_stage_output(0, count ? vertices.data() : nullptr,
         static_cast<std::uint32_t>(count * sizeof(Vertex))) ||
-        set_int(OutClosing, simulation.front().closing ? 1 : 0) ||
+        set_vec4(OutBodyCapture, body_capture) || set_int(OutClosing, simulation.front().closing ? 1 : 0) ||
         set_float(OutCurl, params.consume ? 0.F : static_cast<float>(params.curl)) ||
         set_int(OutFlat, static_cast<std::uint32_t>(flat_count)) ||
         set_int(OutGrid, static_cast<std::uint32_t>(grid_count)) ||

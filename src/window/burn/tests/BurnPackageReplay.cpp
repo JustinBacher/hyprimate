@@ -656,6 +656,120 @@ int main(int argc, char **argv) try {
             require(compared_tail,"no post-sheet debris was compared"+case_name);
         }
         require(escaped_debris_rounding_checked,"rounded mask never overlapped post-sheet debris replay");
+        // A compositor capture may include decoration pixels around the real
+        // client body. Exercise both a symmetric 2px inset and asymmetric margins.
+        struct BodyCaptureFixture { unsigned width,height,capture_x,capture_y,left,top,right,bottom; };
+        constexpr std::array<BodyCaptureFixture,2> body_capture_fixtures{{
+            {444,304,94,94,2,2,2,2},
+            {450,310,90,91,6,5,4,5}}};
+        auto open_values=*defaults;
+        const auto ember_index=parameter_index("ember_density");
+        const auto fragment_index=parameter_index("fragment_density");
+        const auto smoke_index=parameter_index("smoke_density");
+        require(open_values[ember_index].numbers[0]>0 && open_values[fragment_index].numbers[0]>0 &&
+            open_values[smoke_index].numbers[0]>0,"default Open particle/smoke densities are not enabled");
+        for (const auto &fixture : body_capture_fixtures) {
+            const unsigned W=fixture.width,H=fixture.height,CW=2*W,CH=2*H;
+            const Box capture{fixture.capture_x,fixture.capture_y,W,H};
+            const Box body{capture.x+fixture.left,capture.y+fixture.top,
+                W-fixture.left-fixture.right,H-fixture.top-fixture.bottom};
+            std::vector<unsigned char> capture_image(W*H*4);
+            for (unsigned y=0;y<H;++y) for (unsigned x=0;x<W;++x)
+                std::copy_n(image.data()+((y%HEIGHT)*WIDTH+x%WIDTH)*4,4,
+                    capture_image.data()+(y*W+x)*4);
+            const GLuint open_src=texture(W,H,capture_image.data());
+            const GLuint open_pkg=texture(CW,CH);
+            const GLuint open_fbo=framebuffer(open_pkg);
+            const s::Source open_source{open_src,W,H};
+            s::Target open_target{open_fbo,open_pkg,CW,CH};
+            open_target.domain={-.5F,-.5F,2,2};
+            open_target.clear_before_render=true;
+            open_target.window_scratch=s::WindowScratch{CW,CH,CW*CH*4};
+            const auto read_open=[&]() {
+                std::vector<unsigned char> out(CW*CH*4);
+                glBindFramebuffer(GL_FRAMEBUFFER,open_fbo);
+                glReadPixels(0,0,CW,CH,GL_RGBA,GL_UNSIGNED_BYTE,out.data());
+                return out;
+            };
+            hyprimate::BurnSimulation expected_open; expected_open.open(capture,params,SEED);
+            s::Instance opening; require(opening.initialize(program,W,H,error),error);
+            std::array<float,2> exterior_progress{};
+            unsigned exterior_samples=0;
+            bool saw_capture_margin=false, saw_outside_capture=false;
+            const unsigned capture_x=W/2,capture_y=H/2;
+            const unsigned body_x=capture_x+fixture.left,body_y=capture_y+fixture.top;
+            const unsigned body_width=W-fixture.left-fixture.right;
+            const unsigned body_height=H-fixture.top-fixture.bottom;
+            for (unsigned tick=1;tick<300 && exterior_samples<2;++tick) {
+                auto wire=observation(tick);
+                put(wire.body,body); put(wire.capture,capture);
+                put(wire.goal_body,body); put(wire.rest_capture,capture);
+                expected_open.advance(DT,capture);
+                HyprimateWindowStepResultV1 step{};
+                require(opening.observe_window(wire,open_values,step,error),"inset Open observe: "+error);
+                require(step.status==(expected_open.active()?HYPRIMATE_WINDOW_DRAW:HYPRIMATE_WINDOW_COMPLETE),
+                    "inset Open completion differs");
+                if (!expected_open.active()) break;
+                wire.phase=HYPRIMATE_WINDOW_PROJECT; wire.delta_s=0;
+                s::Frame frame{.tick=tick,.seed=SEED,.event=s::Event::Open,.elapsed=float(tick*DT),
+                    .duration=float(DURATION),.width=W,.height=H,.scale=1};
+                require(opening.project_window(wire,frame,error),"inset Open project: "+error);
+                require(opening.render_window(open_source,open_target,s::WindowDrawMode::Owner,tick,error),
+                    "inset Open owner render: "+error);
+                const auto owner=read_open();
+                auto square_target=open_target;
+                square_target.window_rounding=0;
+                square_target.window_rounding_power=2;
+                require(opening.render_window(open_source,square_target,s::WindowDrawMode::Replay,tick,error),
+                    "inset Open square replay: "+error);
+                const auto square=read_open();
+                compare(owner,square,tick);
+                std::size_t margin_pixels=0,outside_capture_pixels=0;
+                for (unsigned y=0;y<CH;++y) for (unsigned x=0;x<CW;++x) {
+                    const bool in_capture=x>=capture_x && x<capture_x+W && y>=capture_y && y<capture_y+H;
+                    const auto p=(std::size_t(y)*CW+x)*4;
+                    const bool visible=square[p]>3 || square[p+1]>3 || square[p+2]>3 || square[p+3]>3;
+                    if (visible && in_capture && (x<body_x || x>=body_x+body_width ||
+                        y<body_y || y>=body_y+body_height)) ++margin_pixels;
+                    if (visible && !in_capture) ++outside_capture_pixels;
+                }
+                if (expected_open.particles().empty() || margin_pixels==0 || outside_capture_pixels==0) continue;
+                saw_capture_margin=true;
+                saw_outside_capture=true;
+                auto rounded_target=open_target;
+                rounded_target.window_rounding=12;
+                rounded_target.window_rounding_power=2;
+                require(opening.render_window(open_source,rounded_target,s::WindowDrawMode::Replay,tick,error),
+                    "inset Open rounded replay: "+error);
+                const auto rounded=read_open();
+                constexpr float radius=12.0F,smoothing=0.58788F;
+                for (unsigned y=0;y<CH;++y) for (unsigned x=0;x<CW;++x) {
+                    const bool outside_body=x<body_x || x>=body_x+body_width ||
+                        y<body_y || y>=body_y+body_height;
+                    bool outside_rounded=outside_body;
+                    if (!outside_body) {
+                        const float px=std::abs((static_cast<float>(x-body_x)+0.5F)-body_width*0.5F)-
+                            (body_width*0.5F-radius)+1.0F/body_width;
+                        const float py=std::abs((static_cast<float>(y-body_y)+0.5F)-body_height*0.5F)-
+                            (body_height*0.5F-radius)+1.0F/body_height;
+                        outside_rounded=px+py>radius && std::hypot(px,py)>radius+smoothing+0.5F;
+                    }
+                    if (!outside_rounded) continue;
+                    const auto p=(std::size_t(y)*CW+x)*4;
+                    require(rounded[p]<=3 && rounded[p+1]<=3 && rounded[p+2]<=3 && rounded[p+3]<=3,
+                        "rounded Open leaked premultiplied RGBA outside the client body silhouette");
+                }
+                const auto center=(std::size_t(capture_y+H/2)*CW+capture_x+W/2)*4;
+                require(square[center+3]>3 && rounded[center+3]>3,
+                    "rounded Open clipped content inside the client body");
+                exterior_progress[exterior_samples++]=static_cast<float>(expected_open.front().progress);
+            }
+            require(saw_capture_margin,"square Open replay did not expose decoration margins");
+            require(saw_outside_capture,"square Open replay did not expose detached particles outside capture bounds");
+            require(exterior_samples==2 && exterior_progress[1]>exterior_progress[0],
+                "rounded Open body silhouette was not checked at two active progress points");
+            glDeleteFramebuffers(1,&open_fbo); glDeleteTextures(1,&open_pkg); glDeleteTextures(1,&open_src);
+        }
         glDeleteFramebuffers(1,&large_pkg_fbo); glDeleteFramebuffers(1,&large_ref_fbo);
         glDeleteTextures(1,&large_src); glDeleteTextures(1,&large_pkg); glDeleteTextures(1,&large_ref);
     }

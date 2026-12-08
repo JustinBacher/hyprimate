@@ -20,7 +20,24 @@ body = fragment.group(1)
 particles = 'if(kind>1.5) {'
 if body.count(particles) != 1:
     raise RuntimeError('native Burn particle branch changed')
+body = body.replace('void main() {', '''void main() {
+    float openBodyCoverage=1.0;
+    if(hypr_event==0 && hypr_window_rounding>0.0) {
+        vec2 windowUV=hypr_window_uv();
+        vec2 bodyUV=(windowUV-body_capture.xy)/body_capture.zw;
+        if(any(lessThan(bodyUV,vec2(0.0))) || any(greaterThanEqual(bodyUV,vec2(1.0)))) discard;
+        vec2 bodySize=hypr_size*body_capture.zw;
+        float radius=hypr_window_rounding;
+        vec2 p=abs(bodyUV*bodySize-bodySize*0.5)-(bodySize*0.5-radius)+1.0/bodySize;
+        if(p.x+p.y>radius) {
+            float power=hypr_window_rounding_power;
+            float distance=pow(pow(p.x,power)+pow(p.y,power),1.0/power);
+            const float smoothing=3.14159265/5.34665793;
+            openBodyCoverage=1.0-smoothstep(0.0,1.0,(distance-radius+smoothing)/(2.0*smoothing));
+        }
+    }''')
 body = body.replace(particles, particles + '\n        if(hypr_blur_mask) discard;')
+body = body.replace('        color=vec4(rgb*a,a);\n        return;', '        color=vec4(rgb*a,a)*openBodyCoverage;\n        return;')
 source = 'texture(image,clamp(uvTransform.xy+sampleUV*uvTransform.zw,uvBounds.xy,uvBounds.zw))'
 if body.count(source) != 1:
     raise RuntimeError('native Burn source sampling changed')
@@ -28,11 +45,17 @@ body = body.replace(source, 'hypr_sample_source(clamp(sampleUV, 0.5 / hypr_size,
 material = 'vec3 content=texel.a>0.0001 ? texel.rgb/texel.a : vec3(0.0);'
 if body.count(material) != 1:
     raise RuntimeError('native Burn material sampling changed')
-body = body.replace(material, 'float windowCoverage=kind<0.5 ? hypr_window_rounding_coverage(materialUV) : 1.0;\n    ' + material + '''\n    if(hypr_blur_mask) {\n        float mask=texel.r*opacity*coverage;\n        if(mask<0.001) discard;\n        color=vec4(mask);\n        return;\n    }''')
+body = body.replace(material, 'float sourceWindowCoverage=kind<0.5 ? ((hypr_event==0 && hypr_window_rounding>0.0) ? openBodyCoverage : hypr_window_rounding_coverage(materialUV)) : 1.0;\n    ' + material + '''
+    if(hypr_blur_mask) {
+        float mask=texel.r*opacity*coverage*((hypr_event==0 && hypr_window_rounding>0.0) ? openBodyCoverage : 1.0);
+        if(mask<0.001) discard;
+        color=vec4(mask);
+        return;
+    }''')
 alpha = 'float a=texel.a*opacity*coverage;'
 if body.count(alpha) != 1:
     raise RuntimeError('native Burn output alpha changed')
-body = body.replace(alpha, 'float a=texel.a*opacity*coverage*windowCoverage;')
+body = body.replace(alpha, 'float a=texel.a*opacity*coverage*(kind<0.5 ? sourceWindowCoverage : ((hypr_event==0 && hypr_window_rounding>0.0) ? openBodyCoverage : 1.0));')
 # The exposed side can carry a source-free Open rim and an optional soot veil.
 # Neither samples the screen or changes the native retained Close material.
 discard = 'if(kind<0.5 && (threshold<=0.0 || (threshold<1.0 && distance<0.0))) discard;'
@@ -59,7 +82,7 @@ body = body.replace(discard, '''if(kind<0.5 && threshold<=0.0) discard;
             veil=vec4(rgb*alpha,alpha)+veil*(1.0-alpha);
         }
         if(veil.a<0.001) discard;
-        color=veil*(kind<0.5 ? hypr_window_rounding_coverage(materialUV) : 1.0);
+        color=veil*((hypr_event==0 && hypr_window_rounding>0.0) ? openBodyCoverage : hypr_window_rounding_coverage(materialUV));
         return;
     }''')
 body = re.sub(r'\bseedPhase\b', 'seed_phase', body)

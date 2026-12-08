@@ -6,6 +6,7 @@
   "wasm": {"path": "simulation.wasm", "abi": 1},
   "window_lifecycle": {"version": 1, "drive_body": true, "settle_open_fade": true, "mapped_blur": true, "blur_source": "shape", "close_blur": "native_unwarped"},
   "parameters": {
+    "body_capture": {"type": "vec4", "default": [0, 0, 1, 1]},
     "closing": {"type": "int", "default": 0, "min": 0, "max": 1},
     "consume": {"type": "int", "default": 0, "min": 0, "max": 1},
     "curl": {"type": "float", "default": 0.8, "min": 0, "max": 1},
@@ -67,7 +68,7 @@
     {"name": "begin", "phase": "initialize", "cpu": "begin"},
     {"name": "observe", "phase": "update", "cpu": "observe"},
     {"name": "project", "phase": "update", "cpu": "project", "outputs": ["debris_vertices"],
-      "parameters": ["closing", "flat_count", "grid_count", "material_curl", "particle_count", "seed_phase", "threshold"]},
+      "parameters": ["body_capture", "closing", "flat_count", "grid_count", "material_curl", "particle_count", "seed_phase", "threshold"]},
     {"name": "material_flat", "phase": "render", "vertex": "burn.vert", "fragment": "burn.frag",
       "mesh": "sheet_flat", "blend": "premultiplied", "depth_test": "less_equal", "outputs": ["output"]},
     {"name": "material_grid", "phase": "render", "vertex": "burn.vert", "fragment": "burn.frag",
