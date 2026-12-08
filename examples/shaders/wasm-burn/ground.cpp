@@ -207,8 +207,9 @@ static std::int32_t update(bool visual) {
                                 {1, 0, std::max({a[3], b[3], c[3], d[3]}), 0}};
                         } else {
                             if (*std::max_element(coarse.begin(), coarse.end()) <= 0) continue;
-                            visual_instances[visual_count++] = {rect, coarse, warped,
-                                {0, std::max({a[5], b[5], c[5], d[5]}), 0, 0}};
+                            const std::array<float, 4> heat{a[5], b[5], c[5], d[5]};
+                            visual_instances[visual_count++] = {rect, heat, warped,
+                                {0, 0, *std::max_element(coarse.begin(), coarse.end()), 0}};
                         }
                     }
                 }

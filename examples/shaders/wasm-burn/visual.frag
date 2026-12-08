@@ -24,6 +24,15 @@ vec3 movementGrain(vec2 point) {
     vec2 slope=mix(vec2(b-a,c-a),vec2(d-c,d-b),t.yx)*6.0*f*(1.0-f);
     return vec3(mix(mix(a,b,t.x),mix(c,d,t.x),t.y),slope);
 }
+// The wallpaper print under the effect, as native's ground shader reads it. Without a
+// lease the print is a neutral grey.
+vec3 wallpaperPrint() {
+    if(hypr_wallpaper_original_available) {
+        vec4 wallpaper=hypr_sample_wallpaper_original(hypr_uv);
+        if(wallpaper.a>0.0001) return wallpaper.rgb/wallpaper.a;
+    }
+    return vec3(0.42);
+}
 vec4 movementSurface(vec2 paper, float state, float heat, vec3 source) {
     const mat2 TURN=mat2(0.8,-0.6,0.6,0.8);
     vec3 stock=movementGrain(paper*0.0105+vec2(9.3,18.7));
@@ -82,25 +91,22 @@ void main() {
         color=vec4(rgb*alpha,alpha); return;
     }
     if(misc.x<0.5) {
-        if(damage<=0.0) discard;
+        // values carry the warped heat at the cell corners, movement the warped severity, and
+        // misc.z the coarse field's presence, as native's ground shader samples them per pixel.
+        if(misc.z<=0.0) discard;
         float grain=burnFbm(paper*0.019);
         float scorch=smoothstep(0.10+0.19*(1.0-grain),0.90,movementDamage);
         if(scorch<=0.001) discard;
-        float heat=misc.y*(0.25+1.25*grain);
-        vec3 scorched=burnChar(vec3(0.42),(1.0-scorch)*0.055*2.6,0.055,paper/800.0,heat);
+        float heat=damage*(0.25+1.25*grain);
+        vec3 clean=wallpaperPrint();
+        vec3 desaturated=mix(clean,vec3(dot(clean,vec3(0.2126,0.7152,0.0722))),scorch*0.85);
+        vec3 scorched=burnChar(desaturated,(1.0-scorch)*0.055*2.6,0.055,paper/800.0,heat);
         color=vec4(scorched*scorch,scorch); return;
     }
     float move=damage;
     vec4 movementLayer=vec4(0.0);
     if(move>0.02) {
-        vec3 source=vec3(0.42);
-        if(hypr_wallpaper_original_available) {
-            vec2 globalLogical=hypr_output_origin+hypr_uv*hypr_output_size;
-            vec2 outputUV=(globalLogical-hypr_output_origin)/hypr_output_size;
-            vec4 wallpaper=hypr_sample_wallpaper_original(outputUV);
-            if(wallpaper.a>0.0001) source=wallpaper.rgb/wallpaper.a;
-        }
-        movementLayer=movementSurface(paper,move,misc.z,source);
+        movementLayer=movementSurface(paper,move,misc.z,wallpaperPrint());
     }
     color=movementLayer;
 }
