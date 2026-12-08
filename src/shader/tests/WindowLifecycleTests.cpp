@@ -84,6 +84,7 @@ namespace draw_probe {
     bool fail_next = false;
     bool fail_next_elements = false;
     unsigned indexed_calls = 0;
+    GLint fail_on_framebuffer = 0;
     bool capture_framebuffer = false;
     GLint framebuffer = 0;
 }
@@ -92,8 +93,17 @@ extern "C" void GL_APIENTRY __real_glDrawArrays(GLenum mode, GLint first, GLsize
 extern "C" void GL_APIENTRY __wrap_glDrawArrays(GLenum mode, GLint first, GLsizei count) {
     if (std::exchange(draw_probe::capture_framebuffer, false))
         glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &draw_probe::framebuffer);
-    if (std::exchange(draw_probe::fail_next, false)) {
-        // Ask the real driver to reject the first private raster submission.
+    bool fail = std::exchange(draw_probe::fail_next, false);
+    if (draw_probe::fail_on_framebuffer) {
+        GLint current = 0;
+        glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &current);
+        if (current == draw_probe::fail_on_framebuffer) {
+            draw_probe::fail_on_framebuffer = 0;
+            fail = true;
+        }
+    }
+    if (fail) {
+        // Ask the real driver to reject the selected private raster submission.
         __real_glDrawArrays(mode, first, -1);
         return;
     }
@@ -3176,8 +3186,17 @@ namespace {
         constexpr std::size_t HANDOFF_BYTES = 15080;
         auto package = make_package(handoff_wasm);
         package.events = {Event::Resize};
+        package.blur_mask = true;
         package.window_lifecycle->handoff_bytes = HANDOFF_BYTES;
         package.passes[2].cpu = "project_handoff";
+        package.passes.back().fragment = R"(
+            in highp vec4 vertex_tint;
+            layout(location = 0) out highp vec4 color;
+            void main() {
+                color = hypr_blur_mask ? vec4(hypr_sample_source(hypr_uv).r)
+                    : vertex_tint * tint * phase;
+            }
+        )";
         const auto values = parameter_values(package);
         CHECK(values.has_value());
         if (!values) return;
@@ -3188,10 +3207,13 @@ namespace {
         CHECK(producer_prepared);
         if (!producer_prepared) return;
         Instance producer;
-        SourceImage source;
-        TargetImage target(32, 32);
-        CHECK(target.valid && producer.initialize(producer_program, 32, 32, error));
-        if (!target.valid || g_failures) return;
+        SourceImage source, shape_source;
+        shape_source.set({197, 9, 23, 0});
+        TargetImage target(32, 32), matte(32, 32);
+        CHECK(target.valid && matte.valid && producer.initialize(producer_program, 32, 32, error));
+        if (!target.valid || !matte.valid || g_failures) return;
+        const WindowMatteTarget matte_request{
+            matte.target.framebuffer, matte.target.texture, &shape_source.source};
 
         const auto resize_observation = [](std::uint64_t tick) {
             const unsigned width = tick == 1 ? 32 : 40;
@@ -3209,7 +3231,8 @@ namespace {
         CHECK(producer.take_window_handoff().bytes.empty());
         CHECK(observe_project(producer, resize_observation(2), *values, error));
         CHECK(producer.take_window_handoff().bytes.empty());
-        CHECK(render(producer, source, target, WindowDrawMode::Owner, 2, error));
+        CHECK(producer.render_window_pair(source.source, target.target,
+            WindowDrawMode::Owner, 2, &matte_request, error));
         const auto transferred = producer.take_window_handoff();
         CHECK(transferred.serial == 2 && transferred.bytes.size() == HANDOFF_BYTES);
         if (transferred.serial != 2 || transferred.bytes.size() != HANDOFF_BYTES) return;
@@ -3219,13 +3242,43 @@ namespace {
             CHECK(transferred.bytes[i] == static_cast<std::byte>((i * 37u + 11u) & 0xffu));
 
         Instance failed;
-        CHECK(failed.initialize(producer_program, 32, 32, error));
-        if (g_failures) return;
+        TargetImage failed_color(32, 32), failed_matte(32, 32);
+        CHECK(failed_color.valid && failed_matte.valid &&
+            failed.initialize(producer_program, 32, 32, error));
+        if (!failed_color.valid || !failed_matte.valid || g_failures) return;
         CHECK(observe_project(failed, resize_observation(1), *values, error));
-        draw_probe::fail_next = true;
-        CHECK(!render(failed, source, target, WindowDrawMode::Owner, 1, error));
-        CHECK(!std::exchange(draw_probe::fail_next, false));
+        WindowMatteTarget failed_request{
+            failed_matte.target.framebuffer, failed_matte.target.texture, &shape_source.source};
+        CHECK(failed.render_window_pair(source.source, failed_color.target,
+            WindowDrawMode::Owner, 1, &failed_request, error));
+        const auto old_commit = failed.window_pose(WindowPoseSelection::Committed);
+        CHECK(old_commit && old_commit->tick == 1);
+        if (!old_commit) return;
+        const auto old_commit_tick = old_commit->tick;
+        const auto previous_handoff = failed.take_window_handoff();
+        CHECK(previous_handoff.serial == old_commit_tick &&
+            previous_handoff.bytes.size() == HANDOFF_BYTES);
+        CHECK(observe_project(failed, resize_observation(2), *values, error));
+        const auto pending_resize = failed.window_pose(WindowPoseSelection::Staged);
+        CHECK(pending_resize && pending_resize->tick == 2);
+        draw_probe::fail_on_framebuffer = static_cast<GLint>(failed_matte.target.framebuffer);
+        CHECK(!failed.render_window_pair(source.source, failed_color.target,
+            WindowDrawMode::Owner, 2, &failed_request, error));
+        CHECK(draw_probe::fail_on_framebuffer == 0);
+        draw_probe::fail_on_framebuffer = 0;
+        const auto after_failed_pair = failed.window_pose(WindowPoseSelection::Committed);
+        CHECK(!after_failed_pair || after_failed_pair->tick == old_commit_tick);
         CHECK(failed.take_window_handoff().bytes.empty());
+        failed_color.fill(OLD_PIXEL);
+        failed_matte.fill(OLD_PIXEL);
+        const auto before_hidden_replay = upload_probe::calls;
+        CHECK(!failed.render_window_pair(source.source, failed_color.target,
+            WindowDrawMode::Replay, old_commit_tick, &failed_request, error));
+        CHECK(upload_probe::calls == before_hidden_replay);
+        CHECK(pixel_is(failed_color.pixel(16, 16), OLD_PIXEL,
+            "failed paired resize cannot replay hidden new color buffers"));
+        CHECK(pixel_is(failed_matte.pixel(16, 16), OLD_PIXEL,
+            "failed paired resize cannot replay hidden new matte buffers"));
 
         auto close_package = make_worker_package(worker_wasm);
         close_package.events = {Event::Close};
@@ -3736,6 +3789,8 @@ namespace {
         }
     }
     void lifecycle_blur_replay(const std::string &wasm) {
+        SourceImage shape_source;
+        shape_source.set({197, 9, 23, 0});
         for (const auto &[close_blur, source_kind] : std::array{
                  std::pair{WindowCloseBlur::Posed, WindowBlurSource::Shape},
                  std::pair{WindowCloseBlur::Posed, WindowBlurSource::WindowAlpha},
@@ -3817,11 +3872,19 @@ namespace {
                 } else {
                     CHECK(!instance.render_window(source.source, matte, WindowDrawMode::Replay, 2, error));
                     TargetImage denied_matte(32, 32);
-                    const WindowMatteTarget request{denied_matte.target.framebuffer, denied_matte.target.texture};
+                    const WindowMatteTarget request{denied_matte.target.framebuffer,
+                        denied_matte.target.texture,
+                        source_kind == WindowBlurSource::Shape ? &shape_source.source : nullptr};
                     const auto before = instance.statistics().render_passes;
+                    target.fill(OLD_PIXEL);
+                    denied_matte.fill(OLD_PIXEL);
                     CHECK(!instance.render_window_pair(source.source, target.target,
                         WindowDrawMode::Replay, 2, &request, error));
                     CHECK(instance.statistics().render_passes == before);
+                    CHECK(pixel_is(target.pixel(16, 16), OLD_PIXEL,
+                        "native-unwarped pair denial leaves color untouched"));
+                    CHECK(pixel_is(denied_matte.pixel(16, 16), OLD_PIXEL,
+                        "native-unwarped pair denial leaves matte untouched"));
                 }
             }
         }
@@ -3832,8 +3895,6 @@ namespace {
             const bool stateful_pair = scale > 1.F;
             auto package = make_package(wasm);
             package.blur_mask = true;
-            package.window_lifecycle->blur_source = WindowBlurSource::Shape;
-            package.window_lifecycle->close_blur = WindowCloseBlur::Posed;
             if (stateful_pair) {
                 Texture pair_history;
                 pair_history.name = "pair_history";
@@ -3873,8 +3934,7 @@ namespace {
                         return;
                     }
                     vec4 sampled = hypr_sample_source(hypr_uv);
-                    color = hypr_blur_mask
-                        ? vec4(sampled.r) * vertex_tint
+                    color = hypr_blur_mask ? vec4(sampled.r)
                         : (abs(hypr_uv.y - 0.5) < 0.06 ? vec4(0.0) : sampled * vertex_tint);
                 }
             )";
@@ -3894,7 +3954,7 @@ namespace {
             SourceImage color_source;
             color_source.set({88, 36, 20, 96});
             SourceImage shape_source;
-            shape_source.set({255, 255, 255, 255});
+            shape_source.set({197, 9, 23, 0});
             TargetImage color(extent, extent), matte(extent, extent);
             CHECK(color.valid && matte.valid);
             if (!color.valid || !matte.valid) continue;
@@ -4050,7 +4110,8 @@ namespace {
                     unsigned(255 - shape[0]) * background[0]) / 255);
             CHECK(pixel_is(glass, {0, 0, 0, 0}, "transparent glass has only blur coverage"));
             CHECK(std::abs(static_cast<int>(composed) - static_cast<int>(background[0])) > 20);
-            CHECK(std::abs(static_cast<int>(composed) - static_cast<int>(synthetic_blur)) < 8);
+            CHECK(std::abs(static_cast<int>(composed) - static_cast<int>(synthetic_blur)) > 18 &&
+                std::abs(static_cast<int>(composed) - static_cast<int>(synthetic_blur)) < 30);
             const auto old_x = std::min(extent - 1,
                 static_cast<unsigned>(8.0 * scale));
             const auto old_y = std::min(extent - 1,
@@ -4059,6 +4120,64 @@ namespace {
                 {0, 0, 0, 0}, "Close raster erases the earlier ghost footprint"));
             CHECK(pixel_is(matte.pixel(static_cast<int>(old_x), static_cast<int>(old_y)),
                 {0, 0, 0, 0}, "Close matte erases the earlier ghost footprint"));
+
+            TargetImage mapped_color_image(2, 2), mapped_shape_image(2, 2);
+            CHECK(mapped_color_image.valid && mapped_shape_image.valid);
+            if (!mapped_color_image.valid || !mapped_shape_image.valid) continue;
+            mapped_color_image.fill({29, 71, 133, 241});
+            mapped_shape_image.fill({197, 9, 23, 0});
+            const IsolatedSnapshotSampling mapped_sampling{
+                .backing_size = {2, 2}, .crop_origin = {0, 0},
+                .presentation = {0, 0, 2, 2}};
+            Source mapped_color, mapped_shape;
+            mapped_color.texture = mapped_color_image.target.texture;
+            mapped_color.width = mapped_color_image.target.width;
+            mapped_color.height = mapped_color_image.target.height;
+            mapped_color.snapshot_sampling = mapped_sampling;
+            mapped_shape.texture = mapped_shape_image.target.texture;
+            mapped_shape.width = mapped_shape_image.target.width;
+            mapped_shape.height = mapped_shape_image.target.height;
+            mapped_shape.snapshot_sampling = mapped_sampling;
+            WindowMatteTarget mapped_request{
+                matte.target.framebuffer, matte.target.texture, &mapped_shape};
+
+            // Matching crop metadata is still denied for a committed Close.
+            color.fill(OLD_PIXEL);
+            matte.fill(OLD_PIXEL);
+            const auto close_pair_passes = instance.statistics().render_passes;
+            CHECK(!instance.render_window_pair(mapped_color, color.target,
+                WindowDrawMode::Replay, 2, &mapped_request, error));
+            CHECK(instance.statistics().render_passes == close_pair_passes);
+            CHECK(pixel_is(color.pixel(static_cast<int>(center_x), static_cast<int>(center_y)),
+                OLD_PIXEL, "mapped snapshot stays denied for Close color"));
+            CHECK(pixel_is(matte.pixel(static_cast<int>(center_x), static_cast<int>(center_y)),
+                OLD_PIXEL, "mapped snapshot stays denied for Close matte"));
+
+            // A live mapped pose accepts an exact color/shape sampling lease.
+            Instance mapped_instance;
+            CHECK(mapped_instance.initialize(program, extent, extent, error));
+            if (!observe_project(mapped_instance, input_for(1, Event::Open,
+                    {4.0, 4.0, 24.0, 24.0}), red, error)) continue;
+            color.fill(OLD_PIXEL);
+            matte.fill(OLD_PIXEL);
+            CHECK(mapped_instance.render_window_pair(mapped_color, color.target,
+                WindowDrawMode::Owner, 1, &mapped_request, error));
+            CHECK(pixel_is(matte.pixel(static_cast<int>(replay_ghost_x), static_cast<int>(replay_ghost_y)),
+                {197, 197, 197, 197}, "matching isolated metadata pairs on a mapped Open pose"));
+            auto mismatched_shape = mapped_shape;
+            mismatched_shape.snapshot_sampling->crop_origin[0] = 1;
+            WindowMatteTarget mismatched_request{
+                matte.target.framebuffer, matte.target.texture, &mismatched_shape};
+            color.fill(OLD_PIXEL);
+            matte.fill(OLD_PIXEL);
+            const auto mapped_pair_passes = mapped_instance.statistics().render_passes;
+            CHECK(!mapped_instance.render_window_pair(mapped_color, color.target,
+                WindowDrawMode::Replay, 1, &mismatched_request, error));
+            CHECK(mapped_instance.statistics().render_passes == mapped_pair_passes);
+            CHECK(pixel_is(color.pixel(static_cast<int>(center_x), static_cast<int>(center_y)),
+                OLD_PIXEL, "mismatched isolated shape crop denies color pair"));
+            CHECK(pixel_is(matte.pixel(static_cast<int>(center_x), static_cast<int>(center_y)),
+                OLD_PIXEL, "mismatched isolated shape crop leaves matte untouched"));
 
             auto invalid_source = color_source.source;
             invalid_source.snapshot_sampling = IsolatedSnapshotSampling{
@@ -4109,46 +4228,320 @@ namespace {
             instance.release();
             CHECK(!raster_pair(WindowDrawMode::Replay, 3));
 
-            // Exercise failure on a live Open-to-Move lifecycle, independently
-            // of the completed Close and its terminal erasure above.
+            // A late matte error follows a visibly different color raster. The
+            // owner is retired rather than replaying its now-hidden GPU geometry.
             Instance failure_instance;
             const bool initialized = failure_instance.initialize(program, extent, extent, error);
             CHECK(initialized);
             if (!initialized) continue;
             color.target.private_clip.reset();
-            if (!observe_project(failure_instance, input_for(1, Event::Open, {4.0, 4.0, 24.0, 24.0}),
-                    red, error)) continue;
+            if (!observe_project(failure_instance, input_for(1, Event::Open,
+                    {4.0, 4.0, 24.0, 24.0}), red, error)) continue;
             CHECK(failure_instance.render_window_pair(color_source.source, color.target,
                 WindowDrawMode::Owner, 1, &pair_matte, error));
-            if (!observe_project(failure_instance, input_for(2, Event::Move, {6.0, 7.0, 20.0, 18.0}),
-                    bank(0.F, 0.F, 1.F), error)) continue;
+            const auto committed_before = failure_instance.window_pose(WindowPoseSelection::Committed);
+            CHECK(committed_before && committed_before->tick == 1);
+            if (!committed_before) continue;
+            const auto committed_before_tick = committed_before->tick;
+            const auto sample_y = static_cast<int>(12.0 * scale);
+            unsigned old_left = extent;
+            for (unsigned x = 0; x < extent; ++x)
+                if (color.pixel(static_cast<int>(x), sample_y)[3] > 8) {
+                    old_left = x;
+                    break;
+                }
+            CHECK(old_left < extent);
+            if (!observe_project(failure_instance, input_for(2, Event::Move,
+                    {6.0, 7.0, 20.0, 18.0}), bank(0.F, 0.F, 1.F), error)) continue;
             const auto pending_move = failure_instance.window_pose(WindowPoseSelection::Staged);
             CHECK(pending_move && pending_move->tick == 2);
-            GLuint incomplete_framebuffer = 0;
-            glGenFramebuffers(1, &incomplete_framebuffer);
-            const WindowMatteTarget broken_matte{incomplete_framebuffer, matte.target.texture,
-                &shape_source.source};
+            draw_probe::fail_on_framebuffer = static_cast<GLint>(matte.target.framebuffer);
             CHECK(!failure_instance.render_window_pair(color_source.source, color.target,
-                WindowDrawMode::Owner, 2, &broken_matte, error));
-            const auto before_retry = failure_instance.window_pose(WindowPoseSelection::Committed);
-            if (stateful_pair) {
-                CHECK(!before_retry);
-                CHECK(!failure_instance.window_pose(WindowPoseSelection::Staged));
-            } else {
-                CHECK(before_retry && before_retry->tick == 1);
-                CHECK(failure_instance.window_pose(WindowPoseSelection::Staged) == pending_move);
-            }
-            glDeleteFramebuffers(1, &incomplete_framebuffer);
-            const bool retried = failure_instance.render_window_pair(color_source.source, color.target,
-                WindowDrawMode::Owner, 2, &pair_matte, error);
-            CHECK(retried == !stateful_pair);
-            const auto committed = failure_instance.window_pose(WindowPoseSelection::Committed);
-            CHECK(stateful_pair ? !committed : committed && committed->tick == 2);
+                WindowDrawMode::Owner, 2, &pair_matte, error));
+            CHECK(draw_probe::fail_on_framebuffer == 0);
+            draw_probe::fail_on_framebuffer = 0;
+            unsigned new_left = extent;
+            for (unsigned x = 0; x < extent; ++x)
+                if (color.pixel(static_cast<int>(x), sample_y)[3] > 8) {
+                    new_left = x;
+                    break;
+                }
+            CHECK(new_left < extent && new_left > old_left);
+            const auto committed_after = failure_instance.window_pose(WindowPoseSelection::Committed);
+            CHECK(!committed_after || committed_after->tick == committed_before_tick);
+            CHECK(failure_instance.take_window_handoff().bytes.empty());
+            color.fill(OLD_PIXEL);
+            matte.fill(OLD_PIXEL);
+            const auto before_hidden_replay_uploads = upload_probe::calls;
+            const auto before_hidden_replay_passes = failure_instance.statistics().render_passes;
+            CHECK(!failure_instance.render_window_pair(color_source.source, color.target,
+                WindowDrawMode::Replay, 1, &pair_matte, error));
+            CHECK(upload_probe::calls == before_hidden_replay_uploads);
+            CHECK(failure_instance.statistics().render_passes == before_hidden_replay_passes);
+            CHECK(pixel_is(color.pixel(16, 16), OLD_PIXEL,
+                "failed matte does not replay hidden new color geometry"));
+            CHECK(pixel_is(matte.pixel(16, 16), OLD_PIXEL,
+                "failed matte does not replay hidden new shape geometry"));
             failure_instance.release();
         }
     }
 
+    void lifecycle_blur_worker_pair(const std::string &wasm, const std::string &normalized_wasm) {
+        for (const auto &[worker_version, normalized] : {
+                 std::pair{1u, false}, std::pair{3u, true}}) {
+            struct WorkerGateRelease {
+                void release() const noexcept {
+                    worker_lane_gate.store(3, std::memory_order_release);
+                    worker_lane_gate.notify_all();
+                }
+                ~WorkerGateRelease() { release(); }
+            } worker_gate;
+            const auto wait_for_worker_gate = [&] {
+                const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(100);
+                while (worker_lane_gate.load(std::memory_order_acquire) != 2 &&
+                    std::chrono::steady_clock::now() < deadline)
+                    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+                const bool reached = worker_lane_gate.load(std::memory_order_acquire) == 2;
+                CHECK(reached);
+                return reached;
+            };
+            const auto &guest = normalized ? normalized_wasm : wasm;
+            auto package = make_indexed_worker_package(guest);
+            package.window_lifecycle->worker_version = worker_version;
+            package.window_lifecycle->worker_normalized = normalized;
+            package.blur_mask = true;
+            package.events = {Event::Move};
+            if (normalized)
+                package.window_lifecycle->motion_trigger = WindowMotionTrigger::Translation;
+            package.window_lifecycle->blur_source.reset();
+            package.window_lifecycle->close_blur.reset();
+            package.passes.back().fragment = R"(
+                in highp vec4 vertex_tint;
+                layout(location = 0) out highp vec4 color;
+                void main() {
+                    vec4 sampled = hypr_sample_source(hypr_uv);
+                    color = hypr_blur_mask ? vec4(sampled.r * vertex_tint.a)
+                        : sampled * vertex_tint * tint * phase;
+                }
+            )";
+            const auto values = parameter_values(package);
+            CHECK(values.has_value());
+            if (!values) continue;
+            Program program;
+            std::string error;
+            const bool prepared = program.initialize_window(std::move(package), *values,
+                error, eglGetProcAddress);
+            if (!prepared)
+                std::fprintf(stderr, "prepare worker blur pair v%u normalized=%d: %s\n",
+                    worker_version, normalized ? 1 : 0, error.c_str());
+            CHECK(prepared);
+            if (!prepared) continue;
+            auto pool = normalized ? std::make_shared<hyprimate::wasm::WindowWorkerPool>(1) :
+                                     make_window_worker_pool();
+            CHECK(pool != nullptr);
+            if (!pool) continue;
+            Instance instance;
+            SourceImage color_source, shape_source;
+            color_source.set({17, 83, 191, 223});
+            shape_source.set({197, 9, 23, 0});
+            TargetImage color(32, 32), matte(32, 32);
+            CHECK(color.valid && matte.valid && instance.initialize(program, 32, 32, error));
+            if (!color.valid || !matte.valid || g_failures) continue;
+            instance.profile_wasm(true);
+            const WindowMatteTarget pair_matte{
+                matte.target.framebuffer, matte.target.texture, &shape_source.source};
+            const auto raster_pair = [&](WindowDrawMode mode, std::uint64_t expected_tick) {
+                return instance.render_window_pair(color_source.source, color.target,
+                    mode, expected_tick, &pair_matte, error);
+            };
 
+            constexpr std::uint64_t seed = INDEXED_U16_SEED;
+            std::uint64_t tick = 1;
+            if (normalized) {
+                auto input = worker_observation(tick, seed);
+                input.previous_event = HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT;
+                CHECK(project_worker(instance, input, *values, error) == WindowProjectStatus::Awaiting);
+                CHECK(instance.authorize_worker_window(tick, *pool, error));
+                auto status = WindowProjectStatus::Awaiting;
+                for (unsigned poll = 0; poll < 30; ++poll) {
+                    ++tick;
+                    input = worker_observation(tick, seed);
+                    input.previous_event = HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT;
+                    status = project_worker(instance, input, *values, error);
+                    CHECK(status != WindowProjectStatus::Error && status != WindowProjectStatus::Complete);
+                    if (status == WindowProjectStatus::Staged) break;
+                    CHECK(status == WindowProjectStatus::Awaiting || status == WindowProjectStatus::Committed);
+                    if (status == WindowProjectStatus::Error || status == WindowProjectStatus::Complete) break;
+                    std::this_thread::sleep_for(std::chrono::milliseconds(2));
+                }
+                CHECK(status == WindowProjectStatus::Staged);
+            } else {
+                CHECK(project_worker(instance, worker_observation(tick, seed), *values, error) ==
+                    WindowProjectStatus::Awaiting);
+                CHECK(instance.authorize_worker_window(tick, *pool, error));
+                CHECK(wait_for_worker_frame(instance, *values, error, seed, tick, 1));
+            }
+            const auto staged = instance.window_pose(WindowPoseSelection::Staged);
+            CHECK(staged && staged->tick == tick && staged->frame.tick == 1);
+            if (!staged) continue;
+
+            color.fill(OLD_PIXEL);
+            matte.fill(OLD_PIXEL);
+            const auto unowned_uploads = upload_probe::calls;
+            const auto unowned_draws = draw_probe::indexed_calls;
+            const auto unowned_passes = instance.statistics().render_passes;
+            CHECK(!raster_pair(WindowDrawMode::Owner, tick));
+            CHECK(upload_probe::calls == unowned_uploads);
+            CHECK(draw_probe::indexed_calls == unowned_draws);
+            CHECK(instance.statistics().render_passes == unowned_passes);
+            CHECK(pixel_is(color.pixel(16, 16), OLD_PIXEL,
+                "unowned worker pair preserves color target"));
+            CHECK(pixel_is(matte.pixel(16, 16), OLD_PIXEL,
+                "unowned worker pair preserves matte target"));
+
+            if (normalized) {
+                worker_lane_gate.store(1, std::memory_order_release);
+                const bool authorized = instance.authorize_worker_window(tick, *pool, error);
+                CHECK(authorized);
+                if (!authorized || !wait_for_worker_gate()) continue;
+            } else {
+                CHECK(instance.authorize_worker_window(tick, *pool, error));
+            }
+            const auto owner_uploads = upload_probe::calls;
+            const auto owner_draws = draw_probe::indexed_calls;
+            const auto owner_guest_calls = instance.wasm_statistics().host_calls;
+            CHECK(raster_pair(WindowDrawMode::Owner, tick));
+            CHECK(upload_probe::calls == owner_uploads + 3);
+            CHECK(draw_probe::indexed_calls == owner_draws + 2);
+            CHECK(instance.wasm_statistics().host_calls == owner_guest_calls);
+            const auto committed = instance.window_pose(WindowPoseSelection::Committed);
+            CHECK(committed && committed->tick == tick && committed->frame.tick == 1);
+            if (!committed) continue;
+            auto committed_tick = committed->tick;
+            auto committed_frame_tick = committed->frame.tick;
+            CHECK(pixel_is(matte.pixel(16, 16), {197, 197, 197, 197},
+                "worker matte uses host shape red, not client color or alpha"));
+            CHECK(color.pixel(16, 16)[0] != 197);
+
+            if (normalized) {
+                color.fill(OLD_PIXEL);
+                matte.fill(OLD_PIXEL);
+                const auto replay_uploads = upload_probe::calls;
+                const auto replay_draws = draw_probe::indexed_calls;
+                const auto replay_passes = instance.statistics().render_passes;
+                CHECK(!raster_pair(WindowDrawMode::Replay, committed_tick));
+                CHECK(upload_probe::calls == replay_uploads);
+                CHECK(draw_probe::indexed_calls == replay_draws);
+                CHECK(instance.statistics().render_passes == replay_passes);
+                CHECK(pixel_is(color.pixel(16, 16), OLD_PIXEL,
+                    "normalized worker rejects arbitrary committed replay"));
+                CHECK(pixel_is(matte.pixel(16, 16), OLD_PIXEL,
+                    "normalized worker replay denial preserves matte"));
+
+                bool held_pair_drawn = false;
+                for (unsigned attempt = 0; attempt < 4; ++attempt) {
+                    const auto current_tick = tick + 1;
+                    auto held = worker_observation(current_tick, seed);
+                    held.previous_event = HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT;
+                    held.flags |= HYPRIMATE_WINDOW_MOVE_HELD;
+                    held.motion_flags = 0;
+                    std::fill(std::begin(held.motion_from_body), std::end(held.motion_from_body), 0);
+                    std::fill(std::begin(held.motion_from_capture), std::end(held.motion_from_capture), 0);
+                    std::fill(std::begin(held.motion_body), std::end(held.motion_body), 0);
+                    std::fill(std::begin(held.motion_capture), std::end(held.motion_capture), 0);
+                    const auto status = project_worker(instance, held, *values, error);
+                    CHECK(status == WindowProjectStatus::Staged || status == WindowProjectStatus::Committed);
+                    if (status != WindowProjectStatus::Staged && status != WindowProjectStatus::Committed)
+                        break;
+                    if (status == WindowProjectStatus::Staged) {
+                        const auto next_stage = instance.window_pose(WindowPoseSelection::Staged);
+                        CHECK(next_stage && next_stage->tick == current_tick && next_stage->frame.tick == 1);
+                        if (!next_stage) break;
+                        const bool authorized = instance.authorize_worker_window(current_tick, *pool, error);
+                        CHECK(authorized);
+                        if (!authorized) break;
+                        color.fill(OLD_PIXEL);
+                        matte.fill(OLD_PIXEL);
+                        const auto uploads = upload_probe::calls;
+                        const auto draws = draw_probe::indexed_calls;
+                        const auto guest_calls = instance.wasm_statistics().host_calls;
+                        CHECK(raster_pair(WindowDrawMode::Owner, current_tick));
+                        CHECK(upload_probe::calls == uploads + 3);
+                        CHECK(draw_probe::indexed_calls == draws + 2);
+                        CHECK(instance.wasm_statistics().host_calls == guest_calls);
+                        CHECK(pixel_is(matte.pixel(16, 16), {197, 197, 197, 197},
+                            "new normalized stage still uses host shape red"));
+                        const auto next_committed = instance.window_pose(WindowPoseSelection::Committed);
+                        CHECK(next_committed && next_committed->tick == current_tick &&
+                            next_committed->frame.tick == 1);
+                        if (!next_committed) break;
+                        committed_tick = next_committed->tick;
+                        committed_frame_tick = next_committed->frame.tick;
+                        tick = current_tick;
+                        continue;
+                    }
+
+                    CHECK(current_tick > committed_tick);
+                    const bool authorized = instance.authorize_worker_window(current_tick, *pool, error);
+                    CHECK(authorized);
+                    if (!authorized) break;
+                    color.fill(OLD_PIXEL);
+                    matte.fill(OLD_PIXEL);
+                    const auto held_uploads = upload_probe::calls;
+                    const auto held_draws = draw_probe::indexed_calls;
+                    const auto held_guest_calls = instance.wasm_statistics().host_calls;
+                    CHECK(raster_pair(WindowDrawMode::Owner, current_tick));
+                    CHECK(upload_probe::calls == held_uploads);
+                    CHECK(draw_probe::indexed_calls == held_draws + 2);
+                    CHECK(instance.wasm_statistics().host_calls == held_guest_calls);
+                    const auto held_commit = instance.window_pose(WindowPoseSelection::Committed);
+                    CHECK(held_commit && held_commit->tick == committed_tick &&
+                        held_commit->frame.tick == committed_frame_tick);
+                    CHECK(pixel_is(matte.pixel(16, 16), {197, 197, 197, 197},
+                        "held normalized pose pairs at current owner tick"));
+                    tick = current_tick;
+                    held_pair_drawn = true;
+                    break;
+                }
+                CHECK(held_pair_drawn);
+                worker_gate.release();
+            } else {
+                color.fill(OLD_PIXEL);
+                matte.fill(OLD_PIXEL);
+                const auto replay_uploads = upload_probe::calls;
+                const auto replay_draws = draw_probe::indexed_calls;
+                const auto replay_guest_calls = instance.wasm_statistics().host_calls;
+                CHECK(raster_pair(WindowDrawMode::Replay, committed_tick));
+                CHECK(upload_probe::calls == replay_uploads);
+                CHECK(draw_probe::indexed_calls == replay_draws + 2);
+                CHECK(instance.wasm_statistics().host_calls == replay_guest_calls);
+                CHECK(pixel_is(matte.pixel(16, 16), {197, 197, 197, 197},
+                    "worker committed replay preserves the exact host shape mask"));
+                color.fill(OLD_PIXEL);
+                matte.fill(OLD_PIXEL);
+                const auto stale_uploads = upload_probe::calls;
+                const auto stale_draws = draw_probe::indexed_calls;
+                CHECK(!raster_pair(WindowDrawMode::Replay, committed_tick + 1));
+                CHECK(upload_probe::calls == stale_uploads);
+                CHECK(draw_probe::indexed_calls == stale_draws);
+                CHECK(pixel_is(color.pixel(16, 16), OLD_PIXEL,
+                    "stale worker replay leaves color untouched"));
+                CHECK(pixel_is(matte.pixel(16, 16), OLD_PIXEL,
+                    "stale worker replay leaves matte untouched"));
+            }
+            // A stale authorization revokes this instance; it is not retryable.
+            color.fill(OLD_PIXEL);
+            matte.fill(OLD_PIXEL);
+            const auto revoked_uploads = upload_probe::calls;
+            const auto revoked_draws = draw_probe::indexed_calls;
+            CHECK(!instance.authorize_worker_window(tick + 2, *pool, error));
+            CHECK(!raster_pair(WindowDrawMode::Owner, tick));
+            CHECK(upload_probe::calls == revoked_uploads);
+            CHECK(draw_probe::indexed_calls == revoked_draws);
+            CHECK(pixel_is(color.pixel(16, 16), OLD_PIXEL, "revoked owner preserves color"));
+            CHECK(pixel_is(matte.pixel(16, 16), OLD_PIXEL, "revoked owner preserves matte"));
+        }
+    }
     void lifecycle_output_layout(const std::string &wasm) {
         auto exercise = [&](bool declared, Event event, const HyprimateWindowOutputLayoutV1 *layout,
                             bool available, bool project = false, bool bypass = false) {
@@ -5359,6 +5752,7 @@ namespace {
         lifecycle_output_layout(wasm);
         lifecycle_blur_replay(wasm);
         lifecycle_blur_pair_pose(wasm);
+        lifecycle_blur_worker_pair(worker_wasm, close_wasm);
         lifecycle_private_intermediates(wasm);
         lifecycle_transient_resize(wasm);
         lifecycle_output_depth(wasm, source);

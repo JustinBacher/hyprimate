@@ -477,6 +477,7 @@ namespace hyprimate::shader {
         Impl *capture_parent = nullptr;
         bool capture_lane_role = false;
         bool capture_storage_allocated = false;
+        bool pair_replay_active = false;
         bool pair_replay_staged = false;
         bool defer_pair_promotion = false;
         bool pair_stateful_update = false;

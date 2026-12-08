@@ -79,6 +79,7 @@ namespace hyprimate::shader {
     struct IsolatedSnapshotSampling {
         std::array<GLint, 2> backing_size{}, crop_origin{};
         std::array<float, 4> presentation{};
+        bool operator==(const IsolatedSnapshotSampling &) const = default;
     };
     struct WorkspaceSceneItem {
         // Current image/backdrop, previous image/backdrop. Zero denotes an absent image.
@@ -370,6 +371,8 @@ namespace hyprimate::shader {
             std::uint64_t expected_tick, std::string &error);
         // Render one private candidate, using the same pose and target geometry
         // for both outputs. A null matte means the host did not request blur.
+        // A worker pair pins one current-owner pose; its matte never steps or
+        // uploads the guest again. Normalized held poses retain current authority.
         // Failure invalidates the entire candidate, even if color was rasterized.
         // Success does not authorize source pixels or grant scene acceptance.
         bool render_window_pair(const Source &source, const Target &color, WindowDrawMode mode,

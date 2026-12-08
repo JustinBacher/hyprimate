@@ -1889,25 +1889,28 @@ namespace hyprimate::shader {
         if (color.blur_mask) return fail(error, "window pair requires a color target");
         if (!matte) return render_window(source, color, mode, expected_tick, error);
 
-        const auto *pose = mode == WindowDrawMode::Owner ? window_pose(WindowPoseSelection::Staged) : nullptr;
-        if (!pose) pose = window_pose(WindowPoseSelection::Committed);
-        if (!pose || pose->tick != expected_tick)
-            return fail(error, "window pair has no exact selected pose");
+        const auto *staged = mode == WindowDrawMode::Owner ? window_pose(WindowPoseSelection::Staged) : nullptr;
+        const auto *pose = staged ? staged : window_pose(WindowPoseSelection::Committed);
+        if (!pose) return fail(error, "window pair has no selected pose");
         const auto &package = m_impl->owner->package;
         const auto &profile = *package.window_lifecycle;
+        if (pose->tick != expected_tick &&
+                (staged || mode != WindowDrawMode::Owner || !profile.normalized_worker()))
+            return fail(error, "window pair has no exact selected pose");
         const bool closing = pose->frame.event == Event::Close;
-        if (!package.blur_mask || profile.normalized_worker() ||
-                (closing && profile.close_blur != WindowCloseBlur::Posed))
+        if (!package.blur_mask ||
+                (closing && profile.close_blur.value_or(WindowCloseBlur::Posed) != WindowCloseBlur::Posed))
             return fail(error, "selected window pose does not support a posed matte");
-        const bool shape = closing || profile.blur_source == WindowBlurSource::Shape;
-        if (source.snapshot_sampling || shape != (matte->shape != nullptr) ||
+        const bool shape = closing || profile.blur_source.value_or(WindowBlurSource::Shape) == WindowBlurSource::Shape;
+        if ((closing && source.snapshot_sampling) || shape != (matte->shape != nullptr) ||
                 !matte->framebuffer || !matte->texture ||
                 matte->framebuffer == color.framebuffer || matte->texture == color.texture ||
                 matte->texture == source.texture ||
                 (matte->shape && (matte->shape->texture == color.texture ||
-                    matte->shape->texture == source.texture || matte->shape->snapshot_sampling ||
+                    matte->shape->texture == source.texture ||
                     matte->shape->width != source.width || matte->shape->height != source.height ||
-                    matte->shape->uv != source.uv)))
+                    matte->shape->uv != source.uv ||
+                    matte->shape->snapshot_sampling != source.snapshot_sampling)))
             return fail(error, "invalid private window matte lease");
 
         auto mask = color;
@@ -1918,6 +1921,7 @@ namespace hyprimate::shader {
         struct PairTransactionGuard {
             Impl &instance;
             ~PairTransactionGuard() {
+                instance.pair_replay_active = false;
                 instance.pair_replay_staged = false;
                 instance.defer_pair_promotion = false;
                 instance.pair_stateful_update = false;
@@ -1925,20 +1929,26 @@ namespace hyprimate::shader {
         } transaction{*m_impl};
         m_impl->defer_pair_promotion = mode == WindowDrawMode::Owner;
         m_impl->pair_stateful_update = false;
+        const auto uploaded_before = m_impl->stats.upload_bytes;
         if (!render_window(source, color, mode, expected_tick, error)) return false;
         auto mask_source = source;
         mask_source.lower_scene = 0;
-        m_impl->pair_replay_staged = mode == WindowDrawMode::Owner;
+        m_impl->pair_replay_active = true;
+        m_impl->pair_replay_staged = staged != nullptr;
         if (shape) {
             // Change only the primary sampler to the host pre-approved shape.
             // Do not lend the lower-scene image to the matte.
             mask_source.texture = matte->shape->texture;
-            mask_source.snapshot_sampling.reset();
+            mask_source.snapshot_sampling = matte->shape->snapshot_sampling;
         }
         const bool matte_rendered = render_window(mask_source, mask, WindowDrawMode::Replay, expected_tick, error);
+        m_impl->pair_replay_active = false;
         m_impl->pair_replay_staged = false;
         if (!matte_rendered) {
-            if (mode == WindowDrawMode::Owner && m_impl->pair_stateful_update) {
+            // Staged uploads reuse the committed buffers; they cannot be exposed
+            // as the old pose after a failed matte. Fault rather than copy them.
+            if (mode == WindowDrawMode::Owner && (m_impl->pair_stateful_update ||
+                    m_impl->stats.upload_bytes != uploaded_before)) {
                 m_impl->faulted = true;
 #ifdef HYPRIMATE_ENABLE_WASM
                 m_impl->cancel_window_worker();
@@ -1946,7 +1956,14 @@ namespace hyprimate::shader {
             }
             return false;
         }
-        if (mode == WindowDrawMode::Owner) m_impl->promote_window_owner();
+        if (mode == WindowDrawMode::Owner) {
+            m_impl->promote_window_owner();
+#ifdef HYPRIMATE_WORKER_RECEIPT_MARKER
+            if (profile.worker_version)
+                perf::worker_receipt::stage(static_cast<std::uint32_t>(pose->frame.event),
+                    window_worker_serial(false), expected_tick);
+#endif
+        }
         return true;
     }
     bool Instance::render_retired_window(const Source &source, const Target &target,
@@ -2230,7 +2247,8 @@ namespace hyprimate::shader {
             return fail(error, "private clip requires window lifecycle rendering");
         if (window && target.blur_mask &&
                 (!program.package.blur_mask || mode != WindowDrawMode::Replay ||
-                    program.package.window_lifecycle->normalized_worker() || source.snapshot_sampling))
+                    ((program.package.window_lifecycle->normalized_worker() || source.snapshot_sampling) &&
+                        !instance.pair_replay_active)))
             return fail(error, "window blur mask requires a declared, read-only private replay");
 #ifdef HYPRIMATE_ENABLE_WASM
         WindowState *window_state = window && instance.cpu ? instance.cpu->window.get() : nullptr;
@@ -2289,7 +2307,7 @@ namespace hyprimate::shader {
             if (!window_state || !expected_tick || (mode != WindowDrawMode::Owner && mode != WindowDrawMode::Replay))
                 return fail(error, "invalid window draw mode or receipt");
             const bool normalized = program.package.window_lifecycle->normalized_worker();
-            if (normalized && (mode != WindowDrawMode::Owner ||
+            if (normalized && ((mode != WindowDrawMode::Owner && !instance.pair_replay_active) ||
                     !instance.window_worker_owner_authorized(expected_tick)))
                 return fail(error, "normalized worker requires a current owner authorization");
             if (const auto &worker = window_state->worker;
@@ -2750,7 +2768,8 @@ namespace hyprimate::shader {
                 timing.frame.width = w.worker->frame.width;
                 timing.frame.height = w.worker->frame.height;
             }
-            if (promote && w.worker) timing.staged_index_counts = &w.staged_index_counts;
+            if ((promote || instance.pair_replay_staged) && w.worker)
+                timing.staged_index_counts = &w.staged_index_counts;
             const auto raster_begin = program.package.window_lifecycle->raster_begin();
             if (capture_intent && !instance.primed &&
                 !instance.phase(Phase::Initialize, timing, source, target,
