@@ -1077,6 +1077,10 @@ void best_effort_close_replay(const char *manifest) {
                 "best-effort Open staged pose is not a visible native-trace serial");
             require(instance.render_window(source,target,s::WindowDrawMode::Owner,tick,error),
                 "best-effort Open draw: "+error);
+            // Stock-host best effort: this owner draw is paired with the next present.
+            require(instance.note_owner_draw(drawn_serial,1,tick) &&
+                instance.confirm_presented(drawn_serial,1,tick,s::PresentationProvenance::BestEffort),
+                "best-effort Open presentation confirmation");
             open_pixels=candidate.pixels();
             require(material.draw(trace[drawn_serial],placement,source.texture,reference.fbo),
                 "best-effort native Open draw");
