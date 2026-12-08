@@ -168,6 +168,7 @@ namespace hyprimate::animation {
             Box native_blur_footprint{};
             Frame current{};
             FadeoutFacts fadeout_info{};
+            std::optional<ClosePreBlur> close_blur_source;
             std::optional<ContinuationCloseIdentity> continuation_close_owner;
             Place close_place{};
             float captured_alpha = 1;
@@ -282,6 +283,7 @@ namespace hyprimate::animation {
         void frame_mapped(Tracked &window, const FrameStamp &stamp);
         bool refresh_fadeout(Record &entry, const std::optional<FadeoutFacts> &fadeout);
         static bool close_blur_allowed(const Record &entry, const FadeoutFacts &fadeout);
+        static std::optional<ClosePreBlur> close_pose_blur(const Record &entry, const FadeoutFacts &fadeout);
         bool lifecycle_close_geometry_allowed(const Record &entry, const DyingView &view) const;
         void damage_dying(Record &entry, const DyingView &view);
         void damage_native_close_blur(Record &entry, const FadeoutFacts *fadeout);

@@ -595,6 +595,9 @@ namespace hyprimate::animation {
         entry->no_screen_share |= observation->no_screen_share || fadeout.no_screen_share;
         entry->fadeout = fadeout.fadeout;
         entry->fadeout_info = fadeout;
+        // Posed blur deforms the captured window shape, not the native exit animation.
+        entry->close_blur_source = entry->window_lifecycle && !entry->native_close_blur && fadeout.pre_blur
+            ? fadeout.pre_blur_info : std::nullopt;
         entry->continuation_close_owner = fadeout.continuation_owner;
         if (entry->window_lifecycle) {
             entry->close_revision = 1;
@@ -797,12 +800,21 @@ namespace hyprimate::animation {
         const Record &entry, const FadeoutFacts &fadeout) {
         return (!fadeout.blurred || entry.allows_close_blur) &&
                (!fadeout.pre_blur || (entry.allows_close_pre_blur &&
-                    (!entry.native_close_blur || (fadeout.pre_blur_info &&
+                    ((!entry.public_close_only || !entry.window_lifecycle) || (fadeout.pre_blur_info &&
+                        (!entry.fadeout || entry.native_close_blur || entry.close_blur_source) &&
                         detail::raster_safe(fadeout.pre_blur_info->box, 1) &&
                         fadeout.pre_blur_info->round >= 0 &&
                         std::isfinite(fadeout.pre_blur_info->rounding_power) &&
                         fadeout.pre_blur_info->rounding_power >= 1 &&
                         std::isfinite(fadeout.pre_blur_info->alpha) && fadeout.pre_blur_info->alpha >= 0))));
+    }
+    template <class Port, class... Styles>
+    std::optional<ClosePreBlur> CWindowAnimations<Port, StyleList<Styles...>>::close_pose_blur(
+        const Record &entry, const FadeoutFacts &fadeout) {
+        if (!fadeout.pre_blur || !fadeout.pre_blur_info) return std::nullopt;
+        auto blur = entry.native_close_blur ? fadeout.pre_blur_info : entry.close_blur_source;
+        if (blur && !entry.native_close_blur) blur->xray = fadeout.pre_blur_info->xray;
+        return blur;
     }
     template <class Port, class... Styles>
     bool CWindowAnimations<Port, StyleList<Styles...>>::public_close_revoked(Record &entry) {
@@ -1292,7 +1304,8 @@ namespace hyprimate::animation {
                 facts->image_size.x != entry->fadeout_info.image_size.x ||
                 facts->image_size.y != entry->fadeout_info.image_size.y ||
                 !facts->image_available || !is_usable(facts->native_box) ||
-                !close_blur_allowed(*entry, *facts) || facts->no_screen_share) {
+                !close_blur_allowed(*entry, *facts) || facts->no_screen_share ||
+                pose.pre_blur != close_pose_blur(*entry, *facts)) {
                 return false;
             }
             if (owner && entry->recenter_close && !entry->awaiting_close_presentation) {
@@ -1386,6 +1399,7 @@ namespace hyprimate::animation {
             const double BOTTOM = std::max(planned.y + planned.h, committed.y + committed.h);
             planned = {LEFT, TOP, RIGHT - LEFT, BOTTOM - TOP};
         }
+        const auto pre_blur = close_pose_blur(entry, facts);
         return {entry.handle,
             entry.monitor,
             entry.workspace,
@@ -1404,7 +1418,7 @@ namespace hyprimate::animation {
             entry.public_close_only,
             entry.window_lifecycle && entry.current.running && !entry.current.owner_pending
                 ? std::optional{ClosePoseReceipt{entry.close_revision, render, staged_bounds,
-                    entry.native_close_blur ? facts.pre_blur_info : std::nullopt}}
+                    pre_blur}}
                 : std::nullopt,
             entry.committed_close,
             entry.close_interior_only,
