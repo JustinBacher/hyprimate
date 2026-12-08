@@ -200,8 +200,8 @@ package visual ground Y inversion was corrected and checked through asymmetric
 GLES replay; the diagnostic atlas was unaffected. In the corrected stock capture
 (`/tmp/burn-final-check.DUbDUE/motion`), both aftermaths stayed by the former
 window and cleared, but the pale rim and transparent, less textured scorch
-remained distinguishable. The perceptual gate is not met; no independent human
-trial was run, and native retirement is not authorized.
+remained distinguishable. At that time the perceptual gate was not met and no
+independent human trial had been run; native retirement remained unauthorized.
 
 ### Subsequent Burn optimization stage
 
@@ -378,8 +378,8 @@ frames byte-for-byte in both framebuffer and buffer update modes. At the next
 sample the reference frame was fully transparent and the candidate emitted no
 draw. This does not cover all field or particle edge cases. Separate single-pair
 stock timing diagnostics did not establish a repeatable culling benefit or
-native-relative performance; independent blinded motion assessment remains
-outstanding. The generated blinded stills are not a motion assessment.
+native-relative performance. At that time motion review was still outstanding;
+the generated blinded stills were not a motion assessment.
 
 ### Revised Burn closeout gates
 
@@ -403,13 +403,20 @@ not exercised. Protected Close fallback is observed and deterministic
 revocation is tested. The live transition remains a coverage gap for these
 observed lifecycles, not a finding about all clients or versions.
 
-Visual qualification requires a brief human review of motion for convincing
-similarity, not pixel equality. It remains pending. The previously attributed
-single pair measured package aftermath wall p50 0.652 ms versus native
-0.757 ms, while native A/A controls were 0.599 and 0.621 ms. That favorable
-diagnostic is supporting evidence only: instrumentation, uncontrolled seeds,
-and run-to-run variation prevent a general parity claim. No further performance
-optimization or extensive benchmarking is required absent a regression.
+**Burn motion review: complete.** The user approved Open and found the updated
+Close and Move comparison videos satisfactory. The review used blur-off stock
+Hyprland recordings and judged convincing similarity, not pixel equality.
+There is no separate implemented Burn Resize effect, so Resize is not a visual
+review gate. The recordings are retained locally under
+`.project-manager/evidence/burn-open-body-final/` and
+`.project-manager/evidence/burn-current-review/`; they are not shipped evidence.
+This sign-off does not qualify unsupported routes or authorize native retirement.
+
+The previously attributed single pair measured package aftermath wall p50
+0.652 ms versus native 0.757 ms, while native A/A controls were 0.599 and
+0.621 ms. Instrumentation, uncontrolled seeds and run-to-run variation prevent
+a general parity claim. No further performance optimization or extensive
+benchmarking is required absent a regression.
 
 
 The stock design separates simulation lifetime from permission to paint.
@@ -511,9 +518,10 @@ the existing safe fallback, never to bypass capture policy.
 
 ### Burn
 
-* Cover window-local opening, movement, resize, close, interruptions and
-  healing. Exercise repeated windows, concurrent instances, workspace
-  switches, output origins and output removal/recreation.
+* Cover window-local opening, movement, close, interruptions and healing. A
+  separate Burn Resize effect was not implemented and is not a visual review
+  gate. Exercise repeated windows, concurrent instances, workspace switches,
+  output origins and output removal/recreation where applicable.
 * Determine whether existing package resources can represent heat and damage
   across window lifetimes on the same output/workspace. Demonstrate persistence
   and isolation only if supported; otherwise document window-local scope.

@@ -12,7 +12,7 @@ Sessions A–H can run in parallel. Session I (retirement and config migration) 
 | [C — Swarm full event coverage](swarm-full-coverage.md) | Resize, fractional/scaled placement, workspace motion, RNG continuity across interruptions — **completed** with accepted NVIDIA p95 exceptions (Open/Move 440×300); see the brief's Status | None |
 | [D — Bubble integration gaps](bubble-integration-gaps.md) | Production output lease, mapped refraction sampling, wake/vestige independent clocks | None |
 | [E — Smoke retirement gate](smoke-retirement-gate.md) | Workspace capture, scaled/concurrent workloads, end-to-end cost — **in progress**: component evidence recorded, NVIDIA timing accepted by the user (2026-12-04), Mesa p95 (2/6) and live gates open | None |
-| [F — Liquid/Burn/Construction closeouts](liquid-burn-construction-closeouts.md) | Remaining named gaps for these three styles — Burn on revised stock-Hyprland gates (human motion review pending); Liquid and Construction open | None |
+| [F — Liquid/Burn/Construction closeouts](liquid-burn-construction-closeouts.md) | Burn: **motion review complete** (2026-12-08), performance gate superseded; Liquid and Construction have open gates — see the brief's closeout results | None |
 | [G — Workspace qualification](workspace-qualification.md) | Rotation, Cube (solid + inside_out), Planet Hop, Lava full event coverage | None |
 | [H — Runtime hardening and WASM workload verification](runtime-hardening-wasm-workload.md) | Host ABI finalization, sandbox audit, full-workload performance verification | None |
 | [I — Retirement and config migration](retirement-config-migration-docs.md) | Retire qualified native renderers, activate config migration contract, docs | A–H (or partial with documented gaps) |

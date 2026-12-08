@@ -236,19 +236,20 @@ the two small timing differences as non-blocking and closed the
 timing gate is unchanged. No native renderer is retired or blanket
 native-performance parity claimed.
 
-Burn now has a **stock-Hyprland** portable package path (source-free scorch and
-debris continuation) judged against revised closeout gates, not the earlier
-native-parity bar; see
-[the revised gates](migration/liquid-burn-construction-closeouts.md#revised-burn-closeout-gates).
+Burn has a **stock-Hyprland** portable package path judged against the
+[revised closeout gates](migration/liquid-burn-construction-closeouts.md#revised-burn-closeout-gates),
+not the earlier native-parity bar. The user approved the Open motion and found
+the updated Close and Move comparisons satisfactory; the human motion review
+is complete. There is no separate implemented Burn Resize effect to review.
 Stock evidence covers capture exclusion, session lock, output scoping,
 stale-work rejection, output removal/recreation, overlap denial, replacement
 and repair of painted pixels; unsupported or protected routes fail closed
-without falling back to built-in Burn. A brief human motion review for
-convincing similarity is **still pending**. The package does not sample
-lower-scene or wallpaper pixels and is not claimed native-equivalent detached
-paint. Mapped shader blur for Open, Move and Resize is refused by the host and
-uses ordinary compositor presentation. No further performance optimization is
-required absent a regression. Native Burn is not retired.
+without falling back to built-in Burn. The package can sample an eligible
+original wallpaper source but not lower-scene pixels; it is not claimed to
+reproduce all native detached paint. Mapped shader blur for Open, Move and
+Resize is refused by the host and uses ordinary compositor presentation. No
+further performance optimization is required absent a regression. Native Burn
+is not retired.
 
 ## Native workspace styles
 
