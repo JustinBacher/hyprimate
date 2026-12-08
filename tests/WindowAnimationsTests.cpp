@@ -5177,6 +5177,129 @@ namespace {
         CHECK(!denied.module.suppresses(fade.fadeout));
     }
 
+    void lifecycle_native_close_blur_tracks_live_metadata_before_first_presentation() {
+        for (const bool native_blur : {false, true}) {
+            LifecycleFixture fixture;
+            fixture.policy.closing = true;
+            fixture.policy.close_available = true;
+            fixture.module.configure(fixture.policy);
+            fixture.log().blur_safe = true;
+            fixture.probe().native_close_blur = native_blur;
+            fixture.window(1, 1, false);
+            fixture.module.close(1, fixture.port.now);
+            const ClosePreBlur initial_pre_blur{.box = {500, 400, 40, 30},
+                .round = 8, .rounding_power = 2.25F, .xray = false, .alpha = .8F};
+            FadeoutFacts fade{.now = fixture.port.now,
+                .fadeout = 86,
+                .monitor = 1,
+                .workspace = 1,
+                .native_box = {.x = 95, .y = 95, .w = 110, .h = 90},
+                .image_size = {.x = 800, .y = 600},
+                .scale = 1,
+                .window_rounding = 6,
+                .window_rounding_power = 1.75F,
+                .alpha = 1,
+                .alive = true,
+                .image_available = true,
+                .pre_blur = true,
+                .pre_blur_info = initial_pre_blur};
+            fixture.port.fadeouts.emplace(fade.fadeout, fade);
+            fixture.module.bind_fadeout(1, fade, {.id = 86});
+            CHECK(fixture.module.suppresses(fade.fadeout));
+            auto view = fixture.module.dying_view_for(fade.fadeout);
+            CHECK(view && view->native_close_blur == native_blur && view->staged);
+            if (!view || !view->staged) continue;
+            const auto handle = view->handle;
+            const auto prepared = *view->staged;
+            CHECK(prepared.pre_blur == std::optional{initial_pre_blur});
+
+            // The host pre-blur moves before any presentation is confirmed: the
+            // prepared receipt is stale, but a freshly prepared staged pose must
+            // track it (native rectangle/alpha) or keep the pinned posed shape
+            // with only xray current, and must still confirm.
+            const ClosePreBlur moved_pre_blur{.box = {550, 420, 30, 20},
+                .round = 3, .rounding_power = 1.5F, .xray = true, .alpha = .35F};
+            fixture.port.fadeouts.at(fade.fadeout).pre_blur_info = moved_pre_blur;
+            CHECK(!fixture.module.lifecycle_close_receipt_valid(
+                handle, fade.fadeout, prepared, true));
+
+            fixture.frame();
+            view = fixture.module.dying_view_for(fade.fadeout);
+            CHECK(view && view->staged);
+            if (!view || !view->staged) continue;
+            const ClosePreBlur expected_pre_blur =
+                native_blur ? moved_pre_blur
+                            : ClosePreBlur{.box = initial_pre_blur.box,
+                                  .round = initial_pre_blur.round,
+                                  .rounding_power = initial_pre_blur.rounding_power,
+                                  .xray = moved_pre_blur.xray,
+                                  .alpha = initial_pre_blur.alpha};
+            CHECK(view->staged->pre_blur == std::optional{expected_pre_blur});
+            CHECK(fixture.module.lifecycle_close_receipt_valid(
+                handle, fade.fadeout, *view->staged, true));
+            CHECK(fixture.module.confirm_lifecycle_close_presented(
+                handle, fade.fadeout, view->staged->revision, fixture.port.now));
+            CHECK(!fixture.module.lifecycle_close_receipt_valid(
+                handle, fade.fadeout, prepared, true));
+        }
+
+        // A pre-blur disable before the first presentation is likewise not frozen
+        // into the first receipt, for either policy: the prepared receipt rejects,
+        // the freshly prepared staged pose has no blur mask, and it can confirm.
+        for (const bool native_blur : {false, true}) {
+            LifecycleFixture fixture;
+            fixture.policy.closing = true;
+            fixture.policy.close_available = true;
+            fixture.module.configure(fixture.policy);
+            fixture.log().blur_safe = true;
+            fixture.probe().native_close_blur = native_blur;
+            fixture.window(1, 1, false);
+            fixture.module.close(1, fixture.port.now);
+            const ClosePreBlur initial_pre_blur{.box = {500, 400, 40, 30},
+                .round = 8, .rounding_power = 2.25F, .xray = false, .alpha = .8F};
+            FadeoutFacts fade{.now = fixture.port.now,
+                .fadeout = 86,
+                .monitor = 1,
+                .workspace = 1,
+                .native_box = {.x = 95, .y = 95, .w = 110, .h = 90},
+                .image_size = {.x = 800, .y = 600},
+                .scale = 1,
+                .window_rounding = 6,
+                .window_rounding_power = 1.75F,
+                .alpha = 1,
+                .alive = true,
+                .image_available = true,
+                .pre_blur = true,
+                .pre_blur_info = initial_pre_blur};
+            fixture.port.fadeouts.emplace(fade.fadeout, fade);
+            fixture.module.bind_fadeout(1, fade, {.id = 86});
+            CHECK(fixture.module.suppresses(fade.fadeout));
+            auto view = fixture.module.dying_view_for(fade.fadeout);
+            CHECK(view && view->staged);
+            if (!view || !view->staged) continue;
+            const auto handle = view->handle;
+            const auto prepared = *view->staged;
+            CHECK(prepared.pre_blur == std::optional{initial_pre_blur});
+
+            auto &live_fadeout = fixture.port.fadeouts.at(fade.fadeout);
+            live_fadeout.pre_blur = false;
+            live_fadeout.pre_blur_info = std::nullopt;
+            CHECK(!fixture.module.lifecycle_close_receipt_valid(
+                handle, fade.fadeout, prepared, true));
+
+            fixture.frame();
+            view = fixture.module.dying_view_for(fade.fadeout);
+            CHECK(view && view->staged && !view->staged->pre_blur);
+            if (!view || !view->staged) continue;
+            CHECK(fixture.module.lifecycle_close_receipt_valid(
+                handle, fade.fadeout, *view->staged, true));
+            CHECK(fixture.module.confirm_lifecycle_close_presented(
+                handle, fade.fadeout, view->staged->revision, fixture.port.now));
+            CHECK(!fixture.module.lifecycle_close_receipt_valid(
+                handle, fade.fadeout, prepared, true));
+        }
+    }
+
     void lifecycle_close_blur_obeys_declared_capability() {
         for (const bool native_blur : {false, true}) {
             for (const bool supports_blur : {false, true}) {
@@ -8579,6 +8702,7 @@ int main() try {
     lifecycle_close_blur_obeys_declared_capability();
     lifecycle_recentered_close_requires_certified_paint();
     lifecycle_native_close_blur_damages_old_new_and_terminal_boxes();
+    lifecycle_native_close_blur_tracks_live_metadata_before_first_presentation();
     drawn_open_close_is_scoped_to_the_unchanged_public_owner();
     mapped_worker_close_pending_pose_keeps_public_footprint();
     mapped_worker_workspace_handoff_revokes_without_reauthorization();

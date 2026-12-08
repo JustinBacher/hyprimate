@@ -732,6 +732,13 @@ namespace hyprimate::animation {
                 }
                 if (!entry.awaiting_close_presentation) {
                     entry.fadeout_info = refreshed;
+                } else {
+                    // Track only the pre-blur facts while awaiting the first presentation:
+                    // the native rectangle is read live, and a posed source stays frozen
+                    // via close_blur_source (close_pose_blur still selects live xray and
+                    // honours a pre-blur disable), while snapshot/presentation stay frozen.
+                    entry.fadeout_info.pre_blur = refreshed.pre_blur;
+                    entry.fadeout_info.pre_blur_info = refreshed.pre_blur_info;
                 }
             } else if (!entry.public_close_only || entry.life != Life::DyingOwned) {
                 entry.fadeout_info = refreshed;

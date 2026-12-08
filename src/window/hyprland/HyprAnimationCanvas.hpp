@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -72,8 +73,13 @@ class CHyprAnimationCanvas {
         m_pair_requested = true;
     }
     [[nodiscard]] bool mapped_blur_requested() const { return m_pair_requested; }
-    bool prepare_mapped_blur() {
-        const auto &r = m_blur_request;
+    bool prepare_mapped_blur(std::optional<CBox> isolated_source = {}) {
+        auto r = m_blur_request;
+        if (isolated_source) {
+            r.source = *isolated_source;
+            r.backing = isolated_source->size();
+            if (r.source.intersection(r.shape) != r.shape) return false;
+        }
         m_pair_shape = mapped_shape(r.source, r.shape, r.backing, r.rounding, r.power);
         return static_cast<bool>(m_pair_shape);
     }

@@ -45,9 +45,9 @@ def _frames(report, style):
 
 
 def verify(session, manifest, fixed_close, expect_recentered, blur):
-    policy = json.loads(manifest.read_text())['window_lifecycle'].get('close_blur', 'posed')
-    posed_fallback = blur and policy == 'posed'
-    expect_package_close = (fixed_close or expect_recentered) and not posed_fallback
+    lifecycle = json.loads(manifest.read_text())['window_lifecycle']
+    expect_package_mapped = not blur or lifecycle.get('mapped_blur', False)
+    expect_package_close = fixed_close or expect_recentered
     if blur:
         session.hc('eval', 'hl.config({decoration={active_opacity=0.82,inactive_opacity=0.82,'
                    'rounding=22,blur={enabled=true,size=3,passes=2}}})')
@@ -146,8 +146,8 @@ def verify(session, manifest, fixed_close, expect_recentered, blur):
         package_count = observations['package'][phase]['counts']['shader']
         # Native Liquid can also decline mapped blur; Close remains the positive control.
         if ((not blur and native_count < 8) or
-                (package_count != 0 if blur else package_count < 8)):
-            raise RuntimeError(('native control or stock package blur fallback did not match policy',
+                (package_count < 8 if expect_package_mapped else package_count != 0)):
+            raise RuntimeError(('native control or declared package blur route did not match policy',
                                 phase, observations))
     if observations['native']['close']['counts']['liquid'] < 8:
         raise RuntimeError(('native close positive control did not draw', observations['native']['close']))
@@ -161,7 +161,7 @@ def verify(session, manifest, fixed_close, expect_recentered, blur):
         if package_close < 8:
             raise RuntimeError(('authorized package close did not draw', observations['package']['close']))
     elif package_close != 0:
-        raise RuntimeError(('stock recentered or posed close must fail closed',
+        raise RuntimeError(('stock recentered close must fail closed',
                             observations['package']['close']))
 
     # Protected windows must never become package sources in any phase.
@@ -198,20 +198,21 @@ def verify_close_receipts(observations, log_path, manifest, fixed_close, expect_
         line for line in lines if 'shader close using native fallback' in line]
     package['close_blur_routes'] = [
         line for line in lines if 'shader close blur queued:' in line]
-    policy = json.loads(manifest.read_text())['window_lifecycle'].get('close_blur', 'posed')
-    posed_fallback = blur and policy == 'posed'
-    expect_package_close = (fixed_close or expect_recentered) and not posed_fallback
-    if not fixed_close and not expect_recentered and not posed_fallback and not any(
+    expect_package_close = fixed_close or expect_recentered
+    if not expect_package_close and not any(
             'recentered snapshot exterior is not certified' in line
-            for line in observations['package']['fallback_lines']):
+            for line in package['fallback_lines']):
         raise RuntimeError(('stock recentered denial was not explicitly reported',
-                            observations['package']['fallback_lines']))
+                            package['fallback_lines']))
     if blur:
-        routes = observations['package']['close_blur_routes']
-        if posed_fallback and routes:
-            raise RuntimeError(('stock reported an unsupported posed Close receipt', routes))
-        if expect_package_close and not any('shader close blur queued: native_unwarped' in line for line in routes):
-            raise RuntimeError(('explicit native-unwarped blur route was not queued', routes))
+        routes = package['close_blur_routes']
+        if not expect_package_close and routes:
+            raise RuntimeError(('denied Close queued a blur submission', routes))
+        policy = json.loads(manifest.read_text())['window_lifecycle'].get('close_blur', 'posed')
+        if expect_package_close and not any(
+                f'shader close blur queued: {policy}' in line for line in routes):
+            raise RuntimeError(('declared Close blur route was not submitted', policy, routes))
+
 
 
 def _manifest_route(manifest_path, expect_fixed):
@@ -268,7 +269,8 @@ def main():
         output, plugin, node, 'native',
         lambda session: verify(session, manifest, args.expect_fixed_close,
                                args.expect_recentered_close, args.blur), compute=False,
-        runtime_root=args.runtime_root if args.runtime_root is not None else output)
+        runtime_root=args.runtime_root if args.runtime_root is not None else output,
+        child_env={'HYPRIMATE_MAPPED_BLUR_TRACE': '1'} if args.blur else None)
     verify_close_receipts(result, output / 'private-hyprland.log', manifest,
                           args.expect_fixed_close, args.expect_recentered_close, args.blur)
     result['invocation'] = sys.argv

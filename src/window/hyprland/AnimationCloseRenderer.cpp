@@ -503,9 +503,8 @@ void CAnimationCloseRenderer::draw_item(
                     .round = blur.round, .roundingPower = blur.rounding_power,
                     .xray = blur.xray, .alpha = blur.alpha};
             }
-            // Posed shader blur is declined before binding a public capture.
-            // Keep the full native fadeout on fallback; do not use its rectangle
-            // beneath package color as a substitute for a rejected posed mask.
+            // A posed Close prepares color and coverage together in its guarded
+            // pass. Only the explicit unwarped policy queues a native rectangle.
             const hyprimate::Box SNAPPED{.x = std::floor(bounds.x), .y = std::floor(bounds.y),
                 .w = std::ceil(bounds.x + bounds.w) - std::floor(bounds.x),
                 .h = std::ceil(bounds.y + bounds.h) - std::floor(bounds.y)};
@@ -531,6 +530,8 @@ void CAnimationCloseRenderer::draw_item(
                     .alpha = FOUND->public_close_only ? 1.F : FOUND->alpha,
                     .monitor = FOUND->monitor,
                     .damage = native.damage(),
+                    .posed_blur = FOUND->public_close_only && !NATIVE_BLUR &&
+                        guard.pose && guard.pose->pre_blur.has_value(),
                     .close_guard = guard});
             }, [&] {
                 if (!FOUND->public_close_only || NATIVE_BLUR) { native.draw_backdrop(EFFECTS, guard); }

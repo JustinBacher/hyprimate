@@ -57,8 +57,7 @@ namespace {
         if (!selection.program) return false;
         const auto &package = selection.program->program.package();
         const auto &profile = package.window_lifecycle;
-        return package.blur_mask && profile && profile->mapped_blur && !profile->worker_version &&
-            !profile->normalized_worker() &&
+        return package.blur_mask && profile && profile->mapped_blur &&
             profile->blur_source.value_or(shader::WindowBlurSource::Shape) == shader::WindowBlurSource::Shape;
     }
 
@@ -573,8 +572,8 @@ bool SPackageWindowBackend::mapped_blur_safe(const State &state) noexcept {
 }
 
 bool SPackageWindowBackend::close_blur_safe(const State &state) noexcept {
-    // This is an explicit native presentation policy, not a fallback matte.
-    return close_uses_native_blur(state) && state.renderer && state.renderer->supports_blur();
+    return uses_window_lifecycle(state) && state.event == shader::Event::Close &&
+        state.renderer && state.renderer->supports_blur();
 }
 
 bool SPackageWindowBackend::close_uses_native_blur(const State &state) noexcept {

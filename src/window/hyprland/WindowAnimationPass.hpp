@@ -29,6 +29,7 @@ class CWindowAnimationPass final : public IPassElement {
         CRegion damage;
         bool retained_tail = false;
         bool no_screen_share = false;
+        bool posed_blur = false;
         std::optional<CloseRenderGuard> close_guard;
     };
     explicit CWindowAnimationPass(SData data);

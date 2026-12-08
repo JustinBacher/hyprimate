@@ -1,8 +1,11 @@
 #include <utility>
 #include <optional>
+#include <cstdlib>
 
 #include <hyprland/src/render/OpenGL.hpp>
 #include <hyprland/src/render/Renderer.hpp>
+#include <hyprland/src/debug/log/Logger.hpp>
+#include <hyprland/src/render/pass/TexPassElement.hpp>
 
 #include "HyprWindowPort.hpp"
 #include "StyleTypes.hpp"
@@ -57,6 +60,13 @@ std::vector<UP<IPassElement>> CWindowAnimationPass::draw(Render::CRenderContext 
         const bool shader = hyprimate::window::is_shader_backed_style(m_data.handle.style);
         if (shader &&
             !(m_data.close_guard && (m_data.close_guard->pose || m_data.close_guard->bridge))) canvas.allow_direct();
+        if (m_data.posed_blur) {
+            const auto &blur = *m_data.close_guard->pose->pre_blur;
+            canvas.request_mapped_blur(
+                {m_data.source.x, m_data.source.y, m_data.source.w, m_data.source.h},
+                {blur.box.x, blur.box.y, blur.box.w, blur.box.h},
+                {m_data.image_size.x, m_data.image_size.y}, blur.round, blur.rounding_power);
+        }
         const Draw<CHyprAnimationCanvas> DRAW{.canvas = &canvas, .image = &m_data.image,
             .source = m_data.source, .output = m_data.output, .canvas_box = m_data.canvas_box,
             .image_origin = m_data.image_origin, .image_size = m_data.image_size,
@@ -94,19 +104,46 @@ std::vector<UP<IPassElement>> CWindowAnimationPass::draw(Render::CRenderContext 
             }
             const auto &box = m_data.canvas_box;
             const CBox BOX{box.x, box.y, box.w, box.h};
-            Render::GL::CHyprOpenGLImpl::STextureRenderData texture_data{};
-            texture_data.damage = &m_data.damage;
-            texture_data.a = m_data.alpha;
-            texture_data.allowCustomUV = true;
             HYPRIMATE_GPU_STOPWATCH("canvas.final-mesh");
-            Render::GL::g_pHyprOpenGL->renderTextureMesh(
-                ctx, canvas.layer()->getTexture(), BOX, sheet_canvas_quad(), texture_data);
+            if (m_data.posed_blur) {
+                if (!canvas.matte_layer() || !canvas.matte_layer()->getTexture()) {
+                    m_data.close_guard->physical_failure(ctx);
+                    return;
+                }
+                const auto &blur = *m_data.close_guard->pose->pre_blur;
+                CTexPassElement::SRenderData data;
+                data.tex = canvas.layer()->getTexture();
+                data.box = BOX;
+                data.a = m_data.alpha;
+                data.damage = m_data.damage;
+                data.useProvidedDamage = true;
+                data.blur = true;
+                data.blurA = blur.alpha;
+                data.forceBlurBlend = true;
+                data.blurPatternBox = CBox{blur.box.x, blur.box.y, blur.box.w, blur.box.h};
+                data.liveBlurOverride = !blur.xray || g_pHyprRenderer->blurProviderRequiresLiveBlur();
+                data.blurAlphaMatte = canvas.matte_layer()->getTexture();
+                data.blurShapeInvalid = true;
+                data.discardMode = 0;
+                g_pHyprRenderer->draw(ctx, data, m_data.damage);
+            } else {
+                Render::GL::CHyprOpenGLImpl::STextureRenderData texture_data{};
+                texture_data.damage = &m_data.damage;
+                texture_data.a = m_data.alpha;
+                texture_data.allowCustomUV = true;
+                Render::GL::g_pHyprOpenGL->renderTextureMesh(
+                    ctx, canvas.layer()->getTexture(), BOX, sheet_canvas_quad(), texture_data);
+            }
             // The host's compositor helper returns void. A failed final
             // submission is not the physical owner's close receipt.
             if (lifecycle_owner && glGetError() != GL_NO_ERROR) {
                 m_data.close_guard->physical_failure(ctx);
                 return;
             }
+#ifdef HYPRIMATE_DIAGNOSTICS
+            if (m_data.posed_blur && std::getenv("HYPRIMATE_MAPPED_BLUR_TRACE"))
+                LOG(Log::DEBUG, "[hyprimate] shader close blur queued: posed tick={}", canvas.paired_tick());
+#endif
             if (canvas.pass() == PassKind::Live && !canvas.captures_pixels()) {
                 hyprimate::perf::touch(PROFILE_KEY, m_data.monitor);
             }
@@ -131,10 +168,12 @@ std::vector<UP<IPassElement>> CWindowAnimationPass::draw(Render::CRenderContext 
 }
 
 bool CWindowAnimationPass::needsLiveBlur([[maybe_unused]] Render::CRenderContext &ctx) {
-    return false;
+    return m_data.posed_blur && (!m_data.close_guard->pose->pre_blur->xray ||
+        g_pHyprRenderer->blurProviderRequiresLiveBlur());
 }
 bool CWindowAnimationPass::needsPrecomputeBlur([[maybe_unused]] Render::CRenderContext &ctx) {
-    return false;
+    return m_data.posed_blur && m_data.close_guard->pose->pre_blur->xray &&
+        !g_pHyprRenderer->blurProviderRequiresLiveBlur();
 }
 const char *CWindowAnimationPass::passName() {
     return "hyprimate-window-animation";

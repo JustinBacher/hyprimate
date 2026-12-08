@@ -683,10 +683,13 @@ namespace hyprimate::shader {
             draw.canvas->pass() == animation::PassKind::WorkspaceSource;
         if ((capture_input || capture_frame) && !capture)
             return fail(error, "invalid isolated capture projection");
-        if (mapped_pair && (!physical_owner || closing || bridge || capture || !lifecycle ||
-                !lifecycle->mapped_blur || uses_window_worker() ||
-                lifecycle->blur_source.value_or(WindowBlurSource::Shape) != WindowBlurSource::Shape))
-            return fail(error, "mapped blur requires a physical synchronous shape owner");
+        if (mapped_pair && (!physical_owner || bridge || capture || !lifecycle ||
+                (closing ? lifecycle->close_blur.value_or(WindowCloseBlur::Posed) != WindowCloseBlur::Posed :
+                    !lifecycle->mapped_blur) ||
+                (!closing && lifecycle->blur_source.value_or(WindowBlurSource::Shape) != WindowBlurSource::Shape)))
+            return fail(error, "window blur requires a physical shape owner");
+        if (mapped_pair && closing && m_impl->close_source.snapshot_sampling)
+            return fail(error, "posed Close requires an isolated fixed source");
         struct CaptureGuard {
             Instance &instance;
             bool staged = false;
@@ -893,8 +896,11 @@ namespace hyprimate::shader {
                       !m_impl->instance.fits_ancillary(ancillary))
             return fail(error, "window output and simulation exceed the shader storage budget");
         if (mapped_pair) {
-            if (!draw.canvas->prepare_mapped_blur())
-                return fail(error, "native mapped blur shape allocation failed");
+            const auto close_crop = closing ? std::optional{CBox{
+                std::floor(m_impl->close_box.x), std::floor(m_impl->close_box.y),
+                double(source.width), double(source.height)}} : std::nullopt;
+            if (!draw.canvas->prepare_mapped_blur(close_crop))
+                return fail(error, "native window blur shape allocation failed");
             const Vector2D size{static_cast<double>(output_size->width), static_cast<double>(output_size->height)};
             matte_layer = gl::get_work_buffer(ctx, size);
             matte_target = private_target(matte_layer, *output_size, domain, true);
@@ -905,7 +911,9 @@ namespace hyprimate::shader {
                     matte_layer == input || matte_layer == ctx.m_data.currentFB ||
                     matte_target->texture == source.texture || matte_target->texture == shape_texture->m_texID)
                 return fail(error, "invalid mapped blur matte or shape backing");
-            shape_source = Source{shape_texture->m_texID, source.width, source.height, source.uv};
+            shape_source = Source{.texture = shape_texture->m_texID,
+                .width = source.width, .height = source.height, .uv = source.uv,
+                .snapshot_sampling = source.snapshot_sampling};
         }
         const Vector2D size{static_cast<double>(output_size->width), static_cast<double>(output_size->height)};
         Image layer;
