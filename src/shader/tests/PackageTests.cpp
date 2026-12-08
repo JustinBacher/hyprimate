@@ -1401,7 +1401,9 @@ void window_worker_contract() {
     auto mapped_worker = worker;
     mapped_worker["blur_mask"] = true;
     mapped_worker["window_lifecycle"]["mapped_blur"] = true;
-    check(!f.load(mapped_worker), "mapped blur admission rejects valid worker profile");
+    check(bool(f.load(mapped_worker)), "mapped blur admits a worker with native shape coverage");
+    mapped_worker["window_lifecycle"]["blur_source"] = "window_alpha";
+    check(!f.load(mapped_worker), "mapped blur rejects a non-native coverage source");
     auto open_worker = worker;
     open_worker["events"] = {"open"};
     open_worker["window_lifecycle"]["motion_trigger"] = "selected";
@@ -1542,6 +1544,10 @@ void window_worker_contract() {
     const auto implicit_v2 = f.load(resize_worker);
     check(implicit_v2 && implicit_v2->window_lifecycle->normalized_worker(),
         "v2 remains implicitly normalized");
+    auto mapped_resize_worker = resize_worker;
+    mapped_resize_worker["blur_mask"] = true;
+    mapped_resize_worker["window_lifecycle"]["mapped_blur"] = true;
+    check(bool(f.load(mapped_resize_worker)), "mapped blur admits normalized v2 resize coverage");
     auto v3_motion = indexed_worker;
     v3_motion["window_lifecycle"]["worker"]["version"] = 3;
     auto legacy_v3 = f.load(v3_motion);
@@ -1553,6 +1559,10 @@ void window_worker_contract() {
         const auto normalized_v3 = f.load(v3_motion);
         check(normalized_v3 && normalized_v3->window_lifecycle->normalized_worker(),
             "explicit v3 normalized motion is accepted");
+        auto mapped_normalized = v3_motion;
+        mapped_normalized["blur_mask"] = true;
+        mapped_normalized["window_lifecycle"]["mapped_blur"] = true;
+        check(bool(f.load(mapped_normalized)), "mapped blur admits normalized v3 motion coverage");
     }
     auto bad_normalized = v3_motion;
     bad_normalized["events"] = {"close"};

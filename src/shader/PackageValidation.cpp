@@ -674,15 +674,13 @@ namespace hyprimate::shader::package_detail {
                         (*profile.blur_source == WindowBlurSource::Shape ||
                             *profile.blur_source == WindowBlurSource::WindowAlpha)),
                 "window_lifecycle blur_source requires a declared blur mask");
-            require(!profile.mapped_blur || (p.blur_mask && !profile.worker_version &&
-                        !profile.normalized_worker()),
-                "mapped_blur requires a blur mask and a non-worker, non-normalized lifecycle");
+            require(!profile.mapped_blur || (p.blur_mask &&
+                        profile.blur_source.value_or(WindowBlurSource::Shape) == WindowBlurSource::Shape),
+                "mapped_blur requires a blur mask with the native shape source");
             require(!profile.close_blur || (p.blur_mask && events.contains(Event::Close) &&
                         (*profile.close_blur == WindowCloseBlur::Posed ||
                             *profile.close_blur == WindowCloseBlur::NativeUnwarped)),
                 "window_lifecycle close_blur requires a declared close event and blur mask");
-            require(!p.blur_mask || !profile.normalized_worker(),
-                "normalized worker lifecycle cannot replay a blur mask");
             require(!profile.handoff_bytes || (*profile.handoff_bytes <= wasm::WorkerMaxHandoffBytes &&
                         *profile.handoff_bytes > 0 && (!profile.worker_version || profile.worker_version == 3) &&
                         (events.contains(Event::Move) || events.contains(Event::Resize) || events.contains(Event::Close))),
