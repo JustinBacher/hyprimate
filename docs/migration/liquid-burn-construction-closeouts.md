@@ -489,6 +489,15 @@ earlier bounded arms also lacked enough samples. It does not establish the no
 material regression gate; the previous full attempt was invalidated by a
 package rebuild during measurement. Neither attempt is a timing pass.
 
+The subsequent `construction-close-completepath-20261209` diagnostic used one
+matched Close pair on NVIDIA with 217–241 active output samples per arm and
+native A/A controls. Output callback plus measured outside-interval wall p50/p95
+was 0.828/1.954 ms and 0.828/1.819 ms for the two controls, 0.758/1.741 ms
+for native, and 0.965/2.009 ms for package. The package close-bind interval was
+4.948 ms versus 0.022–0.031 ms in native arms. This single pair and its copied
+temporary runner do not establish complete-path coverage, repeatability or the
+other phases; it is diagnostic, not a no-material-regression pass.
+
 ### Burn phase-bounded timing and visual comparison
 
 One warm, single-pair diagnostic on stock Hyprland 0.57.2 used NVIDIA GLES 3.2
