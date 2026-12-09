@@ -463,8 +463,14 @@ respectively, and no recorded native fallback. Sequential native and package
 footage and side-by-side videos are in
 `.project-manager/evidence/construction-native-package-video-2026-12-08/matched-final-all-events/`.
 The user approved these videos for visual review. These local files are not
-durable. The separate piece-by-piece capture did not satisfy the native Move
-lifecycle witness and is not a valid paired comparison.
+durable. The earlier separate piece-by-piece capture did not satisfy the native
+Move lifecycle witness and was not a valid paired comparison; the rerun in
+`construction-piece-rerun-20261209` (sealed plugin/package, NVIDIA) passed
+analysis for both arms: native Open reached `native-seated` with zero
+settled-endpoint pixel differences across Open/Move/Resize, and package
+Resize ended at the expected final geometry with shader draws recorded for
+Open/Move/Resize/regional Close/tiled Open and no native fallback lines.
+Human visual review of this piece-by-piece footage is not recorded.
 
 In `construction-live-safety-lockfix-20261209`, native and package both showed
 active draws before dynamic capture revocation, redacted the observed
