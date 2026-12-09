@@ -292,7 +292,7 @@ Open or Move re-cuts its tile homes. There is no separate Swarm Resize
 effect or native workspace style to port. Workspace transition alone must
 not spawn agents; optional window tails during a workspace switch remain
 outside this qualification. Fractional device-pixel origins are supported.
-Fractional capture extents are **not qualified**: the shared target extent
+Fractional capture extents are **not qualified for retirement** (prompt #1 closed by the bounded-fringe relaxation below, confirmed by the user 2026-12-09; this is not a qualification pass): the shared target extent
 helper accepts and truncates fractional dimensions, while the Close bridge and
 native Swarm surface retain integral-size constraints. A fixed-scale 1.25×
 Move→Close replay sampled at every step leaves isolated antialiased fringe
@@ -505,6 +505,8 @@ native Smoke not retired.
   `/var/tmp/smoke-live-phase-locked-v1/report.md`. Native Smoke is
   not retired.
 
+**Prompt closure:** #17 was closed in-session (2026-12-09) for live Open/Close visuals plus presentation-clock blocker documentation; Move/Resize phase-lock and the hardware presentation clock remain retirement sub-gates.
+
   Concurrent-owner cost, missed refresh and peak memory were measured
   diagnostically from the historical RTX 5060 Ti eight-pair cohort
   (see [the retirement ledger](unified-runtime.md#smoke-retirement-gate)):
@@ -515,6 +517,8 @@ native Smoke not retired.
   differed by a 1.003-1.004x median ratio at 1/2/4/8 owners with the GPU
   resource peak unmeasured. These are descriptive ratios, not a 3% gate
   result, and physical presentation/VRAM gates remain open.
+
+**Prompt closure:** #16 was closed in-session (2026-12-09) on this historical-cohort diagnostic basis; the physical presentation/VRAM sub-gates above remain open.
 
   Later changes not otherwise reflected above (2026-12-05): a reentrant Close
   advancement fix in the window animation core (`177c29d`); Bubble optical

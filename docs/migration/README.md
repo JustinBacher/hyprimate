@@ -7,14 +7,14 @@ Sessions A–H can run in parallel. Session I (retirement and config migration) 
 
 | Brief | Scope | Depends on |
 |---|---|---|
-| [A — Cloth v3 qualification](cloth-v3-qualification.md) | Open/Close/Move/Resize for the v3 Cloth worker packages | None |
+| [A — Cloth v3 qualification](cloth-v3-qualification.md) | Open/Close/Move/Resize for the v3 Cloth worker packages — **near complete**: fade-on lifecycle/replay pass; one held Move-to-Close same-pose continuity rerun remains (prompt 13) | None |
 | [B — Paper crumple extension](paper-crumple-extension.md) | Scale, quality, seed coverage for Paper Open/Close; Move/Resize state handoff — **completed**, see the brief's Outcome | None |
 | [C — Swarm full event coverage](swarm-full-coverage.md) | Resize, fractional/scaled placement, workspace motion, RNG continuity across interruptions — **completed** with accepted NVIDIA p95 exceptions (Open/Move 440×300); see the brief's Status | None |
 | [D — Bubble integration gaps](bubble-integration-gaps.md) | Production output lease, mapped refraction sampling, wake/vestige independent clocks | None |
-| [E — Smoke retirement gate](smoke-retirement-gate.md) | Workspace capture, scaled/concurrent workloads, end-to-end cost — **in progress**: component evidence recorded, NVIDIA timing accepted by the user (2026-12-04), Mesa p95 (2/6) and live gates open | None |
-| [F — Liquid/Burn/Construction closeouts](liquid-burn-construction-closeouts.md) | Burn: **motion review complete** (2026-12-08), performance gate superseded; Liquid and Construction have open gates — see the brief's closeout results | None |
-| [G — Workspace qualification](workspace-qualification.md) | Rotation, Cube (solid + inside_out), Planet Hop, Lava full event coverage | None |
-| [H — Runtime hardening and WASM workload verification](runtime-hardening-wasm-workload.md) | Host ABI finalization, sandbox audit, full-workload performance verification | None |
+| [E — Smoke retirement gate](smoke-retirement-gate.md) | Workspace capture, scaled/concurrent workloads, end-to-end cost — **prompts 15–17 closed in-session**: NVIDIA timing accepted by the user (2026-12-04), Mesa-llvmpipe p95 waived by the user (2026-12-08), concurrency/memory reported diagnostically, live Open/Close phase-locked measured with the presentation-clock blocker documented; retirement sub-gates remain (hardware presentation clock, Move/Resize phase-lock, physical missed-refresh/GPU peak, current-source evidence) | None |
+| [F — Liquid/Burn/Construction closeouts](liquid-burn-construction-closeouts.md) | Burn: **motion review complete** (2026-12-08), performance gate superseded. Liquid: recentered Close documented limitation, performance tradeoff accepted. Construction: **visual review approved** and **no-material-regression gate adopted** (2026-12-08); matched performance, output-recreation proof and capture safety remain open — native retained. See the brief's closeout results | None |
+| [G — Workspace qualification](workspace-qualification.md) | Rotation, Cube (solid + inside_out), Planet Hop, Lava full event coverage — Lava **complete**; Rotation gap fills/HUD matched (timing remaining); Planet Hop focused material parity **complete** (prompt 18 closed in-session), end-to-end performance unqualified; Cube **in progress** | None |
+| [H — Runtime hardening and WASM workload verification](runtime-hardening-wasm-workload.md) | Host ABI finalization, sandbox audit — **complete**; full-workload performance verification **pending** (prompt 22) | None |
 | [I — Retirement and config migration](retirement-config-migration-docs.md) | Retire qualified native renderers, activate config migration contract, docs | A–H (or partial with documented gaps) |
 
 ## Recommended agent per brief

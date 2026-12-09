@@ -276,8 +276,10 @@ profiles mix opening and idle time and are not comparable benchmarks.
 Construction's matched phase-bounded Open diagnostic is now measured below,
 but it is not a complete-effect-path benchmark. Matched complete-path
 performance and Close, Move, Resize and terminal-aftermath timing remain
-unverified. Construction's qualitative and performance gates remain
-unqualified. Liquid's separate limitations above remain unchanged. Other live
+unverified. Construction's visual review was approved by the user for the final
+crew-carry videos (see the retirement follow-up below), but its matched
+performance gate remains unqualified, as do output-recreation proof and
+capture safety. Liquid's separate limitations above remain unchanged. Other live
 lifecycle, interruption, concurrency, output, blur/capture, fallback and
 cleanup gates remain unverified except for explicitly scoped observations
 below. Local artifacts remain scoped diagnostics, not durable qualification
@@ -496,7 +498,7 @@ was 0.828/1.954 ms and 0.828/1.819 ms for the two controls, 0.758/1.741 ms
 for native, and 0.965/2.009 ms for package. The package close-bind interval was
 4.948 ms versus 0.022–0.031 ms in native arms. This single pair and its copied
 temporary runner do not establish complete-path coverage, repeatability or the
-other phases; it is diagnostic, not a no-material-regression pass.
+other phases; it is diagnostic, not a no-material-regression pass. Open/Move/Resize matched timing remains queued behind Cube's timing-locked run (2026-12-09); native Construction is retained until the gate is met.
 
 ### Burn phase-bounded timing and visual comparison
 

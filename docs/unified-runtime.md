@@ -510,7 +510,9 @@ saving, changes every bit). Not attempted: splitting a step across its two
 ticks (would roughly halve p95, but needs a resumable step and delays the
 displayed pose by one tick) and caching narrowphase rejections across steps
 (at most about 20% of a step). The cadence gate is therefore left open on p95
-by decision; the shared scheduler is unchanged.
+by decision; the shared scheduler is unchanged. Prompt #7 is closed on that
+decision basis (averages inside budget; p95 gate left open by decision), not
+as a p95 pass.
 
 The [Burn diagnostic ground replay](../examples/shaders/wasm-burn/) matched
 the native RGBA8 field, ordered opening records and debris on both GLES
@@ -1499,8 +1501,11 @@ settled output. Run the same harness with `--hud`.
  (1.36×); Mesa native 8.25 ms vs package 9.29 ms (1.13×). These are launcher-
  overhead/CPU-bound figures, not end-to-end compositor measurements.
 
- Animated HUD blur and popups, minimum-hardware equivalence and controlled
- end-to-end performance remain unqualified. Retain native Planet Hop.
+Animated HUD blur and popups, minimum-hardware equivalence and controlled
+end-to-end performance remain unqualified. Retain native Planet Hop.
+Prompt #18 was closed in-session (2026-12-09) for focused-layout material
+parity and the offscreen matched-performance measurement above; that closure
+does not qualify end-to-end compositor performance.
 
 The separate `effect-wide.json` and `effect-wide-live-layers.json` candidates
 request an experimental Planet scene/item extension to `scene_stack`: it
@@ -2573,7 +2578,7 @@ overhead, not package solver cost. This waives only the recorded
 Mesa-llvmpipe p95 draw criterion. Live phase-locked visuals,
 hardware presentation, concurrent cost, missed-refresh and
 peak-memory gates remain open, and Native Smoke is not retired
-by this decision alone.
+by this decision alone. Prompt #15 is closed by this waiver.
 
 **Concurrent cost, missed refresh and peak memory (measured diagnostic,
 2026-12-09).** The measurements left open above were derived from the
@@ -2610,6 +2615,8 @@ heap and physical VRAM residency remain unmeasured, and this historical
 capture-candidate cohort is not current-source evidence. Native Smoke is
 not retired.
 
+**Prompt closure:** #16 was closed in-session (2026-12-09) on this historical-cohort diagnostic basis; physical presentation, style-owned heap and VRAM residency remain unmeasured retirement sub-gates.
+
 **Live phase-locked visuals and hardware presentation (measured
 diagnostic, 2026-12-09).** Live Open/Close visuals were recorded with
 wf-recorder screencopy around a static 440x300 fixture window under stock
@@ -2631,6 +2638,8 @@ EGL device matching or DRM-master permission (the Mesa VM-guest VKMS
 route does timestamp, software only). Evidence:
 `/var/tmp/smoke-live-phase-locked-v1/report.md`. Native Smoke is
 not retired.
+
+**Prompt closure:** #17 was closed in-session (2026-12-09) for live Open/Close visuals plus presentation-clock blocker documentation; Move/Resize live phase-lock, the hardware presentation clock and current-source qualification remain retirement sub-gates.
 
 ## Portable compute in the pre-paint window profile
 
