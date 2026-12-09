@@ -892,11 +892,62 @@ retirement, a clean recreated output, and a new output identity. The retained
 lock and capture cases show their respective revocation and cleanup; deterministic
 broker tests cover revocation and stale work separately from live replacement.
 
-The stock GTK close and retained-client unmap probes destroyed the owner before
-continuation admission, so a live-owner protection change after admission was
-not exercised. Protected Close fallback is observed and deterministic
-revocation is tested. The live transition remains a coverage gap for these
-observed lifecycles, not a finding about all clients or versions.
+**Coverage-gap closure (2026-12-09) — per-item status.** The earlier stock GTK
+close and retained-client unmap probes destroyed the owner before continuation
+admission. The three items below were then addressed on stock Hyprland 0.57.2
+(NVIDIA GLES 3.2, `/dev/dri/renderD129`, blur off unless stated); motion review
+and performance gates were not re-run.
+
+1. **Live-owner protection change after admission: exercised live.** The
+   owner-revocation phase of `tests/nested/burn_package_evidence.py` now drives
+   a mapped Move until a current-output acceptance receipt names the owner
+   (`scoped observation accepted reason=current_output owner=5 revision=1`)
+   while the window is live and unprotected, then toggles `no_screen_share` on
+   that same live window. Observed: revocation
+   `scoped observation revoked reason=owner_protected owner=5`, no staged or
+   accepted continuation for that owner after the toggle, zero built-in Burn
+   frames in the phase, and a subsequent Close taking the protected fallback
+   (`result=2`). Unsupported/protected routes still fail closed without
+   falling back to built-in Burn.
+2. **Capture exclusion completeness: extended within the inner-screencopy
+   transport; other transports remain out of scope.** `burn_capture_exclusion.py
+   --second-capture-cycle` repeats the sealed-tail inner screencopy in the same
+   private session after the first repair. Display (outer KWin) and capture
+   (inner screencopy) evidence are recorded separately. Cycle 1: seal
+   `owner=1`, capture revocation, repair at frame 394, visible promoted outer
+   difference `[89,88,535,408]`, inner ROI/background differences null,
+   terminal outer region clean. Cycle 2 (opened after that repair): seal
+   `owner=2`, native fadeout expiry, capture revocation, repair at frame 789,
+   promoted outer difference `[234,185,389,303]`, inner ROI/background
+   differences null, terminal outer region clean, and no first-scope draw or
+   promotion after its revocation. This qualifies repaired-buffer reuse for a
+   later capture in the same session on this transport only; it does not
+   extend to other capture/mirror transports, which were not re-exercised.
+3. **Tail/particle edge cases: sampled scope recorded exactly; not exhaustive.**
+   `BurnPackageReplay` now accepts `--seed=0x...`. The default seed and seed
+   `0x1` pass the full replay, which compares package versus native material
+   per tick in Open and in Close for both consume modes across all four
+   directions (including ticks after the front is consumed), plus body-capture,
+   veil, interruption and rounded-corner sections. Two further seeds
+   (`0x42`, `0x123456789abcdef0`) pass every package-versus-native comparison
+   up to the veil section, then fail that section's sampling precondition —
+   no `DRAW` tick with front progress 0 at the replay `DT` — with no mismatch
+   reported; that precondition is seed-sensitive fixture calibration, not an
+   observed product divergence. The rounded-corner probe now retries later
+   ticks for a visible corner instead of requiring one at the first eligible
+   tick (the end-of-loop `*_rounding_checked` requirements remain). Passing
+   `burn-ground-tests`, `burn-dynamics-tests` and `burn-ground-routed-tests`
+   cover the named edge cases deterministically: workspace-shifted drags burn
+   no cross-workspace path, subpixel and repeated identical stamps are
+   idempotent, slow/fast/subdivided tick cadences agree, clinging flakes keep
+   a fixed source through reversal/cancel, expansion reveals nothing while
+   shrinking on any side exposes its own strip, a saturated particle pool does
+   not stop deposition, sources stay screen-logical across outputs, hidden
+   workspaces age without discard, and movement healing does not alter a
+   closing scorch at the same position. Residual limitation: the earlier
+   six-frame culled-versus-unculled ground probe is not a checked-in test and
+   was not re-run or extended; tail coverage beyond the configurations above
+   (e.g. other seeds in the veil section) remains unsampled.
 
 **Burn motion review: complete.** The user approved Open and found the updated
 Close and Move comparison videos satisfactory. The review used blur-off stock
@@ -948,6 +999,11 @@ python3 tests/nested/burn_package_evidence.py /tmp/burn-evidence \
   --package /absolute/path/to/effect.json --blur both --mode both --require-detached
 python3 tests/nested/burn_perceptual_compare.py /tmp/burn-perceptual \
   --input /tmp/burn-evidence
+python3 tests/nested/burn_capture_exclusion.py /tmp/burn-capture2 \
+  --capture-exclusion --second-capture-cycle \
+  --plugin /absolute/path/to/hyprimate.so --package /absolute/path/to/effect.json \
+  --render-node /dev/dri/renderD129
+build-wasm/shader-burn-package-replay /absolute/path/to/effect.json --seed=0x1
 ```
 
 These commands collect new observations, not the identical uncontrolled seeds

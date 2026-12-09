@@ -3,6 +3,7 @@
 #include <cmath>
 #include <chrono>
 #include <cstdint>
+#include <cstdlib>
 #include <cstdio>
 #include <ctime>
 #include <stdexcept>
@@ -25,7 +26,7 @@ using hyprimate::Box;
 namespace {
 constexpr unsigned WIDTH = 96, HEIGHT = 64, CANVAS_W = 384, CANVAS_H = 256;
 constexpr Box CAPTURE{200, 180, WIDTH, HEIGHT};
-constexpr std::uint64_t SEED = 0x879a43d6f219b012ULL;
+std::uint64_t SEED = 0x879a43d6f219b012ULL;
 constexpr double DT = 1.0 / 64.0, DURATION = 1.5;
 void require(bool ok, const std::string &message) { if (!ok) throw std::runtime_error(message); }
 void put(double (&v)[4], Box b) { v[0]=b.x; v[1]=b.y; v[2]=b.w; v[3]=b.h; }
@@ -70,7 +71,7 @@ void compare(const std::vector<unsigned char> &a, const std::vector<unsigned cha
         "RGBA mismatch at tick " + std::to_string(tick) + ": " + std::to_string(bad));
 }
 template <typename ConfigureRounding>
-void check_rounded_replay(s::Instance &instance, const s::Source &source, const s::Target &target,
+bool check_rounded_replay(s::Instance &instance, const s::Source &source, const s::Target &target,
     unsigned tick, std::string &error, const std::vector<unsigned char> &baseline,
     unsigned canvas_width, unsigned canvas_height, unsigned window_x, unsigned window_y,
     unsigned window_width, unsigned window_height, ConfigureRounding configure) {
@@ -100,7 +101,7 @@ void check_rounded_replay(s::Instance &instance, const s::Source &source, const 
             "rounding exponent did not change superelliptical corner coverage");
         ++checked_corners;
     }
-    require(checked_corners > 0, "rounded replay fixture has no visible corner probes");
+    if (checked_corners == 0) return false;  // Caller retries at later ticks; seeded fronts expose corners at different ticks.
     const auto edge = (std::size_t(window_y + 3) * canvas_width + window_x + 3) * 4;
     const int square_alpha = square[edge+3], rounded_alpha = circle[edge+3];
     require(square_alpha > 16 && rounded_alpha * 4 > square_alpha && rounded_alpha * 4 < square_alpha * 3,
@@ -114,6 +115,7 @@ void check_rounded_replay(s::Instance &instance, const s::Source &source, const 
         require(std::abs(int(square[center+c])-int(circle[center+c])) <= 3 &&
             std::abs(int(square[center+c])-int(superellipse[center+c])) <= 3,
             "rounding changed central source content");
+    return true;
 }
 
 bool check_open_rim_rounding(s::Instance &instance, const s::Source &source, const s::Target &target,
@@ -287,9 +289,15 @@ void tail_cost(s::Program &program, std::string &error, bool buffers, bool finis
 int main(int argc, char **argv) try {
     const bool es30=argc==3 && std::string_view(argv[2])=="--require-es30";
     const bool tail=argc>=3 && std::string_view(argv[2])=="--tail-cost";
-    bool buffers=false, finish_after_update=false, update_set=false;
+    const bool seed_only=argc==3 && std::string_view(argv[2]).starts_with("--seed=");
+    if (seed_only) {
+        const auto text=std::string_view(argv[2]).substr(std::string_view("--seed=").size());
+        char *end=nullptr; const auto parsed=std::strtoull(std::string(text).c_str(),&end,0);
+        if (end && *end=='\0' && parsed!=0) SEED=parsed;
+    }
+    bool buffers=false, finish_after_update=false, update_set=false, seed_set=seed_only;
     std::string_view render_node;
-    bool valid=argc==2 || es30 || tail;
+    bool valid=argc==2 || es30 || tail || seed_only;
     for (int i=3; tail && valid && i<argc; ++i) {
         const std::string_view flag=argv[i];
         if (flag=="--tail-finish-after-update" && !finish_after_update) {
@@ -299,13 +307,19 @@ int main(int argc, char **argv) try {
             valid=mode=="buffer" || mode=="framebuffer";
             buffers=mode=="buffer";
             update_set=true;
+        } else if (flag.starts_with("--seed=") && !seed_set) {
+            const auto text=flag.substr(std::string_view("--seed=").size());
+            char *end=nullptr; const auto parsed=std::strtoull(std::string(text).c_str(),&end,0);
+            valid=end && *end=='\0' && parsed!=0;
+            if (valid) SEED=parsed;
+            seed_set=true;
         } else if (flag.starts_with("--tail-render-node=") && render_node.empty()) {
             render_node=flag.substr(std::string_view("--tail-render-node=").size());
             valid=render_node.starts_with("/dev/dri/renderD");
         } else valid=false;
     }
     if (!valid) {
-        std::fprintf(stderr,"usage: %s effect.json [--require-es30 | --tail-cost "
+        std::fprintf(stderr,"usage: %s effect.json [--seed=0x...] [--require-es30 | --tail-cost "
             "[--tail-update=framebuffer|buffer] [--tail-finish-after-update] "
             "[--tail-render-node=/dev/dri/renderDNNN]]\n",argv[0]);
         return 2;
@@ -429,13 +443,12 @@ int main(int argc, char **argv) try {
             const auto edge = (std::size_t(99) * CANVAS_W + 147) * 4 + 3;
             const auto center = (std::size_t(96 + HEIGHT/2) * CANVAS_W + 144 + WIDTH/2) * 4 + 3;
             if (actual[edge] > 16 && actual[center] > 16) {
-                check_rounded_replay(instance,source,target,tick,error,actual,
+                open_rounding_checked=check_rounded_replay(instance,source,target,tick,error,actual,
                     CANVAS_W,CANVAS_H,144,96,WIDTH,HEIGHT,
                     [](s::Target &candidate, float radius, float power) {
                         candidate.window_rounding=radius;
                         candidate.window_rounding_power=power;
                     });
-                open_rounding_checked=true;
             }
         }
         require(!instance.render_window(source,target,s::WindowDrawMode::Replay,tick+1,error),"wrong-tick replay admitted");
@@ -535,13 +548,12 @@ int main(int argc, char **argv) try {
                 const auto edge = (std::size_t(99) * CANVAS_W + 147) * 4 + 3;
                 const auto center = (std::size_t(96 + HEIGHT/2) * CANVAS_W + 144 + WIDTH/2) * 4 + 3;
                 if (actual[edge] > 16 && actual[center] > 16) {
-                    check_rounded_replay(closing,source,target,tick,error,actual,
+                    close_rounding_checked=check_rounded_replay(closing,source,target,tick,error,actual,
                         CANVAS_W,CANVAS_H,144,96,WIDTH,HEIGHT,
                         [](s::Target &candidate, float radius, float power) {
                             candidate.window_rounding=radius;
                             candidate.window_rounding_power=power;
                         });
-                    close_rounding_checked=true;
                 }
             }
             if (tick==48) {

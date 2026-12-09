@@ -567,12 +567,133 @@ def observe(session, manifest, capture_exclusion=False, require_original_wallpap
             'capture_exclusion': 'not tested'}
 
 
+def observe_second_capture_cycle(session, first):
+    """Repeat the sealed-tail capture in the same private session.
+
+    A second window is opened and closed after the first scope was revoked
+    and its output repaired. The outer (display) frame must again show the
+    detached aftermath, while a later inner screencopy of the same output
+    again excludes it. That second inner copy reuses the compositor copy
+    path that was repaired after the first capture, so a clean result also
+    covers repaired-buffer reuse. Display and inner-capture evidence are
+    recorded separately and neither is attributed to one exact submission.
+    """
+    with Image.open(session.out / 'outer-background.png') as image:
+        baseline = image.convert('RGB')
+    with Image.open(session.out / 'inner-background.png') as image:
+        inner_baseline = image.convert('RGB')
+    log = session.out / 'hyprland.log'
+    start = log.stat().st_size
+    window = session.open(102)
+    time.sleep(2.5)
+    session.close(102)
+    deadline = time.monotonic() + 25
+    seal = expiry = draw = promotion = None
+    while time.monotonic() < deadline and session.hypr.poll() is None:
+        with log.open('rb') as stream:
+            stream.seek(start)
+            lines = stream.read().decode(errors='replace').splitlines()
+        address = int(window['address'], 16)
+        owners = {m.group(1) for line in lines if '[hyprimate] smoke-evidence mapped' in line
+                  if (m := re.search(r'\bwindow=(\d+)\s+address=(0x[0-9a-fA-F]+)\b', line))
+                  and int(m.group(2), 16) == address}
+        if len(owners) != 1:
+            time.sleep(.02)
+            continue
+        owner = next(iter(owners))
+        expiry = next((line for line in lines
+                       if '[hyprimate] native fadeout expired ' in line
+                       and fields(line).get('owner') == owner), None)
+        seal = next((line for line in lines
+                     if '[hyprimate] scoped proof sealed reason=owner_detached ' in line
+                     and fields(line).get('owner') == owner
+                     and all(k in fields(line) for k in SEAL_KEYS)), None)
+        if seal is None or expiry is None:
+            time.sleep(.02)
+            continue
+        seal_index = lines.index(seal)
+        for di in range(seal_index + 1, len(lines)):
+            candidate = lines[di]
+            submission = fields(candidate).get('submission')
+            if (not re.search(r'\[hyprimate\] continuation draw placement=post_(?:windows|wallpaper) ', candidate)
+                    or not submission or not same_seal(candidate, seal)):
+                continue
+            promoted = next((line for line in lines[di + 1:]
+                             if '[hyprimate] continuation result promoted ' in line
+                             and fields(line).get('submission') == submission
+                             and same_seal(line, seal)), None)
+            if promoted:
+                draw, promotion = candidate, promoted
+                break
+        if promotion:
+            break
+        time.sleep(.02)
+    if not promotion:
+        raise RuntimeError(('second cycle expiry, sealed, promoted receipts unavailable',
+                            expiry, seal, draw, promotion))
+    captured = session.outer_snap('outer-promoted-2')
+    changed = ImageChops.difference(captured, baseline).getbbox()
+    if not changed:
+        raise RuntimeError('second cycle sealed promoted tail has no visible outer difference')
+    request_offset = log.stat().st_size
+    inner = session.capture_inner_once()
+    inner.save(session.out / 'inner-capture-2.png')
+    inner_difference = ImageChops.difference(inner, inner_baseline)
+    roi_difference = inner_difference.crop(changed).getbbox()
+    background_difference = inner_difference.getbbox()
+    if roi_difference or background_difference:
+        raise RuntimeError(('second inner capture differs from background',
+                            roi_difference, background_difference))
+    def capture_receipts():
+        with log.open('rb') as stream:
+            stream.seek(request_offset)
+            request_lines = stream.read().decode(errors='replace').splitlines()
+        for ri, line in enumerate(request_lines):
+            if ('[hyprimate] stock continuation capture scope revoked ' in line
+                    and same_seal(line, seal)):
+                for repaired in request_lines[ri + 1:]:
+                    values = fields(repaired)
+                    if ('[hyprimate] stock continuation capture repaired ' in repaired
+                            and values.get('output') == fields(seal)['output']
+                            and int(values.get('frame', '0')) > 0):
+                        return line, repaired
+        return None
+    revoked, repaired = until(capture_receipts, session.hypr)
+    time.sleep(.5)
+    final = session.outer_snap('outer-terminal-2')
+    region_remaining = ImageChops.difference(final, baseline).crop(changed).getbbox()
+    if region_remaining:
+        raise RuntimeError(('residual pixels after second capture repair', region_remaining))
+    with log.open('rb') as stream:
+        stream.seek(request_offset)
+        request_lines = stream.read().decode(errors='replace').splitlines()
+    revoked_index = request_lines.index(revoked)
+    late = [line for line in request_lines[revoked_index + 1:]
+            if same_seal(line, seal) and
+            ('[hyprimate] continuation draw ' in line or
+             '[hyprimate] continuation result promoted ' in line)]
+    if late:
+        raise RuntimeError(('second scope drew or promoted after capture revocation', late))
+    return {'seal': seal, 'expiry': expiry, 'draw': draw, 'promotion': promotion,
+            'revocation': revoked, 'repair': repaired,
+            'promoted_difference_bbox': changed,
+            'inner_roi_difference_bbox': roi_difference,
+            'inner_background_difference_bbox': background_difference,
+            'terminal_region_difference_bbox': region_remaining,
+            'display_observation': 'visible difference after detachment (second cycle)',
+            'capture_exclusion': 'observed (second later inner capture in same session)',
+            'repaired_buffer_reuse': 'second inner screencopy after first repair excludes second sealed tail',
+            'first_seal': first['seal'], 'start_offset': start}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('output', type=Path)
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument('--display-only', action='store_true', help='run only the independent outer-display probe')
     mode.add_argument('--capture-exclusion', action='store_true', help='request one inner screencopy during the sealed tail')
+    parser.add_argument('--second-capture-cycle', action='store_true',
+                        help='in the same session, open and close a second window after the first repair and request a later inner screencopy during its sealed tail')
     parser.add_argument('--require-original-wallpaper-sample', action='store_true',
                         help='require a successful sample from this package’s detached PostWallpaper draw before the inner screencopy; '
                              'requires a diagnostics plugin built with -DHYPRIMATE_DIAGNOSTICS=ON')
@@ -585,6 +706,8 @@ def main():
     args = parser.parse_args()
     if args.require_original_wallpaper_sample and not args.capture_exclusion:
         parser.error('--require-original-wallpaper-sample requires --capture-exclusion')
+    if args.second_capture_cycle and not args.capture_exclusion:
+        parser.error('--second-capture-cycle requires --capture-exclusion')
     enter_private_network_namespace(sys.argv, args.private_net_parent)
     plugin, manifest = (p.resolve(strict=True) for p in (args.plugin, args.package))
     node = evidence.resolve_render_node(args.render_node)
@@ -612,10 +735,24 @@ def main():
         with private_session(out, plugin, node, root) as session:
             result = observe(session, manifest, args.capture_exclusion,
                              args.require_original_wallpaper_sample)
+            if args.second_capture_cycle:
+                result['second_capture_cycle'] = observe_second_capture_cycle(session, result)
+                result['capture_exclusion'] = 'observed (two inner screencopies in one session; second after first repair)'
+                result['repaired_buffer_reuse'] = result['second_capture_cycle']['repaired_buffer_reuse']
         if args.capture_exclusion:
             lines = (out / 'hyprland.log').read_text(errors='replace').splitlines()
             revoked_index = lines.index(result['revocation'])
-            late = [line for line in lines[revoked_index + 1:]
+            # A second cycle reuses the same output/generation/declaration seal
+            # tuple; its draws are not late draws of the first scope.
+            if result.get('second_capture_cycle'):
+                # Bound by byte offset: draws after the second window opens
+                # belong to its producer, even before its seal.
+                raw = (out / 'hyprland.log').read_bytes()
+                upto = raw[:result['second_capture_cycle']['start_offset']]
+                end_index = upto.count(b'\n')
+            else:
+                end_index = len(lines)
+            late = [line for line in lines[revoked_index + 1:end_index]
                     if same_seal(line, result['seal']) and
                     ('[hyprimate] continuation draw ' in line or
                      '[hyprimate] continuation result promoted ' in line)]
@@ -624,6 +761,10 @@ def main():
         result['process_cleanup'] = 'completed'
         result['status'] = ('observed' if result['promoted_difference_bbox'] and
                             not result['terminal_region_difference_bbox'] else 'unavailable')
+        if args.second_capture_cycle and result.get('status') == 'observed':
+            second = result.get('second_capture_cycle') or {}
+            if not second.get('promoted_difference_bbox') or second.get('terminal_region_difference_bbox'):
+                result['status'] = 'unavailable'
     except Exception as error:
         result['status'] = 'unavailable'
         if args.capture_exclusion:

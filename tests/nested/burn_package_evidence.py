@@ -675,6 +675,32 @@ def verify(session, manifest, mode, blur, require_original_wallpaper_sample=Fals
     owner_identity, prior_continuation = wait_owner_continuation(owner_start, owner)
     owner_interval = {'prior_end': stderr_log.stat().st_size}
     def revoke_owner():
+        # Admission while the owner is live and mapped: an idle window stages no
+        # continuation, so drive Move until a current-output acceptance receipt
+        # naming this owner appears. Only then toggle protection, still live.
+        live_owner = owner_identity.get('owner_id')
+        owner_interval['live_drive_start'] = stderr_log.stat().st_size
+        deadline = time.monotonic() + 20
+        anchors = [owner.get('at') or (96, 96)]
+        while time.monotonic() < deadline and session.hypr.poll() is None:
+            end = stderr_log.stat().st_size
+            receipts = scoped_receipts(owner_start, end,
+                '[hyprimate] scoped observation accepted reason=current_output')
+            receipts = [line for line in receipts if live_owner is not None
+                        and fields(line).get('owner') == live_owner]
+            if receipts:
+                break
+            current = session.lookup(IDENT)
+            if not current:
+                break
+            anchors.append(tuple(current['at']))
+            target = (anchors[0][0] + 160, anchors[0][1] + 80) if len(anchors) % 2 else anchors[0]
+            session.move(current, target[0], target[1])
+            time.sleep(.1)
+        owner_interval['live_admission_end'] = stderr_log.stat().st_size
+        owner_interval['prior_end'] = owner_interval['live_admission_end']
+        live = session.lookup(IDENT)
+        owner_interval['live_before_toggle'] = bool(live) and live.get('mapped', True) and session.hc('getprop', selector, 'no_screen_share') == 'false'
         owner_interval['toggle_start'] = stderr_log.stat().st_size
         session.hc('eval', 'assert(hl.dispatch(hl.dsp.window.set_prop({prop="no_screen_share",'
                    'value="1",window=' + json.dumps(selector) + '})).ok)')
@@ -696,7 +722,7 @@ def verify(session, manifest, mode, blur, require_original_wallpaper_sample=Fals
     prior_owner = owner_identity.get('owner_id')
     accepted = scoped_result(owner_start, owner_interval['prior_end'],
         '[hyprimate] scoped observation accepted reason=current_output', 'current_output',
-        'owner open before protection; Burn admits its observation on Close')
+        'live mapped Move admission before protection toggle; toggle_start is after prior_end')
     revocation = scoped_result(owner_interval['toggle_start'], owner_interval['end'],
         '[hyprimate] scoped observation revoked reason=owner_protected', 'owner_protected',
         'protection dispatch through owner-revocation stage')
@@ -757,6 +783,36 @@ def verify(session, manifest, mode, blur, require_original_wallpaper_sample=Fals
         owner_interval['before_close'], owner_interval['end'],
         '[hyprimate] smoke close admission result=2', 'close admission result=2',
         'protected fixture close through owner-revocation stage')
+    staged_after_toggle = [line for line in scoped_receipts(
+        owner_interval['toggle_start'], owner_interval['end'],
+        '[hyprimate] continuation staged') if prior_owner is not None
+        and fields(line).get('owner') == prior_owner]
+    accepted_after_toggle = [line for line in scoped_receipts(
+        owner_interval['toggle_start'], owner_interval['end'],
+        '[hyprimate] scoped observation accepted reason=current_output')
+        if prior_owner is not None and fields(line).get('owner') == prior_owner]
+    revoked['live_transition'] = {
+        'live_admission_before_toggle': {
+            'status': ('observed' if accepted['receipts'] and owner_interval.get('live_before_toggle')
+                       else 'unavailable: no live mapped admission before toggle'),
+            'window_live_mapped_unprotected_before_toggle': bool(owner_interval.get('live_before_toggle')),
+            'receipts': accepted['receipts']},
+        'toggle_after_admission': bool(accepted['receipts']) and owner_interval.get('live_admission_end', 0) <= owner_interval['toggle_start'],
+        'revocation_after_toggle': revocation,
+        'staged_after_toggle': {
+            'status': 'no staged continuation for owner after toggle' if not staged_after_toggle
+                      else 'staged continuation for owner after toggle',
+            'receipts': staged_after_toggle},
+        'accepted_after_toggle': {
+            'status': 'no acceptance for owner after toggle' if not accepted_after_toggle
+                      else 'acceptance for owner after toggle',
+            'receipts': accepted_after_toggle},
+        'built_in_burn_frames_in_phase': revoked.get('counts', {}).get('burn'),
+        'no_built_in_burn_fallback': revoked.get('counts', {}).get('burn') == 0,
+        'scope': 'admission receipts precede toggle_start in the same log interval; owner live and unprotected at live_admission_end'}
+    if accepted['receipts']:
+        revoked['prior_continuation'] = {'status': 'current-output admission observed while live (mapped Move) before toggle',
+                                         'acceptance_receipts': accepted['receipts']}
 
 
     secondary = 'BURN-SECONDARY'
@@ -901,6 +957,7 @@ def verify(session, manifest, mode, blur, require_original_wallpaper_sample=Fals
             'protection_readback': revoked['protection_after'],
             'window_denial': revoked['protected_window_denial'],
             'close_admission': revoked['protected_close_fallback'],
+            'live_transition': revoked.get('live_transition'),
             'observed_route': revoked['observed_route'],
             'route_evidence': revoked['route_evidence']},
         'spanning': {
