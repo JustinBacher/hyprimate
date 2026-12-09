@@ -601,6 +601,24 @@ void run_resize(const char *open_path, Images &images, CConstructionMaterial &ma
             require(denied.observe_window(o, *values, result, error) &&
                 result.status == HYPRIMATE_WINDOW_NATIVE,
                 "stationary held resize entry faulted: " + error);
+        } else if (invalid == 8 || invalid == 10) {
+            // Fractional presented/from capture is supported physical-drag
+            // geometry; proven with visible output + completion in the
+            // fractional resize block below, not by bare acceptance here.
+            require(denied.observe_window(o, *values, result, error) &&
+                (result.status == HYPRIMATE_WINDOW_DRAW || result.status == HYPRIMATE_WINDOW_NATIVE),
+                "fractional resize geometry produced no visible output: " + error);
+            if (result.status == HYPRIMATE_WINDOW_DRAW) {
+                o.phase = HYPRIMATE_WINDOW_PROJECT; o.delta_s = 0;
+                s::Frame project{};
+                project.tick = o.tick; project.event = s::Event::Resize;
+                project.width = W; project.height = H; project.scale = 1;
+                project.duration = DURATION; project.elapsed = o.tick * DT; project.delta = DT;
+                require(denied.project_window(o, project, error),
+                    "fractional resize project rejected: " + error);
+                const auto pose = denied.window_pose(s::WindowPoseSelection::Staged);
+                require(pose && pose->tick == o.tick, "missing fractional resize staged pose");
+            }
         } else {
             require(!denied.observe_window(o, *values, result, error), "unsupported resize accepted");
         }
@@ -1566,6 +1584,110 @@ void run(const char *path, bool require_es30) {
                 require(pose && pose->tick == tick, "missing fractional presented staged pose");
             }
         }
+    }
+    {
+        // Live-fractional motion regression (-303): a physical drag presents
+        // fractional body/capture every tick. Motion must admit usable
+        // fractional geometry (host/native parity) with visible output and
+        // proper completion, instead of faulting the instance.
+        const auto carry_path = std::filesystem::path(path).parent_path() / "effect-crew-carry.json";
+        auto carry_package = s::load_package(carry_path.string());
+        require(bool(carry_package), carry_package ? "" : carry_package.error());
+        auto carry_values = s::parameter_values(*carry_package);
+        require(bool(carry_values), carry_values ? "" : carry_values.error());
+        s::Program carry_program;
+        require(carry_program.initialize_window(std::move(*carry_package), *carry_values, error,
+            eglGetProcAddress), error);
+        s::Instance fractional;
+        require(fractional.initialize(carry_program, W, H, error), error);
+        Box previous = BODY; previous.x += .25; previous.y += .5;
+        HyprimateWindowStepResultV1 result{};
+        bool saw_draw = false, completed = false;
+        for (unsigned tick = 1; tick <= 400 && !completed; ++tick) {
+            Box body = previous;
+            if (tick > 1 && tick <= 30) { body.x += 2.5; body.y += .75; }
+            auto o = observation(tick);
+            o.event = HYPRIMATE_MOVE;
+            o.flags = HYPRIMATE_WINDOW_MOVEMENT_ENABLED | HYPRIMATE_WINDOW_WORKSPACE_VISIBLE |
+                (tick == 1 ? HYPRIMATE_WINDOW_EVENT_ENTRY : 0) |
+                (tick <= 75 ? HYPRIMATE_WINDOW_MOVE_HELD : 0);
+            put(o.body, body); put(o.capture, body);
+            if (body.x != previous.x || body.y != previous.y) {
+                o.motion_flags = HYPRIMATE_WINDOW_MOTION_SAMPLE | HYPRIMATE_WINDOW_TRANSLATED |
+                    HYPRIMATE_WINDOW_CAPTURE_CHANGED;
+                o.sample_s = DT;
+                put(o.motion_from_body, previous); put(o.motion_from_capture, previous);
+                put(o.motion_body, body); put(o.motion_capture, body);
+            }
+            require(fractional.observe_window(o, *carry_values, result, error),
+                "fractional move faulted the instance: " + error);
+            if (result.status == HYPRIMATE_WINDOW_COMPLETE) { completed = true; break; }
+            if (result.status == HYPRIMATE_WINDOW_DRAW) {
+                saw_draw = true;
+                o.phase = HYPRIMATE_WINDOW_PROJECT; o.delta_s = 0;
+                s::Frame project{};
+                project.tick = tick; project.event = s::Event::Move;
+                project.width = W; project.height = H; project.scale = 1;
+                project.duration = DURATION; project.elapsed = tick * DT; project.delta = DT;
+                require(fractional.project_window(o, project, error),
+                    "fractional move project rejected: " + error);
+                const auto pose = fractional.window_pose(s::WindowPoseSelection::Staged);
+                require(pose && pose->tick == tick, "missing fractional move staged pose");
+            }
+            previous = body;
+        }
+        require(saw_draw && completed, "fractional move never drew or never completed");
+    }
+    {
+        // Fractional resize: from_capture/capture fractional mid-drag, with
+        // visible output, projection, and completion after release.
+        const auto resize_path = std::filesystem::path(path).parent_path() / "effect-resize.json";
+        auto resize_package = s::load_package(resize_path.string());
+        require(bool(resize_package), resize_package ? "" : resize_package.error());
+        auto resize_values = s::parameter_values(*resize_package);
+        require(bool(resize_values), resize_values ? "" : resize_values.error());
+        s::Program resize_program;
+        require(resize_program.initialize_window(std::move(*resize_package), *resize_values, error,
+            eglGetProcAddress), error);
+        s::Instance fractional;
+        require(fractional.initialize(resize_program, W, H, error), error);
+        Box previous = BODY; previous.x += .25; previous.y += .5; previous.w -= .5; previous.h -= 1.25;
+        HyprimateWindowStepResultV1 result{};
+        bool saw_draw = false, completed = false;
+        for (unsigned tick = 1; tick <= 400 && !completed; ++tick) {
+            Box body = previous;
+            if (tick > 1 && tick <= 30) { body.w += .5; body.h += .25; }
+            auto o = observation(tick);
+            o.event = HYPRIMATE_RESIZE;
+            o.flags = HYPRIMATE_WINDOW_MOVEMENT_ENABLED | HYPRIMATE_WINDOW_WORKSPACE_VISIBLE |
+                (tick == 1 ? HYPRIMATE_WINDOW_EVENT_ENTRY : 0) |
+                (tick <= 60 ? HYPRIMATE_WINDOW_RESIZE_HELD : 0);
+            put(o.body, body); put(o.capture, body);
+            if (body.w != previous.w || body.h != previous.h) {
+                o.motion_flags = HYPRIMATE_WINDOW_MOTION_SAMPLE | HYPRIMATE_WINDOW_RESIZED |
+                    HYPRIMATE_WINDOW_CAPTURE_CHANGED;
+                o.sample_s = DT;
+                put(o.motion_from_body, previous); put(o.motion_from_capture, previous);
+                put(o.motion_body, body); put(o.motion_capture, body);
+            }
+            require(fractional.observe_window(o, *resize_values, result, error),
+                "fractional resize faulted the instance: " + error);
+            if (result.status == HYPRIMATE_WINDOW_COMPLETE) { completed = true; break; }
+            if (result.status == HYPRIMATE_WINDOW_DRAW) {
+                saw_draw = true;
+                o.phase = HYPRIMATE_WINDOW_PROJECT; o.delta_s = 0;
+                s::Frame project{};
+                project.tick = tick; project.event = s::Event::Resize;
+                project.width = float(body.w); project.height = float(body.h); project.scale = 1;
+                project.duration = DURATION; project.elapsed = tick * DT; project.delta = DT;
+                require(fractional.project_window(o, project, error),
+                    "fractional resize project rejected: " + error);
+                const auto pose = fractional.window_pose(s::WindowPoseSelection::Staged);
+                require(pose && pose->tick == tick, "missing fractional resize staged pose");
+            }
+            previous = body;
+        }
+        require(saw_draw && completed, "fractional resize never drew or never completed");
     }
     run_carry(path, images, material, shadow);
     for (const auto variant : {construction::TransportVariant::Crane, construction::TransportVariant::PieceByPiece})

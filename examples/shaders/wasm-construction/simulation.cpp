@@ -61,11 +61,23 @@ constexpr int REJECT_OBSERVE = -101, REJECT_STALL = -102, REJECT_SEQUENCE = -103
 constexpr int REJECT_OPEN_ENABLED = -201, REJECT_OPEN_SIZE = -202, REJECT_OPEN_FIXED = -203,
     REJECT_OPEN_ENCLOSES = -204, REJECT_OPEN_INACTIVE = -205, REJECT_OPEN_BODY = -206,
     REJECT_OPEN_LIVE_FIXED = -207, REJECT_OPEN_LIVE_ENCLOSES = -208, REJECT_OPEN_OVERFLOW = -209;
+constexpr int REJECT_MOTION_ENABLED = -301, REJECT_MOTION_VISIBLE = -302, REJECT_MOTION_FIXED = -303,
+    REJECT_MOTION_SHIFTED = -304, REJECT_MOTION_MOVE_HELD = -305, REJECT_MOTION_RESIZE_HELD = -306,
+    REJECT_MOTION_ENTRY = -307, REJECT_MOTION_RETAINED = -308, REJECT_MOTION_CREATE = -309,
+    REJECT_MOTION_SAMPLE = -310, REJECT_MOTION_ADMITS = -311, REJECT_MOTION_FROM_FIXED = -312,
+    REJECT_MOTION_RESIZE_SHAPE = -313, REJECT_MOTION_INSETS = -314, REJECT_MOTION_ADVANCE_INSETS = -315,
+    REJECT_MOTION_LAYOUT = -316, REJECT_MOTION_INTERRUPTED = -317;
 #else
 constexpr int REJECT_OBSERVE = -1, REJECT_STALL = -1, REJECT_SEQUENCE = -1;
 constexpr int REJECT_OPEN_ENABLED = -1, REJECT_OPEN_SIZE = -1, REJECT_OPEN_FIXED = -1,
     REJECT_OPEN_ENCLOSES = -1, REJECT_OPEN_INACTIVE = -1, REJECT_OPEN_BODY = -1,
     REJECT_OPEN_LIVE_FIXED = -1, REJECT_OPEN_LIVE_ENCLOSES = -1, REJECT_OPEN_OVERFLOW = -1;
+constexpr int REJECT_MOTION_ENABLED = -1, REJECT_MOTION_VISIBLE = -1, REJECT_MOTION_FIXED = -1,
+    REJECT_MOTION_SHIFTED = -1, REJECT_MOTION_MOVE_HELD = -1, REJECT_MOTION_RESIZE_HELD = -1,
+    REJECT_MOTION_ENTRY = -1, REJECT_MOTION_RETAINED = -1, REJECT_MOTION_CREATE = -1,
+    REJECT_MOTION_SAMPLE = -1, REJECT_MOTION_ADMITS = -1, REJECT_MOTION_FROM_FIXED = -1,
+    REJECT_MOTION_RESIZE_SHAPE = -1, REJECT_MOTION_INSETS = -1, REJECT_MOTION_ADVANCE_INSETS = -1,
+    REJECT_MOTION_LAYOUT = -1, REJECT_MOTION_INTERRUPTED = -1;
 #endif
 int reject_code = -1;
 
@@ -89,6 +101,18 @@ bool encloses(Box outer, Box inner) {
         inner.x + inner.w <= outer.x + outer.w && inner.y + inner.h <= outer.y + outer.h;
 }
 bool same_size(Box a, Box b) { return a.w == b.w && a.h == b.h; }
+// Motion capture need not be integral in device pixels: the host accepts
+// fractional captures (extent is ceil(w*scale)) and the native motion site
+// works in presented doubles throughout. Physical drags present fractional
+// geometry, so motion admits usable geometry at any integral scale >= 1
+// (fractional display scales remain unsupported, as for open/close);
+// open/close keep the stricter fixed() admission for their source copies
+// (close retained handoff is a source-authorization boundary: fractional
+// close remains unsupported pending host source-isolation proof).
+bool presentable(const HyprimateWindowObservationV1 &o, Box capture) {
+    return is_usable(capture) && std::isfinite(o.scale) && o.scale >= 1 &&
+        std::floor(o.scale) == o.scale;
+}
 bool same_insets(Box body, Box capture, Box old_body, Box old_capture) {
     return same_size(body, old_body) && same_size(capture, old_capture) &&
         std::abs((body.x - capture.x) - (old_body.x - old_capture.x)) <= 1e-7 &&
@@ -152,22 +176,25 @@ animation::Step motion_step(const HyprimateWindowObservationV1 &o) {
 bool advance_alternate(animation::Step &step, animation::Frame &frame) {
     HyprimateWindowOutputLayoutV1 layout;
     if (hyprimate_window_output_layout(&layout) != 0 || layout.reserved ||
-        !layout.count || layout.count > HYPRIMATE_WINDOW_MAX_OUTPUTS) return false;
+        !layout.count || layout.count > HYPRIMATE_WINDOW_MAX_OUTPUTS) {
+        reject_code = REJECT_MOTION_LAYOUT; return false;
+    }
     const auto owner = box(layout.owner);
-    if (!is_usable(owner)) return false;
+    if (!is_usable(owner)) { reject_code = REJECT_MOTION_LAYOUT; return false; }
     std::array<Box, HYPRIMATE_WINDOW_MAX_OUTPUTS> outputs;
     bool found_owner = false;
     for (std::size_t i = 0; i < layout.count; ++i) {
         outputs[i] = box(layout.boxes[i]);
-        if (!is_usable(outputs[i])) return false;
+        if (!is_usable(outputs[i])) { reject_code = REJECT_MOTION_LAYOUT; return false; }
         found_owner |= outputs[i].x == owner.x && outputs[i].y == owner.y &&
             outputs[i].w == owner.w && outputs[i].h == owner.h;
     }
-    if (!found_owner) return false;
+    if (!found_owner) { reject_code = REJECT_MOTION_LAYOUT; return false; }
     step.visible_output_owner = owner;
     step.visible_outputs = std::span(outputs).first(layout.count);
     frame = state->motion->advance(step);
-    return !frame.interrupted;
+    if (frame.interrupted) { reject_code = REJECT_MOTION_INTERRUPTED; return false; }
+    return true;
 }
 
 int set_int(std::uint32_t slot, std::uint32_t n) {
@@ -237,16 +264,25 @@ bool observe_motion(const HyprimateWindowObservationV1 &o, Box body, Box capture
     bool entry, bool retained, animation::Frame &frame) {
     const bool resize = o.event == HYPRIMATE_RESIZE;
     auto step = motion_step(o);
-    if (!step.movement_enabled || !step.workspace_visible || !fixed(o, capture) ||
-        (o.motion_flags & HYPRIMATE_WINDOW_WORKSPACE_SHIFTED) ||
-        (!resize && (step.resize_held || (o.motion_flags & HYPRIMATE_WINDOW_RESIZED))) ||
-        (resize && step.held && !step.resize_held)) return false;
+    if (!step.movement_enabled) { reject_code = REJECT_MOTION_ENABLED; return false; }
+    if (!step.workspace_visible) { reject_code = REJECT_MOTION_VISIBLE; return false; }
+    if (!presentable(o, capture)) { reject_code = REJECT_MOTION_FIXED; return false; }
+    if (o.motion_flags & HYPRIMATE_WINDOW_WORKSPACE_SHIFTED) {
+        reject_code = REJECT_MOTION_SHIFTED; return false;
+    }
+    if (!resize && (step.resize_held || (o.motion_flags & HYPRIMATE_WINDOW_RESIZED))) {
+        reject_code = REJECT_MOTION_MOVE_HELD; return false;
+    }
+    if (resize && step.held && !step.resize_held) {
+        reject_code = REJECT_MOTION_RESIZE_HELD; return false;
+    }
     if (entry) {
         const auto size = worker_size();
         const auto variant = transport();
-        if (!size || !variant) return false;
-        if (state->motion && (!retained || *variant != state->transport || *size != state->worker_size))
-            return false;
+        if (!size || !variant) { reject_code = REJECT_MOTION_ENTRY; return false; }
+        if (state->motion && (!retained || *variant != state->transport || *size != state->worker_size)) {
+            reject_code = REJECT_MOTION_RETAINED; return false;
+        }
         state->open.reset();
         state->transport = *variant;
         if (*variant == TransportVariant::Native) return true;
@@ -273,21 +309,34 @@ bool observe_motion(const HyprimateWindowObservationV1 &o, Box body, Box capture
     if (!state->motion) {
         const auto size = worker_size();
         const auto variant = transport();
-        if (!size || !variant || *variant != state->transport) return false;
-        if (!step.motion || !MotionSite::admits(*step.motion) ||
-            !fixed(o, step.motion->from_capture) ||
-            (resize ? (!(o.motion_flags & HYPRIMATE_WINDOW_RESIZED) ||
+        if (!size || !variant || *variant != state->transport) {
+            reject_code = REJECT_MOTION_CREATE; return false;
+        }
+        if (!step.motion) { reject_code = REJECT_MOTION_SAMPLE; return false; }
+        if (!MotionSite::admits(*step.motion)) {
+            reject_code = REJECT_MOTION_ADMITS; return false;
+        }
+        if (!presentable(o, step.motion->from_capture)) {
+            reject_code = REJECT_MOTION_FROM_FIXED; return false;
+        }
+        if (resize ? (!(o.motion_flags & HYPRIMATE_WINDOW_RESIZED) ||
                 same_size(step.motion->from_body, step.motion->body)) :
-                !same_insets(body, capture, step.motion->from_body, step.motion->from_capture))) return false;
+                !same_insets(body, capture, step.motion->from_body, step.motion->from_capture)) {
+            reject_code = resize ? REJECT_MOTION_RESIZE_SHAPE : REJECT_MOTION_INSETS;
+            return false;
+        }
         state->motion.emplace(o.acquisition_seed, *variant, *size);
         state->worker_size = *size;
     }
-    if (!resize && !entry && !same_insets(body, capture, state->body, state->capture)) return false;
+    if (!resize && !entry && !same_insets(body, capture, state->body, state->capture)) {
+        reject_code = REJECT_MOTION_ADVANCE_INSETS; return false;
+    }
     if (!resize && (state->transport == TransportVariant::Crane ||
             state->transport == TransportVariant::PieceByPiece))
         return advance_alternate(step, frame);
     frame = state->motion->advance(step);
-    return !frame.interrupted;
+    if (frame.interrupted) { reject_code = REJECT_MOTION_INTERRUPTED; return false; }
+    return true;
 }
 
 bool observe_open(const HyprimateWindowObservationV1 &o, bool entry, Box &body, Box &capture,
@@ -388,9 +437,11 @@ int project_pose(bool mesh) {
     const bool opening = o.event == HYPRIMATE_OPEN;
     const Box expected_body = opening ? box(o.goal_body) : box(o.body);
     const Box expected_capture = opening ? state->capture : box(o.capture);
+    const bool motion = mapped_motion(o.event);
     if (o.tick != state->observed_tick ||
         o.event != state->event || !same_scope(o) || !state->frame.running ||
-        state->frame.native_presentation || !fixed(o, expected_capture) ||
+        state->frame.native_presentation ||
+        (motion ? !presentable(o, expected_capture) : !fixed(o, expected_capture)) ||
         !same(expected_body, state->body) || !same(expected_capture, state->capture)) return -1;
     if (closing && !mesh) return -1;
     if (mesh) {
@@ -441,7 +492,7 @@ extern "C" HYPRIMATE_ENTRY("observe") std::int32_t observe() {
     } else {
         if (o.flags & HYPRIMATE_WINDOW_DYING) return -1;
         if (mapped_motion(o.event)) {
-            if (!observe_motion(o, body, capture, entry, retained, frame)) return -1;
+            if (!observe_motion(o, body, capture, entry, retained, frame)) return reject_code;
         } else if (o.event != HYPRIMATE_OPEN) {
             return -1;
         } else if (!observe_open(o, entry, body, capture, frame, result)) {
