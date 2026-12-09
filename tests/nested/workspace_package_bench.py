@@ -21,7 +21,11 @@ PACKAGES = evidence.ROOT / 'examples/shaders'
 MATERIALS = {'melt_with_workspace': ('lava', 'melt.json'),
              'burn_up': ('lava', 'burn-up.json'),
              'cube_solid': ('cube', 'effect.json'),
-             'cube_inside_out': ('cube', 'effect.json')}
+             'cube_inside_out': ('cube', 'effect.json'),
+             'rotation_still': ('rotation', 'effect.json'),
+             'rotation_morph': ('rotation', 'effect.json'),
+             'rotation_background': ('rotation', 'effect.json'),
+             'rotation_wallpaper': ('rotation', 'effect.json')}
 MIN_PAIRS = 8
 MIN_SAMPLES = 100
 SETTLE_SECONDS = 1.65
@@ -41,6 +45,19 @@ def workload_configuration(workload, manifest):
         # authored capture does not borrow the selected native style's setup.
         package = 'style="rotation",' + effect
         return style, native, package, 'native workspace animation, speed 14 default bezier'
+    if style == 'rotation':
+        gap = workload.removeprefix('rotation_')
+        index = {'morph': 0, 'background': 1, 'wallpaper': 2, 'still': 3}[gap]
+        blur = 14 if gap == 'wallpaper' else 0
+        native = ('style="rotation",effect="",options={rotation={duration=1400,curve="linear",'
+                  'gap_fill_style=' + json.dumps(gap) + ',gap_fill_color="0xff40235c",gap_fill_blur=' +
+                  str(blur) + ',keep_overlays_static=false}}')
+        params = {'gap_fill_style': index, 'gap_fill_blur': blur,
+                  'gap_fill_color': [64 / 255, 35 / 255, 92 / 255, 1]}
+        package = ('style="rotation",effect=' + json.dumps(str(manifest)) +
+                   ',effect_duration=1400,effect_parameters=' + json.dumps(json.dumps(params)))
+        timing = f'1400 ms linear, {gap} gap fill' + (', blur 14' if blur else '')
+        return style, native, package, timing
     variant = workload.removeprefix('cube_')
     zoom = 0.25 if variant == 'solid' else 0.45
     common = ('style="cube",options={cube={duration=1400,curve="linear",variant=' + json.dumps(variant)
