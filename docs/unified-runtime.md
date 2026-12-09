@@ -1450,6 +1450,12 @@ so the harness does not qualify retirement timing. CPU submission wall time
 vs package 0.101-0.132 ms per style; the absolute delta is at most ~0.09 ms
 against a 16.7 ms frame. Mesa timing was not run.
 
+Gate 19 is closed on this evidence: phase-locked visual parity on both
+drivers (240 pairs per context, including static-HUD replay), pixel-exact
+live NVIDIA HUD runs, and NVIDIA per-style timing at cadence parity. The
+unwitnessed combinations above remain recorded as such; closing the gate
+does not qualify native retirement.
+
 ```sh
 cmake --build build --target hyprimate rotation-package-tests
 ctest --test-dir build -R '^rotation-package(-es30)?-tests$'
