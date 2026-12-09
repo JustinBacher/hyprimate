@@ -28,6 +28,22 @@ from construction_motion_evidence import HeldPointer, peer
 CLOCK = time.monotonic_ns
 EVENT = re.compile(r'\[hyprimate\] construction event=([a-z][a-z-]*) seed=(\d+) mono_ns=(\d+)')
 SIZE = (480, 320)
+VARIANT_KEY = 'plugin:hyprimate:window:movement:options:construction:variant'
+# Native lifecycle events per configured movement variant (ConstructionLiveStyle trace_event).
+MOTION_EVENTS = {'crew_carry': ('carry-start', 'carry-end'),
+                 'crane': ('crane-start', 'crane-end'),
+                 'piece_by_piece': ('pieces-start', 'pieces-end')}
+
+
+def motion_events(options=None, data=None):
+    """(start, end) lifecycle pair for the variant in the actual settings."""
+    for source in (options, (data or {}).get('options')):
+        raw = (source or {}).get(VARIANT_KEY)
+        value = raw.get('str') if isinstance(raw, dict) else raw
+        if value in MOTION_EVENTS:
+            return MOTION_EVENTS[value]
+    value = (data or {}).get('variant')
+    return MOTION_EVENTS.get(value, MOTION_EVENTS['crew_carry'])
 IDENT = 20
 DURATION = 1.2
 OPACITY = .82
@@ -102,6 +118,27 @@ hl.bind('mouse:273', hl.dsp.window.resize(), {{mouse=true}})
             result[key] = raw
         return result
 
+    def wait_native_motion_end(self, kind, data):
+        # ReviewSession package mode (manifest set) has no native lifecycle
+        # events; preserve its fixed settle. Native mode waits for the actual
+        # matching end event (pieces ends ~2.2s after release, beyond a 1s sleep).
+        if getattr(self, 'manifest', None) is not None:
+            time.sleep(1.0)
+            return
+        end_kind = ('resize-end' if kind == 'resize'
+                    else motion_events(data.get('options'), data)[1])
+        paths = [self.out/'hyprland.log', getattr(self, 'instance_log', None)]
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
+            for path in paths:
+                if path is None or not path.exists():
+                    continue
+                for found_kind, _seed, ns in EVENT.findall(path.read_text(errors='replace')):
+                    if found_kind == end_kind and int(ns) >= data['begin_ns']:
+                        return
+            time.sleep(.05)
+        require(False, f'{kind}: {end_kind} not observed within timeout')
+
     def grab(self, kind, data):
         client = self.lookup(IDENT)
         require(client is not None, f'{kind}: no live specimen')
@@ -134,7 +171,7 @@ hl.bind('mouse:273', hl.dsp.window.resize(), {{mouse=true}})
                 data['release_ns'] = CLOCK()
             finally:
                 pointer.close()
-        time.sleep(1.0)
+        self.wait_native_motion_end(kind, data)
         final = self.lookup(IDENT)
         require(final is not None and final['address'] == client['address'], f'{kind}: changed identity')
         want = ([x + delta[0], y + delta[1], w, h] if kind == 'carry' else
@@ -171,6 +208,8 @@ def analyze(out, data):
                         'carry': ('carry-start', 'carry-end'), 'resize': ('resize-start', 'resize-end'),
                         'close': ('regional-close-start', 'regional-close-end')}.items():
         interval = data['stages'][stage]
+        if stage == 'carry':
+            pair = motion_events(interval.get('options'), data)
         selected = [row for row in events if interval['begin_ns'] <= row['mono_ns'] <= interval['end_ns']]
         starts = [row for row in selected if row['kind'] == pair[0]]
         ends = [row for row in selected if row['kind'] == pair[1]]
