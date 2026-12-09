@@ -86,6 +86,12 @@ namespace hyprimate::animation::close_detail {
         return texture && texture->m_texID != 0 && same_extent(texture->m_size, extent);
     }
 
+#ifdef HYPRIMATE_DIAGNOSTICS
+    inline bool liquid_timing_trace_enabled() {
+        static const bool enabled = std::getenv("HYPRIMATE_LIQUID_TIMING_TRACE") != nullptr;
+        return enabled;
+    }
+#endif
 }  // namespace hyprimate::animation::close_detail
 
 using namespace hyprimate::animation::close_detail;
@@ -536,6 +542,32 @@ void CAnimationCloseRenderer::draw_item(
             }, [&] {
                 if (!FOUND->public_close_only || NATIVE_BLUR) { native.draw_backdrop(EFFECTS, guard); }
             }, SUBMIT);
+#ifdef HYPRIMATE_DIAGNOSTICS
+            if (QUEUED && guard.renderer.valid() && guard.model.valid() &&
+                physical_monitor(ctx, monitor) && liquid_timing_trace_enabled()) {
+                const auto RECORD = std::ranges::find(m_records, item.fadeout_id, &Record::fadeout);
+                if (RECORD != m_records.end() && !RECORD->liquid_bench_close_reported) {
+                    RECORD->liquid_bench_close_reported = true;
+                    const auto PRESENTATION = guard.pose ? guard.pose->presentation : FOUND->render_box;
+                    auto native_box = FOUND->render_box;
+                    if (item.fadeout) {
+                        const auto box = item.fadeout->renderBox();
+                        native_box = {box.x, box.y, box.w, box.h};
+                    }
+                    std::fprintf(stderr,
+                        "liquid-bench-close route=%s monitor=%llu fadeout=%llu revision=%llu scale=%.17g "
+                        "source=%.17g,%.17g,%.17g,%.17g presentation=%.17g,%.17g,%.17g,%.17g "
+                        "native_box=%.17g,%.17g,%.17g,%.17g\n",
+                        FOUND->public_close_only ? "package" : "native",
+                        static_cast<unsigned long long>(FOUND->monitor),
+                        static_cast<unsigned long long>(item.fadeout_id),
+                        static_cast<unsigned long long>(guard.pose ? guard.pose->revision : 0), FOUND->scale,
+                        FOUND->source_device.x, FOUND->source_device.y, FOUND->source_device.w,
+                        FOUND->source_device.h, PRESENTATION.x, PRESENTATION.y, PRESENTATION.w,
+                        PRESENTATION.h, native_box.x, native_box.y, native_box.w, native_box.h);
+                }
+            }
+#endif
             if (FOUND->public_close_only && QUEUED && guard.renderer.valid() && guard.model.valid() &&
                 physical_monitor(ctx, monitor)) {
                 const auto RECORD = std::ranges::find(m_records, item.fadeout_id, &Record::fadeout);

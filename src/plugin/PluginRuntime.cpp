@@ -155,11 +155,15 @@ CPluginRuntime::Impl::Impl(HANDLE handle) : m_handle(handle) {
 
     m_open = Event::bus()->m_events.window.openLate.listen([this](const PHLWINDOW &window) {
         if (window) {
+            const hyprimate::perf::OutsideOutputScope acquisition{
+                m_port.monitor_identity(window->m_monitor.lock()), "open"};
             m_animations.track(PHLWINDOWREF{window});
         }
     });
     m_close_event = Event::bus()->m_events.window.close.listen([this](const PHLWINDOW &window) {
         if (window) {
+            const hyprimate::perf::OutsideOutputScope acquisition{
+                m_port.monitor_identity(window->m_monitor.lock()), "close"};
             m_animations.close(
                 m_port.identity(PHLWINDOWREF{window}), hyprimate::animation::Clock::now());
         }

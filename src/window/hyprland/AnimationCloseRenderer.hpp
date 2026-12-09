@@ -95,6 +95,7 @@ class CAnimationCloseRenderer {
         std::uint32_t transform = 0;
         bool awaiting_physical_queue = false;
         bool close_blur_reported = false;
+        bool liquid_bench_close_reported = false;
         // Keep a prepublished association through reentrant pruning, but not past either owner.
         hyprimate::animation::CallbackLifetime::Ticket binding_renderer, binding_model;
     };

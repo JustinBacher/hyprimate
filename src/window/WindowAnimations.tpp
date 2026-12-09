@@ -27,6 +27,12 @@ namespace hyprimate::animation {
             return facts && facts->monitor == observation.monitor && facts->scale == observation.scale &&
                 same_box(facts->screen, observation.screen);
         }
+#ifdef HYPRIMATE_DIAGNOSTICS
+        inline bool liquid_timing_trace_enabled() {
+            static const bool enabled = std::getenv("HYPRIMATE_LIQUID_TIMING_TRACE") != nullptr;
+            return enabled;
+        }
+#endif
     }  // namespace detail
 
     template <class Port, class... Styles>
@@ -236,6 +242,7 @@ namespace hyprimate::animation {
         const auto OWNERSHIP = ITEM.ownership;
         const auto LIFE = ITEM.life;
         const bool PUBLIC_OWNED = ITEM.public_close_only && LIFE == Life::DyingOwned;
+        const perf::OutsideOutputScope RETIRE{MONITOR, "retire"};
         if (why == End::Interrupted) {
             if constexpr (requires { m_port.interrupt_continuation(handle); })
                 m_port.interrupt_continuation(handle);
@@ -321,6 +328,17 @@ namespace hyprimate::animation {
         }
         m_port.recheck_scanout(MONITOR);
         std::erase_if(m_entries, [handle](const auto &item) { return item.handle == handle; });
+#ifdef HYPRIMATE_DIAGNOSTICS
+        if (detail::liquid_timing_trace_enabled()) {
+            const auto MONOTONIC_NS = std::chrono::duration_cast<std::chrono::nanoseconds>(
+                Clock::now().time_since_epoch()).count();
+            std::fprintf(stderr,
+                "liquid-bench-end style=%u monitor=%llu handle=%u:%u phase=%s monotonic_ns=%lld\n",
+                static_cast<unsigned>(handle.style), static_cast<unsigned long long>(MONITOR), handle.index,
+                handle.generation, LIFE == Life::Mapped ? "mapped" : "close",
+                static_cast<long long>(MONOTONIC_NS));
+        }
+#endif
     }
     template <class Port, class... Styles>
     void CWindowAnimations<Port, StyleList<Styles...>>::finish_draw(InFlightDraw &flight) {

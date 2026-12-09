@@ -21,6 +21,7 @@
 #include "window/WindowAnimations.hpp"
 #include "window/construction/ConstructionRenderer.hpp"
 #include "perf/SmokeEvidence.hpp"
+#include "perf/LiveProfiler.hpp"
 #include "workspace/WorkspaceCaptureScope.hpp"
 
 using namespace hyprimate::animation::close_detail;
@@ -228,6 +229,7 @@ void CAnimationCloseRenderer::on_fadeout_created(
         }
     };
     try {
+        const hyprimate::perf::OutsideOutputScope acquisition{facts.monitor, "close-bind"};
         m_animations.bind_fadeout(WINDOW_ID, facts, IMAGE);
     } catch (...) {
         FINISH_BINDING();
