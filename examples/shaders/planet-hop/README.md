@@ -50,7 +50,7 @@ The frame texture requires RGBA32F color-renderability. The scene texture uses R
 The separate `effect-wide.json` and `effect-wide-live-layers.json` manifests
 are experimental scene-stack candidates for `monitor`, `all`, `solar_system`
 and individually captured floating windows. They are **not yet fully qualified**;
-use the native style until the remaining material and performance gates pass.
+use the native style until the remaining performance and animated-HUD-blur/popups evidence gates pass. Wide material parameters now mirror the focused candidate.
 The live-layer variant must be selected for native
 HUD replay; the ordinary variant uses world or fading overlays. Both require
 `style="planet_hop"` and take layout and window modes from the native options.

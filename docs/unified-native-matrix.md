@@ -400,8 +400,17 @@ path additionally has phase-locked native/package replay for wider layouts,
 anchored windows and visible inactive previews on NVIDIA GLES 3.2 and Mesa
 GLES 3.0. Private Hyprland witnesses cover all three layouts and monitor HUD,
 including output removal, queued navigation and late protection denial.
-Full material and performance parity remain separate gates; retain the
-native renderer.
+Wide-layout material parity is now at the same level as focused (both wide
+manifests declare the 18 material parameters; parameterized package-locally
+and verified phase-locked on NVIDIA GLES 3.2 and Mesa llvmpipe GLES 3.0,
+2026-12-09). Animated HUD blur/popups during a hop have host live-layer
+replay (Bottom -> Blur -> Top -> Overlay -> Popups) but no phase-locked live
+evidence on either driver; stationary live shells are witnessed live, and
+unsafe or non-opted-in HUD falls back to native presentation (see the
+runtime report, Wide material parity section). The hardware floor for pixel
+equivalence is software GLES 3.0 (Mesa llvmpipe, 1.13x offscreen
+package/native at 160x100); nothing below GLES 3.0 is claimed. End-to-end
+performance parity remains a separate gate; retain the native renderer.
 
 ## Timing, state, safety and candidate design
 

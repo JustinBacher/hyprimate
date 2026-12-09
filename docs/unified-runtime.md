@@ -1674,8 +1674,9 @@ settled output. Run the same harness with `--hud`.
  (1.36×); Mesa native 8.25 ms vs package 9.29 ms (1.13×). These are launcher-
  overhead/CPU-bound figures, not end-to-end compositor measurements.
 
-Animated HUD blur and popups, minimum-hardware equivalence and controlled
-end-to-end performance remain unqualified. Retain native Planet Hop.
+Controlled end-to-end performance remains unqualified. Animated HUD
+blur/popups and minimum-hardware equivalence are scoped below. Retain
+native Planet Hop.
 Prompt #18 was closed in-session (2026-12-09) for focused-layout material
 parity and the offscreen matched-performance measurement above; that closure
 does not qualify end-to-end compositor performance.
@@ -1692,8 +1693,55 @@ RTX 5060 Ti) and Mesa llvmpipe GLES 3.0 (26.2.5), using both directions,
 reversed phase order, monitor/all/solar-system camera paths, shell-free HUD
 and synthetic floating capture pairs. Each layout includes an assertion that
 preview pixels actually change an interior frame. These are 160×100
-phase-locked comparisons; optional material configurations and end-to-end
-performance require separate evidence.
+phase-locked comparisons; end-to-end performance requires separate
+evidence (wide-layout material parity is recorded below).
+
+### Wide material parity, HUD scope and hardware floor (2026-12-09)
+
+Both wide manifests now declare the same 18 material parameters as the
+focused candidate, and the wide shaders are parameterized package-locally:
+sky star density/parallax, geometry sampling-quality chart snapping
+(24/40/64), depth-PNG/noise relief (depth_png, depth_strength,
+depth_enabled), and core lighting, clouds and atmosphere in both the
+opaque-world and preview passes. The parameter defaults reproduce the
+previous hard-coded wide material, so default wide rendering is unchanged.
+planet-package-tests gained wide material-off, depth-PNG, alternate
+material (coverage 0.45, elevation 0.55, fade 0.45, rotation limit 1.2)
+and sampling-quality 0/1 cases; the full focused+wide suite passes
+phase-locked native/package comparisons on NVIDIA GLES 3.2 and exact Mesa
+llvmpipe GLES 3.0 (ctest -R '^planet-package(-es30)?-tests$', 2026-12-09).
+
+Animated HUD blur/popups: no Planet-local blur path was added because the
+shared host already replays the full native HUD sequence
+(Bottom -> Blur -> Top -> Overlay -> Popups) for authored live_layers
+packages after the scene draw, including a local preblur of the animated
+scene behind blurred shells, gated by the native-HUD safety facts. The
+focused and wide live-layer candidates declare that opt-in. Live evidence
+on 2026-12-09 (private Hyprland, RTX 2070 SUPER) for focused surface/fade
+and wide solar_system surface/floating/fade hops repainted the
+stationary Bottom/Top shells inside their footprints only (0 changed
+outside) with exact settled endpoints in both directions
+(/tmp/planet-hud-live-20261209/observations.json,
+/tmp/planet-wide-live-20261209/observations.json). Limitation: there is
+no phase-locked live evidence for animated backdrop blur on blurred HUD
+shells or for popups during a hop on either driver — live fixtures are
+request-timed, use stationary translucent shells without backdrop blur,
+and do not exercise popups; a live Mesa session is unavailable (llvmpipe
+nested sessions need the private vkms guest), so Mesa coverage remains the
+exact GLES 3.0 raw harness with static-HUD replay. Observed fallback: a
+popup without the live-layer opt-in, or an unsafe HUD (retiring shell,
+fadeout), refuses capture/presentation and the ordinary native compositor
+draw presents the turn with native HUD, blur and popups; protected pixels
+are never exposed.
+
+Minimum hardware: the package requires GLES 3.0 (--require-es30), and
+the lowest tested tier is Mesa llvmpipe software GLES 3.0, where exact
+phase-locked parity (including the wide material cases above) holds. The
+recorded matched offscreen timing at 160x100 on llvmpipe is native
+8.25 ms/frame vs package 9.29 ms/frame (1.13x, launcher-bound). Equivalence
+is therefore claimed down to software GLES 3.0 rendering; it is not claimed
+below GLES 3.0, and end-to-end compositor performance remains unqualified
+at every tier.
 
 The [private Hyprland 0.57.0 monitor witness](/var/tmp/hyprimate-planet-warm-retry.95iF5l/monitor/observations.json)
 exercised native and package routes for surface/floating/fade windows with

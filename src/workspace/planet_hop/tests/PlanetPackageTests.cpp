@@ -406,8 +406,17 @@ namespace {
         if (glGetError() != GL_NO_ERROR) { std::fprintf(stderr, "Planet comparison left a GL error\n"); return false; }
         return true;
     }
-    bool run_wide(const shader::Package &package, bool hud, bool floating, bool inventory) {
-        auto values = shader::parameter_values(package);
+    bool run_wide(const shader::Package &package, bool hud, bool floating, bool inventory,
+             const PlanetRenderSettings *material = nullptr, const std::string &material_overrides = {},
+             std::string_view material_label = "default", double coverage = .7, bool depth_png = false) {
+        if (package.parameters.size() != 18 || package.workspace_capture.scene != shader::WorkspaceScene::PlanetHop ||
+            package.workspace_capture.profile != shader::WorkspaceCaptureProfile::SceneStack ||
+            package.workspace_capture.live_layers != hud) {
+            std::fprintf(stderr, "wide Planet manifest does not declare the scene_stack planet_hop contract\n");
+            return false;
+        }
+        auto values = material_overrides.empty() ? shader::parameter_values(package) :
+            shader::parameter_values(package, "{" + material_overrides + "}");
         std::string error;
         shader::Program program;
         shader::Instance instance;
@@ -419,8 +428,9 @@ namespace {
         }
         Fixture fixture(hud);
         PlanetTestRenderer renderer;
-        if (!fixture.valid() || !renderer.initialize_raw() || !renderer.prepare_depth("")) return false;
+        if (!fixture.valid() || !renderer.initialize_raw() || !renderer.prepare_depth(depth_png ? DEPTH_PNG : "")) return false;
         PlanetRenderSettings settings{};
+        if (material) settings = *material;
         settings.overlay_mode = hud ? 1 : 2;
         settings.window_mode = floating ? 1 : 0;
         std::uint64_t tick = 0;
@@ -438,6 +448,11 @@ namespace {
                     .monitor_width = WIDTH, .monitor_height = HEIGHT};
                 planet::SceneOptions options{};
                 options.planet_layout = layout;
+                options.planet_coverage = coverage;
+                if (material) {
+                    options.rotation_enabled = material->rotation_enabled;
+                    options.rotation_limit = material->rotation_limit;
+                }
                 const auto journey = planet::make_journey(from, to, options, double(WIDTH) / HEIGHT);
                 for (bool descending : {false, true}) {
                     for (std::size_t phase_index = 0; phase_index < PHASES.size(); ++phase_index) {
@@ -497,13 +512,14 @@ namespace {
                         scene.to = vec(frame.destination_center, frame.destination_curvature);
                         scene.camera = vec(frame.camera_position, frame.endpoint_envelope);
                         scene.origin = vec(frame.world_origin, frame.travel_progress);
-                        scene.options = {float(frame.radius), float(frame.coverage), .35F, .2F};
+                        scene.options = {float(frame.radius), float(frame.coverage), settings.rotation_enabled ? float(settings.rotation_limit) : 0.F, settings.elevation};
                         std::vector<shader::WorkspaceSceneItem> previews;
                         for (const auto &neighbor : neighbors) {
                             const auto slot = neighbor.endpoint.placement;
                             shader::WorkspaceSceneItem preview{};
                             const float phase_offset=float((slot*11400714819323198485ULL)>>56U)/255.F-.5F;
-                            const float angle=.35F*float(frame.endpoint_envelope)*
+                            const float limit = settings.rotation_enabled ? std::clamp(settings.rotation_limit, 0.F, .5F) : 0.F;
+                            const float angle=limit*float(frame.endpoint_envelope)*
                                 (.3F*phase_offset+.08F*float(std::sin(phase*3.141592653589793)));
                             preview.geometry=vec(neighbor.center, frame.radius*settings.solar_background_scale);
                             preview.material={float(WIDTH)/HEIGHT,angle,.5F,float(slot%3)};
@@ -526,7 +542,7 @@ namespace {
                         for (int side = 0; side < 2; ++side) {
                             const auto &capture = side ? native_textures.destination : native_textures.source;
                             const float d = side ? 1.F-phase : phase;
-                            const float a = std::clamp(d/.2F, 0.F, 1.F);
+                            const float a = std::clamp(d/std::clamp(settings.fade, .02F, 1.F), 0.F, 1.F);
                             const float fade = 1.F-a*a*(3.F-2.F*a);
                             if (!hud) append(capture.bottom, 0, side, fade);
                             if (!floating) append(capture.windows, 1, side, 1.F);
@@ -542,7 +558,7 @@ namespace {
                                         .radius=frame.radius,.coverage=frame.coverage,.curvature=curve,
                                         .rotation=rotation,.center=center,.elevation=elevation});
                                 };
-                                const auto anchor = project(u, std::abs(settings.depth_strength)*.5 + settings.elevation);
+                                const auto anchor = project(u, (settings.depth_enabled ? std::abs(settings.depth_strength)*.5F : 0.F) + std::max(0.F, settings.elevation));
                                 const auto east = project(u+.001,0).position, west = project(u-.001,0).position;
                                 planet::Vec3 right{east.x-west.x,east.y-west.y,east.z-west.z};
                                 const double length = std::hypot(right.x,right.y,right.z);
@@ -768,6 +784,60 @@ int main(int argc, char **argv) {
                         hud, floating, inventory);
                     return 1;
                 }
+        if (!hud) {
+            PlanetRenderSettings off{};
+            off.star_density = off.atmosphere_intensity = 0;
+            off.lighting = off.clouds = off.depth_enabled = false;
+            if (!run_wide(*wide, false, true, true, &off,
+                    "\"stars_enabled\":false,\"atmosphere_enabled\":false,\"lighting_enabled\":false,"
+                    "\"clouds_enabled\":false,\"depth_enabled\":false",
+                    "material-off")) {
+                std::fprintf(stderr, "wide Planet material-off comparison failed\n");
+                return 1;
+            }
+            PlanetRenderSettings depth{};
+            depth.depth_strength = .06F;
+            if (!run_wide(*wide, false, true, true, &depth,
+                    "\"depth_png\":true,\"depth_strength\":0.06",
+                    "material-depth", .7, true)) {
+                std::fprintf(stderr, "wide Planet material-depth comparison failed\n");
+                return 1;
+            }
+            PlanetRenderSettings alternate{};
+            alternate.star_density = .9F;
+            alternate.star_parallax = 1.7F;
+            alternate.atmosphere_intensity = .85F;
+            alternate.atmosphere_thickness = .18F;
+            alternate.light_direction = {.7F, -.25F, .45F};
+            alternate.night_brightness = .12F;
+            alternate.indirect_brightness = .55F;
+            alternate.cloud_coverage = .82F;
+            alternate.cloud_opacity = .55F;
+            alternate.cloud_speed = .35F;
+            alternate.depth_strength = .06F;
+            alternate.elevation = .55F;
+            alternate.fade = .45F;
+            alternate.rotation_limit = 1.2F;
+            if (!run_wide(*wide, false, true, true, &alternate,
+                    "\"star_density\":0.9,\"star_parallax\":1.7,\"atmosphere_intensity\":0.85,"
+                    "\"atmosphere_thickness\":0.18,\"light_direction\":[0.7,-0.25,0.45],"
+                    "\"night_brightness\":0.12,\"indirect_brightness\":0.55,\"cloud_coverage\":0.82,"
+                    "\"cloud_opacity\":0.55,\"cloud_speed\":0.35,\"depth_strength\":0.06",
+                    "material-alternate", .45)) {
+                std::fprintf(stderr, "wide Planet material-alternate comparison failed\n");
+                return 1;
+            }
+            for (int quality = 0; quality < 2; ++quality) {
+                PlanetRenderSettings sampled{};
+                sampled.quality = quality;
+                if (!run_wide(*wide, false, true, true, &sampled,
+                        "\"sampling_quality\":" + std::to_string(quality),
+                        quality == 0 ? "quality0" : "quality1")) {
+                    std::fprintf(stderr, "wide Planet sampling quality=%d comparison failed\n", quality);
+                    return 1;
+                }
+            }
+        }
     }
     std::puts("focused and wide Planet packages matched native and replay in both directions with capture history");
     return 0;
