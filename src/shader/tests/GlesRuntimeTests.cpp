@@ -1028,28 +1028,91 @@ void main() { color = texture(saved,hypr_uv); }
                 CHECK(near(pixel(layers.target, 1, 1), expected));
             }
         }
-        // An empty final pass still clears an explicitly private pooled output.
-        auto package = simple(R"(
+        // A clear-only empty ping-pong write must still publish the cleared
+        // bank. Both banks are seeded red first, so a missed flip would leave
+        // the following read seeing red instead of transparent.
+        {
+            Package package;
+            package.version = 2;
+            package.textures = {{.name = "state", .lifetime = Lifetime::Transient,
+                .ping_pong = true}};
+            empty_mesh(package);
+            const auto seed_fragment = R"(
+layout(location=0) out vec4 color;
+void main() { color = vec4(1,0,0,1); }
+)";
+            auto seed_a = raster("seed_a", seed_fragment, {STATE_WRITE});
+            seed_a.clear = true;
+            auto seed_b = raster("seed_b", seed_fragment, {STATE_WRITE});
+            seed_b.clear = true;
+            auto empty = raster("empty", R"(
+layout(location=0) out vec4 color;
+void main() { color = vec4(0,0,1,1); }
+)", {STATE_WRITE});
+            empty.mesh = 0;
+            empty.clear = true;
+            auto present = raster("present", R"(
+uniform highp sampler2D saved;
+layout(location=0) out vec4 color;
+void main() { color = texture(saved,hypr_uv); }
+)");
+            present.inputs = {{"saved", STATE_READ}};
+            package.passes = {std::move(seed_a), std::move(seed_b), std::move(empty),
+                std::move(present)};
+            Program program;
+            Instance instance;
+            std::string error;
+            const Values values{package.parameters[0].initial};
+            if (checked(program.initialize(std::move(package), values, error, eglGetProcAddress), error) &&
+                checked(instance.initialize(program, 2, 2, error), error) &&
+                checked(instance.render(layers.source, layers.target, true, error), error)) {
+                CHECK(near(pixel(layers.target, 0, 0), {}));
+                CHECK(near(pixel(layers.target, 1, 1), {}));
+            }
+        }
+        // An empty final pass still clears an explicitly private pooled output,
+        // whether the clear is explicit (pass.clear) or implicit
+        // (clear_before_render), and a later nonempty pass still draws.
+        for (const bool explicit_clear : {true, false}) {
+            auto package = simple(R"(
 layout(location=0) out vec4 color;
 void main() { color = vec4(0,0,1,1); }
 )");
-        package.version = 2;
-        empty_mesh(package);
-        package.passes[0].mesh = 0;
-        package.passes[0].clear = false;
-        Program program;
-        Instance instance;
-        std::string error;
-        layers.target.clear_before_render = true;
-        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, layers.target.framebuffer);
-        constexpr std::array<GLfloat, 4> blue{0, 0, 1, 1};
-        glClearBufferfv(GL_COLOR, 0, blue.data());
-        const Values values{package.parameters[0].initial};
-        if (checked(program.initialize(std::move(package), values, error, eglGetProcAddress), error) &&
-            checked(instance.initialize(program, 2, 2, error), error) &&
-            checked(instance.render(layers.source, layers.target, true, error), error)) {
-            CHECK(near(pixel(layers.target, 0, 0), {}));
-            CHECK(near(pixel(layers.target, 1, 1), {}));
+            package.version = 2;
+            empty_mesh(package);
+            package.passes[0].mesh = 0;
+            package.passes[0].clear = explicit_clear;
+            package.passes.push_back(raster("present", R"(
+layout(location=0) out vec4 color;
+void main() {
+    if (hypr_uv.x > 0.5) discard;
+    color = vec4(0,1,0,1);
+}
+)"));
+            Program program;
+            Instance instance;
+            std::string error;
+            layers.target.clear_before_render = !explicit_clear;
+            glBindFramebuffer(GL_DRAW_FRAMEBUFFER, layers.target.framebuffer);
+            constexpr std::array<GLfloat, 4> blue{0, 0, 1, 1};
+            glClearBufferfv(GL_COLOR, 0, blue.data());
+            glActiveTexture(GL_TEXTURE1);
+            glBindTexture(GL_TEXTURE_2D, layers.source.texture);
+            const auto active_before = integer(GL_ACTIVE_TEXTURE);
+            const auto binding_before = integer(GL_TEXTURE_BINDING_2D);
+            const auto framebuffer_before = integer(GL_DRAW_FRAMEBUFFER_BINDING);
+            const Values values{package.parameters[0].initial};
+            if (checked(program.initialize(std::move(package), values, error, eglGetProcAddress), error) &&
+                checked(instance.initialize(program, 2, 2, error), error) &&
+                checked(instance.render(layers.source, layers.target, true, error), error)) {
+                CHECK(integer(GL_ACTIVE_TEXTURE) == active_before);
+                CHECK(integer(GL_TEXTURE_BINDING_2D) == binding_before);
+                CHECK(integer(GL_DRAW_FRAMEBUFFER_BINDING) == framebuffer_before);
+                CHECK(glGetError() == GL_NO_ERROR);
+                CHECK(near(pixel(layers.target, 0, 0), {0, 255, 0, 255}));
+                CHECK(near(pixel(layers.target, 1, 1), {}));
+            }
+            glActiveTexture(GL_TEXTURE0);
         }
     }
 
