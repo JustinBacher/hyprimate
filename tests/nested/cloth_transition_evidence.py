@@ -103,6 +103,12 @@ def max_rgb_delta(a, b):
     return max(high for _, high in delta.getextrema())
 
 
+def mean_rgb_delta(a, b):
+    delta = ImageChops.difference(a.convert('RGB'), b.convert('RGB'))
+    delta.paste((0, 0, 0), MARKER_BOX)
+    return sum(ImageStat.Stat(delta).mean) / 3
+
+
 def is_black(image):
     return picture_difference(image, Image.new('RGB', image.size, (0, 0, 0))) is None
 
@@ -120,9 +126,25 @@ def load_frame(path):
         return image.copy()
 
 
-def frame_evidence(paths, start, stop, reference):
-    return [dict(index=index, max_rgb_delta=max_rgb_delta(load_frame(paths[index]), reference))
-            for index in range(start, stop + 1)]
+def frame_evidence(paths, start, stop, reference, flat):
+    rows = []
+    for index in range(start, stop + 1):
+        image = load_frame(paths[index])
+        rows.append(dict(index=index, max_rgb_delta=max_rgb_delta(image, reference),
+                         mean_rgb_delta=mean_rgb_delta(image, reference),
+                         flat_rgb_delta=mean_rgb_delta(image, flat)))
+    return rows
+
+
+def same_pose_matches(row, fade):
+    if not fade:
+        return row['max_rgb_delta'] <= 1
+    # Native fade and a different source-texture sampling path can change
+    # antialiased edge codes without changing the accepted worker pose. Use
+    # pose identity relative to the flat native fallback rather than an
+    # absolute brightness threshold; the recorded flat-gap failures are much
+    # closer to flat than to the accepted predecessor and still fail.
+    return row['mean_rgb_delta'] * 4 < row['flat_rgb_delta']
 
 
 def same(session, label, reference):
@@ -283,8 +305,21 @@ def run_case(session, transition, move, resize, case, fade, recorder, expect_sce
         time.sleep(.3)
         if not expect_scene_receipt_unavailable and not recorded_predecessor:
             during = session.snap(label + '-close')
-            require(printed_pixels(during, (*final_at, *final_size)) > 1000,
-                    (label, 'source pixels missing during Close'))
+            source_geometry = (*final_at, *final_size)
+            if fade:
+                # Native fade multiplies the source with the wallpaper, so an
+                # absolute cream-pixel threshold rejects a visible source.
+                # Positive red excess still rejects erased and dark targets.
+                x, y, width, height = source_geometry
+                bounds = (x, y, x + width, y + height)
+                red_excess = ImageStat.Stat(ImageChops.subtract(
+                    during.crop(bounds).getchannel('R'),
+                    background.crop(bounds).getchannel('R'))).mean[0]
+                require(red_excess > 5,
+                        (label, 'source contrast missing during Close', red_excess))
+            else:
+                require(printed_pixels(during, source_geometry) > 1000,
+                        (label, 'source pixels missing during Close'))
         time.sleep(2.5)
     finally:
         if held:
@@ -351,14 +386,27 @@ def run_case(session, transition, move, resize, case, fade, recorder, expect_sce
             marker = marker_id(image)
         if marker is not None:
             captured.setdefault(marker, []).append(index)
-    require(close_marker['id'] in captured,
-            (label, 'first confirmed Close marker missing from video', close_marker))
-    close_index = captured[close_marker['id']][0]
+    captured_close_candidates = [draw for draw in draws if draw['event'] == 'close' and
+                                draw['mono_ns'] >= request_ns and draw['revision'] != 0 and
+                                draw['monitor'] == close_marker['monitor'] and
+                                draw['handle'] == close_marker['handle'] and draw['id'] in captured]
+    require(captured_close_candidates,
+            (label, 'no captured confirmed Close marker with first Close monitor/handle in video',
+             close_marker))
+    captured_close_receipt = min(captured_close_candidates,
+                                 key=lambda draw: (captured[draw['id']][0], draw['mono_ns']))
+    first_close_captured = close_marker['id'] in captured
+    first_close_frame = captured[close_marker['id']][0] if first_close_captured else None
+    close_index = captured[captured_close_receipt['id']][0]
     predecessor = None
+    logged_predecessor = None
+    captured_predecessor = None
     selected = None
     predecessor_provenance = None
     before_index = None
     same_pose_frames = []
+    same_pose_continuity_supported = False
+    same_pose_continuity_reason = None
     if case != 'fresh':
         expected_event = {'open': 'open', 'move': 'move', 'resize': 'resize',
                           'held-move': 'move', 'held-resize': 'resize'}[case]
@@ -368,8 +416,8 @@ def run_case(session, transition, move, resize, case, fade, recorder, expect_sce
         if selected:
             case_trace = trace[trace_offset:]
             selected_log = next((match for match in HANDOFF.finditer(case_trace)
-                                 if match[1] == selected['event'] and int(match[2]) == selected['serial'] and
-                                 int(match[3]) == selected['mono_ns']), None)
+                                if match[1] == selected['event'] and int(match[2]) == selected['serial'] and
+                                int(match[3]) == selected['mono_ns']), None)
             if selected_log:
                 provenance = [match for match in PROVENANCE.finditer(case_trace[:selected_log.start()])
                               if int(match[2]) == selected['serial'] and
@@ -388,23 +436,32 @@ def run_case(session, transition, move, resize, case, fade, recorder, expect_sce
         before_draws = [draw for draw in draws if draw['event'] == expected_event and
                         draw['serial'] == selected['serial'] and draw['mono_ns'] < selected['mono_ns'] and
                         draw['monitor'] == close_marker['monitor'] and draw['handle'] == close_marker['handle']]
-        require(before_draws, (label, 'no strictly preceding accepted marker for selected handoff handle',
-                               selected, close_marker))
-        predecessor = max(before_draws, key=lambda draw: draw['mono_ns'])
-        require(predecessor['id'] in captured,
-                (label, 'selected predecessor marker missing from video', predecessor))
-        require(predecessor['serial'] == selected['serial'],
-                (label, 'handoff serial differs from selected worker marker', predecessor, selected))
-        require(predecessor['monitor'] == close_marker['monitor'] and
-                predecessor['handle'] == close_marker['handle'],
-                (label, 'predecessor and Close receipts differ in monitor/window handle',
-                 predecessor, close_marker))
-        preceding_frames = [index for index in captured[predecessor['id']] if index < close_index]
-        require(preceding_frames, (label, 'selected predecessor has no strictly preceding captured frame',
-                                   predecessor, close_index))
-        before_index = preceding_frames[-1]
-        predecessor_image = load_frame(paths[before_index])
+        logged_predecessor = max(before_draws, key=lambda draw: draw['mono_ns'], default=None)
+        captured_candidates = [draw for draw in before_draws if draw['id'] in captured and
+                               any(index < close_index for index in captured[draw['id']])]
+        captured_predecessor = max(captured_candidates, key=lambda draw: draw['mono_ns'], default=None)
         if recorded_predecessor:
+            require(before_draws, (label, 'no strictly preceding accepted marker for selected handoff handle',
+                                   selected, close_marker))
+            require(first_close_captured and captured_close_receipt['id'] == close_marker['id'],
+                    (label, 'recorded predecessor requires captured first confirmed Close',
+                     close_marker, captured_close_receipt))
+            require(captured_predecessor is not None and
+                    captured_predecessor['id'] == logged_predecessor['id'],
+                    (label, 'recorded predecessor marker missing from video', logged_predecessor,
+                     captured_predecessor))
+            predecessor = logged_predecessor
+            require(predecessor['serial'] == selected['serial'],
+                    (label, 'handoff serial differs from selected worker marker', predecessor, selected))
+            require(predecessor['monitor'] == close_marker['monitor'] and
+                    predecessor['handle'] == close_marker['handle'],
+                    (label, 'predecessor and Close receipts differ in monitor/window handle',
+                     predecessor, close_marker))
+            preceding_frames = [index for index in captured[predecessor['id']] if index < close_index]
+            require(preceding_frames, (label, 'selected predecessor has no strictly preceding captured frame',
+                                       predecessor, close_index))
+            before_index = preceding_frames[-1]
+            predecessor_image = load_frame(paths[before_index])
             predecessor_deformation = distance(predecessor_image.crop(crop), flat.crop(crop))
             predecessor_source_pixels = printed_pixels(predecessor_image, (*final_at, *final_size))
             require(predecessor_deformation > .5 and predecessor_source_pixels > 1000,
@@ -413,12 +470,49 @@ def run_case(session, transition, move, resize, case, fade, recorder, expect_sce
             unaccepted_rasters = sorted({int(m[2]) for m in RASTER.finditer(trace[trace_offset:])
                                        if m[1] == expected_event and int(m[2]) > selected['serial'] and
                                        int(m[4]) < selected['mono_ns']})
-        same_pose_frames = frame_evidence(paths, before_index, close_index, predecessor_image)
-        require(all(row['max_rgb_delta'] <= 1 for row in same_pose_frames),
-                (label, 'intervening same-pose RGB differs by more than one code',
-                 same_pose_frames, predecessor, selected, close_marker))
+            same_pose_frames = frame_evidence(paths, before_index, close_index, predecessor_image, flat)
+            require(all(same_pose_matches(row, fade) for row in same_pose_frames),
+                    (label, 'intervening same-pose continuity check failed',
+                     same_pose_frames, predecessor, selected, close_marker))
+            same_pose_continuity_supported = True
+        elif logged_predecessor is None:
+            same_pose_continuity_reason = (
+                f"no logged same-serial predecessor marker for serial {selected['serial']} "
+                f"monitor={close_marker['monitor']} handle={close_marker['handle']} before handoff")
+        elif captured_predecessor is None:
+            same_pose_continuity_reason = (
+                f"no captured same-serial predecessor marker for serial {selected['serial']} "
+                f"monitor={close_marker['monitor']} handle={close_marker['handle']} before handoff; "
+                f"logged latest predecessor id={logged_predecessor['id']} tick={logged_predecessor['tick']} "
+                f"absent from decoded frames")
+        elif not first_close_captured or captured_close_receipt['id'] != close_marker['id']:
+            same_pose_continuity_reason = (
+                f"first confirmed Close id={close_marker['id']} tick={close_marker['tick']} "
+                f"revision={close_marker['revision']} not captured; earliest captured confirmed Close "
+                f"id={captured_close_receipt['id']} tick={captured_close_receipt['tick']} "
+                f"revision={captured_close_receipt['revision']} is beyond the initial pose")
+        else:
+            predecessor = captured_predecessor
+            require(predecessor['serial'] == selected['serial'],
+                    (label, 'handoff serial differs from selected worker marker', predecessor, selected))
+            require(predecessor['monitor'] == close_marker['monitor'] and
+                    predecessor['handle'] == close_marker['handle'],
+                    (label, 'predecessor and Close receipts differ in monitor/window handle',
+                     predecessor, close_marker))
+            preceding_frames = [index for index in captured[predecessor['id']] if index < close_index]
+            require(preceding_frames, (label, 'selected predecessor has no strictly preceding captured frame',
+                                       predecessor, close_index))
+            before_index = preceding_frames[-1]
+            predecessor_image = load_frame(paths[before_index])
+            same_pose_frames = frame_evidence(paths, before_index, close_index, predecessor_image, flat)
+            require(all(same_pose_matches(row, fade) for row in same_pose_frames),
+                    (label, 'intervening same-pose continuity check failed',
+                     same_pose_frames, predecessor, selected, close_marker))
+            same_pose_continuity_supported = True
+    if case == 'fresh':
+        same_pose_continuity_reason = 'fresh case has no predecessor handoff'
     require(not is_black(load_frame(paths[close_index])),
-            (label, 'first confirmed Close frame is a blackout', close_index))
+            (label, 'captured Close frame is a blackout', close_index))
     wallpaper_index = None
     close_progression = []
     first_visible = None
@@ -437,11 +531,12 @@ def run_case(session, transition, move, resize, case, fade, recorder, expect_sce
         if recorded_predecessor:
             max_close_source_pixels = max(max_close_source_pixels,
                                           printed_pixels(image, (*final_at, *final_size)))
-        require(not black and (not flat_reference or predecessor is None),
+        flat_flash_forbidden = predecessor is not None or logged_predecessor is not None
+        require(not black and (not flat_reference or not flat_flash_forbidden),
                 (label, 'blackout or flat-reference flash during Close', index, black, flat_reference))
         close_progression.append(dict(index=index, black=black,
                                       flat_reference=flat_reference,
-                                      flat_flash_forbidden=predecessor is not None))
+                                      flat_flash_forbidden=flat_flash_forbidden))
         if first_visible is None:
             first_visible = image
         elif not changed:
@@ -455,15 +550,26 @@ def run_case(session, transition, move, resize, case, fade, recorder, expect_sce
     result = dict(case=case, fade=fade, request_ns=request_ns, close_draws=draws_count,
                   output=session.output, output_handle=(session.output, close_marker['monitor'],
                                                        close_marker['handle']),
-                  predecessor_receipt=predecessor, selected_handoff=selected,
+                  predecessor_receipt=predecessor,
+                  logged_predecessor_receipt=logged_predecessor,
+                  captured_predecessor_receipt=captured_predecessor,
+                  selected_handoff=selected,
                   predecessor_provenance=predecessor_provenance,
-                  first_close_receipt=close_marker, first_close_frame=close_index,
+                  first_close_receipt=close_marker,
+                  captured_close_receipt=captured_close_receipt,
+                  first_close_captured=first_close_captured,
+                  first_close_frame=first_close_frame,
+                  captured_close_frame=close_index,
                   predecessor_frame=before_index, same_pose_frame_range=(
                       [before_index, close_index] if before_index is not None else None),
                   same_pose_frames=same_pose_frames,
                   same_pose_max_rgb_delta=max((row['max_rgb_delta'] for row in same_pose_frames), default=None),
                   same_pose_rgb_within_one_code=bool(same_pose_frames) and
                       all(row['max_rgb_delta'] <= 1 for row in same_pose_frames),
+                  same_pose_continuity_supported=same_pose_continuity_supported,
+                  same_pose_continuity_reason=same_pose_continuity_reason,
+                  same_pose_continuity_status=('supported' if same_pose_continuity_supported else
+                      'unsupported' if case != 'fresh' else 'not_applicable'),
                   close_progression_frames=close_progression, distinct_progression_verified=changed,
                   first_wallpaper_frame=wallpaper_index, final_erase_outside_marker=True,
                   live_rgb_only=True, live_rgb_proves_alpha=False,

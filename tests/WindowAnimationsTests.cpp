@@ -984,6 +984,111 @@ namespace {
         }
     }
 
+    void lifecycle_close_terminal_empty_pose_completes_after_commit() {
+        const auto confirm_staged = [](LifecycleFixture &fixture, std::uint64_t fadeout) {
+            const auto view = fixture.module.dying_view_for(fadeout);
+            CHECK(view && view->staged);
+            if (!view || !view->staged) return;
+            CHECK(fixture.module.confirm_lifecycle_close_presented(
+                view->handle, fadeout, view->staged->revision, fixture.port.now));
+        };
+        const auto begin_close = [&](LifecycleFixture &fixture, std::uint64_t fadeout,
+                                     const Box &initial_bounds) {
+            fixture.policy.closing = true;
+            fixture.policy.close_available = true;
+            fixture.module.configure(fixture.policy);
+            fixture.window(1, 1, false);
+            fixture.module.close(1, fixture.port.now);
+            const auto handle = fixture.module.pending_for(1);
+            CHECK(handle);
+            fixture.log().initial_close = {.running = true, .bounds = initial_bounds};
+            FadeoutFacts fade{.now = fixture.port.now, .fadeout = fadeout,
+                .monitor = 1, .workspace = 1,
+                .native_box = {.x = 95, .y = 95, .w = 110, .h = 90},
+                .image_size = {.x = 800, .y = 600}, .scale = 1, .alpha = 1,
+                .alive = true, .image_available = true};
+            fixture.port.fadeouts.emplace(fade.fadeout, fade);
+            fixture.module.bind_fadeout(1, fade, {.id = 87});
+            const auto view = fixture.module.dying_view_for(fadeout);
+            if (view && view->staged) {
+                CHECK(fixture.module.confirm_lifecycle_close_presented(
+                    view->handle, fadeout, view->staged->revision, fixture.port.now));
+            }
+            return handle;
+        };
+        {
+            // After a presented commit, a subpixel strip and then a fully
+            // empty near-outside pose are a disappearing close: advance must
+            // reach completion and the normal live-facts tombstone, which
+            // native_finished then releases.
+            LifecycleFixture fixture;
+            const auto handle = begin_close(fixture, 841, {.x = 10, .y = 12, .w = 40, .h = 30});
+            CHECK(handle && fixture.module.active(*handle));
+            if (!handle) return;
+            fixture.probe().advance_bounds = {.x = 10, .y = -124.6, .w = 40, .h = 30};
+            fixture.frame();
+            CHECK(fixture.module.active(*handle));
+            confirm_staged(fixture, 841);
+            fixture.probe().advance_bounds = {.x = 10, .y = -125.5, .w = 40, .h = 30};
+            fixture.frame();
+            CHECK(fixture.module.active(*handle));
+            CHECK(fixture.module.suppresses(841) && fixture.port.suppressed.contains(841));
+            confirm_staged(fixture, 841);
+            fixture.probe().running = false;
+            fixture.frame();
+            CHECK(!fixture.module.active(*handle));
+            CHECK(fixture.log().last_end == End::Completed);
+            CHECK(fixture.module.suppresses(841) && fixture.port.suppressed.contains(841));
+            fixture.module.native_finished(841);
+            CHECK(!fixture.module.suppresses(841) && !fixture.port.suppressed.contains(841));
+        }
+        {
+            // Born-empty: no commit ever presented, so an empty first pose
+            // still interrupts to the native fade.
+            LifecycleFixture fixture;
+            const auto handle =
+                begin_close(fixture, 842, {.x = -1000, .y = -1000, .w = 40, .h = 30});
+            CHECK(handle && !fixture.module.active(*handle));
+            CHECK(fixture.log().last_end == End::Interrupted);
+            CHECK(!fixture.module.suppresses(842));
+        }
+        {
+            // A finite pose wholly beyond the capture after a presented
+            // commit completes unchanged: presented-empty confirmation and
+            // the terminal frame end it Completed, then native_finished
+            // releases the tombstone.
+            LifecycleFixture fixture;
+            const auto handle = begin_close(fixture, 844, {.x = 10, .y = 12, .w = 40, .h = 30});
+            CHECK(handle && fixture.module.active(*handle));
+            if (!handle) return;
+            fixture.probe().advance_bounds = {.x = 10000, .y = 12, .w = 40, .h = 30};
+            fixture.frame();
+            CHECK(fixture.module.active(*handle));
+            CHECK(fixture.module.suppresses(844) && fixture.port.suppressed.contains(844));
+            confirm_staged(fixture, 844);
+            fixture.probe().running = false;
+            fixture.frame();
+            CHECK(!fixture.module.active(*handle));
+            CHECK(fixture.log().last_end == End::Completed);
+            CHECK(fixture.module.suppresses(844) && fixture.port.suppressed.contains(844));
+            fixture.module.native_finished(844);
+            CHECK(!fixture.module.suppresses(844) && !fixture.port.suppressed.contains(844));
+        }
+        for (const auto bad : {Box{.x = 1e300, .y = 12, .w = 40, .h = 30}}) {
+            // Raster-unsafe mid-close geometry still interrupts even after a
+            // commit.
+            LifecycleFixture fixture;
+            const auto handle = begin_close(fixture, 843, {.x = 10, .y = 12, .w = 40, .h = 30});
+            CHECK(handle && fixture.module.active(*handle));
+            if (!handle) continue;
+            fixture.probe().advance_bounds = bad;
+            fixture.frame();
+            CHECK(!fixture.module.active(*handle));
+            CHECK(fixture.log().last_end == End::Interrupted);
+            CHECK(!fixture.module.suppresses(843));
+        }
+    }
+
     bool damaged(const LifecycleFixture &fixture, const Box &box) {
         return std::ranges::any_of(fixture.port.damage_log, [&box](const Box &damage) {
             return detail::same_box(damage, box);
@@ -3051,6 +3156,7 @@ namespace {
             CHECK(!f.module.suppresses(816) && !f.port.suppressed.contains(816));
         }
     }
+
 
     void public_close_rejects_unproven_sources_before_initialization() {
         enum class Source { BadPlacement, IncorrectWorkspace, RefusedRetention, ProducerMismatch, TooLate };
@@ -8523,6 +8629,7 @@ namespace {
 }  // namespace
 int main() try {
     lifecycle_close_clock_interrupts_on_stalls_and_long_gap();
+    lifecycle_close_terminal_empty_pose_completes_after_commit();
     translated_source_and_retained_close_presentation_offsets();
     mapped_project_refreshes_presentation_offset_after_warp();
     continuation_stale_first_close_releases_producer_without_publication();

@@ -16,7 +16,7 @@ namespace rec = hyprimate::test::recording;
 std::vector<rec::Frame> recorded_inputs;
 std::vector<rec::Frame> playback_inputs;
 std::size_t playback_index = 0;
-bool recording_enabled = false, playback_enabled = false;
+bool recording_enabled = false, playback_enabled = false, best_effort_close = false;
 
 HyprimateWindowObservationV1 synthetic_input(HyprimateWindowObservationV1 input) {
     rec::Frame generated{input, {1280, 960}, 0};
@@ -144,11 +144,11 @@ void compare_appearance(const std::vector<std::uint8_t> &native,
     if (allow_previsible && native_pixels <= 32 && package_pixels <= 32) return;
     if (!(native_pixels > 32 && package_pixels > 32 && union_pixels &&
         intersection * 2 >= union_pixels)) {
-        std::fprintf(stderr, "silhouette: event=%u tick=%llu pose_tick=%llu opacity=%.9g "
+        std::fprintf(stderr, "silhouette: event=%u tick=%llu pose_tick=%llu active=%d closed=%d opacity=%.9g "
             "native_pixels=%zu package_pixels=%zu intersection=%zu union=%zu\n",
             static_cast<unsigned>(event), static_cast<unsigned long long>(tick),
-            static_cast<unsigned long long>(pose_tick), native_state.opacity(),
-            native_pixels, package_pixels, intersection, union_pixels);
+            static_cast<unsigned long long>(pose_tick), native_state.active(), native_state.closed(),
+            native_state.opacity(), native_pixels, package_pixels, intersection, union_pixels);
         require(false, "specimen silhouette is blank or diverges");
     }
     for (unsigned channel = 0; channel < 4; ++channel) {
@@ -423,15 +423,31 @@ TrackResult drive(s::Instance &instance, const s::Values &values, hyprimate::was
                     require(unaccepted.serial == 0 && unaccepted.bytes.empty(),
                         "scratch-only raster acquired scene acceptance");
                 }
-                require(instance.accept_window_worker_raster(result.accepted_serial),
-                    "scene-acceptance gate rejected the selected raster");
-                require(instance.note_owner_draw(result.accepted_serial, 1, tick) &&
-                    instance.confirm_presented(result.accepted_serial, 1, tick,
-                        s::PresentationProvenance::Exact), "presentation confirmation");
+                if (best_effort_close && motion) {
+                    // Live best-effort acceptance: the presentation is noted and
+                    // confirmed without scene-accepting the raster. Retirement
+                    // must refuse until acceptance is aligned (see below).
+                    require(instance.note_owner_draw(result.accepted_serial, 1, tick) &&
+                        instance.confirm_presented(result.accepted_serial, 1, tick,
+                            s::PresentationProvenance::BestEffort), "best-effort presentation confirmation");
+                } else {
+                    require(instance.accept_window_worker_raster(result.accepted_serial),
+                        "scene-acceptance gate rejected the selected raster");
+                    require(instance.note_owner_draw(result.accepted_serial, 1, tick) &&
+                        instance.confirm_presented(result.accepted_serial, 1, tick,
+                            s::PresentationProvenance::Exact), "presentation confirmation");
+                }
                 result.accepted_pixels = actual;
             }
-            const bool outside = native_frame.max_position.x <= -.5 || native_frame.min_position.x >= .5 ||
-                native_frame.max_position.y <= -.5 || native_frame.min_position.y >= .5;
+            // A sub-two-pixel strip at the capture boundary can rasterize to
+            // the same zero coverage as a fully outside sheet. Only the
+            // blank/blank arm below may use this geometric visibility margin;
+            // one-sided or premature interior blanks remain hard failures.
+            const double margin_x = 2.0 / result.capture.w, margin_y = 2.0 / result.capture.h;
+            const bool outside = native_frame.max_position.x <= -.5 + margin_x ||
+                native_frame.min_position.x >= .5 - margin_x ||
+                native_frame.max_position.y <= -.5 + margin_y ||
+                native_frame.min_position.y >= .5 - margin_y;
             compare_appearance(expected, actual, event, tick, staged->frame.tick, reference.native,
                 (event == s::Event::Open && !visible) ||
                 (event == s::Event::Close && (outside || (held_fade && drawn))));
@@ -569,6 +585,14 @@ void replay_retired_predecessor(s::Instance &instance, s::Program &close_program
     const auto accepted_serial = instance.window_worker_serial(false);
     require(committed && accepted_serial != 0, "accepted motion pose or serial is missing");
     const s::WindowPose accepted_pose = *committed;
+    if (best_effort_close) {
+        const auto refused = instance.retire_window_worker_for_close(accepted_serial);
+        require(refused.serial == 0 && refused.bytes.empty(),
+            "best-effort-only acceptance acquired motion retirement authority");
+        require(instance.accept_window_worker_raster(accepted_serial),
+            "best-effort predecessor could not align scene acceptance for retirement");
+    }
+
 
     const auto wrong_serial = accepted_serial ^ 1ULL;
     const auto wrong_handoff = instance.retire_window_worker_for_close(wrong_serial);
@@ -815,7 +839,7 @@ void run_case(const char *transition_manifest, const char *motion_manifest, s::E
 int main(int argc, char **argv) try {
     const auto usage = [&] {
         std::fprintf(stderr, "usage: %s transition.json move.json resize.json [--require-es30] "
-            "[--retired-only | --held-fade-close] [--case open|move|resize] "
+            "[--retired-only | --held-fade-close [--best-effort-close]] [--case open|move|resize] "
             "[--record-inputs PATH | --replay-inputs PATH]\n", argv[0]);
         return 2;
     };
@@ -828,6 +852,7 @@ int main(int argc, char **argv) try {
         if (option == "--require-es30" && !require_es30) require_es30 = true;
         else if (option == "--retired-only" && !retired_only) retired_only = true;
         else if (option == "--held-fade-close" && !held_fade) held_fade = true;
+        else if (option == "--best-effort-close" && !best_effort_close) { best_effort_close = true; held_fade = true; }
         else if (option == "--case" && !selected_case && i + 1 < argc) {
             const std::string_view name(argv[++i]);
             if (name == "open") selected_case = s::Event::Open;

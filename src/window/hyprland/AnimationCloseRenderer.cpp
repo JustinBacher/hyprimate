@@ -410,7 +410,18 @@ void CAnimationCloseRenderer::draw_item(
         const auto bounds = detail::clip_output_bounds(guard.bridge->bounds_device, FOUND->image_size);
         const auto stable = detail::stable_canvas(guard.bridge->bounds_device, FOUND->image_size);
         if (!hyprimate::is_usable(bounds) || !hyprimate::is_usable(stable)) {
-            guard.physical_failure(ctx);
+            // Same committed-terminal excuse as the staged pose: present
+            // empty only through the receipt-gated bridge confirmation.
+            // A finite, raster-safe pose wholly beyond the capture is
+            // allowed; the committed gate is the physical presentation.
+            if (!FOUND->committed || !detail::raster_safe(guard.bridge->bounds_device, 1) ||
+                !guard.valid(ctx) ||
+                !m_animations.confirm_close_bridge_presented(FOUND->handle, item.fadeout_id, *guard.bridge)) {
+                guard.physical_failure(ctx);
+                return;
+            }
+            const auto record = std::ranges::find(m_records, item.fadeout_id, &Record::fadeout);
+            if (record != m_records.end()) record->awaiting_physical_queue = false;
             return;
         }
         bool queued = false;
@@ -490,9 +501,27 @@ void CAnimationCloseRenderer::draw_item(
         const auto draw_bounds = guard.pose ? guard.pose->bounds_device : FOUND->bounds_device;
         const auto bounds = FOUND->public_close_only ?
             detail::clip_output_bounds(draw_bounds, FOUND->image_size) : draw_bounds;
-        if (FOUND->public_close_only &&
-            (!usable_monitor_image(IMAGE, FOUND->image_size) || !hyprimate::is_usable(bounds))) {
+        if (FOUND->public_close_only && !usable_monitor_image(IMAGE, FOUND->image_size)) {
             guard.physical_failure(ctx);
+            return;
+        }
+        if (FOUND->public_close_only && !hyprimate::is_usable(bounds)) {
+            // A fully disappeared pose after a physical commit is presented
+            // empty: the receipt still gates it (physical_presented fails
+            // closed), no pass is queued for pixels outside the capture,
+            // and capture/replay of the committed empty pose stays blank.
+            // A finite, raster-safe pose wholly beyond the capture is
+            // allowed; the committed gate is the physical presentation.
+            if (!FOUND->committed || !detail::raster_safe(draw_bounds, 1)) {
+                guard.physical_failure(ctx);
+                return;
+            }
+            if (!guard.pose_is_owner) {
+                return;
+            }
+            guard.physical_presented(ctx, true);
+            const auto record = std::ranges::find(m_records, item.fadeout_id, &Record::fadeout);
+            if (record != m_records.end()) record->awaiting_physical_queue = false;
             return;
         }
         if (IMAGE && IMAGE->getTexture()) {

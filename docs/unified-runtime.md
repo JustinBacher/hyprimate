@@ -174,7 +174,7 @@ serial on the same owner; every intervening frame and the first accepted
 Close stayed within one RGB code outside the receipt marker. Both cases
 showed further Close movement and exact, stable wallpaper erasure. The
 scripted Move case hit the worker queue limit and fell back before its
-predecessor check. Held Move/Resize and fade-on coverage remain open.
+predecessor check. At that point, held Move/Resize and fade-on coverage remained open.
 
 The stock [held top-left Resize-to-Close run](/var/tmp/hyprimate-scaled-live-and-resize.pFsTqk/cloth/held-resize-fade-0/result.json)
 also passed with fade off: it selected the last accepted Resize serial,
@@ -185,6 +185,20 @@ showed a wallpaper-only frame between the accepted Move and first Close,
 even though the two owning poses matched. The cross-package worker starts
 only after the verified snapshot is bound; its pending interval needs
 the authorized predecessor pose, not a wider image tolerance.
+
+The 2026-12-08 stock Hyprland fade-on runs passed
+[fresh Close](/tmp/hyprimate-cloth-close-2026-12-08/live-final4-fresh-fade-on/fresh-fade-1/result.json),
+[interrupted Open-to-Close](/tmp/hyprimate-cloth-close-2026-12-08/live-final4-open-fade-on/open-fade-1/result.json),
+[Move-to-Close](/tmp/hyprimate-cloth-close-2026-12-08/live-final3-move-fade-on/move-fade-1/result.json), and
+[Resize-to-Close](/tmp/hyprimate-cloth-close-2026-12-08/live-final4-resize-fade-on/resize-fade-1/result.json).
+Fresh Close reached `advance-completed`; every case showed distinct Close
+progression and exact final erasure outside the receipt marker. Open and
+Resize have captured same-pose continuity evidence. Move passed its lifecycle
+checks, but its final recording missed the first confirmed Close marker, so
+same-pose continuity is unsupported for that run rather than inferred. The
+full transition replay and its held exact/best-effort Move and Resize arms
+also passed. Fade-on continuity uses pose identity relative to the flat
+fallback; it is not a claim of byte-exact native-fade rendering.
 
 The scoped private held Move run (`--cases held-move --fade off`) reused the
 matched Hyprland and Hyprimate binaries with stock Aquamarine. It used only

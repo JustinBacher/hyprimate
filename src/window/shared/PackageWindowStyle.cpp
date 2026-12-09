@@ -632,7 +632,11 @@ CloseStart SPackageWindowBackend::close(State &state, const Place &place, Resour
             return configure_event(state, place, EVENTS[CLOSE], true) ? CloseStart::Owned : CloseStart::Declined;
         }
         auto handoff = std::move(state.close_handoff);
-        auto predecessor = state.worker_retired_for_close ? std::move(state.renderer) : nullptr;
+        // The predecessor must survive begin() below either way: as a retired
+        // raster when retirement verified, or as its still-committed pose
+        // when only the handoff verified. Dropping it here is what presented
+        // the flat native snapshot while Close was pending.
+        auto predecessor = state.accepted_worker_serial ? std::move(state.renderer) : nullptr;
         const auto accepted_serial = state.accepted_worker_serial;
         const auto accepted_source = state.accepted_worker_source;
         const auto accepted_monitor = state.accepted_worker_monitor;
@@ -671,6 +675,13 @@ bool SPackageWindowBackend::bind_close_source(State &state, const Box &source,
         if (state.renderer && state.renderer->bind_close_source(source, image, error)) {
             const auto &capture = state.observation.capture;
             state.bridge_source_bound = source.w == capture[2] && source.h == capture[3];
+            if (state.close_bridge) {
+                // A non-retired predecessor replays its committed pose as a
+                // closing draw over this same snapshot; bind it identically.
+                // Failure is safe: the bridge draw then fails closed.
+                std::string bridge_error;
+                state.close_bridge->bind_close_source(source, image, bridge_error);
+            }
             return true;
         }
         trace_failure(shader::Event::Close, error);
@@ -1065,7 +1076,62 @@ hyprimate::animation::Frame SPackageWindowBackend::project_mapped(State &state, 
                         if (is_usable(bounds))
                             return {.running = true, .bounds = bounds, .owner_pending = true,
                                 .publish_projected_work = true, .close_bridge_serial = state.accepted_worker_serial};
+                        // Retirement can lag best-effort acceptance while the
+                        // handoff verifies. The predecessor's committed pose
+                        // for the same accepted serial is the same exact pose;
+                        // publish it (committed only, never a staged scratch
+                        // pose) until the first Close raster replaces it.
+                        if (!state.close_bridge->retired_window_pose(state.accepted_worker_serial) &&
+                            state.close_bridge->committed_worker_serial() == state.accepted_worker_serial) {
+                            const auto *committed = state.close_bridge->window_pose(
+                                shader::WindowPoseSelection::Committed);
+                            const bool motion_pose = committed &&
+                                (committed->frame.event == shader::Event::Move ||
+                                    committed->frame.event == shader::Event::Resize);
+                            const bool fixed = motion_pose &&
+                                (state.close_bridge->uses_normalized_worker() ||
+                                    (committed->frame.width == accepted.w &&
+                                        committed->frame.height == accepted.h));
+                            if (fixed) {
+                                const auto &v = committed->pose.bounds;
+                                const Box committed_bounds = state.close_bridge->uses_normalized_worker()
+                                    ? Box{actual.capture.w * (0.5 + v[0]) - 4,
+                                        actual.capture.h * (0.5 + v[1]) - 4,
+                                        std::max(1.0, actual.capture.w * v[2]) + 8,
+                                        std::max(1.0, actual.capture.h * v[3]) + 8}
+                                    : Box{v[0], v[1], v[2], v[3]};
+                                if (is_usable(committed_bounds))
+                                    return {.running = true, .bounds = committed_bounds,
+                                        .owner_pending = true, .publish_projected_work = true,
+                                        .close_bridge_serial = state.accepted_worker_serial};
+                            }
+                        }
                     }
+                    // Same-package Open->Close: the suspended worker's committed
+                    // Open pose is the authorized predecessor. Publish it as the
+                    // bridge only while it is still the accepted serial, on the
+                    // accepted monitor/workspace, and over the bound close source.
+                    if (!state.close_bridge && state.worker_close_continuation &&
+                        state.bridge_source_bound && state.accepted_worker_serial &&
+                        state.accepted_worker_serial == state.renderer->committed_worker_serial() &&
+                        state.accepted_worker_monitor == actual.monitor &&
+                        state.accepted_worker_workspace == actual.workspace && !actual.workspace_bypass &&
+                        state.accepted_worker_scale == 1 && actual.scale == 1 && same_anchor &&
+                        (state.renderer->uses_normalized_worker() || same_extent) &&
+                        std::floor(source.w) == source.w && std::floor(source.h) == source.h) {
+                        const auto *pose = state.renderer->window_pose(shader::WindowPoseSelection::Committed);
+                        const bool fixed_geometry = pose && pose->frame.event == shader::Event::Open &&
+                            (state.renderer->uses_normalized_worker() ||
+                             (pose->frame.width == accepted.w && pose->frame.height == accepted.h));
+                        const auto bounds = fixed_geometry ? state.renderer->window_bounds(actual.capture) : Box{};
+                        if (is_usable(bounds))
+                            return {.running = true, .bounds = bounds, .owner_pending = true,
+                                .publish_projected_work = true, .close_bridge_serial = state.accepted_worker_serial};
+                    }
+                    // A claimed Open->Close continuation whose predecessor cannot
+                    // be verified must refuse, never present an unverified pose.
+                    if (state.worker_close_continuation && !recenter_close(state))
+                        return {.interrupted = true};
                     return {.running = true, .bounds = {0, 0, actual.capture.w, actual.capture.h},
                         .owner_pending = true, .publish_projected_work = true};
                 }
@@ -1134,7 +1200,14 @@ void SPackageWindowBackend::prepare_mapped_close(State &state, ResourceData &res
         const auto selected = profile && profile->presentation_checkpoints
             ? state.renderer->select_continuation() : state.accepted_worker_serial;
         if (selected && selected == state.accepted_worker_serial) {
-            state.close_handoff = state.renderer->take_window_handoff();
+            // Retire the accepted predecessor so its exact pose survives as the
+            // Close bridge until the first Close raster is presented. Retirement
+            // fails closed unless the selected checkpoint is the committed,
+            // scene-accepted handoff; then keep the prior handoff-only path.
+            state.worker_retired_for_close = false;
+            state.close_handoff = state.renderer->retire_window_worker_for_close(selected);
+            if (!state.close_handoff.bytes.empty()) state.worker_retired_for_close = true;
+            else state.close_handoff = state.renderer->take_window_handoff();
             if (state.close_handoff.serial == selected && !state.close_handoff.bytes.empty()) {
 #ifdef HYPRIMATE_WORKER_RECEIPT_MARKER
                 perf::worker_receipt::selected(static_cast<std::uint32_t>(state.event), selected);
@@ -1203,6 +1276,11 @@ bool SPackageWindowBackend::confirm_mapped_worker_best_effort(State &state, std:
             raster.scale != current.scale || raster.output_transform != current.output_transform) continue;
         if (!state.renderer->confirm_presented(serial, monitor, frame,
                 shader::PresentationProvenance::BestEffort)) return false;
+        // Best-effort presentation is the acceptance recorded below; align the
+        // worker's scene-accepted serial/handoff with it (the exact path calls
+        // accept unconditionally) so Close retirement can verify the same
+        // predecessor instead of falling back to handoff-only.
+        state.renderer->accept_window_worker_raster(serial);
         state.accepted_worker_serial = serial;
         state.accepted_worker_source = raster.source;
         state.accepted_worker_monitor = monitor;
@@ -1273,6 +1351,7 @@ void SPackageWindowBackend::release_close_bridge(State &state) noexcept {
     state.close_bridge.reset();
     state.accepted_worker_serial = 0;
     state.bridge_source_bound = false;
+    state.worker_retired_for_close = false;
 }
 
 void SPackageWindowBackend::revoke_mapped_worker(State &state, ResourceData &) noexcept {
@@ -1409,10 +1488,29 @@ bool SPackageWindowBackend::draw(State &state, const Draw<CHyprAnimationCanvas> 
         const bool projected_workspace_capture = draw.canvas->pass() == PassKind::WorkspaceSource &&
             state.renderer->uses_capture_projection();
         if (draw.close_bridge_serial) {
-            if (state.event != shader::Event::Close || !state.close_bridge ||
+            if (state.event != shader::Event::Close ||
                 draw.close_bridge_serial != state.accepted_worker_serial || !state.bridge_source_bound)
                 return false;
-            if (state.renderer->draw_close_bridge(draw, *state.close_bridge, error)) return true;
+            if (state.close_bridge) {
+                if (state.renderer->draw_close_bridge(draw, *state.close_bridge, error)) return true;
+                // Non-retired predecessor (retirement lagged acceptance): replay
+                // its committed motion pose over the bound Close source, only
+                // while it is still the accepted serial.
+                if (draw.close_bridge_serial == state.close_bridge->committed_worker_serial()) {
+                    const auto *pose = state.close_bridge->window_pose(
+                        shader::WindowPoseSelection::Committed);
+                    if (pose && (pose->frame.event == shader::Event::Move ||
+                            pose->frame.event == shader::Event::Resize) &&
+                        state.close_bridge->draw(draw, true, error)) return true;
+                }
+            } else if (state.worker_close_continuation && state.renderer->uses_window_worker() &&
+                       draw.close_bridge_serial == state.renderer->committed_worker_serial()) {
+                // Same-package Open->Close: replay the still-committed Open pose
+                // over the bound Close source until a Close raster is presented.
+                const auto *pose = state.renderer->window_pose(shader::WindowPoseSelection::Committed);
+                if (pose && pose->frame.event == shader::Event::Open &&
+                    state.renderer->draw(draw, true, error)) return true;
+            }
         } else if ((projected_workspace_capture
                 ? (state.event == shader::Event::Close
                     ? state.capture_close_step && draw_projected_capture(state, draw, *state.capture_close_step, error)

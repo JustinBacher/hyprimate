@@ -754,11 +754,17 @@ namespace hyprimate::animation {
     bool CWindowAnimations<Port, StyleList<Styles...>>::lifecycle_close_geometry_allowed(
         const Record &entry, const DyingView &view) const {
         if (!view.staged && !view.bridge) return false;
-        const auto visible = detail::clip_output_bounds(
-            view.bridge ? view.bridge->bounds_device : view.staged->bounds_device, view.image_size);
-        if (!is_usable(visible) ||
-            std::round(visible.x + visible.w) <= std::round(visible.x) ||
-            std::round(visible.y + visible.h) <= std::round(visible.y)) {
+        const auto &pose_bounds =
+            view.bridge ? view.bridge->bounds_device : view.staged->bounds_device;
+        const auto visible = detail::clip_output_bounds(pose_bounds, view.image_size);
+        const bool VISIBLE = is_usable(visible) &&
+            std::round(visible.x + visible.w) > std::round(visible.x) &&
+            std::round(visible.y + visible.h) > std::round(visible.y);
+        // Only a pose that follows a physically presented commit may use the
+        // empty/subpixel excuse: a disappearing close that has left the
+        // capture entirely. Born-empty first poses keep the interrupt
+        // below; the raster/style checks below still gate the pose.
+        if (!VISIBLE && !entry.committed_close) {
             return false;
         }
         const auto &bounds = view.bounds_device;
