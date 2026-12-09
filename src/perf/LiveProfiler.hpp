@@ -25,8 +25,25 @@ namespace hyprimate::perf {
     [[nodiscard]] std::string report();
     enum class OutputDrop { Preempted, Unmatched, NonNormal, Context, Clock, Removed };
     void output_sample(std::uint64_t session, std::uint64_t monitor,
-        std::uint64_t wall, std::uint64_t cpu, std::uint64_t finish) noexcept;
+        std::uint64_t wall, std::uint64_t cpu, std::uint64_t finish,
+        std::uint64_t start, std::uint64_t total_wall, std::uint64_t total_cpu,
+        std::uint64_t initial_finish) noexcept;
     void output_drop(std::uint64_t session, OutputDrop reason) noexcept;
+    void output_interval(bool active) noexcept;
+
+    // Opt-in calling-thread intervals outside output callbacks. Nested scopes
+    // collapse to their outermost interval; overlap with an output is rejected.
+    class OutsideOutputScope {
+      public:
+        OutsideOutputScope(std::uint64_t monitor, std::string_view operation) noexcept;
+        ~OutsideOutputScope();
+        OutsideOutputScope(const OutsideOutputScope &) = delete;
+        OutsideOutputScope &operator=(const OutsideOutputScope &) = delete;
+      private:
+        std::string_view m_operation;
+        std::uint64_t m_monitor = 0, m_session = 0, m_wall = 0, m_cpu = 0, m_epoch = 0;
+        bool m_counted = false;
+    };
 
     class CpuScope {
       public:

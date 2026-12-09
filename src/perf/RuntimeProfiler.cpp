@@ -199,20 +199,32 @@ namespace hyprimate::perf {
             const auto session = generation();
             const auto id = monitor_identity(monitor);
             if (!id) { output_drop(session, OutputDrop::Unmatched); return; }
+            const auto total_wall = output_clock(CLOCK_MONOTONIC);
+            const auto total_cpu = output_clock(CLOCK_THREAD_CPUTIME_ID);
+            output_interval(true);
             gl::ScopedCompositorContext context;
             gl::CompositorContextOwner owner;
             if (!context || !owner.ensure_current()) {
                 output_drop(session, OutputDrop::Context);
+                output_interval(false);
                 return;
             }
+            const auto initial_start = output_clock(CLOCK_MONOTONIC);
             glFinish();
             const auto wall = output_clock(CLOCK_MONOTONIC);
             const auto cpu = output_clock(CLOCK_THREAD_CPUTIME_ID);
-            if (!wall || !cpu) { output_drop(session, OutputDrop::Clock); return; }
+            if (!total_wall || !total_cpu || !initial_start || wall < initial_start || cpu < total_cpu) {
+                output_drop(session, OutputDrop::Clock);
+                output_interval(false);
+                return;
+            }
             m_output_owner = std::move(owner);
             m_output_pair.start(id, session);
             m_output_wall = wall;
             m_output_cpu = cpu;
+            m_total_wall = total_wall;
+            m_total_cpu = total_cpu;
+            m_initial_finish = wall - initial_start;
         }
         void output_begin(const PHLMONITOR &monitor, bool normal) noexcept {
             if (!m_output_enabled || !enabled() || !m_output_pair.monitor()) return;
@@ -232,28 +244,38 @@ namespace hyprimate::perf {
                 clear_output();
                 return;
             }
-            gl::ScopedCompositorContext context{m_output_owner};
-            if (m_output_pair.finish(context && m_output_owner.ensure_current()) != OutputTimingPair::Result::Ready) {
-                output_drop(session, OutputDrop::Context);
-                clear_output();
-                return;
+            std::uint64_t finish_start = 0, wall = 0, cpu = 0;
+            {
+                gl::ScopedCompositorContext context{m_output_owner};
+                if (m_output_pair.finish(context && m_output_owner.ensure_current()) != OutputTimingPair::Result::Ready) {
+                    output_drop(session, OutputDrop::Context);
+                    clear_output();
+                    return;
+                }
+                finish_start = output_clock(CLOCK_MONOTONIC);
+                glFinish();
+                wall = output_clock(CLOCK_MONOTONIC);
+                cpu = output_clock(CLOCK_THREAD_CPUTIME_ID);
             }
-            const auto finish_start = output_clock(CLOCK_MONOTONIC);
-            glFinish();
-            const auto wall = output_clock(CLOCK_MONOTONIC);
-            const auto cpu = output_clock(CLOCK_THREAD_CPUTIME_ID);
-            if (!finish_start || wall < finish_start || wall < m_output_wall || cpu < m_output_cpu) {
+            m_output_owner.reset();
+            const auto total_end = output_clock(CLOCK_MONOTONIC);
+            const auto total_cpu = output_clock(CLOCK_THREAD_CPUTIME_ID);
+            if (!finish_start || wall < finish_start || wall < m_output_wall || cpu < m_output_cpu ||
+                total_end < m_total_wall || total_cpu < m_total_cpu) {
                 output_drop(session, OutputDrop::Clock);
                 clear_output();
                 return;
             }
-            output_sample(session, id, wall - m_output_wall,
-                cpu - m_output_cpu, wall - finish_start);
+            output_sample(session, id, wall - m_output_wall, cpu - m_output_cpu,
+                wall - finish_start, m_total_wall, total_end - m_total_wall,
+                total_cpu - m_total_cpu, m_initial_finish);
             clear_output();
         }
         void clear_output() noexcept {
+            output_interval(false);
             m_output_pair.clear();
             m_output_wall = m_output_cpu = 0;
+            m_total_wall = m_total_cpu = m_initial_finish = 0;
             m_output_owner.reset();
         }
         void discard_output(OutputDrop reason) noexcept {
@@ -336,6 +358,7 @@ namespace hyprimate::perf {
         gl::CompositorContextOwner m_output_owner;
         OutputTimingPair m_output_pair;
         std::uint64_t m_output_wall = 0, m_output_cpu = 0;
+        std::uint64_t m_total_wall = 0, m_total_cpu = 0, m_initial_finish = 0;
     };
 
     RuntimeProfiler::RuntimeProfiler(HANDLE handle, CHyprWindowPort &port,

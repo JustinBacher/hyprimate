@@ -128,5 +128,54 @@ int main() {
     reset();
     frame_gpu_finish(first_frame, generation() - 2, true, 99'000'000);
     emit("frame_stale");
+
+    // Outside-output intervals; harness sets HYPRIMATE_OUTPUT_TIMING=1. No sleeps.
+    reset();
+    start();
+    {
+        OutsideOutputScope outer(11, "outer");
+        { OutsideOutputScope inner(11, "inner"); } // Nested collapses into outermost.
+    }
+    emit("outside_nested");
+    reset();
+    start();
+    output_interval(true); // Inside an output callback.
+    { OutsideOutputScope inside(11, "inside_output"); } // Skipped, not counted/dropped.
+    output_interval(false);
+    emit("outside_inside_output");
+    reset();
+    start();
+    {
+        OutsideOutputScope crossing(11, "epoch_crossing");
+        output_interval(true);
+        output_interval(false); // Epoch advances while the scope is open.
+    }
+    emit("outside_epoch_crossing");
+    reset();
+    start();
+    {
+        OutsideOutputScope stale(11, "stale");
+        reset(); // Stale generation: destructor discards without recording.
+    }
+    emit("outside_stale_scope");
+    reset();
+    start();
+    {
+        const auto sess = generation();
+        // Legacy wall (300M) excludes initial finish (200M); total (500M) includes it once.
+        output_sample(sess, 11, 300'000'000, 60'000'000, 1'450'000'000, 1'000'000'000,
+                      500'000'000, 100'000'000, 200'000'000);
+    }
+    emit("outside_raw_fields");
+    reset();
+    start();
+    {
+        const auto stale_sess = generation();
+        reset();
+        start();
+        output_sample(stale_sess, 11, 300'000'000, 60'000'000, 1'450'000'000,
+                      1'000'000'000, 500'000'000, 100'000'000, 200'000'000);
+    }
+    emit("outside_stale_sample");
     stop();
 }

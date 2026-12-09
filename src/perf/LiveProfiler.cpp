@@ -93,18 +93,37 @@ namespace hyprimate::perf {
         };
         struct OutputFrame {
             std::uint64_t end_monotonic_ns = 0, wall_ns = 0, thread_cpu_ns = 0, terminal_finish_wall_ns = 0;
+            std::uint64_t start_monotonic_ns = 0, total_wall_ns = 0,
+                total_thread_cpu_ns = 0, initial_finish_wall_ns = 0;
         };
         struct OutputTiming {
             std::uint64_t id = 0;
             Series wall, cpu, finish;
             std::array<OutputFrame, SAMPLES> frames{};
         };
+        struct OutsideInterval {
+            std::string_view operation;
+            std::uint64_t monitor = 0, start = 0, end = 0, cpu = 0;
+        };
+        thread_local bool inside_output = false;
+        thread_local std::uint64_t output_epoch = 0;
+        thread_local unsigned outside_depth = 0;
+        bool output_timing_enabled() noexcept {
+            static const bool value = [] {
+                const auto *env = std::getenv("HYPRIMATE_OUTPUT_TIMING");
+                return env && std::strcmp(env, "1") == 0;
+            }();
+            return value;
+        }
         struct State {
             std::array<Row, ROWS> rows;
             std::array<Monitor, MONITORS> monitors;
             std::array<FrameAggregate, SAMPLES> frame_aggregates{};
             std::array<OutputTiming, MONITORS> output_timing{};
             std::array<std::uint64_t, 6> output_drops{};
+            std::array<OutsideInterval, SAMPLES> outside_intervals{};
+            std::size_t outside_count = 0;
+            std::uint64_t outside_dropped = 0;
             std::uint64_t next_frame_token = 0, dropped_frame_aggregates = 0;
             std::size_t row_count = 0;
             std::uint64_t started = now(), stopped = 0, memory_time = 0;
@@ -249,8 +268,10 @@ namespace hyprimate::perf {
         replace_state(enabled());
     }
     void output_sample(std::uint64_t session, std::uint64_t id,
-        std::uint64_t wall, std::uint64_t cpu, std::uint64_t finish) noexcept {
-        const auto stamp = now();
+        std::uint64_t wall, std::uint64_t cpu, std::uint64_t finish,
+        std::uint64_t start, std::uint64_t total_wall, std::uint64_t total_cpu,
+        std::uint64_t initial_finish) noexcept {
+        const auto stamp = start + total_wall;
         std::lock_guard lock(mutex);
         if (!current(session) || !id) return;
         OutputTiming *slot = nullptr;
@@ -260,7 +281,8 @@ namespace hyprimate::perf {
         }
         if (!slot) { ++state->dropped_monitors; return; }
         slot->id = id;
-        slot->frames[slot->wall.count % SAMPLES] = {stamp, wall, cpu, finish};
+        slot->frames[slot->wall.count % SAMPLES] =
+            {stamp, wall, cpu, finish, start, total_wall, total_cpu, initial_finish};
         slot->wall.add(static_cast<double>(wall) / 1e6);
         slot->cpu.add(static_cast<double>(cpu) / 1e6);
         slot->finish.add(static_cast<double>(finish) / 1e6);
@@ -268,6 +290,36 @@ namespace hyprimate::perf {
     void output_drop(std::uint64_t session, OutputDrop reason) noexcept {
         std::lock_guard lock(mutex);
         if (current(session)) ++state->output_drops[static_cast<std::size_t>(reason)];
+    }
+    void output_interval(bool active) noexcept {
+        if (inside_output != active) ++output_epoch;
+        inside_output = active;
+    }
+    OutsideOutputScope::OutsideOutputScope(std::uint64_t monitor, std::string_view operation) noexcept
+        : m_operation(operation), m_monitor(monitor) {
+        if (!monitor || !enabled() || !output_timing_enabled() || inside_output) return;
+        m_counted = true;
+        if (outside_depth++ != 0) return;
+        m_session = generation();
+        m_epoch = output_epoch;
+        m_wall = now();
+        m_cpu = clock_ns(CLOCK_THREAD_CPUTIME_ID);
+    }
+    OutsideOutputScope::~OutsideOutputScope() {
+        if (!m_counted) return;
+        --outside_depth;
+        if (!m_session) return;
+        const auto wall = now();
+        const auto cpu = clock_ns(CLOCK_THREAD_CPUTIME_ID);
+        std::lock_guard lock(mutex);
+        if (!current(m_session)) return;
+        if (m_epoch != output_epoch || inside_output || !m_wall || !m_cpu ||
+            wall < m_wall || cpu < m_cpu || state->outside_count == SAMPLES) {
+            ++state->outside_dropped;
+            return;
+        }
+        state->outside_intervals[state->outside_count++] =
+            {m_operation, m_monitor, m_wall, wall, cpu - m_cpu};
     }
     CpuScope::CpuScope(Key key, Phase phase) noexcept : m_key(key), m_phase(phase) {
         m_generation = token.load(std::memory_order_acquire);
@@ -572,14 +624,28 @@ namespace hyprimate::perf {
                 out << "{\"end_monotonic_ns\":" << frame.end_monotonic_ns
                     << ",\"wall_ns\":" << frame.wall_ns
                     << ",\"thread_cpu_ns\":" << frame.thread_cpu_ns
-                    << ",\"terminal_finish_wall_ns\":" << frame.terminal_finish_wall_ns << '}';
+                    << ",\"terminal_finish_wall_ns\":" << frame.terminal_finish_wall_ns
+                    << ",\"start_monotonic_ns\":" << frame.start_monotonic_ns
+                    << ",\"total_wall_ns\":" << frame.total_wall_ns
+                    << ",\"total_thread_cpu_ns\":" << frame.total_thread_cpu_ns
+                    << ",\"initial_finish_wall_ns\":" << frame.initial_finish_wall_ns << '}';
             }
             out << "]}";
+        }
+        out << "],\"outside_dropped\":" << data.outside_dropped << ",\"outside_intervals\":[";
+        for (std::size_t i = 0; i < data.outside_count; ++i) {
+            if (i) out << ',';
+            const auto &sample = data.outside_intervals[i];
+            out << "{\"monitor\":" << sample.monitor << ",\"operation\":" << quoted(sample.operation)
+                << ",\"start_monotonic_ns\":" << sample.start
+                << ",\"end_monotonic_ns\":" << sample.end
+                << ",\"wall_ns\":" << sample.end - sample.start
+                << ",\"thread_cpu_ns\":" << sample.cpu << '}';
         }
         out << "]}"
             << ",\"notes\":[\"CPU is calling-thread CPU time; wall time includes waits. Scope samples are not whole-frame times.\","
                "\"Frame submission CPU sums explicitly attributed live window draw scopes per output frame; it excludes update, worker, capture and other compositor work.\","
-               "\"Output timing runs from immediately after an initial glFinish in the plugin render.pre callback through a terminal glFinish at the end of its RENDER_POST callback; listener work is included only between those boundaries. Initial drain is excluded.\","
+               "\"Output wall_ns retains the legacy post-initial-drain span; total_wall_ns additionally includes context acquisition, initial glFinish and context restoration. Outside-output event/retirement intervals are reported separately, never added to percentiles.\","
                "\"Output timing excludes earlier renderMonitor work including direct scanout, and later output commit, compositor frame scheduling and presentation. It includes other compositor work and is neither full-frame nor GPU-only or style-isolated; both finishes perturb execution.\","
                "\"Frame GPU query sums combine non-overlapping attributed query durations, not elapsed frame GPU duration; incomplete frames are omitted.\","
                "\"Percentiles cover the most recent retained samples; means, maxima and counts cover the session.\","

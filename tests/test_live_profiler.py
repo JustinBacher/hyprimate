@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Exercise collector attribution and session boundaries without compositor dependencies."""
 import json
+import os
 import subprocess
 import sys
 import unittest
@@ -8,7 +9,9 @@ import unittest
 PROBE = sys.argv.pop(1)
 CASES = {
     item["case"]: item["report"]
-    for item in map(json.loads, subprocess.check_output([PROBE], text=True).splitlines())
+    for item in map(json.loads, subprocess.check_output(
+        [PROBE], text=True, env={**os.environ, "HYPRIMATE_OUTPUT_TIMING": "1"}
+    ).splitlines())
 }
 
 
@@ -123,6 +126,58 @@ class LiveProfilerTests(unittest.TestCase):
         self.assertEqual(complete["frame_gpu_query_sum"]["mean_ms"], 6)
         self.assertEqual(complete["frame_gpu_incomplete"], 1)
         self.assertEqual(CASES["frame_stale"]["styles"], [])
+
+    def test_outside_nested_scopes_collapse_to_outermost(self):
+        timing = CASES["outside_nested"]["output_timing"]
+        self.assertTrue(timing["enabled"])
+        self.assertEqual(timing["outside_dropped"], 0)
+        intervals = timing["outside_intervals"]
+        self.assertEqual(len(intervals), 1)
+        interval = intervals[0]
+        self.assertEqual(interval["monitor"], 11)
+        self.assertEqual(interval["operation"], "outer")
+        self.assertEqual(interval["wall_ns"], interval["end_monotonic_ns"] - interval["start_monotonic_ns"])
+        self.assertGreaterEqual(interval["thread_cpu_ns"], 0)
+
+    def test_outside_scope_started_inside_output_is_skipped(self):
+        timing = CASES["outside_inside_output"]["output_timing"]
+        self.assertEqual(timing["outside_intervals"], [])
+        self.assertEqual(timing["outside_dropped"], 0)
+
+    def test_outside_scope_crossing_output_epoch_is_dropped(self):
+        timing = CASES["outside_epoch_crossing"]["output_timing"]
+        self.assertEqual(timing["outside_intervals"], [])
+        self.assertEqual(timing["outside_dropped"], 1)
+
+    def test_outside_scope_from_stale_generation_is_discarded(self):
+        timing = CASES["outside_stale_scope"]["output_timing"]
+        self.assertEqual(timing["outside_intervals"], [])
+        self.assertEqual(timing["outside_dropped"], 0)
+
+    def test_output_sample_raw_fields_are_exact_and_initial_not_double_counted(self):
+        timing = CASES["outside_raw_fields"]["output_timing"]
+        monitors = timing["monitors"]
+        self.assertEqual(len(monitors), 1)
+        self.assertEqual(monitors[0]["id"], 11)
+        frames = monitors[0]["frames"]
+        self.assertEqual(len(frames), 1)
+        frame = frames[0]
+        self.assertEqual(frame["start_monotonic_ns"], 1_000_000_000)
+        self.assertEqual(frame["total_wall_ns"], 500_000_000)
+        self.assertEqual(frame["end_monotonic_ns"], frame["start_monotonic_ns"] + frame["total_wall_ns"])
+        self.assertEqual(frame["end_monotonic_ns"], 1_500_000_000)
+        self.assertEqual(frame["wall_ns"], 300_000_000)
+        self.assertEqual(frame["thread_cpu_ns"], 60_000_000)
+        self.assertEqual(frame["terminal_finish_wall_ns"], 1_450_000_000)
+        self.assertEqual(frame["total_thread_cpu_ns"], 100_000_000)
+        self.assertEqual(frame["initial_finish_wall_ns"], 200_000_000)
+        # Total includes the initial finish once; legacy wall excludes it.
+        self.assertEqual(frame["total_wall_ns"], frame["wall_ns"] + frame["initial_finish_wall_ns"])
+
+    def test_output_sample_from_stale_generation_is_discarded(self):
+        timing = CASES["outside_stale_sample"]["output_timing"]
+        self.assertEqual(timing["monitors"], [])
+
 
 if __name__ == "__main__":
     unittest.main()
