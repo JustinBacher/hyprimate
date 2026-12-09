@@ -1458,10 +1458,25 @@ repainted both stationary translucent panels inside an active turn in
 each direction, with moving world pixels outside the panels and exact
 settled output. Run the same harness with `--hud`.
 
-The tested GLES 3.0 driver supports the private RGBA32F and RGBA16F formats;
-GLES 3.0 alone does not guarantee them. Full material configurations,
-animated HUD blur and popups, minimum-hardware equivalence and controlled
-end-to-end performance remain unqualified. Retain native Planet Hop.
+ The tested GLES 3.0 driver supports the private RGBA32F and RGBA16F formats;
+ GLES 3.0 alone does not guarantee them.
+
+ Material parity (2026-12-09): the focused package exposes the native material
+ controls as effect parameters — star density/parallax, atmosphere
+ intensity/thickness, light direction, night/indirect brightness, cloud
+ coverage/opacity/speed, procedural or PNG depth relief (`depth_png` with the
+ bundled `depth.png`), sampling quality (package chart snapped to the native
+ 24/40 grids), planet coverage, rotation, elevation and fade. Phase-locked
+ `planet-package-tests` comparisons pass on NVIDIA GLES 3.2 (RTX 2070 SUPER)
+ and Mesa llvmpipe GLES 3.0 for the defaults, an all-materials-off case, an
+ alternate material case, the depth-PNG case, and sampling qualities 0 and 1.
+ Matched offscreen timing at 160×100 (108 frames × 5 repetitions, render only,
+ readback excluded): NVIDIA native 0.139 ms/frame vs package 0.189 ms
+ (1.36×); Mesa native 8.25 ms vs package 9.29 ms (1.13×). These are launcher-
+ overhead/CPU-bound figures, not end-to-end compositor measurements.
+
+ Animated HUD blur and popups, minimum-hardware equivalence and controlled
+ end-to-end performance remain unqualified. Retain native Planet Hop.
 
 The separate `effect-wide.json` and `effect-wide-live-layers.json` candidates
 request an experimental Planet scene/item extension to `scene_stack`: it

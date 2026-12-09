@@ -13,13 +13,13 @@ vec4 generation(highp sampler2D now,highp sampler2D old,vec2 uv,float amount){
  return mix(textureLod(old,uv,0.0),current,clamp(amount,0.0,1.0));
 }
 float clouds(vec3 n){
- float t=hypr_progress*hypr_duration*0.025;
+ float t=hypr_progress*hypr_duration*cloud_speed;
  vec2 xz=mat2(cos(t),-sin(t),sin(t),cos(t))*n.xz;
  vec3 p=vec3(xz.x,n.y,xz.y)*6.0;
  float f=planet_noise3(p)*0.64+planet_noise3(p*2.03+7.0)*0.36;
- f=f*0.85+planet_noise3(p*4.07+13.0)*0.15;
- f=f*0.93+planet_noise3(p*8.13+23.0)*0.07;
- float threshold=mix(0.85,0.2,0.45);
+ if(sampling_quality>0)f=f*0.85+planet_noise3(p*4.07+13.0)*0.15;
+ if(sampling_quality>1)f=f*0.93+planet_noise3(p*8.13+23.0)*0.07;
+ float threshold=mix(0.85,0.2,clamp(cloud_coverage,0.0,1.0));
  return smoothstep(threshold-0.07,threshold+0.07,f);
 }
 void main(){
@@ -39,15 +39,18 @@ void main(){
  vec3 facet=cross(dFdx(vWorld),dFdy(vWorld));
  float facetLength=length(facet);
  if(facetLength>0.000001){facet/=facetLength;if(dot(facet,n)<0.0)facet=-facet;n=normalize(mix(n,facet,0.35*envelope));}
- vec3 light=normalize(vec3(-0.6,-0.3,1.0));
- float day=smoothstep(-0.24,0.5,dot(n,light)),indirect=0.18;
- float ambient=clamp(0.45+indirect*0.25,0.0,1.0);
- c.rgb*=mix(1.0,mix(ambient,1.0,day),envelope);
- c.rgb+=vec3(0.025,0.035,0.055)*indirect*(1.0-day)*envelope*c.a;
+ vec3 lightInput=light_direction;
+ vec3 light=length(lightInput)>0.0001?normalize(lightInput):vec3(0.0,0.0,1.0);
+ float day=smoothstep(-0.24,0.5,dot(n,light)),indirect=clamp(indirect_brightness,0.0,1.0);
+ float ambient=clamp(night_brightness+indirect*0.25,0.0,1.0);
+ if(lighting_enabled){
+  c.rgb*=mix(1.0,mix(ambient,1.0,day),envelope);
+  c.rgb+=vec3(0.025,0.035,0.055)*indirect*(1.0-day)*envelope*c.a;
+ }
  vec3 cameraToSurface=vWorld-camera;
  float surfaceDistance=length(cameraToSurface),rayLength=max(surfaceDistance,0.000001);
  vec3 ray=cameraToSurface/rayLength,origin=camera-center;
- float spin=0.35*(16.0*p*p*(1.0-p)*(1.0-p))*direction*(vSide==0?1.0:-1.0)*envelope;
+ float spin=(rotation_enabled?rotation_limit:0.0)*(16.0*p*p*(1.0-p)*(1.0-p))*direction*(vSide==0?1.0:-1.0)*envelope;
  float co=cos(spin),si=sin(spin);
  mat3 shellRotation=mat3(co,0.0,-si,0.0,1.0,0.0,si,0.0,co);
  vec3 shellCenter=vec3(0.0,0.0,1.0*(1.0-envelope));
@@ -57,7 +60,7 @@ void main(){
  vec3 q=localOrigin/shellAxes,d=localRay/shellAxes;
  float aa=dot(d,d),b=dot(q,d),cc=dot(q,q)-1.0;
  float discriminant=b*b-aa*cc;
- if(discriminant>0.0){
+ if(clouds_enabled&&cloud_opacity>0.0&&discriminant>0.0){
   float root=sqrt(discriminant),farRoot=-b+(b<0.0?root:-root);
   float t0=farRoot/aa,t1=abs(farRoot)>0.000001?cc/farRoot:t0;
   float hit=min(t0,t1);if(hit<0.0)hit=max(t0,t1);
@@ -66,18 +69,22 @@ void main(){
    vec3 shellNormal=shellRotation*normalize(localCloudNormal/shellAxes);
    float density=clouds(localCloudNormal);
    float viewFacing=max(abs(dot(shellNormal,-ray)),0.2);
-   float cloudAlpha=(1.0-exp(-0.18*density/viewFacing))*envelope;
+   float cloudAlpha=(1.0-exp(-cloud_opacity*density/viewFacing))*envelope;
    vec3 cloudLight=vec3(0.72,0.80,0.92);
-   float shellDay=smoothstep(-0.24,0.5,dot(shellNormal,light));
-   cloudLight*=mix(ambient,1.0,shellDay);
-   cloudLight+=vec3(0.025,0.035,0.055)*indirect*(1.0-shellDay);
-   cloudLight+=vec3(0.10,0.085,0.065)*pow(max(dot(-ray,light),0.0),8.0)*shellDay;
+   if(lighting_enabled){
+    float shellDay=smoothstep(-0.24,0.5,dot(shellNormal,light));
+    cloudLight*=mix(ambient,1.0,shellDay);
+    cloudLight+=vec3(0.025,0.035,0.055)*indirect*(1.0-shellDay);
+    cloudLight+=vec3(0.10,0.085,0.065)*pow(max(dot(-ray,light),0.0),8.0)*shellDay;
+   }
    c.rgb=mix(c.rgb,cloudLight*c.a,clamp(cloudAlpha,0.0,1.0));
   }
  }
  vec3 view=normalize(camera-vWorld);
  float facing=clamp(abs(dot(n,view)),0.0,1.0);
- float limb=pow(1.0-facing,mix(12.0,2.0,clamp(0.035*8.0,0.0,1.0)));
- c.rgb+=vec3(0.12,0.36,0.68)*limb*0.3*envelope*c.a;
+ if(atmosphere_enabled&&atmosphere_intensity>0.0){
+  float limb=pow(1.0-facing,mix(12.0,2.0,clamp(atmosphere_thickness*8.0,0.0,1.0)));
+  c.rgb+=vec3(0.12,0.36,0.68)*limb*atmosphere_intensity*envelope*c.a;
+ }
  color=vec4(c.rgb,1.0);
 }

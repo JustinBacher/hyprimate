@@ -34,6 +34,10 @@ namespace {
     constexpr std::array<float, 9> PHASES{0.F, .025F, .1F, .25F, .5F, .75F, .9F, .975F, 1.F};
     constexpr std::array<WorkspaceView, 4> PLANES{WorkspaceView::Wallpaper,
         WorkspaceView::BeforeWindows, WorkspaceView::AfterWindows, WorkspaceView::AfterShell};
+    bool BENCH = false;
+    double bench_native_ms = 0, bench_package_ms = 0;
+    long bench_native_frames = 0, bench_package_frames = 0;
+    std::string DEPTH_PNG = "examples/shaders/planet-hop/depth.png";
 
     shader::GlProc resolver(const char *name) {
         return reinterpret_cast<shader::GlProc>(eglGetProcAddress(name));
@@ -262,8 +266,10 @@ namespace {
         return png_image_write_to_file(&image, path.c_str(), 0, pixels.data(), 0, nullptr) != 0;
     }
 
-    bool run(const shader::Package &package, bool overlay_world, bool window_fade, Pixels &witness, bool hud = false) {
-        if (package.parameters.size() != 2 || package.workspace_capture.profile != shader::WorkspaceCaptureProfile::SceneStack ||
+    bool run(const shader::Package &package, bool overlay_world, bool window_fade, Pixels &witness, bool hud = false,
+             const PlanetRenderSettings *material = nullptr, const std::string &material_overrides = {},
+             std::string_view material_label = "default", double coverage = .7, bool depth_png = false) {
+        if (package.parameters.size() != 25 || package.workspace_capture.profile != shader::WorkspaceCaptureProfile::SceneStack ||
             package.workspace_capture.timing != shader::WorkspaceCaptureTiming::Configured ||
             package.workspace_capture.live_layers != hud ||
             std::abs(package.workspace_capture.live_boundary - .22) > 1e-9 || !package.supports(shader::Event::Workspace)) {
@@ -271,9 +277,10 @@ namespace {
             return false;
         }
         const auto overrides = std::string("{\"overlay_world\":") + (overlay_world ? "true" : "false") +
-            ",\"window_fade\":" + (window_fade ? "true}" : "false}");
-        // Exercise the actual defaults as well as the three explicit variants.
-        auto values = overlay_world || window_fade ? shader::parameter_values(package, overrides) :
+            ",\"window_fade\":" + (window_fade ? "true" : "false") +
+            (material_overrides.empty() ? "" : "," + material_overrides) + "}";
+        // Exercise the actual defaults as well as the explicit variants.
+        auto values = (overlay_world || window_fade || material) ? shader::parameter_values(package, overrides) :
             shader::parameter_values(package);
         std::string error;
         shader::Program program;
@@ -286,15 +293,16 @@ namespace {
         Fixture fixture(hud);
         if (!fixture.valid()) { std::fprintf(stderr, "Planet fixture framebuffer failed\n"); return false; }
         PlanetTestRenderer renderer;
-        if (!renderer.initialize_raw() || !renderer.prepare_depth("")) {
+        if (!renderer.initialize_raw() || !renderer.prepare_depth(depth_png ? DEPTH_PNG : "")) {
             std::fprintf(stderr, "native Planet renderer initialization failed\n");
             return false;
         }
         PlanetRenderSettings settings{};
+        if (material) settings = *material;
         settings.overlay_mode = hud ? 1 : (overlay_world ? 0 : 2);
         settings.window_mode = window_fade ? 2 : 0;
         const auto variant = std::string(hud ? "-hud-overlay" : "-overlay") + (overlay_world ? "world" : "fade") +
-            "-windows" + (window_fade ? "fade" : "surface");
+            "-windows" + (window_fade ? "fade" : "surface") + "-" + std::string(material_label);
         std::uint64_t tick = 0;
         const auto render_package = [&](float progress, int direction, float smix, float dmix,
                                         bool reversed, bool live) {
@@ -310,7 +318,13 @@ namespace {
                 .numbered = reversed ? 2U : 1U, .logical_order = reversed ? 2U : 1U};
             const JourneyEndpoint to{.identity = reversed ? 1 : 2,
                 .numbered = reversed ? 1U : 2U, .logical_order = reversed ? 1U : 2U};
-            const auto journey = planet::make_journey(from, to, {}, double(WIDTH) / HEIGHT);
+            planet::SceneOptions journey_options{};
+            journey_options.planet_coverage = coverage;
+            if (material) {
+                journey_options.rotation_enabled = material->rotation_enabled;
+                journey_options.rotation_limit = material->rotation_limit;
+            }
+            const auto journey = planet::make_journey(from, to, journey_options, double(WIDTH) / HEIGHT);
             for (const auto mixes : {std::array{1.F, 1.F}, std::array{.3F, .7F}, std::array{0.F, 0.F}}) {
                 for (bool descending : {false, true}) {
                     for (std::size_t phase_index = 0; phase_index < PHASES.size(); ++phase_index) {
@@ -320,13 +334,26 @@ namespace {
                             auto native_textures = fixture.native(mixes[0], mixes[1], reversed);
                             native_textures.native_hud = hud;
                             fixture.clear();
+                            const auto bench_start = std::chrono::steady_clock::now();
                             if (!renderer.draw_raw(native_textures, planet::evaluate(journey, phase, double(WIDTH) / HEIGHT), phase, settings)) {
                                 std::fprintf(stderr, "native Planet draw rejected direction=%d phase=%g\n", direction, phase);
                                 return false;
                             }
+                            if (BENCH) {
+                                glFinish();
+                                bench_native_ms += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - bench_start).count();
+                                ++bench_native_frames;
+                            }
                             native = fixture.read();
                         }
-                        if (!render_package(phase, direction, mixes[0], mixes[1], reversed, true)) {
+                        const auto bench_start = std::chrono::steady_clock::now();
+                        const bool bench_ok = render_package(phase, direction, mixes[0], mixes[1], reversed, true);
+                        if (BENCH) {
+                            glFinish();
+                            bench_package_ms += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - bench_start).count();
+                            ++bench_package_frames;
+                        }
+                        if (!bench_ok) {
                             std::fprintf(stderr, "Planet package render failed: %s\n", error.c_str());
                             return false;
                         }
@@ -594,20 +621,42 @@ namespace {
 }
 
 int main(int argc, char **argv) {
-    if (argc < 2 || argc > 3 || (argc == 3 && std::string_view(argv[2]) != "--require-es30")) {
-        std::fprintf(stderr, "usage: planet-package-tests EFFECT.json [--require-es30]\n");
+    if (argc < 2 || argc > 3 || (argc == 3 && std::string_view(argv[2]) != "--require-es30" && std::string_view(argv[2]) != "--bench")) {
+        std::fprintf(stderr, "usage: planet-package-tests EFFECT.json [--require-es30|--bench]\n");
         return 2;
     }
     const gl_harness::CContext context(WIDTH, HEIGHT);
     if (!context.valid()) return 77;
     const auto *version = reinterpret_cast<const char *>(glGetString(GL_VERSION));
     std::printf("Planet package: %s | %s\n", version, glGetString(GL_RENDERER));
-    if (argc == 3 && (!version || !std::string_view(version).starts_with("OpenGL ES 3.0 "))) {
+    if (argc == 3 && std::string_view(argv[2]) == "--require-es30" && (!version || !std::string_view(version).starts_with("OpenGL ES 3.0 "))) {
         std::fprintf(stderr, "Mesa lane requires genuine GLES 3.0\n");
         return 1;
     }
+    DEPTH_PNG = (std::filesystem::path(argv[1]).parent_path() / "depth.png").string();
     const auto package = shader::load_package(argv[1]);
     if (!package) { std::fprintf(stderr, "Planet package load failed: %s\n", package.error().c_str()); return 1; }
+    if (argc == 3 && std::string_view(argv[2]) == "--bench") {
+        BENCH = true;
+        std::vector<double> native_means, package_means;
+        for (int rep = 0; rep < 5; ++rep) {
+            bench_native_ms = bench_package_ms = 0;
+            bench_native_frames = bench_package_frames = 0;
+            Pixels witness;
+            if (!run(*package, false, false, witness)) {
+                std::fprintf(stderr, "Planet bench run failed\n");
+                return 1;
+            }
+            const double n = bench_native_ms / bench_native_frames, p = bench_package_ms / bench_package_frames;
+            native_means.push_back(n);
+            package_means.push_back(p);
+            std::printf("bench rep=%d native=%.3fms/frame package=%.3fms/frame ratio=%.3f frames=%ld\n", rep, n, p, p / n, bench_native_frames);
+        }
+        auto median = [](std::vector<double> v) { std::nth_element(v.begin(), v.begin() + v.size() / 2, v.end()); return v[v.size() / 2]; };
+        const double n = median(native_means), p = median(package_means);
+        std::printf("bench median native=%.3fms/frame package=%.3fms/frame ratio=%.3f\n", n, p, p / n);
+        return 0;
+    }
     std::array<Pixels, 4> witnesses;
     for (int overlay = 0; overlay < 2; ++overlay) {
         for (int windows = 0; windows < 2; ++windows) {
@@ -622,6 +671,65 @@ int main(int argc, char **argv) {
             changed(witnesses[i * 2], witnesses[i * 2 + 1]) < 32) {
             std::fprintf(stderr, "Planet variant selection produced no visible layer change\n");
             return 1;
+        }
+    }
+    {
+        Pixels witness;
+        PlanetRenderSettings off{};
+        off.star_density = off.atmosphere_intensity = 0;
+        off.lighting = off.clouds = off.depth_enabled = false;
+        if (!run(*package, false, false, witness, false, &off,
+                "\"stars_enabled\":false,\"atmosphere_enabled\":false,\"lighting_enabled\":false,"
+                "\"clouds_enabled\":false,\"depth_enabled\":false",
+                "material-off")) {
+            std::fprintf(stderr, "Planet material-off comparison failed\n");
+            return 1;
+        }
+        {
+            Pixels witness;
+            PlanetRenderSettings depth{};
+            depth.depth_strength = .06F;
+            if (!run(*package, false, false, witness, false, &depth,
+                    "\"depth_png\":true,\"depth_strength\":0.06",
+                    "material-depth", .7, true)) {
+                std::fprintf(stderr, "Planet material-depth comparison failed\n");
+                return 1;
+            }
+        }
+        PlanetRenderSettings alternate{};
+        alternate.star_density = .9F;
+        alternate.star_parallax = 1.7F;
+        alternate.atmosphere_intensity = .85F;
+        alternate.atmosphere_thickness = .18F;
+        alternate.light_direction = {.7F, -.25F, .45F};
+        alternate.night_brightness = .12F;
+        alternate.indirect_brightness = .55F;
+        alternate.cloud_coverage = .82F;
+        alternate.cloud_opacity = .55F;
+        alternate.cloud_speed = .35F;
+        alternate.depth_strength = .06F;
+        alternate.elevation = .55F;
+        alternate.fade = .45F;
+        alternate.rotation_limit = 1.2F;
+        if (!run(*package, false, false, witness, false, &alternate,
+                "\"star_density\":0.9,\"star_parallax\":1.7,\"atmosphere_intensity\":0.85,"
+                "\"atmosphere_thickness\":0.18,\"light_direction\":[0.7,-0.25,0.45],"
+                "\"night_brightness\":0.12,\"indirect_brightness\":0.55,\"cloud_coverage\":0.82,"
+                "\"cloud_opacity\":0.55,\"cloud_speed\":0.35,\"depth_strength\":0.06,"
+                "\"elevation\":0.55,\"fade\":0.45,\"planet_coverage\":0.45,\"rotation_limit\":1.2",
+                "material-alternate", .45)) {
+            std::fprintf(stderr, "Planet material-alternate comparison failed\n");
+            return 1;
+        }
+        for (int quality = 0; quality < 2; ++quality) {
+            PlanetRenderSettings sampled{};
+            sampled.quality = quality;
+            if (!run(*package, false, false, witness, false, &sampled,
+                    "\"sampling_quality\":" + std::to_string(quality),
+                    quality == 0 ? "quality0" : "quality1")) {
+                std::fprintf(stderr, "Planet sampling quality=%d comparison failed\n", quality);
+                return 1;
+            }
         }
     }
     const auto hud_package = shader::load_package((std::filesystem::path(argv[1]).parent_path() /

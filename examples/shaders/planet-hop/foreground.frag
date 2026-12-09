@@ -15,10 +15,10 @@ vec4 recover(highp sampler2D image,highp sampler2D backdrop,highp sampler2D oldI
 }
 void main(){
  if(vLayer<0||vHemisphere<0.0)discard;
- float p=clamp(hypr_progress,0.0,1.0),width=0.2;
+ float p=clamp(hypr_progress,0.0,1.0),width=clamp(fade,0.02,1.0);
  float distance=vSide==0?p:1.0-p;
  float amount=clamp(distance/width,0.0,1.0);
- float fade=1.0-amount*amount*(3.0-2.0*amount);
+ float fadeAmount=1.0-amount*amount*(3.0-2.0*amount);
  float live=vSide==0?hypr_workspace_live_mix.x:hypr_workspace_live_mix.y;
  vec4 c;
  if(vSide==0){
@@ -32,6 +32,6 @@ void main(){
  }
  // World overlays and surface windows keep full opacity; their fade variants
  // use the same geometry and ordered bottom/windows/top compositing.
- float opacity=vLayer==1?(window_fade?fade:1.0):(overlay_world?1.0:fade);
+ float opacity=vLayer==1?(window_fade?fadeAmount:1.0):(overlay_world?1.0:fadeAmount);
  color=c*opacity;
 }
