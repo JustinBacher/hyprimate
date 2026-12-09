@@ -266,6 +266,21 @@ Move/Resize/Close stay package-owned with exact erase. The native control's
 Close is not required there: the one-second stale-bind gate can refuse it on
 the software guest. This compositor run is not hardware or refraction evidence.
 
+2026-12-09 re-run of the same witness (`tests/nested/bubble_package_evidence.py`,
+diagnostics plugin sha256 `3cc95a1b…`): NVIDIA nested-wayland on renderD128
+(RTX 5060 Ti, GLES 3.2) passed the full lifecycle and the stock-wake check —
+11 accepted owners, 9 under-owner draws, 97 post-windows draws (8 after
+close), one terminal retirement, and footprint-limited damage over 127 frames
+(mean 4.67%, max 5.75% of the output). The Mesa GLES 3.0 leg passed in the
+private VKMS guest: 14 accepted, 11 under-owner draws, 68 post-windows draws
+(6 after close), 83 damage frames (mean 4.68%). The host `drm-vkms` Mesa route
+was unusable during this run — loading `vkms` under the running desktop let
+the desktop compositor claim it as DRM master, so modesets failed with
+`EACCES` (see [display-timestamped evidence](#display-timestamped-evidence-on-a-vkms-output));
+the guest route carries its own vkms and needs no host device. Scope is
+unchanged: ordinary-render, window-local evidence, not exclusion, refraction,
+or hardware-timing proof.
+
 Offscreen native parity is measured separately by `bubble-wake-parity-tests`
 ([method and gates](window-continuations.md#native-parity-and-draw-time)): the
 same wake scenarios rendered by the native material and by the package through
