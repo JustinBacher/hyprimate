@@ -1,15 +1,15 @@
 # Brief D — Bubble integration gaps
 
-**Agent:** `senior-developer` — the two integration gaps (bounded lower-scene sampling for refraction, independent clock mechanism for wakes/vestiges) require designing new runtime capabilities with resource-ownership and synchronization implications. This is not a test-run brief; it involves API design decisions.
+**Agent:** `senior-developer` — the integration gaps (independent clock mechanism for wakes/vestiges) require designing new runtime capabilities with resource-ownership and synchronization implications. This is not a test-run brief; it involves API design decisions.
 
 **Subagents to spawn (via `task`):**
 - `intern-developer` × 2: one for NVIDIA GLES 3.2 evidence runs (full lifecycle: Open, Move, Resize, Close, wake/vestige persistence), one for Mesa GLES 3.0 evidence runs. Each runs `tests/nested/bubble_package_evidence.py` and produces capture directories + observations JSON.
-- `mid-level-developer` × 1: implements the new runtime capabilities (scene capture pass for refraction, independent clock mechanism) once the senior parent has designed the API. The parent reviews the implementation before evidence runs proceed.
+- `mid-level-developer` × 1: implements the new runtime capabilities (independent clock mechanism) once the senior parent has designed the API. The parent reviews the implementation before evidence runs proceed.
 - No other subagents needed. The senior parent handles API design, resource ownership review, and qualification judgment.
 
 ## Objective
 
-Close the two named host integration gaps for Bubble: (1) mapped refraction needs a bounded sample of the lower scene at the window's z-position, and (2) CPU-emitted glass deposits and wakes survive their window pose and need independent monitor clocks with host-scoped damage and retirement. Qualify the Bubble package for full lifecycle including wallpaper wake/vestige.
+Close the named host integration gaps for Bubble: (1) CPU-emitted glass deposits and wakes survive their window pose and need independent monitor clocks with host-scoped damage and retirement. Qualify the Bubble package for full lifecycle including wallpaper wake/vestige.
 
 ## Current state (from docs)
 
@@ -19,7 +19,7 @@ Close the two named host integration gaps for Bubble: (1) mapped refraction need
   - Native cross-driver comparison: formation companion differed by 2/255, individual moving cases differed by up to 79/255 (this is native vs native across drivers, not package parity).
 - **Open blockers (explicitly stated in `docs/unified-native-matrix.md`):**
   - Bubble's detached material lacks a qualified production output lease.
-  - **Mapped refraction gap:** Needs a bounded sample of the lower scene at the window's z-position, not original or processed wallpaper. A native close from rest has no such image; an interrupted close can retain the last mapped copy. Test both and deny protected/exported pixels without treating shader UV clamps as isolation.
+  - **Mapped refraction:** The native Bubble samples the wallpaper for refraction, not the lower scene. The package matches this behavior (wallpaper-only refraction). No lower-scene sampling is required.
   - **Wake/vestige gap:** CPU-emitted glass deposits and wakes survive their window pose. They draw below the owner while it is present or after windows otherwise, on independent monitor clocks. A generic continuation needs bounded data, commit-once live publication and host-scoped damage and retirement; the existing one-texel wallpaper mailbox does not supply this behavior.
   - Requires independent lifetime and ordering of shell, window, torn film, droplets and pers... (truncated in matrix — see full source).
 - Native Bubble: CPU seeded membrane/formation, rupture events, particles, moving wakes and vestiges; no portable GPU simulation. Multiple membrane/curl/film and instanced droplet/microbubble draws, plus wallpaper wake/vestige under or around windows.
@@ -28,11 +28,8 @@ Close the two named host integration gaps for Bubble: (1) mapped refraction need
 
 ### In scope
 1. **Mapped refraction:**
-   - The native Bubble uses the rendered background (lower scene) as a refraction source at the window's z-position. This is different from sampling the original wallpaper or a processed version.
-   - Determine what "bounded sample of the lower scene" means in terms of the package runtime:
-     - Is there an existing authorized capture mechanism that can provide the lower scene at the window's z-position?
-     - If not, what runtime capability is needed (e.g., a bounded scene capture pass that renders everything below the window's z-order into a texture)?
-   - Implement or document the required runtime capability.
+   - The native Bubble samples the wallpaper for refraction (see `src/window/bubble/BubbleRenderer.cpp:109-158` and `src/window/bubble/BubbleMaterial.cpp:82-113`). It does not sample the lower scene.
+   - Verify that the package matches this behavior: wallpaper-only refraction, with protected/exported pixels denied.
    - Qualify: refraction during Open (from rest), refraction during interrupted Close (retaining last mapped copy), and denial of protected/exported pixels.
 
 2. **Wake/vestige independent clocks:**
@@ -93,7 +90,7 @@ Close the two named host integration gaps for Bubble: (1) mapped refraction need
 
 For each of the following, produce evidence on **both** NVIDIA GLES 3.2 and Mesa GLES 3.0:
 
-1. **Mapped refraction:** The package correctly samples the lower scene at the window's z-position for refraction. From-rest close has no refraction (no lower scene); interrupted close retains the last mapped copy. Protected/exported pixels are denied.
+1. **Mapped refraction:** The package correctly samples the wallpaper for refraction (matching native behavior). Protected/exported pixels are denied. From-rest close has no refraction; interrupted close retains the last mapped copy.
 2. **Wake/vestige:** CPU-emitted glass deposits and wakes persist after window close on independent clocks. They draw below the owner while present, and after the window otherwise. Retirement occurs when they settle, not when the window animation ends.
 3. **Production output lease:** All GPU resources are properly allocated and retired. No leaks after close with active wakes/vestiges.
 4. **Full lifecycle:** Open, Move, Resize, Close, and wake/vestige persistence all match native visual output within tolerance on the same driver.
@@ -103,4 +100,4 @@ For each of the following, produce evidence on **both** NVIDIA GLES 3.2 and Mesa
 1. Updated `docs/unified-native-matrix.md` — Bubble section: mark qualified sub-cases, document remaining gaps.
 2. Updated `docs/unified-runtime.md` — Bubble section: update qualification status.
 3. New capture directories with observations JSON and contact sheets.
-4. If runtime changes are needed (scene capture for refraction, independent clock mechanism, resource lease), commit them with clear messages referencing this brief.
+4. If runtime changes are needed (independent clock mechanism, resource lease), commit them with clear messages referencing this brief.
