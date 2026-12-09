@@ -544,6 +544,26 @@ native Smoke not retired.
 
 **Prompt closure:** #17 was closed in-session (2026-12-09) for live Open/Close visuals plus presentation-clock blocker documentation; Move/Resize phase-lock and the hardware presentation clock remain retirement sub-gates.
 
+  **Current-source live phase-locked visuals (measured diagnostic,
+  2026-12-09):** distinct from the frozen capture-v3/capture22 record
+  above, all four phases were re-recorded on current builds (plugin
+  `646cd0f7...` at commit `3e82237`, freshly built ordinary package) —
+  Open/Move/Resize/Close in one lifecycle per route under stock
+  Hyprland 0.57.2 nested on the RTX 2070 SUPER (NVIDIA GLES 3.2).
+  Drawn frames native/package were 149/149, 260/260, 320/273 and
+  131/132 with 0 late draws; offset-search aligned mean differences
+  (/255) were Open 0.118 (worst 0.280), Move 0.304 (worst 3.022,
+  early-translation frames), Resize 0.368 (worst 1.930, early frames;
+  273 compared) and Close 0.888 (worst 2.537, mid-dispersal, from the
+  resized 690x385 geometry); settled frames are pixel-identical in all
+  phases. Early Move/Resize and mid-Close divergence on current source
+  remains open and is not a parity pass. Mesa GLES 3.0 live phase-lock
+  is blocked (nested es30 renderer-constructor abort; host vkms device
+  matching/DRM-master permission). Accepted NVIDIA timing and the
+  Mesa-llvmpipe p95 waiver are unchanged. Evidence:
+  `/var/tmp/smoke-live-current-v1/report.md`. Native Smoke is not
+  retired.
+
   Concurrent-owner cost, missed refresh and peak memory were measured
   diagnostically from the historical RTX 5060 Ti eight-pair cohort
   (see [the retirement ledger](unified-runtime.md#smoke-retirement-gate)):

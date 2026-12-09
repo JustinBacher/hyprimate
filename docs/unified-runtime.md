@@ -2862,6 +2862,49 @@ not retired.
 
 **Prompt closure:** #17 was closed in-session (2026-12-09) for live Open/Close visuals plus presentation-clock blocker documentation; Move/Resize live phase-lock, the hardware presentation clock and current-source qualification remain retirement sub-gates.
 
+**Current-source live phase-locked visuals (2026-12-09, measured
+diagnostic).** The frozen-pair record above is historical and is not
+current-source qualification. A current-source rerun recorded all four
+phases per route in one lifecycle (Open at 96,96 440x300, dispatch-sweep
+Move to 100,190, Resize to 690x385, then Close from the resized geometry)
+under stock Hyprland 0.57.2 nested on the RTX 2070 SUPER
+(`/dev/dri/renderD130`, PCI 0000:04:00.0, NVIDIA GLES 3.2), with the
+current plugin (SHA-256 `646cd0f7...`, commit `3e82237`) and a freshly
+built ordinary 22-iteration package (`effect.json` SHA-256
+`300cc863...`), using wf-recorder screencopy and the prompt-17
+offset-search alignment. Profiler drawn frames, native/package, were
+Open 149/149, Move 260/260, Resize 320/273 and Close 131/132 (the native
+Close profile also held 19 leftover shared Resize draws), with 0 late
+draws on every phase and route and 0 timestamped presentation samples
+(nested backend, as before). Aligned full-frame mean abs differences
+(/255, mean-of-means / median frame / worst frame) and best offsets
+(package = native + delta recording frames, anchors at the same effect
+onset in both routes) were: Open 0.118/0.118/0.280 (delta -1; off-by-one
+0.277/0.152), Move 0.304/0.037/3.022 (delta +1), Resize 0.368/0.137/1.930
+(delta 0, 273 frames compared) and Close 0.888/0.763/2.537 (delta +4;
+off-by-one only 1.003/1.183, so Close alignment is weakly sharp).
+Settled last frames are pixel-identical (max 0) in all four phases.
+Divergence is concentrated early: Move and Resize first-third means are
+0.848/0.892 (worst frames 3.02/1.93, in the window region during initial
+translation/resize) and fall to 0.059-0.175 and then 0.012-0.036 in later
+thirds as reform completes; Close grows mid-dispersal (first/middle/
+last thirds 1.783/0.875/0.026). Close here starts from the resized
+690x385 geometry, unlike the frozen pair's 440x300 close, so its
+magnitude is not directly comparable with the frozen 0.117 record.
+These are current-source measurements, not a parity pass: early
+Move/Resize and mid-Close divergence on current builds remains open.
+Mesa GLES 3.0 live phase-lock is **blocked**: the nested es30 route
+aborts Hyprland in the renderer constructor before the plugin loads
+(Mesa-only EGL vendor environment against the nested NVIDIA dmabuf
+parent), and the host vkms DRM route fails aquamarine renderer/device
+matching for the vkms faux device among three renderD candidates with
+atomic commits permission-denied under the desktop's DRM ownership.
+Evidence: `/var/tmp/smoke-live-current-v1/report.md`,
+`analysis-final.json` and `evidence-nvidia/` (Mesa attempts in
+`evidence-mesa/` and `evidence-mesa-vkms/`). The accepted NVIDIA timing
+(2026-12-04) and Mesa-llvmpipe p95 waiver (2026-12-08) are unchanged
+and were not re-litigated. Native Smoke is not retired.
+
 ## Portable compute in the pre-paint window profile
 
 Window Project may now stage parameters that a portable kernel consumes
