@@ -1356,6 +1356,30 @@ workspace. These [live captures](/var/tmp/hyprimate-rotation-hud.qOhYVC/evidence
 are request-timed, not phase-matched. Animated HUD blur, popups, other output
 scales, and controlled end-to-end performance are not qualified.
 
+Re-run on 2026-12-09 (RTX 2070 SUPER, renderD130, plugin `b61d6eea`):
+[observations](/var/tmp/hyprimate-rotation-hud-v3/observations.json) again show
+all four modes settling pixel-exactly (888–936 package shader draws per mode)
+after outbound, reversed and interrupted turns. One earlier attempt in the
+same session failed on a load-induced clock-stall fallback and was rerun
+clean; the raw both-driver results below are unaffected.
+
+The raw package test also covers the static-HUD capture contract phase-locked
+on both contexts: authorized planes exclude the panels and the same fixed
+panels are replayed over native and package frames (120 additional pairs per
+context; 240 total), for every gap fill including wallpaper blur and
+background colour, both wallpaper identities and both directions. Replayed
+endpoints are exact against the settled workspace plus panels, and the scene
+is witnessed moving beneath the static panels between phases 0.2 and 0.8.
+This models host HUD-replay compositing in the harness; the real host replay
+is the live NVIDIA evidence above.
+
+Unsupported or unwitnessed, recorded rather than faked: live HUD popups,
+live HUD backdrop blur during the turn, non-1x output scales, a phase-locked
+live capture (live evidence is request-timed), and a live Mesa session
+(llvmpipe nested sessions need the private vkms guest; Mesa coverage here is
+the exact GLES 3.0 raw harness). Controlled end-to-end and per-style timing
+remain unmeasured.
+
 ```sh
 cmake --build build --target hyprimate rotation-package-tests
 ctest --test-dir build -R '^rotation-package(-es30)?-tests$'

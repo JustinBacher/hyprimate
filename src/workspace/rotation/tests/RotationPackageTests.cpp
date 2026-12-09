@@ -111,6 +111,41 @@ namespace {
         return result;
     }
 
+    // Static HUD panels as the host replays them after the scene draw
+    // (native keep_overlays_static / package live layers): the authorized
+    // capture planes exclude the panels, and the same premultiplied panels
+    // are composited over every frame, so they stay fixed while the scene
+    // moves beneath. Rows follow the texture/readback order used above.
+    bool in_hud(int x, int y) {
+        return (x >= 4 && x < 40 && y >= 6 && y < 26) || (x >= 56 && x < 92 && y >= 38 && y < 58);
+    }
+
+    Pixel hud_pixel(int x, int y) {
+        if (x >= 4 && x < 40 && y >= 6 && y < 26) return Pixel{157, 64, 21, 170};
+        if (x >= 56 && x < 92 && y >= 38 && y < 58) return Pixel{15, 85, 113, 120};
+        return Pixel{0, 0, 0, 0};
+    }
+
+    std::vector<Pixel> replay_hud(const std::vector<Pixel> &scene) {
+        auto result = scene;
+        for (int y = 0; y < HEIGHT; ++y) {
+            for (int x = 0; x < WIDTH; ++x) {
+                const Pixel hud = hud_pixel(x, y);
+                if (hud[3] != 0) {
+                    const std::size_t index = static_cast<std::size_t>(y) * WIDTH + x;
+                    result[index] = over(hud, result[index]);
+                }
+            }
+        }
+        return result;
+    }
+
+    std::vector<Pixel> settled_with_hud(const std::vector<Pixel> &aggregate) {
+        auto opaque = aggregate;
+        for (auto &pixel : opaque) pixel[3] = 255;
+        return replay_hud(opaque);
+    }
+
     Endpoint make_endpoint(bool destination, bool matching_wallpaper) {
         Endpoint endpoint;
         endpoint.wallpaper.resize(PIXEL_COUNT);
@@ -266,7 +301,7 @@ namespace {
     }
 
     bool run_case(const shader::Package &package, Native &native, GapFillStyle style,
-        Direction direction, bool matching, bool include_effects) {
+        Direction direction, bool matching, bool include_effects, bool hud) {
         constexpr std::array<float, 4> STRAIGHT_COLOR{0.42F, 0.18F, 0.08F, 0.4F};
         constexpr std::array<float, 4> PREMULTIPLIED_COLOR{0.168F, 0.072F, 0.032F, 0.4F};
         const float blur = include_effects ? 13.F : 0.F;
@@ -290,6 +325,7 @@ namespace {
         const GapFill gap{.style = style,
             .color = PREMULTIPLIED_COLOR,
             .blur = blur};
+        std::vector<std::vector<Pixel>> raw_candidates;
         for (const double phase : PHASES) {
             pair.output.clear();
             if (!native.draw(pair.native_source.texture, pair.native_destination.texture,
@@ -311,11 +347,51 @@ namespace {
                 return false;
             }
             const auto candidate = pair.package_output.read();
-            char label[128];
-            std::snprintf(label, sizeof(label), "style=%d direction=%d matching=%d phase=%.2f blur=%.1f",
-                static_cast<int>(style), static_cast<int>(direction), matching, phase, blur);
+            char label[160];
+            std::snprintf(label,
+                sizeof(label),
+                "style=%d direction=%d matching=%d phase=%.2f blur=%.1f hud=%d",
+                static_cast<int>(style),
+                static_cast<int>(direction),
+                matching,
+                phase,
+                blur,
+                hud ? 1 : 0);
             const bool exact = phase == 0.0 || phase == 1.0;
             CHECK(pixels_match(reference, candidate, exact, label));
+            if (hud) {
+                const std::string hud_label = std::string(label) + " hud-replay";
+                const auto replayed_reference = replay_hud(reference);
+                const auto replayed_candidate = replay_hud(candidate);
+                CHECK(
+                    pixels_match(replayed_reference, replayed_candidate, exact, hud_label.c_str()));
+                if (exact) {
+                    const auto &settled =
+                        phase == 0.0 ? pair.source.aggregate : pair.destination.aggregate;
+                    CHECK(pixels_match(
+                        settled_with_hud(settled), replayed_candidate, true, hud_label.c_str()));
+                }
+                raw_candidates.push_back(candidate);
+            }
+        }
+        if (hud) {
+            // The panels are static, so this only witnesses that the scene moved
+            // beneath them between phases 0.2 and 0.8; replay_hud holds them fixed.
+            std::size_t moved = 0;
+            if (raw_candidates.size() == PHASES.size()) {
+                for (int y = 0; y < HEIGHT; ++y) {
+                    for (int x = 0; x < WIDTH; ++x) {
+                        if (!in_hud(x, y)) continue;
+                        const std::size_t index = static_cast<std::size_t>(y) * WIDTH + x;
+                        if (raw_candidates[1][index] != raw_candidates[3][index]) ++moved;
+                    }
+                }
+            }
+            if (moved < 100)
+                std::fprintf(stderr,
+                    "static HUD witness lacks moving scene beneath panels (moved=%zu)\n",
+                    moved);
+            CHECK(moved >= 100);
         }
         return glGetError() == GL_NO_ERROR;
     }
@@ -332,9 +408,16 @@ namespace {
                 for (const bool matching : {false, true}) {
                     // Baseline checks every style and wallpaper metadata state;
                     // effect cases explicitly prove blur and straight-color conversion.
-                    passed &= run_case(package, native, style, direction, matching, false);
+                    passed &= run_case(package, native, style, direction, matching, false, false);
                     if (style == GapFillStyle::Wallpaper || style == GapFillStyle::Background)
-                        passed &= run_case(package, native, style, direction, matching, true);
+                        passed &=
+                            run_case(package, native, style, direction, matching, true, false);
+                    // Static-HUD cases replay the same fixed panels over the native and
+                    // package frames; endpoints must settle to the captured workspace
+                    // plus those panels, for every gap fill including blur/colour.
+                    passed &= run_case(package, native, style, direction, matching, false, true);
+                    if (style == GapFillStyle::Wallpaper || style == GapFillStyle::Background)
+                        passed &= run_case(package, native, style, direction, matching, true, true);
                 }
             }
         }
@@ -357,6 +440,6 @@ int main(int argc, char **argv) {
         return 1;
     }
     const bool passed = prove(*package);
-    if (passed) std::puts("rotation native/package frames matched across directions, gap modes, endpoints, seams, and effects");
+    if (passed) std::puts("rotation native/package frames matched across directions, gap modes, endpoints, seams, effects, and static-HUD replay");
     return passed && g_failures == 0 ? 0 : 1;
 }

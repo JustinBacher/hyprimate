@@ -28,8 +28,10 @@ if(BUILD_TESTING)
     set_tests_properties(rotation-package-es30-tests PROPERTIES
         ENVIRONMENT "EGL_PLATFORM=surfaceless;MESA_GLES_VERSION_OVERRIDE=3.0;LIBGL_ALWAYS_SOFTWARE=true"
         SKIP_RETURN_CODE 77)
-    if(MESA_EGL_VENDOR_JSON)
+    find_file(ROTATION_MESA_EGL_VENDOR_JSON 50_mesa.json PATH_SUFFIXES glvnd/egl_vendor.d
+        PATHS /usr/local/share /usr/share)
+    if(ROTATION_MESA_EGL_VENDOR_JSON)
         set_property(TEST rotation-package-es30-tests APPEND PROPERTY ENVIRONMENT
-            "__EGL_VENDOR_LIBRARY_FILENAMES=${MESA_EGL_VENDOR_JSON}")
+            "__EGL_VENDOR_LIBRARY_FILENAMES=${ROTATION_MESA_EGL_VENDOR_JSON}")
     endif()
 endif()
