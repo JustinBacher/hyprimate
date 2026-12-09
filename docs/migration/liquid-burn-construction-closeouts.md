@@ -484,6 +484,14 @@ remains unverified. A one-pixel edge matched the source sentinel in
 protected captures; native control and protected-opening seat frames were
 pixel-identical, so this is not established as a package regression, but
 capture safety is not qualified by that observation.
+Bound (2026-12-09 recheck): both seat frames are pixel-identical 1280x720
+images; the sentinel RGB (71,13,250) appears in exactly 104 pixels, a
+single column at x=895, y=245..348, in the effect-disabled native control
+and the protected opening alike (0.011% of the frame). It is therefore a
+native compositor blackout-baseline residual, not package leakage. The
+fix, if pursued, belongs to the compositor's protected-capture path, not
+this package; capture safety remains unqualified while any sentinel
+pixel is visible.
 
 The clean timing attempt `construction-performance-clean-20261208` stopped in
 pair 2 when the native Resize arm supplied fewer than 100 draw samples. Some
