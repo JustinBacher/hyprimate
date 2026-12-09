@@ -1,6 +1,10 @@
 #pragma once
 
 #include <cassert>
+#ifdef HYPRIMATE_DIAGNOSTICS
+#include <cstdlib>
+#include <cstring>
+#endif
 #include <optional>
 #include <span>
 #include <vector>
@@ -289,6 +293,16 @@ namespace hyprimate::animation {
         void damage_native_close_blur(Record &entry, const FadeoutFacts *fadeout);
         bool public_close_revoked(Record &entry);
         void frame_dying(Record &entry, const FrameStamp &stamp);
+        std::uint64_t next_seed() noexcept {
+#ifdef HYPRIMATE_DIAGNOSTICS
+            static const bool FIXED = [] {
+                const auto *value = std::getenv("HYPRIMATE_BENCHMARK_FIXED_SEED");
+                return value && std::strcmp(value, "1") == 0;
+            }();
+            if (FIXED) return m_seed = 0x1177ULL;
+#endif
+            return ++m_seed;
+        }
         Port &m_port;
         Resources &m_resources;
         Policy m_policy{};

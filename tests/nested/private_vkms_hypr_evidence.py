@@ -108,6 +108,13 @@ def main():
     mode.add_argument('--swarm-case', choices=('open-075', 'close-075', 'open-150', 'close-150',
                                                 'move-100', 'resize-100'),
                       help='run one Swarm case for staging diagnostics')
+    mode.add_argument('--liquid-bench', type=Path, metavar='MANIFEST',
+                      help='run matched Liquid native/package timing on stock Mesa GLES 3.0')
+    parser.add_argument('--liquid-diagnostic-short', action='store_true')
+    parser.add_argument('--liquid-pairs', type=int, default=8)
+    parser.add_argument('--liquid-duration-ms', type=int, default=2400)
+    parser.add_argument('--liquid-warmup', type=int, default=1)
+    parser.add_argument('--liquid-min-samples', type=int, default=100)
     mode.add_argument('--paper', metavar='SCALE:FADE_OR_all', nargs='?', const='all',
                       help='run Paper Move/Resize-to-Close snapshot evidence (e.g. 1.25:0, or all)')
     mode.add_argument('--swarm-acceptance', action='store_true',
@@ -165,6 +172,12 @@ def main():
     parser.add_argument('--smoke-package', type=Path, help='ordinary Smoke package effect.json')
     parser.add_argument('--bubble-package', type=Path, help='built Bubble package effect.json')
     args = parser.parse_args()
+    if args.liquid_bench:
+        if args.liquid_bench.name != 'effect.json' or not args.liquid_bench.is_file():
+            parser.error('--liquid-bench must name an existing effect.json')
+        if args.liquid_diagnostic_short:
+            args.liquid_pairs, args.liquid_duration_ms = 1, 800
+            args.liquid_warmup, args.liquid_min_samples = 0, 8
     private_host = args.worker_proof or args.bubble_wake or args.private_capture_timing
     host_inputs = (args.hyprland, args.hyprctl, args.private_libs)
     if private_host and not all(host_inputs):
@@ -307,7 +320,7 @@ def main():
         shutil.copytree(package.parent, stage / 'artifacts/worker')
         (stage / 'worker-proof').write_text('hyprimate-worker-vkms-v1\n')
         copy(HERE / 'private_vkms_worker_guest.py', '/private_vkms_worker_guest.py')
-    if smoke_pairs:
+    if smoke_pairs or args.liquid_bench:
         executable('/usr/bin/ps')
     executable(plugin, '/artifacts/hyprimate.so')
     if args.swarm_acceptance:
@@ -329,6 +342,13 @@ def main():
         shutil.copytree(package.parent, stage / 'artifacts/swarm')
         (stage / 'swarm-mode').write_text((args.swarm_case or 'all') + '\n')
         copy(HERE / 'private_vkms_swarm_guest.py', '/private_vkms_swarm_guest.py')
+    if args.liquid_bench:
+        shutil.copytree(args.liquid_bench.resolve(strict=True).parent, stage / 'artifacts/liquid')
+        (stage / 'liquid-mode').write_text(json.dumps({
+            'pairs': args.liquid_pairs, 'duration_ms': args.liquid_duration_ms,
+            'warmup': args.liquid_warmup, 'min_samples': args.liquid_min_samples,
+            'diagnostic_short': args.liquid_diagnostic_short}))
+        copy(HERE / 'private_vkms_liquid_guest.py', '/private_vkms_liquid_guest.py')
     if args.paper:
         for name, source in (('close', args.paper_close), ('move', args.paper_move),
                              ('resize', args.paper_resize)):
@@ -379,10 +399,11 @@ def main():
         if smoke_pairs:
             (stage / 'smoke-pairs').write_text(str(args.smoke_pairs) + '\n')
             (stage / 'smoke-warmup').write_text(str(args.smoke_warmup) + '\n')
-    if args.paper or swarm or args.swarm_acceptance or smoke_guest or args.bubble or args.bubble_wake or args.worker_proof:
+    if args.liquid_bench or args.paper or swarm or args.swarm_acceptance or smoke_guest or args.bubble or args.bubble_wake or args.worker_proof:
         # Include the session's subprocess entry points as well as Python imports;
         # construction_evidence starts both by filename, not through imports.
-        pending = (['paper_close_package_evidence', 'paper_scene', 'burn_evidence'] if args.paper else
+        pending = (['window_package_bench', 'paper_scene', 'burn_evidence'] if args.liquid_bench else
+                   ['paper_close_package_evidence', 'paper_scene', 'burn_evidence'] if args.paper else
                    ['first_export_continuation_evidence', 'paper_scene', 'burn_evidence'] if args.worker_proof or args.bubble_wake else
                    ['bubble_package_evidence', 'paper_scene', 'burn_evidence'] if args.bubble else
                    ['swarm_acceptance_evidence', 'paper_scene', 'burn_evidence'] if args.swarm_acceptance else
@@ -457,8 +478,9 @@ def main():
                 if font_dir.is_dir() and not destination.exists():
                     shutil.copytree(font_dir, destination, symlinks=True)
         evidence_output = seed_smoke_resume(resume_source, output)
-    if args.paper or args.swarm_acceptance or smoke_guest or args.bubble or args.bubble_wake or args.worker_proof:
-        guest_script = ('private_vkms_paper_guest.py' if args.paper else
+    if args.liquid_bench or args.paper or args.swarm_acceptance or smoke_guest or args.bubble or args.bubble_wake or args.worker_proof:
+        guest_script = ('private_vkms_liquid_guest.py' if args.liquid_bench else
+                        'private_vkms_paper_guest.py' if args.paper else
                         'private_vkms_swarm_acceptance_guest.py' if args.swarm_acceptance else
                         'private_vkms_worker_guest.py' if args.worker_proof else
                         'private_vkms_bubble_wake_guest.py' if args.bubble_wake else
@@ -494,19 +516,21 @@ def main():
                '-virtfs', f'local,path={stage},mount_tag=runtime,security_model=none,readonly=on',
                '-kernel', str(kernel), '-initrd', str(image),
                '-append', 'console=ttyS0 rdinit=/init quiet panic=1']
-    if args.paper or swarm or args.swarm_acceptance or smoke_guest or args.bubble or args.bubble_wake or args.worker_proof:
+    if args.liquid_bench or args.paper or swarm or args.swarm_acceptance or smoke_guest or args.bubble or args.bubble_wake or args.worker_proof:
         command[command.index('-kernel'):command.index('-kernel')] = [
             '-virtfs', f'local,path={evidence_output},mount_tag=evidence,security_model=none']
         def sha256(path):
             with path.open('rb') as stream:
                 return hashlib.file_digest(stream, 'sha256').hexdigest()
-        kind = 'paper' if args.paper else 'worker' if args.worker_proof else 'bubble' if args.bubble or args.bubble_wake else 'swarm' if swarm or args.swarm_acceptance else 'smoke'
+        kind = 'liquid' if args.liquid_bench else 'paper' if args.paper else 'worker' if args.worker_proof else 'bubble' if args.bubble or args.bubble_wake else 'swarm' if swarm or args.swarm_acceptance else 'smoke'
         guest_name = 'swarm_acceptance' if args.swarm_acceptance else 'bubble_wake' if args.bubble_wake else kind
         sources = [stage / 'artifacts/hyprimate.so', stage / f'private_vkms_{guest_name}_guest.py',
                    stage / 'smoke.sh', *sorted((stage / f'artifacts/{kind}').rglob('*')),
                    *sorted((stage / 'project/tests/nested').glob('*.py'))]
         if args.swarm_acceptance:
             sources.append(stage / 'artifacts/swarm-native-pass-probe.so')
+        if args.liquid_bench:
+            sources.append(stage / 'liquid-mode')
         if smoke_pairs:
             sources.extend(stage / name for name in ('smoke-pairs', 'smoke-warmup', 'smoke-witnesses'))
         if args.private_capture_timing:
@@ -562,6 +586,13 @@ def main():
                 pass  # The partial result is deliberately inconclusive on timeout.
         raise RuntimeError(f'guest timed out; serial log: {log}') from error
     log.write_text(text)
+    if args.liquid_bench:
+        if proc.returncode or 'HYPR_GUEST_EXIT 0' not in text or 'HYPR_LIQUID_BENCH_COMPLETE' not in text:
+            raise RuntimeError(f'Liquid workload failed; evidence: {evidence_output}; serial log: {log}')
+        if not (evidence_output / 'liquid-bench/summary.json').is_file():
+            raise RuntimeError(f'Liquid timing summary missing: {evidence_output}')
+        print(f'Private Liquid timing evidence: {evidence_output / "liquid-bench"}')
+        return
     if args.worker_proof:
         if proc.returncode or 'HYPR_GUEST_EXIT 0' not in text or 'HYPR_WORKER_PROOF_COMPLETE' not in text:
             raise RuntimeError(f'worker proof failed; evidence: {evidence_output}; serial log: {log}')

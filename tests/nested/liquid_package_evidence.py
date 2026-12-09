@@ -44,7 +44,7 @@ def _frames(report, style):
                if row.get('domain') == 'window' and row.get('style') == style)
 
 
-def verify(session, manifest, fixed_close, expect_recentered, blur):
+def verify(session, manifest, fixed_close, expect_recentered, blur, centered_close=False):
     lifecycle = json.loads(manifest.read_text())['window_lifecycle']
     expect_package_mapped = not blur or lifecycle.get('mapped_blur', False)
     expect_package_close = fixed_close or expect_recentered
@@ -110,6 +110,11 @@ def verify(session, manifest, fixed_close, expect_recentered, blur):
         client = session.lookup(IDENT)
         if difference(opened, moved) <= 6 or not client or client['at'] != [480, 330]:
             raise RuntimeError((mode, 'move did not reach requested geometry', observations))
+        if centered_close:
+            from window_package_bench import centered_candidate, place_at_centered_candidate
+            centered, _monitor = centered_candidate(session)
+            place_at_centered_candidate(session, IDENT, centered)
+            time.sleep(1.5)
         closed = stage('close', lambda: session.close(IDENT),
                        (.15, .31, .53, .77), 1.8)
         time.sleep(.2)
@@ -247,6 +252,8 @@ def main():
                         help='expect a separately staged fixed-close diagnostic package')
     parser.add_argument('--expect-recentered-close', action='store_true',
                         help='expect a capable compositor to admit the recentered close')
+    parser.add_argument('--centered-close', action='store_true',
+                        help='match native/package Close geometry and use a fixed acquisition seed')
     parser.add_argument('--blur', action='store_true',
                         help='enable native blur and translucent fixture opacity')
     parser.add_argument('--runtime-root', type=Path,
@@ -268,9 +275,10 @@ def main():
     result = evidence.session_run(
         output, plugin, node, 'native',
         lambda session: verify(session, manifest, args.expect_fixed_close,
-                               args.expect_recentered_close, args.blur), compute=False,
+                               args.expect_recentered_close, args.blur, args.centered_close), compute=False,
         runtime_root=args.runtime_root if args.runtime_root is not None else output,
-        child_env={'HYPRIMATE_MAPPED_BLUR_TRACE': '1'} if args.blur else None)
+        child_env={**({'HYPRIMATE_MAPPED_BLUR_TRACE': '1'} if args.blur else {}),
+                   **({'HYPRIMATE_BENCHMARK_FIXED_SEED': '1'} if args.centered_close else {})})
     verify_close_receipts(result, output / 'private-hyprland.log', manifest,
                           args.expect_fixed_close, args.expect_recentered_close, args.blur)
     result['invocation'] = sys.argv

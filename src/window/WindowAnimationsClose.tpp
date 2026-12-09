@@ -103,7 +103,7 @@ namespace hyprimate::animation {
                 entry->workspace = observation->workspace;
                 entry->ownership = CloseStart::Owned;
                 entry->pending_since = now;
-                entry->close_place = detail::place(*observation, {}, ++m_seed);
+                entry->close_place = detail::place(*observation, {}, next_seed());
                 entry->continuation_event_seed = entry->close_place.seed;
                 entry->no_screen_share = observation->no_screen_share;
                 entry->public_close_only = true;
@@ -226,7 +226,7 @@ namespace hyprimate::animation {
         if (!handle) {
             return;
         }
-        auto event_place = detail::place(*observation, m_port.neighbourhood(window->window), ++m_seed);
+        auto event_place = detail::place(*observation, m_port.neighbourhood(window->window), next_seed());
         event_place.opening_edge = window->opening_edge;
         if (window->driven) {
             if (m_warps == nullptr && is_usable(observation->goal_body) &&

@@ -462,7 +462,7 @@ namespace hyprimate::animation {
                     if constexpr (requires {
                         Style::begin_motion(slot.state, Place{}, resources, *active_motion);
                     }) {
-                        handoff_seed = ++m_seed;
+                        handoff_seed = next_seed();
                         auto place = detail::place(observation, m_port.neighbourhood(window.window), handoff_seed);
                         if (window.driven && detail::same_box(observation.goal_body, window.last_warp)) {
                             place.goal_body = window.goal;
@@ -494,14 +494,14 @@ namespace hyprimate::animation {
                                   mapped_allowed(KIND, nullptr)));
         bool acquired = false;
         if (!window.handle && TRY_OPEN) {
-            acquired = acquire(window, observation, ++m_seed, KIND).has_value();
+            acquired = acquire(window, observation, next_seed(), KIND).has_value();
         }
         if (window.handle && TRY_OPEN) {
             const auto CURRENT_HANDLE = *window.handle;
             Effects effects;
             bool accepted = false;
             const auto INITIAL = detail::place(
-                observation, m_port.neighbourhood(window.window), acquired ? m_seed : ++m_seed);
+                observation, m_port.neighbourhood(window.window), acquired ? m_seed : next_seed());
             visit(CURRENT_HANDLE, [&]<class Style>(auto &slot, auto &resources) {
                 const perf::CpuScope PROFILE{profile_key(Style::KIND, "open"), perf::Phase::Setup};
                 accepted = Style::open(slot.state, INITIAL, resources, effects);
@@ -548,7 +548,7 @@ namespace hyprimate::animation {
                 !mapped_allowed(*motion_style, nullptr, active_motion)) {
                 return;  // A selected but unavailable event presents natively.
             }
-            if (const auto handle = acquire(window, observation, ++m_seed, *motion_style)) {
+            if (const auto handle = acquire(window, observation, next_seed(), *motion_style)) {
                 bool accepted = false;
                 visit(*handle, [&]<class Style>(auto &slot, auto &resources) {
                     const auto MOTION = *active_motion;
@@ -580,7 +580,7 @@ namespace hyprimate::animation {
             !(observation.animating_in && m_policy.open_style && window.native_open_goal &&
                 !independent_motion(*window.native_open_goal)) &&
             base_moves() && mapped_allowed(m_policy.style, nullptr)) {
-            acquire(window, observation, ++m_seed, m_policy.style);
+            acquire(window, observation, next_seed(), m_policy.style);
         }
     }
     template <class Port, class... Styles>
