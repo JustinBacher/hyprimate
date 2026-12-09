@@ -41,7 +41,8 @@ int main(void) {
         mount("/mnt/usr", "/usr", NULL, MS_BIND | MS_RDONLY, NULL)) die("mount staged runtime");
     if (!access("/mnt/swarm-mode", F_OK) || !access("/mnt/smoke-manifest", F_OK) ||
         !access("/mnt/bubble-manifest", F_OK) || !access("/mnt/worker-proof", F_OK) ||
-        !access("/mnt/paper-mode", F_OK) || !access("/mnt/liquid-mode", F_OK)) {
+        !access("/mnt/paper-mode", F_OK) || !access("/mnt/liquid-mode", F_OK) ||
+        !access("/mnt/cube-mode", F_OK)) {
         int worker = !access("/mnt/worker-proof", F_OK);
         mkdir("/evidence", 0755);
         mkdir("/etc/fonts", 0755);

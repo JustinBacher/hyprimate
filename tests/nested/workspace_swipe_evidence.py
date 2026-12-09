@@ -24,6 +24,10 @@ import time
 HYPRLAND = Path('/usr/bin/Hyprland')
 CASES = ('keyboard', 'forward', 'reverse', 'cancel', 'interrupt', 'continuous')
 CONFIGURATIONS = ('native', 'disabled', 'rotation')
+CUBE_CONFIGURATIONS = ('cube-native-solid', 'cube-package-solid',
+                       'cube-native-inside_out', 'cube-package-inside_out')
+CUBE_VARIANTS = {'solid': (0, 0.25), 'inside_out': (1, 0.45)}
+ALL_CONFIGURATIONS = CONFIGURATIONS + CUBE_CONFIGURATIONS
 COLORS = {1: 'b03030', 2: '208050', 3: '3040b0'}
 # These settings belong only to the private Kitty witnesses, never either compositor.
 FIXTURE_GL_ENV = {
@@ -234,10 +238,32 @@ def boot(self, mode, probe, gdb, *, drm=False):
                 'assert(not text or not text:find(\"workspace transitions unavailable\",1,true),text) end')
         loaded = json.loads(self.hc('-j', 'plugin', 'list'))
         require(any(p.get('name') == 'hyprimate' for p in loaded), 'Hyprimate failed to initialize')
+        if mode.startswith('cube-'):
+            variant = mode.rsplit('-', 1)[1]
+            index, zoom = CUBE_VARIANTS[variant]
+            workspace = ('enabled=true,style="cube",options={cube={duration=1400,curve="linear",'
+                         f'variant="{variant}",solid={{cube_tilt=-20,zoom=0.25}},'
+                         'inside_out={cube_tilt=-20,zoom=0.45}}}')
+            if mode.startswith('cube-package-'):
+                package = (Path(__file__).resolve().parents[2]
+                           / 'examples/shaders/cube/effect.json')
+                if not package.is_file():
+                    package = Path('/mnt/artifacts/cube/effect.json')
+                require(package.is_file(), f'Cube package missing: {package}')
+                parameters = json.dumps({'variant': index, 'tiltDegrees': -20, 'zoom': zoom})
+                workspace += (f',effect="{package}",effect_duration=1400,'
+                              f"effect_parameters='{parameters}'")
+            expected = True
+        elif mode == 'rotation':
+            workspace = 'enabled=true,style="rotation"'
+            expected = True
+        else:
+            workspace = 'enabled=false,style="rotation"'
+            expected = False
         self.hc('eval', 'hl.config({plugin={hyprimate={window={enabled=false},workspace={'
-                f'enabled={str(mode == "rotation").lower()},style="rotation"' + '}}}})')
+                + workspace + '}}}})')
         actual = json.loads(self.hc('-j', 'getoption', 'plugin:hyprimate:workspace:enabled'))
-        require(actual.get('int', actual.get('bool')) == (mode == 'rotation'),
+        require(actual.get('int', actual.get('bool')) == expected,
                 f'Workspace animation setting not applied: {actual}')
     errors = self.hc('configerrors')
     require(not errors or errors == 'ok', f'Private configuration errors: {errors}')
@@ -439,6 +465,9 @@ def main():
     parser.add_argument('--probe', required=True, type=lambda p: Path(p).resolve())
     parser.add_argument('--out', required=True, type=lambda p: Path(p).resolve())
     parser.add_argument('--gdb', action='store_true', help='Launch each private child under GDB')
+    parser.add_argument('--configurations',
+                        help='comma-separated subset of ' + ','.join(ALL_CONFIGURATIONS)
+                             + ' (default: ' + ','.join(CONFIGURATIONS) + ')')
     args = parser.parse_args()
     try:
         metadata = preflight(args)
@@ -446,6 +475,10 @@ def main():
         parser.exit(2, f'Preflight failed: {error}\n')
     # SIGTERM must unwind Session.cleanup rather than orphaning its new sessions.
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
+    selected = (tuple(args.configurations.split(',')) if args.configurations
+                else CONFIGURATIONS)
+    if not selected or any(name not in ALL_CONFIGURATIONS for name in selected):
+        parser.error(f'Unknown configurations: {args.configurations}')
     args.out.mkdir(parents=True, exist_ok=True)
     tested_plugin, tested_probe = args.out/'tested-hyprimate.so', args.out/'tested-workspace-swipe-probe.so'
     shutil.copyfile(args.plugin, tested_plugin)
@@ -457,7 +490,7 @@ def main():
                     plugin=str(tested_plugin), probe=str(tested_probe))
     save(args.out/'environment.json', metadata)
     results = []
-    for mode in CONFIGURATIONS:
+    for mode in selected:
         folder = args.out/mode
         folder.mkdir()
         result = dict(configuration=mode, plugin=metadata['plugin'], version=metadata['version'],

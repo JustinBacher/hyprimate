@@ -718,6 +718,54 @@ variant are not qualified by this run.
   --behavior cube_solid --pairs 8 --legs 2 --warmup 2
 ```
 
+### Coverage: queued turns, gestures, HDR, full presentation cost
+
+`tests/nested/cube_coverage_evidence.py` covers queued turns and HDR attempts
+native/package on both variants; gestures use the cube configurations of
+`tests/nested/workspace_swipe_evidence.py` (`--configurations
+cube-native-solid,cube-package-solid,cube-native-inside_out,cube-package-inside_out`,
+6 cases each: keyboard, forward, reverse, cancel, interrupt, continuous).
+On Mesa the same swipe boot runs inside the private vkms guest
+(`tests/nested/private_vkms_cube_guest.py` via `--cube-coverage`).
+
+Results (2026-12-09):
+
+- Gestures: all four cube configurations pass 6/6 on NVIDIA (host swipe
+  harness) and 6/6 in the Mesa guest.
+- Queued turns: chained A→B→C cube turns settle at each leg endpoint
+  (capture distances) native and package, both variants, on NVIDIA and in
+  the Mesa guest.
+- HDR: the config attempts are recorded on both backends, but `hdr_active`
+  is false everywhere — neither the nested output nor vkms exposes an
+  HDR-capable output, so physical HDR10 scanout is **not** exercised. Turns
+  render under the attempted configuration.
+- Full presentation cost (paired `workspace_package_bench.py`, 8 pairs,
+  RTX 2070 SUPER, locked clocks): package/native ratios of medians are
+  ~1.00 for both variants (draw p50 0.999/1.000, draw p95 0.999/1.001,
+  callback p50 1.000/1.000; bench verdicts within the ±3% margin at p50/p95,
+  p99 inconclusive). Timestamped presentation intervals had insufficient
+  retained samples and are inconclusive, not a pass. The earlier ~2× draw
+  figure came from diagnostic draw scopes, which cover different work.
+- Mesa vkms pairs are diagnostic scope only (llvmpipe guest): draw p50
+  ratios 1.010 (solid) / 0.997 (inside_out), p95 1.380 / 0.792, peak
+  RSS/PSS ratios 1.040/1.044 (solid) and 0.975/0.973 (inside_out); all
+  verdicts inconclusive. Not a performance pass and not retirement
+  qualification (`retirement_qualified: false`).
+
+Evidence: `/var/tmp/cube-results/nvidia-cost-solid/summary.json`,
+`/var/tmp/cube-results/nvidia-cost-inside/summary.json`,
+`/var/tmp/cube-results/nvidia-queued2/`, `/var/tmp/cube-results/nvidia-swipe/`,
+`/var/tmp/hyprimate-hypr-vkms-vm-wnl967ce/evidence/summary.json`.
+
+```sh
+python3 tests/nested/cube_coverage_evidence.py --plugin build/hyprimate.so \
+  --render-node /dev/dri/renderD130 --package examples/shaders/cube/effect.json \
+  --probe build/workspace-swipe-probe.so --out /tmp/cube-coverage --check queued
+/usr/bin/python tests/nested/workspace_swipe_evidence.py --plugin build/hyprimate.so \
+  --probe build/workspace-swipe-probe.so --out /tmp/cube-swipe \
+  --configurations cube-native-solid,cube-package-solid,cube-native-inside_out,cube-package-inside_out
+```
+
 ## Authored workspace views and Lava
 
 The [workspace capture profiles](shaders.md#authored-workspace-captures)

@@ -104,6 +104,10 @@ def main():
                       help='run the preregistered solid Cube paired workload instead of smoke')
     mode.add_argument('--cube-preflight', action='store_true',
                       help='check one native and one package route without a comparison')
+    mode.add_argument('--cube-coverage', action='store_true',
+                      help='run Cube queued-turn, HDR-requested and gesture coverage in the guest')
+    parser.add_argument('--cube-variant', choices=('solid', 'inside_out'), default='solid',
+                        help='Cube variant for --cube-pairs/--cube-preflight (default: solid)')
     mode.add_argument('--swarm', action='store_true', help='run the private Swarm capture workload')
     mode.add_argument('--swarm-case', choices=('open-075', 'close-075', 'open-150', 'close-150',
                                                 'move-100', 'resize-100'),
@@ -201,7 +205,7 @@ def main():
     if args.smoke_private_diagnostics and (
             args.smoke_resize_pairs or args.smoke_move_concurrency or args.smoke_cold_pairs
             or args.smoke_evidence or args.four_window_smoke or args.workspace_smoke
-            or args.cube_pairs or args.cube_preflight or args.swarm or args.swarm_case
+            or args.cube_pairs or args.cube_preflight or args.cube_coverage or args.swarm or args.swarm_case
             or args.swarm_acceptance or args.bubble or args.bubble_wake or args.worker_proof):
         parser.error('--smoke-private-diagnostics requires regular paired Close only')
     if args.private_capture_timing and not (args.smoke_resize_pairs or args.smoke_close_pairs or args.smoke_move_concurrency or args.smoke_cold_pairs):
@@ -222,7 +226,9 @@ def main():
             parser.error('--paper requires --paper-close, --paper-move and --paper-resize')
         if args.paper != 'all' and not re.fullmatch(r'(0\.75|1|1\.25|1\.5):[01]', args.paper):
             parser.error('--paper must be all or SCALE:FADE with scale 0.75, 1, 1.25 or 1.5')
-    cube = args.cube_pairs or args.cube_preflight
+    cube = args.cube_pairs or args.cube_preflight or args.cube_coverage
+    if args.cube_coverage and not args.workspace_probe:
+        parser.error('--workspace-probe is required for --cube-coverage')
     if args.workspace_smoke and not args.workspace_probe:
         parser.error('--workspace-probe is required for --workspace-smoke')
     smoke_pairs = args.smoke_resize_pairs or args.smoke_close_pairs or args.smoke_move_concurrency or args.smoke_cold_pairs
@@ -343,6 +349,10 @@ def main():
     if cube:
         shutil.copytree(ROOT / 'examples/shaders/cube', stage / 'artifacts/cube')
         (stage / 'cube-mode').write_text('preflight\n' if args.cube_preflight else 'pairs\n')
+        (stage / 'cube-variant').write_text(args.cube_variant + '\n')
+    if args.cube_coverage:
+        copy(HERE / 'private_vkms_cube_guest.py', '/private_vkms_cube_guest.py')
+        copy(args.workspace_probe, '/artifacts/workspace-swipe-probe.so')
     if swarm:
         package = args.swarm_package.resolve(strict=True)
         shutil.copytree(package.parent, stage / 'artifacts/swarm')
@@ -407,13 +417,15 @@ def main():
         if smoke_pairs:
             (stage / 'smoke-pairs').write_text(str(args.smoke_pairs) + '\n')
             (stage / 'smoke-warmup').write_text(str(args.smoke_warmup) + '\n')
-    if args.liquid_bench or args.paper or swarm or args.swarm_acceptance or smoke_guest or args.bubble or args.bubble_wake or args.worker_proof:
+    if args.liquid_bench or args.paper or swarm or args.swarm_acceptance or smoke_guest or args.bubble or args.bubble_wake or args.worker_proof or args.cube_coverage:
         # Include the session's subprocess entry points as well as Python imports;
         # construction_evidence starts both by filename, not through imports.
         pending = (['window_package_bench', 'paper_scene', 'burn_evidence'] if args.liquid_bench else
                    ['paper_close_package_evidence', 'paper_scene', 'burn_evidence'] if args.paper else
                    ['first_export_continuation_evidence', 'paper_scene', 'burn_evidence'] if args.worker_proof or args.bubble_wake else
                    ['bubble_package_evidence', 'paper_scene', 'burn_evidence'] if args.bubble else
+                   ['cube_coverage_evidence', 'workspace_swipe_evidence', 'paper_scene',
+                    'burn_evidence'] if args.cube_coverage else
                    ['swarm_acceptance_evidence', 'paper_scene', 'burn_evidence'] if args.swarm_acceptance else
                    ['swarm_open_evidence', 'swarm_close_evidence', 'swarm_move_evidence',
                     'swarm_resize_evidence', 'paper_scene'] if swarm else
@@ -472,7 +484,7 @@ def main():
         for library in (stage / 'usr/lib/gtk-3.0').rglob('*.so'):
             original = Path('/') / library.relative_to(stage)
             executable(original)
-        if args.workspace_smoke:
+        if args.workspace_smoke or args.cube_coverage:
             for binary in ('kitty', 'kitten', 'objdump'):
                 executable(Path('/usr/bin') / binary)
             kitty = Path('/usr/lib/kitty')
@@ -486,8 +498,9 @@ def main():
                 if font_dir.is_dir() and not destination.exists():
                     shutil.copytree(font_dir, destination, symlinks=True)
         evidence_output = seed_smoke_resume(resume_source, output)
-    if args.liquid_bench or args.paper or args.swarm_acceptance or smoke_guest or args.bubble or args.bubble_wake or args.worker_proof:
-        guest_script = ('private_vkms_liquid_guest.py' if args.liquid_bench else
+    if args.liquid_bench or args.paper or args.swarm_acceptance or smoke_guest or args.bubble or args.bubble_wake or args.worker_proof or args.cube_coverage:
+        guest_script = ('private_vkms_cube_guest.py' if args.cube_coverage else
+                        'private_vkms_liquid_guest.py' if args.liquid_bench else
                         'private_vkms_paper_guest.py' if args.paper else
                         'private_vkms_swarm_acceptance_guest.py' if args.swarm_acceptance else
                         'private_vkms_worker_guest.py' if args.worker_proof else
@@ -524,13 +537,13 @@ def main():
                '-virtfs', f'local,path={stage},mount_tag=runtime,security_model=none,readonly=on',
                '-kernel', str(kernel), '-initrd', str(image),
                '-append', 'console=ttyS0 rdinit=/init quiet panic=1']
-    if args.liquid_bench or args.paper or swarm or args.swarm_acceptance or smoke_guest or args.bubble or args.bubble_wake or args.worker_proof:
+    if args.liquid_bench or args.paper or swarm or args.swarm_acceptance or smoke_guest or args.bubble or args.bubble_wake or args.worker_proof or args.cube_coverage:
         command[command.index('-kernel'):command.index('-kernel')] = [
             '-virtfs', f'local,path={evidence_output},mount_tag=evidence,security_model=none']
         def sha256(path):
             with path.open('rb') as stream:
                 return hashlib.file_digest(stream, 'sha256').hexdigest()
-        kind = 'liquid' if args.liquid_bench else 'paper' if args.paper else 'worker' if args.worker_proof else 'bubble' if args.bubble or args.bubble_wake else 'swarm' if swarm or args.swarm_acceptance else 'smoke'
+        kind = 'cube' if args.cube_coverage else 'liquid' if args.liquid_bench else 'paper' if args.paper else 'worker' if args.worker_proof else 'bubble' if args.bubble or args.bubble_wake else 'swarm' if swarm or args.swarm_acceptance else 'smoke'
         guest_name = 'swarm_acceptance' if args.swarm_acceptance else 'bubble_wake' if args.bubble_wake else kind
         sources = [stage / 'artifacts/hyprimate.so', stage / f'private_vkms_{guest_name}_guest.py',
                    stage / 'smoke.sh', *sorted((stage / f'artifacts/{kind}').rglob('*')),
@@ -565,12 +578,16 @@ def main():
             'fixture_sha256': {p.name: digest_file(p) for p in sorted((stage / 'artifacts/cube').iterdir()) if p.is_file()},
             'guest_script_sha256': digest_file(stage / 'smoke.sh'),
             'guest_config_sha256': digest_file(stage / 'hyprland.lua'),
-            'qemu_argv': command, 'mode': 'preflight' if args.cube_preflight else 'pairs',
+            'qemu_argv': command,
+            'mode': 'preflight' if args.cube_preflight else 'coverage' if args.cube_coverage else 'pairs',
+            'variant': args.cube_variant,
             'pairs': 1 if args.cube_preflight else 8, 'warmup_legs': 2, 'measured_legs': 4,
             'schedule': ('one native and one package preflight' if args.cube_preflight else
                          'interleaved control A/B and native/package pairs, reversed each pair'),
             'scene': 'two weston-simple-shm clients, one per workspace; 1024x768 scale 1 fixed vkms 60.004 Hz',
-            'workload': 'Cube solid, linear 1400ms, tilt -20 degrees, zoom 0.25; deterministic, no seed',
+            'workload': (f'Cube {args.cube_variant}, linear 1400ms, tilt -20 degrees; deterministic, no seed'
+                         if not args.cube_coverage else
+                         'Cube queued-turn, HDR-requested and gesture coverage, both variants'),
             'minimum_samples': 100, 'control_gate': 'CV <= 0.10 and median drift < 0.03',
             'comparison': 'exact paired sign-order >=95% interval; two-sided 3% margin',
             'memory': 'guest compositor smaps_rollup RSS/PSS sampled every 0.5 s; peaks are sampled',
@@ -586,7 +603,7 @@ def main():
     except sp.TimeoutExpired as error:
         text = (error.stdout or b'').decode(errors='replace')
         log.write_text(text)
-        if cube:
+        if cube and not args.cube_coverage:
             from private_vkms_cube_report import report
             try:
                 report(output, stage, kernel, command, -1, text)
@@ -641,6 +658,11 @@ def main():
                     sheet.paste(image.convert('RGB'), (x, y))
                 draw.text((x + 2, y + height + 2), path.stem, fill='black')
             sheet.save(folder / 'contact-sheet.png')
+    if args.cube_coverage:
+        if proc.returncode or 'HYPR_CUBE_COVERAGE_COMPLETE' not in text or 'HYPR_GUEST_EXIT 0' not in text:
+            raise RuntimeError(f'Cube coverage failed; evidence: {evidence_output}; serial log: {log}')
+        print(f'Private Cube coverage evidence: {evidence_output / "summary.json"}')
+        return
     if cube:
         from private_vkms_cube_report import report
         report(output, stage, kernel, command, proc.returncode, text)

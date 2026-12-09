@@ -58,6 +58,9 @@ switch() {
 }
 turns() { for ((leg=0; leg<$1; ++leg)); do switch "$((leg%2+2-leg%2*2))"; sleep 1.65; done; }
 read -r mode < /mnt/cube-mode
+variant=$(cat /mnt/cube-variant 2>/dev/null || echo solid)
+zoom=0.25; variant_index=0
+[ "$variant" != inside_out ] || { zoom=0.45; variant_index=1; }
 nm_version=$(/bin/sh -c 'nm --version') || { echo 'CUBE_ERROR guest shell or nm unavailable'; exit 1; }
 case "$nm_version" in
     'GNU nm '*) printf 'CUBE_NM_VERSION %s\n' "${nm_version%%$'\n'*}" ;;
@@ -103,9 +106,9 @@ for ((pair=0; pair<pair_count; ++pair)); do
         scene=$(hyprctl -j clients | jq -c '[.[] | {mapped,class,workspace,monitor,at,size}]')
         printf 'CUBE_SCENE %s\n' "$scene"
         [ "$(printf '%s' "$scene" | jq '[.[] | select(.mapped and .monitor == 0 and .class == "org.freedesktop.weston.simple-shm")] | length == 2')" = true ] || { echo 'CUBE_ERROR fixture clients unavailable'; exit 1; }
-        config='workspace={enabled=true,style="cube",options={cube={duration=1400,curve="linear",variant="solid",solid={cube_tilt=-20,zoom=0.25}}},effect=""}'
+        config="workspace={enabled=true,style=\"cube\",options={cube={duration=1400,curve=\"linear\",variant=\"$variant\",$variant={cube_tilt=-20,zoom=$zoom}}},effect=\"\"}"
         if [ "$route" = package ]; then
-            config='workspace={enabled=true,style="cube",options={cube={duration=1400,curve="linear",variant="solid",solid={cube_tilt=-20,zoom=0.25}}},effect="/mnt/artifacts/cube/effect.json",effect_duration=1400,effect_parameters="{\"variant\":0,\"tiltDegrees\":-20,\"zoom\":0.25}"}'
+            config="workspace={enabled=true,style=\"cube\",options={cube={duration=1400,curve=\"linear\",variant=\"$variant\",$variant={cube_tilt=-20,zoom=$zoom}}},effect=\"/mnt/artifacts/cube/effect.json\",effect_duration=1400,effect_parameters=\"{\\\"variant\\\":$variant_index,\\\"tiltDegrees\\\":-20,\\\"zoom\\\":$zoom}\"}"
         fi
         command_trace eval "hl.config({plugin={hyprimate={$config}}})"
         [ -z "$(hyprctl configerrors)" ] || { echo 'CUBE_ERROR config errors'; exit 1; }
