@@ -459,10 +459,10 @@ On NVIDIA GLES 3.2, the final crew-carry capture exercised Open, Move, Resize,
 regional Close and tiled Open with 71, 66, 67, 85 and 79 package shader draws,
 respectively, and no recorded native fallback. Sequential native and package
 footage and side-by-side videos are in
-`.project-manager/evidence/construction-native-package-video-2026-12-08/matched-final-all-events/`;
-human review remains pending. These local files are not durable. The separate
-piece-by-piece capture did not satisfy the native Move lifecycle witness and is
-not a valid paired comparison.
+`.project-manager/evidence/construction-native-package-video-2026-12-08/matched-final-all-events/`.
+The user approved these videos for visual review. These local files are not
+durable. The separate piece-by-piece capture did not satisfy the native Move
+lifecycle witness and is not a valid paired comparison.
 
 In `construction-safety-privacy-overlap-20261208`, both native and package
 showed active draws before dynamic capture revocation, redacted the observed
