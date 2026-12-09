@@ -484,9 +484,16 @@ The native lifecycle capture `construction-native-lifecycle-final-20261208`
 reported protected-capture and allocation-fallback discrepancies. The latter
 were caused by plugin-reload notification overlays; after clearing them, the
 `construction-native-lifecycle-clean-notices-20261209` denied-allocation
-comparison passed. One retry active-seated frame matched the native control
-exactly, but the capture missed the required second frame, so that portion
-remains unverified. A one-pixel edge matched the source sentinel in
+comparison passed. An earlier retry captured one matching active-seated
+frame but missed the required second frame. The rebuilt fault fixture
+(`tests/nested/link_construction_fault.py` relink of the instrumented
+clean build denying the native work-buffer lease; hashes in
+`construction-fault-fixture-20261209`) rerun in
+`construction-allocation-retry-20261209` captured both active-seated
+frames, each pixel-identical to the native control, so the retry portion
+is verified. The run's only remaining discrepancies are the protected
+sentinel cases below; the denied case exercises a null lease, not a host
+driver allocation failure. A one-pixel edge matched the source sentinel in
 protected captures; native control and protected-opening seat frames were
 pixel-identical, so this is not established as a package regression, but
 capture safety is not qualified by that observation.
