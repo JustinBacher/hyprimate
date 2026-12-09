@@ -19,7 +19,9 @@
 #include <hyprland/src/render/transformer/Transformer.hpp>
 
 #include "gl/CompositorContext.hpp"
+#include "gl/GlProgram.hpp"
 #include "gl/NativeFramebuffer.hpp"
+#include "gl/RawGlBracket.hpp"
 #include "perf/LiveProfiler.hpp"
 #include "shader/hyprland/HyprShaderProgram.hpp"
 #include "shader/hyprland/HyprShaderTarget.hpp"
@@ -109,10 +111,6 @@ namespace hyprimate::shader {
     }
 
 
-    bool window_program_supports_blur(const std::shared_ptr<WindowProgram> &program) noexcept {
-        return program && program->program.package().blur_mask;
-    }
-
     struct WindowRenderer::Impl {
         explicit Impl(std::shared_ptr<WindowProgram> prepared, std::uint64_t seed)
             : program(std::move(prepared)), receipt_id(next_compute_instance_id()),
@@ -147,6 +145,39 @@ namespace hyprimate::shader {
         std::uint64_t close_copy_allocation = 0;
         WindowHandoff pending_handoff;
         bool direct_reported = false;
+        // Coverage for packages that declare no blur mask: the color raster's alpha.
+        GLuint alpha_program = 0;
+        GLint alpha_source = -1;
+        bool alpha_program_failed = false;
+
+        // Requires the owning compositor context current. Writes alpha to every channel of
+        // the matte so the host, which reads red, blurs exactly where the package painted.
+        bool draw_alpha_matte(GLuint source, GLuint framebuffer, const Extent &extent, std::string &error) {
+            if (!alpha_program && !alpha_program_failed) {
+                alpha_program = gl::build_program(R"(#version 300 es
+void main() {
+    vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));
+    gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
+}
+)", R"(#version 300 es
+precision highp float;
+uniform highp sampler2D hypr_color;
+layout(location = 0) out vec4 matte;
+void main() { matte = vec4(texelFetch(hypr_color, ivec2(gl_FragCoord.xy), 0).a); }
+)", "hyprimate alpha matte");
+                alpha_program_failed = alpha_program == 0;
+                if (alpha_program) alpha_source = glGetUniformLocation(alpha_program, "hypr_color");
+            }
+            if (!alpha_program || alpha_source < 0) return fail(error, "alpha blur coverage program unavailable");
+            const gl::CRawGlBracket<1> bracket{{.viewport_width = static_cast<GLsizei>(extent.width),
+                .viewport_height = static_cast<GLsizei>(extent.height), .framebuffer = framebuffer}};
+            glUseProgram(alpha_program);
+            glActiveTexture(GL_TEXTURE0);
+            glBindTexture(GL_TEXTURE_2D, source);
+            glUniform1i(alpha_source, 0);
+            glDrawArrays(GL_TRIANGLES, 0, 3);
+            return true;
+        }
     };
 
     WindowRenderer::WindowRenderer(std::shared_ptr<WindowProgram> program, std::uint64_t diagnostic_seed)
@@ -166,6 +197,7 @@ namespace hyprimate::shader {
         const gl::ScopedCompositorContext context{owner};
         if (context) {
             m_impl->instance.release();
+            if (m_impl->alpha_program) glDeleteProgram(m_impl->alpha_program);
             if (m_impl->close_copy) {
                 glDeleteTextures(1, &m_impl->close_copy);
                 gpu_diagnostics::deleted("package", "window-owned-close-snapshot", "texture", m_impl->close_copy,
@@ -192,10 +224,6 @@ namespace hyprimate::shader {
         const auto &pad = m_impl->program->program.package().bounds;
         return {capture.x - pad[0] * capture.w, capture.y - pad[1] * capture.h,
             capture.w * (1 + pad[0] + pad[2]), capture.h * (1 + pad[1] + pad[3])};
-    }
-
-    bool WindowRenderer::supports_blur() const noexcept {
-        return window_program_supports_blur(m_impl->program);
     }
 
     bool WindowRenderer::uses_window_lifecycle() const noexcept {
@@ -686,10 +714,14 @@ namespace hyprimate::shader {
             draw.canvas->pass() == animation::PassKind::WorkspaceSource;
         if ((capture_input || capture_frame) && !capture)
             return fail(error, "invalid isolated capture projection");
-        if (mapped_pair && (!physical_owner || bridge || capture || !lifecycle ||
-                (closing ? lifecycle->close_blur.value_or(WindowCloseBlur::Posed) != WindowCloseBlur::Posed :
-                    !lifecycle->mapped_blur) ||
-                (!closing && lifecycle->blur_source.value_or(WindowBlurSource::Shape) != WindowBlurSource::Shape)))
+        // A package that declares no blur mask has the alpha of its color raster as coverage.
+        const bool alpha_coverage = mapped_pair && !m_impl->program->program.package().blur_mask;
+        // A plain package pairs only mapped presentation; its Close has no retained posed shape.
+        if (mapped_pair && (!physical_owner || bridge || capture ||
+                (lifecycle ? (closing ? lifecycle->close_blur.value_or(WindowCloseBlur::Posed) != WindowCloseBlur::Posed :
+                    !lifecycle->maps_blur() ||
+                    lifecycle->blur_source.value_or(WindowBlurSource::Shape) != WindowBlurSource::Shape) :
+                    closing)))
             return fail(error, "window blur requires a physical shape owner");
         if (mapped_pair && closing && m_impl->close_source.snapshot_sampling)
             return fail(error, "posed Close requires an isolated fixed source");
@@ -1001,7 +1033,7 @@ namespace hyprimate::shader {
             if (!bridge && !closing && physical_owner && uses_window_worker())
                 m_impl->instance.note_owner_frame(draw.monitor, draw.frame);
             WindowMatteTarget matte_request{};
-            if (mapped_pair)
+            if (mapped_pair && !alpha_coverage)
                 matte_request = {matte_target->framebuffer, matte_target->texture, &*shape_source};
             if (bridge) {
                 if (!predecessor->m_impl->instance.render_retired_window(source, *target,
@@ -1012,7 +1044,9 @@ namespace hyprimate::shader {
                 capture_guard.staged = false;
             } else {
                 if (!m_impl->instance.render_window_pair(source, *target, mode, receipt_tick,
-                        mapped_pair ? &matte_request : nullptr, error)) return false;
+                        mapped_pair && !alpha_coverage ? &matte_request : nullptr, error)) return false;
+                if (alpha_coverage && !m_impl->draw_alpha_matte(
+                        target->texture, matte_target->framebuffer, *output_size, error)) return false;
                 if (mapped_pair) {
                     draw.canvas->matte_layer() = std::move(matte_layer);
                     draw.canvas->paired_event() = static_cast<unsigned>(pose->frame.event);
@@ -1038,7 +1072,32 @@ namespace hyprimate::shader {
                 LOG(Log::INFO, "[hyprimate] cloth resize raster tick={} serial={} receipt={}x{} source={},{},{},{}",
                     receipt_tick, m_impl->instance.window_worker_serial(false), pose->frame.width, pose->frame.height,
                     draw.source.x, draw.source.y, draw.source.w, draw.source.h);
-        } else if (!m_impl->instance.render(source, *target, live, error)) return false;
+        } else {
+            if (!m_impl->instance.render(source, *target, live, error)) return false;
+            if (alpha_coverage) {
+                if (!m_impl->draw_alpha_matte(target->texture, matte_target->framebuffer, *output_size, error))
+                    return false;
+                draw.canvas->matte_layer() = std::move(matte_layer);
+                draw.canvas->paired_event() = static_cast<unsigned>(closing ? Event::Close : Event::Open);
+                draw.canvas->paired_tick() = draw.frame;
+            } else if (mapped_pair) {
+                // Replay the same pass over the host's rounded shape with hypr_blur_mask set.
+                // It reads the state just committed and never advances the simulation again.
+                auto mask_source = source;
+                mask_source.lower_scene = 0;
+                mask_source.texture = shape_source->texture;
+                mask_source.snapshot_sampling = shape_source->snapshot_sampling;
+                auto mask = *target;
+                mask.framebuffer = matte_target->framebuffer;
+                mask.texture = matte_target->texture;
+                mask.blur_mask = true;
+                mask.submitted = nullptr;
+                if (!m_impl->instance.render(mask_source, mask, false, error)) return false;
+                draw.canvas->matte_layer() = std::move(matte_layer);
+                draw.canvas->paired_event() = static_cast<unsigned>(closing ? Event::Close : Event::Open);
+                draw.canvas->paired_tick() = draw.frame;
+            }
+        }
         emit();
         draw.canvas->layer() = std::move(layer);
         return true;

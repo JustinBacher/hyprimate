@@ -279,7 +279,7 @@ namespace hyprimate::animation {
             }
             if constexpr (requires { Style::close_uses_native_blur(slot.state); }) {
                 static_assert(noexcept(Style::close_uses_native_blur(slot.state)));
-                native_close_blur = window_lifecycle && Style::close_uses_native_blur(slot.state);
+                native_close_blur = Style::close_uses_native_blur(slot.state);
             }
         });
 #ifdef HYPRIMATE_DIAGNOSTICS

@@ -1058,7 +1058,7 @@ void window_lifecycle_manifest() {
     check(loaded->window_lifecycle->version == 1 &&
               !loaded->window_lifecycle->drive_body &&
               !loaded->window_lifecycle->settle_open_fade &&
-              !loaded->window_lifecycle->mapped_blur &&
+              !loaded->window_lifecycle->mapped_blur.has_value() &&
               loaded->window_lifecycle->motion_trigger == WindowMotionTrigger::Selected &&
               loaded->window_lifecycle->close_placement == WindowClosePlacement::Fixed &&
               !loaded->window_lifecycle->open_edge && !loaded->window_lifecycle->close_edge,
@@ -1193,14 +1193,25 @@ void window_lifecycle_manifest() {
     invalid["blur_mask"] = true;
     auto matte = f.load(invalid);
     check(matte && !matte->window_lifecycle->blur_source, "lifecycle blur defaults to shape");
+    check(matte->window_lifecycle->maps_blur() && !matte->window_lifecycle->mapped_blur,
+        "declared blur mask maps mapped blur by default");
+    invalid["window_lifecycle"]["mapped_blur"] = false;
+    auto opted_out = f.load(invalid);
+    check(opted_out && !opted_out->window_lifecycle->maps_blur(),
+        "explicit mapped_blur false opts out");
     invalid["window_lifecycle"]["mapped_blur"] = true;
     auto mapped = f.load(invalid);
-    check(mapped && mapped->window_lifecycle->mapped_blur, "mapped blur admission opt-in parses");
+    check(mapped && mapped->window_lifecycle->mapped_blur.value_or(false), "mapped blur admission opt-in parses");
     invalid["window_lifecycle"]["mapped_blur"] = "true";
     check(!f.load(invalid), "mapped blur admission requires a boolean");
     invalid["window_lifecycle"]["mapped_blur"] = true;
     invalid["blur_mask"] = false;
-    check(!f.load(invalid), "mapped blur admission requires blur mask");
+    auto unmasked = f.load(invalid);
+    check(unmasked && unmasked->window_lifecycle->maps_blur() && !unmasked->blur_mask,
+        "mapped blur pairs alpha-derived coverage without a declared blur mask");
+    invalid["blur_mask"] = true;
+    invalid["window_lifecycle"]["blur_source"] = "window_alpha";
+    check(!f.load(invalid), "explicit mapped blur requires the native shape source");
     invalid = manifest;
     invalid["blur_mask"] = true;
     invalid["window_lifecycle"]["blur_source"] = "window_alpha";

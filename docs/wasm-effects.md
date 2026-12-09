@@ -258,7 +258,7 @@ before the package Close without a closing matte replay; it tracks and erases
 the previous and current blur footprints. Either explicit policy requires a
 Close event and `blur_mask: true`. A requested posed matte reuses the selected
 color pose without stepping WASM or uploading geometry. Synchronous, worker and
-normalized-worker mapped pairs require `mapped_blur: true` and the `shape` source;
+normalized-worker mapped pairs are enabled with the `shape` source unless `mapped_blur` is `false`; without `blur_mask` their coverage is the color raster alpha;
 normalized replay is permitted only inside this current-owner pair, not as an
 arbitrary capture replay. Fixed posed Close requires an authorized retained crop
 and original native shape. Hyprland owns backdrop blur and composition; packages

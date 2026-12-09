@@ -674,9 +674,9 @@ namespace hyprimate::shader::package_detail {
                         (*profile.blur_source == WindowBlurSource::Shape ||
                             *profile.blur_source == WindowBlurSource::WindowAlpha)),
                 "window_lifecycle blur_source requires a declared blur mask");
-            require(!profile.mapped_blur || (p.blur_mask &&
-                        profile.blur_source.value_or(WindowBlurSource::Shape) == WindowBlurSource::Shape),
-                "mapped_blur requires a blur mask with the native shape source");
+            require(!profile.mapped_blur.value_or(false) ||
+                        profile.blur_source.value_or(WindowBlurSource::Shape) == WindowBlurSource::Shape,
+                "mapped_blur requires the native shape source");
             require(!profile.close_blur || (p.blur_mask && events.contains(Event::Close) &&
                         (*profile.close_blur == WindowCloseBlur::Posed ||
                             *profile.close_blur == WindowCloseBlur::NativeUnwarped)),

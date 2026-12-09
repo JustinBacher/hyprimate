@@ -10,8 +10,6 @@
 #include "window/hyprland/HyprAnimationCanvas.hpp"
 
 namespace hyprimate::shader {
-    bool window_program_supports_blur(const std::shared_ptr<WindowProgram> &program) noexcept;
-
     // One instance per window transition. The render callback borrows the mapped
     // framebuffer or an isolated copy of the authorized native close snapshot.
     class WindowRenderer {
@@ -22,7 +20,6 @@ namespace hyprimate::shader {
         WindowRenderer &operator=(const WindowRenderer &) = delete;
 
         Box bounds(const Box &capture) const noexcept;
-        bool supports_blur() const noexcept;
         bool uses_window_lifecycle() const noexcept;
         bool uses_window_worker() const noexcept;
         bool uses_normalized_worker() const noexcept;

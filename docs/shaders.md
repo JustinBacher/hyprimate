@@ -162,13 +162,15 @@ continued motion of the same kind reuses the active instance. Changing the kind
 or closing ends that instance. Shader opening leaves Hyprland's native fade
 active; its alpha is already in the borrowed raster.
 
-Lifecycle packages may explicitly opt into the stock mapped-blur adapter with
-`window_lifecycle.mapped_blur: true`, `blur_mask: true` and the `shape` source.
-Synchronous, worker and normalized-worker packages use the same transaction-bound
-color/matte contract. Failed preparation restores the host rasters on both
-callbacks. Liquid, Cloth, Paper, Burn and Construction examples opt in; native
-style defaults are unchanged. See [Native blur](#native-blur) for supported Close
-and capture boundaries.
+Every window package takes the stock mapped-blur adapter by default; no setting
+is needed. A lifecycle package keeps the default with the `shape` source and can
+set `window_lifecycle.mapped_blur: false` to opt out. Synchronous, worker and
+normalized-worker packages use the same transaction-bound color/matte contract. A
+package that declares `blur_mask: true` supplies exact coverage through a replay
+carrying `hypr_blur_mask`; any other package is blurred where its color output has
+alpha. Failed preparation
+restores the host rasters on both callbacks. See [Native blur](#native-blur) for
+supported Close and capture boundaries.
 
 
 `workspace.effect`, `workspace.effect_parameters` and `workspace.effect_duration`
@@ -535,8 +537,10 @@ color pose, raster bounds, and geometry, without guest calls, uploads or updates
 It cannot grant scene acceptance. The compositor must accept both rasters for
 the same owner generation, source, output, bounds, scale and transform, or use
 the native fallback for both. It cannot patch a rejected animated mask with the
-original window rectangle. Packages without blur support also take the native
-route when blur is required; protected content never becomes a shader source.
+original window rectangle. A package that declares no `blur_mask` has the alpha of
+its color raster as coverage, so it needs no second pass; declare `blur_mask` where
+coverage must differ from alpha (transparent glass that still blurs, glow or
+particle color that should not). Protected content never becomes a shader source.
 
 Window lifecycle packages may use this same contract. Their optional
 `window_lifecycle.blur_source` is `"shape"` by default; `"window_alpha"`
@@ -549,8 +553,11 @@ coverage to red; neither source option infers coverage from color output.
 instead requests the host's unwarped pre-blur rectangle before the closing
 package draw, without a close matte replay. Either explicit value requires a
 Close event and `blur_mask: true`. Mapped blur is always posed. On stock Hyprland,
-`window_lifecycle.mapped_blur: true` opts synchronous, worker and normalized-worker
-lifecycle packages into paired Open/Move/Resize with the `shape` source. The
+every package is paired for Open/Move/Resize without any other setting. Synchronous, worker and normalized-worker lifecycle packages use the
+`shape` source (`window_lifecycle.mapped_blur: false` opts out), and a plain
+package replays its own pass with `hypr_blur_mask` over the host's rounded shape.
+A plain package has no retained posed shape, so its Close keeps Hyprland's native
+pre-blur rectangle under the package draw, like `close_blur: "native_unwarped"`. The
 adapter prepares both rasters before returning color and supplies the cached
 matching matte. Worker replay keeps the selected packet, dynamic index counts
 and clipping; it never invokes the guest or uploads geometry a second time.

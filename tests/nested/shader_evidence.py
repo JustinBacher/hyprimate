@@ -377,20 +377,15 @@ def run(out, plugin, runtime, processes, profile_only=False, size=(1280, 960), p
     close_client('reload-next')
     time.sleep(2.85)
 
-    # Older v1 packages still take native blur fallback. The configuration has
+    # Packages that do not declare blur_mask pair alpha-derived coverage. The configuration has
     # a real blur request even for the opaque drawing-area fixture.
     blur_config = ('hl.config({decoration={active_opacity=0.65,inactive_opacity=0.65,'
                    'blur={enabled=true,size=6,passes=2}}})')
     reload_with(original_open, selection(original, 4500, green), blur_config)
     native_box = client_box(open_client('needs-blur'))
     time.sleep(.65)
-    blurred = snap('shader-declines-open-blur')
-    hc('eval', 'hl.config({plugin={hyprimate={window={open={enabled=false}}}}})')
-    time.sleep(.15)
-    reference = snap('native-blur-reference')
-    metrics['native-blur-fallback-error'] = difference(blurred, reference, native_box)
-    if metrics['native-blur-fallback-error'] > 1.0 or difference(baseline, blurred, native_box) < 12:
-        raise RuntimeError('shader opening did not preserve native blur presentation')
+    blurred = snap('shader-unmasked-open-blur')
+    expect_color(blurred, native_box, 'green', 'unmasked-blur-open-color')
     close_client('needs-blur')
     time.sleep(.7)
     local = probe_package(runtime, 'shader-blur', 'tint')
@@ -424,21 +419,21 @@ void main() {
     reload_with(selection(local, 1500, green), selection(local, 1600, magenta), blur_config)
     box = client_box(open_client('shader-blur'))
     time.sleep(1.05)
-    opening = snap('posed-open-native-fallback')
+    opening = snap('posed-open-plain-pair')
     hc('eval', 'hl.config({plugin={hyprimate={window={open={enabled=false}}}}})')
     time.sleep(.15)
     reference = snap('posed-open-native-reference')
-    metrics['posed-open-native-fallback-error'] = maximum_difference(opening, reference)
-    if metrics['posed-open-native-fallback-error'] > 3 or difference(opening, baseline, box) < 12:
-        raise RuntimeError('stock must draw native color and blur rather than the shifted posed pair')
+    metrics['posed-open-vs-native'] = maximum_difference(opening, reference)
+    if metrics['posed-open-vs-native'] < 12 or difference(opening, baseline, box) < 12:
+        raise RuntimeError('a plain blur_mask package must present its shifted posed pair on stock')
     close_client('shader-blur')
     time.sleep(.35)
-    closing = snap('posed-close-native-fallback')
-    if color_bias(closing, box, 'magenta') > 12:
-        raise RuntimeError('posed Close published package color without native pair acceptance')
+    closing = snap('posed-close-plain-blur')
+    if color_bias(closing, box, 'magenta') < 12:
+        raise RuntimeError('a plain blur_mask package must present its Close over native blur')
     time.sleep(1.45)
     if maximum_difference(snap('shader-blur-retired'), baseline) > 2:
-        raise RuntimeError('native blur fallback left pixels behind after retirement')
+        raise RuntimeError('plain blurred Close left pixels behind after retirement')
 
     # A non-blurred package above a native blurred window must not erase
     # the latter's uncovered portion.

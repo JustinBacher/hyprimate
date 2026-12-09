@@ -540,9 +540,15 @@ SWindowTransformBuffer CAnimationTransformer::transform(CRenderContext &ctx,
         const bool contains_native = CANVAS.x <= input.box.x && CANVAS.y <= input.box.y &&
             CANVAS.x + CANVAS.w >= input.box.x + input.box.w &&
             CANVAS.y + CANVAS.h >= input.box.y + input.box.h;
+        // Native open/resize animation yields fractional boxes that can differ by a float ulp.
+        const auto same_stage_box = [](const CBox &a, const CBox &b) {
+            constexpr double EPSILON = 1e-4;
+            return std::abs(a.x - b.x) < EPSILON && std::abs(a.y - b.y) < EPSILON &&
+                std::abs(a.w - b.w) < EPSILON && std::abs(a.h - b.h) < EPSILON;
+        };
         if (!input.success || !m_animations.mapped_blur_safe(m_handle) || eligibility.captures_pixels() ||
             eligibility.pass() != PassKind::Live || eligibility.workspace_switch() ||
-            context.inputBox != context.currentBox || plan.stages.size() != 1 ||
+            !same_stage_box(context.inputBox, context.currentBox) || plan.stages.size() != 1 ||
             !contains_native || input.box.size() != SIZE || !shape ||
             shape->owner.lock() != window || shape->monitor.lock() != context.monitor.lock() ||
             shape->scale != SCALE || m_content_source.includes_underlay) {

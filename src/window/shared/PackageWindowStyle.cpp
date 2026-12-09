@@ -55,10 +55,9 @@ namespace {
 
     bool mapped_blur_supported(const SPackageWindowSelection &selection) noexcept {
         if (!selection.program) return false;
-        const auto &package = selection.program->program.package();
-        const auto &profile = package.window_lifecycle;
-        return package.blur_mask && profile && profile->mapped_blur &&
-            profile->blur_source.value_or(shader::WindowBlurSource::Shape) == shader::WindowBlurSource::Shape;
+        const auto &profile = selection.program->program.package().window_lifecycle;
+        // A plain package pairs its own color render with a matte; a lifecycle one needs the shape source.
+        return !profile || profile->maps_blur();
     }
 
     bool same_value_bits(const shader::Value &left, const shader::Value &right) noexcept {
@@ -572,16 +571,19 @@ bool SPackageWindowBackend::supports_open_blur(const ResourceData &resources) no
 }
 
 bool SPackageWindowBackend::mapped_blur_safe(const State &state) noexcept {
+    // Only lifecycle packages keep their event banks; a plain package is its single renderer.
+    if (state.renderer && !uses_window_lifecycle(state)) return true;
     return mapped_blur_supported(state.banks[static_cast<std::size_t>(state.event)]);
 }
 
 bool SPackageWindowBackend::close_blur_safe(const State &state) noexcept {
-    return uses_window_lifecycle(state) && state.event == shader::Event::Close &&
-        state.renderer && state.renderer->supports_blur();
+    return state.event == shader::Event::Close && state.renderer;
 }
 
 bool SPackageWindowBackend::close_uses_native_blur(const State &state) noexcept {
-    if (!uses_window_lifecycle(state) || state.event != shader::Event::Close) return false;
+    if (state.event != shader::Event::Close || !state.renderer) return false;
+    // A plain package has no retained posed shape: Hyprland blurs the native rectangle under its Close.
+    if (!uses_window_lifecycle(state)) return true;
     const auto &profile = state.banks[static_cast<std::size_t>(state.event)].program->program.package().window_lifecycle;
     return profile && profile->close_blur == shader::WindowCloseBlur::NativeUnwarped;
 }

@@ -77,7 +77,8 @@ namespace hyprimate::shader {
         WindowClosePlacement close_placement = WindowClosePlacement::Fixed;
         std::optional<WindowBlurSource> blur_source;
         std::optional<WindowCloseBlur> close_blur;
-        bool mapped_blur = false;
+        // Unset means mapped events are paired with blur coverage whenever the source is the native shape.
+        std::optional<bool> mapped_blur;
         std::optional<WindowEdgeFrame> open_edge, close_edge;
         bool edge_sides = false;
         bool output_layout = false;
@@ -94,6 +95,10 @@ namespace hyprimate::shader {
         bool worker_obstacles = false;
         constexpr bool normalized_worker() const noexcept {
             return worker_version == 2 || (worker_version == 3 && worker_normalized);
+        }
+        constexpr bool maps_blur() const noexcept {
+            return mapped_blur.value_or(true) &&
+                blur_source.value_or(WindowBlurSource::Shape) == WindowBlurSource::Shape;
         }
         constexpr unsigned project_pass() const noexcept { return worker_version ? 0 : 2; }
         constexpr unsigned raster_begin() const noexcept { return project_pass() + 1; }

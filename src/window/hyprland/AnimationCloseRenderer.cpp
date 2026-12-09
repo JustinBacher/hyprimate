@@ -529,6 +529,9 @@ void CAnimationCloseRenderer::draw_item(
             Desktop::SFadeoutRenderEffects EFFECTS;
             if (item.fadeout && !FOUND->public_close_only) {
                 EFFECTS = item.fadeout->effects();
+            } else if (item.fadeout && NATIVE_BLUR && !guard.pose) {
+                // A plain package has no posed receipt; Hyprland keeps blurring the native rectangle.
+                EFFECTS.preBlur = item.fadeout->effects().preBlur;
             } else if (item.fadeout && NATIVE_BLUR && guard.pose && guard.pose->pre_blur) {
                 // Replay the blur parameters belonging to this exact candidate or
                 // committed pose, not a newer native fadeout observation.
