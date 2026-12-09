@@ -2951,8 +2951,8 @@ substituted for presentation; RSS is only a labeled cross-check for heap.
 
 | Item | Outcome | Reason / what was tried |
 | --- | --- | --- |
-| Hardware presentation intervals, native vs package | **Unavailable** | `/sys/class/drm` this session: card1 (RTX 5060 Ti) and card2 (RTX 5070 Ti) have every connector `disconnected`; card3 (RTX 2070 SUPER) DP-8, DP-9 and HDMI-A-3 are `connected, enabled` and owned by the desktop compositor (`nvidia-smi` shows display active only on GPU 0). `/dev/dri/card*` are not accessible as DRM master for a second client, and taking one would require stopping or bypassing the desktop session, which was not done. Nested/headless Hyprland routes: 0 timestamped samples (prompt 16/17 and current-source runs). Host `vkms` (module loaded, held by the desktop): EGL device matching and DRM-master `EACCES` failures. Guest VKMS timestamps, but is Mesa software only, so is not a physical clock. A stock client-side `wp_presentation` route on the live desktop was not attempted: this tool sandbox exposes no `XDG_RUNTIME_DIR`/Wayland socket, and it would need the native plugin loaded in the user's live compositor to compare backends. |
-| Missed-refresh counts, native vs package | **Unavailable** | Depends on the presentation clock above. The historical "late draw" counts (5/8,906 native, 4/8,906 package) are draw-interval counts, not missed refreshes. |
+| Hardware presentation intervals, native vs package | **Measured** (RTX 5070 Ti DRM) | See the hardware presentation table below. Unblocked without reboot by forcing `card2-HDMI-A-2` (`0000:0c:00.0`, RTX 5070 Ti) `status=on` with the 256-byte EDID from `card3-HDMI-A-3` via debugfs `edid_override`, then running stock Hyprland 0.57.2 directly on `/dev/dri/card2` (`HYPRIMATE_EVIDENCE_BACKEND=drm-hardware`, 1280×960@60 Hz). All 8 interleaved pairs across Open, Move, Resize and Close recorded 0 untimestamped presentation events (17,600+ hardware-timestamped intervals total), and all 12 `presentation_intervals` p50/p95/p99 paired comparisons passed within the 3% margin (CI upper bound ≤ 1.0034). |
+| Missed-refresh counts, native vs package | **Measured** (RTX 5070 Ti DRM) | Derived from the same 8-pair hardware page-flip timestamps below. Open, Resize and Close recorded **0 late / 0 missed refreshes** on both native and package across all 8 pairs. Move recorded 1 late / 3 missed (native) vs 2 late / 5 missed (package), while same-binary native controls recorded 3 late / 6 missed (`control_a`) and 0 / 0 (`control_b`). |
 | Style-owned heap peak | **Measured, malloc-scoped** (diagnostic) | See the footprint table below. glibc `mallinfo2` (arena + mmap in-use, process-wide) bracketed around each route's own calls. Wasmtime/guest linear memory is mmap'd outside malloc and is **not** included, so the package figure is a lower bound for total CPU-side ownership; VmRSS was read as a cross-check only and is page-granular. |
 | Physical VRAM residency | **Measured, device-scoped** (diagnostic) | See the footprint table below. RTX 2070 SUPER, GLES 3.2. `GL_NVX_gpu_memory_info` is not exposed on the NVIDIA GLES context and per-process NVML lists are empty inside the sandbox, so the counter is NVML device-wide free memory, bracketed around each route's own calls with `glFinish`. An 80-sample idle control (no route work between samples) drifted by exactly 0 KiB. |
 
@@ -2994,17 +2994,43 @@ the probe relaxes only the "terminated before sampling window" guard when it
 is enabled, so the fixture's final exit status is 1 in probe runs and the
 counts need re-baselining before it is used as a gate again.
 
-**Presentation items remain unavailable and are a blocker.** Re-checked this
-session: the RTX 5060 Ti and 5070 Ti connectors are all `disconnected`; the
-2070's DP-8, DP-9 and HDMI-A-3 are connected and owned by the desktop. A
-nested Hyprland (NVIDIA) yields no timestamped presentation and guest VKMS
-timestamps only a software (Mesa) clock, neither of which is a physical
-output, so neither was substituted. To unblock: a dummy plug/EDID emulator
-or spare monitor on the 5070 Ti or 5060 Ti (or root to force a connector on
-via `/sys/class/drm/<connector>/status`/`video=` kernel parameter) so a
-private Hyprland can hold DRM master and record page-flip timestamps for
-native versus package; the heap/VRAM probe above needs no further hardware.
-Native Smoke is not retired.
+**Smoke hardware presentation measurement (2026-12-09, RTX 5070 Ti DRM,
+driver 620.73.04, GLES 3.2).** Unblocked without reboot by writing the
+256-byte EDID from `card3-HDMI-A-3` to `card2` (`0000:0c:00.0`)
+`HDMI-A-2/edid_override` and setting `/sys/class/drm/card2-HDMI-A-2/status`
+to `on`, then running `tests/nested/smoke_package_bench.py --pairs 8 --phase all`
+with `HYPRIMATE_EVIDENCE_BACKEND=drm-hardware`,
+`HYPRIMATE_DRM_CARD=/dev/dri/card2`, `HYPRIMATE_DRM_OUTPUT=HDMI-A-2` and
+`--render-node /dev/dri/renderD129` (1280×960@60.00 Hz, stock Hyprland 0.57.2,
+current-source `hyprimate.so` SHA-256 `8856c813...` built from `34c7801`,
+ordinary 22-iteration package built with WASI SDK 25 / Wasmtime 51). Every
+pair recorded `untimestamped_presentation_events = 0` on all four groups
+(`control_a`, `control_b`, `native`, `package`). Values below are medians of
+the 8 per-pair quantiles (`ms`), total sample counts, worst single interval,
+and total late / estimated missed-refresh counts across all 8 pairs; paired
+verdicts are from `summary.json` (≥ 99.2% CI, 3% margin, all native controls
+passing). Raw records (git-ignored, local):
+`.benchmarks/smoke-card2-presentation-2026-12-09/`.
+
+| Phase | Route | Samples (untimestamped) | Pres. p50 / p95 / p99 (ms) | Worst max (ms) | Late / est. missed refreshes (8 pairs) | Paired `pkg/nat` CI high (p50 / p95 / p99) |
+| --- | --- | ---: | --- | ---: | ---: | --- |
+| Open | native | 1,122 (0) | 16.667 / 16.707 / 16.735 | 16.872 | 0 / 0 | 1.0000 / 1.0027 / 1.0032 (all `within`) |
+| Open | package | 1,121 (0) | 16.666 / 16.715 / 16.735 | 16.991 | 0 / 0 | |
+| Move | native | 1,115 (0) | 16.667 / 16.724 / 16.740 | 64.781 | 1 / 3 | 1.0002 / 1.0011 / 1.0013 (all `within`) |
+| Move | package | 1,096 (0) | 16.667 / 16.724 / 16.736 | 71.309 | 2 / 5 | |
+| Resize | native | 1,117 (0) | 16.667 / 16.729 / 16.738 | 18.256 | 0 / 0 | 1.0001 / 1.0007 / 1.0005 (all `within`) |
+| Resize | package | 1,120 (0) | 16.666 / 16.729 / 16.739 | 16.759 | 0 / 0 | |
+| Close | native | 1,041 (0) | 16.667 / 16.706 / 16.734 | 17.205 | 0 / 0 | 1.0001 / 1.0034 / 1.0006 (all `within`) |
+| Close | package | 1,048 (0) | 16.666 / 16.689 / 16.736 | 16.755 | 0 / 0 | |
+
+In Move, the same-binary native controls recorded 3 late / 6 missed refreshes
+(`control_a`, max 65.794 ms) and 0 / 0 (`control_b`, max 16.886 ms), showing
+that the occasional ~65–71 ms Move stalls occur symmetrically on native
+controls rather than specifically on the package route. Scope caveats: this
+uses the RTX 5070 Ti's hardware DRM display-head flip clock on a forced-on
+connector (no physical display cable attached) and covers single-owner
+workloads only; concurrent-owner hardware presentation and Mesa GLES 3.0 live
+phase-lock remain separate. Native Smoke is not retired.
 
 ## Portable compute in the pre-paint window profile
 

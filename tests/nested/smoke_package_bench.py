@@ -125,7 +125,8 @@ def monitor_evidence(session):
         'logical_height': height / scale if height is not None and scale else None,
         'transform': monitor.get('transform'),
         'refresh_rate': monitor.get('refreshRate'),
-        'evidence_backend': ('drm-vkms' if isinstance(session, evidence.DrmSession)
+        'evidence_backend': ('drm-hardware' if isinstance(session, evidence.HardwareDrmSession)
+                             else 'drm-vkms' if isinstance(session, evidence.DrmSession)
                              else 'nested-wayland'),
     }
 

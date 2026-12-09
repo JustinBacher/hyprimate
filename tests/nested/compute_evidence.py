@@ -608,6 +608,38 @@ class DrmSession(Session):
         return False
 
 
+class HardwareDrmSession(DrmSession):
+    """Private Hyprland on a physical GPU's DRM card (e.g. forced-on connector).
+
+    Produces hardware display-head page-flip timestamps while rendering with the
+    GPU's hardware GLES 3.2 driver. Requires a free DRM master on HYPRIMATE_DRM_CARD.
+    """
+    OUTPUT_PREFIX = os.environ.get('HYPRIMATE_DRM_OUTPUT', 'HDMI-A-')
+    REQUIRE_NODE_LINE = False
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.OUTPUT_PREFIX = os.environ.get('HYPRIMATE_DRM_OUTPUT', 'HDMI-A-')
+        self._drm_card = os.environ.get('HYPRIMATE_DRM_CARD', '')
+        if not self._drm_card or not Path(self._drm_card).is_char_device():
+            raise RuntimeError(('HYPRIMATE_DRM_CARD must point to a /dev/dri/cardN device', self._drm_card))
+        self._use_bwrap = (
+            shutil.which('bwrap') is not None
+            and sp.run(['bwrap', '--dev-bind', '/', '/', 'true'],
+                       stdout=sp.DEVNULL, stderr=sp.DEVNULL).returncode == 0
+        )
+
+    def wrap_argv(self, argv):
+        if self._use_bwrap:
+            return super().wrap_argv(argv)
+        return argv
+
+    def start_hyprland(self, config):
+        return self.start(self.out / 'hyprland.log', ['Hyprland', '-c', config],
+                          extra={'LIBSEAT_BACKEND': 'noop', 'AQ_BACKENDS': 'drm',
+                                 'AQ_DRM_DEVICES': self._drm_card})
+
+
 def session_run(out, plugin, node, route, fn, *, cpu=False, es30=False, compute=False,
                 cpu_affinity=None, runtime_root=None, child_env=None, parent_mode=None,
                 fixture_env=None):
@@ -618,11 +650,14 @@ def session_run(out, plugin, node, route, fn, *, cpu=False, es30=False, compute=
         raise ValueError(f'private runtime root must be an absolute existing directory: {root}')
     with tempfile.TemporaryDirectory(prefix='hc.', dir=root) as temp:
         backend = os.environ.get('HYPRIMATE_EVIDENCE_BACKEND', 'nested-wayland')
-        if backend not in ('nested-wayland', 'drm-vkms'):
+        if backend not in ('nested-wayland', 'drm-vkms', 'drm-hardware'):
             raise RuntimeError(('unknown HYPRIMATE_EVIDENCE_BACKEND', backend))
         software = es30 or backend == 'drm-vkms'
         selected_node = None if backend == 'drm-vkms' else node
-        session = (DrmSession if backend == 'drm-vkms' else Session)(
+        session_cls = (DrmSession if backend == 'drm-vkms'
+                       else HardwareDrmSession if backend == 'drm-hardware'
+                       else Session)
+        session = session_cls(
             Path(temp), out, plugin, selected_node, route, cpu=cpu, es30=software, cpu_affinity=cpu_affinity,
             child_env=child_env, fixture_env=fixture_env)
         session.parent_mode = parent_mode if backend == 'nested-wayland' else None
