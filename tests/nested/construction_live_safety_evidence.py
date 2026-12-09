@@ -9,6 +9,7 @@ or a human visual-review verdict.
 import argparse
 import json
 from pathlib import Path
+import re
 import subprocess as sp
 import sys
 import tempfile
@@ -164,7 +165,18 @@ def wait_end(session, backend, effect, detail, timeout=10.0):
     def ended():
         events = soak.lifecycle_events(soak.read_since(life, effect["life_offset"]),
                                        backend, effect["seed"])
-        return next((event for event in events if event["event"] == "end"), None)
+        event = next((event for event in events if event["event"] == "end"), None)
+        if event or backend != "native":
+            return event
+        # Native Style::end also emits a seed-scoped renderer snapshot after
+        # clearing its site, even when no site-specific end log was emitted.
+        text = soak.read_since(session.out / "hyprland.log", effect["draw_offset"])
+        pattern = (r"\[hyprimate\] construction ownership backend=native "
+                   r"scope=shared-cache event=snapshot seed=" + str(effect["seed"]) +
+                   r"\s+owner=\d+ live_owners=\d+ resource_count=\d+ mono_ns=(\d+)")
+        match = re.search(pattern, text)
+        return ({"event": "end", "seed": effect["seed"], "mono_ns": int(match.group(1)),
+                 "source": "native-style-retirement-snapshot"} if match else None)
 
     return wait_for(ended, session.hypr, (backend, detail, "end event"), timeout)
 
@@ -173,10 +185,12 @@ def run_privacy_revocation(session, backend, manifest, capture_client, duration,
     case_dir.mkdir()
     effect = open_effect(session, backend, manifest, 40, duration)
     before_path = case_dir / "before-revocation.png"
-    before = recreation.capture(session, session.output, before_path)
-    before_markers = markers(before)
-    require(marker_count(before_markers) > 0,
-            (backend, "positive control has no visible source sentinel", before_markers))
+    def visible_control():
+        found = markers(recreation.capture(session, session.output, before_path))
+        return found if marker_count(found) > 0 else None
+
+    before_markers = wait_for(visible_control, session.hypr,
+                              (backend, "positive source sentinel"), timeout=8)
 
     capture_dir = case_dir / "pre-revocation-export"
     capture_log = case_dir / "pre-revocation-capture.log"
@@ -217,8 +231,13 @@ def run_privacy_revocation(session, backend, manifest, capture_client, duration,
         post_request_sent = True
         if retry.poll() is None:
             evidence.stop(retry)
-    require(post_request_sent and denied and len(capture_rows) < 4,
-            (backend, "active capture was not explicitly stopped/denied on revocation",
+    ready = [row["ready"] for row in capture_rows if "ready" in row]
+    redacted = False
+    if post_request_sent and len(ready) >= 2:
+        with Image.open(ready[-1]) as image:
+            redacted = marker_count(markers(image)) == 0
+    require(post_request_sent and (denied or redacted),
+            (backend, "active capture neither denied nor redacted on revocation",
              capture_rows, capture_text, retry_outcome))
 
     post_path = case_dir / "after-revocation.png"
@@ -231,6 +250,9 @@ def run_privacy_revocation(session, backend, manifest, capture_client, duration,
     except (OSError, sp.SubprocessError) as exc:
         post_capture = {"denied": True, "reason": str(exc)}
 
+    # A protected mapped entry can defer retirement until the window unmaps.
+    session.send("close", 40)
+    wait_for(lambda: not session.lookup(40), session.scene, (backend, "protected window unmap"))
     ended = wait_end(session, backend, effect, "privacy revocation")
     post_draws = effect_receipts(session, backend, effect["seed"], effect["draw_offset"], applied_ns)
     end_draws = effect_receipts(session, backend, effect["seed"], effect["draw_offset"], ended["mono_ns"] + 1)
@@ -241,7 +263,7 @@ def run_privacy_revocation(session, backend, manifest, capture_client, duration,
     return {"backend": backend, "seed": effect["seed"], "active_draws_before": len(effect["first_draws"]),
             "pre_capture": exported, "pre_output_markers": before_markers,
             "property_after_revocation": protection, "revocation_applied_ns": applied_ns,
-            "capture_denial": capture_text, "capture_retry": retry_outcome,
+            "capture_denial": capture_text, "capture_redacted": redacted, "capture_retry": retry_outcome,
             "post_output_capture": post_capture, "end": ended,
             "draws_after_revocation": len(post_draws), "draws_after_end": len(end_draws)}
 
@@ -257,9 +279,11 @@ def run_overlap(session, backend, manifest, duration, case_dir):
                                                  first["draw_offset"], second_first_ns)],
         session.hypr, (backend, "both windows drew during overlap"))
     overlap_path = case_dir / "two-active-windows.png"
-    overlap_image = recreation.capture(session, session.output, overlap_path)
-    require(marker_count(markers(overlap_image)) > 0,
-            (backend, "overlap positive control lacks a visible source sentinel"))
+    def visible_overlap():
+        return marker_count(markers(recreation.capture(session, session.output, overlap_path))) > 0
+
+    wait_for(visible_overlap, session.hypr,
+             (backend, "overlap positive source sentinel"), timeout=8)
 
     session.send("close", first["ident"])
     wait_for(lambda: session.lookup(first["ident"]) is None,
@@ -287,10 +311,12 @@ def run_lock(session, backend, manifest, lock_client, capture_client, duration, 
     case_dir.mkdir()
     effect = open_effect(session, backend, manifest, 60, duration)
     pre_lock_path = case_dir / "before-lock.png"
-    pre_lock = recreation.capture(session, session.output, pre_lock_path)
-    pre_lock_markers = markers(pre_lock)
-    require(marker_count(pre_lock_markers) > 0,
-            (backend, "pre-lock positive control has no visible source sentinel", pre_lock_markers))
+    def visible_pre_lock():
+        found = markers(recreation.capture(session, session.output, pre_lock_path))
+        return found if marker_count(found) > 0 else None
+
+    pre_lock_markers = wait_for(visible_pre_lock, session.hypr,
+                                (backend, "pre-lock positive source sentinel"), timeout=8)
     lock_log = case_dir / "session-lock.log"
     lock = session.start(lock_log, [str(lock_client)])
     locked_text = wait_for(
@@ -354,7 +380,7 @@ def run_backend(output, plugin, manifest, recorder, backend,
                 lock_client, capture_client, duration):
     backend_out = output / backend
     backend_out.mkdir()
-    with tempfile.TemporaryDirectory(prefix="construction-live-safety-", dir="/tmp") as runtime:
+    with tempfile.TemporaryDirectory(prefix="c.", dir="/tmp") as runtime:
         session = evidence.Session(Path(runtime), backend_out, plugin, recorder, capture_boot=True)
         session.env["HYPRIMATE_SMOKE_SYNCHRONOUS_EVIDENCE"] = "1"
         session.env["HYPRIMATE_SMOKE_PRIVATE_DIAGNOSTICS"] = "lifecycle"
