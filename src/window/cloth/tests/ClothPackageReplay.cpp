@@ -749,10 +749,12 @@ int main(int argc, char **argv) try {
         std::fprintf(stderr, "usage: %s effect.json [--require-es30]\n", argv[0]);
         return 2;
     }
+    // Normalized v3 workers are scale-1 only (worker_key_ok rejects any other
+    // scale, and the live host gates on accepted_worker_scale == 1), so the
+    // former scaled runs could never be observed; fractional capture offsets
+    // are covered by the Resize replay's fractional extents at scale 1.
     run(argv[1], es30, true, 1);
     run(argv[1], es30, false, 1);
-    run(argv[1], es30, true, 1.25F);
-    run(argv[1], es30, false, 2);
     return 0;
 } catch (const std::exception &e) {
     if (std::string_view(e.what()).starts_with("SKIP:")) {

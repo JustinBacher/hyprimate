@@ -312,9 +312,16 @@ scene acceptance or strict Move/Resize raster parity. The full replay
 A [diagnostic rerun](/tmp/hyprimate-cloth-v3-mesa-20261129-NVKpwc/replay-diagnostic.log)
 found both native and package images had zero covered pixels at the failing
 sample; the replay requires more than 32 on each side. Whether both sheets
-had legitimately left the viewport remains unverified. Actual-Cloth fuel,
-host-call and trap isolation and current private lifecycle evidence remain
-qualification gates. Earlier v1/v2 measurements are historical, not
+had legitimately left the viewport remains unverified. A later offscreen run
+of the registered Move/Resize replays and the actual-Cloth fault tests passed
+on both NVIDIA GLES and Mesa GLES 3.0 at scale 1, the only scale normalized
+v3 workers accept (Move max RGBA error 2 over 63 poses; Resize max 2 over 6
+poses per shading mode; zero edge pixels in both). The fault cases narrow the
+real packages (trap at the guest entry, one-unit worker fuel, mesh vertex
+count below the published indices): each retired its instance with the target
+byte-identical, refused Owner/Replay draws, and left a healthy sibling
+rendering. Host-call-budget injection and current private lifecycle evidence
+remain qualification gates. Earlier v1/v2 measurements are historical, not
 qualification of v3.
 
 The historical queue-limit logs report only an ADVANCE offer failure or

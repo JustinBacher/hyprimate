@@ -76,8 +76,15 @@ and erasure in the latter ([logs](/tmp/hyprimate-cloth-v3-mesa-20261129-NVKpwc/)
 These are offscreen, truncated or fixed-opacity cases, not live fade or
 scene-acceptance witnesses. The full replay failed its fresh Close silhouette
 comparison ([log](/tmp/hyprimate-cloth-v3-mesa-20261129-NVKpwc/replay-transition-staged.log)).
-Strict Move/Resize raster parity, actual-Cloth fault isolation, and current
-private lifecycle qualification remain open; retain the native implementation.
+At the supported scale-1 normalized configuration, strict Move/Resize raster
+parity and actual-Cloth fault isolation now pass on both NVIDIA GLES (default
+EGL) and Mesa GLES 3.0 via the registered `shader-cloth-move-replay-*`,
+`shader-cloth-resize-replay-*` and `shader-cloth-fault-*` tests (Move: 63
+poses, max RGBA channel error 2, zero edge pixels; Resize: 6 poses in three
+shading modes, max channel error 2, zero edge pixels; trap, one-unit-fuel and
+bad-pose faults retire the instance with the target untouched and a healthy
+sibling rendering). Current private lifecycle qualification remains open;
+retain the native implementation.
 On a fresh private NVIDIA build, standalone Move and Resize witnesses passed,
 as did fresh Close with fade off. Fade-on fresh Close and the interrupted
 Open, Move and Resize Close cases failed or timed out; motion-to-Close runs

@@ -58,7 +58,7 @@ void resize_replay(const char *manifest, bool es30, float shading, float shine) 
         native.frame({620.375, 380.625}, reference[tick][0]); native.frame({640, 360}, reference[tick][1]);
         opacity[tick] = static_cast<float>(native.opacity());
         auto wire = observation(tick, capture, previous, true);
-        wire.scale = 1.25;
+        wire.scale = 1; // normalized v3 workers are scale-1 only
         wire.event = HYPRIMATE_RESIZE;
         wire.previous_event = tick == 1 ? HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT :
             static_cast<std::uint32_t>(HYPRIMATE_RESIZE);
@@ -68,7 +68,7 @@ void resize_replay(const char *manifest, bool es30, float shading, float shine) 
         require(instance.observe_window(wire, *defaults, result, error), "observe: " + error);
         wire.phase = HYPRIMATE_WINDOW_PROJECT; wire.delta_s = 0;
         s::Frame frame{}; frame.tick = tick; frame.seed = SEED; frame.event = s::Event::Resize;
-        frame.width = static_cast<float>(capture.w); frame.height = static_cast<float>(capture.h); frame.scale = 1.25F;
+        frame.width = static_cast<float>(capture.w); frame.height = static_cast<float>(capture.h); frame.scale = 1;
         auto status = instance.project_worker_window(wire, frame, error);
         require(status != s::WindowProjectStatus::Error, "project: " + error);
         require(instance.authorize_worker_window(tick, *pool, error), "authorize: " + error);
