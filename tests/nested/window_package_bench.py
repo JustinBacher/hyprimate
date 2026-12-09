@@ -44,19 +44,21 @@ def configure_route(session, style, manifest, route, phase, duration_ms):
     package = route == 'package'
     movement = phase in ('move', 'resize')
     settings = []
+    parameters = (',effect_parameters=' + json.dumps(json.dumps({'natural_timing': False}))
+                  if style == 'liquid' and package else '')
     # Match the Liquid evidence fixture's edge choices on both routes.
     liquid_suffix = {'open': ',default_animation_edge="bottom"',
                      'close': ',side="auto",splash=true'} if style == 'liquid' else {}
     for event in ('open', 'close'):
         active = event == phase
-        selection = ('effect=' + json.dumps(str(manifest)) + ',effect_duration=' + str(duration_ms)
+        selection = ('effect=' + json.dumps(str(manifest)) + ',effect_duration=' + str(duration_ms) + parameters
                      if package and active else 'effect=""')
         settings.append(event + '={enabled=' + str(active).lower() + ',' + selection +
                         ',options={' + style + '={duration=' + str(duration_ms) +
                         liquid_suffix.get(event, '') + '}}}')
     for event in ('move', 'resize'):
         active = event == phase
-        selection = ('effect=' + json.dumps(str(manifest)) + ',effect_duration=' + str(duration_ms)
+        selection = ('effect=' + json.dumps(str(manifest)) + ',effect_duration=' + str(duration_ms) + parameters
                      if package and active else 'effect=""')
         settings.append(event + '={' + selection + '}')
     if movement and style == 'liquid':
@@ -106,6 +108,12 @@ def configure_route(session, style, manifest, route, phase, duration_ms):
             value = json.loads(session.hc('-j', 'getoption', 'plugin:hyprimate:window:' + key))
             if value.get('int', value.get('float')) != duration_ms:
                 raise RuntimeError(('duration not applied', key, duration_ms, value))
+    if style == 'liquid' and package:
+        value = session.hc('getoption', 'plugin:hyprimate:window:' + phase + ':effect_parameters')
+        encoded = next((line.removeprefix('str: ') for line in value.splitlines()
+                        if line.startswith('str: ')), 'null')
+        if json.loads(encoded) != {'natural_timing': False}:
+            raise RuntimeError(('duration-based Liquid timing not applied', value))
     blur = json.loads(session.hc('-j', 'getoption', 'decoration:blur:enabled'))
     if blur.get('int', blur.get('bool')) not in (0, False):
         raise RuntimeError(('blur is not disabled', blur))
@@ -1074,6 +1082,7 @@ def main():
                        'duration_ms': args.duration_ms, 'anchor': GEOMETRY['at']},
         },
         'workload': 'one 440x300 light fixture; blur and shadow disabled',
+        'liquid_parameters': {'natural_timing': False} if args.style == 'liquid' else None,
         'seed': (4471 if args.style == 'liquid' else
                  'production seed uncontrolled and unobserved; identical seed not established'),
         'pairs': args.pairs, 'warmup_per_phase_and_group': args.warmup,
