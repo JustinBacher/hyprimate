@@ -2952,7 +2952,7 @@ substituted for presentation; RSS is only a labeled cross-check for heap.
 | Item | Outcome | Reason / what was tried |
 | --- | --- | --- |
 | Hardware presentation intervals, native vs package | **Measured** (RTX 5070 Ti DRM) | See the hardware presentation table below. Unblocked without reboot by forcing `card2-HDMI-A-2` (`0000:0c:00.0`, RTX 5070 Ti) `status=on` with the 256-byte EDID from `card3-HDMI-A-3` via debugfs `edid_override`, then running stock Hyprland 0.57.2 directly on `/dev/dri/card2` (`HYPRIMATE_EVIDENCE_BACKEND=drm-hardware`, 1280×960@60 Hz). All 8 interleaved pairs across Open, Move, Resize and Close recorded 0 untimestamped presentation events (17,600+ hardware-timestamped intervals total), and all 12 `presentation_intervals` p50/p95/p99 paired comparisons passed within the 3% margin (CI upper bound ≤ 1.0034). |
-| Missed-refresh counts, native vs package | **Measured** (RTX 5070 Ti DRM) | Derived from the same 8-pair hardware page-flip timestamps below. Open, Resize and Close recorded **0 late / 0 missed refreshes** on both native and package across all 8 pairs. Move recorded 1 late / 3 missed (native) vs 2 late / 5 missed (package), while same-binary native controls recorded 3 late / 6 missed (`control_a`) and 0 / 0 (`control_b`). |
+| Missed-refresh counts, native vs package | **Measured** (RTX 5070 Ti DRM) | Derived from the hardware page-flip timestamps below. Open, Resize and Close recorded **0 late / 0 missed refreshes** on both native and package across all 8 pairs. The initial Move run (under host swap pressure, zram 100% full + 4.2 GiB on disk swap) recorded 1 late / 3 missed (native), 2 late / 5 missed (package) and 3 late / 6 missed (`control_a`); after freeing 13 GiB RAM and idling the 5070 Ti, an 8-pair Move rerun recorded **0 late / 0 missed refreshes** across all four groups (`control_a`, `control_b`, `native`, `package`; worst package interval 16.854 ms). |
 | Style-owned heap peak | **Measured, malloc-scoped** (diagnostic) | See the footprint table below. glibc `mallinfo2` (arena + mmap in-use, process-wide) bracketed around each route's own calls. Wasmtime/guest linear memory is mmap'd outside malloc and is **not** included, so the package figure is a lower bound for total CPU-side ownership; VmRSS was read as a cross-check only and is page-granular. |
 | Physical VRAM residency | **Measured, device-scoped** (diagnostic) | See the footprint table below. RTX 2070 SUPER, GLES 3.2. `GL_NVX_gpu_memory_info` is not exposed on the NVIDIA GLES context and per-process NVML lists are empty inside the sandbox, so the counter is NVML device-wide free memory, bracketed around each route's own calls with `glFinish`. An 80-sample idle control (no route work between samples) drifted by exactly 0 KiB. |
 
@@ -3023,14 +3023,26 @@ passing). Raw records (git-ignored, local):
 | Close | native | 1,041 (0) | 16.667 / 16.706 / 16.734 | 17.205 | 0 / 0 | 1.0001 / 1.0034 / 1.0006 (all `within`) |
 | Close | package | 1,048 (0) | 16.666 / 16.689 / 16.736 | 16.755 | 0 / 0 | |
 
-In Move, the same-binary native controls recorded 3 late / 6 missed refreshes
-(`control_a`, max 65.794 ms) and 0 / 0 (`control_b`, max 16.886 ms), showing
-that the occasional ~65–71 ms Move stalls occur symmetrically on native
-controls rather than specifically on the package route. Scope caveats: this
-uses the RTX 5070 Ti's hardware DRM display-head flip clock on a forced-on
-connector (no physical display cable attached) and covers single-owner
-workloads only; concurrent-owner hardware presentation and Mesa GLES 3.0 live
-phase-lock remain separate. Native Smoke is not retired.
+In the initial 4-phase run, Move's occasional ~65–71 ms stalls (and 19–79 ms
+single-frame `cpu.update` spikes on the first native Move after a package run)
+coincided with host swap pressure (31.3/31.3 GiB zram full, 4.2 GiB on
+`/swapfile`, private Hyprland RSS dropping from ~308 MiB to 111–160 MiB
+between phases) and occurred symmetrically on native `control_a` (3 late / 6
+missed, max 65.794 ms). After freeing 13 GiB RAM and idling the RTX 5070 Ti
+(`13 / 16,303 MiB` VRAM used), an 8-pair Move rerun on the same binary,
+package and `card2-HDMI-A-2` output (`.benchmarks/smoke-card2-move-clean-2026-12-09/`)
+recorded **0 late / 0 missed refreshes** across all 32 runs (4,474
+hardware-timestamped intervals, 0 untimestamped): native 1,118 intervals
+(`16.667 / 16.687 / 16.735 ms`, worst `18.060 ms`, `cpu.update` max
+`0.028 ms`) vs package 1,119 intervals (`16.666 / 16.725 / 16.742 ms`, worst
+`16.854 ms`, `cpu.update` max `0.067 ms`), with `control_a` (`17.004 ms` max)
+and `control_b` (`16.768 ms` max) also at 0/0, and all three paired
+`presentation_intervals` comparisons `within` 3% (CI highs
+`1.0002 / 1.0032 / 1.0034`). Scope caveats: this uses the RTX 5070 Ti's
+hardware DRM display-head flip clock on a forced-on connector (no physical
+display cable attached) and covers single-owner workloads only;
+concurrent-owner hardware presentation and Mesa GLES 3.0 live phase-lock
+remain separate. Native Smoke is not retired.
 
 ## Portable compute in the pre-paint window profile
 
