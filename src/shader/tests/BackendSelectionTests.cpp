@@ -31,8 +31,11 @@ namespace {
         check(parse_backend("Package") == Backend::Native, "case-sensitive");
         check(backend_name(Backend::Package) == "package", "name round trip");
 
-        // Backward compatibility: a config that never mentions backend (all
-        // zero-initialized fields) selects native for every style and case.
+        // A zero-initialized config struct (never populated by the generated
+        // reader) selects native everywhere. The generated reader defaults
+        // come from config/settings.json: native for every style except
+        // Paper, whose open/close/shared backend defaults are "package"
+        // since its 2026-12-09 retirement under waiver.
         const config::SConfig config{};
         for (const auto style : {config::Style::Liquid, config::Style::Paper, config::Style::Cloth,
                  config::Style::Bubble, config::Style::Smoke, config::Style::Burn,

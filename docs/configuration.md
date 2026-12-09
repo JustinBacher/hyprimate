@@ -224,7 +224,7 @@ Shared by moving, opening and closing: `window.options.paper`. To change a value
 
 | Setting | Default | Values | What it does |
 |---|---|---|---|
-| `backend` | `"native"` | `native`, `package` | **Opening:** Chooses whether opening uses the native paper renderer (`native`, the default) or its bundled effect package (`package`). A missing or faulting package falls back to the native renderer for this case only.<br>**Closing:** Chooses whether closing uses the native paper renderer (`native`, the default) or its bundled effect package (`package`). A missing or faulting package falls back to the native renderer for this case only. |
+| `backend` | `"package"` | `native`, `package` | **Opening:** Chooses whether opening uses the bundled paper effect package (`package`, the default since Paper retired under its waiver on 2026-12-09) or the native paper renderer (`native`, kept as the flag-selected fallback). A missing or faulting package falls back to the native renderer for this case only.<br>**Closing:** Chooses whether closing uses the bundled paper effect package (`package`, the default since Paper retired under its waiver on 2026-12-09) or the native paper renderer (`native`, kept as the flag-selected fallback). A missing or faulting package falls back to the native renderer for this case only. |
 | `duration` | opening `600`, closing `500` | ≥ 0 | **Opening:** How long the paper ball takes to unfold into the window, in milliseconds.<br>**Closing:** How long the window takes to crumple into a paper ball and vanish, in milliseconds. |
 | `crumpliness` | `0.6` | 0–1 | How strongly the window is gathered and creased into a paper ball. |
 | `shading` | `0.7` | 0–1 | How strong the lighting and fold shadows appear on the paper. Zero leaves the folds unlit. |
@@ -552,7 +552,7 @@ hl.config({
                         splash = true,
                     },
                     paper = {
-                        backend = "native",
+                        backend = "package",
                         -- duration = 600,
                         crumpliness = 0.6,
                         shading = 0.7,

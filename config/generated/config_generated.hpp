@@ -1024,7 +1024,7 @@ inline void registerConfigValues(HANDLE handle, SConfigValues& values) {
             }
             return std::unexpected(std::string("plugin:hyprimate:window:options:liquid:backend must be one of: native, package"));
         },});
-    values.m_globalPaperBackend = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:options:paper:backend", "Shared paper backend setting.", "native",
+    values.m_globalPaperBackend = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:options:paper:backend", "Shared paper backend setting.", "package",
         Config::Values::SStringValueOptions{.validator = [](const Config::STRING& value) -> std::expected<void, std::string> {
             if (value == "native" || value == "package") {
                 return {};
@@ -1492,14 +1492,14 @@ inline void registerConfigValues(HANDLE handle, SConfigValues& values) {
             }
             return std::unexpected(std::string("plugin:hyprimate:window:movement:options:liquid:backend must be one of: native, package"));
         },});
-    values.m_paperOpenBackend = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:open:options:paper:backend", "Chooses whether opening uses the native paper renderer (`native`, the default) or its bundled effect package (`package`). A missing or faulting package falls back to the native renderer for this case only.", "native",
+    values.m_paperOpenBackend = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:open:options:paper:backend", "Chooses whether opening uses the bundled paper effect package (`package`, the default since Paper retired under its waiver on 2026-12-09) or the native paper renderer (`native`, kept as the flag-selected fallback). A missing or faulting package falls back to the native renderer for this case only.", "package",
         Config::Values::SStringValueOptions{.validator = [](const Config::STRING& value) -> std::expected<void, std::string> {
             if (value == "native" || value == "package") {
                 return {};
             }
             return std::unexpected(std::string("plugin:hyprimate:window:open:options:paper:backend must be one of: native, package"));
         },});
-    values.m_paperCloseBackend = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:close:options:paper:backend", "Chooses whether closing uses the native paper renderer (`native`, the default) or its bundled effect package (`package`). A missing or faulting package falls back to the native renderer for this case only.", "native",
+    values.m_paperCloseBackend = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:close:options:paper:backend", "Chooses whether closing uses the bundled paper effect package (`package`, the default since Paper retired under its waiver on 2026-12-09) or the native paper renderer (`native`, kept as the flag-selected fallback). A missing or faulting package falls back to the native renderer for this case only.", "package",
         Config::Values::SStringValueOptions{.validator = [](const Config::STRING& value) -> std::expected<void, std::string> {
             if (value == "native" || value == "package") {
                 return {};
