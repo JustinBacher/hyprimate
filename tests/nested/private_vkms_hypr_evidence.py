@@ -117,6 +117,8 @@ def main():
     parser.add_argument('--liquid-duration-ms', type=int, default=2400)
     parser.add_argument('--liquid-warmup', type=int, default=1)
     parser.add_argument('--liquid-min-samples', type=int, default=100)
+    parser.add_argument('--liquid-phase', choices=('open', 'move', 'close', 'all'), default='all',
+                      help='run only the specified Liquid phase (default: all)')
     mode.add_argument('--paper', metavar='SCALE:FADE_OR_all', nargs='?', const='all',
                       help='run Paper Move/Resize-to-Close snapshot evidence (e.g. 1.25:0, or all)')
     mode.add_argument('--swarm-acceptance', action='store_true',
@@ -352,7 +354,8 @@ def main():
             'pairs': args.liquid_pairs, 'duration_ms': args.liquid_duration_ms,
             'warmup': args.liquid_warmup, 'min_samples': args.liquid_min_samples,
             'diagnostic_short': args.liquid_diagnostic_short,
-            'visual_only': args.liquid_visual_only}))
+            'visual_only': args.liquid_visual_only,
+            'phase': args.liquid_phase}))
         copy(HERE / 'private_vkms_liquid_guest.py', '/private_vkms_liquid_guest.py')
     if args.paper:
         for name, source in (('close', args.paper_close), ('move', args.paper_move),

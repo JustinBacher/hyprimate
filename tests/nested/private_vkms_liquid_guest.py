@@ -49,7 +49,7 @@ def main():
                 '--manifest', '/mnt/artifacts/liquid/effect.json',
                 '--plugin', '/mnt/artifacts/hyprimate.so',
                 '--es30',
-                '--output', str(output), '--phase', 'all',
+                '--output', str(output), '--phase', options['phase'],
                 '--pairs', str(options['pairs']),
                 '--warmup', str(options['warmup']),
                 '--duration-ms', str(options['duration_ms']),

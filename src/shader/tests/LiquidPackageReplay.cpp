@@ -340,10 +340,11 @@ int main(int argc, char **argv) try {
     constexpr LiquidParams movement{.viscosity = .75F, .elasticity = .5F, .momentum = .5F, .variation = .5F};
     const auto edge = resolve_edge_frame(goal, goal, screen, {}, Edge::Bottom, true);
     require(edge.has_value(), "native edge");
-    for (unsigned trial = 0; trial < 4; ++trial) {
+    for (unsigned trial = 0; trial < 5; ++trial) {
         const bool retime = trial == 1;
         const bool interrupt = trial == 2;
-        const bool move = trial == 3;
+        const bool move = trial >= 3;
+        const bool resize = trial == 4;
         OutputOracle oracle;
         OutputOracle close_oracle;
         OutputOracle matte_oracle;
@@ -354,6 +355,7 @@ int main(int argc, char **argv) try {
         const TransitionParams tuning{.duration_ms = retime ? duration * 1000.0 : -1.0};
         if (!move) require(native.begin_open(*edge, tuning, .65F), "open native fixture");
         Box body = goal;
+        Box rest = goal;
         unsigned phase_frames = 0;
         unsigned ever_ink = 0;
         unsigned finished = 0;
@@ -370,29 +372,37 @@ int main(int argc, char **argv) try {
                 event = s::Event::Close;
                 time = 0;
             }
+            const bool resize_now = resize && tick == 19;
+            if (resize_now) {
+                event = s::Event::Resize;
+                time = 0;
+                body.w *= 1.1; body.h *= 1.1;
+                rest.w = body.w; rest.h = body.h;
+            }
             const Box previous = body;
             const bool translation = (move && tick <= 12) || (interrupt && tick == 8);
             if (translation) { body.x += (tick & 1) ? 10 : 17; body.y -= 6; }
             HyprimateWindowObservationV1 wire{};
             wire.tick = tick;
             wire.acquisition_seed = seed;
-            wire.event_seed = seed + (event == s::Event::Close ? 2 : 1);
+            wire.event_seed = seed + (event == s::Event::Close ? 2 : event == s::Event::Resize ? 3 : 1);
             wire.event = static_cast<std::uint32_t>(event);
             wire.previous_event = event == s::Event::Close ? static_cast<std::uint32_t>(HYPRIMATE_OPEN) :
+                event == s::Event::Resize ? static_cast<std::uint32_t>(HYPRIMATE_MOVE) :
                 HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT;
             wire.phase = HYPRIMATE_WINDOW_OBSERVE;
             wire.flags = HYPRIMATE_WINDOW_OPEN_ENABLED | HYPRIMATE_WINDOW_MOVEMENT_ENABLED |
                 HYPRIMATE_WINDOW_WORKSPACE_VISIBLE;
-            if (tick == 1 || close_now) wire.flags |= HYPRIMATE_WINDOW_EVENT_ENTRY;
+            if (tick == 1 || close_now || resize_now) wire.flags |= HYPRIMATE_WINDOW_EVENT_ENTRY;
             if (close_now) wire.flags |= HYPRIMATE_WINDOW_RETAINED_EVENT_ENTRY;
             if (event == s::Event::Close) wire.flags |= HYPRIMATE_WINDOW_DYING;
-            wire.delta_s = tick == 1 || close_now ? 0 : elapsed;
+            wire.delta_s = tick == 1 || close_now || resize_now ? 0 : elapsed;
             time += wire.delta_s;
             wire.event_elapsed_s = time;
             wire.requested_duration_s = duration;
             wire.scale = 1;
-            put(wire.body, body); put(wire.capture, body); put(wire.goal_body, goal);
-            put(wire.rest_capture, goal); put(wire.screen, screen); put(wire.work_area, screen);
+            put(wire.body, body); put(wire.capture, body); put(wire.goal_body, rest);
+            put(wire.rest_capture, rest); put(wire.screen, screen); put(wire.work_area, screen);
             if (!move) {
                 wire.edge = HYPRIMATE_WINDOW_EDGE_BOTTOM;
                 wire.edge_frame[0] = edge->edge_distance; wire.edge_frame[1] = edge->capture_far;
@@ -407,7 +417,7 @@ int main(int argc, char **argv) try {
                 put(wire.motion_body, body); put(wire.motion_capture, body);
                 wire.sample_s = elapsed;
             }
-            const auto expected = native.advance({wire.delta_s, body, body, goal, input, true, true},
+            const auto expected = native.advance({wire.delta_s, body, body, rest, input, true, true},
                 movement, {.65F}, {.5F});
             HyprimateWindowStepResultV1 result{};
             const bool observed = runtime.observe_window(wire, retime ? *retimed : *defaults, result, error);
@@ -418,7 +428,7 @@ int main(int argc, char **argv) try {
                 expected.placement == LiquidPlacement::Release ? HYPRIMATE_WINDOW_RELEASE : HYPRIMATE_WINDOW_ACTION_NONE),
                 "body action differs at " + std::to_string(tick));
             if (result.action == HYPRIMATE_WINDOW_DRIVE) { compare(result.body, expected.body, "body"); body = expected.body; }
-            else if (result.action == HYPRIMATE_WINDOW_RELEASE) body = goal;
+            else if (result.action == HYPRIMATE_WINDOW_RELEASE) body = rest;
             if (!expected.running) { finished = tick; break; }
             wire.phase = HYPRIMATE_WINDOW_PROJECT;
             wire.delta_s = 0;
@@ -530,6 +540,7 @@ int main(int argc, char **argv) try {
             }
         }
         require(phase_frames > 10 && ever_ink && finished, "Liquid did not visibly finish");
+        require(!resize || event == s::Event::Resize, "Move ended before Resize handoff");
         require(oracle.frames > 0 && oracle.native_coverage > 0 && oracle.common_coverage > 0,
             "native Liquid raster oracle had no covered samples");
         if (interrupt)

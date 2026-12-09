@@ -210,6 +210,23 @@ Raw matrix and controls: `/var/tmp/hyprimate-hypr-vkms-vm-ogiq5fei/evidence/liqu
 
 Both renderer case matrices now have the scoped post-optimization observations and 100+ samples per arm. Per the requested bounded scope, no further p95-tail investigation is being pursued: tails are reported, not hidden or converted into an unbounded optimization task. Median Move cost also remains higher in both observed matrices, so this is not merely a p95-outlier caveat. The original no-slower-than-native claim remains unproven; the bounded optimization and affected-case reruns are finished.
 
+## Move-only 17×17 render-lattice experiment (rejected)
+
+A package-only 17×17 Move surface was compared with the existing O3 33×33 package. Physics and conservative bounds were unchanged; Open, Close and Resize retained the full mesh. Native/package live captures on both renderers looked qualitatively equivalent. The candidate passed the five-case GLES 3.0 raster/lifecycle replay, including Move→Resize; it was not pixel-identical at the matte edge.
+
+Only Move was timed: one matched pair per package and renderer, native A/A controls, 4800 ms, one warmup, at least 100 samples per arm, blur/shadows off. All four comparisons passed per-pair admission. Runs shared one exclusive timing lock; NVIDIA ran baseline then candidate, Mesa candidate then baseline. Values are per-arm p50 / p95 milliseconds, not confidence-qualified estimates.
+
+| Renderer | Package | Native | Package cost | Native control A | Native control B | Samples/arm |
+|---|---|---:|---:|---:|---:|---:|
+| NVIDIA GLES 3.2 | O3 baseline | 0.905 / 1.808 | 1.096 / 1.924 | 0.918 / 1.991 | 0.903 / 1.860 | 288–290 |
+| NVIDIA GLES 3.2 | 17×17 candidate | 0.935 / 1.957 | 1.553 / 3.671 | 0.908 / 1.702 | 0.886 / 1.861 | 288–289 |
+| Mesa GLES 3.0 | O3 baseline | 3.477 / 4.628 | 4.090 / 5.752 | 3.322 / 5.669 | 3.905 / 8.515 | 284–288 |
+| Mesa GLES 3.0 | 17×17 candidate | 3.392 / 5.040 | 3.589 / 5.513 | 3.907 / 8.270 | 3.339 / 4.709 | 287–289 |
+
+**Decision: do not ship the coarser mesh.** NVIDIA's median regressed despite relatively stable native controls; this is not merely a p95 outlier. Mesa's observed improvement does not satisfy the requirement to improve both renderers, and its controls remain noisy. The package was restored to its original O3 implementation; the strict replay oracle remains unchanged, with the new Move→Resize regression case retained. No further tail investigation was pursued.
+
+Raw NVIDIA arms: `.benchmarks/liquid-move-lod/nvidia-{baseline,candidate}/000/move/`. Raw Mesa summaries: `/var/tmp/hyprimate-hypr-vkms-vm-790jb0qa/evidence/liquid-bench/summary.json` (baseline) and `/var/tmp/hyprimate-hypr-vkms-vm-9yzizon3/evidence/liquid-bench/summary.json` (candidate). Visuals: `.benchmarks/liquid-move-lod/visual-nvidia/visual-pairs.png` and `/var/tmp/hyprimate-hypr-vkms-vm-bmuq52qr/evidence/liquid-visual/visual-pairs.png`. Scoped Mesa reproduction uses the existing runner's `--liquid-phase move` forwarding; no new measurement harness was introduced.
+
 ## Not done
 
 Cloth, Paper, Swarm, Bubble, Rotation and Planet Hop paired timing; a pixel-exact fix for the Burn Close upload; complex versus typical configurations; complete qualified Liquid renderer matrices; GPU timers; peak memory; confidence intervals for Burn and Construction; a quiet lane. Stock Mesa GLES 3.0 window rendering is demonstrated above; the earlier nested-Wayland startup failure is not a universal Mesa blocker.
