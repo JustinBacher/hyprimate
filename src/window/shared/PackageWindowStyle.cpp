@@ -1211,8 +1211,22 @@ void SPackageWindowBackend::prepare_mapped_close(State &state, ResourceData &res
     if (motion_event(state.event) && target.program &&
         can_retain_close(state, resources) && state.renderer->uses_window_worker()) {
         const auto &profile = current.program->program.package().window_lifecycle;
-        const auto selected = profile && profile->presentation_checkpoints
+        auto selected = profile && profile->presentation_checkpoints
             ? state.renderer->select_continuation() : state.accepted_worker_serial;
+        if (profile && profile->presentation_checkpoints && selected &&
+            selected != state.renderer->committed_worker_serial()) {
+            // The newest owner draw is already committed and in the current
+            // monitor frame, but its present event has not landed yet, so
+            // selection still points one tick back. Confirming it here (and
+            // retiring it below) is sound only because the retired bridge
+            // presents that exact pose before the first Close raster.
+            const auto committed = state.renderer->committed_worker_serial();
+            const auto &candidate = state.candidate_worker_raster;
+            if (candidate.serial == committed &&
+                state.renderer->pending_drawn_serial() == committed &&
+                confirm_mapped_worker_best_effort(state, committed, candidate.monitor, candidate.frame))
+                selected = committed;
+        }
         if (selected && selected == state.accepted_worker_serial) {
             // Retire the accepted predecessor so its exact pose survives as the
             // Close bridge until the first Close raster is presented. Retirement

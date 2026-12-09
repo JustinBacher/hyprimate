@@ -2079,6 +2079,19 @@ namespace hyprimate::shader {
         return 0;
 #endif
     }
+    std::uint64_t Instance::pending_drawn_serial() const noexcept {
+#ifdef HYPRIMATE_ENABLE_WASM
+        if (!m_impl || !m_impl->cpu || !m_impl->cpu->window ||
+            !m_impl->owner->package.window_lifecycle ||
+            !m_impl->owner->package.window_lifecycle->presentation_checkpoints) return 0;
+        const auto *worker = m_impl->cpu->window->worker.get();
+        const auto *pending = worker ? worker->presentation.newest_pending() : nullptr;
+        return pending ? pending->serial : 0;
+#else
+        return 0;
+#endif
+    }
+
 
     bool Instance::accept_window_worker_raster(std::uint64_t serial) noexcept {
 #ifdef HYPRIMATE_ENABLE_WASM

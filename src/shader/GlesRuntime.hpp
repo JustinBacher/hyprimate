@@ -347,6 +347,7 @@ namespace hyprimate::shader {
             PresentationProvenance provenance) noexcept;
         void discard_pending_presentation(std::uint64_t serial, std::uint64_t monitor, std::uint64_t frame) noexcept;
         std::uint64_t select_continuation() const noexcept;
+        std::uint64_t pending_drawn_serial() const noexcept;
         bool accept_window_worker_raster(std::uint64_t serial) noexcept;
         bool suspend_window_worker_for_close() noexcept;
         // The host independently validated this private Open draw for a best-effort Close.

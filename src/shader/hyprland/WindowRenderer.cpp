@@ -363,6 +363,9 @@ namespace hyprimate::shader {
     std::uint64_t WindowRenderer::select_continuation() const noexcept {
         return m_impl->instance.select_continuation();
     }
+    std::uint64_t WindowRenderer::pending_drawn_serial() const noexcept {
+        return m_impl->instance.pending_drawn_serial();
+    }
     std::uint64_t WindowRenderer::committed_worker_serial() const noexcept {
         return m_impl->instance.window_worker_serial(false);
     }

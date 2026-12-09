@@ -83,8 +83,8 @@ EGL) and Mesa GLES 3.0 via the registered `shader-cloth-move-replay-*`,
 poses, max RGBA channel error 2, zero edge pixels; Resize: 6 poses in three
 shading modes, max channel error 2, zero edge pixels; trap, one-unit-fuel and
 bad-pose faults retire the instance with the target untouched and a healthy
-sibling rendering). Current private lifecycle qualification remains open;
-retain the native implementation.
+sibling rendering). Current private lifecycle qualification is closed
+(below); native selections remain the default pending the retirement flip.
 On stock Hyprland 0.57.2, the 2026-12-08 fade-on runs (fresh Close, interrupted
 Open-to-Close, Move-to-Close, Resize-to-Close) passed, and the 2026-12-09 held
 Move-to-Close fade-on rerun captured the first confirmed Close marker
@@ -92,14 +92,30 @@ immediately after the last accepted Move marker, with same-pose continuity
 under the fade-on flat-relative predicate, distinct progression, and exact
 final erasure outside the receipt marker (NVIDIA GLES 3.2; see the Cloth
 passage in [unified-runtime](unified-runtime.md#references-and-retirement-gates)). This
-closes only that continuity subgap: host-call-budget injection and current
-private lifecycle evidence remain separate open gates, and the native
-implementation is retained.
+closes only that continuity subgap. Host-call-budget injection closed on
+2026-12-09 (80 repeatable `parameter` reads against the 64-per-tick budget
+in the real Move/Resize guests, with an 8-read rendering differential;
+instance retired unrendered, sentinel byte-identical, sibling unaffected, on
+NVIDIA GLES 3.2 and Mesa GLES 3.0). Private lifecycle evidence is
+closed below.
 On a fresh private NVIDIA build, standalone Move and Resize witnesses passed,
 as did fresh Close with fade off. Fade-on fresh Close and the interrupted
 Open, Move and Resize Close cases failed or timed out; motion-to-Close runs
 did not establish a scene-accepted predecessor. See the
 [case logs and captures](/tmp/hyprimate-cloth-v3-nvidia-20261130T021115Z.C1fCSL/resume/).
+On current source (2026-12-09, stock Hyprland 0.57.2, private
+receipt-marker build, NVIDIA RTX 2070 SUPER GLES 3.2) private lifecycle
+qualification is closed: Move, Resize, held Move and held Resize to
+Close under fade-off and held Move under fade-on pass same-pose
+continuity, shader ownership, progression and exact erasure. The
+fade-off failures that preceded the fix were a one-tick checkpoint lag
+at Close admission (selection returned the previous serial while the
+handoff carried the newest committed pose; see the Cloth passage in
+[unified-runtime](unified-runtime.md#references-and-retirement-gates)).
+The Mesa GLES 3.0 private route remains harness-blocked here (drm-vkms
+modeset denied under the desktop-owned vkms card), a harness limitation,
+not an animation result; Mesa unit-level replay and fault evidence above
+still passes.
 
 The opt-in [Paper crumple package](../examples/shaders/wasm-paper-crumple/)
 continues the native solver across worker invocations. `PaperInteraction`

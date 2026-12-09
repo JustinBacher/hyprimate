@@ -58,6 +58,7 @@ namespace hyprimate::shader {
             PresentationProvenance provenance) noexcept;
         void discard_pending_presentation(std::uint64_t serial, std::uint64_t monitor, std::uint64_t frame) noexcept;
         std::uint64_t select_continuation() const noexcept;
+        std::uint64_t pending_drawn_serial() const noexcept;
         std::uint64_t committed_worker_serial() const noexcept;
         WindowHandoff retire_window_worker_for_close(std::uint64_t serial) noexcept;
         const WindowPose *retired_window_pose(std::uint64_t serial) const noexcept;

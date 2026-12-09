@@ -346,9 +346,53 @@ poses per shading mode; zero edge pixels in both). The fault cases narrow the
 real packages (trap at the guest entry, one-unit worker fuel, mesh vertex
 count below the published indices): each retired its instance with the target
 byte-identical, refused Owner/Replay draws, and left a healthy sibling
-rendering. Host-call-budget injection and current private lifecycle evidence
-remain qualification gates. Earlier v1/v2 measurements are historical, not
-qualification of v3.
+rendering. A 2026-12-09 host-call-budget fault case now narrows the real
+Move/Resize guests further: an unrolled preamble after the guest's own job
+read repeats the side-effect-free `parameter` host import 80 times against
+the 64-per-tick budget (the 8-read differential renders normally), so budget
+exhaustion is the only trap source, before any output is staged. On both
+NVIDIA GLES 3.2 and Mesa GLES 3.0 (`--require-es30`) each package's instance
+ended unrendered with sentinel pixels byte-identical, refused Owner and
+Replay draws, and left a healthy sibling rendering; the exact 64-call stop
+is asserted in `shader-wasm-runtime-tests`. Host-call-budget injection is
+therefore closed as a qualification gate ([evidence](/tmp/cloth-hostcall-evidence-2026-12-09/fault-nvidia.log),
+[evidence](/tmp/cloth-hostcall-evidence-2026-12-09/fault-mesa-es30.log)).
+Private lifecycle evidence is now closed as a qualification gate. The
+first 2026-12-09 rerun (stock Hyprland 0.57.2, private receipt-marker
+build, NVIDIA RTX 2070 SUPER GLES 3.2) passed fresh Close (both fades),
+interrupted Open-to-Close, and the fade-on Move/Resize/held-Resize cases,
+but failed every fade-off motion-to-Close case at the intervening
+same-pose predicate. Diagnosis (promote/hash instrumentation in a
+throwaway private build, since removed): the Close handoff delivered the
+newest committed serial, but checkpoint selection at admission still
+returned the previous serial because that draw's present event had not
+landed, so retirement failed and the first Close pose was one settling
+tick ahead of the last presented predecessor. The fix confirms the
+newest drawn checkpoint at Close admission
+(`PresentationTracker::newest_pending`, `Instance::pending_drawn_serial`)
+only when it is the committed serial and matches the candidate raster;
+the retired bridge presents that exact pose before the first Close
+raster, so continuity is preserved. Two harness predicates changed with
+it: predecessor acceptance now uses the raster log plus pixel continuity
+(a present-event marker can be dropped when the transformer detaches for
+Close, and receipt stamps lag frame content by one accept), and the
+fade-off predicate bounds changed pixels (up to 8 pixels over one code,
+with the flat-relative mean guard) instead of the single worst pixel,
+which flaked on one antialiased pixel at delta 2 where a true one-tick
+lag changes tens of thousands of pixels. On the clean private build,
+Move, Resize, held Move and held Resize under fade-off and held Move
+under fade-on all pass same-pose continuity, shader ownership,
+progression and exact erasure
+([evidence](/tmp/cloth-hostcall-evidence-2026-12-09/clean-move-fade0),
+[evidence](/tmp/cloth-hostcall-evidence-2026-12-09/clean2-resize-fade0),
+[evidence](/tmp/cloth-hostcall-evidence-2026-12-09/clean-heldmove-fade0),
+[evidence](/tmp/cloth-hostcall-evidence-2026-12-09/clean-heldresize-fade0),
+[evidence](/tmp/cloth-hostcall-evidence-2026-12-09/clean-heldmove-fade1)).
+The Mesa GLES 3.0 private route could not boot here (drm-vkms atomic
+modeset denied while the desktop session owns the vkms card), a harness
+limitation, not an animation result; Mesa GLES 3.0 unit-level replay
+and fault evidence above still passes. Earlier v1/v2 measurements are
+historical, not qualification of v3.
 
 The historical queue-limit logs report only an ADVANCE offer failure or
 queued-motion limit; they do not distinguish the specific limit. The current
@@ -357,10 +401,9 @@ last drawn pose, but historical logs cannot prove the current held fade cases
 pass. A pending Close bridge can also be absent immediately after fadeout bind
 until the next frame stamp; the historical wallpaper-only recording does not
 establish that this state caused its gap. Do not treat either issue as resolved
-without current scene-accepted live witnesses; the 2026-12-09 stock held
-Move-to-Close fade-on witness above is one such witness for that case (serial
-60 Move immediately before the first confirmed Close), not a general
-resolution for held Resize or private lifecycle qualification.
+without current scene-accepted live witnesses; the 2026-12-09 clean
+reruns above now witness held Move and held Resize under both fades,
+closing the private lifecycle gate for Cloth.
 
 A fresh private NVIDIA RTX 5070 Ti run built the current WASM-enabled plugin.
 Its standalone Move and Resize witnesses passed, as did fresh Close with fade

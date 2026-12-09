@@ -102,6 +102,19 @@ namespace hyprimate::shader {
             }
             return best;
         }
+        // Newest owner draw whose monitor present event has not landed yet.
+        // Close admission may confirm it only together with the retired
+        // bridge that presents it before the first Close raster.
+        [[nodiscard]] const Checkpoint *newest_pending() const noexcept {
+            const Checkpoint *best = nullptr;
+            for (const auto &entry : entries) {
+                if (!entry.serial || !entry.pending ||
+                    entry.provenance != PresentationProvenance::None ||
+                    entry.frame > latest_frame || latest_frame - entry.frame > 2) continue;
+                if (!best || entry.frame > best->frame) best = &entry;
+            }
+            return best;
+        }
       private:
         std::array<Checkpoint, 8> entries{};
         std::uint64_t latest_frame = 0;
