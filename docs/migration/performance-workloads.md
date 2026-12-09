@@ -227,15 +227,28 @@ Only Move was timed: one matched pair per package and renderer, native A/A contr
 
 Raw NVIDIA arms: `.benchmarks/liquid-move-lod/nvidia-{baseline,candidate}/000/move/`. Raw Mesa summaries: `/var/tmp/hyprimate-hypr-vkms-vm-790jb0qa/evidence/liquid-bench/summary.json` (baseline) and `/var/tmp/hyprimate-hypr-vkms-vm-9yzizon3/evidence/liquid-bench/summary.json` (candidate). Visuals: `.benchmarks/liquid-move-lod/visual-nvidia/visual-pairs.png` and `/var/tmp/hyprimate-hypr-vkms-vm-bmuq52qr/evidence/liquid-visual/visual-pairs.png`. Scoped Mesa reproduction uses the existing runner's `--liquid-phase move` forwarding; no new measurement harness was introduced.
 
-## Empty clearing-pass optimization
+## Empty clearing-pass experiment (not retained)
 
-This candidate preserves required clears and output publication while avoiding shader setup for empty, sampler-free render passes. It leaves simulation, mesh resolution, package assets and nonempty rendering unchanged. Depth, feedback, workspace-item and continuation passes stay on their existing paths.
+The candidate preserved required clears and output publication while avoiding shader setup for empty, sampler-free render passes. Simulation, mesh resolution, package assets and nonempty rendering were unchanged. Depth, feedback, workspace-item and continuation passes stayed on their existing paths.
 
 Correctness validation passed all 16 selected GLES, workspace, WASM mesh/index, lifecycle and continuation CTests on the normal software context and actual GLES 3.0. The empty-pass regression covers explicit and implicit final clears, a subsequent nonempty draw, caller GL-state restoration and publication of a cleared ping-pong write bank. The five-case Liquid GLES 3.0 replay passed its original image tolerances, including Move→Resize.
 
 Separate NVIDIA and Mesa live captures were inspected: `.benchmarks/liquid-clear-only/visual-nvidia/visual-pairs.png` and `/var/tmp/hyprimate-hypr-vkms-vm-kluk1d8h/evidence/liquid-visual/visual-pairs.png`. Capture work is separate from timing.
 
 The comparison plugins use the same build inputs except the runtime object containing this change; archive-member comparison confirmed that this was the only changed shader-library object. Both use the unchanged O3 Liquid package. Artifact hashes are in `.benchmarks/liquid-clear-only/artifacts.sha256`. Move-only timing uses the same 4800 ms, one-warmup, 100-sample minimum and native A/A controls as above, with one matched pair per variant and renderer; these bounded observations are not the original confidence-qualified no-slower proof.
+
+All four final Move comparisons passed per-pair admission. Values are per-arm p50 / p95 milliseconds; the A/A controls were not stable enough to establish the original no-slower qualification.
+
+| Renderer | Variant | Native | Package cost | Native control A | Native control B | Samples/arm |
+|---|---|---:|---:|---:|---:|---:|
+| NVIDIA GLES 3.2 | Baseline | 1.156 / 2.315 | 1.391 / 2.660 | 1.074 / 2.205 | 1.108 / 2.240 | 289–290 |
+| NVIDIA GLES 3.2 | Clear-only candidate | 1.110 / 1.824 | 1.432 / 2.447 | 1.149 / 2.182 | 1.066 / 2.292 | 288–290 |
+| Mesa GLES 3.0 | Baseline | 4.203 / 12.806 | 4.876 / 10.390 | 4.184 / 11.176 | 4.043 / 11.274 | 284–286 |
+| Mesa GLES 3.0 | Clear-only candidate | 3.637 / 6.004 | 5.183 / 13.888 | 2.986 / 4.508 | 3.190 / 4.865 | 279–288 |
+
+**Decision: do not retain the runtime fast path.** Neither renderer showed the required observed median improvement. The noisy controls prevent interpreting these point estimates as a proven regression, but they also do not justify a speedup claim. The runtime was restored, retaining the clear/publication/state regressions. No further p95 investigation was pursued.
+
+The first NVIDIA attempt overlapped another session's failed compositor boots and is excluded from the quiet comparison. After the other sessions explicitly paused, only the affected NVIDIA cases were rerun: `.benchmarks/liquid-clear-only/nvidia-{baseline,candidate}-quiet/000/move/`. Mesa summaries are `/var/tmp/hyprimate-hypr-vkms-vm-nly1yxa3/evidence/liquid-bench/summary.json` (baseline) and `/var/tmp/hyprimate-hypr-vkms-vm-elderfpi/evidence/liquid-bench/summary.json` (candidate).
 
 ## Not done
 
