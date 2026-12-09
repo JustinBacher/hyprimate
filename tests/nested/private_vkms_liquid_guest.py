@@ -17,12 +17,33 @@ class GuestDrmSession(evidence.DrmSession):
         return argv
 
 
+def require_mesa(result, source):
+    lines = '\n'.join(result['device']['lines'])
+    if (result['evidence_backend'] != 'drm-vkms'
+            or not re.search(r'Renderer: (?:llvmpipe|softpipe)', lines)
+            or not re.search(r'Using: OpenGL ES 3\.0 Mesa', lines)):
+        raise RuntimeError(('compositor itself did not use Mesa GLES 3.0', source, lines))
+
+
 def main():
     if list(Path('/dev/input').glob('event*')):
         raise RuntimeError('unexpected guest input devices')
     evidence.DrmSession = GuestDrmSession
     os.environ['HYPRIMATE_EVIDENCE_BACKEND'] = 'drm-vkms'
     options = json.loads(Path('/mnt/liquid-mode').read_text())
+    if options['visual_only']:
+        import liquid_package_evidence as visual
+        output = Path('/evidence/liquid-visual')
+        manifest = Path('/mnt/artifacts/liquid/effect.json')
+        result = evidence.session_run(output, Path('/mnt/artifacts/hyprimate.so'), None,
+            'native', lambda session: visual.verify(session, manifest, True, False, False, True),
+            es30=True, compute=False, child_env={'HYPRIMATE_BENCHMARK_FIXED_SEED': '1'})
+        require_mesa(result, output)
+        visual.verify_close_receipts(result, output / 'private-hyprland.log',
+                                     manifest, True, False, False)
+        evidence.save(output / 'observations.json', result)
+        print('HYPR_LIQUID_VISUAL_COMPLETE', flush=True)
+        return
     output = Path('/evidence/liquid-bench')
     sys.argv = ['window_package_bench.py', '--style', 'liquid',
                 '--manifest', '/mnt/artifacts/liquid/effect.json',
@@ -41,11 +62,7 @@ def main():
         raise RuntimeError(('missing compositor evidence for Liquid pairs', len(results)))
     for path in results:
         result = json.loads(path.read_text())
-        lines = '\n'.join(result['device']['lines'])
-        if (result['evidence_backend'] != 'drm-vkms'
-                or not re.search(r'Renderer: (?:llvmpipe|softpipe)', lines)
-                or not re.search(r'Using: OpenGL ES 3\.0 Mesa', lines)):
-            raise RuntimeError(('compositor itself did not use Mesa GLES 3.0', path, lines))
+        require_mesa(result, path)
     print('HYPR_LIQUID_BENCH_COMPLETE', flush=True)
 
 

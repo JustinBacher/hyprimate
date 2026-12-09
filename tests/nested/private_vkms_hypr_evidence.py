@@ -111,6 +111,8 @@ def main():
     mode.add_argument('--liquid-bench', type=Path, metavar='MANIFEST',
                       help='run matched Liquid native/package timing on stock Mesa GLES 3.0')
     parser.add_argument('--liquid-diagnostic-short', action='store_true')
+    parser.add_argument('--liquid-visual-only', action='store_true',
+                        help='capture native/package Liquid visuals instead of timing')
     parser.add_argument('--liquid-pairs', type=int, default=8)
     parser.add_argument('--liquid-duration-ms', type=int, default=2400)
     parser.add_argument('--liquid-warmup', type=int, default=1)
@@ -172,6 +174,8 @@ def main():
     parser.add_argument('--smoke-package', type=Path, help='ordinary Smoke package effect.json')
     parser.add_argument('--bubble-package', type=Path, help='built Bubble package effect.json')
     args = parser.parse_args()
+    if args.liquid_visual_only and not args.liquid_bench:
+        parser.error('--liquid-visual-only requires --liquid-bench')
     if args.liquid_bench:
         if args.liquid_bench.name != 'effect.json' or not args.liquid_bench.is_file():
             parser.error('--liquid-bench must name an existing effect.json')
@@ -347,7 +351,8 @@ def main():
         (stage / 'liquid-mode').write_text(json.dumps({
             'pairs': args.liquid_pairs, 'duration_ms': args.liquid_duration_ms,
             'warmup': args.liquid_warmup, 'min_samples': args.liquid_min_samples,
-            'diagnostic_short': args.liquid_diagnostic_short}))
+            'diagnostic_short': args.liquid_diagnostic_short,
+            'visual_only': args.liquid_visual_only}))
         copy(HERE / 'private_vkms_liquid_guest.py', '/private_vkms_liquid_guest.py')
     if args.paper:
         for name, source in (('close', args.paper_close), ('move', args.paper_move),
@@ -587,11 +592,15 @@ def main():
         raise RuntimeError(f'guest timed out; serial log: {log}') from error
     log.write_text(text)
     if args.liquid_bench:
-        if proc.returncode or 'HYPR_GUEST_EXIT 0' not in text or 'HYPR_LIQUID_BENCH_COMPLETE' not in text:
+        marker = ('HYPR_LIQUID_VISUAL_COMPLETE' if args.liquid_visual_only
+                  else 'HYPR_LIQUID_BENCH_COMPLETE')
+        result = ('liquid-visual/observations.json' if args.liquid_visual_only
+                  else 'liquid-bench/summary.json')
+        if proc.returncode or 'HYPR_GUEST_EXIT 0' not in text or marker not in text:
             raise RuntimeError(f'Liquid workload failed; evidence: {evidence_output}; serial log: {log}')
-        if not (evidence_output / 'liquid-bench/summary.json').is_file():
-            raise RuntimeError(f'Liquid timing summary missing: {evidence_output}')
-        print(f'Private Liquid timing evidence: {evidence_output / "liquid-bench"}')
+        if not (evidence_output / result).is_file():
+            raise RuntimeError(f'Liquid result missing: {evidence_output / result}')
+        print(f'Private Liquid evidence: {evidence_output / result}')
         return
     if args.worker_proof:
         if proc.returncode or 'HYPR_GUEST_EXIT 0' not in text or 'HYPR_WORKER_PROOF_COMPLETE' not in text:
