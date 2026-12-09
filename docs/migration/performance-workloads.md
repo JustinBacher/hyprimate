@@ -227,6 +227,16 @@ Only Move was timed: one matched pair per package and renderer, native A/A contr
 
 Raw NVIDIA arms: `.benchmarks/liquid-move-lod/nvidia-{baseline,candidate}/000/move/`. Raw Mesa summaries: `/var/tmp/hyprimate-hypr-vkms-vm-790jb0qa/evidence/liquid-bench/summary.json` (baseline) and `/var/tmp/hyprimate-hypr-vkms-vm-9yzizon3/evidence/liquid-bench/summary.json` (candidate). Visuals: `.benchmarks/liquid-move-lod/visual-nvidia/visual-pairs.png` and `/var/tmp/hyprimate-hypr-vkms-vm-bmuq52qr/evidence/liquid-visual/visual-pairs.png`. Scoped Mesa reproduction uses the existing runner's `--liquid-phase move` forwarding; no new measurement harness was introduced.
 
+## Empty clearing-pass optimization
+
+This candidate preserves required clears and output publication while avoiding shader setup for empty, sampler-free render passes. It leaves simulation, mesh resolution, package assets and nonempty rendering unchanged. Depth, feedback, workspace-item and continuation passes stay on their existing paths.
+
+Correctness validation passed all 16 selected GLES, workspace, WASM mesh/index, lifecycle and continuation CTests on the normal software context and actual GLES 3.0. The empty-pass regression covers explicit and implicit final clears, a subsequent nonempty draw, caller GL-state restoration and publication of a cleared ping-pong write bank. The five-case Liquid GLES 3.0 replay passed its original image tolerances, including Move→Resize.
+
+Separate NVIDIA and Mesa live captures were inspected: `.benchmarks/liquid-clear-only/visual-nvidia/visual-pairs.png` and `/var/tmp/hyprimate-hypr-vkms-vm-kluk1d8h/evidence/liquid-visual/visual-pairs.png`. Capture work is separate from timing.
+
+The comparison plugins use the same build inputs except the runtime object containing this change; archive-member comparison confirmed that this was the only changed shader-library object. Both use the unchanged O3 Liquid package. Artifact hashes are in `.benchmarks/liquid-clear-only/artifacts.sha256`. Move-only timing uses the same 4800 ms, one-warmup, 100-sample minimum and native A/A controls as above, with one matched pair per variant and renderer; these bounded observations are not the original confidence-qualified no-slower proof.
+
 ## Not done
 
 Cloth, Paper, Swarm, Bubble, Rotation and Planet Hop paired timing; a pixel-exact fix for the Burn Close upload; complex versus typical configurations; complete qualified Liquid renderer matrices; GPU timers; peak memory; confidence intervals for Burn and Construction; a quiet lane. Stock Mesa GLES 3.0 window rendering is demonstrated above; the earlier nested-Wayland startup failure is not a universal Mesa blocker.
