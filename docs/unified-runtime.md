@@ -2536,6 +2536,41 @@ hardware presentation, concurrent cost, missed-refresh and
 peak-memory gates remain open, and Native Smoke is not retired
 by this decision alone.
 
+**Concurrent cost, missed refresh and peak memory (measured diagnostic,
+2026-12-09).** The measurements left open above were derived from the
+historical RTX 5060 Ti eight-pair cohort
+(`/var/tmp/smoke-remaining-gates-20261203/paired-5060-private-v1/`; plugin
+`hyprimate-capture-v3.so`, capture22 package, `renderD129`, `--pairs 8
+--phase all --concurrency 1 2 4 8 --output-timing`), re-aggregated from the
+raw per-pair results in `/var/tmp/smoke-concurrent-missed-memory-v1/`. Values
+are medians of the eight per-profile quantiles, native -> package; ratios
+are descriptive only and no 3% gate verdict is claimed. Concurrent owners
+are 280x220 moved in 10 batched 30x20 steps. Frame submission CPU p50 at
+1/2/4/8 owners was 0.257 -> 0.277 ms (1.077x), 0.470 -> 0.522 ms (1.111x),
+0.876 -> 1.033 ms (1.180x) and 1.892 -> 2.150 ms (1.136x), with p95 ratios
+1.066x/1.056x/1.061x/1.113x. GPU query-sum p50 was 0.175 -> 0.194 ms
+(1.107x), 0.387 -> 0.509 ms (1.316x), 1.047 -> 1.141 ms (1.090x) and
+2.209 -> 2.365 ms (1.071x); p95 query-sum ratios were
+1.070x/1.045x/1.094x/1.109x. Same-route frame CPU p50 scaling from
+1 owner was 1.83/3.41/7.36x (native) and 1.89/3.73/7.77x (package) at
+2/4/8 owners; per-owner draw scopes are not divided by owner count.
+Timestamped presentation intervals had **0 samples on both routes**
+(8,914 untimestamped presentation events per route), so the estimated
+missed-refresh count is unavailable rather than zero. Late draw intervals
+(over 1.5 refresh periods at 60 Hz) totalled 5/8,906 native and 4/8,906
+package across all workloads: native open 1 and concurrent-8 4; package
+concurrent-1 1 and concurrent-8 3; all other workloads 0 on both routes.
+Peak sampled RSS (compositor-wide, 250 ms sampling) medians at 1/2/4/8
+owners were 315.6 -> 316.9, 316.1 -> 317.2, 316.8 -> 318.1 and
+317.8 -> 319.2 MiB (ratios 1.004x/1.003x/1.004x/1.004x, +1.1 to +1.4 MiB on
+a ~317 MiB compositor): correlation, not style-owned heap. The tracked
+known CPU resource peak was 1,032 B native versus 3,464 B package in every
+workload; the known GPU peak was 0 on both routes, meaning unmeasured, not
+zero VRAM. Physical presentation missed-refresh counts, style-owned peak
+heap and physical VRAM residency remain unmeasured, and this historical
+capture-candidate cohort is not current-source evidence. Native Smoke is
+not retired.
+
 ## Portable compute in the pre-paint window profile
 
 Window Project may now stage parameters that a portable kernel consumes

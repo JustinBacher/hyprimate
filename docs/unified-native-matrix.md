@@ -491,6 +491,17 @@ native Smoke not retired.
   statistically distinguishable from native A/A variation). Other
   Smoke gates remain open; native Smoke is not retired.
 
+  Concurrent-owner cost, missed refresh and peak memory were measured
+  diagnostically from the historical RTX 5060 Ti eight-pair cohort
+  (see [the retirement ledger](unified-runtime.md#smoke-retirement-gate)):
+  package/native frame-CPU p50 ratios at 1/2/4/8 owners were
+  1.077x/1.111x/1.180x/1.136x, timestamped missed refreshes were
+  unavailable on both routes (0 timestamped samples; late draw intervals
+  5/8,906 native versus 4/8,906 package), and peak sampled compositor RSS
+  differed by a 1.003-1.004x median ratio at 1/2/4/8 owners with the GPU
+  resource peak unmeasured. These are descriptive ratios, not a 3% gate
+  result, and physical presentation/VRAM gates remain open.
+
   Later changes not otherwise reflected above (2026-12-05): a reentrant Close
   advancement fix in the window animation core (`177c29d`); Bubble optical
   scaling derived from generated film-table metadata for both portable
