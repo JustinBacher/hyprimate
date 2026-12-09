@@ -738,7 +738,13 @@ Results (2026-12-09):
 - HDR: the config attempts are recorded on both backends, but `hdr_active`
   is false everywhere — neither the nested output nor vkms exposes an
   HDR-capable output, so physical HDR10 scanout is **not** exercised. Turns
-  render under the attempted configuration.
+  render under the attempted configuration. The HDR data path is simulated
+  instead: `cube-package-tests` now includes an extended-range RGBA16F
+  check (destination values up to 2.5) requiring unclamped values and
+  native/package agreement at the endpoint and mid-turn, passing on NVIDIA
+  GLES 3.2 and Mesa GLES 3.0 (llvmpipe). Physical HDR10 negotiation/scanout
+  remains uncovered — it is compositor-generic rather than Cube-specific
+  and needs a real HDR sink.
 - Full presentation cost (paired `workspace_package_bench.py`, 8 pairs,
   RTX 2070 SUPER, locked clocks): package/native ratios of medians are
   ~1.00 for both variants (draw p50 0.999/1.000, draw p95 0.999/1.001,

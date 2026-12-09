@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <bit>
 #include <array>
 #include <cmath>
 #include <cstdint>
@@ -182,6 +183,178 @@ namespace {
         std::vector<Pixel> reference, candidate;
     };
 
+
+    auto half_bits(float value) -> std::uint16_t {
+        // Test values are small and finite; plain IEEE754 binary16 conversion suffices.
+        const auto bits = std::bit_cast<std::uint32_t>(value);
+        const auto sign = static_cast<std::uint16_t>((bits >> 16) & 0x8000U);
+        int exponent = static_cast<int>((bits >> 23) & 0xFFU) - 127;
+        std::uint32_t fraction = bits & 0x7FFFFFU;
+        if (exponent >= 16) return static_cast<std::uint16_t>(sign | 0x7C00U);
+        if (exponent < -24) return sign;
+        if (exponent < -14) {
+            fraction |= 0x800000U;
+            const int shift = -14 - exponent;
+            fraction = shift >= 25 ? 0U : fraction >> shift;
+            return static_cast<std::uint16_t>(sign | static_cast<std::uint16_t>(fraction));
+        }
+        return static_cast<std::uint16_t>(sign |
+            static_cast<std::uint16_t>((exponent + 15) << 10) |
+            static_cast<std::uint16_t>(fraction >> 13));
+    }
+
+    // Simulated HDR: no HDR output is needed to exercise the data path. Feed
+    // both renderers RGBA16F workspace views whose destination exceeds 1.0
+    // (impossible in an SDR capture) and require the values to survive
+    // unclamped and agree between native and package.
+    bool extended_range(Material &native, const shader::Package &package) {
+        constexpr Size size{96, 64};
+        constexpr std::array<float, 4> SOURCE{0.20F, 0.35F, 0.50F, 1.0F};
+        constexpr std::array<float, 4> DEST{2.50F, 1.50F, 0.75F, 1.0F};
+        std::array<GLuint, 3> textures{};
+        glGenTextures(3, textures.data());
+        const auto make = [&](GLuint texture, const std::array<float, 4> &color) {
+            std::vector<std::uint16_t> pixels(std::size_t(size.width) * size.height * 4);
+            for (std::size_t i = 0; i + 3 < pixels.size(); i += 4)
+                for (int c = 0; c < 4; ++c) pixels[i + c] = half_bits(color[c]);
+            glBindTexture(GL_TEXTURE_2D, texture);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA16F, static_cast<GLsizei>(size.width),
+                         static_cast<GLsizei>(size.height), 0, GL_RGBA, GL_HALF_FLOAT, pixels.data());
+            glBindTexture(GL_TEXTURE_2D, 0);
+        };
+        make(textures[0], SOURCE);
+        make(textures[1], DEST);
+        glBindTexture(GL_TEXTURE_2D, textures[2]);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA16F, static_cast<GLsizei>(size.width),
+                     static_cast<GLsizei>(size.height), 0, GL_RGBA, GL_HALF_FLOAT, nullptr);
+        glBindTexture(GL_TEXTURE_2D, 0);
+        GLuint framebuffer = 0;
+        glGenFramebuffers(1, &framebuffer);
+        glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, textures[2], 0);
+        glDisable(GL_DITHER);
+        const bool renderable = glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        if (!renderable) {
+            std::puts("extended-range RGBA16F Cube render: skipped (not color-renderable)");
+            glDeleteFramebuffers(1, &framebuffer);
+            glDeleteTextures(3, textures.data());
+            return true;
+        }
+        const auto read = [&]() {
+            std::vector<float> pixels(std::size_t(size.width) * size.height * 4);
+            glBindFramebuffer(GL_READ_FRAMEBUFFER, framebuffer);
+            glReadPixels(0, 0, static_cast<GLsizei>(size.width), static_cast<GLsizei>(size.height),
+                         GL_RGBA, GL_FLOAT, pixels.data());
+            glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+            return pixels;
+        };
+        bool ok = glGetError() == GL_NO_ERROR;
+        for (const auto variant : {Variant::Solid, Variant::InsideOut}) {
+            const Settings settings{variant, -20.F, 0.25F};
+            const auto overrides = std::string{"{\"variant\":"} +
+                (variant == Variant::Solid ? "0" : "1") + ",\"tiltDegrees\":-20,\"zoom\":0.25}";
+            const auto values = shader::parameter_values(package, overrides);
+            std::string error;
+            shader::Program program;
+            shader::Instance instance;
+            if (!values || !program.initialize(package, *values, error, resolver) ||
+                !instance.initialize(program, size.width, size.height, error)) {
+                std::fprintf(stderr, "Cube extended-range setup: %s\n", error.c_str());
+                ok = false;
+                break;
+            }
+            const shader::Target target{.framebuffer = framebuffer, .texture = textures[2],
+                                        .width = size.width, .height = size.height};
+            std::uint64_t tick = 0;
+            for (const double progress : {1.0, 0.5}) {
+                std::array<GLfloat, 4> clear{0, 0, 0, 0};
+                glBindFramebuffer(GL_DRAW_FRAMEBUFFER, framebuffer);
+                glClearBufferfv(GL_COLOR, 0, clear.data());
+                glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+                {
+                    cube_offscreen::NoCompositorShadow shadow;
+                    const hyprimate::gl::CRawGlState<2, cube_offscreen::NoCompositorShadow> guard(
+                        {.viewport_width = static_cast<int>(size.width),
+                         .viewport_height = static_cast<int>(size.height), .framebuffer = framebuffer},
+                        shadow);
+                    ok = native.draw(textures[0], textures[1], textures[2],
+                                     static_cast<int>(size.width), static_cast<int>(size.height),
+                                     progress, Direction::Forward, settings) && ok;
+                }
+                const std::vector<float> reference = read();
+                std::array<GLuint, shader::WORKSPACE_VIEW_COUNT> views{};
+                views[shader::workspace_view_index(false, shader::WorkspaceView::Composite)] = textures[0];
+                views[shader::workspace_view_index(true, shader::WorkspaceView::Composite)] = textures[1];
+                const shader::Source source{.width = size.width, .height = size.height,
+                                            .workspace_views = views};
+                instance.advance({.tick = ++tick, .event = shader::Event::Workspace,
+                                  .progress = static_cast<float>(progress),
+                                  .width = static_cast<float>(size.width),
+                                  .height = static_cast<float>(size.height), .direction = 1.F});
+                ok = instance.render(source, target, true, error) && ok;
+                const std::vector<float> candidate = read();
+                float maximum_error = 0.F;
+                float maximum_value = 0.F;
+                std::size_t seam_errors = 0, clamped = 0, bright = 0;
+                for (std::size_t i = 0; i + 3 < reference.size(); i += 4) {
+                    float worst = 0.F;
+                    for (int c = 0; c < 3; ++c) {
+                        worst = std::max(worst, std::abs(reference[i + c] - candidate[i + c]));
+                        maximum_error = std::max(maximum_error, worst);
+                        maximum_value = std::max({maximum_value, reference[i + c], candidate[i + c]});
+                    }
+                    // Inside-out face seams may differ in subpixel ownership
+                    // (the RGBA8 pair harness allows 1% seam pixels); with
+                    // uniform HDR colors that shows as a large per-pixel delta.
+                    if (worst > 0.05F) ++seam_errors;
+                    if (reference[i] >= 2.0F) {
+                        ++bright;
+                        if (candidate[i] < 2.0F) ++clamped;
+                    }
+                }
+                const std::size_t pixels = reference.size() / 4;
+                if (progress == 1.0) {
+                    if (maximum_error > 0.01F || maximum_value <= 2.0F) {
+                        std::fprintf(stderr,
+                            "Cube extended-range mismatch: variant=%d progress=%g max_error=%.5f max_value=%.3f\n",
+                            int(variant), progress, maximum_error, maximum_value);
+                        ok = false;
+                    }
+                } else if (seam_errors * 100 > pixels || bright == 0 || clamped * 100 > bright) {
+                    std::fprintf(stderr,
+                        "Cube extended-range mismatch: variant=%d progress=%g seam=%zu/%zu bright=%zu clamped=%zu max_value=%.3f\n",
+                        int(variant), progress, seam_errors, pixels, bright, clamped, maximum_value);
+                    ok = false;
+                }
+                if (progress == 1.0) {
+                    for (std::size_t i = 0; i + 3 < reference.size(); i += 4) {
+                        for (int c = 0; c < 3; ++c) {
+                            if (std::abs(reference[i + c] - DEST[c]) > 0.01F ||
+                                std::abs(candidate[i + c] - DEST[c]) > 0.01F) {
+                                std::fprintf(stderr, "Cube extended-range endpoint clamped or altered\n");
+                                ok = false;
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        glDeleteFramebuffers(1, &framebuffer);
+        glDeleteTextures(3, textures.data());
+        if (ok) std::puts("extended-range RGBA16F Cube render: values >2.0 preserved, native/package agree");
+        return ok && glGetError() == GL_NO_ERROR;
+    }
+
     bool verify(Material &native, const shader::Package &package, const std::filesystem::path &evidence) {
         for (const auto variant : {Variant::Solid, Variant::InsideOut}) {
             for (const auto tilt : {-20.F, 0.F, 20.F}) {
@@ -250,7 +423,8 @@ int main(int argc, char **argv) {
     if (!native.initialize()) return 1;
     const std::filesystem::path evidence = argc == 3 && !require_es30 ? argv[2] : "";
     if (!evidence.empty()) std::filesystem::create_directories(evidence);
-    const bool matched = verify(native, *package, evidence);
+    bool matched = verify(native, *package, evidence);
+    if (matched) matched = extended_range(native, *package);
     native.release();
     if (matched) std::puts("936 paired Cube frames matched; both variants, directions and parameter extrema");
     return matched ? 0 : 1;
