@@ -859,8 +859,12 @@ The following earlier, matched-fixture profiles are from
 
 Like Cube, this is scope-level evidence coupled to a visual test, not proof
 of the steady-state performance margin. Output scale/transform, live callbacks,
-reload, context replacement, gestures, and boundary revocation need more coverage
-before a production cutover or native retirement.
+reload, context replacement, gestures, and boundary revocation were checked
+per item on 2026-12-09 on NVIDIA GLES 3.2 and on Mesa GLES 3.0 in the
+private KVM/vkms guest (see the Lava row in
+[unified-native-matrix](unified-native-matrix.md)). NVIDIA nested timestamped
+presentation, direct EGL context-loss injection, and authored gesture-retreat frames
+remain limitations carried into Brief I.
 
 ```sh
 cmake --build build --target lava-package-tests
@@ -893,8 +897,10 @@ untimestamped. No physical presentation, missed-refresh, or display
 latency conclusion follows. The native draw scope's p50/p95/p99 was
 35.6/70.4/86.6 µs and the package scope's was 82.4/114.7/136.3 µs;
 these scopes surround different work and are not a whole-frame
-CPU comparison. Burn-up and concurrent or larger-output workloads were
-not measured in this paired run. This does not pass the retirement gate.
+CPU comparison. Burn-up concurrent and larger-output (1920x1440) workloads
+were measured separately in the 2026-12-09 cutover checks (see the Lava row
+in [unified-native-matrix](unified-native-matrix.md)); they were not part of
+this paired melt run. This does not pass the retirement gate.
 
 ```sh
 /usr/bin/python tests/nested/workspace_package_bench.py --plugin build/hyprimate.so \
