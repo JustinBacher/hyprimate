@@ -250,6 +250,14 @@ All four final Move comparisons passed per-pair admission. Values are per-arm p5
 
 The first NVIDIA attempt overlapped another session's failed compositor boots and is excluded from the quiet comparison. After the other sessions explicitly paused, only the affected NVIDIA cases were rerun: `.benchmarks/liquid-clear-only/nvidia-{baseline,candidate}-quiet/000/move/`. Mesa summaries are `/var/tmp/hyprimate-hypr-vkms-vm-nly1yxa3/evidence/liquid-bench/summary.json` (baseline) and `/var/tmp/hyprimate-hypr-vkms-vm-elderfpi/evidence/liquid-bench/summary.json` (candidate).
 
+## Liquid Move performance acceptance
+
+**Accepted for practical use.** The measured fraction-of-a-millisecond Move overhead is an accepted tradeoff for the current Liquid package, not a release blocker. Keep the existing O3 package, full-resolution mesh and runtime; neither rejected experiment is shipped. The recorded visual witnesses and correctness checks support this decision.
+
+This is an explicit acceptance of the known overhead, **not** a claim that native-speed parity or the original confidence-qualified no-slower criterion was achieved. The measurements, noisy A/A controls and p95 observations remain recorded above. Further Move tuning and parity qualification are not being pursued as blockers.
+
+Reopen performance work only for visible jank, missed frame deadlines in normal use, or a material reproducible regression. No additional tooling or p95-outlier investigation is planned merely to close the numerical gap.
+
 ## Not done
 
-Cloth, Paper, Swarm, Bubble, Rotation and Planet Hop paired timing; a pixel-exact fix for the Burn Close upload; complex versus typical configurations; complete qualified Liquid renderer matrices; GPU timers; peak memory; confidence intervals for Burn and Construction; a quiet lane. Stock Mesa GLES 3.0 window rendering is demonstrated above; the earlier nested-Wayland startup failure is not a universal Mesa blocker.
+Cloth, Paper, Swarm, Bubble, Rotation and Planet Hop paired timing; a pixel-exact fix for the Burn Close upload; complex versus typical configurations; GPU timers; peak memory; confidence intervals for Burn and Construction; a quiet lane. Stock Mesa GLES 3.0 window rendering is demonstrated above; the earlier nested-Wayland startup failure is not a universal Mesa blocker. Liquid native-speed qualification remains unproven, but is not a Move release blocker under the acceptance decision above.
