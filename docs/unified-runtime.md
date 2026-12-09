@@ -1431,10 +1431,24 @@ is the live NVIDIA evidence above.
 
 Unsupported or unwitnessed, recorded rather than faked: live HUD popups,
 live HUD backdrop blur during the turn, non-1x output scales, a phase-locked
-live capture (live evidence is request-timed), and a live Mesa session
+live capture (live evidence is request-timed), a live Mesa session
 (llvmpipe nested sessions need the private vkms guest; Mesa coverage here is
-the exact GLES 3.0 raw harness). Controlled end-to-end and per-style timing
-remain unmeasured.
+the exact GLES 3.0 raw harness), Mesa timing, and controlled end-to-end
+performance beyond the single-workload bench below.
+
+Per-style timing on NVIDIA (RTX 2070 SUPER, 1280x960, 1400 ms linear,
+8 matched pairs per style with interleaved native/native controls;
+[summary](/var/tmp/hyprimate-rotation-bench-v1/still/summary.json)): draw
+intervals are refresh-cadence bound (~16.7 ms). Package/native draw-interval
+p50 was within the 3% margin for every style (median ratio ~1.000); p95 was
+within for morph and wallpaper and inconclusive for still and background
+(median ratios 1.016 and 1.003, intervals crossing the margin); p99 was
+inconclusive for all styles (medians 1.005-1.045). Presentation-timestamp
+intervals were insufficient (untimestamped events in the nested session),
+so the harness does not qualify retirement timing. CPU submission wall time
+(scopes differ between routes, reported absolute): native p50 0.043-0.046 ms
+vs package 0.101-0.132 ms per style; the absolute delta is at most ~0.09 ms
+against a 16.7 ms frame. Mesa timing was not run.
 
 ```sh
 cmake --build build --target hyprimate rotation-package-tests
@@ -1444,6 +1458,10 @@ ctest --test-dir build -R '^rotation-package(-es30)?-tests$'
   --package examples/shaders/rotation/effect.json
 /usr/bin/python tests/nested/rotation_hud_evidence.py /tmp/rotation-hud-private \
   --plugin build/hyprimate.so --render-node /dev/dri/renderD128
+/usr/bin/python tests/nested/workspace_package_bench.py --plugin build/hyprimate.so \
+  --render-node /dev/dri/renderD130 --behavior rotation_still \
+  --output /var/tmp/hyprimate-rotation-bench-v1/still --pairs 8
+# repeat with rotation_morph, rotation_background, rotation_wallpaper
 ```
 
 ## Immutable sampled volumes
