@@ -490,6 +490,22 @@ namespace {
         advance_for(smoke, 3.0);
         CHECK(smoke.frame(SIZE).transit == 0 && smoke_body(smoke.frame(SIZE)).half.x == SIZE.x / 2);
     }
+
+    // Non-divisor frame intervals leave a fractional substep remainder in the accumulator;
+    // pending translation and resize must not get stuck at a subnormal fixed point and keep
+    // Smoke active forever.
+    void pending_motion_settles_with_fractional_substep_remainder() {
+        for (const double INITIAL_OFFSET : {0.05, 0.5, 0.95}) {
+            Smoke smoke;
+            smoke.seed(7);
+            smoke.drive({.x = 125.0, .y = 42.5}, false, {.x = 250.0, .y = 85.0});
+            smoke.advance((1.0 / 60.0) + (INITIAL_OFFSET * SUBSTEP_SECONDS), SIZE);
+            for (int i = 0; i < 60 * 8 && smoke.active(); ++i) {
+                smoke.advance(1.0 / 60.0, SIZE);
+            }
+            CHECK(!smoke.active());
+        }
+    }
 }  // namespace
 
 int main() {
@@ -511,5 +527,6 @@ int main() {
     size_and_roundness_are_independent();
     directional_close_rears_and_exits();
     opening_routes();
+    pending_motion_settles_with_fractional_substep_remainder();
     return g_failures == 0 ? 0 : 1;
 }

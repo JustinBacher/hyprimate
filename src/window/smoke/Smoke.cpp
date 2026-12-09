@@ -102,6 +102,12 @@ namespace hyprimate {
             const double RESIZE_DELTA = m_resize_pending * STEP / m_accumulator;
             m_resize_pending = std::max(0.0, m_resize_pending - RESIZE_DELTA);
             m_pending = sub(m_pending, DELTA);
+            if (length(m_pending) < 1e-9) {
+                m_pending = {};
+            }
+            if (m_resize_pending < 1e-9) {
+                m_resize_pending = 0;
+            }
             m_accumulator = std::max(0.0, m_accumulator - STEP);
             const Vec2 TARGET = limit(mul(DELTA, 1.0 / STEP), MAX_SPEED);
             const double VELOCITY_BLEND = 1.0 - std::exp(-STEP / 0.09);
