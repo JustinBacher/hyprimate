@@ -274,16 +274,19 @@ Historical results below do not by themselves qualify every case or authorize na
 The earlier fixed-wall-clock `/tmp/bb2` Burn and `/tmp/cb1` Construction
 profiles mix opening and idle time and are not comparable benchmarks.
 Construction's matched phase-bounded Open diagnostic is now measured below,
-but it is not a complete-effect-path benchmark. Matched complete-path
-performance and Close, Move, Resize and terminal-aftermath timing remain
-unverified. Construction's visual review was approved by the user for the final
-crew-carry videos (see the retirement follow-up below), but its matched
-performance gate remains unqualified, as do output-recreation proof and
-capture safety. Liquid's separate limitations above remain unchanged. Other live
-lifecycle, interruption, concurrency, output, blur/capture, fallback and
-cleanup gates remain unverified except for explicitly scoped observations
-below. Local artifacts remain scoped diagnostics, not durable qualification
-evidence.
+but it is not a complete-effect-path benchmark. Single-pair matched
+diagnostics for Open, Move, Resize and Close were measured on 2026-12-09
+(see the retirement follow-up below); complete-path terminal/continuation
+scope remains unverified and the no-material-regression gate is not yet
+formally decided. Construction's visual review was approved by the user
+for the final crew-carry videos (see the retirement follow-up below).
+Output-recreation has sampled soak evidence (formal continuous proof
+remains unverified) and capture safety remains unqualified due to the
+protected-capture baseline bound below. Liquid's separate limitations
+above remain unchanged. Other live lifecycle, interruption, concurrency,
+output, blur/capture, fallback and cleanup gates remain unverified except
+for explicitly scoped observations below. Local artifacts remain scoped
+diagnostics, not durable qualification evidence.
 
 ### Construction phase-bounded Open timing diagnostic
 
@@ -536,9 +539,17 @@ of a 60 Hz frame. Limitations: one pair per phase, no continuation
 cost/draw receipts in any arm, and Move/Resize recorded no outside
 intervals (Open only a ~0.003 ms 'open'), so terminal/continuation
 scope is unverified. This is consistent with no material regression at
-held cadence but does not by itself qualify the gate; native
-Construction is retained pending the gate decision and the remaining
-capture items.
+held cadence but does not by itself qualify the gate.
+
+Status after the 2026-12-09 reruns: crew-carry visual review approved by
+the user; piece-by-piece analysis passed both arms; allocation-denied and
+allocation-retry comparisons verified pixel-identical; timing diagnostics
+exist for all four phases with cadence held; output-recreation soak is
+sampled evidence with no observed stale draws (formal continuous/GPU
+reclamation proof unverified); session-lock capture observed with unlock
+untested; protected capture remains unqualified due to the bounded
+native-baseline sentinel column. Native Construction is retained pending
+an explicit gate decision; no retirement is claimed here.
 
 ### Burn phase-bounded timing and visual comparison
 
