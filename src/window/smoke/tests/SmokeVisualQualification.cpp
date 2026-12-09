@@ -4,6 +4,7 @@
 #include "SmokeMaterialTests.cpp"
 #undef main
 #include "compute/tests/DrmEglContext.hpp"
+#include "SmokeFootprint.hpp"
 #include "SmokeVisualHelpers.inc"
 #include "SmokeVisualQualification.inc"
 

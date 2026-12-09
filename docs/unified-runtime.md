@@ -2944,6 +2944,68 @@ and `/tmp/smoke-v{2,3,4}-analysis/`. Mesa GLES 3.0 live phase-lock and
 the hardware presentation clock remain blocked; accepted NVIDIA timing
 and Mesa-llvmpipe p95 waiver are unchanged; native Smoke is not retired.
 
+**Smoke physical-measurement retirement ledger (attempted 2026-12-09).**
+Per item: **measured** or **unavailable** with reason. Nothing below is zero;
+every unavailable cell is unmeasured. No headless/nested timing or RSS was
+substituted for presentation; RSS is only a labeled cross-check for heap.
+
+| Item | Outcome | Reason / what was tried |
+| --- | --- | --- |
+| Hardware presentation intervals, native vs package | **Unavailable** | `/sys/class/drm` this session: card1 (RTX 5060 Ti) and card2 (RTX 5070 Ti) have every connector `disconnected`; card3 (RTX 2070 SUPER) DP-8, DP-9 and HDMI-A-3 are `connected, enabled` and owned by the desktop compositor (`nvidia-smi` shows display active only on GPU 0). `/dev/dri/card*` are not accessible as DRM master for a second client, and taking one would require stopping or bypassing the desktop session, which was not done. Nested/headless Hyprland routes: 0 timestamped samples (prompt 16/17 and current-source runs). Host `vkms` (module loaded, held by the desktop): EGL device matching and DRM-master `EACCES` failures. Guest VKMS timestamps, but is Mesa software only, so is not a physical clock. A stock client-side `wp_presentation` route on the live desktop was not attempted: this tool sandbox exposes no `XDG_RUNTIME_DIR`/Wayland socket, and it would need the native plugin loaded in the user's live compositor to compare backends. |
+| Missed-refresh counts, native vs package | **Unavailable** | Depends on the presentation clock above. The historical "late draw" counts (5/8,906 native, 4/8,906 package) are draw-interval counts, not missed refreshes. |
+| Style-owned heap peak | **Measured, malloc-scoped** (diagnostic) | See the footprint table below. glibc `mallinfo2` (arena + mmap in-use, process-wide) bracketed around each route's own calls. Wasmtime/guest linear memory is mmap'd outside malloc and is **not** included, so the package figure is a lower bound for total CPU-side ownership; VmRSS was read as a cross-check only and is page-granular. |
+| Physical VRAM residency | **Measured, device-scoped** (diagnostic) | See the footprint table below. RTX 2070 SUPER, GLES 3.2. `GL_NVX_gpu_memory_info` is not exposed on the NVIDIA GLES context and per-process NVML lists are empty inside the sandbox, so the counter is NVML device-wide free memory, bracketed around each route's own calls with `glFinish`. An 80-sample idle control (no route work between samples) drifted by exactly 0 KiB. |
+
+**Smoke footprint measurement (2026-12-09, RTX 2070 SUPER, driver 620.73.04,
+GLES 3.2, quiet machine).** New opt-in probe
+[`SmokeFootprint.hpp`](../src/window/smoke/tests/SmokeFootprint.hpp), enabled
+only by `HYPRIMATE_SMOKE_FOOTPRINT=/abs/out.json` and `SMOKE_FOOTPRINT_PCI`,
+wired into the same-context `smoke-visual-qualification` fixture (native
+`CSmokeMaterial`/`CSmokeField` versus a freshly built ordinary 22-iteration
+package, WASI SDK 25, Wasmtime 51; private build tree, not the shared one).
+Each route's `initialize`/`simulate+draw`/`render_window`/`release` call is
+bracketed; a route's attributed residency is the running sum of its own
+bracket deltas, so read-back, output targets and the other route are
+excluded. Peaks are the maximum of that running sum (sampled at call
+boundaries; sub-call transients are not captured). Three consecutive runs
+reproduced every VRAM figure exactly; heap peaks agreed within ~1 KiB.
+Raw records (git-ignored, local): `.benchmarks/smoke-footprint-2026-12-09/run{1,2,3}.json`.
+
+| Quantity | Package | Native |
+| --- | ---: | ---: |
+| Peak VRAM attributed to the route, per case (the 9 cases after the first of 10) | 5,440 KiB (5.31 MiB) | 5,440 KiB in the 6 cases where native retained nothing; 6,784 KiB (Resize 440x300) and 7,488 KiB (Move and Resize 1280x720) where it did |
+| First case (Open 440x300), includes one-time setup | 5,632 KiB | 7,424 KiB (native material scratch, 1,984 KiB, persists) |
+| Net VRAM still held after the route's release bracket | 0 KiB in 9 of 10 cases; 192 KiB in the first case | 0 KiB in 6 of 10; 1,344 KiB (Resize 440x300), 2,048 KiB (Move and Resize 1280x720) and 1,984 KiB (first case) retained, not growing |
+| Peak malloc-visible heap above case start | 166-200 KiB per case (357 KiB first case) | 65-67 KiB per case (193 KiB first case) |
+| Malloc net after release | +7.6 to +38 KiB per case (+198 KiB first case) | -12 to -3.7 KiB per case (+117 KiB first case) |
+| RSS cross-check (page-granular) | up to 3.0 MiB in the first case and 4.0 MiB in Open-inset 1280x720 | at most 80 KiB |
+
+The device counter has coarse driver allocation granularity (all figures
+are multiples of 64 KiB) and is device-wide, so a concurrent allocation by
+another process inside a bracket would be misattributed; the zero idle drift
+and run-to-run identity indicate none occurred. These are style-scoped,
+offscreen, single-owner diagnostics: they exclude compositor-owned textures,
+the shared window source texture and Wasmtime/JIT memory, cover one owner
+at a time (not concurrent), and are not a 3% gate verdict. The fixture's
+`988/6` frame and terminal expectations no longer hold on current source
+(this run saw 926 frames and 8 terminals because Resize now settles inside
+32 samples after the subnormal-tail fix); visuals still passed per case, and
+the probe relaxes only the "terminated before sampling window" guard when it
+is enabled, so the fixture's final exit status is 1 in probe runs and the
+counts need re-baselining before it is used as a gate again.
+
+**Presentation items remain unavailable and are a blocker.** Re-checked this
+session: the RTX 5060 Ti and 5070 Ti connectors are all `disconnected`; the
+2070's DP-8, DP-9 and HDMI-A-3 are connected and owned by the desktop. A
+nested Hyprland (NVIDIA) yields no timestamped presentation and guest VKMS
+timestamps only a software (Mesa) clock, neither of which is a physical
+output, so neither was substituted. To unblock: a dummy plug/EDID emulator
+or spare monitor on the 5070 Ti or 5060 Ti (or root to force a connector on
+via `/sys/class/drm/<connector>/status`/`video=` kernel parameter) so a
+private Hyprland can hold DRM master and record page-flip timestamps for
+native versus package; the heap/VRAM probe above needs no further hardware.
+Native Smoke is not retired.
+
 ## Portable compute in the pre-paint window profile
 
 Window Project may now stage parameters that a portable kernel consumes

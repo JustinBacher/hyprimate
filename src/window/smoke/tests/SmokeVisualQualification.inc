@@ -113,11 +113,25 @@ namespace {
                 if (inset && event != s::Event::Open) continue;
                 const char *name = event == s::Event::Open ? (inset ? "Open-inset" : "Open") : event == s::Event::Move ? "Move" :
                     event == s::Event::Resize ? "Resize" : "Close";
+                auto &footprint = smoke_footprint::Recorder::get();
+                if (footprint.enabled()) {
+                    footprint.idle_control(8);
+                    footprint.begin_case(std::string(name) + "@" + std::to_string(width) + "x" + std::to_string(height));
+                }
                 s::Instance instance;
                 error.clear();
-                if (!instance.initialize(program, width, height, error)) fail("cannot initialize instance: " + error);
+                {
+                    auto probe = footprint.bracket(true);
+                    if (!instance.initialize(program, width, height, error)) fail("cannot initialize instance: " + error);
+                }
                 CSmokeField field;
-                struct Release { CSmokeField &field; ~Release() { field.release(); } } release{field};
+                struct Release {
+                    CSmokeField &field;
+                    ~Release() {
+                        { auto probe = smoke_footprint::Recorder::get().bracket(false); field.release(); }
+                        smoke_footprint::Recorder::get().end_case();
+                    }
+                } release{field};
                 Smoke native;
                 native.seed(ACQUISITION_SEED);
                 SmokeParams scenario_params = params;
@@ -204,7 +218,7 @@ namespace {
                         terminal = true;
                         terminal_tick = state.tick;
                         ++total_terminal;
-                        require(lifecycle && sample >= 32, "qualification scenario terminated before the original sampling window");
+                        require(footprint.enabled() || (lifecycle && sample >= 32), "qualification scenario terminated before the original sampling window");
                         require(has_rendered_frame && last_rendered_tick + 1 == state.tick &&
                             !instance.window_pose(s::WindowPoseSelection::Staged) &&
                             !instance.window_pose(s::WindowPoseSelection::Committed),
@@ -231,6 +245,7 @@ namespace {
                         harness.canvas = {double(width), double(height)};
                         std::optional<DrawTrace> draws;
                         if (trace_draws) draws.emplace(width, height);
+                        auto probe = footprint.bracket(false);
                         require(harness.material.simulate(field, state.native_frame, native_target, harness.images()), "native simulation failed");
                         glBindFramebuffer(GL_FRAMEBUFFER, native_output.framebuffer);
                         glViewport(0, 0, width, height);
@@ -243,6 +258,7 @@ namespace {
                         std::optional<DrawTrace> draws;
                         if (trace_draws) draws.emplace(width, height);
                         error.clear();
+                        auto probe = footprint.bracket(true);
                         if (!instance.render_window(source, target, s::WindowDrawMode::Owner, state.tick, error)) fail("package render failed: " + error);
                         counted_package_draws = draws.has_value();
                         package_solver_draws = draws ? draws->internal_draws : 0;
@@ -298,7 +314,7 @@ namespace {
                 std::puts("  timing=SKIPPED");
                 failed |= !visual_ok;
                 report_lifecycle();
-                instance.release();
+                { auto probe = footprint.bracket(true); instance.release(); }
               }
             }
         }
