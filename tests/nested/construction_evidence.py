@@ -880,9 +880,12 @@ def film(session, fault, duration, visual_only):
     if fault:
         session.hc("plugin", "unload", str(session.plugin))
         session.hc("plugin", "load", str(fault))
+        # Match boot: reload diagnostics must not cover the pixel control.
+        session.hc("dismissnotify", "-1")
         clip("allocation-denied", 41, control="native-normal")
         session.hc("plugin", "unload", str(fault))
         session.hc("plugin", "load", str(session.plugin))
+        session.hc("dismissnotify", "-1")
         clip("allocation-retry", 42, control="native-normal")
     clip("interrupt-unload", 50, action="unload", control="native-normal")
 

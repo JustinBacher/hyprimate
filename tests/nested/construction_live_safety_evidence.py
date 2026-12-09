@@ -319,9 +319,12 @@ def run_lock(session, backend, manifest, lock_client, capture_client, duration, 
                                 (backend, "pre-lock positive source sentinel"), timeout=8)
     lock_log = case_dir / "session-lock.log"
     lock = session.start(lock_log, [str(lock_client)])
-    locked_text = wait_for(
-        lambda: lock_log.read_text(errors="replace") if "LOCKED" in lock_log.read_text(errors="replace") else None,
-        session.hypr, (backend, "session lock acquired"), timeout=10)
+    def locked():
+        text = lock_log.read_text(errors="replace")
+        require(lock.poll() is None, (backend, "session-lock client exited", lock.returncode, text))
+        return text if "LOCKED" in text else None
+
+    locked_text = wait_for(locked, session.hypr, (backend, "session lock acquired"), timeout=10)
     locked_ns = time.monotonic_ns()
     time.sleep(0.3)
     draws_during_lock = effect_receipts(session, backend, effect["seed"],

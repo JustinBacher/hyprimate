@@ -12,8 +12,10 @@
 
 struct output {
     struct wl_output *proxy;
-    struct ext_session_lock_surface_v1 *surface;
+    struct wl_surface *surface;
+    struct ext_session_lock_surface_v1 *role;
     struct wl_buffer *buffer;
+    struct client *client;
     struct output *next;
 };
 
@@ -65,16 +67,17 @@ static struct wl_buffer *solid_buffer(struct client *client, uint32_t width, uin
 
 static void surface_configure(void *data, struct ext_session_lock_surface_v1 *role,
                               uint32_t serial, uint32_t width, uint32_t height) {
+    /* add_listener stores data as the role proxy's user-data, overwriting any
+     * wl_proxy_set_user_data(role, surface) made earlier. Use data directly. */
     struct output *output = data;
-    struct wl_surface *surface = wl_proxy_get_user_data((struct wl_proxy *)role);
-    struct client *client = wl_proxy_get_user_data((struct wl_proxy *)surface);
-    if (!surface || !client) die("missing lock surface state");
+    if (!output || !output->surface || !output->client || output->role != role)
+        die("missing lock surface state");
     ext_session_lock_surface_v1_ack_configure(role, serial);
     if (output->buffer) wl_buffer_destroy(output->buffer);
-    output->buffer = solid_buffer(client, width, height);
-    wl_surface_attach(surface, output->buffer, 0, 0);
-    wl_surface_damage(surface, 0, 0, (int32_t)width, (int32_t)height);
-    wl_surface_commit(surface);
+    output->buffer = solid_buffer(output->client, width, height);
+    wl_surface_attach(output->surface, output->buffer, 0, 0);
+    wl_surface_damage(output->surface, 0, 0, (int32_t)width, (int32_t)height);
+    wl_surface_commit(output->surface);
 }
 
 static const struct ext_session_lock_surface_v1_listener surface_listener = {
@@ -133,13 +136,13 @@ static const struct wl_registry_listener registry_listener = {
 
 static void create_lock_surfaces(struct client *client) {
     for (struct output *output = client->outputs; output; output = output->next) {
-        struct wl_surface *surface = wl_compositor_create_surface(client->compositor);
-        if (!surface) die("wl_compositor_create_surface failed");
-        wl_proxy_set_user_data((struct wl_proxy *)surface, client);
-        output->surface = ext_session_lock_v1_get_lock_surface(client->lock, surface, output->proxy);
-        if (!output->surface) die("get_lock_surface failed");
-        wl_proxy_set_user_data((struct wl_proxy *)output->surface, surface);
-        ext_session_lock_surface_v1_add_listener(output->surface, &surface_listener, output);
+        output->client = client;
+        output->surface = wl_compositor_create_surface(client->compositor);
+        if (!output->surface) die("wl_compositor_create_surface failed");
+        output->role = ext_session_lock_v1_get_lock_surface(client->lock, output->surface,
+                                                            output->proxy);
+        if (!output->role) die("get_lock_surface failed");
+        ext_session_lock_surface_v1_add_listener(output->role, &surface_listener, output);
     }
 }
 
