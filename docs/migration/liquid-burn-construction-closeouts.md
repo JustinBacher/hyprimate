@@ -498,7 +498,26 @@ was 0.828/1.954 ms and 0.828/1.819 ms for the two controls, 0.758/1.741 ms
 for native, and 0.965/2.009 ms for package. The package close-bind interval was
 4.948 ms versus 0.022–0.031 ms in native arms. This single pair and its copied
 temporary runner do not establish complete-path coverage, repeatability or the
-other phases; it is diagnostic, not a no-material-regression pass. Open/Move/Resize matched timing remains queued behind Cube's timing-locked run (2026-12-09); native Construction is retained until the gate is met.
+other phases; it is diagnostic, not a no-material-regression pass.
+
+The Open/Move/Resize diagnostics
+(`construction-{open,move,resize}-completepath-20261209`, one pair each,
+same protocol, preserved runner snapshot and input hashes in
+`construction-timing-inputs-20261209`) collected 224-275 samples per arm.
+Output callback plus measured outside-interval wall p50/p95 was, for
+Open, 1.072/2.252 ms package versus 0.928/2.047 ms native (controls
+0.973/1.884 and 0.915/2.093); for Move, 1.059/2.110 versus 0.950/1.872
+(controls 0.990/1.614 and 0.903/1.908); for Resize, 1.445/2.977 versus
+1.209/2.321 (controls 1.587/3.322 and 1.146/2.754, so Resize sits inside
+the native A/A spread). Cadence p50 stayed at 16.64-16.67 ms in every
+arm. The Open/Move/Close p50 deltas are roughly 0.1-0.2 ms, under 1.5%
+of a 60 Hz frame. Limitations: one pair per phase, no continuation
+cost/draw receipts in any arm, and Move/Resize recorded no outside
+intervals (Open only a ~0.003 ms 'open'), so terminal/continuation
+scope is unverified. This is consistent with no material regression at
+held cadence but does not by itself qualify the gate; native
+Construction is retained pending the gate decision and the remaining
+capture items.
 
 ### Burn phase-bounded timing and visual comparison
 
