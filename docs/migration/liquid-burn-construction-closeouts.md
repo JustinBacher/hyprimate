@@ -273,16 +273,20 @@ Historical results below do not by themselves qualify every case or authorize na
 
 The earlier fixed-wall-clock `/tmp/bb2` Burn and `/tmp/cb1` Construction
 profiles mix opening and idle time and are not comparable benchmarks.
-Construction's matched phase-bounded Open diagnostic is now measured below,
-but it is not a complete-effect-path benchmark. Single-pair matched
-diagnostics for Open, Move, Resize and Close were measured on 2026-12-09
-(see the retirement follow-up below); complete-path terminal/continuation
-scope remains unverified and the no-material-regression gate is not yet
-formally decided. Construction's visual review was approved by the user
-for the final crew-carry videos (see the retirement follow-up below).
-Output-recreation has sampled soak evidence (formal continuous proof
-remains unverified) and capture safety remains unqualified due to the
-protected-capture baseline bound below. Liquid's separate limitations
+Construction's matched phase-bounded Open diagnostic is measured below,
+but it is not a complete-effect-path benchmark. Those single-pair
+diagnostics and the aborted clean attempt are superseded by the 8-pair
+matched run in the retirement follow-up below (`construction-timing-8pair-20261209`,
+2026-12-09), which meets the adopted relaxed no-material-regression gate
+in absolute frame-time terms (p50 deltas +0.06 to +0.19 ms, cadence held;
+strict ±3% parity waived by recorded decision 2026-12-09 - see that
+section for the disclosed diagnostic verdicts). Construction's visual review was approved by the user for the final
+crew-carry videos. Output-recreation now has a 20-cycle soak with per-cycle
+draw receipts, zero stale draws and a scoped leak verdict (package GL
+names/bytes unmeasured, named below). Capture safety remains unqualified
+solely due to the bounded protected-capture native-baseline sentinel column
+below; the allocation-retry and piece-by-piece residuals are verified there.
+Liquid's separate limitations
 above remain unchanged. Other live lifecycle, interruption, concurrency,
 output, blur/capture, fallback and cleanup gates remain unverified except
 for explicitly scoped observations below. Local artifacts remain scoped
@@ -541,15 +545,118 @@ intervals (Open only a ~0.003 ms 'open'), so terminal/continuation
 scope is unverified. This is consistent with no material regression at
 held cadence but does not by itself qualify the gate.
 
-Status after the 2026-12-09 reruns: crew-carry visual review approved by
-the user; piece-by-piece analysis passed both arms; allocation-denied and
-allocation-retry comparisons verified pixel-identical; timing diagnostics
-exist for all four phases with cadence held; output-recreation soak is
-sampled evidence with no observed stale draws (formal continuous/GPU
-reclamation proof unverified); session-lock capture observed with unlock
-untested; protected capture remains unqualified due to the bounded
-native-baseline sentinel column. Native Construction is retained pending
-an explicit gate decision; no retirement is claimed here.
+
+The matched 8-pair run supersedes the single-pair diagnostics above and the
+aborted clean attempt (neither was a pass). It ran on stock Hyprland with
+NVIDIA GeForce RTX 2070 SUPER (`/dev/dri/renderD130`, GLES 3.2), 4000 ms
+duration, one warmup, a fresh private compositor per trial, native/package
+order alternated per pair, and a native A/A control in every pair:
+
+```
+python3 tests/nested/window_package_bench.py --style construction --phase all \
+  --duration-ms 4000 --pairs 8 --warmup 1 --render-node /dev/dri/renderD130 \
+  --plugin /var/tmp/hyprimate-liquid-p12-build/hyprimate.so \
+  --manifest .project-manager/evidence/construction-performance-clean-20261208-assets/package/effect-unified.json \
+  --output .project-manager/evidence/construction-timing-8pair-20261209
+```
+
+Plugin SHA-256 `3cc95a1bbfa34a9593ab8f03214fd24fc284b84b0c7a8f641e558a4bf2c9204a`,
+manifest SHA-256 `79c74fe10f837ee72104ef60d2b324732ff70f4880cbacc42b56fb293b804157`.
+All 8/8 pairs admitted for Open, Move, Resize and Close with a 3.2 s common
+span; 1,528-1,538 wall samples/arm/phase pooled (~190/arm/pair). No outside
+interval was assigned to any retained bounded frame, so the complete path
+(`total_wall_ns` + assigned outside, including the `RENDER_POST` restoration)
+tracks wall within roughly 0.01-0.09 ms. Pooled p50/p95 wall (ms):
+
+| Phase | Native | Package | Δp50 | Pair-median pkg/native p50 (A/A) |
+|---|---|---|---|---|
+| Open | 0.978/1.982 | 1.042/2.007 | +0.064 | 1.083 (0.911) |
+| Move | 0.892/1.673 | 1.069/1.893 | +0.177 | 1.217 (0.946) |
+| Resize | 1.088/2.100 | 1.246/2.457 | +0.158 | 1.149 (0.965) |
+| Close | 0.683/1.480 | 0.804/1.566 | +0.121 | 1.170 (0.990) |
+
+Cadence p50 held 16.63-16.67 ms in every arm, no dropped samples occurred
+(the bench aborts on drops), and terminal-finish p50 deltas were at most
+0.034 ms. Gate call: under the adopted relaxed no-material-regression gate,
+judged on absolute frame-time materiality against the native/native
+controls, this shows no material regression (deltas are at most 1.1% of a
+60 Hz frame). It is not strict parity: package callback cost is repeatably
+higher in every phase (pair-median ratios above), the inherited ±3%
+diagnostic verdict is `outside` for Move/Close wall p50 with a passing
+control and inconclusive for the other phases, and the bench's Liquid-style
+no-slower decision remains inconclusive (not applicable to Construction).
+
+Waiver recorded 2026-12-09 (user decision): the strict ±3% diagnostic
+and the Liquid-style no-slower decision are waived for Construction
+chunk 4. Basis: the paired deltas above are +0.064 to +0.177 ms per
+phase (pair-median ratios 1.083-1.217 against native/native controls
+0.911-0.990) - outside ±3% on ratio, but at most 1.1% of a 16.67 ms
+60 Hz frame, with cadence held in every arm and no dropped samples.
+Scope: exactly this matched stock-Hyprland NVIDIA GLES 3.2
+Open/Move/Resize/Close workload. The waiver claims no strict parity,
+qualifies no other phase, backend or workload, leaves the terminal
+aftermath unsupported as recorded above, and does not authorize
+native retirement.
+No package-local bug was exposed; the delta is uniform package dispatch
+cost. Terminal aftermath in the bench's Burn-ground sense was inadmissible
+in all 8 pairs (`missing native ground or correlated package draw/promotion
+receipts`): Construction has no such receipts, and the measured terminal
+segment is the post-restoration finish inside `total_wall_ns`. Recorded
+unsupported, not a pass.
+
+Output recreation (`construction-output-recreation-soak-20261209-run1`, same
+plugin/manifest, renderD130) ran 10 measured cycles per backend plus a
+warmup, each with the source animation active at removal. Every measured
+cycle in both backends has pre-removal draw receipts and a fresh-effect draw
+after recreation (10/10); stale draw cycles 0; cleanup findings 0. The
+harness now emits a scoped leak verdict (`leak_verdict` in run.json),
+limited to tracked C++ owner counters and intercepted GL
+allocation/delete-request receipts: native ends at seed-0 live_owners 0 /
+resource_count 0 with 5/5 intercepted GL allocations carrying delete
+requests (1 coverage-gap record); package animation-owner balance held in
+11/11 cycles, but package GL names/bytes are unmeasured (0 intercepted
+allocations, 22 coverage-gap records) because package shared-program/Instance
+allocations emit only coverage-gap receipts, so outstanding package GL
+names/bytes cannot be counted. Driver reclamation, borrowed compositor pools
+and physical residency are likewise unmeasured; a delete-request receipt is
+not reclamation. The verdict is therefore `unverified` beyond the C++
+owner-counter scope, with the missing measurements named - not a leak pass.
+
+Capture-safety residuals rechecked 2026-12-09 against retained evidence:
+(i) allocation retry - verified: fault-active, active-seated, following-frame
+and settled-open seats are pixel-identical to the control (0/434,616 interior
+mismatches, edge max 0), including the first frame after the denied
+allocation. (ii) Piece-by-piece combined capture (native Open + package
+Resize) - verified: both arms `failed: []`, the native seat is identical to
+the normal seat, paired mapped-blur callbacks are present (move 252, resize
+130), shader draws use the mapped-blur route (move 115, resize 71, regional
+close 85), and the package arm has no screen-share or native-fallback lines.
+(iii) Protected capture - bounded, still unqualified: the sentinel appears in
+the protected-opening seat as a 104 px column and identically in the
+effect-disabled native protected control; the two protected seat frames are
+pixel-identical, so the package adds no sentinel pixels beyond the native
+baseline. The observed fallback is ordinary compositor presentation with no
+package effect draw over the protected region beyond baseline. Because the
+native baseline itself bounds the guarantee, capture safety is not claimed
+beyond this measured bound.
+
+Status after the 2026-12-09 closeout: crew-carry visual review approved by
+the user (not redone); matched 8-pair timing (above) meets the adopted
+relaxed no-material-regression gate in absolute frame-time terms with
+cadence held and no drops, with strict ±3% parity waived by the recorded
+2026-12-09 decision above; allocation-retry
+and piece-by-piece combined capture verified; output-recreation soak shows
+per-cycle receipts with zero stale draws and balanced tracked C++ owners,
+with package GL names/bytes and driver reclamation explicitly unmeasured;
+session-lock capture observed with unlock untested; protected capture
+remains unqualified due to the bounded native-baseline sentinel column.
+Native Construction is retained; no retirement is claimed here - retirement
+remains a separate decision requiring its own gate.
+
+Chunk 4 is closed as of 2026-12-09 under that waiver, subject only to
+the explicitly unmeasured or bounded items named above (package GL
+names/bytes and driver reclamation, session-lock unlock, and the
+protected-capture native-baseline bound); none is claimed as passed.
 
 ### Burn phase-bounded timing and visual comparison
 

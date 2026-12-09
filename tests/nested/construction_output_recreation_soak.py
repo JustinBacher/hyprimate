@@ -624,6 +624,55 @@ def memory_trend_summary(samples):
             "note": "Endpoint/range summaries of matched idle checkpoints; device-global GPU memory includes unrelated workloads and is not process-attributed."}
 
 
+def leak_verdict(receipts):
+    """Scoped leak verdict naming exactly what was counted and what was not."""
+    per_cycle = receipts["per_cycle"]
+    grouped = recreation.group_gpu_resource_records(
+        receipts["backend_global_seed_zero_gpu_resource_records"])
+    result = {}
+    for backend in ("native", "package"):
+        rows = [row for row in per_cycle if row["backend"] == backend]
+        gl = {"intercepted_allocations": 0, "allocations_with_delete_request": 0,
+              "allocations_without_delete_receipt": 0, "coverage_gap_records": 0}
+        for group in grouped:
+            if group["backend"] != backend:
+                continue
+            events = group["events"]
+            if "allocate" in events:
+                gl["intercepted_allocations"] += 1
+                if any(event in ("delete-request", "delete-unavailable") for event in events):
+                    gl["allocations_with_delete_request"] += 1
+                else:
+                    gl["allocations_without_delete_receipt"] += 1
+            gl["coverage_gap_records"] += events.count("coverage-gap")
+        for row in rows:
+            for group in row["gpu_resource_events_by_allocation"]:
+                gl["coverage_gap_records"] += group["events"].count("coverage-gap")
+        cpp = {"measured_and_warmup_cycles": len(rows)}
+        if backend == "package":
+            balances = [row["package_animation_owner_balance"] for row in rows
+                        if row.get("package_animation_owner_balance")]
+            cpp["animation_owner_balanced_cycles"] = sum(bool(b["balanced"]) for b in balances)
+            cpp["animation_owner_balance_cycles_observed"] = len(balances)
+        else:
+            finals = sorted((row for row in receipts["backend_global_seed_zero_owner_records"]
+                             if row["backend"] == backend), key=lambda row: row["mono_ns"])
+            last = finals[-1] if finals else None
+            cpp["final_seed_zero_snapshot"] = ({"live_owners": last["live_owners"],
+                                                "resource_count": last["resource_count"]}
+                                               if last else None)
+        result[backend] = {"cpp_owner_counters": cpp, "gl_names_bytes": gl}
+    missing = ["Package shared-program/Instance GL allocations are not intercepted "
+               "(coverage-gap receipts only): outstanding package GL names/bytes cannot be counted.",
+               "Driver reclamation, borrowed compositor pools and physical residency are not measured; "
+               "a delete-request receipt is not reclamation."]
+    return {"scope": "Tracked C++ owner counters and intercepted GL allocation/delete-request "
+                      "receipts only; borrowed pools, GL helper internals and driver state excluded.",
+            "backends": result, "missing_measurements": missing,
+            "verdict": "unverified: C++ owner counters above are the measured scope; "
+                       "GL names/bytes for the package are unmeasured (see missing_measurements)"}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
@@ -803,6 +852,7 @@ def main():
     run["driver_log"] = [line for line in log.splitlines()
                          if re.search(r"\b(Vendor|Renderer|GL version):", line)]
     run["resource_receipts"] = resource_receipts(session, all_cycles)
+    run["leak_verdict"] = leak_verdict(run["resource_receipts"])
     run["cycles"] = all_cycles
     run["memory_samples_file"] = "memory-samples.json"
     run["memory_trend_analysis"] = memory_trend_summary(sampler.samples if sampler else [])
@@ -920,6 +970,8 @@ def main():
         f"Private teardown: {cleanup['status']}; failures: {cleanup['failures']}.",
         f"Tracked owner/GL cleanup findings: {len(run['cleanup_findings'])}; detailed receipts are in run.json.",
         "Logged GL delete requests do not prove physical driver reclamation; counters omit borrowed pools, package shared paths, GL helper internals, and physical residency.",
+        f"Scoped leak verdict: {run['leak_verdict']['verdict']}",
+        f"Missing measurements: {run['leak_verdict']['missing_measurements']}",
         "Output-generation values are monitor-object pointers, not authoritative lifecycle epochs.",
     ]
     (out / "review.md").write_text("\n".join(report) + "\n")

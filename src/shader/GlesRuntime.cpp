@@ -673,7 +673,13 @@ namespace hyprimate::shader {
                 }
 #endif
             }
-            if (!repeated) {
+            // An empty final pass draws nothing: the clear above is its only
+            // observable effect, so program/VAO/uniform/interaction setup that
+            // only a draw could consume can be skipped. Sampler field fetches
+            // and pass-end bookkeeping keep their normal paths.
+            const bool skip_empty_setup = !has_draw && final && pass.phase == Phase::Render &&
+                !pass.transform_feedback && !repeated;
+            if (!repeated && !skip_empty_setup) {
                 glUseProgram(gpu.program);
 #ifdef HYPRIMATE_ENABLE_WASM
                 for (const auto &[location, parameter] : gpu.cpu_parameters)
@@ -707,7 +713,7 @@ namespace hyprimate::shader {
                     continue;
                 }
             }
-            if (!repeated) {
+            if (!repeated && !skip_empty_setup) {
                 for (unsigned i = 0; i < gpu.block_count; ++i) {
                     const auto &block = gpu.blocks[i];
                     glBindBufferRange(GL_UNIFORM_BUFFER, i, buffer(block.buffer), 0, block.bytes);
@@ -720,10 +726,10 @@ namespace hyprimate::shader {
                 active_blocks = gpu.block_count;
                 frame_uniforms(gpu, time, source, raster, final ? target.domain : FULL_DOMAIN, iteration,
                     pass.iterations, target.blur_mask, target.window_rounding, target.window_rounding_power);
-            } else if (gpu.uniforms[Iteration] >= 0) {
+            } else if (!skip_empty_setup && gpu.uniforms[Iteration] >= 0) {
                 glUniform1i(gpu.uniforms[Iteration], static_cast<GLint>(iteration));
             }
-            if (!repeated && gpu.interactions >= 0) {
+            if (!repeated && !skip_empty_setup && gpu.interactions >= 0) {
                 const auto vectors = std::min(gpu.interaction_vectors,
                     static_cast<GLint>(source.environment.interactions.size() * 4));
                 static_assert(sizeof(Interaction) == sizeof(float) * 16);
@@ -737,7 +743,7 @@ namespace hyprimate::shader {
                 glUniform4fv(gpu.interactions, gpu.interaction_vectors, packed.data());
                 stats.upload_bytes += static_cast<std::size_t>(gpu.interaction_vectors) * 4 * sizeof(float);
             }
-            if (final) {
+            if (final && !skip_empty_setup) {
                 if (gpu.uniforms[PhysicalOrigin] >= 0)
                     glUniform2fv(gpu.uniforms[PhysicalOrigin], 1, target.physical_placement->origin.data());
                 if (gpu.uniforms[PhysicalSource] >= 0)

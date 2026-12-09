@@ -554,6 +554,23 @@ targeted native Construction regressions passed after the capture, timing and
 artwork fixes. Neither result is a private compositor blur or output-ownership
 receipt.
 
+Construction's remaining evidence was closed 2026-12-09 without claiming
+native retirement: a matched 8-pair phase-bounded run (Open/Move/Resize/Close,
+~1,530 wall samples/arm/phase, native A/A controls, NVIDIA GLES 3.2) meets
+the adopted relaxed no-material-regression gate in absolute frame-time terms
+(p50 deltas +0.06 to +0.19 ms, cadence held at 16.63-16.67 ms, no drops;
+strict ±3% parity is waived for Construction by recorded decision
+2026-12-09 - Move/Close p50 are `outside` that inherited diagnostic
+with passing controls). The output-recreation soak
+completed 10 cycles/backend with per-cycle draw receipts, zero stale draws
+and balanced tracked C++ owners; package GL names/bytes and driver
+reclamation remain explicitly unmeasured. Allocation-retry and
+piece-by-piece combined capture are verified; protected capture remains
+unqualified at the native-baseline bound (104 px sentinel column; the
+package adds none). See the
+[Construction closeout](migration/liquid-burn-construction-closeouts.md) for
+numbers and scope.
+
 The [continuation test report](window-continuations.md) includes the
 first ext-image-copy request, first native mirror after export,
 protected-window and session-lock repair, and two-output scale and
