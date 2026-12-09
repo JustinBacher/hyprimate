@@ -453,6 +453,38 @@ renderer was the RTX 2070 SUPER on renderD130, though the private process group
 also opened other render nodes. Evidence and the review checklist are in
 `.project-manager/evidence/construction-output-recreation-2026-12-08/pragmatic-soak-2070s-160253573858200/`.
 
+### Construction retirement follow-up
+
+On NVIDIA GLES 3.2, the final crew-carry capture exercised Open, Move, Resize,
+regional Close and tiled Open with 71, 66, 67, 85 and 79 package shader draws,
+respectively, and no recorded native fallback. Sequential native and package
+footage and side-by-side videos are in
+`.project-manager/evidence/construction-native-package-video-2026-12-08/matched-final-all-events/`;
+human review remains pending. These local files are not durable. The separate
+piece-by-piece capture did not satisfy the native Move lifecycle witness and is
+not a valid paired comparison.
+
+In `construction-safety-privacy-overlap-20261208`, both native and package
+showed active draws before dynamic capture revocation, redacted the observed
+post-revocation source, and had no subsequent draw receipts. Two overlapping
+effects also retired independently without a stale receipt for the first. This
+does not establish continuous absence of stale draws. Session-lock coverage is
+unverified: the nested compositor entered lock, but the lock client did not
+receive its locked event.
+
+The separate native lifecycle capture
+`construction-native-lifecycle-final-20261208` reported protected-capture and
+allocation-fallback discrepancies. A one-pixel edge matched the source sentinel
+in protected captures; the native control and protected-opening seat frames
+were pixel-identical, so this is not established as a package regression, but
+capture safety is not qualified by that observation.
+
+The clean timing attempt `construction-performance-clean-20261208` stopped in
+pair 2 when the native Resize arm supplied fewer than 100 draw samples. Some
+earlier bounded arms also lacked enough samples. It does not establish the no
+material regression gate; the previous full attempt was invalidated by a
+package rebuild during measurement. Neither attempt is a timing pass.
+
 ### Burn phase-bounded timing and visual comparison
 
 One warm, single-pair diagnostic on stock Hyprland 0.57.2 used NVIDIA GLES 3.2
