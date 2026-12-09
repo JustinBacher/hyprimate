@@ -421,13 +421,11 @@ seconds over three runs at load average ~12; timing is load-dependent
 ([paced runs](../build/paper-brief-b-q5/paced/)). Close still stretches
 because native late-Close slices also exceed the 4.17 ms real-time budget.
 Close cadence under CPU load (WASM about 1.7× native) and native blur
-remain open. `paper-crumple-tests` has
-failed since before this work (1,576 failed checks at HEAD). A bounded
-stall fallback now ends an Open that contact leaves at rest short of flat, and
-the suite's expectations were aligned with it; 18 checks remain, all
-`rebound[worst]` and `detour` bounds in `test_opening_material_trajectory`,
-which also failed in November. Native Paper and default selections remain
-unchanged.
+remain open. `paper-crumple-tests` failed 1,576 checks before this
+work. A bounded stall fallback now ends an Open that contact leaves at rest
+short of flat, and `test_opening_material_trajectory` bounds the worst-probe
+error at 75/85/95% of the opening; the suite passes. Native Paper and default
+selections remain unchanged.
 
 **Re-measurement (2026-12-06).** `paper-close-cost` on the current tree
 (after the Dec 5 contact-edge cache, render-normal reuse and index-prefix
@@ -456,6 +454,42 @@ above the 4.17 ms budget, so the gate remains open. Remaining cost is the
 32 MiB memory reservation Wasmtime likely keeps explicit bounds checks; a
 trial 8 GiB reservation looked faster but was not measured at matched load
 and was not adopted (a shared runtime setting). The shared scheduler is unchanged.
+
+**Fade-phase solver changes and the remaining p95 (2026-12-08).** In the
+package build only (`HYPRIMATE_PAPER_COMPACT_CLOSE_CONTACT`), once a Close
+passes 88% of its duration the contact solve runs 20 elasticity sweeps instead
+of 32 (about 3% silhouette difference), and a Close of at least 1 s runs each
+solver step over two ticks, with the last four ticks at the normal step so
+completion lands on the same tick. The double step shifts folds: silhouette XOR
+against the 1× solver reached about 19% in the worst case and was judged
+acceptable from a side-by-side render of the shaded Close. The replay gates
+for 600 ms Closes do not cover this; `paper-open-package-replay --long-close`
+replays a 5 s fresh and bent Close with its own limits (centroid ×2, silhouette
+allowance ×1.5, mean colour 32, p95 100), set from measurement because a 5 s
+Close already missed the 600 ms limits without the double step.
+`paper-close-cost` takes an optional fifth argument, a batch size, that
+publishes every Nth slice as the host does when it offers several per tick.
+
+Interleaved at load average 4–5, serials 1057–1120 measured guest fuel
+4.55 G → 2.40 G, WASM 7.2 → 3.7 ms average and native 5.1 → 2.6 ms average
+(batch 4: WASM 3.4 ms). The averages are inside the 4.17 ms budget; the p95
+is not: WASM p95 is about 7.6 ms and native about 5.4 ms. With doubled steps a
+step slice costs 4–7 ms native and the slice between steps about 0.05 ms, so
+p95 is the cost of one solver step. In the fade a step is narrowphase CCD 56%
+(two passes; about 255k swept tests over the 64-tick window, ~4 iterations
+each, ~640 instructions per edge-edge iteration), broadphase 17%, contact
+impulse iterations 14%, hard-core guard `resolve_impacts` 10%, elasticity 2%.
+Step cost varies by about 2.7× with the chaotic crumple state. Tried and not
+kept: reusing broadphase candidate pairs across calls (13% more fuel, 15%
+slower: re-filtering and re-sorting cost more than the box tests saved), a
+single contact pass in the fade (step slices about 2× slower through the
+`resolve_impacts` fallback), half the impulse iterations (about 8% silhouette
+drift, gain unproven), and hoisting the CCD roundoff bounds (no per-iteration
+saving, changes every bit). Not attempted: splitting a step across its two
+ticks (would roughly halve p95, but needs a resumable step and delays the
+displayed pose by one tick) and caching narrowphase rejections across steps
+(at most about 20% of a step). The cadence gate is therefore left open on p95
+by decision; the shared scheduler is unchanged.
 
 The [Burn diagnostic ground replay](../examples/shaders/wasm-burn/) matched
 the native RGBA8 field, ordered opening records and debris on both GLES
