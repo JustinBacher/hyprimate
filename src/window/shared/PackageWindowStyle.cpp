@@ -114,7 +114,8 @@ namespace {
         return true;
     }
 
-    void trace_failure(shader::Event event, std::string_view reason) noexcept {
+    void trace_failure(SPackageWindowState &state, shader::Event event, std::string_view reason) noexcept {
+        state.failed = true;
         try {
             LOG(Log::WARN, "[hyprimate] shader {} using native fallback: {}",
                 EVENT_NAMES[static_cast<std::size_t>(event)], reason);
@@ -277,7 +278,7 @@ namespace {
             selection.program->program.package().window_lifecycle->worker_version
             ? place.rest_capture : place.capture;
         if ((!profile || event != shader::Event::Close) && !renderer->resize(initial_capture, place.scale, error)) {
-            trace_failure(event, error);
+            trace_failure(state, event, error);
             return false;
         }
         state = SPackageWindowState{.renderer = std::move(renderer), .seed = profile ? seed : place.seed,
@@ -303,7 +304,7 @@ namespace {
         }
         return true;
     } catch (const std::exception &error) {
-        trace_failure(event, error.what());
+        trace_failure(state, event, error.what());
         return false;
     }
     std::array<float, 4> geometry(const Box &box) noexcept {
@@ -408,7 +409,10 @@ SPackageWindowBackend::State SPackageWindowBackend::start(const ResourceData &, 
 
 bool SPackageWindowBackend::open(State &state, const Place &place, ResourceData &resources, Effects &effects) {
     // Keep the compositor fade live for native fallback.
-    if (!begin(state, place, resources.prepared, EVENTS[OPEN])) return false;
+    if (!begin(state, place, resources.prepared, EVENTS[OPEN])) {
+        if (resources.prepared[OPEN].program) note_backend_fault(resources, EVENTS[OPEN]);
+        return false;
+    }
 #ifdef HYPRIMATE_DIAGNOSTICS
     trace_package_window_event("open", state.seed);
 #endif
@@ -519,7 +523,7 @@ bool SPackageWindowBackend::rebind_trusted_window_lifecycle(State &state, const 
 
         std::string error;
         if (!state.renderer->rebind_window_lifecycle(step.capture, step.scale, state.tick + 1, error)) {
-            trace_failure(state.event, error);
+            trace_failure(state, state.event, error);
             return false;
         }
         state.monitor = step.monitor;
@@ -535,9 +539,9 @@ bool SPackageWindowBackend::rebind_trusted_window_lifecycle(State &state, const 
         state.rebind_pending = true;
         return true;
     } catch (const std::exception &error) {
-        trace_failure(state.event, error.what());
+        trace_failure(state, state.event, error.what());
     } catch (...) {
-        trace_failure(state.event, "trusted package lifecycle rebind failed");
+        trace_failure(state, state.event, "trusted package lifecycle rebind failed");
     }
     return false;
 }
@@ -585,7 +589,11 @@ bool SPackageWindowBackend::close_uses_native_blur(const State &state) noexcept 
 bool SPackageWindowBackend::begin_motion(State &state, const Place &place, ResourceData &resources,
     MotionKind kind, ValuesUpdater update_values) {
     const auto INDEX = motion_index(kind);
-    if (!state.renderer) return begin(state, place, resources.prepared, EVENTS[INDEX]);
+    if (!state.renderer) {
+        const bool begun = begin(state, place, resources.prepared, EVENTS[INDEX]);
+        if (!begun && resources.prepared[INDEX].program) note_backend_fault(resources, EVENTS[INDEX]);
+        return begun;
+    }
     if (uses_window_lifecycle(state) && state.banks[INDEX].program == resources.prepared[INDEX].program &&
         state.banks[INDEX].program == state.banks[static_cast<std::size_t>(state.event)].program &&
         active_duration(state.banks[INDEX])) {
@@ -645,8 +653,10 @@ CloseStart SPackageWindowBackend::close(State &state, const Place &place, Resour
         const auto accepted_transform = state.accepted_worker_transform;
         if (handoff.bytes.empty()) return CloseStart::Declined;
         if (!begin(state, place, resources.prepared, EVENTS[CLOSE]) ||
-            !state.renderer->set_window_handoff(std::move(handoff)))
+            !state.renderer->set_window_handoff(std::move(handoff))) {
+            if (resources.prepared[CLOSE].program) note_backend_fault(resources, EVENTS[CLOSE]);
             return CloseStart::Declined;
+        }
         state.close_bridge = std::move(predecessor);
         state.accepted_worker_serial = accepted_serial;
         state.accepted_worker_source = accepted_source;
@@ -657,7 +667,11 @@ CloseStart SPackageWindowBackend::close(State &state, const Place &place, Resour
         state.previous_event = static_cast<std::uint32_t>(previous);
         return CloseStart::Owned;
     }
-    return begin(state, place, resources.prepared, EVENTS[CLOSE]) ? CloseStart::Owned : CloseStart::Declined;
+    if (!begin(state, place, resources.prepared, EVENTS[CLOSE])) {
+        if (resources.prepared[CLOSE].program) note_backend_fault(resources, EVENTS[CLOSE]);
+        return CloseStart::Declined;
+    }
+    return CloseStart::Owned;
 }
 
 bool SPackageWindowBackend::bind_close_source(State &state, const Box &source,
@@ -668,7 +682,7 @@ bool SPackageWindowBackend::bind_close_source(State &state, const Box &source,
             const auto &v = state.observation.capture;
             if (recenter_close(state) ||
                 !state.renderer->resize({v[0], v[1], v[2], v[3]}, state.scale, error)) {
-                trace_failure(shader::Event::Close, error);
+                trace_failure(state, shader::Event::Close, error);
                 return false;
             }
         }
@@ -684,9 +698,9 @@ bool SPackageWindowBackend::bind_close_source(State &state, const Box &source,
             }
             return true;
         }
-        trace_failure(shader::Event::Close, error);
+        trace_failure(state, shader::Event::Close, error);
     } catch (const std::exception &error) {
-        trace_failure(shader::Event::Close, error.what());
+        trace_failure(state, shader::Event::Close, error.what());
     }
     return false;
 }
@@ -699,9 +713,9 @@ bool SPackageWindowBackend::bind_recentered_close_source(State &state, const Box
         if (state.renderer && state.renderer->resize({v[0], v[1], v[2], v[3]}, state.scale, error) &&
             state.renderer->bind_recentered_close_source(source, paint, backing_size, image, error))
             return true;
-        trace_failure(shader::Event::Close, error);
+        trace_failure(state, shader::Event::Close, error);
     } catch (const std::exception &error) {
-        trace_failure(shader::Event::Close, error.what());
+        trace_failure(state, shader::Event::Close, error.what());
     }
     return false;
 }
@@ -713,9 +727,9 @@ bool SPackageWindowBackend::bind_interior_close_source(State &state, const Box &
         const auto &v = state.observation.capture;
         if (state.renderer && state.renderer->resize({v[0], v[1], v[2], v[3]}, state.scale, error) &&
             state.renderer->bind_interior_close_source(source, backing_size, image, error)) return true;
-        trace_failure(shader::Event::Close, error);
+        trace_failure(state, shader::Event::Close, error);
     } catch (const std::exception &error) {
-        trace_failure(shader::Event::Close, error.what());
+        trace_failure(state, shader::Event::Close, error.what());
     }
     return false;
 }
@@ -817,14 +831,14 @@ namespace {
             return {.interrupted = true};
         std::string error;
         if (!state.renderer->validate_window_capture(step.capture, step.scale, error)) {
-            trace_failure(state.event, error); return {.interrupted = true};
+            trace_failure(state, state.event, error); return {.interrupted = true};
         }
         refresh_trusted_package_banks(state, resources.prepared, update_values);
         auto wire = observe_wire(state, step);
         const auto &profile = state.banks[static_cast<std::size_t>(state.event)].program->program.package().window_lifecycle;
         if (state.event_entry && profile && profile->worker_obstacles &&
             !state.renderer->set_window_obstacles(state.worker_obstacles)) {
-            trace_failure(state.event, "invalid worker obstacle snapshot"); return {.interrupted = true};
+            trace_failure(state, state.event, "invalid worker obstacle snapshot"); return {.interrupted = true};
         }
         HyprimateWindowOutputLayoutV1 layout;
         const HyprimateWindowOutputLayoutV1 *layout_snapshot = nullptr;
@@ -855,7 +869,7 @@ namespace {
                 return !decl.diagnostic_only &&
                     decl.ingress == hyprimate::animation::PublicationKind::ApprovedPrepaintObservation;
             })) {
-            trace_failure(state.event, "continuation observation reservation unavailable");
+            trace_failure(state, state.event, "continuation observation reservation unavailable");
             return {.interrupted = true};
         }
 #ifdef HYPRIMATE_DIAGNOSTICS
@@ -906,7 +920,7 @@ namespace {
         else if (result.status == HYPRIMATE_WINDOW_COMPLETE) lifecycle_log("complete");
 #endif
         if (!observed) {
-            trace_failure(state.event, error); return {.interrupted = true};
+            trace_failure(state, state.event, error); return {.interrupted = true};
         }
         state.observation = wire;
         state.rebind_pending = false;
@@ -939,7 +953,7 @@ hyprimate::animation::Frame SPackageWindowBackend::initial_close_frame(State &st
         projected.publish_continuation_observation = observed.publish_continuation_observation;
         return projected;
     } catch (const std::exception &error) {
-        trace_failure(shader::Event::Close, error.what());
+        trace_failure(state, shader::Event::Close, error.what());
         return {.interrupted = true};
     }
 }
@@ -974,11 +988,11 @@ hyprimate::animation::Frame SPackageWindowBackend::advance(State &state, const S
         try {
             std::string error;
             if (!state.renderer->resize(step.capture, step.scale, error)) {
-                trace_failure(state.event, error);
+                trace_failure(state, state.event, error);
                 return {.interrupted = true};
             }
         } catch (const std::exception &error) {
-            trace_failure(state.event, error.what());
+            trace_failure(state, state.event, error.what());
             return {.interrupted = true};
         }
     }
@@ -1035,7 +1049,7 @@ hyprimate::animation::Frame SPackageWindowBackend::project_mapped(State &state, 
     }
     std::string error;
     if (!state.renderer->validate_window_capture(actual.capture, actual.scale, error)) {
-        trace_failure(state.event, error); return {.interrupted = true};
+        trace_failure(state, state.event, error); return {.interrupted = true};
     }
     if (state.event == shader::Event::Close && state.renderer->uses_capture_projection()) {
         state.capture_close_step = actual;
@@ -1145,7 +1159,7 @@ hyprimate::animation::Frame SPackageWindowBackend::project_mapped(State &state, 
             case shader::WindowProjectStatus::Complete:
                 return {};
             case shader::WindowProjectStatus::Error:
-                trace_failure(state.event, error);
+                trace_failure(state, state.event, error);
                 return {.interrupted = true};
         }
     }
@@ -1159,7 +1173,7 @@ hyprimate::animation::Frame SPackageWindowBackend::project_mapped(State &state, 
         std::ranges::any_of(program->program.package().continuations, [](const auto &decl) {
             return !decl.diagnostic_only && decl.ingress == hyprimate::animation::PublicationKind::AcceptedOwnerDraw;
         })) {
-        trace_failure(state.event, "continuation projection reservation unavailable");
+        trace_failure(state, state.event, "continuation projection reservation unavailable");
         return {.interrupted = true};
     }
     std::size_t staged_count = 0;
@@ -1174,7 +1188,7 @@ hyprimate::animation::Frame SPackageWindowBackend::project_mapped(State &state, 
         staged_count = ingress.count;
     } else projected = state.renderer->project_window(wire, frame, error);
     if (!projected) {
-        trace_failure(state.event, error); return {.interrupted = true};
+        trace_failure(state, state.event, error); return {.interrupted = true};
     }
     return {.running = true, .bounds = state.renderer->window_bounds(actual.capture),
         .publish_continuation_owner = staged_count != 0};
@@ -1388,7 +1402,7 @@ bool SPackageWindowBackend::authorize_projected_mapped(State &state, ResourceDat
     }
     if (source.token && advance && advance->host)
         advance->host->cancel_worker_sample(advance->handle, source.token);
-    trace_failure(state.event, error.empty() ? "window worker pool unavailable" : error);
+    trace_failure(state, state.event, error.empty() ? "window worker pool unavailable" : error);
     return false;
 }
 
@@ -1406,7 +1420,7 @@ bool SPackageWindowBackend::stage_approved_mapped(State &state, const Step &step
         staged, 0, step.event_seed, true, 0};
     std::string error;
     if (state.renderer->stage_worker_continuations(ingress, error)) return true;
-    trace_failure(state.event, error);
+    trace_failure(state, state.event, error);
     return false;
 }
 
@@ -1545,19 +1559,38 @@ bool SPackageWindowBackend::draw(State &state, const Draw<CHyprAnimationCanvas> 
 #ifdef HYPRIMATE_DIAGNOSTICS
         capture_result("refused", "not-drawn", error.c_str());
 #endif
-        if (live) trace_failure(state.event, error);
+        if (live) trace_failure(state, state.event, error);
     } catch (const std::exception &error) {
 #ifdef HYPRIMATE_DIAGNOSTICS
         capture_result("exception", "not-drawn", error.what());
 #endif
-        if (live) trace_failure(state.event, error.what());
+        if (live) trace_failure(state, state.event, error.what());
     }
     // Mirror/readonly failures must not abort the authoritative live instance.
     if (live) state.failed = true;
     return false;
 }
 
-void SPackageWindowBackend::end(State &state, ResourceData &, End) noexcept {
+void SPackageWindowBackend::note_backend_fault(ResourceData &resources, shader::Event event) noexcept {
+    const auto index = static_cast<std::size_t>(event);
+    if (index >= EVENT_COUNT || resources.backend_faulted[index]) return;
+    // The trusted Swarm package has no native counterpart in production;
+    // its failures keep their existing interrupted/stock behavior.
+    const auto &selection = resources.prepared[index];
+    if (selection.program && selection.program->origin == shader::WindowProgramOrigin::TrustedSwarm)
+        return;
+    resources.backend_faulted[index] = true;
+    if (!resources.backend_warned[index]) {
+        resources.backend_warned[index] = true;
+        try {
+            LOG(Log::WARN, "[hyprimate] shader {} package backend faulted; falling back to the native renderer",
+                EVENT_NAMES[index]);
+        } catch (...) {}
+    }
+}
+
+void SPackageWindowBackend::end(State &state, ResourceData &resources, End) noexcept {
+    if (state.failed) note_backend_fault(resources, state.event);
     const auto seed = state.seed;
     const bool retired = bool(state.renderer) || bool(state.close_bridge);
     state.renderer.reset();

@@ -81,6 +81,11 @@ struct SPackageWindowBackend {
     struct ResourceData : hyprimate::animation::ResourcesData<Settings, Prepared> {
         std::shared_ptr<hyprimate::wasm::WindowWorkerPool> workers;
         std::array<std::optional<Request>, EVENT_COUNT> requested{};
+        // Backend migration contract: a package that faults at runtime is
+        // disabled for that case (native renderer takes over) until its
+        // request changes or the config is force-refreshed. Warned once.
+        std::array<bool, EVENT_COUNT> backend_faulted{};
+        std::array<bool, EVENT_COUNT> backend_warned{};
     };
 
     static constexpr bool FIXED_CLOSE_PLACEMENT = true;
@@ -126,6 +131,7 @@ struct SPackageWindowBackend {
         ResourceData &resources, hyprimate::animation::MotionKind kind, ValuesUpdater update_values = nullptr);
     static hyprimate::animation::CloseStart close(State &state, const hyprimate::animation::Place &place,
         ResourceData &resources, ValuesUpdater update_values = nullptr);
+    static void note_backend_fault(ResourceData &resources, hyprimate::shader::Event event) noexcept;
     static bool bind_close_source(State &state, const hyprimate::Box &source,
         const CHyprAnimationCanvas::Image &image) noexcept;
     static bool bind_recentered_close_source(State &state, const hyprimate::Box &snapshot_device,

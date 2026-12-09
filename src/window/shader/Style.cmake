@@ -318,6 +318,14 @@ if(BUILD_TESTING)
     target_include_directories(shader-package-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
     add_test(NAME shader-package-tests COMMAND shader-package-tests)
 
+    add_executable(backend-selection-tests src/shader/tests/BackendSelectionTests.cpp)
+    target_link_libraries(backend-selection-tests PRIVATE shader-package)
+    add_dependencies(backend-selection-tests generate-config)
+    target_include_directories(backend-selection-tests PRIVATE ${CONFIG_GENERATED_DIR})
+    target_compile_definitions(backend-selection-tests PRIVATE
+        HYPRIMATE_SHADER_EXAMPLES="${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders")
+    add_test(NAME backend-selection-tests COMMAND backend-selection-tests)
+
     add_executable(shader-package-selection-tests src/shader/tests/PackageSelectionTests.cpp)
     target_link_libraries(shader-package-selection-tests PRIVATE shader-package)
     add_test(NAME shader-package-installation-tests COMMAND ${CMAKE_COMMAND}

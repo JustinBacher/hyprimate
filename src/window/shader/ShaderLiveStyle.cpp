@@ -21,6 +21,9 @@ std::array<std::string, SShaderModule::EVENT_COUNT> SShaderModule::refresh(Resou
     for (std::size_t i = 0; i < requests.size(); ++i) {
         auto &request = requests[i];
         if (!force && resources.requested[i] == request) continue;
+        // A changed (or forced) request retry clears any recorded fault.
+        resources.backend_faulted[i] = false;
+        resources.backend_warned[i] = false;
         const bool selected = !request.path.empty();
         if (!selected || request.duration == 0) {
             next[i] = {.program = {}, .values = {}, .duration = 0, .selected = selected};

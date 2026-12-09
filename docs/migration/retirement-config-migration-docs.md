@@ -83,24 +83,45 @@ For each effect that passes the criteria above (as relaxed by the accepted waive
    - The example should be self-contained and buildable without Hyprimate's native C++ code.
 
 ### 2. Configuration migration contract
-The docs mention "Configuration migration contract (not active)". Activate it:
+Status: **active behind native defaults** (contract only; no effect retired or default-flipped
+by this step). Implemented in `src/shader/BackendSelection.hpp` (decision + one-time
+`FallbackLatch`), `src/window/BackendParameters.hpp` (config accessors + parameter mapping),
+wired in `src/plugin/PluginRuntime.cpp`, `src/window/shared/PackageWindowStyle.{hpp,cpp}`,
+`src/window/shader/ShaderStyle.hpp`, and `src/workspace/WorkspaceStyleDispatch.cpp`.
+Covered by `backend-selection-tests` (`src/shader/tests/BackendSelectionTests.cpp`).
 
-1. **Define the migration path:**
-   - How does a user switch from native to package-based effects?
-   - Is there a config flag (e.g., `animation.backend = "package"` or per-effect `animation.<name>.backend`)?
-   - What happens if a package is missing or fails to load? (Fallback to native, or no animation?)
-   - How are parameters mapped between the old and new config formats?
+1. **Define the migration path:** done
+   - [x] Per-effect, per-case flag: `window.<open|close|movement>.options.<style>.backend`
+     (`native|package`, default `native`) for liquid, paper, cloth, bubble, smoke, burn and
+     construction, plus `workspace.options.<rotation|planet_hop|cube|lava>.backend`.
+     Case keys win over the shared style key; a case without a bundled package (e.g. bubble
+     resize, smoke) stays native even when `package` is selected.
+   - [x] Missing/unloadable package: selection is declined and the native renderer serves
+     that case; logged once per style/case/package.
+   - [x] Runtime fault: the failing style/case/package is latched (one-time warning), the
+     in-flight animation is declined so native takes over, and other cases/effects are
+     unaffected. A changed request or reload clears the latch and may retry the package.
+   - [x] Parameter mapping: existing `window.*.options.<style>.*` values map onto the bundled
+     package's declared parameters by name (enum options as their package integer codes,
+     out-of-range values clamped, undeclared names ignored); explicit `effect_parameters`
+     keys win. `mapped_parameters_json()` is the shared mapping entry point.
 
-2. **Implement the migration:**
-   - Add the config flag(s) to `config/settings.json`.
-   - Update the config parser in `src/` to handle the new options.
-   - Ensure that existing user configs continue to work (backward compatibility).
-   - If a package is missing, fall back to native with a warning log message.
+2. **Implement the migration:** done
+   - [x] Flags added to `config/settings.json` (all default `native`); `docs/configuration.md`
+     regenerated with `tools/generate_config.py`.
+   - [x] Parser/selection wiring in `src/` as listed above.
+   - [x] Backward compatibility: configs that never mention `backend` select native for every
+     style and case (asserted in `backend-selection-tests`, together with missing-package
+     fallback, faulting-package fallback, and per-case fallback for partially covered effects).
+   - [x] Fallback warning is one-time per latched style/case/package key.
 
-3. **Document the migration:**
-   - Add a section to `README.md` (or a new doc) explaining how to switch to package-based animations.
-   - Document the parameter mapping for each retired effect.
-   - Document what happens when a package fails to load.
+3. **Document the migration:** partially done
+   - [x] Generated reference in `docs/configuration.md` documents every `backend` key.
+   - [ ] `README.md` section explaining how to switch (README is user-owned; needs explicit
+     user request before editing).
+   - [x] Parameter mapping and failure behavior documented in the generated key descriptions
+     above and in `src/window/BackendParameters.hpp`; per-effect retirement docs still belong
+     to Scope 1/3 when an effect is actually retired.
 
 ### 3. Documentation updates
 1. **docs/configuration.md:**

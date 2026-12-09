@@ -26,9 +26,14 @@ struct SShaderModule : SPackageWindowBackend {
             Request{config.move.shared.effect, config.move.shared.effectParameters, config.move.shared.effectDuration},
             Request{config.resize.shared.effect, config.resize.shared.effectParameters, config.resize.shared.effectDuration}};
     }
+    // A case is package-backed only with a prepared program that has not
+    // faulted. Missing/failed/faulted packages fall back to the native
+    // renderer for that case (migration contract), never to no animation.
     static std::array<bool, EVENT_COUNT> event_overrides(const ResourceData &resources) noexcept {
         std::array<bool, EVENT_COUNT> overrides{};
-        for (std::size_t i = 0; i < overrides.size(); ++i) overrides[i] = resources.prepared[i].selected;
+        for (std::size_t i = 0; i < overrides.size(); ++i)
+            overrides[i] = resources.prepared[i].selected && resources.prepared[i].program != nullptr &&
+                !resources.backend_faulted[i];
         return overrides;
     }
     static std::array<std::string, EVENT_COUNT> refresh(ResourceData &resources,

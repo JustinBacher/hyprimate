@@ -25,6 +25,16 @@ inline int clamp_int(long long value, long long low, long long high) noexcept {
     return static_cast<int>(std::clamp(value, low, high));
 }
 
+inline Backend parse_backend(const std::string& text) noexcept {
+    if (text == "native") {
+        return Backend::Native;
+    }
+    if (text == "package") {
+        return Backend::Package;
+    }
+    return Backend::Native;
+}
+
 inline Shape parse_shape(const std::string& text) noexcept {
     if (text == "pillow") {
         return Shape::Pillow;
@@ -210,6 +220,46 @@ inline WorkspaceStyle parse_workspace_style(const std::string& text) noexcept {
     return WorkspaceStyle::Rotation;
 }
 
+inline RotationBackend parse_rotation_backend(const std::string& text) noexcept {
+    if (text == "native") {
+        return RotationBackend::Native;
+    }
+    if (text == "package") {
+        return RotationBackend::Package;
+    }
+    return RotationBackend::Native;
+}
+
+inline PlanetHopBackend parse_planet_hop_backend(const std::string& text) noexcept {
+    if (text == "native") {
+        return PlanetHopBackend::Native;
+    }
+    if (text == "package") {
+        return PlanetHopBackend::Package;
+    }
+    return PlanetHopBackend::Native;
+}
+
+inline CubeBackend parse_cube_backend(const std::string& text) noexcept {
+    if (text == "native") {
+        return CubeBackend::Native;
+    }
+    if (text == "package") {
+        return CubeBackend::Package;
+    }
+    return CubeBackend::Native;
+}
+
+inline LavaBackend parse_lava_backend(const std::string& text) noexcept {
+    if (text == "native") {
+        return LavaBackend::Native;
+    }
+    if (text == "package") {
+        return LavaBackend::Package;
+    }
+    return LavaBackend::Native;
+}
+
 inline RotationGapFillStyle parse_rotation_gap_fill_style(const std::string& text) noexcept {
     if (text == "morph") {
         return RotationGapFillStyle::Morph;
@@ -387,6 +437,20 @@ inline Variant parse_variant(const std::string& text) noexcept {
 } // namespace detail
 
 struct SConfigValues {
+    SP<Config::Values::CStringValue> m_globalLiquidBackend;
+    CConfigValue<Config::STRING> m_globalLiquidBackendSet;
+    SP<Config::Values::CStringValue> m_globalPaperBackend;
+    CConfigValue<Config::STRING> m_globalPaperBackendSet;
+    SP<Config::Values::CStringValue> m_globalClothBackend;
+    CConfigValue<Config::STRING> m_globalClothBackendSet;
+    SP<Config::Values::CStringValue> m_globalBubbleBackend;
+    CConfigValue<Config::STRING> m_globalBubbleBackendSet;
+    SP<Config::Values::CStringValue> m_globalSmokeBackend;
+    CConfigValue<Config::STRING> m_globalSmokeBackendSet;
+    SP<Config::Values::CStringValue> m_globalBurnBackend;
+    CConfigValue<Config::STRING> m_globalBurnBackendSet;
+    SP<Config::Values::CStringValue> m_globalConstructionBackend;
+    CConfigValue<Config::STRING> m_globalConstructionBackendSet;
     SP<Config::Values::CFloatValue> m_globalConstructionDuration;
     CConfigValue<Config::FLOAT> m_globalConstructionDurationSet;
     SP<Config::Values::CFloatValue> m_globalBurnDuration;
@@ -496,6 +560,10 @@ struct SConfigValues {
     SP<Config::Values::CStringValue> m_workspaceEffect;
     SP<Config::Values::CStringValue> m_workspaceEffectParameters;
     SP<Config::Values::CFloatValue> m_workspaceEffectDuration;
+    SP<Config::Values::CStringValue> m_workspaceRotationBackend;
+    SP<Config::Values::CStringValue> m_workspacePlanetHopBackend;
+    SP<Config::Values::CStringValue> m_workspaceCubeBackend;
+    SP<Config::Values::CStringValue> m_workspaceLavaBackend;
     SP<Config::Values::CFloatValue> m_workspaceRotationDuration;
     SP<Config::Values::CStringValue> m_workspaceRotationCurve;
     SP<Config::Values::CStringValue> m_workspaceRotationGapFillStyle;
@@ -590,6 +658,46 @@ struct SConfigValues {
     SP<Config::Values::CStringValue> m_resizeEffect;
     SP<Config::Values::CStringValue> m_resizeEffectParameters;
     SP<Config::Values::CFloatValue> m_resizeEffectDuration;
+    SP<Config::Values::CStringValue> m_liquidOpenBackend;
+    CConfigValue<Config::STRING> m_liquidOpenBackendSet;
+    SP<Config::Values::CStringValue> m_liquidCloseBackend;
+    CConfigValue<Config::STRING> m_liquidCloseBackendSet;
+    SP<Config::Values::CStringValue> m_liquidMovementBackend;
+    CConfigValue<Config::STRING> m_liquidMovementBackendSet;
+    SP<Config::Values::CStringValue> m_paperOpenBackend;
+    CConfigValue<Config::STRING> m_paperOpenBackendSet;
+    SP<Config::Values::CStringValue> m_paperCloseBackend;
+    CConfigValue<Config::STRING> m_paperCloseBackendSet;
+    SP<Config::Values::CStringValue> m_clothOpenBackend;
+    CConfigValue<Config::STRING> m_clothOpenBackendSet;
+    SP<Config::Values::CStringValue> m_clothCloseBackend;
+    CConfigValue<Config::STRING> m_clothCloseBackendSet;
+    SP<Config::Values::CStringValue> m_clothMovementBackend;
+    CConfigValue<Config::STRING> m_clothMovementBackendSet;
+    SP<Config::Values::CStringValue> m_bubbleOpenBackend;
+    CConfigValue<Config::STRING> m_bubbleOpenBackendSet;
+    SP<Config::Values::CStringValue> m_bubbleCloseBackend;
+    CConfigValue<Config::STRING> m_bubbleCloseBackendSet;
+    SP<Config::Values::CStringValue> m_bubbleMovementBackend;
+    CConfigValue<Config::STRING> m_bubbleMovementBackendSet;
+    SP<Config::Values::CStringValue> m_smokeOpenBackend;
+    CConfigValue<Config::STRING> m_smokeOpenBackendSet;
+    SP<Config::Values::CStringValue> m_smokeCloseBackend;
+    CConfigValue<Config::STRING> m_smokeCloseBackendSet;
+    SP<Config::Values::CStringValue> m_smokeMovementBackend;
+    CConfigValue<Config::STRING> m_smokeMovementBackendSet;
+    SP<Config::Values::CStringValue> m_burnOpenBackend;
+    CConfigValue<Config::STRING> m_burnOpenBackendSet;
+    SP<Config::Values::CStringValue> m_burnCloseBackend;
+    CConfigValue<Config::STRING> m_burnCloseBackendSet;
+    SP<Config::Values::CStringValue> m_burnMovementBackend;
+    CConfigValue<Config::STRING> m_burnMovementBackendSet;
+    SP<Config::Values::CStringValue> m_constructionOpenBackend;
+    CConfigValue<Config::STRING> m_constructionOpenBackendSet;
+    SP<Config::Values::CStringValue> m_constructionCloseBackend;
+    CConfigValue<Config::STRING> m_constructionCloseBackendSet;
+    SP<Config::Values::CStringValue> m_constructionMovementBackend;
+    CConfigValue<Config::STRING> m_constructionMovementBackendSet;
     SP<Config::Values::CFloatValue> m_openConstructionDuration;
     CConfigValue<Config::FLOAT> m_openConstructionDurationSet;
     SP<Config::Values::CFloatValue> m_closeConstructionDuration;
@@ -909,6 +1017,55 @@ struct SConfigValues {
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity): Schema-generated registration keeps each value and validator together.
 inline void registerConfigValues(HANDLE handle, SConfigValues& values) {
+    values.m_globalLiquidBackend = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:options:liquid:backend", "Shared liquid backend setting.", "native",
+        Config::Values::SStringValueOptions{.validator = [](const Config::STRING& value) -> std::expected<void, std::string> {
+            if (value == "native" || value == "package") {
+                return {};
+            }
+            return std::unexpected(std::string("plugin:hyprimate:window:options:liquid:backend must be one of: native, package"));
+        },});
+    values.m_globalPaperBackend = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:options:paper:backend", "Shared paper backend setting.", "native",
+        Config::Values::SStringValueOptions{.validator = [](const Config::STRING& value) -> std::expected<void, std::string> {
+            if (value == "native" || value == "package") {
+                return {};
+            }
+            return std::unexpected(std::string("plugin:hyprimate:window:options:paper:backend must be one of: native, package"));
+        },});
+    values.m_globalClothBackend = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:options:cloth:backend", "Shared cloth backend setting.", "native",
+        Config::Values::SStringValueOptions{.validator = [](const Config::STRING& value) -> std::expected<void, std::string> {
+            if (value == "native" || value == "package") {
+                return {};
+            }
+            return std::unexpected(std::string("plugin:hyprimate:window:options:cloth:backend must be one of: native, package"));
+        },});
+    values.m_globalBubbleBackend = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:options:bubble:backend", "Shared bubble backend setting.", "native",
+        Config::Values::SStringValueOptions{.validator = [](const Config::STRING& value) -> std::expected<void, std::string> {
+            if (value == "native" || value == "package") {
+                return {};
+            }
+            return std::unexpected(std::string("plugin:hyprimate:window:options:bubble:backend must be one of: native, package"));
+        },});
+    values.m_globalSmokeBackend = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:options:smoke:backend", "Shared smoke backend setting.", "native",
+        Config::Values::SStringValueOptions{.validator = [](const Config::STRING& value) -> std::expected<void, std::string> {
+            if (value == "native" || value == "package") {
+                return {};
+            }
+            return std::unexpected(std::string("plugin:hyprimate:window:options:smoke:backend must be one of: native, package"));
+        },});
+    values.m_globalBurnBackend = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:options:burn:backend", "Shared burn backend setting.", "native",
+        Config::Values::SStringValueOptions{.validator = [](const Config::STRING& value) -> std::expected<void, std::string> {
+            if (value == "native" || value == "package") {
+                return {};
+            }
+            return std::unexpected(std::string("plugin:hyprimate:window:options:burn:backend must be one of: native, package"));
+        },});
+    values.m_globalConstructionBackend = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:options:construction:backend", "Shared construction backend setting.", "native",
+        Config::Values::SStringValueOptions{.validator = [](const Config::STRING& value) -> std::expected<void, std::string> {
+            if (value == "native" || value == "package") {
+                return {};
+            }
+            return std::unexpected(std::string("plugin:hyprimate:window:options:construction:backend must be one of: native, package"));
+        },});
     values.m_globalConstructionDuration = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:options:construction:duration", "Shared construction duration setting.", 620.0F,
         Config::Values::SFloatValueOptions{.min = 0.0F});
     values.m_globalBurnDuration = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:options:burn:duration", "Shared burn duration setting.", 1000.0F,
@@ -1083,6 +1240,34 @@ inline void registerConfigValues(HANDLE handle, SConfigValues& values) {
     values.m_workspaceEffectParameters = makeShared<Config::Values::CStringValue>("plugin:hyprimate:workspace:effect_parameters", "Changes the selected custom transition by overriding its declared shader parameters with a JSON object.", "{}");
     values.m_workspaceEffectDuration = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:workspace:effect_duration", "Sets the custom shader transition length in milliseconds. Zero uses the selected built-in style instead.", 600.0F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 60000.0F});
+    values.m_workspaceRotationBackend = makeShared<Config::Values::CStringValue>("plugin:hyprimate:workspace:options:rotation:backend", "Chooses whether the rotation workspace transition uses the native renderer (`native`, the default) or its bundled effect package (`package`). A missing or faulting package falls back to the native transition.", "native",
+        Config::Values::SStringValueOptions{.validator = [](const Config::STRING& value) -> std::expected<void, std::string> {
+            if (value == "native" || value == "package") {
+                return {};
+            }
+            return std::unexpected(std::string("plugin:hyprimate:workspace:options:rotation:backend must be one of: native, package"));
+        },});
+    values.m_workspacePlanetHopBackend = makeShared<Config::Values::CStringValue>("plugin:hyprimate:workspace:options:planet_hop:backend", "Chooses whether the planet_hop workspace transition uses the native renderer (`native`, the default) or its bundled effect package (`package`). A missing or faulting package falls back to the native transition.", "native",
+        Config::Values::SStringValueOptions{.validator = [](const Config::STRING& value) -> std::expected<void, std::string> {
+            if (value == "native" || value == "package") {
+                return {};
+            }
+            return std::unexpected(std::string("plugin:hyprimate:workspace:options:planet_hop:backend must be one of: native, package"));
+        },});
+    values.m_workspaceCubeBackend = makeShared<Config::Values::CStringValue>("plugin:hyprimate:workspace:options:cube:backend", "Chooses whether the cube workspace transition uses the native renderer (`native`, the default) or its bundled effect package (`package`). A missing or faulting package falls back to the native transition.", "native",
+        Config::Values::SStringValueOptions{.validator = [](const Config::STRING& value) -> std::expected<void, std::string> {
+            if (value == "native" || value == "package") {
+                return {};
+            }
+            return std::unexpected(std::string("plugin:hyprimate:workspace:options:cube:backend must be one of: native, package"));
+        },});
+    values.m_workspaceLavaBackend = makeShared<Config::Values::CStringValue>("plugin:hyprimate:workspace:options:lava:backend", "Chooses whether the lava workspace transition uses the native renderer (`native`, the default) or its bundled effect package (`package`). A missing or faulting package falls back to the native transition.", "native",
+        Config::Values::SStringValueOptions{.validator = [](const Config::STRING& value) -> std::expected<void, std::string> {
+            if (value == "native" || value == "package") {
+                return {};
+            }
+            return std::unexpected(std::string("plugin:hyprimate:workspace:options:lava:backend must be one of: native, package"));
+        },});
     values.m_workspaceRotationDuration = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:workspace:options:rotation:duration", "Sets how long the workspace rotation takes in milliseconds.", 600.0F,
         Config::Values::SFloatValueOptions{.min = 0.0F});
     values.m_workspaceRotationCurve = makeShared<Config::Values::CStringValue>("plugin:hyprimate:workspace:options:rotation:curve", "Changes the pace of rotation using an animation curve name, as defined with hl.curve. Unknown names leave the previous valid curve in place, and overshoot is limited to the rotation range.", "default");
@@ -1286,6 +1471,146 @@ inline void registerConfigValues(HANDLE handle, SConfigValues& values) {
     values.m_resizeEffectParameters = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:resize:effect_parameters", "Changes the resize shader effect using JSON text that overrides parameters declared by its package.", "{}");
     values.m_resizeEffectDuration = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:resize:effect_duration", "Sets how long the custom resize effect settles, in milliseconds. Zero falls back to Hyprland's own resize animation.", 350.0F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 60000.0F});
+    values.m_liquidOpenBackend = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:open:options:liquid:backend", "Chooses whether opening uses the native liquid renderer (`native`, the default) or its bundled effect package (`package`). A missing or faulting package falls back to the native renderer for this case only.", "native",
+        Config::Values::SStringValueOptions{.validator = [](const Config::STRING& value) -> std::expected<void, std::string> {
+            if (value == "native" || value == "package") {
+                return {};
+            }
+            return std::unexpected(std::string("plugin:hyprimate:window:open:options:liquid:backend must be one of: native, package"));
+        },});
+    values.m_liquidCloseBackend = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:close:options:liquid:backend", "Chooses whether closing uses the native liquid renderer (`native`, the default) or its bundled effect package (`package`). A missing or faulting package falls back to the native renderer for this case only.", "native",
+        Config::Values::SStringValueOptions{.validator = [](const Config::STRING& value) -> std::expected<void, std::string> {
+            if (value == "native" || value == "package") {
+                return {};
+            }
+            return std::unexpected(std::string("plugin:hyprimate:window:close:options:liquid:backend must be one of: native, package"));
+        },});
+    values.m_liquidMovementBackend = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:movement:options:liquid:backend", "Chooses whether movement uses the native liquid renderer (`native`, the default) or its bundled effect package (`package`). A missing or faulting package falls back to the native renderer for this case only.", "native",
+        Config::Values::SStringValueOptions{.validator = [](const Config::STRING& value) -> std::expected<void, std::string> {
+            if (value == "native" || value == "package") {
+                return {};
+            }
+            return std::unexpected(std::string("plugin:hyprimate:window:movement:options:liquid:backend must be one of: native, package"));
+        },});
+    values.m_paperOpenBackend = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:open:options:paper:backend", "Chooses whether opening uses the native paper renderer (`native`, the default) or its bundled effect package (`package`). A missing or faulting package falls back to the native renderer for this case only.", "native",
+        Config::Values::SStringValueOptions{.validator = [](const Config::STRING& value) -> std::expected<void, std::string> {
+            if (value == "native" || value == "package") {
+                return {};
+            }
+            return std::unexpected(std::string("plugin:hyprimate:window:open:options:paper:backend must be one of: native, package"));
+        },});
+    values.m_paperCloseBackend = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:close:options:paper:backend", "Chooses whether closing uses the native paper renderer (`native`, the default) or its bundled effect package (`package`). A missing or faulting package falls back to the native renderer for this case only.", "native",
+        Config::Values::SStringValueOptions{.validator = [](const Config::STRING& value) -> std::expected<void, std::string> {
+            if (value == "native" || value == "package") {
+                return {};
+            }
+            return std::unexpected(std::string("plugin:hyprimate:window:close:options:paper:backend must be one of: native, package"));
+        },});
+    values.m_clothOpenBackend = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:open:options:cloth:backend", "Chooses whether opening uses the native cloth renderer (`native`, the default) or its bundled effect package (`package`). A missing or faulting package falls back to the native renderer for this case only.", "native",
+        Config::Values::SStringValueOptions{.validator = [](const Config::STRING& value) -> std::expected<void, std::string> {
+            if (value == "native" || value == "package") {
+                return {};
+            }
+            return std::unexpected(std::string("plugin:hyprimate:window:open:options:cloth:backend must be one of: native, package"));
+        },});
+    values.m_clothCloseBackend = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:close:options:cloth:backend", "Chooses whether closing uses the native cloth renderer (`native`, the default) or its bundled effect package (`package`). A missing or faulting package falls back to the native renderer for this case only.", "native",
+        Config::Values::SStringValueOptions{.validator = [](const Config::STRING& value) -> std::expected<void, std::string> {
+            if (value == "native" || value == "package") {
+                return {};
+            }
+            return std::unexpected(std::string("plugin:hyprimate:window:close:options:cloth:backend must be one of: native, package"));
+        },});
+    values.m_clothMovementBackend = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:movement:options:cloth:backend", "Chooses whether movement uses the native cloth renderer (`native`, the default) or its bundled effect package (`package`). A missing or faulting package falls back to the native renderer for this case only.", "native",
+        Config::Values::SStringValueOptions{.validator = [](const Config::STRING& value) -> std::expected<void, std::string> {
+            if (value == "native" || value == "package") {
+                return {};
+            }
+            return std::unexpected(std::string("plugin:hyprimate:window:movement:options:cloth:backend must be one of: native, package"));
+        },});
+    values.m_bubbleOpenBackend = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:open:options:bubble:backend", "Chooses whether opening uses the native bubble renderer (`native`, the default) or its bundled effect package (`package`). A missing or faulting package falls back to the native renderer for this case only.", "native",
+        Config::Values::SStringValueOptions{.validator = [](const Config::STRING& value) -> std::expected<void, std::string> {
+            if (value == "native" || value == "package") {
+                return {};
+            }
+            return std::unexpected(std::string("plugin:hyprimate:window:open:options:bubble:backend must be one of: native, package"));
+        },});
+    values.m_bubbleCloseBackend = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:close:options:bubble:backend", "Chooses whether closing uses the native bubble renderer (`native`, the default) or its bundled effect package (`package`). A missing or faulting package falls back to the native renderer for this case only.", "native",
+        Config::Values::SStringValueOptions{.validator = [](const Config::STRING& value) -> std::expected<void, std::string> {
+            if (value == "native" || value == "package") {
+                return {};
+            }
+            return std::unexpected(std::string("plugin:hyprimate:window:close:options:bubble:backend must be one of: native, package"));
+        },});
+    values.m_bubbleMovementBackend = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:movement:options:bubble:backend", "Chooses whether movement uses the native bubble renderer (`native`, the default) or its bundled effect package (`package`). A missing or faulting package falls back to the native renderer for this case only.", "native",
+        Config::Values::SStringValueOptions{.validator = [](const Config::STRING& value) -> std::expected<void, std::string> {
+            if (value == "native" || value == "package") {
+                return {};
+            }
+            return std::unexpected(std::string("plugin:hyprimate:window:movement:options:bubble:backend must be one of: native, package"));
+        },});
+    values.m_smokeOpenBackend = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:open:options:smoke:backend", "Chooses whether opening uses the native smoke renderer (`native`, the default) or its bundled effect package (`package`). A missing or faulting package falls back to the native renderer for this case only.", "native",
+        Config::Values::SStringValueOptions{.validator = [](const Config::STRING& value) -> std::expected<void, std::string> {
+            if (value == "native" || value == "package") {
+                return {};
+            }
+            return std::unexpected(std::string("plugin:hyprimate:window:open:options:smoke:backend must be one of: native, package"));
+        },});
+    values.m_smokeCloseBackend = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:close:options:smoke:backend", "Chooses whether closing uses the native smoke renderer (`native`, the default) or its bundled effect package (`package`). A missing or faulting package falls back to the native renderer for this case only.", "native",
+        Config::Values::SStringValueOptions{.validator = [](const Config::STRING& value) -> std::expected<void, std::string> {
+            if (value == "native" || value == "package") {
+                return {};
+            }
+            return std::unexpected(std::string("plugin:hyprimate:window:close:options:smoke:backend must be one of: native, package"));
+        },});
+    values.m_smokeMovementBackend = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:movement:options:smoke:backend", "Chooses whether movement uses the native smoke renderer (`native`, the default) or its bundled effect package (`package`). A missing or faulting package falls back to the native renderer for this case only.", "native",
+        Config::Values::SStringValueOptions{.validator = [](const Config::STRING& value) -> std::expected<void, std::string> {
+            if (value == "native" || value == "package") {
+                return {};
+            }
+            return std::unexpected(std::string("plugin:hyprimate:window:movement:options:smoke:backend must be one of: native, package"));
+        },});
+    values.m_burnOpenBackend = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:open:options:burn:backend", "Chooses whether opening uses the native burn renderer (`native`, the default) or its bundled effect package (`package`). A missing or faulting package falls back to the native renderer for this case only.", "native",
+        Config::Values::SStringValueOptions{.validator = [](const Config::STRING& value) -> std::expected<void, std::string> {
+            if (value == "native" || value == "package") {
+                return {};
+            }
+            return std::unexpected(std::string("plugin:hyprimate:window:open:options:burn:backend must be one of: native, package"));
+        },});
+    values.m_burnCloseBackend = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:close:options:burn:backend", "Chooses whether closing uses the native burn renderer (`native`, the default) or its bundled effect package (`package`). A missing or faulting package falls back to the native renderer for this case only.", "native",
+        Config::Values::SStringValueOptions{.validator = [](const Config::STRING& value) -> std::expected<void, std::string> {
+            if (value == "native" || value == "package") {
+                return {};
+            }
+            return std::unexpected(std::string("plugin:hyprimate:window:close:options:burn:backend must be one of: native, package"));
+        },});
+    values.m_burnMovementBackend = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:movement:options:burn:backend", "Chooses whether movement uses the native burn renderer (`native`, the default) or its bundled effect package (`package`). A missing or faulting package falls back to the native renderer for this case only.", "native",
+        Config::Values::SStringValueOptions{.validator = [](const Config::STRING& value) -> std::expected<void, std::string> {
+            if (value == "native" || value == "package") {
+                return {};
+            }
+            return std::unexpected(std::string("plugin:hyprimate:window:movement:options:burn:backend must be one of: native, package"));
+        },});
+    values.m_constructionOpenBackend = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:open:options:construction:backend", "Chooses whether opening uses the native construction renderer (`native`, the default) or its bundled effect package (`package`). A missing or faulting package falls back to the native renderer for this case only.", "native",
+        Config::Values::SStringValueOptions{.validator = [](const Config::STRING& value) -> std::expected<void, std::string> {
+            if (value == "native" || value == "package") {
+                return {};
+            }
+            return std::unexpected(std::string("plugin:hyprimate:window:open:options:construction:backend must be one of: native, package"));
+        },});
+    values.m_constructionCloseBackend = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:close:options:construction:backend", "Chooses whether closing uses the native construction renderer (`native`, the default) or its bundled effect package (`package`). A missing or faulting package falls back to the native renderer for this case only.", "native",
+        Config::Values::SStringValueOptions{.validator = [](const Config::STRING& value) -> std::expected<void, std::string> {
+            if (value == "native" || value == "package") {
+                return {};
+            }
+            return std::unexpected(std::string("plugin:hyprimate:window:close:options:construction:backend must be one of: native, package"));
+        },});
+    values.m_constructionMovementBackend = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:movement:options:construction:backend", "Chooses whether movement uses the native construction renderer (`native`, the default) or its bundled effect package (`package`). A missing or faulting package falls back to the native renderer for this case only.", "native",
+        Config::Values::SStringValueOptions{.validator = [](const Config::STRING& value) -> std::expected<void, std::string> {
+            if (value == "native" || value == "package") {
+                return {};
+            }
+            return std::unexpected(std::string("plugin:hyprimate:window:movement:options:construction:backend must be one of: native, package"));
+        },});
     values.m_openConstructionDuration = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:open:options:construction:duration", "Sets how long the crew takes to build the opening window, in milliseconds.", 620.0F,
         Config::Values::SFloatValueOptions{.min = 0.0F});
     values.m_closeConstructionDuration = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:close:options:construction:duration", "Sets how long the crew takes to clear the closing window and let it collapse, in milliseconds.", 850.0F,
@@ -1777,7 +2102,14 @@ inline void registerConfigValues(HANDLE handle, SConfigValues& values) {
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
     values.m_closeSwarmVariation = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:close:options:swarm:variation", "Changes how much creatures differ in speed, grip and curved paths. Zero makes them travel straight and alike.", 0.5F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
-    if (!HyprlandAPI::addConfigValueV2(handle, values.m_globalConstructionDuration)
+    if (!HyprlandAPI::addConfigValueV2(handle, values.m_globalLiquidBackend)
+     || !HyprlandAPI::addConfigValueV2(handle, values.m_globalPaperBackend)
+     || !HyprlandAPI::addConfigValueV2(handle, values.m_globalClothBackend)
+     || !HyprlandAPI::addConfigValueV2(handle, values.m_globalBubbleBackend)
+     || !HyprlandAPI::addConfigValueV2(handle, values.m_globalSmokeBackend)
+     || !HyprlandAPI::addConfigValueV2(handle, values.m_globalBurnBackend)
+     || !HyprlandAPI::addConfigValueV2(handle, values.m_globalConstructionBackend)
+     || !HyprlandAPI::addConfigValueV2(handle, values.m_globalConstructionDuration)
      || !HyprlandAPI::addConfigValueV2(handle, values.m_globalBurnDuration)
      || !HyprlandAPI::addConfigValueV2(handle, values.m_globalLiquidStrength)
      || !HyprlandAPI::addConfigValueV2(handle, values.m_globalLiquidViscosity)
@@ -1834,6 +2166,10 @@ inline void registerConfigValues(HANDLE handle, SConfigValues& values) {
      || !HyprlandAPI::addConfigValueV2(handle, values.m_workspaceEffect)
      || !HyprlandAPI::addConfigValueV2(handle, values.m_workspaceEffectParameters)
      || !HyprlandAPI::addConfigValueV2(handle, values.m_workspaceEffectDuration)
+     || !HyprlandAPI::addConfigValueV2(handle, values.m_workspaceRotationBackend)
+     || !HyprlandAPI::addConfigValueV2(handle, values.m_workspacePlanetHopBackend)
+     || !HyprlandAPI::addConfigValueV2(handle, values.m_workspaceCubeBackend)
+     || !HyprlandAPI::addConfigValueV2(handle, values.m_workspaceLavaBackend)
      || !HyprlandAPI::addConfigValueV2(handle, values.m_workspaceRotationDuration)
      || !HyprlandAPI::addConfigValueV2(handle, values.m_workspaceRotationCurve)
      || !HyprlandAPI::addConfigValueV2(handle, values.m_workspaceRotationGapFillStyle)
@@ -1928,6 +2264,26 @@ inline void registerConfigValues(HANDLE handle, SConfigValues& values) {
      || !HyprlandAPI::addConfigValueV2(handle, values.m_resizeEffect)
      || !HyprlandAPI::addConfigValueV2(handle, values.m_resizeEffectParameters)
      || !HyprlandAPI::addConfigValueV2(handle, values.m_resizeEffectDuration)
+     || !HyprlandAPI::addConfigValueV2(handle, values.m_liquidOpenBackend)
+     || !HyprlandAPI::addConfigValueV2(handle, values.m_liquidCloseBackend)
+     || !HyprlandAPI::addConfigValueV2(handle, values.m_liquidMovementBackend)
+     || !HyprlandAPI::addConfigValueV2(handle, values.m_paperOpenBackend)
+     || !HyprlandAPI::addConfigValueV2(handle, values.m_paperCloseBackend)
+     || !HyprlandAPI::addConfigValueV2(handle, values.m_clothOpenBackend)
+     || !HyprlandAPI::addConfigValueV2(handle, values.m_clothCloseBackend)
+     || !HyprlandAPI::addConfigValueV2(handle, values.m_clothMovementBackend)
+     || !HyprlandAPI::addConfigValueV2(handle, values.m_bubbleOpenBackend)
+     || !HyprlandAPI::addConfigValueV2(handle, values.m_bubbleCloseBackend)
+     || !HyprlandAPI::addConfigValueV2(handle, values.m_bubbleMovementBackend)
+     || !HyprlandAPI::addConfigValueV2(handle, values.m_smokeOpenBackend)
+     || !HyprlandAPI::addConfigValueV2(handle, values.m_smokeCloseBackend)
+     || !HyprlandAPI::addConfigValueV2(handle, values.m_smokeMovementBackend)
+     || !HyprlandAPI::addConfigValueV2(handle, values.m_burnOpenBackend)
+     || !HyprlandAPI::addConfigValueV2(handle, values.m_burnCloseBackend)
+     || !HyprlandAPI::addConfigValueV2(handle, values.m_burnMovementBackend)
+     || !HyprlandAPI::addConfigValueV2(handle, values.m_constructionOpenBackend)
+     || !HyprlandAPI::addConfigValueV2(handle, values.m_constructionCloseBackend)
+     || !HyprlandAPI::addConfigValueV2(handle, values.m_constructionMovementBackend)
      || !HyprlandAPI::addConfigValueV2(handle, values.m_openConstructionDuration)
      || !HyprlandAPI::addConfigValueV2(handle, values.m_closeConstructionDuration)
      || !HyprlandAPI::addConfigValueV2(handle, values.m_constructionWorkerSize)
@@ -2119,6 +2475,13 @@ inline void registerConfigValues(HANDLE handle, SConfigValues& values) {
      || !HyprlandAPI::addConfigValueV2(handle, values.m_closeSwarmVariation)) {
         throw std::runtime_error("[hyprimate] failed to register configuration values");
     }
+    values.m_globalLiquidBackendSet.bind("plugin:hyprimate:window:options:liquid:backend");
+    values.m_globalPaperBackendSet.bind("plugin:hyprimate:window:options:paper:backend");
+    values.m_globalClothBackendSet.bind("plugin:hyprimate:window:options:cloth:backend");
+    values.m_globalBubbleBackendSet.bind("plugin:hyprimate:window:options:bubble:backend");
+    values.m_globalSmokeBackendSet.bind("plugin:hyprimate:window:options:smoke:backend");
+    values.m_globalBurnBackendSet.bind("plugin:hyprimate:window:options:burn:backend");
+    values.m_globalConstructionBackendSet.bind("plugin:hyprimate:window:options:construction:backend");
     values.m_globalConstructionDurationSet.bind("plugin:hyprimate:window:options:construction:duration");
     values.m_globalBurnDurationSet.bind("plugin:hyprimate:window:options:burn:duration");
     values.m_globalLiquidStrengthSet.bind("plugin:hyprimate:window:options:liquid:strength");
@@ -2171,6 +2534,26 @@ inline void registerConfigValues(HANDLE handle, SConfigValues& values) {
     values.m_globalLiquidSideSet.bind("plugin:hyprimate:window:options:liquid:side");
     values.m_globalLiquidSplashSet.bind("plugin:hyprimate:window:options:liquid:splash");
     values.m_globalClothSideSet.bind("plugin:hyprimate:window:options:cloth:side");
+    values.m_liquidOpenBackendSet.bind("plugin:hyprimate:window:open:options:liquid:backend");
+    values.m_liquidCloseBackendSet.bind("plugin:hyprimate:window:close:options:liquid:backend");
+    values.m_liquidMovementBackendSet.bind("plugin:hyprimate:window:movement:options:liquid:backend");
+    values.m_paperOpenBackendSet.bind("plugin:hyprimate:window:open:options:paper:backend");
+    values.m_paperCloseBackendSet.bind("plugin:hyprimate:window:close:options:paper:backend");
+    values.m_clothOpenBackendSet.bind("plugin:hyprimate:window:open:options:cloth:backend");
+    values.m_clothCloseBackendSet.bind("plugin:hyprimate:window:close:options:cloth:backend");
+    values.m_clothMovementBackendSet.bind("plugin:hyprimate:window:movement:options:cloth:backend");
+    values.m_bubbleOpenBackendSet.bind("plugin:hyprimate:window:open:options:bubble:backend");
+    values.m_bubbleCloseBackendSet.bind("plugin:hyprimate:window:close:options:bubble:backend");
+    values.m_bubbleMovementBackendSet.bind("plugin:hyprimate:window:movement:options:bubble:backend");
+    values.m_smokeOpenBackendSet.bind("plugin:hyprimate:window:open:options:smoke:backend");
+    values.m_smokeCloseBackendSet.bind("plugin:hyprimate:window:close:options:smoke:backend");
+    values.m_smokeMovementBackendSet.bind("plugin:hyprimate:window:movement:options:smoke:backend");
+    values.m_burnOpenBackendSet.bind("plugin:hyprimate:window:open:options:burn:backend");
+    values.m_burnCloseBackendSet.bind("plugin:hyprimate:window:close:options:burn:backend");
+    values.m_burnMovementBackendSet.bind("plugin:hyprimate:window:movement:options:burn:backend");
+    values.m_constructionOpenBackendSet.bind("plugin:hyprimate:window:open:options:construction:backend");
+    values.m_constructionCloseBackendSet.bind("plugin:hyprimate:window:close:options:construction:backend");
+    values.m_constructionMovementBackendSet.bind("plugin:hyprimate:window:movement:options:construction:backend");
     values.m_openConstructionDurationSet.bind("plugin:hyprimate:window:open:options:construction:duration");
     values.m_closeConstructionDurationSet.bind("plugin:hyprimate:window:close:options:construction:duration");
     values.m_openBurnDurationSet.bind("plugin:hyprimate:window:open:options:burn:duration");
@@ -2302,6 +2685,13 @@ inline void registerConfigValues(HANDLE handle, SConfigValues& values) {
 // NOLINTNEXTLINE(readability-function-cognitive-complexity): Schema-generated reads include per-setting inheritance decisions.
 inline SConfig readConfig(const SConfigValues& values) {
     SConfig config;
+    config.liquid.shared.backend = detail::parse_backend(values.m_globalLiquidBackend->value());
+    config.paper.shared.backend = detail::parse_backend(values.m_globalPaperBackend->value());
+    config.cloth.shared.backend = detail::parse_backend(values.m_globalClothBackend->value());
+    config.bubble.shared.backend = detail::parse_backend(values.m_globalBubbleBackend->value());
+    config.smoke.shared.backend = detail::parse_backend(values.m_globalSmokeBackend->value());
+    config.burn.shared.backend = detail::parse_backend(values.m_globalBurnBackend->value());
+    config.construction.shared.backend = detail::parse_backend(values.m_globalConstructionBackend->value());
     config.construction.shared.duration = detail::clamp_float(values.m_globalConstructionDuration->value(), 0.0F);
     config.burn.shared.duration = detail::clamp_float(values.m_globalBurnDuration->value(), 0.0F);
     config.liquid.shared.strength = detail::clamp_float(values.m_globalLiquidStrength->value(), 0.0F, 1.5F);
@@ -2359,6 +2749,10 @@ inline SConfig readConfig(const SConfigValues& values) {
     config.workspace.effect = values.m_workspaceEffect->value();
     config.workspace.effectParameters = values.m_workspaceEffectParameters->value();
     config.workspace.effectDuration = detail::clamp_float(values.m_workspaceEffectDuration->value(), 0.0F, 60000.0F);
+    config.workspace.rotation.backend = detail::parse_rotation_backend(values.m_workspaceRotationBackend->value());
+    config.workspace.planetHop.backend = detail::parse_planet_hop_backend(values.m_workspacePlanetHopBackend->value());
+    config.workspace.cube.backend = detail::parse_cube_backend(values.m_workspaceCubeBackend->value());
+    config.workspace.lava.backend = detail::parse_lava_backend(values.m_workspaceLavaBackend->value());
     config.workspace.rotation.duration = detail::clamp_float(values.m_workspaceRotationDuration->value(), 0.0F);
     config.workspace.rotation.curve = values.m_workspaceRotationCurve->value();
     config.workspace.rotation.gapFillStyle = detail::parse_rotation_gap_fill_style(values.m_workspaceRotationGapFillStyle->value());
@@ -2453,6 +2847,26 @@ inline SConfig readConfig(const SConfigValues& values) {
     config.resize.shared.effect = values.m_resizeEffect->value();
     config.resize.shared.effectParameters = values.m_resizeEffectParameters->value();
     config.resize.shared.effectDuration = detail::clamp_float(values.m_resizeEffectDuration->value(), 0.0F, 60000.0F);
+    config.liquid.open.backend = detail::parse_backend((values.m_liquidOpenBackendSet.setByUser() || !values.m_globalLiquidBackendSet.setByUser() ? values.m_liquidOpenBackend->value() : values.m_globalLiquidBackend->value()));
+    config.liquid.close.backend = detail::parse_backend((values.m_liquidCloseBackendSet.setByUser() || !values.m_globalLiquidBackendSet.setByUser() ? values.m_liquidCloseBackend->value() : values.m_globalLiquidBackend->value()));
+    config.liquid.movement.backend = detail::parse_backend((values.m_liquidMovementBackendSet.setByUser() || !values.m_globalLiquidBackendSet.setByUser() ? values.m_liquidMovementBackend->value() : values.m_globalLiquidBackend->value()));
+    config.paper.open.backend = detail::parse_backend((values.m_paperOpenBackendSet.setByUser() || !values.m_globalPaperBackendSet.setByUser() ? values.m_paperOpenBackend->value() : values.m_globalPaperBackend->value()));
+    config.paper.close.backend = detail::parse_backend((values.m_paperCloseBackendSet.setByUser() || !values.m_globalPaperBackendSet.setByUser() ? values.m_paperCloseBackend->value() : values.m_globalPaperBackend->value()));
+    config.cloth.open.backend = detail::parse_backend((values.m_clothOpenBackendSet.setByUser() || !values.m_globalClothBackendSet.setByUser() ? values.m_clothOpenBackend->value() : values.m_globalClothBackend->value()));
+    config.cloth.close.backend = detail::parse_backend((values.m_clothCloseBackendSet.setByUser() || !values.m_globalClothBackendSet.setByUser() ? values.m_clothCloseBackend->value() : values.m_globalClothBackend->value()));
+    config.cloth.movement.backend = detail::parse_backend((values.m_clothMovementBackendSet.setByUser() || !values.m_globalClothBackendSet.setByUser() ? values.m_clothMovementBackend->value() : values.m_globalClothBackend->value()));
+    config.bubble.open.backend = detail::parse_backend((values.m_bubbleOpenBackendSet.setByUser() || !values.m_globalBubbleBackendSet.setByUser() ? values.m_bubbleOpenBackend->value() : values.m_globalBubbleBackend->value()));
+    config.bubble.close.backend = detail::parse_backend((values.m_bubbleCloseBackendSet.setByUser() || !values.m_globalBubbleBackendSet.setByUser() ? values.m_bubbleCloseBackend->value() : values.m_globalBubbleBackend->value()));
+    config.bubble.movement.backend = detail::parse_backend((values.m_bubbleMovementBackendSet.setByUser() || !values.m_globalBubbleBackendSet.setByUser() ? values.m_bubbleMovementBackend->value() : values.m_globalBubbleBackend->value()));
+    config.smoke.open.backend = detail::parse_backend((values.m_smokeOpenBackendSet.setByUser() || !values.m_globalSmokeBackendSet.setByUser() ? values.m_smokeOpenBackend->value() : values.m_globalSmokeBackend->value()));
+    config.smoke.close.backend = detail::parse_backend((values.m_smokeCloseBackendSet.setByUser() || !values.m_globalSmokeBackendSet.setByUser() ? values.m_smokeCloseBackend->value() : values.m_globalSmokeBackend->value()));
+    config.smoke.movement.backend = detail::parse_backend((values.m_smokeMovementBackendSet.setByUser() || !values.m_globalSmokeBackendSet.setByUser() ? values.m_smokeMovementBackend->value() : values.m_globalSmokeBackend->value()));
+    config.burn.open.backend = detail::parse_backend((values.m_burnOpenBackendSet.setByUser() || !values.m_globalBurnBackendSet.setByUser() ? values.m_burnOpenBackend->value() : values.m_globalBurnBackend->value()));
+    config.burn.close.backend = detail::parse_backend((values.m_burnCloseBackendSet.setByUser() || !values.m_globalBurnBackendSet.setByUser() ? values.m_burnCloseBackend->value() : values.m_globalBurnBackend->value()));
+    config.burn.movement.backend = detail::parse_backend((values.m_burnMovementBackendSet.setByUser() || !values.m_globalBurnBackendSet.setByUser() ? values.m_burnMovementBackend->value() : values.m_globalBurnBackend->value()));
+    config.construction.open.backend = detail::parse_backend((values.m_constructionOpenBackendSet.setByUser() || !values.m_globalConstructionBackendSet.setByUser() ? values.m_constructionOpenBackend->value() : values.m_globalConstructionBackend->value()));
+    config.construction.close.backend = detail::parse_backend((values.m_constructionCloseBackendSet.setByUser() || !values.m_globalConstructionBackendSet.setByUser() ? values.m_constructionCloseBackend->value() : values.m_globalConstructionBackend->value()));
+    config.construction.movement.backend = detail::parse_backend((values.m_constructionMovementBackendSet.setByUser() || !values.m_globalConstructionBackendSet.setByUser() ? values.m_constructionMovementBackend->value() : values.m_globalConstructionBackend->value()));
     config.construction.open.duration = detail::clamp_float((values.m_openConstructionDurationSet.setByUser() || !values.m_globalConstructionDurationSet.setByUser() ? values.m_openConstructionDuration->value() : values.m_globalConstructionDuration->value()), 0.0F);
     config.construction.close.duration = detail::clamp_float((values.m_closeConstructionDurationSet.setByUser() || !values.m_globalConstructionDurationSet.setByUser() ? values.m_closeConstructionDuration->value() : values.m_globalConstructionDuration->value()), 0.0F);
     config.construction.shared.workerSize = detail::clamp_float(values.m_constructionWorkerSize->value(), 0.0F, 2.0F);

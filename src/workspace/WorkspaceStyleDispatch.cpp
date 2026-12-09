@@ -1,6 +1,30 @@
 #include <concepts>
 
+#include "window/BackendParameters.hpp"
 #include "workspace/WorkspaceAnimationImpl.hpp"
+
+namespace {
+    hyprimate::backend::Backend workspace_backend(const hyprimate::config::SWorkspaceSettings &settings) {
+        namespace backend = hyprimate::backend;
+        namespace config = hyprimate::config;
+        switch (settings.style) {
+            case config::WorkspaceStyle::Rotation:
+                return settings.rotation.backend == config::RotationBackend::Package
+                    ? backend::Backend::Package : backend::Backend::Native;
+            case config::WorkspaceStyle::PlanetHop:
+                return settings.planetHop.backend == config::PlanetHopBackend::Package
+                    ? backend::Backend::Package : backend::Backend::Native;
+            case config::WorkspaceStyle::Cube:
+                return settings.cube.backend == config::CubeBackend::Package
+                    ? backend::Backend::Package : backend::Backend::Native;
+            case config::WorkspaceStyle::Lava:
+                return settings.lava.backend == config::LavaBackend::Package
+                    ? backend::Backend::Package : backend::Backend::Native;
+        }
+        return backend::Backend::Native;
+    }
+}  // namespace
+
 
 using hyprimate::shader::WorkspaceCaptureProfile;
 using hyprimate::shader::WorkspaceCaptureTiming;
@@ -80,13 +104,31 @@ void CWorkspaceAnimation::Impl::configure(
             m_turns.clear();
         }
     }
-    const double EFFECT_DURATION = settings.effectDuration / 1000.0;
+    // Migration contract: an explicit workspace.effect wins (unchanged);
+    // otherwise backend = "package" selects the style's bundled package,
+    // with existing workspace options mapped onto its parameters. A
+    // missing/failing package leaves m_effect_program empty and the native
+    // transition below serves the switch.
+    std::string effective_effect = settings.effect;
+    std::string effective_parameters = settings.effectParameters;
+    double effective_duration_ms = settings.effectDuration;
+    if (effective_effect.empty() &&
+        workspace_backend(settings) == hyprimate::backend::Backend::Package) {
+        if (const auto selector = hyprimate::backend::bundled_workspace_selector(settings)) {
+            effective_effect = *selector;
+            effective_parameters = hyprimate::backend::mapped_parameters_json(*selector,
+                hyprimate::backend::workspace_parameters(settings), effective_parameters)
+                .value_or(effective_parameters);
+            effective_duration_ms = hyprimate::backend::workspace_backend_duration_ms(settings);
+        }
+    }
+    const double EFFECT_DURATION = effective_duration_ms / 1000.0;
     const bool SAME_EFFECT = previous && previous->enabled && previous->effectDuration > 0.0 &&
-                             previous->effect == settings.effect &&
-                             previous->effectParameters == settings.effectParameters;
-    const bool MATCHES_PREPARED = m_effect_program && m_effect_request.first == settings.effect &&
-                                  m_effect_request.second == settings.effectParameters;
-    if (!settings.enabled || settings.effect.empty() || !std::isfinite(EFFECT_DURATION) ||
+                             previous->effect == effective_effect &&
+                             previous->effectParameters == effective_parameters;
+    const bool MATCHES_PREPARED = m_effect_program && m_effect_request.first == effective_effect &&
+                                  m_effect_request.second == effective_parameters;
+    if (!settings.enabled || effective_effect.empty() || !std::isfinite(EFFECT_DURATION) ||
         EFFECT_DURATION <= 0.0) {
         m_effect_program.reset();
         m_effect_duration = 0.0;
@@ -96,16 +138,16 @@ void CWorkspaceAnimation::Impl::configure(
     } else if (force || !SAME_EFFECT) {
         std::string error;
         auto effect = hyprimate::shader::prepare_scene_program(
-            hyprimate::shader::Event::Workspace, settings.effect, settings.effectParameters, error);
+            hyprimate::shader::Event::Workspace, effective_effect, effective_parameters, error);
         if (m_lifecycle != lifecycle) {
             return;
         }
         if (effect) {
             m_effect_program = std::move(effect);
             m_effect_duration = EFFECT_DURATION;
-            m_effect_request = {settings.effect, settings.effectParameters};
+            m_effect_request = {effective_effect, effective_parameters};
         } else {
-            LOG(Log::WARN, "[hyprimate] workspace shader unavailable: {}", error);
+            LOG(Log::WARN, "[hyprimate] workspace shader unavailable, using native transition: {}", error);
         }
     }
     const auto *capture = m_effect_program

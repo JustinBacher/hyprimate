@@ -185,6 +185,7 @@ Shared by moving, opening and closing: `window.options.liquid`. To change a valu
 
 | Setting | Default | Values | What it does |
 |---|---|---|---|
+| `backend` | `"native"` | `native`, `package` | **Moving:** Chooses whether movement uses the native liquid renderer (`native`, the default) or its bundled effect package (`package`). A missing or faulting package falls back to the native renderer for this case only.<br>**Opening:** Chooses whether opening uses the native liquid renderer (`native`, the default) or its bundled effect package (`package`). A missing or faulting package falls back to the native renderer for this case only.<br>**Closing:** Chooses whether closing uses the native liquid renderer (`native`, the default) or its bundled effect package (`package`). A missing or faulting package falls back to the native renderer for this case only. |
 | `strength` | `0.65` | 0–1.5 | **Moving:** Changes how much the window bends like liquid while moving. At zero it moves without bending.<br>**Opening:** Changes the size and bending of the liquid pop-out. Zero removes the pop-out.<br>**Closing:** Changes how much the window bends as it drains away. At zero it closes without the liquid animation. |
 | `viscosity` | `0.75` | 0–1 | **Moving:** Changes how thick and cohesive the liquid looks as the window moves. Higher values make it resist flowing more. |
 | `elasticity` | `0.5` | 0–1 | Changes how quickly the liquid window snaps back into shape. Higher values make it recover faster. |
@@ -204,6 +205,7 @@ Shared by moving, opening and closing: `window.options.cloth`. To change a value
 
 | Setting | Default | Values | What it does |
 |---|---|---|---|
+| `backend` | `"native"` | `native`, `package` | **Moving:** Chooses whether movement uses the native cloth renderer (`native`, the default) or its bundled effect package (`package`). A missing or faulting package falls back to the native renderer for this case only.<br>**Opening:** Chooses whether opening uses the native cloth renderer (`native`, the default) or its bundled effect package (`package`). A missing or faulting package falls back to the native renderer for this case only.<br>**Closing:** Chooses whether closing uses the native cloth renderer (`native`, the default) or its bundled effect package (`package`). A missing or faulting package falls back to the native renderer for this case only. |
 | `strength` | `0.65` | 0–1.5 | **Moving:** Changes how much the window bends like cloth while moving. At zero it moves without bending. |
 | `springiness` | `0` | 0–1 | **Moving:** Changes how much the curtain's top edge gathers and springs back horizontally while moving. Zero keeps the top stiff; the lower curtain remains free-flowing. |
 | `gravity` | `1` | 0–3 | **Moving:** Changes how strongly the moving cloth falls. Zero turns gravity off, and lower values let it lift more easily; opening and closing are unaffected. |
@@ -222,6 +224,7 @@ Shared by moving, opening and closing: `window.options.paper`. To change a value
 
 | Setting | Default | Values | What it does |
 |---|---|---|---|
+| `backend` | `"native"` | `native`, `package` | **Opening:** Chooses whether opening uses the native paper renderer (`native`, the default) or its bundled effect package (`package`). A missing or faulting package falls back to the native renderer for this case only.<br>**Closing:** Chooses whether closing uses the native paper renderer (`native`, the default) or its bundled effect package (`package`). A missing or faulting package falls back to the native renderer for this case only. |
 | `duration` | opening `600`, closing `500` | ≥ 0 | **Opening:** How long the paper ball takes to unfold into the window, in milliseconds.<br>**Closing:** How long the window takes to crumple into a paper ball and vanish, in milliseconds. |
 | `crumpliness` | `0.6` | 0–1 | How strongly the window is gathered and creased into a paper ball. |
 | `shading` | `0.7` | 0–1 | How strong the lighting and fold shadows appear on the paper. Zero leaves the folds unlit. |
@@ -264,6 +267,7 @@ Shared by moving, opening and closing: `window.options.bubble`. To change a valu
 
 | Setting | Default | Values | What it does |
 |---|---|---|---|
+| `backend` | `"native"` | `native`, `package` | **Moving:** Chooses whether movement uses the native bubble renderer (`native`, the default) or its bundled effect package (`package`). A missing or faulting package falls back to the native renderer for this case only.<br>**Opening:** Chooses whether opening uses the native bubble renderer (`native`, the default) or its bundled effect package (`package`). A missing or faulting package falls back to the native renderer for this case only.<br>**Closing:** Chooses whether closing uses the native bubble renderer (`native`, the default) or its bundled effect package (`package`). A missing or faulting package falls back to the native renderer for this case only. |
 | `strength` | `0.65` | 0–1.5 | **Moving:** How much the moving window's bubble film lags, ripples and overshoots. At zero the window moves without deforming. |
 | `microbubbles` | `0.5` | 0–1 | **Moving:** How often small bubbles form along the moving window, especially behind it and during acceleration. They can join the trail, sink back or pop; zero forms none. |
 | `trail` | `0.5` | 0–1 | **Moving:** How much soap film trails behind a fast-moving window before breaking apart. Zero leaves no trail. |
@@ -311,6 +315,7 @@ Shared by moving, opening and closing: `window.options.smoke`. To change a value
 
 | Setting | Default | Values | What it does |
 |---|---|---|---|
+| `backend` | `"native"` | `native`, `package` | **Moving:** Chooses whether movement uses the native smoke renderer (`native`, the default) or its bundled effect package (`package`). A missing or faulting package falls back to the native renderer for this case only.<br>**Opening:** Chooses whether opening uses the native smoke renderer (`native`, the default) or its bundled effect package (`package`). A missing or faulting package falls back to the native renderer for this case only.<br>**Closing:** Chooses whether closing uses the native smoke renderer (`native`, the default) or its bundled effect package (`package`). A missing or faulting package falls back to the native renderer for this case only. |
 | `strength` | `0.85` | 0–1.5 | **Moving:** Changes how readily a moving window unravels into smoke. At zero, movement does not transform the window; opening and closing are unaffected. |
 | `turbulence` | `0.65` | 0–1 | Changes the strength of rolling folds and curling wisps in the smoke. |
 | `trail` | `0.65` | 0–1 | **Moving:** Changes how much window-colored smoke a moving window leaves behind. Zero stops new smoke from appearing in the trail; existing wisps still fade naturally. |
@@ -338,10 +343,11 @@ Shared by moving, opening and closing: `window.options.smoke`. To change a value
 > [!NOTE]
 > Burn is a work in progress. Its behavior and settings may change.
 
-Shared by moving, opening and closing: `window.options.burn`. To change a value for one animation only, set it under `window.open.options.burn` or `window.close.options.burn`.
+Shared by moving, opening and closing: `window.options.burn`. To change a value for one animation only, set it under `window.open.options.burn`, `window.close.options.burn` or `window.movement.options.burn`.
 
 | Setting | Default | Values | What it does |
 |---|---|---|---|
+| `backend` | `"native"` | `native`, `package` | **Moving:** Chooses whether movement uses the native burn renderer (`native`, the default) or its bundled effect package (`package`). A missing or faulting package falls back to the native renderer for this case only.<br>**Opening:** Chooses whether opening uses the native burn renderer (`native`, the default) or its bundled effect package (`package`). A missing or faulting package falls back to the native renderer for this case only.<br>**Closing:** Chooses whether closing uses the native burn renderer (`native`, the default) or its bundled effect package (`package`). A missing or faulting package falls back to the native renderer for this case only. |
 | `duration` | opening `1000`, closing `1500` | ≥ 0 | **Opening:** Sets how long the opening takes to burn a hole that reveals the window, in milliseconds. Zero skips the plugin transition.<br>**Closing:** Sets how long the closing window takes to burn away, in milliseconds. Detached pieces cool separately; zero skips the plugin transition. |
 | `variation` | `0.7` | 0–1 | Changes how unevenly the fire spreads across the window. |
 | `fragment_density` | `0.55` | 0–1 | Changes how many pieces break away from the burning window or wallpaper. Zero stops the pieces. |
@@ -368,10 +374,11 @@ Shared by moving, opening and closing: `window.options.burn`. To change a value 
 
 ### Construction
 
-Shared by moving, opening and closing: `window.options.construction`. To change a value for one animation only, set it under `window.open.options.construction` or `window.close.options.construction`.
+Shared by moving, opening and closing: `window.options.construction`. To change a value for one animation only, set it under `window.open.options.construction`, `window.close.options.construction` or `window.movement.options.construction`.
 
 | Setting | Default | Values | What it does |
 |---|---|---|---|
+| `backend` | `"native"` | `native`, `package` | **Moving:** Chooses whether movement uses the native construction renderer (`native`, the default) or its bundled effect package (`package`). A missing or faulting package falls back to the native renderer for this case only.<br>**Opening:** Chooses whether opening uses the native construction renderer (`native`, the default) or its bundled effect package (`package`). A missing or faulting package falls back to the native renderer for this case only.<br>**Closing:** Chooses whether closing uses the native construction renderer (`native`, the default) or its bundled effect package (`package`). A missing or faulting package falls back to the native renderer for this case only. |
 | `duration` | opening `620`, closing `850` | ≥ 0 | **Opening:** Sets how long the crew takes to build the opening window, in milliseconds.<br>**Closing:** Sets how long the crew takes to clear the closing window and let it collapse, in milliseconds. |
 | `worker_size` | `1` | 0–2 | Changes the size of the workers relative to the window's shorter side. Zero hides the people without turning off the effect. |
 
@@ -399,6 +406,7 @@ Lua table: `workspace.options.rotation`.
 
 | Setting | Default | Values | What it does |
 |---|---|---|---|
+| `backend` | `"native"` | `native`, `package` | Chooses whether the rotation workspace transition uses the native renderer (`native`, the default) or its bundled effect package (`package`). A missing or faulting package falls back to the native transition. |
 | `duration` | `600` | ≥ 0 | Sets how long the workspace rotation takes in milliseconds. |
 | `curve` | `"default"` | text | Changes the pace of rotation using an animation curve name, as defined with hl.curve. Unknown names leave the previous valid curve in place, and overshoot is limited to the rotation range. |
 | `gap_fill_style` | `"still"` | `morph`, `background`, `wallpaper`, `still` | Fills the gaps during rotation: `morph` stretches the incoming wallpaper, `background` uses a solid color, `wallpaper` blends enlarged wallpaper copies, and `still` keeps the outgoing wallpaper fixed. In `still`, a different incoming wallpaper rotates in with its windows. |
@@ -415,6 +423,7 @@ Lua table: `workspace.options.planet_hop`.
 
 | Setting | Default | Values | What it does |
 |---|---|---|---|
+| `backend` | `"native"` | `native`, `package` | Chooses whether the planet_hop workspace transition uses the native renderer (`native`, the default) or its bundled effect package (`package`). A missing or faulting package falls back to the native transition. |
 | `window_mode` | `"surface"` | `surface`, `floating`, `fade` | Changes how windows travel: `surface` places them on the planet, `floating` lifts them above it, and `fade` fades them during the hop. |
 | `overlay_mode` | `"fade"` | `world`, `hud`, `fade` | Changes how bars and overlays appear: `world` places them in the scene, `hud` keeps them aligned with the screen, and `fade` fades them during the hop. |
 | `planet_layout` | `"focused"` | `focused`, `monitor`, `all`, `solar_system` | Chooses which workspaces appear as planets: `focused` shows only the start and destination, `monitor` shows every workspace on this monitor, `all` shows every workspace on every monitor, and `solar_system` shows them all arranged like a solar system. |
@@ -457,6 +466,7 @@ Lua table: `workspace.options.cube`.
 
 | Setting | Default | Values | What it does |
 |---|---|---|---|
+| `backend` | `"native"` | `native`, `package` | Chooses whether the cube workspace transition uses the native renderer (`native`, the default) or its bundled effect package (`package`). A missing or faulting package falls back to the native transition. |
 | `variant` | `"solid"` | `solid`, `inside_out` | Changes where workspaces appear: `solid` uses the outside faces of a cube, while `inside_out` uses the walls of a room. |
 | `duration` | `600` | ≥ 0 | Sets how long the cube turn takes in milliseconds. Zero skips the transition. |
 | `curve` | `"default"` | text | Changes the pace of the turn using an animation curve name, as defined with hl.curve. An unknown name keeps the previous valid curve, or uses the default if none was valid. |
@@ -474,6 +484,7 @@ Lua table: `workspace.options.lava`.
 
 | Setting | Default | Values | What it does |
 |---|---|---|---|
+| `backend` | `"native"` | `native`, `package` | Chooses whether the lava workspace transition uses the native renderer (`native`, the default) or its bundled effect package (`package`). A missing or faulting package falls back to the native transition. |
 | `variant` | `"crust_plates"` | `cooling_flow`, `basalt_flow`, `pahoehoe`, `crust_plates` | Chooses the lava appearance: `cooling_flow` flows and hardens, `basalt_flow` forms dark cracked rock, `pahoehoe` makes rolling folds, and `crust_plates` makes drifting plates. Only the selected variant's settings apply. |
 | `window_behavior` | `"melt_with_workspace"` | `melt_with_workspace`, `burn_up` | Changes how windows melt: `melt_with_workspace` carries them with the desktop, while `burn_up` burns away outgoing windows as the rest of the desktop melts. |
 | `viscosity` | `0.72` | 0–1 | Makes the flowing desktop look thicker and hold together more. |
@@ -525,22 +536,8 @@ hl.config({
         ["hyprimate"] = {
             window = {
                 options = {
-                    construction = {
-                        -- duration = 620,
-                        worker_size = 1,
-                    },
-                    burn = {
-                        -- duration = 1000,
-                        variation = 0.7,
-                        fragment_density = 0.55,
-                        ember_density = 0.65,
-                        wind_direction = 0,
-                        wind_strength = 100,
-                        gravity_strength = 300,
-                        scorch_lifetime = 1.4,
-                        healing_duration = 1.8,
-                    },
                     liquid = {
+                        backend = "native",
                         strength = 0.65,
                         viscosity = 0.75,
                         elasticity = 0.5,
@@ -554,40 +551,8 @@ hl.config({
                         side = "auto",
                         splash = true,
                     },
-                    cloth = {
-                        strength = 0.65,
-                        springiness = 0,
-                        gravity = 1,
-                        flutter = 0.5,
-                        shading = 0.7,
-                        shine = 0,
-                        variation = 0.5,
-                        -- duration = 1000,
-                        default_animation_edge = "bottom",
-                        edge_bounds = "screen",
-                        side = "auto",
-                    },
-                    bubble = {
-                        strength = 0.65,
-                        microbubbles = 0.5,
-                        trail = 0.5,
-                        shape = "pillow",
-                        roundness = 1,
-                        shape_speed = 1200,
-                        transparency = 0.88,
-                        -- duration = 1000,
-                    },
-                    smoke = {
-                        strength = 0.85,
-                        turbulence = 0.65,
-                        trail = 0.65,
-                        -- duration = 1400,
-                        -- direction = "inside",
-                        color = 0x00000000,
-                        density = 1,
-                        variation = 0.5,
-                    },
                     paper = {
+                        backend = "native",
                         -- duration = 600,
                         crumpliness = 0.6,
                         shading = 0.7,
@@ -624,6 +589,59 @@ hl.config({
                             curl_intensity = 0.45,
                             crease_density = 0.5,
                         },
+                    },
+                    cloth = {
+                        backend = "native",
+                        strength = 0.65,
+                        springiness = 0,
+                        gravity = 1,
+                        flutter = 0.5,
+                        shading = 0.7,
+                        shine = 0,
+                        variation = 0.5,
+                        -- duration = 1000,
+                        default_animation_edge = "bottom",
+                        edge_bounds = "screen",
+                        side = "auto",
+                    },
+                    bubble = {
+                        backend = "native",
+                        strength = 0.65,
+                        microbubbles = 0.5,
+                        trail = 0.5,
+                        shape = "pillow",
+                        roundness = 1,
+                        shape_speed = 1200,
+                        transparency = 0.88,
+                        -- duration = 1000,
+                    },
+                    smoke = {
+                        backend = "native",
+                        strength = 0.85,
+                        turbulence = 0.65,
+                        trail = 0.65,
+                        -- duration = 1400,
+                        -- direction = "inside",
+                        color = 0x00000000,
+                        density = 1,
+                        variation = 0.5,
+                    },
+                    burn = {
+                        backend = "native",
+                        -- duration = 1000,
+                        variation = 0.7,
+                        fragment_density = 0.55,
+                        ember_density = 0.65,
+                        wind_direction = 0,
+                        wind_strength = 100,
+                        gravity_strength = 300,
+                        scorch_lifetime = 1.4,
+                        healing_duration = 1.8,
+                    },
+                    construction = {
+                        backend = "native",
+                        -- duration = 620,
+                        worker_size = 1,
                     },
                     swarm = {
                         -- duration = 0,
@@ -719,6 +737,7 @@ hl.config({
                 effect_duration = 600,
                 options = {
                     rotation = {
+                        backend = "native",
                         duration = 600,
                         curve = "default",
                         gap_fill_style = "still",
@@ -727,6 +746,7 @@ hl.config({
                         keep_overlays_static = false,
                     },
                     planet_hop = {
+                        backend = "native",
                         window_mode = "surface",
                         overlay_mode = "fade",
                         planet_layout = "focused",
@@ -764,6 +784,7 @@ hl.config({
                         depth_source = "",
                     },
                     cube = {
+                        backend = "native",
                         variant = "solid",
                         duration = 600,
                         curve = "default",
@@ -777,6 +798,7 @@ hl.config({
                         },
                     },
                     lava = {
+                        backend = "native",
                         variant = "crust_plates",
                         window_behavior = "melt_with_workspace",
                         viscosity = 0.72,

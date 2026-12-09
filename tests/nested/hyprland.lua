@@ -55,6 +55,7 @@ hl.window_rule({ name = "suppress-maximize-events", match = { class = ".*" }, su
 --                 effect_duration = 600,
 --                 options = {
 --                     rotation = {
+--                         backend = "native",
 --                         duration = 600,
 --                         curve = "default",
 --                         gap_fill_style = "still",
@@ -63,6 +64,7 @@ hl.window_rule({ name = "suppress-maximize-events", match = { class = ".*" }, su
 --                         keep_overlays_static = false,
 --                     },
 --                     planet_hop = {
+--                         backend = "native",
 --                         window_mode = "surface",
 --                         overlay_mode = "fade",
 --                         planet_layout = "focused",
@@ -100,6 +102,7 @@ hl.window_rule({ name = "suppress-maximize-events", match = { class = ".*" }, su
 --                         depth_source = "",
 --                     },
 --                     cube = {
+--                         backend = "native",
 --                         variant = "solid",
 --                         duration = 600,
 --                         curve = "default",
@@ -113,6 +116,7 @@ hl.window_rule({ name = "suppress-maximize-events", match = { class = ".*" }, su
 --                         },
 --                     },
 --                     lava = {
+--                         backend = "native",
 --                         variant = "crust_plates",
 --                         window_behavior = "melt_with_workspace",
 --                         viscosity = 0.72,

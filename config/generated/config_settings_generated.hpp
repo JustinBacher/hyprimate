@@ -13,6 +13,7 @@ template <class E> struct Flags {
     constexpr bool operator==(const Flags &) const = default;
 };
 
+enum class Backend : std::uint8_t { Native, Package };
 enum class Shape : std::uint8_t { Pillow, Ellipse, Circle };
 enum class DefaultAnimationEdge : std::uint8_t { Bottom, Top, Left, Right };
 enum class EdgeBounds : std::uint8_t { Screen, WorkArea };
@@ -24,6 +25,10 @@ enum class Direction : std::uint8_t { Inside, Top, Bottom, Left, Right };
 enum class Side : std::uint8_t { Auto, Nearest, Origin, Top, Bottom, Left, Right };
 enum class WorkspaceStyle : std::uint8_t { Rotation, PlanetHop, Cube, Lava };
 inline constexpr std::array WORKSPACE_STYLES{WorkspaceStyle::Rotation, WorkspaceStyle::PlanetHop, WorkspaceStyle::Cube, WorkspaceStyle::Lava};
+enum class RotationBackend : std::uint8_t { Native, Package };
+enum class PlanetHopBackend : std::uint8_t { Native, Package };
+enum class CubeBackend : std::uint8_t { Native, Package };
+enum class LavaBackend : std::uint8_t { Native, Package };
 enum class RotationGapFillStyle : std::uint8_t { Morph, Background, Wallpaper, Still };
 enum class PlanetHopWindowMode : std::uint8_t { Surface, Floating, Fade };
 enum class PlanetHopOverlayMode : std::uint8_t { World, Hud, Fade };
@@ -37,65 +42,8 @@ enum class DebrisDirection : std::uint8_t { Natural, Fall, Rise, Wind };
 enum class PaperMoveStyle : std::uint8_t { Flutter, Glide };
 enum class Variant : std::uint8_t { Native, CrewCarry, Crane, PieceByPiece };
 
-struct SConstructionShared {
-    double duration{};
-    double workerSize{};
-    bool operator==(const SConstructionShared &) const = default;
-};
-
-struct SConstructionTransition {
-    double duration{};
-    bool operator==(const SConstructionTransition &) const = default;
-};
-
-struct SConstructionMovement {
-    Variant variant{};
-    bool operator==(const SConstructionMovement &) const = default;
-};
-
-struct SConstructionSettings {
-    SConstructionShared shared{};
-    SConstructionTransition open{};
-    SConstructionTransition close{};
-    SConstructionMovement movement{};
-    bool operator==(const SConstructionSettings &) const = default;
-};
-
-struct SBurnShared {
-    double duration{};
-    double variation{};
-    double fragmentDensity{};
-    double emberDensity{};
-    double windDirection{};
-    double windStrength{};
-    double gravityStrength{};
-    double scorchLifetime{};
-    double healingDuration{};
-    bool operator==(const SBurnShared &) const = default;
-};
-
-struct SBurnMovement {
-    double smokeDensity{};
-    bool operator==(const SBurnMovement &) const = default;
-};
-
-struct SBurnTransition {
-    double duration{};
-    ClosingStyle closingStyle{};
-    DebrisDirection debrisDirection{};
-    double curlIntensity{};
-    bool operator==(const SBurnTransition &) const = default;
-};
-
-struct SBurnSettings {
-    SBurnShared shared{};
-    SBurnMovement movement{};
-    SBurnTransition open{};
-    SBurnTransition close{};
-    bool operator==(const SBurnSettings &) const = default;
-};
-
 struct SLiquidShared {
+    Backend backend{};
     double strength{};
     double viscosity{};
     double elasticity{};
@@ -111,16 +59,8 @@ struct SLiquidShared {
     bool operator==(const SLiquidShared &) const = default;
 };
 
-struct SLiquidMovement {
-    double strength{};
-    double viscosity{};
-    double elasticity{};
-    double momentum{};
-    double variation{};
-    bool operator==(const SLiquidMovement &) const = default;
-};
-
 struct SLiquidTransition {
+    Backend backend{};
     double duration{};
     double strength{};
     std::uint32_t color{};
@@ -134,147 +74,26 @@ struct SLiquidTransition {
     bool operator==(const SLiquidTransition &) const = default;
 };
 
+struct SLiquidMovement {
+    Backend backend{};
+    double strength{};
+    double viscosity{};
+    double elasticity{};
+    double momentum{};
+    double variation{};
+    bool operator==(const SLiquidMovement &) const = default;
+};
+
 struct SLiquidSettings {
     SLiquidShared shared{};
-    SLiquidMovement movement{};
     SLiquidTransition open{};
     SLiquidTransition close{};
+    SLiquidMovement movement{};
     bool operator==(const SLiquidSettings &) const = default;
 };
 
-struct SClothShared {
-    double strength{};
-    double springiness{};
-    double gravity{};
-    double flutter{};
-    double shading{};
-    double shine{};
-    double variation{};
-    double duration{};
-    DefaultAnimationEdge defaultAnimationEdge{};
-    EdgeBounds edgeBounds{};
-    Side side{};
-    bool operator==(const SClothShared &) const = default;
-};
-
-struct SClothMovement {
-    double strength{};
-    double springiness{};
-    double gravity{};
-    double flutter{};
-    double shading{};
-    double shine{};
-    double variation{};
-    bool operator==(const SClothMovement &) const = default;
-};
-
-struct SClothTransition {
-    double duration{};
-    DefaultAnimationEdge defaultAnimationEdge{};
-    EdgeBounds edgeBounds{};
-    double flutter{};
-    double shading{};
-    double shine{};
-    double variation{};
-    Side side{};
-    bool operator==(const SClothTransition &) const = default;
-};
-
-struct SClothSettings {
-    SClothShared shared{};
-    SClothMovement movement{};
-    SClothTransition open{};
-    SClothTransition close{};
-    bool operator==(const SClothSettings &) const = default;
-};
-
-struct SBubbleShared {
-    double strength{};
-    double microbubbles{};
-    double trail{};
-    Shape shape{};
-    double roundness{};
-    double shapeSpeed{};
-    double transparency{};
-    double duration{};
-    bool operator==(const SBubbleShared &) const = default;
-};
-
-struct SBubbleMovement {
-    double strength{};
-    double microbubbles{};
-    double trail{};
-    Shape shape{};
-    double roundness{};
-    double shapeSpeed{};
-    double transparency{};
-    bool operator==(const SBubbleMovement &) const = default;
-};
-
-struct SBubbleTransition {
-    double duration{};
-    int count{};
-    double birthRate{};
-    double sizeVariation{};
-    double growthVariation{};
-    double interaction{};
-    double damping{};
-    double buoyancy{};
-    double linger{};
-    bool operator==(const SBubbleTransition &) const = default;
-};
-
-struct SBubbleSettings {
-    SBubbleShared shared{};
-    SBubbleMovement movement{};
-    SBubbleTransition open{};
-    SBubbleTransition close{};
-    bool operator==(const SBubbleSettings &) const = default;
-};
-
-struct SSmokeShared {
-    double strength{};
-    double turbulence{};
-    double trail{};
-    double duration{};
-    Direction direction{};
-    std::uint32_t color{};
-    double density{};
-    double variation{};
-    bool operator==(const SSmokeShared &) const = default;
-};
-
-struct SSmokeMovement {
-    double strength{};
-    double turbulence{};
-    double trail{};
-    double dragFollow{};
-    double trailLength{};
-    double trailLifetime{};
-    double trailThickness{};
-    double reform{};
-    double settleSpeed{};
-    double mass{};
-    double roundness{};
-    bool operator==(const SSmokeMovement &) const = default;
-};
-
-struct SSmokeTransition {
-    double duration{};
-    double turbulence{};
-    Direction direction{};
-    bool operator==(const SSmokeTransition &) const = default;
-};
-
-struct SSmokeSettings {
-    SSmokeShared shared{};
-    SSmokeMovement movement{};
-    SSmokeTransition open{};
-    SSmokeTransition close{};
-    bool operator==(const SSmokeSettings &) const = default;
-};
-
 struct SPaperShared {
+    Backend backend{};
     double duration{};
     double crumpliness{};
     double shading{};
@@ -291,6 +110,25 @@ struct SPaperShared {
     double inertia{};
     double settleDamping{};
     bool operator==(const SPaperShared &) const = default;
+};
+
+struct SPaperTransition {
+    Backend backend{};
+    double duration{};
+    double crumpliness{};
+    double shading{};
+    double variation{};
+    double foldDensity{};
+    double paperStiffness{};
+    double crumpleSize{};
+    CrumpleOrigin crumpleOrigin{};
+    ForceDirection forceDirection{};
+    double rotationIntensity{};
+    double unfoldTension{};
+    double settling{};
+    double creasePersistence{};
+    SimulationQuality simulationQuality{};
+    bool operator==(const SPaperTransition &) const = default;
 };
 
 struct SPaperMoveFlutter {
@@ -324,31 +162,218 @@ struct SPaperResize {
     bool operator==(const SPaperResize &) const = default;
 };
 
-struct SPaperTransition {
-    double duration{};
-    double crumpliness{};
-    double shading{};
-    double variation{};
-    double foldDensity{};
-    double paperStiffness{};
-    double crumpleSize{};
-    CrumpleOrigin crumpleOrigin{};
-    ForceDirection forceDirection{};
-    double rotationIntensity{};
-    double unfoldTension{};
-    double settling{};
-    double creasePersistence{};
-    SimulationQuality simulationQuality{};
-    bool operator==(const SPaperTransition &) const = default;
-};
-
 struct SPaperSettings {
     SPaperShared shared{};
-    SPaperMove move{};
-    SPaperResize resize{};
     SPaperTransition open{};
     SPaperTransition close{};
+    SPaperMove move{};
+    SPaperResize resize{};
     bool operator==(const SPaperSettings &) const = default;
+};
+
+struct SClothShared {
+    Backend backend{};
+    double strength{};
+    double springiness{};
+    double gravity{};
+    double flutter{};
+    double shading{};
+    double shine{};
+    double variation{};
+    double duration{};
+    DefaultAnimationEdge defaultAnimationEdge{};
+    EdgeBounds edgeBounds{};
+    Side side{};
+    bool operator==(const SClothShared &) const = default;
+};
+
+struct SClothTransition {
+    Backend backend{};
+    double duration{};
+    DefaultAnimationEdge defaultAnimationEdge{};
+    EdgeBounds edgeBounds{};
+    double flutter{};
+    double shading{};
+    double shine{};
+    double variation{};
+    Side side{};
+    bool operator==(const SClothTransition &) const = default;
+};
+
+struct SClothMovement {
+    Backend backend{};
+    double strength{};
+    double springiness{};
+    double gravity{};
+    double flutter{};
+    double shading{};
+    double shine{};
+    double variation{};
+    bool operator==(const SClothMovement &) const = default;
+};
+
+struct SClothSettings {
+    SClothShared shared{};
+    SClothTransition open{};
+    SClothTransition close{};
+    SClothMovement movement{};
+    bool operator==(const SClothSettings &) const = default;
+};
+
+struct SBubbleShared {
+    Backend backend{};
+    double strength{};
+    double microbubbles{};
+    double trail{};
+    Shape shape{};
+    double roundness{};
+    double shapeSpeed{};
+    double transparency{};
+    double duration{};
+    bool operator==(const SBubbleShared &) const = default;
+};
+
+struct SBubbleTransition {
+    Backend backend{};
+    double duration{};
+    int count{};
+    double birthRate{};
+    double sizeVariation{};
+    double growthVariation{};
+    double interaction{};
+    double damping{};
+    double buoyancy{};
+    double linger{};
+    bool operator==(const SBubbleTransition &) const = default;
+};
+
+struct SBubbleMovement {
+    Backend backend{};
+    double strength{};
+    double microbubbles{};
+    double trail{};
+    Shape shape{};
+    double roundness{};
+    double shapeSpeed{};
+    double transparency{};
+    bool operator==(const SBubbleMovement &) const = default;
+};
+
+struct SBubbleSettings {
+    SBubbleShared shared{};
+    SBubbleTransition open{};
+    SBubbleTransition close{};
+    SBubbleMovement movement{};
+    bool operator==(const SBubbleSettings &) const = default;
+};
+
+struct SSmokeShared {
+    Backend backend{};
+    double strength{};
+    double turbulence{};
+    double trail{};
+    double duration{};
+    Direction direction{};
+    std::uint32_t color{};
+    double density{};
+    double variation{};
+    bool operator==(const SSmokeShared &) const = default;
+};
+
+struct SSmokeTransition {
+    Backend backend{};
+    double duration{};
+    double turbulence{};
+    Direction direction{};
+    bool operator==(const SSmokeTransition &) const = default;
+};
+
+struct SSmokeMovement {
+    Backend backend{};
+    double strength{};
+    double turbulence{};
+    double trail{};
+    double dragFollow{};
+    double trailLength{};
+    double trailLifetime{};
+    double trailThickness{};
+    double reform{};
+    double settleSpeed{};
+    double mass{};
+    double roundness{};
+    bool operator==(const SSmokeMovement &) const = default;
+};
+
+struct SSmokeSettings {
+    SSmokeShared shared{};
+    SSmokeTransition open{};
+    SSmokeTransition close{};
+    SSmokeMovement movement{};
+    bool operator==(const SSmokeSettings &) const = default;
+};
+
+struct SBurnShared {
+    Backend backend{};
+    double duration{};
+    double variation{};
+    double fragmentDensity{};
+    double emberDensity{};
+    double windDirection{};
+    double windStrength{};
+    double gravityStrength{};
+    double scorchLifetime{};
+    double healingDuration{};
+    bool operator==(const SBurnShared &) const = default;
+};
+
+struct SBurnTransition {
+    Backend backend{};
+    double duration{};
+    ClosingStyle closingStyle{};
+    DebrisDirection debrisDirection{};
+    double curlIntensity{};
+    bool operator==(const SBurnTransition &) const = default;
+};
+
+struct SBurnMovement {
+    Backend backend{};
+    double smokeDensity{};
+    bool operator==(const SBurnMovement &) const = default;
+};
+
+struct SBurnSettings {
+    SBurnShared shared{};
+    SBurnTransition open{};
+    SBurnTransition close{};
+    SBurnMovement movement{};
+    bool operator==(const SBurnSettings &) const = default;
+};
+
+struct SConstructionShared {
+    Backend backend{};
+    double duration{};
+    double workerSize{};
+    bool operator==(const SConstructionShared &) const = default;
+};
+
+struct SConstructionTransition {
+    Backend backend{};
+    double duration{};
+    bool operator==(const SConstructionTransition &) const = default;
+};
+
+struct SConstructionMovement {
+    Backend backend{};
+    Variant variant{};
+    bool operator==(const SConstructionMovement &) const = default;
+};
+
+struct SConstructionSettings {
+    SConstructionShared shared{};
+    SConstructionTransition open{};
+    SConstructionTransition close{};
+    SConstructionMovement movement{};
+    bool operator==(const SConstructionSettings &) const = default;
 };
 
 struct SSwarmShared {
@@ -406,6 +431,7 @@ struct SSwarmSettings {
 };
 
 struct SWorkspaceRotation {
+    RotationBackend backend{};
     double duration{};
     std::string curve;
     RotationGapFillStyle gapFillStyle{};
@@ -416,6 +442,7 @@ struct SWorkspaceRotation {
 };
 
 struct SWorkspacePlanetHop {
+    PlanetHopBackend backend{};
     PlanetHopWindowMode windowMode{};
     PlanetHopOverlayMode overlayMode{};
     PlanetHopPlanetLayout planetLayout{};
@@ -467,6 +494,7 @@ struct SWorkspaceCubeInsideOut {
 };
 
 struct SWorkspaceCube {
+    CubeBackend backend{};
     CubeVariant variant{};
     double duration{};
     std::string curve;
@@ -509,6 +537,7 @@ struct SWorkspaceLavaCrustPlates {
 };
 
 struct SWorkspaceLava {
+    LavaBackend backend{};
     LavaVariant variant{};
     LavaWindowBehavior windowBehavior{};
     double viscosity{};
@@ -586,13 +615,13 @@ struct SMovement {
 };
 
 struct SConfig {
-    SConstructionSettings construction{};
-    SBurnSettings burn{};
     SLiquidSettings liquid{};
+    SPaperSettings paper{};
     SClothSettings cloth{};
     SBubbleSettings bubble{};
     SSmokeSettings smoke{};
-    SPaperSettings paper{};
+    SBurnSettings burn{};
+    SConstructionSettings construction{};
     SSwarmSettings swarm{};
     SWorkspaceSettings workspace{};
     SWallpaperSettings wallpaper{};

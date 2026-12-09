@@ -7,6 +7,7 @@
 #include <memory>
 #include <optional>
 #include <random>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -38,6 +39,7 @@
 #endif
 #include "perf/RuntimeProfiler.hpp"
 #include "shader/hyprland/ShaderWallpaper.hpp"
+#include "window/BackendParameters.hpp"
 #include "window/ContinuationBroker.hpp"
 #include "window/WindowAnimations.hpp"
 #include "window/Profiling.hpp"
@@ -61,6 +63,32 @@ namespace {
     std::uint64_t initial_seed() {
         std::random_device entropy;
         return (std::uint64_t{entropy()} << 32U) | entropy();
+    }
+
+    // Backend migration contract requests for the Shader (package) module:
+    // an explicit effect path wins (unchanged behavior); otherwise a
+    // per-effect/per-case `backend = "package"` selects the bundled package
+    // for the selected style, with existing style options mapped onto its
+    // parameters and its own duration. Anything else stays native.
+    std::array<SShaderModule::Request, SShaderModule::EVENT_COUNT> backend_shader_requests(
+        const hyprimate::config::SConfig &config) {
+        using namespace hyprimate::backend;
+        auto requests = SShaderModule::requests(config);
+        constexpr std::array CASES{Case::Open, Case::Close, Case::Move, Case::Resize};
+        for (std::size_t i = 0; i < CASES.size(); ++i) {
+            if (!requests[i].path.empty()) continue;
+            if (window_backend(config, config.style, CASES[i]) != Backend::Package) continue;
+            const auto selector = bundled_package_selector(config.style, CASES[i]);
+            if (!selector) continue;
+            requests[i].path = std::string{*selector};
+            requests[i].parameters =
+                mapped_parameters_json(*selector,
+                    window_parameters(config, config.style, CASES[i]), requests[i].parameters)
+                    .value_or(requests[i].parameters);
+            requests[i].duration =
+                window_backend_duration_ms(config, config.style, CASES[i], requests[i].duration);
+        }
+        return requests;
     }
 
 }  // namespace
@@ -109,6 +137,8 @@ class CPluginRuntime::Impl {
     std::unique_ptr<CWorkspaceAnimation> m_workspace;
     hyprimate::shader::ShaderWallpaper m_wallpaper{m_port};
     std::optional<hyprimate::config::SWallpaperSettings> m_wallpaper_request;
+    std::set<std::string> m_backend_warnings;
+    std::array<bool, 4> m_seen_shader_faults{};
     std::unique_ptr<hyprimate::perf::RuntimeProfiler> m_profiler;
     CHyprSignalListener m_open, m_close_event, m_destroy, m_pre_checks, m_pre, m_stage;
     CHyprSignalListener m_reload, m_config_refresh, m_monitor_layout, m_monitor_removed;
@@ -324,9 +354,38 @@ void CPluginRuntime::Impl::configure(bool refresh_effects) {
     m_warm_pending = !m_warmed_style || *m_warmed_style != m_config.style;
     constexpr std::array EVENT_NAMES{"open: ", "close: ", "move: ", "resize: "};
     std::array<std::optional<hyprimate::config::Style>, EVENT_NAMES.size()> event_styles{};
+    const auto shader_requests = backend_shader_requests(m_config);
+    // A style/case with backend = "package" but no bundled package (for
+    // example Smoke, or a partially covered case) stays native, warned once.
+    {
+        using namespace hyprimate::backend;
+        constexpr std::array CASES{Case::Open, Case::Close, Case::Move, Case::Resize};
+        for (std::size_t i = 0; i < CASES.size(); ++i) {
+            const auto &explicit_path = shader_requests[i].path;
+            if (!explicit_path.empty() ||
+                window_backend(m_config, m_config.style, CASES[i]) != Backend::Package ||
+                bundled_package_selector(m_config.style, CASES[i]))
+                continue;
+            const std::string key = "nobundled:" + std::to_string(i) + ":" +
+                std::to_string(static_cast<int>(m_config.style));
+            if (m_backend_warnings.insert(key).second) {
+                LOG(Log::WARN,
+                    "[hyprimate] no bundled package for the selected style's {} backend; using the native renderer",
+                    case_name(CASES[i]));
+                notify(std::string{"[hyprimate] no bundled package for "} +
+                    std::string{case_name(CASES[i])} + " backend; using native renderer");
+            }
+        }
+    }
     m_resources.for_each([&]<class Style>(auto &resources) {
         if constexpr (requires { Style::refresh(resources, Style::requests(m_config), refresh_effects); }) {
-            const auto errors = Style::refresh(resources, Style::requests(m_config), refresh_effects);
+            const auto errors = [&] {
+                if constexpr (std::same_as<Style, SShaderModule>) {
+                    return Style::refresh(resources, shader_requests, refresh_effects);
+                } else {
+                    return Style::refresh(resources, Style::requests(m_config), refresh_effects);
+                }
+            }();
             for (std::size_t index = 0; index < errors.size(); ++index) {
                 if (!errors[index].empty()) {
 #ifdef HYPRIMATE_DIAGNOSTICS
@@ -334,8 +393,17 @@ void CPluginRuntime::Impl::configure(bool refresh_effects) {
                         std::fprintf(stderr, "[hyprimate] external effect %s%s\n",
                             EVENT_NAMES[index], errors[index].c_str());
 #endif
-                    notify(std::string{"[hyprimate] external effect "} +
-                        EVENT_NAMES[index] + errors[index]);
+                    // Migration contract: warn once per distinct failure;
+                    // the native renderer serves this case meanwhile.
+                    const std::string warning_key =
+                        std::string{EVENT_NAMES[index]} + errors[index];
+                    if (m_backend_warnings.insert(warning_key).second) {
+                        LOG(Log::WARN,
+                            "[hyprimate] package backend for {} unavailable, using the native renderer: {}",
+                            EVENT_NAMES[index], errors[index]);
+                        notify(std::string{"[hyprimate] external effect "} +
+                            EVENT_NAMES[index] + errors[index]);
+                    }
                 }
             }
         } else {
@@ -435,6 +503,13 @@ void CPluginRuntime::Impl::render_pre(const PHLMONITOR &monitor) {
             hyprimate::smoke_evidence::prepare(stamp.monitor, stamp.frame);
 #endif
         if (m_continuation) m_continuation->frame(monitor, stamp);
+        // A faulted package backend disables itself for that case; refresh
+        // the policy once so following windows use the native renderer.
+        const auto &shader_faults = m_resources.template get<SShaderModule>().backend_faulted;
+        if (shader_faults != m_seen_shader_faults) {
+            m_seen_shader_faults = shader_faults;
+            configure(false);
+        }
         m_animations.frame(stamp);
     }
     m_workspace->on_render_pre(monitor);
