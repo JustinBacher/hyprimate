@@ -160,6 +160,30 @@ Paired benchmark on the same lane and harness (8 pairs, 2400 ms, pooled bounded 
 
 A real-window capture (440×300 fixture, 1280×960 private nested session, blur off, about 12 captured frames per second, fixed plugin seed through a private snapshot hook) of native, the original package and the static-sheet package closing is in `burn-v2-visual/real-window-close-strip*.png`. The original and static-sheet packages look alike frame for frame: the same hole shape and flames at the same stage. Both differ from native much more than from each other (differing pixels above 24 levels at matched offsets: 640–25,000 between the two packages, 6,600–67,000 between native and either package). Native has a ragged flame edge; both packages show a softer dark rectangular halo. That difference is not caused by the static-sheet change: it is the package's source-free scorch continuation (`burn_ground_visual`, drawn by `visual.vert`/`visual.frag` from instance rectangles over the window footprint), which replaces native's wallpaper print. With that continuation's fragment shader set to `discard` in a private copy, the dark and blue field disappears entirely and the remaining sheet, with the same seed, shows a hole and flame edge like native's (`burn-v2-visual/cause-visual-strip.png`). The repository docs already state that the package does not sample wallpaper and is not native-equivalent for this layer (`docs/burn.md`, closeout plan). Removing the continuation, passes and buffers from the manifest instead made the window disappear without a logged reason; that variant is not a valid comparison and I did not diagnose it. Capture timing is not synchronised, so these counts are rough, and a fixed-seed match between native and package sessions is not proven.
 
+## Liquid matched effect-path follow-up (2026-12-09)
+
+**Incomplete and unqualified.** Six Mesa pairs completed before the next pair aborted in native Open with a clock stall and only 12 draws. The native A/A observations are noisy; neither these results nor the earlier cadence-only measurements establish the required no-slower-than-native result.
+
+The stock compositor itself reported Mesa llvmpipe, OpenGL ES 3.0, Mesa 26.3.1-arch3.5 in a private KVM/vkms guest. Each completed observation used at least 100 samples, a 440×300 fixture, seed 4471, 2400 ms requested duration, one warmup, and native/package duration-based timing (`natural_timing=false`). Blur and shadows were disabled. Native and package Close used the same centered source, with raw geometry retained and at most half a device pixel of presentation difference admitted.
+
+The cost includes the measured output interval's initial GPU drain and context restoration, plus non-overlapping outside-output acquisition/retirement intervals charged once to their following output. It is synchronized, output-wide, warm-loaded cost—not raw GPU execution time, full-frame latency, or presentation latency. Close retained-source acquisition participates; screenshot/recording work does not participate in these timing samples. Separate visual captures were not mixed into timing.
+
+Values below are **medians of six per-pair percentiles**, not pooled percentiles or confidence-qualified comparisons. Sample totals refer to the completed native/package observations.
+
+| Phase | Native p50 / p95 ms | Package p50 / p95 ms | Native / package samples |
+|---|---:|---:|---:|
+| Open | 7.08940 / 16.94058 | 6.96946 / 16.84866 | 788 / 786 |
+| Move | 4.61346 / 12.29621 | 4.93433 / 12.22347 | 1044 / 1045 |
+| Close | 3.02311 / 11.20950 | 2.56073 / 9.84853 | 836 / 849 |
+
+Raw Mesa observations: `/var/tmp/hyprimate-hypr-vkms-vm-xaiqsv0r/evidence/liquid-bench/000` through `005`; the failed attempt is `006`. Earlier short preflights that did not explicitly disable the package's natural timing are not duration-matched comparisons and are excluded.
+
+The NVIDIA GLES 3.2 matrix is still missing. Preflights reached the live routes, but equal 2.4-second native Open arms produced 141 versus 75 draws; GPU snapshots recorded 36–39% utilization, and a later attempt was rejected by the compiler-activity guard. These are interference/admission blockers, not package performance verdicts.
+
+One bounded package-only optimization, conforming `-O3` without LTO or fast-math, reduced guest-call inclusive **wall time** from 33,376,287 to 31,290,850 ns in five interleaved short offscreen probes (about 6%). This includes host callbacks and is not a whole-effect speedup claim. The full GLES 3.0 raster replay passed all four cases with maximum RGB/alpha error 1. Raw probe: `.benchmarks/liquid-p12/compiler-probe.json`. Complete renderer matrices and quiet affected-case reruns remain required.
+
+Separate live visual witnesses: `.benchmarks/liquid-p12/nvidia-visual-2/visual-pairs.png` and `/var/tmp/hyprimate-hypr-vkms-vm-vrqp30_x/evidence/liquid-visual/visual-pairs.png`. They support the requested qualitative resemblance, not pixel-exact fidelity or timing qualification.
+
 ## Not done
 
-Cloth, Paper, Swarm, Bubble, Rotation and Planet Hop paired timing; a pixel-exact fix for the Burn Close upload; complex versus typical configurations; Mesa GLES 3.0 window workloads (nested Hyprland aborts); GPU timers; peak memory; confidence intervals for Burn and Construction; a quiet lane.
+Cloth, Paper, Swarm, Bubble, Rotation and Planet Hop paired timing; a pixel-exact fix for the Burn Close upload; complex versus typical configurations; complete qualified Liquid renderer matrices; GPU timers; peak memory; confidence intervals for Burn and Construction; a quiet lane. Stock Mesa GLES 3.0 window rendering is demonstrated above; the earlier nested-Wayland startup failure is not a universal Mesa blocker.
