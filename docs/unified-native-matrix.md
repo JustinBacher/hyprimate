@@ -478,6 +478,19 @@ native renderer.
   timing, live phase-locked visuals, hardware presentation, concurrent cost,
   missed-refresh and peak-memory gates remain open.
 
+**Proper Mesa remeasure (2026-12-08):** at 417 paired samples per
+case with interpolated percentiles and a native A/A control, Mesa
+p95 passes 4/6 bins and no bin's p95 exceedance is statistically
+distinguishable from native-vs-native variation (see
+unified-runtime.md#smoke-retirement-gate). Criterion unchanged;
+native Smoke not retired.
+
+  **User decision (2026-12-08):** the Mesa-llvmpipe p95 criterion for
+  Smoke is waived, as NVIDIA timing was accepted on 2026-12-04,
+  based on the proper remeasure above (no bin's p95 exceedance
+  statistically distinguishable from native A/A variation). Other
+  Smoke gates remain open; native Smoke is not retired.
+
   Later changes not otherwise reflected above (2026-12-05): a reentrant Close
   advancement fix in the window animation core (`177c29d`); Bubble optical
   scaling derived from generated film-table metadata for both portable

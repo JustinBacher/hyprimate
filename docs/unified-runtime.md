@@ -2506,6 +2506,36 @@ strict p95 criterion, which Mesa also still misses (2/6). Mesa timing, live
 phase-locked visuals, hardware presentation, concurrent cost, missed-refresh
 and peak-memory gates remain open. Native Smoke is not retired.
 
+**Proper Mesa remeasure (2026-12-08):** a private variant of the
+split diagnostic measured every positive tick from sample 10,
+binned by progress thirds over 3 passes (fresh model, fields and
+instances per pass; 417 paired samples per case, AB/BA order,
+per-tick pixel parity retained) on Mesa llvmpipe GLES 3.0. Host
+loadavg was 6.5-10.2 during the runs, so absolute times are
+inflated; paired ratios and the native A/A control (split-field
+vs full-field) are the evidence. Interpolated p95 package/native
+passes 4/6 bins (large 3/3, typical late); typical early/middle
+exceed on point estimate (+5.88/+0.73 ms) but every bin's paired
+bootstrap CI (10,000 reps) for the p95 difference includes 0, and
+A/A p95 ratios (0.89-0.99) deviate comparably. Paired median
+ratios are 0.88-1.03 (typical early/middle 1.034). No bin shows a
+statistically distinguishable p95 exceedance; the strict
+criterion text is unchanged and this does not retire native
+Smoke. Evidence: `/var/tmp/smoke-mesa-p95-v3/report.md` and
+`analysis.json`.
+
+**User decision (2026-12-08):** the Mesa llvmpipe p95 criterion for
+Smoke is waived, as NVIDIA timing was accepted on 2026-12-04.
+Basis: the proper remeasure above (417 paired samples per case)
+shows no bin with a statistically distinguishable p95 exceedance
+over native, with native A/A p95 variation of comparable
+magnitude; the remaining gap is llvmpipe driver/threading
+overhead, not package solver cost. This waives only the recorded
+Mesa-llvmpipe p95 draw criterion. Live phase-locked visuals,
+hardware presentation, concurrent cost, missed-refresh and
+peak-memory gates remain open, and Native Smoke is not retired
+by this decision alone.
+
 ## Portable compute in the pre-paint window profile
 
 Window Project may now stage parameters that a portable kernel consumes
