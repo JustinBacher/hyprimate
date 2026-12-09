@@ -2610,6 +2610,28 @@ heap and physical VRAM residency remain unmeasured, and this historical
 capture-candidate cohort is not current-source evidence. Native Smoke is
 not retired.
 
+**Live phase-locked visuals and hardware presentation (measured
+diagnostic, 2026-12-09).** Live Open/Close visuals were recorded with
+wf-recorder screencopy around a static 440x300 fixture window under stock
+Hyprland 0.57.2 nested on the RTX 2070 SUPER (`renderD130`), using the
+frozen capture-v3/capture22 pair; this updates the live-visual part of
+the open gates above without qualifying current source. Profiler drawn
+frames were 149/149 (Open) and 131/132 (Close), native/package, with 0
+late draws. Alignment was derived by offset search: the minimum is
+sharp at package = native + 3 recording frames, window onset is at the
+same aligned index in both routes, and off-by-one controls are 3-5x
+worse. Aligned full-frame mean abs differences were 0.041/255 (Open,
+median 0.025, worst frame 0.135) and 0.117/255 (Close, median 0.093,
+worst 0.296); settled frames are pixel-identical. Move/Resize live
+phase-lock was not re-measured. No NVIDIA hardware presentation clock
+was obtained: nested and headless routes yield 0 timestamped samples,
+the 5070 Ti and 5060 Ti have no connected outputs, the 2070's outputs
+are owned by the desktop compositor, and host VKMS attempts failed on
+EGL device matching or DRM-master permission (the Mesa VM-guest VKMS
+route does timestamp, software only). Evidence:
+`/var/tmp/smoke-live-phase-locked-v1/report.md`. Native Smoke is
+not retired.
+
 ## Portable compute in the pre-paint window profile
 
 Window Project may now stage parameters that a portable kernel consumes

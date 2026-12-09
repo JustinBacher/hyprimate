@@ -491,6 +491,20 @@ native Smoke not retired.
   statistically distinguishable from native A/A variation). Other
   Smoke gates remain open; native Smoke is not retired.
 
+  **Live phase-locked visuals and hardware presentation (measured
+  diagnostic, 2026-12-09):** stock Hyprland 0.57.2 nested on the RTX
+  2070 SUPER with the frozen capture-v3/capture22 pair recorded
+  screencopy Open/Close around a static fixture window; drawn frames
+  149/149 and 131/132 native/package with 0 late draws, alignment
+  derived by a sharp offset search (off-by-one 3-5x worse), aligned
+  mean differences 0.041/255 (Open) and 0.117/255 (Close) with
+  pixel-identical settled frames. No NVIDIA hardware presentation
+  clock was obtained (0 timestamped samples nested/headless; no
+  connected outputs on the 5070 Ti/5060 Ti; 2070 outputs owned by the
+  desktop; host VKMS blocked on EGL matching/DRM master). Evidence:
+  `/var/tmp/smoke-live-phase-locked-v1/report.md`. Native Smoke is
+  not retired.
+
   Concurrent-owner cost, missed refresh and peak memory were measured
   diagnostically from the historical RTX 5060 Ti eight-pair cohort
   (see [the retirement ledger](unified-runtime.md#smoke-retirement-gate)):
