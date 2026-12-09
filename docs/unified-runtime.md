@@ -2826,3 +2826,77 @@ uses it to modulate the window raster. Isolated compositor runs
 displayed the reveal with [native compute](/var/tmp/hyprimate-transient-render.MFENN7/native/)
 and [forced SLIBS](/var/tmp/hyprimate-transient-render.MFENN7/slibs/),
 with no host field transfers or backdrop residue at retirement.
+
+## Full-workload benchmark table: cold setup, warm submission, GPU completion, capture, presentation cadence
+
+One workload per migrated effect (the 12 package candidates in
+`docs/migration/runtime-hardening-wasm-workload.md` scope 3). This table is
+raw measurement with provenance, not a retirement verdict: it does not
+evaluate the 3% gate in [References and retirement gates](#references-and-retirement-gates)
+(see [`migration/performance-workloads.md`](migration/performance-workloads.md)
+for paired ratios and verdicts). Two sources are combined and dated per
+column group below: fresh executor cold-setup runs on 2026-12-09, and the
+2026-12-07 nested-compositor paired runs whose raw trees were re-extracted
+on 2026-12-09. No ABI or sandbox code was changed for this table.
+
+Definitions: **cold** parse is `load_package` plus parameter values, prepare
+is `Program` preparation (`initialize_window` for window packages, generic
+`initialize` for workspace packages), allocate is `Instance` allocation;
+reported as the median of 3 fresh processes (prepare ranges are in the raw
+files and are wide: first-run shader compilation plus lane contention).
+**Warm CPU submission**, **GPU completion**, **capture** and **cadence** are
+the nested harness scopes named in each cell; scopes differ by harness, so
+compare within a row's stated definition, not across harnesses.
+
+| Effect (one workload) | Cold setup µs: parse / prepare / allocate (median of 3, 2026-12-09) | Warm CPU submission ms p50/p95 | GPU completion ms p50/p95 | Capture | Presentation cadence ms p50/p95 |
+|---|---|---|---|---|---|
+| Burn (window Open, 2400 ms nested) | 9513 / 123740 / 3932 | thread CPU 0.657 / 1.337 | terminal `glFinish` 0.162 / 0.203 | not separated (0 retained `cpu.capture` samples) | callback 16.659 / 17.182 |
+| Construction (window Open, 2400 ms nested) | 2694 / 470115 / 385 | thread CPU 0.913 / 1.424 | terminal `glFinish` 0.114 / 0.268 | not separated (0 retained samples) | callback 16.662 / 17.389 |
+| Liquid (window Open, 2400 ms nested) | 594 / 62780 / 207 | `frame_submission_cpu` 0.260 / 0.813 | GPU timer-query sum 0.072 / 0.763 | not separated (0 samples 2026-12-07; acquisition inside output span 2026-12-09) | callback 16.671 / 16.796 |
+| Smoke (window Open, nested) | 6299 / 73373 / 254 | `frame_submission_cpu` 0.215 / 0.421 | GPU timer-query sum 0.273 / 0.297 | not separated (0 retained samples) | callback 16.668 / 16.802 |
+| Cloth (package Open, executor cold only) | 531 / 135111 / 243 | not measured: no paired harness | not measured | not measured | not measured |
+| Paper (worker package Open, executor cold only) | 1414 / 87068 / 722 | not measured: no paired harness | not measured | not measured | not measured |
+| Swarm (package Open, executor cold only) | 5418 / 82912 / 765 | not measured: no paired harness | not measured | not measured | not measured |
+| Bubble (continuation package, executor cold only) | 9674 / 220954 / 1407 | not measured: no paired timing harness | not measured | not measured | not measured |
+| Cube (`cube_solid` workspace transition, nested) | 2418 / 11495 / 13 | non-comparable scope (native/package cover different work) | not separated in workspace summary | not separated | callback 16.669 / 16.794; timestamped presentation inconclusive |
+| Lava (`melt_with_workspace` transition, nested) | 7955 / 18757 / 18 | non-comparable scope | not separated in workspace summary | not separated | callback 16.667 / 16.816; timestamped presentation inconclusive |
+| Rotation (workspace package, executor cold only) | 2946 / 9873 / 10 | not measured: no paired harness; executor window driver drew 0 frames | not measured | not measured | not measured |
+| Planet Hop (workspace package, executor cold only) | 19249 / 28514 / 522 | not measured: no paired harness; executor window driver drew 0 frames | not measured | not measured | not measured |
+
+Provenance, cold columns (2026-12-09): NVIDIA RTX 2070 SUPER, driver
+620.73.04, GLES 3.2, on the shared lane (load average 4.8-7.9 during the
+runs; a local `llama.cpp` server held CUDA0/CUDA1), so absolute prepare
+values are contention-inflated and repeat-on-a-quiet-lane applies before
+any qualification use. Build tree `build-wasm` (RelWithDebInfo, Wasmtime
+51, WASI SDK 22) at HEAD `04f6cb9f74d2a88f46fafb955abc9603fe70a892` with
+other agents' uncommitted `GlesProgram.cpp`/`GlesRuntime.cpp` changes
+linked into `libshader-gles`. Window packages were staged fresh with each
+package's own `build.sh` and measured with a throwaway driver kept with
+the raw data (SHA-256 `c1ccefe01964b69ac0112bd9d2c6ac5b972f5e5e9fc8c3814fcb21d0a46ebe81`;
+instance allocated at the 440x300 nested fixture size). Workspace cold
+values come from `shader-runtime-bench --package` (SHA-256
+`2ca0a95a769d0e59ad3d90fe7e3648c3f35c14d5678e4c243f357ea068e17757`) at
+1920x1080; only parse/prepare/allocate are used, because that harness's
+generic window driver renders 0 frames for workspace-transition packages
+(`draws_during_frames=0` in the raw records). Raw records:
+`.benchmarks/full-workload-2026-12-09/cold.jsonl` (window) and
+`.benchmarks/full-workload-2026-12-09/raw.jsonl` (workspace).
+
+Provenance, warm/GPU/capture/cadence columns (2026-12-07 nested paired
+runs, re-extracted 2026-12-09): same GPU model and driver; source commit
+`e10082909fbc75a5cb73aa9fcbf0315890d4563c`, plugin SHA-256
+`cd2123732895a4053b0880640dc9d3113deae04fd7a1e3d0baebd01f56b0485f`,
+8 interleaved pairs per workload, full method in
+[`migration/performance-workloads.md`](migration/performance-workloads.md).
+Burn and Construction cells are that report's pooled package-arm
+percentiles. Liquid and Smoke cells are medians across the 8 pairs of the
+per-pair p50/p95 in each pair's `paired-result.json` package row
+(`run3-rerun/liquid-2400/`, `run1-first-pass/smoke/` under
+`.benchmarks/wasm-workloads-2026-12-07/`). Lava and Cube cells are medians
+of the 8-element package arrays in `summary.json` (`run1-first-pass/lava/`,
+`run1-first-pass/cube-solid/`); their timestamped presentation arrays are
+null (inconclusive, too few retained samples). Cloth, Paper, Swarm,
+Bubble, Rotation and Planet Hop have no paired native-versus-package
+timing harness (per-effect replay/evidence fixtures exist but do not time
+submission, GPU completion or cadence), so those cells are explicitly not
+measured rather than inferred.

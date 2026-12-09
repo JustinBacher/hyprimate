@@ -457,6 +457,7 @@ namespace hyprimate::shader {
                          pass.phase == Phase::Render && !pass.transform_feedback &&
                          !pass.outputs.empty() && pass.outputs.front().kind == ResourceKind::Output)
                     sampler = Ref{ResourceKind::LowerScene};
+
                 else if (input != pass.inputs.end())
                     sampler = input->resource;
                 if (!sampler || elements != 1) {
