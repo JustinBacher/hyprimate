@@ -561,7 +561,22 @@ native Smoke not retired.
   is blocked (nested es30 renderer-constructor abort; host vkms device
   matching/DRM-master permission). Accepted NVIDIA timing and the
   Mesa-llvmpipe p95 waiver are unchanged. Evidence:
-  `/var/tmp/smoke-live-current-v1/report.md`. Native Smoke is not
+  `/var/tmp/smoke-live-current-v1/report.md`. Follow-up diagnosis
+  (2026-12-09) fixed a shared `Smoke.cpp` subnormal-tail bug on
+  `m_pending`/`m_resize_pending` (rebuilt plugin `985c8515...`,
+  `simulation.wasm` `08ff97ae...`, regression test in `SmokeTests.cpp`)
+  that kept native Resize stuck active and contaminated v1 Close, and
+  isolated the remaining Move/Resize spikes to multi-step IPC sweep
+  jitter and single-frame `>50px` teleportation across `4 * SUBSTEP_SECONDS`.
+  Post-fix RTX 2070 SUPER reruns settled cleanly on all four phases:
+  single-dispatch Resize dropped to 0.155 mean / 0.747 worst (250/251
+  draws, v2) and Close to 0.026-0.106 mean / 0.336-0.569 worst (131/132
+  draws, 0 leftover Resize draws, v2/v3); with stock `windowsMove`
+  enabled (v4), drawn frames matched within 1 across Open 149/149 (mean
+  0.072), Move 255/254 (mean 0.190, median 0.043), Resize 266/267 (mean
+  0.401, median 0.171) and Close 132/132 (mean 0.343), with
+  pixel-identical settled frames and early Move/Resize peaks (3.48/3.21)
+  coinciding with 1 late draw interval on package. Native Smoke is not
   retired.
 
   Concurrent-owner cost, missed refresh and peak memory were measured

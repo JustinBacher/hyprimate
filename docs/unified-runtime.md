@@ -2905,6 +2905,45 @@ Evidence: `/var/tmp/smoke-live-current-v1/report.md`,
 (2026-12-04) and Mesa-llvmpipe p95 waiver (2026-12-08) are unchanged
 and were not re-litigated. Native Smoke is not retired.
 
+**Move/Resize/Close divergence diagnosis and subnormal-tail fix (2026-12-09).**
+Follow-up investigation on the same RTX 2070 SUPER route traced the v1
+divergences to three distinct causes: (1) a real shared-model bug in
+`src/window/smoke/Smoke.cpp` where fractional `SUBSTEP_SECONDS`
+(`1/240s`) accumulator remainders on 60 Hz intervals left `m_pending`
+and `m_resize_pending` stuck at an IEEE 754 subnormal fixed point
+(`~1e-322`), keeping `Smoke::active()` true indefinitely on native
+Resize (320 draws plus 19 leftover draws during Close pre-roll) and
+causing native Close to interrupt the stuck Resize (inheriting
+`m_frame.time` and the pre-resize grid, which drove v1's 0.888/2.537
+Close diff); (2) multi-step `hyprctl eval` IPC jitter in the 10-step
+v1 sweep, shifting individual steps by 1 frame between routes; and
+(3) a 1-microsecond boundary discontinuity at `4 * SUBSTEP_SECONDS`
+(`16.666ms` vs `16.667ms`) when `windowsMove=false` teleports a window
+past `MAX_SPEED * 1/60s` (`50px`) in one frame, which affects both
+native and package symmetrically. Clearing sub-nanopixel (`< 1e-9`)
+`m_pending`/`m_resize_pending` tails in `Smoke.cpp` (with regression
+test `pending_motion_settles_with_fractional_substep_remainder` in
+`SmokeTests.cpp`) and rebuilding both the plugin (SHA-256 `985c8515...`)
+and ordinary WASM package (`simulation.wasm` SHA-256 `08ff97ae...`)
+eliminated the stuck Resize and Close contamination: with single-dispatch
+`windowsMove=false` (v2/v3), Resize settled cleanly on both routes
+(250/251 draws in v2, mean 0.155, median 0.073, worst 0.747), Close had
+0 leftover shared draws (131/132 draws; v2 mean 0.106/worst 0.569; v3
+mean 0.026/median 0.017/worst 0.336), and Open held 0.040-0.042 mean
+(worst 0.125-0.127). With stock `windowsMove` enabled (`speed=5`,
+`bezier="default"`, v4, clean unload receipt), drawn frames matched
+within 1 frame across all four phases — Open 149/149 (mean 0.072, worst
+0.203), Move 255/254 (mean 0.190, median 0.043, worst 3.477 at frame 0;
+middle/last thirds 0.050/0.015), Resize 266/267 (mean 0.401, median
+0.171, worst 3.209 at frame 1; middle/last thirds 0.198/0.035) and Close
+132/132 (mean 0.343, median 0.286, worst 1.104) — with pixel-identical
+settled frames (max 0) in all four phases; the early v4 Move/Resize
+peaks coincided with 1 late draw interval on package during initial
+bezier frames. Evidence: `/var/tmp/smoke-live-current-v{2,3,4}/evidence-nvidia/`
+and `/tmp/smoke-v{2,3,4}-analysis/`. Mesa GLES 3.0 live phase-lock and
+the hardware presentation clock remain blocked; accepted NVIDIA timing
+and Mesa-llvmpipe p95 waiver are unchanged; native Smoke is not retired.
+
 ## Portable compute in the pre-paint window profile
 
 Window Project may now stage parameters that a portable kernel consumes
