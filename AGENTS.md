@@ -1,6 +1,6 @@
 # Repository instructions
 
-- README.md is user-owned. Do not edit it unless the user explicitly requests it. The auto-generated configuration reference lives in docs/configuration.md between its generation markers; regenerate it with tools/generate_config.py (the update-config target) instead of editing it by hand.
+- README.md is user-owned. Do not edit it unless the user explicitly requests it. User-facing documentation lives in the GitHub Wiki (`JustinBacher/hyprimate.wiki.git`). Regenerate config headers, the nested Lua example, and Wiki configuration tables (`Configuration-Reference.md` and per-animation pages) with `tools/generate_config.py` (the `update-config` target, or `python3 tools/generate_config.py --wiki /path/to/hyprimate.wiki`) instead of editing generated regions by hand.
 
 <!-- gortex:communities:start -->
 ## Community Skills

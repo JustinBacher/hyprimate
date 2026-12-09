@@ -10,7 +10,7 @@ Thanks for helping improve Hyprimate! Bug reports, fixes, documentation, and foc
 
 ## Build and check
 
-Hyprimate builds against your installed Hyprland. See the [README](README.md#requirements) for dependencies. For development, enable tests and use the project’s development tool:
+Hyprimate builds against your installed Hyprland. See [Requirements](https://github.com/JustinBacher/hyprimate/wiki/Requirements) in the Wiki for dependencies. For development, enable tests and use the project’s development tool:
 
 ```sh
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DBUILD_TESTING=ON
@@ -21,7 +21,7 @@ python3 tools/dev.py check
 
 `python3 tools/dev.py check` runs the fast formatting check, build, and tests. Run the checks relevant to your change; visual or animation changes should also be inspected in a compositor when practical. Do not run an instrumented plugin in your regular Hyprland session; use the standalone tests or a disposable nested compositor.
 
-If you change `config/settings.json` or its generator, build the `update-config` target and include refreshed generated files. See [development tooling](tools/dev/README.md) for more detail.
+If you change `config/settings.json` or its generator, build the `update-config` target and include refreshed generated files. To also regenerate the Wiki's `Configuration-Reference.md` and per-animation option tables, run `python3 tools/generate_config.py --wiki /path/to/hyprimate.wiki` (or configure CMake with `-DHYPRIMATE_WIKI_DIR=/path/to/hyprimate.wiki`). See [development tooling](tools/dev/README.md) for more detail.
 
 ## Pull requests
 

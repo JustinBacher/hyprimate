@@ -135,14 +135,18 @@ add_custom_target(generate-config DEPENDS ${CONFIG_GENERATED_DIR}/config_generat
     ${CONFIG_GENERATED_DIR}/config_settings_generated.hpp)
 
 if(BUILD_TESTING)
+    set(HYPRIMATE_WIKI_DIR "" CACHE PATH
+        "Optional path to a local hyprimate.wiki checkout for updating generated Wiki configuration docs")
     set(CONFIG_GENERATOR ${CMAKE_CURRENT_SOURCE_DIR}/tools/generate_config.py)
     set(CONFIG_GENERATOR_ARGS
         --schema ${CMAKE_CURRENT_SOURCE_DIR}/config/settings.json
         --header ${CONFIG_SNAPSHOT_DIR}/config_generated.hpp
         --settings-header ${CONFIG_SNAPSHOT_DIR}/config_settings_generated.hpp
-        --docs ${CMAKE_CURRENT_SOURCE_DIR}/docs/configuration.md
         --lua ${CMAKE_CURRENT_SOURCE_DIR}/tests/nested/hyprland.lua
     )
+    if(HYPRIMATE_WIKI_DIR)
+        list(APPEND CONFIG_GENERATOR_ARGS --wiki ${HYPRIMATE_WIKI_DIR})
+    endif()
     add_custom_target(update-config
         COMMAND ${Python3_EXECUTABLE} ${CONFIG_GENERATOR} ${CONFIG_GENERATOR_ARGS}
         VERBATIM

@@ -15,7 +15,8 @@ GEN = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(GEN)
 
 SCHEMA_PATH = ROOT / 'config' / 'settings.json'
-DOCS = ROOT / 'docs' / 'configuration.md'
+HEADER = ROOT / 'config' / 'generated' / 'config_generated.hpp'
+SETTINGS_HEADER = ROOT / 'config' / 'generated' / 'config_settings_generated.hpp'
 LUA = ROOT / 'tests' / 'nested' / 'hyprland.lua'
 SCHEMA = GEN.expanded_settings(json.loads(SCHEMA_PATH.read_text()))
 REGISTERED = SCHEMA
@@ -66,9 +67,19 @@ class ConfigGeneratorTests(unittest.TestCase):
     def copies(self):
         docs = self.tmp / 'configuration.md'
         lua = self.tmp / 'hyprland.lua'
-        shutil.copy(DOCS, docs)
+        docs.write_text(f'# Configuration\n\n{GEN.BEGIN}\n{GEN.documentation(SCHEMA)}\n{GEN.END}\n')
         shutil.copy(LUA, lua)
         return docs, lua
+
+    def make_wiki(self):
+        wiki = self.tmp / 'wiki'
+        wiki.mkdir()
+        (wiki / 'Configuration-Reference.md').write_text(
+            f'# Configuration Reference\n\n{GEN.BEGIN}\nplaceholder\n{GEN.END}\n')
+        for page_name in GEN.WIKI_STYLE_PAGES:
+            (wiki / page_name).write_text(
+                f'# {page_name[:-3]}\n\n{GEN.STYLE_BEGIN}\nplaceholder\n{GEN.STYLE_END}\n')
+        return wiki
 
     def write_schema(self, items):
         path = self.tmp / 'settings.json'
@@ -489,8 +500,34 @@ class ConfigGeneratorTests(unittest.TestCase):
             self.assertIn('zero', strength['description'].lower())
 
     def test_repository_artifacts_are_current(self):
-        result = self.run_generator('--docs', str(DOCS), '--lua', str(LUA), '--check')
+        result = self.run_generator('--header', str(HEADER), '--settings-header', str(SETTINGS_HEADER),
+                                    '--lua', str(LUA), '--check')
         self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_wiki_generation_updates_reference_and_every_style_page(self):
+        wiki = self.make_wiki()
+        result = self.run_generator('--wiki', str(wiki))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        check = self.run_generator('--wiki', str(wiki), '--check')
+        self.assertEqual(check.returncode, 0, check.stderr)
+        ref = (wiki / 'Configuration-Reference.md').read_text()
+        self.assertIn('### Liquid', ref)
+        self.assertIn('### Planet Hop', ref)
+        self.assertIn('`duration`', (wiki / 'Paper.md').read_text())
+        self.assertIn('`planet_layout`', (wiki / 'Planet-Hop.md').read_text())
+        self.assertIn('`variant`', (wiki / 'Lava.md').read_text())
+        # Mutating a single style page should be detected by --check.
+        liquid = wiki / 'Liquid.md'
+        liquid.write_text(liquid.read_text().replace('`strength`', '`stale`', 1))
+        stale = self.run_generator('--wiki', str(wiki), '--check')
+        self.assertEqual(stale.returncode, 1)
+
+    def test_wiki_missing_style_markers_fail(self):
+        wiki = self.make_wiki()
+        cube = wiki / 'Cube.md'
+        cube.write_text('# Cube\n\nNo markers here.\n')
+        result = self.run_generator('--wiki', str(wiki))
+        self.assertEqual(result.returncode, 1)
 
     def test_schema_change_regenerates_outputs_and_flags_stale_repo_copies(self):
         items = json.loads(SCHEMA_PATH.read_text())
@@ -512,7 +549,8 @@ class ConfigGeneratorTests(unittest.TestCase):
         self.assertIn('0.7F', header.read_text())
         self.assertIn('count = 300,', docs.read_text())
         self.assertIn('moving `0.7`', docs.read_text())
-        stale = self.run_generator('--schema', str(schema), '--docs', str(DOCS), '--lua', str(LUA), '--check')
+        stale = self.run_generator('--schema', str(schema), '--header', str(HEADER),
+                                   '--settings-header', str(SETTINGS_HEADER), '--lua', str(LUA), '--check')
         self.assertEqual(stale.returncode, 1)
 
     def test_invalid_schema_writes_nothing(self):

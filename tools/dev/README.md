@@ -200,7 +200,7 @@ then save each report. An idle or plugin-disabled run measures compositor memory
 baseline, but does not manufacture per-style timing samples.
 
 The separate Planet Hop renderer profiler is documented in
-[`docs/planet-hop.md`](../../docs/planet-hop.md#renderer-profiling). It is not a
+[`docs/style-internals.md`](../../docs/style-internals.md#planet-hop-renderer-profiling). It is not a
 replacement for live capture/compositing measurements.
 
 ## Binary and code-generation comparison

@@ -16,6 +16,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 BEGIN = '<!-- BEGIN GENERATED CONFIGURATION -->'
 END = '<!-- END GENERATED CONFIGURATION -->'
+STYLE_BEGIN = '<!-- BEGIN GENERATED OPTIONS -->'
+STYLE_END = '<!-- END GENERATED OPTIONS -->'
 LUA_BEGIN = '-- BEGIN GENERATED PLUGIN CONFIG'
 LUA_END = '-- END GENERATED PLUGIN CONFIG'
 KEY_PREFIX = 'plugin:hyprimate:'
@@ -27,6 +29,24 @@ MEMBER = re.compile(r'm_[A-Za-z][A-Za-z0-9]*\Z')
 COLOR = re.compile(r'0x[0-9a-fA-F]{8}\Z')
 TRANSITIONS = ('open', 'close')
 DIRECTIONS = (*TRANSITIONS, 'movement')
+WINDOW_STYLES = ('liquid', 'cloth', 'paper', 'bubble', 'swarm', 'smoke', 'burn', 'construction')
+WORKSPACE_STYLES = ('rotation', 'planet_hop', 'cube', 'lava')
+STYLE_TITLES = {'planet_hop': 'Planet Hop'}
+WORK_IN_PROGRESS_STYLES = ('burn', 'planet_hop', 'lava')
+WIKI_STYLE_PAGES = {
+    'Liquid.md': ('window', 'liquid'),
+    'Cloth.md': ('window', 'cloth'),
+    'Paper.md': ('window', 'paper'),
+    'Bubble.md': ('window', 'bubble'),
+    'Swarm.md': ('window', 'swarm'),
+    'Smoke.md': ('window', 'smoke'),
+    'Burn.md': ('window', 'burn'),
+    'Construction.md': ('window', 'construction'),
+    'Rotation.md': ('workspace', 'rotation'),
+    'Planet-Hop.md': ('workspace', 'planet_hop'),
+    'Cube.md': ('workspace', 'cube'),
+    'Lava.md': ('workspace', 'lava'),
+}
 
 
 def literal(value):
@@ -507,7 +527,7 @@ def config_header(settings):
     return '\n'.join(out) + '\n'
 
 
-def documentation(settings):
+def _doc_helpers(settings):
     overrides = {}
     style_animations = {}
     for item in settings:
@@ -535,44 +555,6 @@ def documentation(settings):
                              for animation, value in values)
         return f'`{render(values[0][1]["default"] if values else item["default"])}`'
 
-    def example_fields(node, depth):
-        pad = '    ' * depth
-        result = []
-        for name, child in node.items():
-            if isinstance(child, _Node):
-                result.append(f'{pad}{name} = {{')
-                result.extend(example_fields(child, depth + 1))
-                result.append(f'{pad}}},')
-            else:
-                value = child['default'] if child['type'] == 'color' else literal(child['default'])
-                values = overrides.get(child['path'], [])
-                comment = '-- ' if child.get('optional') and (
-                    len({v['default'] for _, v in values}) > 1
-                    or child.get('natural_timing') or any('fallback' in v for _, v in values)) else ''
-                result.append(f'{pad}{comment}{name} = {value},')
-        return result
-
-    example = tree([item for item in settings if not item.get('inherited')])
-    example_lua = '\n'.join(['hl.config({', '    decoration = { wobble = { enabled = false } },',
-                             '    plugin = {', '        ["hyprimate"] = {',
-                             *example_fields(example, 3), '        },', '    },', '})'])
-    window_styles = ('liquid', 'cloth', 'paper', 'bubble', 'swarm', 'smoke', 'burn', 'construction')
-    workspace_styles = ('rotation', 'planet_hop', 'cube', 'lava')
-    titles = {'planet_hop': 'Planet Hop'}
-    work_in_progress = ('burn', 'planet_hop', 'lava')
-
-    def wip_note(style):
-        if style not in work_in_progress:
-            return []
-        return ['> [!NOTE]', f'> {titles.get(style, style.title())} is a work in progress. '
-                'Its behavior and settings may change.', '']
-    sections = ['Window animations', 'Custom shader effects',
-                *(titles.get(style, style.title()) for style in window_styles),
-                'Workspace transitions', *(titles.get(style, style.title()) for style in workspace_styles),
-                'Wallpaper effects', 'Complete default configuration']
-    lines = ['## Reference', '', '**Jump to:** ' + ' | '.join(
-        f'[{title}](#{title.lower().replace(" ", "-")})' for title in sections), '']
-
     def values(item):
         kind = item['type']
         if kind in ('int', 'float'):
@@ -588,7 +570,13 @@ def documentation(settings):
             return ', '.join(f'`{choice}`' for choice in item['choices'])
         return 'text'
 
-    def table(items, root):
+    def wip_note(style):
+        if style not in WORK_IN_PROGRESS_STYLES:
+            return []
+        return ['> [!NOTE]', f'> {STYLE_TITLES.get(style, style.title())} is a work in progress. '
+                'Its behavior and settings may change.', '']
+
+    def render_table(lines, items, root):
         lines.extend(['| Setting | Default | Values | What it does |', '|---|---|---|---|'])
         for item in items:
             meaning = item['description']
@@ -612,15 +600,16 @@ def documentation(settings):
         lines.append('')
 
     visible = [item for item in settings if not item.get('inherited')]
-    general = {'window.enabled', 'window.during_workspace_switch', 'window.style',
-               'window.movement.enabled', 'window.movement.workspace_movement',
-               'window.open.enabled', 'window.close.enabled'}
-    lines.extend(['### Window animations', '', 'Lua table: `window`.', ''])
-    table([item for item in visible if item['path'] in general], 'window')
-    lines.extend(['### Custom shader effects', '', 'Lua table: `window`.', ''])
-    table([item for item in visible if re.fullmatch(
-        r'window\.(open|close|move|resize)\.(effect|effect_parameters|effect_duration)', item['path'])], 'window')
-    for style in window_styles:
+    return overrides, style_animations, visible, wip_note, render_table
+
+
+def style_documentation(settings, kind, style, *, include_wip_note=False):
+    """Render the generated options block for a single window or workspace style Wiki page."""
+    _, style_animations, visible, wip_note, render_table = _doc_helpers(settings)
+    lines = []
+    if include_wip_note:
+        lines.extend(wip_note(style))
+    if kind == 'window':
         root = f'window.options.{style}'
         directions = style_animations.get(style, set())
         targets = [f'`window.{name}.options.{style}`' for name in ('open', 'close', 'movement')
@@ -629,24 +618,76 @@ def documentation(settings):
         if targets:
             target_text = targets[0] if len(targets) == 1 else ', '.join(targets[:-1]) + ' or ' + targets[-1]
             lead += f' To change a value for one animation only, set it under {target_text}.'
-        lines.extend([f'### {titles.get(style, style.title())}', '', *wip_note(style), lead, ''])
-        table([item for item in visible if item['path'].startswith(root + '.')], root)
+        lines.extend([lead, ''])
+        render_table(lines, [item for item in visible if item['path'].startswith(root + '.')], root)
         for name, title in (('open', 'Opening only'), ('close', 'Closing only'),
                             ('movement', 'While moving only')):
             subroot = f'window.{name}.options.{style}'
             items = [item for item in visible if item['path'].startswith(subroot + '.')]
             if items:
                 lines.extend([f'**{title}** (`{subroot}`)', ''])
-                table(items, subroot)
-    lines.extend(['### Workspace transitions', '', 'Lua table: `workspace`.', ''])
-    table([item for item in visible if item['path'].startswith('workspace.')
-           and not item['path'].startswith('workspace.options.')], 'workspace')
-    for style in workspace_styles:
+                render_table(lines, items, subroot)
+    elif kind == 'workspace':
         root = f'workspace.options.{style}'
-        lines.extend([f'### {titles.get(style, style.title())}', '', *wip_note(style), f'Lua table: `{root}`.', ''])
-        table([item for item in visible if item['path'].startswith(root + '.')], root)
+        lines.extend([f'Lua table: `{root}`.', ''])
+        render_table(lines, [item for item in visible if item['path'].startswith(root + '.')], root)
+    else:
+        raise ValueError(f'unsupported style kind {kind!r}')
+    return '\n'.join(lines).rstrip('\n')
+
+
+def documentation(settings):
+    overrides, style_animations, visible, wip_note, render_table = _doc_helpers(settings)
+
+    def example_fields(node, depth):
+        pad = '    ' * depth
+        result = []
+        for name, child in node.items():
+            if isinstance(child, _Node):
+                result.append(f'{pad}{name} = {{')
+                result.extend(example_fields(child, depth + 1))
+                result.append(f'{pad}}},')
+            else:
+                value = child['default'] if child['type'] == 'color' else literal(child['default'])
+                values = overrides.get(child['path'], [])
+                comment = '-- ' if child.get('optional') and (
+                    len({v['default'] for _, v in values}) > 1
+                    or child.get('natural_timing') or any('fallback' in v for _, v in values)) else ''
+                result.append(f'{pad}{comment}{name} = {value},')
+        return result
+
+    example = tree(visible)
+    example_lua = '\n'.join(['hl.config({', '    decoration = { wobble = { enabled = false } },',
+                             '    plugin = {', '        ["hyprimate"] = {',
+                             *example_fields(example, 3), '        },', '    },', '})'])
+    sections = ['Window animations', 'Custom shader effects',
+                *(STYLE_TITLES.get(style, style.title()) for style in WINDOW_STYLES),
+                'Workspace transitions', *(STYLE_TITLES.get(style, style.title()) for style in WORKSPACE_STYLES),
+                'Wallpaper effects', 'Complete default configuration']
+    lines = ['## Reference', '', '**Jump to:** ' + ' | '.join(
+        f'[{title}](#{title.lower().replace(" ", "-")})' for title in sections), '']
+
+    general = {'window.enabled', 'window.during_workspace_switch', 'window.style',
+               'window.movement.enabled', 'window.movement.workspace_movement',
+               'window.open.enabled', 'window.close.enabled'}
+    lines.extend(['### Window animations', '', 'Lua table: `window`.', ''])
+    render_table(lines, [item for item in visible if item['path'] in general], 'window')
+    lines.extend(['### Custom shader effects', '', 'Lua table: `window`.', ''])
+    render_table(lines, [item for item in visible if re.fullmatch(
+        r'window\.(open|close|move|resize)\.(effect|effect_parameters|effect_duration)', item['path'])], 'window')
+    for style in WINDOW_STYLES:
+        lines.extend([f'### {STYLE_TITLES.get(style, style.title())}', ''])
+        lines.append(style_documentation(settings, 'window', style, include_wip_note=True))
+        lines.append('')
+    lines.extend(['### Workspace transitions', '', 'Lua table: `workspace`.', ''])
+    render_table(lines, [item for item in visible if item['path'].startswith('workspace.')
+                         and not item['path'].startswith('workspace.options.')], 'workspace')
+    for style in WORKSPACE_STYLES:
+        lines.extend([f'### {STYLE_TITLES.get(style, style.title())}', ''])
+        lines.append(style_documentation(settings, 'workspace', style, include_wip_note=True))
+        lines.append('')
     lines.extend(['### Wallpaper effects', '', 'Lua table: `wallpaper`.', ''])
-    table([item for item in visible if item['path'].startswith('wallpaper.')], 'wallpaper')
+    render_table(lines, [item for item in visible if item['path'].startswith('wallpaper.')], 'wallpaper')
     lines.extend(['### Complete default configuration', '', '<details>',
                   '<summary>Show the complete default configuration</summary>', '',
                   '```lua', example_lua, '```', '', '</details>'])
@@ -667,14 +708,15 @@ def replace_region(text, begin, end, body, label):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--schema', type=Path, default=ROOT / 'config/settings.json')
-    parser.add_argument('--docs', type=Path)
+    parser.add_argument('--docs', type=Path, help='single configuration reference markdown file')
+    parser.add_argument('--wiki', type=Path, help='GitHub Wiki checkout directory containing Configuration-Reference.md and per-style pages')
     parser.add_argument('--lua', type=Path, help='file containing a commented generated plugin block between markers')
     parser.add_argument('--header', type=Path, help='generated configuration header')
     parser.add_argument('--settings-header', type=Path, help='generated standalone settings header')
     parser.add_argument('--check', action='store_true')
     args = parser.parse_args()
-    if not (args.docs or args.lua or args.header or args.settings_header):
-        parser.error('specify --docs, --lua, --header, or --settings-header')
+    if not (args.docs or args.wiki or args.lua or args.header or args.settings_header):
+        parser.error('specify --docs, --wiki, --lua, --header, or --settings-header')
     settings = json.loads(args.schema.read_text())
     validate(settings)
     settings = expanded_settings(settings)
@@ -688,6 +730,14 @@ def main():
     if args.docs:
         text = args.docs.read_text()
         outputs.append((args.docs, replace_region(text, BEGIN, END, documentation(settings), 'configuration reference')))
+    if args.wiki:
+        ref_path = args.wiki / 'Configuration-Reference.md'
+        outputs.append((ref_path, replace_region(ref_path.read_text(), BEGIN, END,
+                                                 documentation(settings), str(ref_path))))
+        for page_name, (kind, style) in WIKI_STYLE_PAGES.items():
+            page_path = args.wiki / page_name
+            outputs.append((page_path, replace_region(page_path.read_text(), STYLE_BEGIN, STYLE_END,
+                                                      style_documentation(settings, kind, style), str(page_path))))
     if args.lua:
         text = args.lua.read_text()
         outputs.append((args.lua, replace_region(text, LUA_BEGIN, LUA_END, lua_file_block(settings), str(args.lua))))
