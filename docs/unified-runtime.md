@@ -196,9 +196,17 @@ progression and exact final erasure outside the receipt marker. Open and
 Resize have captured same-pose continuity evidence. Move passed its lifecycle
 checks, but its final recording missed the first confirmed Close marker, so
 same-pose continuity is unsupported for that run rather than inferred. The
-full transition replay and its held exact/best-effort Move and Resize arms
-also passed. Fade-on continuity uses pose identity relative to the flat
-fallback; it is not a claim of byte-exact native-fade rendering.
+2026-12-09 held Move-to-Close fade-on rerun on stock Hyprland 0.57.2 (NVIDIA
+GLES 3.2) captured it: the [result](/tmp/hyprimate-cloth-held-move-2026-12-09/run4-held-move-fade-on/held-move-fade-1/result.json)
+records the last accepted Move marker (serial 60, id 31, best-effort
+provenance) in the decoded frame immediately before the first confirmed Close
+marker (serial 1, tick 2, id 32; frame 118 after predecessor frame 117),
+distinct Close progression with no flat or black frame, and exact final
+wallpaper erasure outside the receipt marker. The full transition replay and
+its held exact/best-effort Move and Resize arms also passed. Fade-on continuity
+uses pose identity relative to the flat fallback (mean RGB delta 0.86 versus
+5.79 to flat for the first Close frame); it is not a claim of byte-exact
+native-fade rendering.
 
 The scoped private held Move run (`--cases held-move --fade off`) reused the
 matched Hyprland and Hyprimate binaries with stock Aquamarine. It used only
@@ -331,7 +339,10 @@ last drawn pose, but historical logs cannot prove the current held fade cases
 pass. A pending Close bridge can also be absent immediately after fadeout bind
 until the next frame stamp; the historical wallpaper-only recording does not
 establish that this state caused its gap. Do not treat either issue as resolved
-without current scene-accepted live witnesses.
+without current scene-accepted live witnesses; the 2026-12-09 stock held
+Move-to-Close fade-on witness above is one such witness for that case (serial
+60 Move immediately before the first confirmed Close), not a general
+resolution for held Resize or private lifecycle qualification.
 
 A fresh private NVIDIA RTX 5070 Ti run built the current WASM-enabled plugin.
 Its standalone Move and Resize witnesses passed, as did fresh Close with fade

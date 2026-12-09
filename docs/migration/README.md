@@ -7,7 +7,7 @@ Sessions A–H can run in parallel. Session I (retirement and config migration) 
 
 | Brief | Scope | Depends on |
 |---|---|---|
-| [A — Cloth v3 qualification](cloth-v3-qualification.md) | Open/Close/Move/Resize for the v3 Cloth worker packages — **near complete**: fade-on lifecycle/replay pass; one held Move-to-Close same-pose continuity rerun remains (prompt 13) | None |
+| [A — Cloth v3 qualification](cloth-v3-qualification.md) | Open/Close/Move/Resize for the v3 Cloth worker packages — **near complete**: fade-on lifecycle/replay pass and held Move-to-Close continuity captured on stock 0.57.2 (prompt 13 closed 2026-12-09); host-call-budget and current private lifecycle gates remain | None |
 | [B — Paper crumple extension](paper-crumple-extension.md) | Scale, quality, seed coverage for Paper Open/Close; Move/Resize state handoff — **completed**, see the brief's Outcome | None |
 | [C — Swarm full event coverage](swarm-full-coverage.md) | Resize, fractional/scaled placement, workspace motion, RNG continuity across interruptions — **completed** with accepted NVIDIA p95 exceptions (Open/Move 440×300); see the brief's Status | None |
 | [D — Bubble integration gaps](bubble-integration-gaps.md) | Production output lease, mapped refraction sampling, wake/vestige independent clocks | None |

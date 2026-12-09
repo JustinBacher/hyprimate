@@ -91,3 +91,17 @@ For each of the following, produce evidence (capture directory + observations JS
 2. Updated `docs/unified-runtime.md` — Cloth section: update qualification status.
 3. New capture directories under `/tmp/hyprimate-cloth-v3-<date>/` (or similar) with observations JSON and contact sheets.
 4. If any code changes are needed (e.g., queue scheduling fix), commit them with a clear message referencing this brief.
+
+## Outcome (2026-12-09)
+
+Prompt 13's remaining subgap is closed: the stock Hyprland 0.57.2 fade-on
+runs (fresh Close, interrupted Open-to-Close, Move-to-Close, Resize-to-Close)
+and the full transition replay passed on 2026-12-08, and the held
+Move-to-Close fade-on rerun on 2026-12-09 captured the first confirmed Close
+marker immediately after the last accepted Move marker, with same-pose
+continuity under the fade-on flat-relative predicate and exact final erasure
+outside the receipt marker (NVIDIA GLES 3.2). See the Cloth passage in
+[unified-runtime](../unified-runtime.md#references-and-retirement-gates). Still
+open and not claimed here: host-call-budget injection and current private
+lifecycle evidence. The native implementation remains retained; this brief is
+near complete, not a retirement qualification.

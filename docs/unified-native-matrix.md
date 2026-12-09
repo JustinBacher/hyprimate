@@ -85,6 +85,16 @@ shading modes, max channel error 2, zero edge pixels; trap, one-unit-fuel and
 bad-pose faults retire the instance with the target untouched and a healthy
 sibling rendering). Current private lifecycle qualification remains open;
 retain the native implementation.
+On stock Hyprland 0.57.2, the 2026-12-08 fade-on runs (fresh Close, interrupted
+Open-to-Close, Move-to-Close, Resize-to-Close) passed, and the 2026-12-09 held
+Move-to-Close fade-on rerun captured the first confirmed Close marker
+immediately after the last accepted Move marker, with same-pose continuity
+under the fade-on flat-relative predicate, distinct progression, and exact
+final erasure outside the receipt marker (NVIDIA GLES 3.2; see the Cloth
+passage in [unified-runtime](unified-runtime.md#references-and-retirement-gates)). This
+closes only that continuity subgap: host-call-budget injection and current
+private lifecycle evidence remain separate open gates, and the native
+implementation is retained.
 On a fresh private NVIDIA build, standalone Move and Resize witnesses passed,
 as did fresh Close with fade off. Fade-on fresh Close and the interrupted
 Open, Move and Resize Close cases failed or timed out; motion-to-Close runs
