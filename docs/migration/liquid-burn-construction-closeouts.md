@@ -476,8 +476,9 @@ The native lifecycle capture `construction-native-lifecycle-final-20261208`
 reported protected-capture and allocation-fallback discrepancies. The latter
 were caused by plugin-reload notification overlays; after clearing them, the
 `construction-native-lifecycle-clean-notices-20261209` denied-allocation
-comparison passed. The retry run lacked timely active-seated frames, so that
-portion remains unverified. A one-pixel edge matched the source sentinel in
+comparison passed. One retry active-seated frame matched the native control
+exactly, but the capture missed the required second frame, so that portion
+remains unverified. A one-pixel edge matched the source sentinel in
 protected captures; native control and protected-opening seat frames were
 pixel-identical, so this is not established as a package regression, but
 capture safety is not qualified by that observation.
