@@ -464,19 +464,22 @@ The user approved these videos for visual review. These local files are not
 durable. The separate piece-by-piece capture did not satisfy the native Move
 lifecycle witness and is not a valid paired comparison.
 
-In `construction-safety-privacy-overlap-20261208`, both native and package
-showed active draws before dynamic capture revocation, redacted the observed
+In `construction-live-safety-lockfix-20261209`, native and package both showed
+active draws before dynamic capture revocation, redacted the observed
 post-revocation source, and had no subsequent draw receipts. Two overlapping
-effects also retired independently without a stale receipt for the first. This
-does not establish continuous absence of stale draws. Session-lock coverage is
-unverified: the nested compositor entered lock, but the lock client did not
-receive its locked event.
+effects retired independently without a stale receipt for the first. With the
+lock-client state fixed, both backends captured only the lock surface and
+recorded no draws while locked. Unlock was not tested. These are sampled or
+receipt-bounded observations, not continuous proof of absence.
 
-The separate native lifecycle capture
-`construction-native-lifecycle-final-20261208` reported protected-capture and
-allocation-fallback discrepancies. A one-pixel edge matched the source sentinel
-in protected captures; the native control and protected-opening seat frames
-were pixel-identical, so this is not established as a package regression, but
+The native lifecycle capture `construction-native-lifecycle-final-20261208`
+reported protected-capture and allocation-fallback discrepancies. The latter
+were caused by plugin-reload notification overlays; after clearing them, the
+`construction-native-lifecycle-clean-notices-20261209` denied-allocation
+comparison passed. The retry run lacked timely active-seated frames, so that
+portion remains unverified. A one-pixel edge matched the source sentinel in
+protected captures; native control and protected-opening seat frames were
+pixel-identical, so this is not established as a package regression, but
 capture safety is not qualified by that observation.
 
 The clean timing attempt `construction-performance-clean-20261208` stopped in
