@@ -57,10 +57,12 @@ PlanetVertex planet_geometry(int vertexID,int endpoint,int layer,highp sampler2D
   float radial=1.0-smoothstep(mix(1.5,0.62,chart),mix(1.75,1.05,chart),length((guv-0.5)*2.0));
   float horizon=mix(-1.05,0.0,chart);
   float mask=boundary.x*boundary.y*radial*smoothstep(horizon,horizon+0.06,localNormal.z);
-  float field=depth_png?textureLod(depth_image,clamp(guv,0.0,1.0),0.0).r:planet_noise3(localNormal*5.0+vec3(19,7,3));
-  if(!depth_png&&sampling_quality>0)field=field*0.72+planet_noise3(localNormal*13.0)*0.28;
-  if(!depth_png&&sampling_quality>1)field=field*0.88+planet_noise3(localNormal*29.0)*0.12;
-  relief=depth_enabled?(field-0.5)*depth_strength*mask:0.0;
+  if(depth_enabled&&mask>0.0){
+   float field=depth_png?textureLod(depth_image,clamp(guv,0.0,1.0),0.0).r:planet_noise3(localNormal*5.0+vec3(19,7,3));
+   if(!depth_png&&sampling_quality>0)field=field*0.72+planet_noise3(localNormal*13.0)*0.28;
+   if(!depth_png&&sampling_quality>1)field=field*0.88+planet_noise3(localNormal*29.0)*0.12;
+   relief=(field-0.5)*depth_strength*mask;
+  }
  }
  float layerElevation=layer<0?0.0:layer==0?0.003:layer==1?0.006:max(elevation,0.0)+0.01;
  pos+=normal*(layerElevation+relief)*bend;

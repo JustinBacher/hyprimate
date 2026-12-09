@@ -1674,12 +1674,116 @@ settled output. Run the same harness with `--hud`.
  (1.36×); Mesa native 8.25 ms vs package 9.29 ms (1.13×). These are launcher-
  overhead/CPU-bound figures, not end-to-end compositor measurements.
 
-Controlled end-to-end performance remains unqualified. Animated HUD
-blur/popups and minimum-hardware equivalence are scoped below. Retain
-native Planet Hop.
-Prompt #18 was closed in-session (2026-12-09) for focused-layout material
-parity and the offscreen matched-performance measurement above; that closure
-does not qualify end-to-end compositor performance.
+### Focused Planet Hop end-to-end compositor performance (2026-12-09)
+
+Matched native-versus-package end-to-end timing was measured on stock Hyprland
+0.57.2 (`build/hyprimate.so` RelWithDebInfo, SHA-256 `985c8515…`, commit
+`a4cc173e…`) for the **focused layout** (`curve="linear"`, `duration=1400`,
+`overlay_mode="fade"`, `window_mode="surface"`, two 440×300 clients on
+workspaces 1 and 2). Every run used 8 interleaved pairs of native A/A controls
+(`control_a`/`control_b`) and matched `native`/`package` sessions in alternating
+order, fresh compositors per observation, 2 warmup legs + 4 measured legs per
+observation, on a quiet lane (load average ~2.5 on 12 threads; idle RTX 5070 Ti
+at 0% util).
+
+**Scope separation (launcher/CPU-bound vs GPU phases):**
+* **Capture / setup (`cpu.setup`)** and **live-boundary refresh / scene update
+  (`cpu.update`)** are compositor CPU+capture phases (framebuffer allocation,
+  scene-stack boundary captures across `live_boundary=0.22`).
+* **Draw submission (`cpu.draw`)** is calling-thread CPU submission (native
+  opens two scopes per frame, `RENDER` + `DISPLAY`; package opens one outer
+  scope covering `advance` + `render_workspace` + `DISPLAY`, so matched
+  per-frame means use `total_ms / drawn_frames`). The remaining ~51 µs package
+  delta on NVIDIA is CPU-bound pass-binding/launcher overhead (5 package passes
+  and 18 samplers in `foreground_layers` vs native's 2–3 passes), not shader
+  ALU cost.
+* **GPU phases** are measured both by non-blocking `GL_EXT_disjoint_timer_query`
+  (summed across workspace capture + draw scopes per frame, unperturbed) and by
+  separate `HYPRIMATE_OUTPUT_TIMING=1` runs (`thread_cpu` whole-output CPU and
+  `terminal_finish_wall` `glFinish` GPU completion, filtered to active
+  transition frames; kept separate because `glFinish` perturbs cadence).
+* **Presentation cadence** is unperturbed hardware DRM page-flip timestamps on
+  RTX 5070 Ti (`card2-HDMI-A-2`, 1280×960@60 Hz) and timestamped VKMS DRM
+  intervals on Mesa llvmpipe GLES 3.0 (private KVM guest, 1024×768@60.004 Hz).
+
+**Package-local optimization triggered by baseline regression:** The pre-optimization
+8-pair NVIDIA GLES 3.2 nested baseline (`/tmp/planet-e2e-nv-baseline-cadence/`)
+exposed a material GPU regression: total GPU timer query was native `0.267 ms`
+vs package `0.476 ms` (**`1.786×`**, +0.210 ms, 95% CI `[1.505, 2.049]`; pilot
+`terminal_finish_wall` p50 `0.243` vs `0.628 ms`, `2.58×`). Four package-local
+changes in `examples/shaders/planet-hop/` (no native changes) eliminated it:
+(1) switching the transient `scene` target in `effect.json` and
+`effect-live-layers.json` from `rgba16f` to `rgba8` (halving framebuffer
+bandwidth); (2) culling invisible (`opacity <= 0`) foreground instances in
+`planet-foreground.vert` before geometry/relief noise or rasterization;
+(3) guarding 3-octave relief noise in `planet-geometry.glsl` with
+`if (depth_enabled && mask > 0.0)`; and (4) hoisting per-instance frame and
+lighting invariants from `planet.frag` to `planet-opaque.vert`. Both
+`planet-package-tests` (NVIDIA GLES 3.2) and `planet-package-es30-tests` (Mesa
+GLES 3.0) passed 100% after the edits. On the matched nested 8-pair re-run
+(`/tmp/planet-e2e-nv-opt-cadence/`), package GPU time dropped from `0.476 ms`
+(`1.786×`) to `0.295 ms` (`1.165×`, +0.042 ms, A/A `1.003×`).
+
+**Post-optimization NVIDIA GLES 3.2 — direct DRM (`card2-HDMI-A-2`, RTX 5070 Ti,
+driver 620.73.04, 1280×960@60 Hz, 8 interleaved pairs):**
+* **Unperturbed cadence + GPU timers** (`/tmp/planet-e2e-nv-drm-opt-cadence/`):
+  * Hardware `presentation_intervals`: p50 native `16.667 ms` vs package
+    `16.666 ms` (**`1.000×`**, 95% CI `[1.000, 1.000]`, A/A `1.000×`); p95
+    native `16.690 ms` vs package `16.690 ms` (**`1.000×`**, CI `[0.998, 1.003]`,
+    A/A `1.000×`). **2,782 native / 2,783 package hardware-timestamped flips
+    (11,123 total including controls), 0 untimestamped, 0 late, 0 missed
+    refreshes.**
+  * `draw_intervals`: p50 `16.662` vs `16.661 ms` (`1.000×`); p95 `16.876` vs
+    `16.933 ms` (`1.003×`, CI `[1.002, 1.008]`, within 3%).
+  * GPU timer query (`gpu` total per frame): native `0.253 ms` vs package
+    `0.269 ms` (**`1.063×`**, `+0.016 ms`, A/A `1.003×`, CV `0.028`, CI
+    `[1.004, 1.139]`).
+  * Draw submission CPU (`cpu.draw` per-frame mean): native `0.164 ms` vs
+    package `0.214 ms` (**`1.310×`**, `+0.051 ms` pass-binding overhead = 0.3%
+    of 16.67 ms budget; A/A `0.983×`, CV `0.033`, CI `[1.256, 1.482]`); wall
+    `0.167` vs `0.217 ms` (`1.302×`).
+  * Capture/setup (`cpu.setup` wall): native `7.54 ms/leg` vs package
+    `7.86 ms/leg` (`1.042×`, +0.32 ms/leg, A/A `1.005×`, CV `0.022`).
+    Live-boundary refresh (`cpu.update` wall): native `27.51 ms/leg` vs package
+    `29.19 ms/leg` (`1.061×`, +1.68 ms/leg, A/A `0.989×`, CV `0.025`).
+* **Output-timing whole-frame run** (`HYPRIMATE_OUTPUT_TIMING=1`,
+  `/tmp/planet-e2e-nv-drm-opt-ot/`, 0 missed refreshes across all 32 sessions):
+  * Whole-output `thread_cpu` p50: native `0.801 ms` vs package `1.011 ms`
+    (**`1.262×`**, `+0.210 ms`, A/A `1.011×`, CV `0.062`).
+  * Terminal `glFinish` GPU completion p50: native `0.297 ms` vs package
+    `0.349 ms` (**`1.174×`**, `+0.052 ms`, down from `2.58×` pre-optimization);
+    non-blocking GPU timer `0.233` vs `0.264 ms` (`1.136×`, A/A `0.982×`).
+
+**Post-optimization Mesa GLES 3.0 — `llvmpipe` on private KVM/vkms guest
+(1024×768@60.004 Hz, 4 vCPU, 8 interleaved pairs, `/tmp/planet-e2e-mesa-opt-cadence/`):**
+* Software-rasterized GPU timer (`gpu` total per frame): native `39.29 ms` vs
+  package `38.63 ms` (**`0.983×`**, `-0.66 ms`, A/A `1.003×`, CV `0.034`).
+* Draw submission wall (includes llvmpipe worker sync): native `33.83 ms` vs
+  package `33.43 ms` (**`0.988×`**, `-0.39 ms`, A/A `0.997×`, CV `0.035`);
+  calling-thread CPU `17.51` vs `14.55 ms` (**`0.831×`**, `-2.96 ms`, A/A
+  `0.984×`, CI `[0.508, 0.929]`).
+* Timestamped VKMS `presentation_intervals`: p50 `49.997` vs `49.997 ms`
+  (`1.000×`, A/A `1.000×`); p95 `83.328` vs `66.663 ms` (**`0.800×`**, one full
+  refresh faster at p95, A/A `1.000×`). `draw_intervals` p50/p95: `50.20/76.70`
+  vs `48.18/71.05 ms` (`0.960×/0.926×`); total drawn frames `928` native vs
+  `1,015` package (+9.4%).
+* Capture/setup (`cpu.setup` wall): native `16.45` vs package `19.80 ms/leg`
+  (`1.203×`, A/A `1.042×`, CV `0.085`). Live-boundary refresh (`cpu.update`
+  wall): native `98.30` vs package `95.71 ms/leg` (`0.974×`, A/A `0.999×`).
+  (A 1-pair `HYPRIMATE_OUTPUT_TIMING=1` pilot `/tmp/planet-e2e-pilot-mesa/`
+  confirmed `terminal_finish_wall` is `0.00 ms` on llvmpipe because software
+  rasterization flushes synchronously inside `draw`.)
+
+**Measured scope and remaining limits:** Focused-layout end-to-end compositor
+performance is now measured on stock Hyprland 0.57.2 across NVIDIA GLES 3.2
+(direct DRM hardware presentation + GPU timers + output timing) and Mesa GLES
+3.0 (`llvmpipe` KVM/vkms): hardware presentation cadence is within 3% (`1.000×`,
+0 missed refreshes), GPU completion overhead is `+0.016–0.052 ms` on NVIDIA and
+faster (`0.983×`) on Mesa, and the `+0.051 ms` NVIDIA CPU draw delta is
+launcher/pass-binding overhead (0.3% of a 60 Hz frame). Wide layouts
+(`monitor`/`all`/`solar_system`), multi-output, and animated HUD blur/popups
+remain outside this focused-layout timing scope; retain native Planet Hop until
+those gates are decided.
 
 The separate `effect-wide.json` and `effect-wide-live-layers.json` candidates
 request an experimental Planet scene/item extension to `scene_stack`: it
@@ -1738,10 +1842,12 @@ Minimum hardware: the package requires GLES 3.0 (--require-es30), and
 the lowest tested tier is Mesa llvmpipe software GLES 3.0, where exact
 phase-locked parity (including the wide material cases above) holds. The
 recorded matched offscreen timing at 160x100 on llvmpipe is native
-8.25 ms/frame vs package 9.29 ms/frame (1.13x, launcher-bound). Equivalence
-is therefore claimed down to software GLES 3.0 rendering; it is not claimed
-below GLES 3.0, and end-to-end compositor performance remains unqualified
-at every tier.
+8.25 ms/frame vs package 9.29 ms/frame (1.13x, launcher-bound). Equivalence is therefore claimed down to software GLES 3.0 rendering; it is not
+claimed below GLES 3.0. Focused-layout end-to-end compositor performance is now
+measured at both tiers above (NVIDIA GLES 3.2 direct DRM: 1.000× hardware
+presentation cadence, 0 missed refreshes, 1.063× GPU timer / +0.016 ms; Mesa
+llvmpipe GLES 3.0 KVM/vkms: 0.983× GPU timer, 0.800× p95 presentation
+interval); wide-layout end-to-end compositor timing remains unmeasured.
 
 The [private Hyprland 0.57.0 monitor witness](/var/tmp/hyprimate-planet-warm-retry.95iF5l/monitor/observations.json)
 exercised native and package routes for surface/floating/fade windows with
@@ -3143,7 +3249,7 @@ compare within a row's stated definition, not across harnesses.
 | Cube (`cube_solid` workspace transition, nested) | 2418 / 11495 / 13 | non-comparable scope (native/package cover different work) | not separated in workspace summary | not separated | callback 16.669 / 16.794; timestamped presentation inconclusive |
 | Lava (`melt_with_workspace` transition, nested) | 7955 / 18757 / 18 | non-comparable scope | not separated in workspace summary | not separated | callback 16.667 / 16.816; timestamped presentation inconclusive |
 | Rotation (workspace package, executor cold only) | 2946 / 9873 / 10 | not measured: no paired harness; executor window driver drew 0 frames | not measured | not measured | not measured |
-| Planet Hop (workspace package, executor cold only) | 19249 / 28514 / 522 | not measured: no paired harness; executor window driver drew 0 frames | not measured | not measured | not measured |
+| Planet Hop (focused workspace, 1400 ms direct DRM RTX 5070 Ti, 2026-12-09) | 19249 / 28514 / 522 | `cpu.draw` mean 0.214 ms (1.310×, +51 µs pass-binding); output `thread_cpu` p50 1.011 ms (1.262×) | GPU timer mean 0.269 ms (1.063×, +16 µs); terminal `glFinish` p50 0.349 ms (1.174×) | `cpu.setup` 7.86 ms/leg (1.042×); `cpu.update` 29.19 ms/leg (1.061×) | DRM hardware 16.666 / 16.690 ms (1.000× / 1.000×, 0 missed / 2,783 flips); Mesa VKMS 49.997 / 66.663 ms (1.000× / 0.800×) |
 
 Provenance, cold columns (2026-12-09): NVIDIA RTX 2070 SUPER, driver
 620.73.04, GLES 3.2, on the shared lane (load average 4.8-7.9 during the
@@ -3177,8 +3283,10 @@ per-pair p50/p95 in each pair's `paired-result.json` package row
 `.benchmarks/wasm-workloads-2026-12-07/`). Lava and Cube cells are medians
 of the 8-element package arrays in `summary.json` (`run1-first-pass/lava/`,
 `run1-first-pass/cube-solid/`); their timestamped presentation arrays are
-null (inconclusive, too few retained samples). Cloth, Paper, Swarm,
-Bubble, Rotation and Planet Hop have no paired native-versus-package
-timing harness (per-effect replay/evidence fixtures exist but do not time
-submission, GPU completion or cadence), so those cells are explicitly not
-measured rather than inferred.
+null (inconclusive, too few retained samples). Cloth, Paper, Swarm, Bubble and Rotation have no paired native-versus-package
+timing harness in the 2026-12-07 archive (per-effect replay/evidence fixtures
+exist but do not time submission, GPU completion or cadence), so those cells are
+explicitly not measured rather than inferred. Planet Hop's warm, GPU, capture
+and presentation columns come from the 2026-12-09 8-pair focused-layout direct
+DRM RTX 5070 Ti (`card2-HDMI-A-2`, 1280×960@60 Hz) and Mesa GLES 3.0 KVM/vkms
+runs recorded in [Focused Planet Hop end-to-end compositor performance](#focused-planet-hop-end-to-end-compositor-performance-2026-12-09).

@@ -32,7 +32,7 @@
   },
   "textures": {
     "frame": {"format": "rgba32f", "width": 4, "height": 1, "lifetime": "transient", "filter": "nearest"},
-    "scene": {"format": "rgba16f", "lifetime": "transient"},
+    "scene": {"format": "rgba8", "lifetime": "transient"},
     "depth_image": {"path": "depth.png", "filter": "linear"}
   },
   "meshes": {

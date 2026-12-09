@@ -7,6 +7,8 @@ in vec3 vWorld;
 flat in float vHemisphere;
 flat in float vEnvelope;
 flat in int vSide;
+flat in vec4 vFrameParams;
+flat in vec3 vLightDir;
 vec4 generation(highp sampler2D now,highp sampler2D old,vec2 uv,float amount){
  if(amount<=0.0)return textureLod(old,uv,0.0);
  vec4 current=textureLod(now,uv,0.0);if(amount>=1.0)return current;
@@ -23,13 +25,10 @@ float clouds(vec3 n){
  return smoothstep(threshold-0.07,threshold+0.07,f);
 }
 void main(){
- float p=clamp(hypr_progress,0.0,1.0),envelope=clamp(vEnvelope,0.0,1.0);
- float focal=2.414213562373095,a=max(hypr_size.x/hypr_size.y,0.001);
- float pull=planet_quintic((p-0.09)/0.23)*planet_quintic((1.0-p-0.09)/0.23)*(2.0+focal*0.65*4.0/a);
- float cameraZ=1.0+focal+pull,travel=p>=0.9?1.0:planet_quintic((p-0.1)/0.8);
- float direction=hypr_direction<0.0?-1.0:1.0;
- vec3 camera=vec3(0.0,0.0,cameraZ);
- vec3 center=vec3(vSide==0?-direction*4.0*travel:direction*4.0*(1.0-travel),0.0,0.0);
+ float envelope=clamp(vEnvelope,0.0,1.0);
+ float a=max(hypr_size.x/hypr_size.y,0.001);
+ vec3 camera=vec3(0.0,0.0,vFrameParams.x);
+ vec3 center=vec3(vFrameParams.y,0.0,0.0);
  if(vHemisphere<0.0&&dot(vNormal,camera-vWorld)<=0.0)discard;
  float live=vSide==0?hypr_workspace_live_mix.x:hypr_workspace_live_mix.y;
  vec4 c=vSide==0?generation(sw,spw,vUV,live):generation(dw,dpw,vUV,live);c.a=1.0;
@@ -39,8 +38,7 @@ void main(){
  vec3 facet=cross(dFdx(vWorld),dFdy(vWorld));
  float facetLength=length(facet);
  if(facetLength>0.000001){facet/=facetLength;if(dot(facet,n)<0.0)facet=-facet;n=normalize(mix(n,facet,0.35*envelope));}
- vec3 lightInput=light_direction;
- vec3 light=length(lightInput)>0.0001?normalize(lightInput):vec3(0.0,0.0,1.0);
+ vec3 light=vLightDir;
  float day=smoothstep(-0.24,0.5,dot(n,light)),indirect=clamp(indirect_brightness,0.0,1.0);
  float ambient=clamp(night_brightness+indirect*0.25,0.0,1.0);
  if(lighting_enabled){
@@ -49,39 +47,40 @@ void main(){
  }
  vec3 cameraToSurface=vWorld-camera;
  float surfaceDistance=length(cameraToSurface),rayLength=max(surfaceDistance,0.000001);
- vec3 ray=cameraToSurface/rayLength,origin=camera-center;
- float spin=(rotation_enabled?rotation_limit:0.0)*(16.0*p*p*(1.0-p)*(1.0-p))*direction*(vSide==0?1.0:-1.0)*envelope;
- float co=cos(spin),si=sin(spin);
- mat3 shellRotation=mat3(co,0.0,-si,0.0,1.0,0.0,si,0.0,co);
- vec3 shellCenter=vec3(0.0,0.0,1.0*(1.0-envelope));
- vec3 shellAxes=vec3(mix(a,1.0,envelope),1.0,envelope)+0.035*envelope;
- vec3 localOrigin=transpose(shellRotation)*origin-shellCenter;
- vec3 localRay=transpose(shellRotation)*ray;
- vec3 q=localOrigin/shellAxes,d=localRay/shellAxes;
- float aa=dot(d,d),b=dot(q,d),cc=dot(q,q)-1.0;
- float discriminant=b*b-aa*cc;
- if(clouds_enabled&&cloud_opacity>0.0&&discriminant>0.0){
-  float root=sqrt(discriminant),farRoot=-b+(b<0.0?root:-root);
-  float t0=farRoot/aa,t1=abs(farRoot)>0.000001?cc/farRoot:t0;
-  float hit=min(t0,t1);if(hit<0.0)hit=max(t0,t1);
-  if(hit>0.0&&hit<=surfaceDistance+0.001){
-   vec3 localCloudNormal=normalize(q+d*hit);
-   vec3 shellNormal=shellRotation*normalize(localCloudNormal/shellAxes);
-   float density=clouds(localCloudNormal);
-   float viewFacing=max(abs(dot(shellNormal,-ray)),0.2);
-   float cloudAlpha=(1.0-exp(-cloud_opacity*density/viewFacing))*envelope;
-   vec3 cloudLight=vec3(0.72,0.80,0.92);
-   if(lighting_enabled){
-    float shellDay=smoothstep(-0.24,0.5,dot(shellNormal,light));
-    cloudLight*=mix(ambient,1.0,shellDay);
-    cloudLight+=vec3(0.025,0.035,0.055)*indirect*(1.0-shellDay);
-    cloudLight+=vec3(0.10,0.085,0.065)*pow(max(dot(-ray,light),0.0),8.0)*shellDay;
+ vec3 ray=cameraToSurface/rayLength;
+ if(clouds_enabled&&cloud_opacity>0.0){
+  vec3 origin=camera-center;
+  float co=vFrameParams.z,si=vFrameParams.w;
+  mat3 shellRotation=mat3(co,0.0,-si,0.0,1.0,0.0,si,0.0,co);
+  vec3 shellCenter=vec3(0.0,0.0,1.0*(1.0-envelope));
+  vec3 shellAxes=vec3(mix(a,1.0,envelope),1.0,envelope)+0.035*envelope;
+  vec3 localOrigin=transpose(shellRotation)*origin-shellCenter;
+  vec3 localRay=transpose(shellRotation)*ray;
+  vec3 q=localOrigin/shellAxes,d=localRay/shellAxes;
+  float aa=dot(d,d),b=dot(q,d),cc=dot(q,q)-1.0;
+  float discriminant=b*b-aa*cc;
+  if(discriminant>0.0){
+   float root=sqrt(discriminant),farRoot=-b+(b<0.0?root:-root);
+   float t0=farRoot/aa,t1=abs(farRoot)>0.000001?cc/farRoot:t0;
+   float hit=min(t0,t1);if(hit<0.0)hit=max(t0,t1);
+   if(hit>0.0&&hit<=surfaceDistance+0.001){
+    vec3 localCloudNormal=normalize(q+d*hit);
+    vec3 shellNormal=shellRotation*normalize(localCloudNormal/shellAxes);
+    float density=clouds(localCloudNormal);
+    float viewFacing=max(abs(dot(shellNormal,-ray)),0.2);
+    float cloudAlpha=(1.0-exp(-cloud_opacity*density/viewFacing))*envelope;
+    vec3 cloudLight=vec3(0.72,0.80,0.92);
+    if(lighting_enabled){
+     float shellDay=smoothstep(-0.24,0.5,dot(shellNormal,light));
+     cloudLight*=mix(ambient,1.0,shellDay);
+     cloudLight+=vec3(0.025,0.035,0.055)*indirect*(1.0-shellDay);
+     cloudLight+=vec3(0.10,0.085,0.065)*pow(max(dot(-ray,light),0.0),8.0)*shellDay;
+    }
+    c.rgb=mix(c.rgb,cloudLight*c.a,clamp(cloudAlpha,0.0,1.0));
    }
-   c.rgb=mix(c.rgb,cloudLight*c.a,clamp(cloudAlpha,0.0,1.0));
   }
  }
- vec3 view=normalize(camera-vWorld);
- float facing=clamp(abs(dot(n,view)),0.0,1.0);
+ float facing=clamp(abs(dot(n,-ray)),0.0,1.0);
  if(atmosphere_enabled&&atmosphere_intensity>0.0){
   float limb=pow(1.0-facing,mix(12.0,2.0,clamp(atmosphere_thickness*8.0,0.0,1.0)));
   c.rgb+=vec3(0.12,0.36,0.68)*limb*atmosphere_intensity*envelope*c.a;
