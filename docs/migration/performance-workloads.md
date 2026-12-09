@@ -178,11 +178,37 @@ Values below are **medians of six per-pair percentiles**, not pooled percentiles
 
 Raw Mesa observations: `/var/tmp/hyprimate-hypr-vkms-vm-xaiqsv0r/evidence/liquid-bench/000` through `005`; the failed attempt is `006`. Earlier short preflights that did not explicitly disable the package's natural timing are not duration-matched comparisons and are excluded.
 
-The NVIDIA GLES 3.2 matrix is still missing. Preflights reached the live routes, but equal 2.4-second native Open arms produced 141 versus 75 draws; GPU snapshots recorded 36–39% utilization, and a later attempt was rejected by the compiler-activity guard. These are interference/admission blockers, not package performance verdicts.
+Earlier NVIDIA GLES 3.2 attempts were incomplete. Preflights reached the live routes, but equal 2.4-second native Open arms produced 141 versus 75 draws; GPU snapshots recorded 36–39% utilization, and a later attempt was rejected by the compiler-activity guard. These are interference/admission blockers, not package performance verdicts. The affected-case rerun below supersedes that coverage gap.
 
-One bounded package-only optimization, conforming `-O3` without LTO or fast-math, reduced guest-call inclusive **wall time** from 33,376,287 to 31,290,850 ns in five interleaved short offscreen probes (about 6%). This includes host callbacks and is not a whole-effect speedup claim. The full GLES 3.0 raster replay passed all four cases with maximum RGB/alpha error 1. Raw probe: `.benchmarks/liquid-p12/compiler-probe.json`. Complete renderer matrices and quiet affected-case reruns remain required.
+One bounded package-only optimization, conforming `-O3` without LTO or fast-math, reduced guest-call inclusive **wall time** from 33,376,287 to 31,290,850 ns in five interleaved short offscreen probes (about 6%). This includes host callbacks and is not a whole-effect speedup claim. The full GLES 3.0 raster replay passed all four cases with maximum RGB/alpha error 1. Raw probe: `.benchmarks/liquid-p12/compiler-probe.json`. Both affected-case renderer matrices are recorded below; confidence-qualified no-slower-than-native performance is not established.
 
 Separate live visual witnesses: `.benchmarks/liquid-p12/nvidia-visual-2/visual-pairs.png` and `/var/tmp/hyprimate-hypr-vkms-vm-vrqp30_x/evidence/liquid-visual/visual-pairs.png`. They support the requested qualitative resemblance, not pixel-exact fidelity or timing qualification.
+
+### NVIDIA O3 affected-case rerun: one pair, not qualification
+
+The coordinated shared-lock run preserved all twelve Open/Move/Close arm results before yielding the lane to the next live verification series. Reapplying the existing per-pair admission checks accepts all three phases: each arm has 288–290 samples, duration 4800 ms, one warmup, and the same fixture/source/clock rules above. The table includes both native A/A controls; values are per-arm p50 / p95 milliseconds.
+
+| Phase | Native | O3 package | Native control A | Native control B |
+|---|---:|---:|---:|---:|
+| Open | 1.429209 / 2.906186 | 1.461557 / 2.895326 | 1.492156 / 3.159376 | 1.424419 / 3.203034 |
+| Move | 0.938976 / 1.981779 | 1.267175 / 2.592417 | 0.909098 / 1.826615 | 0.975095 / 1.817725 |
+| Close | 1.502737 / 3.273042 | 1.141409 / 2.403214 | 1.229865 / 3.431897 | 1.567034 / 3.361860 |
+
+Raw arms: `.benchmarks/liquid-p12/nvidia-o3-affected/000/{open,move,close}/{control_a,control_b,native,package}/result.json`. This single pair does not provide the original eight-pair confidence bound. Move remains observably slower in this pair despite the bounded optimization; Close's A/A control variation also prevents treating its apparent improvement as proof.
+
+### Mesa GLES 3.0 O3 affected-case rerun: one pair, not qualification
+
+The corresponding stock llvmpipe/vkms run completed normally under the same shared lock, after the other live series explicitly released it. All three phases pass the existing per-pair admission checks, with 280–290 samples per arm, the same 4800 ms duration and one warmup. Values are per-arm p50 / p95 milliseconds.
+
+| Phase | Native | O3 package | Native control A | Native control B |
+|---|---:|---:|---:|---:|
+| Open | 4.864231 / 8.919688 | 4.705142 / 7.023060 | 5.337428 / 11.356098 | 4.424032 / 7.813185 |
+| Move | 3.276721 / 4.219335 | 3.817563 / 4.940645 | 3.900598 / 7.071686 | 4.008241 / 5.967934 |
+| Close | 1.367025 / 3.892229 | 1.656305 / 3.814894 | 4.935306 / 12.652378 | 1.518703 / 4.095445 |
+
+Raw matrix and controls: `/var/tmp/hyprimate-hypr-vkms-vm-ogiq5fei/evidence/liquid-bench/summary.json`, with per-arm results under `000`. The recorded verdict is inconclusive; `performance_qualified=false`. In particular, Close's A/A spread is larger than its package/native difference.
+
+Both renderer case matrices now have the scoped post-optimization observations and 100+ samples per arm. Per the requested bounded scope, no further p95-tail investigation is being pursued: tails are reported, not hidden or converted into an unbounded optimization task. Median Move cost also remains higher in both observed matrices, so this is not merely a p95-outlier caveat. The original no-slower-than-native claim remains unproven; the bounded optimization and affected-case reruns are finished.
 
 ## Not done
 
