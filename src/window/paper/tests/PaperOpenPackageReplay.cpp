@@ -47,6 +47,10 @@ constexpr double DT = 1.0 / 60.0;
 // native material's target.source = logical capture * scale placed at
 // canvas origin with texture_size = device source pixels.
 double replay_scale = 1;
+// Seconds of the Close under replay. --long-close selects a 5 s Close, whose fade runs on coarser
+// solver steps and is held to the looser limits in require_close_visual().
+double close_duration = .6;
+bool long_close() { return close_duration > 1; }
 int source_width = W, source_height = H, CW = W + 2 * PAD, CH = H + 2 * PAD;
 Box CAPTURE{0, 0, static_cast<double>(W), static_cast<double>(H)};
 constexpr std::uint64_t FUEL = w::MaxWorkerFuelPerQuantum;
@@ -91,7 +95,7 @@ HyprimateWindowObservationV1 observation(std::uint64_t tick) {
 }
 
 HyprimateWindowObservationV1 close_observation(std::uint64_t tick, double width = W,
-    double height = H, double duration = .6) {
+    double height = H, double duration = close_duration) {
     auto o = observation(tick);
     o.event = HYPRIMATE_CLOSE;
     o.flags = HYPRIMATE_WINDOW_DYING | (tick == 1 ? HYPRIMATE_WINDOW_EVENT_ENTRY : 0);
@@ -360,11 +364,15 @@ void require_close_visual(const CloseVisualMetrics &metrics, std::uint64_t seria
         metrics.coverage_ratio,metrics.centroid_shift,metrics.centroid_limit,metrics.silhouette_distance_limit,
         metrics.silhouette_outside_limit,metrics.silhouette_outside_allowance,
         metrics.color_samples,metrics.color_mean,metrics.color_p95);
+    // A long Close lets the package fade on coarser solver steps, so its folds drift from
+    // the native ones by more than a short Close's; the limits follow what a 5 s Close
+    // measured (centroid 1.3x, silhouette 1.0x, mean colour 27, p95 94), with margin.
+    const bool relaxed=long_close();
     require(metrics.coverage_ratio>=.75 && metrics.coverage_ratio<=1.25 &&
-        metrics.centroid_shift<=metrics.centroid_limit &&
-        metrics.silhouette_outside_limit<=metrics.silhouette_outside_allowance &&
+        metrics.centroid_shift<=metrics.centroid_limit*(relaxed ? 2.0 : 1.0) &&
+        metrics.silhouette_outside_limit<=metrics.silhouette_outside_allowance*(relaxed ? 1.5 : 1.0) &&
         (!metrics.native_coverage || metrics.color_samples) &&
-        metrics.color_mean<=12.0 && metrics.color_p95<=48,
+        metrics.color_mean<=(relaxed ? 32.0 : 12.0) && metrics.color_p95<=(relaxed ? 100U : 48U),
         "Close fade visual mismatch serial "+std::to_string(serial));
 }
 
@@ -659,7 +667,7 @@ struct CloseTrace {
 
 CloseTrace numerical_close_trace(const s::Package &package, const s::Values &values, bool bent,
     std::uint64_t accepted_serial = 37, bool resize_predecessor = false,
-    int width = W, int height = H, double duration = .6, std::uint64_t max_jobs = 1000,
+    int width = W, int height = H, double duration = close_duration, std::uint64_t max_jobs = long_close() ? 1500 : 1000,
     bool retain_poses = true, bool report_initial_visibility = false) {
     namespace handoff = paper_interaction_handoff;
     w::Module module;
@@ -794,7 +802,7 @@ CloseTrace numerical_close_trace(const s::Package &package, const s::Values &val
 void run_close(const char *manifest, int quality, bool bent,
     const std::filesystem::path *visual_evidence_directory, bool resize_predecessor = false) {
     auto package=s::load_package(manifest); require(bool(package),package ? "" : package.error());
-    auto values=s::parameter_values(*package,quality_parameters(quality));
+    auto values=s::parameter_values(*package,quality_parameters(quality,static_cast<unsigned>(close_duration*1000+.5)));
     require(bool(values),values ? "" : values.error());
     const auto trace=numerical_close_trace(*package,*values,bent,37,resize_predecessor);
     s::Program program; std::string error;
@@ -820,7 +828,7 @@ void run_close(const char *manifest, int quality, bool bent,
     const std::string_view quality_label=quality_name(quality);
     bool completed=false, folded=false; unsigned compared=0, raw_rgba_deviations=0, fade_samples=0;
     std::uint64_t last=0;
-    for (std::uint64_t tick=1;tick<2000;++tick) {
+    for (std::uint64_t tick=1;tick<(long_close() ? 6000U : 2000U);++tick) {
         auto o=close_observation(tick); HyprimateWindowStepResultV1 step{};
         // This is a serial-indexed correctness replay, not a wall-paced overload
         // test. Advance its event clock with the selected solver work so slow
@@ -829,7 +837,7 @@ void run_close(const char *manifest, int quality, bool bent,
         require(instance.observe_window(o,*values,step,error) && step.status==HYPRIMATE_WINDOW_DRAW,
             "close observe: "+error);
         const s::Frame frame{.tick=tick,.event=s::Event::Close,.elapsed=float(o.event_elapsed_s),
-            .delta=float(DT),.duration=.6F,.width=W,.height=H,.scale=float(replay_scale)};
+            .delta=float(DT),.duration=float(close_duration),.width=W,.height=H,.scale=float(replay_scale)};
         o.phase=HYPRIMATE_WINDOW_PROJECT; o.delta_s=0;
         const auto status=instance.project_worker_window(o,frame,error);
         require(status!=s::WindowProjectStatus::Error,"close project: "+error);
@@ -875,7 +883,9 @@ void run_close(const char *manifest, int quality, bool bent,
                     }
                 }
             } else {
-                pixels_equal(native_pixels,actual,serial);
+                if (long_close() && native_pixels!=actual)
+                    require_close_visual(close_visual_metrics(native_pixels,actual,trace.poses[serial].opacity),serial);
+                else pixels_equal(native_pixels,actual,serial);
             }
             for (const auto &p : trace.poses[serial].points) folded |= std::abs(p.position.z)>1e-4;
             const auto uploaded=instance.statistics().upload_bytes;
@@ -1605,6 +1615,7 @@ int main(int argc, char **argv) try {
         else if (option=="--concurrent-close") concurrent=true;
         else if (option=="--best-effort-close") best_effort=true;
         else if (option=="--open-only") open_only=true;
+        else if (option=="--long-close") close_duration=5;
         else if (option=="--max-serials") {
             if (max_serials_set || i+1>=argc) throw std::runtime_error("--max-serials requires one positive integer");
             const std::string_view value(argv[++i]);
@@ -1651,19 +1662,21 @@ int main(int argc, char **argv) try {
             evidence=true;
         } else {
             std::fprintf(stderr,"usage: %s effect.json [--require-es30] [--concurrent-close] [--best-effort-close] "
-                "[--open-only] [--close-visual-evidence <existing output dir>] [--seed N] [--quality 1|2|3] [--scale 0.75|1|1.5] [--max-serials N]\n",argv[0]);
+                "[--open-only] [--long-close] [--close-visual-evidence <existing output dir>] [--seed N] [--quality 1|2|3] [--scale 0.75|1|1.5] [--max-serials N]\n",argv[0]);
             return 2;
         }
     }
     if (argc<2) {
         std::fprintf(stderr,"usage: %s effect.json [--require-es30] [--concurrent-close] [--best-effort-close] "
-            "[--open-only] [--close-visual-evidence <existing output dir>] [--seed N] [--quality 1|2|3] [--scale 0.75|1|1.5] [--max-serials N]\n",argv[0]);
+            "[--open-only] [--long-close] [--close-visual-evidence <existing output dir>] [--seed N] [--quality 1|2|3] [--scale 0.75|1|1.5] [--max-serials N]\n",argv[0]);
         return 2;
     }
     if ((concurrent || best_effort) && (seeded || selected_quality || scaled || max_serials_set))
         throw std::runtime_error("--seed, --quality, --scale and --max-serials apply only to the standard Open/Close replay");
     if (open_only && (concurrent || best_effort || evidence))
         throw std::runtime_error("--open-only cannot be combined with Close options");
+    if (long_close() && (open_only || concurrent || best_effort))
+        throw std::runtime_error("--long-close replays the fresh and bent Close only");
     source_width=static_cast<int>(std::ceil(W*replay_scale));
     source_height=static_cast<int>(std::ceil(H*replay_scale));
     CW=source_width+2*PAD; CH=source_height+2*PAD;
@@ -1684,7 +1697,7 @@ int main(int argc, char **argv) try {
         if (selected_quality ? quality!=selected_quality : quality==3) continue;
         std::printf("Replay seed=%llu quality=%s scale=%.2f\n",
             static_cast<unsigned long long>(replay_seed),quality_name(quality),replay_scale);
-        run(argv[1],quality);
+        if (!long_close()) run(argv[1],quality);
         if (!open_only) {
             run_close(argv[1],quality,false,evidence ? &evidence_directory : nullptr);
             run_close(argv[1],quality,true,evidence ? &evidence_directory : nullptr);
