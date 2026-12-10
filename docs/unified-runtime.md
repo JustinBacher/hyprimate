@@ -766,9 +766,8 @@ pixel comparisons.
 
 These diagnostic scopes are not a performance acceptance test. Both paths
 refresh workspace scenes, but the native path reports its material and final
-display as separate samples. The fixture has no timestamped display
-presentation. HDR, gestures, queued turns and the cost of full presentation
-remain unqualified.
+display as separate samples. This fixture has no timestamped display
+presentation; see the later coverage and evidence disposition below.
 The native Cube remains selectable and is not replaced by the candidate.
 
 ```sh
@@ -824,22 +823,16 @@ Results (2026-12-09):
 - Queued turns: chained A→B→C cube turns settle at each leg endpoint
   (capture distances) native and package, both variants, on NVIDIA and in
   the Mesa guest.
-- HDR: the config attempts are recorded on both backends, but `hdr_active`
-  is false everywhere — neither the nested output nor vkms exposes an
-  HDR-capable output, so physical HDR10 scanout is **not** exercised. Turns
-  render under the attempted configuration. The HDR data path is simulated
-  instead: `cube-package-tests` now includes an extended-range RGBA16F
-  check (destination values up to 2.5) requiring unclamped values and
-  native/package agreement at the endpoint and mid-turn, passing on NVIDIA
-  GLES 3.2 and Mesa GLES 3.0 (llvmpipe). Physical HDR10 negotiation/scanout
-  remains uncovered — it is compositor-generic rather than Cube-specific
-  and needs a real HDR sink.
+- Simulated HDR: the offscreen RGBA16F check in `cube-package-tests` passed on
+  NVIDIA GLES 3.2 and Mesa llvmpipe GLES 3.0. It exercised unclamped
+  destination values up to 2.5, with pixel-exact endpoints and a native/package
+  mid-turn comparison. That is render-target evidence, not an output range.
 - Full presentation cost (paired `workspace_package_bench.py`, 8 pairs,
   RTX 2070 SUPER, locked clocks): package/native ratios of medians are
   ~1.00 for both variants (draw p50 0.999/1.000, draw p95 0.999/1.001,
   callback p50 1.000/1.000; bench verdicts within the ±3% margin at p50/p95,
-  p99 inconclusive). Timestamped presentation intervals had insufficient
-  retained samples and are inconclusive, not a pass. The earlier ~2× draw
+  p99 inconclusive). These are draw and callback intervals, not timestamped
+  display presentation. The earlier ~2× draw
   figure came from diagnostic draw scopes, which cover different work.
 - Mesa vkms pairs are diagnostic scope only (llvmpipe guest): draw p50
   ratios 1.010 (solid) / 0.997 (inside_out), p95 1.380 / 0.792, peak
@@ -851,6 +844,45 @@ Evidence: `/var/tmp/cube-results/nvidia-cost-solid/summary.json`,
 `/var/tmp/cube-results/nvidia-cost-inside/summary.json`,
 `/var/tmp/cube-results/nvidia-queued2/`, `/var/tmp/cube-results/nvidia-swipe/`,
 `/var/tmp/hyprimate-hypr-vkms-vm-wnl967ce/evidence/summary.json`.
+
+#### Cube output evidence disposition (2026-12-10)
+
+**Physical HDR10 — blocked by the available sinks.** The recorded NVIDIA
+nested and Mesa VKMS guest attempts report `hdr_active=false` for native and
+package, in both variants. The current connected physical outputs
+(`card3-DP-8`, `card3-DP-9`, `card3-HDMI-A-3`) have no CTA HDR Static
+Metadata block or PQ support in their EDIDs. The disabled, forced-on
+`card2-HDMI-A-2` exposes the same SDR EDID as `card3-HDMI-A-3`;
+`card0-Virtual-1` has no EDID and is not a physical sink. No physical
+range was measured; both backends have simulation-only HDR evidence. To
+close the physical test, attach a real PQ/HDR10 display to an HDR-capable
+GPU output. Confirm HDR is active on that DRM output for both native and
+package, then use calibrated HDR capture or measurement equipment to
+compare the extended range on the same scene and output settings.
+
+**Presentation timing — inconclusive.** Yields below are native/package for
+the same variant, not draw or callback counts unless marked untimestamped.
+
+| Route | Timestamped presentation intervals retained | Interpretation |
+|---|---|---|
+| NVIDIA nested Wayland, 8 pairs per variant | 0/0 for both variants | All events untimestamped: 2,758/2,760 solid, 2,759/2,757 inside-out; native/native controls also yielded zero timestamped intervals. |
+| Mesa llvmpipe KVM/VKMS, 8 pairs per variant | 2,625/2,416 solid; 2,436/2,556 inside-out | No untimestamped events. Guest kernel software page-flip timestamps are output-wide, not physical scanout measurements. Both verdicts were inconclusive (`retirement_qualified=false`). |
+| Mesa llvmpipe KVM/VKMS route-attribution preflight | 336/319 | No untimestamped events. Software-only; confirms route attribution, not comparative timing. |
+| Host Mesa VKMS (historical) | More than 100 per observation | Virtual kernel flips, not hardware timing. Host VKMS is currently held by the desktop; prior private modesets while occupied failed with `EACCES`. |
+| Host NVIDIA-rendered VKMS (historical) | 0; no frames | Secondary-renderer initialization failed without the shim; with it, the output renderbuffer was unavailable. |
+| Direct NVIDIA DRM on the forced SDR connector | Not run for Cube | This route yielded hardware timestamps for Smoke, not Cube. No quiet measurement lane was available for a new matched run. |
+
+Guest pair receipts: `/var/tmp/hyprimate-hypr-vkms-vm-_azgei94/cube-results.json`
+and `/var/tmp/hyprimate-hypr-vkms-vm-qp1doow8/cube-results.json`. See also
+[host VKMS evidence](#display-timestamped-evidence-on-a-vkms-output).
+
+**Mesa scope.** Qualified for functional parity only: actual GLES 3.0
+offscreen render/replay (936 matched RGBA8 pairs, both variants), RGBA16F
+simulated HDR, and the private guest's live queued-turn endpoint settlement
+and gesture checks (6/6 in each native/package variant). The llvmpipe
+guest timing, memory, and software presentation measurements are diagnostic
+only. Neither physical HDR10 nor hardware presentation timing is qualified;
+these results do not qualify Cube for retirement.
 
 ```sh
 python3 tests/nested/cube_coverage_evidence.py --plugin build/hyprimate.so \
