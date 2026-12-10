@@ -2,7 +2,47 @@
 
 **Goal:** Any conforming package—bundled or third-party, GLSL-only or WASM—can use the same Hyprimate capabilities. Hyprimate owns capture, scheduling, authorization, and compositing. Packages own the animation. Once an effect is retired, the host never invokes its old built-in renderer.
 
-**No implementation or default changes in this step.**
+**Status:** The first retained Close milestone is implemented and qualified on
+stock Hyprland/NVIDIA. This is not a package-only runtime cutover: defaults and
+native renderer availability are unchanged.
+
+### Retained Close qualification
+
+On stock Hyprland 0.57.2 (`11cbc6c5`), an RTX 2070 SUPER (GLES 3.2), and a
+1280×960 untransformed output at scale 1, both independent packages moved the
+440×300 client from (72, 96) to (420, 330) without changing the pixels they could
+sample. Both had zero interior RGB error, zero changed pixels outside the
+presentation tolerance, and an exact erase. The shaders also check the actual
+source texture extent and sample beyond the logical source boundary. Each
+successful Close copied its crop once (539,904 bytes). The WASM fixture also
+trapped a separate Close, submitted no animation frame for it, then ran the
+healthy instance of the same package without reload.
+
+The 29 drawn frames in each short profile had draw-interval p95 of 16.76 ms
+(GLSL) and 16.73 ms (WASM). Those are nested draw intervals, not physical scanout
+timings or a native comparison. Model tests cover fractional placement,
+unavailable required placement, optional fixed placement, first-frame failure,
+committed replay admission, native fadeout expiry, and protection revocation.
+The Mesa GLES 3.0 offscreen lifecycle test passed; the nested Mesa compositor
+could not initialize an EGL platform display. The alternate VKMS device was
+already open in the live compositor and was left alone.
+
+Reproduce with `tests/nested/retained_close_recenter_witness.py OUTPUT --plugin
+build/hyprimate.so --render-node /dev/dri/renderD130`. For the WASM route, copy
+`tests/nested/fixtures/retained-close-lifecycle/` to a scratch directory, compile
+`simulation.c` with `clang --target=wasm32 -O2 -ffreestanding -I examples/shaders`,
+and link with `wasm-ld --no-entry --export-memory` as `simulation.wasm` beside the
+manifest. Run the same witness with `--package /path/to/effect.json --fault-first`.
+
+**Remaining gates:** The new Close path does not qualify capture re-renders,
+mirrors, blur, output transforms, or worker handoff. Other events still need the
+shared admission and presentation contract. In particular, stock Hyprland lacks
+the validated scene checkpoint and capture exclusion fence needed for Bubble's
+lower-scene refraction and detached output lease. The retained crop proves
+neither of those capabilities. Bubble's [prior qualification](retirement-config-migration-docs.md#accepted-relaxations-and-waivers-user-decisions-2026-12-09)
+kept native fallback for the blocked cases; removing it would require either a
+compositor provider with those guarantees or acceptance that the unsupported
+effect will not run on stock.
 
 ## 1. Define the public contract
 
