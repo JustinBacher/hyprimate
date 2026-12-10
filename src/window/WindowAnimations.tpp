@@ -594,6 +594,7 @@ namespace hyprimate::animation {
             }
             if (auto *current = tracked(ID);
                 current != nullptr && current->incarnation == INCARNATION) {
+                current->native_open_retry.reset();
                 current->previous.reset();
             }
             return false;

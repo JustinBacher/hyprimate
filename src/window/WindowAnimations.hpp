@@ -142,6 +142,7 @@ namespace hyprimate::animation {
             std::optional<Edge> opening_edge;
             std::optional<Box> exclusive_open_goal{};
             std::optional<Box> native_open_goal{};
+            std::optional<config::Style> native_open_retry{};
             std::optional<MotionKind> rejected_motion{};
             bool opening_seen = false;
             bool expired = false;
@@ -195,6 +196,7 @@ namespace hyprimate::animation {
             bool open_alpha_settled = false;
             bool open_pending_owned = false;
             bool open_visible_pose = false;
+            std::optional<config::Style> native_open_fallback{};
             bool blank_pending_close = false;
             bool recenter_close = false;
             bool drawn_worker_close = false;
@@ -271,6 +273,7 @@ namespace hyprimate::animation {
         bool mapped_worker_draw_valid(Handle handle, const Draw<Canvas> &draw,
             Observation *observation = nullptr) const;
         void release_drive(Tracked &tracked);
+        void interrupt_mapped(Handle handle);
         bool apply(Tracked &tracked, const Observation &observation, const Effects &effects);
         void tick_screens(const FrameStamp &stamp);
         template <class Style>

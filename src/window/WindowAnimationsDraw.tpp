@@ -401,7 +401,8 @@ namespace hyprimate::animation {
                 !detail::same_observation(*admitted_capture, *capture_observation) ||
                 admitted_capture->output_transform != capture_observation->output_transform)) return false;
         }
-        if (MAPPED_OWNER && drawn && current->open_pending_owned)
+        if (drawn && ((MAPPED_OWNER && current->open_pending_owned) ||
+                         (current->life == Life::Mapped && current->native_open_fallback && isolated_draw.real_pass)))
             current->open_visible_pose = true;
         if (MAPPED_OWNER && current->window_lifecycle && !drawn) {
 #ifdef HYPRIMATE_DIAGNOSTICS

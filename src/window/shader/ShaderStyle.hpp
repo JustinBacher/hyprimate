@@ -20,6 +20,13 @@ struct SShaderModule : SPackageWindowBackend {
 
     static constexpr auto KIND = hyprimate::config::Style::Shader;
 
+    static bool retry_native_open(const State &state, hyprimate::config::Style native) noexcept {
+        using hyprimate::config::Style;
+        // Other styles have not opted into restarting a faulted Open.
+        return state.failed && state.event == hyprimate::shader::Event::Open &&
+            (native == Style::Liquid || native == Style::Construction || native == Style::Bubble);
+    }
+
     static std::array<Request, EVENT_COUNT> requests(const auto &config) {
         return {Request{config.open.effect, config.open.effectParameters, config.open.effectDuration},
             Request{config.close.effect, config.close.effectParameters, config.close.effectDuration},

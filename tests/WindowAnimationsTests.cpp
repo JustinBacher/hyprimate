@@ -46,6 +46,7 @@ namespace {
         double pinned_speed = 1;
         bool blur_safe = false;
         bool lifecycle_open_entry = false;
+        bool lifecycle_open_fault = false;
         WorkspaceId worker_workspace = 0;
         bool worker_lease = false;
         bool recenter = false;
@@ -449,6 +450,7 @@ namespace {
         mutable std::size_t starts = 0, authorizations = 0;
         bool release_body = false;
         bool fail_observe = false, fail_project = false, settle_alpha = false;
+        bool open_fault = false;
         bool publish_projected_work = false, native_presentation = false, authorize = true;
         bool continuation_observation = false, project_native_fallback = false;
         bool owner_pending = false;
@@ -492,7 +494,11 @@ namespace {
         static bool open(State &state, const Place &place, Resources &resources, Effects &effects) {
             state.worker_workspace = place.workspace;
             state.lifecycle_open_entry = true;
+            state.lifecycle_open_fault = resources.lifecycle.open_fault && !resources.log.accept_open;
             return Base::open(state, place, resources, effects);
+        }
+        static bool retry_native_open(const State &state, config::Style native) noexcept {
+            return state.lifecycle_open_entry && state.lifecycle_open_fault && native == config::Style::Liquid;
         }
         static bool settles_open_alpha(const State &state, const Resources &resources) noexcept {
             return state.lifecycle_open_entry && resources.lifecycle.settle_alpha;
@@ -569,9 +575,11 @@ namespace {
                 .monitor = draw.monitor,
                 .window = draw.window,
                 .real_pass = draw.real_pass});
+            state.lifecycle_open_fault = resources.lifecycle.open_fault && !resources.log.draw_succeeds;
             return Base::draw(state, draw, resources);
         }
         static Frame advance(State &state, const Step &step, Resources &resources, Effects &effects) {
+            state.lifecycle_open_fault = resources.lifecycle.open_fault && resources.lifecycle.fail_observe;
             auto &probe = resources.lifecycle;
             if (probe.events) probe.events->push_back(1);
             probe.observed.push_back(step);
@@ -591,8 +599,9 @@ namespace {
                 .publish_continuation_observation = probe.continuation_observation,
                 .close_bridge_serial = step.dying && probe.close_owner_pending ? probe.close_bridge_serial : 0};
         }
-        static Frame project_mapped(State &, const Step &step, Resources &resources) {
+        static Frame project_mapped(State &state, const Step &step, Resources &resources) {
             auto &probe = resources.lifecycle;
+            state.lifecycle_open_fault = probe.open_fault && probe.fail_project;
             if (probe.events) probe.events->push_back(3);
             probe.projected.push_back(step);
             return {.running = probe.running,
@@ -878,7 +887,8 @@ namespace {
             FakeWindowPort::ensure_transformer(window, handle);
         }
     };
-    using LifecycleModule = CWindowAnimations<LifecyclePort, StyleList<LifecycleStyle>>;
+    using LifecycleNative = TestStyle<config::Style::Liquid>;
+    using LifecycleModule = CWindowAnimations<LifecyclePort, StyleList<LifecycleStyle, LifecycleNative>>;
 
     struct LifecycleFixture {
         LifecyclePort port;
@@ -944,6 +954,50 @@ namespace {
             return resources.get<LifecycleStyle>().log;
         }
     };
+
+    void first_open_fault_restarts_only_an_unpresented_live_window() {
+        enum class Failure { Setup, Observe, Project, Draw, AfterDraw, Denied, Revoked };
+        for (auto failure : {Failure::Setup, Failure::Observe, Failure::Project, Failure::Draw,
+                 Failure::AfterDraw, Failure::Denied, Failure::Revoked}) {
+            LifecycleFixture fixture;
+            fixture.policy.style = LifecycleNative::KIND;
+            fixture.module.configure(fixture.policy);
+            fixture.window();
+            fixture.probe().open_fault = failure != Failure::Denied;
+            fixture.log().accept_open = failure != Failure::Setup;
+            fixture.probe().fail_observe = failure == Failure::Observe || failure == Failure::Denied ||
+                failure == Failure::Revoked;
+            fixture.probe().fail_project = failure == Failure::Project;
+            fixture.frame();
+            if (failure == Failure::Draw || failure == Failure::AfterDraw) {
+                FakeCanvas canvas;
+                FakeCanvas::Image image{.id = 75};
+                const auto shader = fixture.handle();
+                fixture.log().draw_succeeds = failure == Failure::AfterDraw;
+                CHECK(fixture.module.draw(shader, {.canvas = &canvas, .image = &image,
+                    .source = detail::source_device(fixture.port.windows.at(1)), .real_pass = true,
+                    .monitor = 1, .window = 1}) == (failure == Failure::AfterDraw));
+                fixture.probe().fail_observe = true;
+                fixture.frame();
+                CHECK(!fixture.module.active(shader));
+            }
+            auto &window = fixture.port.windows.at(1);
+            window.animating_in = false; // Native fade may already be settled.
+            window.no_screen_share = failure == Failure::Revoked;
+            fixture.frame();
+            const bool resumed = failure != Failure::AfterDraw && failure != Failure::Denied &&
+                failure != Failure::Revoked;
+            CHECK(fixture.port.transformers.contains(1) == resumed);
+            if (resumed && fixture.port.transformers.contains(1)) {
+                const auto native = fixture.handle();
+                CHECK(native.style == LifecycleNative::KIND);
+                fixture.frame();
+                CHECK(fixture.handle() == native);
+            }
+            CHECK(fixture.log().opens == 1);
+            CHECK(fixture.resources.get<LifecycleNative>().log.opens == (resumed ? 1 : 0));
+        }
+    }
 
     void lifecycle_close_clock_interrupts_on_stalls_and_long_gap() {
         for (const bool long_gap : {false, true}) {
@@ -8628,6 +8682,7 @@ namespace {
 
 }  // namespace
 int main() try {
+    first_open_fault_restarts_only_an_unpresented_live_window();
     lifecycle_close_clock_interrupts_on_stalls_and_long_gap();
     lifecycle_close_terminal_empty_pose_completes_after_commit();
     translated_source_and_retained_close_presentation_offsets();

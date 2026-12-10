@@ -278,6 +278,30 @@ namespace hyprimate::animation {
         return current() != nullptr;
     }
     template <class Port, class... Styles>
+    void CWindowAnimations<Port, StyleList<Styles...>>::interrupt_mapped(Handle handle) {
+        const auto *entry = record(handle);
+        std::optional<MonitorId> retry_monitor;
+        if (entry && entry->native_open_fallback && !entry->mapped_motion && !entry->open_visible_pose) {
+            auto *window = tracked(entry->origin);
+            if (window && window->handle == handle && entry->native_open_fallback == m_policy.style) {
+                bool retry = false;
+                visit(handle, [&]<class Style>(const auto &slot, const auto &) {
+                    if constexpr (requires { Style::retry_native_open(slot.state, m_policy.style); })
+                        retry = Style::retry_native_open(slot.state, m_policy.style);
+                });
+                if (retry) {
+                    // Do not restart from package-driven geometry or an old source.
+                    // The next tick sees the restored body and rechecks admission.
+                    window->native_open_retry = entry->native_open_fallback;
+                    retry_monitor = entry->monitor;
+                }
+            }
+        }
+        const auto ticket = callback_ticket();
+        end(handle, End::Interrupted);
+        if (retry_monitor && ticket.valid()) m_port.schedule(*retry_monitor);
+    }
+    template <class Port, class... Styles>
     void CWindowAnimations<Port, StyleList<Styles...>>::begin_mapped(
         Tracked &window, std::optional<Observation> &sample, const std::optional<Motion> &motion,
         std::optional<MotionKind> active_motion,
@@ -290,14 +314,17 @@ namespace hyprimate::animation {
             const auto *current = tracked(WINDOW_ID);
             return current == BORROW && current != nullptr && current->incarnation == INCARNATION;
         };
-        const bool OPENING = observation.animating_in && !window.opening_seen;
+        const auto retry = std::exchange(window.native_open_retry, std::nullopt);
+        const bool RETRY_NATIVE = !window.handle && retry == m_policy.style &&
+            public_mapped_source_allowed(window, observation);
+        const bool OPENING = RETRY_NATIVE || (!retry && observation.animating_in && !window.opening_seen);
         if (OPENING) {
             window.opening_edge.reset();
             window.native_open_goal = observation.goal_body;
         }
         if (!observation.animating_in) window.native_open_goal.reset();
         window.opening_seen = observation.animating_in;
-        bool open_override = OPENING && m_policy.opening && m_policy.enabled && !m_policy.inert &&
+        bool open_override = OPENING && !RETRY_NATIVE && m_policy.opening && m_policy.enabled && !m_policy.inert &&
                              m_policy.open_style.has_value();
         const auto OPEN_KIND = m_policy.open_style.value_or(m_policy.style);
         const auto mapped_allowed = [&](config::Style kind, const Record *entry,
@@ -490,7 +517,7 @@ namespace hyprimate::animation {
         }
         const auto KIND = open_override ? OPEN_KIND : m_policy.style;
         const bool TRY_OPEN = OPENING && m_policy.opening && m_policy.enabled && !m_policy.inert &&
-                              (open_override || (!motion_style && !m_policy.open_style &&
+                              (open_override || (!motion_style && (RETRY_NATIVE || !m_policy.open_style) &&
                                   mapped_allowed(KIND, nullptr)));
         bool acquired = false;
         if (!window.handle && TRY_OPEN) {
@@ -504,6 +531,9 @@ namespace hyprimate::animation {
                 observation, m_port.neighbourhood(window.window), acquired ? m_seed : next_seed());
             visit(CURRENT_HANDLE, [&]<class Style>(auto &slot, auto &resources) {
                 const perf::CpuScope PROFILE{profile_key(Style::KIND, "open"), perf::Phase::Setup};
+                if constexpr (requires { Style::retry_native_open(slot.state, m_policy.style); }) {
+                    if (open_override) record(CURRENT_HANDLE)->native_open_fallback = m_policy.style;
+                }
                 accepted = Style::open(slot.state, INITIAL, resources, effects);
                 if constexpr (requires { Style::uses_window_lifecycle(slot.state); }) {
                     // Profile setup selects the event; Observe owns every action.
@@ -527,11 +557,12 @@ namespace hyprimate::animation {
             if ((!accepted && acquired) || (accepted && !apply(window, observation, effects))) {
                 if (const auto *entry = record(CURRENT_HANDLE);
                     entry != nullptr && entry->life == Life::Mapped) {
-                    end(CURRENT_HANDLE, End::Interrupted);
+                    interrupt_mapped(CURRENT_HANDLE);
                 }
                 if (!still_borrowed()) return;
                 if (const auto *entry = record(CURRENT_HANDLE);
                     entry != nullptr && entry->life != Life::Mapped) return;
+                if (window.native_open_retry) return;
             } else if (accepted) {
                 if (auto *entry = record(CURRENT_HANDLE)) entry->continuation_event_seed = INITIAL.seed;
                 if (exclusive_open) {
@@ -671,7 +702,7 @@ namespace hyprimate::animation {
                             m_port.revoke_continuation(active->handle);
                     }
                     if (active->mapped_motion) window.rejected_motion = active->mapped_motion;
-                    end(active->handle, End::Interrupted);
+                    interrupt_mapped(active->handle);
                     if (still_borrowed()) window.previous = m_port.observe(window.window);
                     return;
                 }
@@ -908,7 +939,8 @@ namespace hyprimate::animation {
         const auto retire = [&](const Box &attempted) {
             if (entry->mapped_motion) window.rejected_motion = entry->mapped_motion;
             if (detail::raster_safe(attempted, STEP.scale)) detail::damage_box(m_port, attempted, true);
-            end(CURRENT_HANDLE, End::Interrupted);
+            interrupt_mapped(CURRENT_HANDLE);
+            if (!still_borrowed()) return;
             if (const auto restored = m_port.observe(window.window)) {
                 const auto capture = detail::mapped_capture(*restored);
                 if (detail::raster_safe(capture, restored->scale)) detail::damage_box(m_port, capture, true);
@@ -966,6 +998,10 @@ namespace hyprimate::animation {
         if (entry == nullptr || current_window == nullptr ||
             current_window->incarnation != INCARNATION || current_window->handle != CURRENT_HANDLE ||
             entry->life != Life::Mapped) {
+            return;
+        }
+        if (next.interrupted && !entry->window_lifecycle && entry->native_open_fallback) {
+            interrupt_mapped(CURRENT_HANDLE);
             return;
         }
         entry->current = next;

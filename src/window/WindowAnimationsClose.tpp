@@ -20,6 +20,7 @@ namespace hyprimate::animation {
         if (window == nullptr) {
             return;
         }
+        window->native_open_retry.reset();
         const auto KIND = m_policy.close_style.value_or(m_policy.style);
         bool paper_close_request = true;
         selected(KIND, [&]<class Style>(auto &resources) {
