@@ -854,11 +854,27 @@ package, in both variants. The current connected physical outputs
 Metadata block or PQ support in their EDIDs. The disabled, forced-on
 `card2-HDMI-A-2` exposes the same SDR EDID as `card3-HDMI-A-3`;
 `card0-Virtual-1` has no EDID and is not a physical sink. No physical
-range was measured; both backends have simulation-only HDR evidence. To
-close the physical test, attach a real PQ/HDR10 display to an HDR-capable
-GPU output. Confirm HDR is active on that DRM output for both native and
-package, then use calibrated HDR capture or measurement equipment to
-compare the extended range on the same scene and output settings.
+range was measured. Closing the physical test requires a real PQ/HDR10 sink
+on an HDR-capable DRM output and calibrated capture or measurement of the
+extended range under matched settings with HDR active in both arms.
+
+**Emulated sink — HDR activation verified on NVIDIA DRM.** A temporary
+synthetic EDID advertising BT.2020 RGB and HDR10/PQ on the spare RTX 5070 Ti
+`card2-HDMI-A-2` let private stock Hyprland select `colorManagementPreset=hdr`
+(PQ) and the 10-bit `XBGR2101010` format. The preset was active during and
+after profiled turns for both Cube variants: solid drew 116/117 frames and
+inside-out drew 115/115 frames (native/package). The original SDR override
+and the connector's exposed SDR EDID were restored and verified. The nested
+Wayland control selected a 10-bit format but stayed in `srgb`, so bit depth
+alone does not establish HDR activation. This verifies compositor HDR
+activation against an emulated sink, not physical scanout, emitted range,
+or visual parity in HDR. Mesa's HDR evidence remains offscreen simulation
+only.
+
+HDR activation receipts: `/var/tmp/cube-hdr-edid.2Yku3Q/probe/hdr.json`
+(solid arms), `/var/tmp/cube-hdr-edid.cIlNLj/probe/native/hdr.json` and
+`/var/tmp/cube-hdr-edid.z6P2jw/probe/package/hdr.json` (inside-out arms).
+Nested control: `/var/tmp/cube-hdr-emulated.yNgG1g/probe/hdr.json`.
 
 **Presentation timing — inconclusive.** Yields below are native/package for
 the same variant, not draw or callback counts unless marked untimestamped.
@@ -870,7 +886,7 @@ the same variant, not draw or callback counts unless marked untimestamped.
 | Mesa llvmpipe KVM/VKMS route-attribution preflight | 336/319 | No untimestamped events. Software-only; confirms route attribution, not comparative timing. |
 | Host Mesa VKMS (historical) | More than 100 per observation | Virtual kernel flips, not hardware timing. Host VKMS is currently held by the desktop; prior private modesets while occupied failed with `EACCES`. |
 | Host NVIDIA-rendered VKMS (historical) | 0; no frames | Secondary-renderer initialization failed without the shim; with it, the output renderbuffer was unavailable. |
-| Direct NVIDIA DRM on the forced SDR connector | Not run for Cube | This route yielded hardware timestamps for Smoke, not Cube. No quiet measurement lane was available for a new matched run. |
+| Direct NVIDIA DRM on the forced connector | No matched Cube timing run | This route yielded hardware timestamps for Smoke. The synthetic-EDID Cube run checked HDR activation and draw attribution, not presentation timing. |
 
 Guest pair receipts: `/var/tmp/hyprimate-hypr-vkms-vm-_azgei94/cube-results.json`
 and `/var/tmp/hyprimate-hypr-vkms-vm-qp1doow8/cube-results.json`. See also
