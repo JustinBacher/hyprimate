@@ -58,8 +58,8 @@ std::vector<UP<IPassElement>> CWindowAnimationPass::draw(Render::CRenderContext 
         HYPRIMATE_GPU_STOPWATCH("style.outer-close");
         CHyprAnimationCanvas canvas{ctx, *m_data.resources};
         const bool shader = hyprimate::window::is_shader_backed_style(m_data.handle.style);
-        if (shader &&
-            !(m_data.close_guard && (m_data.close_guard->pose || m_data.close_guard->bridge))) canvas.allow_direct();
+        if (shader && !(m_data.close_guard && (m_data.close_guard->pose ||
+                m_data.close_guard->bridge || m_data.close_guard->centered_close))) canvas.allow_direct();
         if (m_data.posed_blur) {
             const auto &blur = *m_data.close_guard->pose->pre_blur;
             canvas.request_mapped_blur(
@@ -80,7 +80,7 @@ std::vector<UP<IPassElement>> CWindowAnimationPass::draw(Render::CRenderContext 
                 m_data.close_guard->bridge->serial : 0};
         const auto composite = [&] {
             const bool lifecycle_owner = m_data.close_guard &&
-                (m_data.close_guard->bridge ||
+                (m_data.close_guard->centered_close || m_data.close_guard->bridge ||
                     (m_data.close_guard->pose.has_value() && m_data.close_guard->pose_is_owner));
             if (canvas.presented_directly()) {
                 if (lifecycle_owner) {

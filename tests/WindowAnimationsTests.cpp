@@ -50,6 +50,9 @@ namespace {
         WorkspaceId worker_workspace = 0;
         bool worker_lease = false;
         bool recenter = false;
+        bool lifecycle_close = true;
+        RetainedCloseRecenter retained_recenter{};
+        Box retained_source{};
         bool native_close_blur = false;
         int bridge_releases = 0, mapped_presentations = 0;
         std::uint64_t drawn_open_serial = 0, prepared_drawn_close_serial = 0;
@@ -457,6 +460,8 @@ namespace {
         bool capture_projection = false;
         std::optional<Observation> captured_observation;
         bool recenter_close = false;
+        bool lifecycle_close = true;
+        RetainedCloseRecenter retained_recenter{};
         bool native_close_blur = false;
         bool close_owner_pending = false;
         std::uint64_t close_bridge_serial = 0;
@@ -477,10 +482,19 @@ namespace {
         static CloseStart close(State &state, const Place &place, Resources &resources) {
             const auto result = Base::close(state, place, resources);
             state.recenter = resources.lifecycle.recenter_close;
+            state.lifecycle_close = resources.lifecycle.lifecycle_close;
+            state.retained_recenter = resources.lifecycle.retained_recenter;
             state.native_close_blur = resources.lifecycle.native_close_blur;
             return result;
         }
         static bool recenter_close(const State &state) noexcept { return state.recenter; }
+        static RetainedCloseRecenter retained_close_recenter(const State &state) noexcept {
+            return state.retained_recenter;
+        }
+        static bool bind_close_source(State &state, Box source, const FakeCanvas::Image &image) noexcept {
+            state.retained_source = source;
+            return Base::bind_close_source(state, source, image);
+        }
         static bool close_uses_native_blur(const State &state) noexcept { return state.native_close_blur; }
         static bool bind_recentered_close_source(State &state, Box, Box, Vec2,
             const FakeCanvas::Image &image) noexcept {
@@ -507,8 +521,8 @@ namespace {
             ++resources.lifecycle.starts;
             return Base::start(resources, seed);
         }
-        static bool uses_window_lifecycle(const State &) noexcept {
-            return true;
+        static bool uses_window_lifecycle(const State &state) noexcept {
+            return state.lifecycle_close;
         }
         static bool is_window_lifecycle_selection(const Resources &, MotionKind) noexcept {
             return true;
@@ -5169,6 +5183,102 @@ namespace {
         }
     }
 
+    void retained_close_recenter_separates_sampling_and_presentation() {
+        enum class Route { Lifecycle, Plain, FirstFrameFault };
+        for (const auto route : {Route::Lifecycle, Route::Plain, Route::FirstFrameFault}) {
+            LifecycleFixture fixture;
+            fixture.policy.closing = fixture.policy.close_available = true;
+            fixture.module.configure(fixture.policy);
+            const bool lifecycle = route == Route::Lifecycle;
+            fixture.probe().lifecycle_close = lifecycle;
+            fixture.probe().retained_recenter = RetainedCloseRecenter::Required;
+            fixture.window(1, 1, false);
+            auto &window = fixture.port.windows.at(1);
+            window.capture.x = 95.25;
+            window.capture.y = 95.5;
+            window.scale = 1.25;
+            fixture.port.monitors.at(1).scale = window.scale;
+            fixture.module.close(1, fixture.port.now);
+            const auto handle = fixture.module.pending_for(1);
+            CHECK(handle);
+            if (!handle) continue;
+            FadeoutFacts fade{.now = fixture.port.now, .fadeout = 88, .monitor = 1, .workspace = 1,
+                .native_box = {132, 143, 110, 90}, .image_size = {1000, 750}, .scale = 1.25,
+                .alpha = 1, .alive = true, .image_available = true};
+            fixture.port.fadeouts.emplace(fade.fadeout, fade);
+            fixture.module.bind_fadeout(1, fade, {.id = 88});
+            const auto view = fixture.module.dying_view_for(fade.fadeout);
+            CHECK(view && view->retained_close_recenter && view->staged.has_value() == lifecycle);
+            if (!view || view->staged.has_value() != lifecycle) continue;
+
+            const Box source{119.0625, 119.375, 137.5, 112.5};
+            const Box centered{431.25, 318.75, 137.5, 112.5};
+            CHECK(detail::same_box(fixture.state(*handle)->retained_source, source));
+            CHECK(detail::same_box(view->render_box, centered));
+            const auto native_allowed = [&] {
+                return close_association_valid(fixture.module, fixture.port, std::optional<Handle>{},
+                    fade.fadeout, fade.fadeout, true, [](const auto &) { return false; });
+            };
+            CHECK(!view->committed && native_allowed());
+
+            if (route == Route::FirstFrameFault) {
+                fixture.module.confirm_public_close_presented(*handle, fixture.port.now, false);
+                CHECK(!fixture.module.dying_view_for(fade.fadeout) && native_allowed());
+                continue;
+            }
+            if (lifecycle) {
+                CHECK(!fixture.module.lifecycle_close_receipt_valid(*handle, fade.fadeout, *view->staged, false));
+                CHECK(fixture.module.confirm_lifecycle_close_presented(
+                    *handle, fade.fadeout, view->staged->revision, fixture.port.now));
+                CHECK(fixture.module.lifecycle_close_receipt_valid(*handle, fade.fadeout, *view->staged, false));
+            } else {
+                fixture.module.confirm_public_close_presented(*handle, fixture.port.now, true);
+            }
+            CHECK(!native_allowed());
+            fixture.port.fadeouts.at(fade.fadeout).alive = false;
+            fixture.frame();
+            const auto retained = fixture.module.dying_view_for(fade.fadeout);
+            CHECK(retained && detail::same_box(retained->render_box, centered));
+
+            fixture.port.fadeouts.at(fade.fadeout).no_screen_share = true;
+            if (lifecycle) {
+                CHECK(!fixture.module.lifecycle_close_receipt_valid(*handle, fade.fadeout, *view->staged, false));
+            }
+            fixture.frame();
+            CHECK(!fixture.module.dying_view_for(fade.fadeout));
+            CHECK(!fixture.module.suppresses(fade.fadeout) && !fixture.port.suppressed.contains(fade.fadeout));
+        }
+    }
+
+    void retained_close_recenter_requirements_control_blurred_admission() {
+        for (const auto mode : {RetainedCloseRecenter::Required, RetainedCloseRecenter::Optional}) {
+            LifecycleFixture fixture;
+            fixture.policy.closing = fixture.policy.close_available = true;
+            fixture.module.configure(fixture.policy);
+            fixture.probe().retained_recenter = mode;
+            fixture.log().blur_safe = true;
+            fixture.probe().native_close_blur = true;
+            fixture.window(1, 1, false);
+            fixture.module.close(1, fixture.port.now);
+            FadeoutFacts fade{.now = fixture.port.now, .fadeout = 88, .monitor = 1, .workspace = 1,
+                .native_box = {95, 95, 110, 90}, .image_size = {800, 600}, .scale = 1,
+                .alpha = 1, .alive = true, .image_available = true, .pre_blur = true,
+                .pre_blur_info = ClosePreBlur{.box = {95, 95, 110, 90}, .rounding_power = 2, .alpha = 1}};
+            fixture.port.fadeouts.emplace(fade.fadeout, fade);
+            fixture.module.bind_fadeout(1, fade, {.id = 88});
+            const auto view = fixture.module.dying_view_for(fade.fadeout);
+            if (mode == RetainedCloseRecenter::Required) {
+                CHECK(!view && !fixture.module.suppresses(fade.fadeout));
+            } else {
+                CHECK(view && view->staged && !view->retained_close_recenter);
+                if (view && view->staged) {
+                    const Box fixed{95, 95, 110, 90};
+                    CHECK(detail::same_box(view->staged->presentation, fixed));
+                }
+            }
+        }
+    }
+
     void lifecycle_native_close_blur_damages_old_new_and_terminal_boxes() {
         for (const bool native_blur : {false, true}) {
             LifecycleFixture fixture;
@@ -8863,6 +8973,8 @@ int main() try {
     mapped_worker_pending_owner_cancels_to_blank_close();
     lifecycle_close_blur_obeys_declared_capability();
     lifecycle_recentered_close_requires_certified_paint();
+    retained_close_recenter_separates_sampling_and_presentation();
+    retained_close_recenter_requirements_control_blurred_admission();
     lifecycle_native_close_blur_damages_old_new_and_terminal_boxes();
     lifecycle_native_close_blur_tracks_live_metadata_before_first_presentation();
     drawn_open_close_is_scoped_to_the_unchanged_public_owner();

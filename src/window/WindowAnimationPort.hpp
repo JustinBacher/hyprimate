@@ -156,6 +156,7 @@ namespace hyprimate::animation {
         bool observation_requested = false, owner_requested = false;
         bool completed = false;
     };
+    enum class RetainedCloseRecenter { None, Optional, Required };
     struct PendingPublicClose {
         Place place;
         Box source_device;
@@ -194,6 +195,8 @@ namespace hyprimate::animation {
         bool owner_pending = false;
         bool native_close_blur = false;
         std::optional<CloseBridgeReceipt> bridge;
+        bool retained_close_recenter = false;
+        bool retained_close_presented = false;
     };
     // Optional Port callbacks, deliberately not part of the mandatory concept:
     // approve_continuation_observation(Handle, Observation, FrameStamp, geometry) and

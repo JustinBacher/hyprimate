@@ -265,6 +265,17 @@ namespace hyprimate::shader {
         std::optional<ContinuationWallpaper> wallpaper;
         bool operator==(const ContinuationDeclaration &) const = default;
     };
+    enum class EventCapability { RetainedCloseRecenter };
+    struct EventCapabilityDeclaration {
+        Event event;
+        std::vector<EventCapability> required, optional;
+        bool operator==(const EventCapabilityDeclaration &) const = default;
+    };
+    struct EventCapabilities {
+        unsigned version = 1;
+        std::vector<EventCapabilityDeclaration> events;
+        bool operator==(const EventCapabilities &) const = default;
+    };
     struct Package {
         unsigned version = SPEC_VERSION;
         std::string wasm;
@@ -282,9 +293,12 @@ namespace hyprimate::shader {
         std::vector<Pass> passes;
         WorkspaceCaptureOptions workspace_capture;
         std::optional<WindowLifecycle> window_lifecycle;
+        std::optional<EventCapabilities> event_capabilities;
         std::vector<ContinuationDeclaration> continuations;
         bool operator==(const Package &) const = default;
         bool supports(Event event) const noexcept;
+        bool requests_retained_close_recenter() const noexcept;
+        bool requires_retained_close_recenter() const noexcept;
     };
     using Values = std::vector<Value>;
     std::expected<Package, std::string> load_package(const std::string &path);

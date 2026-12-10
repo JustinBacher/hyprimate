@@ -405,6 +405,27 @@ namespace hyprimate::shader::package_detail {
         for (auto e : p.events)
             require(e >= Event::Open && e <= Event::Wallpaper && events.insert(e).second,
                 "invalid or duplicate event");
+        if (p.event_capabilities) {
+            require(p.event_capabilities->version == 1, "unsupported event capabilities version");
+            std::set<Event> declared;
+            for (const auto &declaration : p.event_capabilities->events) {
+                require(events.contains(declaration.event) && declared.insert(declaration.event).second,
+                    "event capability declaration requires a unique supported event");
+                std::set<EventCapability> capabilities;
+                const auto validate_list = [&](const auto &list) {
+                    for (const auto capability : list)
+                        require(declaration.event == Event::Close &&
+                                    capability == EventCapability::RetainedCloseRecenter &&
+                                    capabilities.insert(capability).second,
+                            "unsupported or duplicate event capability");
+                };
+                validate_list(declaration.required);
+                validate_list(declaration.optional);
+            }
+            require(!p.requests_retained_close_recenter() || !p.window_lifecycle ||
+                        p.window_lifecycle->close_placement != WindowClosePlacement::Recenter,
+                "retained close recenter conflicts with legacy close placement");
+        }
         const auto &env = p.environment;
         const auto &capture = p.workspace_capture;
         require(capture.profile >= WorkspaceCaptureProfile::Legacy && capture.profile <= WorkspaceCaptureProfile::SceneStack &&

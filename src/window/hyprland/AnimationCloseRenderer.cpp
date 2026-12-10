@@ -363,6 +363,22 @@ void CAnimationCloseRenderer::draw_item(
         Render::IHyprRenderer::addPassElement(ctx, std::move(content));
     };
     const CHyprAnimationCanvas canvas{ctx, m_port.canvas_resources()};
+    const auto queue_centered_native = [&] {
+        if (!FOUND || !FOUND->retained_close_recenter || !item.fadeout ||
+            (FOUND->retained_close_presented && !physical_monitor(ctx, monitor))) return;
+        const auto framebuffer = item.fadeout->framebuffer(Render::eSceneMode::MONITOR);
+        if (!framebuffer || !framebuffer->getTexture()) return;
+        auto native_guard = guard;
+        native_guard.handle.reset();
+        native_guard.public_close_only = false;
+        native_guard.pose.reset();
+        native_guard.bridge.reset();
+        native_guard.snapshot.reset();
+        native_guard.centered_close = false;
+        const auto effects = item.fadeout->effects();
+        if (effects.preBlur || effects.dimAroundAlpha > 0.F) native.draw_backdrop(effects, native_guard);
+        SUBMIT(native.prepare_texture(*item.fadeout, framebuffer->getTexture(), effects, native_guard));
+    };
     if (FOUND && FOUND->owner_pending) {
         if (!FOUND->bridge) {
             // Keep the certified flat snapshot visible until a fresh worker Close publishes.
@@ -481,16 +497,18 @@ void CAnimationCloseRenderer::draw_item(
     if (FOUND) {
         const auto IMAGE = m_port.fadeout_image(FOUND->handle);
         const auto RECORD = std::ranges::find(m_records, item.fadeout_id, &Record::fadeout);
-        if (FOUND->staged &&
+        if ((FOUND->staged || FOUND->retained_close_recenter) &&
             (RECORD == m_records.end() || RECORD->producer.lock() != IMAGE ||
                 RECORD->transform != static_cast<std::uint32_t>(monitor->m_transform))) {
             guard.physical_failure(ctx);
+            queue_centered_native();
             return;
         }
         if (FOUND->staged) {
             guard.pose_is_owner = physical_monitor(ctx, monitor);
             guard.pose = guard.pose_is_owner ? FOUND->staged : FOUND->committed;
             if (!guard.pose) {
+                queue_centered_native();
                 return; // No committed pixels exist for read-only replay yet.
             }
             guard.snapshot = IMAGE;
@@ -498,11 +516,24 @@ void CAnimationCloseRenderer::draw_item(
             guard.snapshot_source = FOUND->source_device;
             guard.monitor_transform = RECORD->transform;
         }
+        if (FOUND->retained_close_recenter && !FOUND->staged) {
+            guard.snapshot = IMAGE;
+            guard.snapshot_texture = IMAGE && IMAGE->getTexture() ? IMAGE->getTexture()->m_texID : 0;
+            guard.snapshot_source = FOUND->source_device;
+            guard.monitor_transform = RECORD->transform;
+        }
+        guard.centered_close = FOUND->retained_close_recenter;
+        if (FOUND->retained_close_recenter && !physical_monitor(ctx, monitor) &&
+            !FOUND->retained_close_presented) {
+            queue_centered_native();
+            return;
+        }
         const auto draw_bounds = guard.pose ? guard.pose->bounds_device : FOUND->bounds_device;
         const auto bounds = FOUND->public_close_only ?
             detail::clip_output_bounds(draw_bounds, FOUND->image_size) : draw_bounds;
         if (FOUND->public_close_only && !usable_monitor_image(IMAGE, FOUND->image_size)) {
             guard.physical_failure(ctx);
+            queue_centered_native();
             return;
         }
         if (FOUND->public_close_only && !hyprimate::is_usable(bounds)) {
@@ -514,6 +545,7 @@ void CAnimationCloseRenderer::draw_item(
             // allowed; the committed gate is the physical presentation.
             if (!FOUND->committed || !detail::raster_safe(draw_bounds, 1)) {
                 guard.physical_failure(ctx);
+                queue_centered_native();
                 return;
             }
             if (!guard.pose_is_owner) {
@@ -574,6 +606,10 @@ void CAnimationCloseRenderer::draw_item(
             }, [&] {
                 if (!FOUND->public_close_only || NATIVE_BLUR) { native.draw_backdrop(EFFECTS, guard); }
             }, SUBMIT);
+            if (FOUND->retained_close_recenter) {
+                if (!QUEUED) guard.physical_failure(ctx);
+                queue_centered_native();
+            }
 #ifdef HYPRIMATE_DIAGNOSTICS
             if (QUEUED && guard.renderer.valid() && guard.model.valid() &&
                 physical_monitor(ctx, monitor) && liquid_timing_trace_enabled()) {

@@ -604,6 +604,33 @@ to stock Hyprland 0.57.
 
 Paths to source files, helpers, PNG images, and binary buffers are relative to the manifest directory. A manifest path starting with `~/` expands against `HOME`; other relative manifest paths use the compositor's working directory. There is no environment-variable interpolation or shell execution. Files must be regular files. Unknown fields, duplicate keys, unsupported versions, and incompatible declarations are rejected.
 
+## Retained Close placement
+
+A GLSL or WASM package can request that Hyprimate center its retained Close on
+the current output. Add the following to the manifest for the `close` event:
+
+```json
+"event_capabilities": {
+  "version": 1,
+  "close": {"required": ["retained_close_recenter"]}
+}
+```
+
+The package still samples the same isolated retained pixels in window-local
+coordinates at the same scale. The request changes only presentation, not the
+source or its privileges. It does not require a compositor snapshot paint
+extent and cannot be combined with the legacy lifecycle `close_placement:
+"recenter"`, which changes the sampling footprint.
+
+Use `optional` instead of `required` only when the same package is authored to
+draw at the original position if centering is unavailable. Required but
+unavailable placement leaves ordinary compositor presentation in charge, not a
+different animation renderer. A placement request does not grant blur, replay,
+screen capture, or access to other windows. No existing manifest needs to opt in.
+The centered route currently requires an unblurred Close, an unchanged output,
+and a retained crop fully inside the snapshot. GLSL and synchronous WASM
+lifecycle packages can use it; worker lifecycles cannot.
+
 ## GLSL interface
 
 Sources omit `#version` and standard runtime declarations. Hyprimate prepends `#version 300 es`, high precision for float/int, the native uniforms, declared parameter uniforms, and optional helper files. Both shader stages receive the common uniforms. Fragment stages receive `in vec2 hypr_uv`; supply a matching `out highp vec2 hypr_uv` from custom vertex stages even if your fragment code does not read it, since some GLES 3.0 linkers check the declared interface before eliminating unused inputs.

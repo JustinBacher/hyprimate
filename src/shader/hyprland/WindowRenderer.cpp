@@ -226,6 +226,14 @@ void main() { matte = vec4(texelFetch(hypr_color, ivec2(gl_FragCoord.xy), 0).a);
             capture.w * (1 + pad[0] + pad[2]), capture.h * (1 + pad[1] + pad[3])};
     }
 
+    bool WindowRenderer::requests_retained_close_recenter() const noexcept {
+        return m_impl->program->program.package().requests_retained_close_recenter();
+    }
+
+    bool WindowRenderer::requires_retained_close_recenter() const noexcept {
+        return m_impl->program->program.package().requires_retained_close_recenter();
+    }
+
     bool WindowRenderer::uses_window_lifecycle() const noexcept {
         return m_impl->program->program.package().window_lifecycle.has_value();
     }
@@ -767,7 +775,9 @@ void main() { matte = vec4(texelFetch(hypr_color, ivec2(gl_FragCoord.xy), 0).a);
                 (profile && (!m_impl->close_backing_size ||
                     image->m_size.x != m_impl->close_backing_size->width ||
                     image->m_size.y != m_impl->close_backing_size->height || input->m_size != image->m_size)) ||
-                (!m_impl->close_source.snapshot_sampling && !same_box(draw.source, m_impl->close_box))) {
+                (!m_impl->close_source.snapshot_sampling && !same_box(draw.source, m_impl->close_box) &&
+                    !(requests_retained_close_recenter() && draw.source.w == m_impl->close_box.w &&
+                        draw.source.h == m_impl->close_box.h))) {
                 return fail(error, "native close snapshot identity or placement changed");
             }
             source = m_impl->close_source;

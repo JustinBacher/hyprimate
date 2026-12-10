@@ -199,6 +199,9 @@ namespace hyprimate::animation {
             std::optional<config::Style> native_open_fallback{};
             bool blank_pending_close = false;
             bool recenter_close = false;
+            RetainedCloseRecenter retained_close_recenter = RetainedCloseRecenter::None;
+            bool centered_close = false, centered_close_presented = false;
+            bool centered_close_supported = true;
             bool drawn_worker_close = false;
             bool close_interior_only = false;
             std::optional<MotionKind> pending_lifecycle_motion{};

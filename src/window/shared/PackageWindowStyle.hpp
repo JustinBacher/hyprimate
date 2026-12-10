@@ -120,6 +120,8 @@ struct SPackageWindowBackend {
     static bool retain_open_during_motion(const State &state, const ResourceData &resources) noexcept;
     static bool can_retain_close(const State &state, const ResourceData &resources) noexcept;
     static bool recenter_close(const State &state) noexcept;
+    static hyprimate::animation::RetainedCloseRecenter retained_close_recenter(const State &state) noexcept;
+    static bool retained_close_recenter_available(const State &state) noexcept;
     static bool supports_open_blur(const ResourceData &resources) noexcept;
     static bool mapped_blur_safe(const State &state) noexcept;
     static bool close_blur_safe(const State &state) noexcept;

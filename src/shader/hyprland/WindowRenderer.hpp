@@ -20,6 +20,8 @@ namespace hyprimate::shader {
         WindowRenderer &operator=(const WindowRenderer &) = delete;
 
         Box bounds(const Box &capture) const noexcept;
+        bool requests_retained_close_recenter() const noexcept;
+        bool requires_retained_close_recenter() const noexcept;
         bool uses_window_lifecycle() const noexcept;
         bool uses_window_worker() const noexcept;
         bool uses_normalized_worker() const noexcept;

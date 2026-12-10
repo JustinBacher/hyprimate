@@ -80,6 +80,46 @@ void strict_schema() {
     std::string nested="0";for(int i=0;i<33;++i)nested="["+nested+"]";
     check(!f.raw(nested),"nesting limit");
 }
+void event_capability_manifest() {
+    Fixture f;
+    auto manifest = minimal();
+    auto plain = f.load(manifest);
+    check(plain && !plain->requests_retained_close_recenter() && !plain->requires_retained_close_recenter(), "absent capability");
+    manifest["event_capabilities"] = {{"version", 1}, {"close", {{"required", {"retained_close_recenter"}}, {"optional", Json::array()}}}};
+    auto required = f.load(manifest);
+    check(required && required->requests_retained_close_recenter() && required->requires_retained_close_recenter(), "required close capability");
+    manifest["event_capabilities"]["close"]["required"] = Json::array();
+    manifest["event_capabilities"]["close"]["optional"] = {"retained_close_recenter"};
+    auto optional = f.load(manifest);
+    check(optional && optional->requests_retained_close_recenter() && !optional->requires_retained_close_recenter(), "optional close capability");
+    auto bad = manifest;
+    bad["event_capabilities"]["version"] = 2;
+    check(!f.load(bad), "unknown capability version");
+    bad = manifest; bad["events"] = {"open"};
+    check(!f.load(bad), "capability event absent");
+    bad = manifest; bad["event_capabilities"]["open"] = bad["event_capabilities"]["close"];
+    check(!f.load(bad), "capability on wrong event");
+    bad = manifest; bad["event_capabilities"]["close"]["optional"] = {"unknown"};
+    check(!f.load(bad), "unknown capability");
+    bad = manifest; bad["event_capabilities"]["close"]["required"] = {"retained_close_recenter"};
+    check(!f.load(bad), "capability duplicated across lists");
+    bad = manifest; bad["event_capabilities"]["close"]["optional"] = {"retained_close_recenter", "retained_close_recenter"};
+    check(!f.load(bad), "capability duplicated within list");
+    bad = manifest; bad["event_capabilities"]["close"]["other"] = Json::array();
+    check(!f.load(bad), "unknown capability field");
+    if (optional) {
+        auto invalid = *optional;
+        invalid.event_capabilities->version = 2;
+        check(!validate_package(invalid), "programmatic unknown version");
+        invalid = *optional;
+        invalid.event_capabilities->events.push_back(invalid.event_capabilities->events.front());
+        check(!validate_package(invalid), "programmatic duplicate event declaration");
+        invalid = *optional;
+        invalid.window_lifecycle.emplace();
+        invalid.window_lifecycle->close_placement = WindowClosePlacement::Recenter;
+        check(!validate_package(invalid), "legacy recenter conflicts with capability");
+    }
+}
 void depth_attachment_contract() {
     Fixture f;
     auto v2 = Json{{"version", 2}, {"textures", {{"scene", {{"lifetime", "transient"}}}}},
@@ -992,6 +1032,11 @@ void window_lifecycle_manifest() {
     };
     auto loaded = f.load(manifest);
     check(loaded && !loaded->window_lifecycle->fuel_per_quantum, "lifecycle fuel defaults to runtime limit");
+    auto conflicting = manifest;
+    conflicting["event_capabilities"] = {{"version", 1}, {"close", {{"optional", {"retained_close_recenter"}}}}};
+    check(bool(f.load(conflicting)), "capability accepted with fixed lifecycle placement");
+    conflicting["window_lifecycle"]["close_placement"] = "recenter";
+    check(!f.load(conflicting), "legacy recenter conflicts with capability in manifest");
     auto layout_manifest = manifest;
     layout_manifest["window_lifecycle"]["output_layout"] = true;
     const auto layout_package = f.load(layout_manifest);
@@ -2061,6 +2106,7 @@ void workspace_capture_contract() {
 int main() {
     try {
         shorthand_and_abi();strict_schema();depth_attachment_contract();parameters();dependencies();mutable_texture_extents();blend_modes();assets_and_buffers();volume_assets();raw_half_texture_assets();meshes_and_feedback();
+        event_capability_manifest();
         mesh_index_assets();
         precision_and_transient_initialization();
         environment_contracts();

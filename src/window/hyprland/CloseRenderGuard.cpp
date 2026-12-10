@@ -108,7 +108,7 @@ bool CloseRenderGuard::valid(Render::CRenderContext &ctx, bool require_native) c
         if (public_close_only && (WORKSPACE != workspace || !supported_close_effects(native->effects()))) {
             return deny();
         }
-        if ((pose || bridge) && native->framebuffer(Render::eSceneMode::MONITOR) != snapshot) {
+        if ((pose || bridge || centered_close) && native->framebuffer(Render::eSceneMode::MONITOR) != snapshot) {
             return deny();
         }
     }
@@ -116,6 +116,13 @@ bool CloseRenderGuard::valid(Render::CRenderContext &ctx, bool require_native) c
         std::ranges::any_of(Desktop::fadingOutState()->fadeouts(),
             [&](const auto &value) { return value.get() == native.get(); });
     if (require_native && !NATIVE_LIVE) { return false; }
+    if (centered_close) {
+        const auto facts = port->fadeout_facts(fadeout);
+        if ((facts && facts->no_screen_share) || (NATIVE_LIVE &&
+            (!facts || !facts->alive || !facts->image_available || facts->blurred || facts->pre_blur ||
+                facts->monitor != port->monitor_identity(monitor) || facts->scale != monitor->m_scale ||
+                !same_extent(monitor->m_transformedSize, facts->image_size)))) return deny();
+    }
     if (native_workspace_fallback) {
         const CHyprAnimationCanvas canvas{ctx, port->canvas_resources()};
         return workspace_native_fallback_valid(

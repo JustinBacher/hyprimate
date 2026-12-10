@@ -740,6 +740,31 @@ void window_lifecycle(Package &package, const Json &json) {
     }
     package.window_lifecycle = std::move(profile);
 }
+void event_capabilities(Package &package, const Json &json) {
+    fields(json, {"version", "open", "close", "move", "resize", "workspace", "wallpaper"});
+    EventCapabilities result;
+    result.version = natural(json.at("version"), 1, 1);
+    for (const auto &[name, event] : {std::pair{"open", Event::Open}, {"close", Event::Close},
+             {"move", Event::Move}, {"resize", Event::Resize},
+             {"workspace", Event::Workspace}, {"wallpaper", Event::Wallpaper}}) {
+        if (!json.contains(name)) continue;
+        const auto &declaration = json.at(name);
+        fields(declaration, {"required", "optional"});
+        EventCapabilityDeclaration parsed{.event = event, .required = {}, .optional = {}};
+        const auto read_list = [&](const char *key, std::vector<EventCapability> &list) {
+            if (!declaration.contains(key)) return;
+            const auto &values = declaration.at(key);
+            array(values, 64);
+            for (const auto &value : values)
+                list.push_back(choice<EventCapability>(value,
+                    {{"retained_close_recenter", EventCapability::RetainedCloseRecenter}}));
+        };
+        read_list("required", parsed.required);
+        read_list("optional", parsed.optional);
+        result.events.push_back(std::move(parsed));
+    }
+    package.event_capabilities = std::move(result);
+}
 void continuations(Package &package, const Json &json) {
     using namespace animation;
     array(json, ContinuationBroker::MAX_DECLARATIONS);
@@ -882,11 +907,26 @@ Json expand_screen_layers(Json root) {
 bool Package::supports(Event event) const noexcept {
     return std::find(events.begin(),events.end(),event)!=events.end();
 }
+bool Package::requires_retained_close_recenter() const noexcept {
+    if (!event_capabilities) return false;
+    for (const auto &event : event_capabilities->events)
+        if (event.event == Event::Close && std::ranges::find(event.required, EventCapability::RetainedCloseRecenter) != event.required.end())
+            return true;
+    return false;
+}
+bool Package::requests_retained_close_recenter() const noexcept {
+    if (requires_retained_close_recenter()) return true;
+    if (!event_capabilities) return false;
+    for (const auto &event : event_capabilities->events)
+        if (event.event == Event::Close && std::ranges::find(event.optional, EventCapability::RetainedCloseRecenter) != event.optional.end())
+            return true;
+    return false;
+}
 std::expected<Package,std::string> load_package(const std::string &path) {
     try {
         Package package; const auto file=std::filesystem::absolute(expand(path)).lexically_normal();package.path=file.string();
         const auto root=expand_screen_layers(parse(read_file(file,65536)));
-        fields(root, {"version","events","bounds","blur_mask","helpers","parameters","textures","fields","buffers","meshes","fragment","passes","environment","wasm","workspace_capture","window_lifecycle","continuations"});
+        fields(root, {"version","events","bounds","blur_mask","helpers","parameters","textures","fields","buffers","meshes","fragment","passes","environment","wasm","workspace_capture","window_lifecycle","continuations","event_capabilities"});
         package.version = natural(root.at("version"),SPEC_VERSION,2);
         if (root.contains("wasm")) {
             const auto &wasm = root.at("wasm");
@@ -900,6 +940,7 @@ std::expected<Package,std::string> load_package(const std::string &path) {
             array(root.at("events"),6);package.events.clear();
             for(const auto &e:root.at("events"))package.events.push_back(choice<Event>(e,{{"open",Event::Open},{"close",Event::Close},{"move",Event::Move},{"resize",Event::Resize},{"workspace",Event::Workspace},{"wallpaper",Event::Wallpaper}}));
         }
+        if (root.contains("event_capabilities")) event_capabilities(package, root.at("event_capabilities"));
         if (root.contains("window_lifecycle")) {
             const bool original_environment = root.contains("environment") &&
                 root.at("environment").is_object() && root.at("environment").contains("original") &&

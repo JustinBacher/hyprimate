@@ -116,8 +116,10 @@ namespace {
     void trace_failure(SPackageWindowState &state, shader::Event event, std::string_view reason) noexcept {
         state.failed = true;
         try {
-            LOG(Log::WARN, "[hyprimate] shader {} using native fallback: {}",
-                EVENT_NAMES[static_cast<std::size_t>(event)], reason);
+            const bool instance_only = event == shader::Event::Close && state.renderer &&
+                state.renderer->requests_retained_close_recenter();
+            LOG(Log::WARN, "[hyprimate] shader {} {}: {}", EVENT_NAMES[static_cast<std::size_t>(event)],
+                instance_only ? "instance fault" : "using native fallback", reason);
         } catch (const std::bad_alloc &) {}
     }
 
@@ -551,6 +553,19 @@ bool SPackageWindowBackend::recenter_close(const State &state) noexcept {
     const auto &profile = state.banks[static_cast<std::size_t>(state.event)].program->program.package().window_lifecycle;
     return profile && profile->close_placement == shader::WindowClosePlacement::Recenter;
 }
+hyprimate::animation::RetainedCloseRecenter SPackageWindowBackend::retained_close_recenter(
+    const State &state) noexcept {
+    using hyprimate::animation::RetainedCloseRecenter;
+    if (!state.renderer || state.event != shader::Event::Close ||
+        !state.renderer->requests_retained_close_recenter()) return RetainedCloseRecenter::None;
+    return state.renderer->requires_retained_close_recenter() ? RetainedCloseRecenter::Required :
+        RetainedCloseRecenter::Optional;
+}
+bool SPackageWindowBackend::retained_close_recenter_available(const State &state) noexcept {
+    return state.renderer && !state.renderer->uses_window_worker();
+}
+
+
 bool SPackageWindowBackend::can_begin_motion(const ResourceData &resources, MotionKind kind, bool blurred) noexcept {
     const auto &selection = resources.prepared[motion_index(kind)];
     return active_duration(selection) && (!blurred || mapped_blur_supported(selection));
@@ -1593,7 +1608,8 @@ void SPackageWindowBackend::note_backend_fault(ResourceData &resources, shader::
     // The trusted Swarm package has no native counterpart in production;
     // its failures keep their existing interrupted/stock behavior.
     const auto &selection = resources.prepared[index];
-    if (selection.program && selection.program->origin == shader::WindowProgramOrigin::TrustedSwarm)
+    if (selection.program && (selection.program->origin == shader::WindowProgramOrigin::TrustedSwarm ||
+        (event == shader::Event::Close && selection.program->program.package().requests_retained_close_recenter())))
         return;
     resources.backend_faulted[index] = true;
     if (!resources.backend_warned[index]) {
@@ -1606,7 +1622,9 @@ void SPackageWindowBackend::note_backend_fault(ResourceData &resources, shader::
 }
 
 void SPackageWindowBackend::end(State &state, ResourceData &resources, End) noexcept {
-    if (state.failed) note_backend_fault(resources, state.event);
+    // A failed opt-in instance must not blacklist its package for siblings or future closes.
+    if (state.failed && retained_close_recenter(state) == hyprimate::animation::RetainedCloseRecenter::None)
+        note_backend_fault(resources, state.event);
     const auto seed = state.seed;
     const bool retired = bool(state.renderer) || bool(state.close_bridge);
     state.renderer.reset();
