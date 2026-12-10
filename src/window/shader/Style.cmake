@@ -91,6 +91,12 @@ set(paper_shader_staged OFF)
 if(HYPRIMATE_BUILD_SHEET_SHADERS)
     set(paper_shader_staged ON)
 endif()
+# An explicitly staged wasm-liquid is installed by the staged loop below and
+# stays the sole owner of that destination; the built copy is skipped then.
+set(liquid_shader_staged OFF)
+if(HYPRIMATE_STAGED_SHADER_DIR AND EXISTS "${HYPRIMATE_STAGED_SHADER_DIR}/wasm-liquid")
+    set(liquid_shader_staged ON)
+endif()
 if(HYPRIMATE_STAGED_SHADER_DIR)
     if(NOT HYPRIMATE_ENABLE_WASM)
         message(FATAL_ERROR "HYPRIMATE_STAGED_SHADER_DIR requires HYPRIMATE_ENABLE_WASM=ON")
@@ -233,6 +239,48 @@ add_dependencies(hyprimate wasm-swarm-package)
 install(FILES ${swarm_guest_outputs}
     DESTINATION "${CMAKE_INSTALL_DATADIR}/hyprimate/shaders/wasm-swarm")
 
+# Like Swarm, Liquid is shipped with its normal shader assets. An explicit
+# staged copy takes precedence over building this one.
+set(liquid_guest_dir "${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders/wasm-liquid")
+set(liquid_guest_output "${CMAKE_CURRENT_BINARY_DIR}/liquid-shaders/wasm-liquid")
+if(NOT liquid_shader_staged)
+    set(liquid_guest_outputs
+        "${liquid_guest_output}/effect.json"
+        "${liquid_guest_output}/simulation.wasm"
+        "${liquid_guest_output}/surface-indices.u32le"
+        "${liquid_guest_output}/liquid.vert"
+        "${liquid_guest_output}/meniscus.frag"
+        "${liquid_guest_output}/surface.frag")
+    file(GLOB liquid_guest_package_inputs CONFIGURE_DEPENDS
+        "${liquid_guest_dir}/*.cpp" "${liquid_guest_dir}/*.sh" "${liquid_guest_dir}/*.py"
+        "${liquid_guest_dir}/*.json" "${liquid_guest_dir}/*.vert" "${liquid_guest_dir}/*.frag")
+    file(GLOB_RECURSE liquid_guest_headers CONFIGURE_DEPENDS
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/window/liquid/*.h"
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/window/liquid/*.hpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/window/shared/*.h"
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/window/shared/*.hpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/shared/*.h"
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/shared/*.hpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders/*.h"
+        "${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders/*.hpp")
+    add_custom_command(OUTPUT ${liquid_guest_outputs}
+        COMMAND ${CMAKE_COMMAND} -E env "WASI_SDK_PATH=$ENV{WASI_SDK_PATH}"
+            bash "${liquid_guest_dir}/build.sh" "${liquid_guest_output}"
+        DEPENDS ${liquid_guest_package_inputs} ${liquid_guest_headers}
+            "${CMAKE_CURRENT_SOURCE_DIR}/src/window/WindowAnimationFacts.hpp"
+            "${CMAKE_CURRENT_SOURCE_DIR}/src/window/liquid/LiquidLifecycle.cpp"
+            "${CMAKE_CURRENT_SOURCE_DIR}/src/window/liquid/LiquidMesh.cpp"
+            "${CMAKE_CURRENT_SOURCE_DIR}/src/window/liquid/LiquidPose.cpp"
+            "${CMAKE_CURRENT_SOURCE_DIR}/src/window/liquid/EdgeTransition.cpp"
+            "${CMAKE_CURRENT_SOURCE_DIR}/src/window/shared/EdgeFrame.cpp"
+        VERBATIM)
+    add_custom_target(wasm-liquid-package DEPENDS ${liquid_guest_outputs})
+    add_dependencies(hyprimate wasm-liquid-package)
+    install(FILES ${liquid_guest_outputs}
+        DESTINATION "${CMAKE_INSTALL_DATADIR}/hyprimate/shaders/wasm-liquid")
+endif()
+
+
 option(HYPRIMATE_SMOKE_DIAGNOSTICS "Enable intrusive Smoke qualification diagnostics" OFF)
 if(HYPRIMATE_SMOKE_DIAGNOSTICS)
     if(NOT BUILD_TESTING OR NOT HYPRIMATE_ENABLE_WASM)
@@ -333,6 +381,8 @@ if(BUILD_TESTING)
         "-Dstaging=${CMAKE_CURRENT_BINARY_DIR}/shader-install-test"
         "-Dshader_dir=${HYPRIMATE_BUNDLED_SHADER_DIR}"
         "-Dpaper_staged=${paper_shader_staged}"
+        "-Dliquid_staged=${liquid_shader_staged}"
+        "-Dliquid_build_dir=${liquid_guest_output}"
         "-Dsheet_shaders=${HYPRIMATE_BUILD_SHEET_SHADERS}"
         "-Dsheet_build_dir=${CMAKE_CURRENT_BINARY_DIR}/sheet-shaders"
         "-Dtest_executable=$<TARGET_FILE:shader-package-selection-tests>"

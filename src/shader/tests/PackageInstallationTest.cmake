@@ -7,6 +7,7 @@ if(NOT install_result EQUAL 0)
     message(FATAL_ERROR "Shader package installation failed: ${install_result}")
 endif()
 execute_process(COMMAND "${test_executable}" "${staging}${shader_dir}" "${paper_staged}"
+    "${liquid_staged}" "${liquid_build_dir}"
     RESULT_VARIABLE test_result)
 if(NOT test_result EQUAL 0)
     file(REMOVE_RECURSE "${staging}")

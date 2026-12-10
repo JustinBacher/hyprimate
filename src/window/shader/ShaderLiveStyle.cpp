@@ -35,8 +35,13 @@ std::array<std::string, SShaderModule::EVENT_COUNT> SShaderModule::refresh(Resou
                 } else {
                     candidate = shader::prepare_window_selection(EVENTS[i],
                         request.path, request.parameters, errors[i]);
-                    if (candidate.program && !resources.workers) {
-                        const auto &profile = candidate.program->program.package().window_lifecycle;
+                    const auto *profile = candidate.program && candidate.program->program.package().window_lifecycle
+                        ? &*candidate.program->program.package().window_lifecycle : nullptr;
+                    if (request.fixed_close_only && profile &&
+                        profile->close_placement == shader::WindowClosePlacement::Recenter) {
+                        candidate = {};
+                        errors[i] = "recentered Liquid Close is unsupported; select a fixed Close package";
+                    } else if (candidate.program && !resources.workers) {
                         if (profile && profile->worker_version) {
                             resources.workers = shader::make_window_worker_pool();
                             if (!resources.workers) {

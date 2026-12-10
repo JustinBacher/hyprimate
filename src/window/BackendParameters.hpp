@@ -169,12 +169,14 @@ namespace hyprimate::backend {
                     put(out, "open_momentum", real_value(liquid.open.momentum));
                     put(out, "open_color", color_value(liquid.open.color));
                     put(out, "emerge_drag", real_value(liquid.open.emergeDrag));
+                    put(out, "natural_timing", bool_value(liquid.open.duration < 0));
                 } else if (which == Case::Close) {
                     put(out, "close_strength", real_value(liquid.close.strength));
                     put(out, "close_elasticity", real_value(liquid.close.elasticity));
                     put(out, "close_momentum", real_value(liquid.close.momentum));
                     put(out, "close_color", color_value(liquid.close.color));
                     put(out, "close_splash", bool_value(liquid.close.splash));
+                    put(out, "natural_timing", bool_value(liquid.close.duration < 0));
                 } else {
                     put(out, "movement_strength", real_value(liquid.movement.strength));
                     put(out, "movement_viscosity", real_value(liquid.movement.viscosity));
@@ -401,10 +403,20 @@ namespace hyprimate::backend {
         Case which) {
         using namespace config;
         switch (style) {
-            case Style::Liquid:
-                if (which == Case::Open) return to_backend(config.liquid.open.backend);
-                if (which == Case::Close) return to_backend(config.liquid.close.backend);
-                return to_backend(config.liquid.movement.backend);
+            case Style::Liquid: {
+                const auto &liquid = config.liquid;
+                // The bundled edge rules qualify the screen/bottom/auto
+                // configuration. Keep user-selected edge rules on Liquid itself.
+                if (which == Case::Open)
+                    return liquid.open.edgeBounds == EdgeBounds::Screen &&
+                            liquid.open.defaultAnimationEdge == DefaultAnimationEdge::Bottom
+                        ? to_backend(liquid.open.backend) : Backend::Native;
+                if (which == Case::Close)
+                    return liquid.close.edgeBounds == EdgeBounds::Screen && liquid.close.side == Side::Auto &&
+                            liquid.close.defaultAnimationEdge == DefaultAnimationEdge::Bottom
+                        ? to_backend(liquid.close.backend) : Backend::Native;
+                return which == Case::Move ? to_backend(liquid.movement.backend) : Backend::Native;
+            }
             case Style::Paper:
                 if (which == Case::Open) return to_backend(config.paper.open.backend);
                 if (which == Case::Close) return to_backend(config.paper.close.backend);
@@ -446,8 +458,8 @@ namespace hyprimate::backend {
         double duration = fallback_ms;
         switch (style) {
             case Style::Liquid:
-                if (which == Case::Open) duration = config.liquid.open.duration;
-                else if (which == Case::Close) duration = config.liquid.close.duration;
+                if (which == Case::Open) return config.liquid.open.duration >= 0 ? config.liquid.open.duration : fallback_ms;
+                if (which == Case::Close) return config.liquid.close.duration >= 0 ? config.liquid.close.duration : fallback_ms;
                 break;
             case Style::Paper:
                 if (which == Case::Open) duration = config.paper.open.duration;

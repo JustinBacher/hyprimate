@@ -14,6 +14,7 @@
 struct SPackageWindowRequest {
     std::string path, parameters;
     double duration = 0;
+    bool fixed_close_only = false;
     bool operator==(const SPackageWindowRequest &) const = default;
 };
 

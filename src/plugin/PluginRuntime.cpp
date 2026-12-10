@@ -66,7 +66,7 @@ namespace {
     }
 
     // Backend migration contract requests for the Shader (package) module:
-    // an explicit effect path wins (unchanged behavior); otherwise a
+    // An explicit effect path wins over backend selection; otherwise a
     // per-effect/per-case `backend = "package"` selects the bundled package
     // for the selected style, with existing style options mapped onto its
     // parameters and its own duration. Anything else stays native.
@@ -74,6 +74,10 @@ namespace {
         const hyprimate::config::SConfig &config) {
         using namespace hyprimate::backend;
         auto requests = SShaderModule::requests(config);
+        // Liquid cannot authorize recentered retained pixels on stock. Apply
+        // the placement restriction even when an explicit package was requested.
+        requests[static_cast<std::size_t>(Case::Close)].fixed_close_only =
+            config.style == hyprimate::config::Style::Liquid;
         constexpr std::array CASES{Case::Open, Case::Close, Case::Move, Case::Resize};
         for (std::size_t i = 0; i < CASES.size(); ++i) {
             if (!requests[i].path.empty()) continue;

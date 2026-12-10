@@ -3,13 +3,10 @@
 // Configuration migration contract: per-effect, per-case backend selection
 // between a native renderer and an effect package.
 //
-// The native renderer is the default for every effect. A package is used only
-// when the user explicitly selects it (`backend = "package"`, or an explicit
-// effect-package path, which predates this contract and keeps working). When
-// a selected package is missing, fails to load, or faults at runtime, the
-// decision falls back to the native renderer for that effect and case; other
-// cases and other effects are unaffected. This header holds the pure
-// selection logic so it can be tested without a compositor or a GPU.
+// The selected style and case have a configured default. Explicit effect
+// paths remain independent of backend flags. Missing, unloadable, or
+// faulted packages yield to native presentation without changing the
+// backend preference of other cases or effects.
 
 #include <array>
 #include <cstdint>
@@ -78,7 +75,7 @@ namespace hyprimate::backend {
         using namespace hyprimate::config;
         switch (style) {
             case Style::Liquid:
-                return "bundled:wasm-liquid";
+                return which == Case::Resize ? std::nullopt : std::optional{"bundled:wasm-liquid"};
             case Style::Paper:
                 switch (which) {
                     case Case::Open:

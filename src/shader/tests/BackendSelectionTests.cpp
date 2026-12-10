@@ -31,11 +31,8 @@ namespace {
         check(parse_backend("Package") == Backend::Native, "case-sensitive");
         check(backend_name(Backend::Package) == "package", "name round trip");
 
-        // A zero-initialized config struct (never populated by the generated
-        // reader) selects native everywhere. The generated reader defaults
-        // come from config/settings.json: native for every style except
-        // Paper, whose open/close/shared backend defaults are "package"
-        // since its 2026-12-09 retirement under waiver.
+        // This deliberately tests the unpopulated struct, not the defaults
+        // applied by the generated configuration reader.
         const config::SConfig config{};
         for (const auto style : {config::Style::Liquid, config::Style::Paper, config::Style::Cloth,
                  config::Style::Bubble, config::Style::Smoke, config::Style::Burn,
@@ -99,6 +96,7 @@ namespace {
 
         // Partial coverage is per-case: Bubble declares no Resize package,
         // Construction close uses its dedicated manifest.
+        check(!bundled_package_selector(config::Style::Liquid, Case::Resize), "liquid resize native");
         check(bundled_package_selector(config::Style::Bubble, Case::Open).has_value(), "bubble open");
         check(!bundled_package_selector(config::Style::Bubble, Case::Resize), "bubble resize native");
         check(bundled_package_selector(config::Style::Construction, Case::Close) ==
@@ -125,6 +123,36 @@ namespace {
             Backend::Native};
         for (std::size_t i = 0; i < choices.size(); ++i)
             check(decide(choices[i], true, false).effective == expected[i], "per-case decision");
+    }
+
+    void liquid_backend_scope_and_timing() {
+        config::SConfig config{};
+        using config::Style;
+        config.liquid.open.backend = config.liquid.close.backend = config.liquid.movement.backend =
+            config::Backend::Package;
+        check(window_backend(config, Style::Liquid, Case::Open) == Backend::Package, "standard Liquid Open");
+        check(window_backend(config, Style::Liquid, Case::Close) == Backend::Package, "standard Liquid Close");
+        check(window_backend(config, Style::Liquid, Case::Move) == Backend::Package, "translated Liquid Move");
+        check(window_backend(config, Style::Liquid, Case::Resize) == Backend::Native, "Liquid resize alone stays native");
+        config.liquid.open.edgeBounds = config::EdgeBounds::WorkArea;
+        config.liquid.close.side = config::Side::Origin;
+        check(window_backend(config, Style::Liquid, Case::Open) == Backend::Native, "custom Liquid open edge stays native");
+        check(window_backend(config, Style::Liquid, Case::Close) == Backend::Native, "custom Liquid close side stays native");
+        check(window_backend(config, Style::Liquid, Case::Move) == Backend::Package, "custom edges do not affect Move");
+
+        for (const auto which : {Case::Open, Case::Close}) {
+            auto &duration = which == Case::Open ? config.liquid.open.duration : config.liquid.close.duration;
+            for (const auto requested : {-1.0, 0.0, 880.0}) {
+                duration = requested;
+                const auto values = window_parameters(config, Style::Liquid, which);
+                const auto timing = std::ranges::find_if(values, [](const auto &param) {
+                    return param.first == "natural_timing";
+                });
+                check(timing != values.end() && timing->second == bool_value(requested < 0), "Liquid timing mode");
+                check(window_backend_duration_ms(config, Style::Liquid, which, 600) ==
+                    (requested < 0 ? 600 : requested), "Liquid duration preserves natural, disabled, or explicit timing");
+            }
+        }
     }
 
     void parameter_mapping() {
@@ -202,6 +230,7 @@ int main() {
         missing_package_fallback();
         faulting_package_fallback();
         per_case_selection();
+        liquid_backend_scope_and_timing();
         parameter_mapping();
         workspace_selection();
         std::cout << "BackendSelectionTests passed\n";

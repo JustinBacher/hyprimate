@@ -32,7 +32,7 @@ inline Backend parse_backend(const std::string& text) noexcept {
     if (text == "package") {
         return Backend::Package;
     }
-    return Backend::Native;
+    return Backend::Package;
 }
 
 inline Shape parse_shape(const std::string& text) noexcept {
@@ -1017,7 +1017,7 @@ struct SConfigValues {
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity): Schema-generated registration keeps each value and validator together.
 inline void registerConfigValues(HANDLE handle, SConfigValues& values) {
-    values.m_globalLiquidBackend = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:options:liquid:backend", "Shared liquid backend setting.", "native",
+    values.m_globalLiquidBackend = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:options:liquid:backend", "Shared liquid backend setting.", "package",
         Config::Values::SStringValueOptions{.validator = [](const Config::STRING& value) -> std::expected<void, std::string> {
             if (value == "native" || value == "package") {
                 return {};
@@ -1471,21 +1471,21 @@ inline void registerConfigValues(HANDLE handle, SConfigValues& values) {
     values.m_resizeEffectParameters = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:resize:effect_parameters", "Changes the resize shader effect using JSON text that overrides parameters declared by its package.", "{}");
     values.m_resizeEffectDuration = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:resize:effect_duration", "Sets how long the custom resize effect settles, in milliseconds. Zero falls back to Hyprland's own resize animation.", 350.0F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 60000.0F});
-    values.m_liquidOpenBackend = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:open:options:liquid:backend", "Chooses whether opening uses the native liquid renderer (`native`, the default) or its bundled effect package (`package`). A missing or faulting package falls back to the native renderer for this case only.", "native",
+    values.m_liquidOpenBackend = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:open:options:liquid:backend", "Uses the bundled Liquid package by default for opening with the standard screen edge rule. Custom edge rules and unavailable packages use built-in Liquid; choose `native` to use it for all openings.", "package",
         Config::Values::SStringValueOptions{.validator = [](const Config::STRING& value) -> std::expected<void, std::string> {
             if (value == "native" || value == "package") {
                 return {};
             }
             return std::unexpected(std::string("plugin:hyprimate:window:open:options:liquid:backend must be one of: native, package"));
         },});
-    values.m_liquidCloseBackend = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:close:options:liquid:backend", "Chooses whether closing uses the native liquid renderer (`native`, the default) or its bundled effect package (`package`). A missing or faulting package falls back to the native renderer for this case only.", "native",
+    values.m_liquidCloseBackend = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:close:options:liquid:backend", "Uses the bundled Liquid package by default for fixed closing with the standard screen edge rule. Recentered packages, custom edge rules, and unavailable packages use built-in Liquid; choose `native` to use it for all closings.", "package",
         Config::Values::SStringValueOptions{.validator = [](const Config::STRING& value) -> std::expected<void, std::string> {
             if (value == "native" || value == "package") {
                 return {};
             }
             return std::unexpected(std::string("plugin:hyprimate:window:close:options:liquid:backend must be one of: native, package"));
         },});
-    values.m_liquidMovementBackend = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:movement:options:liquid:backend", "Chooses whether movement uses the native liquid renderer (`native`, the default) or its bundled effect package (`package`). A missing or faulting package falls back to the native renderer for this case only.", "native",
+    values.m_liquidMovementBackend = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:movement:options:liquid:backend", "Uses the bundled Liquid package by default for translated movement, not resize alone. Choose `native` to use built-in Liquid, which is also used when the package is unavailable.", "package",
         Config::Values::SStringValueOptions{.validator = [](const Config::STRING& value) -> std::expected<void, std::string> {
             if (value == "native" || value == "package") {
                 return {};

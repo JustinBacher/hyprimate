@@ -57,7 +57,8 @@ namespace {
         check(!resolve_package_selection("bundled:sample", fixture.directory / "missing"), "missing root fails");
     }
 
-    void installed(const fs::path &root, bool paper_staged) {
+    void installed(const fs::path &root, bool paper_staged, bool liquid_build_expected,
+                   const fs::path &liquid_build_dir) {
         for (const auto *name : {"compute-particles", "compute-stencil", "cube", "depth", "diffusion",
                  "environment-emitter", "fade", "lava", "motion", "particles", "planet-hop", "private-blend",
                  "reactive-burn", "reactive-water", "refraction", "rotation", "wallpaper",
@@ -113,6 +114,30 @@ namespace {
                       paper->window_lifecycle->handoff_bytes == hyprimate::paper_interaction_handoff::V3Bytes &&
                       paper->window_lifecycle->continue_open_to_close,
                   "installed Paper selector retains its handoff worker contract");
+        }
+        // The qualified Close default resolves bundled:wasm-liquid, so it must
+        // be present in every ordinary install: built from checked-in sources,
+        // or as an explicitly staged override when one was supplied.
+        const auto liquid_path = resolve_package_selection("bundled:wasm-liquid", root);
+        check(bool(liquid_path), "installed Liquid selector resolution");
+        const auto liquid_dir = root / "wasm-liquid";
+        for (const auto *asset : {"effect.json", "simulation.wasm", "surface-indices.u32le",
+                 "liquid.vert", "meniscus.frag", "surface.frag"})
+            check(fs::is_regular_file(liquid_dir / asset) && fs::file_size(liquid_dir / asset) > 0,
+                  "installed Liquid runtime asset missing");
+        auto liquid = load_package(*liquid_path);
+        if (!liquid) throw std::runtime_error("bundled:wasm-liquid: " + liquid.error());
+        check(liquid->supports(Event::Open) && liquid->supports(Event::Move) && liquid->supports(Event::Close),
+              "installed Liquid selector supports Open, Move and Close");
+        if (liquid_build_expected) {
+            check(liquid->window_lifecycle &&
+                      liquid->window_lifecycle->close_placement == WindowClosePlacement::Fixed,
+                  "built Liquid uses the qualified fixed Close placement");
+            auto built = load_package((liquid_build_dir / "effect.json").string());
+            if (!built) throw std::runtime_error("wasm-liquid build package: " + built.error());
+            liquid->path.clear();
+            built->path.clear();
+            check(*liquid == *built, "installed Liquid matches built package");
         }
     }
 
@@ -182,9 +207,10 @@ int main(int argc, char **argv) {
         if (argc == 4 && std::string_view(argv[1]) == "--sheet") {
             sheet_packages(argv[2], argv[3]);
         } else {
-            check(argc == 3, "expected installed shader directory and Paper staging flag");
+            check(argc == 5, "expected installed shader directory and package build options");
             selectors();
-            installed(argv[1], std::string_view(argv[2]) == "ON");
+            installed(argv[1], std::string_view(argv[2]) == "ON",
+                      std::string_view(argv[3]) != "ON", argv[4]);
         }
         std::cout << "PackageSelectionTests passed\n";
         return 0;
