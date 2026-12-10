@@ -290,16 +290,18 @@ texture and `Source::lower_scene_uv` rectangle mapping window coordinates into
 that texture. A zero texture makes `hypr_lower_scene_available` false;
 `hypr_lower_scene` and `hypr_lower_scene_uv` are available to window lifecycle
 output raster passes. The runtime rejects input/output aliasing, does not retain
-the texture, and removes it from matte replay. This interface alone does not
-authorize an image: stock Hyprland supplies none.
+the texture, and removes it from matte replay. The sampler itself does not
+authorize an image.
 
-A lower-scene lease would require a physically isolated, fully populated crop
-at an executed pre-owner checkpoint, with exact owner, output, framebuffer,
-frame and submission identities and working color description. Filter taps,
-transforms, scale, color encoding and privacy would need validation for the
-lease's lifetime. Stock Hyprland supplies no such authorized crop; earlier
-private synthetic experiments do not qualify Bubble refraction or retained
-Close sampling.
+Stock Hyprland has no compositor scene receipt or final capture exclusion
+fence. Hyprimate offers a narrower, optional live input: for Open or Move on an
+untransformed scale-1 output, queue a bounded pre-window copy, prevent
+occlusion over that region, and require the whole crop to be repainted. The
+stock provider checks the output, frame, target and visible scene policy and
+rejects known export paths and protected windows, layers and fadeouts. It does
+not replay or retain permission across frames. This is not a grant for
+Close, detached output, or capture. See the
+[stock witness](unified-runtime.md#stock-bubble-backdrop) for the distinction.
 
 ## Stock Hyprland host
 

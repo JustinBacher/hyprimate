@@ -3,6 +3,7 @@
   "events": ["open", "move", "close"],
   "wasm": {"path": "simulation.wasm", "abi": 1},
   "window_lifecycle": {"version": 1, "drive_body": true, "settle_open_fade": true, "motion_trigger": "translation", "close_placement": "fixed", "fuel_per_quantum": 128000000},
+  "event_capabilities": {"version": 1, "open": {"optional": ["live_lower_scene"]}, "move": {"optional": ["live_lower_scene"]}},
   "parameters": {
     "curl_count": {"type": "int", "default": 0, "min": 0, "max": 152064},
     "formation_count": {"type": "int", "default": 0, "min": 0, "max": 161},

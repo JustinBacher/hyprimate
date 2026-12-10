@@ -111,7 +111,8 @@ class CHyprWindowPort {
     [[nodiscard]] const Backdrop *backdrop(
         hyprimate::animation::Handle handle, hyprimate::animation::PassKind pass) const;
     void capture_backdrop(
-        hyprimate::animation::Handle handle, const WindowRef &window, Canvas &canvas);
+        hyprimate::animation::Handle handle, const WindowRef &window, Canvas &canvas,
+        bool stock_lower_scene = false, hyprimate::animation::FrameId stock_frame = 0);
     void retain_mapped_image(hyprimate::animation::Handle handle,
         const Canvas::Image &image,
         hyprimate::Vec2 origin,

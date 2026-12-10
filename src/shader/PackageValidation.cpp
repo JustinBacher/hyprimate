@@ -412,15 +412,19 @@ namespace hyprimate::shader::package_detail {
                 require(events.contains(declaration.event) && declared.insert(declaration.event).second,
                     "event capability declaration requires a unique supported event");
                 std::set<EventCapability> capabilities;
-                const auto validate_list = [&](const auto &list) {
+                const auto validate_list = [&](const auto &list, bool optional) {
                     for (const auto capability : list)
-                        require(declaration.event == Event::Close &&
-                                    capability == EventCapability::RetainedCloseRecenter &&
+                        require(((declaration.event == Event::Close &&
+                                     capability == EventCapability::RetainedCloseRecenter) ||
+                                    (optional && capability == EventCapability::LiveLowerScene &&
+                                     (declaration.event == Event::Open || declaration.event == Event::Move) &&
+                                     p.version == 2 && p.window_lifecycle &&
+                                     !p.window_lifecycle->worker_version)) &&
                                     capabilities.insert(capability).second,
                             "unsupported or duplicate event capability");
                 };
-                validate_list(declaration.required);
-                validate_list(declaration.optional);
+                validate_list(declaration.required, false);
+                validate_list(declaration.optional, true);
             }
             require(!p.requests_retained_close_recenter() || !p.window_lifecycle ||
                         p.window_lifecycle->close_placement != WindowClosePlacement::Recenter,

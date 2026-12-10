@@ -85,6 +85,7 @@ void event_capability_manifest() {
     auto manifest = minimal();
     auto plain = f.load(manifest);
     check(plain && !plain->requests_retained_close_recenter() && !plain->requires_retained_close_recenter(), "absent capability");
+    check(plain && !plain->requests_live_lower_scene(Event::Open), "absent lower scene capability");
     manifest["event_capabilities"] = {{"version", 1}, {"close", {{"required", {"retained_close_recenter"}}, {"optional", Json::array()}}}};
     auto required = f.load(manifest);
     check(required && required->requests_retained_close_recenter() && required->requires_retained_close_recenter(), "required close capability");
@@ -1031,6 +1032,36 @@ void window_lifecycle_manifest() {
         })},
     };
     auto loaded = f.load(manifest);
+    auto lower_scene = manifest;
+    lower_scene["event_capabilities"] = {{"version", 1},
+        {"open", {{"optional", {"live_lower_scene"}}}},
+        {"move", {{"optional", {"live_lower_scene"}}}}};
+    auto lower_package = f.load(lower_scene);
+    check(lower_package && lower_package->requests_live_lower_scene(Event::Open) &&
+        lower_package->requests_live_lower_scene(Event::Move) &&
+        !lower_package->requests_live_lower_scene(Event::Close) &&
+        !lower_package->requests_live_lower_scene(Event::Resize), "optional lower scene per event");
+    auto invalid_lower = lower_scene;
+    invalid_lower["event_capabilities"]["open"]["required"] = {"live_lower_scene"};
+    check(!f.load(invalid_lower), "required lower scene is unsupported");
+    invalid_lower = lower_scene;
+    invalid_lower["event_capabilities"]["close"] = {{"optional", {"live_lower_scene"}}};
+    check(!f.load(invalid_lower), "close lower scene is unsupported");
+    invalid_lower = lower_scene;
+    invalid_lower["event_capabilities"]["resize"] = {{"optional", {"live_lower_scene"}}};
+    check(!f.load(invalid_lower), "resize lower scene is unsupported");
+    invalid_lower = lower_scene;
+    invalid_lower["event_capabilities"]["open"]["optional"] = {"live_lower_scene", "live_lower_scene"};
+    check(!f.load(invalid_lower), "duplicate lower scene capability");
+    invalid_lower = lower_scene; invalid_lower.erase("window_lifecycle");
+    check(!f.load(invalid_lower), "lower scene requires a lifecycle");
+    if (lower_package) {
+        auto invalid = *lower_package;
+        invalid.window_lifecycle->worker_version = 3;
+        check(!validate_package(invalid), "lower scene rejects worker lifecycle");
+        invalid = *lower_package; invalid.version = 1;
+        check(!validate_package(invalid), "lower scene requires v2 package");
+    }
     check(loaded && !loaded->window_lifecycle->fuel_per_quantum, "lifecycle fuel defaults to runtime limit");
     auto conflicting = manifest;
     conflicting["event_capabilities"] = {{"version", 1}, {"close", {{"optional", {"retained_close_recenter"}}}}};

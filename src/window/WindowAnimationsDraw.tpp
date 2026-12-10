@@ -608,7 +608,11 @@ namespace hyprimate::animation {
                     m_port.ensure_transformer(window->window, entry->handle);
                 }
                 if (entry->current.backdrop && canvas.pass() != PassKind::Inert) {
-                    m_port.capture_backdrop(entry->handle, window->window, canvas);
+                    if constexpr (requires { m_port.capture_backdrop(entry->handle, window->window, canvas, true, render_frame); }) {
+                        m_port.capture_backdrop(entry->handle, window->window, canvas, entry->window_lifecycle, render_frame);
+                    } else {
+                        m_port.capture_backdrop(entry->handle, window->window, canvas);
+                    }
                 }
             }
         }

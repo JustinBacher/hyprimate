@@ -631,6 +631,21 @@ The centered route currently requires an unblurred Close, an unchanged output,
 and a retained crop fully inside the snapshot. GLSL and synchronous WASM
 lifecycle packages can use it; worker lifecycles cannot.
 
+## Optional live backdrop
+
+Synchronous window lifecycle packages can add `"optional": ["live_lower_scene"]`
+to Open or Move in the version 1 `event_capabilities` declaration. The color
+pass may receive a bounded copy of the scene below its window. Check
+`hypr_lower_scene_available` before sampling `hypr_lower_scene` at
+`hypr_lower_scene_uv.xy + window_uv * hypr_lower_scene_uv.zw`. When the
+input is unavailable, the same package must draw without it.
+
+The stock path is limited to live, untransformed scale-1 output. It does not
+provide a backdrop for Close, blur mattes, capture re-renders, or known export
+targets. Protected scene content also denies the input. **This is not a
+capture-exclusion guarantee:** a recorder may copy a completed output frame.
+See [Bubble's stock evidence](unified-runtime.md#stock-bubble-backdrop).
+
 ## GLSL interface
 
 Sources omit `#version` and standard runtime declarations. Hyprimate prepends `#version 300 es`, high precision for float/int, the native uniforms, declared parameter uniforms, and optional helper files. Both shader stages receive the common uniforms. Fragment stages receive `in vec2 hypr_uv`; supply a matching `out highp vec2 hypr_uv` from custom vertex stages even if your fragment code does not read it, since some GLES 3.0 linkers check the declared interface before eliminating unused inputs.

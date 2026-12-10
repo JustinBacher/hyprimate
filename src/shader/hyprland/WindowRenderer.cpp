@@ -29,6 +29,7 @@
 #include "shader/GlesRuntime.hpp"
 #include "shader/hyprland/HyprEnvironment.hpp"
 #include "window/hyprland/HyprContinuationOutput.hpp"
+#include "window/bubble/BubbleWallpaper.hpp"
 #include "shader/hyprland/WindowReceiptViewport.hpp"
 #include "perf/SmokeEvidence.hpp"
 #include "window/construction/ConstructionOwnershipDiagnostics.hpp"
@@ -994,12 +995,26 @@ void main() { matte = vec4(texelFetch(hypr_color, ivec2(gl_FragCoord.xy), 0).a);
         }
         if (profile) {
             std::uint64_t scene_bytes = 0;
+            const SBubbleWallpaper *stock_scene = nullptr;
             if (!bridge && !closing && physical_owner && draw.scale == 1 && draw.output_transform == 0) {
                 if (auto *provider = draw.canvas->lower_scene_provider()) {
                     if (const auto crop = provider->lower_scene(ctx, draw.canvas->lower_scene_owner(), pose_source, layer)) {
                         source.lower_scene = crop->texture;
                         source.lower_scene_uv = relative(pose_source, crop->physical);
                         scene_bytes = crop->bytes;
+                    }
+                }
+                if (!source.lower_scene && package.requests_live_lower_scene(pose->frame.event) && draw.backdrop &&
+                    *draw.backdrop && !CHyprAnimationCanvas::exports_output(ctx) &&
+                    stock_bubble_wallpaper_valid(**draw.backdrop, ctx, draw.frame)) {
+                    const auto &crop = **draw.backdrop;
+                    const auto texture = crop.framebuffer->getTexture();
+                    if (texture && texture->m_texID && texture->m_texID != source.texture &&
+                        texture->m_texID != target->texture && same_encoding(crop.framebuffer, layer) &&
+                        encloses(crop.stock_crop, pose_source)) {
+                        source.lower_scene = texture->m_texID;
+                        source.lower_scene_uv = relative(pose_source, crop.stock_crop);
+                        stock_scene = &crop;
                     }
                 }
             }
@@ -1014,6 +1029,7 @@ void main() { matte = vec4(texelFetch(hypr_color, ivec2(gl_FragCoord.xy), 0).a);
                     format == DRM_FORMAT_ARGB16161616 || format == DRM_FORMAT_XRGB16161616;
                 return image_bytes(texture->m_size.x, texture->m_size.y, allocation_wide ? 8U : 4U);
             };
+            if (stock_scene) scene_bytes = allocation_bytes(stock_scene->framebuffer);
             const auto matte_bytes = mapped_pair ? allocation_bytes(matte_layer) + allocation_bytes(mapped_shape) : 0;
             const auto actual_ancillary = m_impl->close_copy_bytes + scene_bytes +
                 allocation_bytes(layer) + matte_bytes;

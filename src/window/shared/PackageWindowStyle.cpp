@@ -1208,6 +1208,7 @@ hyprimate::animation::Frame SPackageWindowBackend::project_mapped(State &state, 
         trace_failure(state, state.event, error); return {.interrupted = true};
     }
     return {.running = true, .bounds = state.renderer->window_bounds(actual.capture),
+        .backdrop = program->program.package().requests_live_lower_scene(state.event),
         .publish_continuation_owner = staged_count != 0};
 }
 
