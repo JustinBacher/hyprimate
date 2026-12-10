@@ -19,7 +19,7 @@ Close the named host integration gaps for Bubble: (1) CPU-emitted glass deposits
   - Native cross-driver comparison: formation companion differed by 2/255, individual moving cases differed by up to 79/255 (this is native vs native across drivers, not package parity).
 - **Open blockers (explicitly stated in `docs/unified-native-matrix.md`):**
   - Bubble's detached material lacks a qualified production output lease.
-  - **Mapped refraction:** The native Bubble samples the wallpaper for refraction, not the lower scene. The package matches this behavior (wallpaper-only refraction). No lower-scene sampling is required.
+- **Mapped refraction:** Stock Open and Move have a bounded live provider; the exact scene and capture authorization required for a retained Close crop is not available on stock.
   - **Wake/vestige gap:** CPU-emitted glass deposits and wakes survive their window pose. They draw below the owner while it is present or after windows otherwise, on independent monitor clocks. A generic continuation needs bounded data, commit-once live publication and host-scoped damage and retirement; the existing one-texel wallpaper mailbox does not supply this behavior.
   - Requires independent lifetime and ordering of shell, window, torn film, droplets and pers... (truncated in matrix — see full source).
 - Native Bubble: CPU seeded membrane/formation, rupture events, particles, moving wakes and vestiges; no portable GPU simulation. Multiple membrane/curl/film and instanced droplet/microbubble draws, plus wallpaper wake/vestige under or around windows.
@@ -28,9 +28,9 @@ Close the named host integration gaps for Bubble: (1) CPU-emitted glass deposits
 
 ### In scope
 1. **Mapped refraction:**
-   - The native Bubble samples the wallpaper for refraction (see `src/window/bubble/BubbleRenderer.cpp:109-158` and `src/window/bubble/BubbleMaterial.cpp:82-113`). It does not sample the lower scene.
-   - Verify that the package matches this behavior: wallpaper-only refraction, with protected/exported pixels denied.
-   - Qualify: refraction during Open (from rest), refraction during interrupted Close (retaining last mapped copy), and denial of protected/exported pixels.
+   - Native Bubble samples a bounded copy of the framebuffer behind the owner.
+   - The stock portable path borrows Hyprglass's bounded repaint and coverage checks. It does not grant capture exclusion or keep the crop across Close.
+   - See [stock Bubble backdrop](../unified-runtime.md#stock-bubble-backdrop) for the scoped Open/Move witness and capture limit.
 
 2. **Wake/vestige independent clocks:**
    - The native Bubble emits glass deposits and wakes that survive after the window is closed. They draw on independent monitor clocks, not the window animation clock.
@@ -90,7 +90,7 @@ Close the named host integration gaps for Bubble: (1) CPU-emitted glass deposits
 
 For each of the following, produce evidence on **both** NVIDIA GLES 3.2 and Mesa GLES 3.0:
 
-1. **Mapped refraction:** The package correctly samples the wallpaper for refraction (matching native behavior). Protected/exported pixels are denied. From-rest close has no refraction; interrupted close retains the last mapped copy.
+1. **Mapped refraction:** The package samples the lower scene, with an isolated, fully repainted crop. From-rest Close has no crop. Retaining the last mapped crop for interrupted Close requires independent authorization and remains open. Output capture exclusion is not guaranteed on stock.
 2. **Wake/vestige:** CPU-emitted glass deposits and wakes persist after window close on independent clocks. They draw below the owner while present, and after the window otherwise. Retirement occurs when they settle, not when the window animation ends.
 3. **Production output lease:** All GPU resources are properly allocated and retired. No leaks after close with active wakes/vestiges.
 4. **Full lifecycle:** Open, Move, Resize, Close, and wake/vestige persistence all match native visual output within tolerance on the same driver.

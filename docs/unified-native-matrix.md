@@ -13,7 +13,7 @@ and the [accepted waivers](migration/retirement-config-migration-docs.md#accepte
 | Liquid | Package in qualified cases, scoped retirement under waiver 2026-12-10 | Standard-edge Open and fixed Close, and translated Move. Recentered Close selects built-in Liquid before admission. Custom edge rules, independent Resize and unavailable packages retain native routing. |
 | Swarm | Existing trusted package, no new retirement | Device-aligned extents and fractional origins are witnessed. Fractional extents, in-lifecycle scale changes, and missing or faulting packages cannot switch to the built-in Swarm renderer in production. |
 | Construction | Native, no retirement | The crew-carry lifecycle meets the relaxed gate, and first-Open fault recovery draws built-in Construction. The 104-pixel sentinel remains a native compositor residual; protected capture is not qualified. |
-| Bubble | Native, no retirement | Stock lifecycle and source-free wake pass in scope, and first-Open fault recovery draws built-in Bubble. Independent Resize, output lease, lower-scene refraction and capture exclusion are not qualified package cases. |
+| Bubble | Native, no retirement | Stock lifecycle, source-free wake, and scoped live Open/Move refraction are witnessed. First-Open fault recovery draws built-in Bubble. Retained refraction on interrupted Close, output lease, capture exclusion and independent Resize remain unqualified. |
 | Cloth | Native, no retirement | Prompt 4 records NVIDIA private lifecycle passes and both-driver offscreen budget isolation, not stock fallback for the first fault. Private Mesa lifecycle is blocked; no scoped cutover disposition is recorded. |
 | Rotation | Native, no retirement | Prompt 9 covers the four gap fills and scoped HUD replay. Unwitnessed combinations and the remaining NVIDIA/Mesa timing limits are not waived. |
 | Cube | Native, no retirement | Prompt 10 separates NVIDIA functional and emulated-HDR evidence from unqualified physical HDR10 and presentation timing. Mesa timing is diagnostic. |
@@ -473,19 +473,16 @@ performance parity remains a separate gate; retain the native renderer.
   material needs bulk Project-owned uniform blocks and exact
   destination-over for companions behind the membrane. Existing mesh
   inputs can carry the original droplet, curl, and microbubble geometry.
-  These are separate from two host integration gaps:
-  * Mapped refraction needs a bounded sample of the lower scene at the
-    window's z-position, not original or processed wallpaper. A native
-    close from rest has no such image; an interrupted close can retain
-    the last mapped copy. Test both and deny protected/exported pixels
-    without treating shader UV clamps as isolation.
-  * CPU-emitted glass deposits and wakes survive their window pose.
-    They draw below the owner while it is present or after windows
-    otherwise, on independent monitor clocks. The continuation v2 receipt
-    correlates batches with broker enqueue, not final presentation; the
-    Bubble package producer and screen consumer are still missing. Production
-    output remains gated by the exclusion fence and the other admission,
-    damage and retirement requirements. This adds no live qualification.
+  These are separate from two host integration limits:
+  * Stock Open and Move can use a bounded, repainted lower-scene crop at the
+    owner's z-position, not original or processed wallpaper. A native Close
+    from rest has no such image; an interrupted native Close can retain the
+    last mapped copy. The portable stock route does not reuse it across Close.
+    See [stock Bubble backdrop](unified-runtime.md#stock-bubble-backdrop).
+  * CPU-emitted glass deposits and wakes survive their window pose. They draw
+    below a live owner or after windows otherwise on independent monitor
+    clocks. Source-free wakes are witnessed; a production detached output
+    lease remains gated by capture exclusion and retirement requirements.
     See the [continuation contract](window-continuations.md) for placement,
     replay and trust boundaries.
 * **Smoke** retains its ordinary 22-pressure-iteration raster candidate and

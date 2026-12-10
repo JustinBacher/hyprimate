@@ -355,10 +355,9 @@ The private patched host is a parity control only: its ABI3 VKMS worker proof
 still passes all four cases (body, body-control, body-owner-loss repair,
 worker-revoke) after the shared-host refactor. Its BODY route draws a wake once
 and does not persist it; that is a limitation of the synthetic fixture, not of
-the stock host. Still open: a real protected lower-scene checkpoint for fresh
-and retained Close (stock has no lower-scene source; native samples only the
-wallpaper) and NVIDIA compositor evidence (nested NVIDIA runs fail at GBM
-allocation). A ~30 Hz replay of the committed layer was measured as imperceptible
+the stock host. The private checkpoint is not a stock capture fence. Native
+Bubble's input is a pre-window copy of the scene below it, not wallpaper alone.
+A ~30 Hz replay of the committed layer was measured as imperceptible
 offscreen but made stock scopes stall intermittently, so it was dropped; the host
 simulates every frame. The stock captures are not phase-locked to native, so they
 do not show the wake behind the owner's edge; the draw counts do.
@@ -373,6 +372,42 @@ motion, native/package parity, or completion. Resize-only native captures
 elsewhere establish client geometry acceptance only, not an independent
 Bubble resize effect; Bubble motion is triggered by translation, not
 resize-only. Keep native Bubble selected.
+
+### Stock Bubble backdrop
+
+The portable package now opts into the live lower-scene input for Open and
+translated Move. The stock provider follows [Hyprglass's repaint and coverage
+approach](https://github.com/hyprnux/hyprglass/blob/5800533c964d9ad0c54f2111ecd9f859cfc6321c/src/GlassPassElement.cpp#L63-L98):
+keep the relevant background from being skipped, verify damage covers the
+padded crop, and copy only that crop. No Hyprland patch or Hyprglass dependency
+is required. The stock provider does not grant a crop on Close, replay,
+capture, or known export routes, or when the scene contains a protected window,
+layer, or fadeout. The effect still runs if its optional input is absent.
+
+`tests/nested/bubble_backdrop_witness.py OUTPUT --plugin build/hyprimate.so
+--package build/wasm-bubble/effect.json --render-node /dev/dri/renderD130`
+compares native and package display in a private stock session and runs a
+synthetic shader through the real package lifecycle. The probe distinguishes
+Open and Move, bends a marker from a separate lower window, verifies a changed
+marker after a repaint, then marks that lower window as protected. On stock
+Hyprland 0.57.2 ( 11cbc6c5 ), an RTX 2070 SUPER (GLES 3.2), and a 1280×960
+output at 1×, both events sampled the marker 35 pixels left of its original
+edge; the next Move sampled the new color. The protected marker was absent
+from the sampled output and the package reported the backdrop unavailable.
+
+**Capture limit:** Inner output screencopy still contained the synthetic
+effect marker, even though the probe did not receive a lower-scene texture on
+that path. This is evidence that the composited effect is not excluded. It is
+not evidence of a protected-pixel leak in that case or proof that all capture
+paths are safe. See the [Bubble Wiki warning](https://github.com/JustinBacher/hyprimate/wiki/Bubble).
+The protected screencopy contained 34,631 synthetic Move marker pixels and
+zero pixels matching the protected lower-window sentinel in that run.
+
+The live A/B is not phase-locked visual parity. Offscreen lifecycle and wake
+parity tests cover NVIDIA and Mesa GLES 3.0. Stock refraction across fractional
+scales and transforms, retained refraction in interrupted Close, and the
+production detached output lease remain unqualified. Native Bubble remains
+the default.
 
 The opt-in [Cloth Move](../examples/shaders/wasm-cloth/) and
 [Resize](../examples/shaders/wasm-cloth-resize/) packages use normalized v3
