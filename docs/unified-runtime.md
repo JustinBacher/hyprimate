@@ -117,15 +117,70 @@ fault isolation and cleanup strict regardless of visual tolerance.
 
 Compare private native/candidate builds in alternating runs only in a reserved quiet lane. Gate on a provisional 3% steady-state margin for meaningful end-to-end metrics: the upper bound of a predeclared confidence interval for the paired effect must fit the margin, with absolute timing reported so negligible microsecond changes are not overinterpreted. Record p50/p95/p99 submission and frame/presentation intervals separately; report startup/compilation, CPU simulation, host calls and uploads, GPU timer availability, missed-refresh counts, peak memory and single/concurrent workloads. Insufficient confidence, drift, altered visible workload or a missed-frame/tail regression blocks retirement. Preserve the native style and hold the public configuration cutover while any required migration is unqualified.
 
-**Current scope:** Finish the remaining package migrations and the
-compositor contracts they need. Phase-matched replay and private
-compositor checks qualify only the routes exercised. Paired timing,
-efficiency and memory benchmarks are deferred for the remaining effects;
-keep the native renderers selectable. Defaults are unchanged except for
-Paper, retired under waiver on 2026-12-09 (package default, native
-fallback retained).
+### Scoped package-default review (2026-12-10)
 
-### Configuration migration contract (not active)
+Paper remains retired under waiver (2026-12-09), with its built-in renderer
+retained as fallback. Liquid's default changed only for the qualified window
+cases below (2026-12-10). Swarm was already package-backed in production and
+has no built-in fallback there. The [Brief I waiver ledger](migration/retirement-config-migration-docs.md#accepted-relaxations-and-waivers-user-decisions-2026-12-09)
+is authoritative for accepted limitations. Completing an evidence prompt does
+not approve a cutover or waive a failed stock fallback.
+
+| Effect | Recorded scope and cutover blocker |
+|---|---|
+| Liquid | **Scoped package default under waiver (2026-12-10).** Standard-edge Open and fixed Close, and translated Move, use the installed package. Recentered Close selects built-in Liquid before snapshot admission, including when requested by explicit path. Built-in routing remains for custom edge rules and independent Resize; the native backend can also be selected explicitly. |
+| Swarm | Existing trusted package route unchanged. [Device-aligned and fractional-origin evidence](#swarm-full-event-qualification) and the bounded-fringe waiver do not authorize a broader default. Fractional capture extents and a monitor-scale change within the same lifecycle require built-in fallback, but the native adapter is test-only and the production package still allows lifecycle rebind. The missing-package stock Open drew no Swarm frames. |
+| Construction | Native default retained. A fault before the first Open draw now retries built-in Construction, and the [relaxed timing gate and approved crew-carry scope](migration/liquid-burn-construction-closeouts.md#construction-retirement-follow-up) stand. Protected capture remains unqualified: the 104-pixel sentinel column is identical to the effect-disabled native control and belongs to the compositor's protected-capture path, not the package. The Open-fault witness does not verify that separate route. |
+| Bubble | Native default retained. A fault before the first Open draw now retries built-in Bubble. Stock Open, translated Move, interrupted Close and source-free wakes have lifecycle witnesses. Independent Resize has no bundled case; a production output lease, lower-scene refraction and capture exclusion remain outside the stock wake proof. |
+| Cloth | Native default retained. The [prompt 4 evidence below](#references-and-retirement-gates) records host-call-budget isolation in the real Move/Resize guests and current private NVIDIA lifecycle passes, including fade-on and interrupted transitions. Private Mesa lifecycle remains harness-blocked; the budget fault is offscreen evidence, not a stock first-event fallback witness. Brief I records no scoped cutover disposition for those limits. |
+| Rotation | Native default retained. Prompt 9 records qualified gap-fill/static-HUD replay and scoped NVIDIA live popup, blur and scale witnesses. NVIDIA hardware presentation timing is still inconclusive; the Mesa guest timing misses the margin for most fills, and its live popup/blur matrix is not witnessed. Brief I does not waive the remaining combinations. See [Rotation evidence](#rotation-package-candidate). |
+| Cube | Native default retained. [Prompt 10](#cube-output-evidence-disposition-2026-12-10) records NVIDIA functional coverage and emulated HDR activation, not physical HDR10 or retirement-grade presentation timing. Mesa functional parity is distinct from diagnostic guest timing. The open evidence limits are not waived in Brief I. |
+| Lava | Native default retained. [Prompt 11](migration/workspace-qualification.md#outcome) records the four qualified variants and scoped prerequisite probes on both drivers. Among the limits are untimestamped NVIDIA nested callbacks, gesture cancel/retreat using native, no stock EGL context-loss injection, and no claim beyond the sampled larger/concurrent workloads. Brief G carries the limitations forward, but there is no Lava disposition in Brief I's waiver section. |
+| Burn | Native default retained. [Prompt 12](migration/liquid-burn-construction-closeouts.md#revised-burn-closeout-gates) witnessed one live-owner protection toggle and repeated inner-screencopy repair; broader transports and unsampled tail/particle edges remain unqualified. The motion waiver does not cover those cases. The current selector cannot distinguish those workloads before admission. After a package draw starts, an unsupported route must still fail closed, never draw built-in Burn. |
+| Planet Hop | Native default retained. [Prompts 7/8](#focused-planet-hop-end-to-end-compositor-performance-2026-12-09) measured focused-layout NVIDIA hardware cadence at 1.000× with zero missed refreshes, but whole-output CPU p50 rose from 0.801 to 1.011 ms (1.262×) and terminal GPU completion p50 from 0.297 to 0.349 ms (1.174×). On Mesa the per-frame timer improved from 39.29 to 38.63 ms (0.983×). The record does not clear the unwaived end-to-end gate; animated HUD blur/popups are not phase-locked, and wide layouts and hardware below GLES 3.0 are outside the measured focused scope. |
+| Smoke | Native default retained for all four events. Prompts 5/6 have [current-source and physical evidence](#smoke-retirement-gate), not a full phase-lock pass: live Mesa remains blocked and the NVIDIA Move/Resize early-frame differences remain. Physical presentation and missed-refresh measurements exist; heap excludes guest mmap and VRAM is a device-scoped diagnostic. Brief I accepts NVIDIA timing and waives Mesa timing p95 only, not the residual lifecycle or physical-memory limits. |
+
+**Stock first-Open verification.** The [private nested witness](../tests/nested/first_open_fallback_witness.py)
+ran on stock Hyprland 0.57.2 with NVIDIA GLES. It injects an `observe` trap
+in a private copy of each Open package. The failed opening's same window
+now draws through the built-in renderer on the next render tick, provided
+no package pose has drawn and the window remains eligible. A later window
+uses the latched built-in route, a missing manifest also uses the built-in
+route, and healthy packages still draw on both the same and another style.
+Each run has one Open fault-latch warning and one missing-manifest warning.
+These were explicit package requests, not a cutover of the defaults.
+
+| Open effect | Built-in draws, first trap | Built-in draws, next window | Built-in draws, missing manifest | Shader draws, healthy package |
+|---|---:|---:|---:|---:|
+| Liquid | 45 | 32 | 32 | 32 |
+| Construction | 33 | 33 | 33 | 34 |
+| Bubble | 32 | 33 | 33 | 35 |
+
+The separate [Liquid witness](../tests/nested/liquid_package_evidence.py) on
+the same stock route drew 57 package Open, 53 translated Move and 54 fixed
+Close frames with exact Close erasure. In the recentered run the native
+control drew 54 Close frames; the package arm drew neither shader nor
+built-in Liquid Close frames. It still erased the window, but that is not a
+built-in Liquid fallback. These are route receipts,
+not a phase-locked comparison or verification of a new default.
+
+**Liquid default verification.** On stock Hyprland 0.57.2 with NVIDIA GLES,
+the privately installed, fixed package drew Open / translated Move / Close
+at unset backend settings: 79 / 56 / 54 frames with blur off and 75 / 54 / 55
+with blur on. The blurred fixed Close used native unwarped pre-blur.
+Replacing only the manifest's Close placement with recentered, both blur
+modes and the explicit recentered path drew 54 built-in Liquid Close frames,
+zero shader Close frames and one pre-admission warning per run. All Closes
+erased exactly. An independent resize in each default run drew zero shader
+frames; protected-source controls also drew zero. The recentered waiver
+does not grant access to any additional retained pixels.
+
+### Configuration migration contract
+
+The [per-effect backend selector and parameter mapping](migration/retirement-config-migration-docs.md#2-configuration-migration-contract)
+are active. The separate slot-key consolidation below is not active.
+
+#### Proposed slot-key consolidation
 
 Each window event, workspace transition and wallpaper slot will use
 `style`, `duration` (milliseconds) and `parameters` (a typed object).
@@ -1572,12 +1627,71 @@ is witnessed moving beneath the static panels between phases 0.2 and 0.8.
 This models host HUD-replay compositing in the harness; the real host replay
 is the live NVIDIA evidence above.
 
-Unsupported or unwitnessed, recorded rather than faked: live HUD popups,
-live HUD backdrop blur during the turn, non-1x output scales, a phase-locked
-live capture (live evidence is request-timed), a live Mesa session
-(llvmpipe nested sessions need the private vkms guest; Mesa coverage here is
-the exact GLES 3.0 raw harness), Mesa timing, and controlled end-to-end
-performance beyond the single-workload bench below.
+Unsupported or unwitnessed combinations, dispositioned 2026-12-09 rather than
+faked (the four gap fills and static-HUD replay parity above stay qualified):
+
+- **Live HUD popups and live HUD backdrop blur during a turn:** witnessed
+  live on NVIDIA GLES 3.2 (2026-12-09, `tests/nested/rotation_popup_blur_evidence.py`):
+  a layer-shell fixture with a mapped Gtk popover over a translucent Bottom
+  panel and a translucent Top panel under a `blur` layerrule (`hl.layer_rule`,
+  namespace `rotation-popup-top`, `blur=true`, `ignore_alpha=true`). For all
+  four gap fills the magenta popover is present mid-turn on both routes
+  (1055 px at scale 1, pixel-identical in the aligned popup box, MAD 0.0) and
+  the Top panel shows a blurred backdrop transition as the rotating edge
+  crosses it (transition-band fraction 0.37-0.39 of the panel interior on
+  both routes at scale 1; 0.31 at 1.25x, 0.27-0.29 at 1.5x). Aligned
+  full-frame MAD was 0.45-1.59 at scale 1. Live Mesa popup/blur remains
+  unwitnessed (no live Mesa route has been run for this fixture).
+- **Non-1x output scales:** verified live on NVIDIA for the same fixture at
+  scales 1.25 (all four gap fills) and 1.5 (all four gap fills), and at
+  scale 2.0 (still mode): popover witnessed on both routes (1677 px at 1.25x,
+  2342 px at 1.5x), blurred Top transition on both routes, aligned MAD
+  remaining <= ~2.2 mean absolute difference. Supported scale range is
+  therefore 1x-2x at the tested points; scales below 1x, between 1.5x and
+  2x beyond the tested grid, and above 2x are not verified.
+- **Phase-locked live capture:** applied to Rotation with the
+  wf-recorder offset-search alignment method (Smoke precedent): native and
+  package recordings of the same turn align at frame offsets between -2 and
+  +4 frames with the MADs reported above, and return-leg endpoints are
+  pixel-exact on both routes. This is recording-phase alignment, not a
+  presentation-timestamp lock (see the presentation determination below).
+- **Live Mesa session and Mesa per-style timing:** run 2026-12-09 in the
+  private vkms guest (`tests/nested/private_vkms_rotation_guest.py`, mode
+  `--rotation-pairs`; all four gap fills through `workspace_package_bench`,
+  8 matched pairs per style with interleaved native/native controls, under
+  the host timing lock; evidence at
+  `/var/tmp/hyprimate-hypr-vkms-vm-j0mys9rz/evidence/`). Scope is Mesa
+  llvmpipe software rendering on guest vkms only (Cube guest-pairs
+  precedent): diagnostic, not hardware timing. Native/native controls
+  passed for nearly every comparison (CV <= 0.053). Package/native
+  draw-interval p50 was **outside** the 3% margin for still (median ratio
+  1.097), morph (1.956) and background (1.960), and inconclusive for
+  wallpaper (1.032, interval crossing the margin); p95 was outside for
+  still (1.460), morph (1.113) and background (1.251) and inconclusive for
+  wallpaper (control gate failed). CPU submission wall p50 under llvmpipe
+  was seconds-scale slower for the package route in absolute terms
+  (native 2.31-3.19 ms vs package 4.61-11.99 ms per style; scopes differ
+  between routes, reported absolute, not comparable). Guest timestamped
+  presentation intervals were retained (`timestamped_presentation_sufficient`
+  true, zero untimestamped events) but are guest-kernel output-wide flips;
+  `retirement_qualified` is false for every style. Live Mesa popup/blur
+  visuals remain unwitnessed: the guest bench is a timing workload, not a
+  live-layer visual fixture. Follow-up profiling (isolated llvmpipe draws of
+  `rotation.frag` at 1280x960, 4 threads) shows the fragment shader is not
+  the cliff: full morph/background cost 0.68/0.53 ms batched (2.8/1.9 ms
+  with a finish per frame) vs 0.49 ms content-only, and an 8-texture
+  rebind + draw costs 2.5-2.8 ms synced (12.7 ms single-threaded) before
+  Hyprland's own frame work. The misses are structural: per frame the
+  package route pays the generic runtime draw (view leasing twice,
+  validation, 8 sampler binds) where native rotation is one fullscreen
+  draw with 4 binds, all on a fence-synced llvmpipe pipeline in a
+  contended 4-vCPU guest. That crosses the 16.7 ms budget only where
+  native sustains 60 fps (morph/background); still (coverage
+  reconstruction) and wallpaper (25-tap blur) already miss vsyncs
+  natively, masking the package overhead there. Captures themselves are
+  endpoint-once, not per-frame.
+- **Controlled end-to-end performance** beyond the single-workload bench
+  below: not qualified.
 
 Per-style timing on NVIDIA (RTX 2070 SUPER, 1280x960, 1400 ms linear,
 8 matched pairs per style with interleaved native/native controls;
@@ -1591,7 +1705,24 @@ intervals were insufficient (untimestamped events in the nested session),
 so the harness does not qualify retirement timing. CPU submission wall time
 (scopes differ between routes, reported absolute): native p50 0.043-0.046 ms
 vs package 0.101-0.132 ms per style; the absolute delta is at most ~0.09 ms
-against a 16.7 ms frame. Mesa timing was not run.
+against a 16.7 ms frame. Mesa per-style timing was run separately in the
+private vkms guest (see the disposition above): llvmpipe diagnostic scope
+only, with package draw intervals outside the 3% margin for most styles.
+
+Presentation timestamps (determination, reusing the NVIDIA bench record):
+retirement-grade presentation evidence is **not obtainable on the available
+routes**. The nested NVIDIA bench retained zero timestamped samples
+(`timestamped_presentation_sufficient=false`, all timestamped p50/p95/p99
+null in the still summary above); the populated
+`presentation_callback_intervals` are untimestamped callback-arrival
+cadence, not display presentation. The guest vkms route does produce
+kernel page-flip timestamps (Cube preflight: 336 native / 319 package
+intervals, zero untimestamped), but those are output-wide guest-kernel
+flips under llvmpipe software rendering, not hardware presentation of the
+target GPU, and host vkms is unavailable while the desktop owns the card
+(see Display-timestamped evidence section). Draw-interval cadence is
+therefore the strongest timing evidence available, and it does not
+qualify retirement timing.
 
 Gate 19 is closed on this evidence: phase-locked visual parity on both
 drivers (240 pairs per context, including static-HUD replay), pixel-exact
@@ -2064,15 +2195,12 @@ TMPDIR=/var/tmp/hyprimate-compiler-tmp /usr/bin/python tests/nested/liquid_packa
   --package /absolute/path/to/staged/effect.json --runtime-root /var/tmp
 ```
 
-For a separate copy with fixed close placement, pass that manifest and
-`--expect-fixed-close`; it does not change the production package. Add
-`--blur` to test with native blur, rounding, and 0.82 opacity. A private
-capable compositor with its matching plugin can instead be tested with
-`--expect-recentered-close`; select its executable through `PATH` and never
-load that plugin into a compositor built against different headers. These
-private runs also require a `no_screen_share` control to produce zero shader
-draws and check both the terminal close image and a later stable image for
-pixel-exact RGB restoration to the background.
+Use `--expect-fixed-close` to require the fixed manifest, or pass a recentered
+copy to verify built-in Close and a one-time warning. A normal install
+ships the fixed manifest; pass its path and `--backend-default` to exercise
+the three unset backend defaults rather than explicit paths. Add `--blur`
+to test native blur at 0.82 opacity. The witness checks zero shader draws
+for protected sources and pixel-exact erasure at Close.
 `--runtime-root` must be an absolute existing directory; use a short path
 because Hyprland's Unix socket includes its long instance signature. The
 runner creates and removes its own unique `hc.*` child there.
@@ -2121,9 +2249,10 @@ compositor's snapshot paint contract only with an exact build-time ABI
 match, a verified monitor backing and paint inside the crop, and no other
 loaded plugin that could supply desktop-derived backdrop. The package now
 declares a native blur-mask replay; this does not override privacy or native
-blur policy. Keep native Liquid until live behavior, visual comparison and
-matched end-to-end performance qualify the package. Offscreen draw counts
-and upload volume are not timings.
+blur policy. The [scoped Liquid default](#scoped-package-default-review-2026-12-10)
+uses fixed Close; requested recentered Close for Liquid selects built-in
+Liquid without using these optional snapshot capabilities. Offscreen draw
+counts and upload volume are not timings.
 
 ## Host opening fade admission
 

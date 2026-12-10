@@ -2,6 +2,26 @@
 
 This is an inventory of the **existing native implementations**, not a report of migration or verified parity. Native styles remain the reference implementations. A proposed approach is a hypothesis to qualify against those references, not a commitment to use compute or a claim that a package can express the effect today. The production lists are [`HyprWindowAnimations.hpp`](../src/window/hyprland/HyprWindowAnimations.hpp) and [`WorkspaceStyleList.hpp`](../src/workspace/WorkspaceStyleList.hpp); the generated configuration is [`config/settings.json`](../config/settings.json). GPU rasterization, shader animation, and GPU simulation are different things: existing effects do **not** opt into portable compute automatically ([compute guide](compute.md)).
 
+## Package-default dispositions
+
+2026-12-10 review; see [stock verification and evidence](unified-runtime.md#scoped-package-default-review-2026-12-10)
+and the [accepted waivers](migration/retirement-config-migration-docs.md#accepted-relaxations-and-waivers-user-decisions-2026-12-09).
+
+| Effect | Default after review | Qualified or witnessed scope; fallback or blocker |
+|---|---|---|
+| Paper | Package, retired under waiver 2026-12-09 | Open/Close/Move/Resize; built-in remains selectable and is retained for fallback. |
+| Liquid | Package in qualified cases, scoped retirement under waiver 2026-12-10 | Standard-edge Open and fixed Close, and translated Move. Recentered Close selects built-in Liquid before admission. Custom edge rules, independent Resize and unavailable packages retain native routing. |
+| Swarm | Existing trusted package, no new retirement | Device-aligned extents and fractional origins are witnessed. Fractional extents, in-lifecycle scale changes, and missing or faulting packages cannot switch to the built-in Swarm renderer in production. |
+| Construction | Native, no retirement | The crew-carry lifecycle meets the relaxed gate, and first-Open fault recovery draws built-in Construction. The 104-pixel sentinel remains a native compositor residual; protected capture is not qualified. |
+| Bubble | Native, no retirement | Stock lifecycle and source-free wake pass in scope, and first-Open fault recovery draws built-in Bubble. Independent Resize, output lease, lower-scene refraction and capture exclusion are not qualified package cases. |
+| Cloth | Native, no retirement | Prompt 4 records NVIDIA private lifecycle passes and both-driver offscreen budget isolation, not stock fallback for the first fault. Private Mesa lifecycle is blocked; no scoped cutover disposition is recorded. |
+| Rotation | Native, no retirement | Prompt 9 covers the four gap fills and scoped HUD replay. Unwitnessed combinations and the remaining NVIDIA/Mesa timing limits are not waived. |
+| Cube | Native, no retirement | Prompt 10 separates NVIDIA functional and emulated-HDR evidence from unqualified physical HDR10 and presentation timing. Mesa timing is diagnostic. |
+| Lava | Native, no retirement | Prompt 11 covers four variants and scoped lifecycle probes. Untimestamped callbacks, context loss, gesture retreat and untested workload sizes are not accepted in the Brief I waiver section. |
+| Burn | Native, no retirement | Motion accepted; prompt 12 leaves capture transports and tail/particle edges outside its evidence. Unsupported active package routes still fail closed, not to built-in Burn. |
+| Planet Hop | Native, no retirement | Focused cadence held, but NVIDIA CPU and GPU completion costs rose. Animated HUD blur/popups, wide-layout end-to-end timing and below-floor hardware remain outside qualification; the gates are not waived. |
+| Smoke | Native, no retirement | Current-source Motion phase-lock and residual physical measurements lack an accepted cutover disposition; historical timing waivers are narrower. |
+
 ## Public events and ownership
 
 All migrations target recognizable visual and motion equivalence, not
@@ -53,7 +73,7 @@ with ordinary compositor fallback, both with and without blur. Fixed Close
 rendered from an isolated retained crop; only its blur-on case recorded
 `native_unwarped`. Output screencopies were collected separately and do not
 authorize recentered source access or qualify capture re-renders. The current
-candidate selects fixed Close; native Liquid remains selected by name.
+default uses fixed Close for the [qualified cases](#package-default-dispositions); built-in Liquid remains selectable and serves recentered Close.
 
 The current [stock blur adapter](shaders.md#native-blur) pairs package color
 and native-shape coverage for synchronous and worker mapped effects, including
@@ -352,8 +372,8 @@ The user-approved small raster tolerance does not relax binary64 physics,
 security or exact-empty-frame requirements. The user separately accepted
 the two small timing differences as non-blocking and closed the
 [full-coverage plan](migration/swarm-full-coverage.md); the original strict
-timing gate is unchanged. No native renderer is retired or blanket
-native-performance parity claimed.
+timing gate is unchanged. These results do not establish a production native
+fallback for the already package-backed Swarm style.
 
 Burn has a **stock-Hyprland** portable package path judged against the
 [revised closeout gates](migration/liquid-burn-construction-closeouts.md#revised-burn-closeout-gates),
@@ -383,7 +403,7 @@ the table describes the native workloads.
 
 | Style / variants | CPU/state and GPU simulation | Rendering / dependencies | Migration gaps and qualification |
 |---|---|---|---|
-| **Rotation** — `still`, `morph`, `background`, `wallpaper` gap fills; optional static overlays. | CPU direction, journey progress and curve; no persistent GPU simulation. | Circular rigid workspace geometry, wallpaper bridge or background/color/blur fill, optional native HUD; [`RotationRenderer.cpp`](../src/workspace/rotation/RotationRenderer.cpp), [`RotationGeometry.cpp`](../src/workspace/rotation/RotationGeometry.cpp), [`GapFill.hpp`](../src/workspace/rotation/GapFill.hpp). | Qualified phase-locked on NVIDIA GLES 3.2 and exact Mesa GLES 3.0: all four gap fills (still coverage reconstruction, morph wallpaper bridge, background colour, wallpaper blur) in both wallpaper identities and directions, with and without static-HUD replay over HUD-excluded captures; endpoints exact (240 pairs/context). Live static HUD is request-timed NVIDIA evidence only. Per-style timing measured on NVIDIA only (draw-interval p50 within 3% for all fills; p95 within for morph/wallpaper, inconclusive for still/background; submission p50 native 0.043-0.046 ms vs package 0.101-0.132 ms); Mesa timing not run. Unwitnessed, not faked: live popups and HUD backdrop blur during turns, non-1x scales, live Mesa session. |
+| **Rotation** — `still`, `morph`, `background`, `wallpaper` gap fills; optional static overlays. | CPU direction, journey progress and curve; no persistent GPU simulation. | Circular rigid workspace geometry, wallpaper bridge or background/color/blur fill, optional native HUD; [`RotationRenderer.cpp`](../src/workspace/rotation/RotationRenderer.cpp), [`RotationGeometry.cpp`](../src/workspace/rotation/RotationGeometry.cpp), [`GapFill.hpp`](../src/workspace/rotation/GapFill.hpp). | Qualified phase-locked on NVIDIA GLES 3.2 and exact Mesa GLES 3.0: all four gap fills (still coverage reconstruction, morph wallpaper bridge, background colour, wallpaper blur) in both wallpaper identities and directions, with and without static-HUD replay over HUD-excluded captures; endpoints exact (240 pairs/context). Live static HUD is request-timed NVIDIA evidence only. Live HUD popups and HUD backdrop blur during turns are witnessed live on NVIDIA GLES 3.2 for all four gap fills (recorder phase-aligned offset search; mapped popover pixel-identical in the aligned box, Top-panel blur transition on both routes; see the runtime report). Live Mesa popup/blur remains unwitnessed. Non-1x scales verified live on NVIDIA at 1.25x and 1.5x (all gap fills) and 2.0x (still); below 1x and above 2x unverified. Per-style timing measured on NVIDIA (draw-interval p50 within 3% for all fills; p95 within for morph/wallpaper, inconclusive for still/background; submission p50 native 0.043-0.046 ms vs package 0.101-0.132 ms) and in the private vkms guest on Mesa llvmpipe (diagnostic scope only: package draw-interval p50 outside the 3% margin for still/morph/background, inconclusive for wallpaper). Retirement-grade presentation timestamps are not obtainable on the available routes (nested NVIDIA: zero timestamped samples; vkms: guest-kernel flips under llvmpipe only). |
 | **Cube `solid`** | CPU path, tilt and zoom from variant-specific settings; no GPU simulation. | Source and destination composite textures on outside faces of a solid cube using mesh/material and perspective; [`CubeMesh.cpp`](../src/workspace/cube/CubeMesh.cpp), [`CubeMaterial.cpp`](../src/workspace/cube/CubeMaterial.cpp), [`CubeRenderer.cpp`](../src/workspace/cube/CubeRenderer.cpp). | Preserve outer face orientation, seams, winding, direction, mid-turn zoom/tilt and endpoint handoff; measure capture and GPU draw separately. |
 | **Cube `inside_out`** | Same turn owner, but its own tilt/zoom settings; no GPU simulation. | Inner room walls, not merely an alias for the outer solid cube; same Cube mesh/material files. | Validate room-facing geometry, texture orientation, clipping, perspective, reversal and endpoint continuity separately from `solid`; comparative performance unmeasured. |
 | **Planet Hop** — layouts `focused`, `monitor`, `all`, `solar_system`; window `surface`/`floating`/`fade`, overlay `world`/`hud`/`fade`. | CPU workspace inventory, scene/camera and curved journey, thumbnail scheduling and endpoint refresh; no portable GPU simulation. | Layered wallpaper, shells, surface mesh, separately captured floating windows, optional stars, atmosphere, lighting, clouds and depth; optional libpng depth map. Inactive previews are GPU thumbnails, at most one capture per output frame and two million texels per journey. [`PlanetScene.cpp`](../src/workspace/planet_hop/PlanetScene.cpp), [`PlanetGlPasses.cpp`](../src/workspace/planet_hop/PlanetGlPasses.cpp), [`WorkspacePreviews.cpp`](../src/workspace/WorkspacePreviews.cpp), [Planet Hop internals](style-internals.md#planet-hop-capture-safety--renderer-profiling). | Requires multi-world inventory and multi-pass/layer capture beyond two static endpoint samplers. Preserve live boundaries, native HUD/blur, capture protection, output ownership, spring response and third-destination queue; test all layouts and quality/feature combinations. Offscreen profile command exists below, no migration comparison. |

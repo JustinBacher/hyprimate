@@ -36,11 +36,11 @@ def main():
         output = Path('/evidence/liquid-visual')
         manifest = Path('/mnt/artifacts/liquid/effect.json')
         result = evidence.session_run(output, Path('/mnt/artifacts/hyprimate.so'), None,
-            'native', lambda session: visual.verify(session, manifest, True, False, False, True),
+            'native', lambda session: visual.verify(session, manifest, blur=False, centered_close=True),
             es30=True, compute=False, child_env={'HYPRIMATE_BENCHMARK_FIXED_SEED': '1'})
         require_mesa(result, output)
         visual.verify_close_receipts(result, output / 'private-hyprland.log',
-                                     manifest, True, False, False)
+                                     manifest, blur=False)
         evidence.save(output / 'observations.json', result)
         print('HYPR_LIQUID_VISUAL_COMPLETE', flush=True)
         return

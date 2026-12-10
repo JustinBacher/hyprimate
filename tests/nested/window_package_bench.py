@@ -47,8 +47,8 @@ def configure_route(session, style, manifest, route, phase, duration_ms):
     parameters = (',effect_parameters=' + json.dumps(json.dumps({'natural_timing': False}))
                   if style == 'liquid' and package else '')
     # Match the Liquid evidence fixture's edge choices on both routes.
-    liquid_suffix = {'open': ',default_animation_edge="bottom"',
-                     'close': ',side="auto",splash=true'} if style == 'liquid' else {}
+    liquid_suffix = {'open': ',backend="native",default_animation_edge="bottom"',
+                     'close': ',backend="native",side="auto",splash=true'} if style == 'liquid' else {}
     for event in ('open', 'close'):
         active = event == phase
         selection = ('effect=' + json.dumps(str(manifest)) + ',effect_duration=' + str(duration_ms) + parameters
@@ -62,7 +62,7 @@ def configure_route(session, style, manifest, route, phase, duration_ms):
                      if package and active else 'effect=""')
         settings.append(event + '={' + selection + '}')
     if movement and style == 'liquid':
-        movement_settings = 'movement={enabled=true}'
+        movement_settings = 'movement={enabled=true,options={liquid={backend="native"}}}'
     elif movement:
         movement_settings = 'movement={enabled=true,options={construction={variant="crew_carry"}}}'
     else:

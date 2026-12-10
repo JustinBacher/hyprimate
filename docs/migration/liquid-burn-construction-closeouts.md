@@ -120,6 +120,12 @@ log. Reproduce each route with `tests/nested/liquid_package_evidence.py`,
 `--render-node /dev/dri/renderD130`, the corresponding staged `--package`, and
 `--runtime-root /tmp`; add `--expect-fixed-close` for fixed and `--blur` for blur-on.
 
+**Stock cutover recheck (2026-12-10).** Liquid now declines a recentered
+Close package before snapshot admission and selects built-in Liquid,
+with one warning. This supersedes the zero-Liquid-frame fallback in the
+historical cases above without granting new snapshot authority. See the
+[unset-backend and explicit-path results](../unified-runtime.md#scoped-package-default-review-2026-12-10).
+
 ## Stock compositor-owned package blur (2026-12-08)
 
 Ten scoped native-compositor package blur cases succeeded on stock Hyprland 0.57.2 (`hyprland 0.57.2-2.1`, commit `11cbc6c577b84ffb1edf4df3fc5b6128c3ae6947`), binary SHA173f27d769a7e0ea40236cda36a17cca0105dc99d09b01cb9fb1c61782056243, with plugin `f0247b6081b997f20ddcaff30ae9f40cbd227f99171777146157c5d5da75c933`. All ran on NVIDIA RTX 2070 SUPER (PCI `0000:04:00.0`, `/dev/dri/renderD130`) at 1280×960, opacity 0.82, rounding 22, blur size 3, two passes. Artifacts: `.project-manager/evidence/package-blur-stock-2026-12-08/native-cases/<case>/`.

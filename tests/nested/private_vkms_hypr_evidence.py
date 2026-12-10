@@ -14,6 +14,11 @@ The timestamps are output-wide, not exact-image commits. Mesa software/vkms
 is not the NVIDIA or physical-display retirement gate; host interference
 is uncontrolled even when the cooperative timing lock is held.
 
+For Rotation per-style Mesa timing (all four gap fills, same bench protocol):
+
+    flock -n /tmp/hyprimate-compute-timing.lock python tests/nested/private_vkms_hypr_evidence.py \
+        --plugin /path/to/pinned/hyprimate.so --rotation-pairs --timeout 3600
+
 Worker owner proof (private patched host and plugin built against its complete
 matching headers, plus the worker fixture built with build.sh --worker):
 
@@ -108,6 +113,8 @@ def main():
                       help='run Cube queued-turn, HDR-requested and gesture coverage in the guest')
     mode.add_argument('--lava-cutover', action='store_true',
                       help='run Lava scale/reload/gesture/boundary/concurrency checks in the guest')
+    mode.add_argument('--rotation-pairs', action='store_true',
+                      help='run Rotation per-style paired timing (all four gap fills) in the guest')
     parser.add_argument('--cube-variant', choices=('solid', 'inside_out'), default='solid',
                         help='Cube variant for --cube-pairs/--cube-preflight (default: solid)')
     mode.add_argument('--swarm', action='store_true', help='run the private Swarm capture workload')
@@ -334,7 +341,7 @@ def main():
         shutil.copytree(package.parent, stage / 'artifacts/worker')
         (stage / 'worker-proof').write_text('hyprimate-worker-vkms-v1\n')
         copy(HERE / 'private_vkms_worker_guest.py', '/private_vkms_worker_guest.py')
-    if smoke_pairs or args.liquid_bench:
+    if smoke_pairs or args.liquid_bench or args.rotation_pairs:
         executable('/usr/bin/ps')
     executable(plugin, '/artifacts/hyprimate.so')
     if args.swarm_acceptance:
@@ -360,6 +367,10 @@ def main():
         (stage / 'lava-mode').write_text('cutover\n')
         copy(HERE / 'private_vkms_lava_guest.py', '/private_vkms_lava_guest.py')
         copy(args.workspace_probe, '/artifacts/workspace-swipe-probe.so')
+    if args.rotation_pairs:
+        shutil.copytree(ROOT / 'examples/shaders/rotation', stage / 'artifacts/rotation')
+        (stage / 'rotation-pairs').write_text('8\n')
+        copy(HERE / 'private_vkms_rotation_guest.py', '/private_vkms_rotation_guest.py')
     if swarm:
         package = args.swarm_package.resolve(strict=True)
         shutil.copytree(package.parent, stage / 'artifacts/swarm')
@@ -424,10 +435,11 @@ def main():
         if smoke_pairs:
             (stage / 'smoke-pairs').write_text(str(args.smoke_pairs) + '\n')
             (stage / 'smoke-warmup').write_text(str(args.smoke_warmup) + '\n')
-    if args.liquid_bench or args.paper or swarm or args.swarm_acceptance or smoke_guest or args.bubble or args.bubble_wake or args.worker_proof or args.cube_coverage or args.lava_cutover:
+    if args.liquid_bench or args.paper or swarm or args.swarm_acceptance or smoke_guest or args.bubble or args.bubble_wake or args.worker_proof or args.cube_coverage or args.lava_cutover or args.rotation_pairs:
         # Include the session's subprocess entry points as well as Python imports;
         # construction_evidence starts both by filename, not through imports.
         pending = (['lava_cutover_evidence', 'paper_scene', 'burn_evidence'] if args.lava_cutover else
+                   ['workspace_package_bench', 'paper_scene', 'burn_evidence'] if args.rotation_pairs else
                    ['window_package_bench', 'paper_scene', 'burn_evidence'] if args.liquid_bench else
                    ['paper_close_package_evidence', 'paper_scene', 'burn_evidence'] if args.paper else
                    ['first_export_continuation_evidence', 'paper_scene', 'burn_evidence'] if args.worker_proof or args.bubble_wake else
@@ -506,8 +518,9 @@ def main():
                 if font_dir.is_dir() and not destination.exists():
                     shutil.copytree(font_dir, destination, symlinks=True)
         evidence_output = seed_smoke_resume(resume_source, output)
-    if args.liquid_bench or args.paper or args.swarm_acceptance or smoke_guest or args.bubble or args.bubble_wake or args.worker_proof or args.cube_coverage or args.lava_cutover:
+    if args.liquid_bench or args.paper or args.swarm_acceptance or smoke_guest or args.bubble or args.bubble_wake or args.worker_proof or args.cube_coverage or args.lava_cutover or args.rotation_pairs:
         guest_script = ('private_vkms_lava_guest.py' if args.lava_cutover else
+                        'private_vkms_rotation_guest.py' if args.rotation_pairs else
                         'private_vkms_cube_guest.py' if args.cube_coverage else
                         'private_vkms_liquid_guest.py' if args.liquid_bench else
                         'private_vkms_paper_guest.py' if args.paper else
@@ -546,13 +559,13 @@ def main():
                '-virtfs', f'local,path={stage},mount_tag=runtime,security_model=none,readonly=on',
                '-kernel', str(kernel), '-initrd', str(image),
                '-append', 'console=ttyS0 rdinit=/init quiet panic=1']
-    if args.liquid_bench or args.paper or swarm or args.swarm_acceptance or smoke_guest or args.bubble or args.bubble_wake or args.worker_proof or args.cube_coverage or args.lava_cutover:
+    if args.liquid_bench or args.paper or swarm or args.swarm_acceptance or smoke_guest or args.bubble or args.bubble_wake or args.worker_proof or args.cube_coverage or args.lava_cutover or args.rotation_pairs:
         command[command.index('-kernel'):command.index('-kernel')] = [
             '-virtfs', f'local,path={evidence_output},mount_tag=evidence,security_model=none']
         def sha256(path):
             with path.open('rb') as stream:
                 return hashlib.file_digest(stream, 'sha256').hexdigest()
-        kind = 'lava' if args.lava_cutover else 'cube' if args.cube_coverage else 'liquid' if args.liquid_bench else 'paper' if args.paper else 'worker' if args.worker_proof else 'bubble' if args.bubble or args.bubble_wake else 'swarm' if swarm or args.swarm_acceptance else 'smoke'
+        kind = 'rotation' if args.rotation_pairs else 'lava' if args.lava_cutover else 'cube' if args.cube_coverage else 'liquid' if args.liquid_bench else 'paper' if args.paper else 'worker' if args.worker_proof else 'bubble' if args.bubble or args.bubble_wake else 'swarm' if swarm or args.swarm_acceptance else 'smoke'
         guest_name = 'swarm_acceptance' if args.swarm_acceptance else 'bubble_wake' if args.bubble_wake else kind
         sources = [stage / 'artifacts/hyprimate.so', stage / f'private_vkms_{guest_name}_guest.py',
                    stage / 'smoke.sh', *sorted((stage / f'artifacts/{kind}').rglob('*')),
@@ -563,6 +576,8 @@ def main():
             sources.append(stage / 'artifacts/workspace-swipe-probe.so')
         if args.liquid_bench:
             sources.append(stage / 'liquid-mode')
+        if args.rotation_pairs:
+            sources.append(stage / 'rotation-pairs')
         if smoke_pairs:
             sources.extend(stage / name for name in ('smoke-pairs', 'smoke-warmup', 'smoke-witnesses'))
         if args.private_capture_timing:
@@ -669,6 +684,11 @@ def main():
                     sheet.paste(image.convert('RGB'), (x, y))
                 draw.text((x + 2, y + height + 2), path.stem, fill='black')
             sheet.save(folder / 'contact-sheet.png')
+    if args.rotation_pairs:
+        if proc.returncode or 'HYPR_ROTATION_COMPLETE' not in text or 'HYPR_GUEST_EXIT 0' not in text:
+            raise RuntimeError(f'Rotation guest pairs failed; evidence: {evidence_output}; serial log: {log}')
+        print(f'Private Rotation guest evidence: {evidence_output / "summary.json"}')
+        return
     if args.lava_cutover:
         if (proc.returncode or 'HYPR_LAVA_CUTOVER_COMPLETE' not in text
                 or 'HYPR_GUEST_EXIT 0' not in text):

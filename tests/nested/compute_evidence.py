@@ -949,7 +949,9 @@ def profile_trial(session, workload, count):
     if workload == 'idle':
         session.hc('eval', settings('{effect="",enabled=false}', '{effect="",enabled=false}'))
     elif workload == 'builtin':
-        session.hc('eval', 'hl.config({plugin={hyprimate={window={enabled=true,style="liquid",movement={enabled=false},open={enabled=true,effect="",effect_duration=12000},close={enabled=false}}}}})')
+        session.hc('eval', 'hl.config({plugin={hyprimate={window={enabled=true,style="liquid",'
+                   'movement={enabled=false},open={enabled=true,effect="",effect_duration=12000,'
+                   'options={liquid={backend="native"}}},close={enabled=false}}}}})')
         for option in ('plugin:hyprimate:window:enabled', 'plugin:hyprimate:window:open:enabled'):
             value = json.loads(session.hc('getoption', '-j', option))
             enabled = value.get('int', value.get('bool'))

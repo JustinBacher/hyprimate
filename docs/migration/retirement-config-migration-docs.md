@@ -83,9 +83,9 @@ For each effect that passes the criteria above (as relaxed by the accepted waive
    - The example should be self-contained and buildable without Hyprimate's native C++ code.
 
 ### 2. Configuration migration contract
-Status: **active** (implemented behind native defaults by prompt 1; Paper
-default-flipped to `package` under its waiver on 2026-12-09, native retained
-as fallback). Implemented in `src/shader/BackendSelection.hpp` (decision + one-time
+Status: **active** (Paper defaults to its package under waiver since
+2026-12-09; Liquid defaults to its package for qualified cases under waiver
+since 2026-12-10; both built-in renderers are retained). Implemented in `src/shader/BackendSelection.hpp` (decision + one-time
 `FallbackLatch`), `src/window/BackendParameters.hpp` (config accessors + parameter mapping),
 wired in `src/plugin/PluginRuntime.cpp`, `src/window/shared/PackageWindowStyle.{hpp,cpp}`,
 `src/window/shader/ShaderStyle.hpp`, and `src/workspace/WorkspaceStyleDispatch.cpp`.
@@ -93,36 +93,35 @@ Covered by `backend-selection-tests` (`src/shader/tests/BackendSelectionTests.cp
 
 1. **Define the migration path:** done
    - [x] Per-effect, per-case flag: `window.<open|close|movement>.options.<style>.backend`
-     (`native|package`, default `native` — except Paper, whose open/close defaults
-     flipped to `package` on 2026-12-09 and whose shared default follows) for liquid,
-     paper, cloth, bubble, smoke, burn and construction, plus
+     (`native|package`) for Liquid, Paper, Cloth, Bubble, Smoke, Burn and Construction.
+     The settings default to `native` except Paper and scoped Liquid (standard-edge Open
+     and fixed Close, translated Move). Workspace flags use
      `workspace.options.<rotation|planet_hop|cube|lava>.backend`.
      Case keys win over the shared style key; a case without a bundled package (e.g. bubble
      resize, smoke) stays native even when `package` is selected.
    - [x] Missing/unloadable package: selection is declined and the native renderer serves
      that case; logged once per style/case/package.
-   - [x] Runtime fault: the failing style/case/package is latched (one-time warning), the
-     in-flight animation is declined so native takes over, and other cases/effects are
-     unaffected. A changed request or reload clears the latch and may retry the package.
+   - [x] Runtime fault: the failing style/case/package is latched with a one-time warning;
+     later instances fall back and other cases/effects are unaffected. An unpresented
+     Open can retry built-in Liquid, Construction or Bubble on the same window.
+     A changed request or reload clears the latch and may retry the package.
    - [x] Parameter mapping: existing `window.*.options.<style>.*` values map onto the bundled
      package's declared parameters by name (enum options as their package integer codes,
      out-of-range values clamped, undeclared names ignored); explicit `effect_parameters`
      keys win. `mapped_parameters_json()` is the shared mapping entry point.
 
 2. **Implement the migration:** done
-   - [x] Flags added to `config/settings.json` (default `native`, except Paper
-    open/close since 2026-12-09); `docs/configuration.md` regenerated with
-    `tools/generate_config.py`.
+   - [x] Backend settings and the generated Wiki configuration reference are updated
+     with `tools/generate_config.py`.
    - [x] Parser/selection wiring in `src/` as listed above.
    - [x] Backward compatibility: a config that never mentions `backend` selects the
-    settings default for every style and case — native for every style except
-    Paper, whose unset backend is now `package` (asserted in
-    `backend-selection-tests` at the decision level, together with missing-package
-    fallback, faulting-package fallback, and per-case fallback for partially covered effects).
+    settings default and case qualification rules. Liquid's pre-admission Close
+    guard rejects recentered placement independently of the backend flag. See the
+    [stock result](../unified-runtime.md#scoped-package-default-review-2026-12-10).
    - [x] Fallback warning is one-time per latched style/case/package key.
 
 3. **Document the migration:** partially done
-   - [x] Generated reference in `docs/configuration.md` documents every `backend` key.
+   - [x] The generated Wiki reference documents every `backend` key.
    - [ ] `README.md` section explaining how to switch (README is user-owned; needs explicit
      user request before editing).
    - [x] Parameter mapping and failure behavior documented in the generated key descriptions
