@@ -32,7 +32,7 @@ inline Backend parse_backend(const std::string& text) noexcept {
     if (text == "package") {
         return Backend::Package;
     }
-    return Backend::Package;
+    return Backend::Native;
 }
 
 inline Shape parse_shape(const std::string& text) noexcept {
@@ -437,8 +437,6 @@ inline Variant parse_variant(const std::string& text) noexcept {
 } // namespace detail
 
 struct SConfigValues {
-    SP<Config::Values::CStringValue> m_globalLiquidBackend;
-    CConfigValue<Config::STRING> m_globalLiquidBackendSet;
     SP<Config::Values::CStringValue> m_globalClothBackend;
     CConfigValue<Config::STRING> m_globalClothBackendSet;
     SP<Config::Values::CStringValue> m_globalBubbleBackend;
@@ -654,12 +652,6 @@ struct SConfigValues {
     SP<Config::Values::CStringValue> m_resizeEffect;
     SP<Config::Values::CStringValue> m_resizeEffectParameters;
     SP<Config::Values::CFloatValue> m_resizeEffectDuration;
-    SP<Config::Values::CStringValue> m_liquidOpenBackend;
-    CConfigValue<Config::STRING> m_liquidOpenBackendSet;
-    SP<Config::Values::CStringValue> m_liquidCloseBackend;
-    CConfigValue<Config::STRING> m_liquidCloseBackendSet;
-    SP<Config::Values::CStringValue> m_liquidMovementBackend;
-    CConfigValue<Config::STRING> m_liquidMovementBackendSet;
     SP<Config::Values::CStringValue> m_clothOpenBackend;
     CConfigValue<Config::STRING> m_clothOpenBackendSet;
     SP<Config::Values::CStringValue> m_clothCloseBackend;
@@ -1003,13 +995,6 @@ struct SConfigValues {
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity): Schema-generated registration keeps each value and validator together.
 inline void registerConfigValues(HANDLE handle, SConfigValues& values) {
-    values.m_globalLiquidBackend = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:options:liquid:backend", "Shared liquid backend setting.", "package",
-        Config::Values::SStringValueOptions{.validator = [](const Config::STRING& value) -> std::expected<void, std::string> {
-            if (value == "native" || value == "package") {
-                return {};
-            }
-            return std::unexpected(std::string("plugin:hyprimate:window:options:liquid:backend must be one of: native, package"));
-        },});
     values.m_globalClothBackend = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:options:cloth:backend", "Shared cloth backend setting.", "native",
         Config::Values::SStringValueOptions{.validator = [](const Config::STRING& value) -> std::expected<void, std::string> {
             if (value == "native" || value == "package") {
@@ -1420,7 +1405,7 @@ inline void registerConfigValues(HANDLE handle, SConfigValues& values) {
     values.m_wallpaperSourceNamespace = makeShared<Config::Values::CStringValue>("plugin:hyprimate:wallpaper:source_namespace", "Selects the exact background layer namespace that a wallpaper shader may use as its source. An empty string allows only the unobscured stock wallpaper.", "");
     values.m_enabled = makeShared<Config::Values::CBoolValue>("plugin:hyprimate:window:enabled", "Turns window movement, opening and closing effects on or off.", true);
     values.m_duringWorkspaceSwitch = makeShared<Config::Values::CBoolValue>("plugin:hyprimate:window:during_workspace_switch", "Shows window effects during workspace switches. When off, windows use Hyprland's normal appearance where available until the switch ends.", false);
-    values.m_style = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:style", "Chooses the window animation: `liquid` flows like water, `paper` crumples, `cloth` drapes like a curtain, `swarm` scatters into little creatures, `bubble` becomes a soap bubble, `smoke` turns to smoke, `burn` burns away like a page, and `construction` has a tiny crew build the window. Construction and Paper use their bundled packages; the former `window.open.options.construction.backend`, `window.close.options.construction.backend`, `window.movement.options.construction.backend`, `window.open.options.paper.backend`, `window.close.options.paper.backend`, and `window.options.paper.backend` keys have been removed. If a package is unavailable, denied, or faults, ordinary compositor presentation remains.", "liquid",
+    values.m_style = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:style", "Chooses the window animation: `liquid` flows like water, `paper` crumples, `cloth` drapes like a curtain, `swarm` scatters into little creatures, `bubble` becomes a soap bubble, `smoke` turns to smoke, `burn` burns away like a page, and `construction` has a tiny crew build the window. Liquid, Paper and Construction use their bundled packages. Remove any former `backend` settings for these styles. If their package is unavailable, denied, or faults, ordinary compositor presentation remains.", "liquid",
         Config::Values::SStringValueOptions{.validator = [](const Config::STRING& value) -> std::expected<void, std::string> {
             if (value == "liquid" || value == "paper" || value == "cloth" || value == "swarm" || value == "bubble" || value == "smoke" || value == "burn" || value == "construction") {
                 return {};
@@ -1443,27 +1428,6 @@ inline void registerConfigValues(HANDLE handle, SConfigValues& values) {
     values.m_resizeEffectParameters = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:resize:effect_parameters", "Changes the resize shader effect using JSON text that overrides parameters declared by its package.", "{}");
     values.m_resizeEffectDuration = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:resize:effect_duration", "Sets how long the custom resize effect settles, in milliseconds. Zero falls back to Hyprland's own resize animation.", 350.0F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 60000.0F});
-    values.m_liquidOpenBackend = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:open:options:liquid:backend", "Uses the bundled Liquid package by default for opening with the standard screen edge rule. Custom edge rules and unavailable packages use built-in Liquid; choose `native` to use it for all openings.", "package",
-        Config::Values::SStringValueOptions{.validator = [](const Config::STRING& value) -> std::expected<void, std::string> {
-            if (value == "native" || value == "package") {
-                return {};
-            }
-            return std::unexpected(std::string("plugin:hyprimate:window:open:options:liquid:backend must be one of: native, package"));
-        },});
-    values.m_liquidCloseBackend = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:close:options:liquid:backend", "Uses the bundled Liquid package by default for fixed closing with the standard screen edge rule. Recentered packages, custom edge rules, and unavailable packages use built-in Liquid; choose `native` to use it for all closings.", "package",
-        Config::Values::SStringValueOptions{.validator = [](const Config::STRING& value) -> std::expected<void, std::string> {
-            if (value == "native" || value == "package") {
-                return {};
-            }
-            return std::unexpected(std::string("plugin:hyprimate:window:close:options:liquid:backend must be one of: native, package"));
-        },});
-    values.m_liquidMovementBackend = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:movement:options:liquid:backend", "Uses the bundled Liquid package by default for translated movement, not resize alone. Choose `native` to use built-in Liquid, which is also used when the package is unavailable.", "package",
-        Config::Values::SStringValueOptions{.validator = [](const Config::STRING& value) -> std::expected<void, std::string> {
-            if (value == "native" || value == "package") {
-                return {};
-            }
-            return std::unexpected(std::string("plugin:hyprimate:window:movement:options:liquid:backend must be one of: native, package"));
-        },});
     values.m_clothOpenBackend = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:open:options:cloth:backend", "Chooses whether opening uses the native cloth renderer (`native`, the default) or its bundled effect package (`package`). A missing or faulting package falls back to the native renderer for this case only.", "native",
         Config::Values::SStringValueOptions{.validator = [](const Config::STRING& value) -> std::expected<void, std::string> {
             if (value == "native" || value == "package") {
@@ -2039,8 +2003,7 @@ inline void registerConfigValues(HANDLE handle, SConfigValues& values) {
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
     values.m_closeSwarmVariation = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:close:options:swarm:variation", "Changes how much creatures differ in speed, grip and curved paths. Zero makes them travel straight and alike.", 0.5F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
-    if (!HyprlandAPI::addConfigValueV2(handle, values.m_globalLiquidBackend)
-     || !HyprlandAPI::addConfigValueV2(handle, values.m_globalClothBackend)
+    if (!HyprlandAPI::addConfigValueV2(handle, values.m_globalClothBackend)
      || !HyprlandAPI::addConfigValueV2(handle, values.m_globalBubbleBackend)
      || !HyprlandAPI::addConfigValueV2(handle, values.m_globalSmokeBackend)
      || !HyprlandAPI::addConfigValueV2(handle, values.m_globalBurnBackend)
@@ -2199,9 +2162,6 @@ inline void registerConfigValues(HANDLE handle, SConfigValues& values) {
      || !HyprlandAPI::addConfigValueV2(handle, values.m_resizeEffect)
      || !HyprlandAPI::addConfigValueV2(handle, values.m_resizeEffectParameters)
      || !HyprlandAPI::addConfigValueV2(handle, values.m_resizeEffectDuration)
-     || !HyprlandAPI::addConfigValueV2(handle, values.m_liquidOpenBackend)
-     || !HyprlandAPI::addConfigValueV2(handle, values.m_liquidCloseBackend)
-     || !HyprlandAPI::addConfigValueV2(handle, values.m_liquidMovementBackend)
      || !HyprlandAPI::addConfigValueV2(handle, values.m_clothOpenBackend)
      || !HyprlandAPI::addConfigValueV2(handle, values.m_clothCloseBackend)
      || !HyprlandAPI::addConfigValueV2(handle, values.m_clothMovementBackend)
@@ -2405,7 +2365,6 @@ inline void registerConfigValues(HANDLE handle, SConfigValues& values) {
      || !HyprlandAPI::addConfigValueV2(handle, values.m_closeSwarmVariation)) {
         throw std::runtime_error("[hyprimate] failed to register configuration values");
     }
-    values.m_globalLiquidBackendSet.bind("plugin:hyprimate:window:options:liquid:backend");
     values.m_globalClothBackendSet.bind("plugin:hyprimate:window:options:cloth:backend");
     values.m_globalBubbleBackendSet.bind("plugin:hyprimate:window:options:bubble:backend");
     values.m_globalSmokeBackendSet.bind("plugin:hyprimate:window:options:smoke:backend");
@@ -2462,9 +2421,6 @@ inline void registerConfigValues(HANDLE handle, SConfigValues& values) {
     values.m_globalLiquidSideSet.bind("plugin:hyprimate:window:options:liquid:side");
     values.m_globalLiquidSplashSet.bind("plugin:hyprimate:window:options:liquid:splash");
     values.m_globalClothSideSet.bind("plugin:hyprimate:window:options:cloth:side");
-    values.m_liquidOpenBackendSet.bind("plugin:hyprimate:window:open:options:liquid:backend");
-    values.m_liquidCloseBackendSet.bind("plugin:hyprimate:window:close:options:liquid:backend");
-    values.m_liquidMovementBackendSet.bind("plugin:hyprimate:window:movement:options:liquid:backend");
     values.m_clothOpenBackendSet.bind("plugin:hyprimate:window:open:options:cloth:backend");
     values.m_clothCloseBackendSet.bind("plugin:hyprimate:window:close:options:cloth:backend");
     values.m_clothMovementBackendSet.bind("plugin:hyprimate:window:movement:options:cloth:backend");
@@ -2608,7 +2564,6 @@ inline void registerConfigValues(HANDLE handle, SConfigValues& values) {
 // NOLINTNEXTLINE(readability-function-cognitive-complexity): Schema-generated reads include per-setting inheritance decisions.
 inline SConfig readConfig(const SConfigValues& values) {
     SConfig config;
-    config.liquid.shared.backend = detail::parse_backend(values.m_globalLiquidBackend->value());
     config.cloth.shared.backend = detail::parse_backend(values.m_globalClothBackend->value());
     config.bubble.shared.backend = detail::parse_backend(values.m_globalBubbleBackend->value());
     config.smoke.shared.backend = detail::parse_backend(values.m_globalSmokeBackend->value());
@@ -2768,9 +2723,6 @@ inline SConfig readConfig(const SConfigValues& values) {
     config.resize.shared.effect = values.m_resizeEffect->value();
     config.resize.shared.effectParameters = values.m_resizeEffectParameters->value();
     config.resize.shared.effectDuration = detail::clamp_float(values.m_resizeEffectDuration->value(), 0.0F, 60000.0F);
-    config.liquid.open.backend = detail::parse_backend((values.m_liquidOpenBackendSet.setByUser() || !values.m_globalLiquidBackendSet.setByUser() ? values.m_liquidOpenBackend->value() : values.m_globalLiquidBackend->value()));
-    config.liquid.close.backend = detail::parse_backend((values.m_liquidCloseBackendSet.setByUser() || !values.m_globalLiquidBackendSet.setByUser() ? values.m_liquidCloseBackend->value() : values.m_globalLiquidBackend->value()));
-    config.liquid.movement.backend = detail::parse_backend((values.m_liquidMovementBackendSet.setByUser() || !values.m_globalLiquidBackendSet.setByUser() ? values.m_liquidMovementBackend->value() : values.m_globalLiquidBackend->value()));
     config.cloth.open.backend = detail::parse_backend((values.m_clothOpenBackendSet.setByUser() || !values.m_globalClothBackendSet.setByUser() ? values.m_clothOpenBackend->value() : values.m_globalClothBackend->value()));
     config.cloth.close.backend = detail::parse_backend((values.m_clothCloseBackendSet.setByUser() || !values.m_globalClothBackendSet.setByUser() ? values.m_clothCloseBackend->value() : values.m_globalClothBackend->value()));
     config.cloth.movement.backend = detail::parse_backend((values.m_clothMovementBackendSet.setByUser() || !values.m_globalClothBackendSet.setByUser() ? values.m_clothMovementBackend->value() : values.m_globalClothBackend->value()));

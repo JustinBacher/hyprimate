@@ -52,6 +52,7 @@ namespace {
         bool recenter = false;
         bool lifecycle_close = true;
         RetainedCloseRecenter retained_recenter{};
+        bool partial_close_source = false;
         Box retained_source{};
         bool native_close_blur = false;
         bool requires_posed_blur = false;
@@ -463,6 +464,7 @@ namespace {
         bool recenter_close = false;
         bool lifecycle_close = true;
         RetainedCloseRecenter retained_recenter{};
+        bool partial_close_source = false;
         bool native_close_blur = false;
         bool requires_posed_blur = false;
         bool close_owner_pending = false;
@@ -486,6 +488,7 @@ namespace {
             state.recenter = resources.lifecycle.recenter_close;
             state.lifecycle_close = resources.lifecycle.lifecycle_close;
             state.retained_recenter = resources.lifecycle.retained_recenter;
+            state.partial_close_source = resources.lifecycle.partial_close_source;
             state.native_close_blur = resources.lifecycle.native_close_blur;
             state.requires_posed_blur = resources.lifecycle.requires_posed_blur;
             return result;
@@ -493,6 +496,9 @@ namespace {
         static bool recenter_close(const State &state) noexcept { return state.recenter; }
         static RetainedCloseRecenter retained_close_recenter(const State &state) noexcept {
             return state.retained_recenter;
+        }
+        static bool accepts_partial_close_source(const State &state) noexcept {
+            return state.partial_close_source;
         }
         static bool bind_close_source(State &state, Box source, const FakeCanvas::Image &image) noexcept {
             state.retained_source = source;
@@ -542,7 +548,7 @@ namespace {
         static bool retain_move_during_resize(const State &, const Resources &resources) noexcept {
             return resources.lifecycle.retain_resize && !resources.lifecycle.worker_enabled;
         }
-        static bool retain_open_during_motion(const State &, const Resources &resources) noexcept {
+        static bool retain_during_motion(const State &, const Resources &resources, MotionKind) noexcept {
             return resources.lifecycle.retain_open_motion && !resources.lifecycle.worker_enabled;
         }
         static bool begin_motion(State &, const Place &, Resources &resources, MotionKind kind) {
@@ -5298,6 +5304,34 @@ namespace {
         }
     }
 
+    void retained_close_recenter_rejects_clipped_source() {
+        for (const auto mode : {RetainedCloseRecenter::Required, RetainedCloseRecenter::Optional}) {
+            LifecycleFixture fixture;
+            fixture.policy.closing = fixture.policy.close_available = true;
+            fixture.module.configure(fixture.policy);
+            fixture.probe().retained_recenter = mode;
+            fixture.probe().partial_close_source = true;
+            fixture.window(1, 1, false);
+            fixture.port.windows.at(1).capture.x = -5;
+            fixture.module.close(1, fixture.port.now);
+            FadeoutFacts fade{.now = fixture.port.now, .fadeout = 88, .monitor = 1, .workspace = 1,
+                .native_box = {0, 0, 800, 600}, .image_size = {800, 600}, .scale = 1,
+                .alpha = 1, .alive = true, .image_available = true};
+            fixture.port.fadeouts.emplace(fade.fadeout, fade);
+            fixture.module.bind_fadeout(1, fade, {.id = 88});
+            const auto view = fixture.module.dying_view_for(fade.fadeout);
+            if (mode == RetainedCloseRecenter::Required) {
+                CHECK(!view && !fixture.module.suppresses(fade.fadeout));
+            } else {
+                CHECK(view && !view->retained_close_recenter && view->staged);
+                if (view && view->staged) {
+                    CHECK(detail::same_box(view->source_device, Box{-5, 95, 110, 90}));
+                    CHECK(detail::same_box(view->staged->presentation, view->source_device));
+                }
+            }
+        }
+    }
+
     void required_posed_close_blur_rejects_denial_and_revocation() {
         enum class Route { Missing, ZeroAlpha, InvalidShape, Disabled, Expired, Lost };
         for (const auto route : {Route::Missing, Route::ZeroAlpha, Route::InvalidShape,
@@ -9035,6 +9069,7 @@ int main() try {
     lifecycle_recentered_close_requires_certified_paint();
     retained_close_recenter_separates_sampling_and_presentation();
     retained_close_recenter_requirements_control_blurred_admission();
+    retained_close_recenter_rejects_clipped_source();
     lifecycle_native_close_blur_damages_old_new_and_terminal_boxes();
     lifecycle_native_close_blur_tracks_live_metadata_before_first_presentation();
     drawn_open_close_is_scoped_to_the_unchanged_public_owner();

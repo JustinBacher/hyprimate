@@ -163,6 +163,14 @@ or `recenter`. Optional `edge_frame.open` and `edge_frame.close` select
 (`auto`, `nearest`, `origin`, or one of the four edges). The host resolves
 these policies; the guest never receives a window inventory.
 
+To select the ordinary policy from the configured parameter bank, use
+`bounds_parameter` (0 Screen, 1 Work Area), `fallback_parameter` (0 Top,
+1 Bottom, 2 Left, 3 Right), and for Close `side_parameter` (0 Auto, 1 Nearest,
+2 Origin, 3 Top, 4 Bottom, 5 Left, 6 Right). Each names a declared `int`
+parameter with explicit bounds within its listed range. These keys are an
+alternative to `preferred_parameter`; unspecified parts of the policy still
+use the manifest's static settings.
+
 For a configurable preference, use `preferred_parameter` instead of
 `side`. Name a declared `int` parameter with explicit bounds within
 `[-1,4]`. `-1` uses `fallback` (omit it for no default edge), `0` requests

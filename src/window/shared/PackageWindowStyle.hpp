@@ -120,7 +120,8 @@ struct SPackageWindowBackend {
         const std::optional<hyprimate::animation::Motion> &motion, const ResourceData &resources,
         bool require_sample) noexcept;
     static bool retain_move_during_resize(const State &state, const ResourceData &resources) noexcept;
-    static bool retain_open_during_motion(const State &state, const ResourceData &resources) noexcept;
+    static bool retain_during_motion(const State &state, const ResourceData &resources,
+        hyprimate::animation::MotionKind kind) noexcept;
     static bool can_retain_close(const State &state, const ResourceData &resources) noexcept;
     static bool recenter_close(const State &state) noexcept;
     static hyprimate::animation::RetainedCloseRecenter retained_close_recenter(const State &state) noexcept;

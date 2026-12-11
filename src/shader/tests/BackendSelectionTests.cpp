@@ -34,7 +34,7 @@ namespace {
         // This deliberately tests the unpopulated struct, not the defaults
         // applied by the generated configuration reader.
         const config::SConfig config{};
-        for (const auto style : {config::Style::Liquid, config::Style::Cloth,
+        for (const auto style : {config::Style::Cloth,
                  config::Style::Bubble, config::Style::Smoke, config::Style::Burn})
             for (const auto which : {Case::Open, Case::Close, Case::Move, Case::Resize})
                 check(window_backend(config, style, which) == Backend::Native,
@@ -96,7 +96,9 @@ namespace {
         // Partial coverage is per-case: Bubble declares no Resize package.
         // Construction routes every case to its one unified package so a
         // single guest continues Open through Close.
-        check(!bundled_package_selector(config::Style::Liquid, Case::Resize), "liquid resize native");
+        for (const auto which : {Case::Open, Case::Close, Case::Move, Case::Resize})
+            check(bundled_package_selector(config::Style::Liquid, which) == std::optional{"bundled:wasm-liquid"},
+                "liquid uses a unified bundle");
         check(bundled_package_selector(config::Style::Bubble, Case::Open).has_value(), "bubble open");
         check(!bundled_package_selector(config::Style::Bubble, Case::Resize), "bubble resize native");
         for (const auto which : {Case::Open, Case::Close, Case::Move, Case::Resize})
@@ -133,17 +135,17 @@ namespace {
     }
 
     void package_only_backends() {
-        // Construction and Paper have no native substitution: an automatic
-        // package request for either must never restart the built-in
-        // renderer when the package is missing, denied, or faulted.
+        check(!allows_native_fallback(config::Style::Liquid), "liquid has no native fallback");
         check(!allows_native_fallback(config::Style::Construction), "construction has no native fallback");
         check(!allows_native_fallback(config::Style::Paper), "paper has no native fallback");
-        for (const auto style : {config::Style::Liquid, config::Style::Cloth,
+        for (const auto style : {config::Style::Cloth,
                  config::Style::Bubble, config::Style::Smoke, config::Style::Burn, config::Style::Shader})
             check(allows_native_fallback(style), "other styles keep native fallback");
 
         config::SConfig config{};
         for (const auto which : {Case::Open, Case::Close, Case::Move, Case::Resize}) {
+            check(window_backend(config, config::Style::Liquid, which) == Backend::Package,
+                "liquid always selects its package");
             check(window_backend(config, config::Style::Construction, which) == Backend::Package,
                 "construction always selects its package");
             check(window_backend(config, config::Style::Paper, which) == Backend::Package,
@@ -174,20 +176,24 @@ namespace {
             "builder maps worker_size");
     }
 
-    void liquid_backend_scope_and_timing() {
+    void liquid_edges_and_timing() {
         config::SConfig config{};
         using config::Style;
-        config.liquid.open.backend = config.liquid.close.backend = config.liquid.movement.backend =
-            config::Backend::Package;
-        check(window_backend(config, Style::Liquid, Case::Open) == Backend::Package, "standard Liquid Open");
-        check(window_backend(config, Style::Liquid, Case::Close) == Backend::Package, "standard Liquid Close");
-        check(window_backend(config, Style::Liquid, Case::Move) == Backend::Package, "translated Liquid Move");
-        check(window_backend(config, Style::Liquid, Case::Resize) == Backend::Native, "Liquid resize alone stays native");
         config.liquid.open.edgeBounds = config::EdgeBounds::WorkArea;
+        config.liquid.open.defaultAnimationEdge = config::DefaultAnimationEdge::Left;
         config.liquid.close.side = config::Side::Origin;
-        check(window_backend(config, Style::Liquid, Case::Open) == Backend::Native, "custom Liquid open edge stays native");
-        check(window_backend(config, Style::Liquid, Case::Close) == Backend::Native, "custom Liquid close side stays native");
-        check(window_backend(config, Style::Liquid, Case::Move) == Backend::Package, "custom edges do not affect Move");
+        config.liquid.close.defaultAnimationEdge = config::DefaultAnimationEdge::Top;
+        const auto opening = window_parameters(config, Style::Liquid, Case::Open);
+        const auto closing = window_parameters(config, Style::Liquid, Case::Close);
+        const auto maps = [](const auto &values, std::string_view name, int code) {
+            return std::ranges::any_of(values, [&](const auto &entry) {
+                return entry.first == name && entry.second == int_value(code);
+            });
+        };
+        check(maps(opening, "open_edge_bounds", 1) && maps(opening, "open_fallback_edge", 2),
+            "work-area Open and Left fallback reach the package");
+        check(maps(closing, "close_edge_bounds", 0) && maps(closing, "close_side", 2) &&
+                  maps(closing, "close_fallback_edge", 0), "screen Close origin and Top fallback reach the package");
 
         for (const auto which : {Case::Open, Case::Close}) {
             auto &duration = which == Case::Open ? config.liquid.open.duration : config.liquid.close.duration;
@@ -297,7 +303,7 @@ int main() {
         missing_package_fallback();
         faulting_package_fallback();
         per_case_selection();
-        liquid_backend_scope_and_timing();
+        liquid_edges_and_timing();
         package_only_backends();
         parameter_mapping();
         workspace_selection();

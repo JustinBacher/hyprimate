@@ -120,7 +120,6 @@ namespace hyprimate::animation {
         }
         for (const auto &[window, handle] : flight.detaches) {
             m_port.detach_transformer(window, handle);
-            if (!TICKET.alive()) return;
         }
     }
     template <class Port, class... Styles>
@@ -385,14 +384,23 @@ namespace hyprimate::animation {
         };
         auto *current = window.handle ? record(*window.handle) : nullptr;
         bool retain_open_motion = false;
-        if (current && current->window_lifecycle && !current->mapped_motion && active_motion &&
-            (motion_style_override ? motion_style_override : m_policy.move_style) == current->handle.style &&
-            (*active_motion == MotionKind::Move || !m_policy.resize_style)) {
-            visit(current->handle, [&]<class Style>(auto &slot, auto &resources) {
-                if constexpr (requires { Style::retain_open_during_motion(slot.state, resources); }) {
-                    retain_open_motion = Style::retain_open_during_motion(slot.state, resources);
-                }
-            });
+        if (current && current->window_lifecycle && active_motion &&
+            current->mapped_motion != active_motion) {
+            const auto selected_style = *active_motion == MotionKind::Resize ? m_policy.resize_style : m_policy.move_style;
+            const auto retained_kind = !current->mapped_motion && *active_motion == MotionKind::Resize &&
+                    !selected_style ? MotionKind::Move : *active_motion;
+            const auto retained_style = retained_kind == *active_motion ? selected_style : m_policy.move_style;
+            if ((motion_style_override ? motion_style_override : retained_style) == current->handle.style) {
+                visit(current->handle, [&]<class Style>(auto &slot, auto &resources) {
+                    if constexpr (requires { Style::retain_during_motion(slot.state, resources, *active_motion); }) {
+                        retain_open_motion = Style::retain_during_motion(slot.state, resources, retained_kind);
+                    }
+                });
+            }
+            if (retain_open_motion && current->mapped_motion) {
+                active_motion = current->mapped_motion;
+                retain_open_motion = false;
+            }
             if (retain_open_motion) active_motion.reset();
         }
         if (!active_motion && current && current->window_lifecycle && !window.driven) {

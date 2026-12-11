@@ -163,7 +163,18 @@ namespace hyprimate::backend {
         switch (style) {
             case Style::Liquid: {
                 const auto &liquid = config.liquid;
+                const auto fallback = [](DefaultAnimationEdge edge) {
+                    switch (edge) {
+                        case DefaultAnimationEdge::Top: return int_value(0);
+                        case DefaultAnimationEdge::Bottom: return int_value(1);
+                        case DefaultAnimationEdge::Left: return int_value(2);
+                        case DefaultAnimationEdge::Right: return int_value(3);
+                    }
+                    std::unreachable();
+                };
                 if (which == Case::Open) {
+                    put(out, "open_edge_bounds", enum_value(liquid.open.edgeBounds));
+                    put(out, "open_fallback_edge", fallback(liquid.open.defaultAnimationEdge));
                     put(out, "open_strength", real_value(liquid.open.strength));
                     put(out, "open_elasticity", real_value(liquid.open.elasticity));
                     put(out, "open_momentum", real_value(liquid.open.momentum));
@@ -171,6 +182,9 @@ namespace hyprimate::backend {
                     put(out, "emerge_drag", real_value(liquid.open.emergeDrag));
                     put(out, "natural_timing", bool_value(liquid.open.duration < 0));
                 } else if (which == Case::Close) {
+                    put(out, "close_edge_bounds", enum_value(liquid.close.edgeBounds));
+                    put(out, "close_fallback_edge", fallback(liquid.close.defaultAnimationEdge));
+                    put(out, "close_side", enum_value(liquid.close.side));
                     put(out, "close_strength", real_value(liquid.close.strength));
                     put(out, "close_elasticity", real_value(liquid.close.elasticity));
                     put(out, "close_momentum", real_value(liquid.close.momentum));
@@ -408,26 +422,12 @@ namespace hyprimate::backend {
 
     // The effective backend for one window case of the selected style. The
     // generated reader resolves per-case flags over the shared flag, so the
-    // per-case field is authoritative. Paper and Construction are
-    // package-only and always select their bundled packages.
+    // per-case field is authoritative for styles with a backend switch.
     inline Backend window_backend(const config::SConfig &config, config::Style style,
         Case which) {
         using namespace config;
         switch (style) {
-            case Style::Liquid: {
-                const auto &liquid = config.liquid;
-                // The bundled edge rules qualify the screen/bottom/auto
-                // configuration. Keep user-selected edge rules on Liquid itself.
-                if (which == Case::Open)
-                    return liquid.open.edgeBounds == EdgeBounds::Screen &&
-                            liquid.open.defaultAnimationEdge == DefaultAnimationEdge::Bottom
-                        ? to_backend(liquid.open.backend) : Backend::Native;
-                if (which == Case::Close)
-                    return liquid.close.edgeBounds == EdgeBounds::Screen && liquid.close.side == Side::Auto &&
-                            liquid.close.defaultAnimationEdge == DefaultAnimationEdge::Bottom
-                        ? to_backend(liquid.close.backend) : Backend::Native;
-                return which == Case::Move ? to_backend(liquid.movement.backend) : Backend::Native;
-            }
+            case Style::Liquid:
             case Style::Paper:
             case Style::Construction:
                 return Backend::Package;

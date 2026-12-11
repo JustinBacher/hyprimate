@@ -15,6 +15,7 @@
 #include "window/liquid/LiquidPose.hpp"
 #include "window/liquid/EdgeTransition.hpp"
 #include "window/shared/EdgeFrame.hpp"
+#include "window/shared/PackageEdgeFrame.hpp"
 
 namespace {
 
@@ -37,6 +38,66 @@ namespace {
         const auto FRAME = hyprimate::resolve_edge_frame(
             body, with_shadow(body), screen, neighbours, fallback, first);
         return FRAME ? std::optional{FRAME->edge} : std::nullopt;
+    }
+
+    void test_package_edge_parameter_policy() {
+        using namespace hyprimate;
+        shader::WindowEdgeFrame rule;
+        rule.bounds_parameter = 0;
+        rule.fallback_parameter = 1;
+        rule.side_parameter = 2;
+        shader::Values values(3);
+        const Box body{200, 100, 300, 200};
+        EdgeInput input{body, with_shadow(body), {0, 0, 1000, 800},
+            {40, 30, 900, 700}, {}, Edge::Right, true};
+        for (int bounds = 0; bounds != 2; ++bounds) {
+            values[0].integer = bounds;
+            const Box &area = bounds ? input.work_area : input.screen;
+            for (int edge = 0; edge != 4; ++edge) {
+                values[1].integer = edge;
+                const auto frame = resolve_package_edge_frame(rule, values, input, true);
+                const auto native = resolve_edge_frame(body, input.capture, area, {},
+                    package_edge(static_cast<shader::WindowEdge>(edge)), true);
+                CHECK(frame && native && frame->edge == native->edge &&
+                    frame->edge_distance == native->edge_distance);
+                const std::array<Edge, 4> expected_edges{Edge::Top, Edge::Bottom, Edge::Left, Edge::Right};
+                const std::array<double, 4> expected_screen{200, 600, 350, 650};
+                const std::array<double, 4> expected_work{170, 530, 310, 590};
+                CHECK(frame && frame->edge == expected_edges[edge] &&
+                    frame->edge_distance == (bounds ? expected_work[edge] : expected_screen[edge]));
+                for (int side = 0; side != 7; ++side) {
+                    values[2].integer = side;
+                    const auto close = resolve_package_edge_frame(rule, values, input, false);
+                    const auto expected = resolve_close_edge_frame(body, input.capture, area, {},
+                        package_edge(static_cast<shader::WindowEdge>(edge)),
+                        package_close_side(static_cast<shader::WindowCloseSide>(side)), input.origin, true);
+                    CHECK(close && expected && close->edge == expected->edge &&
+                        close->edge_distance == expected->edge_distance);
+                }
+            }
+        }
+        values[0].integer = 1;
+        values[1].integer = 2;
+        values[2].integer = 2;
+        const auto origin = resolve_package_edge_frame(rule, values, input, false);
+        CHECK(origin && origin->edge == Edge::Right && origin->edge_distance == 590.0);
+        input.origin.reset();
+        values[2].integer = 3;
+        const auto top = resolve_package_edge_frame(rule, values, input, false);
+        CHECK(top && top->edge == Edge::Top && top->edge_distance == 170.0);
+        const std::array<Box, 1> neighbour{{{500, 100, 300, 200}}};
+        input.neighbours = neighbour;
+        input.last_window = false;
+        values[0].integer = 0;
+        values[1].integer = 1;
+        values[2].integer = 0;
+        const auto open_contact = resolve_package_edge_frame(rule, values, input, true);
+        const auto close_contact = resolve_package_edge_frame(rule, values, input, false);
+        CHECK(open_contact && open_contact->edge == Edge::Left && open_contact->edge_distance == 350.0);
+        CHECK(close_contact && close_contact->edge == Edge::Left && close_contact->edge_distance == 350.0);
+        values[2].integer = 1;
+        const auto nearest = resolve_package_edge_frame(rule, values, input, false);
+        CHECK(nearest && nearest->edge == Edge::Top && nearest->edge_distance == 200.0);
     }
 
     void test_edge_follows_dwindle_splits() {
@@ -1130,6 +1191,7 @@ namespace {
 }  // namespace
 
 int main() try {
+    test_package_edge_parameter_policy();
     test_edge_follows_dwindle_splits();
     test_edge_ties_and_validity();
     test_frame_geometry();

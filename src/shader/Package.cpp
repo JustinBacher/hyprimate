@@ -615,11 +615,29 @@ void passes(Package &package, const Json &root, const std::filesystem::path &bas
     }
 }
 WindowEdgeFrame window_edge_frame(const Package &package, const Json &json, bool close) {
-    fields(json, close ? std::initializer_list<std::string_view>{"bounds", "fallback", "side", "preferred_parameter"}
-                       : std::initializer_list<std::string_view>{"bounds", "fallback", "preferred_parameter"});
+    fields(json, close ? std::initializer_list<std::string_view>{"bounds", "fallback", "side", "preferred_parameter", "bounds_parameter", "fallback_parameter", "side_parameter"}
+                       : std::initializer_list<std::string_view>{"bounds", "fallback", "preferred_parameter", "bounds_parameter", "fallback_parameter"});
     WindowEdgeFrame result;
-    result.bounds = choice<WindowEdgeBounds>(json.at("bounds"),
-        {{"screen", WindowEdgeBounds::Screen}, {"work_area", WindowEdgeBounds::WorkArea}});
+    const auto parameter_index = [&](const char *key) -> std::optional<unsigned> {
+        if (!json.contains(key)) return std::nullopt;
+        const auto name = text(json.at(key));
+        const auto found = std::find_if(package.parameters.begin(), package.parameters.end(),
+            [&](const Parameter &parameter) { return parameter.name == name; });
+        require(found != package.parameters.end(), "unknown edge parameter: " + name);
+        return static_cast<unsigned>(found - package.parameters.begin());
+    };
+    result.bounds_parameter = parameter_index("bounds_parameter");
+    result.fallback_parameter = parameter_index("fallback_parameter");
+    result.side_parameter = parameter_index("side_parameter");
+    if (json.contains("bounds")) {
+        result.bounds = choice<WindowEdgeBounds>(json.at("bounds"),
+            {{"screen", WindowEdgeBounds::Screen}, {"work_area", WindowEdgeBounds::WorkArea}});
+    } else {
+        require(result.bounds_parameter.has_value(), "edge frame requires bounds or bounds_parameter");
+    }
+    require(!json.contains("preferred_parameter") ||
+            (!result.bounds_parameter && !result.fallback_parameter && !result.side_parameter),
+        "preferred edge policy cannot be combined with parameterized edge rules");
     if (json.contains("preferred_parameter")) {
         require(!json.contains("side"), "preferred edge parameter cannot be combined with side");
         const auto name = text(json.at("preferred_parameter"));
@@ -634,7 +652,8 @@ WindowEdgeFrame window_edge_frame(const Package &package, const Json &json, bool
             {{"top", WindowEdge::Top}, {"bottom", WindowEdge::Bottom},
                 {"left", WindowEdge::Left}, {"right", WindowEdge::Right}});
     else
-        require(result.preferred_parameter.has_value(), "legacy edge frame requires fallback");
+        require(result.preferred_parameter.has_value() || result.fallback_parameter.has_value(),
+            "legacy edge frame requires fallback");
     if (close && json.contains("side"))
         result.side = choice<WindowCloseSide>(json.at("side"),
             {{"auto", WindowCloseSide::Auto}, {"nearest", WindowCloseSide::Nearest},

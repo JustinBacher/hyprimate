@@ -65,10 +65,9 @@ namespace {
         return (std::uint64_t{entropy()} << 32U) | entropy();
     }
 
-    // Explicit effect paths win. Construction and Paper always request
-    // their bundled packages; other styles request theirs through their
-    // per-case backend. Neither has a native substitution if its package
-    // cannot run.
+    // Explicit effect paths win. Liquid, Paper and Construction otherwise use
+    // their bundled packages without native substitution. Other styles retain
+    // their per-case backend setting.
     std::array<SShaderModule::Request, SShaderModule::EVENT_COUNT> backend_shader_requests(
         const hyprimate::config::SConfig &config) {
         using namespace hyprimate::backend;

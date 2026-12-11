@@ -1261,6 +1261,42 @@ void window_lifecycle_manifest() {
     legacy_edge["window_lifecycle"]["edge_frame"]["open"].erase("fallback");
     check(!f.load(legacy_edge), "legacy edge frame requires fallback");
 
+    auto parameterized = legacy_edge;
+    parameterized["parameters"] = {
+        {"bounds", {{"type", "int"}, {"default", 0}, {"min", 0}, {"max", 1}}},
+        {"fallback", {{"type", "int"}, {"default", 1}, {"min", 0}, {"max", 3}}},
+        {"side", {{"type", "int"}, {"default", 0}, {"min", 0}, {"max", 6}}}};
+    parameterized["window_lifecycle"]["edge_frame"] = {
+        {"open", {{"bounds_parameter", "bounds"}, {"fallback_parameter", "fallback"}}},
+        {"close", {{"bounds_parameter", "bounds"},
+            {"fallback_parameter", "fallback"}, {"side_parameter", "side"}}}};
+    auto typed_edge = f.load(parameterized);
+    check(typed_edge && typed_edge->window_lifecycle->open_edge->bounds_parameter &&
+              typed_edge->window_lifecycle->open_edge->fallback_parameter &&
+              typed_edge->window_lifecycle->close_edge->side_parameter,
+        "parameterized edge rules load");
+    for (const auto &[name, maximum] : {std::pair{"bounds", 2}, {"fallback", 4}, {"side", 7}}) {
+        auto invalid = parameterized;
+        invalid["parameters"][name]["max"] = maximum;
+        check(!f.load(invalid), "edge policy rejects out-of-range parameter");
+        invalid = parameterized;
+        invalid["parameters"][name]["type"] = "float";
+        check(!f.load(invalid), "edge policy rejects non-integer parameter");
+    }
+    auto invalid_typed = parameterized;
+    invalid_typed["window_lifecycle"]["edge_frame"]["open"]["fallback_parameter"] = "missing";
+    check(!f.load(invalid_typed), "edge policy rejects unknown parameter");
+    invalid_typed = parameterized;
+    invalid_typed["window_lifecycle"]["edge_frame"]["open"].erase("bounds_parameter");
+    check(!f.load(invalid_typed), "edge frame requires either bounds source");
+    invalid_typed = parameterized;
+    invalid_typed["window_lifecycle"]["edge_frame"]["open"]["side_parameter"] = "side";
+    check(!f.load(invalid_typed), "open edge rejects close side parameter");
+    if (typed_edge) {
+        typed_edge->window_lifecycle->open_edge->bounds_parameter = 999;
+        check(!validate_package(*typed_edge), "programmatic edge policy rejects invalid index");
+    }
+
     manifest = std::move(legacy_manifest);
     manifest["window_lifecycle"]["edge_frame"]["close"]["side"] = "origin";
 

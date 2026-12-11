@@ -12,11 +12,13 @@
 using namespace hyprimate;
 
 namespace {
+// Window lifecycle exposes the manifest's configured bank in sorted name order.
 enum Parameter : std::uint32_t {
-    CloseColor, CloseElasticity, CloseMomentum, CloseSplash, CloseStrength, EmergeDrag,
-    MeniscusColor, MeniscusCount, MovementElasticity, MovementMomentum, MovementStrength,
-    MovementVariation, MovementViscosity, NaturalTiming, OpenColor, OpenElasticity,
-    OpenMomentum, OpenStrength, SurfaceCount
+    CloseColor, CloseEdgeBounds, CloseElasticity, CloseFallbackEdge, CloseMomentum, CloseSide,
+    CloseSplash, CloseStrength, EmergeDrag, MeniscusColor, MeniscusCount, MovementElasticity,
+    MovementMomentum, MovementStrength, MovementVariation, MovementViscosity, NaturalTiming,
+    OpenColor, OpenEdgeBounds, OpenElasticity, OpenFallbackEdge, OpenMomentum, OpenStrength,
+    SurfaceCount
 };
 static_assert(LIQUID_LATTICE_VERTEX_COUNT == 1089);
 static_assert(LIQUID_RENDER_VERTEX_COUNT == 6144);
@@ -118,8 +120,12 @@ extern "C" HYPRIMATE_ENTRY("observe") std::int32_t observe() {
                 result.status = close == LiquidClose::Native ? HYPRIMATE_WINDOW_NATIVE : HYPRIMATE_WINDOW_DECLINE;
                 return hyprimate_window_step_result(&result);
             }
-        } else if (tuning.movement_strength <= 0.0) {
-            return hyprimate_window_step_result(&result);
+        } else {
+            constexpr auto translated_sample = HYPRIMATE_WINDOW_MOTION_SAMPLE | HYPRIMATE_WINDOW_TRANSLATED;
+            const bool translated = (o.motion_flags & translated_sample) == translated_sample;
+            if (!liquid_starts_motion(translated && (o.flags & HYPRIMATE_WINDOW_MOVEMENT_ENABLED),
+                    {tuning.movement_strength}) && !lifecycle->transition.active() && lifecycle->mesh.settled())
+                return hyprimate_window_step_result(&result);
         }
     }
     const Box body = box(o.body), capture = box(o.capture), rest = box(o.rest_capture);

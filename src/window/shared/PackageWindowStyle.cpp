@@ -15,6 +15,7 @@
 #include "shader/hyprland/HyprShaderProgram.hpp"
 #include "perf/WorkerReceiptMarker.hpp"
 #include "window/shared/EdgeFrame.hpp"
+#include "window/shared/PackageEdgeFrame.hpp"
 #include "window/WindowAnimationGeometry.hpp"
 #include "perf/SmokeEvidence.hpp"
 
@@ -139,33 +140,11 @@ namespace {
         return HYPRIMATE_WINDOW_EDGE_NONE;
     }
 
-    Edge configured_edge(shader::WindowEdge edge) noexcept {
-        switch (edge) {
-            case shader::WindowEdge::Top: return Edge::Top;
-            case shader::WindowEdge::Bottom: return Edge::Bottom;
-            case shader::WindowEdge::Left: return Edge::Left;
-            case shader::WindowEdge::Right: return Edge::Right;
-        }
-        return Edge::Bottom;
-    }
-
-    CloseSide configured_side(shader::WindowCloseSide side) noexcept {
-        switch (side) {
-            case shader::WindowCloseSide::Auto: return CloseSide::Auto;
-            case shader::WindowCloseSide::Nearest: return CloseSide::Nearest;
-            case shader::WindowCloseSide::Origin: return CloseSide::Origin;
-            case shader::WindowCloseSide::Top: return CloseSide::Top;
-            case shader::WindowCloseSide::Bottom: return CloseSide::Bottom;
-            case shader::WindowCloseSide::Left: return CloseSide::Left;
-            case shader::WindowCloseSide::Right: return CloseSide::Right;
-        }
-        return CloseSide::Auto;
-    }
 
     std::optional<Edge> preferred_edge(const shader::WindowEdgeFrame &rule,
         const shader::Values &values) noexcept {
         switch (values[*rule.preferred_parameter].integer) {
-            case -1: return rule.fallback ? std::optional{configured_edge(*rule.fallback)} : std::nullopt;
+            case -1: return rule.fallback ? std::optional{package_edge(*rule.fallback)} : std::nullopt;
             case HYPRIMATE_WINDOW_EDGE_TOP: return Edge::Top;
             case HYPRIMATE_WINDOW_EDGE_BOTTOM: return Edge::Bottom;
             case HYPRIMATE_WINDOW_EDGE_LEFT: return Edge::Left;
@@ -233,13 +212,9 @@ namespace {
                     state.edge_frame = resolve_edge_frame(body, capture, bounds,
                         place.near.tiled_goals, *edge, true);
             } else {
-                const auto fallback = configured_edge(*rule->fallback);
-                state.edge_frame = open
-                    ? resolve_edge_frame(body, capture, bounds, place.near.tiled_goals,
-                        fallback, place.near.alone)
-                    : resolve_close_edge_frame(body, capture, bounds, place.near.tiled_goals,
-                        fallback, configured_side(rule->side),
-                        state.opening_edge ? state.opening_edge : place.opening_edge, place.near.alone);
+                state.edge_frame = resolve_package_edge_frame(*rule, selection.values,
+                    EdgeInput{body, capture, place.screen, place.work_area, place.near.tiled_goals,
+                        state.opening_edge ? state.opening_edge : place.opening_edge, place.near.alone}, open);
                 if (!state.edge_frame) return false;
             }
         }
@@ -492,14 +467,16 @@ bool SPackageWindowBackend::retain_move_during_resize(const State &state, const 
         profile->motion_trigger == shader::WindowMotionTrigger::Translation;
 }
 
-bool SPackageWindowBackend::retain_open_during_motion(const State &state, const ResourceData &resources) noexcept {
-    if (state.event != shader::Event::Open || !uses_window_lifecycle(state)) return false;
-    const auto &open = state.banks[OPEN];
-    const auto &move = state.banks[MOVE];
-    if (!open.program || open.program != move.program ||
-        move.program != resources.prepared[MOVE].program || !active_duration(move) ||
-        !active_duration(resources.prepared[MOVE])) return false;
-    const auto &profile = open.program->program.package().window_lifecycle;
+bool SPackageWindowBackend::retain_during_motion(
+    const State &state, const ResourceData &resources, MotionKind kind) noexcept {
+    if ((state.event != shader::Event::Open && state.event != shader::Event::Move &&
+            state.event != shader::Event::Resize) || !uses_window_lifecycle(state)) return false;
+    const auto &current = state.banks[static_cast<std::size_t>(state.event)];
+    const auto &target = state.banks[motion_index(kind)];
+    if (!current.program || current.program != target.program ||
+        target.program != resources.prepared[motion_index(kind)].program || !active_duration(target) ||
+        !active_duration(resources.prepared[motion_index(kind)])) return false;
+    const auto &profile = current.program->program.package().window_lifecycle;
     return profile && !profile->worker_version &&
         profile->motion_trigger == shader::WindowMotionTrigger::Translation;
 }

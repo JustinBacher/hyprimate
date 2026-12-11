@@ -53,6 +53,7 @@ namespace hyprimate::shader {
         std::optional<WindowEdge> fallback = WindowEdge::Bottom;
         WindowCloseSide side = WindowCloseSide::Auto;
         std::optional<unsigned> preferred_parameter;
+        std::optional<unsigned> bounds_parameter, fallback_parameter, side_parameter;
         bool operator==(const WindowEdgeFrame &) const = default;
     };
     struct WindowGpuUpdate {

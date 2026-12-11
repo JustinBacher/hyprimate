@@ -675,18 +675,27 @@ namespace hyprimate::shader::package_detail {
             const auto valid_edge = [&](const WindowEdgeFrame &edge, bool close) {
                 if ((edge.bounds != WindowEdgeBounds::Screen && edge.bounds != WindowEdgeBounds::WorkArea) ||
                     (edge.fallback && (*edge.fallback < WindowEdge::Top || *edge.fallback > WindowEdge::Right)) ||
-                    (!edge.fallback && !edge.preferred_parameter) ||
+                    (!edge.fallback && !edge.preferred_parameter && !edge.fallback_parameter) ||
                     (close ? edge.side < WindowCloseSide::Auto || edge.side > WindowCloseSide::Right
                            : edge.side != WindowCloseSide::Auto))
                     return false;
-                if (!edge.preferred_parameter) return true;
-                if (edge.side != WindowCloseSide::Auto || *edge.preferred_parameter >= p.parameters.size())
-                    return false;
-                const auto &parameter = p.parameters[*edge.preferred_parameter];
-                return parameter.initial.type == ValueType::Int && parameter.minimum >= -1 &&
-                       parameter.maximum <= 4 && parameter.minimum <= parameter.maximum &&
-                       std::floor(parameter.minimum) == parameter.minimum &&
-                       std::floor(parameter.maximum) == parameter.maximum;
+                const auto valid_parameter = [&](std::optional<unsigned> index, int min, int max) {
+                    if (!index) return true;
+                    if (*index >= p.parameters.size()) return false;
+                    const auto &parameter = p.parameters[*index];
+                    return parameter.initial.type == ValueType::Int && parameter.minimum >= min &&
+                           parameter.maximum <= max && parameter.minimum <= parameter.maximum &&
+                           std::floor(parameter.minimum) == parameter.minimum &&
+                           std::floor(parameter.maximum) == parameter.maximum;
+                };
+                return (!edge.preferred_parameter ||
+                           (edge.side == WindowCloseSide::Auto && !edge.bounds_parameter &&
+                            !edge.fallback_parameter && !edge.side_parameter)) &&
+                    (close || !edge.side_parameter) &&
+                    valid_parameter(edge.preferred_parameter, -1, 4) &&
+                    valid_parameter(edge.bounds_parameter, 0, 1) &&
+                    valid_parameter(edge.fallback_parameter, 0, 3) &&
+                    valid_parameter(edge.side_parameter, 0, 6);
             };
             require((!profile.open_edge || valid_edge(*profile.open_edge, false)) &&
                         (!profile.close_edge || valid_edge(*profile.close_edge, true)),

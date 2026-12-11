@@ -1,6 +1,6 @@
 # Unified effect runtime: qualification milestones
 
-The [native capability and migration matrix](unified-native-matrix.md) lists the references to preserve. **Paper and Construction are package-only (2026-12-11)**; the production native renderers and backend switches are gone. See [Paper](#paper-package-only-cutover-2026-12-11) and [Construction](#construction-package-only-cutover-2026-12-11). Swarm was already package-only. Liquid defaults to packages for qualified standard-edge Open, translated Move and fixed Close; built-in Liquid remains for recentered Close, custom edge rules and independent Resize. Bubble, Burn, Cloth, Cube, Lava, Planet Hop, Rotation and Smoke keep their native defaults for the reasons in the [scoped package-default review](#scoped-package-default-review-2026-12-10).
+The [native capability and migration matrix](unified-native-matrix.md) lists the references to preserve. **Liquid, Paper and Construction are package-only (2026-12-11)**; the production native renderers and backend switches are gone. See the [Liquid](#liquid-package-only-cutover-2026-12-11), [Paper](#paper-package-only-cutover-2026-12-11) and [Construction](#construction-package-only-cutover-2026-12-11) cutovers. Swarm was already package-only. Bubble, Burn, Cloth, Cube, Lava, Planet Hop, Rotation and Smoke keep their native defaults for the reasons in the [scoped package-default review](#scoped-package-default-review-2026-12-10).
 
 **Evidence links:** This qualification log references temporary `/tmp` and `/var/tmp` artifacts from the original local runs. Those files are not included in the repository, so the absolute links will not resolve for other readers; this document records the qualification narrative, not checked-in copies of that evidence.
 
@@ -163,7 +163,7 @@ against the native raster oracle and exact erasure at completion. Evidence:
 
 | Effect | Recorded scope and cutover blocker |
 |---|---|
-| Liquid | **Scoped package default under waiver (2026-12-10).** Standard-edge Open and fixed Close, and translated Move, use the installed package. With the default backend, a recentered Close selects built-in Liquid before snapshot admission. Since the explicit no-substitution change (2026-12-10, `af67f27`), an explicit recentered package path keeps the event and leaves the ordinary compositor Close; both routes warn once. Built-in routing remains for custom edge rules and independent Resize; the native backend can also be selected explicitly. |
+| Liquid | **Historical scoped package default under waiver (2026-12-10).** Standard-edge Open, fixed Close and translated Move defaulted to packages. Native Liquid was still used for uncovered cases, until the [package-only cutover](#liquid-package-only-cutover-2026-12-11). The legacy explicit recentered package still leaves ordinary presentation instead of sampling an unproven snapshot exterior. |
 | Swarm | Existing trusted package route unchanged. [Device-aligned and fractional-origin evidence](#swarm-full-event-qualification) and the bounded-fringe waiver do not authorize a broader default. Fractional capture extents and a monitor-scale change within the same lifecycle require built-in fallback, but the native adapter is test-only and the production package still allows lifecycle rebind. The missing-package stock Open drew no Swarm frames. |
 | Construction | **Retired, package-only (2026-12-11).** Open, Move, Resize and Close run through `bundled:wasm-construction/effect-unified` for every transport, with no built-in substitution and no backend switch; see the [cutover record](#construction-package-only-cutover-2026-12-11). Protected sources leave ordinary presentation, as the built-in renderer also declined them. The 104-pixel protected-capture sentinel remains a compositor residual. |
 | Bubble | Native default retained. A fault before the first Open draw now retries built-in Bubble. Stock Open, translated Move, interrupted Close and source-free wakes have lifecycle witnesses. Independent Resize has no bundled case; a production output lease, lower-scene refraction and capture exclusion remain outside the stock wake proof. |
@@ -175,7 +175,7 @@ against the native raster oracle and exact erasure at completion. Evidence:
 | Planet Hop | Native default retained. [Prompts 7/8](#focused-planet-hop-end-to-end-compositor-performance-2026-12-09) measured focused-layout NVIDIA hardware cadence at 1.000× with zero missed refreshes, but whole-output CPU p50 rose from 0.801 to 1.011 ms (1.262×) and terminal GPU completion p50 from 0.297 to 0.349 ms (1.174×). On Mesa the per-frame timer improved from 39.29 to 38.63 ms (0.983×). The record does not clear the unwaived end-to-end gate; animated HUD blur/popups are not phase-locked, and wide layouts and hardware below GLES 3.0 are outside the measured focused scope. |
 | Smoke | Native default retained for all four events. Prompts 5/6 have [current-source and physical evidence](#smoke-retirement-gate), not a full phase-lock pass: live Mesa remains blocked and the NVIDIA Move/Resize early-frame differences remain. Physical presentation and missed-refresh measurements exist; heap excludes guest mmap and VRAM is a device-scoped diagnostic. Brief I accepts NVIDIA timing and waives Mesa timing p95 only, not the residual lifecycle or physical-memory limits. |
 
-**Stock first-Open verification.** The [private nested witness](../tests/nested/first_open_fallback_witness.py)
+**Historical stock first-Open verification.** The [private nested witness](../tests/nested/first_open_fallback_witness.py)
 ran on stock Hyprland 0.57.2 with NVIDIA GLES. It injects an `observe` trap
 in a private copy of each Open package. The failed opening's same window
 now draws through the built-in renderer on the next render tick, provided
@@ -199,7 +199,7 @@ built-in Liquid Close frames. It still erased the window, but that is not a
 built-in Liquid fallback. These are route receipts,
 not a phase-locked comparison or verification of a new default.
 
-**Liquid default verification.** On stock Hyprland 0.57.2 with NVIDIA GLES,
+**Historical Liquid default verification.** On stock Hyprland 0.57.2 with NVIDIA GLES,
 the privately installed, fixed package drew Open / translated Move / Close
 at unset backend settings: 79 / 56 / 54 frames with blur off and 75 / 54 / 55
 with blur on. The blurred fixed Close used native unwarped pre-blur.
@@ -212,6 +212,54 @@ this review did not rerun. All Closes
 erased exactly. An independent resize in each default run drew zero shader
 frames; protected-source controls also drew zero. The recentered waiver
 does not grant access to any additional retained pixels.
+
+### Liquid package-only cutover (2026-12-11)
+
+`window.style = "liquid"` selects `bundled:wasm-liquid` for Open, Move, Resize,
+and Close. The native renderer and the `options.liquid.backend` switches are
+gone; existing tuning options and explicit effect paths still work. The
+bundle resolves screen/work-area bounds, fallback edges, and Close side in the
+host. Fresh Move or Resize needs a translating origin; an extent-only change
+can continue an already compatible lifecycle but does not start a new one.
+The ordinary compositor still presents floating windows on initial Open.
+
+An unblurred Close can center the presentation of an authorized isolated crop
+without changing where it samples. This does not reproduce legacy recentered
+UVs that could sample outside the source. If the crop is clipped or Close needs
+native unwarped pre-blur, the same package can draw in place; clipped texels
+outside the authorized crop stay transparent. Protected sources, unavailable
+packages, and guest faults leave ordinary compositor presentation. The
+existing performance waiver is unchanged; this is not a new timing or visual
+parity qualification.
+
+On stock Hyprland 0.57.2 at 1280×960/60 Hz, scale 1, RTX 2070 SUPER:
+
+| Case | Shader frames | Built-in Liquid frames |
+|---|---:|---:|
+| Tiled Open | 79 | 0 |
+| Translated Move | 57 | 0 |
+| Translated Resize, 440×300 → 520×360 | 47 | 0 |
+| Same-anchor Resize, 440×300 → 520×360 | 0 | 0 |
+| Recentered Close from an off-center 440×300 window | 25 | 0 |
+| Clipped Close held at its original origin | 12 | 0 |
+| Fixed Close with native-unwarped blur | 54 | 0 |
+| Protected Open, Move and Close | 0 | 0 |
+| Missing bundle: each of Open, Move, Resize and Close | 0 | 0 |
+| Injected Open trap / next healthy Open | 0 / 62 | 0 / 0 |
+
+Four custom Open rules and ten custom Close rules drew only package frames.
+Both Open-to-Close and Move-to-Close interruptions produced Close receipts
+and erased exactly. The missing-bundle control logged one denial per event.
+The injected trap left its window visible under ordinary presentation and
+did not disable later acquisitions of the same selector.
+
+Run the [private stock witness](../tests/nested/liquid_package_evidence.py)
+with `--plugin` pointing to the diagnostics build, `--package` to the staged
+Liquid manifest, `--runtime-root /tmp`, and one `--arm` per session. The
+retained-placement receipts are written to the private compositor's stderr;
+the witness separately checks pixel-exact erasure. The offscreen
+`shader-liquid-package-replay` passed both NVIDIA GLES 3.2 and Mesa llvmpipe
+GLES 3.0; it is not authorization evidence for a real retained snapshot.
 
 ### Paper package-only cutover (2026-12-11)
 
@@ -2461,7 +2509,7 @@ presentation intervals, and this covers opening only.
 
 ```sh
 /usr/bin/python tests/nested/liquid_package_bench.py \
-  --plugin build/hyprimate.so --render-node /dev/dri/renderD128 \
+  --old-binary /absolute/path/to/pre-cutover/hyprimate.so --render-node /dev/dri/renderD128 \
   --manifest /absolute/path/to/staged/effect.json --output /tmp/liquid-paired
 ```
 

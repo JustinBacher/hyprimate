@@ -114,7 +114,8 @@ def diagnostic_scopes(observations):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--plugin', type=Path, required=True)
+    parser.add_argument('--old-binary', type=Path, required=True,
+                        help='pre-cutover plugin with the built-in Liquid renderer')
     parser.add_argument('--manifest', type=Path, required=True, help='staged production Liquid manifest')
     parser.add_argument('--render-node', type=Path,
                         help='override the active compositor GPU DRM render node')
@@ -135,7 +136,7 @@ def main():
     liquid.DURATION = args.duration_ms
     SETTLE_SECONDS = max(SETTLE_SECONDS, args.duration_ms / 1000 + .7)
     PROFILE_SECONDS = max(PROFILE_SECONDS, args.duration_ms / 1000 + .17)
-    plugin = args.plugin.resolve(strict=True)
+    plugin = args.old_binary.resolve(strict=True)
     manifest = liquid._manifest_route(args.manifest.resolve(strict=True), False)
     node = evidence.resolve_render_node(args.render_node)
     if not node.is_char_device():

@@ -340,11 +340,38 @@ int main(int argc, char **argv) try {
     constexpr LiquidParams movement{.viscosity = .75F, .elasticity = .5F, .momentum = .5F, .variation = .5F};
     const auto edge = resolve_edge_frame(goal, goal, screen, {}, Edge::Bottom, true);
     require(edge.has_value(), "native edge");
-    for (unsigned trial = 0; trial < 5; ++trial) {
+    {
+        s::Instance runtime;
+        require(runtime.initialize(program, 440, 300, error), error);
+        HyprimateWindowObservationV1 wire{};
+        wire.tick = 1;
+        wire.acquisition_seed = seed;
+        wire.event_seed = seed + 1;
+        wire.event = HYPRIMATE_RESIZE;
+        wire.previous_event = HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT;
+        wire.phase = HYPRIMATE_WINDOW_OBSERVE;
+        wire.flags = HYPRIMATE_WINDOW_EVENT_ENTRY | HYPRIMATE_WINDOW_MOVEMENT_ENABLED |
+            HYPRIMATE_WINDOW_WORKSPACE_VISIBLE;
+        wire.motion_flags = HYPRIMATE_WINDOW_MOTION_SAMPLE | HYPRIMATE_WINDOW_RESIZED;
+        wire.requested_duration_s = duration;
+        wire.scale = 1;
+        const Box resized{goal.x, goal.y, goal.w + 20, goal.h + 10};
+        put(wire.body, resized); put(wire.capture, resized); put(wire.goal_body, resized);
+        put(wire.rest_capture, resized); put(wire.screen, screen); put(wire.work_area, screen);
+        put(wire.motion_from_body, goal); put(wire.motion_from_capture, goal);
+        put(wire.motion_body, resized); put(wire.motion_capture, resized);
+        wire.sample_s = elapsed;
+        HyprimateWindowStepResultV1 result{};
+        require(runtime.observe_window(wire, *defaults, result, error), error);
+        require(result.status == HYPRIMATE_WINDOW_DECLINE && result.action == HYPRIMATE_WINDOW_ACTION_NONE,
+            "same-anchor resize started Liquid motion");
+    }
+    for (unsigned trial = 0; trial < 6; ++trial) {
         const bool retime = trial == 1;
         const bool interrupt = trial == 2;
         const bool move = trial >= 3;
         const bool resize = trial == 4;
+        const bool translated_resize = trial == 5;
         OutputOracle oracle;
         OutputOracle close_oracle;
         OutputOracle matte_oracle;
@@ -362,7 +389,7 @@ int main(int argc, char **argv) try {
         std::vector<LiquidVertex> native_surface(LIQUID_RENDER_VERTEX_COUNT);
         std::array<LiquidVertex, LIQUID_MENISCUS_VERTEX_COUNT> native_meniscus{};
         std::array<unsigned char, 96 * 64 * 4> native_pixels{}, package_pixels{};
-        auto event = move ? s::Event::Move : s::Event::Open;
+        auto event = translated_resize ? s::Event::Resize : move ? s::Event::Move : s::Event::Open;
         double time = 0;
         for (unsigned tick = 1; tick < 300; ++tick) {
             const bool close_now = interrupt && tick == 19;
@@ -382,13 +409,14 @@ int main(int argc, char **argv) try {
             const Box previous = body;
             const bool translation = (move && tick <= 12) || (interrupt && tick == 8);
             if (translation) { body.x += (tick & 1) ? 10 : 17; body.y -= 6; }
+            if (translated_resize && translation) { body.w += 2; body.h += 1; rest = body; }
             HyprimateWindowObservationV1 wire{};
             wire.tick = tick;
             wire.acquisition_seed = seed;
             wire.event_seed = seed + (event == s::Event::Close ? 2 : event == s::Event::Resize ? 3 : 1);
             wire.event = static_cast<std::uint32_t>(event);
             wire.previous_event = event == s::Event::Close ? static_cast<std::uint32_t>(HYPRIMATE_OPEN) :
-                event == s::Event::Resize ? static_cast<std::uint32_t>(HYPRIMATE_MOVE) :
+                event == s::Event::Resize && !translated_resize ? static_cast<std::uint32_t>(HYPRIMATE_MOVE) :
                 HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT;
             wire.phase = HYPRIMATE_WINDOW_OBSERVE;
             wire.flags = HYPRIMATE_WINDOW_OPEN_ENABLED | HYPRIMATE_WINDOW_MOVEMENT_ENABLED |
@@ -412,7 +440,8 @@ int main(int argc, char **argv) try {
             std::optional<LiquidTranslation> input;
             if (translation) {
                 input.emplace(previous, body);
-                wire.motion_flags = HYPRIMATE_WINDOW_MOTION_SAMPLE | HYPRIMATE_WINDOW_TRANSLATED;
+                wire.motion_flags = HYPRIMATE_WINDOW_MOTION_SAMPLE | HYPRIMATE_WINDOW_TRANSLATED |
+                    (translated_resize ? HYPRIMATE_WINDOW_RESIZED : 0);
                 put(wire.motion_from_body, previous); put(wire.motion_from_capture, previous);
                 put(wire.motion_body, body); put(wire.motion_capture, body);
                 wire.sample_s = elapsed;

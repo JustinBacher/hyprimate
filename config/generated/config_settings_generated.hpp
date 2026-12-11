@@ -42,56 +42,6 @@ enum class DebrisDirection : std::uint8_t { Natural, Fall, Rise, Wind };
 enum class PaperMoveStyle : std::uint8_t { Flutter, Glide };
 enum class Variant : std::uint8_t { Native, CrewCarry, Crane, PieceByPiece };
 
-struct SLiquidShared {
-    Backend backend{};
-    double strength{};
-    double viscosity{};
-    double elasticity{};
-    double momentum{};
-    double variation{};
-    double duration{};
-    std::uint32_t color{};
-    DefaultAnimationEdge defaultAnimationEdge{};
-    EdgeBounds edgeBounds{};
-    double emergeDrag{};
-    Side side{};
-    bool splash{};
-    bool operator==(const SLiquidShared &) const = default;
-};
-
-struct SLiquidTransition {
-    Backend backend{};
-    double duration{};
-    double strength{};
-    std::uint32_t color{};
-    DefaultAnimationEdge defaultAnimationEdge{};
-    EdgeBounds edgeBounds{};
-    double emergeDrag{};
-    double elasticity{};
-    double momentum{};
-    Side side{};
-    bool splash{};
-    bool operator==(const SLiquidTransition &) const = default;
-};
-
-struct SLiquidMovement {
-    Backend backend{};
-    double strength{};
-    double viscosity{};
-    double elasticity{};
-    double momentum{};
-    double variation{};
-    bool operator==(const SLiquidMovement &) const = default;
-};
-
-struct SLiquidSettings {
-    SLiquidShared shared{};
-    SLiquidTransition open{};
-    SLiquidTransition close{};
-    SLiquidMovement movement{};
-    bool operator==(const SLiquidSettings &) const = default;
-};
-
 struct SClothShared {
     Backend backend{};
     double strength{};
@@ -292,6 +242,53 @@ struct SConstructionSettings {
     SConstructionTransition close{};
     SConstructionMovement movement{};
     bool operator==(const SConstructionSettings &) const = default;
+};
+
+struct SLiquidShared {
+    double strength{};
+    double viscosity{};
+    double elasticity{};
+    double momentum{};
+    double variation{};
+    double duration{};
+    std::uint32_t color{};
+    DefaultAnimationEdge defaultAnimationEdge{};
+    EdgeBounds edgeBounds{};
+    double emergeDrag{};
+    Side side{};
+    bool splash{};
+    bool operator==(const SLiquidShared &) const = default;
+};
+
+struct SLiquidMovement {
+    double strength{};
+    double viscosity{};
+    double elasticity{};
+    double momentum{};
+    double variation{};
+    bool operator==(const SLiquidMovement &) const = default;
+};
+
+struct SLiquidTransition {
+    double duration{};
+    double strength{};
+    std::uint32_t color{};
+    DefaultAnimationEdge defaultAnimationEdge{};
+    EdgeBounds edgeBounds{};
+    double emergeDrag{};
+    double elasticity{};
+    double momentum{};
+    Side side{};
+    bool splash{};
+    bool operator==(const SLiquidTransition &) const = default;
+};
+
+struct SLiquidSettings {
+    SLiquidShared shared{};
+    SLiquidMovement movement{};
+    SLiquidTransition open{};
+    SLiquidTransition close{};
+    bool operator==(const SLiquidSettings &) const = default;
 };
 
 struct SPaperShared {
@@ -610,12 +607,12 @@ struct SMovement {
 };
 
 struct SConfig {
-    SLiquidSettings liquid{};
     SClothSettings cloth{};
     SBubbleSettings bubble{};
     SSmokeSettings smoke{};
     SBurnSettings burn{};
     SConstructionSettings construction{};
+    SLiquidSettings liquid{};
     SPaperSettings paper{};
     SSwarmSettings swarm{};
     SWorkspaceSettings workspace{};

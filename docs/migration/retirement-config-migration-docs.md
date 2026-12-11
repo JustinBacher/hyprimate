@@ -23,7 +23,7 @@ The following relaxations were explicitly accepted during qualification and appl
 - **Smoke:** NVIDIA timing accepted (2026-12-04) and Mesa-llvmpipe p95 waived (2026-12-08; no bin distinguishable from native A/A variation, gap is llvmpipe driver/threading overhead). Prompts 16-17 closed on their scoped diagnostic bases (historical-cohort concurrency/memory ratios with no 3% claim; live Open/Close phase-locked with the presentation-clock blocker documented). Criterion 3's Mesa leg is waived for Smoke; the hardware presentation clock, live Move/Resize phase-lock, physical missed-refresh/GPU-peak/VRAM and current-source qualification were **not** waived.
 - **Swarm:** fractional-extent variants accepted under the bounded-fringe gate (at most six pixels over 8/255, maximum 128/255) in place of the perceptual gate for 1.25x Move-to-Close; Criterion 1 tolerance is relaxed for those variants only. Fractional extents remain recorded as not qualified for retirement in the matrix until retired under this waiver.
 - **Construction:** strict +/-3% parity waived in favor of the adopted no-material-regression gate in absolute frame terms; visual review approved (final crew-carry videos; crane and piece-by-piece side-by-side videos approved 2026-12-11); output-recreation soak accepted with its scoped leak verdict (C++ owners balanced, package GL names/bytes unmeasured and named). Protected capture was **not** waived: the 104 px sentinel column is bounded as a native compositor baseline residual, and capture safety remains unqualified while any sentinel pixel is visible. User decision (2026-12-11): no scoped default flip with native fallback. Retired package-only the same day, after the package covered every case native Construction animated ([cutover record](../unified-runtime.md#construction-package-only-cutover-2026-12-11)).
-- **Liquid:** current performance overhead accepted for practical use (Move tuning is not a release blocker absent observable frame problems or reproducible regression); the recentered-Close stock limitation (cannot be authorized from the retained snapshot) is accepted as a permanent documented limitation, with native fallback retained for that case.
+- **Liquid:** current performance overhead accepted for practical use (Move tuning is not a release blocker absent observable frame problems or reproducible regression). The stock limitation on legacy recentered snapshot sampling remains: the package-only cutover uses authorized isolated crop placement, not native fallback or unproven exterior pixels. See the [cutover record](../unified-runtime.md#liquid-package-only-cutover-2026-12-11).
 - **Burn:** performance qualification superseded by the completed motion review (user approved Open; Close/Move satisfactory); no further optimization or extensive benchmarking is required absent a regression. This does not qualify unsupported routes (capture exclusion and the live-owner protection transition remain as recorded in the closeout).
 - **Bubble:** prompt closed on lifecycle and stock-wake witness passes on both drivers; the production output lease and lower-scene refraction/exclusion are restated as blocked on stock Hyprland (no validateScene checkpoint/exclusion fence) and accepted as documented limitations with native fallback. Bubble remains not qualified overall in the matrix.
 - **Not waived (examples):** Cloth host-call-budget injection and current private lifecycle evidence; Planet Hop end-to-end performance, animated HUD blur/popups, wide layout and minimum-hardware equivalence; Rotation live popups, non-1x scales, live Mesa session and Mesa timing; Cube physical HDR10 scanout and presentation timing. Closing these needs evidence or a further explicit waiver.
@@ -83,20 +83,19 @@ For each effect that passes the criteria above (as relaxed by the accepted waive
    - The example should be self-contained and buildable without Hyprimate's native C++ code.
 
 ### 2. Configuration migration contract
-Status: **active**. Construction and Paper are package-only with no backend
-switch (2026-12-11). Liquid defaults to packages only for its qualified cases
-and retains its built-in renderer. Implemented in `src/shader/BackendSelection.hpp`
-(decision + one-time `FallbackLatch`) and `src/window/BackendParameters.hpp` (config accessors + parameter mapping),
+Status: **active**. Construction, Paper and Liquid are package-only without
+backend switches (2026-12-11). Backend selection and parameter mapping are
+implemented in `src/shader/BackendSelection.hpp` (decision + one-time
+`FallbackLatch`) and `src/window/BackendParameters.hpp`,
 wired in `src/plugin/PluginRuntime.cpp`, `src/window/shared/PackageWindowStyle.{hpp,cpp}`,
 `src/window/shader/ShaderStyle.hpp`, and `src/workspace/WorkspaceStyleDispatch.cpp`.
 Covered by `backend-selection-tests` (`src/shader/tests/BackendSelectionTests.cpp`).
 
 1. **Define the migration path:** done
    - [x] Per-effect, per-case flag: `window.<open|close|movement>.options.<style>.backend`
-     (`native|package`) for Liquid, Cloth, Bubble, Smoke and Burn. Construction
-     and Paper backend switches were removed. Remaining settings default to
-     `native` except for scoped Liquid (standard-edge Open, fixed Close,
-     translated Move). Workspace flags use
+     (`native|package`) for Cloth, Bubble, Smoke and Burn. Construction,
+     Paper and Liquid backend switches were removed. Remaining settings
+     default to `native`. Workspace flags use
      `workspace.options.<rotation|planet_hop|cube|lava>.backend`.
      Case keys win over the shared style key; a case without a bundled package (e.g. bubble
      resize, smoke) stays native even when `package` is selected.
@@ -105,7 +104,7 @@ Covered by `backend-selection-tests` (`src/shader/tests/BackendSelectionTests.cp
      renderer; package-only and explicit paths leave ordinary presentation.
    - [x] Runtime fault: compatibility routes latch the failing style/case/package
      with a one-time warning. A changed request or reload clears the latch.
-     An unpresented Open can retry built-in Liquid or Bubble on the same window.
+     An unpresented Bubble Open can retry built-in Bubble on the same window.
      Package-only routes retire the failing instance without substituting another
      renderer or blocking later eligible instances.
    - [x] Parameter mapping: existing `window.*.options.<style>.*` values map onto the bundled

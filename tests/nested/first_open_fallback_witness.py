@@ -6,11 +6,12 @@ compute_evidence.py. The compiler builds only a private, independent fixture;
 no installed package is modified. Run, for example::
 
     python3 tests/nested/first_open_fallback_witness.py /tmp/open-witness \
-        --plugin build/hyprimate.so --render-node /dev/dri/renderD128
+        --old-binary /path/to/pre-cutover/hyprimate.so --render-node /dev/dri/renderD128
 
-The explicit missing bundled selector never touches the compiled-in package
-root. If that root has no Liquid bundle, pass --expect-missing-implicit-bundle
-to also verify the legacy automatic fallback without staging anything.
+This historical witness compares against built-in Liquid and requires a binary
+from before the package-only cutover. If its compiled-in package root has no
+Liquid bundle, pass --expect-missing-implicit-bundle to also verify its legacy
+automatic fallback without staging anything.
 """
 import argparse
 import json
@@ -163,7 +164,8 @@ def verify(session, glsl, wasm, invalid, missing_implicit_bundle):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('output', type=Path)
-    parser.add_argument('--plugin', required=True, type=Path)
+    parser.add_argument('--old-binary', required=True, type=Path,
+                        help='pre-cutover plugin with the built-in Liquid renderer')
     parser.add_argument('--render-node', type=Path)
     parser.add_argument('--runtime-root', type=Path, default=Path('/var/tmp'))
     parser.add_argument('--expect-missing-implicit-bundle', action='store_true')
@@ -171,14 +173,14 @@ def main():
     out = args.output.resolve()
     out.mkdir(parents=True, exist_ok=False)
     glsl, wasm, invalid = make_fixtures(out)
-    result = evidence.session_run(out / 'session', args.plugin.resolve(strict=True),
+    result = evidence.session_run(out / 'session', args.old_binary.resolve(strict=True),
                                   args.render_node, 'native',
                                   lambda session: verify(session, glsl, wasm, invalid,
                                                          args.expect_missing_implicit_bundle),
                                   runtime_root=args.runtime_root.resolve(strict=True))
     log = (out / 'session/private-hyprland.log').read_text(errors='replace')
     require('wasm trap' in log, 'selective Open fault did not produce a guest trap diagnostic')
-    result['plugin_sha256'] = evidence.construction.digest(args.plugin)
+    result['plugin_sha256'] = evidence.construction.digest(args.old_binary)
     if args.expect_missing_implicit_bundle:
         require('package backend for open:  unavailable, using the native renderer:' in log,
                 'automatic missing bundle had no legacy fallback diagnostic')
