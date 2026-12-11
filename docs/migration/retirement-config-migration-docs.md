@@ -22,7 +22,7 @@ The following relaxations were explicitly accepted during qualification and appl
 - **Paper:** Close-cadence p95 gate left open by decision (averages inside the 4.17 ms budget; shared scheduler unchanged). Criterion 3 is satisfied on averages for Paper.
 - **Smoke:** NVIDIA timing accepted (2026-12-04) and Mesa-llvmpipe p95 waived (2026-12-08; no bin distinguishable from native A/A variation, gap is llvmpipe driver/threading overhead). Prompts 16-17 closed on their scoped diagnostic bases (historical-cohort concurrency/memory ratios with no 3% claim; live Open/Close phase-locked with the presentation-clock blocker documented). Criterion 3's Mesa leg is waived for Smoke; the hardware presentation clock, live Move/Resize phase-lock, physical missed-refresh/GPU-peak/VRAM and current-source qualification were **not** waived.
 - **Swarm:** fractional-extent variants accepted under the bounded-fringe gate (at most six pixels over 8/255, maximum 128/255) in place of the perceptual gate for 1.25x Move-to-Close; Criterion 1 tolerance is relaxed for those variants only. Fractional extents remain recorded as not qualified for retirement in the matrix until retired under this waiver.
-- **Construction:** strict +/-3% parity waived in favor of the adopted no-material-regression gate in absolute frame terms; visual review approved (final crew-carry videos); output-recreation soak accepted with its scoped leak verdict (C++ owners balanced, package GL names/bytes unmeasured and named). Protected capture was **not** waived: the 104 px sentinel column is bounded as a native compositor baseline residual, and capture safety remains unqualified while any sentinel pixel is visible.
+- **Construction:** strict +/-3% parity waived in favor of the adopted no-material-regression gate in absolute frame terms; visual review approved (final crew-carry videos; crane and piece-by-piece side-by-side videos approved 2026-12-11); output-recreation soak accepted with its scoped leak verdict (C++ owners balanced, package GL names/bytes unmeasured and named). Protected capture was **not** waived: the 104 px sentinel column is bounded as a native compositor baseline residual, and capture safety remains unqualified while any sentinel pixel is visible. User decision (2026-12-11): no scoped default flip with native fallback. Retired package-only the same day, after the package covered every case native Construction animated ([cutover record](../unified-runtime.md#construction-package-only-cutover-2026-12-11)).
 - **Liquid:** current performance overhead accepted for practical use (Move tuning is not a release blocker absent observable frame problems or reproducible regression); the recentered-Close stock limitation (cannot be authorized from the retained snapshot) is accepted as a permanent documented limitation, with native fallback retained for that case.
 - **Burn:** performance qualification superseded by the completed motion review (user approved Open; Close/Move satisfactory); no further optimization or extensive benchmarking is required absent a regression. This does not qualify unsupported routes (capture exclusion and the live-owner protection transition remain as recorded in the closeout).
 - **Bubble:** prompt closed on lifecycle and stock-wake witness passes on both drivers; the production output lease and lower-scene refraction/exclusion are restated as blocked on stock Hyprland (no validateScene checkpoint/exclusion fence) and accepted as documented limitations with native fallback. Bubble remains not qualified overall in the matrix.
@@ -85,7 +85,8 @@ For each effect that passes the criteria above (as relaxed by the accepted waive
 ### 2. Configuration migration contract
 Status: **active** (Paper defaults to its package under waiver since
 2026-12-09; Liquid defaults to its package for qualified cases under waiver
-since 2026-12-10; both built-in renderers are retained). Implemented in `src/shader/BackendSelection.hpp` (decision + one-time
+since 2026-12-10; both built-in renderers are retained. Construction is retired
+package-only since 2026-12-11, with no backend switch). Implemented in `src/shader/BackendSelection.hpp` (decision + one-time
 `FallbackLatch`), `src/window/BackendParameters.hpp` (config accessors + parameter mapping),
 wired in `src/plugin/PluginRuntime.cpp`, `src/window/shared/PackageWindowStyle.{hpp,cpp}`,
 `src/window/shader/ShaderStyle.hpp`, and `src/workspace/WorkspaceStyleDispatch.cpp`.
@@ -93,8 +94,8 @@ Covered by `backend-selection-tests` (`src/shader/tests/BackendSelectionTests.cp
 
 1. **Define the migration path:** done
    - [x] Per-effect, per-case flag: `window.<open|close|movement>.options.<style>.backend`
-     (`native|package`) for Liquid, Paper, Cloth, Bubble, Smoke, Burn and Construction.
-     The settings default to `native` except Paper and scoped Liquid (standard-edge Open
+     (`native|package`) for Liquid, Paper, Cloth, Bubble, Smoke and Burn; Construction's
+     keys were removed when it retired package-only. The settings default to `native` except Paper and scoped Liquid (standard-edge Open
      and fixed Close, translated Move). Workspace flags use
      `workspace.options.<rotation|planet_hop|cube|lava>.backend`.
      Case keys win over the shared style key; a case without a bundled package (e.g. bubble
@@ -103,7 +104,7 @@ Covered by `backend-selection-tests` (`src/shader/tests/BackendSelectionTests.cp
      that case; logged once per style/case/package.
    - [x] Runtime fault: the failing style/case/package is latched with a one-time warning;
      later instances fall back and other cases/effects are unaffected. An unpresented
-     Open can retry built-in Liquid, Construction or Bubble on the same window.
+     Open can retry built-in Liquid or Bubble on the same window.
      A changed request or reload clears the latch and may retry the package.
    - [x] Parameter mapping: existing `window.*.options.<style>.*` values map onto the bundled
      package's declared parameters by name (enum options as their package integer codes,

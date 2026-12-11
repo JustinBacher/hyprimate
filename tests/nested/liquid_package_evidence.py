@@ -7,9 +7,9 @@ cannot certify exterior pixels for ordinary off-centre recentered closes.
 
 Close expectations by mode:
 
-- Default (explicit manifest, recentered, Liquid base style): built-in Liquid
-  is selected for Close before admission. Native Liquid frames draw the Close,
-  shader Close draws are zero, and the finalized log carries exactly one
+- Default (explicit manifest, recentered, Liquid base style): the explicit path
+  keeps Close without substitution. Neither shader nor built-in Liquid Close
+  frames draw, and the finalized log carries exactly one
   "recentered Liquid Close is unsupported" warning.
 - ``--expect-fixed-close``: a fixed-placement manifest; the package Close draws.
 - ``--backend-default``: the package arm sets no backend, effect or Liquid

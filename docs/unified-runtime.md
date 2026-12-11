@@ -1,6 +1,6 @@
 # Unified effect runtime: qualification milestones
 
-The [native capability and migration matrix](unified-native-matrix.md) lists the references to preserve. The package runtime supports WASM CPU stages, portable compute, private depth, dynamic geometry and authorized workspace capture. Cube, Lava, no-HUD Rotation, focused Planet Hop, scoped Liquid and Smoke, device-aligned Swarm Open/Move/active resize/Close, and worker-backed Cloth movement have ordinary package candidates. **Paper is retired under its accepted waiver (2026-12-09): the bundled paper package is the default backend for Open/Close/Move/Resize, including fractional scale, and the native renderer remains intact as the flag-selected fallback (final removal is a later step). No other native effect is qualified for retirement yet; every other effect above keeps its native default.**
+The [native capability and migration matrix](unified-native-matrix.md) lists the references to preserve. The package runtime supports WASM CPU stages, portable compute, private depth, dynamic geometry and authorized workspace capture. Cube, Lava, no-HUD Rotation, focused Planet Hop, scoped Liquid and Smoke, device-aligned Swarm Open/Move/active resize/Close, and worker-backed Cloth movement have ordinary package candidates. **Paper is retired under its accepted waiver (2026-12-09): the bundled paper package is the default backend for Open/Close/Move/Resize, including fractional scale, and every normal build installs it (since 2026-12-11); the native renderer remains intact as the flag-selected fallback (final removal is a later step). Liquid is retired only for its qualified cases (2026-12-10): standard-edge Open, translated Move and fixed Close default to the package, and built-in Liquid remains for recentered Close, custom edge rules and independent Resize. Swarm was already package-only. Construction is retired package-only (2026-12-11): every event runs through its bundled package, with no built-in renderer or backend switch in production ([record](#construction-package-only-cutover-2026-12-11)). Bubble, Burn, Cloth, Cube, Lava, Planet Hop, Rotation and Smoke keep their native defaults for the reasons in the [scoped package-default review](#scoped-package-default-review-2026-12-10).**
 
 **Evidence links:** This qualification log references temporary `/tmp` and `/var/tmp` artifacts from the original local runs. Those files are not included in the repository, so the absolute links will not resolve for other readers; this document records the qualification narrative, not checked-in copies of that evidence.
 
@@ -120,17 +120,42 @@ Compare private native/candidate builds in alternating runs only in a reserved q
 ### Scoped package-default review (2026-12-10)
 
 Paper remains retired under waiver (2026-12-09), with its built-in renderer
-retained as fallback. Liquid's default changed only for the qualified window
+retained as fallback. Since 2026-12-11 every normal build installs the Paper
+packages; before that they required `HYPRIMATE_BUILD_SHEET_SHADERS` or
+staging, so a default install used built-in Paper after a one-time
+unavailable-package warning. Liquid's default changed only for the qualified window
 cases below (2026-12-10). Swarm was already package-backed in production and
 has no built-in fallback there. The [Brief I waiver ledger](migration/retirement-config-migration-docs.md#accepted-relaxations-and-waivers-user-decisions-2026-12-09)
 is authoritative for accepted limitations. Completing an evidence prompt does
 not approve a cutover or waive a failed stock fallback.
 
+**Paper normal-install witness (2026-12-11).** A private normal install
+(`hyprimate` target plus `cmake --install`, no staging or Cloth option) on
+stock Hyprland 0.57.2 with NVIDIA GLES (RTX 2070 SUPER, `renderD130`) and no
+backend or effect keys drew Paper Open / Move / Resize / Close through the
+installed packages: 20 / 87 / 52 / 33 shader frames, zero built-in Paper
+frames and no unavailable-package warning. With `wasm-paper-crumple` hidden,
+Close drew 35 built-in Paper frames, Move and Resize stayed on their packages,
+and the log carried one unavailable warning each for Open and Close. The Open
+stage of that control still counted 20 shader frames and no built-in Paper
+frames; this missing-package Open route is unexplained. Evidence:
+`/var/tmp/paper-default-install-evidence-20261211/`.
+
+**Paper large windows (2026-12-11).** The Paper crumple and resize guests and
+their handoff rejected extents over 960 logical pixels, so a full-output
+Paper Open faulted its worker and drew nothing; the same packages failed on
+the previous HEAD. They now share a 16,384-pixel bound with fixed-size mesh
+and handoff storage. Stock NVIDIA tiled Open/Close drew 69/35 frames at
+1280×960, 55/32 at 2560×1440 and 85/31 at 2560×1440 scale 1.5, with no
+fallback warnings. A floating 2000×1100 Move and Resize drew 79 and 59 frames;
+that window's Close recorded none and remains unverified. Evidence:
+`/var/tmp/paper-large-evidence/`.
+
 | Effect | Recorded scope and cutover blocker |
 |---|---|
-| Liquid | **Scoped package default under waiver (2026-12-10).** Standard-edge Open and fixed Close, and translated Move, use the installed package. Recentered Close selects built-in Liquid before snapshot admission, including when requested by explicit path. Built-in routing remains for custom edge rules and independent Resize; the native backend can also be selected explicitly. |
+| Liquid | **Scoped package default under waiver (2026-12-10).** Standard-edge Open and fixed Close, and translated Move, use the installed package. With the default backend, a recentered Close selects built-in Liquid before snapshot admission. Since the explicit no-substitution change (2026-12-10, `af67f27`), an explicit recentered package path keeps the event and leaves the ordinary compositor Close; both routes warn once. Built-in routing remains for custom edge rules and independent Resize; the native backend can also be selected explicitly. |
 | Swarm | Existing trusted package route unchanged. [Device-aligned and fractional-origin evidence](#swarm-full-event-qualification) and the bounded-fringe waiver do not authorize a broader default. Fractional capture extents and a monitor-scale change within the same lifecycle require built-in fallback, but the native adapter is test-only and the production package still allows lifecycle rebind. The missing-package stock Open drew no Swarm frames. |
-| Construction | Native default retained. A fault before the first Open draw now retries built-in Construction, and the [relaxed timing gate and approved crew-carry scope](migration/liquid-burn-construction-closeouts.md#construction-retirement-follow-up) stand. Protected capture remains unqualified: the 104-pixel sentinel column is identical to the effect-disabled native control and belongs to the compositor's protected-capture path, not the package. The Open-fault witness does not verify that separate route. |
+| Construction | **Retired, package-only (2026-12-11).** Open, Move, Resize and Close run through `bundled:wasm-construction/effect-unified` for every transport, with no built-in substitution and no backend switch; see the [cutover record](#construction-package-only-cutover-2026-12-11). Protected sources leave ordinary presentation, as the built-in renderer also declined them. The 104-pixel protected-capture sentinel remains a compositor residual. |
 | Bubble | Native default retained. A fault before the first Open draw now retries built-in Bubble. Stock Open, translated Move, interrupted Close and source-free wakes have lifecycle witnesses. Independent Resize has no bundled case; a production output lease, lower-scene refraction and capture exclusion remain outside the stock wake proof. |
 | Cloth | Native default retained. The [prompt 4 evidence below](#references-and-retirement-gates) records host-call-budget isolation in the real Move/Resize guests and current private NVIDIA lifecycle passes, including fade-on and interrupted transitions. Private Mesa lifecycle remains harness-blocked; the budget fault is offscreen evidence, not a stock first-event fallback witness. Brief I records no scoped cutover disposition for those limits. |
 | Rotation | Native default retained. Prompt 9 records qualified gap-fill/static-HUD replay and scoped NVIDIA live popup, blur and scale witnesses. NVIDIA hardware presentation timing is still inconclusive; the Mesa guest timing misses the margin for most fills, and its live popup/blur matrix is not witnessed. Brief I does not waive the remaining combinations. See [Rotation evidence](#rotation-package-candidate). |
@@ -170,10 +195,60 @@ at unset backend settings: 79 / 56 / 54 frames with blur off and 75 / 54 / 55
 with blur on. The blurred fixed Close used native unwarped pre-blur.
 Replacing only the manifest's Close placement with recentered, both blur
 modes and the explicit recentered path drew 54 built-in Liquid Close frames,
-zero shader Close frames and one pre-admission warning per run. All Closes
+zero shader Close frames and one pre-admission warning per run. The
+explicit-path result predates `af67f27`; the witness now expects an explicit
+recentered Close to draw neither shader nor built-in Liquid frames, which
+this review did not rerun. All Closes
 erased exactly. An independent resize in each default run drew zero shader
 frames; protected-source controls also drew zero. The recentered waiver
 does not grant access to any additional retained pixels.
+
+### Construction package-only cutover (2026-12-11)
+
+Construction is the first effect retired without a native fallback, per the
+[cutover plan](migration/package-only-runtime-plan.md#construction-package-only-cutover).
+The user approved crew-carry (2026-12-08) and crane and piece-by-piece
+(2026-12-11) side-by-side videos. Every normal build installs
+`wasm-construction`, and every event uses `effect-unified.json`, so one guest
+carries Open through Move/Resize into Close. `window.movement.options.construction.variant`
+maps onto the package `transport`. The production native renderer
+(`ConstructionLiveStyle`, `ConstructionRenderer`, `ConstructionStyle`) and the
+three `window.*.options.construction.backend` keys are removed; shared
+simulation sources remain because the guest compiles them. A missing,
+denied or faulting package leaves ordinary compositor presentation with a
+one-time warning.
+
+Coverage added for this cutover: the opt-in `window_lifecycle.partial_close_source`
+capability copies only the visible intersection of a partially off-output
+Close into a cleared crop; the guest admits fractional scales, clipped fresh
+Close with the native crop rules, the motion changes the native motion site
+admitted, and Close after a seated Open tail from the freshly authorized
+snapshot. Offscreen replay compares the package against the former native
+raster at 1.25 and 1.5 for every transport. A package Open that ended early
+no longer lets its layout interpolation start built-in base-style motion.
+
+Stock Hyprland 0.57.2, NVIDIA RTX 2070 SUPER (`renderD130`), no backend keys;
+package / built-in frames:
+
+| Case | Frames |
+|---|---|
+| Scale 1: tiled Open, Move, Resize, Close | 36/0, 69/0, 52/0, 52/0 |
+| Crane Move, Resize | 211/0, 52/0 |
+| Piece by piece Move, Resize | 195/0, 52/0 |
+| Scale 1.5: tiled Open, Move, Resize, Close | 35/0, 68/0, 53/0, 52/0 |
+| Partially off-output Close (440×300 at x=−170) | 52/0, erased exactly |
+| Close during a seated Open tail | 52/0 |
+| Protected source (and former native control) | 0/0 (0/0) |
+| Missing package, all four events | 0/0, one warning per event |
+| Trapped Open, then a second window | 0/0, then 36/0 |
+
+Liquid and Paper default Opens in the same build still drew through their
+packages. Evidence: `/var/tmp/construction-default-stock-20261211/` and
+`/var/tmp/construction-retire-evidence/`. Limitations: a mid-event output
+scale change interrupts into ordinary presentation, because the host refuses a
+lifecycle source whose scale changed; the host partial copy is witnessed on
+stock but has no direct unit test; Mesa replay was not run (the context
+selected NVIDIA).
 
 ### Configuration migration contract
 
@@ -2268,7 +2343,8 @@ TMPDIR=/var/tmp/hyprimate-compiler-tmp /usr/bin/python tests/nested/liquid_packa
 ```
 
 Use `--expect-fixed-close` to require the fixed manifest, or pass a recentered
-copy to verify built-in Close and a one-time warning. A normal install
+copy to verify the one-time denial warning: the explicit path then draws no
+Liquid Close, while `--backend-default` draws built-in Liquid. A normal install
 ships the fixed manifest; pass its path and `--backend-default` to exercise
 the three unset backend defaults rather than explicit paths. Add `--blur`
 to test native blur at 0.82 opacity. The witness checks zero shader draws

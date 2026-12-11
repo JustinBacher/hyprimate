@@ -483,7 +483,14 @@ analysis for both arms: native Open reached `native-seated` with zero
 settled-endpoint pixel differences across Open/Move/Resize, and package
 Resize ended at the expected final geometry with shader draws recorded for
 Open/Move/Resize/regional Close/tiled Open and no native fallback lines.
-Human visual review of this piece-by-piece footage is not recorded.
+That rerun's footage was not reviewed by a person. On 2026-12-11 the user
+approved side-by-side crane and piece-by-piece videos (native left, package
+right; NVIDIA RTX 2070 SUPER, current source, explicit `effect-unified.json`)
+in `.project-manager/evidence/construction-crane-piece-review-20261211/review/`.
+In those captures the floating Open was interrupted by a resize in both arms
+and failed analysis, and the package Open lacked paired mapped-blur callbacks;
+the approval covers the Move and Resize transports, with Open and Close
+approved earlier from the crew-carry footage.
 
 In `construction-live-safety-lockfix-20261209`, native and package both showed
 active draws before dynamic capture revocation, redacted the observed

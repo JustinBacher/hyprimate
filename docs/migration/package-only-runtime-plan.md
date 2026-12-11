@@ -4,8 +4,9 @@
 
 **Status:** Stock retained Close placement, compositor-owned Close blur, and
 explicit window/workspace no-substitution are implemented. Standalone Close
-passed on stock NVIDIA and stock Mesa/VKMS. This is not a package-only cutover:
-the native renderers and legacy automatic fallback remain. See the
+passed on stock NVIDIA and stock Mesa/VKMS. Construction is the first effect
+cut over package-only (2026-12-11); the other native renderers and the legacy
+automatic fallback remain. See the
 [remaining gates](#remaining-gates-for-a-package-only-cutover).
 
 ### Retained Close qualification
@@ -202,6 +203,35 @@ Once the public contract passes independently, migrate each bundled effect as an
 
 **First implementation milestone:** a third-party package can recenter a retained Close on stock Hyprland, using only authorized pixels and with no effect-specific host branch. That proves the design before we expand it to blur, scene inputs, or detached drawing.
 
+### Construction package-only cutover
+
+**Status (2026-12-11): done.** Construction runs only from `wasm-construction/effect-unified`; the production native renderer and its backend switch are removed. The coverage below was closed as follows: `window_lifecycle.partial_close_source` for clipped Close; fractional-scale guest paths; native motion admission; and seated Open → Close from the freshly authorized snapshot rather than a synthesized presentation receipt. Admission semantics changed only for Construction (no substitution, no fault latch); Liquid, Paper and Bubble keep the compatibility latch. Citations to `ConstructionLiveStyle.cpp` and `ConstructionStyle.hpp` below refer to the removed renderer. Remaining limits and the stock record: [cutover record](../unified-runtime.md#construction-package-only-cutover-2026-12-11).
+
+**Gate (user decision 2026-12-11):** Do not flip the default until the package covers every case native Construction would animate, with no native renderer substitution. A denied capability leaves ordinary compositor presentation; it does not authorize another renderer (`docs/migration/package-only-runtime-plan.md:62-68,84-99,199-201`).
+
+**Coverage to match**
+
+- **Open:** Native admits positive-duration, usable goal, rest capture and work area; the guest additionally requires integral scale and device-pixel capture edges and a capture enclosing the body (`src/window/construction/ConstructionLiveStyle.cpp:120-130`; `examples/shaders/wasm-construction/simulation.cpp:90-98,342-368`). Fractional scale and nonintegral edges are native-capable gaps; body-excluding reframes require comparison against native output, not assumed parity.
+- **Move:** Native admits usable endpoints, valid timing and a real translation without workspace shift; `crew_carry`, `crane` and `piece_by_piece` use their respective motion models. `native` deliberately opts out. The guest additionally rejects fractional scale and some capture/inset changes; alternate variants require a valid authorized output layout (`src/window/construction/ConstructionLiveStyle.cpp:259-261`; `src/window/construction/ConstructionMotionSite.cpp:69-80`; `examples/shaders/wasm-construction/simulation.cpp:112-115,176-196,263-339`).
+- **Resize:** The three non-native transports use intact stretch when `MotionSite::admits` sees a real size change; `native` opts out. The guest’s fractional-scale and geometry gates likewise need parity testing (`src/window/construction/ConstructionMotionSite.cpp:69-79`; `examples/shaders/wasm-construction/README.md:8-14`; `examples/shaders/wasm-construction/simulation.cpp:263-326`).
+- **Fresh Close:** Native accepts a positive finite scale and a clipped crop when the required source is covered; its test admits an identity, partially off-screen crop at 1.5×. The guest requires scale 1, integral capture and full on-screen enclosure. The host also requires the complete rounded crop inside the snapshot and isolates only that complete rectangle (`src/window/construction/ConstructionCloseSite.cpp:85-107,138-152`; `src/window/construction/tests/ConstructionCloseSiteTests.cpp:278-302`; `examples/shaders/wasm-construction/simulation.cpp:252-257`; `src/window/WindowAnimationsClose.tpp:446-463`; `src/shader/hyprland/WindowRenderer.cpp:517-550`).
+- **Retained/regional Close:** Native requires a matching published body/capture and current artwork, and rejects an attached crane; it can use native-seated publication. The guest additionally requires the immediately preceding projected tick to be promoted and matching, and rejects native-seated or unpromoted publication. Determine which of those native-admitted cases can obtain a host-validated predecessor on stock before claiming parity (`src/window/construction/ConstructionLiveStyle.cpp:193-222`; `examples/shaders/wasm-construction/simulation.cpp:225-246`; `examples/shaders/wasm-construction/README.md:29-34`).
+- **Shared denials:** Protected mapped and Close sources are denied for both routes; preserve ordinary presentation, not new access. Invalid timing, shifted workspace, changed scope, stale publication and missing layout need case-by-case comparison: a package denial alone does not prove native would animate (`src/window/construction/ConstructionStyle.hpp:55-59`; `src/window/WindowAnimationsMapped.tpp:331-342`; `src/window/WindowAnimationsClose.tpp:250-256`; `examples/shaders/wasm-construction/README.md:25-34`).
+
+**Capabilities and package work**
+
+1. Provide any package a versioned, owner-only source grant describing logical capture, actual isolated device-pixel crop, scale, transform, clipping and source-local mapping. Support fractional origins/scales and clipped crops only where snapshot provenance and bounds prove the exposed pixels; never expose the monitor framebuffer or synthesize missing pixels. Reuse the crop for the event, and revoke it on owner/output/protection changes (`docs/migration/package-only-runtime-plan.md:68-82,129-138`; `src/shader/hyprland/WindowRenderer.cpp:541-550`).
+2. Make Construction’s guest and shaders consume that mapping instead of `fixed()`, scale-1 and full-screen tests; emit only authorized Close source faces, including native’s bilinear-edge restriction. Remove guest-only integral-scale restrictions for Open and motion after validating sampling and device alignment. Preserve real body/capture and timing restrictions where native needs them (`examples/shaders/wasm-construction/simulation.cpp:90-115,252-255,342-360,430-445`; `src/window/construction/ConstructionCloseSite.cpp:138-152`).
+3. Supply a generic, revocable committed-predecessor/source handoff with owner, output, geometry and presentation provenance, including a verified native-seated identity where available. Let the guest reconstruct regional Close only from that grant. Extend the existing authorized output-layout contract if it cannot represent a native-admitted alternate Move; do not invent output inventory or source pixels (`src/window/shared/PackageWindowStyle.cpp:648-683`; `examples/shaders/wasm-construction/simulation.cpp:176-196,225-246`; `docs/migration/package-only-runtime-plan.md:97-99,133-138,220-225`).
+4. Qualify the generic capabilities with independent packages and stock compositor evidence before using them for Construction. If stock cannot prove the necessary source or accepted predecessor, keep the default unchanged and record the unavailable capability; guessed transparency or a display draw is not proof (`docs/migration/package-only-runtime-plan.md:80-82,162-169,189-197`).
+
+**Admission and cutover**
+
+- Represent admission as **admitted / declined / faulted**, including retained handoff and source binding. A guest `DECLINE` or host refusal is per-window, releases its resources and leaves ordinary presentation; it must not latch an event. In particular, replace the unconditional fault notes on false `begin()` for Open, motion and Close, including the retained branch. Real execution faults retain fault latching, but a retired Construction route must never select native as the consequence (`src/window/shared/PackageWindowStyle.cpp:270-296,414-418,614-620,679-697,947-959,1614-1636`; `docs/migration/package-only-runtime-plan.md:97-99`).
+- Add `wasm-construction` and its complete manifests, shaders, WASM and atlas to the normal generated-package install loop, respecting staged-package precedence and declaring its model/atlas inputs; atlas generation needs host C++ and libpng. Flip the Open, Close and movement backend defaults only after the gates pass, remove Construction’s native fallback dispatch and obsolete switch as part of retirement, and update generated configuration and user-facing descriptions (`src/window/shader/Style.cmake:11-17,31-53,172-227`; `examples/shaders/wasm-construction/README.md:49-57`; `config/settings.json:122-124`; `docs/migration/package-only-runtime-plan.md:199-201`).
+- **Visual scope:** Crew-carry footage has user approval; piece-by-piece footage has no recorded human review, and crane has no recorded approval in that closeout. Do not treat package draw receipts as approval for those variants (`docs/migration/liquid-burn-construction-closeouts.md:471-486,649-660`).
+- On stock Hyprland 0.57.2, adapt `tests/nested/liquid_package_evidence.py`, `tests/nested/first_open_fallback_witness.py`, `tests/nested/window_open_lifecycle_evidence.py` and `tests/nested/mapped_package_blur_evidence.py` to run an **unset-backend** Construction arm first: Open, each Move transport, Resize, fresh and retained Close; compare fractional/off-screen Close against native controls; check protected parity, missing and faulting packages with zero native substitution, healthy sibling instances and unaffected other effects. Verify actual package draws, ordinary presentation on denial, cleanup, and visual review separately (`tests/nested/liquid_package_evidence.py:40-76,307-346`; `tests/nested/first_open_fallback_witness.py:114-141,163-184`; `tests/nested/window_open_lifecycle_evidence.py:392-411`; `tests/nested/mapped_package_blur_evidence.py:444-484`; `docs/migration/package-only-runtime-plan.md:162-169`).
+
 ### Remaining gates for a package-only cutover
 
 - **Upstream — scene validity and capture exclusion.** The compositor must
@@ -225,9 +255,10 @@ Once the public contract passes independently, migrate each bundled effect as an
   evidence; display-only and model tests cannot close those gates.
 - **Renderer retirement.** Use the [effect qualification matrix](../unified-native-matrix.md)
   and the [accepted waivers](retirement-config-migration-docs.md#accepted-relaxations-and-waivers-user-decisions-2026-12-09)
-  for each effect's remaining scope. In particular, Paper's package default
-  still intentionally leaves a selectable native fallback; Liquid's default
-  is limited to qualified cases. Remove neither fallback as an incidental
+  for each effect's remaining scope. Construction is retired package-only.
+  Paper's package default still intentionally leaves a selectable native
+  fallback, and Liquid's default is limited to qualified cases. Remove neither
+  fallback as an incidental
   consequence of the stock witnesses. The package-only goal also requires
   eliminating routing that depends on bundled origin without changing the
   documented behavior of packages that use it today.
