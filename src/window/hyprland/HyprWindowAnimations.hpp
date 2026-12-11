@@ -4,7 +4,6 @@
 
 class CHyprWindowPort;
 struct SLiquidModule;
-struct SPaperModule;
 struct SClothModule;
 struct SBubbleModule;
 struct SSwarmModule;
@@ -18,7 +17,6 @@ namespace hyprimate::animation {
 }
 
 using ProductionStyles = hyprimate::animation::StyleList<SLiquidModule,
-    SPaperModule,
     SClothModule,
     SBubbleModule,
     SSwarmModule,

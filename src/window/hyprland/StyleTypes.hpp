@@ -5,7 +5,6 @@
 #include "window/burn/BurnStyle.hpp"
 #include "window/cloth/ClothStyle.hpp"
 #include "window/liquid/LiquidStyle.hpp"
-#include "window/paper/PaperStyle.hpp"
 #include "window/shader/ShaderStyle.hpp"
 #include "window/smoke/SmokeStyle.hpp"
 #include "window/swarm/SwarmStyle.hpp"

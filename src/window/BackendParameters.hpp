@@ -200,7 +200,11 @@ namespace hyprimate::backend {
                     put(out, "force_direction", enum_value(transition.forceDirection));
                     put(out, "rotation_intensity", real_value(transition.rotationIntensity));
                     put(out, "settling", real_value(transition.settling));
-                    put(out, "simulation_quality", enum_value(transition.simulationQuality));
+                    // Adaptive (0) has no package code: omit it so the bundled
+                    // package default (Low) stands; explicit effect_parameters
+                    // still win. Low/Medium/High map to codes 1/2/3.
+                    if (transition.simulationQuality != SimulationQuality::Adaptive)
+                        put(out, "simulation_quality", enum_value(transition.simulationQuality));
                     put(out, "duration_ms", real_value(transition.duration));
                     if (which == Case::Open) {
                         put(out, "unfold_tension", real_value(transition.unfoldTension));
@@ -404,8 +408,8 @@ namespace hyprimate::backend {
 
     // The effective backend for one window case of the selected style. The
     // generated reader resolves per-case flags over the shared flag, so the
-    // per-case field is authoritative. Paper has no movement settings group;
-    // its move/resize cases use the shared flag.
+    // per-case field is authoritative. Paper and Construction are
+    // package-only and always select their bundled packages.
     inline Backend window_backend(const config::SConfig &config, config::Style style,
         Case which) {
         using namespace config;
@@ -425,9 +429,8 @@ namespace hyprimate::backend {
                 return which == Case::Move ? to_backend(liquid.movement.backend) : Backend::Native;
             }
             case Style::Paper:
-                if (which == Case::Open) return to_backend(config.paper.open.backend);
-                if (which == Case::Close) return to_backend(config.paper.close.backend);
-                return to_backend(config.paper.shared.backend);
+            case Style::Construction:
+                return Backend::Package;
             case Style::Cloth:
                 if (which == Case::Open) return to_backend(config.cloth.open.backend);
                 if (which == Case::Close) return to_backend(config.cloth.close.backend);
@@ -444,8 +447,6 @@ namespace hyprimate::backend {
                 if (which == Case::Open) return to_backend(config.burn.open.backend);
                 if (which == Case::Close) return to_backend(config.burn.close.backend);
                 return to_backend(config.burn.movement.backend);
-            case Style::Construction:
-                return Backend::Package;
             case Style::Swarm:
             case Style::Shader:
                 // Swarm is package-backed already; Shader is the package

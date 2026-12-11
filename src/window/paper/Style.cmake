@@ -8,14 +8,6 @@ target_sources(hyprimate-core PRIVATE
 find_package(Threads REQUIRED)
 target_link_libraries(hyprimate-core PRIVATE Threads::Threads)
 
-target_sources(hyprimate PRIVATE
-    src/window/paper/PaperLiveStyle.cpp
-    src/window/paper/PaperDraw.cpp
-    src/window/paper/PaperRenderer.cpp
-    src/window/paper/PaperMaterial.cpp
-    src/window/paper/PaperRenderMesh.cpp
-)
-
 if(BUILD_TESTING)
     add_executable(paper-crumple-tests src/window/paper/tests/PaperCrumpleTests.cpp)
     target_link_libraries(paper-crumple-tests PRIVATE hyprimate-core)
@@ -57,13 +49,6 @@ if(BUILD_TESTING)
     target_include_directories(paper-render-mesh-failure-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
     add_test(NAME paper-render-mesh-failure-tests COMMAND paper-render-mesh-failure-tests)
 
-    add_executable(paper-style-tests
-        src/window/paper/tests/PaperStyleTests.cpp
-        src/window/paper/PaperLiveStyle.cpp)
-    add_dependencies(paper-style-tests generate-config)
-    target_link_libraries(paper-style-tests PRIVATE hyprimate-core)
-    target_include_directories(paper-style-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests ${CONFIG_GENERATED_DIR})
-    add_test(NAME paper-style-tests COMMAND paper-style-tests)
     if(HYPRIMATE_ENABLE_WASM)
         option(HYPRIMATE_PAPER_OPEN_REPLAY "Enable the real Paper Open offscreen replay" OFF)
         set(WASI_SDK_PATH "$ENV{WASI_SDK_PATH}" CACHE PATH "WASI SDK for the paper model replay")

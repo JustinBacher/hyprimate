@@ -439,8 +439,6 @@ inline Variant parse_variant(const std::string& text) noexcept {
 struct SConfigValues {
     SP<Config::Values::CStringValue> m_globalLiquidBackend;
     CConfigValue<Config::STRING> m_globalLiquidBackendSet;
-    SP<Config::Values::CStringValue> m_globalPaperBackend;
-    CConfigValue<Config::STRING> m_globalPaperBackendSet;
     SP<Config::Values::CStringValue> m_globalClothBackend;
     CConfigValue<Config::STRING> m_globalClothBackendSet;
     SP<Config::Values::CStringValue> m_globalBubbleBackend;
@@ -662,10 +660,6 @@ struct SConfigValues {
     CConfigValue<Config::STRING> m_liquidCloseBackendSet;
     SP<Config::Values::CStringValue> m_liquidMovementBackend;
     CConfigValue<Config::STRING> m_liquidMovementBackendSet;
-    SP<Config::Values::CStringValue> m_paperOpenBackend;
-    CConfigValue<Config::STRING> m_paperOpenBackendSet;
-    SP<Config::Values::CStringValue> m_paperCloseBackend;
-    CConfigValue<Config::STRING> m_paperCloseBackendSet;
     SP<Config::Values::CStringValue> m_clothOpenBackend;
     CConfigValue<Config::STRING> m_clothOpenBackendSet;
     SP<Config::Values::CStringValue> m_clothCloseBackend;
@@ -1015,13 +1009,6 @@ inline void registerConfigValues(HANDLE handle, SConfigValues& values) {
                 return {};
             }
             return std::unexpected(std::string("plugin:hyprimate:window:options:liquid:backend must be one of: native, package"));
-        },});
-    values.m_globalPaperBackend = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:options:paper:backend", "Shared paper backend setting.", "package",
-        Config::Values::SStringValueOptions{.validator = [](const Config::STRING& value) -> std::expected<void, std::string> {
-            if (value == "native" || value == "package") {
-                return {};
-            }
-            return std::unexpected(std::string("plugin:hyprimate:window:options:paper:backend must be one of: native, package"));
         },});
     values.m_globalClothBackend = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:options:cloth:backend", "Shared cloth backend setting.", "native",
         Config::Values::SStringValueOptions{.validator = [](const Config::STRING& value) -> std::expected<void, std::string> {
@@ -1433,7 +1420,7 @@ inline void registerConfigValues(HANDLE handle, SConfigValues& values) {
     values.m_wallpaperSourceNamespace = makeShared<Config::Values::CStringValue>("plugin:hyprimate:wallpaper:source_namespace", "Selects the exact background layer namespace that a wallpaper shader may use as its source. An empty string allows only the unobscured stock wallpaper.", "");
     values.m_enabled = makeShared<Config::Values::CBoolValue>("plugin:hyprimate:window:enabled", "Turns window movement, opening and closing effects on or off.", true);
     values.m_duringWorkspaceSwitch = makeShared<Config::Values::CBoolValue>("plugin:hyprimate:window:during_workspace_switch", "Shows window effects during workspace switches. When off, windows use Hyprland's normal appearance where available until the switch ends.", false);
-    values.m_style = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:style", "Chooses the window animation: `liquid` flows like water, `paper` crumples, `cloth` drapes like a curtain, `swarm` scatters into little creatures, `bubble` becomes a soap bubble, `smoke` turns to smoke, `burn` burns away like a page, and `construction` has a tiny crew build the window. Construction uses its bundled package; the former `window.open.options.construction.backend`, `window.close.options.construction.backend`, and `window.movement.options.construction.backend` keys have been removed. If the package is unavailable, denied, or faults, ordinary compositor presentation remains.", "liquid",
+    values.m_style = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:style", "Chooses the window animation: `liquid` flows like water, `paper` crumples, `cloth` drapes like a curtain, `swarm` scatters into little creatures, `bubble` becomes a soap bubble, `smoke` turns to smoke, `burn` burns away like a page, and `construction` has a tiny crew build the window. Construction and Paper use their bundled packages; the former `window.open.options.construction.backend`, `window.close.options.construction.backend`, `window.movement.options.construction.backend`, `window.open.options.paper.backend`, `window.close.options.paper.backend`, and `window.options.paper.backend` keys have been removed. If a package is unavailable, denied, or faults, ordinary compositor presentation remains.", "liquid",
         Config::Values::SStringValueOptions{.validator = [](const Config::STRING& value) -> std::expected<void, std::string> {
             if (value == "liquid" || value == "paper" || value == "cloth" || value == "swarm" || value == "bubble" || value == "smoke" || value == "burn" || value == "construction") {
                 return {};
@@ -1476,20 +1463,6 @@ inline void registerConfigValues(HANDLE handle, SConfigValues& values) {
                 return {};
             }
             return std::unexpected(std::string("plugin:hyprimate:window:movement:options:liquid:backend must be one of: native, package"));
-        },});
-    values.m_paperOpenBackend = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:open:options:paper:backend", "Chooses whether opening uses the bundled paper effect package (`package`, the default since Paper retired under its waiver on 2026-12-09) or the native paper renderer (`native`, kept as the flag-selected fallback). A missing or faulting package falls back to the native renderer for this case only.", "package",
-        Config::Values::SStringValueOptions{.validator = [](const Config::STRING& value) -> std::expected<void, std::string> {
-            if (value == "native" || value == "package") {
-                return {};
-            }
-            return std::unexpected(std::string("plugin:hyprimate:window:open:options:paper:backend must be one of: native, package"));
-        },});
-    values.m_paperCloseBackend = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:close:options:paper:backend", "Chooses whether closing uses the bundled paper effect package (`package`, the default since Paper retired under its waiver on 2026-12-09) or the native paper renderer (`native`, kept as the flag-selected fallback). A missing or faulting package falls back to the native renderer for this case only.", "package",
-        Config::Values::SStringValueOptions{.validator = [](const Config::STRING& value) -> std::expected<void, std::string> {
-            if (value == "native" || value == "package") {
-                return {};
-            }
-            return std::unexpected(std::string("plugin:hyprimate:window:close:options:paper:backend must be one of: native, package"));
         },});
     values.m_clothOpenBackend = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:open:options:cloth:backend", "Chooses whether opening uses the native cloth renderer (`native`, the default) or its bundled effect package (`package`). A missing or faulting package falls back to the native renderer for this case only.", "native",
         Config::Values::SStringValueOptions{.validator = [](const Config::STRING& value) -> std::expected<void, std::string> {
@@ -1816,7 +1789,7 @@ inline void registerConfigValues(HANDLE handle, SConfigValues& values) {
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
     values.m_openPaperCreasePersistence = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:open:options:paper:crease_persistence", "How long creases remain visible as the paper unfolds. Higher values make them flatten more slowly.", 0.62F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
-    values.m_openPaperSimulationQuality = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:open:options:paper:simulation_quality", "How much detail appears in the paper folds. `adaptive` chooses the detail based on window size and current workload; higher detail can cost more performance.", "adaptive",
+    values.m_openPaperSimulationQuality = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:open:options:paper:simulation_quality", "How much detail appears in the paper folds. `adaptive` uses the bundled paper package's default quality (Low) rather than choosing by window size or workload; `low`, `medium`, and `high` select that detail directly. Higher detail can cost more performance.", "adaptive",
         Config::Values::SStringValueOptions{.validator = [](const Config::STRING& value) -> std::expected<void, std::string> {
             if (value == "adaptive" || value == "low" || value == "medium" || value == "high") {
                 return {};
@@ -1949,7 +1922,7 @@ inline void registerConfigValues(HANDLE handle, SConfigValues& values) {
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
     values.m_closePaperSettling = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:close:options:paper:settling", "How quickly paper motion settles and how much folded layers resist sliding. If set, this overrides the shared `settle_damping` for this animation.", 0.45F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
-    values.m_closePaperSimulationQuality = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:close:options:paper:simulation_quality", "How much detail appears in the paper folds. `adaptive` chooses the detail based on window size and current workload; higher detail can cost more performance.", "adaptive",
+    values.m_closePaperSimulationQuality = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:close:options:paper:simulation_quality", "How much detail appears in the paper folds. `adaptive` uses the bundled paper package's default quality (Low) rather than choosing by window size or workload; `low`, `medium`, and `high` select that detail directly. Higher detail can cost more performance.", "adaptive",
         Config::Values::SStringValueOptions{.validator = [](const Config::STRING& value) -> std::expected<void, std::string> {
             if (value == "adaptive" || value == "low" || value == "medium" || value == "high") {
                 return {};
@@ -2067,7 +2040,6 @@ inline void registerConfigValues(HANDLE handle, SConfigValues& values) {
     values.m_closeSwarmVariation = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:close:options:swarm:variation", "Changes how much creatures differ in speed, grip and curved paths. Zero makes them travel straight and alike.", 0.5F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
     if (!HyprlandAPI::addConfigValueV2(handle, values.m_globalLiquidBackend)
-     || !HyprlandAPI::addConfigValueV2(handle, values.m_globalPaperBackend)
      || !HyprlandAPI::addConfigValueV2(handle, values.m_globalClothBackend)
      || !HyprlandAPI::addConfigValueV2(handle, values.m_globalBubbleBackend)
      || !HyprlandAPI::addConfigValueV2(handle, values.m_globalSmokeBackend)
@@ -2230,8 +2202,6 @@ inline void registerConfigValues(HANDLE handle, SConfigValues& values) {
      || !HyprlandAPI::addConfigValueV2(handle, values.m_liquidOpenBackend)
      || !HyprlandAPI::addConfigValueV2(handle, values.m_liquidCloseBackend)
      || !HyprlandAPI::addConfigValueV2(handle, values.m_liquidMovementBackend)
-     || !HyprlandAPI::addConfigValueV2(handle, values.m_paperOpenBackend)
-     || !HyprlandAPI::addConfigValueV2(handle, values.m_paperCloseBackend)
      || !HyprlandAPI::addConfigValueV2(handle, values.m_clothOpenBackend)
      || !HyprlandAPI::addConfigValueV2(handle, values.m_clothCloseBackend)
      || !HyprlandAPI::addConfigValueV2(handle, values.m_clothMovementBackend)
@@ -2436,7 +2406,6 @@ inline void registerConfigValues(HANDLE handle, SConfigValues& values) {
         throw std::runtime_error("[hyprimate] failed to register configuration values");
     }
     values.m_globalLiquidBackendSet.bind("plugin:hyprimate:window:options:liquid:backend");
-    values.m_globalPaperBackendSet.bind("plugin:hyprimate:window:options:paper:backend");
     values.m_globalClothBackendSet.bind("plugin:hyprimate:window:options:cloth:backend");
     values.m_globalBubbleBackendSet.bind("plugin:hyprimate:window:options:bubble:backend");
     values.m_globalSmokeBackendSet.bind("plugin:hyprimate:window:options:smoke:backend");
@@ -2496,8 +2465,6 @@ inline void registerConfigValues(HANDLE handle, SConfigValues& values) {
     values.m_liquidOpenBackendSet.bind("plugin:hyprimate:window:open:options:liquid:backend");
     values.m_liquidCloseBackendSet.bind("plugin:hyprimate:window:close:options:liquid:backend");
     values.m_liquidMovementBackendSet.bind("plugin:hyprimate:window:movement:options:liquid:backend");
-    values.m_paperOpenBackendSet.bind("plugin:hyprimate:window:open:options:paper:backend");
-    values.m_paperCloseBackendSet.bind("plugin:hyprimate:window:close:options:paper:backend");
     values.m_clothOpenBackendSet.bind("plugin:hyprimate:window:open:options:cloth:backend");
     values.m_clothCloseBackendSet.bind("plugin:hyprimate:window:close:options:cloth:backend");
     values.m_clothMovementBackendSet.bind("plugin:hyprimate:window:movement:options:cloth:backend");
@@ -2642,7 +2609,6 @@ inline void registerConfigValues(HANDLE handle, SConfigValues& values) {
 inline SConfig readConfig(const SConfigValues& values) {
     SConfig config;
     config.liquid.shared.backend = detail::parse_backend(values.m_globalLiquidBackend->value());
-    config.paper.shared.backend = detail::parse_backend(values.m_globalPaperBackend->value());
     config.cloth.shared.backend = detail::parse_backend(values.m_globalClothBackend->value());
     config.bubble.shared.backend = detail::parse_backend(values.m_globalBubbleBackend->value());
     config.smoke.shared.backend = detail::parse_backend(values.m_globalSmokeBackend->value());
@@ -2805,8 +2771,6 @@ inline SConfig readConfig(const SConfigValues& values) {
     config.liquid.open.backend = detail::parse_backend((values.m_liquidOpenBackendSet.setByUser() || !values.m_globalLiquidBackendSet.setByUser() ? values.m_liquidOpenBackend->value() : values.m_globalLiquidBackend->value()));
     config.liquid.close.backend = detail::parse_backend((values.m_liquidCloseBackendSet.setByUser() || !values.m_globalLiquidBackendSet.setByUser() ? values.m_liquidCloseBackend->value() : values.m_globalLiquidBackend->value()));
     config.liquid.movement.backend = detail::parse_backend((values.m_liquidMovementBackendSet.setByUser() || !values.m_globalLiquidBackendSet.setByUser() ? values.m_liquidMovementBackend->value() : values.m_globalLiquidBackend->value()));
-    config.paper.open.backend = detail::parse_backend((values.m_paperOpenBackendSet.setByUser() || !values.m_globalPaperBackendSet.setByUser() ? values.m_paperOpenBackend->value() : values.m_globalPaperBackend->value()));
-    config.paper.close.backend = detail::parse_backend((values.m_paperCloseBackendSet.setByUser() || !values.m_globalPaperBackendSet.setByUser() ? values.m_paperCloseBackend->value() : values.m_globalPaperBackend->value()));
     config.cloth.open.backend = detail::parse_backend((values.m_clothOpenBackendSet.setByUser() || !values.m_globalClothBackendSet.setByUser() ? values.m_clothOpenBackend->value() : values.m_globalClothBackend->value()));
     config.cloth.close.backend = detail::parse_backend((values.m_clothCloseBackendSet.setByUser() || !values.m_globalClothBackendSet.setByUser() ? values.m_clothCloseBackend->value() : values.m_globalClothBackend->value()));
     config.cloth.movement.backend = detail::parse_backend((values.m_clothMovementBackendSet.setByUser() || !values.m_globalClothBackendSet.setByUser() ? values.m_clothMovementBackend->value() : values.m_globalClothBackend->value()));

@@ -117,11 +117,12 @@ namespace hyprimate::backend {
 
     // Whether an automatic package request for a style may substitute the
     // built-in native renderer when the package is missing, denied, or
-    // faulted. Construction has no native substitution: a case the package
-    // cannot do leaves ordinary compositor presentation. Explicitly
-    // requesting `native` still selects the built-in renderer directly.
+    // faulted. Construction and Paper have no native substitution: a case
+    // the package cannot do leaves ordinary compositor presentation.
+    // Explicitly requesting `native` still selects the built-in renderer
+    // directly for styles that retain one.
     [[nodiscard]] constexpr bool allows_native_fallback(config::Style style) noexcept {
-        return style != config::Style::Construction;
+        return style != config::Style::Construction && style != config::Style::Paper;
     }
 
     // Bundled workspace package for a style whose backend is "package".

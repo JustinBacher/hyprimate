@@ -92,85 +92,6 @@ struct SLiquidSettings {
     bool operator==(const SLiquidSettings &) const = default;
 };
 
-struct SPaperShared {
-    Backend backend{};
-    double duration{};
-    double crumpliness{};
-    double shading{};
-    double variation{};
-    double foldDensity{};
-    double paperStiffness{};
-    double crumpleSize{};
-    CrumpleOrigin crumpleOrigin{};
-    ForceDirection forceDirection{};
-    double rotationIntensity{};
-    double settling{};
-    SimulationQuality simulationQuality{};
-    double stiffness{};
-    double inertia{};
-    double settleDamping{};
-    bool operator==(const SPaperShared &) const = default;
-};
-
-struct SPaperTransition {
-    Backend backend{};
-    double duration{};
-    double crumpliness{};
-    double shading{};
-    double variation{};
-    double foldDensity{};
-    double paperStiffness{};
-    double crumpleSize{};
-    CrumpleOrigin crumpleOrigin{};
-    ForceDirection forceDirection{};
-    double rotationIntensity{};
-    double unfoldTension{};
-    double settling{};
-    double creasePersistence{};
-    SimulationQuality simulationQuality{};
-    bool operator==(const SPaperTransition &) const = default;
-};
-
-struct SPaperMoveFlutter {
-    double airResistance{};
-    double intensity{};
-    double frequency{};
-    double lift{};
-    double torsion{};
-    bool operator==(const SPaperMoveFlutter &) const = default;
-};
-
-struct SPaperMoveGlide {
-    double friction{};
-    double cornerLift{};
-    double edgeCurl{};
-    double shadowSeparation{};
-    bool operator==(const SPaperMoveGlide &) const = default;
-};
-
-struct SPaperMove {
-    PaperMoveStyle style{};
-    SPaperMoveFlutter flutter{};
-    SPaperMoveGlide glide{};
-    bool operator==(const SPaperMove &) const = default;
-};
-
-struct SPaperResize {
-    double foldIntensity{};
-    double curlIntensity{};
-    double creaseDensity{};
-    bool operator==(const SPaperResize &) const = default;
-};
-
-struct SPaperSettings {
-    SPaperShared shared{};
-    SPaperTransition open{};
-    SPaperTransition close{};
-    SPaperMove move{};
-    SPaperResize resize{};
-    bool operator==(const SPaperSettings &) const = default;
-};
-
 struct SClothShared {
     Backend backend{};
     double strength{};
@@ -371,6 +292,83 @@ struct SConstructionSettings {
     SConstructionTransition close{};
     SConstructionMovement movement{};
     bool operator==(const SConstructionSettings &) const = default;
+};
+
+struct SPaperShared {
+    double duration{};
+    double crumpliness{};
+    double shading{};
+    double variation{};
+    double foldDensity{};
+    double paperStiffness{};
+    double crumpleSize{};
+    CrumpleOrigin crumpleOrigin{};
+    ForceDirection forceDirection{};
+    double rotationIntensity{};
+    double settling{};
+    SimulationQuality simulationQuality{};
+    double stiffness{};
+    double inertia{};
+    double settleDamping{};
+    bool operator==(const SPaperShared &) const = default;
+};
+
+struct SPaperMoveFlutter {
+    double airResistance{};
+    double intensity{};
+    double frequency{};
+    double lift{};
+    double torsion{};
+    bool operator==(const SPaperMoveFlutter &) const = default;
+};
+
+struct SPaperMoveGlide {
+    double friction{};
+    double cornerLift{};
+    double edgeCurl{};
+    double shadowSeparation{};
+    bool operator==(const SPaperMoveGlide &) const = default;
+};
+
+struct SPaperMove {
+    PaperMoveStyle style{};
+    SPaperMoveFlutter flutter{};
+    SPaperMoveGlide glide{};
+    bool operator==(const SPaperMove &) const = default;
+};
+
+struct SPaperResize {
+    double foldIntensity{};
+    double curlIntensity{};
+    double creaseDensity{};
+    bool operator==(const SPaperResize &) const = default;
+};
+
+struct SPaperTransition {
+    double duration{};
+    double crumpliness{};
+    double shading{};
+    double variation{};
+    double foldDensity{};
+    double paperStiffness{};
+    double crumpleSize{};
+    CrumpleOrigin crumpleOrigin{};
+    ForceDirection forceDirection{};
+    double rotationIntensity{};
+    double unfoldTension{};
+    double settling{};
+    double creasePersistence{};
+    SimulationQuality simulationQuality{};
+    bool operator==(const SPaperTransition &) const = default;
+};
+
+struct SPaperSettings {
+    SPaperShared shared{};
+    SPaperMove move{};
+    SPaperResize resize{};
+    SPaperTransition open{};
+    SPaperTransition close{};
+    bool operator==(const SPaperSettings &) const = default;
 };
 
 struct SSwarmShared {
@@ -613,12 +611,12 @@ struct SMovement {
 
 struct SConfig {
     SLiquidSettings liquid{};
-    SPaperSettings paper{};
     SClothSettings cloth{};
     SBubbleSettings bubble{};
     SSmokeSettings smoke{};
     SBurnSettings burn{};
     SConstructionSettings construction{};
+    SPaperSettings paper{};
     SSwarmSettings swarm{};
     SWorkspaceSettings workspace{};
     SWallpaperSettings wallpaper{};

@@ -34,7 +34,7 @@ namespace {
         // This deliberately tests the unpopulated struct, not the defaults
         // applied by the generated configuration reader.
         const config::SConfig config{};
-        for (const auto style : {config::Style::Liquid, config::Style::Paper, config::Style::Cloth,
+        for (const auto style : {config::Style::Liquid, config::Style::Cloth,
                  config::Style::Bubble, config::Style::Smoke, config::Style::Burn})
             for (const auto which : {Case::Open, Case::Close, Case::Move, Case::Resize})
                 check(window_backend(config, style, which) == Backend::Native,
@@ -62,8 +62,8 @@ namespace {
 
     void faulting_package_fallback() {
         FallbackLatch latch;
-        const auto open_key = FallbackLatch::key("paper", Case::Open, "bundled:wasm-paper-crumple");
-        const auto close_key = FallbackLatch::key("paper", Case::Close, "bundled:wasm-paper-crumple");
+        const auto open_key = FallbackLatch::key("cloth", Case::Open, "bundled:wasm-cloth-transition");
+        const auto close_key = FallbackLatch::key("cloth", Case::Close, "bundled:wasm-cloth-transition");
         check(latch.record_failure(open_key), "first fault warns");
         check(!latch.record_failure(open_key), "second fault does not warn again");
         check(latch.faulted(open_key) && latch.warned(open_key), "fault latched");
@@ -103,6 +103,12 @@ namespace {
             check(bundled_package_selector(config::Style::Construction, which) ==
                       std::optional{"bundled:wasm-construction/effect-unified"},
                 "construction unified manifest");
+        check(bundled_package_selector(config::Style::Paper, Case::Open) ==
+                  std::optional{"bundled:wasm-paper-crumple"},
+            "paper open manifest");
+        check(bundled_package_selector(config::Style::Paper, Case::Close) ==
+                  std::optional{"bundled:wasm-paper-crumple"},
+            "paper close manifest");
         check(bundled_package_selector(config::Style::Paper, Case::Move) ==
                   std::optional{"bundled:wasm-paper-worker"},
             "paper move manifest");
@@ -126,22 +132,26 @@ namespace {
             check(decide(choices[i], true, false).effective == expected[i], "per-case decision");
     }
 
-    void construction_backend() {
-        // Construction is the only style without a native substitution: an
-        // automatic package request for it must never restart the built-in
+    void package_only_backends() {
+        // Construction and Paper have no native substitution: an automatic
+        // package request for either must never restart the built-in
         // renderer when the package is missing, denied, or faulted.
         check(!allows_native_fallback(config::Style::Construction), "construction has no native fallback");
-        for (const auto style : {config::Style::Liquid, config::Style::Paper, config::Style::Cloth,
+        check(!allows_native_fallback(config::Style::Paper), "paper has no native fallback");
+        for (const auto style : {config::Style::Liquid, config::Style::Cloth,
                  config::Style::Bubble, config::Style::Smoke, config::Style::Burn, config::Style::Shader})
             check(allows_native_fallback(style), "other styles keep native fallback");
 
+        config::SConfig config{};
+        for (const auto which : {Case::Open, Case::Close, Case::Move, Case::Resize}) {
+            check(window_backend(config, config::Style::Construction, which) == Backend::Package,
+                "construction always selects its package");
+            check(window_backend(config, config::Style::Paper, which) == Backend::Package,
+                "paper always selects its package");
+        }
         // The movement variant maps onto the package transport parameter on
         // every event, because the unified guest keeps one transport across
         // the Open -> Move/Resize -> Close lifecycle.
-        config::SConfig config{};
-        for (const auto which : {Case::Open, Case::Close, Case::Move, Case::Resize})
-            check(window_backend(config, config::Style::Construction, which) == Backend::Package,
-                "construction always selects its package");
         config.construction.shared.workerSize = 1.5;
         for (const auto [variant, transport] : {std::pair{config::Variant::Native, 0},
                  std::pair{config::Variant::CrewCarry, 1}, std::pair{config::Variant::Crane, 2},
@@ -239,6 +249,24 @@ namespace {
         }
         check(saw_crumpliness, "builder maps crumpliness");
         check(saw_origin, "builder maps crumple_origin enum");
+        // Adaptive is omitted so the package default (Low) stands instead
+        // of passing the invalid config code 0; explicit choices map 1/2/3.
+        check(std::ranges::none_of(mapped, [](const auto &param) {
+                  return param.first == "simulation_quality";
+              }),
+            "adaptive simulation_quality omitted");
+        for (const auto [quality, code] : {std::pair{config::SimulationQuality::Low, 1},
+                 std::pair{config::SimulationQuality::Medium, 2},
+                 std::pair{config::SimulationQuality::High, 3}}) {
+            config.paper.open.simulationQuality = quality;
+            const auto values = window_parameters(config, config::Style::Paper, Case::Open);
+            const auto found = std::ranges::find_if(values, [](const auto &param) {
+                return param.first == "simulation_quality";
+            });
+            check(found != values.end() && found->second == int_value(code),
+                "explicit simulation_quality maps to package code");
+        }
+        config.paper.open.simulationQuality = config::SimulationQuality::Adaptive;
 
         // Explicit effect_parameters keys win over mapped values.
         const auto keys = detail::json_keys(R"({"crumpliness":0.1,"nested":{"x":1}})");
@@ -270,7 +298,7 @@ int main() {
         faulting_package_fallback();
         per_case_selection();
         liquid_backend_scope_and_timing();
-        construction_backend();
+        package_only_backends();
         parameter_mapping();
         workspace_selection();
         std::cout << "BackendSelectionTests passed\n";
