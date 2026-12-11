@@ -1283,6 +1283,21 @@ namespace {
         }
     }
 
+    void floating_window_skips_open_animation() {
+        Fixture f;
+        f.policy.open_style = Effect::KIND;
+        f.module.configure(f.policy);
+        f.window(1);
+        f.port.windows.at(1).floating = true;
+        f.frame(1);
+        CHECK(!f.port.transformers.contains(1));
+        CHECK(f.log().opens == 0 && f.resources.get<Effect>().log.opens == 0);
+        CHECK(f.log().steps.empty());
+        f.frame(1);
+        CHECK(!f.port.transformers.contains(1));
+        CHECK(f.log().opens == 0 && f.resources.get<Effect>().log.opens == 0);
+    }
+
     void explicit_motion_displaces_builtin_when_shader_cannot_admit() {
         for (const auto KIND : {MotionKind::Move, MotionKind::Resize}) {
             Fixture f;
@@ -8908,6 +8923,7 @@ int main() try {
     opening_override_pins_settings_and_yields_to_native_movement();
     opening_override_yields_to_a_single_drag_sample();
     failed_explicit_open_keeps_native_opening_motion();
+    floating_window_skips_open_animation();
     explicit_motion_displaces_builtin_when_shader_cannot_admit();
     motion_overrides_preserve_samples_and_pin_the_active_generation();
     motion_override_hands_off_open_and_falls_back_without_reading_private_pixels();

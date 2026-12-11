@@ -317,7 +317,8 @@ namespace hyprimate::animation {
         const auto retry = std::exchange(window.native_open_retry, std::nullopt);
         const bool RETRY_NATIVE = !window.handle && retry == m_policy.style &&
             public_mapped_source_allowed(window, observation);
-        const bool OPENING = RETRY_NATIVE || (!retry && observation.animating_in && !window.opening_seen);
+        const bool OPENING = !observation.floating &&
+            (RETRY_NATIVE || (!retry && observation.animating_in && !window.opening_seen));
         if (OPENING) {
             window.opening_edge.reset();
             window.native_open_goal = observation.goal_body;
