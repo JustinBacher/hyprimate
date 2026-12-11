@@ -758,7 +758,8 @@ void event_capabilities(Package &package, const Json &json) {
             for (const auto &value : values)
                 list.push_back(choice<EventCapability>(value,
                     {{"retained_close_recenter", EventCapability::RetainedCloseRecenter},
-                     {"live_lower_scene", EventCapability::LiveLowerScene}}));
+                     {"live_lower_scene", EventCapability::LiveLowerScene},
+                     {"posed_close_blur", EventCapability::PosedCloseBlur}}));
         };
         read_list("required", parsed.required);
         read_list("optional", parsed.optional);
@@ -912,6 +913,13 @@ bool Package::requires_retained_close_recenter() const noexcept {
     if (!event_capabilities) return false;
     for (const auto &event : event_capabilities->events)
         if (event.event == Event::Close && std::ranges::find(event.required, EventCapability::RetainedCloseRecenter) != event.required.end())
+            return true;
+    return false;
+}
+bool Package::requires_posed_close_blur() const noexcept {
+    if (!event_capabilities) return false;
+    for (const auto &event : event_capabilities->events)
+        if (event.event == Event::Close && std::ranges::find(event.required, EventCapability::PosedCloseBlur) != event.required.end())
             return true;
     return false;
 }

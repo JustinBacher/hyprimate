@@ -4,6 +4,7 @@
 #include <utility>
 
 #include <aquamarine/output/Output.hpp>
+#include <hyprland/src/debug/log/Logger.hpp>
 #include <hyprland/src/desktop/state/WindowState.hpp>
 #include <hyprland/src/desktop/view/types/Geometric.hpp>
 #include <hyprland/src/desktop/view/window/Window.hpp>
@@ -558,6 +559,9 @@ std::optional<FadeoutFacts> CHyprWindowPort::fadeout_facts(std::uint64_t fadeout
         return facts;
     }
     return std::nullopt;
+}
+void CHyprWindowPort::report_required_close_blur_denied() const {
+    LOG(Log::DEBUG, "[hyprimate] shader close declined: required posed_close_blur is unavailable");
 }
 void CHyprWindowPort::suppress_native(std::uint64_t fadeout_id, bool suppress) {
     if (suppress) {

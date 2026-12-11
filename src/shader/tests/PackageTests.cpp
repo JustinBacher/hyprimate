@@ -86,6 +86,7 @@ void event_capability_manifest() {
     auto plain = f.load(manifest);
     check(plain && !plain->requests_retained_close_recenter() && !plain->requires_retained_close_recenter(), "absent capability");
     check(plain && !plain->requests_live_lower_scene(Event::Open), "absent lower scene capability");
+    check(plain && !plain->requires_posed_close_blur(), "absent posed close blur capability");
     manifest["event_capabilities"] = {{"version", 1}, {"close", {{"required", {"retained_close_recenter"}}, {"optional", Json::array()}}}};
     auto required = f.load(manifest);
     check(required && required->requests_retained_close_recenter() && required->requires_retained_close_recenter(), "required close capability");
@@ -1032,6 +1033,47 @@ void window_lifecycle_manifest() {
         })},
     };
     auto loaded = f.load(manifest);
+    auto posed = manifest;
+    posed["blur_mask"] = true;
+    posed["event_capabilities"] = {{"version", 1}, {"close", {{"required", {"posed_close_blur"}}}}};
+    auto posed_required = f.load(posed);
+    check(posed_required && posed_required->requires_posed_close_blur(), "required posed close blur");
+    posed["event_capabilities"]["close"] = {{"optional", {"posed_close_blur"}}};
+    auto posed_optional = f.load(posed);
+    check(posed_optional && !posed_optional->requires_posed_close_blur(), "optional posed close blur");
+    auto bad_posed = posed;
+    bad_posed["window_lifecycle"]["close_placement"] = "fixed";
+    bad_posed["window_lifecycle"]["close_blur"] = "posed";
+    check(bool(f.load(bad_posed)), "explicit fixed posed close blur");
+    bad_posed = posed; bad_posed["event_capabilities"]["open"] = bad_posed["event_capabilities"]["close"];
+    bad_posed["event_capabilities"].erase("close");
+    check(!f.load(bad_posed), "posed close blur rejects wrong event");
+    bad_posed = posed; bad_posed.erase("blur_mask");
+    check(!f.load(bad_posed), "posed close blur requires mask");
+    bad_posed = posed; bad_posed["window_lifecycle"]["close_blur"] = "native_unwarped";
+    check(!f.load(bad_posed), "posed close blur rejects unwarped blur");
+    bad_posed = posed; bad_posed["window_lifecycle"]["close_placement"] = "recenter";
+    check(!f.load(bad_posed), "posed close blur rejects legacy recenter");
+    bad_posed = posed; bad_posed["window_lifecycle"]["worker"] = {{"version", 3}};
+    check(!f.load(bad_posed), "posed close blur rejects worker");
+    bad_posed = posed; bad_posed.erase("window_lifecycle");
+    check(!f.load(bad_posed), "posed close blur requires lifecycle");
+    for (const char *list : {"required", "optional"}) {
+        bad_posed = posed;
+        bad_posed["event_capabilities"]["close"][list].push_back("retained_close_recenter");
+        check(!f.load(bad_posed), "posed close blur conflicts with retained recenter");
+    }
+    bad_posed = posed; bad_posed["event_capabilities"]["close"]["required"] = {"posed_close_blur"};
+    check(!f.load(bad_posed), "posed close blur duplicate across lists");
+    bad_posed = posed; bad_posed["event_capabilities"]["close"]["optional"] = {"posed_close_blur", "posed_close_blur"};
+    check(!f.load(bad_posed), "posed close blur duplicate within list");
+    if (posed_required) {
+        auto invalid = *posed_required;
+        invalid.version = 1;
+        check(!validate_package(invalid), "posed close blur requires v2");
+        invalid = *posed_required; invalid.window_lifecycle->worker_version = 3;
+        check(!validate_package(invalid), "programmatic posed close blur rejects worker");
+    }
     auto lower_scene = manifest;
     lower_scene["event_capabilities"] = {{"version", 1},
         {"open", {{"optional", {"live_lower_scene"}}}},

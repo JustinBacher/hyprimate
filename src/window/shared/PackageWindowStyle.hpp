@@ -127,6 +127,7 @@ struct SPackageWindowBackend {
     static bool supports_open_blur(const ResourceData &resources) noexcept;
     static bool mapped_blur_safe(const State &state) noexcept;
     static bool close_blur_safe(const State &state) noexcept;
+    static bool requires_posed_close_blur(const State &state) noexcept;
     static bool close_uses_native_blur(const State &state) noexcept;
     static Prepared prepare_settings(const Settings &settings);
     static State start(const ResourceData &resources, std::uint64_t seed);

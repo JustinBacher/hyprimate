@@ -598,6 +598,11 @@ bool SPackageWindowBackend::close_blur_safe(const State &state) noexcept {
     return state.event == shader::Event::Close && state.renderer;
 }
 
+bool SPackageWindowBackend::requires_posed_close_blur(const State &state) noexcept {
+    return state.event == shader::Event::Close && state.renderer &&
+        state.banks[CLOSE].program->program.package().requires_posed_close_blur();
+}
+
 bool SPackageWindowBackend::close_uses_native_blur(const State &state) noexcept {
     if (state.event != shader::Event::Close || !state.renderer) return false;
     // A plain package has no retained posed shape: Hyprland blurs the native rectangle under its Close.

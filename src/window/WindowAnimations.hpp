@@ -190,6 +190,7 @@ namespace hyprimate::animation {
             bool preserve_on_reload = false;
             bool allows_close_blur = false;
             bool allows_close_pre_blur = true;
+            bool requires_posed_close_blur = false;
             bool native_close_blur = false;
             bool window_lifecycle = false;
             bool mapped_failed = false;

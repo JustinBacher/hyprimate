@@ -241,6 +241,7 @@ namespace hyprimate::animation {
         bool public_only = false;
         bool allows_blur = false;
         bool allows_pre_blur = true;
+        bool requires_posed_blur = false;
         bool native_close_blur = false;
         bool window_lifecycle = false;
         bool recenter = false;
@@ -288,6 +289,10 @@ namespace hyprimate::animation {
             if constexpr (requires { Style::close_blur_safe(slot.state); }) {
                 allows_pre_blur = Style::close_blur_safe(slot.state);
             }
+            if constexpr (requires { Style::requires_posed_close_blur(slot.state); }) {
+                static_assert(noexcept(Style::requires_posed_close_blur(slot.state)));
+                requires_posed_blur = Style::requires_posed_close_blur(slot.state);
+            }
             if constexpr (requires { Style::close_uses_native_blur(slot.state); }) {
                 static_assert(noexcept(Style::close_uses_native_blur(slot.state)));
                 native_close_blur = Style::close_uses_native_blur(slot.state);
@@ -326,6 +331,7 @@ namespace hyprimate::animation {
         entry->public_close_only = public_only;
         entry->allows_close_blur = allows_blur;
         entry->allows_close_pre_blur = allows_pre_blur;
+        entry->requires_posed_close_blur = requires_posed_blur;
         entry->native_close_blur = native_close_blur;
         entry->window_lifecycle = window_lifecycle;
         entry->recenter_close = recenter;
@@ -385,6 +391,11 @@ namespace hyprimate::animation {
             end(CURRENT_HANDLE, End::Interrupted);
             return;
         }
+        const bool BLUR_ALLOWED = close_blur_allowed(*entry, fadeout);
+        if constexpr (requires { m_port.report_required_close_blur_denied(); }) {
+            if (!BLUR_ALLOWED && entry->requires_posed_close_blur)
+                m_port.report_required_close_blur_denied();
+        }
         if (!observation || observation->monitor != entry->monitor ||
             fadeout.monitor != entry->monitor ||
             (entry->public_close_only &&
@@ -400,7 +411,7 @@ namespace hyprimate::animation {
             fadeout.alpha <= 0 || !std::isfinite(fadeout.alpha) || !is_usable(fadeout.native_box) ||
             !std::isfinite(fadeout.image_size.x) || !std::isfinite(fadeout.image_size.y) ||
             fadeout.image_size.x <= 0 || fadeout.image_size.y <= 0 ||
-            !close_blur_allowed(*entry, fadeout) || ALREADY_BOUND || COUNT >= 16) {
+            !BLUR_ALLOWED || ALREADY_BOUND || COUNT >= 16) {
 #ifdef HYPRIMATE_DIAGNOSTICS
             if (hyprimate::smoke_evidence::enabled())
                 std::fprintf(stderr, "[hyprimate] smoke close bind rejected facts: observation=%d "
@@ -412,7 +423,7 @@ namespace hyprimate::animation {
                         fadeout.scale == entry->captured_scale,
                     std::chrono::duration<double>(fadeout.now - entry->pending_since).count(),
                     fadeout.fadeout != 0, fadeout.alive, fadeout.image_available, fadeout.alpha,
-                    close_blur_allowed(*entry, fadeout), ALREADY_BOUND, static_cast<std::size_t>(COUNT));
+                    BLUR_ALLOWED, ALREADY_BOUND, static_cast<std::size_t>(COUNT));
 #endif
             end(CURRENT_HANDLE, End::Interrupted);
             return;
@@ -795,7 +806,7 @@ namespace hyprimate::animation {
             } else if (!entry.public_close_only || entry.life != Life::DyingOwned) {
                 entry.fadeout_info = refreshed;
             }
-        } else if (entry.life == Life::DyingNative) {
+        } else if (entry.life == Life::DyingNative || entry.requires_posed_close_blur) {
             return false;
         } else {
             m_port.suppress_native(entry.fadeout, false);
@@ -864,6 +875,8 @@ namespace hyprimate::animation {
     bool CWindowAnimations<Port, StyleList<Styles...>>::close_blur_allowed(
         const Record &entry, const FadeoutFacts &fadeout) {
         if (entry.centered_close && (fadeout.blurred || fadeout.pre_blur)) return false;
+        if (entry.requires_posed_close_blur && (!fadeout.alive || !fadeout.pre_blur ||
+                !fadeout.pre_blur_info || fadeout.pre_blur_info->alpha <= 0)) return false;
         return (!fadeout.blurred || entry.allows_close_blur) &&
                (!fadeout.pre_blur || (entry.allows_close_pre_blur &&
                     ((!entry.public_close_only || !entry.window_lifecycle) || (fadeout.pre_blur_info &&
@@ -894,6 +907,8 @@ namespace hyprimate::animation {
         if (const auto facts = m_port.fadeout_facts(entry.fadeout)) {
             entry.no_screen_share |= facts->no_screen_share;
             if (!close_blur_allowed(entry, *facts)) return true;
+        } else if (entry.requires_posed_close_blur) {
+            return true;
         }
         return entry.no_screen_share || !m_port.session_unlocked();
     }

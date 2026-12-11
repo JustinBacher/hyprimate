@@ -54,6 +54,7 @@ namespace {
         RetainedCloseRecenter retained_recenter{};
         Box retained_source{};
         bool native_close_blur = false;
+        bool requires_posed_blur = false;
         int bridge_releases = 0, mapped_presentations = 0;
         std::uint64_t drawn_open_serial = 0, prepared_drawn_close_serial = 0;
         std::uint64_t confirmed_open_serial = 0;
@@ -463,6 +464,7 @@ namespace {
         bool lifecycle_close = true;
         RetainedCloseRecenter retained_recenter{};
         bool native_close_blur = false;
+        bool requires_posed_blur = false;
         bool close_owner_pending = false;
         std::uint64_t close_bridge_serial = 0;
         bool worker_enabled = false;
@@ -485,6 +487,7 @@ namespace {
             state.lifecycle_close = resources.lifecycle.lifecycle_close;
             state.retained_recenter = resources.lifecycle.retained_recenter;
             state.native_close_blur = resources.lifecycle.native_close_blur;
+            state.requires_posed_blur = resources.lifecycle.requires_posed_blur;
             return result;
         }
         static bool recenter_close(const State &state) noexcept { return state.recenter; }
@@ -496,6 +499,7 @@ namespace {
             return Base::bind_close_source(state, source, image);
         }
         static bool close_uses_native_blur(const State &state) noexcept { return state.native_close_blur; }
+        static bool requires_posed_close_blur(const State &state) noexcept { return state.requires_posed_blur; }
         static bool bind_recentered_close_source(State &state, Box, Box, Vec2,
             const FakeCanvas::Image &image) noexcept {
             return state.allow_source_bind && image.id > 0;
@@ -5279,6 +5283,45 @@ namespace {
         }
     }
 
+    void required_posed_close_blur_rejects_denial_and_revocation() {
+        enum class Route { Missing, ZeroAlpha, InvalidShape, Disabled, Expired, Lost };
+        for (const auto route : {Route::Missing, Route::ZeroAlpha, Route::InvalidShape,
+                Route::Disabled, Route::Expired, Route::Lost}) {
+            LifecycleFixture fixture;
+            fixture.policy.closing = fixture.policy.close_available = true;
+            fixture.module.configure(fixture.policy);
+            fixture.log().blur_safe = true;
+            fixture.probe().requires_posed_blur = true;
+            fixture.window(1, 1, false);
+            fixture.module.close(1, fixture.port.now);
+            FadeoutFacts fade{.now = fixture.port.now, .fadeout = 88, .monitor = 1, .workspace = 1,
+                .native_box = {95, 95, 110, 90}, .image_size = {800, 600}, .scale = 1,
+                .alpha = 1, .alive = true, .image_available = true, .pre_blur = route != Route::Missing};
+            if (fade.pre_blur) fade.pre_blur_info = ClosePreBlur{.box = fade.native_box,
+                .rounding_power = route == Route::InvalidShape ? .5F : 2.F,
+                .alpha = route == Route::ZeroAlpha ? 0.F : .8F};
+            fixture.port.fadeouts.emplace(fade.fadeout, fade);
+            fixture.module.bind_fadeout(1, fade, {.id = 88});
+            const auto view = fixture.module.dying_view_for(fade.fadeout);
+            if (route == Route::Missing || route == Route::ZeroAlpha || route == Route::InvalidShape) {
+                CHECK(!view && !fixture.module.suppresses(fade.fadeout));
+                continue;
+            }
+            CHECK(view && view->staged && view->staged->pre_blur == fade.pre_blur_info);
+            if (!view || !view->staged) continue;
+            const auto handle = view->handle;
+            CHECK(fixture.module.confirm_lifecycle_close_presented(
+                handle, fade.fadeout, view->staged->revision, fixture.port.now));
+            CHECK(fixture.module.lifecycle_close_receipt_valid(handle, fade.fadeout, *view->staged, false));
+            if (route == Route::Lost) fixture.port.fadeouts.erase(fade.fadeout);
+            else if (route == Route::Expired) fixture.port.fadeouts.at(fade.fadeout).alive = false;
+            else fixture.port.fadeouts.at(fade.fadeout).pre_blur = false;
+            CHECK(!fixture.module.lifecycle_close_receipt_valid(handle, fade.fadeout, *view->staged, false));
+            fixture.frame();
+            CHECK(!fixture.module.dying_view_for(fade.fadeout) && !fixture.module.suppresses(fade.fadeout));
+        }
+    }
+
     void lifecycle_native_close_blur_damages_old_new_and_terminal_boxes() {
         for (const bool native_blur : {false, true}) {
             LifecycleFixture fixture;
@@ -8793,6 +8836,7 @@ namespace {
 }  // namespace
 int main() try {
     first_open_fault_restarts_only_an_unpresented_live_window();
+    required_posed_close_blur_rejects_denial_and_revocation();
     lifecycle_close_clock_interrupts_on_stalls_and_long_gap();
     lifecycle_close_terminal_empty_pose_completes_after_commit();
     translated_source_and_retained_close_presentation_offsets();

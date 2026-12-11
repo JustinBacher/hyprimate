@@ -416,6 +416,13 @@ namespace hyprimate::shader::package_detail {
                     for (const auto capability : list)
                         require(((declaration.event == Event::Close &&
                                      capability == EventCapability::RetainedCloseRecenter) ||
+                                    (declaration.event == Event::Close &&
+                                     capability == EventCapability::PosedCloseBlur &&
+                                     p.version == 2 && p.window_lifecycle &&
+                                     !p.window_lifecycle->worker_version && p.blur_mask &&
+                                     p.window_lifecycle->close_placement == WindowClosePlacement::Fixed &&
+                                     p.window_lifecycle->close_blur.value_or(WindowCloseBlur::Posed) == WindowCloseBlur::Posed &&
+                                     !p.requests_retained_close_recenter()) ||
                                     (optional && capability == EventCapability::LiveLowerScene &&
                                      (declaration.event == Event::Open || declaration.event == Event::Move) &&
                                      p.version == 2 && p.window_lifecycle &&

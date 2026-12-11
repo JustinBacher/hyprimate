@@ -265,7 +265,7 @@ namespace hyprimate::shader {
         std::optional<ContinuationWallpaper> wallpaper;
         bool operator==(const ContinuationDeclaration &) const = default;
     };
-    enum class EventCapability { RetainedCloseRecenter, LiveLowerScene };
+    enum class EventCapability { RetainedCloseRecenter, LiveLowerScene, PosedCloseBlur };
     struct EventCapabilityDeclaration {
         Event event;
         std::vector<EventCapability> required, optional;
@@ -299,6 +299,7 @@ namespace hyprimate::shader {
         bool supports(Event event) const noexcept;
         bool requests_retained_close_recenter() const noexcept;
         bool requires_retained_close_recenter() const noexcept;
+        bool requires_posed_close_blur() const noexcept;
         bool requests_live_lower_scene(Event event) const noexcept;
     };
     using Values = std::vector<Value>;

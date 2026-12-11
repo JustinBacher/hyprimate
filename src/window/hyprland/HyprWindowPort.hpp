@@ -130,6 +130,7 @@ class CHyprWindowPort {
     [[nodiscard]] RetainedImage fadeout_image(hyprimate::animation::Handle handle) const;
     [[nodiscard]] std::optional<hyprimate::animation::FadeoutFacts> fadeout_facts(
         std::uint64_t fadeout_id) const;
+    void report_required_close_blur_denied() const;
     void suppress_native(std::uint64_t fadeout_id, bool suppress);
     void forget_window_reference(hyprimate::animation::WindowId window);
     [[nodiscard]] std::optional<hyprimate::animation::ScreenFacts> monitor_facts(
