@@ -22,6 +22,7 @@
 #include "gl/GlProgram.hpp"
 #include "gl/NativeFramebuffer.hpp"
 #include "gl/RawGlBracket.hpp"
+#include "gl/CloseSourceCrop.hpp"
 #include "perf/LiveProfiler.hpp"
 #include "shader/hyprland/HyprShaderProgram.hpp"
 #include "shader/hyprland/HyprShaderTarget.hpp"
@@ -108,12 +109,6 @@ namespace hyprimate::shader {
                 if (scissor) glEnable(GL_SCISSOR_TEST);
                 else glDisable(GL_SCISSOR_TEST);
             }
-        };
-        // CopyBindings restores the compositor's original GL state itself, so
-        // the nested clear must not update Hyprland's shadow to the temporary FBO.
-        struct CopyShadow {
-            void forget_framebuffer(GLuint) const {}
-            void sync(const gl::SRawGlShadowState &) const {}
         };
     }
 
@@ -559,11 +554,10 @@ void main() { matte = vec4(texelFetch(hypr_color, ivec2(gl_FragCoord.xy), 0).a);
             if (!encloses(backing, crop) && !accepts_partial_close_source()) {
                 return fail(error, "native close snapshot does not contain the complete window");
             }
-            const auto left = std::max(crop.x, backing.x), top = std::max(crop.y, backing.y);
-            const auto right = std::min(crop.x + crop.w, backing.w);
-            const auto bottom = std::min(crop.y + crop.h, backing.h);
             const bool fp16 = image->m_drmFormat == DRM_FORMAT_ABGR16161616F;
-            if (!cropped || !(right > left && bottom > top))
+            const auto plan = gl::plan_close_crop({source.x, source.y, source.w, source.h},
+                {backing.x, backing.y, backing.w, backing.h});
+            if (!cropped || !plan)
                 return fail(error, "close crop exceeds native shader limits");
             const auto copy_storage_bytes = image_bytes(cropped->width, cropped->height, fp16 ? 8U : 4U);
             if (!m_impl->instance.fits_ancillary(m_impl->close_copy_bytes, copy_storage_bytes))
@@ -605,23 +599,7 @@ void main() { matte = vec4(texelFetch(hypr_color, ivec2(gl_FragCoord.xy), 0).a);
             bool success = copy && copy_fbo &&
                 glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
             if (success) {
-                if (!encloses(backing, crop)) {
-                    CopyShadow shadow;
-                    const gl::CRawGlState<1, CopyShadow> clear_guard{{.viewport_width = static_cast<int>(cropped->width),
-                        .viewport_height = static_cast<int>(cropped->height), .framebuffer = copy_fbo}, shadow};
-                    constexpr GLfloat transparent[4]{};
-                    glClearBufferfv(GL_COLOR, 0, transparent);
-                }
-                glBindFramebuffer(GL_READ_FRAMEBUFFER, source_fbo);
-                GLint read = 0;
-                glGetIntegerv(GL_READ_BUFFER, &read);
-                glReadBuffer(GL_COLOR_ATTACHMENT0);
-                glBlitFramebuffer(static_cast<GLint>(left), static_cast<GLint>(top),
-                    static_cast<GLint>(right), static_cast<GLint>(bottom),
-                    static_cast<GLint>(left - x), static_cast<GLint>(top - y),
-                    static_cast<GLint>(right - x), static_cast<GLint>(bottom - y),
-                    GL_COLOR_BUFFER_BIT, GL_NEAREST);
-                glReadBuffer(static_cast<GLenum>(read));
+                success = gl::blit_close_crop(source_fbo, copy_fbo, *plan);
             }
             success = glGetError() == GL_NO_ERROR && success;
             glDeleteFramebuffers(1, &copy_fbo);
@@ -637,8 +615,8 @@ void main() { matte = vec4(texelFetch(hypr_color, ivec2(gl_FragCoord.xy), 0).a);
             m_impl->close_copy = copy;
             m_impl->close_copy_bytes = copy_storage_bytes;
             m_impl->close_copy_allocation = copy_allocation;
-            copy_bytes = static_cast<std::size_t>(right - left) * static_cast<std::size_t>(bottom - top) *
-                (fp16 ? 8U : 4U);
+            copy_bytes = static_cast<std::size_t>(plan->source_right - plan->source_left) *
+                static_cast<std::size_t>(plan->source_bottom - plan->source_top) * (fp16 ? 8U : 4U);
             isolated = {copy, cropped->width, cropped->height, relative(source, crop)};
         }
         try {

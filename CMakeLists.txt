@@ -383,6 +383,15 @@ if(BUILD_TESTING)
     target_link_libraries(gl-context-tests PRIVATE PkgConfig::TEST_EGL Threads::Threads)
     add_test(NAME gl-context-tests COMMAND gl-context-tests)
     set_tests_properties(gl-context-tests PROPERTIES ENVIRONMENT "EGL_PLATFORM=surfaceless")
+    add_executable(close-source-crop-tests tests/CloseSourceCropTests.cpp)
+    target_include_directories(close-source-crop-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+    target_link_libraries(close-source-crop-tests PRIVATE PkgConfig::TEST_EGL)
+    add_test(NAME close-source-crop-tests COMMAND close-source-crop-tests)
+    set_tests_properties(close-source-crop-tests PROPERTIES ENVIRONMENT "EGL_PLATFORM=surfaceless" SKIP_RETURN_CODE 77)
+    if(MESA_EGL_VENDOR_JSON)
+        set_property(TEST close-source-crop-tests APPEND PROPERTY
+            ENVIRONMENT "__EGL_VENDOR_LIBRARY_FILENAMES=${MESA_EGL_VENDOR_JSON}" "LIBGL_ALWAYS_SOFTWARE=true")
+    endif()
 
     add_test(NAME config-generated-check
         COMMAND ${Python3_EXECUTABLE} ${CONFIG_GENERATOR} ${CONFIG_GENERATOR_ARGS} --check)
