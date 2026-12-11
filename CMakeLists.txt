@@ -18,6 +18,7 @@ option(HYPRIMATE_DIAGNOSTICS "Enable indexed mesh comparisons and experimental G
 option(HYPRIMATE_CAPTURE_HOLD_CLIENT "Enable the private nested capture witness target" OFF)
 option(HYPRIMATE_CONTINUATION_WITNESS "Enable private continuation presentation evidence" OFF)
 set(HYPRIMATE_COMPOSITORS "auto" CACHE STRING "Compositors to build (auto or a semicolon-separated list)")
+option(HYPRIMATE_ENABLE_WASM "Build the required ABI v1 WASM CPU runtime with Wasmtime 51" ON)
 set(HYPRIMATE_SUPPORTED_COMPOSITORS hyprland)
 include(${CMAKE_CURRENT_SOURCE_DIR}/tools/compositors/select.cmake)
 foreach(compositor IN LISTS HYPRIMATE_SUPPORTED_COMPOSITORS)
@@ -35,7 +36,7 @@ if(NOT PNG_FOUND)
     FetchContent_Declare(
         libpng
         GIT_REPOSITORY https://github.com/glennrp/libpng.git
-        GIT_TAG v1.6.43
+        GIT_TAG ed217e3e601d8e462f7fd1e04bed43ac42212429
     )
     FetchContent_Populate(libpng)
     set(PNG_STATIC ON CACHE BOOL "" FORCE)
@@ -43,7 +44,7 @@ if(NOT PNG_FOUND)
     set(PNG_TESTS OFF CACHE BOOL "" FORCE)
     set(PNG_EXECUTABLES OFF CACHE BOOL "" FORCE)
     add_subdirectory(${libpng_SOURCE_DIR} ${libpng_BINARY_DIR} EXCLUDE_FROM_ALL)
-    add_library(PNG::PNG ALIAS png)
+    add_library(PNG::PNG ALIAS png_static)
 endif()
 find_package(nlohmann_json QUIET)
 if(NOT nlohmann_json_FOUND)
@@ -51,12 +52,9 @@ if(NOT nlohmann_json_FOUND)
     FetchContent_Declare(
         nlohmann_json
         GIT_REPOSITORY https://github.com/nlohmann/json.git
-        GIT_TAG v3.11.3
+        GIT_TAG 9cca280a4d0ccf0c08f47a99aa71d1b0e52f8d03
     )
     FetchContent_MakeAvailable(nlohmann_json)
-    add_library(nlohmann_json::nlohmann_json INTERFACE IMPORTED)
-    set_target_properties(nlohmann_json::nlohmann_json PROPERTIES
-        INTERFACE_INCLUDE_DIRECTORIES "${nlohmann_json_SOURCE_DIR}")
 endif()
 
 # WASM guests need a WASI SDK and the runtime needs Wasmtime 51's C API; use installed copies when
@@ -228,6 +226,12 @@ if(CLANG_FORMAT_EXECUTABLE)
         COMMENT "Checking C++ formatting"
         VERBATIM
     )
+endif()
+
+if(BUILD_TESTING)
+    find_file(SHADER_MESA_EGL_VENDOR_JSON 50_mesa.json
+        PATHS /usr/share/glvnd/egl_vendor.d /usr/local/share/glvnd/egl_vendor.d
+        NO_DEFAULT_PATH)
 endif()
 
 include(CTest)

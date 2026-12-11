@@ -194,9 +194,9 @@ if(BUILD_TESTING)
                 PROPERTIES ENVIRONMENT "EGL_PLATFORM=surfaceless")
             set_property(TEST bubble-wake-parity-es30-tests APPEND PROPERTY ENVIRONMENT
                 "MESA_GLES_VERSION_OVERRIDE=3.0" "LIBGL_ALWAYS_SOFTWARE=true")
-            if(BUBBLE_MESA_EGL_VENDOR_JSON)
+            if(SHADER_MESA_EGL_VENDOR_JSON)
                 set_property(TEST bubble-wake-parity-es30-tests APPEND PROPERTY ENVIRONMENT
-                    "__EGL_VENDOR_LIBRARY_FILENAMES=${BUBBLE_MESA_EGL_VENDOR_JSON}")
+                    "__EGL_VENDOR_LIBRARY_FILENAMES=${SHADER_MESA_EGL_VENDOR_JSON}")
             endif()
             add_test(NAME shader-bubble-screen-replay
                 COMMAND shader-bubble-screen-replay "${bubble_package}/screen-oracle.wasm" "${bubble_package}/simulation.wasm")
@@ -204,11 +204,9 @@ if(BUILD_TESTING)
                 PROPERTIES ENVIRONMENT "EGL_PLATFORM=surfaceless")
             set_property(TEST shader-bubble-lifecycle-es30-replay APPEND PROPERTY ENVIRONMENT
                 "MESA_GLES_VERSION_OVERRIDE=3.0" "LIBGL_ALWAYS_SOFTWARE=true")
-            find_file(BUBBLE_MESA_EGL_VENDOR_JSON 50_mesa.json
-                PATH_SUFFIXES glvnd/egl_vendor.d PATHS /usr/local/share /usr/share)
-            if(BUBBLE_MESA_EGL_VENDOR_JSON)
+            if(SHADER_MESA_EGL_VENDOR_JSON)
                 set_property(TEST shader-bubble-lifecycle-es30-replay APPEND PROPERTY ENVIRONMENT
-                    "__EGL_VENDOR_LIBRARY_FILENAMES=${BUBBLE_MESA_EGL_VENDOR_JSON}")
+                    "__EGL_VENDOR_LIBRARY_FILENAMES=${SHADER_MESA_EGL_VENDOR_JSON}")
             endif()
         endif()
     endif()

@@ -27,7 +27,7 @@ if(BUILD_TESTING)
     add_test(NAME cloth-handoff-tests COMMAND cloth-handoff-tests)
 
     add_executable(cloth-replay EXCLUDE_FROM_ALL src/window/cloth/tests/ClothReplay.cpp)
-    if(NOT DEFINED HYPRIMATE_ENABLE_WASM OR HYPRIMATE_ENABLE_WASM)
+    if(HYPRIMATE_ENABLE_WASM)
         add_executable(shader-cloth-package-replay
             src/window/cloth/tests/ClothPackageReplay.cpp)
         cmake_language(DEFER CALL target_link_libraries shader-cloth-package-replay PRIVATE

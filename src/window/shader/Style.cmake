@@ -2,7 +2,6 @@ include(GNUInstallDirs)
 set(HYPRIMATE_BUNDLED_SHADER_DIR "${CMAKE_INSTALL_FULL_DATADIR}/hyprimate/shaders")
 set(HYPRIMATE_STAGED_SHADER_DIR "" CACHE PATH
     "Directory containing explicitly staged first-party WASM shader packages")
-option(HYPRIMATE_ENABLE_WASM "Build the required ABI v1 WASM CPU runtime with Wasmtime 51" ON)
 if(NOT HYPRIMATE_ENABLE_WASM)
     message(FATAL_ERROR "Production Swarm requires HYPRIMATE_ENABLE_WASM=ON; native production fallback is not available")
 endif()
@@ -156,6 +155,7 @@ add_custom_command(OUTPUT ${swarm_guest_outputs}
         "${CMAKE_CURRENT_SOURCE_DIR}/src/window/swarm/Swarm.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/src/window/swarm/SwarmStep.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/src/window/swarm/SwarmSpriteProjection.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/window/swarm/SwarmSprite.cpp"
     VERBATIM)
 add_custom_target(wasm-swarm-package DEPENDS ${swarm_guest_outputs})
 add_dependencies(hyprimate wasm-swarm-package)
@@ -356,9 +356,6 @@ if(BUILD_TESTING)
         ENVIRONMENT "EGL_PLATFORM=surfaceless;MESA_GLES_VERSION_OVERRIDE=3.0;LIBGL_ALWAYS_SOFTWARE=true"
         SKIP_RETURN_CODE 77)
 
-    find_file(SHADER_MESA_EGL_VENDOR_JSON 50_mesa.json
-        PATHS /usr/share/glvnd/egl_vendor.d /usr/local/share/glvnd/egl_vendor.d
-        NO_DEFAULT_PATH)
     if(SHADER_MESA_EGL_VENDOR_JSON)
         set_property(TEST shader-gles-es30-tests compute-es30-tests compute-es31-tests
             compute-es30-no-float-tests shader-workspace-stack-es30-tests APPEND PROPERTY ENVIRONMENT
