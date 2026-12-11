@@ -140,10 +140,11 @@ std::vector<UP<IPassElement>> CWindowAnimationPass::draw(Render::CRenderContext 
                 m_data.close_guard->physical_failure(ctx);
                 return;
             }
-#ifdef HYPRIMATE_DIAGNOSTICS
-            if (m_data.posed_blur && std::getenv("HYPRIMATE_MAPPED_BLUR_TRACE"))
-                LOG(Log::DEBUG, "[hyprimate] shader close blur queued: posed tick={}", canvas.paired_tick());
-#endif
+            if (m_data.posed_blur) {
+                static const bool TRACE = std::getenv("HYPRIMATE_MAPPED_BLUR_TRACE") != nullptr;
+                if (TRACE)
+                    LOG(Log::DEBUG, "[hyprimate] shader close blur queued: posed tick={}", canvas.paired_tick());
+            }
             if (canvas.pass() == PassKind::Live && !canvas.captures_pixels()) {
                 hyprimate::perf::touch(PROFILE_KEY, m_data.monitor);
             }

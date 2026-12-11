@@ -23,6 +23,7 @@ static_assert(2 * K_BUBBLE_EMISSIONS + 2 * K_BUBBLE_MAX_IMPACTS <= bubble_screen
 screen::Emitter<Record, bubble_screen::MAX_RECORDS> emitter;
 std::uint64_t observed_tick = 0;
 bool shell_impacts = false, window_impacts = false;
+float blur_weight = 1.0f;
 
 std::array<float, 2> pair(Vec2 p) {
     return {static_cast<float>(p.x), static_cast<float>(p.y)};
@@ -161,6 +162,10 @@ extern "C" HYPRIMATE_ENTRY("observe") std::int32_t observe() {
     if (!model->motion().trail().empty() || !model->motion().releases().empty()) return -1;
     observed_tick = o.tick;
     if (o.flags & HYPRIMATE_WINDOW_EVENT_ENTRY) {
+        blur_weight = o.event == HYPRIMATE_CLOSE
+            ? ((o.flags & HYPRIMATE_WINDOW_RETAINED_EVENT_ENTRY) &&
+               (o.previous_event == HYPRIMATE_OPEN || o.previous_event == HYPRIMATE_MOVE) ? .25f : 0.0f)
+            : 1.0f;
         if (o.event == HYPRIMATE_OPEN || o.event == HYPRIMATE_CLOSE) {
             shell_impacts = window_impacts = false;
             const auto &r = o.event == HYPRIMATE_OPEN ? o.rest_capture : o.capture;
@@ -202,6 +207,7 @@ extern "C" HYPRIMATE_ENTRY("project") std::int32_t project() {
     bubble_package::project(*model,{o.capture[2],o.capture[3]},o.scale,packet);
     if (!is_usable(packet.bounds)) return -1;
     HyprimateWindowPoseResultV1 pose{};
+    const HyprimateParameterV1 blur{HYPRIMATE_FLOAT,0,{std::bit_cast<std::uint32_t>(blur_weight),0,0,0}};
     pose.bounds[0]=packet.bounds.x; pose.bounds[1]=packet.bounds.y;
     pose.bounds[2]=packet.bounds.w; pose.bounds[3]=packet.bounds.h;
     if (hyprimate_window_stage_output(0,&packet.surfaces,sizeof(packet.surfaces)) ||
@@ -215,6 +221,7 @@ extern "C" HYPRIMATE_ENTRY("project") std::int32_t project() {
             packet.particle_count*sizeof(packet.particles[0])) ||
         count(0,packet.curl_vertices) || count(1,packet.formation_count) ||
         count(2,packet.micro_count) || count(3,packet.particle_count) ||
+        hyprimate_set_parameter(4,&blur) ||
         hyprimate_window_pose_result(&pose)) return -1;
     return stage_emissions(o) ? 0 : -1;
 }

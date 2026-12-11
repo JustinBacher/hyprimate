@@ -71,9 +71,21 @@ s = change(s, 'return texture(image,clamp(base,max((sourcePos-textureOrigin+.5)/
 s = change(s, 'max(size.x/sourceSize.x,size.y/sourceSize.y)',
     'max(size.x*hypr_domain.z/hypr_target_size.x,size.y*hypr_domain.w/hypr_target_size.y)')
 s = change(s, 'vec2 slope=-vec2(dFdx(height),dFdy(height))*sourceSize/size;', 'vec2 slope=-vec2(dFdx(height),dFdy(height))*(hypr_target_size/hypr_domain.zw)/size;')
+# Matte replay shares the membrane inverse deformation and tear with color, but
+# never evaluates film optics or samples the lower scene.
+s = change(s, 'float intact=domain*smoothstep(-aa,aa,edge);',
+    '''float intact=domain*smoothstep(-aa,aa,edge);
+    if (hypr_blur_mask) {
+        vec2 uv=clamp((p+size*.5)/size,vec2(0),vec2(1));
+        return vec4(intact*hypr_sample_source(uv).r);
+    }''')
 s = change(s, 'vec2 logical=(outputOrigin+gl_FragCoord.xy-sourcePos)*size/sourceSize;\n    colour=over(membrane(shellSurface,logical,true),membrane(windowSurface,logical,false));',
 '''size=hypr_size;
     vec2 logical=hypr_window_uv()*size;
+    if (hypr_blur_mask) {
+        colour=membrane(bubbleSurface(0),logical,false)*z_blur_weight;
+        return;
+    }
     colour=over(membrane(bubbleSurface(1),logical,true),membrane(bubbleSurface(0),logical,false));''')
 (out/'membrane.frag').write_text(s)
 
@@ -119,6 +131,7 @@ s = change(s, 'wallpaperReady!=0 && facing>0.0', 'hypr_lower_scene_available && 
 s = change(s, 'vec2 uv=wallpaperOrigin+wallpaperX*unit.x+wallpaperY*unit.y;\n        imageColour=texture(wallpaperImage,clamp(uv,wallpaperPixel*.5,vec2(1)-wallpaperPixel*.5))',
     'imageColour=texture(hypr_lower_scene,hypr_lower_scene_uv.xy+unit*hypr_lower_scene_uv.zw)')
 s = change(s, 'void main() {', '''void main() {
+    if (hypr_blur_mask) discard;
     vec4 run0=curlRuns[runIndex*5], run1=curlRuns[runIndex*5+1], run4=curlRuns[runIndex*5+4];
     int side=int(run0.z); sheet=bubbleSurface(side); size=hypr_size;
     sheetMode=int(run1.x)>0 ? 1 : 0; sector=run1.yz; imageFade=run1.w;
@@ -146,6 +159,7 @@ s = change(s, 'gl_Position=vec4(pixel/canvas*2.0-1.0,0,1);', 'hypr_uv=pixel/hypr
 (out/'microbubble.vert').write_text(s)
 s = change(load('microbubble.frag'), '#include "soap.glsl"', soap)
 s = change(s, 'out vec4 colour;', 'layout(location=0) out vec4 colour;')
+s = change(s, 'void main() {', 'void main() {\n    if (hypr_blur_mask) discard;')
 (out/'microbubble.frag').write_text(s)
 
 s = load('particle.vert')
@@ -160,6 +174,7 @@ s = change(s, 'gl_Position=vec4(pixel/canvas*2.0-1.0,0,1);', 'hypr_uv=pixel/hypr
 (out/'particle.vert').write_text(s)
 s = change(load('particle.frag'), 'uniform int onGlass;', 'const int onGlass=0;')
 s = change(s, 'out vec4 colour;', 'layout(location=0) out vec4 colour;')
+s = change(s, 'void main() {', 'void main() {\n    if (hypr_blur_mask) discard;')
 (out/'particle.frag').write_text(s)
 
 # All three screen materials share one bounded triangle stream. Every producer

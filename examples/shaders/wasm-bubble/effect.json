@@ -1,8 +1,9 @@
 {
   "version": 2,
   "events": ["open", "move", "close"],
+  "blur_mask": true,
   "wasm": {"path": "simulation.wasm", "abi": 1},
-  "window_lifecycle": {"version": 1, "drive_body": true, "settle_open_fade": true, "motion_trigger": "translation", "close_placement": "fixed", "fuel_per_quantum": 128000000},
+  "window_lifecycle": {"version": 1, "drive_body": true, "settle_open_fade": true, "motion_trigger": "translation", "close_placement": "fixed", "mapped_blur": true, "close_blur": "posed", "fuel_per_quantum": 128000000},
   "event_capabilities": {"version": 1, "open": {"optional": ["live_lower_scene"]}, "move": {"optional": ["live_lower_scene"]}},
   "parameters": {
     "curl_count": {"type": "int", "default": 0, "min": 0, "max": 152064},
@@ -23,7 +24,8 @@
     "open_interaction": {"type": "float", "default": 1, "min": 0.25, "max": 2},
     "open_linger": {"type": "float", "default": 0.5, "min": 0, "max": 1},
     "open_size_variation": {"type": "float", "default": 0.75, "min": 0, "max": 1},
-    "particle_count": {"type": "int", "default": 0, "min": 0, "max": 768}
+    "particle_count": {"type": "int", "default": 0, "min": 0, "max": 768},
+    "z_blur_weight": {"type": "float", "default": 0, "min": 0, "max": 1}
   },
   "textures": {"film": {"path": "film.rgba16f", "raw": {"width": 512, "height": 32, "format": "rgba16f"}, "filter": "linear"}},
   "buffers": {
@@ -56,7 +58,7 @@
   "passes": [
     {"name": "begin", "phase": "initialize", "cpu": "begin"},
     {"name": "observe", "phase": "update", "cpu": "observe"},
-    {"name": "project", "phase": "update", "cpu": "project", "outputs": ["surfaces", "curls", "formation", "micro", "particles"], "parameters": ["curl_count", "formation_count", "micro_count", "particle_count"]},
+    {"name": "project", "phase": "update", "cpu": "project", "outputs": ["surfaces", "curls", "formation", "micro", "particles"], "parameters": ["curl_count", "formation_count", "micro_count", "particle_count", "z_blur_weight"]},
     {"name": "membrane", "fragment": "membrane.frag", "inputs": {"filmLut": "film"}, "blocks": {"BubbleSurfaces": "surfaces"}, "outputs": ["output"]},
     {"name": "formation", "vertex": "microbubble.vert", "fragment": "microbubble.frag", "inputs": {"filmLut": "film"}, "mesh": "formation", "blend": "destination_over", "clear": false, "outputs": ["output"]},
     {"name": "curl", "vertex": "curl.vert", "fragment": "curl.frag", "inputs": {"filmLut": "film"}, "blocks": {"BubbleSurfaces": "surfaces", "BubbleCurls": "curls"}, "mesh": "curl", "blend": "premultiplied", "clear": false, "outputs": ["output"]},

@@ -171,7 +171,7 @@ void compare(const std::vector<unsigned char>&a,const std::vector<unsigned char>
     }
     require(differing<=std::max<std::size_t>(4,covered/250),label+" RGBA mismatches="+std::to_string(differing)+" worst="+std::to_string(worst));
 }
-void replay(s::Package package,Native &native,GLuint image,int count,int scenario,float scale=1) {
+void replay(s::Package package,Native &native,GLuint image,int count,int scenario,float scale=1,GLuint shape_texture=0) {
     const int shape=count==0?0:count==140?1:2;
     const int extreme=count==0?0:count==160?1:-1;
     auto config=std::string("{\"open_count\":")+std::to_string(count)+
@@ -193,6 +193,10 @@ void replay(s::Package package,Native &native,GLuint image,int count,int scenari
     target.domain={float(-left/source_width),float(-top/source_height),float(CW)/source_width,float(CH)/source_height};
     target.clear_before_render=true;
     target.window_scratch=s::WindowScratch{CW,CH,CW*CH*4};
+    std::optional<Target> matte;
+    if(shape_texture) matte.emplace();
+    const s::Source shape_source{shape_texture,source_width,source_height};
+    unsigned peak_matte=0,last_matte=0,close_matte_frames=0;
     Bubble bubble;bubble.seed_motion(ACQUIRE);
     BubbleFormationParams formation{};formation.count=count;
     BubbleMotionParams movement{.strength=.65,.microbubbles=.5,.trail=.5,.roundness=1,
@@ -274,7 +278,16 @@ void replay(s::Package package,Native &native,GLuint image,int count,int scenari
         const std::array<double,4> bounds{expected.bounds.x,expected.bounds.y,expected.bounds.w,expected.bounds.h};
         for(unsigned j=0;j<4;++j)require(std::abs(pose->pose.bounds[j]-bounds[j])<.01,
             "pose mismatch "+label+" lane="+std::to_string(j)+" guest="+std::to_string(pose->pose.bounds[j])+" native="+std::to_string(bounds[j]));
-        checked(instance.render_window(source,target,s::WindowDrawMode::Owner,tick,error),"render "+label,error);
+        if(matte && event==HYPRIMATE_CLOSE) {
+            const s::WindowMatteTarget pair{matte->fbo,matte->tex,&shape_source};
+            checked(instance.render_window_pair(source,target,s::WindowDrawMode::Owner,tick,&pair,error),
+                "render pair "+label,error);
+            const auto mask=matte->pixels();
+            last_matte=0;
+            for(std::size_t i=0;i<mask.size();i+=4) last_matte+=mask[i];
+            peak_matte=std::max(peak_matte,last_matte);
+            ++close_matte_frames;
+        } else checked(instance.render_window(source,target,s::WindowDrawMode::Owner,tick,error),"render "+label,error);
         continuation.finish(std::span(staged).first(ingress.count), progress, o.event_seed, event == HYPRIMATE_CLOSE);
         native.draw(reference,image,bubble.frame({W,H}),source_width,source_height);
         const auto output=actual.pixels(), native_pixels=reference.pixels();
@@ -304,6 +317,11 @@ void replay(s::Package package,Native &native,GLuint image,int count,int scenari
         ++frames;first=false;
     }
     require(frames>10 && visible && (scenario!=4 || move_start),"insufficient lifecycle coverage");
+    if(matte) {
+        require(close_matte_frames>2,"insufficient Close matte samples");
+        if(scenario==1) require(peak_matte==0,"from-rest Close added a blur matte");
+        else require(peak_matte>0 && last_matte<peak_matte/2,"interrupted Close did not add and fade blur coverage");
+    }
     if(scenario==1) require(curl && particles,"fresh Close did not exercise curl and particles");
     if(scenario==6) require(sheet_tail,"long Close did not exercise a late detached sheet");
     std::fprintf(stderr,"passed count=%d scenario=%d scale=%.2f frames=%u\n",count,scenario,scale,frames);
@@ -354,8 +372,11 @@ int main(int argc,char **argv) try {
         GLuint image=texture(width,height,data.data());
         if(scale==1) {
             base_image=image;
+            const GLuint shape_texture=texture(width,height,data.data());
             for(int count:{0,140,160})for(int scenario=0;scenario<5;++scenario)
-                replay(*package,native,image,count,scenario,scale);
+                replay(*package,native,image,count,scenario,scale,
+                    count==0 && scenario>0 ? shape_texture : 0);
+            glDeleteTextures(1,&shape_texture);
             replay(*package,native,image,140,6,scale);
         } else replay(*package,native,image,140,3,scale);
         if(scale!=1) glDeleteTextures(1,&image);
