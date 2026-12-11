@@ -281,10 +281,9 @@ void main() { matte = vec4(texelFetch(hypr_color, ivec2(gl_FragCoord.xy), 0).a);
     bool WindowRenderer::rebind_window_lifecycle(const Box &capture, double scale,
         std::uint64_t first_valid_tick, std::string &error) {
         const auto &profile = m_impl->program->program.package().window_lifecycle;
-        if (!profile || profile->version != 1 || profile->worker_version ||
-            m_impl->program->origin != WindowProgramOrigin::TrustedSwarm || !m_impl->size ||
+        if (!profile || profile->version != 1 || profile->worker_version || !m_impl->size ||
             !first_valid_tick || !accepts_mapped_capture(capture, scale))
-            return fail(error, "invalid trusted package lifecycle rebind");
+            return fail(error, "invalid mapped package lifecycle rebind");
         const gl::ScopedCompositorContext context{*m_impl->program->owner};
         if (!context) return fail(error, "compositor GLES context changed");
 

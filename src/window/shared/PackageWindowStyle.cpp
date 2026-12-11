@@ -520,12 +520,11 @@ bool SPackageWindowBackend::supports_mapped_capture(const State &state, Resource
     return state.renderer && state.event != shader::Event::Close && state.renderer->uses_capture_projection();
 }
 
-bool SPackageWindowBackend::rebind_trusted_window_lifecycle(State &state, const Step &step) noexcept {
+bool SPackageWindowBackend::rebind_window_lifecycle(State &state, const Step &step) noexcept {
     try {
         const auto event_index = static_cast<std::size_t>(state.event);
-        if (!state.renderer || state.failed || event_index >= EVENT_COUNT ||
-            !trusted_package(state.banks[event_index]) || !uses_window_lifecycle(state) ||
-            state.renderer->uses_window_worker()) return false;
+        if (!state.renderer || state.failed || state.event == shader::Event::Close || event_index >= EVENT_COUNT ||
+            !uses_window_lifecycle(state) || state.renderer->uses_window_worker()) return false;
         if (step.monitor == state.monitor && step.scale == state.scale) return true;
         if (!std::isfinite(step.scale) || step.scale <= 0 || state.tick == UINT64_MAX) return false;
 
@@ -549,7 +548,7 @@ bool SPackageWindowBackend::rebind_trusted_window_lifecycle(State &state, const 
     } catch (const std::exception &error) {
         trace_failure(state, state.event, error.what());
     } catch (...) {
-        trace_failure(state, state.event, "trusted package lifecycle rebind failed");
+        trace_failure(state, state.event, "mapped package lifecycle rebind failed");
     }
     return false;
 }

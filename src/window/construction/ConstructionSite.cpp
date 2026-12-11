@@ -346,14 +346,15 @@ Box projected_bounds(const ConstructionBatch &batch, Box body, Box capture) noex
 
 // Only the receiver is authored as a fixed beat. The rest is a rectangular
 // partition over shared cuts, with courses that can bear across several seats.
-void ConstructionSite::build(Box body, Box capture, Box work_area, std::uint64_t seed, double duration, double worker_size) {
+void ConstructionSite::build(Box body, Box capture, Box work_area, std::uint64_t seed, double duration,
+    double worker_size, double elapsed) {
     m_body = body;
     m_capture = capture;
     m_duration = duration;
     // Scale the crew without changing the panel partition or source geometry.
     m_worker_scale = .075 * std::min(body.w, body.h) / CREW_HEIGHT *
         (std::isfinite(worker_size) ? std::clamp(worker_size, 0.0, 2.0) : 1.0);
-    m_elapsed = 0;
+    m_elapsed = elapsed;
     m_active = false;
     m_job_count = 0;
     m_batch.count = 0;
@@ -719,7 +720,7 @@ void ConstructionSite::build(Box body, Box capture, Box work_area, std::uint64_t
         reserve_stations(i, job);
     }
     m_active = true;
-    publish(0);
+    publish(m_elapsed / m_duration);
 }
 
 bool ConstructionSite::reframe(Box capture) noexcept {

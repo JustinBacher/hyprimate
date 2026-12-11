@@ -19,6 +19,7 @@ struct SShaderModule : SPackageWindowBackend {
     };
 
     static constexpr auto KIND = hyprimate::config::Style::Shader;
+    static constexpr bool SUPPORTS_OUTPUT_GEOMETRY_CHANGES = true;
 
     static bool retry_native_open(const State &state, hyprimate::config::Style native) noexcept {
         using hyprimate::config::Style;

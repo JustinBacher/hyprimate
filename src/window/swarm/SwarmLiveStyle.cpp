@@ -149,9 +149,6 @@ std::array<std::string, SSwarmModule::EVENT_COUNT> SSwarmModule::refresh(Resourc
     return errors;
 }
 
-bool SSwarmModule::rebind_window_lifecycle(State &state, const hyprimate::animation::Step &step) noexcept {
-    return SPackageWindowBackend::rebind_trusted_window_lifecycle(state, step);
-}
 bool SSwarmModule::refresh_selection_values(shader::Values &target, const shader::Values &source) noexcept {
     bool changed = false;
     const auto copy = [&](std::size_t index) {

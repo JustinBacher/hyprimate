@@ -99,8 +99,6 @@ Box visible_crop(Box capture, Box screen) {
 }
 bool mapped_motion(std::uint32_t event) { return event == HYPRIMATE_MOVE || event == HYPRIMATE_RESIZE; }
 bool same_scope(const HyprimateWindowObservationV1 &o) {
-    // Scale changes revoke the host's source; output and workspace identity
-    // are checked by the host before the observation is delivered.
     return o.acquisition_seed == state->acquisition_seed && o.scale == state->scale;
 }
 std::optional<float> worker_size() {
@@ -321,8 +319,23 @@ bool observe_open(const HyprimateWindowObservationV1 &o, bool entry, Box &body, 
             return false;
         }
         state->motion.reset();
+        state->worker_size = *size;
         state->open.emplace().build(body, capture, box(o.work_area),
             o.event_seed, o.requested_duration_s, *size);
+        if (!state->open->active()) {
+            reject_code = REJECT_OPEN_INACTIVE;
+            return false;
+        }
+    } else if (o.scale != state->scale) {
+        // A fresh owner raster may have a different logical layout after rebind.
+        // Keep the event and its clock; rebuild only the site geometry.
+        body = box(o.goal_body); capture = box(o.rest_capture);
+        if (!presentable(o, capture)) {
+            reject_code = REJECT_OPEN_LIVE_FIXED;
+            return false;
+        }
+        state->open->build(body, capture, box(o.work_area), o.event_seed, o.requested_duration_s,
+            state->worker_size, state->open->elapsed() + o.delta_s);
         if (!state->open->active()) {
             reject_code = REJECT_OPEN_INACTIVE;
             return false;
@@ -347,7 +360,7 @@ bool observe_open(const HyprimateWindowObservationV1 &o, bool entry, Box &body, 
         }
     }
     auto &site = *state->open;
-    site.step({.elapsed = o.delta_s, .capture = capture});
+    if (entry || o.scale == state->scale) site.step({.elapsed = o.delta_s, .capture = capture});
     const auto &batch = site.batch();
     if (batch.overflow) {
         reject_code = REJECT_OPEN_OVERFLOW;
@@ -436,7 +449,9 @@ extern "C" HYPRIMATE_ENTRY("observe") std::int32_t observe() {
     const bool retained = o.flags & HYPRIMATE_WINDOW_RETAINED_EVENT_ENTRY;
     const bool fresh = state->event == HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT;
     if (fresh ? (!entry || retained || o.previous_event != HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT) :
-            (!same_scope(o) || (entry ? (!retained || o.previous_event != state->event ||
+            (o.acquisition_seed != state->acquisition_seed ||
+                (o.event == HYPRIMATE_CLOSE && o.scale != state->scale) ||
+                (entry ? (!retained || o.previous_event != state->event ||
                 o.event == state->event || state->event == HYPRIMATE_CLOSE || o.event == HYPRIMATE_OPEN) :
                 (retained || o.event != state->event || o.previous_event != state->previous_event))))
         return REJECT_SEQUENCE;
@@ -462,10 +477,8 @@ extern "C" HYPRIMATE_ENTRY("observe") std::int32_t observe() {
     result.status = !frame.running ? HYPRIMATE_WINDOW_COMPLETE :
         frame.native_presentation ? HYPRIMATE_WINDOW_NATIVE : HYPRIMATE_WINDOW_DRAW;
     if (hyprimate_window_step_result(&result)) return -1;
-    if (fresh) {
-        state->acquisition_seed = o.acquisition_seed;
-        state->scale = o.scale;
-    }
+    if (fresh) state->acquisition_seed = o.acquisition_seed;
+    state->scale = o.scale;
     state->work_area = box(o.work_area);
     state->screen = box(o.screen);
     state->event = o.event;

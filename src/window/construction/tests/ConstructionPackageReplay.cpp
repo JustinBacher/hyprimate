@@ -113,7 +113,7 @@ void compare_pixels(const Images &images, unsigned tick, bool require_visible = 
         "native/package material mismatch at tick " + std::to_string(tick));
 }
 void run_fractional_open(const char *path, CConstructionMaterial &material, Shadow &shadow,
-    double scale, bool body_outside = false) {
+    double scale, bool body_outside = false, bool rebind = false) {
     auto package = s::load_package(path);
     require(bool(package), package ? "" : package.error());
     auto values = s::parameter_values(*package);
@@ -134,19 +134,26 @@ void run_fractional_open(const char *path, CConstructionMaterial &material, Shad
         require(!instance.observe_window(o, *values, result, error), "package accepted an unsupported open site");
         return;
     }
-    const auto view = CConstructionMaterial::prepare_view({.canvas = {0, 0, OUT_W, OUT_H},
-        .source = {200, 180, double(width), double(height)}, .body = body, .capture = BODY,
-        .image_origin = {200, 180}, .image_size = {double(width), double(height)}, .scale = scale});
-    require(bool(view), "fractional native view rejected");
     const s::Source source{images.texture[0], width, height};
     const s::Target target{.framebuffer = images.framebuffer[1], .texture = images.texture[2],
         .width = OUT_W, .height = OUT_H,
         .domain = {-200.f/width, -180.f/height, float(OUT_W)/width, float(OUT_H)/height},
         .clear_before_render = true};
     bool compared = false;
+    auto capture = BODY;
+    auto current_scale = scale;
     for (unsigned tick = 1; tick <= 90; ++tick) {
-        auto o = observation(tick); o.scale = scale; put(o.goal_body, body);
-        animation::Step step{}; step.elapsed = DT; step.capture = BODY;
+        if (rebind && (tick == 32 || tick == 64)) {
+            // Change the logical site while holding the device raster extent fixed.
+            current_scale = tick == 32 ? 1.0 : scale;
+            capture.w = width / current_scale;
+            capture.h = height / current_scale;
+            body = capture;
+            native.build(body, capture, SCREEN, SEED, DURATION, 1, (tick - 1) * DT);
+        }
+        auto o = observation(tick); o.scale = current_scale;
+        put(o.body, body); put(o.goal_body, body); put(o.capture, capture); put(o.rest_capture, capture);
+        animation::Step step{}; step.elapsed = DT; step.capture = capture;
         native.step(step);
         const auto expected = !native.active() ? HYPRIMATE_WINDOW_COMPLETE :
             identity(native.batch()) ? HYPRIMATE_WINDOW_NATIVE : HYPRIMATE_WINDOW_DRAW;
@@ -157,9 +164,13 @@ void run_fractional_open(const char *path, CConstructionMaterial &material, Shad
                 std::to_string(expected) + " actual=" + std::to_string(result.status) + " " + error);
         if (expected == HYPRIMATE_WINDOW_COMPLETE) break;
         if (expected != HYPRIMATE_WINDOW_DRAW || (tick != 32 && tick != 64)) continue;
+        const auto view = CConstructionMaterial::prepare_view({.canvas = {0, 0, OUT_W, OUT_H},
+            .source = {200, 180, double(width), double(height)}, .body = body, .capture = capture,
+            .image_origin = {200, 180}, .image_size = {double(width), double(height)}, .scale = current_scale});
+        require(bool(view), "fractional native view rejected");
         o.phase = HYPRIMATE_WINDOW_PROJECT; o.delta_s = 0;
         s::Frame frame{}; frame.tick = tick; frame.event = s::Event::Open;
-        frame.width = W; frame.height = H; frame.scale = scale; frame.duration = DURATION;
+        frame.width = capture.w; frame.height = capture.h; frame.scale = current_scale; frame.duration = DURATION;
         frame.elapsed = tick * DT; frame.delta = DT;
         require(instance.project_window(o, frame, error), "fractional open project: " + error);
         require(instance.render_window(source, target, s::WindowDrawMode::Owner, tick, error), error);
@@ -1943,6 +1954,7 @@ void run(const char *path, bool require_es30) {
             run_fractional_close_admission(path, material, shadow, scale, clipped);
     for (double scale : {0.75, 1.25, 1.5}) run_fractional_open(path, material, shadow, scale);
     run_fractional_open(path, material, shadow, 1.25, true);
+    run_fractional_open(path, material, shadow, 1.5, false, true);
     for (double scale : {1.25, 1.5})
         for (const auto variant : {construction::TransportVariant::CrewCarry,
                 construction::TransportVariant::Crane, construction::TransportVariant::PieceByPiece})

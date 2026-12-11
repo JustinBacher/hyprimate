@@ -102,7 +102,7 @@ struct SPackageWindowBackend {
     static bool prepare_package_selection(ResourceData &resources, hyprimate::shader::Event event,
         hyprimate::shader::Package package, hyprimate::shader::Values values, float duration_ms,
         hyprimate::shader::WindowProgramOrigin origin, std::string &error);
-    static bool rebind_trusted_window_lifecycle(State &state, const hyprimate::animation::Step &step) noexcept;
+    static bool rebind_window_lifecycle(State &state, const hyprimate::animation::Step &step) noexcept;
     static bool can_begin_motion(const ResourceData &resources, hyprimate::animation::MotionKind kind,
         bool blurred) noexcept;
     static bool requests_large_sweep(const ResourceData &, hyprimate::animation::MotionKind) noexcept;

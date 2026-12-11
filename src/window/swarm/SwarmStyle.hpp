@@ -45,8 +45,6 @@ struct SSwarmModule : SPackageWindowBackend {
         Resources &resources, hyprimate::animation::Effects &effects);
     static bool refresh_selection_values(hyprimate::shader::Values &target,
         const hyprimate::shader::Values &source) noexcept;
-    // Called by the controller only after it authorizes the current owner/source.
-    static bool rebind_window_lifecycle(State &state, const hyprimate::animation::Step &step) noexcept;
 
     static const hyprimate::config::SSwarmSettings &requests(const auto &config) {
         return config.swarm;

@@ -10,10 +10,12 @@ namespace animation { struct Step; }
 
 class ConstructionSite {
 public:
-    void build(Box body, Box capture, Box work_area, std::uint64_t seed, double duration, double worker_size = 1);
+    void build(Box body, Box capture, Box work_area, std::uint64_t seed, double duration, double worker_size = 1,
+        double elapsed = 0);
     void step(const animation::Step &step) noexcept;
 
     [[nodiscard]] bool active() const noexcept { return m_active; }
+    [[nodiscard]] double elapsed() const noexcept { return m_elapsed; }
     [[nodiscard]] Box bounds() const noexcept { return m_bounds; }
     [[nodiscard]] const ConstructionBatch &batch() const noexcept { return m_batch; }
     [[nodiscard]] Box body() const noexcept { return m_body; }
