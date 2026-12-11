@@ -2,9 +2,9 @@
 
 **Goal:** Any conforming package—bundled or third-party, GLSL-only or WASM—can use the same Hyprimate capabilities. Hyprimate owns capture, scheduling, authorization, and compositing. Packages own the animation. Once an effect is retired, the host never invokes its old built-in renderer.
 
-**Status:** Retained Close recentering, Bubble's scoped stock backdrop and
-posed blur, and explicit window/workspace no-substitution are implemented.
-This is not a package-only cutover: native renderers and the automatic legacy
+**Status:** Stock retained Close recentering, the posed Close blur capability,
+Bubble's scoped backdrop and blur substitute, and explicit window/workspace
+no-substitution are implemented. Native renderers and the automatic legacy
 backend fallback remain. The stock witnesses below ran on NVIDIA.
 
 ### Retained Close qualification
@@ -34,6 +34,13 @@ build/hyprimate.so --render-node /dev/dri/renderD130`. For the WASM route, copy
 `simulation.c` with `clang --target=wasm32 -O2 -ffreestanding -I examples/shaders`,
 and link with `wasm-ld --no-entry --export-memory` as `simulation.wasm` beside the
 manifest. Run the same witness with `--package /path/to/effect.json --fault-first`.
+
+The standalone GLSL fixture also passed `--case fractional`, `--case edge`
+and `--case fractional-edge` on stock NVIDIA. At 1.25× it recentered a
+550×375 device-pixel crop whose near-edge source lay 10 pixels from the right
+and bottom edges. Each case copied the crop once, changed no exterior pixels,
+and erased exactly. The scale-1 edge arm had zero interior RGB error; the two
+1.25× arms had mean error 3.33/255. This does not qualify rotated outputs.
 
 **Remaining gates:** Recentered Close does not qualify capture re-renders,
 mirrors, blur, transforms, or worker handoff. Separately, Bubble's
@@ -121,6 +128,20 @@ Don’t bundle all of this into the first change. Give each capability its own h
 - **Capture and replay:** keep live display, capture projection, and replay distinct. If stock lacks a reliable exclusion fence or scene receipt, don’t advertise that capability or infer it from a screenshot.
 
 Implement providers by **capability**, not by effect. Unsupported combinations should return a clear reason an author can diagnose without inspecting compositor internals.
+
+### Stock posed Close blur
+
+The `posed_close_blur` declaration makes an existing compositor-owned route
+required or optional for a fixed, synchronous Close. In the independent WASM
+[`posed_close_blur_witness.py`](../../tests/nested/posed_close_blur_witness.py)
+on stock 0.57.2/NVIDIA, blur-off required Close left Hyprland's ordinary
+fadeout and drew zero package frames. Blur-off optional Close drew color with
+no posed submissions. Blur-on required Close drew 85 paired frames, softened
+the lower-window edges, and stopped when the shorter native fadeout expired.
+The shader never signaled lower-scene availability; all arms erased exactly.
+These are display results, not capture-exclusion evidence. Use the witness
+with the standalone fixture in `tests/nested/fixtures/posed-close-blur/` and
+compile its guest as for the retained Close fixture above.
 
 ## 5. Qualify the runtime with independent packages
 

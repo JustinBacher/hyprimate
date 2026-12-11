@@ -641,6 +641,22 @@ The centered route currently requires an unblurred Close, an unchanged output,
 and a retained crop fully inside the snapshot. GLSL and synchronous WASM
 lifecycle packages can use it; worker lifecycles cannot.
 
+## Posed Close blur capability
+
+Version 2 synchronous window lifecycle packages can declare
+`"close": {"required": ["posed_close_blur"]}` in version 1
+`event_capabilities`. The manifest must declare `blur_mask: true` and use
+fixed Close placement and the posed blur mode (both are defaults). This
+cannot be combined with `retained_close_recenter` or a worker lifecycle.
+
+Hyprimate admits a required Close only when the native fadeout supplies
+usable pre-blur, and stops the package if that grant disappears or the native
+fadeout expires. Ordinary Hyprland presentation is not replaced on denial. An
+`optional` declaration keeps the existing color-only route when no blur is
+admitted. This does not enable blur in Hyprland or lend a backdrop texture to
+the package. The package supplies only a [coverage matte](#native-blur), and
+neither declaration grants capture exclusion or replay authorization.
+
 ## Optional live backdrop
 
 Synchronous window lifecycle packages can add `"optional": ["live_lower_scene"]`
