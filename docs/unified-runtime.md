@@ -1,6 +1,6 @@
 # Unified effect runtime: qualification milestones
 
-The [native capability and migration matrix](unified-native-matrix.md) lists the references to preserve. The package runtime supports WASM CPU stages, portable compute, private depth, dynamic geometry and authorized workspace capture. Cube, Lava, no-HUD Rotation, focused Planet Hop, scoped Liquid and Smoke, device-aligned Swarm Open/Move/active resize/Close, and worker-backed Cloth movement have ordinary package candidates. **Paper is retired under its accepted waiver (2026-12-09): the bundled paper package is the default backend for Open/Close/Move/Resize, including fractional scale, and every normal build installs it (since 2026-12-11); the native renderer remains intact as the flag-selected fallback (final removal is a later step). Liquid is retired only for its qualified cases (2026-12-10): standard-edge Open, translated Move and fixed Close default to the package, and built-in Liquid remains for recentered Close, custom edge rules and independent Resize. Swarm was already package-only. Construction is retired package-only (2026-12-11): every event runs through its bundled package, with no built-in renderer or backend switch in production ([record](#construction-package-only-cutover-2026-12-11)). Bubble, Burn, Cloth, Cube, Lava, Planet Hop, Rotation and Smoke keep their native defaults for the reasons in the [scoped package-default review](#scoped-package-default-review-2026-12-10).**
+The [native capability and migration matrix](unified-native-matrix.md) lists the references to preserve. **Paper and Construction are package-only (2026-12-11)**; the production native renderers and backend switches are gone. See [Paper](#paper-package-only-cutover-2026-12-11) and [Construction](#construction-package-only-cutover-2026-12-11). Swarm was already package-only. Liquid defaults to packages for qualified standard-edge Open, translated Move and fixed Close; built-in Liquid remains for recentered Close, custom edge rules and independent Resize. Bubble, Burn, Cloth, Cube, Lava, Planet Hop, Rotation and Smoke keep their native defaults for the reasons in the [scoped package-default review](#scoped-package-default-review-2026-12-10).
 
 **Evidence links:** This qualification log references temporary `/tmp` and `/var/tmp` artifacts from the original local runs. Those files are not included in the repository, so the absolute links will not resolve for other readers; this document records the qualification narrative, not checked-in copies of that evidence.
 
@@ -101,7 +101,7 @@ are admission/accounting limits, not a measurement of physical VRAM.
 * Captured **native Paper** with first-begin seed `8241` in a private 1280×720 RTX 5070 Ti session. The [lossless recording](/tmp/hyprimate-unified-vimZxv/paper-native-reference/seat-isolated-native/capture.mkv) includes the 620×620 printed-sheet opening and closing and a close during the second opening. The settled sheet matched native rendering pixel-exactly; the harness recorded 487 frames and no changed-frame stalls over 100 ms. [Events and endpoint comparison](/tmp/hyprimate-unified-vimZxv/paper-native-reference/seat-isolated-native/events.json), [cadence](/tmp/hyprimate-unified-vimZxv/paper-native-reference/seat-isolated-native/changed-cadence.json). Regenerate with `tests/nested/paper_evidence.py --quick --replay-seed 8241`. Recorder timestamps are not solver, GPU, or physical-display timing.
 * Captured **native Construction** with blur enabled in the private compositor. [Capture](/tmp/hyprimate-unified-vimZxv/construction-native-baseline/output.mkv) and [checks](/tmp/hyprimate-unified-vimZxv/construction-native-baseline/result.json) cover opening, worker carry, intact resize, regional close and tiled opening. The applicable settled frames matched the native presentation exactly, and the close returned to the tiled background with no changed pixels. This covers a particular blur workload, not every movement variant, privacy case, or compositor timing.
 * [Portable compute evidence](compute-benchmarks.md) distinguishes a true GLES 3.0 offscreen proof from nested compatibility and records the accepted standalone measurements. It cannot substitute for qualification of different effects or for an unchanged GLSL-only A/B.
-* **Paper retired under waiver (2026-12-09).** The bundled paper package is now the default backend for Open/Close/Move/Resize (the shared `window.options.paper.backend` default, derived from the Open/Close defaults in `config/settings.json`, is `package`); the native renderer is retained intact as the flag-selected fallback and is not deleted. Basis: the accepted relaxation in [Brief I](migration/retirement-config-migration-docs.md#accepted-relaxations-and-waivers-user-decisions-2026-12-09) — Close-cadence p95 gate left open by decision, averages inside the 4.17 ms budget, shared scheduler unchanged. Verification on the flipped build (private `RelWithDebInfo` build under `/var/tmp/hyprimate-paper-retire-20261209/`, stock Hyprland 0.57.2): `paper_close_package_evidence.py` passed fresh/Open/Move/Resize at fade 0 and 1, scale 1, and at fractional scale 1.25 fade 1 on NVIDIA GLES 3.2 (RTX 2070 SUPER; `/var/tmp/paper-retire-evidence/nvidia-scale1-fade0b/`, `nvidia-scale1-fade1/`, `nvidia-scale125-fade1/`); the Mesa GLES 3.0 guest route passed Move/Resize-to-Close at 1.25 fade 1 on llvmpipe (`/var/tmp/hyprimate-hypr-vkms-vm-ta6pex5e/evidence/`, after one first-run Resize handoff-receipt miss that passed on rerun). A backend-default nested probe read back `package` for open/close/shared with no backend keys set, round-tripped explicit `native` and back, and completed with native fallback after the bundled crumple WASM was hidden and after it was corrupted (one-time fault warnings in the compositor log; `/var/tmp/paper-retire-evidence/backend-default/`). Cadence spot-check (`paper-close-cost`, serials 1057–1120, batch 4, three runs): WASM averages 3.55–3.99 ms (inside the 4.17 ms budget) with p95 7.6–9.8 ms (native p95 5.4–6.2 ms also over budget); the machine was not quiet (load average 7.6–10.8 on 12 threads), so these are load-affected regression values, not a quiet-machine requalification, and the p95 waiver is not re-litigated. `backend-selection-tests` and `config-inheritance-tests` pass.
+* **Paper's package-default review (2026-12-09, before package-only cutover).** The native fallback was still available. [Brief I](migration/retirement-config-migration-docs.md#accepted-relaxations-and-waivers-user-decisions-2026-12-09) left the Close-cadence p95 gate open by decision, with averages inside the 4.17 ms budget and the shared scheduler unchanged. The historical late-slice check (`paper-close-cost`, serials 1057–1120, batch 4) measured 3.55–3.99 ms averages and 7.6–9.8 ms p95 at load average 7.6–10.8 on 12 threads. That is not quiet-machine requalification or a new cadence claim. See the [cutover record](#paper-package-only-cutover-2026-12-11) for the current route.
 
 For every migration, compare reference and replacement **in motion** with the
 same source, event, scale, parameters and comparable phases. Use the same
@@ -119,8 +119,8 @@ Compare private native/candidate builds in alternating runs only in a reserved q
 
 ### Scoped package-default review (2026-12-10)
 
-Paper remains retired under waiver (2026-12-09), with its built-in renderer
-retained as fallback. Since 2026-12-11 every normal build installs the Paper
+In this review, Paper defaulted to packages under waiver (2026-12-09) but
+still retained its native fallback. Since 2026-12-11 every normal build installs the Paper
 packages; before that they required `HYPRIMATE_BUILD_SHEET_SHADERS` or
 staging, so a default install used built-in Paper after a one-time
 unavailable-package warning. Liquid's default changed only for the qualified window
@@ -132,12 +132,12 @@ not approve a cutover or waive a failed stock fallback.
 **Paper normal-install witness (2026-12-11).** A private normal install
 (`hyprimate` target plus `cmake --install`, no staging or Cloth option) on
 stock Hyprland 0.57.2 with NVIDIA GLES (RTX 2070 SUPER, `renderD130`) and no
-backend or effect keys drew Paper Open / Move / Resize / Close through the
-installed packages: 20 / 87 / 52 / 33 shader frames, zero built-in Paper
-frames and no unavailable-package warning. Hiding just `wasm-paper-crumple`
-in a private mount confirmed that the 20 shader frames counted during Open
-came from initial Resize, not the missing Open guest: disabling movement
-reduced them to zero. The control logged the missing Open and Close selectors;
+backend or effect keys drew 87 / 52 / 33 shader frames for Move / Resize /
+Close, zero built-in draws and no missing-package warning. The 20 shader
+frames in the initial floating map were Resize, not Open; initially floating
+windows skip effect Open. Hiding just `wasm-paper-crumple` in a private mount
+confirmed the attribution: disabling movement reduced those frames to zero.
+The control logged the missing Open and Close selectors;
 built-in Paper drew 32 and 33 Close frames with movement on and off. Evidence:
 `/var/tmp/paper-default-install-evidence-20261211/` and
 `/var/tmp/hyprimate-scale-rebind-5k5z32zy/paper-missing-bundled/`.
@@ -212,6 +212,48 @@ this review did not rerun. All Closes
 erased exactly. An independent resize in each default run drew zero shader
 frames; protected-source controls also drew zero. The recentered waiver
 does not grant access to any additional retained pixels.
+
+### Paper package-only cutover (2026-12-11)
+
+Paper uses `wasm-paper-crumple` for Open/Close, `wasm-paper-worker` for Move,
+and `wasm-paper-resize` for Resize. The production C++ renderer and the
+shared, Open and Close `options.paper.backend` settings are removed. Explicit
+effect paths still work. `simulation_quality = "adaptive"` uses the package
+default (Low for the bundled guest). The existing Close-cadence waiver is
+unchanged.
+
+The normalized v3 Resize route now accepts a fixed fractional scale. A
+same-package Open-to-Close bridge compares the verified source and committed
+pose at the captured scale; it does not rebind a worker or reuse an old-scale
+snapshot. Initially floating windows still skip effect Open. A blurred
+interrupted worker Open without a certified predecessor leaves ordinary
+compositor presentation; this does not affect fresh blurred Close.
+
+On stock Hyprland 0.57.2, RTX 2070 SUPER (`renderD130`), without effect or
+backend overrides, the bundled route drew the following frames. Tiled Open
+was verified by worker Open-pose serials, not by shared draw counts alone.
+
+| Scale | Event | Preceding package draws | Package Close draws |
+|---|---|---:|---:|
+| 1 | Fresh Close | — | 120 |
+| 1 | Open → Close | 28 | 18 |
+| 1 | Move → Close | 94 | 121 |
+| 1 | Resize → Close | 80 | 120 |
+| 1.5 | Open → Close | 38 | 17 |
+| 1.5 | Resize → Close | 83 | 120 |
+
+Every arm had zero built-in Paper draws and exact erasure. The interrupted
+arms showed no intermediate flat sheet in the witness. Fresh blurred Close
+drew 93 package frames and erased exactly; the clipped 2000×1100 Close
+drew 34. Hiding the bundles gave zero effect draws in all four events,
+with one warning per event. Protected Open and Close drew zero. An injected
+worker trap drew zero Open frames; the next window using the same bundle drew
+85 package frames. Evidence: `/var/tmp/hyprimate-paper-cutover-jh2eo_ml/`.
+
+Reproduce the live lifecycle with `tests/nested/paper_close_package_evidence.py
+OUTPUT --plugin PLUGIN --render-node /dev/dri/renderD130 --stock-default`.
+The stock tiled Open arm uses a diagnostics build to attest owner draws.
+
 
 ### Construction package-only cutover (2026-12-11)
 
@@ -3596,7 +3638,7 @@ This is the [Brief H Scope 3 inventory](migration/runtime-hardening-wasm-workloa
 
 - **Cold executor (all effects, package only).** Parse / prepare / allocate medians in **µs**, three fresh processes each: Cloth 531 / 135111 / 243; Paper Open 1414 / 87068 / 722; Swarm 5418 / 82913 / 765; Bubble 9674 / 220954 / 1407; Smoke 6299 / 73374 / 254; Burn 9513 / 123740 / 3932; Liquid 594 / 62781 / 207; Construction 2694 / 470115 / 385; Rotation 2946 / 9873 / 10; Cube 2418 / 11495 / 13; Planet Hop 19249 / 28514 / 522; Lava 7955 / 18757 / 18. RTX 2070 SUPER, 620.73.04/GLES 3.2, 2026-12-09, shared load 4.8–7.9; `build-wasm` RelWithDebInfo, Wasmtime 51 / WASI SDK 22, `04f6cb9f` with local shader-runtime changes. Local `.benchmarks/full-workload-2026-12-09/` retains `ColdBench.cpp`, `linkline.txt`, `cold-bench MANIFEST`, staged packages and `cold.jsonl` (window executor at 440×300), plus `raw.jsonl` (`shader-runtime-bench --package` at 1920×1080). No event seed applies to parse, prepare or allocate. The workspace executor reported those setup stages but exited 1 with no transition draws; none of its warm/cadence fields are used. Native has no matching parser/prepare/allocate probe; these values cannot be paired against startup, compared across workloads or treated as quiet-lane numbers.
 - **[C] Cloth.** The [native/WASM solver-only comparison](#references-and-retirement-gates) predates the integrated candidate (57×57 grid, 600 ticks, Wasmtime 51 / SIMD / fuel, `/tmp/cloth-port`, `/tmp/cloth-simd-fix`). The more recent [stock transition evidence](#configuration-migration-contract-not-active) uses `tests/nested/cloth_transition_evidence.py` and is package lifecycle/visual evidence, not a timed native A/A comparison.
-- **[P] Paper.** [Late-slice pairing](#references-and-retirement-gates) is CPU-only `paper-close-cost MANIFEST 1057 1120` (optional batch size; 320×240, seed 41, 64 late slices, 5 s Close, Wasmtime 51, shared load 4–5; no GPU/driver involved). This is the solver work before submission; not wall-paced cadence and no A/A series. The native renderer remains available under the [waiver](migration/retirement-config-migration-docs.md#accepted-relaxations-and-waivers-user-decisions-2026-12-09).
+- **[P] Paper.** [Late-slice pairing](#references-and-retirement-gates) is CPU-only `paper-close-cost MANIFEST 1057 1120` (optional batch size; 320×240, seed 41, 64 late slices, 5 s Close, Wasmtime 51, shared load 4–5; no GPU/driver involved). This is solver work before submission, not wall-paced cadence. The [waiver](migration/retirement-config-migration-docs.md#accepted-relaxations-and-waivers-user-decisions-2026-12-09) remains unchanged after the package-only cutover.
 - **[S] Swarm.** [RTX 5060 Ti raw probe](/var/tmp/hyprimate-swarm-compact.qzlp6y9j/native-5060-vertex/probe/observations.json), GLES 3.2/620.73.04; 87 matched alternating ticks at 440×300, event seed `0x0fedcba987654321`, acquisition seed `0x123456789abcdef0`. Use `tests/nested/swarm_acceptance_evidence.py --backend nvidia --render-node /dev/dri/renderD128` with the staged plugin, package and native-pass probe. The matched Mesa Open comparison is 2.519 / 8.334 → 2.169 / 6.569 through completion ([guest raw](/var/tmp/hyprimate-hypr-vkms-vm-bmu2udks/evidence/swarm-acceptance/probe/observations.json)). No A/A or numeric load receipt; timings predate the fractional-origin admission fix. Both routes exclude Observe/model advance and readback, and include work-buffer acquisition and a finish.
 - **[B] Bubble.** [Isolated wake parity](window-continuations.md#native-parity-and-draw-time), `bubble-wake-parity-tests build/wasm-bubble/effect.json --require-nvidia`, RTX 5060 Ti GLES 3.2 (separate `--require-es30` llvmpipe run), deterministic straight 640×480; no live seed, quiet-lane load or A/A receipt. The retained report gives six-scenario package/native p50 ranges of 0.62–2.4× (no more than +0.09 ms) on NVIDIA and 0.77–1.16× on Mesa, not the typical case's absolute values. See the [stock host scope](window-continuations.md#stock-hyprland-host) for why the live wake witness does not close full-effect timing or capture.
 - **[SM] Smoke.** The fresh receipt comes from [cold raw](/var/tmp/smoke-cold-nvidia-exact/provenance.json), `smoke_cold_bench.py --pairs 8`, fresh private compositor/cache per arm, 440×300 on 1280×960@60 Hz, RTX 5070 Ti; no A/A arm, numerical host-load receipt or captured seed. The warm/GPU/present values are newer [direct DRM evidence](#portable-compute-in-the-pre-paint-window-profile) in `.benchmarks/smoke-card2-presentation-2026-12-09/`; exact arguments and hashes in `provenance.json`, `smoke_package_bench.py --pairs 8 --phase all --render-node /dev/dri/renderD129`, RTX 5070 Ti 620.73.04/GLES 3.2, 1280×960@60 Hz, 440×300 client, uncontrolled production seed, load average not retained. Native A/A Open p50/p95: CPU 0.246/0.403 and 0.244/0.400; query 0.132/0.214 and 0.132/0.215. Earlier 2070 SUPER shared-lane Open CPU was 0.202/0.386 → 0.215/0.421 and query 0.274/0.289 → 0.273/0.297 (Scope 3 raw, not pooled with DRM). Separate offscreen Smoke [memory attribution](#portable-compute-in-the-pre-paint-window-profile) measures only bracketed route residency, not whole compositor peak VRAM.

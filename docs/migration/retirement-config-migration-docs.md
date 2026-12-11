@@ -83,29 +83,31 @@ For each effect that passes the criteria above (as relaxed by the accepted waive
    - The example should be self-contained and buildable without Hyprimate's native C++ code.
 
 ### 2. Configuration migration contract
-Status: **active** (Paper defaults to its package under waiver since
-2026-12-09; Liquid defaults to its package for qualified cases under waiver
-since 2026-12-10; both built-in renderers are retained. Construction is retired
-package-only since 2026-12-11, with no backend switch). Implemented in `src/shader/BackendSelection.hpp` (decision + one-time
-`FallbackLatch`), `src/window/BackendParameters.hpp` (config accessors + parameter mapping),
+Status: **active**. Construction and Paper are package-only with no backend
+switch (2026-12-11). Liquid defaults to packages only for its qualified cases
+and retains its built-in renderer. Implemented in `src/shader/BackendSelection.hpp`
+(decision + one-time `FallbackLatch`) and `src/window/BackendParameters.hpp` (config accessors + parameter mapping),
 wired in `src/plugin/PluginRuntime.cpp`, `src/window/shared/PackageWindowStyle.{hpp,cpp}`,
 `src/window/shader/ShaderStyle.hpp`, and `src/workspace/WorkspaceStyleDispatch.cpp`.
 Covered by `backend-selection-tests` (`src/shader/tests/BackendSelectionTests.cpp`).
 
 1. **Define the migration path:** done
    - [x] Per-effect, per-case flag: `window.<open|close|movement>.options.<style>.backend`
-     (`native|package`) for Liquid, Paper, Cloth, Bubble, Smoke and Burn; Construction's
-     keys were removed when it retired package-only. The settings default to `native` except Paper and scoped Liquid (standard-edge Open
-     and fixed Close, translated Move). Workspace flags use
+     (`native|package`) for Liquid, Cloth, Bubble, Smoke and Burn. Construction
+     and Paper backend switches were removed. Remaining settings default to
+     `native` except for scoped Liquid (standard-edge Open, fixed Close,
+     translated Move). Workspace flags use
      `workspace.options.<rotation|planet_hop|cube|lava>.backend`.
      Case keys win over the shared style key; a case without a bundled package (e.g. bubble
      resize, smoke) stays native even when `package` is selected.
-   - [x] Missing/unloadable package: selection is declined and the native renderer serves
-     that case; logged once per style/case/package.
-   - [x] Runtime fault: the failing style/case/package is latched with a one-time warning;
-     later instances fall back and other cases/effects are unaffected. An unpresented
-     Open can retry built-in Liquid or Bubble on the same window.
-     A changed request or reload clears the latch and may retry the package.
+   - [x] Missing/unloadable package: the event is declined and logged once
+     per style/case/package. Compatibility routes still select their built-in
+     renderer; package-only and explicit paths leave ordinary presentation.
+   - [x] Runtime fault: compatibility routes latch the failing style/case/package
+     with a one-time warning. A changed request or reload clears the latch.
+     An unpresented Open can retry built-in Liquid or Bubble on the same window.
+     Package-only routes retire the failing instance without substituting another
+     renderer or blocking later eligible instances.
    - [x] Parameter mapping: existing `window.*.options.<style>.*` values map onto the bundled
      package's declared parameters by name (enum options as their package integer codes,
      out-of-range values clamped, undeclared names ignored); explicit `effect_parameters`

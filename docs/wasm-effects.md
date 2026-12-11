@@ -522,10 +522,10 @@ silently become a flat Close. See
 for the wire declarations.
 
 A v3 motion worker may declare `"normalized": true` inside `worker`. It uses
-the v2 normalized current-capture owner route: translated acquisition,
-scale-1 isolated sources, one clear-first final indexed mesh pass, and no
-read-only replay. Version 2 remains implicitly normalized; existing v3 workers
-without this opt-in retain their original fixed-extent semantics.
+the normalized current-capture owner route: translated acquisition, isolated
+sources at a fixed positive scale, one clear-first final indexed mesh pass,
+and no read-only replay. Version 2 remains implicitly normalized and scale-1;
+v3 workers without this opt-in retain their fixed-extent semantics.
 
 A v3 Open or Close worker may declare the usual `edge_frame` rules. Its
 observation receives the host-resolved `edge` and `edge_frame`, including the

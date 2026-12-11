@@ -35,9 +35,9 @@ These are package parameters, not automatic reads of native Paper settings.
 Parameters are fixed for the lifetime of a worker. Other movement and
 material settings use native defaults.
 
-This candidate accepts integral scale-1 geometry whose padded
-width and height are at most 1,024 pixels, not every native Paper
-window. It does not implement opening, closing, or native blur.
+This bundled package handles fixed-size Move. The output scale and logical
+capture extent stay fixed for the worker lease, and compositor source and
+resource limits still apply. Open, Close and Resize use separate packages.
 Glide's native shadow separation is applied by the shared model to the
 surface's desktop shadow strength; opacity, thickness, shading, geometry
 normals, and shadow strength are carried into the same material block used

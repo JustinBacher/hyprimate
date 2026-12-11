@@ -1,17 +1,16 @@
 # Paper Resize package
 
-This ordinary worker v3 Resize package uses the native `PaperInteraction`
+The bundled Paper Resize package uses the shared `PaperInteraction`
 implementation, including its measured motion interval, bounded integration,
 stall handling, edge loads, movement response, and exact settle boundary. It
-accepts changing capture sizes throughout the gesture. Native Paper remains
-selectable; selecting this package is optional.
+accepts changing capture sizes throughout the gesture at a fixed positive
+output scale, including fractional scale, with a current isolated source.
 
 The guest emits the native 25×25 grid, area-weighted normals, material and
 conservative bounds. Rendering reuses the Paper Move material and index topology.
-The two transient color/depth surfaces have fixed 1024×1024 backing so a change
-of capture does not recreate the lifecycle instance. The shadow vertex and
-material shaders use only the current padded subrectangle; presentation clips to
-that subrectangle. No desktop image is sampled.
+The transient color/depth images follow the authorized capture. The shadow
+and material shaders use only its padded subrectangle; presentation clips
+to that subrectangle. No desktop image is sampled.
 
 Each pose stages the 15,304-byte PIH1 v3 handoff: the displayed grid, uniform
 Resize crease and a `PaperInteraction` solver snapshot. The package opts in to

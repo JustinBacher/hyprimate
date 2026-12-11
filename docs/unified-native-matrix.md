@@ -9,7 +9,7 @@ and the [accepted waivers](migration/retirement-config-migration-docs.md#accepte
 
 | Effect | Default after review | Qualified or witnessed scope; fallback or blocker |
 |---|---|---|
-| Paper | Package, retired under waiver 2026-12-09 | Open/Close/Move/Resize; every normal build installs the packages since 2026-12-11. Built-in remains selectable and is retained for fallback. |
+| Paper | Package-only, retired 2026-12-11 under the existing cadence waiver | Bundled crumple Open/Close and separate Move/Resize workers. No native renderer or backend switch remains. See [stock evidence and limitations](unified-runtime.md#paper-package-only-cutover-2026-12-11). |
 | Liquid | Package in qualified cases, scoped retirement under waiver 2026-12-10 | Standard-edge Open, fixed Close, and translated Move. Explicit unsupported legacy recentered Close leaves the ordinary compositor fade. Custom edges, independent Resize, and unavailable automatic bundles retain their legacy native routing. |
 | Swarm | Existing trusted package, no new retirement | Device-aligned extents and fractional origins are witnessed. Fractional extents, in-lifecycle scale changes, and missing or faulting packages cannot switch to the built-in Swarm renderer in production. |
 | Construction | Package-only, retired 2026-12-11 | Open, Move, Resize and Close for every transport (crew_carry, crane, piece_by_piece) at scale 1 and 1.5, including clipped and seated-tail Close, through `bundled:wasm-construction/effect-unified`. No built-in renderer or backend switch remains. Live mapped animation can reauthorize a fresh source on a scale change; protected sources and stale Close snapshots cannot. [Stock and GLES replay evidence](unified-runtime.md#construction-package-only-cutover-2026-12-11). |
@@ -314,7 +314,15 @@ displayed pose by one tick) and caching narrowphase rejections across steps
 (at most about 20% of a step). The cadence gate is therefore left open on p95
 by decision; the shared scheduler is unchanged.
 
-**Paper retired under waiver (2026-12-09).** Under the accepted relaxation (Close-cadence p95 gate left open by decision; averages inside the 4.17 ms budget; shared scheduler unchanged), the bundled paper package is now the default backend for Open/Close (`window.open|close.options.paper.backend` default `package` in `config/settings.json`) and, through the derived shared default, for Move/Resize (`window.options.paper.backend`). The native Paper renderer remains intact as the flag-selected fallback (`backend = "native"`); no native code was deleted. Verification on the flipped private build (stock Hyprland 0.57.2): `paper_close_package_evidence.py` fresh/Open/Move/Resize passed at fade 0 and 1 (scale 1) and at fractional scale 1.25 fade 1 on NVIDIA GLES 3.2 ([fade-0](/var/tmp/paper-retire-evidence/nvidia-scale1-fade0b/observations.json), [fade-1](/var/tmp/paper-retire-evidence/nvidia-scale1-fade1/observations.json), [1.25 fade-1](/var/tmp/paper-retire-evidence/nvidia-scale125-fade1/observations.json)); Mesa GLES 3.0 (llvmpipe, private VKMS guest) passed Move/Resize-to-Close at 1.25 fade 1 after one first-run Resize handoff-receipt miss that passed on rerun ([guest evidence](/var/tmp/hyprimate-hypr-vkms-vm-ta6pex5e/evidence/summary.json)). A backend-default nested probe confirmed the `package` defaults read back with no backend keys set, the explicit `native` round-trip, and native fallback (with one-time warnings) for a hidden and for a corrupted bundled crumple WASM ([probe](/var/tmp/paper-retire-evidence/backend-default/probe.json)). Cadence spot-check (`paper-close-cost` serials 1057–1120, batch 4): WASM averages 3.55–3.99 ms inside the 4.17 ms budget, p95 7.6–9.8 ms (native p95 also over budget), at load average 7.6–10.8 on 12 threads — a load-affected regression check, not a quiet-machine requalification and not a re-litigation of the p95 waiver.
+**Paper package default before cutover (2026-12-09).** Under the accepted
+cadence waiver, the packages became the default with a selectable native
+fallback. That historical build passed [NVIDIA Close and interrupted handoffs
+at scale 1](/var/tmp/paper-retire-evidence/nvidia-scale1-fade1/observations.json)
+and [1.25](/var/tmp/paper-retire-evidence/nvidia-scale125-fade1/observations.json).
+The [Mesa VKMS guest](/var/tmp/hyprimate-hypr-vkms-vm-ta6pex5e/evidence/summary.json)
+passed Move/Resize-to-Close at 1.25 after an initial Resize receipt miss.
+The [package-only cutover](unified-runtime.md#paper-package-only-cutover-2026-12-11)
+removed the backend switch and fallback without reopening the cadence waiver.
 
 The [Swarm candidate](../examples/shaders/wasm-swarm/) has same-seed,
 same-driver native/package replay for Open, translated Move, fresh Close,

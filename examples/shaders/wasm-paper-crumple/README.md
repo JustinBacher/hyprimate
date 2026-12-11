@@ -1,11 +1,11 @@
 # Paper crumple Open/Close worker
 
-This opt-in package runs the native `PaperCrumple` Open and Close solver,
+This bundled package runs the shared `PaperCrumple` Open and Close solver,
 including its packing code, `PaperTopology` and `PaperContact`, compiled for
 WASI without threads, stop tokens, environment tuning, or changes to the native
 physics. `PaperInteraction.cpp` supplies the shared sampling code linked by the
-solver; this is not the interactive Paper Move/Resize effect. Native Paper
-remains the default.
+solver; the bundled Move and Resize effects are separate packages. Paper uses
+these packages only; there is no built-in animation renderer to switch to.
 When a transparent Open is closed before its first visible pose, the host
 revokes its worker and attempts a verified blank Close instead of creating
 a fresh sheet. This requires the compositor's Close hooks and an eligible
@@ -57,7 +57,8 @@ On stock Hyprland it is best effort: each successful owner draw is paired with
 the same monitor's next present. Capture, snapshot, read-only and workspace
 passes and privacy-blocked draws are never confirmed; a monitor pass that is
 also copied for screencopy or mirroring is presented and counts. Without a
-selectable checkpoint the interrupted Close falls back natively.
+selectable checkpoint the compositor presents its ordinary Close without a
+Paper continuation.
 
 The package declares 128,000,000 fuel per quantum. One invocation may resume
 across at most 16 quanta and must finish within 750 ms; output is published
@@ -120,8 +121,9 @@ any positive output scale, with coordinates in [-1,000,000, 1,000,000]. Capture
 size and parameters must remain fixed. Intermediate targets carry 64 device
 pixels of padding per side; conservative bounds beyond that are clipped
 (`HYPRIMATE_WINDOW_CLIP_PRESENT`) and counted by the profiler rather than
-faulting. Native blur is not available. The packet reserves at most 1,006
-physical faces, the native High topology bound (2·520 − 2 − 32). The shared
+faulting. Mapped blur uses the host's separate color and shape inputs where
+authorized; that does not authorize blurred worker-predecessor handoff. The
+packet reserves at most 1,006 physical faces,
 `CPaperRenderMesh` reconstructs twelve 32-byte vertices per face, with
 crease-weighted normals and PN patch geometry. A sequential U16 index stream
 preserves that exact triangle order: 12,072 vertices, 12,072 indices and a
@@ -265,8 +267,6 @@ WASI_SDK_PATH=/tmp/wasi bash examples/shaders/wasm-paper-crumple/build.sh /tmp/w
 ```
 
 The builder stages shaders and a freestanding module outside the source tree.
-To install, stage it as `wasm-paper-crumple` inside a directory passed as
-`HYPRIMATE_STAGED_SHADER_DIR` when configuring a Wasmtime-enabled build; select
-`bundled:wasm-paper-crumple` explicitly as the window Open and/or Close effect.
-The package does not change native defaults or transfer package solver state
-into a native Close fallback.
+Normal Hyprimate builds already install the package and select it for Paper
+Open and Close. To test a locally built copy, select its manifest explicitly
+or stage it as `wasm-paper-crumple` via `HYPRIMATE_STAGED_SHADER_DIR`.
