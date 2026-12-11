@@ -2,9 +2,10 @@
 
 **Goal:** Any conforming package—bundled or third-party, GLSL-only or WASM—can use the same Hyprimate capabilities. Hyprimate owns capture, scheduling, authorization, and compositing. Packages own the animation. Once an effect is retired, the host never invokes its old built-in renderer.
 
-**Status:** The first retained Close milestone is implemented and qualified on
-stock Hyprland/NVIDIA. This is not a package-only runtime cutover: defaults and
-native renderer availability are unchanged.
+**Status:** Retained Close recentering, Bubble's scoped stock backdrop and
+posed blur, and explicit window/workspace no-substitution are implemented.
+This is not a package-only cutover: native renderers and the automatic legacy
+backend fallback remain. The stock witnesses below ran on NVIDIA.
 
 ### Retained Close qualification
 
@@ -34,15 +35,14 @@ build/hyprimate.so --render-node /dev/dri/renderD130`. For the WASM route, copy
 and link with `wasm-ld --no-entry --export-memory` as `simulation.wasm` beside the
 manifest. Run the same witness with `--package /path/to/effect.json --fault-first`.
 
-**Remaining gates:** The new Close path does not qualify capture re-renders,
-mirrors, blur, output transforms, or worker handoff. Other events still need the
-shared admission and presentation contract. In particular, stock Hyprland lacks
-the validated scene checkpoint and capture exclusion fence needed for Bubble's
-lower-scene refraction and detached output lease. The retained crop proves
-neither of those capabilities. Bubble's [prior qualification](retirement-config-migration-docs.md#accepted-relaxations-and-waivers-user-decisions-2026-12-09)
-kept native fallback for the blocked cases; removing it would require either a
-compositor provider with those guarantees or acceptance that the unsupported
-effect will not run on stock.
+**Remaining gates:** Recentered Close does not qualify capture re-renders,
+mirrors, blur, transforms, or worker handoff. Separately, Bubble's
+[stock Close blur](../unified-runtime.md#interrupted-bubble-close-use-blur-on-stock)
+is a tested substitute for interrupted Close refraction, not a grant to retain
+scene pixels. True retained refraction and capture-excluded detached output
+still need an upstream scene-validation checkpoint and an output capture fence.
+Bubble's [prior retirement disposition](retirement-config-migration-docs.md#accepted-relaxations-and-waivers-user-decisions-2026-12-09)
+and native default remain unchanged.
 
 ## 1. Define the public contract
 
@@ -82,6 +82,34 @@ flowchart LR
 Hyprimate must not suppress the ordinary compositor presentation before it has accepted a usable package frame. A bad frame must not overwrite an already-submitted target. Replay uses a committed result without ticking WASM, stepping simulation, or publishing new continuations. Capture runs under its own authorization; a successful display draw does not authorize export.
 
 On a missing package, runtime fault, or revoked grant, retire the affected instance and release its resources. Other instances keep running. **“No fallback” means no second animation renderer:** Hyprland still owns ordinary display, fadeout, and redaction when an effect cannot run. It does not mean keeping stale package pixels on screen.
+
+### Stock no-substitution evidence
+
+On stock Hyprland 0.57.2 with NVIDIA, the independent
+[`first_open_fallback_witness.py`](../../tests/nested/first_open_fallback_witness.py)
+observed no built-in or package frames for explicit missing, malformed,
+unsupported-event, missing bundled URI, or selectively trapping Open. The
+ordinary client remained visible. The same WASM selection drew on later healthy
+windows, and an already running sibling continued to draw during a second trap.
+Bare style, duration zero, and an automatic missing-bundle request still used
+the built-in renderer. Standalone GLSL and WASM recentered Close passed again;
+a denied explicit legacy recentered Liquid Close drew neither renderer.
+
+The independent GLSL
+[`workspace_admission_witness.py`](../../tests/nested/workspace_admission_witness.py)
+observed ordinary Hyprland motion and zero Hyprimate draws for malformed and
+missing replacements. Each subsequent valid selection ran only the package.
+
+**Workspace late-fault boundary:** The stock adapter can decline before
+admission, but completes Hyprland's motion before admitting its own captured
+turn. Its render hook can suppress the native pass before the queued package
+pass executes. Once that has happened, a late failure does not run a built-in
+effect or replay a stale capture. The existing guard may clear the owned
+frame and damage for settled compositor presentation; it cannot resume the
+original motion. Closing this gate needs an accepted compositor submission
+before suppression, or a host-managed way to retain or requeue ordinary motion
+when a queued replacement is rejected. This is not qualified by the
+prepare-time denial witness.
 
 ## 4. Add the other capabilities through the same model
 

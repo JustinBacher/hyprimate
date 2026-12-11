@@ -144,8 +144,12 @@ style is unchanged. `effect_duration = 0` disables that external effect.
 When an explicitly selected window package is invalid, rejected, or cannot run
 on an unsupported or protected route, no built-in animation is substituted.
 The compositor's normal surface presentation or close fade remains. A failed
-replacement retains the last valid selection, rather than substituting a
-built-in animation. `window.movement.enabled` gates both move and resize;
+replacement does not start a new instance of the old package. A running instance
+keeps its pinned generation until it ends. A runtime fault retires just that
+instance, not the selected package or its healthy windows. Automatic bundled
+selections made by legacy style backend settings can still fall back during
+migration; selecting a `bundled:` URI explicitly follows the same rule as a
+file path. `window.movement.enabled` gates both move and resize;
 opening and closing have their own enable switches. Parameters are a strictly
 typed JSON object. Reload configuration to reread assets and GLSL at an
 unchanged path. An active instance pins its program and parameters.
@@ -175,10 +179,16 @@ supported Close and capture boundaries.
 
 `workspace.effect`, `workspace.effect_parameters` and `workspace.effect_duration`
 select a transition when `workspace.enabled` is true. An empty `effect` or
-`effect_duration = 0` leaves the selected native workspace transition in use. Without
-`workspace_capture`, the selected native style supplies its curve, capture/HUD
-policy, and fallback. Authorized endpoint images are captured once per pair.
-Reversal reuses them and reverses progress instead of swapping sampler bindings.
+`effect_duration = 0` leaves the selected native workspace transition in use.
+If preparation of an explicit package fails, a new turn uses ordinary
+Hyprland motion, not the built-in Hyprimate style or the previous package.
+Without `workspace_capture`, the selected style still supplies the package's
+curve and capture/HUD policy. Legacy automatic backend selection may use the
+built-in transition when no package is available. An explicit late failure
+after the compositor pass has been replaced returns to settled compositor
+display; it cannot resume the already completed motion. Authorized endpoint
+images are captured once per pair. Reversal reuses them and reverses progress
+instead of swapping sampler bindings.
 These are snapshots, not live feeds. Endpoints use capture-local blur; a
 capture from the monitor's native blur cache cannot be borrowed by a shader.
 For fresh captures, use the version 2 workspace view contract below.
