@@ -416,12 +416,28 @@ last mapped refraction. Keep the film, curls, and droplets, and fade the
 blur with the intact membrane as it tears. Blur softens the scene instead of
 bending it; that difference is acceptable for the short Close animation.
 
-The [existing posed Close blur path](shaders.md#native-blur) works on stock
-Hyprland when the fixed Close was admitted with native blur already available.
-The package supplies coverage, not backdrop pixels. If blur is unavailable,
-fade the film without a backdrop rather than borrowing a stale scene crop or
-substituting a wallpaper cutout. This is an accepted design, not an implemented
-or qualified Bubble Close route. The screen-sharing warning still applies.
+The portable Bubble package uses the [fixed posed Close blur path](shaders.md#native-blur)
+when stock Hyprland admits native pre-blur. It supplies light coverage that
+follows the intact window membrane, not the curls or droplets. The compositor
+samples the backdrop; the guest does not receive scene pixels during Close.
+From-rest Close supplies zero coverage. If pre-blur is unavailable, the film
+fades without a backdrop rather than borrowing a stale crop or a wallpaper cutout.
+The screen-sharing warning still applies.
+
+`tests/nested/bubble_close_blur_witness.py OUTPUT --plugin build/hyprimate.so
+--package build/wasm-bubble/effect.json --render-node /dev/dri/renderD130`
+compared the production matte with a zero-coverage control at identical native
+blur settings, and ran the package again with blur off. On stock Hyprland
+0.57.2 (11cbc6c5), NVIDIA RTX 2070 SUPER, and 1280×960 at 1×, early backdrop
+edge transfer dropped by 18.7% of the unoccluded reference after Open and
+4.7% after translated Move. The host submitted posed pairs on both interrupted
+paths. With blur off, there were no posed submissions; the package still drew
+Close. All arms erased back to the exact underlay without native Bubble draws.
+These slowed captures are not phase-locked. Offscreen GLES 3.2 and Mesa GLES
+3.0 replay verified coverage erodes after either interruption, is zero from
+rest, and leaves the color raster in parity with native when no backdrop is
+available. Live Mesa, fractional scale and transformed outputs were not tested
+for this blur witness.
 
 Preserving **true retained scene refraction** with the required privacy
 guarantees would require Hyprland changes: a compositor-issued backdrop
