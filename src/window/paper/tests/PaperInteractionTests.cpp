@@ -365,7 +365,15 @@ namespace {
         CHECK(handoff::decode(fractional_v3, 44, fractional_restored, fractional_snapshot));
         CHECK(fractional_snapshot && fractional_restored.size.x == fractional.size.x &&
             fractional_restored.size.y == fractional.size.y && difference(fractional, fractional_restored) == 0);
-        for (double bad_size : {0.5, 960.5, std::numeric_limits<double>::infinity(),
+        for (const Vec2 size : {Vec2{1280, 960}, Vec2{2560, 1440}}) {
+            auto large = test.surface;
+            large.size = size;
+            CHECK(handoff::encode(large, 44, test.interaction.snapshot(), fractional_v3));
+            CHECK(handoff::decode(fractional_v3, 44, fractional_restored, fractional_snapshot));
+            CHECK(fractional_snapshot && fractional_restored.size.x == size.x &&
+                fractional_restored.size.y == size.y && difference(large, fractional_restored) == 0);
+        }
+        for (double bad_size : {0.5, handoff::MaxLogicalExtent + 0.5, std::numeric_limits<double>::infinity(),
                  std::numeric_limits<double>::quiet_NaN()}) {
             auto invalid_size = fractional;
             invalid_size.size.x = bad_size;

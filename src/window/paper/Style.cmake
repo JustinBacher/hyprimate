@@ -161,6 +161,9 @@ if(BUILD_TESTING)
                 shader-gles shader-wasm hyprimate-core)
             add_test(NAME paper-open-package-replay COMMAND paper-open-package-replay
                 "${paper_open_package}/effect.json")
+            add_test(NAME paper-large-open-replay COMMAND paper-open-package-replay
+                "${paper_open_package}/effect.json" --large-open-probe)
+            set_tests_properties(paper-large-open-replay PROPERTIES TIMEOUT 120 LABELS "opt-in;paper-open")
             add_test(NAME paper-fresh-close-seeded-replay COMMAND paper-open-package-replay
                 "${paper_open_package}/effect.json" --fresh-close-probe 444 304 5000 627572290321419751)
             set_tests_properties(paper-fresh-close-seeded-replay PROPERTIES TIMEOUT 120 LABELS "opt-in;paper-close")

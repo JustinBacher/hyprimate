@@ -24,6 +24,9 @@
  
 namespace hyprimate::paper_interaction_handoff {
     inline constexpr std::size_t Side = 25, Cells = Side - 1, Points = Side * Side;
+    // Logical dimensions are independent of mesh capacity and device scale. Bound
+    // them to a 16K canvas; the interaction grid and handoff remain fixed-size.
+    inline constexpr double MaxLogicalExtent = 16384;
     inline constexpr std::size_t Bytes = 80 + Points * 3 * sizeof(double);
     inline constexpr std::size_t SnapshotBytes = 4 + 4 + (12 * 2 + 3) * sizeof(double);
     inline constexpr std::size_t V3Bytes = Bytes + SnapshotBytes;
@@ -57,7 +60,7 @@ namespace hyprimate::paper_interaction_handoff {
             return std::isfinite(value) && value >= 0 && value <= 1;
         }
         inline bool size(double value) noexcept {
-            return std::isfinite(value) && value >= 1 && value <= 960;
+            return std::isfinite(value) && value >= 1 && value <= MaxLogicalExtent;
         }
     }
 

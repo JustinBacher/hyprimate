@@ -31,13 +31,12 @@ and shares the live resize anchor; otherwise it re-renders the last committed
 pose. It never falls back to the native animation mid-gesture or shows a flat
 sheet.
 
-Supported inputs are integral, scale-1 body and capture boxes, each 1–960 pixels
+Supported inputs are finite body and capture boxes, each 1–16,384 logical pixels
 in both dimensions with coordinates between -1,000,000 and +1,000,000. Every
 box in a motion sample must meet the same limits. Unsupported input fails before
-publishing a pose. Conservative Paper bounds beyond the 32-pixel padding of the
-fixed 1024×1024 surfaces are clipped (`HYPRIMATE_WINDOW_CLIP_PRESENT`) rather
-than failing the worker. This package does not claim fractional placement,
-other scales, native blur, or Open/Close support.
+publishing a pose. Conservative Paper bounds beyond the 32-device-pixel padding
+of the intermediate surfaces are clipped (`HYPRIMATE_WINDOW_CLIP_PRESENT`)
+rather than failing the worker. This package does not provide Open/Close.
 The compositor's other lifecycle, source, output and resource limits still apply.
 
 The float parameters `stiffness`, `inertia`, `settle_damping`, `shading`,

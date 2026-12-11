@@ -115,7 +115,7 @@ packet.
 
 ## Geometry and material
 
-Capture and body must be finite rectangles, 1–960 logical pixels per side, at
+Capture and body must be finite rectangles, 1–16,384 logical pixels per side, at
 any positive output scale, with coordinates in [-1,000,000, 1,000,000]. Capture
 size and parameters must remain fixed. Intermediate targets carry 64 device
 pixels of padding per side; conservative bounds beyond that are clipped

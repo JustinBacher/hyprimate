@@ -80,7 +80,8 @@ bool configure(State &value, std::array<std::uint32_t, 17> &words) {
 }
 bool valid_box(Box b) {
     return is_usable(b) && std::abs(b.x) <= 1000000 && std::abs(b.y) <= 1000000 &&
-        b.w >= 1 && b.h >= 1 && b.w <= 960 && b.h <= 960;
+        b.w >= 1 && b.h >= 1 && b.w <= paper_interaction_handoff::MaxLogicalExtent &&
+        b.h <= paper_interaction_handoff::MaxLogicalExtent;
 }
 bool geometry(const HyprimateWindowObservationV1 &o) {
     if (o.event != HYPRIMATE_RESIZE || !std::isfinite(o.scale) || o.scale <= 0 ||

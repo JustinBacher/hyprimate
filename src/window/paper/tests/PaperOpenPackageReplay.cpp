@@ -446,7 +446,8 @@ PaperParams parameters(const s::Package &package, const s::Values &values) {
 }
 
 // Each entry is the native state after the corresponding real guest serial.
-std::vector<PaperSurface> numerical_trace(const s::Package &package, const s::Values &values) {
+std::vector<PaperSurface> numerical_trace(const s::Package &package, const s::Values &values,
+    int width = W, int height = H) {
     w::Module module;
     constexpr std::array<std::string_view,1> exports{"simulate"};
     const auto binary=std::as_bytes(std::span{package.wasm.data(),package.wasm.size()});
@@ -460,9 +461,13 @@ std::vector<PaperSurface> numerical_trace(const s::Package &package, const s::Va
     w::WorkerPacket packet{};
     HyprimateWindowWorkerJobV1 job{}; job.serial=1; job.op=HYPRIMATE_WINDOW_WORKER_BEGIN;
     job.observation=observation(1); job.observation.phase=HYPRIMATE_WINDOW_PROJECT; job.observation.delta_s=0;
+    put(job.observation.body,{100,100,double(width),double(height)});
+    put(job.observation.goal_body,{100,100,double(width),double(height)});
+    put(job.observation.capture,{0,0,double(width),double(height)});
+    put(job.observation.rest_capture,{0,0,double(width),double(height)});
     PaperCrumple native;
     const auto params=parameters(package,values);
-    require(native.setup_open(params,job.observation.event_seed,{W,H}),"native setup failed");
+    require(native.setup_open(params,job.observation.event_seed,{double(width),double(height)}),"native setup failed");
     PaperSurface surface; surface.opacity=0;
     std::vector<PaperSurface> trace(2);
     bool folded=false, limited_backlog=false, empty_ready=false; unsigned transparent=0, visible=0;
@@ -531,7 +536,7 @@ std::vector<PaperSurface> numerical_trace(const s::Package &package, const s::Va
                 auto close=job;
                 ++close.serial;
                 close.advance_s=0;
-                close.observation=close_observation(close.serial);
+                close.observation=close_observation(close.serial,width,height);
                 close.observation.phase=HYPRIMATE_WINDOW_PROJECT;
                 close.observation.delta_s=0;
                 close.observation.previous_event=HYPRIMATE_OPEN;
@@ -1461,8 +1466,9 @@ void run(const char *manifest, int quality) {
     material.release(); glDeleteProgram(native_program); glUseProgram(0);
 }
 void fresh_close_probe(const char *manifest, int width, int height, unsigned duration_ms) {
-    require(width > 0 && width <= 960 && height > 0 && height <= 960,
-        "fresh Close probe dimensions must be within 1..960");
+    require(width > 0 && width <= paper_interaction_handoff::MaxLogicalExtent &&
+        height > 0 && height <= paper_interaction_handoff::MaxLogicalExtent,
+        "fresh Close probe dimensions exceed the supported logical extent");
     require(duration_ms > 0 && duration_ms <= 60000,"fresh Close probe duration must be within 1..60000ms");
     auto package=s::load_package(manifest); require(bool(package),package ? "" : package.error());
     const auto values=s::parameter_values(*package,quality_parameters(1,duration_ms));
@@ -1579,6 +1585,18 @@ void close_fuel_diagnostic(const char *manifest, bool contact_meter) {
 }
 }
 int main(int argc, char **argv) try {
+    if (argc==3 && std::string_view(argv[2])=="--large-open-probe") {
+        auto package=s::load_package(argv[1]); require(bool(package),package ? "" : package.error());
+        auto values=s::parameter_values(*package,quality_parameters(1));
+        require(bool(values),values ? "" : values.error());
+        for (const auto &[width,height] : {std::pair{1280,960},std::pair{2560,1440}})
+            for (const double scale : {1.0,1.5}) {
+                replay_scale=scale;
+                std::printf("Large Open %dx%d scale=%.1f\n",width,height,scale);
+                (void)numerical_trace(*package,*values,width,height);
+            }
+        return 0;
+    }
     if ((argc==6 || argc==7) && std::string_view(argv[2])=="--fresh-close-probe") {
         const auto parse_positive = [](const char *text) {
             const std::string_view value(text);
