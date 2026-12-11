@@ -82,6 +82,7 @@ namespace hyprimate::shader {
         std::optional<WindowEdgeFrame> open_edge, close_edge;
         bool edge_sides = false;
         bool output_layout = false;
+        bool partial_close_source = false;
         std::optional<WindowGpuUpdate> gpu_update;
         std::optional<WindowCaptureProjection> capture_projection;
         std::optional<unsigned> worker_version;

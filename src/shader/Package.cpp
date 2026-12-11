@@ -645,7 +645,7 @@ WindowEdgeFrame window_edge_frame(const Package &package, const Json &json, bool
 }
 void window_lifecycle(Package &package, const Json &json) {
     fields(json, {"version", "drive_body", "settle_open_fade", "motion_trigger", "close_placement",
-        "blur_source", "close_blur", "mapped_blur", "edge_frame", "edge_sides", "output_layout", "gpu_update", "worker", "handoff_bytes",
+        "blur_source", "close_blur", "mapped_blur", "edge_frame", "edge_sides", "output_layout", "partial_close_source", "gpu_update", "worker", "handoff_bytes",
         "fuel_per_quantum", "presentation_checkpoints", "capture_projection"});
     require(package.version == 2, "window_lifecycle requires manifest version 2");
     WindowLifecycle profile;
@@ -658,6 +658,7 @@ void window_lifecycle(Package &package, const Json &json) {
         profile.settle_open_fade = boolean(json.at("settle_open_fade"));
     if (json.contains("edge_sides")) profile.edge_sides = boolean(json.at("edge_sides"));
     if (json.contains("output_layout")) profile.output_layout = boolean(json.at("output_layout"));
+    if (json.contains("partial_close_source")) profile.partial_close_source = boolean(json.at("partial_close_source"));
     if (json.contains("handoff_bytes"))
         profile.handoff_bytes = natural(json.at("handoff_bytes"), 1, wasm::WorkerMaxHandoffBytes);
     if (json.contains("presentation_checkpoints"))

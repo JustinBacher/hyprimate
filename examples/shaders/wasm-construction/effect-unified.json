@@ -3,7 +3,7 @@
   "events": ["open", "move", "resize", "close"],
   "wasm": {"path": "simulation.wasm", "abi": 1},
   "blur_mask": true,
-  "window_lifecycle": {"version": 1, "mapped_blur": true, "drive_body": true, "settle_open_fade": true, "blur_source": "shape", "output_layout": true},
+  "window_lifecycle": {"version": 1, "mapped_blur": true, "drive_body": true, "settle_open_fade": true, "blur_source": "shape", "output_layout": true, "partial_close_source": true},
   "parameters": {
     "count": {"type": "int", "default": 0, "min": 0, "max": 512},
     "geometry": {"type": "vec4", "default": [0, 0, 0, 0]},

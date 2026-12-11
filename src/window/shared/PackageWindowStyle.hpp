@@ -109,6 +109,7 @@ struct SPackageWindowBackend {
     static bool supports_mapped_capture(const State &state, ResourceData &resources) noexcept;
     static bool needs_visible_outputs(const ResourceData &resources) noexcept;
     static bool uses_window_lifecycle(const State &state) noexcept;
+    static bool accepts_partial_close_source(const State &state) noexcept;
     static bool settles_open_alpha(const State &state, const ResourceData &resources) noexcept;
     static bool accepts_mapped_capture(const hyprimate::Box &capture, double scale) noexcept;
     static bool accepts_motion_sample(const ResourceData &resources, hyprimate::animation::MotionKind kind,

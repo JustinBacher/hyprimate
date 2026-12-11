@@ -107,6 +107,13 @@ to observe or act on geometry before the compositor plans the frame.
 It is available to ordinary v2 packages declaring `open`, `move`, `resize`,
 or `close`. It is not required for WASM or for window shaders in general.
 
+`window_lifecycle.partial_close_source: true` opts Close into a partially
+off-output source. The host isolates the crop, clears its unavailable portion
+to transparent, and copies only the nonempty intersection with the snapshot.
+The source UV mapping still refers to the original crop. Packages must clip
+their source geometry to the available output and account for filtering at the
+cut; without this declaration an incomplete crop is refused.
+
 Synchronous lifecycle exports share one 32-million-fuel budget per tick,
 including Initialize, Observe and Project. Set
 `"window_lifecycle": {"version": 1, "fuel_per_quantum": N}` to request

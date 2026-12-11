@@ -87,41 +87,21 @@ bool same(Box a, Box b) {
     return std::abs(a.x-b.x) <= epsilon && std::abs(a.y-b.y) <= epsilon &&
         std::abs(a.w-b.w) <= epsilon && std::abs(a.h-b.h) <= epsilon;
 }
-bool fixed(const HyprimateWindowObservationV1 &o, Box capture) {
-    const double x = (capture.x - o.screen[0]) * o.scale;
-    const double y = (capture.y - o.screen[1]) * o.scale;
-    const double w = capture.w * o.scale, h = capture.h * o.scale;
-    return std::isfinite(o.scale) && o.scale >= 1 && std::floor(o.scale) == o.scale &&
-        is_usable(capture) && std::isfinite(x) && std::isfinite(y) &&
-        std::isfinite(w) && std::isfinite(h) &&
-        std::floor(x) == x && std::floor(y) == y && std::floor(w) == w && std::floor(h) == h;
-}
-bool encloses(Box outer, Box inner) {
-    return inner.x >= outer.x && inner.y >= outer.y &&
-        inner.x + inner.w <= outer.x + outer.w && inner.y + inner.h <= outer.y + outer.h;
-}
-bool same_size(Box a, Box b) { return a.w == b.w && a.h == b.h; }
-// Motion capture need not be integral in device pixels: the host accepts
-// fractional captures (extent is ceil(w*scale)) and the native motion site
-// works in presented doubles throughout. Physical drags present fractional
-// geometry, so motion admits usable geometry at any integral scale >= 1
-// (fractional display scales remain unsupported, as for open/close);
-// open/close keep the stricter fixed() admission for their source copies
-// (close retained handoff is a source-authorization boundary: fractional
-// close remains unsupported pending host source-isolation proof).
 bool presentable(const HyprimateWindowObservationV1 &o, Box capture) {
-    return is_usable(capture) && std::isfinite(o.scale) && o.scale >= 1 &&
-        std::floor(o.scale) == o.scale;
+    return is_usable(capture) && std::isfinite(o.scale) && o.scale > 0;
 }
-bool same_insets(Box body, Box capture, Box old_body, Box old_capture) {
-    return same_size(body, old_body) && same_size(capture, old_capture) &&
-        std::abs((body.x - capture.x) - (old_body.x - old_capture.x)) <= 1e-7 &&
-        std::abs((body.y - capture.y) - (old_body.y - old_capture.y)) <= 1e-7;
+
+Box visible_crop(Box capture, Box screen) {
+    const double left = std::max(capture.x, screen.x), top = std::max(capture.y, screen.y);
+    const double right = std::min(capture.x + capture.w, screen.x + screen.w);
+    const double bottom = std::min(capture.y + capture.h, screen.y + screen.h);
+    return {left - capture.x, top - capture.y, right - left, bottom - top};
 }
 bool mapped_motion(std::uint32_t event) { return event == HYPRIMATE_MOVE || event == HYPRIMATE_RESIZE; }
 bool same_scope(const HyprimateWindowObservationV1 &o) {
-    return o.acquisition_seed == state->acquisition_seed && o.scale == state->scale &&
-        same(box(o.screen), state->screen) && same(box(o.work_area), state->work_area);
+    // Scale changes revoke the host's source; output and workspace identity
+    // are checked by the host before the observation is delivered.
+    return o.acquisition_seed == state->acquisition_seed && o.scale == state->scale;
 }
 std::optional<float> worker_size() {
     HyprimateParameterV1 worker{};
@@ -230,20 +210,23 @@ bool start_close(const HyprimateWindowObservationV1 &o, Box body, Box capture, b
     construction::Publication publication;
     std::optional<std::span<const ConstructionQuad>> visible;
     if (retained) {
-        std::uint64_t promoted = 0;
-        if (hyprimate_window_last_promoted_tick(&promoted) != 0 || !promoted ||
-            promoted != state->observed_tick || promoted != state->projected_tick ||
-            !same(body, state->body) || !same(capture, state->capture) ||
-            (state->motion && state->motion->kind() == MotionSite::Kind::Crane))
-            return false;
-        batch = &mapped_batch();
-        publication.remember(*batch, body, capture, crop);
-        if (!publication.known) return false;
-        visible = std::span(publication.faces).first(publication.count);
+        if (!same(body, state->body) || !same(capture, state->capture) ||
+            (state->motion && state->motion->kind() == MotionSite::Kind::Crane)) return false;
+        // A native identity interval uses the newly authorized Close snapshot,
+        // not an earlier projected image. No presentation receipt is inferred.
+        if (!state->frame.native_presentation) {
+            std::uint64_t promoted = 0;
+            if (hyprimate_window_last_promoted_tick(&promoted) != 0 || !promoted ||
+                promoted != state->observed_tick || promoted != state->projected_tick) return false;
+            batch = &mapped_batch();
+            publication.remember(*batch, body, capture, crop);
+            if (!publication.known) return false;
+            visible = std::span(publication.faces).first(publication.count);
+        }
     }
     auto &close = state->close.emplace().site;
     if (!close.start(body, capture, visible, o.event_seed, o.requested_duration_s, *size) ||
-        (batch && !close.depart(*batch)) || !close.can_capture(crop, o.scale)) return false;
+        (batch && !close.depart(*batch)) || !close.can_capture(visible_crop(capture, box(o.screen)), o.scale)) return false;
     state->open.reset();
     state->motion.reset();
     return true;
@@ -251,8 +234,7 @@ bool start_close(const HyprimateWindowObservationV1 &o, Box body, Box capture, b
 
 bool observe_close(const HyprimateWindowObservationV1 &o, Box body, Box capture,
     bool entry, bool retained, animation::Frame &frame) {
-    if (!(o.flags & HYPRIMATE_WINDOW_DYING) || o.scale != 1 ||
-        !fixed(o, capture) || !encloses(box(o.screen), capture)) return false;
+    if (!(o.flags & HYPRIMATE_WINDOW_DYING) || !presentable(o, capture)) return false;
     if (entry ? !start_close(o, body, capture, retained) :
             (!same(body, state->body) || !same(capture, state->capture))) return false;
     frame = state->close->site.advance({.elapsed = o.delta_s, .body = body, .capture = capture,
@@ -267,15 +249,6 @@ bool observe_motion(const HyprimateWindowObservationV1 &o, Box body, Box capture
     if (!step.movement_enabled) { reject_code = REJECT_MOTION_ENABLED; return false; }
     if (!step.workspace_visible) { reject_code = REJECT_MOTION_VISIBLE; return false; }
     if (!presentable(o, capture)) { reject_code = REJECT_MOTION_FIXED; return false; }
-    if (o.motion_flags & HYPRIMATE_WINDOW_WORKSPACE_SHIFTED) {
-        reject_code = REJECT_MOTION_SHIFTED; return false;
-    }
-    if (!resize && (step.resize_held || (o.motion_flags & HYPRIMATE_WINDOW_RESIZED))) {
-        reject_code = REJECT_MOTION_MOVE_HELD; return false;
-    }
-    if (resize && step.held && !step.resize_held) {
-        reject_code = REJECT_MOTION_RESIZE_HELD; return false;
-    }
     if (entry) {
         const auto size = worker_size();
         const auto variant = transport();
@@ -319,20 +292,11 @@ bool observe_motion(const HyprimateWindowObservationV1 &o, Box body, Box capture
         if (!presentable(o, step.motion->from_capture)) {
             reject_code = REJECT_MOTION_FROM_FIXED; return false;
         }
-        if (resize ? (!(o.motion_flags & HYPRIMATE_WINDOW_RESIZED) ||
-                same_size(step.motion->from_body, step.motion->body)) :
-                !same_insets(body, capture, step.motion->from_body, step.motion->from_capture)) {
-            reject_code = resize ? REJECT_MOTION_RESIZE_SHAPE : REJECT_MOTION_INSETS;
-            return false;
-        }
         state->motion.emplace(o.acquisition_seed, *variant, *size);
         state->worker_size = *size;
     }
-    if (!resize && !entry && !same_insets(body, capture, state->body, state->capture)) {
-        reject_code = REJECT_MOTION_ADVANCE_INSETS; return false;
-    }
-    if (!resize && (state->transport == TransportVariant::Crane ||
-            state->transport == TransportVariant::PieceByPiece))
+    if ((!resize || (step.held && !step.resize_held)) &&
+            (state->transport == TransportVariant::Crane || state->transport == TransportVariant::PieceByPiece))
         return advance_alternate(step, frame);
     frame = state->motion->advance(step);
     if (frame.interrupted) { reject_code = REJECT_MOTION_INTERRUPTED; return false; }
@@ -352,12 +316,8 @@ bool observe_open(const HyprimateWindowObservationV1 &o, bool entry, Box &body, 
             reject_code = REJECT_OPEN_SIZE;
             return false;
         }
-        if (!fixed(o, capture)) {
+        if (!presentable(o, capture)) {
             reject_code = REJECT_OPEN_FIXED;
-            return false;
-        }
-        if (!encloses(capture, body)) {
-            reject_code = REJECT_OPEN_ENCLOSES;
             return false;
         }
         state->motion.reset();
@@ -381,12 +341,8 @@ bool observe_open(const HyprimateWindowObservationV1 &o, bool entry, Box &body, 
             reject_code = REJECT_OPEN_BODY;
             return false;
         }
-        if (!fixed(o, capture)) {
+        if (!presentable(o, capture)) {
             reject_code = REJECT_OPEN_LIVE_FIXED;
-            return false;
-        }
-        if (!encloses(capture, body)) {
-            reject_code = REJECT_OPEN_LIVE_ENCLOSES;
             return false;
         }
     }
@@ -409,7 +365,7 @@ bool observe_open(const HyprimateWindowObservationV1 &o, bool entry, Box &body, 
 
 bool project_close(unsigned &identity, unsigned &count) {
     auto &close = *state->close;
-    if (!close.site.emit({0, 0, state->capture.w, state->capture.h}, close.mesh, close.effects))
+    if (!close.site.emit(visible_crop(state->capture, state->screen), close.mesh, close.effects))
         return false;
     const auto faces = close.mesh.source_faces();
     const auto vertices = close.mesh.source_vertices();
@@ -437,11 +393,11 @@ int project_pose(bool mesh) {
     const bool opening = o.event == HYPRIMATE_OPEN;
     const Box expected_body = opening ? box(o.goal_body) : box(o.body);
     const Box expected_capture = opening ? state->capture : box(o.capture);
-    const bool motion = mapped_motion(o.event);
     if (o.tick != state->observed_tick ||
-        o.event != state->event || !same_scope(o) || !state->frame.running ||
+        o.event != state->event || !same_scope(o) || !same(box(o.screen), state->screen) ||
+        !same(box(o.work_area), state->work_area) || !state->frame.running ||
         state->frame.native_presentation ||
-        (motion ? !presentable(o, expected_capture) : !fixed(o, expected_capture)) ||
+        !presentable(o, expected_capture) ||
         !same(expected_body, state->body) || !same(expected_capture, state->capture)) return -1;
     if (closing && !mesh) return -1;
     if (mesh) {
@@ -509,9 +465,9 @@ extern "C" HYPRIMATE_ENTRY("observe") std::int32_t observe() {
     if (fresh) {
         state->acquisition_seed = o.acquisition_seed;
         state->scale = o.scale;
-        state->screen = box(o.screen);
-        state->work_area = box(o.work_area);
     }
+    state->work_area = box(o.work_area);
+    state->screen = box(o.screen);
     state->event = o.event;
     state->previous_event = o.previous_event;
     state->observed_tick = o.tick;

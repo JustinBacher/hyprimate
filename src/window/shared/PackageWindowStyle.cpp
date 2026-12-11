@@ -429,6 +429,10 @@ bool SPackageWindowBackend::uses_window_lifecycle(const State &state) noexcept {
     return state.renderer && state.renderer->uses_window_lifecycle();
 }
 
+bool SPackageWindowBackend::accepts_partial_close_source(const State &state) noexcept {
+    return state.renderer && state.renderer->accepts_partial_close_source();
+}
+
 bool SPackageWindowBackend::settles_open_alpha(const State &state, const ResourceData &) noexcept {
     return state.renderer && state.event == shader::Event::Open &&
         (state.event_entry || state.renderer->uses_window_worker()) &&

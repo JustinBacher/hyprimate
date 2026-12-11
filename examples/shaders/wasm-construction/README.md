@@ -16,22 +16,21 @@ does not change `window.movement.options.construction.variant`.
 Open uses `ConstructionSite`; Move and Resize use `MotionSite`; Close uses
 `CloseSite` and `RegionalClose`. Artwork and the print use the native ordered
 packet and premultiplied material. The package requests native presentation on
-an identity frame. Open snaps to its goal, then releases placement; capture
-reframing must still enclose the body and have integral device-pixel edges.
-Coincident body and capture edges are compared in world coordinates, so
-fractional capture origins do not spuriously reject a shared edge. Captures
-that actually exclude part of the body still decline.
+an identity frame. Open snaps to its goal, then releases placement. The native
+site declines a capture that excludes any part of the body.
 
 Workspace shifts, changed scope, invalid timing and unsupported capture geometry
 remain admission gates. Alternate Move variants require the authorized layout;
 missing or invalid layout fails closed. Native `MotionSite` checks all visible
 outputs in the workspace/floating-offset-adjusted coordinate frame.
-Fresh Close requires a full, on-screen, integral scale-1 capture. Retained
+Fresh Close supports fractional scales and clipped output sources when the
+visible crop covers the faces required by the native close model. Retained
 regional Close requires the immediately preceding projected pose to have been
 promoted by the physical owner at the same body and capture; it reconstructs
 the visible faces and departing workers, never guesses source pixels, and
-declines an attached crane. Native-seated, unpromoted, or stale publications
-are not claimed as retained regional Close.
+declines an attached crane. A seated native-identity interval instead uses the
+freshly authorized Close snapshot at the same body and capture. Unpromoted or
+stale non-identity publications are not claimed as retained regional Close.
 
 The manifests opt in to the generic mapped-blur adapter with
 `window_lifecycle.mapped_blur: true` and `blur_source: "shape"`. It uses the

@@ -109,6 +109,12 @@ namespace hyprimate::shader {
                 else glDisable(GL_SCISSOR_TEST);
             }
         };
+        // CopyBindings restores the compositor's original GL state itself, so
+        // the nested clear must not update Hyprland's shadow to the temporary FBO.
+        struct CopyShadow {
+            void forget_framebuffer(GLuint) const {}
+            void sync(const gl::SRawGlShadowState &) const {}
+        };
     }
 
 
@@ -237,6 +243,11 @@ void main() { matte = vec4(texelFetch(hypr_color, ivec2(gl_FragCoord.xy), 0).a);
 
     bool WindowRenderer::uses_window_lifecycle() const noexcept {
         return m_impl->program->program.package().window_lifecycle.has_value();
+    }
+
+    bool WindowRenderer::accepts_partial_close_source() const noexcept {
+        const auto &profile = m_impl->program->program.package().window_lifecycle;
+        return profile && profile->partial_close_source;
     }
 
     bool WindowRenderer::uses_window_worker() const noexcept {
@@ -541,12 +552,11 @@ void main() { matte = vec4(texelFetch(hypr_color, ivec2(gl_FragCoord.xy), 0).a);
         Source isolated{texture->m_texID, size->width, size->height};
         std::size_t copy_bytes = 0;
         if (!same_box(source, backing)) {
-            // Raw GLSL can ignore hypr_source_uv. Only a fully captured, isolated
-            // window rectangle can be exposed to the external program.
+            // Isolate the authorized window rectangle even when raw GLSL ignores UVs.
             const auto x = std::floor(source.x), y = std::floor(source.y);
             const Box crop{x, y, std::ceil(source.x + source.w) - x, std::ceil(source.y + source.h) - y};
             const auto cropped = extent(crop.w, crop.h);
-            if (!encloses(backing, crop)) {
+            if (!encloses(backing, crop) && !accepts_partial_close_source()) {
                 return fail(error, "native close snapshot does not contain the complete window");
             }
             const auto left = std::max(crop.x, backing.x), top = std::max(crop.y, backing.y);
@@ -595,6 +605,13 @@ void main() { matte = vec4(texelFetch(hypr_color, ivec2(gl_FragCoord.xy), 0).a);
             bool success = copy && copy_fbo &&
                 glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
             if (success) {
+                if (!encloses(backing, crop)) {
+                    CopyShadow shadow;
+                    const gl::CRawGlState<1, CopyShadow> clear_guard{{.viewport_width = static_cast<int>(cropped->width),
+                        .viewport_height = static_cast<int>(cropped->height), .framebuffer = copy_fbo}, shadow};
+                    constexpr GLfloat transparent[4]{};
+                    glClearBufferfv(GL_COLOR, 0, transparent);
+                }
                 glBindFramebuffer(GL_READ_FRAMEBUFFER, source_fbo);
                 GLint read = 0;
                 glGetIntegerv(GL_READ_BUFFER, &read);

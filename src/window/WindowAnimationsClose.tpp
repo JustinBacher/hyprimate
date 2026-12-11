@@ -457,7 +457,16 @@ namespace hyprimate::animation {
                     outer.x + outer.w >= inner.x + inner.w &&
                     outer.y + outer.h >= inner.y + inner.h;
             };
-            if (!encloses({0, 0, fadeout.image_size.x, fadeout.image_size.y}, CROP) ||
+            bool partial_source = false;
+            visit(CURRENT_HANDLE, [&]<class Style>(auto &slot, auto &) {
+                if constexpr (requires { Style::accepts_partial_close_source(slot.state); })
+                    partial_source = Style::accepts_partial_close_source(slot.state);
+            });
+            const Box backing{0, 0, fadeout.image_size.x, fadeout.image_size.y};
+            const bool overlaps = is_usable(CROP) && is_usable(backing) &&
+                CROP.x < backing.w && CROP.y < backing.h &&
+                CROP.x + CROP.w > 0 && CROP.y + CROP.h > 0;
+            if ((!encloses(backing, CROP) && !(partial_source && overlaps)) ||
                 !close_blur_allowed(*entry, fadeout) ||
                 (proof && (!detail::same_box(proof->source_device, source) ||
                     !encloses(CROP, proof->bounds_device)))) {

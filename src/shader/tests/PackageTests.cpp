@@ -1125,6 +1125,14 @@ void window_lifecycle_manifest() {
         invalid.window_lifecycle->worker_version = 3;
         check(!validate_package(invalid), "worker output layout rejected");
     }
+    auto partial_manifest = manifest;
+    partial_manifest["window_lifecycle"]["partial_close_source"] = true;
+    const auto partial_package = f.load(partial_manifest);
+    check(loaded && !loaded->window_lifecycle->partial_close_source && partial_package &&
+        partial_package->window_lifecycle->partial_close_source && *partial_package != *loaded,
+        "partial close source is an explicit lifecycle opt-in");
+    partial_manifest["window_lifecycle"]["partial_close_source"] = "true";
+    check(!f.load(partial_manifest), "partial close source requires a boolean");
     auto fuel_manifest = manifest;
     fuel_manifest["window_lifecycle"]["fuel_per_quantum"] = 128'000'000;
     const auto fuel_package = f.load(fuel_manifest);

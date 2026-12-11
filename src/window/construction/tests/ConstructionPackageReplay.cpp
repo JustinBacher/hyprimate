@@ -61,7 +61,7 @@ struct Shadow { void forget_framebuffer(GLuint) const {} void sync(const gl::SRa
 struct Images {
     std::array<GLuint, 3> texture{};
     std::array<GLuint, 2> framebuffer{};
-    Images() {
+    explicit Images(unsigned width = W, unsigned height = H) {
         glGenTextures(3, texture.data());
         for (unsigned i = 0; i < texture.size(); ++i) {
             glBindTexture(GL_TEXTURE_2D, texture[i]);
@@ -69,19 +69,19 @@ struct Images {
             glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
             glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
             glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-            glTexStorage2D(GL_TEXTURE_2D, 1, GL_RGBA8, i == 0 ? W : OUT_W, i == 0 ? H : OUT_H);
+            glTexStorage2D(GL_TEXTURE_2D, 1, GL_RGBA8, i == 0 ? width : OUT_W, i == 0 ? height : OUT_H);
         }
-        std::vector<std::uint8_t> pixels(W * H * 4);
-        for (unsigned y = 0; y < H; ++y) for (unsigned x = 0; x < W; ++x) {
+        std::vector<std::uint8_t> pixels(width * height * 4);
+        for (unsigned y = 0; y < height; ++y) for (unsigned x = 0; x < width; ++x) {
             const unsigned a = (x < 50 && y < 40) ? 0 : 80 + (x * 7 + y * 13) % 176;
-            const auto i = (y * W + x) * 4;
+            const auto i = (y * width + x) * 4;
             pixels[i] = ((x * 3 + 31) % 256) * a / 255;
             pixels[i+1] = ((y * 5 + 47) % 256) * a / 255;
             pixels[i+2] = ((x + y * 3 + 11) % 256) * a / 255;
             pixels[i+3] = a;
         }
         glBindTexture(GL_TEXTURE_2D, texture[0]);
-        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, W, H, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
         glGenFramebuffers(2, framebuffer.data());
         for (unsigned i = 0; i < framebuffer.size(); ++i) {
             glBindFramebuffer(GL_FRAMEBUFFER, framebuffer[i]);
@@ -112,6 +112,68 @@ void compare_pixels(const Images &images, unsigned tick, bool require_visible = 
     require(double(total) / native.size() < 0.2 && large < native.size() / 1000,
         "native/package material mismatch at tick " + std::to_string(tick));
 }
+void run_fractional_open(const char *path, CConstructionMaterial &material, Shadow &shadow,
+    double scale, bool body_outside = false) {
+    auto package = s::load_package(path);
+    require(bool(package), package ? "" : package.error());
+    auto values = s::parameter_values(*package);
+    require(bool(values), values ? "" : values.error());
+    s::Program program; std::string error;
+    require(program.initialize_window(std::move(*package), *values, error, eglGetProcAddress), error);
+    const unsigned width = unsigned(W * scale), height = unsigned(H * scale);
+    Images images(width, height);
+    s::Instance instance;
+    require(instance.initialize(program, width, height, error), error);
+    Box body = BODY;
+    if (body_outside) body.x -= 10;
+    ConstructionSite native; native.build(body, BODY, SCREEN, SEED, DURATION);
+    if (body_outside) {
+        require(!native.active(), "native unexpectedly accepted body outside capture");
+        auto o = observation(1); o.scale = scale; put(o.goal_body, body);
+        HyprimateWindowStepResultV1 result{};
+        require(!instance.observe_window(o, *values, result, error), "package accepted an unsupported open site");
+        return;
+    }
+    const auto view = CConstructionMaterial::prepare_view({.canvas = {0, 0, OUT_W, OUT_H},
+        .source = {200, 180, double(width), double(height)}, .body = body, .capture = BODY,
+        .image_origin = {200, 180}, .image_size = {double(width), double(height)}, .scale = scale});
+    require(bool(view), "fractional native view rejected");
+    const s::Source source{images.texture[0], width, height};
+    const s::Target target{.framebuffer = images.framebuffer[1], .texture = images.texture[2],
+        .width = OUT_W, .height = OUT_H,
+        .domain = {-200.f/width, -180.f/height, float(OUT_W)/width, float(OUT_H)/height},
+        .clear_before_render = true};
+    bool compared = false;
+    for (unsigned tick = 1; tick <= 90; ++tick) {
+        auto o = observation(tick); o.scale = scale; put(o.goal_body, body);
+        animation::Step step{}; step.elapsed = DT; step.capture = BODY;
+        native.step(step);
+        const auto expected = !native.active() ? HYPRIMATE_WINDOW_COMPLETE :
+            identity(native.batch()) ? HYPRIMATE_WINDOW_NATIVE : HYPRIMATE_WINDOW_DRAW;
+        HyprimateWindowStepResultV1 result{};
+        const bool accepted = instance.observe_window(o, *values, result, error);
+        require(accepted && result.status == expected,
+            "fractional open status mismatch at " + std::to_string(tick) + " expected=" +
+                std::to_string(expected) + " actual=" + std::to_string(result.status) + " " + error);
+        if (expected == HYPRIMATE_WINDOW_COMPLETE) break;
+        if (expected != HYPRIMATE_WINDOW_DRAW || (tick != 32 && tick != 64)) continue;
+        o.phase = HYPRIMATE_WINDOW_PROJECT; o.delta_s = 0;
+        s::Frame frame{}; frame.tick = tick; frame.event = s::Event::Open;
+        frame.width = W; frame.height = H; frame.scale = scale; frame.duration = DURATION;
+        frame.elapsed = tick * DT; frame.delta = DT;
+        require(instance.project_window(o, frame, error), "fractional open project: " + error);
+        require(instance.render_window(source, target, s::WindowDrawMode::Owner, tick, error), error);
+        {
+            gl::CRawGlState<2, Shadow> guard({.viewport_width = OUT_W, .viewport_height = OUT_H,
+                .framebuffer = images.framebuffer[0]}, shadow);
+            require(material.draw(native.batch(), *view, images.texture[0], images.texture[1]), "fractional native draw failed");
+        }
+        compare_pixels(images, tick);
+        compared = true;
+    }
+    require(compared, "fractional open did not draw");
+}
+
 void run_carry(const char *open_path, Images &images, CConstructionMaterial &material, Shadow &shadow) {
     const auto path = std::filesystem::path(open_path).parent_path() / "effect-crew-carry.json";
     auto package = s::load_package(path.string());
@@ -255,12 +317,12 @@ void run_carry(const char *open_path, Images &images, CConstructionMaterial &mat
             put(o.motion_from_body, Box{}); put(o.motion_from_capture, Box{});
             put(o.motion_body, Box{}); put(o.motion_capture, Box{});
         }
-        if (invalid == 1) o.motion_flags |= HYPRIMATE_WINDOW_RESIZED;
+        if (invalid == 1) o.motion_flags &= ~HYPRIMATE_WINDOW_TRANSLATED;
         if (invalid == 2) o.motion_flags |= HYPRIMATE_WINDOW_WORKSPACE_SHIFTED;
         if (invalid == 3) o.flags |= HYPRIMATE_WINDOW_RETAINED_EVENT_ENTRY;
-        if (invalid == 4) o.flags |= HYPRIMATE_WINDOW_RESIZE_HELD;
-        if (invalid == 5) o.scale = 1.25;
-        if (invalid == 6) o.motion_from_capture[2] += 1;
+        if (invalid == 4) o.flags &= ~HYPRIMATE_WINDOW_WORKSPACE_VISIBLE;
+        if (invalid == 5) o.scale = 0;
+        if (invalid == 6) o.motion_from_capture[2] = 0;
         HyprimateWindowStepResultV1 result{};
         if (invalid == 0) {
             // A held entry with no motion sample yet defers natively and
@@ -591,9 +653,9 @@ void run_resize(const char *open_path, Images &images, CConstructionMaterial &ma
             invalid == 3 ? HYPRIMATE_OPEN : HYPRIMATE_CLOSE;
         if (invalid == 5) o.flags |= HYPRIMATE_WINDOW_WORKSPACE_MOVING;
         if (invalid == 6) o.motion_flags |= HYPRIMATE_WINDOW_WORKSPACE_SHIFTED;
-        if (invalid == 7) o.scale = 1.25;
+        if (invalid == 7) o.scale = 0;
         if (invalid == 8) o.capture[0] += .5;
-        if (invalid == 9) { o.flags &= ~HYPRIMATE_WINDOW_RESIZE_HELD; o.flags |= HYPRIMATE_WINDOW_MOVE_HELD; }
+        if (invalid == 9) o.flags &= ~HYPRIMATE_WINDOW_MOVEMENT_ENABLED;
         if (invalid == 10) o.motion_from_capture[0] += .5;
         if (invalid == 11) o.motion_flags &= ~HYPRIMATE_WINDOW_RESIZED;
         HyprimateWindowStepResultV1 result{};
@@ -601,10 +663,9 @@ void run_resize(const char *open_path, Images &images, CConstructionMaterial &ma
             require(denied.observe_window(o, *values, result, error) &&
                 result.status == HYPRIMATE_WINDOW_NATIVE,
                 "stationary held resize entry faulted: " + error);
-        } else if (invalid == 8 || invalid == 10) {
-            // Fractional presented/from capture is supported physical-drag
-            // geometry; proven with visible output + completion in the
-            // fractional resize block below, not by bare acceptance here.
+        } else if (invalid == 6 || invalid == 8 || invalid == 10) {
+            // Native accepts a real resize despite a workspace-shift flag,
+            // as well as fractional presented/from capture geometry.
             require(denied.observe_window(o, *values, result, error) &&
                 (result.status == HYPRIMATE_WINDOW_DRAW || result.status == HYPRIMATE_WINDOW_NATIVE),
                 "fractional resize geometry produced no visible output: " + error);
@@ -925,14 +986,14 @@ void run_close(const char *open_path, Images &images, CConstructionMaterial &mat
         put(o.body, body);
         if (invalid == 0) o.previous_event = HYPRIMATE_OPEN;
         if (invalid == 1) o.flags |= HYPRIMATE_WINDOW_RETAINED_EVENT_ENTRY;
-        if (invalid == 2) o.scale = 2;
-        if (invalid == 3) o.capture[0] += .5;
+        if (invalid == 2) o.scale = 0;
+        if (invalid == 3) o.capture[0] = body.x + 1;
         if (invalid == 4) o.capture[0] = -1;
         if (invalid == 5) o.flags |= HYPRIMATE_WINDOW_STALLED;
         if (invalid == 6) o.flags &= ~HYPRIMATE_WINDOW_DYING;
         if (invalid == 7) o.flags |= HYPRIMATE_WINDOW_WORKSPACE_MOVING;
-        if (invalid == 8) o.scale = 1.25;
-        if (invalid == 9) o.capture[2] += .5;
+        if (invalid == 8) o.scale = -1;
+        if (invalid == 9) o.capture[2] = 1;
         if (invalid == 10) o.flags &= ~HYPRIMATE_WINDOW_EVENT_ENTRY;
         HyprimateWindowStepResultV1 result{};
         require(!denied.observe_window(o, *values, result, error), "unsupported close accepted");
@@ -1399,6 +1460,192 @@ void run_open_close_handoff(const char *open_path, Images &images, CConstruction
     require(complete, "retained close failed to complete");
 }
 
+void run_seated_close(const char *path, bool changed) {
+    auto package = s::load_package(path);
+    require(bool(package), package ? "" : package.error());
+    auto values = s::parameter_values(*package);
+    require(bool(values), values ? "" : values.error());
+    s::Program program; std::string error;
+    require(program.initialize_window(std::move(*package), *values, error, eglGetProcAddress), error);
+    s::Instance instance; require(instance.initialize(program, W, H, error), error);
+    unsigned seated = 0;
+    for (unsigned tick = 1; tick < 100; ++tick) {
+        auto o = observation(tick); HyprimateWindowStepResultV1 result{};
+        require(instance.observe_window(o, *values, result, error), "seated open: " + error);
+        if (result.status == HYPRIMATE_WINDOW_NATIVE) { seated = tick; break; }
+        require(result.status == HYPRIMATE_WINDOW_DRAW, "open completed before seating");
+    }
+    require(seated != 0, "open never seated");
+    auto close = observation(seated + 1);
+    close.event = HYPRIMATE_CLOSE; close.previous_event = HYPRIMATE_OPEN;
+    close.flags = HYPRIMATE_WINDOW_DYING | HYPRIMATE_WINDOW_WORKSPACE_VISIBLE |
+        HYPRIMATE_WINDOW_EVENT_ENTRY | HYPRIMATE_WINDOW_RETAINED_EVENT_ENTRY;
+    if (changed) close.capture[0] += 1;
+    HyprimateWindowStepResultV1 result{};
+    const bool accepted = instance.observe_window(close, *values, result, error);
+    require(changed ? !accepted : accepted && result.status == HYPRIMATE_WINDOW_DRAW,
+        "seated close geometry admission mismatch: " + error);
+}
+
+void run_fractional_close_admission(const char *path, CConstructionMaterial &material, Shadow &shadow,
+    double scale, bool clipped) {
+    auto package = s::load_package(path);
+    require(bool(package), package ? "" : package.error());
+    auto values = s::parameter_values(*package);
+    require(bool(values), values ? "" : values.error());
+    s::Program program; std::string error;
+    require(program.initialize_window(std::move(*package), *values, error, eglGetProcAddress), error);
+    s::Instance instance; require(instance.initialize(program, unsigned(W * scale), unsigned(H * scale), error), error);
+    Box capture = BODY;
+    if (clipped) capture.x = -40;
+    construction::CloseSite native;
+    require(native.start(capture, capture, std::nullopt, SEED, DURATION) &&
+        native.can_capture({clipped ? 40.0 : 0.0, 0, clipped ? W - 40.0 : double(W), H}, scale),
+        "native fractional close refused fixture");
+    const unsigned width = unsigned(W * scale), height = unsigned(H * scale);
+    const unsigned cut = clipped ? unsigned(40 * scale) : 0;
+    Images images(width, height);
+    GLuint cropped = 0, read_fbo = 0;
+    glGenTextures(1, &cropped); glBindTexture(GL_TEXTURE_2D, cropped);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glTexStorage2D(GL_TEXTURE_2D, 1, GL_RGBA8, width - cut, height);
+    glGenFramebuffers(1, &read_fbo); glBindFramebuffer(GL_READ_FRAMEBUFFER, read_fbo);
+    glFramebufferTexture2D(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, images.texture[0], 0);
+    require(glCheckFramebufferStatus(GL_READ_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE, "close source framebuffer");
+    glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, cut, 0, width - cut, height);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, 0); glDeleteFramebuffers(1, &read_fbo);
+    const double x = clipped ? -double(cut) : 200;
+    const auto view = CConstructionMaterial::prepare_view({.canvas = {0, 0, OUT_W, OUT_H},
+        .source = {x, 180, double(width), double(height)}, .body = capture, .capture = capture,
+        .image_origin = {clipped ? 0.0 : x, 180}, .image_size = {double(width - cut), double(height)}, .scale = scale});
+    require(bool(view), "fractional close native view rejected");
+    const s::Source source{images.texture[0], width, height};
+    const s::Target target{.framebuffer = images.framebuffer[1], .texture = images.texture[2],
+        .width = OUT_W, .height = OUT_H,
+        .domain = {float(-x/width), -180.f/height, float(OUT_W)/width, float(OUT_H)/height},
+        .clear_before_render = true};
+    construction::studies::RegionalClose::Frame mesh;
+    ConstructionBatch effects;
+    for (unsigned tick = 1; tick <= 64; ++tick) {
+        auto o = observation(tick); o.event = HYPRIMATE_CLOSE; o.scale = scale;
+        o.flags = HYPRIMATE_WINDOW_DYING | HYPRIMATE_WINDOW_WORKSPACE_VISIBLE |
+            (tick == 1 ? HYPRIMATE_WINDOW_EVENT_ENTRY : 0);
+        put(o.body, capture); put(o.capture, capture);
+        animation::Step step{}; step.elapsed = DT; step.body = capture; step.capture = capture;
+        step.screen = SCREEN; step.dying = true;
+        const auto expected = native.advance(step);
+        HyprimateWindowStepResultV1 result{};
+        require(!expected.interrupted && instance.observe_window(o, *values, result, error) &&
+            result.status == (expected.running ? HYPRIMATE_WINDOW_DRAW : HYPRIMATE_WINDOW_COMPLETE),
+            "fractional close status: " + error);
+        if (!expected.running) break;
+        if (tick != 32 && tick != 64) continue;
+        require(native.emit({clipped ? 40.0 : 0.0, 0, clipped ? W - 40.0 : double(W), H}, mesh, effects),
+            "fractional close native emit");
+        o.phase = HYPRIMATE_WINDOW_PROJECT; o.delta_s = 0;
+        s::Frame frame{}; frame.tick = tick; frame.event = s::Event::Close;
+        frame.width = W; frame.height = H; frame.scale = scale; frame.duration = DURATION;
+        frame.elapsed = tick * DT; frame.delta = DT;
+        require(instance.project_window(o, frame, error), "fractional close projection: " + error);
+        require(instance.render_window(source, target, s::WindowDrawMode::Owner, tick, error), error);
+        {
+            gl::CRawGlState<2, Shadow> guard({.viewport_width = OUT_W, .viewport_height = OUT_H,
+                .framebuffer = images.framebuffer[0]}, shadow);
+            require(material.draw_close(mesh, effects, *view, cropped, images.texture[1]), "fractional close native draw");
+        }
+        compare_pixels(images, tick, false);
+    }
+    glDeleteTextures(1, &cropped);
+}
+
+void run_fractional_motion(const char *path, CConstructionMaterial &material, Shadow &shadow,
+    double scale, construction::TransportVariant variant, bool resize, bool incidental_resize = false) {
+    auto package = s::load_package(path);
+    require(bool(package), package ? "" : package.error());
+    const auto settings = variant == construction::TransportVariant::Crane ? R"({"transport":2})" :
+        variant == construction::TransportVariant::PieceByPiece ? R"({"transport":3})" : R"({"transport":1})";
+    auto values = s::parameter_values(*package, settings);
+    require(bool(values), values ? "" : values.error());
+    s::Program program; std::string error;
+    require(program.initialize_window(std::move(*package), *values, error, eglGetProcAddress), error);
+    const unsigned width = unsigned(W * scale), height = unsigned(H * scale);
+    Images images(width, height);
+    s::Instance instance; require(instance.initialize(program, width, height, error), error);
+    construction::MotionSite native(7, variant);
+    constexpr std::array outputs{SCREEN};
+    HyprimateWindowOutputLayoutV1 layout{}; put(layout.owner, SCREEN); layout.count = 1;
+    put(layout.boxes[0], SCREEN);
+    const s::Source source{images.texture[0], width, height};
+    const s::Target target{.framebuffer = images.framebuffer[1], .texture = images.texture[2],
+        .width = OUT_W, .height = OUT_H,
+        .domain = {-200.f/width, -180.f/height, float(OUT_W)/width, float(OUT_H)/height},
+        .clear_before_render = true};
+    Box previous{BODY.x + 40, BODY.y + 30, BODY.w - 100, BODY.h - 70};
+    bool compared = false;
+    for (unsigned tick = 1; tick <= 120; ++tick) {
+        Box body = previous;
+        if (tick <= 40) {
+            if (resize) body.w += .5;
+            else { body.x += .5; if (incidental_resize) body.w += .25; }
+        }
+        auto o = observation(tick); o.scale = scale; o.event = resize ? HYPRIMATE_RESIZE : HYPRIMATE_MOVE;
+        const Box work_area = tick < 20 ? SCREEN : Box{0, 0, 1280, 940};
+        const Box screen = tick >= 20 && variant == construction::TransportVariant::CrewCarry ?
+            Box{0, 0, 1270, 960} : SCREEN;
+        put(o.screen, screen);
+        put(o.work_area, work_area);
+        o.flags = HYPRIMATE_WINDOW_MOVEMENT_ENABLED | HYPRIMATE_WINDOW_WORKSPACE_VISIBLE |
+            (tick == 1 ? HYPRIMATE_WINDOW_EVENT_ENTRY : 0) |
+            (tick <= 75 ? (resize ? HYPRIMATE_WINDOW_RESIZE_HELD : HYPRIMATE_WINDOW_MOVE_HELD) : 0);
+        put(o.body, body); put(o.capture, BODY);
+        animation::Step step{}; step.elapsed = DT; step.body = body; step.capture = BODY;
+        step.screen = screen; step.work_area = work_area; step.scale = scale;
+        step.movement_enabled = true; step.held = !resize && tick <= 75;
+        step.resize_held = resize && tick <= 75; step.visible_output_owner = SCREEN; step.visible_outputs = outputs;
+        if (tick <= 40) {
+            o.motion_flags = HYPRIMATE_WINDOW_MOTION_SAMPLE |
+                (resize ? HYPRIMATE_WINDOW_RESIZED : HYPRIMATE_WINDOW_TRANSLATED) |
+                (incidental_resize ? HYPRIMATE_WINDOW_RESIZED : 0);
+            o.sample_s = DT; put(o.motion_from_body, previous); put(o.motion_from_capture, BODY);
+            put(o.motion_body, body); put(o.motion_capture, BODY);
+            step.motion = animation::Motion{.from_body = previous, .from_capture = BODY,
+                .body = body, .capture = BODY, .translated = !resize, .resized = resize || incidental_resize,
+                .sample_seconds = DT};
+        }
+        const auto expected = native.advance(step);
+        require(!expected.interrupted, "native fractional motion interrupted");
+        HyprimateWindowStepResultV1 result{};
+        require(instance.observe_window_with_output_layout(o, *values, result, error, layout),
+            "fractional motion observe: " + error);
+        require(result.status == (!expected.running ? HYPRIMATE_WINDOW_COMPLETE :
+            expected.native_presentation ? HYPRIMATE_WINDOW_NATIVE : HYPRIMATE_WINDOW_DRAW),
+            "fractional motion lifecycle mismatch");
+        previous = body;
+        if (!expected.running) break;
+        if (expected.native_presentation || (tick != 32 && tick != 64)) continue;
+        o.phase = HYPRIMATE_WINDOW_PROJECT; o.delta_s = 0;
+        s::Frame frame{}; frame.tick = tick; frame.event = resize ? s::Event::Resize : s::Event::Move;
+        frame.width = W; frame.height = H; frame.scale = scale; frame.duration = DURATION;
+        frame.elapsed = tick * DT; frame.delta = DT;
+        require(instance.project_window(o, frame, error), "fractional motion project: " + error);
+        require(instance.render_window(source, target, s::WindowDrawMode::Owner, tick, error), error);
+        const auto view = CConstructionMaterial::prepare_view({.canvas = {0, 0, OUT_W, OUT_H},
+            .source = {200, 180, double(width), double(height)}, .body = body, .capture = BODY,
+            .image_origin = {200, 180}, .image_size = {double(width), double(height)}, .scale = scale});
+        require(bool(view), "fractional motion view rejected");
+        {
+            gl::CRawGlState<2, Shadow> guard({.viewport_width = OUT_W, .viewport_height = OUT_H,
+                .framebuffer = images.framebuffer[0]}, shadow);
+            require(material.draw(native.batch(), *view, images.texture[0], images.texture[1]), "fractional motion draw failed");
+        }
+        compare_pixels(images, tick, false); compared = true;
+    }
+    require(compared, "fractional motion did not draw");
+}
+
 void run(const char *path, bool require_es30) {
     gl_harness::CContext context(OUT_W, OUT_H);
     if (!context.valid()) throw std::runtime_error("SKIP: no GLES context");
@@ -1527,8 +1774,8 @@ void run(const char *path, bool require_es30) {
     for (unsigned invalid = 0; invalid < 4; ++invalid) {
         s::Instance denied; require(denied.initialize(program, W, H, error), error);
         auto o = observation(1);
-        if (invalid == 0) o.scale = 1.25;
-        if (invalid == 1) o.rest_capture[0] += .5;
+        if (invalid == 0) o.scale = 0;
+        if (invalid == 1) o.rest_capture[2] = 0;
         if (invalid == 2) o.flags |= HYPRIMATE_WINDOW_STALLED;
         if (invalid == 3) o.flags &= ~HYPRIMATE_WINDOW_OPEN_ENABLED;
         HyprimateWindowStepResultV1 result{};
@@ -1689,6 +1936,19 @@ void run(const char *path, bool require_es30) {
         }
         require(saw_draw && completed, "fractional resize never drew or never completed");
     }
+    run_seated_close(path, false);
+    run_seated_close(path, true);
+    for (double scale : {1.25, 1.5})
+        for (bool clipped : {false, true})
+            run_fractional_close_admission(path, material, shadow, scale, clipped);
+    for (double scale : {0.75, 1.25, 1.5}) run_fractional_open(path, material, shadow, scale);
+    run_fractional_open(path, material, shadow, 1.25, true);
+    for (double scale : {1.25, 1.5})
+        for (const auto variant : {construction::TransportVariant::CrewCarry,
+                construction::TransportVariant::Crane, construction::TransportVariant::PieceByPiece})
+            for (bool resize : {false, true}) run_fractional_motion(path, material, shadow, scale, variant, resize);
+    for (const auto variant : {construction::TransportVariant::CrewCarry, construction::TransportVariant::Crane})
+        run_fractional_motion(path, material, shadow, 1.25, variant, false, true);
     run_carry(path, images, material, shadow);
     for (const auto variant : {construction::TransportVariant::Crane, construction::TransportVariant::PieceByPiece})
         for (const auto *manifest : {"effect-crew-carry.json", "effect-unified.json"})

@@ -23,6 +23,7 @@ namespace hyprimate::shader {
         bool requests_retained_close_recenter() const noexcept;
         bool requires_retained_close_recenter() const noexcept;
         bool uses_window_lifecycle() const noexcept;
+        bool accepts_partial_close_source() const noexcept;
         bool uses_window_worker() const noexcept;
         bool uses_normalized_worker() const noexcept;
         bool settles_open_alpha() const noexcept;
