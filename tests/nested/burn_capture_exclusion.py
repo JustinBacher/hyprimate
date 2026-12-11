@@ -82,14 +82,10 @@ class PrivateDisplaySession(evidence.Session):
             'DRI_PRIME': 'pci-' + self.node_pci.replace(':', '_').replace('.', '_'),
             'LIBSEAT_BACKEND': 'noop',
         }
-        address_file = self.runtime / 'kwin-bus-address'
-        wrapper = self.runtime / 'kwin-wrapper.sh'
-        wrapper.write_text('#!/bin/sh\nprintf %s "$DBUS_SESSION_BUS_ADDRESS" >' +
-            str(address_file) + '\nexec "$@"\n')
-        wrapper.chmod(0o700)
+        outer['DBUS_SESSION_BUS_ADDRESS'] = self.start_private_bus(extra=outer)
         self.parent = self.start(
             self.out / 'kwin.log',
-            ['dbus-run-session', '--', str(wrapper), 'kwin_wayland', '--virtual',
+            ['kwin_wayland', '--virtual',
              '--width', '1280', '--height', '960', '--no-lockscreen',
              '--no-global-shortcuts', '--socket', 'burn-outer'], extra=outer)
         wayland = self.runtime / 'burn-outer'
@@ -97,11 +93,6 @@ class PrivateDisplaySession(evidence.Session):
         self.outer_env = outer | {'WAYLAND_DISPLAY': str(wayland)}
         self.env.update(WAYLAND_DISPLAY=str(wayland), AQ_BACKENDS='wayland')
 
-        def bus_address():
-            return address_file.read_text().strip() if address_file.exists() else None
-
-        address = until(bus_address, self.parent)
-        self.outer_env['DBUS_SESSION_BUS_ADDRESS'] = address
         self.receipt = self.start(self.out / 'scene-service.log',
             [sys.executable, str(Path(__file__).with_name('burn_scene_receipt.py')),
              str(self.out / 'outer-scene.json')], extra=self.outer_env)

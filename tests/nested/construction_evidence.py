@@ -138,12 +138,18 @@ class Session:
         self.processes.append(process)
         return process
 
+    def start_private_bus(self, *, extra=None):
+        bus_log = self.out / "kwin-bus.log"
+        bus = self.start(bus_log, ["dbus-daemon", "--session", "--nofork", "--print-address=1"], extra=extra)
+        return until(lambda: bus_log.read_text().partition("\n")[0] or None, bus)
+
     def start_parent(self):
+        # Supervise KWin directly so waiting for it also waits for its final
+        # output-config writes before the temporary home is removed.
+        address = self.start_private_bus()
         parent = self.start(
             self.out / "kwin.log",
             [
-                "dbus-run-session",
-                "--",
                 "kwin_wayland",
                 "--virtual",
                 "--width",
@@ -155,6 +161,7 @@ class Session:
                 "--socket",
                 "construction-parent",
             ],
+            extra={"DBUS_SESSION_BUS_ADDRESS": address},
         )
         until(lambda: (self.runtime / "construction-parent").is_socket(), parent)
         self.env.update(WAYLAND_DISPLAY="construction-parent", AQ_BACKENDS="wayland")
