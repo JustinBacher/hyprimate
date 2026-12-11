@@ -230,6 +230,9 @@ class CWorkspaceAnimation::Impl : public std::enable_shared_from_this<Impl> {
         }
         void latch_effect() {
             effect_program = port.owner->m_effect_program;
+            effect_required = port.owner->m_last_settings &&
+                !port.owner->m_last_settings->effect.empty() &&
+                port.owner->m_last_settings->effectDuration > 0.0;
             base_duration = port.owner->m_turns.duration();
             curve = port.owner->m_turns.curve();
             effect.reset();
@@ -242,6 +245,7 @@ class CWorkspaceAnimation::Impl : public std::enable_shared_from_this<Impl> {
         SP<Render::IFramebuffer> destination;
         // One simulation per presented endpoint pair, including reversals.
         std::shared_ptr<hyprimate::shader::SceneProgram> effect_program;
+        bool effect_required = false;
         bool effect_declined = false;
         double base_duration = 0.0;
         hyprimate::workspace::Transition::Curve curve;

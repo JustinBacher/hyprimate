@@ -104,11 +104,8 @@ void CWorkspaceAnimation::Impl::configure(
             m_turns.clear();
         }
     }
-    // Migration contract: an explicit workspace.effect wins (unchanged);
-    // otherwise backend = "package" selects the style's bundled package,
-    // with existing workspace options mapped onto its parameters. A
-    // missing/failing package leaves m_effect_program empty and the native
-    // transition below serves the switch.
+    // Explicit selections require their own package; automatic backend selection
+    // retains its compatibility fallback to the configured workspace style.
     std::string effective_effect = settings.effect;
     std::string effective_parameters = settings.effectParameters;
     double effective_duration_ms = settings.effectDuration;
@@ -122,6 +119,7 @@ void CWorkspaceAnimation::Impl::configure(
             effective_duration_ms = hyprimate::backend::workspace_backend_duration_ms(settings);
         }
     }
+    const bool EXPLICIT_EFFECT = !settings.effect.empty() && settings.effectDuration > 0.0;
     const double EFFECT_DURATION = effective_duration_ms / 1000.0;
     const bool SAME_EFFECT = previous && previous->enabled && previous->effectDuration > 0.0 &&
                              previous->effect == effective_effect &&
@@ -147,7 +145,10 @@ void CWorkspaceAnimation::Impl::configure(
             m_effect_duration = EFFECT_DURATION;
             m_effect_request = {effective_effect, effective_parameters};
         } else {
-            LOG(Log::WARN, "[hyprimate] workspace shader unavailable, using native transition: {}", error);
+            m_effect_program.reset();
+            m_effect_duration = 0.0;
+            m_effect_request = {};
+            LOG(Log::WARN, "[hyprimate] workspace shader unavailable: {}", error);
         }
     }
     const auto *capture = m_effect_program
@@ -181,7 +182,7 @@ void CWorkspaceAnimation::Impl::configure(
             ? settings.enabled && (!m_package_native_timing || m_package_timing.duration > 0.0)
             : hyprimate::workspace::configured_transition_available(settings.enabled,
                 m_effect_program != nullptr && m_effect_duration > 0.0,
-                resources.settings.prepared.duration);
+                resources.settings.prepared.duration, EXPLICIT_EFFECT);
         const bool PRESERVE_LATCHED_SHADER =
             settings.enabled && !ENABLED &&
             (AUTHORED || ((!Style::needs_individual_windows(resources) || m_window_hook) &&

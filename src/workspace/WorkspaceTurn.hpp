@@ -86,9 +86,10 @@ namespace hyprimate::workspace {
         return facts.ready && facts.same_lifecycle && facts.same_turn && facts.same_revision;
     }
     inline bool configured_transition_available(
-        bool settings_enabled, bool external_effect, double built_in_duration) {
+        bool settings_enabled, bool external_effect, double built_in_duration, bool effect_required) {
         return settings_enabled &&
-               (external_effect || (std::isfinite(built_in_duration) && built_in_duration > 0));
+               (external_effect || (!effect_required && std::isfinite(built_in_duration) &&
+                   built_in_duration > 0));
     }
 
     struct LatchedShaderFacts {

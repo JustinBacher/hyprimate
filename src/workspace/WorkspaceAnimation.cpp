@@ -1141,6 +1141,7 @@ namespace {
               m_out_fb(ctx.m_data.outFB),
               m_turn(turn),
               m_entry(entry),
+              m_effect_required(entry->effect_required),
               m_revision(turn->revision()),
               m_lifecycle(entry->port.owner->m_lifecycle),
               m_composition(entry->port.owner->composition_id(m_monitor)),
@@ -1172,6 +1173,7 @@ namespace {
             };
             std::string_view style_name;
             const auto RENDER = [&](double progress, Direction direction) {
+                if (m_effect_required) return false;
                 if (owner_pin && owner_pin->m_capture_profile !=
                     hyprimate::shader::WorkspaceCaptureProfile::Legacy) {
                     return false;  // A different native style cannot use the authored capture layout.
@@ -1645,6 +1647,7 @@ namespace {
         SP<Render::IFramebuffer> m_out_fb;
         std::weak_ptr<Turn> m_turn;
         std::weak_ptr<CWorkspaceAnimation::Impl::MonitorState> m_entry;
+        const bool m_effect_required;
         std::uint64_t m_revision;
         std::uint64_t m_lifecycle;
         std::int64_t m_composition;

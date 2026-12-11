@@ -172,10 +172,11 @@ namespace {
         CHECK(direction_between({}, 1, false, false) == Direction::Forward);
         CHECK(direction_between(2, 1, false, true) == Direction::Forward);
         CHECK(direction_between(1, 2, true, false) == Direction::Backward);
-        CHECK(configured_transition_available(true, true, 0.0));
-        CHECK(configured_transition_available(true, false, 0.6));
-        CHECK(!configured_transition_available(true, false, 0.0));
-        CHECK(!configured_transition_available(false, true, 0.6));
+        CHECK(configured_transition_available(true, true, 0.0, true));
+        CHECK(configured_transition_available(true, false, 0.6, false));
+        CHECK(!configured_transition_available(true, false, 0.6, true));
+        CHECK(!configured_transition_available(true, false, 0.0, false));
+        CHECK(!configured_transition_available(false, true, 0.6, true));
         // A shader-only admitted pair survives loss of new-transition availability.
         CHECK(preserve_latched_shader_pair(
             {.active = true, .has_program = true, .usable = true}));
@@ -248,7 +249,7 @@ namespace {
         CHECK(ACTIVE->drawable());
         ACTIVE->presented(true);
 
-        CHECK(!configured_transition_available(true, false, 0.0));
+        CHECK(!configured_transition_available(true, false, 0.0, false));
         CHECK(preserve_latched_shader_pair(
             {.active = ACTIVE->active(), .has_program = true, .usable = true}));
         // configure_style retains the registry duration while the latched entry exists.
