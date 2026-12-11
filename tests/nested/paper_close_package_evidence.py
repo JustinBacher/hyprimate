@@ -5,6 +5,12 @@ The video is lossless, and every decoded frame from the armed recorder through
 retirement is checked against the flat control for interrupted cases. Fresh
 Close scans the unmap-to-first-pose interval for wallpaper-only frames.
 Pixel comparisons are visual/lifecycle evidence, not phase-matched native parity.
+With --stock-default, no effect path or duration is configured: style="paper"
+alone selects the bundled guests (Paper is package-only, no native fallback),
+and observations record the actual per-operation draw types. Genuine Open
+proof is the worker open-pose serial receipt, never shared-present shader
+frames (the combined build has marker tracing OFF and counts owner draws as
+shared; event_draws records the actual types).
 """
 import argparse
 import json
@@ -55,6 +61,11 @@ def device_box(box):
     return tuple(round(value * SCALE) for value in box)
 
 
+def padded_crop(at, size, image):
+    left, top, right, bottom = device_box((at[0]-32, at[1]-32, at[0]+size[0]+32, at[1]+size[1]+32))
+    return (max(0, left), max(0, top), min(image.width, right), min(image.height, bottom))
+
+
 def diff(a, b):
     return sum(ImageStat.Stat(ImageChops.difference(a, b)).mean) / 3
 
@@ -75,6 +86,25 @@ def receipt_mono_ns(session, record, event):
     return [int(value) for value in re.findall(
         rf'\[hyprimate\] window worker {record} [^\n]*event={event}[^\n]*mono_ns=(\d+)',
         log.read_text(errors='replace'))]
+
+
+def open_pose_serials(session):
+    """Worker Open pose receipts from the private instance log.
+
+    The combined build has the marker trace compiled OFF, so marker receipts
+    are unavailable there; `shader worker open pose serial=` debug lines are
+    the phase-scoped stock receipt. Shared-present draws are never accepted
+    as Open proof (they are recorded separately in event_draws).
+    """
+    traces = [session.instance_log, session.out / 'hyprland.log',
+              session.out / 'private-hyprland.log']
+    serials = []
+    for trace in traces:
+        if trace.is_file():
+            serials += [int(value) for value in re.findall(
+                r'shader worker open pose serial=(\d+)',
+                trace.read_text(errors='replace'))]
+    return list(dict.fromkeys(serials))
 
 
 def video_frame_timestamps(video):
@@ -110,21 +140,38 @@ def require_manifest_loaded(session, manifest):
     require(not errors, ('effect manifest failed to load', str(manifest), errors))
 
 
-def select(session, close, opening=False, movement=False, move='', resize=''):
-    if close:
+def select(session, close, opening=False, movement=False, move='', resize='', stock=False):
+    if close and not stock:
         close = str(require_manifest_file(close))
     parameters = json.dumps(json.dumps({'duration_ms': DURATION}))
-    configure(session, 'workspace={enabled=false},window={enabled=true,style="paper",'
-              f'open={{enabled={str(opening).lower()},effect={json.dumps(str(close) if opening else "")},'
-              f'effect_duration={DURATION},effect_parameters={parameters}}},'
-              f'close={{enabled={str(bool(close)).lower()},effect={json.dumps(str(close) if close else "")},'
-              f'effect_duration={DURATION},effect_parameters={parameters}}},'
-              f'movement={{enabled={str(movement).lower()}}},'
-              f'move={{effect={json.dumps(str(move))},effect_duration=12000}},'
-              f'resize={{effect={json.dumps(str(resize))},effect_duration=12000}}}}')
+    if stock:
+        # Stock default route: style="paper" alone. No effect paths,
+        # durations or parameters are configured; bundled guests and their
+        # defaults are selected by routing, with no native substitution.
+        settings = ('workspace={enabled=false},window={enabled=true,style="paper",'
+                    f'open={{enabled={str(opening).lower()}}},'
+                    'close={enabled=true},'
+                    f'movement={{enabled={str(movement).lower()}}}}}')
+    else:
+        settings = ('workspace={enabled=false},window={enabled=true,style="paper",'
+                    f'open={{enabled={str(opening).lower()},effect={json.dumps(str(close) if opening else "")},'
+                    f'effect_duration={DURATION},effect_parameters={parameters}}},'
+                    f'close={{enabled={str(bool(close)).lower()},effect={json.dumps(str(close) if close else "")},'
+                    f'effect_duration={DURATION},effect_parameters={parameters}}},'
+                    f'movement={{enabled={str(movement).lower()}}},'
+                    f'move={{effect={json.dumps(str(move))},effect_duration=12000}},'
+                    f'resize={{effect={json.dumps(str(resize))},effect_duration=12000}}}}')
+    configure(session, settings)
     if movement:
         enabled = json.loads(session.hc('-j', 'getoption', 'plugin:hyprimate:window:movement:enabled'))
         require(enabled.get('bool') is True, ('movement not enabled', enabled))
+    if stock:
+        for event in ('open', 'close', 'move', 'resize'):
+            configured = json.loads(session.hc(
+                '-j', 'getoption', f'plugin:hyprimate:window:{event}:effect'))
+            require(configured.get('str', '') == '',
+                    (event, 'stock-default effect path is not empty', configured))
+        return
     if close:
         require_manifest_loaded(session, close)
     for event, manifest in (('move', move), ('resize', resize)):
@@ -169,19 +216,34 @@ def same(session, name, reference, worker_receipts=False):
 
 
 def run_case(session, close, move, resize, case, fade, recorder, worker_receipts=False,
-             record_after_drawn=False, allow_disabled_profile=False):
+             record_after_drawn=False, allow_disabled_profile=False, stock=False):
     label = f'{case}-fade-{int(fade)}'
     session.hc('eval', 'hl.animation({leaf="windowsMove",enabled=false}); '
                f'hl.animation({{leaf="fade",enabled={str(fade).lower()},speed=20,bezier="liquidLinear"}}); '
                'hl.config({decoration={blur={enabled=false}}})')
     select(session, '')
     background = stable_wallpaper(session)
-    client = session.open(IDENT, image=True)
-    require(tuple(client['at']) == ORIGIN and tuple(client['size']) == SIZE,
-            (label, 'unexpected initial geometry', client))
+    # Stock Open uses a distinct tiled specimen (rule set before the ordinary
+    # reference open, so the flat reference is at the target extent) so the
+    # tiled rule can never leak into following floating cases, which reuse
+    # IDENT at exact ORIGIN/SIZE geometry. Floating windows never animate
+    # Open (f8c6660); explicit-manifest runs keep floating geometry.
+    ident = 'paper-close-stock-tiled' if stock and case == 'open' else IDENT
+    if ident != IDENT:
+        session.hc('eval', 'hl.window_rule({name="paper-close-package-tiled",'
+                           'match={title="^PaperEvidence-paper-close-stock-tiled$"},float=false})')
+    client = session.open(ident, image=True)
+    if ident == IDENT:
+        require(tuple(client['at']) == ORIGIN and tuple(client['size']) == SIZE,
+                (label, 'unexpected initial geometry', client))
+    else:
+        require(client.get('floating') is False,
+                (label, 'stock reference specimen is not tiled', client))
     time.sleep(.7)
     final_at = MOVE_END if case == 'move' else ORIGIN
     final_size = RESIZED if case == 'resize' else SIZE
+    if ident != IDENT:
+        final_at, final_size = tuple(client['at']), tuple(client['size'])
     recording = None
     fresh_pre_close = None
     fresh_unmap_mono_ns = None
@@ -194,9 +256,9 @@ def run_case(session, close, move, resize, case, fade, recorder, worker_receipts
     flat = session.snap(label + '-flat')
     print_fiducial(flat, device_box((*final_at, *final_size)))
     if case == 'open':
-        session.close(IDENT)
+        session.close(ident)
         same(session, label + '-flat-erased', background, worker_receipts)
-        select(session, close, opening=True)
+        select(session, close, opening=True, stock=stock)
         def start_open_recorder():
             video = session.out / (label + '.mkv')
             process = session.start(session.out / (label + '-recorder.log'),
@@ -210,33 +272,52 @@ def run_case(session, close, move, resize, case, fade, recorder, worker_receipts
             recording = start_open_recorder()
         session.hc('hyprimate:profile', 'start')
         open_marker_count = len(receipt_serials(session, 'marker', 'open')) if worker_receipts else 0
-        client = session.open(IDENT, image=True)
+        open_pose_count = len(open_pose_serials(session)) if stock else 0
+        client = session.open(ident, image=True)
+        if stock:
+            require(client.get('floating') is False,
+                    (label, 'stock Open specimen is not tiled', client))
+            final_at, final_size = tuple(client['at']), tuple(client['size'])
         if worker_receipts and not record_after_drawn:
             def open_worker_started():
-                require_manifest_loaded(session, close)
+                (require_manifest_loaded(session, close) if not stock else None)
                 return len(receipt_serials(session, 'marker', 'open')) > open_marker_count
             evidence.until(open_worker_started, session.hypr)
         if record_after_drawn:
             def open_drawn():
-                require_manifest_loaded(session, close)
+                (require_manifest_loaded(session, close) if not stock else None)
                 return any('paper-close-evidence drawn' in line and 'confirmed=1' in line
                            for line in (session.out / 'hyprland.log').read_text(
                                errors='replace').splitlines())
             evidence.until(open_drawn, session.hypr)
             recording = start_open_recorder()
-        crop = device_box((ORIGIN[0]-32, ORIGIN[1]-32, ORIGIN[0]+SIZE[0]+32, ORIGIN[1]+SIZE[1]+32))
+        crop = padded_crop(final_at, final_size, background)
         def visible_open():
-            require_manifest_loaded(session, close)
+            if not stock:
+                require_manifest_loaded(session, close)
             shot = session.snap(label + '-open-probe')
             report = profile(session, 'report')
-            profile_frames = sum(count_frames(report, op, 'shader') for op in ('open', 'shared'))
-            profile_ok = (allow_disabled_profile and report.get('enabled') is False) or profile_frames > 2
+            # Genuine Open proof: stock builds use the worker open-pose
+            # serial receipt (marker trace is OFF there and open:shader is
+            # normally 0); explicit runs use the marker receipt. Shared
+            # frames are recorded below as their own event type only.
+            if stock:
+                receipt_ok = len(open_pose_serials(session)) > open_pose_count
+            else:
+                receipt_ok = len(receipt_serials(session, 'marker', 'open')) > open_marker_count
+            open_frames = count_frames(report, 'open', 'shader')
+            profile_ok = receipt_ok or \
+                (allow_disabled_profile and report.get('enabled') is False) or \
+                (not stock and not worker_receipts and open_frames > 2)
             return shot if (profile_ok and diff(shot.crop(crop), flat.crop(crop)) > .5 and
                             diff(shot.crop(crop), background.crop(crop)) > .5) else None
         before = evidence.until(visible_open, session.hypr)
-        # Allow a full second of visible Open before testing its Close reversal.
-        time.sleep(OPEN_INTERRUPT_DELAY)
-        before = evidence.until(visible_open, session.hypr)
+        if not stock:
+            # Allow a full second of visible Open before testing its Close reversal.
+            # Stock durations are far shorter; interrupting right after the
+            # first confirmed deformed pose is the stock interruption.
+            time.sleep(OPEN_INTERRUPT_DELAY)
+            before = evidence.until(visible_open, session.hypr)
     else:
         if case == 'move':
             session.move(client, *ORIGIN)
@@ -244,7 +325,8 @@ def run_case(session, close, move, resize, case, fade, recorder, worker_receipts
             resize_client(session, client, SIZE)
         time.sleep(.65)
         select(session, close, movement=case in ('move', 'resize'),
-               move=move if case == 'move' else '', resize=resize if case == 'resize' else '')
+               move=move if case == 'move' else '', resize=resize if case == 'resize' else '',
+               stock=stock)
         session.hc('hyprimate:profile', 'start')
         motion_marker_count = (len(receipt_serials(session, 'marker', case))
                                if worker_receipts and case in ('move', 'resize') else 0)
@@ -260,7 +342,7 @@ def run_case(session, close, move, resize, case, fade, recorder, worker_receipts
             evidence.until(lambda: len(receipt_serials(session, 'marker', case)) > motion_marker_count,
                            session.hypr)
         before = session.snap(label + '-before')
-    crop = device_box((final_at[0]-32, final_at[1]-32, final_at[0]+final_size[0]+32, final_at[1]+final_size[1]+32))
+    crop = padded_crop(final_at, final_size, background)
     if case != 'fresh':
         require(diff(before.crop(crop), flat.crop(crop)) > .5,
                 (label, 'preceding event had no visible non-flat pose'))
@@ -294,13 +376,13 @@ def run_case(session, close, move, resize, case, fade, recorder, worker_receipts
             handoff_count = len(receipt_serials(session, 'handoff', preceding_event)) if preceding_event else 0
             close_raster_count = len(receipt_serials(session, 'raster', 'close')) if preceding_event else 0
             started = time.monotonic()
-            session.close(IDENT)
+            session.close(ident)
             if case == 'fresh':
                 fresh_unmap_mono_ns = time.monotonic_ns()
-            require_manifest_loaded(session, close)
+            (require_manifest_loaded(session, close) if not stock else None)
             # A fresh Close can start flat; sample later than its initial pose.
-            time.sleep(FRESH_CLOSE_PROBE_DELAY if case == 'fresh' else CLOSE_PROBE_DELAY)
-            if case in ('move', 'resize'):
+            time.sleep(CLOSE_PROBE_DELAY if stock else (FRESH_CLOSE_PROBE_DELAY if case == 'fresh' else CLOSE_PROBE_DELAY))
+            if case in ('move', 'resize') or stock:
                 def visible_close():
                     shot = session.snap(label + '-close')
                     return shot if (diff(shot.crop(crop), background.crop(crop)) > .5 and
@@ -338,8 +420,16 @@ def run_case(session, close, move, resize, case, fade, recorder, worker_receipts
         require(close_rasters, (label, 'no Close worker raster after the motion continuation handoff'))
     draws = count_frames(report, 'close', 'shader')
     paper_draws = count_frames(report, 'close', 'paper')
+    shared_draws = count_frames(report, 'shared', 'shader')
     if report.get('enabled'):
-        require(draws > 2 and not paper_draws, (label, 'Close not owned', report))
+        if stock:
+            # Combined build counts the owner draw as shared for stock
+            # routes; pose-receipt + pixel gates above prove the phase, and
+            # event_draws records the actual types. Native draws still fail.
+            require((draws > 2 or shared_draws > 2) and not paper_draws,
+                    (label, 'Close not owned by bundled package', report))
+        else:
+            require(draws > 2 and not paper_draws, (label, 'Close not owned', report))
     visible_folded = (diff(during.crop(crop), background.crop(crop)) > .5 and
                       diff(during.crop(crop), flat.crop(crop)) > .5)
     if case != 'fresh':
@@ -440,13 +530,25 @@ def run_case(session, close, move, resize, case, fade, recorder, worker_receipts
     sheet.save(session.out / (label + '-contact-sheet.png'))
     return dict(case=case, fade=fade, close_draws=draws,
                 close_profile_enabled=report.get('enabled'),
-                close_ownership_verdict=('shader' if report.get('enabled') else
-                                        'unclassified: profile disabled'),
+                close_ownership_verdict=('unclassified: profile disabled' if not report.get('enabled') else
+                                        'shared (stock pose-verified)' if stock and draws <= 2 and shared_draws > 2 else
+                                        'shader'),
                 decoded_frames=len(paths), flat_intermediate_frames=flat_frames,
                 first_folded_frame=first_folded_frame,
                 contact_sheet_frames=[paths[index].name for index in sample_indices],
                 printed_source_seen=printed_source_seen, visible_folded=visible_folded,
-                manifest_path=close, manifest_preflight_passed=True,
+                route=('stock-default-bundled' if stock else 'explicit-manifest'),
+                open_proof=(None if case != 'open' else
+                            'worker-open-pose-serial-receipt' if stock else
+                            'worker-marker-receipt' if worker_receipts else
+                            'pixel-diagnostic-only-not-open-proof' if allow_disabled_profile else
+                            'profile-open-draws'),
+                stock_open_pose_serials=(open_pose_serials(session)
+                                         if case == 'open' and stock else None),
+                event_draws={op: dict(shader=count_frames(report, op, 'shader'),
+                                      paper=count_frames(report, op, 'paper'))
+                             for op in ('open', 'close', 'move', 'resize', 'shared')},
+                manifest_path=close or None, manifest_preflight_passed=not stock,
                 recorder_started_before_open=case == 'open' and not record_after_drawn,
                 scene_accepted_open_serial=accepted_open_serial if case == 'open' else None,
                 close_selected_open_serial=open_handoffs[0] if case == 'open' and worker_receipts else None,
@@ -468,9 +570,15 @@ def main():
                         help='private Hyprland executable (must be named Hyprland)')
     parser.add_argument('--render-node', type=Path,
                         help='override the active compositor GPU DRM render node')
-    parser.add_argument('--manifest', required=True)
-    parser.add_argument('--move-manifest', required=True)
-    parser.add_argument('--resize-manifest', required=True)
+    parser.add_argument('--manifest',
+                        help='explicit close/open package manifest (required unless --stock-default)')
+    parser.add_argument('--move-manifest',
+                        help='explicit move package manifest (required unless --stock-default)')
+    parser.add_argument('--resize-manifest',
+                        help='explicit resize package manifest (required unless --stock-default)')
+    parser.add_argument('--stock-default', action='store_true',
+                        help='stock style="paper" only: no effect paths, durations or parameters; '
+                             'bundled guests are selected by routing (Paper is package-only)')
     parser.add_argument('--cases', nargs='+', choices=('fresh', 'open', 'move', 'resize'),
                         default=('fresh', 'open', 'move', 'resize'))
     parser.add_argument('--fades', nargs='+', type=int, choices=(0, 1), default=(0, 1))
@@ -483,9 +591,18 @@ def main():
     parser.add_argument('--allow-disabled-profile', action='store_true',
                         help='allow pixel-only Open evidence when runtime profiling is disabled')
     args = parser.parse_args()
-    args.manifest = str(require_manifest_file(args.manifest))
-    args.move_manifest = str(require_manifest_file(args.move_manifest))
-    args.resize_manifest = str(require_manifest_file(args.resize_manifest))
+    if args.stock_default:
+        if args.manifest or args.move_manifest or args.resize_manifest:
+            parser.error('--stock-default conflicts with explicit '
+                         '--manifest/--move-manifest/--resize-manifest')
+        args.manifest = args.move_manifest = args.resize_manifest = ''
+    else:
+        if not (args.manifest and args.move_manifest and args.resize_manifest):
+            parser.error('--manifest, --move-manifest and --resize-manifest are '
+                         'required unless --stock-default')
+        args.manifest = str(require_manifest_file(args.manifest))
+        args.move_manifest = str(require_manifest_file(args.move_manifest))
+        args.resize_manifest = str(require_manifest_file(args.resize_manifest))
     if args.hyprland:
         host = args.hyprland.resolve(strict=True)
         require(host.name == 'Hyprland' and os.access(host, os.X_OK),
@@ -526,7 +643,7 @@ def main():
         SCALE = args.scale
         observations = [run_case(session, args.manifest, args.move_manifest, args.resize_manifest,
                                  case, bool(fade), recorder, args.worker_receipts, args.record_after_drawn,
-                                 args.allow_disabled_profile)
+                                 args.allow_disabled_profile, stock=args.stock_default)
                         for fade in args.fades for case in args.cases]
         return dict(observations=observations, scale=args.scale, monitor=monitor,
                     version=json.loads(session.hc('-j', 'version')),

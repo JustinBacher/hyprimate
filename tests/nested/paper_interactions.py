@@ -1,4 +1,7 @@
-"""Live resize/move scenarios for paper_evidence.py --interactions (private compositor)."""
+"""Live resize/move scenarios for paper_evidence.py --interactions (private compositor).
+
+Historical: driven only by paper_evidence.py --interactions against a
+pre-cutover native Paper build; see that runner's prerequisites."""
 import json
 import subprocess
 import time

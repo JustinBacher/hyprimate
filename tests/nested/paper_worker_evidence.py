@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
 """Exercise a Move-only Paper package in a private compositor session.
+Paper is package-only: --manifest is required and the former native-control
+route is gone. Floating specimens are fine for Move; the floating skip
+(f8c6660) applies to Open only.
 
 This is visual/ownership evidence for worker-backed movement, not native Paper
 material or performance parity. Invocation follows compute_evidence.py's
@@ -52,7 +55,6 @@ def configure(session, manifest=None, move_style='flutter', enabled=True):
     movement = str(enabled).lower()
     settings = (
         'workspace={enabled=false},window={enabled=true,style="paper",'
-        f'options={{paper={{move={{style=\"{move_style}\"}}}}}},'
         'movement={enabled=' + movement + '},open={enabled=false,effect=\"\"},'
         'close={enabled=false,effect=""},'
         'move={effect=' + effect + ',effect_duration=12000,'
@@ -65,7 +67,6 @@ def configure(session, manifest=None, move_style='flutter', enabled=True):
     session.hc('dismissnotify', '-1')
     expected = {
         'plugin:hyprimate:window:move:effect': str(manifest) if manifest else '',
-        'plugin:hyprimate:window:options:paper:move:style': move_style,
         'plugin:hyprimate:window:movement:enabled': enabled,
         'plugin:hyprimate:window:open:enabled': False,
         'plugin:hyprimate:window:close:enabled': False,
@@ -87,6 +88,9 @@ def configure(session, manifest=None, move_style='flutter', enabled=True):
 
 
 def verify(session, manifest, move_style='flutter'):
+    if manifest is None:
+        raise RuntimeError('paper_worker_evidence is an explicit-manifest package '
+                           'witness; the native Paper movement route was removed')
     configure(session, move_style=move_style, enabled=False)
     session.hc('eval', 'hl.window_rule({name="paper-worker-evidence",'
                'match={title="^PaperEvidence-paper-worker-evidence$"},float=true,move="120 130"})')
@@ -136,8 +140,8 @@ def verify(session, manifest, move_style='flutter'):
     session.move(item, BASE[0], BASE[1])
     time.sleep(.8)
     configure(session, manifest, move_style)
-    selected = 'shader' if manifest else 'paper'
-    route = 'package' if manifest else 'native'
+    selected = 'shader'
+    route = 'package'
     session.hc('hyprimate:profile', 'start')
     samples = []
     started = time.monotonic()
@@ -229,7 +233,8 @@ def main():
     parser.add_argument('--plugin', type=Path, required=True)
     parser.add_argument('--render-node', type=Path,
                         help='override the active compositor GPU DRM render node')
-    parser.add_argument('--manifest', type=Path, help='Omit to verify native movement')
+    parser.add_argument('--manifest', type=Path, required=True,
+                        help='explicit/bundled Paper move package manifest (required; native route removed)')
     parser.add_argument('--move-style', choices=('flutter', 'glide'), default='flutter')
     parser.add_argument('--route', choices=('auto', 'native', 'slibs'), default='auto')
     args = parser.parse_args()

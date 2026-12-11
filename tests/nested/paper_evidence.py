@@ -7,6 +7,12 @@ Output includes lossless VFR MKV, timestamped commands, raw frame timestamps,
 source/config readback, native-endpoint screenshots and image error metrics.
 Cadence is presentation PTS, NOT a claim about CPU solver or GPU pass duration.
 
+HISTORICAL native-renderer study: requires a pre-cutover build still providing
+the native Paper renderer and options.paper.* keys. Current package-only builds
+route style="paper" to the bundled guests, so this runner is retained only for
+archived captures; use paper_close_package_evidence.py (--stock-default for the
+current default route) for current workflows.
+
 Dependencies: Hyprland/hyprctl, virtual kwin_wayland, grim, wf-recorder,
 ffmpeg/ffprobe, and /usr/bin/python with PyGObject (GTK 3), pycairo and PIL.
 Recorder resolution: WF_RECORDER override, then installed PATH wf-recorder,

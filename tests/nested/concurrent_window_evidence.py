@@ -64,8 +64,7 @@ def select(session, style, mode, paper_move, paper_close, smoke, swarm, enabled)
         params = json.dumps(json.dumps({'duration_ms': 1400}))
         configure(session, 'workspace={enabled=false},window={enabled=true,style="paper",'
                   'open={enabled=false},movement={enabled=true},'
-                  f'close={{enabled=true,effect={close},effect_duration=1400,effect_parameters={params},'
-                  'options={paper={duration=1400}}},'
+                  f'close={{enabled=true,effect={close},effect_duration=1400,effect_parameters={params}}},'
                   f'move={{effect={move},effect_duration=12000}},resize={{effect=""}}}}')
     session.hc('eval', 'hl.animation({leaf="windowsIn",enabled=false}); '
                'hl.animation({leaf="windowsMove",enabled=false}); '
@@ -896,6 +895,9 @@ def main():
     args = parser.parse_args()
     if args.style == 'swarm' and args.mode != 'package':
         parser.error('Swarm lifecycle evidence requires its ordinary package route; native is a separate oracle')
+    if args.style == 'paper' and args.mode == 'native':
+        parser.error('Paper is package-only: use --mode package with --paper-move/--paper-close, '
+                     'or paper_close_package_evidence.py --stock-default for the default route')
     if args.overlap_close and not args.worker_receipts:
         parser.error('--overlap-close requires --worker-receipts')
     if args.worker_receipts and (args.style != 'paper' or args.mode != 'package' or args.scale != 1):
