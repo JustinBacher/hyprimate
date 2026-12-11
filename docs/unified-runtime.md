@@ -134,12 +134,13 @@ not approve a cutover or waive a failed stock fallback.
 stock Hyprland 0.57.2 with NVIDIA GLES (RTX 2070 SUPER, `renderD130`) and no
 backend or effect keys drew Paper Open / Move / Resize / Close through the
 installed packages: 20 / 87 / 52 / 33 shader frames, zero built-in Paper
-frames and no unavailable-package warning. With `wasm-paper-crumple` hidden,
-Close drew 35 built-in Paper frames, Move and Resize stayed on their packages,
-and the log carried one unavailable warning each for Open and Close. The Open
-stage of that control still counted 20 shader frames and no built-in Paper
-frames; this missing-package Open route is unexplained. Evidence:
-`/var/tmp/paper-default-install-evidence-20261211/`.
+frames and no unavailable-package warning. Hiding just `wasm-paper-crumple`
+in a private mount confirmed that the 20 shader frames counted during Open
+came from initial Resize, not the missing Open guest: disabling movement
+reduced them to zero. The control logged the missing Open and Close selectors;
+built-in Paper drew 32 and 33 Close frames with movement on and off. Evidence:
+`/var/tmp/paper-default-install-evidence-20261211/` and
+`/var/tmp/hyprimate-scale-rebind-5k5z32zy/paper-missing-bundled/`.
 
 **Paper large windows (2026-12-11).** The Paper crumple and resize guests and
 their handoff rejected extents over 960 logical pixels, so a full-output
@@ -147,9 +148,18 @@ Paper Open faulted its worker and drew nothing; the same packages failed on
 the previous HEAD. They now share a 16,384-pixel bound with fixed-size mesh
 and handoff storage. Stock NVIDIA tiled Open/Close drew 69/35 frames at
 1280×960, 55/32 at 2560×1440 and 85/31 at 2560×1440 scale 1.5, with no
-fallback warnings. A floating 2000×1100 Move and Resize drew 79 and 59 frames;
-that window's Close recorded none and remains unverified. Evidence:
-`/var/tmp/paper-large-evidence/`.
+fallback warnings. The first floating run drew 79 Move and 59 Resize frames,
+but no Close: the partly off-output crop and lack of an accepted motion
+predecessor blocked the package, although built-in Paper drew 41 frames at
+2000×1100, origin (−524, −204). With a newly authorized, isolated partial
+snapshot, the package drew 33 Close frames at that same size and origin.
+Fresh off-output Close, off-output Close after Move and Resize, and the fully
+on-screen control drew 32, 32 and 33 package Close frames respectively, with
+zero built-in draws. The clipped Paper replay verifies visible fold and fade
+against the native raster oracle and exact erasure at completion. Evidence:
+`/var/tmp/paper-close-repro/` and
+`/var/tmp/hyprimate-scale-rebind-5k5z32zy/paper-seq-moveonly/` (the sibling
+`paper-iso-offscreen/`, `paper-seq-full/` and `paper-seq-onscreen/` are controls).
 
 | Effect | Recorded scope and cutover blocker |
 |---|---|
@@ -244,11 +254,34 @@ package / built-in frames:
 
 Liquid and Paper default Opens in the same build still drew through their
 packages. Evidence: `/var/tmp/construction-default-stock-20261211/` and
-`/var/tmp/construction-retire-evidence/`. Limitations: a mid-event output
-scale change interrupts into ordinary presentation, because the host refuses a
-lifecycle source whose scale changed; the host partial copy is witnessed on
-stock but has no direct unit test; Mesa replay was not run (the context
-selected NVIDIA).
+`/var/tmp/construction-retire-evidence/`.
+
+**Follow-up checks (2026-12-11).** On the same stock GPU, a live Open kept its
+handle and renderer at scale 1 → 1.5 → 1; the owner's published tick advanced
+26 → 63 → 97 with no built-in Construction draws. A retained Close stopped
+drawing after the scale changed; there is no fresh mapped source for that
+snapshot. The protected Open drew zero package frames at both scales.
+Diagnostics: `/var/tmp/hyprimate-scale-rebind-5k5z32zy/candidate/`.
+
+The host crop test (`close-source-crop-tests`) verifies the exact intersection
+pixels and transparent padding in a previously dirty target. Construction's
+offscreen package replay passed on NVIDIA GLES 3.2 and Mesa llvmpipe GLES 3.0
+(Mesa 26.3.1); the Mesa lane does not establish live compositor parity. Build
+the `shader-construction-package-replay` and `wasm-construction-package`
+targets in the same private build, then use the actual ES 3.0 gate:
+
+```sh
+EGL_PLATFORM=surfaceless LIBGL_ALWAYS_SOFTWARE=true MESA_GLES_VERSION_OVERRIDE=3.0 \
+  __EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/50_mesa.json \
+  "$build/shader-construction-package-replay" \
+  "$build/generated-shaders/wasm-construction/effect-unified.json" --require-es30
+```
+
+The migrated private [Construction witnesses](style-internals.md#private-review-harnesses)
+passed ordinary-presentation and background-erase comparisons with the bundled
+package. The blur witness logged 68 Open, 57 Move and 92 Resize paired
+callbacks on stock NVIDIA. Evidence: `/tmp/construction-package-witness-fixed1/`,
+`/tmp/construction-blur-package-fixed1/` and `/tmp/construction-carry-package-fixed1/`.
 
 ### Configuration migration contract
 

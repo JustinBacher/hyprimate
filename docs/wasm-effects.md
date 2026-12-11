@@ -110,9 +110,17 @@ or `close`. It is not required for WASM or for window shaders in general.
 `window_lifecycle.partial_close_source: true` opts Close into a partially
 off-output source. The host isolates the crop, clears its unavailable portion
 to transparent, and copies only the nonempty intersection with the snapshot.
-The source UV mapping still refers to the original crop. Packages must clip
-their source geometry to the available output and account for filtering at the
-cut; without this declaration an incomplete crop is refused.
+The source UV mapping still refers to the original crop. Packages must treat
+the unavailable region as transparent and account for filtering at the cut;
+without this declaration an incomplete crop is refused. If a motion worker
+has neither a valid draw receipt nor an accepted handoff, a Close that opts in
+can start fresh from a separately authorized snapshot. No unverified predecessor
+pose or pixels are passed to the guest.
+
+A synchronous mapped lifecycle can receive a new scale on the same output if
+the host can authorize fresh window-only content there. Observe can adopt the
+new geometry before Project; the old pose and image may not be used to draw at
+the new scale. Worker checkpoints and retained Close snapshots are not rebound.
 
 Synchronous lifecycle exports share one 32-million-fuel budget per tick,
 including Initialize, Observe and Project. Set

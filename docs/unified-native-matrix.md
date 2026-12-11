@@ -12,7 +12,7 @@ and the [accepted waivers](migration/retirement-config-migration-docs.md#accepte
 | Paper | Package, retired under waiver 2026-12-09 | Open/Close/Move/Resize; every normal build installs the packages since 2026-12-11. Built-in remains selectable and is retained for fallback. |
 | Liquid | Package in qualified cases, scoped retirement under waiver 2026-12-10 | Standard-edge Open, fixed Close, and translated Move. Explicit unsupported legacy recentered Close leaves the ordinary compositor fade. Custom edges, independent Resize, and unavailable automatic bundles retain their legacy native routing. |
 | Swarm | Existing trusted package, no new retirement | Device-aligned extents and fractional origins are witnessed. Fractional extents, in-lifecycle scale changes, and missing or faulting packages cannot switch to the built-in Swarm renderer in production. |
-| Construction | Package-only, retired 2026-12-11 | Open, Move, Resize and Close for every transport (crew_carry, crane, piece_by_piece) at scale 1 and 1.5, including clipped and seated-tail Close, through `bundled:wasm-construction/effect-unified`. No built-in renderer or backend switch remains in production. Protected sources and a mid-event output scale change leave ordinary presentation. [Stock evidence](unified-runtime.md#construction-package-only-cutover-2026-12-11). |
+| Construction | Package-only, retired 2026-12-11 | Open, Move, Resize and Close for every transport (crew_carry, crane, piece_by_piece) at scale 1 and 1.5, including clipped and seated-tail Close, through `bundled:wasm-construction/effect-unified`. No built-in renderer or backend switch remains. Live mapped animation can reauthorize a fresh source on a scale change; protected sources and stale Close snapshots cannot. [Stock and GLES replay evidence](unified-runtime.md#construction-package-only-cutover-2026-12-11). |
 | Bubble | Native, no retirement | Stock lifecycle, source-free wake, and scoped live Open/Move refraction are witnessed. Explicit package faults no longer restart built-in Bubble. [Interrupted Close uses posed blur on stock NVIDIA, or fades without a backdrop](unified-runtime.md#interrupted-bubble-close-use-blur-on-stock). Exact retained refraction requires upstream changes; output lease, capture exclusion and independent Resize remain unqualified. |
 | Cloth | Native, no retirement | Prompt 4 records NVIDIA private lifecycle passes and both-driver offscreen budget isolation, not stock fallback for the first fault. Private Mesa lifecycle is blocked; no scoped cutover disposition is recorded. |
 | Rotation | Native, no retirement | Prompt 9 covers the four gap fills and scoped HUD replay. Unwitnessed combinations and the remaining NVIDIA/Mesa timing limits are not waived. |
@@ -627,7 +627,7 @@ These are existing commands/artifacts, **not commands run for this inventory**. 
 tests/nested/run.sh --no-build --style burn
 # Burn private captures and optional recording.
 /usr/bin/python tests/nested/burn_evidence.py build/burn-review --record
-# Construction blur: opening, carry, resize, close.
+# Construction package blur: opening, carry, resize, close (HYPRIMATE_DIAGNOSTICS=ON build).
 python3 tests/nested/construction_blur_evidence.py /tmp/construction-blur-proof --plugin /absolute/path/hyprimate.so
 # Workspace keyboard, forward/reverse/cancel/interruption/continuous; native/disabled/rotation only.
 python3 tests/nested/workspace_swipe_evidence.py --plugin build/hyprimate.so --probe build/workspace-swipe-probe.so --out /tmp/hyprimate-swipe-evidence
