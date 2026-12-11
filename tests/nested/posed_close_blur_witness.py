@@ -72,6 +72,9 @@ def case(session, manifest, background, label, blur, admitted):
     time.sleep(max(0, started + .25 - time.monotonic()))
     frame = session.outer_snap(label + '-close')
     magenta, red = marker_counts(frame)
+    pixels = np.asarray(frame.convert('RGB'))
+    leaked = (pixels[:, :, 0] > 230) & (pixels[:, :, 1] > 230) & (pixels[:, :, 2] < 25)
+    require(not leaked.any(), (label, 'package painted outside its declared Close footprint'))
     after_native_fade_marker = None
     if blur:
         # The package asks for six seconds, but the required stock grant must
@@ -129,24 +132,15 @@ def run(session, required, optional):
                                             Image.open(session.out / 'required-on-close.png'), background)
     require(transfer['reduction'] > .015, ('no observed backdrop softening', transfer))
     results['covered_edge_transfer'] = transfer
+    configure(session, 'window={enabled=false}')
     session.close(LOWER)
     return results
 
 
 def validate_receipts(path, results):
-    # The compositor can buffer a final denial when it has no more work to
-    # render. Attribute flushed receipts by the distinct owners' unmaps.
-    lines = path.read_text(errors='replace').splitlines()
     cases = ('required_off', 'optional_off', 'required_on')
-    starts = []
-    for arm in cases:
-        title = f'title: "PaperEvidence-{IDENT}-{arm.replace("_", "-")}"'
-        matches = [i for i, line in enumerate(lines) if '::unmapWindow]' in line and title in line]
-        require(len(matches) == 1, (arm, 'missing or ambiguous Close unmap', matches))
-        starts.append(matches[0])
-    require(starts == sorted(starts), ('Close unmaps out of order', starts))
-    for arm, start, end in zip(cases, starts, starts[1:] + [len(lines)]):
-        logs = '\n'.join(lines[start:end])
+    labels = [arm.replace('_', '-') for arm in cases]
+    for arm, logs in zip(cases, blur_witness.close_logs(path, IDENT, labels)):
         posed = logs.count('shader close blur queued: posed')
         require('using native fallback' not in logs, (arm, 'fallback diagnostic'))
         require((posed > 0) == (arm == 'required_on'), (arm, 'unexpected posed receipt', posed))

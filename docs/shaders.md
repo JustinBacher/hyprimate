@@ -656,6 +656,8 @@ fadeout expires. Ordinary Hyprland presentation is not replaced on denial. An
 admitted. This does not enable blur in Hyprland or lend a backdrop texture to
 the package. The package supplies only a [coverage matte](#native-blur), and
 neither declaration grants capture exclusion or replay authorization.
+The compositor clips both color and blur to the declared Close pose bounds,
+even when the package renders into a larger backing texture.
 
 ## Optional live backdrop
 

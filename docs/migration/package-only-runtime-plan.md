@@ -139,6 +139,9 @@ fadeout and drew zero package frames. Blur-off optional Close drew color with
 no posed submissions. Blur-on required Close drew 85 paired frames, softened
 the lower-window edges, and stopped when the shorter native fadeout expired.
 The shader never signaled lower-scene availability; all arms erased exactly.
+The same witness deliberately draws past the declared pose into the padded
+target; the stock final compositor pass clips that paint, and no sentinel
+or residual pixels were observed. The production Bubble witness also passed.
 These are display results, not capture-exclusion evidence. Use the witness
 with the standalone fixture in `tests/nested/fixtures/posed-close-blur/` and
 compile its guest as for the retained Close fixture above.

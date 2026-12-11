@@ -107,8 +107,9 @@ def case(session, manifest, background, predecessor, blur, variant='production')
     configure_case(session, manifest, predecessor, blur)
     session.hc('hyprimate:profile', 'start')
     started = time.monotonic()
-    session.send('open', IDENT, width=440, height=300, image=True)
-    client = evidence.until(lambda: session.lookup(IDENT), session.scene)
+    owner = f'{IDENT}-{label}'
+    session.send('open', owner, width=440, height=300, image=True)
+    client = evidence.until(lambda: session.lookup(owner), session.scene)
     if predecessor == 'open':
         time.sleep(max(0, started + 4.0 - time.monotonic()))
     if predecessor == 'move':
@@ -125,8 +126,7 @@ def case(session, manifest, background, predecessor, blur, variant='production')
     else:
         time.sleep(.7)
     before = profile(session, 'report')
-    offset = session.instance_log.stat().st_size
-    session.close(IDENT)
+    session.close(owner)
     close_time = time.monotonic()
     frames = []
     for index, target in enumerate((.02, .25, .5, 1.5)):
@@ -151,24 +151,15 @@ def case(session, manifest, background, predecessor, blur, variant='production')
     require(predecessor == 'fresh' or shared > 2, (label, 'no predecessor shader draws', shared))
     require(frames[0]['changed'] > 100 and frames[-1]['changed'] < frames[0]['changed'],
             (label, 'no visible Close erosion', frames))
-    with session.instance_log.open(errors='replace') as stream:
-        stream.seek(offset)
-        logs = stream.read()
-    require('using native fallback' not in logs, (label, 'native fallback'))
-    marker = 'shader close source copies='
-    require(logs.count(marker) == 1, (label, 'missing or ambiguous Close source receipt'))
-    logs = logs.split(marker, 1)[1]
-    posed = logs.count('shader close blur queued: posed')
-    require((posed > 0) == blur,
-            (label, 'unexpected posed Close blur receipts', posed))
-    return dict(predecessor_shader_draws=shared, close_shader_draws=closing,
-                native_draws=native, posed_blur_receipts=posed, samples=frames,
+    return dict(label=label, predecessor_shader_draws=shared, close_shader_draws=closing,
+                native_draws=native, samples=frames,
                 exact_background_erase=True)
 
 
 def run(session, manifest, zero_matte):
     session.hc('eval', 'hl.window_rule({name="bubble-close-blur-owner",'
-               'match={title="^PaperEvidence-bubble-close-blur$"},float=true,move="180 160",no_blur=false})')
+               'match={title="^PaperEvidence-bubble-close-blur-.*-blur-[01]$"},'
+               'float=true,move="180 160",no_blur=false})')
     session.hc('eval', 'hl.window_rule({name="bubble-close-blur-lower",'
                'match={title="^PaperEvidence-bubble-close-blur-lower$"},no_blur=true})')
     configure(session, 'workspace={enabled=false},window={enabled=false}')
@@ -181,8 +172,7 @@ def run(session, manifest, zero_matte):
     background = session.outer_snap('patterned-underlay')
     gradient_transfer(background, background)  # Validate underlay edge energy.
     results = {}
-    # Use the same lower client, geometry, source, durations and interruption
-    # choreography; only the compositor blur setting differs between arms.
+    # Keep the scene fixed across the blur-off, zero-matte and production arms.
     for predecessor in ('open', 'move', 'fresh'):
         off = case(session, manifest, background, predecessor, False)
         control = case(session, zero_matte, background, predecessor, True, 'zero-matte')
@@ -194,8 +184,35 @@ def run(session, manifest, zero_matte):
                 Image.open(session.out / f'{predecessor}-production-blur-1-0.png'), background)
             require(early['reduction'] > .015, (predecessor, 'no measured backdrop softening', early))
             results[predecessor]['early_covered_edge_transfer'] = early
+    configure(session, 'window={enabled=false}')
     session.close(LOWER)
     return results
+
+
+def close_logs(path, ident, labels):
+    # Read the flushed compositor log, not its buffered view during the test.
+    lines = path.read_text(errors='replace').splitlines()
+    starts = []
+    for label in labels:
+        title = f'title: "PaperEvidence-{ident}-{label}"'
+        matches = [i for i, line in enumerate(lines) if '::unmapWindow]' in line and title in line]
+        require(len(matches) == 1, (label, 'missing or ambiguous Close unmap', matches))
+        starts.append(matches[0])
+    require(starts == sorted(starts), ('Close unmaps out of order', starts))
+    return ('\n'.join(lines[start:end]) for start, end in zip(starts, starts[1:] + [len(lines)]))
+
+
+def validate_receipts(path, result):
+    arms = [(group[key], key != 'no_blur') for group in result.values()
+            for key in ('no_blur', 'zero_matte', 'blur')]
+    for (arm, blur), logs in zip(arms, close_logs(path, IDENT, [arm['label'] for arm, _ in arms])):
+        label = arm['label']
+        require('using native fallback' not in logs, (label, 'native fallback'))
+        marker = 'shader close source copies='
+        require(logs.count(marker) == 1, (label, 'missing or ambiguous Close source receipt'))
+        posed = logs.split(marker, 1)[1].count('shader close blur queued: posed')
+        require((posed > 0) == blur, (label, 'unexpected posed Close blur receipts', posed))
+        arm['posed_blur_receipts'] = posed
 
 
 def main():
@@ -219,6 +236,7 @@ def main():
                                  args.runtime_root.resolve(strict=True), session_type=Session) as session:
         result = run(session, manifest, zero_matte)
         version = json.loads(session.hc('-j', 'version'))
+    validate_receipts(out / 'private-hyprland.log', result)
     evidence.save(out / 'observations.json', dict(cases=result, compositor=version,
         plugin_sha256=evidence.construction.digest(args.plugin),
         package_artifacts={p.name: evidence.construction.digest(p) for p in manifest.parent.iterdir() if p.is_file()},

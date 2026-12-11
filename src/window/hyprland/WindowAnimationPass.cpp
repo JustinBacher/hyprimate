@@ -1,6 +1,7 @@
 #include <utility>
 #include <optional>
 #include <cstdlib>
+#include <cmath>
 
 #include <hyprland/src/render/OpenGL.hpp>
 #include <hyprland/src/render/Renderer.hpp>
@@ -101,6 +102,15 @@ std::vector<UP<IPassElement>> CWindowAnimationPass::draw(Render::CRenderContext 
                     m_data.damage.empty() || glGetError() != GL_NO_ERROR)) {
                 m_data.close_guard->physical_failure(ctx);
                 return;
+            }
+            if (m_data.close_guard && m_data.close_guard->pose) {
+                // The stable texture is larger than some poses. Do not let
+                // either color or blur escape the footprint we can retire.
+                const auto &pose = m_data.output;
+                const double x = std::floor(pose.x), y = std::floor(pose.y);
+                m_data.damage.intersect(x, y, std::ceil(pose.x + pose.w) - x,
+                    std::ceil(pose.y + pose.h) - y);
+                if (m_data.damage.empty()) return;  // Not a physical submission.
             }
             const auto &box = m_data.canvas_box;
             const CBox BOX{box.x, box.y, box.w, box.h};
