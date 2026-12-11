@@ -20,7 +20,8 @@ from swarm_open_evidence import stable_wallpaper
 
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_PACKAGE = ROOT / 'tests/nested/fixtures/retained-close-glsl/effect.json'
-MARKS = [([245, 20, 30], .24, .27), ([20, 30, 245], .73, .68)]
+MARKS = [([245, 20, 30], .24, .27), ([20, 30, 245], .73, .27),
+         ([20, 230, 50], .24, .68), ([235, 210, 20], .73, .68)]
 DURATION = 6000
 
 
@@ -38,7 +39,7 @@ def patch(x, y, w, h, u, v):
     return (left + 2, top + 2, left + 10, top + 7)
 
 
-def verify(session, package, case, fault_first=False):
+def verify(session, package, case, fault_first=False, transform=0):
     configure(session, 'workspace={enabled=false},window={enabled=true,style="liquid",'
               'movement={enabled=false},open={enabled=false,effect=""},'
               'close={enabled=true,effect=' + json.dumps(str(package)) +
@@ -48,11 +49,15 @@ def verify(session, package, case, fault_first=False):
     session.hc('eval', 'hl.animation({leaf="windowsMove",enabled=false}); '
                'hl.animation({leaf="fade",enabled=false})')
     scale = 1.25 if case in ('fractional', 'fractional-edge') else 1
-    if scale != 1:
-        session.scale(scale)
+    if scale != 1 or transform:
+        session.hc('eval', 'hl.monitor({output=' + json.dumps(session.output) +
+                   f',mode="1280x960@60",position="0x0",scale={scale},transform={transform}' + '})')
+        evidence.until(lambda: (m := session.monitor()) and abs(m['scale'] - scale) < .001
+                       and m['transform'] == transform, session.hypr)
+        time.sleep(.35)
     monitor = session.monitor()
-    require(abs(monitor['scale'] - scale) < .001 and monitor['transform'] == 0,
-            ('expected requested scale and untransformed output', monitor, scale))
+    require(abs(monitor['scale'] - scale) < .001 and monitor['transform'] == transform,
+            ('expected requested scale and transform', monitor, scale, transform))
     background = stable_wallpaper(session)
     if fault_first:
         faulty = 'retained-recenter-fault'
@@ -72,8 +77,8 @@ def verify(session, package, case, fault_first=False):
                 'faulted Close submitted an animation frame')
         require(ImageChops.difference(fault_frame, background).getbbox() is None,
                 'faulted Close left pixels on screen')
-    logical_width = monitor['width'] / scale
-    logical_height = monitor['height'] / scale
+    logical_width = (monitor['height'] if transform % 2 else monitor['width']) / scale
+    logical_height = (monitor['width'] if transform % 2 else monitor['height']) / scale
     x, y = ((round(logical_width - 440 - 8), round(logical_height - 300 - 8))
             if case in ('edge', 'fractional-edge') else (72, 96))
     client = session.open('retained-recenter', evidence_marks=MARKS)
@@ -85,8 +90,8 @@ def verify(session, package, case, fault_first=False):
     w, h = client['size']
     require((w, h) == (440, 300), ('unexpected specimen size', client))
     ow, oh = before.size
-    require((ow, oh) == (monitor['width'], monitor['height']),
-            ('capture does not match output device extent', before.size, monitor))
+    require((ow, oh) == (round(logical_width * scale), round(logical_height * scale)),
+            ('capture does not match transformed output extent', before.size, monitor))
     tx, ty = (logical_width - w) / 2, (logical_height - h) / 2
     require(abs(tx - x) > 100 and abs(ty - y) > 50,
             ('specimen not sufficiently off-center', (x, y, tx, ty)))
@@ -109,7 +114,7 @@ def verify(session, package, case, fault_first=False):
         error = max(abs(a - b) for a, b in zip(actual, expected))
         marks.append(dict(expected=expected, actual=actual, max_error=error))
         require(error < 45, ('centered source fiducial missing or incorrectly sampled', marks))
-    # Compare all inner source pixels, not just the two marks. This also catches
+    # Compare all inner source pixels, not just the four marks. This also catches
     # backdrop contamination in transparent/missing portions of the retained crop.
     margin = 12
     source = before.crop((x + margin, y + margin, x + w - margin, y + h - margin))
@@ -123,19 +128,18 @@ def verify(session, package, case, fault_first=False):
     channels = delta.split()
     maximum = ImageChops.lighter(ImageChops.lighter(channels[0], channels[1]), channels[2])
     maximum.paste(0, (tx - 3, ty - 3, tx + w + 3, ty + h + 3))
-    outside = sum(maximum.histogram()[30:])
-    require(outside < 1000, ('pixels changed outside centered presentation', outside))
+    outside = sum(maximum.histogram()[1:])
+    require(outside == 0, ('pixels changed outside centered presentation', outside))
     time.sleep(DURATION / 1000 + .5)
     erased = session.snap('after-close')
     erase_error = sum(ImageStat.Stat(ImageChops.difference(erased, background)).mean) / 3
-    require(erase_error < 1, ('retired close pixels did not erase', erase_error))
+    require(ImageChops.difference(erased, background).getbbox() is None,
+            ('retired close pixels did not erase exactly', erase_error))
     return dict(monitor=monitor, case=case, source_box_device=[x, y, x+w, y+h],
                 centered_box_device=[tx, ty, tx+w, ty+h], source_marks=source_marks,
                 centered_marks=marks, inner_mean_error=inner_error,
                 outside_changed_pixels=outside, erase_mean_error=erase_error,
-                scope='Untransformed private compositor; screenshots do not prove capture authorization.',
-                rotated_case=dict(status='denied', by='witness',
-                                  reason='Rotated output capture-to-logical coordinate mapping is not independently validated; no compositor denial was tested.'))
+                scope='Private compositor display; screenshots do not prove capture authorization.')
 
 
 def main():
@@ -148,6 +152,8 @@ def main():
     parser.add_argument('--fault-first', action='store_true', help='expect a trap at x=32 (lifecycle fixture)')
     parser.add_argument('--case', choices=('baseline', 'fractional', 'edge', 'fractional-edge'),
                         default='baseline')
+    parser.add_argument('--transform', type=int, choices=range(8), default=0,
+                        help='Wayland output transform (0 normal, 1/2/3 rotations, 4-7 mirrored)')
     parser.add_argument('--mesa-es30', action='store_true', help='use the private Mesa llvmpipe path')
     args = parser.parse_args()
     package = args.package.resolve(strict=True)
@@ -160,7 +166,7 @@ def main():
     node = args.render_node if software else evidence.resolve_render_node(args.render_node)
     out = args.output.resolve()
     result = evidence.session_run(out, args.plugin.resolve(strict=True), node, 'native',
-                                  lambda session: verify(session, package, args.case, args.fault_first),
+                                  lambda session: verify(session, package, args.case, args.fault_first, args.transform),
                                   es30=args.mesa_es30, runtime_root=args.runtime_root.resolve(strict=True))
     result['package'] = str(package)
     result['package_sha256'] = evidence.construction.digest(package)

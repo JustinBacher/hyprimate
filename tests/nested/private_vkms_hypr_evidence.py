@@ -152,6 +152,8 @@ def main():
                       help='run the Bubble wake and retirement witness on the private patched host')
     mode.add_argument('--worker-proof', action='store_true',
                       help='run private patched delayed-owner worker proof and revocation on guest vkms')
+    mode.add_argument('--retained-close', type=Path, metavar='WASM_MANIFEST',
+                      help='run independent GLSL and built WASM retained Close fixtures on stock guest Mesa')
     parser.add_argument('--hyprland', type=Path, help='private patched Hyprland executable')
     parser.add_argument('--hyprctl', type=Path, help='matching private hyprctl executable')
     parser.add_argument('--private-libs', type=Path, help='complete matching private runtime library directory')
@@ -242,6 +244,9 @@ def main():
         parser.error('--workspace-probe is required for --workspace-smoke')
     smoke_pairs = args.smoke_resize_pairs or args.smoke_close_pairs or args.smoke_move_concurrency or args.smoke_cold_pairs
     smoke_guest = args.smoke_evidence or args.four_window_smoke or args.workspace_smoke or smoke_pairs
+    guest_evidence = bool(args.retained_close or args.liquid_bench or args.paper or
+                          args.swarm_acceptance or smoke_guest or args.bubble or args.bubble_wake or
+                          args.worker_proof or args.cube_coverage or args.lava_cutover or args.rotation_pairs)
     try:
         resume_source = validate_smoke_resume(args)
     except ValueError as exc:
@@ -273,6 +278,9 @@ def main():
         parser.error('--bubble-wake cannot be combined with other witnesses')
     if args.close_diagnostics and not args.bubble:
         parser.error('--close-diagnostics requires --bubble')
+    if args.retained_close and (args.retained_close.name != 'effect.json' or
+            not args.retained_close.is_file() or not (args.retained_close.parent / 'simulation.wasm').is_file()):
+        parser.error('--retained-close requires the built retained-close-lifecycle effect.json')
     if args.timeout <= 0:
         parser.error('--timeout must be positive')
     modules = args.modules.resolve(strict=True)
@@ -413,6 +421,12 @@ def main():
         shutil.copytree(package.parent, stage / 'artifacts/bubble')
         (stage / 'bubble-manifest').write_text(package.name + '\n')
         copy(HERE / 'private_vkms_bubble_wake_guest.py', '/private_vkms_bubble_wake_guest.py')
+    if args.retained_close:
+        directory = stage / 'artifacts/retained-close'
+        shutil.copytree(HERE / 'fixtures/retained-close-glsl', directory / 'glsl')
+        shutil.copytree(args.retained_close.resolve(strict=True).parent, directory / 'wasm')
+        (stage / 'retained-close').touch()
+        copy(HERE / 'private_vkms_retained_close_guest.py', '/private_vkms_retained_close_guest.py')
     if smoke_guest:
         package = args.smoke_package.resolve(strict=True)
         shutil.copytree(package.parent, stage / 'artifacts/smoke')
@@ -435,10 +449,11 @@ def main():
         if smoke_pairs:
             (stage / 'smoke-pairs').write_text(str(args.smoke_pairs) + '\n')
             (stage / 'smoke-warmup').write_text(str(args.smoke_warmup) + '\n')
-    if args.liquid_bench or args.paper or swarm or args.swarm_acceptance or smoke_guest or args.bubble or args.bubble_wake or args.worker_proof or args.cube_coverage or args.lava_cutover or args.rotation_pairs:
+    if guest_evidence or swarm:
         # Include the session's subprocess entry points as well as Python imports;
         # construction_evidence starts both by filename, not through imports.
-        pending = (['lava_cutover_evidence', 'paper_scene', 'burn_evidence'] if args.lava_cutover else
+        pending = (['retained_close_recenter_witness', 'paper_scene', 'burn_evidence'] if args.retained_close else
+                   ['lava_cutover_evidence', 'paper_scene', 'burn_evidence'] if args.lava_cutover else
                    ['workspace_package_bench', 'paper_scene', 'burn_evidence'] if args.rotation_pairs else
                    ['window_package_bench', 'paper_scene', 'burn_evidence'] if args.liquid_bench else
                    ['paper_close_package_evidence', 'paper_scene', 'burn_evidence'] if args.paper else
@@ -518,8 +533,9 @@ def main():
                 if font_dir.is_dir() and not destination.exists():
                     shutil.copytree(font_dir, destination, symlinks=True)
         evidence_output = seed_smoke_resume(resume_source, output)
-    if args.liquid_bench or args.paper or args.swarm_acceptance or smoke_guest or args.bubble or args.bubble_wake or args.worker_proof or args.cube_coverage or args.lava_cutover or args.rotation_pairs:
-        guest_script = ('private_vkms_lava_guest.py' if args.lava_cutover else
+    if guest_evidence:
+        guest_script = ('private_vkms_retained_close_guest.py' if args.retained_close else
+                        'private_vkms_lava_guest.py' if args.lava_cutover else
                         'private_vkms_rotation_guest.py' if args.rotation_pairs else
                         'private_vkms_cube_guest.py' if args.cube_coverage else
                         'private_vkms_liquid_guest.py' if args.liquid_bench else
@@ -559,14 +575,15 @@ def main():
                '-virtfs', f'local,path={stage},mount_tag=runtime,security_model=none,readonly=on',
                '-kernel', str(kernel), '-initrd', str(image),
                '-append', 'console=ttyS0 rdinit=/init quiet panic=1']
-    if args.liquid_bench or args.paper or swarm or args.swarm_acceptance or smoke_guest or args.bubble or args.bubble_wake or args.worker_proof or args.cube_coverage or args.lava_cutover or args.rotation_pairs:
+    if guest_evidence or swarm:
         command[command.index('-kernel'):command.index('-kernel')] = [
             '-virtfs', f'local,path={evidence_output},mount_tag=evidence,security_model=none']
         def sha256(path):
             with path.open('rb') as stream:
                 return hashlib.file_digest(stream, 'sha256').hexdigest()
-        kind = 'rotation' if args.rotation_pairs else 'lava' if args.lava_cutover else 'cube' if args.cube_coverage else 'liquid' if args.liquid_bench else 'paper' if args.paper else 'worker' if args.worker_proof else 'bubble' if args.bubble or args.bubble_wake else 'swarm' if swarm or args.swarm_acceptance else 'smoke'
-        guest_name = 'swarm_acceptance' if args.swarm_acceptance else 'bubble_wake' if args.bubble_wake else kind
+        kind = 'retained-close' if args.retained_close else 'rotation' if args.rotation_pairs else 'lava' if args.lava_cutover else 'cube' if args.cube_coverage else 'liquid' if args.liquid_bench else 'paper' if args.paper else 'worker' if args.worker_proof else 'bubble' if args.bubble or args.bubble_wake else 'swarm' if swarm or args.swarm_acceptance else 'smoke'
+        guest_name = ('retained_close' if args.retained_close else 'swarm_acceptance' if args.swarm_acceptance
+                      else 'bubble_wake' if args.bubble_wake else kind)
         sources = [stage / 'artifacts/hyprimate.so', stage / f'private_vkms_{guest_name}_guest.py',
                    stage / 'smoke.sh', *sorted((stage / f'artifacts/{kind}').rglob('*')),
                    *sorted((stage / 'project/tests/nested').glob('*.py'))]
@@ -713,6 +730,13 @@ def main():
         if proc.returncode or 'HYPR_GUEST_EXIT 0' not in text or 'HYPR_SMOKE_EVIDENCE_COMPLETE' not in text:
             raise RuntimeError(f'Smoke workload failed; evidence: {evidence_output}; serial log: {log}')
         print(f'Private Smoke captures: {evidence_output}')
+        return
+    if args.retained_close:
+        if proc.returncode or 'HYPR_GUEST_EXIT 0' not in text or 'HYPR_RETAINED_CLOSE_COMPLETE' not in text:
+            raise RuntimeError(f'Retained Close witness failed; evidence: {evidence_output}; serial log: {log}')
+        if not all((evidence_output / case / 'observations.json').is_file() for case in ('glsl', 'wasm')):
+            raise RuntimeError(f'Retained Close result missing: {evidence_output}')
+        print(f'Private retained Close captures: {evidence_output}')
         return
     if args.bubble:
         if proc.returncode or 'HYPR_GUEST_EXIT 0' not in text or 'HYPRPRIMATE_EVIDENCE_COMPLETE' not in text:
