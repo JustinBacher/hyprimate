@@ -1,10 +1,18 @@
 #!/usr/bin/env python3
-"""Witness native and staged Construction crew-carry on a private compositor runtime.
+"""Witness bundled-package Construction crew-carry on a private compositor.
 
-The staged case requires the separately named effect-crew-carry.json manifest.
-Both cases use the printed PaperEvidence specimen, the default crew_carry selector,
-and the same real position commands. This is live behavior/ownership evidence,
-not a timing benchmark or phase-matched parity claim.
+Construction is package-only since 737bdea: ``style="construction"`` with no
+explicit move effect selects ``bundled:wasm-construction/effect-unified``
+(the movement variant maps onto the package transport), and there is no
+native Construction renderer left to compare against. The earlier
+native-vs-staged arms therefore collapsed to this single default-package
+arm; asserting the old ``construction`` profiler owner for the no-manifest
+case would falsely fail now that the package draws as ``shader``.
+
+Both legs use the printed PaperEvidence specimen, the default crew_carry
+selector, and the same real position commands. Receipts are the live
+``hyprimate:profile`` shader draws plus exact flat/ordinary endpoints; this
+is live ownership evidence, not a timing benchmark or parity claim.
 """
 import argparse
 import json
@@ -23,6 +31,7 @@ MID = (300, 250)
 END = (420, 340)
 SIZE = (440, 300)
 STEPS = 10
+OWNER = 'shader'
 
 
 def require(condition, detail):
@@ -30,14 +39,14 @@ def require(condition, detail):
         raise RuntimeError(detail)
 
 
-def configure(session, manifest, enabled):
-    effect = json.dumps(str(manifest)) if manifest else '""'
+def configure(session, enabled):
+    # Empty effect = bundled default package for style="construction".
     session.hc('eval', 'hl.config({decoration={blur={enabled=false}},plugin={hyprimate={'
                'workspace={enabled=false},window={enabled=true,style="construction",'
                'movement={enabled=' + str(enabled).lower() +
                ',options={construction={variant="crew_carry"}}},'
                'open={enabled=false,effect=""},close={enabled=false,effect=""},'
-               'move={effect=' + effect + ',effect_duration=12000},resize={effect=""}}}}})')
+               'move={effect="",effect_duration=12000},resize={effect=""}}}}})')
     errors = session.hc('configerrors')
     require(not errors.strip(), ('private Construction config errors', errors))
     expected = {
@@ -45,7 +54,7 @@ def configure(session, manifest, enabled):
         'plugin:hyprimate:window:style': 'construction',
         'plugin:hyprimate:window:movement:enabled': enabled,
         'plugin:hyprimate:window:movement:options:construction:variant': 'crew_carry',
-        'plugin:hyprimate:window:move:effect': str(manifest) if manifest else '',
+        'plugin:hyprimate:window:move:effect': '',
         'plugin:hyprimate:window:open:enabled': False,
         'plugin:hyprimate:window:close:enabled': False,
     }
@@ -60,9 +69,11 @@ def configure(session, manifest, enabled):
 
 def geometry(session, position):
     session.move(session.lookup(IDENT), *position)
+
     def matches():
         item = session.lookup(IDENT)
         return item if item and item.get('at') == list(position) and item.get('size') == list(SIZE) else None
+
     item = evidence.until(matches, session.hypr)
     return item
 
@@ -85,10 +96,10 @@ def count_draws(report, style):
                and row.get('operation') in ('move', 'shared'))
 
 
-def run_mode(session, manifest, background, flat_mid, flat_base):
-    name = 'staged' if manifest else 'native'
-    owner = 'shader' if manifest else 'construction'
-    settings = configure(session, manifest, True)
+def run_mode(session, background, flat_mid, flat_base):
+    name = 'package'
+    owner = OWNER
+    settings = configure(session, True)
     start_offset = session.instance_log.stat().st_size
     session.hc('hyprimate:profile', 'start')
     captured = {}
@@ -126,8 +137,9 @@ def run_mode(session, manifest, background, flat_mid, flat_base):
     with session.instance_log.open() as stream:
         stream.seek(start_offset)
         case_log = stream.readlines()
-    fallback = [line.rstrip() for line in case_log if 'using native fallback' in line]
-    require(not fallback, (name, 'unexpected native fallback', fallback))
+    fault = [line.rstrip() for line in case_log
+             if 'using native fallback' in line or 'instance fault' in line]
+    require(not fault, (name, 'unexpected package fallback/fault', fault))
 
     def wait_same(label, reference):
         def match():
@@ -137,16 +149,17 @@ def run_mode(session, manifest, background, flat_mid, flat_base):
     wait_same(name + '-flat-end', flat_base)
     session.close(IDENT)
     wait_same(name + '-background-erase', background)
-    return dict(settings=settings, owner=owner, drawn_frames=drawn, fallback_lines=fallback,
+    return dict(settings=settings, owner=owner, drawn_frames=drawn, fault_lines=fault,
                 command_count=len(outward) + len(reverse), outward=outward, reverse=reverse,
                 strong_off_source_pixels=pixels, print_fiducials=fiducials,
                 strict_final_geometry=item['at'] + item['size'], exact_flat_end=True,
                 exact_background_erase=True)
 
-def verify(session, manifest):
+
+def verify(session):
     monitor = session.monitor()
     require((monitor['width'], monitor['height'], monitor['scale'], monitor['transform']) == (1280, 960, 1, 0),
-            ('expected native integral private output', monitor))
+            ('expected integral private output', monitor))
     session.hc('eval', 'hl.animation({leaf="windowsMove",enabled=false}); '
                'hl.animation({leaf="windowsIn",enabled=false}); '
                'hl.animation({leaf="fade",enabled=false})')
@@ -154,23 +167,21 @@ def verify(session, manifest):
                'match={title="^PaperEvidence-construction-carry-evidence$"},float=true,move="180 160",'
                'no_screen_share=false,no_blur=true})')
     background = stable_wallpaper(session)
-    modes = {}
-    for package in (None, manifest):
-        configure(session, package, False)
-        session.send('open', IDENT, width=SIZE[0], height=SIZE[1], construction='light')
-        item = evidence.until(lambda: session.lookup(IDENT), session.scene)
-        time.sleep(.8)  # Let the compositor's independent native opening settle before flat captures.
-        require(item and item['size'] == list(SIZE), ('printed specimen geometry mismatch', item))
-        geometry(session, BASE)
-        flat_base = session.snap(('staged' if package else 'native') + '-flat-base')
-        geometry(session, MID)
-        flat_mid = session.snap(('staged' if package else 'native') + '-flat-mid')
-        geometry(session, BASE)
-        modes['staged' if package else 'native'] = run_mode(
-            session, package, background, flat_mid, flat_base)
-    return dict(modes=modes, native_geometry=[*BASE, *SIZE], mid_geometry=[*MID, *SIZE],
+    configure(session, False)
+    session.send('open', IDENT, width=SIZE[0], height=SIZE[1], construction='light')
+    item = evidence.until(lambda: session.lookup(IDENT), session.scene)
+    time.sleep(.8)  # Let the ordinary opening settle before flat captures.
+    require(item and item['size'] == list(SIZE), ('printed specimen geometry mismatch', item))
+    geometry(session, BASE)
+    flat_base = session.snap('package-flat-base')
+    geometry(session, MID)
+    flat_mid = session.snap('package-flat-mid')
+    geometry(session, BASE)
+    modes = {'package': run_mode(session, background, flat_mid, flat_base)}
+    return dict(modes=modes, logical_geometry=[*BASE, *SIZE], mid_geometry=[*MID, *SIZE],
                 fixture='printed asymmetric PaperEvidence Construction specimen',
-                scope='Live transport ownership, reversal and exact native handoff; no timing benchmark.')
+                bundled_selector='bundled:wasm-construction/effect-unified',
+                scope='Live package transport ownership, reversal and exact ordinary handoff; no timing benchmark.')
 
 
 def main():
@@ -179,18 +190,12 @@ def main():
     parser.add_argument('--plugin', type=Path, required=True)
     parser.add_argument('--render-node', type=Path,
                         help='override the active compositor GPU DRM render node')
-    parser.add_argument('--manifest', type=Path, required=True,
-                        help='Staged effect-crew-carry.json; must be the named crew-carry selector')
     args = parser.parse_args()
     plugin = args.plugin.resolve(strict=True)
     node = evidence.resolve_render_node(args.render_node)
-    manifest = args.manifest.resolve(strict=True)
-    require(manifest.name == 'effect-crew-carry.json',
-            ('expected the separate named crew-carry manifest', manifest))
     result = evidence.session_run(args.output.resolve(), plugin, node, 'native',
-                                  lambda session: verify(session, manifest), compute=False)
+                                  verify, compute=False)
     result['plugin_sha256'] = evidence.construction.digest(plugin)
-    result['manifest_sha256'] = evidence.construction.digest(manifest)
     evidence.save(args.output / 'observations.json', result)
     print(json.dumps(result, indent=2), flush=True)
 

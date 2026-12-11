@@ -1,5 +1,11 @@
 #!/usr/bin/env python3
-"""Relink the clean Ninja build for the private negative control; deny the native host work-buffer lease."""
+"""HISTORICAL ONLY (pre-737bdea): wraps the removed native Construction host
+work-buffer lease (NativeFramebuffer.cpp.o / getWorkBuffer). Current
+package-only Construction has no such lease to deny, so this relink is
+only for reproducing archived native fault evidence against a historical
+build that still compiles that object; it fails fast with a clear error
+when the object/symbol is absent instead of producing a bogus fixture.
+"""
 import argparse
 import json
 from pathlib import Path
@@ -22,7 +28,12 @@ def link(build, output):
     args = command[start:command.index('&&', start)]
     args = [a for a in args if not a.startswith('-Wl,--dependency-file=')]
     args[args.index('-o') + 1] = str(output)
-    obj, = (arg for arg in args if arg.endswith('/NativeFramebuffer.cpp.o'))
+    objects = [arg for arg in args if arg.endswith('/NativeFramebuffer.cpp.o')]
+    if not objects:
+        raise RuntimeError('historical fixture unavailable: this build has no '
+                           'NativeFramebuffer.cpp.o (native Construction was removed in 737bdea); '
+                           'use a pre-cutover build to reproduce archived fault evidence')
+    obj, = objects
     imports = sp.check_output(['nm', '-u', build / obj], text=True).splitlines()
     symbol, = (line.split()[-1] for line in imports if '13getWorkBufferE' in line)
     cflags = shlex.split(sp.check_output(['pkg-config', '--cflags', 'hyprland'], text=True))

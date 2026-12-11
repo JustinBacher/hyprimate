@@ -1,11 +1,19 @@
 #!/usr/bin/env python3
-"""Film the Construction installation in a disposable KWin → Hyprland session.
+"""Witness bundled-package Construction in a disposable KWin -> Hyprland session.
 
-/usr/bin/python tests/nested/construction_evidence.py build/construction-slice-01 \
-    --plugin build/construction-review/hyprimate.so --slice --record
+Construction is package-only since 737bdea: every event uses
+``bundled:wasm-construction/effect-unified`` and there is no native renderer
+or backend toggle to select. This runner exercises that default package with
+profiler receipts (``hyprimate:profile`` shader draws, no fallback/fault log
+lines) and ordinary-presentation endpoints (settled package frames compared
+pixel-exactly with effects disabled at the same geometry, and exact
+background erase after Close). It never selects a host output/socket and is
+not a visual or timing gate.
 
-The first output is an unannotated lossless VFR clip; analysis runs after filming.
-Never select a host output/socket. A completed run is not a visual gate verdict.
+Example (private build, bundled packages staged by its install prefix):
+  python3 tests/nested/construction_evidence.py /tmp/construction-package-witness \
+      --plugin /var/tmp/hyprimate-pkg-ship-tjpb1k3g/hyprimate.so \
+      --render-node /dev/dri/renderD130
 """
 
 import argparse
@@ -25,13 +33,16 @@ import tempfile
 import time
 
 import numpy as np
-from PIL import Image, ImageDraw
+from PIL import Image, ImageChops, ImageDraw
 
 from burn_evidence import ROOT, until
 
 HERE = Path(__file__).resolve().parent
 CLOCK = time.monotonic_ns
 READY = re.compile(r"zwlr_screencopy_frame_v1[@#]\d+\.ready\((\d+),\s*(\d+),\s*(\d+)\)")
+# Legacy native-study log parsers. Retained only for archived runners that
+# import them (construction_motion_evidence.py, gated by --historical-native);
+# the package witness below does not use them.
 RESOURCE = re.compile(r"\[hyprimate\] construction resources seed=\d+(?: \w+=\d+)+")
 EVENT = re.compile(
     r"\[hyprimate\] construction event=(open|native-seated|end) seed=(\d+) mono_ns=(\d+)"
@@ -79,13 +90,14 @@ def stop(p, sig=signal.SIGTERM):
 class Session:
     OUTPUT_PREFIX = "WAYLAND-"
 
-    def __init__(self, runtime, out, plugin, recorder, *, capture_boot=True):
+    def __init__(self, runtime, out, plugin, recorder, *, capture_boot=True, render_node=None):
         self.runtime, self.out, self.plugin, self.recorder = (
             runtime,
             out,
             plugin,
             recorder,
         )
+        self.render_node = str(render_node) if render_node else None
         self.capture_boot = capture_boot
         self.processes, self.cases = [], []
         home = runtime / "home"
@@ -120,6 +132,8 @@ class Session:
             "WAYLAND_DEBUG",
         ):
             self.env.pop(key, None)
+        if self.render_node:
+            self.env["KWIN_RENDER_NODES"] = self.render_node
 
     def wrap_argv(self, argv):
         return argv
@@ -313,6 +327,55 @@ hl.animation({leaf="fade",enabled=false})
             ),
             None,
         )
+
+    def snap(self, name):
+        path = self.out / (name + '.png')
+        sp.run(['grim', '-l', '1', '-o', self.output, path], env=self.env, check=True, timeout=10)
+        with Image.open(path) as image:
+            return image.convert('RGB')
+
+    def move_item(self, item, x, y):
+        self.hc('eval', f'assert(hl.dispatch(hl.dsp.window.move({{x={x},y={y},relative=false,window="address:{item["address"]}"}})).ok)')
+
+    def resize_item(self, item, width, height):
+        self.hc('eval', f'assert(hl.dispatch(hl.dsp.window.resize({{x={width},y={height},relative=false,window="address:{item["address"]}"}})).ok)')
+
+    def configure_package(self, *, duration_ms=620, variant='crew_carry',
+                          open_enabled=True, close_enabled=True, movement_enabled=True):
+        # Package-only: style="construction" selects bundled:wasm-construction/
+        # effect-unified for every event. No backend key exists to set.
+        self.hc('eval',
+            'hl.config({plugin={hyprimate={workspace={enabled=false},window={enabled=true,'
+            + 'style="construction",movement={enabled=' + str(movement_enabled).lower()
+            + ',options={construction={variant=' + json.dumps(variant) + '}}},'
+            + 'open={enabled=' + str(open_enabled).lower()
+            + ',options={construction={duration=' + str(duration_ms) + '}}},'
+            + 'close={enabled=' + str(close_enabled).lower()
+            + ',options={construction={duration=' + str(duration_ms) + '}}}}}}})',
+        )
+        errors = self.hc('configerrors')
+        if errors.strip():
+            raise RuntimeError(('package configuration errors', errors))
+        prefix = 'plugin:hyprimate:window:'
+        observed = {}
+        for key, wanted in [
+            ('style', 'construction'),
+            ('movement:enabled', movement_enabled),
+            ('movement:options:construction:variant', variant),
+            ('open:enabled', open_enabled),
+            ('close:enabled', close_enabled),
+            ('open:options:construction:duration', float(duration_ms)),
+            ('close:options:construction:duration', float(duration_ms)),
+        ]:
+            raw = json.loads(self.hc('-j', 'getoption', prefix + key))
+            actual = raw.get('str') if isinstance(wanted, str) else (
+                raw.get('float') if isinstance(wanted, float) else raw.get('int', raw.get('bool')))
+            if actual != wanted and not (isinstance(wanted, float) and actual is not None
+                                         and abs(actual - wanted) < 1e-5):
+                raise RuntimeError(('package setting not applied', key, wanted, raw))
+            observed[key] = raw
+        self.hc('dismissnotify', '-1')
+        return observed
 
     def options(self, enabled, duration):
         duration_ms = duration * 1000
@@ -566,553 +629,231 @@ def sentinel(frame, generation):
     )
 
 
-def analyze(out, case, trace, controls):
-    folder = out / case["name"]
-    pts, times, stream = timing(folder)
-    width, height = stream["width"], stream["height"]
-    monitor = case["monitor"]
-    if (width, height) != (monitor["width"], monitor["height"]):
-        raise RuntimeError(("not a full physical output", width, height, monitor))
-    cut = {}
-    events = {
-        key: (seed, ns)
-        for key, seed, ns in trace
-        if case["request_ns"] <= ns <= case["closed_ns"]
-    }
-    painted = [
-        j
-        for line in (out / "gtk.log").read_text().splitlines()
-        if line.startswith("{") and (j := json.loads(line)).get("id") == case["id"]
-    ]
-    unavailable, failed = [], []
-    begin = events.get("open")
-    # The specimen's L is in the bottom-right bay; timings are relative to that
-    # crew's start, not to the team that seats the first panel.
-    bay_start = 0.15 + (0.07 if begin and begin[0] & 1 else 0)
-    bay_span = 0.64
-    seat_fraction = bay_start + bay_span * 0.66
-    if times:
-
-        def at(ns):
-            return min(len(times) - 1, bisect.bisect_left(times, ns))
-
-        cut["pre"] = max(0, bisect.bisect_left(times, case["request_ns"]) - 1)
-        epoch = begin[1] if begin else case["request_ns"]
-        for label, frac in [
-            ("brace", bay_start),
-            ("raise", bay_start + bay_span * 0.32),
-            ("seat", seat_fraction),
-            ("strike", bay_start + bay_span * 0.75),
-            ("withdraw", bay_start + bay_span * 0.86),
-        ]:
-            cut[label] = at(epoch + round(frac * case["duration"] * 1e9))
-        if "native-seated" in events and "end" in events:
-            # The slot is still running, but the compositor presents its own surfaces.
-            # Check both captured frames before slot end, not two convenient idle frames.
-            first = bisect.bisect_left(times, events["native-seated"][1])
-            period = 1e9 / max(1.0, monitor["refreshRate"])
-            post = bisect.bisect_left(times, events["end"][1])
-            if first + 1 < post and times[first] - events["native-seated"][1] < period:
-                cut["active-seated"] = first
-                cut["following-frame"] = first + 1
-            if post < len(times):
-                cut["first-post-end"] = post
-        if "intervention_ns" in case:
-            cut["interrupted"] = at(case["intervention_ns"] + 120_000_000)
-        if case["name"] == "allocation-denied":
-            cut["fault-active"] = at(epoch + round(0.59 * case["duration"] * 1e9))
-    else:
-        unavailable.append(
-            "No unique mapping from MKV PTS to screencopy ready timestamps."
-        )
-        cut.update({f"sample-{i}": round((len(pts) - 1) * i / 8) for i in range(9)})
-    cut["native-calibration"] = max(0, len(pts) - 5)
-    cut["settled"] = len(pts) - 1
-    refname = case.get("control")
-    native = controls.get(refname)
-    checks, thumbs, markers, changed_pts = {}, {}, [], []
-    keyframes = {i: [s for s in cut if cut[s] == i] for i in cut.values()}
-    previous = None
-    count_bytes = width * height * 3
-    control_case = not case["enabled"]
-    protected = case["protected"]
-    private_fault = case["name"] == "allocation-denied"
-    labels = (
-        "brace",
-        "raise",
-        "seat",
-        "strike",
-        "withdraw",
-        "active-seated",
-        "following-frame",
-        "first-post-end",
-    )
-    with sp.Popen(
-        [
-            "ffmpeg",
-            "-v",
-            "error",
-            "-threads",
-            "2",
-            "-i",
-            folder / "output.mkv",
-            "-map",
-            "0:v:0",
-            "-fps_mode",
-            "passthrough",
-            "-enc_time_base",
-            "1:1000",
-            "-f",
-            "rawvideo",
-            "-pix_fmt",
-            "rgb24",
-            "-threads",
-            "1",
-            "-",
-        ],
-        stdout=sp.PIPE,
-    ) as decoder:
-        for i, t in enumerate(pts):
-            raw = decoder.stdout.read(count_bytes)
-            if len(raw) != count_bytes:
-                raise RuntimeError(("short decoded frame", folder, i))
-            if raw != previous:
-                changed_pts.append(t)
-            previous = raw
-            img = np.frombuffer(raw, np.uint8).reshape(height, width, 3)
-            markers.append([sentinel(img, 0), sentinel(img, 1), sentinel(img, "edge")])
-            for label in keyframes.get(i, []):
-                still = Image.fromarray(img)
-                if label in (
-                    "brace",
-                    "raise",
-                    "seat",
-                    "strike",
-                    "active-seated",
-                    "following-frame",
-                    "first-post-end",
-                    "pre",
-                    "interrupted",
-                    "settled",
-                    "fault-active",
-                ):
-                    still.save(folder / (label + ".png"))
-                if label in labels or label.startswith("sample-"):
-                    still.thumbnail((320, 200))
-                    thumbs[label] = still
-                if label == "native-calibration" and control_case:
-                    calibration = img.copy()
-                if label == "settled" and control_case:
-                    controls[case["name"]] = img.copy()
-                    checks["native-repeat"] = delta(
-                        img, calibration, case["final_geometry"], monitor
-                    )
-                    case["native_calibration"] = checks["native-repeat"]
-                if native is not None and label in (
-                    "active-seated",
-                    "following-frame",
-                    "first-post-end",
-                    "settled",
-                    "fault-active",
-                    "interrupted",
-                ):
-                    geometry = case["final_geometry"] or case["geometry"]
-                    checks[label] = delta(img, native, geometry, monitor)
-            if case["action"] == "close" and i == cut.get("pre", 0):
-                blank = img.copy()
-            if case["action"] == "close" and i == len(pts) - 1:
-                checks["healed"] = delta(img, blank, case["geometry"], monitor)
-        if decoder.stdout.read(1) or decoder.wait() != 0:
-            raise RuntimeError(("unexpected decoded frame count", folder))
-    if (
-        control_case
-        and not protected
-        and (not any(m[0] for m in markers) or not all(markers[-1][1:]))
-    ):
-        failed.append(
-            "Native positive control lacks a moving or installed specimen sentinel."
-        )
-    if {p.get("generation") for p in painted} != {0, 1}:
-        failed.append("GTK did not paint both requested generations.")
-    if case["enabled"] and not protected and not begin:
-        unavailable.append(
-            "No observed Construction open event; effect ownership unproven."
-        )
-    if protected:
-        if begin or "native-seated" in events:
-            failed.append(
-                "Construction acquired a window that must use protected native presentation."
-            )
-        if any(any(m) for m in markers):
-            failed.append("Protected capture contains specimen sentinel.")
-    elif (
-        case["enabled"] and not case["action"] and not private_fault and times and begin
-    ):
-        seat = begin[1] + round(seat_fraction * case["duration"] * 1e9)
-        target = markers[-1][1]
-
-        def displaced(m):
-            return (
-                target
-                and m
-                and m[4] >= 24
-                and max(abs(c - d) for c, d in zip(m[:4], target[:4])) >= 3
-            )
-
-        moving = [
-            i
-            for i, m in enumerate(markers)
-            if begin[1] < times[i] < seat and displaced(m[1])
-        ]
-        last_displaced = max(
-            (i for i, m in enumerate(markers) if displaced(m[1])), default=None
-        )
-        if last_displaced is not None and last_displaced + 1 < len(times):
-            checks["last_displaced_marker"] = dict(
-                frame=last_displaced,
-                mono_ns=times[last_displaced],
-                seconds_since_open=(times[last_displaced] - begin[1]) * 1e-9,
-                next_capture_ns=times[last_displaced + 1],
-                note="3-pixel extent threshold; not a support/contact measurement",
-            )
-        if not moving or not any(
-            times[i] > begin[1] and displaced(markers[i][0]) for i in range(moving[0])
-        ):
-            failed.append(
-                "Two generations not observed on displaced panel before seating."
-            )
-        if "active-seated" not in cut:
-            unavailable.append(
-                "No pair of timely captured frames during the live native-seated interval."
-            )
-    if native is not None and not protected:
-        compare = ["settled"]
-        if private_fault:
-            compare += ["fault-active"]
-        elif case["action"] in ("resize", "unload"):
-            compare += ["interrupted"]
-        elif not control_case:
-            compare += ["active-seated", "following-frame", "first-post-end"]
-        for label in compare:
-            if label not in checks:
-                unavailable.append(f"No {label} comparison.")
-                continue
-            result = checks[label]
-            calibration = controls[refname + "-tolerance"]
-            if (
-                result["interior_max"] != 0
-                or result["edge_max"] > calibration["edge_max"]
-                or result["outside_max"] > calibration["outside_max"]
-            ):
-                failed.append(f"{label}: pixel mismatch against {refname}.")
-    if control_case:
-        controls[case["name"] + "-tolerance"] = checks["native-repeat"]
-    if "healed" in checks and any(
-        checks["healed"][k] for k in ("interior_max", "edge_max", "outside_max")
-    ):
-        failed.append("Close interruption left differences in the original output.")
-    if thumbs:
-        sheet = Image.new("RGB", (960, math.ceil(len(thumbs) / 3) * 226), "#1d2228")
-        draw = ImageDraw.Draw(sheet)
-        for n, (label, im) in enumerate(thumbs.items()):
-            x, y = (n % 3) * 320, (n // 3) * 226
-            sheet.paste(im, (x, y))
-            idx = cut[label]
-            draw.text(
-                (x + 4, y + 201), f"{label}  #{idx}  PTS {pts[idx]:.3f}s", fill="white"
-            )
-        sheet.save(folder / "contact-sheet.jpg", quality=92)
-    save(
-        folder / "observations.json",
-        dict(
-            events=events,
-            gtk_paints=painted,
-            frames=cut,
-            samples=checks,
-            changed_frame_pts_s=changed_pts,
-            sentinel_boxes_xyxy_count=markers,
-            failures=failed,
-            unavailable=unavailable,
-        ),
-    )
-    return dict(
-        name=case["name"],
-        events=events,
-        compared=checks,
-        failed=failed,
-        unavailable=unavailable,
-    )
+def _draws(report, operations, style='shader'):
+    return sum(row.get('drawn_frames', 0) for row in report.get('styles', [])
+               if row.get('domain') == 'window' and row.get('style') == style
+               and row.get('operation') in operations)
 
 
-def film(session, fault, duration, visual_only):
-    normal, small = (800, 550), (480, 320)
+def _require(condition, detail):
+    if not condition:
+        raise RuntimeError(detail)
 
-    def clip(
-        name,
-        ident,
-        *,
-        size=normal,
-        style="light",
-        seconds=duration,
-        control=None,
-        **kwargs,
-    ):
-        c = session.clip(name, ident, size, style, seconds, **kwargs)
-        c["control"] = control
-        save(session.out / name / "case.json", c)
 
+def witness(session, duration_ms, variant):
     session.scale(1)
-    # Consecutive fresh opens have opposite observed seed parity. Do not assume which
-    # one is delayed, nor substitute the slower-duration cut for that causal repeat.
-    clip("installation-a", 10, control="native-normal")
-    clip("installation-b", 11, control="native-normal")
-    clip("installation-spacious", 12, seconds=0.85, control="native-normal")
-    clip("native-normal", 13, enabled=False)
-    session.scale(1.25)
-    clip("installation-small", 20, size=small, style="dark", control="native-small")
-    clip("native-small", 21, size=small, style="dark", enabled=False)
-    if visual_only:
-        # A wider load has room for a third carrier. Keep its own same-size
-        # native control; don't substitute a scaled copy of the standard take.
-        session.scale(1)
-        clip("installation-wide", 14, size=(1100, 560), control="native-wide")
-        clip("native-wide", 15, size=(1100, 560), enabled=False)
-        return
-    session.scale(1)
-    clip("native-resized", 31, enabled=False, action="resize")
-    clip("interrupt-resize", 32, action="resize", control="native-resized")
-    clip("interrupt-close", 33, action="close")
-    clip("protected-native", 900, enabled=False)
-    clip("protected-opening", 901, control="protected-native")
-    if fault:
-        session.hc("plugin", "unload", str(session.plugin))
-        session.hc("plugin", "load", str(fault))
-        # Match boot: reload diagnostics must not cover the pixel control.
-        session.hc("dismissnotify", "-1")
-        clip("allocation-denied", 41, control="native-normal")
-        session.hc("plugin", "unload", str(fault))
-        session.hc("plugin", "load", str(session.plugin))
-        session.hc("dismissnotify", "-1")
-        clip("allocation-retry", 42, control="native-normal")
-    clip("interrupt-unload", 50, action="unload", control="native-normal")
+    settings = session.configure_package(duration_ms=duration_ms, variant=variant)
+    time.sleep(0.5)
+    background = session.snap('background')
+    duration_s = duration_ms / 1000.0
+    results = {'settings': settings, 'transport': variant}
+
+    def stage(label, operations, action, settle, active_at=0.3):
+        offset = session.instance_log.stat().st_size
+        session.hc('hyprimate:profile', 'start')
+        action()
+        if active_at:
+            time.sleep(active_at)
+            session.snap(label + '-active')
+        time.sleep(settle)
+        report = json.loads(session.hc('hyprimate:profile', 'stop'))
+        save(session.out / f'{label}-profile.json', report)
+        with session.instance_log.open() as stream:
+            stream.seek(offset)
+            segment = stream.readlines()
+        fault = [line.rstrip() for line in segment
+                 if 'using native fallback' in line or 'instance fault' in line]
+        _require(not fault, (label, 'package fallback/fault', fault))
+        counts = {op: _draws(report, (op,), 'shader')
+                  for op in ('open', 'move', 'resize', 'close', 'shared')}
+        other = sum(row.get('drawn_frames', 0) for row in report.get('styles', [])
+                    if row.get('domain') == 'window' and row.get('style') != 'shader'
+                    and row.get('operation') in operations)
+        total = sum(counts[op] for op in operations)
+        if operations:
+            _require(total > 0 and other == 0,
+                     (label, 'missing or substituted package ownership', counts, other, report))
+        results[label] = dict(drawn_frames=counts, package_frames=sum(counts.values()),
+                              other_style_frames=other, fault_lines=fault)
+        return report
+
+    def open_window(ident, width=480, height=320, pattern='light'):
+        session.send('open', ident, width=width, height=height, construction=pattern)
+        return until(lambda: session.lookup(ident), session.scene)
+
+    def close_window(ident):
+        session.send('close', ident)
+        until(lambda: not session.lookup(ident), session.scene)
+
+    def ordinary_endpoint(label):
+        session.hc('eval', 'hl.config({plugin={hyprimate={window={enabled=false}}}})')
+        time.sleep(0.35)
+        image = session.snap(label)
+        session.configure_package(duration_ms=duration_ms, variant=variant)
+        time.sleep(0.2)
+        return image
+
+    def exact(image, reference):
+        return ImageChops.difference(image, reference).getbbox() is None
+
+    def erased(label):
+        frame = session.snap(label)
+        _require(exact(frame, background), (label, 'background not restored exactly'))
+        results[label + '-exact-background'] = True
+
+    stage('open', ['open', 'shared'], lambda: open_window(10), duration_s + 0.2)
+    item = session.lookup(10)
+    _require(item and item['size'] == [480, 320], ('open geometry', item))
+    settled = session.snap('open-settled')
+    _require(exact(settled, ordinary_endpoint('open-ordinary')),
+             'open-settled differs from ordinary presentation at same geometry')
+    results['open-ordinary-exact'] = True
+    stage('close', ['close'], lambda: close_window(10), 0.8)
+    erased('closed')
+
+    stage('move-open', ['open', 'shared'], lambda: open_window(11), duration_s + 0.2)
+
+    def move_steps():
+        current = session.lookup(11)
+        start = tuple(current['at'])
+        for index in range(1, 9):
+            x = round(start[0] + 120 * index / 8)
+            y = round(start[1] + 90 * index / 8)
+            session.move_item(session.lookup(11), x, y)
+            time.sleep(0.045)
+
+    stage('move', ['move', 'shared'], move_steps, 1.2)
+    item = session.lookup(11)
+    _require(item and item['at'] == [216, 186] and item['size'] == [480, 320],
+             ('move geometry', item))
+    _require(exact(session.snap('move-settled'), ordinary_endpoint('move-ordinary')),
+             'move-settled differs from ordinary presentation')
+    results['move-ordinary-exact'] = True
+
+    def resize_steps():
+        for index in range(1, 9):
+            width = round(480 - 96 * index / 8)
+            height = round(320 - 64 * index / 8)
+            session.resize_item(session.lookup(11), width, height)
+            time.sleep(0.045)
+
+    stage('resize', ['resize', 'shared'], resize_steps, 1.2)
+    item = session.lookup(11)
+    _require(item and item['size'] == [384, 256], ('resize extent', item))
+    results['move-resize-readback'] = dict(at=item['at'], size=item['size'])
+    _require(exact(session.snap('resize-settled'), ordinary_endpoint('resize-ordinary')),
+             'resize-settled differs from ordinary presentation')
+    results['resize-ordinary-exact'] = True
+    stage('move-resize-close', ['close'], lambda: close_window(11), 0.8)
+    erased('move-resize-closed')
+
+    def interrupt_resize():
+        open_window(12)
+        time.sleep(0.25)
+        session.resize_item(session.lookup(12), 352, 224)
+
+    stage('interrupt-resize', ['open', 'resize', 'shared'], interrupt_resize,
+          duration_s + 0.4, active_at=0)
+    item = session.lookup(12)
+    _require(item and item['size'] == [352, 224], ('interrupt-resize extent', item))
+    _require(exact(session.snap('interrupt-resize-settled'),
+                   ordinary_endpoint('interrupt-resize-ordinary')),
+             'interrupt-resize settled differs from ordinary presentation')
+    results['interrupt-resize-ordinary-exact'] = True
+    stage('interrupt-resize-close', ['close'], lambda: close_window(12), 0.8)
+    erased('interrupt-resize-closed')
+
+    def interrupt_close():
+        open_window(13)
+        time.sleep(0.25)
+        close_window(13)
+
+    stage('interrupt-close', ['open', 'close', 'shared'], interrupt_close, 0.8, active_at=0)
+    erased('interrupt-close-closed')
+
+    def protected_open():
+        item = open_window(900)
+        rule = session.hc('getprop', 'address:' + item['address'], 'no_screen_share')
+        _require(rule == 'true', ('protected rule', rule))
+        return item
+
+    stage('protected', [], protected_open, duration_s + 0.2)
+    _require(results['protected']['package_frames'] == 0,
+             ('protected shader draws', results['protected']))
+    item = session.lookup(900)
+    _require(item and item['size'] == [480, 320], ('protected geometry', item))
+    stage('protected-close', [], lambda: close_window(900), 0.8)
+    erased('protected-closed')
+    results['protected-zero-shader-draws'] = True
+    results['monitor'] = session.monitor()
+    return results
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("output", type=Path)
-    ap.add_argument("--plugin", type=Path, required=True)
-    ap.add_argument(
-        "--fault-plugin",
-        type=Path,
-        help="Test relink: deny only Construction work-buffer acquisition",
-    )
-    ap.add_argument("--recorder", help="Path to an existing wf-recorder")
-    ap.add_argument(
-        "--slice",
-        action="store_true",
-        required=True,
-        help="Only the installation workload exists",
-    )
-    ap.add_argument(
-        "--record",
-        action="store_true",
-        required=True,
-        help="Capture lossless full-output VFR clips",
-    )
-    ap.add_argument(
-        "--duration", type=float, default=0.62, help="Primary open duration, in seconds"
-    )
-    ap.add_argument(
-        "--visual-only",
-        action="store_true",
-        help="Film the two crew tempos, delayed arrival, and size-matched controls; not a safety run",
-    )
+    ap.add_argument('output', type=Path)
+    ap.add_argument('--plugin', type=Path, required=True)
+    ap.add_argument('--render-node', type=Path,
+                    help='DRM render node for the private KWin parent (e.g. /dev/dri/renderD130)')
+    ap.add_argument('--duration', type=int, default=620,
+                    help='Construction open/close duration in milliseconds')
+    ap.add_argument('--transport', choices=('crew_carry', 'crane', 'piece_by_piece'),
+                    default='crew_carry', help='movement variant mapped onto the package')
     args = ap.parse_args()
-    if args.duration <= 0 or not math.isfinite(args.duration * 1000):
-        ap.error(
-            "--duration must be positive and finite for a recorded opening (zero selects native)"
-        )
+    if args.duration <= 0:
+        ap.error('--duration must be positive')
     out = args.output.resolve()
     out.mkdir(parents=True, exist_ok=False)
     plugin = args.plugin.resolve(strict=True)
-    recorder = recorder_path(args.recorder or os.environ.get("WF_RECORDER"))
-    fault = args.fault_plugin.resolve(strict=True) if args.fault_plugin else None
-    if fault and digest(plugin) == digest(fault):
-        raise ValueError(
-            "The allocation-denied fixture must be distinct from the clean build."
-        )
+    render_node = args.render_node.resolve(strict=True) if args.render_node else None
     manifest = dict(
         plugin_path=str(plugin),
         plugin_sha256=digest(plugin),
-        recorder=str(recorder),
-        fault_path=str(fault) if fault else None,
-        fault_sha256=digest(fault) if fault else None,
-        git_head=sp.check_output(
-            ["git", "-C", ROOT, "rev-parse", "HEAD"], text=True
-        ).strip(),
-        sources={
-            str(p.relative_to(ROOT)): digest(p)
-            for p in (
-                Path(__file__).resolve(),
-                HERE / "burn_evidence.py",
-                HERE / "paper_scene.py",
-                HERE / "hyprland.lua",
-            )
-        },
-        capture="lossless libx264rgb, full physical nested output, unchanged recorder PTS",
-        source_paths={
-            "choreography": "src/window/construction/ConstructionSite.cpp",
-            "live_adapter": "src/window/construction/ConstructionLiveStyle.cpp",
-            "renderer": "src/window/construction/ConstructionRenderer.cpp",
-        },
-        requested_duration=args.duration,
-        visual_only=args.visual_only,
+        render_node=str(render_node) if render_node else None,
+        bundled_selector='bundled:wasm-construction/effect-unified',
+        git_head=sp.check_output(['git', '-C', ROOT, 'rev-parse', 'HEAD'], text=True).strip(),
+        sources={str(p.relative_to(ROOT)): digest(p) for p in (
+            Path(__file__).resolve(), HERE / 'burn_evidence.py',
+            HERE / 'paper_scene.py', HERE / 'hyprland.lua')},
+        requested_duration_ms=args.duration,
+        transport=args.transport,
     )
-    save(out / "manifest.json", manifest)
-    (out / "verdict.md").write_text(
-        "# Not validated\n\nCapture or analysis has not completed. Inspect logs.\n"
-    )
+    save(out / 'manifest.json', manifest)
+    (out / 'verdict.md').write_text('# Not validated\n\nCapture has not completed. Inspect logs.\n')
 
     def terminate(signum, _frame):
         raise SystemExit(128 + signum)
 
     signal.signal(signal.SIGTERM, terminate)
-    with tempfile.TemporaryDirectory(prefix="cs.", dir="/tmp") as tmp:
-        session = Session(Path(tmp), out, plugin, recorder)
+    results = None
+    with tempfile.TemporaryDirectory(prefix='cs.', dir='/tmp') as tmp:
+        session = Session(Path(tmp), out, plugin, None, render_node=render_node)
         try:
-            manifest["instance"] = session.boot()
-            manifest["system_info"] = session.hc("systeminfo")
-            film(session, fault, args.duration, args.visual_only)
+            manifest['instance'] = session.boot()
+            manifest['system_info'] = session.hc('systeminfo')
+            results = witness(session, args.duration, args.transport)
         finally:
-            manifest["cases"] = session.cases
+            save(out / 'manifest.json', manifest)
+            if results is not None:
+                save(out / 'observations.json', results)
             session.cleanup()
-            save(out / "manifest.json", manifest)
-
-    log = "\n".join(
-        p.read_text(errors="replace")
-        for p in [out / "hyprland.log", out / "private-hyprland.log"]
-        if p.is_file()
-    )
-    trace = sorted(
-        {(kind, int(seed), int(ns)) for kind, seed, ns in EVENT.findall(log)},
-        key=lambda e: e[2],
-    )
-    manifest["driver_log"] = [
-        s for s in log.splitlines() if re.search(r"\b(Vendor|Renderer|GL version):", s)
-    ]
-    manifest["trace"] = trace
-    resources = []
-    for record in sorted(set(RESOURCE.findall(log))):
-        values = {k: int(v) for k, v in re.findall(r"(\w+)=(\d+)", record)}
-        fmt = (
-            values["work_fourcc"]
-            .to_bytes(4, "little")
-            .decode("ascii", errors="replace")
-        )
-        bpp = (
-            4
-            if fmt in ("XR24", "XB24", "AR24", "AB24", "XR30", "XB30", "AR30", "AB30")
-            else (
-                8
-                if fmt
-                in ("XR4H", "XB4H", "AR4H", "AB4H", "XR48", "XB48", "AR48", "AB48")
-                else 2 if fmt in ("RG16", "BG16") else None
-            )
-        )
-        values.update(
-            fourcc_name=fmt,
-            peak_instance_upload_bytes=values["peak_quads"] * values["stride_bytes"],
-            work_color_bytes=(
-                values["work_width"] * values["work_height"] * bpp if bpp else None
-            ),
-        )
-        resources.append(values)
-    manifest["resource_log"] = resources
-    manifest["memory_measurement"] = (
-        "Largest successful color attachment and peak instance payload; excludes driver padding, depth/stencil and pooling."
-    )
-    save(out / "manifest.json", manifest)
-    controls, reports = {}, []
-    for case in sorted(session.cases, key=lambda c: c["enabled"]):
-        if case.get("control"):
-            reference = next(c for c in session.cases if c["name"] == case["control"])
-            if (
-                reference["final_geometry"] != case["final_geometry"]
-                or reference["monitor"]["scale"] != case["monitor"]["scale"]
-            ):
-                raise RuntimeError(
-                    ("native control geometry mismatch", case, reference)
-                )
-        report = analyze(out, case, trace, controls)
-        reports.append(report)
-        save(out / "measurements.json", reports)
-    failures = [f'{r["name"]}: {msg}' for r in reports for msg in r["failed"]]
-    gaps = [f'{r["name"]}: {msg}' for r in reports for msg in r["unavailable"]]
-    seeds = [
-        r["events"]["open"][0]
-        for r in reports
-        if r["name"] in ("installation-a", "installation-b") and "open" in r["events"]
-    ]
-    if {s & 1 for s in seeds} != {0, 1}:
-        gaps.append("Matched normal/delayed seed pair not observed.")
-    arrivals = {
-        r["events"]["open"][0]
-        & 1: r["compared"]["last_displaced_marker"]["seconds_since_open"]
-        for r in reports
-        if r["name"] in ("installation-a", "installation-b")
-        and "open" in r["events"]
-        and "last_displaced_marker" in r["compared"]
-    }
-    if len(arrivals) == 2:
-        manifest["delayed_minus_normal_last_displacement_seconds"] = (
-            arrivals[1] - arrivals[0]
-        )
-        if arrivals[1] <= arrivals[0]:
-            failures.append(
-                "Odd seed did not show a later return of the displaced marker than even seed."
-            )
-    if not resources:
-        gaps.append("No measured Construction resource records.")
-    fault_count = log.count("[construction-fixture] work buffer denied")
-    if not args.visual_only and (not fault or not fault_count):
-        gaps.append("No confirmed mapped work-buffer denial from separate test relink.")
-    manifest.update(observed_pair_seeds=seeds, fault_log_count=fault_count)
-    save(out / "manifest.json", manifest)
+    log = '\n'.join(p.read_text(errors='replace')
+                    for p in [out / 'hyprland.log', out / 'private-hyprland.log'] if p.is_file())
+    manifest['driver_log'] = [s for s in log.splitlines()
+                              if re.search(r'\b(Vendor|Renderer|GL version):', s)]
+    save(out / 'manifest.json', manifest)
     report = [
-        "# Construction installation — not promoted",
-        "",
-        "Footage is at **1×**, without annotations, in each `output.mkv`. "
-        "Compare `installation-a/output.mkv` with `installation-spacious/output.mkv` at original size. "
-        "Contact sheets are diagnostic only.",
-        "",
+        '# Construction bundled package — witness',
+        '',
         f'Artifact: `{plugin}` (SHA-256 `{manifest["plugin_sha256"]}`).',
-        f"Observed matched seeds: `{seeds}`. Raw frame indices, clock correlation, marker extent, "
-        "changed-frame times and native pixel comparisons are in the per-case JSON files.",
-        "",
-        "## Automatic discrepancies",
-        *(f"- {v}" for v in failures or ["None recorded."]),
-        "",
-        "## Unavailable measurements",
-        *(f"- {v}" for v in gaps),
-        "- Recorder PTS measure nested capture cadence, not CPU submission, GPU or physical display timing.",
-        "- Inspect visible helmet-to-sole height against output scale, not the authored value.",
-        "",
-        "## Review still required",
-        "Compare the short cut with the .85 s cut at 1×. Look for parallel hand placement, "
-        "panels standing upright, the tool strike, and a clean handoff. Contact sheets do not establish legibility.",
-        (
-            "Visual-only takes do not exercise or clear the outstanding safety gates."
-            if args.visual_only
-            else "The allocation-denied case exercises a null lease, not a host driver allocation failure."
-        ),
+        'Selector: `bundled:wasm-construction/effect-unified` (package-only; no native toggle).',
+        'Per-stage `hyprimate:profile` shader draws and ordinary-endpoint comparisons are in',
+        '`observations.json` and the `*-profile.json` files. Screenshots are geometry/lifecycle',
+        'evidence, not a visual gate or a timing claim.',
     ]
-    (out / "verdict.md").write_text("\n".join(report) + "\n")
-    print(out / "verdict.md")
-    if failures:
-        raise SystemExit(1)
-    if gaps:
-        raise SystemExit(2)
+    (out / 'verdict.md').write_text('\n'.join(report) + '\n')
+    print(out / 'verdict.md')
 
 
-if __name__ == "__main__":
+if __name__ == '__main__':
     main()

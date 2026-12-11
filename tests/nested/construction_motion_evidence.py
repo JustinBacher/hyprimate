@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
-"""Film paired Construction motion and close takes on public GTK specimens.
+"""ARCHIVED historical native Construction motion study (pre-737bdea).
 
-Use --installed-abi --sealed-sha256 SHA --take take-NN for the remaining
-Construction variants. The controller always re-execs in the private sandbox.
-Lossless VFR capture and PNGs are the comparison sources, not the review MP4s.
+This runner parses the removed native renderer's lifecycle/resource trace
+and compares against a sealed historical build. It is NOT a package witness
+and must not be invoked by current package commands; use
+construction_evidence.py, construction_blur_evidence.py or
+construction_carry_evidence.py instead. Running it requires the explicit
+--historical-native acknowledgement plus the sealed historical artifact.
 """
 
 import argparse
@@ -1221,7 +1224,7 @@ def launch(args):
     for key, value in env.items():
         sandbox.extend(('--setenv', key, value))
     command = ['/usr/bin/env', '-i', '/usr/bin/bwrap', *sandbox, '--', '/usr/bin/python', '-B',
-               str(nested/Path(__file__).name), '--inside', '--sealed-sha256', args.sealed_sha256, *captures]
+               str(nested/Path(__file__).name), '--inside', '--historical-native', '--sealed-sha256', args.sealed_sha256, *captures]
     source_commit = trial/'source-commit.txt'
     evidence.save(take/'launch.json', dict(command=command, installed_abi=args.installed_abi,
         host_sha256=host_digests, expected_revision=INSTALLED_HOST if args.installed_abi else STOCK_HOST,
@@ -1242,7 +1245,12 @@ def main():
     parser.add_argument('--kind', choices=(*PATHS, 'regional-close'), action='append')
     parser.add_argument('--seam', action='store_true', help='paired crane and cross-output pieces on two adjacent 1x outputs')
     parser.add_argument('--close-alpha', action='store_true', help='separate close during a non-unit native fade-in')
+    parser.add_argument('--historical-native', action='store_true',
+                        help='acknowledge this archived pre-package study; requires the sealed historical build')
     args = parser.parse_args()
+    if not args.historical_native:
+        parser.error('archived native study: pass --historical-native with a sealed pre-737bdea build, '
+                     'or use the package witnesses (construction_evidence.py)')
     require(re.fullmatch('[a-f0-9]{64}', args.sealed_sha256), 'Invalid sealed SHA-256')
     if args.seam and (not args.installed_abi or any(scale != 1. for scale in (args.scale or ()))
                       or any(kind not in ('crane', 'pieces') for kind in (args.kind or ()))):

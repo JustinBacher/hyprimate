@@ -60,10 +60,16 @@ Construction keeps compositor blur enabled during opening, movement, resize, and
 
 ### Private review harnesses
 
-* Opening slice: `tests/nested/construction_evidence.py --slice --record <out-dir> --plugin <abs-hyprimate.so>` (add `--visual-only` for choreography-only captures).
-* Null-work-lease negative control: `python3 tests/nested/link_construction_fault.py build/construction-review build/construction-fault/hyprimate.so` passed via `--fault-plugin`.
-* Motion/resize/close evidence: `python3 -B tests/nested/construction_motion_evidence.py --sealed-sha256 <plugin-sha256> --take <take-id>` (supports `--installed-abi`, `--seam`, `--close-alpha`).
-* Blur evidence: `python3 tests/nested/construction_blur_evidence.py /tmp/construction-blur-proof --plugin <abs-hyprimate.so>`.
+The current witnesses use the bundled Construction package on a private compositor. Pass the plugin from a build with its bundled packages installed; use `--render-node` to select the private compositor GPU.
+
+```sh
+python3 tests/nested/construction_evidence.py /tmp/construction-proof --plugin <abs-hyprimate.so>
+python3 tests/nested/construction_carry_evidence.py /tmp/construction-carry-proof --plugin <abs-hyprimate.so>
+# Build with HYPRIMATE_DIAGNOSTICS=ON for paired blur receipts.
+python3 tests/nested/construction_blur_evidence.py /tmp/construction-blur-proof --plugin <abs-hyprimate.so>
+```
+
+The older `construction_motion_evidence.py --historical-native` and `link_construction_fault.py` are for archived builds with the removed native renderer.
 
 ---
 
