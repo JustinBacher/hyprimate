@@ -91,14 +91,14 @@ if(BUILD_TESTING)
             shader-gles hyprimate-core PkgConfig::TEST_EGL nlohmann_json::nlohmann_json)
         target_link_options(shader-cloth-fault-tests PRIVATE "LINKER:--wrap=glBufferSubData")
         target_include_directories(shader-cloth-fault-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
-        if(HYPRIMATE_BUILD_SHEET_SHADERS)
+        if(HYPRIMATE_BUILD_CLOTH_SHADERS)
             add_dependencies(shader-cloth-package-replay shader-cloth-resize-replay
-                shader-cloth-fault-tests sheet-shader-packages)
+                shader-cloth-fault-tests wasm-cloth-package wasm-cloth-resize-package)
             find_file(CLOTH_MESA_EGL_VENDOR_JSON 50_mesa.json
                 PATHS /usr/share/glvnd/egl_vendor.d /usr/local/share/glvnd/egl_vendor.d
                 NO_DEFAULT_PATH)
-            set(cloth_move_manifest "${CMAKE_CURRENT_BINARY_DIR}/sheet-shaders/wasm-cloth/effect.json")
-            set(cloth_resize_manifest "${CMAKE_CURRENT_BINARY_DIR}/sheet-shaders/wasm-cloth-resize/effect.json")
+            set(cloth_move_manifest "${CMAKE_CURRENT_BINARY_DIR}/generated-shaders/wasm-cloth/effect.json")
+            set(cloth_resize_manifest "${CMAKE_CURRENT_BINARY_DIR}/generated-shaders/wasm-cloth-resize/effect.json")
             add_test(NAME shader-cloth-move-replay-tests
                 COMMAND shader-cloth-package-replay "${cloth_move_manifest}")
             add_test(NAME shader-cloth-move-replay-es30-tests
@@ -109,12 +109,12 @@ if(BUILD_TESTING)
                 COMMAND shader-cloth-resize-replay "${cloth_resize_manifest}" --require-es30)
             add_test(NAME shader-cloth-fault-tests
                 COMMAND shader-cloth-fault-tests
-                    "${CMAKE_CURRENT_BINARY_DIR}/sheet-shaders/wasm-cloth"
-                    "${CMAKE_CURRENT_BINARY_DIR}/sheet-shaders/wasm-cloth-resize")
+                    "${CMAKE_CURRENT_BINARY_DIR}/generated-shaders/wasm-cloth"
+                    "${CMAKE_CURRENT_BINARY_DIR}/generated-shaders/wasm-cloth-resize")
             add_test(NAME shader-cloth-fault-es30-tests
                 COMMAND shader-cloth-fault-tests
-                    "${CMAKE_CURRENT_BINARY_DIR}/sheet-shaders/wasm-cloth"
-                    "${CMAKE_CURRENT_BINARY_DIR}/sheet-shaders/wasm-cloth-resize" --require-es30)
+                    "${CMAKE_CURRENT_BINARY_DIR}/generated-shaders/wasm-cloth"
+                    "${CMAKE_CURRENT_BINARY_DIR}/generated-shaders/wasm-cloth-resize" --require-es30)
             set_tests_properties(shader-cloth-move-replay-tests shader-cloth-resize-replay-tests
                 shader-cloth-fault-tests PROPERTIES
                 ENVIRONMENT "EGL_PLATFORM=surfaceless" SKIP_RETURN_CODE 77)

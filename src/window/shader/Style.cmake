@@ -8,75 +8,16 @@ option(HYPRIMATE_ENABLE_WASM "Build the required ABI v1 WASM CPU runtime with Wa
 if(NOT HYPRIMATE_ENABLE_WASM)
     message(FATAL_ERROR "Production Swarm requires HYPRIMATE_ENABLE_WASM=ON; native production fallback is not available")
 endif()
-option(HYPRIMATE_BUILD_SHEET_SHADERS "Build and install the Cloth and Paper WASM shader packages" OFF)
-set(sheet_shader_packages wasm-cloth wasm-cloth-resize wasm-cloth-transition
-    wasm-paper-worker wasm-paper-resize wasm-paper-crumple)
-
-if(HYPRIMATE_BUILD_SHEET_SHADERS)
-    if(NOT HYPRIMATE_ENABLE_WASM)
-        message(FATAL_ERROR "HYPRIMATE_BUILD_SHEET_SHADERS requires HYPRIMATE_ENABLE_WASM=ON")
-    endif()
-    if("$ENV{WASI_SDK_PATH}" STREQUAL "" OR NOT EXISTS "$ENV{WASI_SDK_PATH}/bin/clang++")
-        message(FATAL_ERROR "HYPRIMATE_BUILD_SHEET_SHADERS requires WASI_SDK_PATH to name a WASI SDK")
-    endif()
-
-    # The standalone scripts compile several translation units without exposing depfiles.
-    # Track project headers conservatively so indirect include changes rebuild the guests.
-    file(GLOB_RECURSE sheet_shader_headers CONFIGURE_DEPENDS
-        "${CMAKE_CURRENT_SOURCE_DIR}/src/*.h" "${CMAKE_CURRENT_SOURCE_DIR}/src/*.hpp"
-        "${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders/*.h" "${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders/*.hpp")
-    file(GLOB sheet_shader_model_sources CONFIGURE_DEPENDS
-        "${CMAKE_CURRENT_SOURCE_DIR}/src/window/cloth/*.cpp"
-        "${CMAKE_CURRENT_SOURCE_DIR}/src/window/paper/*.cpp"
-        "${CMAKE_CURRENT_SOURCE_DIR}/src/window/shared/*.cpp")
-    set(sheet_shader_inputs ${sheet_shader_headers} ${sheet_shader_model_sources}
-        "${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders/wasm-cxx-no-io.cpp")
-    foreach(package IN LISTS sheet_shader_packages)
-        file(GLOB package_inputs CONFIGURE_DEPENDS
-            "${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders/${package}/*.cpp"
-            "${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders/${package}/*.sh"
-            "${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders/${package}/*.py"
-            "${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders/${package}/*.json"
-            "${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders/${package}/*.glsl"
-            "${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders/${package}/*.vert"
-            "${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders/${package}/*.frag")
-        list(APPEND sheet_shader_inputs ${package_inputs})
-    endforeach()
-
-    set(sheet_shader_outputs)
-    foreach(package IN LISTS sheet_shader_packages)
-        if(HYPRIMATE_STAGED_SHADER_DIR AND EXISTS "${HYPRIMATE_STAGED_SHADER_DIR}/${package}")
-            message(FATAL_ERROR "Shader package ${package} is both generated and externally staged")
-        endif()
-        set(package_assets effect.json simulation.wasm)
-        if(package MATCHES "^wasm-cloth")
-            list(APPEND package_assets cloth.vert cloth.frag)
-        else()
-            list(APPEND package_assets paper-common.glsl paper.vert paper.frag present.frag
-                shadow-depth.vert shadow-depth.frag desktop-shadow.vert desktop-shadow.frag)
-            if(NOT package STREQUAL "wasm-paper-crumple")
-                list(APPEND package_assets surface-indices.u32le)
-            endif()
-        endif()
-        set(package_outputs)
-        foreach(asset IN LISTS package_assets)
-            list(APPEND package_outputs "${CMAKE_CURRENT_BINARY_DIR}/sheet-shaders/${package}/${asset}")
-        endforeach()
-        add_custom_command(OUTPUT ${package_outputs}
-            COMMAND ${CMAKE_COMMAND} -E env "WASI_SDK_PATH=$ENV{WASI_SDK_PATH}"
-                bash "${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders/${package}/build.sh"
-                "${CMAKE_CURRENT_BINARY_DIR}/sheet-shaders/${package}"
-            DEPENDS ${sheet_shader_inputs}
-            VERBATIM)
-        list(APPEND sheet_shader_outputs ${package_outputs})
-        install(FILES ${package_outputs} DESTINATION "${CMAKE_INSTALL_DATADIR}/hyprimate/shaders/${package}"
-            COMPONENT sheet-shaders)
-    endforeach()
-    add_custom_target(sheet-shader-packages DEPENDS ${sheet_shader_outputs})
+option(HYPRIMATE_BUILD_CLOTH_SHADERS "Build and install the opt-in Cloth WASM shader packages" OFF)
+# Construction, Liquid and Paper back default backends, so every normal
+# install builds them from checked-in sources. Cloth stays opt-in.
+set(generated_shader_packages wasm-construction wasm-liquid wasm-paper-worker wasm-paper-resize wasm-paper-crumple)
+if(HYPRIMATE_BUILD_CLOTH_SHADERS)
+    list(APPEND generated_shader_packages wasm-cloth wasm-cloth-resize wasm-cloth-transition)
 endif()
 
 # Checked-in packages contain their complete runtime assets. Generated guests are
-# installed only from an explicitly supplied staging directory.
+# built below unless an explicitly staged copy supplies them.
 set(bundled_shader_packages
     compute-particles compute-stencil cube depth diffusion environment-emitter
     fade lava motion particles planet-hop private-blend reactive-burn
@@ -87,16 +28,6 @@ foreach(package IN LISTS bundled_shader_packages)
         FILES_MATCHING PATTERN "*.json" PATTERN "*.frag" PATTERN "*.vert"
         PATTERN "*.glsl" PATTERN "*.u32le" PATTERN "*.png")
 endforeach()
-set(paper_shader_staged OFF)
-if(HYPRIMATE_BUILD_SHEET_SHADERS)
-    set(paper_shader_staged ON)
-endif()
-# An explicitly staged wasm-liquid is installed by the staged loop below and
-# stays the sole owner of that destination; the built copy is skipped then.
-set(liquid_shader_staged OFF)
-if(HYPRIMATE_STAGED_SHADER_DIR AND EXISTS "${HYPRIMATE_STAGED_SHADER_DIR}/wasm-liquid")
-    set(liquid_shader_staged ON)
-endif()
 if(HYPRIMATE_STAGED_SHADER_DIR)
     if(NOT HYPRIMATE_ENABLE_WASM)
         message(FATAL_ERROR "HYPRIMATE_STAGED_SHADER_DIR requires HYPRIMATE_ENABLE_WASM=ON")
@@ -111,9 +42,6 @@ if(HYPRIMATE_STAGED_SHADER_DIR)
         if(EXISTS "${staged}")
             if(NOT EXISTS "${staged}/effect.json" OR NOT EXISTS "${staged}/simulation.wasm")
                 message(FATAL_ERROR "Incomplete staged shader package: ${staged}")
-            endif()
-            if(package STREQUAL "wasm-paper-crumple")
-                set(paper_shader_staged ON)
             endif()
             install(DIRECTORY "${staged}" DESTINATION "${CMAKE_INSTALL_DATADIR}/hyprimate/shaders")
             math(EXPR staged_shader_count "${staged_shader_count} + 1")
@@ -239,46 +167,69 @@ add_dependencies(hyprimate wasm-swarm-package)
 install(FILES ${swarm_guest_outputs}
     DESTINATION "${CMAKE_INSTALL_DATADIR}/hyprimate/shaders/wasm-swarm")
 
-# Like Swarm, Liquid is shipped with its normal shader assets. An explicit
-# staged copy takes precedence over building this one.
-set(liquid_guest_dir "${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders/wasm-liquid")
-set(liquid_guest_output "${CMAKE_CURRENT_BINARY_DIR}/liquid-shaders/wasm-liquid")
-if(NOT liquid_shader_staged)
-    set(liquid_guest_outputs
-        "${liquid_guest_output}/effect.json"
-        "${liquid_guest_output}/simulation.wasm"
-        "${liquid_guest_output}/surface-indices.u32le"
-        "${liquid_guest_output}/liquid.vert"
-        "${liquid_guest_output}/meniscus.frag"
-        "${liquid_guest_output}/surface.frag")
-    file(GLOB liquid_guest_package_inputs CONFIGURE_DEPENDS
-        "${liquid_guest_dir}/*.cpp" "${liquid_guest_dir}/*.sh" "${liquid_guest_dir}/*.py"
-        "${liquid_guest_dir}/*.json" "${liquid_guest_dir}/*.vert" "${liquid_guest_dir}/*.frag")
-    file(GLOB_RECURSE liquid_guest_headers CONFIGURE_DEPENDS
-        "${CMAKE_CURRENT_SOURCE_DIR}/src/window/liquid/*.h"
-        "${CMAKE_CURRENT_SOURCE_DIR}/src/window/liquid/*.hpp"
-        "${CMAKE_CURRENT_SOURCE_DIR}/src/window/shared/*.h"
-        "${CMAKE_CURRENT_SOURCE_DIR}/src/window/shared/*.hpp"
-        "${CMAKE_CURRENT_SOURCE_DIR}/src/shared/*.h"
-        "${CMAKE_CURRENT_SOURCE_DIR}/src/shared/*.hpp"
-        "${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders/*.h"
-        "${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders/*.hpp")
-    add_custom_command(OUTPUT ${liquid_guest_outputs}
+# Generated first-party packages are built once with the configured SDK. An
+# explicitly staged copy owns its destination; the built copy is skipped then.
+file(GLOB_RECURSE generated_shader_headers CONFIGURE_DEPENDS
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/*.h" "${CMAKE_CURRENT_SOURCE_DIR}/src/*.hpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders/*.h" "${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders/*.hpp")
+set(generated_shader_dir "${CMAKE_CURRENT_BINARY_DIR}/generated-shaders")
+set(generated_shader_checks)
+foreach(package IN LISTS generated_shader_packages)
+    if(HYPRIMATE_STAGED_SHADER_DIR AND EXISTS "${HYPRIMATE_STAGED_SHADER_DIR}/${package}")
+        # Default packages yield to an explicit staged override; opt-in Cloth
+        # cannot be requested both ways.
+        if(package MATCHES "^wasm-cloth")
+            message(FATAL_ERROR "${package} is both generated by HYPRIMATE_BUILD_CLOTH_SHADERS and externally staged")
+        endif()
+        list(APPEND generated_shader_checks "${package}=")
+        continue()
+    endif()
+    # Packages of one family share guest sources and shader assets.
+    string(REGEX REPLACE "^(wasm-[a-z]+).*" "\\1" family "${package}")
+    if(family STREQUAL "wasm-liquid")
+        set(model_sources src/window/liquid/*.cpp src/window/shared/*.cpp)
+        set(package_assets effect.json simulation.wasm surface-indices.u32le liquid.vert meniscus.frag surface.frag)
+    elseif(family STREQUAL "wasm-cloth")
+        set(model_sources src/window/cloth/*.cpp src/window/shared/*.cpp)
+        set(package_assets effect.json simulation.wasm cloth.vert cloth.frag)
+    elseif(family STREQUAL "wasm-construction")
+        set(model_sources src/window/construction/*.cpp src/window/construction/studies/*.cpp
+            src/window/construction/art/*.png)
+        set(package_assets effect.json effect-close.json effect-crew-carry.json effect-resize.json
+            effect-unified.json simulation.wasm atlas.png close.vert construction.vert construction.frag)
+    else()
+        set(model_sources src/window/paper/*.cpp src/window/shared/*.cpp)
+        set(package_assets effect.json simulation.wasm paper-common.glsl paper.vert paper.frag present.frag
+            shadow-depth.vert shadow-depth.frag desktop-shadow.vert desktop-shadow.frag)
+        if(NOT package STREQUAL "wasm-paper-crumple")
+            list(APPEND package_assets surface-indices.u32le)
+        endif()
+    endif()
+    list(TRANSFORM model_sources PREPEND "${CMAKE_CURRENT_SOURCE_DIR}/")
+    set(package_globs)
+    foreach(extension cpp hpp sh py json glsl vert frag)
+        list(APPEND package_globs "${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders/${family}*/*.${extension}")
+    endforeach()
+    file(GLOB package_inputs CONFIGURE_DEPENDS ${package_globs} ${model_sources})
+    set(package_output "${generated_shader_dir}/${package}")
+    set(package_outputs)
+    foreach(asset IN LISTS package_assets)
+        list(APPEND package_outputs "${package_output}/${asset}")
+    endforeach()
+    add_custom_command(OUTPUT ${package_outputs}
         COMMAND ${CMAKE_COMMAND} -E env "WASI_SDK_PATH=$ENV{WASI_SDK_PATH}"
-            bash "${liquid_guest_dir}/build.sh" "${liquid_guest_output}"
-        DEPENDS ${liquid_guest_package_inputs} ${liquid_guest_headers}
-            "${CMAKE_CURRENT_SOURCE_DIR}/src/window/WindowAnimationFacts.hpp"
-            "${CMAKE_CURRENT_SOURCE_DIR}/src/window/liquid/LiquidLifecycle.cpp"
-            "${CMAKE_CURRENT_SOURCE_DIR}/src/window/liquid/LiquidMesh.cpp"
-            "${CMAKE_CURRENT_SOURCE_DIR}/src/window/liquid/LiquidPose.cpp"
-            "${CMAKE_CURRENT_SOURCE_DIR}/src/window/liquid/EdgeTransition.cpp"
-            "${CMAKE_CURRENT_SOURCE_DIR}/src/window/shared/EdgeFrame.cpp"
+            bash "${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders/${package}/build.sh" "${package_output}"
+        DEPENDS ${package_inputs} ${generated_shader_headers}
+            "${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders/wasm-cxx-no-io.cpp"
         VERBATIM)
-    add_custom_target(wasm-liquid-package DEPENDS ${liquid_guest_outputs})
-    add_dependencies(hyprimate wasm-liquid-package)
-    install(FILES ${liquid_guest_outputs}
-        DESTINATION "${CMAKE_INSTALL_DATADIR}/hyprimate/shaders/wasm-liquid")
-endif()
+    add_custom_target(${package}-package DEPENDS ${package_outputs})
+    add_dependencies(hyprimate ${package}-package)
+    install(FILES ${package_outputs} DESTINATION "${CMAKE_INSTALL_DATADIR}/hyprimate/shaders/${package}")
+    list(APPEND generated_shader_checks "${package}=${package_output}")
+endforeach()
+# The installation test receives one name=build-dir argument per package
+# (empty when staged); commas keep the list a single CTest argument.
+string(REPLACE ";" "," generated_shader_checks "${generated_shader_checks}")
 
 
 option(HYPRIMATE_SMOKE_DIAGNOSTICS "Enable intrusive Smoke qualification diagnostics" OFF)
@@ -376,15 +327,13 @@ if(BUILD_TESTING)
 
     add_executable(shader-package-selection-tests src/shader/tests/PackageSelectionTests.cpp)
     target_link_libraries(shader-package-selection-tests PRIVATE shader-package)
+    add_dependencies(shader-package-selection-tests generate-config)
+    target_include_directories(shader-package-selection-tests PRIVATE ${CONFIG_GENERATED_DIR})
     add_test(NAME shader-package-installation-tests COMMAND ${CMAKE_COMMAND}
         "-Dbuild_dir=${CMAKE_CURRENT_BINARY_DIR}"
         "-Dstaging=${CMAKE_CURRENT_BINARY_DIR}/shader-install-test"
         "-Dshader_dir=${HYPRIMATE_BUNDLED_SHADER_DIR}"
-        "-Dpaper_staged=${paper_shader_staged}"
-        "-Dliquid_staged=${liquid_shader_staged}"
-        "-Dliquid_build_dir=${liquid_guest_output}"
-        "-Dsheet_shaders=${HYPRIMATE_BUILD_SHEET_SHADERS}"
-        "-Dsheet_build_dir=${CMAKE_CURRENT_BINARY_DIR}/sheet-shaders"
+        "-Dgenerated=${generated_shader_checks}"
         "-Dtest_executable=$<TARGET_FILE:shader-package-selection-tests>"
         "-Dconfig=$<CONFIG>"
         -P "${CMAKE_CURRENT_SOURCE_DIR}/src/shader/tests/PackageInstallationTest.cmake")

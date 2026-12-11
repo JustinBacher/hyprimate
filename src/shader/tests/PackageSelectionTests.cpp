@@ -1,16 +1,20 @@
+#include "shader/BackendSelection.hpp"
 #include "shader/Package.hpp"
 #include "shader/PackageSelection.hpp"
 #include "window/paper/PaperInteractionHandoff.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <iterator>
 #include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 #include <unistd.h>
 
 namespace fs = std::filesystem;
@@ -57,15 +61,14 @@ namespace {
         check(!resolve_package_selection("bundled:sample", fixture.directory / "missing"), "missing root fails");
     }
 
-    void installed(const fs::path &root, bool paper_staged, bool liquid_build_expected,
-                   const fs::path &liquid_build_dir) {
+    void installed(const fs::path &root) {
         for (const auto *name : {"compute-particles", "compute-stencil", "cube", "depth", "diffusion",
                  "environment-emitter", "fade", "lava", "motion", "particles", "planet-hop", "private-blend",
                  "reactive-burn", "reactive-water", "refraction", "rotation", "wallpaper",
                  "workspace", "workspace-stack"})
             check(fs::is_directory(root / name), "installed package missing");
 
-        // Also load every explicitly staged package and its named manifests.
+        // Also load every installed package and its named manifests.
         for (const auto &package_dir : fs::directory_iterator(root)) {
             if (!package_dir.is_directory()) continue;
             const auto &dir = package_dir.path();
@@ -104,114 +107,114 @@ namespace {
                       "bundled Fade rejects a malformed tint rather than using its default");
             }
         }
-        const auto paper_path = resolve_package_selection("bundled:wasm-paper-crumple", root);
-        check(bool(paper_path) == paper_staged, "Paper selector matches explicit staging");
-        if (paper_staged) {
-            const auto paper = load_package(*paper_path);
-            check(paper && paper->supports(Event::Open), "installed Paper worker exposes Open");
-            check(paper && paper->window_lifecycle &&
-                      paper->window_lifecycle->worker_version == 3 &&
-                      paper->window_lifecycle->handoff_bytes == hyprimate::paper_interaction_handoff::V3Bytes &&
-                      paper->window_lifecycle->continue_open_to_close,
-                  "installed Paper selector retains its handoff worker contract");
-        }
-        // The qualified Close default resolves bundled:wasm-liquid, so it must
-        // be present in every ordinary install: built from checked-in sources,
-        // or as an explicitly staged override when one was supplied.
-        const auto liquid_path = resolve_package_selection("bundled:wasm-liquid", root);
-        check(bool(liquid_path), "installed Liquid selector resolution");
-        const auto liquid_dir = root / "wasm-liquid";
-        for (const auto *asset : {"effect.json", "simulation.wasm", "surface-indices.u32le",
-                 "liquid.vert", "meniscus.frag", "surface.frag"})
-            check(fs::is_regular_file(liquid_dir / asset) && fs::file_size(liquid_dir / asset) > 0,
-                  "installed Liquid runtime asset missing");
-        auto liquid = load_package(*liquid_path);
-        if (!liquid) throw std::runtime_error("bundled:wasm-liquid: " + liquid.error());
-        check(liquid->supports(Event::Open) && liquid->supports(Event::Move) && liquid->supports(Event::Close),
-              "installed Liquid selector supports Open, Move and Close");
-        if (liquid_build_expected) {
-            check(liquid->window_lifecycle &&
-                      liquid->window_lifecycle->close_placement == WindowClosePlacement::Fixed,
-                  "built Liquid uses the qualified fixed Close placement");
-            auto built = load_package((liquid_build_dir / "effect.json").string());
-            if (!built) throw std::runtime_error("wasm-liquid build package: " + built.error());
-            liquid->path.clear();
-            built->path.clear();
-            check(*liquid == *built, "installed Liquid matches built package");
-        }
     }
 
-    void sheet_packages(const fs::path &installed_root, const fs::path &build_root) {
-        struct Case {
-            const char *name;
-            Event event;
-            bool transition;
-            bool cloth;
-        };
-        constexpr Case cases[] = {
-            {"wasm-cloth", Event::Move, false, true},
-            {"wasm-cloth-resize", Event::Resize, false, true},
-            {"wasm-cloth-transition", Event::Open, true, true},
-            {"wasm-paper-worker", Event::Move, false, false},
-            {"wasm-paper-resize", Event::Resize, false, false},
-            {"wasm-paper-crumple", Event::Open, true, false},
-        };
-        Fixture external;
-        for (const auto &test : cases) {
-            const auto installed_dir = installed_root / test.name;
-            const auto build_dir = build_root / test.name;
-            const auto external_dir = external.directory / test.name;
-            const auto resolved = resolve_package_selection(std::string("bundled:") + test.name, installed_root);
-            check(bool(resolved), "installed sheet selector resolution");
-            auto installed_package = load_package(*resolved);
-            auto build_package = load_package((build_dir / "effect.json").string());
-            if (!installed_package) throw std::runtime_error(std::string(test.name) + ": " + installed_package.error());
-            if (!build_package) throw std::runtime_error(std::string(test.name) + ": " + build_package.error());
-            fs::copy(installed_dir, external_dir, fs::copy_options::recursive);
-            auto external_package = load_package((external_dir / "effect.json").string());
-            if (!external_package) throw std::runtime_error(std::string(test.name) + ": " + external_package.error());
-            for (const auto event : {Event::Open, Event::Close, Event::Move, Event::Resize,
-                     Event::Workspace, Event::Wallpaper})
-                check(installed_package->supports(event) ==
-                          (event == test.event || (event == Event::Close && test.transition)),
-                      "sheet package event capabilities");
-            const auto &lifecycle = installed_package->window_lifecycle;
-            check(lifecycle && lifecycle->worker_version == 3 && lifecycle->presentation_checkpoints &&
-                      lifecycle->handoff_bytes && lifecycle->continue_open_to_close == test.transition,
-                  "sheet package retains worker and continuation capabilities");
-            for (const auto *asset : {"effect.json", "simulation.wasm"})
-                check(fs::is_regular_file(installed_dir / asset), "sheet runtime asset missing");
-            if (test.cloth) {
-                for (const auto *asset : {"cloth.vert", "cloth.frag"})
-                    check(fs::is_regular_file(installed_dir / asset), "cloth runtime asset missing");
-            } else {
-                for (const auto *asset : {"paper-common.glsl", "paper.vert", "paper.frag", "present.frag",
-                         "shadow-depth.vert", "shadow-depth.frag", "desktop-shadow.vert", "desktop-shadow.frag"})
-                    check(fs::is_regular_file(installed_dir / asset), "paper runtime asset missing");
-                if (!test.transition)
-                    check(fs::is_regular_file(installed_dir / "surface-indices.u32le"), "paper indices missing");
+    bool same_bytes(const fs::path &left, const fs::path &right) {
+        std::ifstream a(left, std::ios::binary), b(right, std::ios::binary);
+        return a && b && std::equal(std::istreambuf_iterator<char>(a), std::istreambuf_iterator<char>(),
+                                    std::istreambuf_iterator<char>(b), std::istreambuf_iterator<char>());
+    }
+
+    // `entry` is name=build-dir; the build dir is empty for a staged package.
+    void generated_package(const fs::path &root, std::string_view entry) {
+        const auto split = entry.find('=');
+        check(split != std::string_view::npos, "generated package argument must be name=build-dir");
+        const std::string name{entry.substr(0, split)};
+        const fs::path build_dir{std::string{entry.substr(split + 1)}};
+        const auto installed_dir = root / name;
+        const auto resolved = resolve_package_selection("bundled:" + name, root);
+        if (!resolved) throw std::runtime_error(name + ": not installed");
+        auto package = load_package(*resolved);
+        if (!package) throw std::runtime_error(name + ": " + package.error());
+        if (!build_dir.empty())
+            for (const auto &asset : fs::directory_iterator(build_dir))
+                check(fs::file_size(asset.path()) > 0 && same_bytes(asset.path(), installed_dir / asset.path().filename()),
+                      "installed generated asset differs from its build output");
+
+        const auto &lifecycle = package->window_lifecycle;
+        if (name == "wasm-liquid") {
+            check(package->supports(Event::Open) && package->supports(Event::Move) && package->supports(Event::Close),
+                  "installed Liquid supports Open, Move and Close");
+            if (!build_dir.empty())
+                check(lifecycle && lifecycle->close_placement == WindowClosePlacement::Fixed,
+                      "built Liquid uses the qualified fixed Close placement");
+        } else if (name == "wasm-construction") {
+            // Every manifest loads, and the unified guest serves the whole
+            // lifecycle through one instance.
+            check(package->supports(Event::Open), "installed Construction default manifest supports Open");
+            for (const auto &entry : fs::directory_iterator(installed_dir)) {
+                if (entry.path().extension() != ".json") continue;
+                check(bool(load_package(entry.path().string())), "construction manifest loads");
             }
-            installed_package->path.clear();
-            build_package->path.clear();
-            external_package->path.clear();
-            check(*installed_package == *build_package && *installed_package == *external_package,
-                  "build, installed and external packages have identical content");
-            check(fs::remove(external_dir / (test.cloth ? "cloth.vert" : "paper.frag")), "remove copied asset");
-            check(!load_package((external_dir / "effect.json").string()), "missing copied shader must fail to load");
+            const auto unified_path =
+                resolve_package_selection("bundled:wasm-construction/effect-unified", root);
+            check(bool(unified_path), "construction unified selector resolution");
+            const auto unified = load_package(*unified_path);
+            check(unified && unified->supports(Event::Open) && unified->supports(Event::Move) &&
+                      unified->supports(Event::Resize) && unified->supports(Event::Close),
+                  "construction unified supports Open, Move, Resize and Close");
+        } else {
+            // Paper and Cloth sheets: one event each, transitions continue Open into Close.
+            const bool transition = name == "wasm-paper-crumple" || name == "wasm-cloth-transition";
+            const auto event = transition ? Event::Open : name.ends_with("-resize") ? Event::Resize : Event::Move;
+            for (const auto candidate : {Event::Open, Event::Close, Event::Move, Event::Resize,
+                     Event::Workspace, Event::Wallpaper})
+                check(package->supports(candidate) ==
+                          (candidate == event || (candidate == Event::Close && transition)),
+                      "sheet package event capabilities");
+            check(lifecycle && lifecycle->worker_version == 3 && lifecycle->presentation_checkpoints &&
+                      lifecycle->handoff_bytes && lifecycle->continue_open_to_close == transition,
+                  "sheet package retains worker and continuation capabilities");
+            if (name == "wasm-paper-crumple")
+                check(lifecycle->handoff_bytes == hyprimate::paper_interaction_handoff::V3Bytes,
+                      "installed Paper retains its handoff worker contract");
         }
+
+        // An installed package is self-contained: a copy loads identically,
+        // and a copy without its fragment shaders fails instead of finding them elsewhere.
+        Fixture external;
+        const auto copy = external.directory / name;
+        fs::copy(installed_dir, copy, fs::copy_options::recursive);
+        auto copied = load_package((copy / "effect.json").string());
+        if (!copied) throw std::runtime_error(name + " copy: " + copied.error());
+        package->path.clear();
+        copied->path.clear();
+        check(*package == *copied, "copied generated package loads identically");
+        std::vector<fs::path> fragments;
+        for (const auto &asset : fs::directory_iterator(copy))
+            if (asset.path().extension() == ".frag") fragments.push_back(asset.path());
+        check(!fragments.empty(), "generated package has fragment shaders");
+        for (const auto &fragment : fragments) fs::remove(fragment);
+        check(!load_package((copy / "effect.json").string()), "copy without its shaders must fail to load");
+    }
+
+    // Every case whose backend defaults to a bundled package must resolve in
+    // an ordinary install.
+    void default_package_selectors(const fs::path &root) {
+        using hyprimate::backend::Case;
+        using hyprimate::config::Style;
+        for (const auto style : {Style::Liquid, Style::Paper, Style::Construction})
+            for (const auto &[which, event] : {std::pair{Case::Open, Event::Open}, std::pair{Case::Close, Event::Close},
+                     std::pair{Case::Move, Event::Move}, std::pair{Case::Resize, Event::Resize}}) {
+                const auto selector = hyprimate::backend::bundled_package_selector(style, which);
+                if (!selector) continue;
+                const auto path = resolve_package_selection(*selector, root);
+                if (!path) throw std::runtime_error(std::string(*selector) + ": not installed");
+                const auto package = load_package(*path);
+                if (!package) throw std::runtime_error(std::string(*selector) + ": " + package.error());
+                check(package->supports(event), "default package declares its case");
+            }
     }
 }
 
 int main(int argc, char **argv) {
     try {
-        if (argc == 4 && std::string_view(argv[1]) == "--sheet") {
-            sheet_packages(argv[2], argv[3]);
-        } else {
-            check(argc == 5, "expected installed shader directory and package build options");
-            selectors();
-            installed(argv[1], std::string_view(argv[2]) == "ON",
-                      std::string_view(argv[3]) != "ON", argv[4]);
-        }
+        check(argc >= 2, "expected the installed shader directory and generated package arguments");
+        const fs::path root = argv[1];
+        selectors();
+        installed(root);
+        for (int i = 2; i < argc; ++i) generated_package(root, argv[i]);
+        default_package_selectors(root);
         std::cout << "PackageSelectionTests passed\n";
         return 0;
     } catch (const std::exception &error) {
