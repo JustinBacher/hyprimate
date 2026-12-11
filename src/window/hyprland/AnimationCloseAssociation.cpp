@@ -186,8 +186,8 @@ void CAnimationCloseRenderer::on_fadeout_created(
             presentation.x = facts.native_box.x + (facts.native_box.w - presentation.w) / 2;
             presentation.y = facts.native_box.y + (facts.native_box.h - presentation.h) / 2;
             if (!close_sampling_interior(EXPECTED->source_device, presentation)) {
-                LOG(Log::WARN, "[hyprimate] shader close using native fallback: "
-                    "recentered snapshot exterior is not certified");
+                LOG(Log::WARN, "[hyprimate] shader close declined: recentered snapshot exterior is not certified; "
+                    "leaving normal compositor presentation");
             }
         }
     }

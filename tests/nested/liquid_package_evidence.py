@@ -248,8 +248,8 @@ def verify(session, manifest, blur, centered_close=False, backend_default=False)
     if expect_package_close:
         if package_close < 8 or native_close:
             raise RuntimeError(('authorized package close did not draw', observations[package_key]['close']))
-    elif package_close != 0 or native_close < 8:
-        raise RuntimeError(('recentered Liquid Close must select built-in Liquid before admission',
+    elif package_close or (native_close < 8 if backend_default else native_close != 0):
+        raise RuntimeError(('recenter denial did not match the selection policy',
                             observations[package_key]['close']))
     return observations
 
@@ -262,7 +262,7 @@ def verify_close_receipts(observations, log_path, manifest, blur, backend_defaul
     package_key = 'default' if backend_default else 'package'
     package = observations[package_key]
     package['fallback_lines'] = [
-        line for line in lines if 'shader close using native fallback' in line]
+        line for line in lines if 'shader close backend faulted; falling back' in line]
     package['close_blur_routes'] = [
         line for line in lines if 'shader close blur queued:' in line]
     lifecycle = json.loads(manifest.read_text())['window_lifecycle']

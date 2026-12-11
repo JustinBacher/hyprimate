@@ -85,6 +85,7 @@ namespace {
             const auto selector = bundled_package_selector(config.style, CASES[i]);
             if (!selector) continue;
             requests[i].path = std::string{*selector};
+            requests[i].allow_native_fallback = true;
             requests[i].parameters =
                 mapped_parameters_json(*selector,
                     window_parameters(config, config.style, CASES[i]), requests[i].parameters)
@@ -397,14 +398,16 @@ void CPluginRuntime::Impl::configure(bool refresh_effects) {
                         std::fprintf(stderr, "[hyprimate] external effect %s%s\n",
                             EVENT_NAMES[index], errors[index].c_str());
 #endif
-                    // Migration contract: warn once per distinct failure;
-                    // the native renderer serves this case meanwhile.
-                    const std::string warning_key =
-                        std::string{EVENT_NAMES[index]} + errors[index];
+                    // Only automatic bundled migration requests retain the
+                    // compatibility fallback. An explicit path owns its event.
+                    const bool legacy = shader_requests[index].allow_native_fallback;
+                    const std::string warning_key = std::string{legacy ? "implicit:" : "explicit:"} +
+                        EVENT_NAMES[index] + errors[index];
                     if (m_backend_warnings.insert(warning_key).second) {
-                        LOG(Log::WARN,
-                            "[hyprimate] package backend for {} unavailable, using the native renderer: {}",
-                            EVENT_NAMES[index], errors[index]);
+                        LOG(Log::WARN, "[hyprimate] package backend for {} unavailable, {}: {}",
+                            EVENT_NAMES[index], legacy ? "using the native renderer" :
+                                "leaving normal compositor presentation",
+                            errors[index]);
                         notify(std::string{"[hyprimate] external effect "} +
                             EVENT_NAMES[index] + errors[index]);
                     }

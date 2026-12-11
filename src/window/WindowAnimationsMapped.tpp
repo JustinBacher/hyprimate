@@ -527,6 +527,7 @@ namespace hyprimate::animation {
             const auto CURRENT_HANDLE = *window.handle;
             Effects effects;
             bool accepted = false;
+            bool strict_open = false;
             const auto INITIAL = detail::place(
                 observation, m_port.neighbourhood(window.window), acquired ? m_seed : next_seed());
             visit(CURRENT_HANDLE, [&]<class Style>(auto &slot, auto &resources) {
@@ -535,6 +536,8 @@ namespace hyprimate::animation {
                     if (open_override) record(CURRENT_HANDLE)->native_open_fallback = m_policy.style;
                 }
                 accepted = Style::open(slot.state, INITIAL, resources, effects);
+                if constexpr (requires { Style::strict_open_request(slot.state); })
+                    strict_open = open_override && Style::strict_open_request(slot.state);
                 if constexpr (requires { Style::uses_window_lifecycle(slot.state); }) {
                     // Profile setup selects the event; Observe owns every action.
                     if (accepted && Style::uses_window_lifecycle(slot.state) &&
@@ -563,6 +566,7 @@ namespace hyprimate::animation {
                 if (const auto *entry = record(CURRENT_HANDLE);
                     entry != nullptr && entry->life != Life::Mapped) return;
                 if (window.native_open_retry) return;
+                if (strict_open && !(window.native_open_goal && independent_motion(*window.native_open_goal))) return;
             } else if (accepted) {
                 if (auto *entry = record(CURRENT_HANDLE)) entry->continuation_event_seed = INITIAL.seed;
                 if (exclusive_open) {
