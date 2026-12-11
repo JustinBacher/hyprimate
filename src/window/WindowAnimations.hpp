@@ -284,12 +284,14 @@ namespace hyprimate::animation {
         void tick_screen(ScreenFacts &facts, MonitorId monitor);
         bool usable_observation(Tracked &window, const std::optional<Observation> &observation);
         std::optional<Observation> sample_window(Tracked &window, const FrameStamp &stamp);
+        // Native or exclusive Open interpolation toward the opening goal; not a move/resize request.
+        bool open_interpolation(const Tracked &window, const Observation &observation, const Motion &motion) const;
         std::optional<MotionKind> motion_kind(const Tracked &window, const Observation &observation,
             const std::optional<Motion> &motion) const;
         void begin_mapped(
             Tracked &window, std::optional<Observation> &observation, const std::optional<Motion> &motion,
             std::optional<MotionKind> active_motion,
-            std::optional<config::Style> motion_style_override);
+            std::optional<config::Style> motion_style_override, bool open_interpolation);
         void present_mapped(Tracked &window, Record &entry, const Observation &observation);
         void frame_mapped(Tracked &window, const FrameStamp &stamp);
         bool refresh_fadeout(Record &entry, const std::optional<FadeoutFacts> &fadeout);

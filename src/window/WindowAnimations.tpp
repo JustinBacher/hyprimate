@@ -671,23 +671,24 @@ namespace hyprimate::animation {
                m_port.tail_source_allowed(window.window, window.id, true);
     }
     template <class Port, class... Styles>
-    std::optional<MotionKind> CWindowAnimations<Port, StyleList<Styles...>>::motion_kind(
-        const Tracked &window, const Observation &observation, const std::optional<Motion> &motion) const {
-        if (!m_policy.enabled || m_policy.inert || !m_policy.movement) return std::nullopt;
-        if (observation.resize_held) return MotionKind::Resize;
-        if (observation.held) return MotionKind::Move;
-        if (!motion) return std::nullopt;
-
+    bool CWindowAnimations<Port, StyleList<Styles...>>::open_interpolation(
+        const Tracked &window, const Observation &observation, const Motion &motion) const {
         // Native open interpolation is not a move/resize request. A grab,
         // workspace shift, or retarget can still take over in this very sample.
         const Box *open_goal = window.exclusive_open_goal ? &*window.exclusive_open_goal :
             window.native_open_goal && (observation.animating_in || window.opening_seen)
                 ? &*window.native_open_goal : nullptr;
-        if (open_goal && !motion->workspace_shifted &&
+        return open_goal && !motion.workspace_shifted &&
             detail::same_box(observation.goal_body, *open_goal) &&
-            (observation.layout_animated || (window.previous && window.previous->layout_animated))) {
-            return std::nullopt;
-        }
+            (observation.layout_animated || (window.previous && window.previous->layout_animated));
+    }
+    template <class Port, class... Styles>
+    std::optional<MotionKind> CWindowAnimations<Port, StyleList<Styles...>>::motion_kind(
+        const Tracked &window, const Observation &observation, const std::optional<Motion> &motion) const {
+        if (!m_policy.enabled || m_policy.inert || !m_policy.movement) return std::nullopt;
+        if (observation.resize_held) return MotionKind::Resize;
+        if (observation.held) return MotionKind::Move;
+        if (!motion || open_interpolation(window, observation, *motion)) return std::nullopt;
         if (motion->resized) return MotionKind::Resize;
         if (motion->translated) return MotionKind::Move;
         return std::nullopt;

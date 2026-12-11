@@ -305,7 +305,7 @@ namespace hyprimate::animation {
     void CWindowAnimations<Port, StyleList<Styles...>>::begin_mapped(
         Tracked &window, std::optional<Observation> &sample, const std::optional<Motion> &motion,
         std::optional<MotionKind> active_motion,
-        std::optional<config::Style> motion_style_override) {
+        std::optional<config::Style> motion_style_override, bool open_interpolation) {
         const auto &observation = *sample;
         const auto WINDOW_ID = window.id;
         const auto INCARNATION = window.incarnation;
@@ -612,10 +612,10 @@ namespace hyprimate::animation {
                     end(*handle, End::Interrupted);
                 }
             }
-        } else if (!window.handle &&
-            !(observation.animating_in && m_policy.open_style && window.native_open_goal &&
-                !independent_motion(*window.native_open_goal)) &&
+        } else if (!window.handle && !(m_policy.open_style && open_interpolation) &&
             base_moves() && mapped_allowed(m_policy.style, nullptr)) {
+            // An overridden Open's interpolation is not base-style motion, even after
+            // the Open instance ended early (e.g. an instance-only package fault).
             acquire(window, observation, next_seed(), m_policy.style);
         }
     }
@@ -817,7 +817,11 @@ namespace hyprimate::animation {
                     std::chrono::duration<double>(stamp.now - window.previous_sample).count();
             }
         }
-        auto ACTIVE_MOTION = motion_kind(window, bypass_sample ? *bypass_sample : *observation, motion);
+        const auto &CLASSIFIED = bypass_sample ? *bypass_sample : *observation;
+        auto ACTIVE_MOTION = motion_kind(window, CLASSIFIED, motion);
+        // Classified before begin_mapped clears the opening goals for this sample.
+        const bool OPEN_INTERPOLATION = !ACTIVE_MOTION && motion && !CLASSIFIED.held && !CLASSIFIED.resize_held &&
+            open_interpolation(window, CLASSIFIED, *motion);
         std::optional<config::Style> motion_style_override;
         if (ACTIVE_MOTION == MotionKind::Resize && !m_policy.resize_style && motion && motion->translated) {
             bool translated_resize = false;
@@ -844,7 +848,7 @@ namespace hyprimate::animation {
         }
         window.previous_sample = stamp.now;
         window.workspace_movement = WORKSPACE_MOVEMENT;
-        begin_mapped(window, observation, motion, ACTIVE_MOTION, motion_style_override);
+        begin_mapped(window, observation, motion, ACTIVE_MOTION, motion_style_override, OPEN_INTERPOLATION);
         if (!observation || !still_borrowed()) {
             return;
         }
