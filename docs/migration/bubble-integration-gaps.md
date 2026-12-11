@@ -90,10 +90,10 @@ Close the named host integration gaps for Bubble: (1) CPU-emitted glass deposits
 
 For each of the following, produce evidence on **both** NVIDIA GLES 3.2 and Mesa GLES 3.0:
 
-1. **Mapped refraction:** The package samples the lower scene, with an isolated, fully repainted crop. From-rest Close has no crop. Retaining the last mapped crop for interrupted Close requires independent authorization and remains open. Output capture exclusion is not guaranteed on stock.
+1. **Backdrop:** For Open and Move, the package samples an isolated, fully repainted lower-scene crop. From-rest Close has no retained crop. For interrupted Close, [compositor-owned blur is the accepted visual substitute](../unified-runtime.md#interrupted-bubble-close-use-blur-on-stock) where stock admits it; otherwise fade without a backdrop. Verify both paths before cutover. Exact retained refraction with capture exclusion would require Hyprland changes and is not a stock parity gate.
 2. **Wake/vestige:** CPU-emitted glass deposits and wakes persist after window close on independent clocks. They draw below the owner while present, and after the window otherwise. Retirement occurs when they settle, not when the window animation ends.
 3. **Production output lease:** All GPU resources are properly allocated and retired. No leaks after close with active wakes/vestiges.
-4. **Full lifecycle:** Open, Move, Resize, Close, and wake/vestige persistence all match native visual output within tolerance on the same driver.
+4. **Full lifecycle:** Compare Open, Move, Resize, Close, and wake/vestige persistence against native on the same driver. The interrupted-Close backdrop substitution above is intentional; compare the film, rupture, and cleanup without requiring pixel parity for the backdrop.
 
 ## Deliverables
 

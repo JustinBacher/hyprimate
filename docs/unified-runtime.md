@@ -409,6 +409,27 @@ scales and transforms, retained refraction in interrupted Close, and the
 production detached output lease remain unqualified. Native Bubble remains
 the default.
 
+#### Interrupted Bubble Close: use blur on stock
+
+For interrupted Close, use a light compositor-owned blur in place of the
+last mapped refraction. Keep the film, curls, and droplets, and fade the
+blur with the intact membrane as it tears. Blur softens the scene instead of
+bending it; that difference is acceptable for the short Close animation.
+
+The [existing posed Close blur path](shaders.md#native-blur) works on stock
+Hyprland when the fixed Close was admitted with native blur already available.
+The package supplies coverage, not backdrop pixels. If blur is unavailable,
+fade the film without a backdrop rather than borrowing a stale scene crop or
+substituting a wallpaper cutout. This is an accepted design, not an implemented
+or qualified Bubble Close route. The screen-sharing warning still applies.
+
+Preserving **true retained scene refraction** with the required privacy
+guarantees would require Hyprland changes: a compositor-issued backdrop
+receipt that can be revalidated across the mapped-to-fadeout handoff, and
+capture exclusion for the derived paint even when capture copies a completed
+frame. The blur fallback does not need that receipt or exclusion fence for
+sampling, and it does not change the compositor's capture policy.
+
 The opt-in [Cloth Move](../examples/shaders/wasm-cloth/) and
 [Resize](../examples/shaders/wasm-cloth-resize/) packages use normalized v3
 workers and publish the rendered pose, velocity and alpha in a Cloth-specific
