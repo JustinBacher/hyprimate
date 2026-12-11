@@ -1,13 +1,3 @@
-target_sources(hyprimate-core PRIVATE
-    src/window/paper/PaperCrumple.cpp
-    src/window/paper/PaperInteraction.cpp
-    src/window/paper/PaperTopology.cpp
-    src/window/paper/PaperContact.cpp
-    src/window/paper/PaperWorkers.cpp
-)
-find_package(Threads REQUIRED)
-target_link_libraries(hyprimate-core PRIVATE Threads::Threads)
-
 if(BUILD_TESTING)
     add_executable(paper-crumple-tests src/window/paper/tests/PaperCrumpleTests.cpp)
     target_link_libraries(paper-crumple-tests PRIVATE hyprimate-core)

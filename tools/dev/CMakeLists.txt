@@ -15,6 +15,7 @@ if(NOT HYPRIMATE_SOURCE_DIR)
 endif()
 # HYPRIMATE_SOURCE_DIR may point at another checkout (a baseline worktree) so both sides of a comparison are
 # built by the same wrapper.
+set(HYPRIMATE_COMPOSITORS hyprland)
 add_subdirectory(${HYPRIMATE_SOURCE_DIR} hyprimate)
 
 add_subdirectory(bench)

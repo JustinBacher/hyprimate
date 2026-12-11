@@ -21,8 +21,6 @@ if(TARGET clang-tidy-check)
     add_dependencies(clang-tidy-check generate-planet-shaders)
 endif()
 
-pkg_check_modules(PLANET_GLES REQUIRED IMPORTED_TARGET glesv2)
-target_sources(hyprimate-core PRIVATE src/workspace/planet_hop/PlanetScene.cpp)
 add_library(planet-gl STATIC
     src/workspace/planet_hop/PlanetGlRenderer.cpp
     src/workspace/planet_hop/PlanetGlResources.cpp
@@ -30,12 +28,11 @@ add_library(planet-gl STATIC
     src/workspace/planet_hop/PlanetDepth.cpp)
 target_include_directories(planet-gl PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
 # depth_source is a production setting, not evidence tooling: retain bounded PNG decoding.
-target_link_libraries(planet-gl PUBLIC hyprimate-core PkgConfig::PLANET_GLES PRIVATE PNG::PNG)
+target_link_libraries(planet-gl PUBLIC hyprimate-core PkgConfig::GLES PRIVATE PNG::PNG)
 target_compile_options(planet-gl PRIVATE -frtti $<$<CXX_COMPILER_ID:GNU>:-fno-gnu-unique>)
-pkg_search_module(PLANET_LUA REQUIRED IMPORTED_TARGET ${HYPRIMATE_LUA_MODULES})
 target_sources(hyprimate PRIVATE src/workspace/planet_hop/PlanetRenderer.cpp
     src/workspace/planet_hop/PlanetCurves.cpp src/workspace/planet_hop/PlanetSpring.cpp)
-target_link_libraries(hyprimate PRIVATE planet-gl PkgConfig::PLANET_LUA)
+target_link_libraries(hyprimate PRIVATE planet-gl)
 
 if(BUILD_TESTING)
     pkg_check_modules(PLANET_HYPRUTILS REQUIRED IMPORTED_TARGET hyprutils)
@@ -54,7 +51,7 @@ if(BUILD_TESTING)
     target_link_options(planet-curves-tests PRIVATE "LINKER:--gc-sections"
         "LINKER:--wrap=_ZN9Hyprutils9Animation17CAnimationManager12bezierExistsERKNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEE")
     target_link_libraries(planet-curves-tests PRIVATE
-        hyprimate-core PkgConfig::HYPRLAND PkgConfig::PLANET_LUA PkgConfig::PLANET_HYPRUTILS)
+        hyprimate-core PkgConfig::HYPRLAND PkgConfig::HYPRLAND_LUA PkgConfig::PLANET_HYPRUTILS)
     add_test(NAME planet-curves-tests COMMAND planet-curves-tests)
 
     add_executable(planet-depth-io-tests

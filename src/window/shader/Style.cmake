@@ -1,5 +1,3 @@
-pkg_check_modules(SHADER_GLES REQUIRED IMPORTED_TARGET glesv2)
-
 include(GNUInstallDirs)
 set(HYPRIMATE_BUNDLED_SHADER_DIR "${CMAKE_INSTALL_FULL_DATADIR}/hyprimate/shaders")
 set(HYPRIMATE_STAGED_SHADER_DIR "" CACHE PATH
@@ -61,7 +59,7 @@ add_library(compute-gles STATIC
     src/compute/FieldStorage.cpp
     src/compute/NativeBackend.cpp
     src/compute/SlibsBackend.cpp)
-target_link_libraries(compute-gles PUBLIC compute-source PkgConfig::SHADER_GLES)
+target_link_libraries(compute-gles PUBLIC compute-source PkgConfig::GLES)
 
 add_library(shader-package STATIC src/shader/Package.cpp src/shader/PackageSelection.cpp src/shader/ShaderSource.cpp src/shader/PackageValidation.cpp)
 target_include_directories(shader-package PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)

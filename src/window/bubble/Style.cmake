@@ -14,24 +14,6 @@ add_custom_command(
 )
 add_custom_target(generate-bubble-shaders DEPENDS ${CONFIG_GENERATED_DIR}/bubble_shaders_generated.hpp)
 
-target_sources(hyprimate-core PRIVATE
-    src/window/bubble/Bubble.cpp
-    src/window/bubble/BubbleFrame.cpp
-    src/window/bubble/BubbleFoam.cpp
-    src/window/bubble/BubbleFoamAccess.cpp
-    src/window/bubble/BubbleFormation.cpp
-    src/window/bubble/BubbleRupture.cpp
-    src/window/bubble/BubbleRuptureEvents.cpp
-    src/window/bubble/BubbleSheets.cpp
-    src/window/bubble/BubbleDebris.cpp
-    src/window/bubble/BubbleOptics.cpp
-    src/window/bubble/BubbleMotion.cpp
-    src/window/bubble/BubbleDeformation.cpp
-    src/window/bubble/BubbleMicrobubbles.cpp
-    src/window/bubble/BubbleMotionTrail.cpp
-    src/window/bubble/BubbleWake.cpp
-)
-
 target_sources(hyprimate PRIVATE
     src/window/bubble/BubbleLiveStyle.cpp
     src/window/bubble/BubbleRenderer.cpp

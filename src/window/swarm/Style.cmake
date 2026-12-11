@@ -14,13 +14,6 @@ add_custom_command(
 )
 add_custom_target(generate-swarm-shaders DEPENDS ${CONFIG_GENERATED_DIR}/swarm_shaders_generated.hpp)
 
-target_sources(hyprimate-core PRIVATE
-    src/window/swarm/Swarm.cpp
-    src/window/swarm/SwarmStep.cpp
-    src/window/swarm/SwarmSprite.cpp
-    src/window/swarm/SwarmSpriteProjection.cpp
-)
-
 target_sources(hyprimate PRIVATE
     src/window/swarm/SwarmLiveStyle.cpp
 )
@@ -87,7 +80,7 @@ if(BUILD_TESTING)
     target_include_directories(swarm-native-pass-probe PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/src ${CONFIG_GENERATED_DIR})
     cmake_language(DEFER CALL target_link_libraries swarm-native-pass-probe PRIVATE
-        hyprimate hyprimate-core shader-gles PkgConfig::HYPRLAND PkgConfig::PLANET_LUA
+        hyprimate hyprimate-core shader-gles PkgConfig::HYPRLAND PkgConfig::HYPRLAND_LUA
         PkgConfig::TEST_EGL nlohmann_json::nlohmann_json)
     target_compile_definitions(swarm-native-pass-probe PRIVATE HYPRIMATE_SPRITE_DIR="${HYPRIMATE_SPRITE_DIR}"
         HYPRIMATE_EMBED_BUILTIN_SPRITES=${swarm_embed_builtin})

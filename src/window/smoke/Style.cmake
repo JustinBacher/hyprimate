@@ -14,11 +14,6 @@ add_custom_command(
 )
 add_custom_target(generate-smoke-shaders DEPENDS ${CONFIG_GENERATED_DIR}/smoke_shaders_generated.hpp)
 
-target_sources(hyprimate-core PRIVATE
-    src/window/smoke/Smoke.cpp
-    src/window/smoke/SmokeTransit.cpp
-)
-
 target_sources(hyprimate PRIVATE
     src/window/smoke/SmokeLiveStyle.cpp
     src/window/smoke/SmokeRenderer.cpp

@@ -1,10 +1,3 @@
-target_sources(hyprimate-core PRIVATE
-    src/window/liquid/EdgeTransition.cpp
-    src/window/liquid/LiquidLifecycle.cpp
-    src/window/liquid/LiquidPose.cpp
-    src/window/liquid/LiquidMesh.cpp
-)
-
 if(BUILD_TESTING)
     add_executable(liquid-mesh-tests src/window/liquid/tests/LiquidMeshTests.cpp)
     target_link_libraries(liquid-mesh-tests PRIVATE hyprimate-core)

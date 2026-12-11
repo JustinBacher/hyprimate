@@ -78,7 +78,7 @@ def system_checks() -> list[dict]:
     import subprocess
     pkg = subprocess.run(["pkg-config", "--modversion", "hyprland"], capture_output=True, text=True, check=False)
     checks.append({"check": "hyprland-dev-headers", "value": pkg.stdout.strip() or None,
-                   "note": "pkg-config hyprland (needed to configure the project at all)",
+                   "note": "pkg-config hyprland (required by the Hyprland development profile)",
                    "found": pkg.returncode == 0})
     checks.append({"check": "cpus", "value": os.cpu_count(), "note": ""})
     return checks

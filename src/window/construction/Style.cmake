@@ -9,23 +9,6 @@ add_custom_command(OUTPUT ${construction_header}
     VERBATIM)
 add_custom_target(generate-construction-atlas DEPENDS ${construction_header})
 
-target_sources(hyprimate-core PRIVATE
-    ${construction_dir}/ConstructionSite.cpp
-    ${construction_dir}/ConstructionCrew.cpp
-    ${construction_dir}/studies/IntactTransport.cpp
-    ${construction_dir}/studies/IntactTransportCarry.cpp
-    ${construction_dir}/studies/IntactTransportCrane.cpp
-    ${construction_dir}/studies/EdgeStretch.cpp
-    ${construction_dir}/studies/PieceRelocation.cpp
-    ${construction_dir}/studies/RegionalClose.cpp
-    ${construction_dir}/studies/RegionalCloseMesh.cpp
-    ${construction_dir}/ConstructionCloseSite.cpp
-    ${construction_dir}/ConstructionCloseSource.cpp
-    ${construction_dir}/ConstructionCloseArt.cpp
-    ${construction_dir}/ConstructionMotionArt.cpp
-    ${construction_dir}/ConstructionCraneArt.cpp
-    ${construction_dir}/ConstructionPieceArt.cpp
-    ${construction_dir}/ConstructionMotionSite.cpp)
 if(TARGET clang-tidy-check)
     add_dependencies(clang-tidy-check generate-construction-atlas)
 endif()

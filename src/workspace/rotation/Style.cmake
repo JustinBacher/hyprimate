@@ -1,4 +1,3 @@
-target_sources(hyprimate-core PRIVATE src/workspace/rotation/RotationGeometry.cpp)
 target_sources(hyprimate PRIVATE src/workspace/rotation/RotationRenderer.cpp)
 
 if(BUILD_TESTING)

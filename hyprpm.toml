@@ -6,4 +6,4 @@ authors = ["JustinBacher"]
 description = "Viscous window deformation during movement"
 authors = ["JustinBacher"]
 output = "build/hyprimate.so"
-build = ["cmake -S . -B build -G Ninja -DCMAKE_INSTALL_PREFIX=\"$HOME/.local\" -DCMAKE_INSTALL_DATADIR=\"${XDG_DATA_HOME:-$HOME/.local/share}\"", "cmake --build build --target hyprimate", "cmake --install build"]
+build = ["cmake -S . -B build -G Ninja -DHYPRIMATE_COMPOSITORS=hyprland -DCMAKE_INSTALL_PREFIX=\"$HOME/.local\" -DCMAKE_INSTALL_DATADIR=\"${XDG_DATA_HOME:-$HOME/.local/share}\"", "cmake --build build --target hyprimate", "cmake --install build"]

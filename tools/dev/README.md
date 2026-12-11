@@ -11,6 +11,11 @@ subdirectory and adds the `hyprimate-bench` target. `dev.py` configures it in `b
 sanitizer/coverage/trace flags on the command line, so a profile can never leak into `build/` (the production tree).
 Reports are written to `build/dev/reports/<command>.json`, logs to `build/dev/logs/`.
 
+The wrapper selects the Hyprland development profile and requires the Hyprland development
+prerequisites. Direct root CMake builds instead automatically select all available supported
+compositors and require at least one; select Hyprland explicitly with
+`-DHYPRIMATE_COMPOSITORS=hyprland` if needed.
+
 The dev wrapper enables `BUILD_TESTING` by default. For tests configured directly from the
 repository root, pass `-DBUILD_TESTING=ON`. After editing `config/settings.json` or its generator,
 build the `update-config` target in a test-enabled build and commit the refreshed headers in
@@ -239,7 +244,7 @@ compiler-visible branches including template instantiations, so figures are not 
 ## Troubleshooting
 
 * `tool error: required tool not found`: run `doctor --for COMMAND` and install the named package.
-* `cmake configure failed`: `pkg-config hyprland` must resolve (the root project requires it); see
+* `cmake configure failed`: the Hyprland development profile requires `pkg-config hyprland` to resolve; see
   `build/dev/logs/configure-*.log`.
 * ASan false positives from Mesa/EGL in the material tests: rerun with `--exclude material` and report the library, do not
   suppress project findings.

@@ -59,7 +59,7 @@
 
       host = hyprland.packages.${system}.hyprland;
       hyprlandElf = "${host}/bin/.Hyprland-wrapped";
-      hyprimate = host.stdenv.mkDerivation {
+      hyprimateHyprland = host.stdenv.mkDerivation {
         pname = "hyprimate";
         version = "0.1.0";
         src = ./.;
@@ -70,6 +70,7 @@
           pkgs.ninja
           pkgs.pkg-config
           pkgs.binutils
+          pkgs.python3
           (pkgs.lib.getBin pkgs.glibc)
           wasiSdk
         ];
@@ -90,6 +91,7 @@
         cmakeFlags = [
           "-DCMAKE_INSTALL_PREFIX=${builtins.placeholder "out"}"
           "-DBUILD_TESTING=OFF"
+          "-DHYPRIMATE_COMPOSITORS=hyprland"
           "-DWASMTIME_ROOT=${wasmtime51Capi}"
           # The checker needs the compositor ELF, not its launcher.
           "-DHYPRLAND_EXECUTABLE=${hyprlandElf}"
@@ -111,15 +113,32 @@
         '';
 
       };
+
+      compositorPackages = {
+        hyprland = hyprimateHyprland;
+      };
+      packagedCompositors = builtins.attrValues compositorPackages;
+      defaultPackage =
+        if packagedCompositors == [] then
+          throw "No compositor packages available"
+        else if builtins.length packagedCompositors == 1 then
+          builtins.head packagedCompositors
+        else
+          pkgs.buildEnv {
+            name = "hyprimate";
+            paths = packagedCompositors;
+            ignoreCollisions = false;
+          };
     in
     {
       packages.${system} = {
-        inherit hyprimate;
-        default = hyprimate;
+        hyprimate-hyprland = compositorPackages.hyprland;
+        hyprimate = compositorPackages.hyprland;
+        default = defaultPackage;
       };
 
       devShells.${system}.default = (pkgs.mkShell.override { stdenv = host.stdenv; }) {
-        inputsFrom = [ hyprimate ];
+        inputsFrom = [ hyprimateHyprland ];
         packages = [ host pkgs.jq pkgs.python3 wasiSdk wasmtime51Capi ];
         WASI_SDK_PATH = "${wasiSdk}";
         WASMTIME_ROOT = "${wasmtime51Capi}";

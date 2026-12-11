@@ -10,7 +10,12 @@ Thanks for helping improve Hyprimate! Bug reports, fixes, documentation, and foc
 
 ## Build and check
 
-Hyprimate builds against your installed Hyprland. See [Requirements](https://github.com/JustinBacher/hyprimate/wiki/Requirements) in the Wiki for dependencies. For development, enable tests and use the project’s development tool:
+Direct CMake builds automatically select all available supported compositors; at least one is required.
+Hyprland is currently the supported backend and builds against your installed Hyprland. To select it
+explicitly, add `-DHYPRIMATE_COMPOSITORS=hyprland` to the configure command. See
+[Requirements](https://github.com/JustinBacher/hyprimate/wiki/Requirements) in the Wiki for dependencies.
+The development tool uses a Hyprland-specific profile and requires its development prerequisites.
+For development, enable tests and use the project’s development tool:
 
 ```sh
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DBUILD_TESTING=ON

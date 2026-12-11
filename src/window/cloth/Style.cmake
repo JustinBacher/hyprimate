@@ -1,33 +1,7 @@
-target_sources(hyprimate-core PRIVATE
-    src/window/cloth/ClothFlutter.cpp
-    src/window/cloth/ClothWorkers.cpp
-    src/window/cloth/ClothMovementStep.cpp
-    src/window/cloth/ClothTransitionStep.cpp
-    src/window/cloth/ClothRecording.cpp
-    src/window/cloth/ClothPlayback.cpp
-    src/window/cloth/ClothSimulation.cpp
-    src/window/cloth/ClothSolver.cpp
-)
-
 target_sources(hyprimate PRIVATE
     src/window/cloth/ClothLiveStyle.cpp
 )
 
-set_source_files_properties(
-    src/window/cloth/ClothFlutter.cpp
-    src/window/cloth/ClothWorkers.cpp
-    src/window/cloth/ClothMovementStep.cpp
-    src/window/cloth/ClothTransitionStep.cpp
-    src/window/cloth/ClothRecording.cpp
-    src/window/cloth/ClothPlayback.cpp
-    src/window/cloth/ClothSimulation.cpp
-    src/window/cloth/ClothSolver.cpp
-    PROPERTIES COMPILE_OPTIONS "-fvisibility=hidden;-fvisibility-inlines-hidden;-ffp-contract=off")
-# The solver consumes IEEE square-root results, not libm errno. Keep contraction disabled.
-set_property(SOURCE src/window/cloth/ClothSolver.cpp APPEND PROPERTY COMPILE_OPTIONS -fno-math-errno)
-
-find_package(Threads REQUIRED)
-target_link_libraries(hyprimate-core PRIVATE Threads::Threads)
 if(BUILD_TESTING)
     add_executable(cloth-flutter-tests src/window/cloth/tests/ClothFlutterTests.cpp)
     target_link_libraries(cloth-flutter-tests PRIVATE hyprimate-core Threads::Threads)
