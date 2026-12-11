@@ -3397,12 +3397,16 @@ namespace {
     }
 
     void v3_normalized_indexed_motion(const std::string &wasm) {
-        for (const auto event : {Event::Move, Event::Resize}) {
+        for (const auto event : {Event::Move, Event::Resize}) for (const double scale : {1.0, 1.5}) {
             auto package = make_indexed_worker_package(wasm);
             package.events = {event};
             package.window_lifecycle->worker_version = 3;
             package.window_lifecycle->worker_normalized = true;
             package.window_lifecycle->motion_trigger = WindowMotionTrigger::Translation;
+            package.passes.back().fragment = R"(
+                layout(location = 0) out highp vec4 color;
+                void main() { color = vec4(0.2, 0.4, 0.6, 1.0); }
+            )";
             const auto values = parameter_values(package);
             CHECK(values.has_value());
             if (!values) continue;
@@ -3422,6 +3426,7 @@ namespace {
                 auto input = observation(tick, event, INDEXED_U16_SEED, EVENT_SEED);
                 input.previous_event = HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT;
                 input.flags |= HYPRIMATE_WINDOW_MOVEMENT_ENABLED;
+                input.scale = scale;
                 HyprimateWindowStepResultV1 step{};
                 CHECK(instance.observe_window(input, *values, step, error));
                 input.phase = HYPRIMATE_WINDOW_PROJECT;
@@ -3435,12 +3440,24 @@ namespace {
                     const auto calls = draw_probe::indexed_calls;
                     CHECK(render(instance, source, target, WindowDrawMode::Owner, tick, error));
                     CHECK(draw_probe::indexed_calls == calls + 1);
+                    CHECK(pixel_is(target.pixel(16, 16), {51, 102, 153, 255},
+                        "normalized worker raster at fixed scale"));
                     CHECK(!render(instance, source, target, WindowDrawMode::Replay, tick, error));
                     drawn = true;
                 }
                 std::this_thread::sleep_for(std::chrono::milliseconds{2});
             }
             CHECK(drawn);
+            if (drawn) {
+                auto changed = observation(31, event, INDEXED_U16_SEED, EVENT_SEED);
+                changed.previous_event = HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT;
+                changed.flags |= HYPRIMATE_WINDOW_MOVEMENT_ENABLED;
+                changed.scale = scale == 1.0 ? 1.5 : 1.0;
+                HyprimateWindowStepResultV1 step{};
+                CHECK(!instance.observe_window(changed, *values, step, error));
+                CHECK(!instance.authorize_worker_window(changed.tick, *pool, error));
+                CHECK(!render(instance, source, target, WindowDrawMode::Owner, changed.tick, error));
+            }
         }
     }
 

@@ -729,7 +729,8 @@ bool SPackageWindowBackend::bind_close_source(State &state, const Box &source,
         }
         if (state.renderer && state.renderer->bind_close_source(source, image, error)) {
             const auto &capture = state.observation.capture;
-            state.bridge_source_bound = source.w == capture[2] && source.h == capture[3];
+            state.bridge_source_bound = source.w == capture[2] * state.scale &&
+                source.h == capture[3] * state.scale;
             if (state.close_bridge) {
                 // A non-retired predecessor replays its committed pose as a
                 // closing draw over this same snapshot; bind it identically.
@@ -1171,13 +1172,13 @@ hyprimate::animation::Frame SPackageWindowBackend::project_mapped(State &state, 
                         state.accepted_worker_serial == state.renderer->committed_worker_serial() &&
                         state.accepted_worker_monitor == actual.monitor &&
                         state.accepted_worker_workspace == actual.workspace && !actual.workspace_bypass &&
-                        state.accepted_worker_scale == 1 && actual.scale == 1 && same_anchor &&
-                        (state.renderer->uses_normalized_worker() || same_extent) &&
+                        state.accepted_worker_scale == actual.scale && same_anchor && same_extent &&
                         std::floor(source.w) == source.w && std::floor(source.h) == source.h) {
                         const auto *pose = state.renderer->window_pose(shader::WindowPoseSelection::Committed);
                         const bool fixed_geometry = pose && pose->frame.event == shader::Event::Open &&
-                            (state.renderer->uses_normalized_worker() ||
-                             (pose->frame.width == accepted.w && pose->frame.height == accepted.h));
+                            pose->frame.scale == static_cast<float>(actual.scale) &&
+                            pose->frame.width == static_cast<float>(actual.capture.w) &&
+                            pose->frame.height == static_cast<float>(actual.capture.h);
                         const auto bounds = fixed_geometry ? state.renderer->window_bounds(actual.capture) : Box{};
                         if (is_usable(bounds))
                             return {.running = true, .bounds = bounds, .owner_pending = true,

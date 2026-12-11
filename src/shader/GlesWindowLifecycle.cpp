@@ -222,7 +222,7 @@ namespace hyprimate::shader {
                                        HYPRIMATE_WINDOW_WORKSPACE_MOVING)) ||
                     (input.motion_flags & HYPRIMATE_WINDOW_WORKSPACE_SHIFTED) ||
                     input.acquisition_seed != original.acquisition_seed ||
-                    input.event_seed != original.event_seed || (normalized && input.scale != 1) ||
+                    input.event_seed != original.event_seed || (normalized && !resizable && input.scale != 1) ||
                     input.scale != original.scale || !same_box(input.screen, original.screen) ||
                     !same_box(input.work_area, original.work_area))
                     return false;
@@ -241,7 +241,7 @@ namespace hyprimate::shader {
                 (input.motion_flags &
                     (HYPRIMATE_WINDOW_RESIZED | HYPRIMATE_WINDOW_WORKSPACE_SHIFTED)) ||
                 input.acquisition_seed != original.acquisition_seed ||
-                input.event_seed != original.event_seed || (normalized && input.scale != 1) ||
+                input.event_seed != original.event_seed || (normalized && !resizable && input.scale != 1) ||
                 input.scale != original.scale || !same_extent(input.body, original.body) ||
                 !same_extent(input.capture, original.capture) ||
                 !same_extent(input.goal_body, original.goal_body) ||
