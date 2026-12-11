@@ -149,6 +149,7 @@ namespace hyprimate::animation::test {
         std::function<void(WindowRef, WarpPart)> during_warp_part;
         std::function<void(WindowRef)> during_warp;
         std::function<void(WindowRef)> during_detach;
+        mutable std::function<void(WindowRef)> during_observe;
         int warp_depth = 0, maximum_warp_depth = 0;
 
         Clock::time_point advance(double seconds) {
@@ -163,6 +164,7 @@ namespace hyprimate::animation::test {
             return windows.contains(window);
         }
         [[nodiscard]] std::optional<Observation> observe(WindowRef window) const {
+            if (during_observe) during_observe(window);
             if (unobservable.contains(window)) {
                 return std::nullopt;
             }

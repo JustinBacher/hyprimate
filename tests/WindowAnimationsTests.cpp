@@ -5063,6 +5063,89 @@ namespace {
         CHECK(fixture.log().ends == 1 && fixture.log().last_end == End::Interrupted);
     }
 
+    void blank_close_reacquires_after_warp_reentry() {
+        for (const bool replace : {false, true}) {
+            LifecycleFixture fixture;
+            fixture.port.allow_drawn_worker_close = true;
+            fixture.policy.close_available = true;
+            fixture.module.configure(fixture.policy);
+            fixture.window();
+            fixture.probe().worker_enabled = true;
+            fixture.probe().publish_projected_work = true;
+            fixture.probe().owner_pending = true;
+            fixture.probe().drive_body = Box{.x = 120, .y = 100, .w = 100, .h = 80};
+            fixture.frame();
+            const auto original = fixture.handle();
+            bool called = false;
+            fixture.port.during_warp = [&](WindowId id) {
+                if (id != 1 || called) return;
+                called = true;
+                if (replace) {
+                    fixture.module.unmap(1);
+                    fixture.module.track(1);
+                } else {
+                    for (WindowId other = 2; other != 40; ++other) fixture.window(other, 1, false);
+                }
+            };
+            fixture.module.close(1, fixture.port.now);
+            fixture.port.during_warp = {};
+            CHECK(called);
+            if (replace) {
+                CHECK(!fixture.module.pending_for(1));
+                CHECK(!fixture.module.active(original));
+                CHECK(fixture.log().ends == 1);
+            } else {
+                CHECK(fixture.module.pending_for(1) == original);
+                CHECK(fixture.module.active(original));
+                CHECK(fixture.log().ends == 0);
+            }
+        }
+    }
+
+    void mapped_retirement_reacquires_after_observe_reentry() {
+        for (const bool project_failure : {false, true}) {
+            for (const bool replace : {false, true}) {
+                LifecycleFixture fixture;
+                fixture.window();
+                fixture.frame();
+                const auto original = fixture.handle();
+                fixture.probe().drive_body = Box{.x = 120, .y = 100, .w = 100, .h = 80};
+                fixture.frame();
+                if (project_failure) fixture.probe().fail_project = true;
+                else fixture.port.windows.at(1).no_screen_share = true;
+                bool armed = false, called = false;
+                fixture.port.during_detach = [&](WindowId id) {
+                    if (id == 1) armed = true;
+                };
+                fixture.port.during_observe = [&](WindowId id) {
+                    if (id != 1 || !armed || called) return;
+                    called = true;
+                    if (replace) {
+                        fixture.module.unmap(1);
+                        fixture.module.track(1);
+                    } else {
+                        for (WindowId other = 2; other != 40; ++other) fixture.window(other, 1, false);
+                    }
+                };
+                fixture.frame();
+                fixture.port.during_observe = {};
+                fixture.port.during_detach = {};
+                CHECK(armed && called);
+                CHECK(!fixture.module.active(original));
+                CHECK(fixture.log().ends == 1);
+                CHECK(!fixture.module.pending_for(1));
+                fixture.probe().fail_project = false;
+                fixture.probe().drive_body.reset();
+                fixture.port.windows.at(1).no_screen_share = false;
+                fixture.port.windows.at(1).animating_in = false;
+                const auto starts = fixture.probe().starts;
+                fixture.frame();
+                CHECK(fixture.probe().starts == starts);
+                CHECK(fixture.log().ends == 1);
+            }
+        }
+    }
+
     void mapped_worker_pending_owner_cancels_to_blank_close() {
         for (const auto &[BEST_EFFORT, ACCEPT_CAPTURE] :
             {std::pair{false, false}, {false, true}, {true, false}, {true, true}}) {
@@ -9065,6 +9148,8 @@ int main() try {
     mapped_worker_source_denial_revokes_without_destroying_the_draw();
     mapped_worker_pending_owner_requires_close_snapshot_hook();
     mapped_worker_pending_owner_cancels_to_blank_close();
+    blank_close_reacquires_after_warp_reentry();
+    mapped_retirement_reacquires_after_observe_reentry();
     lifecycle_close_blur_obeys_declared_capability();
     lifecycle_recentered_close_requires_certified_paint();
     retained_close_recenter_separates_sampling_and_presentation();

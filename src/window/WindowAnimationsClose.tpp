@@ -86,12 +86,25 @@ namespace hyprimate::animation {
                 std::isfinite(observation->scale) && observation->scale > 0 &&
                 m_policy.enabled && !m_policy.inert && !observation->no_screen_share &&
                 m_port.session_unlocked() && m_port.identity(window->window) == window->id) {
-                visit(*window->handle, []<class Style>(auto &slot, auto &resources) {
+                const auto EXPECTED_HANDLE = *window->handle;
+                visit(EXPECTED_HANDLE, []<class Style>(auto &slot, auto &resources) {
                     if constexpr (requires { Style::revoke_mapped_worker(slot.state, resources); })
                         Style::revoke_mapped_worker(slot.state, resources);
                 });
+                window = tracked(window_id);
+                if (window == nullptr || window->incarnation != INCARNATION ||
+                    window->handle != EXPECTED_HANDLE) return;
                 release_drive(*window);
-                observation = m_port.observe(window->window);
+                window = tracked(window_id);
+                if (window == nullptr || window->incarnation != INCARNATION ||
+                    window->handle != EXPECTED_HANDLE) return;
+                observation = m_port.observe(WINDOW);
+                window = tracked(window_id);
+                if (window == nullptr || window->incarnation != INCARNATION ||
+                    window->handle != EXPECTED_HANDLE) return;
+                entry = record(EXPECTED_HANDLE);
+                if (entry == nullptr || !entry->open_pending_owned || entry->open_visible_pose ||
+                    entry->mapped_failed || entry->life != Life::Mapped) return;
                 if (!observation || !observation->mapped || observation->fullscreen ||
                     !is_usable(observation->capture) || !is_usable(observation->body) ||
                     (drawn_open && (!public_mapped_source_allowed(*window, *observation) ||

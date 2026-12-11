@@ -511,6 +511,7 @@ namespace hyprimate::animation {
                 if (!accepted) {
                     const bool REREAD = window.driven;
                     end(CURRENT_HANDLE, End::Interrupted);
+                    if (!still_borrowed() || window.handle) return;
                     if (REREAD) {
                         sample = m_port.observe(window.window);
                         if (!still_borrowed() || !usable_observation(window, sample) || !still_borrowed()) return;
@@ -710,13 +711,23 @@ namespace hyprimate::animation {
                         std::fprintf(stderr, "[hyprimate] smoke-evidence denied window=%llu handle=%u:%u reason=protected\n",
                             static_cast<unsigned long long>(window.id), active->handle.index, active->handle.generation);
 #endif
-                    if (observation->no_screen_share || !m_port.session_unlocked()) {
-                        if constexpr (requires { m_port.revoke_continuation(active->handle); })
-                            m_port.revoke_continuation(active->handle);
-                    }
+                    const auto INTERRUPTED_HANDLE = active->handle;
+                    const auto WINDOW = window.window;
                     if (active->mapped_motion) window.rejected_motion = active->mapped_motion;
-                    interrupt_mapped(active->handle);
-                    if (still_borrowed()) window.previous = m_port.observe(window.window);
+                    if (observation->no_screen_share || !m_port.session_unlocked()) {
+                        if constexpr (requires { m_port.revoke_continuation(INTERRUPTED_HANDLE); })
+                            m_port.revoke_continuation(INTERRUPTED_HANDLE);
+                    }
+                    auto *current = tracked(WINDOW_ID);
+                    if (current == nullptr || current->incarnation != INCARNATION ||
+                        current->handle != INTERRUPTED_HANDLE) return;
+                    interrupt_mapped(INTERRUPTED_HANDLE);
+                    current = tracked(WINDOW_ID);
+                    if (current == nullptr || current->incarnation != INCARNATION || current->handle) return;
+                    const auto restored = m_port.observe(WINDOW);
+                    current = tracked(WINDOW_ID);
+                    if (current != nullptr && current->incarnation == INCARNATION && !current->handle)
+                        current->previous = restored;
                     return;
                 }
                 if (geometry_changed) {
@@ -953,15 +964,22 @@ namespace hyprimate::animation {
             });
             return allowed && detail::raster_safe(capture, scale);
         };
+        const auto WINDOW = window.window;
         const auto retire = [&](const Box &attempted) {
             if (entry->mapped_motion) window.rejected_motion = entry->mapped_motion;
             if (detail::raster_safe(attempted, STEP.scale)) detail::damage_box(m_port, attempted, true);
+            auto *current = tracked(WINDOW_ID);
+            if (current == nullptr || current->incarnation != INCARNATION ||
+                current->handle != CURRENT_HANDLE) return;
             interrupt_mapped(CURRENT_HANDLE);
-            if (!still_borrowed()) return;
-            if (const auto restored = m_port.observe(window.window)) {
+            current = tracked(WINDOW_ID);
+            if (current == nullptr || current->incarnation != INCARNATION || current->handle) return;
+            if (const auto restored = m_port.observe(WINDOW)) {
                 const auto capture = detail::mapped_capture(*restored);
                 if (detail::raster_safe(capture, restored->scale)) detail::damage_box(m_port, capture, true);
-                window.previous = *restored;
+                current = tracked(WINDOW_ID);
+                if (current != nullptr && current->incarnation == INCARNATION && !current->handle)
+                    current->previous = *restored;
             }
         };
         if (LIFECYCLE &&
