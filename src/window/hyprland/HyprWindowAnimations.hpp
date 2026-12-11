@@ -10,7 +10,6 @@ struct SBubbleModule;
 struct SSwarmModule;
 struct SSmokeModule;
 struct SBurnModule;
-struct SConstructionModule;
 struct SShaderModule;
 
 namespace hyprimate::animation {
@@ -25,7 +24,6 @@ using ProductionStyles = hyprimate::animation::StyleList<SLiquidModule,
     SSwarmModule,
     SSmokeModule,
     SBurnModule,
-    SConstructionModule,
     SShaderModule>;
 using HyprWindowAnimations =
     hyprimate::animation::CWindowAnimations<CHyprWindowPort, ProductionStyles>;

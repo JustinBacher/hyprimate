@@ -26,15 +26,9 @@ target_sources(hyprimate-core PRIVATE
     ${construction_dir}/ConstructionCraneArt.cpp
     ${construction_dir}/ConstructionPieceArt.cpp
     ${construction_dir}/ConstructionMotionSite.cpp)
-target_sources(hyprimate PRIVATE
-    ${construction_dir}/ConstructionLiveStyle.cpp
-    ${construction_dir}/ConstructionRenderer.cpp
-    ${construction_dir}/ConstructionMaterial.cpp)
-add_dependencies(hyprimate generate-construction-atlas)
 if(TARGET clang-tidy-check)
     add_dependencies(clang-tidy-check generate-construction-atlas)
 endif()
-target_link_libraries(hyprimate PRIVATE PNG::PNG)
 
 if(BUILD_TESTING)
     function(add_construction_test target test_source)

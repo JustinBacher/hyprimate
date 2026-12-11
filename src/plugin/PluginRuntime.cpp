@@ -65,11 +65,9 @@ namespace {
         return (std::uint64_t{entropy()} << 32U) | entropy();
     }
 
-    // Backend migration contract requests for the Shader (package) module:
-    // An explicit effect path wins over backend selection; otherwise a
-    // per-effect/per-case `backend = "package"` selects the bundled package
-    // for the selected style, with existing style options mapped onto its
-    // parameters and its own duration. Anything else stays native.
+    // Explicit effect paths win. Construction always requests its bundled
+    // package; other styles request theirs through their per-case backend.
+    // Construction has no native substitution if its package cannot run.
     std::array<SShaderModule::Request, SShaderModule::EVENT_COUNT> backend_shader_requests(
         const hyprimate::config::SConfig &config) {
         using namespace hyprimate::backend;
@@ -85,7 +83,7 @@ namespace {
             const auto selector = bundled_package_selector(config.style, CASES[i]);
             if (!selector) continue;
             requests[i].path = std::string{*selector};
-            requests[i].allow_native_fallback = true;
+            requests[i].allow_native_fallback = allows_native_fallback(config.style);
             requests[i].parameters =
                 mapped_parameters_json(*selector,
                     window_parameters(config, config.style, CASES[i]), requests[i].parameters)

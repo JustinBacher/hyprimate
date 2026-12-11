@@ -23,9 +23,11 @@ struct SShaderModule : SPackageWindowBackend {
     static bool retry_native_open(const State &state, hyprimate::config::Style native) noexcept {
         using hyprimate::config::Style;
         // Other styles have not opted into restarting a faulted Open.
+        // Construction is absent: its package backend has no native
+        // substitution, so a faulted Open never restarts built-in Construction.
         return state.failed && state.event == hyprimate::shader::Event::Open &&
             state.banks[static_cast<std::size_t>(state.event)].allow_native_fallback &&
-            (native == Style::Liquid || native == Style::Construction || native == Style::Bubble);
+            (native == Style::Liquid || native == Style::Bubble);
     }
     static bool strict_open_request(const State &state) noexcept {
         return !state.banks[static_cast<std::size_t>(hyprimate::shader::Event::Open)].allow_native_fallback;

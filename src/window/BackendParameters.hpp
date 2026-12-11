@@ -290,9 +290,16 @@ namespace hyprimate::backend {
                 }
                 break;
             }
-            case Style::Construction:
-                put(out, "worker_size", real_value(config.construction.shared.workerSize));
+            case Style::Construction: {
+                // The unified guest needs one transport across the lifecycle,
+                // so map the movement variant onto every event. The Variant
+                // codes match the package transport parameter (0 native
+                // opt-out, 1 crew carry, 2 crane, 3 piece by piece).
+                const auto &construction = config.construction;
+                put(out, "worker_size", real_value(construction.shared.workerSize));
+                put(out, "transport", enum_value(construction.movement.variant));
                 break;
+            }
             case Style::Smoke:
             case Style::Swarm:
             case Style::Shader:
@@ -438,9 +445,7 @@ namespace hyprimate::backend {
                 if (which == Case::Close) return to_backend(config.burn.close.backend);
                 return to_backend(config.burn.movement.backend);
             case Style::Construction:
-                if (which == Case::Open) return to_backend(config.construction.open.backend);
-                if (which == Case::Close) return to_backend(config.construction.close.backend);
-                return to_backend(config.construction.movement.backend);
+                return Backend::Package;
             case Style::Swarm:
             case Style::Shader:
                 // Swarm is package-backed already; Shader is the package

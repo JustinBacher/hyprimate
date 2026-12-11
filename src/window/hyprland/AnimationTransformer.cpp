@@ -36,41 +36,6 @@
 using namespace Render;
 using namespace hyprimate::animation;
 
-namespace {
-bool construction_source_fits(const Desktop::View::CWindow &window) {
-    // Output capture masks the native footprint. Recheck before rendering, not just at
-    // acquisition: protection can change between animation ticks.
-    if (!window.m_ruleApplicator || window.m_ruleApplicator->noScreenShare().valueOrDefault()) {
-        return false;
-    }
-    const auto SURFACE = window.wlSurface();
-    const auto ROOT = SURFACE ? SURFACE->resource() : nullptr;
-    if (!ROOT) {
-        return false;
-    }
-
-    // Stock 0.57 flattens the main pass into getFullWindowBoundingBox(), which
-    // does not account for protruding wl_subsurfaces. After flattening, even
-    // returning the input cannot recover pixels the host clipped away.
-    const auto &children = ROOT->m_subsurfaces;
-    if (!children.empty()) {
-        // Prove the common one-leaf case without enumerating or caching a client tree.
-        if (children.size() != 1) {
-            return false;
-        }
-        const auto CHILD = children.front().lock();
-        const auto LEAF = CHILD ? CHILD->m_surface.lock() : nullptr;
-        // The native window surface pass clamps the far edge to the body
-        // (squishOversized), but does not clamp a negative subsurface offset.
-        if (LEAF && (!LEAF->m_subsurfaces.empty() ||
-            CHILD->m_position.x < 0 || CHILD->m_position.y < 0)) {
-            return false;
-        }
-    }
-
-    return true;
-}
-}  // namespace
 
 // Only the actual nested window pass executes this marker. Hyprland's second
 // transformer invocation renders a blur rectangle into a different framebuffer.
@@ -290,8 +255,7 @@ void CAnimationTransformer::preWindowRender(CRenderContext &ctx, CSurfacePassEle
     if (!m_animations.allows_draw(CHyprAnimationCanvas{ctx, m_port.canvas_resources()})) {
         return;
     }
-    const bool needs_receipt = m_handle.style == hyprimate::config::Style::Construction ||
-        hyprimate::window::is_shader_backed_style(m_handle.style);
+    const bool needs_receipt = hyprimate::window::is_shader_backed_style(m_handle.style);
     auto &pass = IHyprRenderer::currentPass(ctx);
     UP<CContentSourcePass> parent;
     // The outer marker arms one presentation, not the window for the whole frame.
@@ -357,8 +321,7 @@ bool CAnimationTransformer::active() const {
     const auto frame = m_animations.mapped_view(m_handle);
     return WINDOW && frame && frame->running && !frame->native_presentation &&
         (hyprimate::window::is_shader_backed_style(m_handle.style) ||
-            !m_port.mapped_blur_required(m_window) || m_animations.mapped_blur_safe(m_handle)) &&
-        (m_handle.style != hyprimate::config::Style::Construction || construction_source_fits(*WINDOW));
+            !m_port.mapped_blur_required(m_window) || m_animations.mapped_blur_safe(m_handle));
 }
 
 int CAnimationTransformer::priority() const {
@@ -517,18 +480,11 @@ SWindowTransformBuffer CAnimationTransformer::transform(CRenderContext &ctx,
     const CBox SOURCE = context.currentBox.copy().scale(SCALE);
     const CBox OUTPUT = to_cbox(m_animations.extents(m_handle, to_box(context.currentBox))).scale(SCALE);
     const auto SIZE = input.framebuffer->getTexture()->m_size;
-    if (m_handle.style == hyprimate::config::Style::Construction &&
-        (context.inputBox != context.currentBox || input.box.size() != SIZE)) {
-        // Only sample the declared paint domain of this exact raster lease,
-        // not rounded canvas padding or an incompatible preceding stage.
-        return {.framebuffer = input.framebuffer, .box = input.box, .success = false};
-    }
     if (CANVAS.empty() || SOURCE.empty() || SIZE.x <= 0 || SIZE.y <= 0) {
         fail_owned_source();
         return input;
     }
-    const bool CONTENT_RECEIPT = m_handle.style == hyprimate::config::Style::Construction ||
-                                 hyprimate::window::is_shader_backed_style(m_handle.style);
+    const bool CONTENT_RECEIPT = hyprimate::window::is_shader_backed_style(m_handle.style);
     const bool BLUR_MASK = CONTENT_RECEIPT &&
         (m_content_source.context != &ctx ||
             m_content_source.framebuffer.lock() != ctx.m_data.currentFB);

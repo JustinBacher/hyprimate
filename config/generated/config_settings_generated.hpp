@@ -350,20 +350,17 @@ struct SBurnSettings {
 };
 
 struct SConstructionShared {
-    Backend backend{};
     double duration{};
     double workerSize{};
     bool operator==(const SConstructionShared &) const = default;
 };
 
 struct SConstructionTransition {
-    Backend backend{};
     double duration{};
     bool operator==(const SConstructionTransition &) const = default;
 };
 
 struct SConstructionMovement {
-    Backend backend{};
     Variant variant{};
     bool operator==(const SConstructionMovement &) const = default;
 };

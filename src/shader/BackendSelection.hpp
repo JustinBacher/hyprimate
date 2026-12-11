@@ -2,11 +2,12 @@
 
 // Configuration migration contract: per-effect, per-case backend selection
 // between a native renderer and an effect package.
-//
+
 // The selected style and case have a configured default. Explicit effect
 // paths remain independent of backend flags. Missing, unloadable, or
 // faulted packages yield to native presentation without changing the
-// backend preference of other cases or effects.
+// backend preference of other cases or effects, except where
+// allows_native_fallback() says a style has no native substitution.
 
 #include <array>
 #include <cstdint>
@@ -99,13 +100,10 @@ namespace hyprimate::backend {
             case Style::Burn:
                 return "bundled:wasm-burn";
             case Style::Construction:
-                switch (which) {
-                    case Case::Open: return "bundled:wasm-construction";
-                    case Case::Close: return "bundled:wasm-construction/effect-close";
-                    case Case::Move: return "bundled:wasm-construction/effect-unified";
-                    case Case::Resize: return "bundled:wasm-construction/effect-resize";
-                }
-                break;
+                // One unified guest serves all four cases so Open -> Move/Resize
+                // -> Close continue through the same instance and the retained
+                // Close handoff keeps working.
+                return "bundled:wasm-construction/effect-unified";
             case Style::Smoke:
             case Style::Swarm:
             case Style::Shader:
@@ -115,6 +113,15 @@ namespace hyprimate::backend {
                 return std::nullopt;
         }
         return std::nullopt;
+    }
+
+    // Whether an automatic package request for a style may substitute the
+    // built-in native renderer when the package is missing, denied, or
+    // faulted. Construction has no native substitution: a case the package
+    // cannot do leaves ordinary compositor presentation. Explicitly
+    // requesting `native` still selects the built-in renderer directly.
+    [[nodiscard]] constexpr bool allows_native_fallback(config::Style style) noexcept {
+        return style != config::Style::Construction;
     }
 
     // Bundled workspace package for a style whose backend is "package".

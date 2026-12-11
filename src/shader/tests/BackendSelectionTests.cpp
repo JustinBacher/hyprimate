@@ -35,11 +35,10 @@ namespace {
         // applied by the generated configuration reader.
         const config::SConfig config{};
         for (const auto style : {config::Style::Liquid, config::Style::Paper, config::Style::Cloth,
-                 config::Style::Bubble, config::Style::Smoke, config::Style::Burn,
-                 config::Style::Construction})
+                 config::Style::Bubble, config::Style::Smoke, config::Style::Burn})
             for (const auto which : {Case::Open, Case::Close, Case::Move, Case::Resize})
                 check(window_backend(config, style, which) == Backend::Native,
-                    "default config selects native everywhere");
+                    "unpopulated switch selects native");
         check(resolve_backend(Backend::Native, std::nullopt) == Backend::Native, "default shared");
         const auto decision = decide(Backend::Native, true, false);
         check(decision.effective == Backend::Native && !decision.fell_back, "native stays native");
@@ -94,14 +93,16 @@ namespace {
             "per-case opt-in over shared native");
         check(resolve_backend(Backend::Package, std::nullopt) == Backend::Package, "inherits shared");
 
-        // Partial coverage is per-case: Bubble declares no Resize package,
-        // Construction close uses its dedicated manifest.
+        // Partial coverage is per-case: Bubble declares no Resize package.
+        // Construction routes every case to its one unified package so a
+        // single guest continues Open through Close.
         check(!bundled_package_selector(config::Style::Liquid, Case::Resize), "liquid resize native");
         check(bundled_package_selector(config::Style::Bubble, Case::Open).has_value(), "bubble open");
         check(!bundled_package_selector(config::Style::Bubble, Case::Resize), "bubble resize native");
-        check(bundled_package_selector(config::Style::Construction, Case::Close) ==
-                  std::optional{"bundled:wasm-construction/effect-close"},
-            "construction close manifest");
+        for (const auto which : {Case::Open, Case::Close, Case::Move, Case::Resize})
+            check(bundled_package_selector(config::Style::Construction, which) ==
+                      std::optional{"bundled:wasm-construction/effect-unified"},
+                "construction unified manifest");
         check(bundled_package_selector(config::Style::Paper, Case::Move) ==
                   std::optional{"bundled:wasm-paper-worker"},
             "paper move manifest");
@@ -123,6 +124,44 @@ namespace {
             Backend::Native};
         for (std::size_t i = 0; i < choices.size(); ++i)
             check(decide(choices[i], true, false).effective == expected[i], "per-case decision");
+    }
+
+    void construction_backend() {
+        // Construction is the only style without a native substitution: an
+        // automatic package request for it must never restart the built-in
+        // renderer when the package is missing, denied, or faulted.
+        check(!allows_native_fallback(config::Style::Construction), "construction has no native fallback");
+        for (const auto style : {config::Style::Liquid, config::Style::Paper, config::Style::Cloth,
+                 config::Style::Bubble, config::Style::Smoke, config::Style::Burn, config::Style::Shader})
+            check(allows_native_fallback(style), "other styles keep native fallback");
+
+        // The movement variant maps onto the package transport parameter on
+        // every event, because the unified guest keeps one transport across
+        // the Open -> Move/Resize -> Close lifecycle.
+        config::SConfig config{};
+        for (const auto which : {Case::Open, Case::Close, Case::Move, Case::Resize})
+            check(window_backend(config, config::Style::Construction, which) == Backend::Package,
+                "construction always selects its package");
+        config.construction.shared.workerSize = 1.5;
+        for (const auto [variant, transport] : {std::pair{config::Variant::Native, 0},
+                 std::pair{config::Variant::CrewCarry, 1}, std::pair{config::Variant::Crane, 2},
+                 std::pair{config::Variant::PieceByPiece, 3}}) {
+            config.construction.movement.variant = variant;
+            for (const auto which : {Case::Open, Case::Close, Case::Move, Case::Resize}) {
+                const auto mapped = window_parameters(config, config::Style::Construction, which);
+                const auto found = std::ranges::find_if(mapped, [](const auto &param) {
+                    return param.first == "transport";
+                });
+                check(found != mapped.end() && found->second == int_value(transport),
+                    "construction variant maps to transport on every event");
+            }
+        }
+        const auto mapped = window_parameters(config, config::Style::Construction, Case::Move);
+        const auto worker = std::ranges::find_if(mapped, [](const auto &param) {
+            return param.first == "worker_size";
+        });
+        check(worker != mapped.end() && std::abs(worker->second.numbers[0] - 1.5F) < 1e-6F,
+            "builder maps worker_size");
     }
 
     void liquid_backend_scope_and_timing() {
@@ -231,6 +270,7 @@ int main() {
         faulting_package_fallback();
         per_case_selection();
         liquid_backend_scope_and_timing();
+        construction_backend();
         parameter_mapping();
         workspace_selection();
         std::cout << "BackendSelectionTests passed\n";

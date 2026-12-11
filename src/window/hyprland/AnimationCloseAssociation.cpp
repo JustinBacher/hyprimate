@@ -2,6 +2,7 @@
 #include <cmath>
 #include <new>
 #include <ranges>
+#include <drm_fourcc.h>
 
 #include <hyprland/src/debug/log/Logger.hpp>
 #include <hyprland/src/desktop/state/Fadeout.hpp>
@@ -10,6 +11,7 @@
 #include <hyprland/src/render/Context.hpp>
 #include <hyprland/src/render/Framebuffer.hpp>
 #include <hyprland/src/render/scene/SceneSelection.hpp>
+#include <hyprland/src/render/Texture.hpp>
 #ifdef HYPRIMATE_HAS_SNAPSHOT_PAINT
 #include <hyprland/src/plugins/PluginSystem.hpp>
 #endif
@@ -19,12 +21,27 @@
 #include "HyprWindowPort.hpp"
 #include "StyleTypes.hpp"
 #include "window/WindowAnimations.hpp"
-#include "window/construction/ConstructionRenderer.hpp"
 #include "perf/SmokeEvidence.hpp"
 #include "perf/LiveProfiler.hpp"
 #include "workspace/WorkspaceCaptureScope.hpp"
 
 using namespace hyprimate::animation::close_detail;
+
+namespace {
+bool supports_snapshot(Render::IFramebuffer &snapshot) {
+    const auto image = snapshot.getTexture();
+    if (!image || !snapshot.isAllocated() || snapshot.getMirrorTexture() ||
+        (snapshot.m_drmFormat != DRM_FORMAT_ABGR8888 && snapshot.m_drmFormat != DRM_FORMAT_ABGR16161616F) ||
+        !image->m_texID || image->m_transform != HYPRUTILS_TRANSFORM_NORMAL ||
+        image->m_type != Render::TEXTURE_RGBA || image->m_imageDescription.expired()) return false;
+    const auto &value = image->m_imageDescription->value();
+    using namespace NColorManagement;
+    const bool srgb = value.primariesNameSet ? value.primariesNamed == CM_PRIMARIES_SRGB :
+        value.primaries == getPrimaries(CM_PRIMARIES_SRGB);
+    return srgb && !value.icc.present &&
+        (value.transferFunction == CM_TRANSFER_FUNCTION_SRGB || value.transferFunction == CM_TRANSFER_FUNCTION_GAMMA22);
+}
+}
 
 void CAnimationCloseRenderer::note_monitor_snapshot(
     const PHLWINDOW &window, const PHLMONITOR &monitor, Render::CRenderContext &ctx) {
@@ -141,7 +158,7 @@ void CAnimationCloseRenderer::on_fadeout_created(
             SNAPSHOT->transform != EXPECTED->place.output_transform ||
             !same_extent(MONITOR->m_transformedSize, SNAPSHOT->extent) ||
             SNAPSHOT->producer.lock() != IMAGE || !usable_monitor_image(IMAGE, SNAPSHOT->extent) ||
-            !CConstructionRenderer::supports_snapshot(*IMAGE) ||
+            !supports_snapshot(*IMAGE) ||
             !m_port.session_unlocked() || facts.no_screen_share || facts.workspace != EXPECTED->place.workspace ||
             created->source().type != Desktop::eFadeoutSource::WINDOW ||
             !supported_close_effects(created->effects())) {

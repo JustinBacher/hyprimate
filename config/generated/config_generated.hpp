@@ -449,8 +449,6 @@ struct SConfigValues {
     CConfigValue<Config::STRING> m_globalSmokeBackendSet;
     SP<Config::Values::CStringValue> m_globalBurnBackend;
     CConfigValue<Config::STRING> m_globalBurnBackendSet;
-    SP<Config::Values::CStringValue> m_globalConstructionBackend;
-    CConfigValue<Config::STRING> m_globalConstructionBackendSet;
     SP<Config::Values::CFloatValue> m_globalConstructionDuration;
     CConfigValue<Config::FLOAT> m_globalConstructionDurationSet;
     SP<Config::Values::CFloatValue> m_globalBurnDuration;
@@ -692,12 +690,6 @@ struct SConfigValues {
     CConfigValue<Config::STRING> m_burnCloseBackendSet;
     SP<Config::Values::CStringValue> m_burnMovementBackend;
     CConfigValue<Config::STRING> m_burnMovementBackendSet;
-    SP<Config::Values::CStringValue> m_constructionOpenBackend;
-    CConfigValue<Config::STRING> m_constructionOpenBackendSet;
-    SP<Config::Values::CStringValue> m_constructionCloseBackend;
-    CConfigValue<Config::STRING> m_constructionCloseBackendSet;
-    SP<Config::Values::CStringValue> m_constructionMovementBackend;
-    CConfigValue<Config::STRING> m_constructionMovementBackendSet;
     SP<Config::Values::CFloatValue> m_openConstructionDuration;
     CConfigValue<Config::FLOAT> m_openConstructionDurationSet;
     SP<Config::Values::CFloatValue> m_closeConstructionDuration;
@@ -1058,13 +1050,6 @@ inline void registerConfigValues(HANDLE handle, SConfigValues& values) {
                 return {};
             }
             return std::unexpected(std::string("plugin:hyprimate:window:options:burn:backend must be one of: native, package"));
-        },});
-    values.m_globalConstructionBackend = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:options:construction:backend", "Shared construction backend setting.", "native",
-        Config::Values::SStringValueOptions{.validator = [](const Config::STRING& value) -> std::expected<void, std::string> {
-            if (value == "native" || value == "package") {
-                return {};
-            }
-            return std::unexpected(std::string("plugin:hyprimate:window:options:construction:backend must be one of: native, package"));
         },});
     values.m_globalConstructionDuration = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:options:construction:duration", "Shared construction duration setting.", 620.0F,
         Config::Values::SFloatValueOptions{.min = 0.0F});
@@ -1448,7 +1433,7 @@ inline void registerConfigValues(HANDLE handle, SConfigValues& values) {
     values.m_wallpaperSourceNamespace = makeShared<Config::Values::CStringValue>("plugin:hyprimate:wallpaper:source_namespace", "Selects the exact background layer namespace that a wallpaper shader may use as its source. An empty string allows only the unobscured stock wallpaper.", "");
     values.m_enabled = makeShared<Config::Values::CBoolValue>("plugin:hyprimate:window:enabled", "Turns window movement, opening and closing effects on or off.", true);
     values.m_duringWorkspaceSwitch = makeShared<Config::Values::CBoolValue>("plugin:hyprimate:window:during_workspace_switch", "Shows window effects during workspace switches. When off, windows use Hyprland's normal appearance where available until the switch ends.", false);
-    values.m_style = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:style", "Chooses the window animation: `liquid` flows like water, `paper` crumples, `cloth` drapes like a curtain, `swarm` scatters into little creatures, `bubble` becomes a soap bubble, `smoke` turns to smoke, `burn` burns away like a page, and `construction` has a tiny crew build the window.", "liquid",
+    values.m_style = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:style", "Chooses the window animation: `liquid` flows like water, `paper` crumples, `cloth` drapes like a curtain, `swarm` scatters into little creatures, `bubble` becomes a soap bubble, `smoke` turns to smoke, `burn` burns away like a page, and `construction` has a tiny crew build the window. Construction uses its bundled package; the former `window.open.options.construction.backend`, `window.close.options.construction.backend`, and `window.movement.options.construction.backend` keys have been removed. If the package is unavailable, denied, or faults, ordinary compositor presentation remains.", "liquid",
         Config::Values::SStringValueOptions{.validator = [](const Config::STRING& value) -> std::expected<void, std::string> {
             if (value == "liquid" || value == "paper" || value == "cloth" || value == "swarm" || value == "bubble" || value == "smoke" || value == "burn" || value == "construction") {
                 return {};
@@ -1589,27 +1574,6 @@ inline void registerConfigValues(HANDLE handle, SConfigValues& values) {
                 return {};
             }
             return std::unexpected(std::string("plugin:hyprimate:window:movement:options:burn:backend must be one of: native, package"));
-        },});
-    values.m_constructionOpenBackend = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:open:options:construction:backend", "Chooses whether opening uses the native construction renderer (`native`, the default) or its bundled effect package (`package`). A missing or faulting package falls back to the native renderer for this case only.", "native",
-        Config::Values::SStringValueOptions{.validator = [](const Config::STRING& value) -> std::expected<void, std::string> {
-            if (value == "native" || value == "package") {
-                return {};
-            }
-            return std::unexpected(std::string("plugin:hyprimate:window:open:options:construction:backend must be one of: native, package"));
-        },});
-    values.m_constructionCloseBackend = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:close:options:construction:backend", "Chooses whether closing uses the native construction renderer (`native`, the default) or its bundled effect package (`package`). A missing or faulting package falls back to the native renderer for this case only.", "native",
-        Config::Values::SStringValueOptions{.validator = [](const Config::STRING& value) -> std::expected<void, std::string> {
-            if (value == "native" || value == "package") {
-                return {};
-            }
-            return std::unexpected(std::string("plugin:hyprimate:window:close:options:construction:backend must be one of: native, package"));
-        },});
-    values.m_constructionMovementBackend = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:movement:options:construction:backend", "Chooses whether movement uses the native construction renderer (`native`, the default) or its bundled effect package (`package`). A missing or faulting package falls back to the native renderer for this case only.", "native",
-        Config::Values::SStringValueOptions{.validator = [](const Config::STRING& value) -> std::expected<void, std::string> {
-            if (value == "native" || value == "package") {
-                return {};
-            }
-            return std::unexpected(std::string("plugin:hyprimate:window:movement:options:construction:backend must be one of: native, package"));
         },});
     values.m_openConstructionDuration = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:open:options:construction:duration", "Sets how long the crew takes to build the opening window, in milliseconds.", 620.0F,
         Config::Values::SFloatValueOptions{.min = 0.0F});
@@ -2108,7 +2072,6 @@ inline void registerConfigValues(HANDLE handle, SConfigValues& values) {
      || !HyprlandAPI::addConfigValueV2(handle, values.m_globalBubbleBackend)
      || !HyprlandAPI::addConfigValueV2(handle, values.m_globalSmokeBackend)
      || !HyprlandAPI::addConfigValueV2(handle, values.m_globalBurnBackend)
-     || !HyprlandAPI::addConfigValueV2(handle, values.m_globalConstructionBackend)
      || !HyprlandAPI::addConfigValueV2(handle, values.m_globalConstructionDuration)
      || !HyprlandAPI::addConfigValueV2(handle, values.m_globalBurnDuration)
      || !HyprlandAPI::addConfigValueV2(handle, values.m_globalLiquidStrength)
@@ -2281,9 +2244,6 @@ inline void registerConfigValues(HANDLE handle, SConfigValues& values) {
      || !HyprlandAPI::addConfigValueV2(handle, values.m_burnOpenBackend)
      || !HyprlandAPI::addConfigValueV2(handle, values.m_burnCloseBackend)
      || !HyprlandAPI::addConfigValueV2(handle, values.m_burnMovementBackend)
-     || !HyprlandAPI::addConfigValueV2(handle, values.m_constructionOpenBackend)
-     || !HyprlandAPI::addConfigValueV2(handle, values.m_constructionCloseBackend)
-     || !HyprlandAPI::addConfigValueV2(handle, values.m_constructionMovementBackend)
      || !HyprlandAPI::addConfigValueV2(handle, values.m_openConstructionDuration)
      || !HyprlandAPI::addConfigValueV2(handle, values.m_closeConstructionDuration)
      || !HyprlandAPI::addConfigValueV2(handle, values.m_constructionWorkerSize)
@@ -2481,7 +2441,6 @@ inline void registerConfigValues(HANDLE handle, SConfigValues& values) {
     values.m_globalBubbleBackendSet.bind("plugin:hyprimate:window:options:bubble:backend");
     values.m_globalSmokeBackendSet.bind("plugin:hyprimate:window:options:smoke:backend");
     values.m_globalBurnBackendSet.bind("plugin:hyprimate:window:options:burn:backend");
-    values.m_globalConstructionBackendSet.bind("plugin:hyprimate:window:options:construction:backend");
     values.m_globalConstructionDurationSet.bind("plugin:hyprimate:window:options:construction:duration");
     values.m_globalBurnDurationSet.bind("plugin:hyprimate:window:options:burn:duration");
     values.m_globalLiquidStrengthSet.bind("plugin:hyprimate:window:options:liquid:strength");
@@ -2551,9 +2510,6 @@ inline void registerConfigValues(HANDLE handle, SConfigValues& values) {
     values.m_burnOpenBackendSet.bind("plugin:hyprimate:window:open:options:burn:backend");
     values.m_burnCloseBackendSet.bind("plugin:hyprimate:window:close:options:burn:backend");
     values.m_burnMovementBackendSet.bind("plugin:hyprimate:window:movement:options:burn:backend");
-    values.m_constructionOpenBackendSet.bind("plugin:hyprimate:window:open:options:construction:backend");
-    values.m_constructionCloseBackendSet.bind("plugin:hyprimate:window:close:options:construction:backend");
-    values.m_constructionMovementBackendSet.bind("plugin:hyprimate:window:movement:options:construction:backend");
     values.m_openConstructionDurationSet.bind("plugin:hyprimate:window:open:options:construction:duration");
     values.m_closeConstructionDurationSet.bind("plugin:hyprimate:window:close:options:construction:duration");
     values.m_openBurnDurationSet.bind("plugin:hyprimate:window:open:options:burn:duration");
@@ -2691,7 +2647,6 @@ inline SConfig readConfig(const SConfigValues& values) {
     config.bubble.shared.backend = detail::parse_backend(values.m_globalBubbleBackend->value());
     config.smoke.shared.backend = detail::parse_backend(values.m_globalSmokeBackend->value());
     config.burn.shared.backend = detail::parse_backend(values.m_globalBurnBackend->value());
-    config.construction.shared.backend = detail::parse_backend(values.m_globalConstructionBackend->value());
     config.construction.shared.duration = detail::clamp_float(values.m_globalConstructionDuration->value(), 0.0F);
     config.burn.shared.duration = detail::clamp_float(values.m_globalBurnDuration->value(), 0.0F);
     config.liquid.shared.strength = detail::clamp_float(values.m_globalLiquidStrength->value(), 0.0F, 1.5F);
@@ -2864,9 +2819,6 @@ inline SConfig readConfig(const SConfigValues& values) {
     config.burn.open.backend = detail::parse_backend((values.m_burnOpenBackendSet.setByUser() || !values.m_globalBurnBackendSet.setByUser() ? values.m_burnOpenBackend->value() : values.m_globalBurnBackend->value()));
     config.burn.close.backend = detail::parse_backend((values.m_burnCloseBackendSet.setByUser() || !values.m_globalBurnBackendSet.setByUser() ? values.m_burnCloseBackend->value() : values.m_globalBurnBackend->value()));
     config.burn.movement.backend = detail::parse_backend((values.m_burnMovementBackendSet.setByUser() || !values.m_globalBurnBackendSet.setByUser() ? values.m_burnMovementBackend->value() : values.m_globalBurnBackend->value()));
-    config.construction.open.backend = detail::parse_backend((values.m_constructionOpenBackendSet.setByUser() || !values.m_globalConstructionBackendSet.setByUser() ? values.m_constructionOpenBackend->value() : values.m_globalConstructionBackend->value()));
-    config.construction.close.backend = detail::parse_backend((values.m_constructionCloseBackendSet.setByUser() || !values.m_globalConstructionBackendSet.setByUser() ? values.m_constructionCloseBackend->value() : values.m_globalConstructionBackend->value()));
-    config.construction.movement.backend = detail::parse_backend((values.m_constructionMovementBackendSet.setByUser() || !values.m_globalConstructionBackendSet.setByUser() ? values.m_constructionMovementBackend->value() : values.m_globalConstructionBackend->value()));
     config.construction.open.duration = detail::clamp_float((values.m_openConstructionDurationSet.setByUser() || !values.m_globalConstructionDurationSet.setByUser() ? values.m_openConstructionDuration->value() : values.m_globalConstructionDuration->value()), 0.0F);
     config.construction.close.duration = detail::clamp_float((values.m_closeConstructionDurationSet.setByUser() || !values.m_globalConstructionDurationSet.setByUser() ? values.m_closeConstructionDuration->value() : values.m_globalConstructionDuration->value()), 0.0F);
     config.construction.shared.workerSize = detail::clamp_float(values.m_constructionWorkerSize->value(), 0.0F, 2.0F);
