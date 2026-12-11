@@ -509,6 +509,19 @@ bool SPackageWindowBackend::can_retain_close(const State &state, const ResourceD
     const auto &target = state.banks[CLOSE];
     if (!active_duration(target) || target.program != resources.prepared[CLOSE].program ||
         !active_duration(resources.prepared[CLOSE])) return false;
+    // A clipped motion-worker pose may never become the scene-accepted
+    // predecessor (its draw source is the visible intersection, not the full
+    // capture), leaving nothing to retain. When Close opted into a partial
+    // source (bounded transparent exterior), decline retention only: the
+    // controller ends this handle and acquires a fresh one, whose ordinary
+    // snapshot authorization crops the source. An accepted predecessor or a
+    // drawn continuation keeps the retained path above all else.
+    if (motion_event(state.event) && state.renderer && state.renderer->uses_window_worker() &&
+        !state.accepted_worker_serial && !state.drawn_worker_serial && !state.worker_close_continuation &&
+        state.close_handoff.bytes.empty()) {
+        const auto &profile = target.program->program.package().window_lifecycle;
+        if (profile && profile->partial_close_source) return false;
+    }
     if (target.program == state.banks[static_cast<std::size_t>(state.event)].program) return true;
     const auto &source = state.banks[static_cast<std::size_t>(state.event)].program;
     const auto &to = target.program->program.package().window_lifecycle;

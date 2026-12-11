@@ -95,13 +95,15 @@ HyprimateWindowObservationV1 observation(std::uint64_t tick) {
 }
 
 HyprimateWindowObservationV1 close_observation(std::uint64_t tick, double width = W,
-    double height = H, double duration = close_duration) {
+    double height = H, double duration = close_duration, double capture_x = 0,
+    double capture_y = 0, double body_x = 100, double body_y = 100) {
     auto o = observation(tick);
     o.event = HYPRIMATE_CLOSE;
     o.flags = HYPRIMATE_WINDOW_DYING | (tick == 1 ? HYPRIMATE_WINDOW_EVENT_ENTRY : 0);
     o.requested_duration_s = duration;
-    put(o.body,{100,100,width,height}); put(o.goal_body,{100,100,width,height});
-    put(o.capture,{0,0,width,height}); put(o.rest_capture,{0,0,width,height});
+    put(o.body,{body_x,body_y,width,height}); put(o.goal_body,{body_x,body_y,width,height});
+    put(o.capture,{capture_x,capture_y,width,height});
+    put(o.rest_capture,{capture_x,capture_y,width,height});
     return o;
 }
 
@@ -673,7 +675,8 @@ struct CloseTrace {
 CloseTrace numerical_close_trace(const s::Package &package, const s::Values &values, bool bent,
     std::uint64_t accepted_serial = 37, bool resize_predecessor = false,
     int width = W, int height = H, double duration = close_duration, std::uint64_t max_jobs = long_close() ? 1500 : 1000,
-    bool retain_poses = true, bool report_initial_visibility = false) {
+    bool retain_poses = true, bool report_initial_visibility = false, double capture_x = 0,
+    double capture_y = 0, double body_x = 100, double body_y = 100) {
     namespace handoff = paper_interaction_handoff;
     w::Module module;
     constexpr std::array<std::string_view,1> exports{"simulate"};
@@ -717,7 +720,7 @@ CloseTrace numerical_close_trace(const s::Package &package, const s::Values &val
     }
     HyprimateWindowWorkerJobV1 job{};
     job.op=HYPRIMATE_WINDOW_WORKER_BEGIN; job.serial=1;
-    job.observation=close_observation(1,width,height,duration);
+    job.observation=close_observation(1,width,height,duration,capture_x,capture_y,body_x,body_y);
     job.observation.phase=HYPRIMATE_WINDOW_PROJECT; job.observation.delta_s=0;
     PaperCrumple native;
     const auto params=parameters(package,values);
@@ -805,18 +808,31 @@ CloseTrace numerical_close_trace(const s::Package &package, const s::Values &val
 }
 
 void run_close(const char *manifest, int quality, bool bent,
-    const std::filesystem::path *visual_evidence_directory, bool resize_predecessor = false) {
+    const std::filesystem::path *visual_evidence_directory, bool resize_predecessor = false,
+    Box capture = {0, 0, W, H}) {
     auto package=s::load_package(manifest); require(bool(package),package ? "" : package.error());
+    const bool clipped = capture.x < 0 || capture.y < 0;
+    if (clipped) require(package->window_lifecycle && package->window_lifecycle->partial_close_source,
+        "clipped Close requires the package's partial source declaration");
+    const Vec2 body = clipped ? Vec2{capture.x, capture.y} : Vec2{100, 100};
     auto values=s::parameter_values(*package,quality_parameters(quality,static_cast<unsigned>(close_duration*1000+.5)));
     require(bool(values),values ? "" : values.error());
-    const auto trace=numerical_close_trace(*package,*values,bent,37,resize_predecessor);
+    const auto trace=numerical_close_trace(*package,*values,bent,37,resize_predecessor,
+        static_cast<int>(capture.w),static_cast<int>(capture.h),close_duration,long_close() ? 1500 : 1000,
+        true,false,capture.x,capture.y,body.x,body.y);
     s::Program program; std::string error;
     require(program.initialize_window(std::move(*package),*values,error,eglGetProcAddress),"close program: "+error);
     s::Instance instance; require(instance.initialize(program,source_width,source_height,error),
         "close instance: "+error);
     if (bent) require(instance.set_window_handoff(trace.handoff,37),"install interaction handoff");
     auto pool=s::make_window_worker_pool(); require(bool(pool),"close pool unavailable");
-    const auto print=specimen();
+    auto print=specimen();
+    if (clipped) {
+        for (int y=0;y<source_height;++y) {
+            const int clear_width=y < -capture.y ? source_width : static_cast<int>(-capture.x);
+            std::fill_n(print.begin()+static_cast<std::size_t>(y)*source_width,clear_width,Pixel{});
+        }
+    }
     const Image source_image(source_width,source_height,print), reference(CW,CH), candidate(CW,CH);
     const s::Source source{.texture=source_image.texture,.width=static_cast<unsigned>(source_width),
         .height=static_cast<unsigned>(source_height)};
@@ -827,14 +843,16 @@ void run_close(const char *manifest, int quality, bool bent,
     const GLuint native_program=gl_harness::build_program(paper_shader::VERTEX,paper_shader::FRAGMENT);
     CPaperMaterial material; require(material.initialize(native_program),"close native material");
     const SPaperTarget placement{.canvas={double(CW),double(CH)},.origin={-PAD,-PAD},
-        .source={0,0,W*replay_scale,H*replay_scale},
+        .source={0,0,capture.w*replay_scale,capture.h*replay_scale},
         .texture_size={double(source_width),double(source_height)},.output_top_first=true};
     const bool evidence=visual_evidence_directory!=nullptr;
     const std::string_view quality_label=quality_name(quality);
-    bool completed=false, folded=false; unsigned compared=0, raw_rgba_deviations=0, fade_samples=0;
+    bool completed=false, folded=false, visible=!clipped;
+    unsigned compared=0, raw_rgba_deviations=0, fade_samples=0;
     std::uint64_t last=0;
     for (std::uint64_t tick=1;tick<(long_close() ? 6000U : 2000U);++tick) {
-        auto o=close_observation(tick); HyprimateWindowStepResultV1 step{};
+        auto o=close_observation(tick,capture.w,capture.h,close_duration,capture.x,capture.y,body.x,body.y);
+        HyprimateWindowStepResultV1 step{};
         // This is a serial-indexed correctness replay, not a wall-paced overload
         // test. Advance its event clock with the selected solver work so slow
         // readbacks cannot consume the host's real-time stretch allowance.
@@ -842,7 +860,8 @@ void run_close(const char *manifest, int quality, bool bent,
         require(instance.observe_window(o,*values,step,error) && step.status==HYPRIMATE_WINDOW_DRAW,
             "close observe: "+error);
         const s::Frame frame{.tick=tick,.event=s::Event::Close,.elapsed=float(o.event_elapsed_s),
-            .delta=float(DT),.duration=float(close_duration),.width=W,.height=H,.scale=float(replay_scale)};
+            .delta=float(DT),.duration=float(close_duration),.width=float(capture.w),.height=float(capture.h),
+            .scale=float(replay_scale)};
         o.phase=HYPRIMATE_WINDOW_PROJECT; o.delta_s=0;
         const auto status=instance.project_worker_window(o,frame,error);
         require(status!=s::WindowProjectStatus::Error,"close project: "+error);
@@ -867,6 +886,7 @@ void run_close(const char *manifest, int quality, bool bent,
                 instance.confirm_presented(serial,1,tick,s::PresentationProvenance::Exact),
                 "close presentation confirmation");
             const auto actual=candidate.pixels();
+            if (!visible) visible=std::ranges::any_of(actual,[](const Pixel &pixel) { return pixel[3]>=128; });
             require(material.draw(trace.poses[serial],placement,source.texture,reference.fbo),"native close draw");
             const auto native_pixels=reference.pixels();
             const bool native_fade=trace.poses[serial].opacity<1.F;
@@ -888,7 +908,7 @@ void run_close(const char *manifest, int quality, bool bent,
                     }
                 }
             } else {
-                if (long_close() && native_pixels!=actual)
+                if ((clipped || long_close()) && native_pixels!=actual)
                     require_close_visual(close_visual_metrics(native_pixels,actual,trace.poses[serial].opacity),serial);
                 else pixels_equal(native_pixels,actual,serial);
             }
@@ -900,7 +920,8 @@ void run_close(const char *manifest, int quality, bool bent,
         }
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
     }
-    require(compared && fade_samples && folded && completed,"close replay missed fold, fade sample or completion");
+    require(compared && fade_samples && folded && visible && completed,
+        "close replay missed visible fold, fade sample or completion");
     if (evidence)
         std::printf("Close evidence summary %s %s fade_samples=%u raw_rgba_deviations=%u "
             "(diagnostic only; the phase-aware visual oracle controls pass/fail)\n",
@@ -1480,6 +1501,7 @@ void fresh_close_probe(const char *manifest, int width, int height, unsigned dur
     std::printf("Fresh Close offscreen probe capture=%dx%d duration_ms=%u completed\n",
         width,height,duration_ms);
 }
+
 // Regression for the historical 128M-fuel Close failure. The geometry is
 // synthetic; no compositor capture, client image, or recorded job is used.
 void close_fuel_diagnostic(const char *manifest, bool contact_meter) {
@@ -1614,6 +1636,15 @@ int main(int argc, char **argv) try {
         }
         const auto width=parse_positive(argv[3]), height=parse_positive(argv[4]);
         fresh_close_probe(argv[1],static_cast<int>(width),static_cast<int>(height),parse_positive(argv[5]));
+        return 0;
+    }
+    if (argc==3 && std::string_view(argv[2])=="--clipped-close-probe") {
+        gl_harness::CContext context; if (!context.valid()) return 77;
+        // The off-output margins pad the source but must never supply client pixels.
+        constexpr Box capture{-524,-204,2000,1100};
+        source_width=static_cast<int>(capture.w); source_height=static_cast<int>(capture.h);
+        CW=source_width+2*PAD; CH=source_height+2*PAD;
+        run_close(argv[1],1,false,nullptr,false,capture);
         return 0;
     }
     if (argc==3 && std::string_view(argv[2])=="--close-fuel-diagnostic") {

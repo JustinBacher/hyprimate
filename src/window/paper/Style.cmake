@@ -167,6 +167,10 @@ if(BUILD_TESTING)
             add_test(NAME paper-fresh-close-seeded-replay COMMAND paper-open-package-replay
                 "${paper_open_package}/effect.json" --fresh-close-probe 444 304 5000 627572290321419751)
             set_tests_properties(paper-fresh-close-seeded-replay PROPERTIES TIMEOUT 120 LABELS "opt-in;paper-close")
+            add_test(NAME paper-clipped-close-replay COMMAND paper-open-package-replay
+                "${paper_open_package}/effect.json" --clipped-close-probe)
+            set_tests_properties(paper-clipped-close-replay PROPERTIES TIMEOUT 120 SKIP_RETURN_CODE 77
+                LABELS "opt-in;paper-close" ENVIRONMENT "EGL_PLATFORM=surfaceless")
             add_test(NAME paper-open-package-es30-replay COMMAND paper-open-package-replay
                 "${paper_open_package}/effect.json" --require-es30)
             add_test(NAME paper-open-best-effort-close-replay COMMAND paper-open-package-replay
