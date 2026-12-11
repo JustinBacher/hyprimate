@@ -81,7 +81,7 @@
           pkgs.nlohmann_json
           pkgs.libGL
           pkgs.lua5_5
-          wasmtime51Capi
+          wasmtime51.lib
         ] ++ host.buildInputs;
 
 
@@ -93,6 +93,8 @@
           "-DBUILD_TESTING=OFF"
           "-DHYPRIMATE_COMPOSITORS=hyprland"
           "-DWASMTIME_ROOT=${wasmtime51Capi}"
+          # Keep the joined SDK build-only: linking through it retains the dev output.
+          "-DWASMTIME_LIBRARY=${wasmtime51.lib}/lib/libwasmtime.so"
           # The checker needs the compositor ELF, not its launcher.
           "-DHYPRLAND_EXECUTABLE=${hyprlandElf}"
           "-DHYPRIMATE_SPRITE_DIR=${builtins.placeholder "out"}/share/hyprimate/sprites"
