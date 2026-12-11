@@ -52,6 +52,10 @@ if(NOT nlohmann_json_FOUND)
         INTERFACE_INCLUDE_DIRECTORIES "${nlohmann_json_SOURCE_DIR}")
 endif()
 
+# WASM guests need a WASI SDK and the runtime needs Wasmtime 51's C API; use installed copies when
+# present and fetch pinned, hash-checked releases otherwise (see tools/fetch_wasm_sdks.cmake).
+include(${CMAKE_CURRENT_SOURCE_DIR}/tools/fetch_wasm_sdks.cmake)
+
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(HYPRLAND REQUIRED IMPORTED_TARGET hyprland)
 # Hyprland links Lua 5.5 and exposes it to plugins, so the plugin must use the same one. Distros name the pkg-config

@@ -54,10 +54,12 @@ normal Hyprimate build and installed with the other shader data, because
 Swarm is package-only and the Construction, Liquid and Paper backends default
 to their packages. Construction's package backend has no native substitution:
 a case the package cannot do leaves ordinary compositor presentation.
-Configuration requires a WASI SDK in `WASI_SDK_PATH` and the Wasmtime 51 C
-API; it fails clearly when either is unavailable instead of falling back to a
-native production renderer. The `HYPRIMATE_ENABLE_WASM` option is therefore
-required.
+Configuration requires a WASI SDK and the Wasmtime 51 C API. Usable
+installed copies are used unchanged; otherwise CMake downloads pinned,
+hash-checked releases into the build tree on first configure (network
+required, `-DHYPRIMATE_FETCH_WASM_SDKS=OFF` to opt out), instead of falling
+back to a native production renderer. The `HYPRIMATE_ENABLE_WASM` option is
+therefore required.
 
 The three Cloth packages remain opt-in. To build and install them with the
 plugin, configure with a WASI SDK and the Cloth option:
