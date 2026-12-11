@@ -299,10 +299,10 @@ namespace hyprimate::backend {
                 put(out, "gravity_strength", real_value(burn.shared.gravityStrength));
                 put(out, "scorch_lifetime", real_value(burn.shared.scorchLifetime));
                 put(out, "healing_duration", real_value(burn.shared.healingDuration));
-                if (which == Case::Move || which == Case::Resize)
-                    put(out, "smoke_density", real_value(burn.movement.smokeDensity));
+                // An Open owner can keep its simulation when it starts moving.
+                put(out, "smoke_density", real_value(burn.movement.smokeDensity));
                 if (which == Case::Close) {
-                    put(out, "closing", enum_value(burn.close.closingStyle));
+                    put(out, "consume", int_value(burn.close.closingStyle == config::ClosingStyle::Consume ? 1 : 0));
                     put(out, "debris_direction", enum_value(burn.close.debrisDirection));
                     put(out, "curl", real_value(burn.close.curlIntensity));
                 }
@@ -429,6 +429,7 @@ namespace hyprimate::backend {
         switch (style) {
             case Style::Liquid:
             case Style::Paper:
+            case Style::Burn:
             case Style::Construction:
                 return Backend::Package;
             case Style::Cloth:
@@ -443,10 +444,6 @@ namespace hyprimate::backend {
                 if (which == Case::Open) return to_backend(config.smoke.open.backend);
                 if (which == Case::Close) return to_backend(config.smoke.close.backend);
                 return to_backend(config.smoke.movement.backend);
-            case Style::Burn:
-                if (which == Case::Open) return to_backend(config.burn.open.backend);
-                if (which == Case::Close) return to_backend(config.burn.close.backend);
-                return to_backend(config.burn.movement.backend);
             case Style::Swarm:
             case Style::Shader:
                 // Swarm is package-backed already; Shader is the package
@@ -484,8 +481,8 @@ namespace hyprimate::backend {
                 else if (which == Case::Close) duration = config.smoke.close.duration;
                 break;
             case Style::Burn:
-                if (which == Case::Open) duration = config.burn.open.duration;
-                else if (which == Case::Close) duration = config.burn.close.duration;
+                if (which == Case::Open) return config.burn.open.duration;
+                if (which == Case::Close) return config.burn.close.duration;
                 break;
             case Style::Construction:
                 if (which == Case::Open) duration = config.construction.open.duration;

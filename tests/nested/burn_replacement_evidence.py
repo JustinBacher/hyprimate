@@ -1,6 +1,12 @@
 #!/usr/bin/env python3
-"""Record stock Burn producer replacement on an independent outer display.
+"""Record Burn producer replacement on an independent outer display.
 
+Explicit-manifest diagnostic (pre-cutover): replacement is driven by
+switching the configured effect manifest mid-aftermath, which the
+stock-default Burn route no longer configures. Retained to qualify
+producer/replacement receipts on a staged package; it is not a
+stock-default qualification run and must not be cited as one. A stock
+producer-replacement trigger (e.g. plugin reload) remains desired.
 The two owners occupy disjoint regions. Outer captures distinguish visible old-
 scope repair from continued replacement rendering; compositor receipts correlate
 the producer generations. This is not a replay of stale callbacks.
@@ -19,7 +25,7 @@ from PIL import ImageChops
 
 import compute_evidence as evidence
 from burn_capture_exclusion import (PrivateDisplaySession, enter_private_network_namespace,
-                                    fields, private_session, same_seal)
+                                    fields, owner_mapping, private_session, same_seal)
 from cube_package_evidence import configure
 
 
@@ -43,16 +49,6 @@ def wait_for(session, offset, find, description, timeout=20):
         if session.hypr.poll() is not None or time.monotonic() >= deadline:
             raise RuntimeError(f'{description} not observed; inspect hyprland.log')
         time.sleep(.02)
-
-
-def owner_mapping(lines, window):
-    address = int(window['address'], 16)
-    matches = [(m.group(1), line) for line in lines
-               if '[hyprimate] smoke-evidence mapped' in line
-               if (m := re.search(r'\bwindow=(\d+)\s+address=(0x[0-9a-fA-F]+)\b', line))
-               and int(m.group(2), 16) == address]
-    owners = {owner for owner, _ in matches}
-    return (next(iter(owners)), [line for _, line in matches]) if len(owners) == 1 else None
 
 
 def detached(lines, owner, generation=None):
@@ -271,6 +267,7 @@ def main():
             raise RuntimeError(('old scope drew or promoted through cleanup', late))
         result['old_scope_after_retirement']['observation_end'] = 'after process cleanup'
         result.update(status='observed', process_cleanup='completed', invocation=sys.argv,
+            route='explicit-manifest diagnostic (pre-cutover producer replacement); not stock-default qualification',
             original_manifest=str(manifest), replacement_manifest=str(replacement),
             replacement_package_cleanup='temporary package removed after evidence was written',
             replacement_default={'parameter': 'scorch_opacity', 'original': old_default,

@@ -32,6 +32,7 @@ from PIL import Image, ImageChops
 import compute_evidence as evidence
 from burn_evidence import until
 from cube_package_evidence import configure
+from first_mirror_evidence import DESTINATION, configure_outputs, focus
 
 SIZE = (1280, 960)
 SEAL_KEYS = ('output', 'incarnation', 'generation', 'declaration')
@@ -41,9 +42,43 @@ def fields(line):
     return dict(re.findall(r'\b(\w+)=(\d+)', line))
 
 
+def owner_mapping(lines, window):
+    # Floating Open deliberately skips the effect. Use the actual retained
+    # Close association when there is no mapped animation for this client.
+    address = int(window['address'], 16)
+    matches = []
+    for line in lines:
+        if '[hyprimate] smoke-evidence mapped ' in line:
+            pattern = r'\bwindow=(\d+)\s+address=(0x[0-9a-fA-F]+)\b'
+        elif '[hyprimate] native fadeout tracked ' in line:
+            pattern = r'\bowner=(\d+)\b.*\bowner_address=(0x[0-9a-fA-F]+)\b'
+        else:
+            continue
+        if (match := re.search(pattern, line)) and int(match.group(2), 16) == address:
+            matches.append((match.group(1), line))
+    owners = {owner for owner, _ in matches}
+    return (next(iter(owners)), [line for _, line in matches]) if len(owners) == 1 else None
+
+
 def same_seal(line, seal):
     a, b = fields(line), fields(seal)
     return all(key in b and a.get(key) == b[key] for key in SEAL_KEYS)
+
+def capture_repair_receipts(lines, seal):
+    for index, line in enumerate(lines):
+        in_frame = '[hyprimate] stock continuation capture scope revoked ' in line
+        before_present = (index > 0 and
+            '[hyprimate] stock continuation denied: observation transport changed before present' in lines[index - 1] and
+            '[hyprimate] sealed continuation retired reason=output ' in line)
+        if not (in_frame or before_present) or not same_seal(line, seal):
+            continue
+        for repaired in lines[index + 1:]:
+            values = fields(repaired)
+            if ('[hyprimate] stock continuation capture repaired ' in repaired and
+                    values.get('output') == fields(seal)['output'] and int(values.get('frame', '0')) > 0):
+                return line, repaired
+    return None
+
 
 def original_wallpaper_sample(log, start, draw, seal):
     if ('placement=post_wallpaper ' not in draw or not same_seal(draw, seal)):
@@ -383,11 +418,9 @@ def observe(session, manifest, capture_exclusion=False, require_original_wallpap
             stream.seek(start)
             lines = stream.read().decode(errors='replace').splitlines()
         address = int(window['address'], 16)
-        owners = {m.group(1) for line in lines if '[hyprimate] smoke-evidence mapped' in line
-                  if (m := re.search(r'\bwindow=(\d+)\s+address=(0x[0-9a-fA-F]+)\b', line))
-                  and int(m.group(2), 16) == address}
-        if len(owners) == 1:
-            owner = next(iter(owners))
+        mapping = owner_mapping(lines, window)
+        if mapping is not None:
+            owner = mapping[0]
             owner_expiry = next(((i, line) for i, line in enumerate(lines)
                                  if '[hyprimate] native close owner expired ' in line
                                  and fields(line).get('owner') == owner
@@ -477,16 +510,7 @@ def observe(session, manifest, capture_exclusion=False, require_original_wallpap
                     with log.open('rb') as stream:
                         stream.seek(request_offset)
                         request_lines = stream.read().decode(errors='replace').splitlines()
-                    for ri, line in enumerate(request_lines):
-                        if ('[hyprimate] stock continuation capture scope revoked ' in line and
-                                same_seal(line, seal)):
-                            for repaired in request_lines[ri + 1:]:
-                                values = fields(repaired)
-                                if ('[hyprimate] stock continuation capture repaired ' in repaired and
-                                        values.get('output') == fields(seal)['output'] and
-                                        int(values.get('frame', '0')) > 0):
-                                    return line, repaired
-                    return None
+                    return capture_repair_receipts(request_lines, seal)
                 revoked, repaired = until(capture_receipts, session.hypr)
                 time.sleep(.5)
                 final = session.outer_snap('outer-terminal')
@@ -584,14 +608,11 @@ def observe_second_capture_cycle(session, first):
         with log.open('rb') as stream:
             stream.seek(start)
             lines = stream.read().decode(errors='replace').splitlines()
-        address = int(window['address'], 16)
-        owners = {m.group(1) for line in lines if '[hyprimate] smoke-evidence mapped' in line
-                  if (m := re.search(r'\bwindow=(\d+)\s+address=(0x[0-9a-fA-F]+)\b', line))
-                  and int(m.group(2), 16) == address}
-        if len(owners) != 1:
+        mapping = owner_mapping(lines, window)
+        if mapping is None:
             time.sleep(.02)
             continue
-        owner = next(iter(owners))
+        owner = mapping[0]
         expiry = next((line for line in lines
                        if '[hyprimate] native fadeout expired ' in line
                        and fields(line).get('owner') == owner), None)
@@ -639,16 +660,7 @@ def observe_second_capture_cycle(session, first):
         with log.open('rb') as stream:
             stream.seek(request_offset)
             request_lines = stream.read().decode(errors='replace').splitlines()
-        for ri, line in enumerate(request_lines):
-            if ('[hyprimate] stock continuation capture scope revoked ' in line
-                    and same_seal(line, seal)):
-                for repaired in request_lines[ri + 1:]:
-                    values = fields(repaired)
-                    if ('[hyprimate] stock continuation capture repaired ' in repaired
-                            and values.get('output') == fields(seal)['output']
-                            and int(values.get('frame', '0')) > 0):
-                        return line, repaired
-        return None
+        return capture_repair_receipts(request_lines, seal)
     revoked, repaired = until(capture_receipts, session.hypr)
     time.sleep(.5)
     final = session.outer_snap('outer-terminal-2')
@@ -677,6 +689,74 @@ def observe_second_capture_cycle(session, first):
             'first_seal': first['seal'], 'start_offset': start}
 
 
+def observe_mirror_denial(session, first):
+    """Require a real private mirror edge and denial of a new scoped observation."""
+    outputs = configure_outputs(session)
+    source_id = str(outputs[session.output]['id'])
+    try:
+        session.hc('eval', f'hl.monitor({{output={json.dumps(DESTINATION)},mode="1280x960@60",'
+                   f'position="1280x0",scale=1,mirror={json.dumps(session.output)}}})')
+
+        def mirrored():
+            rows = {row['name']: row for row in json.loads(session.hc('-j', 'monitors', 'all'))}
+            if (set(rows) != {session.output, DESTINATION} or
+                    str(rows[session.output]['id']) != source_id or
+                    rows[DESTINATION]['mirrorOf'] != source_id):
+                return None
+            return rows
+
+        before = until(mirrored, session.hypr)
+        focus(session, session.output)
+        log = session.out / 'hyprland.log'
+        start = log.stat().st_size
+        window = session.open(103)
+        # Open does not stage Burn's visual observation; exercise Close after it settles.
+        time.sleep(2.5)
+        session.close(103)
+
+        def denial():
+            with log.open('rb') as stream:
+                stream.seek(start)
+                lines = stream.read().decode(errors='replace').splitlines()
+            mapping = owner_mapping(lines, window)
+            if mapping is None:
+                return None
+            owner = mapping[0]
+            return next(((line, owner) for line in lines
+                         if '[hyprimate] scoped observation denied reason=mirror ' in line
+                         and fields(line).get('owner') == owner), None)
+
+        denied, owner = until(denial, session.hypr)
+        time.sleep(.5)
+        after = mirrored()
+        if not after:
+            raise RuntimeError('private mirror edge changed during denial')
+        with log.open('rb') as stream:
+            stream.seek(start)
+            lines = stream.read().decode(errors='replace').splitlines()
+        output = fields(denied).get('output')
+        accepted = [line for line in lines if '[hyprimate] scoped observation accepted ' in line
+                    and fields(line).get('owner') == owner]
+        promoted = [line for line in lines if '[hyprimate] continuation result promoted ' in line
+                    and fields(line).get('output') == output]
+        if not output or output != fields(first['seal']).get('output') or accepted or promoted:
+            raise RuntimeError(('mirror denial admitted or promoted scoped work', accepted, promoted))
+        return {'denial': denied, 'owner': owner, 'monitors_before': before, 'monitors_after': after,
+                'scope': 'real private mirror edge; new owner observation denied, no source-output promotion',
+                'limitation': 'No mirrored pixel or first-consumption proof; not capture/mirror parity.'}
+    finally:
+        if session.hypr.poll() is None:
+            # Stock output removal only finds independent monitors.
+            session.hc('eval', f'hl.monitor({{output={json.dumps(DESTINATION)},mode="1280x960@60",'
+                       'position="1280x0",scale=1,mirror=""})')
+            until(lambda: any(row['name'] == DESTINATION and row['mirrorOf'] == 'none'
+                              for row in json.loads(session.hc('-j', 'monitors'))), session.hypr)
+            if session.hc('output', 'remove', DESTINATION) != 'ok':
+                raise RuntimeError('could not remove private mirror destination')
+            until(lambda: all(row['name'] != DESTINATION
+                              for row in json.loads(session.hc('-j', 'monitors', 'all'))), session.hypr)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('output', type=Path)
@@ -685,6 +765,8 @@ def main():
     mode.add_argument('--capture-exclusion', action='store_true', help='request one inner screencopy during the sealed tail')
     parser.add_argument('--second-capture-cycle', action='store_true',
                         help='in the same session, open and close a second window after the first repair and request a later inner screencopy during its sealed tail')
+    parser.add_argument('--mirror-denial', action='store_true',
+                        help='after the display witness, require denial on a real private mirror source (diagnostics build)')
     parser.add_argument('--require-original-wallpaper-sample', action='store_true',
                         help='require a successful sample from this package’s detached PostWallpaper draw before the inner screencopy; '
                              'requires a diagnostics plugin built with -DHYPRIMATE_DIAGNOSTICS=ON')
@@ -699,6 +781,8 @@ def main():
         parser.error('--require-original-wallpaper-sample requires --capture-exclusion')
     if args.second_capture_cycle and not args.capture_exclusion:
         parser.error('--second-capture-cycle requires --capture-exclusion')
+    if args.mirror_denial and (args.capture_exclusion or args.require_original_wallpaper_sample):
+        parser.error('--mirror-denial requires --display-only')
     enter_private_network_namespace(sys.argv, args.private_net_parent)
     plugin, manifest = (p.resolve(strict=True) for p in (args.plugin, args.package))
     node = evidence.resolve_render_node(args.render_node)
@@ -730,6 +814,8 @@ def main():
                 result['second_capture_cycle'] = observe_second_capture_cycle(session, result)
                 result['capture_exclusion'] = 'observed (two inner screencopies in one session; second after first repair)'
                 result['repaired_buffer_reuse'] = result['second_capture_cycle']['repaired_buffer_reuse']
+            if args.mirror_denial:
+                result['mirror_denial'] = observe_mirror_denial(session, result)
         if args.capture_exclusion:
             lines = (out / 'hyprland.log').read_text(errors='replace').splitlines()
             revoked_index = lines.index(result['revocation'])

@@ -3,9 +3,11 @@
 
 Example (requires the private nested-Wayland hardware/DMA-BUF setup):
   timeout 90s python3 tests/nested/burn_overlap_evidence.py /tmp/burn-overlap \
-    --plugin /absolute/path/hyprimate.so --package /absolute/path/effect.json \
+    --plugin /absolute/path/hyprimate.so --stock-default \
     [--render-node CURRENT_COMPOSITOR_NODE]
 
+The package route is the stock style="burn" bundled default: no effect
+path, duration or former burn backend key is configured.
 Only the session's synthetic boot frame may be captured; the active effect is
 observed through diagnostics, not inner screencopy. Unsupported output layouts,
 missing diagnostics and ambiguous attribution are reported as unverified.
@@ -41,18 +43,17 @@ def contains(outer, inner):
     return x <= a and y <= b and a + c <= x + w and b + d <= y + h
 
 
-def observe(session, manifest):
+def observe(session):
     session.hc('eval', 'hl.config({decoration={active_opacity=0.82,inactive_opacity=0.82,'
                'rounding=22,shadow={enabled=false},blur={enabled=true,size=3,passes=2}}})')
-    selection = 'effect=' + json.dumps(str(manifest)) + ',effect_duration=1800'
+    # Stock-default bundled route: no effect path/duration/backend is set.
     configure(session, 'workspace={enabled=false},window={enabled=true,style="burn",'
-              'movement={enabled=false},open={enabled=true,' + selection + '},'
-              'close={enabled=true,' + selection + '}}')
+              'movement={enabled=false},open={enabled=true},close={enabled=true}}')
     for key, expected in [('decoration:blur:enabled', True),
                           ('decoration:active_opacity', .82),
                           ('decoration:inactive_opacity', .82),
-                          ('plugin:hyprimate:window:open:effect', str(manifest)),
-                          ('plugin:hyprimate:window:close:effect', str(manifest))]:
+                          ('plugin:hyprimate:window:open:effect', ''),
+                          ('plugin:hyprimate:window:close:effect', '')]:
         value = json.loads(session.hc('-j', 'getoption', key))
         actual = (value.get('str') if isinstance(expected, str) else
                   value.get('bool', value.get('int')) if isinstance(expected, bool) else value.get('float'))
@@ -175,17 +176,23 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('output', type=Path)
     parser.add_argument('--plugin', required=True, type=Path)
-    parser.add_argument('--package', required=True, type=Path)
+    parser.add_argument('--package', type=Path,
+                        help='accepted only to reject it: stock-default route selects no explicit manifest')
+    parser.add_argument('--stock-default', '--builtin', action='store_true', dest='stock_default',
+                        help='stock style="burn" bundled route (the only route; recorded in the result)')
     parser.add_argument('--render-node', type=Path,
                         help='override the active compositor GPU DRM render node')
     parser.add_argument('--runtime-root', type=Path, default=Path('/tmp'))
     args = parser.parse_args()
-    plugin, manifest = (p.resolve(strict=True) for p in (args.plugin, args.package))
+    if args.package is not None:
+        parser.error('--package conflicts with the stock-default Burn route; omit it')
+    plugin = args.plugin.resolve(strict=True)
+    manifest = Path(__file__).resolve().parents[2] / 'examples/shaders/wasm-burn/effect.json'
     node = evidence.resolve_render_node(args.render_node)
     if not plugin.is_file() or not manifest.is_file():
-        parser.error('expected plugin and package files')
+        parser.error('expected plugin and bundled package manifest')
     if not {'open', 'close'}.issubset(json.loads(manifest.read_text()).get('events', [])):
-        parser.error('package must declare open and close events')
+        parser.error('bundled package must declare open and close events')
     if os.environ.get('HYPRIMATE_EVIDENCE_BACKEND', 'nested-wayland') != 'nested-wayland':
         parser.error('this probe requires the nested-Wayland hardware backend')
     out = args.output.resolve()
@@ -193,10 +200,12 @@ def main():
         parser.error('output path already exists')
     try:
         result = evidence.session_run(out, plugin, node, 'native',
-                                      lambda session: observe(session, manifest),
+                                      lambda session: observe(session),
                                       runtime_root=args.runtime_root.resolve(strict=True),
                                       child_env={'HYPRIMATE_SMOKE_SYNCHRONOUS_EVIDENCE': '1',
                                                  'HYPRIMATE_SMOKE_PRIVATE_DIAGNOSTICS': 'lifecycle'})
+        result['stock_default'] = True
+        result['manifest_path'] = str(manifest)
     except Exception as error:
         import traceback
         traceback.print_exc()

@@ -4,7 +4,7 @@
   "blur_mask": true,
   "environment": {"original": true},
   "wasm": {"path": "simulation.wasm", "abi": 1},
-  "window_lifecycle": {"version": 1, "drive_body": true, "settle_open_fade": true, "mapped_blur": true, "blur_source": "shape", "close_blur": "native_unwarped"},
+  "window_lifecycle": {"version": 1, "drive_body": true, "settle_open_fade": true, "mapped_blur": true, "blur_source": "shape", "close_blur": "native_unwarped", "partial_close_source": true},
   "parameters": {
     "body_capture": {"type": "vec4", "default": [0, 0, 1, 1]},
     "closing": {"type": "int", "default": 0, "min": 0, "max": 1},

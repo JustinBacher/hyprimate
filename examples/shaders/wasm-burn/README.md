@@ -1,8 +1,7 @@
-# Burn window material and diagnostic ground continuation
+# Burn window material and scoped ground continuation
 
-This opt-in WASM lifecycle package renders the window-local native Burn material.
-The native renderer remains selectable and is the reference. It uses the shared
-`BurnSimulation` and native material, including the close sheet grid, curled
+This bundled WASM package is the only production renderer for `window.style = "burn"`.
+It shares `BurnSimulation` and the material with the native replay reference, including the close sheet grid, curled
 flakes, particles, depth testing, and premultiplied client texture. Open settles
 the host fade only after an accepted mapped projection; Close runs until both the
 sheet and debris have disappeared. At that point it completes rather than
@@ -14,36 +13,35 @@ and matte as one transaction; mapped admission rejects workers, normalized
 profiles and non-Shape blur sources. The matte represents surviving material
 coverage independently of client alpha and excludes source-free rim, soot and
 diagnostic ground/visual emissions. Move and Resize do not start a Burn
-open/close animation; native Burn state continues according to its existing
-movement behavior.
+open/close animation; they deliver approved geometry samples to the scoped
+ground effect.
 
-Close keeps its existing native-unwarped blur behavior and requires the host's
-authorized fixed, unblurred source crop; blurred, recentered and other
-unavailable producer/crop modes fail closed. Only stationary integral captures
-at scale 1 are supported for lifecycle Open and Close. A retained Open-to-Close
-transition is accepted only when its latest positive Open history was committed,
-and capture, screen and placement remain unchanged; other retained transitions
-are rejected. If native Close bounds are entirely offscreen, a transparent
-one-pixel pose keeps the solver running until its real terminal state.
+Open and Close accept fixed captures whose edges align to device pixels. The
+Close blur pass remains native-unwarped, separate from the retained source.
+Fixed Close can sample an authorized partial crop; it never reads outside the
+isolated snapshot. Unavailable crop or placement modes leave ordinary
+compositor presentation. Retained Open-to-Close requires a committed positive
+Open step and unchanged capture, output scale and placement. A fully offscreen
+tail can advance to completion without exposing a window image.
 
-Build with `WASI_SDK_PATH=/path/to/wasi-sdk ./examples/shaders/wasm-burn/build.sh
-/path/to/staging/wasm-burn`. Select the staged `effect.json` for window events
-using the ordinary shader package configuration. Shared options
-match native Burn; `consume` is 0 for curl (the default) or 1 for consume, and
-`debris_direction` is 0 natural, 1 fall, 2 rise or 3 wind. Duration comes from
-the selected window animation duration.
-The source shader is staged directly from the native material, so rebuild after
-changing that material. No generated WASM or generated fragment is checked in.
+A normal build and install stages the bundle. To build a local copy, run
+`WASI_SDK_PATH=/path/to/wasi-sdk ./examples/shaders/wasm-burn/build.sh /path/to/staging/wasm-burn`
+and select its `effect.json` as an explicit window effect. `consume` is 0 for
+curl and 1 for consume; `debris_direction` is 0 natural, 1 fall, 2 rise or 3 wind.
+The default bundle takes these settings and durations from the existing Burn
+options. Remove any `options.burn.backend` setting. The material and WASM
+assets are generated from checked-in sources.
 
 The diagnostic continuation consumes host-approved bounded value records in
 order and uses the native `CBurnGround` grid and movement solver. Its Store is
 output-scoped, so random consumption is isolated per output; native's single
 global inter-output random stream is intentionally not reproduced by passing
-hidden or protected events across output boundaries. Native defaults and
-renderers remain unchanged. Source-free field pixels are an oracle, not a
-wallpaper substitute or permission to sample a framebuffer.
+hidden or protected events across output boundaries. Source-free field pixels
+are an oracle, not a wallpaper substitute or permission to sample a
+framebuffer.
 
-The required generic post-wallpaper lease must be issued only at the actual
+To reproduce effects that depend on the fully composed background, a generic
+post-wallpaper lease would have to be issued only at the actual
 post-background-roots/fadeouts, pre-Bottom stage for an authorized normal
 submission. It binds output incarnation, submission/exclusion epoch, physical
 target/color attachment, GLES context/owner, source protection and destination
@@ -93,11 +91,10 @@ The replay compares phase-matched private RGBA output to `CBurnMaterial` using a
 asymmetric translucent client. A larger high-density fixture exercises aged
 flakes, subdivided curl fragments and post-sheet debris for consume and curl in
 every direction; the default-density small crop cannot emit flakes. It also covers
-native state bounds, retained positive-history Open-to-Close, uncommitted and
-zero-history rejection, fixed-placement rejection, offscreen
-completion and exact terminal transparency. It also checks committed replay
-does not run the guest or upload again. The current generation passed 140 Open
-and 928 Close frames per context on hardware GLES 3.2 and Mesa GLES 3.0.
+retained Open-to-Close, uncommitted and zero-history rejection, scaled
+device-aligned captures, partial-crop material inputs, and exact terminal
+transparency. Committed replay must not run the guest or upload again. These
+private textures are not evidence of compositor capture or mirror exclusion.
 
 The harness defaults to the active compositor's render device; pass --render-node
 only to select a device explicitly for headless or CI runs.

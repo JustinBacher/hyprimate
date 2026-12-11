@@ -290,14 +290,16 @@ int main(int argc, char **argv) try {
     const bool es30=argc==3 && std::string_view(argv[2])=="--require-es30";
     const bool tail=argc>=3 && std::string_view(argv[2])=="--tail-cost";
     const bool seed_only=argc==3 && std::string_view(argv[2]).starts_with("--seed=");
+    bool valid_seed=true;
     if (seed_only) {
-        const auto text=std::string_view(argv[2]).substr(std::string_view("--seed=").size());
-        char *end=nullptr; const auto parsed=std::strtoull(std::string(text).c_str(),&end,0);
-        if (end && *end=='\0' && parsed!=0) SEED=parsed;
+        const std::string text(std::string_view(argv[2]).substr(std::string_view("--seed=").size()));
+        char *end=nullptr; const auto parsed=std::strtoull(text.c_str(),&end,0);
+        valid_seed=end!=text.c_str() && *end=='\0' && parsed!=0;
+        if (valid_seed) SEED=parsed;
     }
     bool buffers=false, finish_after_update=false, update_set=false, seed_set=seed_only;
     std::string_view render_node;
-    bool valid=argc==2 || es30 || tail || seed_only;
+    bool valid=argc==2 || es30 || tail || (seed_only && valid_seed);
     for (int i=3; tail && valid && i<argc; ++i) {
         const std::string_view flag=argv[i];
         if (flag=="--tail-finish-after-update" && !finish_after_update) {
@@ -308,9 +310,9 @@ int main(int argc, char **argv) try {
             buffers=mode=="buffer";
             update_set=true;
         } else if (flag.starts_with("--seed=") && !seed_set) {
-            const auto text=flag.substr(std::string_view("--seed=").size());
-            char *end=nullptr; const auto parsed=std::strtoull(std::string(text).c_str(),&end,0);
-            valid=end && *end=='\0' && parsed!=0;
+            const std::string text(flag.substr(std::string_view("--seed=").size()));
+            char *end=nullptr; const auto parsed=std::strtoull(text.c_str(),&end,0);
+            valid=end!=text.c_str() && *end=='\0' && parsed!=0;
             if (valid) SEED=parsed;
             seed_set=true;
         } else if (flag.starts_with("--tail-render-node=") && render_node.empty()) {
@@ -485,9 +487,67 @@ int main(int argc, char **argv) try {
             require(std::abs(int(settled[((y+96)*CANVAS_W+x+144)*4+c])-int(image[(y*WIDTH+x)*4+c]))<=1,
                 "settled material is not the exact source handoff");
     s::Instance unsupported; require(unsupported.initialize(program,WIDTH,HEIGHT,error),error);
-    auto invalid=observation(1); invalid.scale=1.25;
+    auto invalid=observation(1); invalid.scale=1.5; invalid.capture[0]+=.25; invalid.rest_capture[0]+=.25;
     HyprimateWindowStepResultV1 rejected{};
-    require(!unsupported.observe_window(invalid,*defaults,rejected,error),"fractional scale was accepted");
+    require(!unsupported.observe_window(invalid,*defaults,rejected,error),"nonaligned Open capture was accepted");
+    // Device-aligned logical fractional placement with real 1.5x source pixels.
+    // The clipped case models the host's transparent-padded authorized crop.
+    {
+        constexpr unsigned PW=144, PH=96, CUT=24;
+        const Box scaled_capture{200.0+2.0/3.0,180.0+2.0/3.0,WIDTH,HEIGHT};
+        std::vector<unsigned char> scaled_pixels(PW*PH*4);
+        for (unsigned y=0;y<PH;++y) for (unsigned x=0;x<PW;++x)
+            std::copy_n(image.data()+((y%HEIGHT)*WIDTH+x%WIDTH)*4,4,
+                scaled_pixels.data()+(y*PW+x)*4);
+        auto clipped_pixels=scaled_pixels;
+        for (unsigned y=0;y<PH;++y)
+            std::fill_n(clipped_pixels.data()+y*PW*4,CUT*4,0);
+        const GLuint full_texture=texture(PW,PH,scaled_pixels.data());
+        const GLuint clipped_texture=texture(PW,PH,clipped_pixels.data());
+        const SBurnTarget scaled_placement{.canvas={CANVAS_W,CANVAS_H},.origin={0,0},
+            .source={144,96,PW,PH},.texture_origin={144,96},.texture_size={PW,PH},
+            .alpha=1,.output_top_first=true};
+        auto scaled_target=target;
+        scaled_target.domain={-1.F,-1.F,float(CANVAS_W)/PW,float(CANVAS_H)/PH};
+        for (const bool closing : {false,true}) for (const bool clipped : {false,true}) {
+            if (clipped && !closing) continue;
+            s::Instance subject; require(subject.initialize(program,PW,PH,error),error);
+            hyprimate::BurnSimulation expected;
+            if (closing) expected.close(scaled_capture,params,SEED);
+            else expected.open(scaled_capture,params,SEED);
+            const GLuint input=clipped ? clipped_texture : full_texture;
+            const s::Source scaled_source{input,PW,PH};
+            for (unsigned tick=1;tick<=48;++tick) {
+                auto wire=observation(tick); wire.scale=1.5;
+                if (closing) { wire.event=HYPRIMATE_CLOSE; wire.flags|=HYPRIMATE_WINDOW_DYING; }
+                put(wire.body,scaled_capture); put(wire.capture,scaled_capture);
+                put(wire.goal_body,scaled_capture); put(wire.rest_capture,scaled_capture);
+                expected.advance(DT,scaled_capture);
+                HyprimateWindowStepResultV1 step{};
+                require(subject.observe_window(wire,native_values,step,error),"scaled observe: "+error);
+                require(step.status==HYPRIMATE_WINDOW_DRAW,"scaled fixture ended early");
+                if (tick!=16 && tick!=48) continue;
+                wire.phase=HYPRIMATE_WINDOW_PROJECT; wire.delta_s=0;
+                s::Frame frame{.tick=tick,.seed=SEED,.event=closing?s::Event::Close:s::Event::Open,
+                    .elapsed=float(tick*DT),.duration=float(DURATION),.width=WIDTH,.height=HEIGHT,.scale=1.5F};
+                require(subject.project_window(wire,frame,error),"scaled project: "+error);
+                require(subject.render_window(scaled_source,scaled_target,s::WindowDrawMode::Owner,tick,error),
+                    "scaled render: "+error);
+                const auto actual=pixels(pkg_fbo);
+                require(std::any_of(actual.begin(),actual.end(),[](auto c){return c!=0;}),"scaled fixture was invisible");
+                require(material.draw(expected,scaled_placement,input,ref_fbo),"scaled native draw");
+                compare(pixels(ref_fbo),actual,tick);
+                if (!clipped) {
+                    auto snapshot=scaled_source;
+                    snapshot.snapshot_sampling=s::IsolatedSnapshotSampling{{PW+8,PH+8},{4,4},{4,4,PW,PH}};
+                    require(subject.render_window(snapshot,scaled_target,s::WindowDrawMode::Replay,tick,error),
+                        "scaled snapshot replay: "+error);
+                    compare(actual,pixels(pkg_fbo),tick);
+                }
+            }
+        }
+        glDeleteTextures(1,&full_texture); glDeleteTextures(1,&clipped_texture);
+    }
     const auto consume_index=parameter_index("consume");
     const auto direction_index=parameter_index("debris_direction");
     unsigned close_compared=0; bool close_rounding_checked=false;
@@ -615,6 +675,12 @@ int main(int argc, char **argv) try {
             close_params.ember_density=2; close_params.fragment_density=2;
             hyprimate::BurnSimulation expected; expected.close(capture,close_params,SEED);
             s::Instance closing; require(closing.initialize(program,W,H,error),error);
+            s::Instance veiled_tail;
+            const bool check_tail_veil=mode==0 && direction==0;
+            auto veil_values=values;
+            veil_values[scorch_index].numbers[0]=.22;
+            if (check_tail_veil) require(veiled_tail.initialize(program,W,H,error),error);
+            bool checked_tail_veil=false;
             bool compared_aged=false, compared_child=false, compared_tail=false, terminal=false;
             for (unsigned tick=1;tick<700;++tick) {
                 auto wire=observation(tick); wire.event=HYPRIMATE_CLOSE;
@@ -624,6 +690,11 @@ int main(int argc, char **argv) try {
                 expected.advance(DT,capture);
                 HyprimateWindowStepResultV1 step{};
                 require(closing.observe_window(wire,values,step,error),"large close observe: "+error);
+                if (check_tail_veil) {
+                    HyprimateWindowStepResultV1 veil_step{};
+                    require(veiled_tail.observe_window(wire,veil_values,veil_step,error),"large veil observe: "+error);
+                    require(veil_step.status==step.status,"veil changed large close lifecycle");
+                }
                 require(step.status==(expected.active()?HYPRIMATE_WINDOW_DRAW:HYPRIMATE_WINDOW_COMPLETE),
                     "large close completion differs");
                 if (!expected.active()) { terminal=true; break; }
@@ -639,6 +710,18 @@ int main(int argc, char **argv) try {
                 require(closing.project_window(wire,frame,error),"large close project: "+error);
                 require(closing.render_window(large_source,large_target,s::WindowDrawMode::Owner,tick,error),
                     "large close render: "+error);
+                if (check_tail_veil && tail && !checked_tail_veil) {
+                    const auto clear_pixels=read_large(large_pkg_fbo);
+                    require(veiled_tail.project_window(wire,frame,error),"large tail veil project: "+error);
+                    require(veiled_tail.render_window(large_source,large_target,s::WindowDrawMode::Owner,tick,error),
+                        "large tail veil render: "+error);
+                    require(read_large(large_pkg_fbo)==clear_pixels,"veil remained after the sheet was consumed");
+                    std::size_t transparent=0;
+                    for (unsigned y=H/2;y<H/2+H;++y) for (unsigned x=W/2;x<W/2+W;++x)
+                        transparent += clear_pixels[(std::size_t(y)*CW+x)*4+3]==0;
+                    require(transparent>W*H/2,"consumed sheet did not become transparent");
+                    checked_tail_veil=true;
+                }
                 if (!escaped_debris_rounding_checked && mode==0 && direction==0 && tail) {
                     const auto square = read_large(large_pkg_fbo);
                     auto rounded = large_target;
@@ -666,6 +749,7 @@ int main(int argc, char **argv) try {
             require(compared_aged,"no aged fragment was compared"+case_name);
             require(mode!=0 || compared_child,"no subdivided curl fragment was compared"+case_name);
             require(compared_tail,"no post-sheet debris was compared"+case_name);
+            require(!check_tail_veil || checked_tail_veil,"large close did not compare the consumed-sheet veil");
         }
         require(escaped_debris_rounding_checked,"rounded mask never overlapped post-sheet debris replay");
         // A compositor capture may include decoration pixels around the real
@@ -822,27 +906,25 @@ int main(int argc, char **argv) try {
         }
         require(!expected.active() && expected.front().progress==0,"retained close did not terminate");
     }
-    // Exercise the visible veil and the consumed-sheet tail as independent
-    // closes, each compared with an otherwise identical veil-free consumer.
-    for (const bool tail_case : {false,true}) {
+    // Compare a visible veil against the same veil-free close. The consumed-sheet
+    // tail is checked above with a crop large enough to guarantee debris coverage.
+    {
         s::Instance veiled, clear;
         require(veiled.initialize(program,WIDTH,HEIGHT,error),error);
         require(clear.initialize(program,WIDTH,HEIGHT,error),error);
         auto veil_values=*defaults;
         veil_values[scorch_index].numbers[0]=.22;
-        hyprimate::BurnSimulation expected; expected.close(CAPTURE,params,SEED);
         bool observed=false, terminal=false;
         for (unsigned tick=1;tick<700;++tick) {
             auto wire=observation(tick); wire.event=HYPRIMATE_CLOSE;
             wire.flags|=HYPRIMATE_WINDOW_DYING;
-            expected.advance(DT,CAPTURE);
             HyprimateWindowStepResultV1 a{}, b{};
             require(veiled.observe_window(wire,veil_values,a,error),"veil observe: "+error);
             require(clear.observe_window(wire,native_values,b,error),"clear observe: "+error);
             require(a.status==b.status,"veil changed lifecycle status");
             if (a.status==HYPRIMATE_WINDOW_COMPLETE) { terminal=true; break; }
             require(a.status==HYPRIMATE_WINDOW_DRAW,"veil close did not draw");
-            if (tail_case ? expected.front().progress!=0 : (tick!=24 && tick!=48 && tick!=72)) continue;
+            if (tick!=24 && tick!=48 && tick!=72) continue;
             wire.phase=HYPRIMATE_WINDOW_PROJECT; wire.delta_s=0;
             s::Frame frame{.tick=tick,.seed=SEED,.event=s::Event::Close,.elapsed=float(tick*DT),
                 .duration=float(DURATION),.width=WIDTH,.height=HEIGHT,.scale=1};
@@ -852,21 +934,10 @@ int main(int argc, char **argv) try {
             require(clear.project_window(wire,frame,error),"clear project: "+error);
             require(clear.render_window(source,target,s::WindowDrawMode::Owner,tick,error),"clear render: "+error);
             const auto without_veil=pixels(pkg_fbo);
-            if (!tail_case) {
-                for (std::size_t p=0;p<with_veil.size();p+=4)
-                    observed |= with_veil[p+3]>without_veil[p+3]+3;
-            }
-            if (expected.front().progress==0) {
-                require(with_veil==without_veil,"veil remained after the sheet was consumed");
-                std::size_t transparent=0;
-                for (unsigned y=0;y<HEIGHT;++y) for (unsigned x=0;x<WIDTH;++x)
-                    transparent += with_veil[((y+96)*CANVAS_W+x+144)*4+3]==0;
-                require(transparent>WIDTH*HEIGHT/2,"consumed sheet did not become transparent");
-                observed=true;
-            }
+            for (std::size_t p=0;p<with_veil.size();p+=4)
+                observed |= with_veil[p+3]>without_veil[p+3]+3;
         }
-        require(observed && terminal,tail_case ? "veil close did not reach a transparent tail and complete" :
-            "configured scorch veil did not add visible pixels or complete");
+        require(observed && terminal,"configured scorch veil did not add visible pixels or complete");
     }
     // The production visual consumer must handle a zero-length upload before
     // a later scoped record produces a nonempty vertex prefix.
@@ -1050,9 +1121,11 @@ int main(int argc, char **argv) try {
     {
         s::Instance fractional; require(fractional.initialize(program,WIDTH,HEIGHT,error),error);
         auto wire=observation(1); wire.event=HYPRIMATE_CLOSE; wire.flags|=HYPRIMATE_WINDOW_DYING;
-        wire.scale=1.25;
         HyprimateWindowStepResultV1 step{};
-        require(!fractional.observe_window(wire,*defaults,step,error),"fractional close accepted");
+        require(fractional.observe_window(wire,*defaults,step,error),"initial close observe: "+error);
+        wire=observation(2); wire.event=HYPRIMATE_CLOSE; wire.flags|=HYPRIMATE_WINDOW_DYING;
+        wire.scale=1.5;
+        require(!fractional.observe_window(wire,*defaults,step,error),"mid-close scale change accepted");
     }
     {
         const GLuint color=texture(1,1), fbo=framebuffer(color);

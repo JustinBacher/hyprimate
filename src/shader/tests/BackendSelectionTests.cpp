@@ -35,7 +35,7 @@ namespace {
         // applied by the generated configuration reader.
         const config::SConfig config{};
         for (const auto style : {config::Style::Cloth,
-                 config::Style::Bubble, config::Style::Smoke, config::Style::Burn})
+                 config::Style::Bubble, config::Style::Smoke})
             for (const auto which : {Case::Open, Case::Close, Case::Move, Case::Resize})
                 check(window_backend(config, style, which) == Backend::Native,
                     "unpopulated switch selects native");
@@ -138,8 +138,9 @@ namespace {
         check(!allows_native_fallback(config::Style::Liquid), "liquid has no native fallback");
         check(!allows_native_fallback(config::Style::Construction), "construction has no native fallback");
         check(!allows_native_fallback(config::Style::Paper), "paper has no native fallback");
+        check(!allows_native_fallback(config::Style::Burn), "burn has no native fallback");
         for (const auto style : {config::Style::Cloth,
-                 config::Style::Bubble, config::Style::Smoke, config::Style::Burn, config::Style::Shader})
+                 config::Style::Bubble, config::Style::Smoke, config::Style::Shader})
             check(allows_native_fallback(style), "other styles keep native fallback");
 
         config::SConfig config{};
@@ -150,6 +151,9 @@ namespace {
                 "construction always selects its package");
             check(window_backend(config, config::Style::Paper, which) == Backend::Package,
                 "paper always selects its package");
+            check(window_backend(config, config::Style::Burn, which) == Backend::Package &&
+                      bundled_package_selector(config::Style::Burn, which) == std::optional{"bundled:wasm-burn"},
+                "burn uses one package across the lifecycle");
         }
         // The movement variant maps onto the package transport parameter on
         // every event, because the unified guest keeps one transport across
@@ -208,6 +212,35 @@ namespace {
                     (requested < 0 ? 600 : requested), "Liquid duration preserves natural, disabled, or explicit timing");
             }
         }
+    }
+
+    void burn_settings() {
+        config::SConfig config{};
+        config.burn.movement.smokeDensity = 0.5;
+        for (const auto which : {Case::Open, Case::Close, Case::Move, Case::Resize}) {
+            const auto values = window_parameters(config, config::Style::Burn, which);
+            check(std::ranges::any_of(values, [](const auto &value) {
+                      return value.first == "smoke_density" && value.second == real_value(0.5);
+                  }), "burn retains movement smoke density across event handoffs");
+        }
+        config.burn.close.debrisDirection = config::DebrisDirection::Rise;
+        for (const auto [style, consume] : {std::pair{config::ClosingStyle::Consume, 1},
+                 std::pair{config::ClosingStyle::Curl, 0}}) {
+            config.burn.close.closingStyle = style;
+            const auto values = window_parameters(config, config::Style::Burn, Case::Close);
+            const auto maps = [&](std::string_view name, int code) {
+                return std::ranges::any_of(values, [&](const auto &entry) {
+                    return entry.first == name && entry.second == int_value(code);
+                });
+            };
+            check(maps("consume", consume) && maps("debris_direction", 2),
+                "burn maps Close sheet and debris settings to guest inputs");
+        }
+        config.burn.open.duration = 0;
+        config.burn.close.duration = 1234;
+        check(window_backend_duration_ms(config, config::Style::Burn, Case::Open, 600) == 0 &&
+                  window_backend_duration_ms(config, config::Style::Burn, Case::Close, 600) == 1234,
+              "burn preserves disabled Open and custom Close timing");
     }
 
     void parameter_mapping() {
@@ -304,6 +337,7 @@ int main() {
         faulting_package_fallback();
         per_case_selection();
         liquid_edges_and_timing();
+        burn_settings();
         package_only_backends();
         parameter_mapping();
         workspace_selection();

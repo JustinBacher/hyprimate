@@ -153,6 +153,12 @@ namespace {
             check(unified && unified->supports(Event::Open) && unified->supports(Event::Move) &&
                       unified->supports(Event::Resize) && unified->supports(Event::Close),
                   "construction unified supports Open, Move, Resize and Close");
+        } else if (name == "wasm-burn") {
+            check(lifecycle && lifecycle->maps_blur() && lifecycle->close_blur == WindowCloseBlur::NativeUnwarped,
+                  "installed Burn preserves mapped and retained Close blur");
+            check(std::ranges::any_of(package->continuations, [](const auto &c) {
+                      return !c.diagnostic_only && c.observation_scope == ContinuationObservationScope::CurrentOutput;
+                  }), "installed Burn uses scoped continuation for detached effects");
         } else {
             // Paper and Cloth sheets: one event each, transitions continue Open into Close.
             const bool transition = name == "wasm-paper-crumple" || name == "wasm-cloth-transition";
@@ -193,7 +199,7 @@ namespace {
     void default_package_selectors(const fs::path &root) {
         using hyprimate::backend::Case;
         using hyprimate::config::Style;
-        for (const auto style : {Style::Liquid, Style::Paper, Style::Construction})
+        for (const auto style : {Style::Liquid, Style::Paper, Style::Burn, Style::Construction})
             for (const auto &[which, event] : {std::pair{Case::Open, Event::Open}, std::pair{Case::Close, Event::Close},
                      std::pair{Case::Move, Event::Move}, std::pair{Case::Resize, Event::Resize}}) {
                 const auto selector = hyprimate::backend::bundled_package_selector(style, which);

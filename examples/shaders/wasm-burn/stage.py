@@ -41,7 +41,7 @@ body = body.replace('        color=vec4(rgb*a,a);\n        return;', '        co
 source = 'texture(image,clamp(uvTransform.xy+sampleUV*uvTransform.zw,uvBounds.xy,uvBounds.zw))'
 if body.count(source) != 1:
     raise RuntimeError('native Burn source sampling changed')
-body = body.replace(source, 'hypr_sample_source(clamp(sampleUV, 0.5 / hypr_size, 1.0 - 0.5 / hypr_size))')
+body = body.replace(source, 'hypr_sample_source(clamp(sampleUV, 0.5 / (hypr_snapshot_backing.x > 0 ? hypr_snapshot_rect.zw : vec2(textureSize(hypr_source, 0)) * hypr_source_uv.zw), 1.0 - 0.5 / (hypr_snapshot_backing.x > 0 ? hypr_snapshot_rect.zw : vec2(textureSize(hypr_source, 0)) * hypr_source_uv.zw)))')
 material = 'vec3 content=texel.a>0.0001 ? texel.rgb/texel.a : vec3(0.0);'
 if body.count(material) != 1:
     raise RuntimeError('native Burn material sampling changed')

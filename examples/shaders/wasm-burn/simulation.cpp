@@ -33,6 +33,7 @@ BurnSimulation simulation;
 BurnParams params;
 std::array<Vertex, MAX_VERTICES> vertices;
 Box original, screen;
+double acquisition_scale = 0;
 Box movement_capture;
 std::uint64_t movement_seed = 0;
 std::uint32_t movement_event = HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT;
@@ -44,10 +45,11 @@ bool begun = false, positive_open = false;
 Box box(const double (&v)[4]) { return {v[0], v[1], v[2], v[3]}; }
 bool same(Box a, Box b) { return a.x == b.x && a.y == b.y && a.w == b.w && a.h == b.h; }
 bool fixed(const HyprimateWindowObservationV1 &o, Box b) {
-    return o.scale == 1 && is_usable(b) && std::isfinite(o.screen[0]) && std::isfinite(o.screen[1]) &&
-        std::floor(b.x - o.screen[0]) == b.x - o.screen[0] &&
-        std::floor(b.y - o.screen[1]) == b.y - o.screen[1] &&
-        std::floor(b.w) == b.w && std::floor(b.h) == b.h;
+    const auto aligned = [](double value) { return std::isfinite(value) &&
+        std::abs(value - std::round(value)) < 1e-7; };
+    return std::isfinite(o.scale) && o.scale > 0 && is_usable(b) &&
+        aligned((b.x - o.screen[0]) * o.scale) && aligned((b.y - o.screen[1]) * o.scale) &&
+        aligned(b.w * o.scale) && aligned(b.h * o.scale);
 }
 bool number(std::uint32_t slot, double &out) {
     HyprimateParameterV1 value{};
@@ -142,6 +144,7 @@ extern "C" HYPRIMATE_ENTRY("begin") std::int32_t begin() {
 extern "C" HYPRIMATE_ENTRY("observe") std::int32_t observe() {
     HyprimateWindowObservationV1 o{};
     if (hyprimate_window_observation(&o) != 0 || o.event > HYPRIMATE_RESIZE) return -1;
+    if (begun && o.scale != acquisition_scale) return -1;
     movement_frame = false;
     if (o.event == HYPRIMATE_MOVE || o.event == HYPRIMATE_RESIZE) {
         if (!(o.flags & HYPRIMATE_WINDOW_MOVEMENT_ENABLED) ||
@@ -184,6 +187,7 @@ extern "C" HYPRIMATE_ENTRY("observe") std::int32_t observe() {
             original = o.event == HYPRIMATE_OPEN ? box(o.rest_capture) : box(o.capture);
             screen = box(o.screen);
             if (!fixed(o, original)) return -1;
+            acquisition_scale = o.scale;
             if (o.event == HYPRIMATE_OPEN) {
                 // Native Open never uses the close-only style or debris direction.
                 params.consume = false;
@@ -228,6 +232,7 @@ extern "C" HYPRIMATE_ENTRY("observe") std::int32_t observe() {
 extern "C" HYPRIMATE_ENTRY("project") std::int32_t project() {
     HyprimateWindowObservationV1 o{};
     if (hyprimate_window_observation(&o) != 0) return -1;
+    if (begun && o.scale != acquisition_scale) return -1;
     if (movement_frame) {
         if (o.event != movement_event || !same(movement_capture, box(o.capture))) return -1;
     } else if (!begun || o.event != event ||

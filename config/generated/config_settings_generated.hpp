@@ -183,43 +183,6 @@ struct SSmokeSettings {
     bool operator==(const SSmokeSettings &) const = default;
 };
 
-struct SBurnShared {
-    Backend backend{};
-    double duration{};
-    double variation{};
-    double fragmentDensity{};
-    double emberDensity{};
-    double windDirection{};
-    double windStrength{};
-    double gravityStrength{};
-    double scorchLifetime{};
-    double healingDuration{};
-    bool operator==(const SBurnShared &) const = default;
-};
-
-struct SBurnTransition {
-    Backend backend{};
-    double duration{};
-    ClosingStyle closingStyle{};
-    DebrisDirection debrisDirection{};
-    double curlIntensity{};
-    bool operator==(const SBurnTransition &) const = default;
-};
-
-struct SBurnMovement {
-    Backend backend{};
-    double smokeDensity{};
-    bool operator==(const SBurnMovement &) const = default;
-};
-
-struct SBurnSettings {
-    SBurnShared shared{};
-    SBurnTransition open{};
-    SBurnTransition close{};
-    SBurnMovement movement{};
-    bool operator==(const SBurnSettings &) const = default;
-};
-
 struct SConstructionShared {
     double duration{};
     double workerSize{};
@@ -242,6 +205,40 @@ struct SConstructionSettings {
     SConstructionTransition close{};
     SConstructionMovement movement{};
     bool operator==(const SConstructionSettings &) const = default;
+};
+
+struct SBurnShared {
+    double duration{};
+    double variation{};
+    double fragmentDensity{};
+    double emberDensity{};
+    double windDirection{};
+    double windStrength{};
+    double gravityStrength{};
+    double scorchLifetime{};
+    double healingDuration{};
+    bool operator==(const SBurnShared &) const = default;
+};
+
+struct SBurnMovement {
+    double smokeDensity{};
+    bool operator==(const SBurnMovement &) const = default;
+};
+
+struct SBurnTransition {
+    double duration{};
+    ClosingStyle closingStyle{};
+    DebrisDirection debrisDirection{};
+    double curlIntensity{};
+    bool operator==(const SBurnTransition &) const = default;
+};
+
+struct SBurnSettings {
+    SBurnShared shared{};
+    SBurnMovement movement{};
+    SBurnTransition open{};
+    SBurnTransition close{};
+    bool operator==(const SBurnSettings &) const = default;
 };
 
 struct SLiquidShared {
@@ -610,8 +607,8 @@ struct SConfig {
     SClothSettings cloth{};
     SBubbleSettings bubble{};
     SSmokeSettings smoke{};
-    SBurnSettings burn{};
     SConstructionSettings construction{};
+    SBurnSettings burn{};
     SLiquidSettings liquid{};
     SPaperSettings paper{};
     SSwarmSettings swarm{};

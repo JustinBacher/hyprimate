@@ -3,6 +3,10 @@
 
 Usage: burn_perceptual_compare.py OUTPUT [--input /tmp/bu-final10]
 The blind key is written separately; do not open it before inspecting blind.html.
+Historical native evidence must be an old-binary control: each native
+directory's observations.json must record old_binary from a
+burn_package_evidence.py --native-reference --old-binary run. The package
+side is the stock-default (or legacy explicit-package) run on --plugin.
 """
 import argparse
 import html
@@ -155,6 +159,14 @@ def main():
             data = json.loads((directory / 'staged-results.json').read_text(encoding='utf-8'))
             if data.get('mode') != mode or data.get('blur') is not (blur == 'on'):
                 parser.error(f'mismatched evidence metadata in {directory}')
+            if mode == 'native':
+                observations_path = directory / 'observations.json'
+                observations = (json.loads(observations_path.read_text(encoding='utf-8'))
+                                if observations_path.is_file() else {})
+                if not observations.get('old_binary'):
+                    parser.error(f'native evidence in {directory} is not an old-binary control: '
+                                 're-record with --native-reference --old-binary')
+                data['old_binary'] = observations['old_binary']
             roots[blur, mode] = {'dir': directory, 'data': data}
     rows = build_rows(roots)
     rng = random.Random(secrets.randbits(128))

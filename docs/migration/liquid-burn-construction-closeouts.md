@@ -996,20 +996,23 @@ lock and the explicit unsupported zoom case (including the animation back
 to normal zoom). Neither denial implies that the continuation is reusing an
 expired submission, and neither is a reason to relax the route predicate.
 
-Reproduce with an already staged Burn package and a stock-built Hyprimate
-plugin, substituting absolute paths and the available render node:
+Historical comparisons require an old binary containing the built-in Burn
+renderer. For current stock coverage see the [package-only cutover](../unified-runtime.md#burn-package-only-cutover).
+The commands below use a staged Burn package and private render node:
 
 ```sh
 python3 tests/nested/window_package_bench.py --style burn \
-  --manifest /absolute/path/to/effect.json --plugin /absolute/path/to/hyprimate.so \
+  --manifest /absolute/path/to/effect.json --plugin /absolute/path/to/pre-cutover.so \
   --render-node /dev/dri/renderD129 --output /tmp/burn-timing \
   --pairs 1 --warmup 1 --duration-ms 2400
 python3 tests/nested/burn_motion_compare.py /tmp/burn-motion \
   --plugin /absolute/path/to/hyprimate.so --render-node /dev/dri/renderD129 \
-  --package /absolute/path/to/effect.json
+  --package /absolute/path/to/effect.json \
+  --native-reference --old-binary /absolute/path/to/pre-cutover.so
 python3 tests/nested/burn_package_evidence.py /tmp/burn-evidence \
   --plugin /absolute/path/to/hyprimate.so --render-node /dev/dri/renderD129 \
-  --package /absolute/path/to/effect.json --blur both --mode both --require-detached
+  --package /absolute/path/to/effect.json --blur both --mode both --require-detached \
+  --native-reference --old-binary /absolute/path/to/pre-cutover.so
 python3 tests/nested/burn_perceptual_compare.py /tmp/burn-perceptual \
   --input /tmp/burn-evidence
 python3 tests/nested/burn_capture_exclusion.py /tmp/burn-capture2 \

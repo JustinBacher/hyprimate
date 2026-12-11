@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Observe removal of an output carrying a detached Burn continuation.
 
+The package route is the stock style="burn" bundled default (no effect
+path, duration or former burn backend key is configured).
 All compositors, clients and outputs are private. The outer display supplies
 positive evidence before removal; an inner copy is requested only after the old
 output has gone. A failure or ambiguous receipt is not a pass.
@@ -16,32 +18,29 @@ import time
 from PIL import Image, ImageChops
 
 import compute_evidence as evidence
-from burn_capture_exclusion import enter_private_network_namespace, private_session, same_seal
-from burn_replacement_evidence import detached, fields, owner_mapping, wait_for
+from burn_capture_exclusion import enter_private_network_namespace, fields, owner_mapping, private_session, same_seal
+from burn_replacement_evidence import detached, wait_for
 from cube_package_evidence import configure
 
 SECONDARY = 'BURN-REMOVAL-CONTROL'
-DURATION = 12000
 
 
 def monitor(session, name):
     return next((m for m in json.loads(session.hc('-j', 'monitors')) if m['name'] == name), None)
 
 
-def observe(session, manifest):
+def observe(session):
     primary = session.output
     rule = ('hl.monitor({output=' + json.dumps(primary) +
             ',mode="1280x960@60",position="0x0",scale=1})')
     secondary_rule = ('hl.monitor({output=' + json.dumps(SECONDARY) +
                       ',mode="640x480@60",position="1280x0",scale=1})')
-    selection = 'effect=' + json.dumps(str(manifest)) + f',effect_duration={DURATION}'
     configure(session, 'workspace={enabled=false},window={enabled=true,style="burn",'
-              'movement={enabled=false},open={enabled=true,' + selection + '},'
-              'close={enabled=true,' + selection + '}}')
+              'movement={enabled=false},open={enabled=true},close={enabled=true}}')
     for phase in ('open', 'close'):
         selected = json.loads(session.hc('-j', 'getoption', f'plugin:hyprimate:window:{phase}:effect'))
-        if selected.get('str') != str(manifest):
-            raise RuntimeError(('wrong package selection', phase, selected))
+        if selected.get('str', '') != '':
+            raise RuntimeError(('stock-default effect path is not unset', phase, selected))
     session.hc('eval', secondary_rule)
     if session.hc('output', 'create', 'wayland', SECONDARY) != 'ok':
         raise RuntimeError('secondary output creation failed')
@@ -157,22 +156,32 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('output', type=Path)
     parser.add_argument('--plugin', required=True, type=Path)
-    parser.add_argument('--package', required=True, type=Path)
+    parser.add_argument('--package', type=Path,
+                        help='accepted only to reject it: stock-default route selects no explicit manifest')
+    parser.add_argument('--stock-default', '--builtin', action='store_true', dest='stock_default',
+                        help='stock style="burn" bundled route (the only route; recorded in the result)')
     parser.add_argument('--render-node', type=Path,
                         help='override the active compositor GPU DRM render node')
     parser.add_argument('--runtime-root', type=Path)
     parser.add_argument('--private-net-parent', help=argparse.SUPPRESS)
     args = parser.parse_args()
     enter_private_network_namespace(sys.argv, args.private_net_parent)
-    plugin, manifest = (p.resolve(strict=True) for p in (args.plugin, args.package))
+    if args.package is not None:
+        parser.error('--package conflicts with the stock-default Burn route; omit it')
+    plugin = args.plugin.resolve(strict=True)
+    manifest = Path(__file__).resolve().parents[2] / 'examples/shaders/wasm-burn/effect.json'
+    if not plugin.is_file() or not manifest.is_file():
+        parser.error('expected plugin and bundled package manifest')
     node = evidence.resolve_render_node(args.render_node)
     out = args.output.resolve()
     out.mkdir(parents=True, exist_ok=False)
     try:
         root = args.runtime_root.resolve(strict=True) if args.runtime_root else Path('/tmp')
         with private_session(out, plugin, node, root) as session:
-            result = observe(session, manifest)
+            result = observe(session)
         result['invocation'] = sys.argv
+        result['stock_default'] = True
+        result['manifest_path'] = str(manifest)
         evidence.save(out / 'output-observation.json', result)
         print(json.dumps(result, indent=2))
     except Exception as exc:

@@ -7,9 +7,9 @@ if(NOT HYPRIMATE_ENABLE_WASM)
     message(FATAL_ERROR "Production Swarm requires HYPRIMATE_ENABLE_WASM=ON; native production fallback is not available")
 endif()
 option(HYPRIMATE_BUILD_CLOTH_SHADERS "Build and install the opt-in Cloth WASM shader packages" OFF)
-# Construction, Liquid and Paper back default backends, so every normal
-# install builds them from checked-in sources. Cloth stays opt-in.
-set(generated_shader_packages wasm-construction wasm-liquid wasm-paper-worker wasm-paper-resize wasm-paper-crumple)
+# These packages back default effects, so a normal install builds them from
+# checked-in sources. Cloth stays opt-in.
+set(generated_shader_packages wasm-burn wasm-construction wasm-liquid wasm-paper-worker wasm-paper-resize wasm-paper-crumple)
 if(HYPRIMATE_BUILD_CLOTH_SHADERS)
     list(APPEND generated_shader_packages wasm-cloth wasm-cloth-resize wasm-cloth-transition)
 endif()
@@ -184,7 +184,11 @@ foreach(package IN LISTS generated_shader_packages)
     endif()
     # Packages of one family share guest sources and shader assets.
     string(REGEX REPLACE "^(wasm-[a-z]+).*" "\\1" family "${package}")
-    if(family STREQUAL "wasm-liquid")
+    if(family STREQUAL "wasm-burn")
+        set(model_sources src/window/burn/*.cpp)
+        set(package_assets effect.json simulation.wasm sheet-vertices.f32le sheet-flat.u32le
+            sheet-grid.u32le debris-indices.u32le burn.vert burn.frag ground.vert ground.frag visual.vert visual.frag)
+    elseif(family STREQUAL "wasm-liquid")
         set(model_sources src/window/liquid/*.cpp src/window/shared/*.cpp)
         set(package_assets effect.json simulation.wasm surface-indices.u32le liquid.vert meniscus.frag surface.frag)
     elseif(family STREQUAL "wasm-cloth")

@@ -4,8 +4,8 @@
 
 **Status:** Stock retained Close placement, compositor-owned Close blur, and
 explicit window/workspace no-substitution are implemented. Standalone Close
-passed on stock NVIDIA and stock Mesa/VKMS. Construction, Paper and Liquid
-are package-only (2026-12-11). Other effect backends still follow the
+passed on stock NVIDIA and stock Mesa/VKMS. Construction, Paper, Liquid and
+Burn are package-only. Other effect backends still follow the
 [remaining gates](#remaining-gates-for-a-package-only-cutover).
 
 ### Retained Close qualification
@@ -254,8 +254,8 @@ Once the public contract passes independently, migrate each bundled effect as an
   evidence; display-only and model tests cannot close those gates.
 - **Renderer retirement.** Use the [effect qualification matrix](../unified-native-matrix.md)
   and the [accepted waivers](retirement-config-migration-docs.md#accepted-relaxations-and-waivers-user-decisions-2026-12-09)
-  for each effect's remaining scope. Construction, Paper and Liquid are
-  retired package-only. [Liquid's stock evidence](../unified-runtime.md#liquid-package-only-cutover-2026-12-11)
-  records how isolated snapshots replace legacy recentered sampling. The
+  for each effect's remaining scope. Construction, Paper, Liquid and Burn
+  are retired package-only. [Burn's cutover](../unified-runtime.md#burn-package-only-cutover)
+  records its scoped detached rendering and capture limits. The
   package-only goal also requires eliminating routing that depends on bundled
   origin without changing documented behavior for packages that use it today.

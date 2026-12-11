@@ -1,6 +1,6 @@
 # Unified effect runtime: qualification milestones
 
-The [native capability and migration matrix](unified-native-matrix.md) lists the references to preserve. **Liquid, Paper and Construction are package-only (2026-12-11)**; the production native renderers and backend switches are gone. See the [Liquid](#liquid-package-only-cutover-2026-12-11), [Paper](#paper-package-only-cutover-2026-12-11) and [Construction](#construction-package-only-cutover-2026-12-11) cutovers. Swarm was already package-only. Bubble, Burn, Cloth, Cube, Lava, Planet Hop, Rotation and Smoke keep their native defaults for the reasons in the [scoped package-default review](#scoped-package-default-review-2026-12-10).
+The [native capability and migration matrix](unified-native-matrix.md) lists the references to preserve. **[Burn](#burn-package-only-cutover), [Liquid](#liquid-package-only-cutover-2026-12-11), [Paper](#paper-package-only-cutover-2026-12-11) and [Construction](#construction-package-only-cutover-2026-12-11) are package-only**; the production native renderers and backend switches are gone. Swarm was already package-only. Bubble, Cloth, Cube, Lava, Planet Hop, Rotation and Smoke retain native defaults for the reasons in the [scoped package-default review](#scoped-package-default-review-2026-12-10).
 
 **Evidence links:** This qualification log references temporary `/tmp` and `/var/tmp` artifacts from the original local runs. Those files are not included in the repository, so the absolute links will not resolve for other readers; this document records the qualification narrative, not checked-in copies of that evidence.
 
@@ -171,7 +171,7 @@ against the native raster oracle and exact erasure at completion. Evidence:
 | Rotation | Native default retained. Prompt 9 records qualified gap-fill/static-HUD replay and scoped NVIDIA live popup, blur and scale witnesses. NVIDIA hardware presentation timing is still inconclusive; the Mesa guest timing misses the margin for most fills, and its live popup/blur matrix is not witnessed. Brief I does not waive the remaining combinations. See [Rotation evidence](#rotation-package-candidate). |
 | Cube | Native default retained. [Prompt 10](#cube-output-evidence-disposition-2026-12-10) records NVIDIA functional coverage and emulated HDR activation, not physical HDR10 or retirement-grade presentation timing. Mesa functional parity is distinct from diagnostic guest timing. The open evidence limits are not waived in Brief I. |
 | Lava | Native default retained. [Prompt 11](migration/workspace-qualification.md#outcome) records the four qualified variants and scoped prerequisite probes on both drivers. Among the limits are untimestamped NVIDIA nested callbacks, gesture cancel/retreat using native, no stock EGL context-loss injection, and no claim beyond the sampled larger/concurrent workloads. Brief G carries the limitations forward, but there is no Lava disposition in Brief I's waiver section. |
-| Burn | Native default retained. [Prompt 12](migration/liquid-burn-construction-closeouts.md#revised-burn-closeout-gates) witnessed one live-owner protection toggle and repeated inner-screencopy repair; broader transports and unsampled tail/particle edges remain unqualified. The motion waiver does not cover those cases. The current selector cannot distinguish those workloads before admission. After a package draw starts, an unsupported route must still fail closed, never draw built-in Burn. |
+| Burn | **Retired, package-only.** [Prompt 12](migration/liquid-burn-construction-closeouts.md#revised-burn-closeout-gates) previously witnessed live-owner protection revocation and repeated inner-screencopy repair. The [cutover](#burn-package-only-cutover) preserves that scope and denies detached continuation on source and destination mirror outputs. The motion waiver does not grant broader transport or sampling rights. |
 | Planet Hop | Native default retained. [Prompts 7/8](#focused-planet-hop-end-to-end-compositor-performance-2026-12-09) measured focused-layout NVIDIA hardware cadence at 1.000× with zero missed refreshes, but whole-output CPU p50 rose from 0.801 to 1.011 ms (1.262×) and terminal GPU completion p50 from 0.297 to 0.349 ms (1.174×). On Mesa the per-frame timer improved from 39.29 to 38.63 ms (0.983×). The record does not clear the unwaived end-to-end gate; animated HUD blur/popups are not phase-locked, and wide layouts and hardware below GLES 3.0 are outside the measured focused scope. |
 | Smoke | Native default retained for all four events. Prompts 5/6 have [current-source and physical evidence](#smoke-retirement-gate), not a full phase-lock pass: live Mesa remains blocked and the NVIDIA Move/Resize early-frame differences remain. Physical presentation and missed-refresh measurements exist; heap excludes guest mmap and VRAM is a device-scoped diagnostic. Brief I accepts NVIDIA timing and waives Mesa timing p95 only, not the residual lifecycle or physical-memory limits. |
 
@@ -212,6 +212,66 @@ this review did not rerun. All Closes
 erased exactly. An independent resize in each default run drew zero shader
 frames; protected-source controls also drew zero. The recentered waiver
 does not grant access to any additional retained pixels.
+
+### Burn package-only cutover
+
+`window.style = "burn"` selects `bundled:wasm-burn`. Open and Close use the
+window material; Move and Resize submit approved samples to the output's
+ground effect, not a separate window transition. Remove any `options.burn.backend`
+setting. Existing timing (`0` skips Open or Close), curl/consume, debris
+direction and movement tuning still apply. The native renderer is retired;
+protected or unsupported inputs, missing assets, and guest faults leave the
+ordinary compositor presentation without substitution.
+
+Fixed Open and Close accept device-aligned captures. Close can sample a
+clipped, authorized crop without exposing adjacent pixels; this is not a
+claim of pixel parity with legacy backing-edge sampling. Detached promotion
+does not retain the window texture. Where stock capture enforcement is
+unavailable, it declines detached work; a mirror edge also revokes scoped
+work and requires repair before it can resume. The existing motion and
+performance waiver does not qualify other capture transports.
+
+In the private stock NVIDIA session (Hyprland 0.57.2, RTX 2070 SUPER,
+1280×960 at scale 1), default selection drew package-only frames:
+
+| Case | Package frames | Built-in Burn frames |
+|---|---:|---:|
+| Tiled Open | 87 | 0 |
+| Translated Move | 96 | 0 |
+| Translated Resize, 440×300 → 520×360 | 84 | 0 |
+| Fresh Close: curl/natural, consume/fall, curl/rise, curl/wind | 108 each | 0 |
+| Fixed Close with native-unwarped blur | 108 | 0 |
+| Fixed Close at 1.5×, 660×450 device-pixel client | 108 | 0 |
+| Fixed Close with only part of the retained crop on-screen | 108 | 0 |
+| Close with a visible tail after window unmap | 172 | 0 |
+| Protected Open, Move and Close | 0 | 0 |
+
+Each owning Close above erased exactly. Interrupted Open and translated
+Move each reached a committed Close pose before erasing. The missing-bundle control logged
+one denial per event with zero effect frames. The real guest trap left its
+first tiled window visible, and a later Open in the same session drew the
+same bundled effect. A zero-duration Open or Close drew no effect frames.
+The window and ground replays passed on NVIDIA GLES 3.2 and Mesa llvmpipe
+GLES 3.0. The NVIDIA window replay also passed `0x1`, `0x42` and
+`0x123456789abcdef0`, including the detached-particle comparisons. Replays
+do not qualify a compositor capture transport.
+
+After each of two sealed tails was visible in the outer view, an inner
+screencopy matched the exact pre-effect background. Each copy retired its
+own scope and repaired the output before the buffer could be reused. Lock
+retired the active tail, and output removal retired the old scope. The
+recreated output started pixel-clean and acquired a distinct continuation
+without any later old-scope draw. An actual mirror edge denied new detached
+Burn on the source output, with no source promotion while mirroring. This
+does not attest the first mirrored image or other capture transports.
+
+Reproduce the unset-backend lifecycle with
+[`burn_package_evidence.py`](../tests/nested/burn_package_evidence.py)
+using `--stock-default --arm <case>`. The independent outer/inner checks use
+[`burn_capture_exclusion.py`](../tests/nested/burn_capture_exclusion.py)
+with `--capture-exclusion --second-capture-cycle --require-original-wallpaper-sample`
+or `--display-only --mirror-denial`, a diagnostics build, and the staged
+Burn manifest. These are lifecycle guards, not a new performance gate.
 
 ### Liquid package-only cutover (2026-12-11)
 

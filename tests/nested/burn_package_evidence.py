@@ -1,9 +1,20 @@
 #!/usr/bin/env python3
-"""Capture native and packaged Burn lifecycle evidence in private compositors.
+"""Capture packaged Burn lifecycle evidence in private compositors.
 
-The four runs cover blur on/off and native/package selection. Images and profile
-receipts are observations, not phase-matched similarity or performance proof.
-Move and resize are reported separately when no renderer receipt is available.
+Scoped stock arms (--arm, implying --stock-default/--builtin) run one short
+case per invocation on the bundled route selected by style="burn" defaults
+alone: no effect path, duration or former burn backend key is configured,
+and the only renderer allowed to draw is the package (profile style
+"shader"; built-in "burn" frames must be zero). Historical native
+comparisons require --native-reference with --old-binary (a pre-cutover
+plugin); the current binary has no native Burn arm. Legacy explicit-package
+runs (--mode package, optionally with --require-detached /
+--require-original-wallpaper-sample) are retained for detached/capture
+qualification and are not narrowed by the scoped arms.
+
+Images and profile receipts are observations, not phase-matched similarity
+or performance proof. Move and resize route evidence is reported separately;
+Resize has no separate Burn effect (documented hold, see verify_arm).
 """
 import argparse
 import hashlib
@@ -11,13 +22,14 @@ import json
 from pathlib import Path
 import re
 import sys
+import os
 import subprocess
 import time
 
 from PIL import ImageChops
 
 import compute_evidence as evidence
-from burn_capture_exclusion import PrivateDisplaySession, enter_private_network_namespace, private_session
+from burn_capture_exclusion import PrivateDisplaySession, enter_private_network_namespace, private_session, same_seal
 from cube_package_evidence import configure, difference
 
 
@@ -27,6 +39,15 @@ class LifecycleDisplaySession(PrivateDisplaySession):
 
 IDENT = 'burn-package-evidence'
 DURATION = 1800
+ROOT = Path(__file__).resolve().parents[2]
+BUNDLED_MANIFEST = ROOT / 'examples/shaders/wasm-burn/effect.json'
+ARMS = ('open', 'move', 'resize', 'close', 'close-variants', 'close-clipped',
+        'close-blur', 'close-scale', 'close-seated-tail', 'close-interrupted',
+        'lock', 'protected')
+# Actual Burn Close variants (closing_style x debris_direction), matching
+# burn_evidence.py. The scoped 'close' arm covers the curl/natural default;
+# 'close-variants' covers every combination below.
+CLOSE_VARIANTS = (('curl', 'natural'), ('consume', 'fall'), ('curl', 'rise'), ('curl', 'wind'))
 
 
 def frames(report, style):
@@ -977,6 +998,429 @@ def verify(session, manifest, mode, blur, require_original_wallpaper_sample=Fals
     return observations
 
 
+def verify_arm(session, arm, native_reference=False):
+    # One short case per invocation. Stock (native_reference=False) sets
+    # style="burn" only: no effect path, duration or former burn backend
+    # key is configured, so the bundled package route is selected by the
+    # built-in defaults and is the only renderer allowed to draw.
+    # native_reference runs the same case on an old binary (--old-binary)
+    # with effect="" and the old burn duration, i.e. built-in Burn.
+    # Every draw case asserts direct profile counts from only the expected
+    # renderer and exact erasure to the background after Close.
+    # Resize samples the ground effect rather than starting a separate Burn
+    # transition. Prove package draws during a translating size change.
+    want = 'burn' if native_reference else 'shader'
+    other = 'shader' if native_reference else 'burn'
+    observations = {'arm': arm,
+                    'mode': 'native' if native_reference else 'stock-default',
+                    'native_reference': native_reference, 'blur': arm == 'close-blur',
+                    'resize_expectation': ('translated geometry samples, no separate Burn transition'
+                                           if arm == 'resize' else None),
+                    'cases': {}}
+    session.hc('eval', 'hl.config({decoration={active_opacity=0.82,inactive_opacity=0.82,'
+               'rounding=22,shadow={enabled=false},blur={enabled=false,size=3,passes=2}}})')
+    session.hc('eval', 'hl.animation({leaf="windowsMove",enabled=false}); '
+               'hl.animation({leaf="fade",enabled=false})')
+
+    def cfg(closing_style=None, debris_direction=None):
+        burn = []
+        if native_reference:
+            burn.append('duration=' + str(DURATION))
+        if closing_style:
+            burn.append('closing_style=' + json.dumps(closing_style))
+        if debris_direction:
+            burn.append('debris_direction=' + json.dumps(debris_direction))
+        close_options = (',options={burn={' + ','.join(burn) + '}}') if burn else ''
+        if native_reference:
+            selection = 'effect=""'
+            settings = ('workspace={enabled=false},window={enabled=true,style="burn",'
+                        'movement={enabled=true},open={enabled=true,' + selection +
+                        (',options={burn={duration=' + str(DURATION) + '}}') + '},'
+                        'close={enabled=true,' + selection + close_options + '},'
+                        'move={' + selection + '},resize={' + selection + '}}')
+        else:
+            settings = ('workspace={enabled=false},window={enabled=true,style="burn",'
+                        'movement={enabled=true},open={enabled=true},'
+                        'close={enabled=true' + close_options + '}}')
+        configure(session, settings)
+        for event in ('open', 'close', 'move', 'resize'):
+            value = json.loads(session.hc('-j', 'getoption',
+                                          'plugin:hyprimate:window:' + event + ':effect'))
+            if value.get('str', '') != '':
+                raise RuntimeError(('scoped arm effect path is not unset', event, value))
+        if closing_style:
+            value = json.loads(session.hc('-j', 'getoption',
+                'plugin:hyprimate:window:close:options:burn:closing_style'))
+            if value.get('str') != closing_style:
+                raise RuntimeError(('closing_style did not stick', value))
+        if debris_direction:
+            value = json.loads(session.hc('-j', 'getoption',
+                'plugin:hyprimate:window:close:options:burn:debris_direction'))
+            if value.get('str') != debris_direction:
+                raise RuntimeError(('debris_direction did not stick', value))
+        time.sleep(.35)
+    if arm == 'close-scale':
+        # Device-aligned 1.5x close: adjust the private stock output scale
+        # before capture (logical extent stays integral at 1440x960), keep
+        # the usual 440x300 fixture, and disable rounding only here.
+        session.hc('eval', 'hl.config({decoration={rounding=0}})')
+        session.hc('eval', 'hl.monitor({output=' + json.dumps(session.output) +
+                   ',mode="1440x960@60",position="0x0",scale=1.5})')
+        scale_monitor = evidence.until(
+            lambda: (m := session.monitor()) and m['width'] == 1440 and m['height'] == 960 and
+            abs(m['scale'] - 1.5) < .001 and m, session.hypr)
+        observations['scale'] = 1.5
+        observations['scale_monitor'] = scale_monitor
+        time.sleep(.5)
+
+    time.sleep(1.45)
+    session.hc('dismissnotify', '-1')
+    background = session.snap('arm-background')
+
+    def counts_of(name, action, settle=1.5):
+        start = time.monotonic()
+        session.hc('hyprimate:profile', 'start')
+        action()
+        samples = []
+        for index, offset in enumerate((.18, .42)):
+            time.sleep(max(0, start + offset - time.monotonic()))
+            image = session.snap(arm + '-' + name + '-' + format(index, '02d'))
+            samples.append({'at_s': time.monotonic() - start,
+                            'background_difference': difference(image, background),
+                            'difference_bbox': ImageChops.difference(image, background).getbbox()})
+        time.sleep(max(0, start + settle - time.monotonic()))
+        report = json.loads(session.hc('hyprimate:profile', 'stop'))
+        evidence.save(session.out / (name + '-profile.json'), report)
+        return {'counts': {'burn': frames(report, 'burn'), 'shader': frames(report, 'shader')},
+                'samples': samples, 'profile': name + '-profile.json'}
+
+    def assert_counts(label, result, expect):
+        if expect == 'draw' and (result['counts'][want] < 8 or result['counts'][other]):
+            raise RuntimeError((label, 'expected drawn frames only from ' + want, result))
+        if expect == 'ordinary' and (result['counts'][want] or result['counts'][other]):
+            raise RuntimeError((label, 'expected ordinary presentation, no effect frames', result))
+        if expect == 'record' and result['counts'][other]:
+            raise RuntimeError((label, 'unexpected frames from ' + other, result))
+
+    def wait_gone(ident, timeout=8):
+        deadline = time.monotonic() + timeout
+        while session.lookup(ident) and time.monotonic() < deadline:
+            time.sleep(.1)
+        if session.lookup(ident):
+            raise RuntimeError((arm, 'window did not disappear', ident))
+
+    def erased(name, ident):
+        wait_gone(ident)
+        started = time.monotonic()
+        deadline = started + 15
+        bbox = None
+        while time.monotonic() < deadline:
+            shot = session.snap(name)
+            bbox = ImageChops.difference(shot, background).getbbox()
+            if bbox is None:
+                return {'image': name + '.png', 'bbox': None,
+                        'elapsed_s': time.monotonic() - started}
+            time.sleep(.4)
+        raise RuntimeError((name, 'close did not exactly erase to the background', bbox))
+
+    def raw_log_lines(offset=0):
+        log = session.out / 'hyprland.log'
+        if not log.is_file():
+            return []
+        with log.open('rb') as stream:
+            stream.seek(offset)
+            return stream.read().decode(errors='replace').splitlines()
+
+    def close_pose_receipts(offset):
+        # Actual Close pose receipts from the raw hyprland.log: the
+        # smoke-evidence close lines carry source= and bounds= device
+        # geometry for a presented lifecycle close pose.
+        pattern = re.compile(r'smoke-evidence close .*?source=([\d.eE+-]+),([\d.eE+-]+),([\d.eE+-]+),([\d.eE+-]+) '
+                             r'bounds=([\d.eE+-]+),([\d.eE+-]+),([\d.eE+-]+),([\d.eE+-]+)')
+        receipts = []
+        for line in raw_log_lines(offset):
+            match = pattern.search(line)
+            if match:
+                values = [float(group) for group in match.groups()]
+                receipts.append({'source': values[:4], 'bounds': values[4:], 'line': line})
+        return receipts
+
+    def open_settled(ident, settle=1.6):
+        session.open(ident)
+        time.sleep(settle)
+        client = session.lookup(ident)
+        if not client:
+            raise RuntimeError((arm, 'fixture did not open', ident))
+        return client
+
+    def close_case(name, ident, expect='draw'):
+        result = counts_of(name, lambda: session.send('close', ident), settle=1.8)
+        assert_counts(name, result, expect)
+        result['erase'] = erased(arm + '-' + name + '-erased', ident)
+        return result
+
+    cases = observations['cases']
+    if arm == 'open':
+        cfg()
+        result = counts_of('open', lambda: session.open(IDENT))
+        if not session.lookup(IDENT):
+            raise RuntimeError((arm, 'open left no visible client', result))
+        assert_counts(arm, result, 'draw')
+        cases[arm] = {**result, 'close': close_case('open-close', IDENT)}
+    elif arm == 'move':
+        cfg()
+        client = open_settled(IDENT)
+        origin = list(client['at'])
+        def do_move():
+            for i in range(1, 17):
+                session.move(session.lookup(IDENT), origin[0] + 160 * i // 16,
+                             origin[1] + 80 * i // 16)
+                time.sleep(.06)
+        result = counts_of('move', do_move, settle=1.6)
+        client = session.lookup(IDENT)
+        if not client or client['at'] != [origin[0] + 160, origin[1] + 80]:
+            raise RuntimeError((arm, 'translated move did not reach requested geometry', client))
+        assert_counts(arm, result, 'draw')
+        cases[arm] = {**result, 'close': close_case('move-close', IDENT)}
+    elif arm == 'resize':
+        cfg()
+        client = open_settled(IDENT)
+        at, size = list(client['at']), list(client['size'])
+        new_size = [size[0] + 80, size[1] + 60]
+        selector = json.dumps('address:' + client['address'])
+        def do_resize():
+            for i in range(1, 9):
+                x, y = size[0] + 80 * i // 8, size[1] + 60 * i // 8
+                session.hc('eval', 'assert(hl.dispatch(hl.dsp.window.resize({x=' + str(x) +
+                           ',y=' + str(y) + ',relative=false,window=' + selector + '})).ok)')
+                time.sleep(.06)
+        result = counts_of('resize', do_resize, settle=1.4)
+        client = session.lookup(IDENT)
+        if not client or client['at'] == at or client['size'] != new_size:
+            raise RuntimeError((arm, 'expected translated resize to the requested extent', client))
+        assert_counts(arm, result, 'record' if native_reference else 'draw')
+        result['geometry'] = {'from': at, 'at': client['at'], 'size': client['size']}
+        cases[arm] = {**result, 'close': close_case('resize-close', IDENT)}
+    elif arm == 'close':
+        cfg()
+        open_settled(IDENT, settle=3.0)
+        cases[arm] = close_case('close', IDENT)
+    elif arm == 'close-variants':
+        for style, direction in CLOSE_VARIANTS:
+            label = style + '-' + direction
+            ident = 'burn-close-' + label
+            cfg(closing_style=style, debris_direction=direction)
+            open_settled(ident)
+            cases[label] = {**close_case(label, ident),
+                            'closing_style': style, 'debris_direction': direction}
+    elif arm == 'close-clipped':
+        cfg()
+        open_settled(IDENT)
+        session.move(session.lookup(IDENT), 1150, 820)
+        time.sleep(1.6)
+        client = session.lookup(IDENT)
+        if not client or client['at'][0] + client['size'][0] <= background.width:
+            raise RuntimeError((arm, 'expected source clipped at the right edge', client))
+        result = close_case('close-clipped', IDENT)
+        result['source_geometry'] = {'at': client['at'], 'size': client['size']}
+        cases[arm] = result
+    elif arm == 'close-blur':
+        session.hc('eval', 'hl.config({decoration={active_opacity=0.82,inactive_opacity=0.82,'
+                   'rounding=22,shadow={enabled=false},blur={enabled=true,size=3,passes=2}}})')
+        value = json.loads(session.hc('-j', 'getoption', 'decoration:blur:enabled'))
+        if value.get('bool', value.get('int')) not in (True, 1):
+            raise RuntimeError(('blur setting did not stick', value))
+        cfg()
+        open_settled(IDENT)
+        cases[arm] = close_case('close-blur', IDENT)
+    elif arm == 'close-scale':
+        cfg()
+        client = open_settled(IDENT)
+        session.move(client, 96, 96)
+        time.sleep(1.6)
+        client = session.lookup(IDENT)
+        if not client or client['at'] != [96, 96] or client['size'] != [440, 300]:
+            raise RuntimeError((arm, 'expected usual 440x300 fixture at 96,96', client))
+        result = close_case('close-scale', IDENT)
+        result['scale'] = 1.5
+        result['geometry'] = {'at': client['at'], 'size': client['size'],
+                              'device_at': [round(v * 1.5) for v in client['at']],
+                              'device_size': [round(v * 1.5) for v in client['size']]}
+        cases[arm] = result
+        session.hc('eval', f'hl.monitor({{output={json.dumps(session.output)},'
+                   'mode="1280x960@60",position="0x0",scale=1})')
+        evidence.until(lambda: (output := session.monitor()) and output['width'] == 1280 and
+                       output['height'] == 960 and output['scale'] == 1, session.hypr)
+    elif arm == 'close-seated-tail':
+        cfg()
+        open_settled(IDENT, settle=3.0)
+        session.hc('hyprimate:profile', 'start')
+        started = time.monotonic()
+        session.send('close', IDENT)
+        wait_gone(IDENT)
+        unmapped_s = time.monotonic() - started
+        samples = []
+        deadline = time.monotonic() + 15
+        bbox = None
+        while time.monotonic() < deadline:
+            image = session.snap('close-seated-tail-' + format(len(samples), '02d'))
+            bbox = ImageChops.difference(image, background).getbbox()
+            samples.append({'at_s': time.monotonic() - started,
+                            'after_unmap': time.monotonic() - started >= unmapped_s,
+                            'difference_bbox': bbox})
+            if bbox is None:
+                break
+            time.sleep(.4)
+        report = json.loads(session.hc('hyprimate:profile', 'stop'))
+        evidence.save(session.out / 'close-seated-tail-profile.json', report)
+        result = {'counts': {'burn': frames(report, 'burn'), 'shader': frames(report, 'shader')},
+                  'profile': 'close-seated-tail-profile.json', 'unmapped_s': unmapped_s,
+                  'samples': samples,
+                  'tail_after_unmap': any(s['after_unmap'] and s['difference_bbox'] for s in samples)}
+        assert_counts(arm, result, 'draw')
+        if bbox is not None:
+            raise RuntimeError((arm, 'seated tail did not exactly erase', bbox))
+        if not result['tail_after_unmap']:
+            raise RuntimeError((arm, 'no visible tail after client unmap', result))
+        cases[arm] = result
+    elif arm == 'close-interrupted':
+        session.hc('eval', 'hl.window_rule({name="burn-evidence-interrupted-tiled",'
+                   'match={title="^PaperEvidence-burn-interrupted-open$"},float=false})')
+        cfg()
+        def interrupt_open():
+            client = session.open('burn-interrupted-open')
+            if client.get('floating') is not False:
+                raise RuntimeError((arm, 'interrupted Open specimen is not tiled', client))
+            time.sleep(.25)
+            session.send('close', 'burn-interrupted-open')
+        offset = (session.out / 'hyprland.log').stat().st_size
+        result = counts_of('interrupted-open', interrupt_open, settle=1.8)
+        assert_counts('interrupted-open', result, 'record')
+        result['erase'] = erased(arm + '-interrupted-open-erased', 'burn-interrupted-open')
+        result['close_pose_receipts'] = close_pose_receipts(offset)
+        result['tiled'] = True
+        if not result['close_pose_receipts']:
+            raise RuntimeError((arm, 'interrupted Open produced no Close pose receipt in raw hyprland.log'))
+        cases['interrupted-open'] = result
+        ident = 'burn-interrupted-move'
+        settled = open_settled(ident)
+        if settled.get('floating') is not True:
+            raise RuntimeError((arm, 'interrupted Move specimen is not floating', settled))
+        def interrupt_move():
+            session.move(session.lookup(ident), 480, 330)
+            evidence.until(lambda: (item := session.lookup(ident)) and item['at'] == [480, 330],
+                           session.scene)
+            time.sleep(.12)
+            session.send('close', ident)
+        offset = (session.out / 'hyprland.log').stat().st_size
+        result = counts_of('interrupted-move', interrupt_move, settle=1.8)
+        assert_counts('interrupted-move', result, 'record')
+        result['erase'] = erased(arm + '-interrupted-move-erased', ident)
+        result['close_pose_receipts'] = close_pose_receipts(offset)
+        with (session.out / 'hyprland.log').open('rb') as log:
+            log.seek(offset)
+            recent = log.read().decode(errors='replace').splitlines()
+        moved = [line for line in recent if 'smoke-evidence mapped ' in line and 'event=2 ' in line]
+        if not native_reference and not moved:
+            raise RuntimeError((arm, 'no package Move receipt before Close'))
+        result['move_receipts'] = moved
+        if not result['close_pose_receipts']:
+            raise RuntimeError((arm, 'interrupted Move produced no Close pose receipt in raw hyprland.log'))
+        cases['interrupted-move'] = result
+    elif arm == 'protected':
+        cfg()
+        session.hc('hyprimate:profile', 'start')
+        session.open('protected')
+        time.sleep(1.2)
+        protected = session.lookup('protected')
+        if not protected:
+            raise RuntimeError('protected fixture did not open')
+        rule_value = session.hc('getprop', 'address:' + protected['address'], 'no_screen_share')
+        if rule_value != 'true':
+            raise RuntimeError(('protected fixture did not acquire no_screen_share', rule_value))
+        session.move(protected, 320, 240)
+        time.sleep(1.2)
+        session.send('close', 'protected')
+        wait_gone('protected')
+        time.sleep(.3)
+        report = json.loads(session.hc('hyprimate:profile', 'stop'))
+        evidence.save(session.out / 'protected-profile.json', report)
+        result = {'counts': {'burn': frames(report, 'burn'), 'shader': frames(report, 'shader')},
+                  'profile': 'protected-profile.json'}
+        assert_counts(arm, result, 'ordinary')
+        result['erase'] = erased(arm + '-protected-erased', 'protected')
+        cases[arm] = result
+    elif arm == 'lock':
+        cfg()
+        open_settled(IDENT)
+        log = session.out / 'hyprland.log'
+        session.hc('hyprimate:profile', 'start')
+        offset = log.stat().st_size
+        session.send('close', IDENT)
+        seal = None
+        deadline = time.monotonic() + 15
+        while time.monotonic() < deadline and seal is None:
+            with log.open('rb') as stream:
+                stream.seek(offset)
+                lines = stream.read().decode(errors='replace').splitlines()
+            seal = next((line for line in lines
+                         if '[hyprimate] scoped proof sealed reason=owner_detached ' in line), None)
+            if seal is None:
+                time.sleep(.1)
+        if seal is None:
+            raise RuntimeError((arm, 'no detached seal receipt for lock case'))
+        lock_log = session.out / 'lock-fixture.log'
+        lock = session.start(lock_log, [
+            'env', 'LD_PRELOAD=libgtk4-layer-shell.so.0', sys.executable,
+            str(Path(__file__).with_name('shader_evidence.py')), '--lock-fixture'],
+            stdin=subprocess.PIPE)
+        try:
+            evidence.until(lambda: 'LOCKED' in lock_log.read_text(errors='replace'), lock)
+            locked_offset = log.stat().st_size
+            retirement = None
+            deadline = time.monotonic() + 5
+            while time.monotonic() < deadline and retirement is None:
+                with log.open('rb') as stream:
+                    stream.seek(offset)
+                    lines = stream.read().decode(errors='replace').splitlines()
+                retirement = next((line for line in lines
+                    if '[hyprimate] sealed continuation retired reason=lock ' in line
+                    and same_seal(line, seal)), None)
+                if retirement is None:
+                    time.sleep(.1)
+            lock.stdin.write(b'unlock\n')
+            lock.stdin.flush()
+            if lock.wait(timeout=5):
+                raise RuntimeError('private session unlock failed')
+            unlock_offset = log.stat().st_size
+        finally:
+            if lock.poll() is None:
+                lock.terminate()
+                lock.wait(timeout=5)
+        if retirement is None:
+            raise RuntimeError((arm, 'no matching lock retirement receipt', seal))
+        with log.open('rb') as stream:
+            stream.seek(locked_offset)
+            locked_lines = stream.read(unlock_offset - locked_offset).decode(errors='replace').splitlines()
+        late = [line for line in locked_lines if same_seal(line, seal) and
+                ('[hyprimate] continuation draw ' in line or
+                 '[hyprimate] continuation result promoted ' in line)]
+        report = json.loads(session.hc('hyprimate:profile', 'stop'))
+        evidence.save(session.out / 'lock-profile.json', report)
+        result = {'counts': {'burn': frames(report, 'burn'), 'shader': frames(report, 'shader')},
+                  'profile': 'lock-profile.json', 'seal': seal, 'retirement': retirement,
+                  'draws_after_locked': late}
+        assert_counts(arm, result, 'record')
+        if late:
+            raise RuntimeError((arm, 'sealed scope drew after lock', late))
+        result['erase'] = erased(arm + '-lock-erased', IDENT)
+        cases[arm] = result
+    else:
+        raise ValueError('unknown arm ' + repr(arm))
+    evidence.save(session.out / 'arm-results.json', observations)
+    return observations
+
+
 def sha256(path):
     with path.open('rb') as stream:
         return hashlib.file_digest(stream, 'sha256').hexdigest()
@@ -988,10 +1432,23 @@ def main():
     parser.add_argument('--plugin', required=True, type=Path)
     parser.add_argument('--render-node', type=Path,
                         help='override the active compositor GPU DRM render node')
-    parser.add_argument('--package', required=True, type=Path, help='Burn package manifest (effect.json)')
+    parser.add_argument('--package', type=Path,
+                        help='explicit Burn package manifest (effect.json) for legacy '
+                             'package runs; required unless --arm')
+    parser.add_argument('--arm', choices=ARMS,
+                        help='run one short scoped case on the stock-default bundled '
+                             'route (implies --stock-default; no explicit manifest)')
+    parser.add_argument('--stock-default', '--builtin', action='store_true', dest='stock_default',
+                        help='stock style="burn" only: no effect paths, durations or '
+                             'former burn backend keys; requires --arm')
+    parser.add_argument('--native-reference', action='store_true',
+                        help='run the historical built-in Burn reference on --old-binary only')
+    parser.add_argument('--old-binary', type=Path,
+                        help='pre-cutover plugin build containing built-in Burn '
+                             '(required by --native-reference)')
     parser.add_argument('--runtime-root', type=Path, help='absolute existing directory for private sockets')
-    parser.add_argument('--blur', choices=('off', 'on', 'both'), default='both', help='blur configurations to run')
-    parser.add_argument('--mode', choices=('native', 'package', 'both'), default='both', help='renderers to run')
+    parser.add_argument('--blur', choices=('off', 'on', 'both'), default='both', help='blur configurations to run (legacy only)')
+    parser.add_argument('--mode', choices=('native', 'package', 'both'), default='both', help='renderers to run (legacy only)')
     parser.add_argument('--require-original-wallpaper-sample', action='store_true',
                         help='require a sampled Burn wallpaper continuation and visible detached aftermath; '
                              'requires a package with wallpaper: original, environment.original, and a '
@@ -1001,12 +1458,66 @@ def main():
     parser.add_argument('--private-net-parent', help=argparse.SUPPRESS)
     args = parser.parse_args()
     enter_private_network_namespace(sys.argv, args.private_net_parent)
+    if args.native_reference and args.old_binary is None:
+        parser.error('the historical native reference requires --native-reference --old-binary')
+    if args.old_binary is not None and not args.native_reference:
+        parser.error('--old-binary is only meaningful with --native-reference')
+    plugin = args.plugin.resolve(strict=True)
+    old_binary = args.old_binary.resolve(strict=True) if args.old_binary is not None else None
+    node = evidence.resolve_render_node(args.render_node)
+    root = args.runtime_root.resolve(strict=True) if args.runtime_root else Path('/tmp')
+    if args.arm is not None:
+        if args.package is not None:
+            parser.error('--arm (stock-default) conflicts with explicit --package manifest selection')
+        if args.blur == 'on':
+            parser.error('--blur is legacy-mode only; scoped arms run blur-off except --arm close-blur')
+        if args.require_detached or args.require_original_wallpaper_sample:
+            parser.error('--require-detached/--require-original-wallpaper-sample are legacy package '
+                         'qualification flags; use a legacy --mode package run')
+        manifest = BUNDLED_MANIFEST.resolve(strict=True)
+        declared = json.loads(manifest.read_text()).get('events', [])
+        if not {'open', 'close', 'move', 'resize'}.issubset(declared):
+            parser.error('bundled Burn package must declare open, close, move and resize events')
+        effective_plugin = old_binary if args.native_reference else plugin
+        if args.arm == 'close-interrupted':
+            os.environ['HYPRIMATE_SMOKE_SYNCHRONOUS_EVIDENCE'] = '1'
+        out = args.output.resolve()
+        out.mkdir(parents=True, exist_ok=False)
+        with private_session(out, effective_plugin, node, root,
+                             session_type=LifecycleDisplaySession) as session:
+            result = verify_arm(session, args.arm, args.native_reference)
+            session.verify_outer_device()
+        if args.arm == 'close-blur' and not args.native_reference:
+            lines = (out / 'private-hyprland.log').read_text(errors='replace').splitlines()
+            routes = [line for line in lines if 'shader close blur queued: native_unwarped' in line]
+            if not routes:
+                raise RuntimeError('the package Close did not submit native-unwarped blur')
+            result['cases'][args.arm]['close_blur_routes'] = routes
+        result.update(invocation=sys.argv, plugin_sha256=sha256(effective_plugin),
+                      requested_plugin_sha256=sha256(plugin),
+                      manifest_path=str(manifest), declared_events=declared,
+                      package_artifacts={file.name: sha256(file) for file in sorted(manifest.parent.iterdir())
+                                         if file.is_file() and file.suffix != '.pyc'},
+                      png_sha256={file.name: sha256(file) for file in sorted(out.glob('*.png'))},
+                      arm=args.arm, stock_default=True)
+        if old_binary is not None:
+            result['old_binary'] = str(old_binary)
+            result['old_binary_sha256'] = sha256(old_binary)
+        evidence.save(out / 'observations.json', result)
+        print('stock-default arm ' + args.arm + ': evidence written to ' + str(out))
+        return
+    if args.stock_default:
+        parser.error('--stock-default requires --arm; legacy runs are explicit-package '
+                     '(--mode package) or historical native (--native-reference --old-binary)')
+    if args.package is None:
+        parser.error('--package is required for legacy runs unless --arm is given')
+    if args.mode in ('native', 'both') and not args.native_reference:
+        parser.error('historical native comparison requires --native-reference --old-binary '
+                     '(a pre-cutover plugin); the current binary has no native Burn arm')
     require_detached = args.require_detached or args.require_original_wallpaper_sample
     if require_detached and args.mode == 'native':
         parser.error('--require-detached and --require-original-wallpaper-sample require a package run')
-    plugin = args.plugin.resolve(strict=True)
     manifest = args.package.resolve(strict=True)
-    node = evidence.resolve_render_node(args.render_node)
     if not plugin.is_file() or not manifest.is_file():
         parser.error('expected a plugin and package manifest')
     manifest_data = json.loads(manifest.read_text())
@@ -1024,18 +1535,22 @@ def main():
     output = args.output.resolve()
     for blur in [b for b in (False, True) if args.blur == 'both' or (args.blur == 'on') == b]:
         for mode in [m for m in ('native', 'package') if args.mode in ('both', m)]:
+            effective_plugin = old_binary if (args.native_reference and mode == 'native') else plugin
             out = output / ('blur-on' if blur else 'blur-off') / mode
             out.mkdir(parents=True, exist_ok=False)
-            root = args.runtime_root.resolve(strict=True) if args.runtime_root else Path('/tmp')
-            with private_session(out, plugin, node, root, session_type=LifecycleDisplaySession) as session:
+            with private_session(out, effective_plugin, node, root, session_type=LifecycleDisplaySession) as session:
                 result = verify(session, manifest, mode, blur,
                                 args.require_original_wallpaper_sample and mode == 'package')
                 session.verify_outer_device()
-            result.update(invocation=sys.argv, plugin_sha256=sha256(plugin),
+            result.update(invocation=sys.argv, plugin_sha256=sha256(effective_plugin),
+                          requested_plugin_sha256=sha256(plugin),
                           manifest_path=str(manifest), declared_events=declared,
                           package_artifacts={file.name: sha256(file) for file in sorted(manifest.parent.iterdir())
                                              if file.is_file()},
                           png_sha256={file.name: sha256(file) for file in sorted(out.glob('*.png'))})
+            if effective_plugin is old_binary:
+                result['old_binary'] = str(old_binary)
+                result['old_binary_sha256'] = sha256(old_binary)
             if require_detached:
                 if mode == 'native':
                     result['detached_qualification'] = {

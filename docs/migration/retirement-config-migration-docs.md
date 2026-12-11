@@ -24,7 +24,7 @@ The following relaxations were explicitly accepted during qualification and appl
 - **Swarm:** fractional-extent variants accepted under the bounded-fringe gate (at most six pixels over 8/255, maximum 128/255) in place of the perceptual gate for 1.25x Move-to-Close; Criterion 1 tolerance is relaxed for those variants only. Fractional extents remain recorded as not qualified for retirement in the matrix until retired under this waiver.
 - **Construction:** strict +/-3% parity waived in favor of the adopted no-material-regression gate in absolute frame terms; visual review approved (final crew-carry videos; crane and piece-by-piece side-by-side videos approved 2026-12-11); output-recreation soak accepted with its scoped leak verdict (C++ owners balanced, package GL names/bytes unmeasured and named). Protected capture was **not** waived: the 104 px sentinel column is bounded as a native compositor baseline residual, and capture safety remains unqualified while any sentinel pixel is visible. User decision (2026-12-11): no scoped default flip with native fallback. Retired package-only the same day, after the package covered every case native Construction animated ([cutover record](../unified-runtime.md#construction-package-only-cutover-2026-12-11)).
 - **Liquid:** current performance overhead accepted for practical use (Move tuning is not a release blocker absent observable frame problems or reproducible regression). The stock limitation on legacy recentered snapshot sampling remains: the package-only cutover uses authorized isolated crop placement, not native fallback or unproven exterior pixels. See the [cutover record](../unified-runtime.md#liquid-package-only-cutover-2026-12-11).
-- **Burn:** performance qualification superseded by the completed motion review (user approved Open; Close/Move satisfactory); no further optimization or extensive benchmarking is required absent a regression. This does not qualify unsupported routes (capture exclusion and the live-owner protection transition remain as recorded in the closeout).
+- **Burn:** performance qualification superseded by the completed motion review (user approved Open; Close/Move satisfactory); no further optimization or extensive benchmarking is required absent a regression. The [package-only cutover](../unified-runtime.md#burn-package-only-cutover) leaves unsupported routes to the compositor; the waiver does not qualify capture transports or grant access to unproven pixels.
 - **Bubble:** prompt closed on lifecycle and stock-wake witness passes on both drivers; the production output lease and lower-scene refraction/exclusion are restated as blocked on stock Hyprland (no validateScene checkpoint/exclusion fence) and accepted as documented limitations with native fallback. Bubble remains not qualified overall in the matrix.
 - **Not waived (examples):** Cloth host-call-budget injection and current private lifecycle evidence; Planet Hop end-to-end performance, animated HUD blur/popups, wide layout and minimum-hardware equivalence; Rotation live popups, non-1x scales, live Mesa session and Mesa timing; Cube physical HDR10 scanout and presentation timing. Closing these needs evidence or a further explicit waiver.
 
@@ -83,8 +83,8 @@ For each effect that passes the criteria above (as relaxed by the accepted waive
    - The example should be self-contained and buildable without Hyprimate's native C++ code.
 
 ### 2. Configuration migration contract
-Status: **active**. Construction, Paper and Liquid are package-only without
-backend switches (2026-12-11). Backend selection and parameter mapping are
+Status: **active**. Construction, Paper, Liquid and Burn are package-only
+without backend switches. Backend selection and parameter mapping are
 implemented in `src/shader/BackendSelection.hpp` (decision + one-time
 `FallbackLatch`) and `src/window/BackendParameters.hpp`,
 wired in `src/plugin/PluginRuntime.cpp`, `src/window/shared/PackageWindowStyle.{hpp,cpp}`,
@@ -93,8 +93,8 @@ Covered by `backend-selection-tests` (`src/shader/tests/BackendSelectionTests.cp
 
 1. **Define the migration path:** done
    - [x] Per-effect, per-case flag: `window.<open|close|movement>.options.<style>.backend`
-     (`native|package`) for Cloth, Bubble, Smoke and Burn. Construction,
-     Paper and Liquid backend switches were removed. Remaining settings
+     (`native|package`) for Cloth, Bubble and Smoke. Construction, Paper,
+     Liquid and Burn backend switches were removed. Remaining settings
      default to `native`. Workspace flags use
      `workspace.options.<rotation|planet_hop|cube|lava>.backend`.
      Case keys win over the shared style key; a case without a bundled package (e.g. bubble
