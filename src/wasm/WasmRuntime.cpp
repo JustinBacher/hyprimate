@@ -1,5 +1,6 @@
 #include "WasmRuntime.hpp"
 #include "../../examples/shaders/hyprimate_continuation_v1.h"
+#include "../window/ContinuationFacts.hpp"
 
 #include <wasmtime.h>
 #include <dlfcn.h>
@@ -817,7 +818,7 @@ namespace hyprimate::wasm {
                     (index < strides.size() ? strides[index] : 0);
                 if (!stride || stride % 4 ||
                     count == 0 || count > (stage ? 256U :
-                        operation == Operation::ContinuationReadNotices ? 768U : 1024U) ||
+                        operation == Operation::ContinuationReadNotices ? animation::MAX_CONTINUATION_NOTICES : 1024U) ||
                     std::uint64_t{count} * stride > (stage ? 65536U : 262144U))
                     return callback_trap("Invalid continuation record range");
                 length = static_cast<std::uint32_t>(count * stride +

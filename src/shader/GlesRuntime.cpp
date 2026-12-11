@@ -1552,7 +1552,7 @@ namespace hyprimate::shader {
             if (!tag) return !output.regular_scope && !output.special_scope;
             return tag == output.regular_scope || tag == output.special_scope;
         };
-        if (notices.size() > 768) return fail(error, "too many continuation notices");
+        if (notices.size() > state.notice_read.size()) return fail(error, "too many continuation notices");
         for (const auto &notice : notices) {
             if (!notice.producer_token || !valid_scope(notice.scope_tag) ||
                 notice.kind > HYPRIMATE_CONTINUATION_OWNER_DETACHED || notice.reserved ||

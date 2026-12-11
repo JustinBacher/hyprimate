@@ -12,6 +12,7 @@ namespace hyprimate::animation {
     class ContinuationBroker {
       public:
         static constexpr std::size_t MAX_DECLARATIONS = 8, MAX_PRODUCERS = 256;
+        static_assert(MAX_CONTINUATION_NOTICES == 3 * MAX_PRODUCERS);
         static constexpr std::size_t MAX_AGGREGATES = 32, MAX_PACKET_RECORDS = 256;
         static constexpr std::size_t MAX_SAMPLES_PER_PRODUCER = 8;
         static constexpr std::size_t MAX_PACKET_BYTES = 64 * 1024;

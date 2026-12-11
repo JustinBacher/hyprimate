@@ -494,7 +494,7 @@ namespace hyprimate::shader {
             std::span<const ContinuationInput> inputs{};
             std::span<const HyprimateContinuationNoticeV1> notices{};
             std::array<bool, 1024> record_read{};
-            std::array<bool, 512> notice_read{};
+            std::array<bool, animation::MAX_CONTINUATION_NOTICES> notice_read{};
             std::size_t unread_records = 0, unread_notices = 0;
             std::uint32_t records = 0, selected = 0;
             std::uint64_t prefix_vertices = 0;

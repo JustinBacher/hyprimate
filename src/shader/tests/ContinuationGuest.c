@@ -27,11 +27,14 @@ HYPRIMATE_ENTRY("consumer_update") int consumer_update(void) {
     if (count && (hyprimate_continuation_record_info(0, info, (uint32_t)count) ||
         info[0].producer_token != 7 || info[0].scope_tag != scope)) return 1;
     const int notice_count = hyprimate_continuation_notice_count();
-    HyprimateContinuationNoticeV1 notices[16] = {{0}};
-    if (notice_count < 0 || notice_count > 16 ||
-        (notice_count && hyprimate_continuation_read_notices(0, notices, (uint32_t)notice_count))) return 1;
-    if (notice_count && (notices[0].producer_token != 7 || notices[0].scope_tag != scope ||
-        notices[0].kind != HYPRIMATE_CONTINUATION_INTERRUPTED || notices[0].event_seed != 9)) return 1;
+    HyprimateContinuationNoticeV1 notices[768] = {{0}};
+    const int read_count = notice_count - (record == 4.0f && notice_count ? 1 : 0);
+    if (notice_count < 0 || notice_count > 768 ||
+        (read_count && hyprimate_continuation_read_notices(0, notices, (uint32_t)read_count)) ||
+        (read_count && hyprimate_continuation_read_notices(0, notices, 1))) return 1;
+    if (read_count && (notices[0].producer_token != 7 || notices[0].scope_tag != scope ||
+        notices[0].kind != HYPRIMATE_CONTINUATION_INTERRUPTED || notices[0].event_seed != 9 ||
+        notices[read_count - 1].producer_token != 7)) return 1;
     if (record == 2.0f) __builtin_trap();
     result.header.reserved = record == 3.0f;
     ++updates;

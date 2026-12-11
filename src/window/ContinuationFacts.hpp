@@ -14,6 +14,8 @@
 #include "shared/Core.hpp"
 
 namespace hyprimate::animation {
+    inline constexpr std::size_t MAX_CONTINUATION_NOTICES = 3 * 256;
+
     // Epochs and resource identities are issued by host owners; zero is unknown.
     // None is an address, GL name, or a value read from a guest packet.
     struct OutputEpoch {

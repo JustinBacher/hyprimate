@@ -11,6 +11,7 @@
 #include <limits>
 #include <string>
 #include <string_view>
+#include <vector>
 
 using namespace hyprimate::shader;
 namespace animation = hyprimate::animation;
@@ -94,6 +95,32 @@ int main(int argc, char **argv) {
     HyprimateContinuationNoticeV1 notice{.producer_token = 7, .revision = 1, .event_seed = 9,
         .scope_tag = 1, .kind = HYPRIMATE_CONTINUATION_INTERRUPTED, .progress = 0.5F};
     const auto notice_span = std::span(&notice, 1);
+    for (const std::size_t count : {511u, 512u, 513u, 768u}) {
+        Instance bounded;
+        check(bounded.initialize_continuation(program, 0, 32, 32, error), "notice boundary Store initializes");
+        std::vector<HyprimateContinuationNoticeV1> batch(count, notice);
+        check(bounded.update_continuation(screen, output, std::span(&input, 1), scratch.target(), result, draws,
+            error, batch), "notice boundary batch is fully read despite overlapping reads");
+    }
+    {
+        Instance bounded;
+        check(bounded.initialize_continuation(program, 0, 32, 32, error), "notice overflow Store initializes");
+        std::vector<HyprimateContinuationNoticeV1> batch(769, notice);
+        check(!bounded.update_continuation(screen, output, std::span(&input, 1), scratch.target(), result, draws,
+            error, batch), "769 notices are rejected");
+        batch.pop_back();
+        check(bounded.update_continuation(screen, output, std::span(&input, 1), scratch.target(), result, draws,
+            error, batch), "overflow rejection leaves the Store usable at 768 notices");
+    }
+    {
+        Instance unread;
+        check(unread.initialize_continuation(program, 0, 32, 32, error), "unread notice Store initializes");
+        std::vector<HyprimateContinuationNoticeV1> batch(513, notice);
+        record = 4;
+        check(!unread.update_continuation(screen, output, std::span(&input, 1), scratch.target(), result, draws,
+            error, batch), "repeated reads cannot conceal an unread notice beyond 512");
+        record = 1;
+    }
     notice.progress = std::numeric_limits<float>::quiet_NaN();
     check(!consumer.update_continuation(screen, output, std::span(&input, 1), scratch.target(), result, draws, error,
         notice_span), "non-finite notice rejected without mutation");
