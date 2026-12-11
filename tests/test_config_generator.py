@@ -90,9 +90,9 @@ class ConfigGeneratorTests(unittest.TestCase):
         paths = {item['path'] for item in SCHEMA}
         self.assertEqual({path.split('.')[0] for path in paths}, {'window', 'workspace', 'wallpaper'})
         self.assertEqual({path for path in paths if path.startswith('workspace.options.rotation.')},
-                         {'workspace.options.rotation.duration', 'workspace.options.rotation.curve',
-                          'workspace.options.rotation.gap_fill_style', 'workspace.options.rotation.gap_fill_color',
-                          'workspace.options.rotation.gap_fill_blur',
+                         {'workspace.options.rotation.backend', 'workspace.options.rotation.duration',
+                          'workspace.options.rotation.curve', 'workspace.options.rotation.gap_fill_style',
+                          'workspace.options.rotation.gap_fill_color', 'workspace.options.rotation.gap_fill_blur',
                           'workspace.options.rotation.keep_overlays_static'})
         items = {item['path']: item for item in SCHEMA}
         self.assertIs(items['workspace.enabled']['default'], False)
@@ -111,6 +111,9 @@ class ConfigGeneratorTests(unittest.TestCase):
         gap_blur = items['workspace.options.rotation.gap_fill_blur']
         self.assertEqual((gap_blur['default'], gap_blur['min'], gap_blur['max']), (0, 0, 64))
         self.assertIs(items['workspace.options.rotation.keep_overlays_static']['default'], False)
+        backend = items['workspace.options.rotation.backend']
+        self.assertEqual((backend['type'], backend['choices'], backend['default']),
+                         ('string', ['native', 'package'], 'native'))
         self.assertFalse(any(item.get('optional') or item.get('inherited')
                              for path, item in items.items() if path.startswith('workspace.')))
 
@@ -176,6 +179,9 @@ class ConfigGeneratorTests(unittest.TestCase):
         behavior = items.pop('window_behavior')
         self.assertEqual((behavior['type'], behavior['choices'], behavior['default']),
                          ('string', ['melt_with_workspace', 'burn_up'], 'melt_with_workspace'))
+        backend = items.pop('backend')
+        self.assertEqual((backend['type'], backend['choices'], backend['default']),
+                         ('string', ['native', 'package'], 'native'))
         defaults = {
             'viscosity': .72, 'cooling_rate': .80, 'crust_amount': .68, 'glow_intensity': .55,
             'detail_preservation': .75, 'trail_smear': .35, 'edge_drip': .15, 'ash_amount': .08,
