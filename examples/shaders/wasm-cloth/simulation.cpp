@@ -412,11 +412,14 @@ bool advance(double elapsed) {
     }
     const double wanted = std::max(0.0, m.t - MOVEMENT_LATENCY);
     consume_movement(wanted);
-    m.settling = m.t - m.last_motion >= 0.5
 #ifdef HYPRIMATE_CLOTH_RESIZE
-        && m.debt_head == m.debt_tail
+    // A two-step job can stay behind the display by a constant amount after
+    // a long frame. Finish once physics has caught up to the end of motion
+    // and simulated the quiet interval, not when the target queue is empty.
+    m.settling = m.stepper->time() - m.last_motion >= 0.5;
+#else
+    m.settling = m.t - m.last_motion >= 0.5;
 #endif
-        ;
     if (m.run_finished || m.settling) start_fallback();
     return m.moving;
 }
@@ -483,7 +486,6 @@ extern "C" HYPRIMATE_ENTRY("simulate") std::int32_t simulate() {
 #endif
             !finite_box(capture)) return -1;
         model->serial = job.serial;
-        // ClothLiveStyle.cpp advance().
         if (!same(params, model->params)) {
             model->params = params;
         }

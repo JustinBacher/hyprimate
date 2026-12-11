@@ -160,21 +160,30 @@ namespace hyprimate::backend {
         using namespace config;
         using detail::put;
         NamedValues out;
+        const auto fallback = [](DefaultAnimationEdge edge) {
+            switch (edge) {
+                case DefaultAnimationEdge::Top: return int_value(0);
+                case DefaultAnimationEdge::Bottom: return int_value(1);
+                case DefaultAnimationEdge::Left: return int_value(2);
+                case DefaultAnimationEdge::Right: return int_value(3);
+            }
+            std::unreachable();
+        };
+        const auto put_edges = [&](const auto &open, const auto &close) {
+            if (which == Case::Open) {
+                put(out, "open_edge_bounds", enum_value(open.edgeBounds));
+                put(out, "open_fallback_edge", fallback(open.defaultAnimationEdge));
+            } else if (which == Case::Close) {
+                put(out, "close_edge_bounds", enum_value(close.edgeBounds));
+                put(out, "close_fallback_edge", fallback(close.defaultAnimationEdge));
+                put(out, "close_side", enum_value(close.side));
+            }
+        };
         switch (style) {
             case Style::Liquid: {
                 const auto &liquid = config.liquid;
-                const auto fallback = [](DefaultAnimationEdge edge) {
-                    switch (edge) {
-                        case DefaultAnimationEdge::Top: return int_value(0);
-                        case DefaultAnimationEdge::Bottom: return int_value(1);
-                        case DefaultAnimationEdge::Left: return int_value(2);
-                        case DefaultAnimationEdge::Right: return int_value(3);
-                    }
-                    std::unreachable();
-                };
+                put_edges(liquid.open, liquid.close);
                 if (which == Case::Open) {
-                    put(out, "open_edge_bounds", enum_value(liquid.open.edgeBounds));
-                    put(out, "open_fallback_edge", fallback(liquid.open.defaultAnimationEdge));
                     put(out, "open_strength", real_value(liquid.open.strength));
                     put(out, "open_elasticity", real_value(liquid.open.elasticity));
                     put(out, "open_momentum", real_value(liquid.open.momentum));
@@ -182,9 +191,6 @@ namespace hyprimate::backend {
                     put(out, "emerge_drag", real_value(liquid.open.emergeDrag));
                     put(out, "natural_timing", bool_value(liquid.open.duration < 0));
                 } else if (which == Case::Close) {
-                    put(out, "close_edge_bounds", enum_value(liquid.close.edgeBounds));
-                    put(out, "close_fallback_edge", fallback(liquid.close.defaultAnimationEdge));
-                    put(out, "close_side", enum_value(liquid.close.side));
                     put(out, "close_strength", real_value(liquid.close.strength));
                     put(out, "close_elasticity", real_value(liquid.close.elasticity));
                     put(out, "close_momentum", real_value(liquid.close.momentum));
@@ -259,6 +265,7 @@ namespace hyprimate::backend {
                     put(out, "shine", real_value(cloth.movement.shine));
                     put(out, "variation", real_value(cloth.movement.variation));
                 } else {
+                    put_edges(cloth.open, cloth.close);
                     const auto &transition = which == Case::Open ? cloth.open : cloth.close;
                     put(out, "flutter", real_value(transition.flutter));
                     put(out, "shading", real_value(transition.shading));
@@ -430,12 +437,9 @@ namespace hyprimate::backend {
             case Style::Liquid:
             case Style::Paper:
             case Style::Burn:
+            case Style::Cloth:
             case Style::Construction:
                 return Backend::Package;
-            case Style::Cloth:
-                if (which == Case::Open) return to_backend(config.cloth.open.backend);
-                if (which == Case::Close) return to_backend(config.cloth.close.backend);
-                return to_backend(config.cloth.movement.backend);
             case Style::Bubble:
                 if (which == Case::Open) return to_backend(config.bubble.open.backend);
                 if (which == Case::Close) return to_backend(config.bubble.close.backend);
@@ -469,8 +473,8 @@ namespace hyprimate::backend {
                 else if (which == Case::Close) duration = config.paper.close.duration;
                 break;
             case Style::Cloth:
-                if (which == Case::Open) duration = config.cloth.open.duration;
-                else if (which == Case::Close) duration = config.cloth.close.duration;
+                if (which == Case::Open) return config.cloth.open.duration;
+                if (which == Case::Close) return config.cloth.close.duration;
                 break;
             case Style::Bubble:
                 if (which == Case::Open) duration = config.bubble.open.duration;

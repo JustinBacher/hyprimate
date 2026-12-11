@@ -24,12 +24,15 @@ constexpr std::array SPECS{
     WorkerOutputSpec{WorkerOutputFormat::U16, 37632, 6498},
     WorkerOutputSpec{WorkerOutputFormat::F32, 16, 0}};
 
-std::array<HyprimateParameterV1, 4> parameters() {
-    std::array<HyprimateParameterV1, 4> result{};
+std::array<HyprimateParameterV1, 9> parameters() {
+    std::array<HyprimateParameterV1, 9> result{};
+    for (const auto i : {0U, 1U, 2U, 4U, 5U}) result[i].type = HYPRIMATE_INT;
+    result[1].words[0] = result[5].words[0] = 1;
+    constexpr std::array indices{3U, 6U, 7U, 8U};
     constexpr std::array values{.5F, .7F, 0.F, .5F};
-    for (std::size_t i = 0; i < result.size(); ++i) {
-        result[i].type = HYPRIMATE_FLOAT;
-        result[i].words[0] = std::bit_cast<std::uint32_t>(values[i]);
+    for (std::size_t i = 0; i < indices.size(); ++i) {
+        result[indices[i]].type = HYPRIMATE_FLOAT;
+        result[indices[i]].words[0] = std::bit_cast<std::uint32_t>(values[i]);
     }
     return result;
 }

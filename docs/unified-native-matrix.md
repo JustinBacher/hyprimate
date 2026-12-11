@@ -14,7 +14,7 @@ and the [accepted waivers](migration/retirement-config-migration-docs.md#accepte
 | Swarm | Existing trusted package, no new retirement | Device-aligned extents and fractional origins are witnessed. Fractional extents, in-lifecycle scale changes, and missing or faulting packages cannot switch to the built-in Swarm renderer in production. |
 | Construction | Package-only, retired 2026-12-11 | Open, Move, Resize and Close for every transport (crew_carry, crane, piece_by_piece) at scale 1 and 1.5, including clipped and seated-tail Close, through `bundled:wasm-construction/effect-unified`. No built-in renderer or backend switch remains. Live mapped animation can reauthorize a fresh source on a scale change; protected sources and stale Close snapshots cannot. [Stock and GLES replay evidence](unified-runtime.md#construction-package-only-cutover-2026-12-11). |
 | Bubble | Native, no retirement | Stock lifecycle, source-free wake, and scoped live Open/Move refraction are witnessed. Explicit package faults no longer restart built-in Bubble. [Interrupted Close uses posed blur on stock NVIDIA, or fades without a backdrop](unified-runtime.md#interrupted-bubble-close-use-blur-on-stock). Exact retained refraction requires upstream changes; output lease, capture exclusion and independent Resize remain unqualified. |
-| Cloth | Native, no retirement | Prompt 4 records NVIDIA private lifecycle passes and both-driver offscreen budget isolation, not stock fallback for the first fault. Private Mesa lifecycle is blocked; no scoped cutover disposition is recorded. |
+| Cloth | Package-only | Open, Close, translated Move and translated Resize use the default bundles. No built-in substitution; a size-only Resize does not acquire. [Stock evidence and limits](unified-runtime.md#cloth-package-only-cutover). |
 | Rotation | Native, no retirement | Prompt 9 covers the four gap fills and scoped HUD replay. Unwitnessed combinations and the remaining NVIDIA/Mesa timing limits are not waived. |
 | Cube | Native, no retirement | Prompt 10 separates NVIDIA functional and emulated-HDR evidence from unqualified physical HDR10 and presentation timing. Mesa timing is diagnostic. |
 | Lava | Native, no retirement | Prompt 11 covers four variants and scoped lifecycle probes. Untimestamped callbacks, context loss, gesture retreat and untested workload sizes are not accepted in the Brief I waiver section. |
@@ -82,16 +82,16 @@ the Liquid, Cloth and Paper candidates. Authorized fixed Close can select posed
 native blur; recentered authorization, capture re-render and exact scene-receipt
 limitations remain separate. This capability does not retire a native style.
 
-The opt-in Cloth packages now share the native solver for
+The bundled Cloth packages share the solver for
 [Move](../examples/shaders/wasm-cloth/),
 [Resize](../examples/shaders/wasm-cloth-resize/), and
 [Open/Close](../examples/shaders/wasm-cloth-transition/). Motion publishes a
 bounded Cloth-owned checkpoint with the successfully drawn pose and velocity;
 Open-to-Close retains the last drawn checkpoint rather than speculative work.
 Open/Close use the shared gathered-curtain and screen-edge transition solver,
-including the bounded obstacle snapshot. Native selections remain the default.
-Qualification remains incomplete. On actual Mesa GLES 3.0, the v3 transition
-replay passed interrupted Open, Move and Resize handoff tracks and synthetic
+including the bounded obstacle snapshot. The production native adapter was
+removed at the [package-only cutover](unified-runtime.md#cloth-package-only-cutover).
+The following records predate that cutover. On actual Mesa GLES 3.0, the v3 transition
 held-fade Move/Resize-to-Close comparisons, including exact bridge, first Close
 and erasure in the latter ([logs](/tmp/hyprimate-cloth-v3-mesa-20261129-NVKpwc/)).
 These are offscreen, truncated or fixed-opacity cases, not live fade or

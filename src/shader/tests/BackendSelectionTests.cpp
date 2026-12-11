@@ -34,8 +34,7 @@ namespace {
         // This deliberately tests the unpopulated struct, not the defaults
         // applied by the generated configuration reader.
         const config::SConfig config{};
-        for (const auto style : {config::Style::Cloth,
-                 config::Style::Bubble, config::Style::Smoke})
+        for (const auto style : {config::Style::Bubble, config::Style::Smoke})
             for (const auto which : {Case::Open, Case::Close, Case::Move, Case::Resize})
                 check(window_backend(config, style, which) == Backend::Native,
                     "unpopulated switch selects native");
@@ -139,8 +138,8 @@ namespace {
         check(!allows_native_fallback(config::Style::Construction), "construction has no native fallback");
         check(!allows_native_fallback(config::Style::Paper), "paper has no native fallback");
         check(!allows_native_fallback(config::Style::Burn), "burn has no native fallback");
-        for (const auto style : {config::Style::Cloth,
-                 config::Style::Bubble, config::Style::Smoke, config::Style::Shader})
+        check(!allows_native_fallback(config::Style::Cloth), "cloth has no native fallback");
+        for (const auto style : {config::Style::Bubble, config::Style::Smoke, config::Style::Shader})
             check(allows_native_fallback(style), "other styles keep native fallback");
 
         config::SConfig config{};
@@ -154,6 +153,8 @@ namespace {
             check(window_backend(config, config::Style::Burn, which) == Backend::Package &&
                       bundled_package_selector(config::Style::Burn, which) == std::optional{"bundled:wasm-burn"},
                 "burn uses one package across the lifecycle");
+            check(window_backend(config, config::Style::Cloth, which) == Backend::Package,
+                "cloth always selects its package");
         }
         // The movement variant maps onto the package transport parameter on
         // every event, because the unified guest keeps one transport across
@@ -241,6 +242,27 @@ namespace {
         check(window_backend_duration_ms(config, config::Style::Burn, Case::Open, 600) == 0 &&
                   window_backend_duration_ms(config, config::Style::Burn, Case::Close, 600) == 1234,
               "burn preserves disabled Open and custom Close timing");
+    }
+
+    void cloth_edges_and_timing() {
+        config::SConfig config{};
+        config.cloth.open.edgeBounds = config::EdgeBounds::WorkArea;
+        config.cloth.open.defaultAnimationEdge = config::DefaultAnimationEdge::Right;
+        config.cloth.close.edgeBounds = config::EdgeBounds::WorkArea;
+        config.cloth.close.defaultAnimationEdge = config::DefaultAnimationEdge::Left;
+        config.cloth.close.side = config::Side::Origin;
+        const auto maps = [&](Case which, std::string_view name, int value) {
+            return std::ranges::any_of(window_parameters(config, config::Style::Cloth, which),
+                [&](const auto &entry) { return entry.first == name && entry.second == int_value(value); });
+        };
+        check(maps(Case::Open, "open_edge_bounds", 1) && maps(Case::Open, "open_fallback_edge", 3) &&
+                  maps(Case::Close, "close_edge_bounds", 1) && maps(Case::Close, "close_fallback_edge", 2) &&
+                  maps(Case::Close, "close_side", 2), "cloth maps configured edges and Close origin");
+        config.cloth.open.duration = 0;
+        config.cloth.close.duration = 1050;
+        check(window_backend_duration_ms(config, config::Style::Cloth, Case::Open, 600) == 0 &&
+                  window_backend_duration_ms(config, config::Style::Cloth, Case::Close, 600) == 1050,
+              "cloth preserves disabled Open and custom Close timing");
     }
 
     void parameter_mapping() {
@@ -338,6 +360,7 @@ int main() {
         per_case_selection();
         liquid_edges_and_timing();
         burn_settings();
+        cloth_edges_and_timing();
         package_only_backends();
         parameter_mapping();
         workspace_selection();

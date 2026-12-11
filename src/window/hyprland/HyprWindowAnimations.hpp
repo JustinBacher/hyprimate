@@ -3,7 +3,6 @@
 #include "shared/WindowStyleList.hpp"
 
 class CHyprWindowPort;
-struct SClothModule;
 struct SBubbleModule;
 struct SSwarmModule;
 struct SSmokeModule;
@@ -15,7 +14,6 @@ namespace hyprimate::animation {
 }
 
 using ProductionStyles = hyprimate::animation::StyleList<
-    SClothModule,
     SBubbleModule,
     SSwarmModule,
     SSmokeModule,

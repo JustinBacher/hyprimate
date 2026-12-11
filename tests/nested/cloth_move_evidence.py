@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise native and package Cloth Move on a private output with a held pointer."""
+"""Exercise stock, explicit-package, or historical native Cloth Move privately."""
 import argparse
 import json
 from pathlib import Path
@@ -27,14 +27,14 @@ def require(condition, message):
         raise RuntimeError(message)
 
 
-def configure_move(session, manifest=None, enabled=True):
-    effect = json.dumps(str(manifest)) if manifest else '""'
-    parameters = json.dumps(json.dumps(CLOTH_OPTIONS)) if manifest else '""'
+def configure_move(session, manifest=None, enabled=True, stock=False):
+    effect = '' if stock else ',effect=' + (json.dumps(str(manifest)) if manifest else '""')
+    parameters = (',effect_parameters=' + json.dumps(json.dumps(CLOTH_OPTIONS))) if manifest else ''
     configure(session, 'workspace={enabled=false},window={enabled=true,style="cloth",'
               'movement={enabled=' + str(enabled).lower() + ',options={cloth={strength=0.65,flutter=0.5,'
               'shading=0.7,variation=0.5,shine=0,springiness=0,gravity=1}}},'
-              'open={enabled=false,effect=""},close={enabled=false,effect=""},resize={effect=""},'
-              'move={effect=' + effect + ',effect_duration=12000,effect_parameters=' + parameters + '}}')
+              'open={enabled=false},close={enabled=false},'
+              'move={effect_duration=12000' + effect + parameters + '}}')
     session.hc('eval', 'hl.animation({leaf="windowsMove",enabled=false})')
 
 
@@ -53,7 +53,7 @@ def active_sample(session, name, background):
 
 
 def drag(session, manifest, background, mode):
-    configure_move(session, manifest)
+    configure_move(session, manifest, stock=mode == 'stock')
     time.sleep(.2)
     trace, samples = [], []
     path = session.runtime / session.env['WAYLAND_DISPLAY']
@@ -84,7 +84,7 @@ def drag(session, manifest, background, mode):
         report = json.loads(session.hc('hyprimate:profile', 'stop'))
     rows = [row for row in report.get('styles', []) if row.get('domain') == 'window'
             and row.get('drawn_frames', 0) > 0]
-    selected = 'shader' if manifest else 'cloth'
+    selected = 'cloth' if mode == 'native' else 'shader'
     require(rows and all(row['style'] == selected for row in rows), (mode, 'wrong owner route', rows))
     require(ImageChops.difference(settled, repeated).getbbox() is None,
             (mode, 'settled Cloth image kept changing'))
@@ -101,10 +101,10 @@ def drag(session, manifest, background, mode):
                 drawn_frames=sum(row['drawn_frames'] for row in rows)), settled
 
 
-def verify(session, manifest):
+def verify(session, manifest, stock):
     monitor = session.monitor()
     require((monitor['width'], monitor['height'], monitor['scale'], monitor['transform']) == (*EXTENT, 1, 0), monitor)
-    configure_move(session, enabled=False)
+    configure_move(session, enabled=False, stock=stock)
     session.hc('eval', 'hl.unbind("mouse:272"); hl.bind("mouse:272",hl.dsp.window.drag(),{mouse=true})')
     background = stable_wallpaper(session)
     item = session.open(IDENT, image=True)
@@ -113,10 +113,10 @@ def verify(session, manifest):
     flat = session.snap('flat-origin')
     require(difference(flat, background) > 1, 'mapped Cloth client is not visible')
     results = {}
-    routes = [('native', None)] + ([('package', manifest)] if manifest else [])
+    routes = [('stock', None)] if stock else [('package', manifest)] if manifest else [('native', None)]
     for mode, selected in routes:
         results[mode], settled = drag(session, selected, background, mode)
-        configure_move(session, enabled=False)
+        configure_move(session, enabled=False, stock=stock)
         time.sleep(.2)
         reference = session.snap(mode + '-flat-reference')
         require(ImageChops.difference(reference, settled).getbbox() is None,
@@ -137,8 +137,10 @@ def main():
     parser.add_argument('--plugin', type=Path, required=True)
     parser.add_argument('--render-node', type=Path,
                         help='override the active compositor GPU DRM render node')
+    parser.add_argument('--runtime-root', type=Path, default=Path('/tmp'))
     route = parser.add_mutually_exclusive_group(required=True)
-    route.add_argument('--native-only', action='store_true')
+    route.add_argument('--stock', action='store_true', help='use installed default packages without explicit paths')
+    route.add_argument('--native-only', action='store_true', help='historical control; --plugin must name an old native-Cloth binary')
     route.add_argument('--manifest', type=Path)
     args = parser.parse_args()
     output = args.output.resolve()
@@ -147,7 +149,8 @@ def main():
     manifest = args.manifest.resolve(strict=True) if args.manifest else None
     # The shared session resolves omitted nodes from the active compositor.
     result = evidence.session_run(output, plugin, render_node, 'auto',
-                                  lambda session: verify(session, manifest), compute=False)
+                                  lambda session: verify(session, manifest, args.stock), compute=False,
+                                  runtime_root=args.runtime_root.resolve(strict=True))
     evidence.save(output / 'observations.json', result)
     print(f'Cloth Move evidence written to {output}')
 

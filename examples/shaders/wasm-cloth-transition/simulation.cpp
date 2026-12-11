@@ -57,9 +57,11 @@ bool parameters(const HyprimateWindowObservationV1 &o, ClothParams &params,
     if (!std::isfinite(o.requested_duration_s) || o.requested_duration_s <= 0 ||
         !std::isfinite(TRANSITION_LENGTH / o.requested_duration_s)) return false;
     params.duration = o.requested_duration_s;
+    // Manifest parameters are indexed in sorted-name order; edge policy is resolved by the host.
+    constexpr std::array<std::uint32_t, 4> indices{3, 6, 7, 8};
     for (std::uint32_t i = 0; i < words.size(); ++i) {
         HyprimateParameterV1 value{};
-        if (hyprimate_parameter(i, &value) != 0 || value.type != HYPRIMATE_FLOAT) return false;
+        if (hyprimate_parameter(indices[i], &value) != 0 || value.type != HYPRIMATE_FLOAT) return false;
         words[i] = value.words[0];
         const float f = std::bit_cast<float>(words[i]);
         if (!std::isfinite(f) || f < 0 || f > 1) return false;

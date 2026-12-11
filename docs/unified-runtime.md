@@ -1,6 +1,6 @@
 # Unified effect runtime: qualification milestones
 
-The [native capability and migration matrix](unified-native-matrix.md) lists the references to preserve. **[Burn](#burn-package-only-cutover), [Liquid](#liquid-package-only-cutover-2026-12-11), [Paper](#paper-package-only-cutover-2026-12-11) and [Construction](#construction-package-only-cutover-2026-12-11) are package-only**; the production native renderers and backend switches are gone. Swarm was already package-only. Bubble, Cloth, Cube, Lava, Planet Hop, Rotation and Smoke retain native defaults for the reasons in the [scoped package-default review](#scoped-package-default-review-2026-12-10).
+The [native capability and migration matrix](unified-native-matrix.md) lists the references to preserve. **[Cloth](#cloth-package-only-cutover), [Burn](#burn-package-only-cutover), [Liquid](#liquid-package-only-cutover-2026-12-11), [Paper](#paper-package-only-cutover-2026-12-11) and [Construction](#construction-package-only-cutover-2026-12-11) are package-only**; the production native renderers and backend switches are gone. Swarm was already package-only. Bubble, Cube, Lava, Planet Hop, Rotation and Smoke retain native defaults for the reasons in the [scoped package-default review](#scoped-package-default-review-2026-12-10).
 
 **Evidence links:** This qualification log references temporary `/tmp` and `/var/tmp` artifacts from the original local runs. Those files are not included in the repository, so the absolute links will not resolve for other readers; this document records the qualification narrative, not checked-in copies of that evidence.
 
@@ -24,6 +24,54 @@ proof, normalized Close, blurred worker-predecessor handoff, capture re-render
 qualification or an exact scene receipt. Historical measurements below retain
 their original build scope.
 
+## Cloth package-only cutover
+
+Keep `window.style = "cloth"` and existing Cloth tuning. Remove the old
+`window.{open,close,movement}.options.cloth.backend` settings; custom per-event
+`effect` overrides still work. The normal build installs
+`bundled:wasm-cloth-transition` for Open and Close, `bundled:wasm-cloth` for Move,
+and `bundled:wasm-cloth-resize` for translated Resize. A size-only Resize does
+not start Cloth. A missing bundle, protected or otherwise unauthorized source,
+or failed worker leaves ordinary compositor presentation, not built-in Cloth.
+
+Close preserves the configured edge bounds, fallback edge and side. An
+authorized partial Close capture uses transparent padding. Interrupted Close
+needs a verified predecessor pose. Stock mapped receipts are best-effort;
+when the host cannot verify an eligible pose it declines the handoff. The
+motion-to-Close bridge is limited to scale 1. Fixed snapshots use their own
+capture checks; this is not authorization for blurred worker-predecessor
+handoffs, capture re-renders, or untested output transforms.
+
+The installed-worker tests passed on NVIDIA and Mesa GLES 3.0, including the
+Move/Resize raster oracles and budget isolation. In a [private stock Hyprland
+run](/var/tmp/hyprimate-cloth-cutover-gkng55_g/fault/observations.json), the Open
+worker exhausted its actual host-call budget on serial 1, before drawing.
+The window matched the ordinary compositor reference, with zero package or
+built-in draws; a later eligible Open through the same worker pool drew six
+package frames. The fixture overrides only the bundle inside that process's
+mount namespace. A separate [missing-bundle run](/var/tmp/hyprimate-cloth-cutover-gkng55_g/missing/observations.json)
+recorded zero effect draws for all four events and exact erasure after Close.
+
+[Private NVIDIA stock sessions](/var/tmp/hyprimate-cloth-cutover-gkng55_g/)
+witnessed standalone and interrupted transitions, including fade on/off and
+held Move/Resize into Close. They also verified a partly off-output fixed
+Close (67 package frames, zero built-in), a fixed Close at 1.5×, and a fixed
+Close with compositor-owned blur, all with exact erase. The
+[isolated Mesa GLES 3.0 VKMS run](/var/tmp/hyprimate-hypr-vkms-vm-3o1ry0pw/evidence/cloth-stock/observations.json)
+witnessed all four default routes with fade on/off and a protected screencopy.
+With fade off, Move recorded one worker raster but no visible posed sample;
+Resize recorded a deformed sample. Neither arm verified a motion handoff in
+that run, but both drew a visible Close and erased exactly. Periodic snapshots
+and best-effort receipts do not prove uninterrupted scanout, timing parity,
+or a complete protection matrix.
+
+The [stock Resize witness](/var/tmp/hyprimate-cloth-cutover-gkng55_g/stock-resize-size-only/observations.json)
+verified exact settlement after a reversing top-left drag, no acquisition for
+a fresh size-only grab, and no effect draws or stale footprint after live
+source protection. The real guest's settlement regression inserts one long
+frame at release: the former guest never completed at 60 Hz afterward, while
+the rebuilt guest completes without waiting for the integration queue to empty.
+
 ## Contract and ownership
 
 * **One schedule.** The version 2 CPU stage extends the existing phase order. It publishes typed parameters, complete buffers and compute fields, or a validated index-stream prefix. Rendering uses the existing GLES meshes and raster stages. Portable dispatch, hazards, backend selection and field sampling stay in the compute library; WASM sees no GL object names and cannot request readback. Version 1 and GLSL-only content do not instantiate WASM.
@@ -41,7 +89,7 @@ their original build scope.
 * **Resize and retirement.** Keeping the same resolved resource extents preserves the instance. Ordinary storage-changing resize or context replacement uses a fresh instance; release destroys the store without a guest callback. Synchronous window lifecycles can resize transient raster textures on an owning draw without replacing their WASM store or dynamic buffers. The extent comes from the projected capture and scale, not rounded frame uniforms; replay keeps committed storage. Persistent histories, worker profiles and compute-dependent storage do not gain a generic state-preserving resize path. Workspace and wallpaper still use the existing target-specific authorization and capture policies. No package can opt into more resources based on its installation path.
 * **GL lifetime.** GPU objects remain owned and retired on the active GLES context as before. Typed uploads reuse portable field storage; generated vertex/instance buffers use a restored generic GLES buffer binding. Guest callbacks cannot issue arbitrary GL commands. No normal-path readback, filesystem read, or shader/module compilation occurs during a tick.
 
-See [WASM authoring](wasm-effects.md) for the manifest, ABI and dynamic topology, and [depth-tested geometry](shaders.md#depth-tested-geometry) for package-owned private depth. Remaining gaps in the matrix include richer depth/layering and window lifecycle, additional authorized scene inputs, and environment publication. The worker packages cover fixed-size translation, a normalized Resize profile, and scoped Paper Open; they do not replace all native Cloth or Paper paths.
+See [WASM authoring](wasm-effects.md) for the manifest, ABI and dynamic topology, and [depth-tested geometry](shaders.md#depth-tested-geometry) for package-owned private depth. Remaining gaps in the matrix include richer depth/layering and window lifecycle, additional authorized scene inputs, and environment publication. Worker packages cover fixed-size translations and a normalized Resize profile; unsupported or unverified captures leave ordinary presentation for package-only effects.
 
 ### Isolated window capture projection
 
@@ -167,7 +215,7 @@ against the native raster oracle and exact erasure at completion. Evidence:
 | Swarm | Existing trusted package route unchanged. [Device-aligned and fractional-origin evidence](#swarm-full-event-qualification) and the bounded-fringe waiver do not authorize a broader default. Fractional capture extents and a monitor-scale change within the same lifecycle require built-in fallback, but the native adapter is test-only and the production package still allows lifecycle rebind. The missing-package stock Open drew no Swarm frames. |
 | Construction | **Retired, package-only (2026-12-11).** Open, Move, Resize and Close run through `bundled:wasm-construction/effect-unified` for every transport, with no built-in substitution and no backend switch; see the [cutover record](#construction-package-only-cutover-2026-12-11). Protected sources leave ordinary presentation, as the built-in renderer also declined them. The 104-pixel protected-capture sentinel remains a compositor residual. |
 | Bubble | Native default retained. A fault before the first Open draw now retries built-in Bubble. Stock Open, translated Move, interrupted Close and source-free wakes have lifecycle witnesses. Independent Resize has no bundled case; a production output lease, lower-scene refraction and capture exclusion remain outside the stock wake proof. |
-| Cloth | Native default retained. The [prompt 4 evidence below](#references-and-retirement-gates) records host-call-budget isolation in the real Move/Resize guests and current private NVIDIA lifecycle passes, including fade-on and interrupted transitions. Private Mesa lifecycle remains harness-blocked; the budget fault is offscreen evidence, not a stock first-event fallback witness. Brief I records no scoped cutover disposition for those limits. |
+| Cloth | **Package-only.** The Open, Close, translated Move and translated Resize workers are installed by default. Missing or denied sources and worker failures leave ordinary presentation. See the [cutover record](#cloth-package-only-cutover) for the stock evidence and receipt limits. |
 | Rotation | Native default retained. Prompt 9 records qualified gap-fill/static-HUD replay and scoped NVIDIA live popup, blur and scale witnesses. NVIDIA hardware presentation timing is still inconclusive; the Mesa guest timing misses the margin for most fills, and its live popup/blur matrix is not witnessed. Brief I does not waive the remaining combinations. See [Rotation evidence](#rotation-package-candidate). |
 | Cube | Native default retained. [Prompt 10](#cube-output-evidence-disposition-2026-12-10) records NVIDIA functional coverage and emulated HDR activation, not physical HDR10 or retirement-grade presentation timing. Mesa functional parity is distinct from diagnostic guest timing. The open evidence limits are not waived in Brief I. |
 | Lava | Native default retained. [Prompt 11](migration/workspace-qualification.md#outcome) records the four qualified variants and scoped prerequisite probes on both drivers. Among the limits are untimestamped NVIDIA nested callbacks, gesture cancel/retreat using native, no stock EGL context-loss injection, and no claim beyond the sampled larger/concurrent workloads. Brief G carries the limitations forward, but there is no Lava disposition in Brief I's waiver section. |

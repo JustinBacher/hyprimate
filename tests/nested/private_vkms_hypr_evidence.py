@@ -134,6 +134,11 @@ def main():
                       help='run only the specified Liquid phase (default: all)')
     mode.add_argument('--paper', metavar='SCALE:FADE_OR_all', nargs='?', const='all',
                       help='run Paper Move/Resize-to-Close snapshot evidence (e.g. 1.25:0, or all)')
+    mode.add_argument('--cloth', action='store_true', help='run stock Cloth snapshot evidence on guest Mesa')
+    parser.add_argument('--cloth-transition', type=Path, help='built Cloth transition effect.json')
+    parser.add_argument('--cloth-move', type=Path, help='built Cloth Move effect.json')
+    parser.add_argument('--cloth-resize', type=Path, help='built Cloth Resize effect.json')
+    parser.add_argument('--cloth-bundled-root', type=Path, help='absolute bundled shader root compiled into plugin, beneath /var/tmp')
     mode.add_argument('--swarm-acceptance', action='store_true',
                       help='run the native Swarm acceptance probe on guest vkms')
     mode.add_argument('--smoke-evidence', action='store_true',
@@ -232,6 +237,12 @@ def main():
     if args.worker_proof and (args.four_window_smoke or args.workspace_smoke or args.close_diagnostics):
         parser.error('--worker-proof cannot be combined with other witnesses')
     swarm = args.swarm or bool(args.swarm_case)
+    if args.cloth:
+        if not all((args.cloth_transition, args.cloth_move, args.cloth_resize, args.cloth_bundled_root)):
+            parser.error('--cloth requires all three manifests and --cloth-bundled-root')
+        root = args.cloth_bundled_root
+        if not root.is_absolute() or root.parts[:3] != ('/', 'var', 'tmp') or '..' in root.parts or len(root.parts) < 5:
+            parser.error('--cloth-bundled-root must be an absolute path beneath /var/tmp')
     if args.paper:
         if not (args.paper_close and args.paper_move and args.paper_resize):
             parser.error('--paper requires --paper-close, --paper-move and --paper-resize')
@@ -244,7 +255,7 @@ def main():
         parser.error('--workspace-probe is required for --workspace-smoke')
     smoke_pairs = args.smoke_resize_pairs or args.smoke_close_pairs or args.smoke_move_concurrency or args.smoke_cold_pairs
     smoke_guest = args.smoke_evidence or args.four_window_smoke or args.workspace_smoke or smoke_pairs
-    guest_evidence = bool(args.retained_close or args.liquid_bench or args.paper or
+    guest_evidence = bool(args.cloth or args.retained_close or args.liquid_bench or args.paper or
                           args.swarm_acceptance or smoke_guest or args.bubble or args.bubble_wake or
                           args.worker_proof or args.cube_coverage or args.lava_cutover or args.rotation_pairs)
     try:
@@ -402,6 +413,15 @@ def main():
             shutil.copytree(source.parent, stage / 'artifacts/paper' / name)
         (stage / 'paper-mode').write_text(args.paper + '\n')
         copy(HERE / 'private_vkms_paper_guest.py', '/private_vkms_paper_guest.py')
+    if args.cloth:
+        for name, source in (('wasm-cloth-transition', args.cloth_transition),
+                             ('wasm-cloth', args.cloth_move), ('wasm-cloth-resize', args.cloth_resize)):
+            source = source.resolve(strict=True)
+            if source.name != 'effect.json' or not (source.parent / 'simulation.wasm').is_file():
+                parser.error('Cloth packages must name a built effect.json with simulation.wasm')
+            shutil.copytree(source.parent, stage / 'artifacts/cloth' / name)
+        (stage / 'cloth-mode').write_text(str(args.cloth_bundled_root) + '\n')
+        copy(HERE / 'private_vkms_cloth_guest.py', '/private_vkms_cloth_guest.py')
     if args.swarm_acceptance:
         # PID 1 uses the Swarm marker to mount writable evidence and staged fonts.
         (stage / 'swarm-mode').write_text('acceptance\n')
@@ -452,7 +472,8 @@ def main():
     if guest_evidence or swarm:
         # Include the session's subprocess entry points as well as Python imports;
         # construction_evidence starts both by filename, not through imports.
-        pending = (['retained_close_recenter_witness', 'paper_scene', 'burn_evidence'] if args.retained_close else
+        pending = (['cloth_transition_evidence', 'private_vkms_liquid_guest', 'paper_scene', 'burn_evidence'] if args.cloth else
+                   ['retained_close_recenter_witness', 'paper_scene', 'burn_evidence'] if args.retained_close else
                    ['lava_cutover_evidence', 'paper_scene', 'burn_evidence'] if args.lava_cutover else
                    ['workspace_package_bench', 'paper_scene', 'burn_evidence'] if args.rotation_pairs else
                    ['window_package_bench', 'paper_scene', 'burn_evidence'] if args.liquid_bench else
@@ -534,7 +555,8 @@ def main():
                     shutil.copytree(font_dir, destination, symlinks=True)
         evidence_output = seed_smoke_resume(resume_source, output)
     if guest_evidence:
-        guest_script = ('private_vkms_retained_close_guest.py' if args.retained_close else
+        guest_script = ('private_vkms_cloth_guest.py' if args.cloth else
+                        'private_vkms_retained_close_guest.py' if args.retained_close else
                         'private_vkms_lava_guest.py' if args.lava_cutover else
                         'private_vkms_rotation_guest.py' if args.rotation_pairs else
                         'private_vkms_cube_guest.py' if args.cube_coverage else
@@ -581,7 +603,7 @@ def main():
         def sha256(path):
             with path.open('rb') as stream:
                 return hashlib.file_digest(stream, 'sha256').hexdigest()
-        kind = 'retained-close' if args.retained_close else 'rotation' if args.rotation_pairs else 'lava' if args.lava_cutover else 'cube' if args.cube_coverage else 'liquid' if args.liquid_bench else 'paper' if args.paper else 'worker' if args.worker_proof else 'bubble' if args.bubble or args.bubble_wake else 'swarm' if swarm or args.swarm_acceptance else 'smoke'
+        kind = 'cloth' if args.cloth else 'retained-close' if args.retained_close else 'rotation' if args.rotation_pairs else 'lava' if args.lava_cutover else 'cube' if args.cube_coverage else 'liquid' if args.liquid_bench else 'paper' if args.paper else 'worker' if args.worker_proof else 'bubble' if args.bubble or args.bubble_wake else 'swarm' if swarm or args.swarm_acceptance else 'smoke'
         guest_name = ('retained_close' if args.retained_close else 'swarm_acceptance' if args.swarm_acceptance
                       else 'bubble_wake' if args.bubble_wake else kind)
         sources = [stage / 'artifacts/hyprimate.so', stage / f'private_vkms_{guest_name}_guest.py',
@@ -591,6 +613,8 @@ def main():
             sources.append(stage / 'artifacts/swarm-native-pass-probe.so')
         if args.lava_cutover:
             sources.append(stage / 'artifacts/workspace-swipe-probe.so')
+        if args.cloth:
+            sources.append(stage / 'cloth-mode')
         if args.liquid_bench:
             sources.append(stage / 'liquid-mode')
         if args.rotation_pairs:
@@ -654,6 +678,11 @@ def main():
                 pass  # The partial result is deliberately inconclusive on timeout.
         raise RuntimeError(f'guest timed out; serial log: {log}') from error
     log.write_text(text)
+    if args.cloth:
+        if proc.returncode or 'HYPR_GUEST_EXIT 0' not in text or 'HYPR_CLOTH_COMPLETE' not in text:
+            raise RuntimeError(f'Cloth workload failed; evidence: {evidence_output}; serial log: {log}')
+        print(f'Private Cloth evidence: {evidence_output}')
+        return
     if args.liquid_bench:
         marker = ('HYPR_LIQUID_VISUAL_COMPLETE' if args.liquid_visual_only
                   else 'HYPR_LIQUID_BENCH_COMPLETE')

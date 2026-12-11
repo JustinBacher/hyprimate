@@ -83,7 +83,7 @@ For each effect that passes the criteria above (as relaxed by the accepted waive
    - The example should be self-contained and buildable without Hyprimate's native C++ code.
 
 ### 2. Configuration migration contract
-Status: **active**. Construction, Paper, Liquid and Burn are package-only
+Status: **active**. Construction, Paper, Liquid, Burn and Cloth are package-only
 without backend switches. Backend selection and parameter mapping are
 implemented in `src/shader/BackendSelection.hpp` (decision + one-time
 `FallbackLatch`) and `src/window/BackendParameters.hpp`,
@@ -93,8 +93,8 @@ Covered by `backend-selection-tests` (`src/shader/tests/BackendSelectionTests.cp
 
 1. **Define the migration path:** done
    - [x] Per-effect, per-case flag: `window.<open|close|movement>.options.<style>.backend`
-     (`native|package`) for Cloth, Bubble and Smoke. Construction, Paper,
-     Liquid and Burn backend switches were removed. Remaining settings
+     (`native|package`) for Bubble and Smoke. Construction, Paper, Liquid,
+     Burn and Cloth backend switches were removed. Remaining settings
      default to `native`. Workspace flags use
      `workspace.options.<rotation|planet_hop|cube|lava>.backend`.
      Case keys win over the shared style key; a case without a bundled package (e.g. bubble

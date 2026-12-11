@@ -199,7 +199,7 @@ namespace {
     void default_package_selectors(const fs::path &root) {
         using hyprimate::backend::Case;
         using hyprimate::config::Style;
-        for (const auto style : {Style::Liquid, Style::Paper, Style::Burn, Style::Construction})
+        for (const auto style : {Style::Liquid, Style::Paper, Style::Cloth, Style::Burn, Style::Construction})
             for (const auto &[which, event] : {std::pair{Case::Open, Event::Open}, std::pair{Case::Close, Event::Close},
                      std::pair{Case::Move, Event::Move}, std::pair{Case::Resize, Event::Resize}}) {
                 const auto selector = hyprimate::backend::bundled_package_selector(style, which);

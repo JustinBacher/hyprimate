@@ -4,7 +4,12 @@
   "events": ["open", "close"],
   "wasm": {"path": "simulation.wasm", "abi": 1},
   "parameters": {
+    "close_edge_bounds": {"type": "int", "default": 0, "min": 0, "max": 1},
+    "close_fallback_edge": {"type": "int", "default": 1, "min": 0, "max": 3},
+    "close_side": {"type": "int", "default": 0, "min": 0, "max": 6},
     "flutter": {"type": "float", "default": 0.5, "min": 0.0, "max": 1.0},
+    "open_edge_bounds": {"type": "int", "default": 0, "min": 0, "max": 1},
+    "open_fallback_edge": {"type": "int", "default": 1, "min": 0, "max": 3},
     "shading": {"type": "float", "default": 0.7, "min": 0.0, "max": 1.0},
     "shine": {"type": "float", "default": 0.0, "min": 0.0, "max": 1.0},
     "variation": {"type": "float", "default": 0.5, "min": 0.0, "max": 1.0}
@@ -15,9 +20,10 @@
     "version": 1,
     "drive_body": true,
     "settle_open_fade": true,
+    "partial_close_source": true,
     "edge_frame": {
-      "open": {"bounds": "screen", "fallback": "bottom"},
-      "close": {"bounds": "screen", "fallback": "bottom", "side": "auto"}
+      "open": {"bounds_parameter": "open_edge_bounds", "fallback_parameter": "open_fallback_edge"},
+      "close": {"bounds_parameter": "close_edge_bounds", "fallback_parameter": "close_fallback_edge", "side_parameter": "close_side"}
     },
     "worker": {"version": 3, "continue_open_to_close": true, "obstacles": true, "fuel_per_quantum": 128000000},
     "handoff_bytes": 78008,

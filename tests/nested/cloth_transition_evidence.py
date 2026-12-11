@@ -47,15 +47,15 @@ def distance(a, b):
     return sum(ImageStat.Stat(ImageChops.difference(a, b)).mean) / 3
 
 
-def select(session, transition='', opening=False, movement=False, move='', resize=''):
+def select(session, transition=None, opening=False, movement=False, move=None, resize=None, closing=False):
+    def effect(path):
+        return ',effect=' + json.dumps(str(path)) if path else ''
     configure(session, 'workspace={enabled=false},window={enabled=true,style="cloth",'
-              f'open={{enabled={str(opening).lower()},effect={json.dumps(str(transition) if opening else "")},'
-              f'effect_duration={DURATION}}},'
-              f'close={{enabled={str(bool(transition)).lower()},effect={json.dumps(str(transition))},'
-              f'effect_duration={DURATION}}},'
+              f'open={{enabled={str(opening).lower()},effect_duration={DURATION}{effect(transition)}}},'
+              f'close={{enabled={str(closing).lower()},effect_duration={DURATION}{effect(transition)}}},'
               f'movement={{enabled={str(movement).lower()}}},'
-              f'move={{effect={json.dumps(str(move))},effect_duration=12000}},'
-              f'resize={{effect={json.dumps(str(resize))},effect_duration=12000}}}}')
+              f'move={{effect_duration=12000{effect(move)}}},'
+              f'resize={{effect_duration=12000{effect(resize)}}}}}')
 
 
 def geometry(session, client, location, size):
@@ -193,7 +193,8 @@ def start_recorder(session, folder, recorder):
     return process
 
 
-def run_case(session, transition, move, resize, case, fade, recorder, expect_scene_receipt_unavailable=False):
+def run_case(session, transition, move, resize, case, fade, recorder, expect_scene_receipt_unavailable=False,
+             stock=False, blur=False):
     label = f'{case}-fade-{int(fade)}'
     trace_path = session.out / 'hyprland.log'
     trace_offset = len(trace_path.read_text(errors='replace')) if trace_path.exists() else 0
@@ -201,33 +202,63 @@ def run_case(session, transition, move, resize, case, fade, recorder, expect_sce
     folder.mkdir()
     session.hc('eval', 'hl.animation({leaf="windowsMove",enabled=false}); '
                f'hl.animation({{leaf="fade",enabled={str(fade).lower()},speed=20,bezier="liquidLinear"}}); '
-               'hl.config({decoration={blur={enabled=false}}})')
+               f'hl.config({{decoration={{active_opacity={0.82 if blur else 1.0},'
+               f'inactive_opacity={0.82 if blur else 1.0},blur={{enabled={str(blur).lower()}}}}}}})')
+    tiled_open = stock and case in ('open', 'open-only')
+    if stock:
+        rule = 'float=false' if tiled_open else 'float=true,move="96 96"'
+        session.hc('eval', f'hl.window_rule({{name="cloth-evidence-fixture",'
+                   f'match={{title="^PaperEvidence-{IDENT}$"}},{rule}}})')
     select(session)
     background = stable_wallpaper(session)
     client = session.open(IDENT, image=True)
-    require(tuple(client['at']) == ORIGIN and tuple(client['size']) == SIZE,
-            (label, 'unexpected initial geometry', client))
+    if tiled_open:
+        require(not client['floating'], (label, 'Open specimen must be tiled', client))
+    else:
+        require(tuple(client['at']) == ORIGIN and tuple(client['size']) == SIZE,
+                (label, 'unexpected initial geometry', client))
     time.sleep(.7)
     motion_case = case.removeprefix('held-')
     held = motion_case != case
     recorded_predecessor = case == 'held-move' and not fade and not expect_scene_receipt_unavailable
-    final_at = MOVE_END if motion_case == 'move' else RESIZE_AT if motion_case == 'resize' else ORIGIN
-    final_size = RESIZED if motion_case == 'resize' else SIZE
+    final_at = MOVE_END if motion_case == 'move' else RESIZE_AT if motion_case == 'resize' else tuple(client['at'])
+    final_size = RESIZED if motion_case == 'resize' else tuple(client['size'])
     if motion_case in ('move', 'resize'):
         geometry(session, client, final_at, final_size)
-    time.sleep(.7)
-    flat = session.snap(label + '-flat')
-    print_fiducial(flat, (*final_at, *final_size))
+    if case == 'open-only' and fade:
+        # Record an opaque control, not the middle of the compositor's fade.
+        # Fade is still enabled for the measured Open below.
+        previous = session.snap(label + '-flat')
+
+        def settled_reference():
+            nonlocal previous
+            time.sleep(.2)
+            current = session.snap(label + '-flat')
+            unchanged = picture_difference(current, previous) is None
+            previous = current
+            return current if unchanged else None
+
+        flat = evidence.until(settled_reference, session.hypr)
+    else:
+        time.sleep(.7)
+        flat = session.snap(label + '-flat')
+    if blur:
+        require(distance(flat, background) > .5, (label, 'translucent source not visible'))
+    else:
+        print_fiducial(flat, (*final_at, *final_size))
     recording = None
-    if case == 'open':
+    if case in ('open', 'open-only'):
         session.close(IDENT)
         same(session, label + '-flat-erased', background)
-        select(session, transition, opening=True)
+        select(session, transition, opening=True, closing=case == 'open')
         session.hc('hyprimate:profile', 'start')
         recording = start_recorder(session, folder, recorder)
         open_start_ns = time.monotonic_ns()
         client = session.open(IDENT, image=True)
-        crop = (ORIGIN[0] - 32, ORIGIN[1] - 32, ORIGIN[0] + SIZE[0] + 32, ORIGIN[1] + SIZE[1] + 32)
+        if tiled_open:
+            require(not client['floating'], (label, 'package Open specimen must remain tiled', client))
+        crop = (final_at[0] - 32, final_at[1] - 32,
+                final_at[0] + final_size[0] + 32, final_at[1] + final_size[1] + 32)
         def visible_open():
             shot = session.snap(label + '-open-probe')
             trace = (session.out / 'hyprland.log').read_text(errors='replace')
@@ -236,6 +267,21 @@ def run_case(session, transition, move, resize, case, fade, recorder, expect_sce
                             distance(shot.crop(crop), flat.crop(crop)) > .5 and
                             distance(shot.crop(crop), background.crop(crop)) > .5) else None
         evidence.until(visible_open, session.hypr)
+        if case == 'open-only':
+            time.sleep(2.0)
+            same(session, label + '-settled', flat)
+            construction.stop(recording, signal.SIGINT)
+            report = profile(session, 'stop')
+            open_draws = sum(count_frames(report, event, 'shader') for event in ('open', 'shared'))
+            native_draws = sum(count_frames(report, event, 'cloth') for event in ('open', 'shared'))
+            require(open_draws > 2 and not native_draws, (label, 'Open did not stay shader-owned', report))
+            session.close(IDENT)
+            same(session, label + '-wallpaper', background)
+            result = dict(case=case, fade=fade, open_draws=open_draws,
+                          final_erase=True)
+            evidence.save(folder / 'profile.json', report)
+            evidence.save(folder / 'result.json', result)
+            return result
     else:
         if held:
             # Finish recorder startup before the measured gesture. Opening a
@@ -245,8 +291,8 @@ def run_case(session, transition, move, resize, case, fade, recorder, expect_sce
         if motion_case in ('move', 'resize'):
             geometry(session, client, ORIGIN, SIZE)
             time.sleep(.65)
-        select(session, transition, movement=motion_case in ('move', 'resize'),
-               move=move if motion_case == 'move' else '', resize=resize if motion_case == 'resize' else '')
+        select(session, transition, movement=motion_case in ('move', 'resize'), closing=True,
+               move=move if motion_case == 'move' else None, resize=resize if motion_case == 'resize' else None)
         sock = pointer = None
         pointer_trace = []
         socket_peer = None
@@ -322,7 +368,7 @@ def run_case(session, transition, move, resize, case, fade, recorder, expect_sce
         if not expect_scene_receipt_unavailable and not recorded_predecessor:
             during = session.snap(label + '-close')
             source_geometry = (*final_at, *final_size)
-            if fade:
+            if fade or blur:
                 # Native fade multiplies the source with the wallpaper, so an
                 # absolute cream-pixel threshold rejects a visible source.
                 # Positive red excess still rejects erased and dark targets.
@@ -378,6 +424,9 @@ def run_case(session, transition, move, resize, case, fade, recorder, expect_sce
         return result
     require(draws_count > 2 and not count_frames(report, 'close', 'cloth'),
             (label, 'Close did not stay shader-owned', report))
+    if blur and case == 'fresh':
+        require('shader close blur queued:' in session.instance_log.read_text(errors='replace'),
+                (label, 'no compositor-owned blur submitted with the fixed Close'))
     pts, times, _ = construction.timing(folder)
     require(times and len(times) == len(pts), (label, 'screencopy timestamps cannot be aligned'))
     trace = (session.out / 'hyprland.log').read_text(errors='replace')
@@ -539,6 +588,9 @@ def run_case(session, transition, move, resize, case, fade, recorder, expect_sce
             same_pose_continuity_supported = True
     if case == 'fresh':
         same_pose_continuity_reason = 'fresh case has no predecessor handoff'
+    if stock and case != 'fresh':
+        require(same_pose_continuity_supported,
+                (label, 'stock handoff lacks captured owner continuity', same_pose_continuity_reason))
     require(not is_black(load_frame(paths[close_index])),
             (label, 'captured Close frame is a blackout', close_index))
     wallpaper_index = None
@@ -613,23 +665,60 @@ def run_case(session, transition, move, resize, case, fade, recorder, expect_sce
     return result
 
 
+def run_scale(session, transition, fade, blur):
+    session.hc('eval', 'hl.config({decoration={rounding=0,active_opacity=' + ('0.82' if blur else '1.0') +
+               ',inactive_opacity=' + ('0.82' if blur else '1.0') + ',blur={enabled=' + str(blur).lower() + '}}}); '
+               f'hl.animation({{leaf="fade",enabled={str(fade).lower()},speed=20,bezier="liquidLinear"}}); '
+               'hl.monitor({output=' + json.dumps(session.output) +
+               ',mode="1440x960@60",position="0x0",scale=1.5})')
+    monitor = evidence.until(lambda: (m := session.monitor()) and m['width'] == 1440 and
+                             m['height'] == 960 and abs(m['scale'] - 1.5) < .001 and m, session.hypr)
+    select(session)
+    background = stable_wallpaper(session)
+    client = session.open(IDENT, image=True)
+    time.sleep(.7)
+    flat = session.snap('scale-flat')
+    require(picture_difference(flat, background) is not None, 'scaled client was not visible')
+    select(session, transition, closing=True)
+    trace_path = session.out / 'hyprland.log'
+    offset = len(trace_path.read_text(errors='replace'))
+    session.hc('hyprimate:profile', 'start')
+    session.close(IDENT)
+    time.sleep(.3)
+    during = session.snap('scale-close')
+    require(picture_difference(during, background) is not None, 'scaled Close erased without a visible transition')
+    same(session, 'scale-wallpaper', background)
+    report = profile(session, 'stop')
+    require(count_frames(report, 'close', 'shader') > 2 and not count_frames(report, 'close', 'cloth'),
+            ('scaled Close did not stay shader-owned', report))
+    markers = [m for m in MARKER.finditer(trace_path.read_text(errors='replace')[offset:])
+               if m[2] == 'close' and int(m[8])]
+    require(markers, 'scaled Close has no committed owner receipt')
+    evidence.save(session.out / ('scale-profile-' + str(int(fade)) + '.json'), report)
+    return dict(case='scale', fade=fade, blur=blur, monitor=monitor, geometry=client,
+                committed_close_serial=int(markers[0][3]), final_erase=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('output', type=Path)
     parser.add_argument('--plugin', type=Path, required=True)
     parser.add_argument('--render-node', type=Path,
                         help='override the active compositor GPU DRM render node')
-    parser.add_argument('--manifest', type=Path, required=True)
-    parser.add_argument('--move-manifest', type=Path, required=True)
-    parser.add_argument('--resize-manifest', type=Path, required=True)
+    route = parser.add_mutually_exclusive_group(required=True)
+    route.add_argument('--stock', action='store_true', help='use installed default packages without explicit paths')
+    route.add_argument('--manifest', type=Path)
+    parser.add_argument('--move-manifest', type=Path)
+    parser.add_argument('--resize-manifest', type=Path)
     parser.add_argument('--recorder', help='path to a private wf-recorder executable or wrapper')
     parser.add_argument('--runtime-root', type=Path, default=Path('/var/tmp'),
                         help='existing absolute directory for the disposable compositor runtime')
     parser.add_argument('--cases', nargs='+',
-                        choices=('fresh', 'open', 'move', 'resize', 'held-move', 'held-resize'),
-                        help='run only selected lifecycle cases')
+                        choices=('fresh', 'open-only', 'open', 'move', 'resize', 'held-move', 'held-resize', 'scale'),
+                        help='run only selected lifecycle cases; scale must run separately')
     parser.add_argument('--fade', choices=('off', 'on', 'both'), default='both',
                         help='select the disposable compositor’s native fade setting')
+    parser.add_argument('--blur', action='store_true', help='enable private compositor blur')
     parser.add_argument('--expect-scene-receipt-unavailable', action='store_true',
                         help='negative stock control: require refusal of unpresented motion handoff')
     args = parser.parse_args()
@@ -637,21 +726,32 @@ def main():
     require(node.is_char_device(), 'render node must be a DRM character device')
     recorder = construction.recorder_path(args.recorder)
     os.environ['HYPRIMATE_WINDOW_WORKER_RECEIPT_TRACE'] = '1'
+    if args.blur:
+        os.environ['HYPRIMATE_MAPPED_BLUR_TRACE'] = '1'
     cases = args.cases or (('held-move', 'held-resize') if args.expect_scene_receipt_unavailable else
-                           ('fresh', 'open', 'move', 'resize', 'held-move', 'held-resize'))
+                           ('fresh', 'open-only', 'open', 'move', 'resize', 'held-move', 'held-resize'))
     if args.expect_scene_receipt_unavailable:
         require(all(case in ('move', 'resize', 'held-move', 'held-resize') for case in cases),
                 'scene receipt refusal control requires a Move or Resize predecessor')
+    require(args.stock or (args.manifest and args.move_manifest and args.resize_manifest),
+            'explicit package mode requires all three manifests')
+    require(not args.stock or not (args.move_manifest or args.resize_manifest),
+            'stock mode cannot use explicit package paths')
+    require('scale' not in cases or cases == ['scale'], 'scale must run in its own private session')
     def verify(session):
-        observations = [run_case(session, args.manifest.resolve(strict=True), args.move_manifest.resolve(strict=True),
-                                 args.resize_manifest.resolve(strict=True), case, fade, str(recorder),
-                                 args.expect_scene_receipt_unavailable)
+        observations = [(run_scale(session, args.manifest.resolve(strict=True) if args.manifest else None, fade, args.blur)
+                         if case == 'scale' else
+                         run_case(session, args.manifest.resolve(strict=True) if args.manifest else None,
+                                  args.move_manifest.resolve(strict=True) if args.move_manifest else None,
+                                  args.resize_manifest.resolve(strict=True) if args.resize_manifest else None,
+                                  case, fade, str(recorder), args.expect_scene_receipt_unavailable, args.stock, args.blur))
                         for fade in {'off': (False,), 'on': (True,), 'both': (False, True)}[args.fade]
                         for case in cases]
         return dict(observations=observations, version=json.loads(session.hc('-j', 'version')),
                     scope='Private compositor; lossless screencopy, not physical scanout timestamps.')
-    result = evidence.session_run(args.output.resolve(), args.plugin.resolve(strict=True), node, 'native', verify,
-                                  compute=False, runtime_root=args.runtime_root)
+    result = evidence.session_run(args.output.resolve(), args.plugin.resolve(strict=True), node, 'auto', verify,
+                                  compute=False, runtime_root=args.runtime_root,
+                                  parent_mode=(1440, 960) if cases == ['scale'] else None)
     log = '\n'.join((args.output / name).read_text(errors='replace')
                     for name in ('hyprland.log', 'private-hyprland.log'))
     require('using native fallback' not in log, 'unexpected native fallback')

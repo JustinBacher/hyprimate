@@ -8,6 +8,7 @@
 #include <fstream>
 #include "SyntheticWindowRecording.hpp"
 #include "window/cloth/ClothTransitionStep.hpp"
+#include "window/shared/PackageEdgeFrame.hpp"
 
 namespace {
 constexpr double SLICE = 1.0 / 240.0;
@@ -48,6 +49,33 @@ struct ProgramFixture {
         require(ready, "program initialize: " + error);
     }
 };
+
+void check_transition_controls(const char *manifest) {
+    auto package = s::load_package(manifest);
+    require(bool(package), package ? "" : package.error());
+    auto values = s::parameter_values(*package);
+    require(bool(values), values ? "" : values.error());
+    constexpr std::array<std::string_view, 9> names{"close_edge_bounds", "close_fallback_edge",
+        "close_side", "flutter", "open_edge_bounds", "open_fallback_edge", "shading", "shine", "variation"};
+    require(package->parameters.size() == names.size(), "transition parameter bank size");
+    for (std::size_t i = 0; i < names.size(); ++i)
+        require(package->parameters[i].name == names[i], "transition parameter bank order");
+    require(package->window_lifecycle && package->window_lifecycle->partial_close_source &&
+        package->window_lifecycle->open_edge && package->window_lifecycle->close_edge,
+        "transition source and edge profile");
+    const EdgeInput input{REST, REST, SCREEN, SCREEN, {}, Edge::Right, true};
+    const auto &profile = *package->window_lifecycle;
+    (*values)[5].integer = 2;
+    auto opening = resolve_package_edge_frame(*profile.open_edge, *values, input, true);
+    require(opening && opening->edge == Edge::Left, "configured Open fallback");
+    (*values)[1].integer = 1;
+    (*values)[2].integer = 0;
+    auto closing = resolve_package_edge_frame(*profile.close_edge, *values, input, false);
+    require(closing && closing->edge == Edge::Bottom, "configured Close auto fallback");
+    (*values)[2].integer = 2;
+    closing = resolve_package_edge_frame(*profile.close_edge, *values, input, false);
+    require(closing && closing->edge == Edge::Right, "configured Close origin");
+}
 
 struct TickReference {
     ClothFlutter native;
@@ -514,11 +542,12 @@ bool same_window_pose(const s::WindowPose &left, const s::WindowPose &right) {
 struct IsolatedRasterSource {
     GLuint texture = 0;
 
-    explicit IsolatedRasterSource(std::uint8_t opacity = 255) {
+    explicit IsolatedRasterSource(std::uint8_t opacity = 255, bool clipped = false) {
         std::vector<std::uint8_t> pixels(RGBA_BYTES);
         for (unsigned y = 0; y < HEIGHT; ++y) {
             for (unsigned x = 0; x < WIDTH; ++x) {
                 const std::size_t offset = (static_cast<std::size_t>(y) * WIDTH + x) * 4;
+                if (clipped && x < WIDTH / 5) continue;
                 // Premultiply an opaque asymmetric window by synthetic native opacity.
                 pixels[offset] = static_cast<std::uint8_t>((230 - 170 * y / (HEIGHT - 1)) * opacity / 255);
                 pixels[offset + 1] = static_cast<std::uint8_t>((18 + 190 * x / (WIDTH - 1)) * opacity / 255);
@@ -737,7 +766,8 @@ void replay_retired_predecessor(s::Instance &instance, s::Program &close_program
 
 
 void run_case(const char *transition_manifest, const char *motion_manifest, s::Event predecessor,
-    bool interrupt, bool retired_only = false, bool scratch_negative = false, bool held_fade = false) {
+    bool interrupt, bool retired_only = false, bool scratch_negative = false, bool held_fade = false,
+    bool clipped = false) {
     ProgramFixture transition(transition_manifest);
     std::optional<ProgramFixture> motion;
     if (predecessor == s::Event::Move || predecessor == s::Event::Resize) motion.emplace(motion_manifest);
@@ -769,9 +799,9 @@ void run_case(const char *transition_manifest, const char *motion_manifest, s::E
     Targets targets;
     std::optional<IsolatedRasterSource> faded_source;
     std::optional<TargetSourceOverride> faded_override;
-    if (held_fade) {
-        // This is a retained premultiplied source at one synthetic opacity, not a fade timeline.
-        faded_source.emplace(160);
+    if (held_fade || clipped) {
+        // Clipped crops are transparent outside the authorized snapshot intersection.
+        faded_source.emplace(held_fade ? 160 : 255, clipped);
         faded_override.emplace(targets, faded_source->texture);
     }
     NativeSheetRenderer renderer;
@@ -868,6 +898,7 @@ int main(int argc, char **argv) try {
     }
     if (held_fade && (retired_only || selected_case || record_path || replay_path)) return usage();
     if (selected_case && !record_path && !replay_path) return usage();
+    check_transition_controls(argv[1]);
     check_synthetic_codec();
     if (replay_path) {
         std::ifstream file(replay_path, std::ios::binary | std::ios::ate);
@@ -916,6 +947,7 @@ int main(int argc, char **argv) try {
     } else {
         run_case(argv[1], argv[2], s::Event::Open, false);
         run_case(argv[1], argv[2], s::Event::Close, false);
+        run_case(argv[1], argv[2], s::Event::Close, false, false, false, false, true);
         run_case(argv[1], argv[2], s::Event::Open, true);
         run_case(argv[1], argv[2], s::Event::Move, true);
         run_case(argv[1], argv[3], s::Event::Resize, true);

@@ -4,8 +4,8 @@
 
 **Status:** Stock retained Close placement, compositor-owned Close blur, and
 explicit window/workspace no-substitution are implemented. Standalone Close
-passed on stock NVIDIA and stock Mesa/VKMS. Construction, Paper, Liquid and
-Burn are package-only. Other effect backends still follow the
+passed on stock NVIDIA and stock Mesa/VKMS. Construction, Paper, Liquid,
+Burn and Cloth are package-only. Other effect backends still follow the
 [remaining gates](#remaining-gates-for-a-package-only-cutover).
 
 ### Retained Close qualification

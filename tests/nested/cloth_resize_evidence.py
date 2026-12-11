@@ -31,12 +31,16 @@ def geometry(session):
 
 
 def configure_resize(session, manifest, enabled=True):
-    effect = json.dumps(str(manifest)) if enabled else '""'
+    effect = (',effect=' + json.dumps(str(manifest))) if manifest else ''
     configure(session, 'workspace={enabled=false},window={enabled=true,style="cloth",'
               'movement={enabled=' + str(enabled).lower() + '},'
-              'open={enabled=false,effect=""},close={enabled=false,effect=""},move={effect=""},'
-              'resize={effect=' + effect + ',effect_duration=12000}}')
-    session.hc('eval', 'hl.animation({leaf=\"windowsMove\",enabled=false})')
+              'open={enabled=false},close={enabled=false},'
+              'resize={effect_duration=12000' + effect + '}}')
+    # A stock floating window's opening animation changes its capture origin
+    # even when the configured Hyprimate Open is disabled.
+    session.hc('eval', 'hl.animation({leaf="windowsMove",enabled=false});'
+               'hl.animation({leaf="windowsIn",enabled=false});'
+               'hl.animation({leaf="windowsOut",enabled=false})')
 
 
 def run(session, manifest):
@@ -73,7 +77,24 @@ def run(session, manifest):
             pointer.button(False)
         finally:
             pointer.close()
-    time.sleep(2.2)
+    # The solver can still end its last subpixel oscillations after the
+    # pointer is released. Compare to the flat reference only after worker
+    # draws stop, rather than treating an arbitrary sleep as settlement.
+    session.hc('hyprimate:profile', 'start')
+    last_draw = (-1, time.monotonic())
+
+    def quiet():
+        nonlocal last_draw
+        report = json.loads(session.hc('hyprimate:profile', 'report'))
+        count = sum(row.get('drawn_frames', 0) for row in report['styles']
+                    if row.get('domain') == 'window' and row.get('style') == 'shader')
+        now = time.monotonic()
+        if count != last_draw[0]:
+            last_draw = count, now
+        return now - last_draw[1] >= .4
+
+    evidence.until(quiet, session.hypr)
+    session.hc('hyprimate:profile', 'stop')
     settled = session.snap('settled')
     final_geometry = geometry(session)
     configure_resize(session, manifest, False)
@@ -104,6 +125,9 @@ def run(session, manifest):
     require(any(samples[0]['log_lines'] <= row['line'] < samples[1]['log_lines'] for row in paired),
             'read-only screenshot interrupted the live owner')
     # A fresh lower-right grab changes only size, so it must not acquire.
+    session.close(IDENT)
+    session.open(IDENT, image=True)
+    require(geometry(session) == (*ORIGIN, *SIZE), ('fresh size-only control geometry', geometry(session)))
     configure_resize(session, manifest)
     before = len(session.instance_log.read_text(errors='replace').splitlines())
     before_offers = len((session.out / 'hyprland.log').read_text(errors='replace').splitlines())
@@ -150,12 +174,18 @@ def run(session, manifest):
             # Drain compositor log entries issued before the observed rule.
             time.sleep(.1)
             before_denial = len(session.instance_log.read_text(errors='replace').splitlines())
+            session.hc('hyprimate:profile', 'start')
             pointer.segment((start[0] - 55, start[1] - 40), .25)
             pointer.button(False)
         finally:
             pointer.close()
     time.sleep(.35)
     denied = session.snap('source-denied')
+    denied_profile = json.loads(session.hc('hyprimate:profile', 'stop'))
+    evidence.save(session.out / 'protected-profile.json', denied_profile)
+    require(not any(row.get('domain') == 'window' and row.get('drawn_frames', 0)
+                    for row in denied_profile.get('styles', [])),
+            ('protected source produced window effect draws', denied_profile))
     denied_lines = session.instance_log.read_text(errors='replace').splitlines()[before_denial:]
     require(not any(RASTER.search(line) for line in denied_lines), 'denied source continued to draw')
     box = geometry(session)
@@ -171,15 +201,19 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('output', type=Path)
     parser.add_argument('--plugin', type=Path, required=True)
-    parser.add_argument('--manifest', type=Path, required=True)
+    route = parser.add_mutually_exclusive_group(required=True)
+    route.add_argument('--stock', action='store_true', help='use installed default packages without explicit paths')
+    route.add_argument('--manifest', type=Path)
     parser.add_argument('--render-node', type=Path,
                         help='override the active compositor GPU DRM render node')
+    parser.add_argument('--runtime-root', type=Path, default=Path('/tmp'))
     args = parser.parse_args()
     node = evidence.resolve_render_node(args.render_node)
     require(node.is_char_device(), 'render node must be a DRM character device')
     os.environ['HYPRIMATE_CLOTH_RESIZE_TRACE'] = '1'
     result = evidence.session_run(args.output.resolve(), args.plugin.resolve(strict=True), node, 'auto',
-                                  lambda session: run(session, args.manifest.resolve(strict=True)), compute=False)
+                                  lambda session: run(session, args.manifest.resolve(strict=True) if args.manifest else None),
+                                  compute=False, runtime_root=args.runtime_root.resolve(strict=True))
     evidence.save(args.output.resolve() / 'observations.json', result)
     print('Cloth Resize evidence written to', args.output.resolve())
 

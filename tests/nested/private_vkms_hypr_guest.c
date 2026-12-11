@@ -27,6 +27,7 @@ int main(void) {
     setvbuf(stdout, NULL, _IONBF, 0);
     mkdir("/proc", 0755); mkdir("/sys", 0755); mkdir("/dev", 0755);
     mkdir("/mnt", 0755); mkdir("/usr", 0755); mkdir("/tmp", 01777); mkdir("/etc", 0755);
+    if (mkdir("/var", 0755) || mkdir("/var/tmp", 01777) || chmod("/var/tmp", 01777)) die("guest temporary directory");
     if (mount("proc", "/proc", "proc", 0, NULL) || mount("sysfs", "/sys", "sysfs", 0, NULL) ||
         mount("devtmpfs", "/dev", "devtmpfs", 0, NULL)) die("mount guest filesystems");
     mkdir("/dev/shm", 01777);
@@ -43,7 +44,8 @@ int main(void) {
         !access("/mnt/bubble-manifest", F_OK) || !access("/mnt/worker-proof", F_OK) ||
         !access("/mnt/paper-mode", F_OK) || !access("/mnt/liquid-mode", F_OK) ||
         !access("/mnt/lava-mode", F_OK) || !access("/mnt/cube-mode", F_OK) ||
-        !access("/mnt/rotation-pairs", F_OK) || !access("/mnt/retained-close", F_OK)) {
+        !access("/mnt/rotation-pairs", F_OK) || !access("/mnt/retained-close", F_OK) ||
+        !access("/mnt/cloth-mode", F_OK)) {
         int worker = !access("/mnt/worker-proof", F_OK);
         mkdir("/evidence", 0755);
         mkdir("/etc/fonts", 0755);

@@ -61,7 +61,9 @@ int main(int argc, char **argv) {
         job.op = tick ? HYPRIMATE_WINDOW_WORKER_ADVANCE : HYPRIMATE_WINDOW_WORKER_BEGIN;
         job.serial = tick + 1; o.tick = tick + 1;
         const unsigned steps = tick == 0 ? 0 : tick == 1 ? 0 : tick == 2 ? 1 : 2;
-        job.advance_s = steps / 120.0;
+        // One long frame at release leaves a step of debt at a sustained
+        // 60 Hz. The worker must still return to flat and complete.
+        job.advance_s = (tick == 18 ? 3 : steps) / 120.0;
         if (tick > 1 && tick < 18) {
             const double sign = tick < 10 ? -1 : 1;
             o.motion_body[0] += sign * 3; o.motion_capture[0] += sign * 3;

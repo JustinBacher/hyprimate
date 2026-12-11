@@ -1,7 +1,3 @@
-target_sources(hyprimate PRIVATE
-    src/window/cloth/ClothLiveStyle.cpp
-)
-
 if(BUILD_TESTING)
     add_executable(cloth-flutter-tests src/window/cloth/tests/ClothFlutterTests.cpp)
     target_link_libraries(cloth-flutter-tests PRIVATE hyprimate-core Threads::Threads)
@@ -31,8 +27,8 @@ if(BUILD_TESTING)
     add_test(NAME cloth-handoff-tests COMMAND cloth-handoff-tests)
 
     add_executable(cloth-replay EXCLUDE_FROM_ALL src/window/cloth/tests/ClothReplay.cpp)
-    if(HYPRIMATE_ENABLE_WASM)
-        add_executable(shader-cloth-package-replay EXCLUDE_FROM_ALL
+    if(NOT DEFINED HYPRIMATE_ENABLE_WASM OR HYPRIMATE_ENABLE_WASM)
+        add_executable(shader-cloth-package-replay
             src/window/cloth/tests/ClothPackageReplay.cpp)
         cmake_language(DEFER CALL target_link_libraries shader-cloth-package-replay PRIVATE
             shader-gles hyprimate-core PkgConfig::TEST_EGL nlohmann_json::nlohmann_json)
@@ -50,58 +46,70 @@ if(BUILD_TESTING)
         cmake_language(DEFER CALL target_link_libraries shader-cloth-transition-fuel PRIVATE
             shader-wasm hyprimate-core)
         target_include_directories(shader-cloth-transition-fuel PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
-        add_executable(shader-cloth-resize-fuel EXCLUDE_FROM_ALL
+        add_executable(shader-cloth-resize-fuel
             src/window/cloth/tests/ClothResizeFuel.cpp)
         cmake_language(DEFER CALL target_link_libraries shader-cloth-resize-fuel PRIVATE shader-wasm)
-        add_executable(shader-cloth-resize-replay EXCLUDE_FROM_ALL
+        add_executable(shader-cloth-resize-replay
             src/window/cloth/tests/ClothResizeReplay.cpp)
         cmake_language(DEFER CALL target_link_libraries shader-cloth-resize-replay PRIVATE
             shader-gles hyprimate-core PkgConfig::TEST_EGL nlohmann_json::nlohmann_json)
         target_link_options(shader-cloth-resize-replay PRIVATE "LINKER:--wrap=glBufferSubData")
         target_include_directories(shader-cloth-resize-replay PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
-        add_executable(shader-cloth-fault-tests EXCLUDE_FROM_ALL
+        add_executable(shader-cloth-fault-tests
             src/window/cloth/tests/ClothFaultTests.cpp)
         cmake_language(DEFER CALL target_link_libraries shader-cloth-fault-tests PRIVATE
             shader-gles hyprimate-core PkgConfig::TEST_EGL nlohmann_json::nlohmann_json)
         target_link_options(shader-cloth-fault-tests PRIVATE "LINKER:--wrap=glBufferSubData")
         target_include_directories(shader-cloth-fault-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
-        if(HYPRIMATE_BUILD_CLOTH_SHADERS)
-            add_dependencies(shader-cloth-package-replay shader-cloth-resize-replay
-                shader-cloth-fault-tests wasm-cloth-package wasm-cloth-resize-package)
-            find_file(CLOTH_MESA_EGL_VENDOR_JSON 50_mesa.json
-                PATHS /usr/share/glvnd/egl_vendor.d /usr/local/share/glvnd/egl_vendor.d
-                NO_DEFAULT_PATH)
-            set(cloth_move_manifest "${CMAKE_CURRENT_BINARY_DIR}/generated-shaders/wasm-cloth/effect.json")
-            set(cloth_resize_manifest "${CMAKE_CURRENT_BINARY_DIR}/generated-shaders/wasm-cloth-resize/effect.json")
-            add_test(NAME shader-cloth-move-replay-tests
-                COMMAND shader-cloth-package-replay "${cloth_move_manifest}")
-            add_test(NAME shader-cloth-move-replay-es30-tests
-                COMMAND shader-cloth-package-replay "${cloth_move_manifest}" --require-es30)
-            add_test(NAME shader-cloth-resize-replay-tests
-                COMMAND shader-cloth-resize-replay "${cloth_resize_manifest}")
-            add_test(NAME shader-cloth-resize-replay-es30-tests
-                COMMAND shader-cloth-resize-replay "${cloth_resize_manifest}" --require-es30)
-            add_test(NAME shader-cloth-fault-tests
-                COMMAND shader-cloth-fault-tests
-                    "${CMAKE_CURRENT_BINARY_DIR}/generated-shaders/wasm-cloth"
-                    "${CMAKE_CURRENT_BINARY_DIR}/generated-shaders/wasm-cloth-resize")
-            add_test(NAME shader-cloth-fault-es30-tests
-                COMMAND shader-cloth-fault-tests
-                    "${CMAKE_CURRENT_BINARY_DIR}/generated-shaders/wasm-cloth"
-                    "${CMAKE_CURRENT_BINARY_DIR}/generated-shaders/wasm-cloth-resize" --require-es30)
-            set_tests_properties(shader-cloth-move-replay-tests shader-cloth-resize-replay-tests
-                shader-cloth-fault-tests PROPERTIES
-                ENVIRONMENT "EGL_PLATFORM=surfaceless" SKIP_RETURN_CODE 77)
-            set_tests_properties(shader-cloth-move-replay-es30-tests
-                shader-cloth-resize-replay-es30-tests shader-cloth-fault-es30-tests PROPERTIES
-                ENVIRONMENT "EGL_PLATFORM=surfaceless;MESA_GLES_VERSION_OVERRIDE=3.0;LIBGL_ALWAYS_SOFTWARE=true"
-                SKIP_RETURN_CODE 77)
-            if(CLOTH_MESA_EGL_VENDOR_JSON)
-                set_property(TEST shader-cloth-move-replay-es30-tests
-                    shader-cloth-resize-replay-es30-tests shader-cloth-fault-es30-tests
-                    APPEND PROPERTY ENVIRONMENT
-                    "__EGL_VENDOR_LIBRARY_FILENAMES=${CLOTH_MESA_EGL_VENDOR_JSON}")
+        foreach(cloth_package wasm-cloth wasm-cloth-resize)
+            if(HYPRIMATE_STAGED_SHADER_DIR AND EXISTS "${HYPRIMATE_STAGED_SHADER_DIR}/${cloth_package}")
+                set(${cloth_package}_test_dir "${HYPRIMATE_STAGED_SHADER_DIR}/${cloth_package}")
+            else()
+                set(${cloth_package}_test_dir "${CMAKE_CURRENT_BINARY_DIR}/generated-shaders/${cloth_package}")
+                add_dependencies(shader-cloth-fault-tests ${cloth_package}-package)
+                if(cloth_package STREQUAL "wasm-cloth")
+                    add_dependencies(shader-cloth-package-replay ${cloth_package}-package)
+                else()
+                    add_dependencies(shader-cloth-resize-replay ${cloth_package}-package)
+                    add_dependencies(shader-cloth-resize-fuel ${cloth_package}-package)
+                endif()
             endif()
+        endforeach()
+        find_file(CLOTH_MESA_EGL_VENDOR_JSON 50_mesa.json
+            PATHS /usr/share/glvnd/egl_vendor.d /usr/local/share/glvnd/egl_vendor.d
+            NO_DEFAULT_PATH)
+        set(cloth_move_manifest "${wasm-cloth_test_dir}/effect.json")
+        set(cloth_resize_manifest "${wasm-cloth-resize_test_dir}/effect.json")
+        add_test(NAME shader-cloth-resize-fuel-tests
+            COMMAND shader-cloth-resize-fuel "${wasm-cloth-resize_test_dir}/simulation.wasm")
+        add_test(NAME shader-cloth-move-replay-tests
+            COMMAND shader-cloth-package-replay "${cloth_move_manifest}")
+        add_test(NAME shader-cloth-move-replay-es30-tests
+            COMMAND shader-cloth-package-replay "${cloth_move_manifest}" --require-es30)
+        add_test(NAME shader-cloth-resize-replay-tests
+            COMMAND shader-cloth-resize-replay "${cloth_resize_manifest}")
+        add_test(NAME shader-cloth-resize-replay-es30-tests
+            COMMAND shader-cloth-resize-replay "${cloth_resize_manifest}" --require-es30)
+        add_test(NAME shader-cloth-fault-tests
+            COMMAND shader-cloth-fault-tests
+                "${wasm-cloth_test_dir}"
+                "${wasm-cloth-resize_test_dir}")
+        add_test(NAME shader-cloth-fault-es30-tests
+            COMMAND shader-cloth-fault-tests
+                "${wasm-cloth_test_dir}"
+                "${wasm-cloth-resize_test_dir}" --require-es30)
+        set_tests_properties(shader-cloth-move-replay-tests shader-cloth-resize-replay-tests
+            shader-cloth-fault-tests PROPERTIES
+            ENVIRONMENT "EGL_PLATFORM=surfaceless" SKIP_RETURN_CODE 77)
+        set_tests_properties(shader-cloth-move-replay-es30-tests
+            shader-cloth-resize-replay-es30-tests shader-cloth-fault-es30-tests PROPERTIES
+            ENVIRONMENT "EGL_PLATFORM=surfaceless;MESA_GLES_VERSION_OVERRIDE=3.0;LIBGL_ALWAYS_SOFTWARE=true"
+            SKIP_RETURN_CODE 77)
+        if(CLOTH_MESA_EGL_VENDOR_JSON)
+            set_property(TEST shader-cloth-move-replay-es30-tests
+                shader-cloth-resize-replay-es30-tests shader-cloth-fault-es30-tests
+                APPEND PROPERTY ENVIRONMENT
+                "__EGL_VENDOR_LIBRARY_FILENAMES=${CLOTH_MESA_EGL_VENDOR_JSON}")
         endif()
     endif()
     target_link_libraries(cloth-replay PRIVATE hyprimate-core)
