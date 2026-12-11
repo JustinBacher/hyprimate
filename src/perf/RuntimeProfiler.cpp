@@ -234,10 +234,11 @@ namespace hyprimate::perf {
             if (result != OutputTimingPair::Result::Ready) clear_output();
         }
         void output_post(const PHLMONITOR &monitor) noexcept {
-            if (!m_output_enabled || !enabled()) return;
+            if (!m_output_enabled || !enabled() || !monitor) return;
             const auto session = m_output_pair.session();
             const auto id = m_output_pair.monitor();
-            const auto result = m_output_pair.post(monitor ? monitor_identity(monitor) : 0, generation());
+            const auto result = m_output_pair.post(monitor_identity(monitor), generation());
+            if (result == OutputTimingPair::Result::Ignored) return;
             if (result != OutputTimingPair::Result::Ready) {
                 if (result == OutputTimingPair::Result::Empty) output_drop(generation(), OutputDrop::Unmatched);
                 else if (result == OutputTimingPair::Result::Unmatched) output_drop(session, OutputDrop::Unmatched);

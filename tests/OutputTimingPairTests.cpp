@@ -61,5 +61,24 @@ int main() {
     CHECK(pair.post(11, 3) == Result::Ready);
     CHECK(pair.finish(true) == Result::Ready);
     CHECK(pair.post(11, 3) == Result::Empty);
+    // Monitorless POST (id 0) is ignored: it neither completes nor clears
+    // the pending interval, in either phase, regardless of session.
+    CHECK(pair.post(0, 1) == Result::Ignored);
+    CHECK(pair.post(11, 1) == Result::Empty);
+    pair.start(11, 1);
+    CHECK(pair.post(0, 1) == Result::Ignored); // Before begin.
+    CHECK(pair.post(0, 99) == Result::Ignored); // Wrong session still ignored.
+    CHECK(pair.begin(11, 1, true) == Result::Ready);
+    CHECK(pair.post(0, 1) == Result::Ignored);
+    CHECK(pair.monitor() == 11);
+    CHECK(pair.post(11, 1) == Result::Ready); // The one real interval completes.
+    CHECK(pair.finish(true) == Result::Ready);
+    // A real mismatched monitor still reports Unmatched and clears, even
+    // after an intervening monitorless POST.
+    pair.start(11, 1);
+    CHECK(pair.begin(11, 1, true) == Result::Ready);
+    CHECK(pair.post(0, 1) == Result::Ignored);
+    CHECK(pair.post(12, 1) == Result::Unmatched);
+    CHECK(pair.post(11, 1) == Result::Empty);
     return failures ? 1 : 0;
 }

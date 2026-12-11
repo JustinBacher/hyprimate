@@ -6,7 +6,7 @@ namespace hyprimate::perf {
     // Only pairs callback boundaries; it does not perform GL or clock operations.
     class OutputTimingPair {
       public:
-        enum class Result { Ready, Empty, Stale, Unmatched, NonNormal, Context };
+        enum class Result { Ready, Empty, Stale, Unmatched, NonNormal, Context, Ignored };
 
         [[nodiscard]] std::uint64_t monitor() const noexcept { return m_monitor; }
         [[nodiscard]] std::uint64_t session() const noexcept { return m_session; }
@@ -32,6 +32,9 @@ namespace hyprimate::perf {
             return Result::Ready;
         }
         Result post(std::uint64_t monitor, std::uint64_t session) noexcept {
+            // Monitor 0 is the no-monitor sentinel: ignore it without
+            // touching the pending interval (no completion, no drop).
+            if (!monitor) return Result::Ignored;
             if (!m_monitor) return Result::Empty;
             if (session != m_session) { clear(); return Result::Stale; }
             if (monitor != m_monitor || !m_normal) { clear(); return Result::Unmatched; }
