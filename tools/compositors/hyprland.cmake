@@ -272,7 +272,7 @@ if(BUILD_TESTING)
     add_test(NAME planet-curves-tests COMMAND planet-curves-tests)
 
     add_test(NAME plugin-symbol-tests COMMAND ${Python3_EXECUTABLE} -m unittest discover -s ${CMAKE_CURRENT_SOURCE_DIR}/tests -p test_plugin_symbols.py)
-    add_library(window-mesh-abi-tests OBJECT tests/WindowMeshAbiTests.cpp)
+    add_library(window-mesh-abi-tests OBJECT src/compositors/hyprland/window/tests/WindowMeshAbiTests.cpp)
     target_include_directories(window-mesh-abi-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
     target_link_libraries(window-mesh-abi-tests PRIVATE PkgConfig::HYPRLAND)
 

@@ -29,6 +29,7 @@
   "src/compositors/hyprland/window/swarm/SwarmLiveStyle.cpp|normalCheckLevelMaxBranches|information|Limiting analysis of branches. Use --check-level=exhaustive to analyze all branches.": 1,
   "src/compositors/hyprland/window/swarm/SwarmRenderer.cpp|normalCheckLevelMaxBranches|information|Limiting analysis of branches. Use --check-level=exhaustive to analyze all branches.": 1,
   "src/compositors/hyprland/window/swarm/SwarmSurface.cpp|normalCheckLevelMaxBranches|information|Limiting analysis of branches. Use --check-level=exhaustive to analyze all branches.": 1,
+  "src/compositors/hyprland/window/tests/WindowMeshAbiTests.cpp|unusedFunction|style|The function 'fill_mesh' is never used.": 1,
   "src/compositors/hyprland/workspace/WorkspaceAnimation.cpp|normalCheckLevelMaxBranches|information|Limiting analysis of branches. Use --check-level=exhaustive to analyze all branches.": 1,
   "src/compositors/hyprland/workspace/WorkspaceCaptureBuffers.cpp|normalCheckLevelMaxBranches|information|Limiting analysis of branches. Use --check-level=exhaustive to analyze all branches.": 1,
   "src/compositors/hyprland/workspace/WorkspacePreviews.cpp|normalCheckLevelMaxBranches|information|Limiting analysis of branches. Use --check-level=exhaustive to analyze all branches.": 1,
@@ -131,6 +132,7 @@
   "src/window/paper/tests/PaperContactTests.cpp|normalCheckLevelMaxBranches|information|Limiting analysis of branches. Use --check-level=exhaustive to analyze all branches.": 1,
   "src/window/paper/tests/PaperCrumpleTests.cpp|normalCheckLevelMaxBranches|information|Limiting analysis of branches. Use --check-level=exhaustive to analyze all branches.": 1,
   "src/window/paper/tests/PaperInteractionTests.cpp|normalCheckLevelMaxBranches|information|Limiting analysis of branches. Use --check-level=exhaustive to analyze all branches.": 1,
+  "src/window/paper/tests/PaperMaterialTests.cpp|normalCheckLevelMaxBranches|information|Limiting analysis of branches. Use --check-level=exhaustive to analyze all branches.": 1,
   "src/window/paper/tests/PaperTopologyTests.cpp|normalCheckLevelMaxBranches|information|Limiting analysis of branches. Use --check-level=exhaustive to analyze all branches.": 1,
   "src/window/shader/HyprEnvironmentInteractions.cpp|normalCheckLevelMaxBranches|information|Limiting analysis of branches. Use --check-level=exhaustive to analyze all branches.": 1,
   "src/window/shader/HyprWallpaperSource.cpp|normalCheckLevelMaxBranches|information|Limiting analysis of branches. Use --check-level=exhaustive to analyze all branches.": 1,
@@ -168,11 +170,9 @@
   "tests/GlContextTests.cpp|normalCheckLevelMaxBranches|information|Limiting analysis of branches. Use --check-level=exhaustive to analyze all branches.": 1,
   "tests/GlStorageTests.cpp|normalCheckLevelMaxBranches|information|Limiting analysis of branches. Use --check-level=exhaustive to analyze all branches.": 1,
   "tests/GpuTimerTests.cpp|normalCheckLevelMaxBranches|information|Limiting analysis of branches. Use --check-level=exhaustive to analyze all branches.": 1,
-  "tests/PaperMaterialTests.cpp|normalCheckLevelMaxBranches|information|Limiting analysis of branches. Use --check-level=exhaustive to analyze all branches.": 1,
   "tests/PluginImportTests.cpp|normalCheckLevelMaxBranches|information|Limiting analysis of branches. Use --check-level=exhaustive to analyze all branches.": 1,
   "tests/RawGlStateTests.cpp|normalCheckLevelMaxBranches|information|Limiting analysis of branches. Use --check-level=exhaustive to analyze all branches.": 1,
   "tests/SheetMeshTests.cpp|normalCheckLevelMaxBranches|information|Limiting analysis of branches. Use --check-level=exhaustive to analyze all branches.": 1,
-  "tests/WindowAnimationsTests.cpp|normalCheckLevelMaxBranches|information|Limiting analysis of branches. Use --check-level=exhaustive to analyze all branches.": 1,
-  "tests/WindowMeshAbiTests.cpp|unusedFunction|style|The function 'fill_mesh' is never used.": 1
+  "tests/WindowAnimationsTests.cpp|normalCheckLevelMaxBranches|information|Limiting analysis of branches. Use --check-level=exhaustive to analyze all branches.": 1
  }
 }

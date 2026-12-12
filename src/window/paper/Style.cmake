@@ -23,7 +23,7 @@ if(BUILD_TESTING)
         add_test(NAME paper-${target}-tests COMMAND paper-${target}-tests)
     endforeach()
 
-    add_executable(paper-material-tests tests/PaperMaterialTests.cpp
+    add_executable(paper-material-tests src/window/paper/tests/PaperMaterialTests.cpp
         src/window/paper/PaperMaterial.cpp
         src/window/paper/PaperRenderMesh.cpp)
     target_link_libraries(paper-material-tests PRIVATE hyprimate-core PkgConfig::TEST_EGL gl-allocation-fault)

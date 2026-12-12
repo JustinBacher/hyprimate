@@ -49,7 +49,7 @@ if(BUILD_TESTING)
     target_include_directories(planet-scene-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
     add_test(NAME planet-scene-tests COMMAND planet-scene-tests)
 
-    add_executable(planet-material-tests tests/PlanetMaterialTests.cpp)
+    add_executable(planet-material-tests src/workspace/planet_hop/tests/PlanetMaterialTests.cpp)
     add_dependencies(planet-material-tests generate-planet-shaders)
     target_include_directories(planet-material-tests PRIVATE ${CONFIG_GENERATED_DIR})
     target_include_directories(planet-material-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
