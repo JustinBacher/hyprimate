@@ -73,6 +73,7 @@ int main(int argc, char **argv) {
     std::ifstream file(argv[1], std::ios::binary);
     std::string wasm{std::istreambuf_iterator<char>{file}, std::istreambuf_iterator<char>{}};
     check(!wasm.empty(), "guest fixture loaded");
+    const auto guest_wasm = wasm;
     auto spec = package(std::move(wasm));
     check(bool(validate_package(spec)), "continuation package validates");
     auto values = parameter_values(spec);
@@ -193,6 +194,66 @@ int main(int argc, char **argv) {
             error, notice_span), "out-of-scope regular notice rejected");
         check(scoped.update_continuation(screen, facts, std::span(&scoped_input, 1), scratch.target(), result, draws,
             error, std::span(&scoped_notice, 1)), "own scoped record and notice reach guest");
+    }
+    // Per-buffer vertex prefixes: two buffers with unequal requirements,
+    // uploaded in both orders, plus an unrelated short upload.
+    {
+        auto vertex_spec = package(guest_wasm);
+        vertex_spec.buffers = {{.name = "vertices", .bytes = 48},
+            {.name = "offset_vertices", .bytes = 96}, {.name = "unrelated", .bytes = 16}};
+        vertex_spec.meshes = {{.name = "vertex_prefix", .count = 3, .attributes = {
+            {.location = 0, .components = 2, .stride = 8,
+                .buffer = {ResourceKind::Buffer, 0, Side::Single}},
+            {.location = 1, .components = 1, .stride = 16, .offset = 4,
+                .buffer = {ResourceKind::Buffer, 1, Side::Single}}}}};
+        vertex_spec.passes[5].cpu = "vertex_prefix_update";
+        vertex_spec.passes[5].outputs = {{ResourceKind::Buffer, 0, Side::Single},
+            {ResourceKind::Buffer, 1, Side::Single}, {ResourceKind::Buffer, 2, Side::Single}};
+        vertex_spec.passes[6].mesh = 0;
+        vertex_spec.passes[6].vertex = R"(
+layout(location=0) in vec2 vertex_value;
+layout(location=1) in float offset_value;
+out vec2 hypr_uv;
+void main() {
+    vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);
+    hypr_uv = p;
+    gl_Position = vec4(p * 2.0 - 1.0, vertex_value.x + offset_value, 1.0);
+})";
+        vertex_spec.passes[6].fragment =
+            "layout(location=0) out vec4 color;"
+            "void main(){color=vec4(hypr_uv.x > -1.0 ? 1.0 : 0.0, 0, 0, 1);}";
+        check(bool(validate_package(vertex_spec)), "vertex prefix package validates");
+        auto vertex_values = parameter_values(vertex_spec);
+        Program vertex_program;
+        const bool vertex_program_ok = vertex_values &&
+            vertex_program.initialize_window(std::move(vertex_spec), *vertex_values, error, eglGetProcAddress);
+        if (!vertex_program_ok)
+            std::fprintf(stderr, "FAIL: vertex prefix program initializes: %s\n", error.c_str());
+        check(vertex_program_ok, "vertex prefix program initializes");
+        struct Scenario { float record; bool accepted; const char *message; };
+        for (const auto scenario : std::array<Scenario, 7>{{
+            {10, true, "exact prefixes in upload order draw"},
+            {11, true, "exact prefixes in reverse upload order draw"},
+            {12, false, "short first buffer rejected despite sufficient later upload"},
+            {13, false, "short first buffer rejected when uploaded last"},
+            {14, false, "offset/stride requirement rejects short second buffer"},
+            {15, true, "full uploads draw"},
+            {16, false, "empty first buffer prefix rejects draw"}}}) {
+            Instance vertex;
+            check(vertex.initialize_continuation(vertex_program, 0, 32, 32, error),
+                "vertex prefix Store initializes");
+            record = scenario.record;
+            const bool updated = vertex.update_continuation(screen, output, std::span(&input, 1),
+                scratch.target(), result, draws, error);
+            if (updated != scenario.accepted) {
+                std::fprintf(stderr, "FAIL: %s: %s\n", scenario.message, error.c_str());
+                ++failures;
+            }
+            if (updated)
+                check(vertex.render_continuation(0, candidate.target(), error),
+                    "accepted vertex prefix draws");
+        }
+        record = 1;
     }
     return failures ? 1 : 0;
 }
