@@ -7,6 +7,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+import tempfile
 
 
 def main():
@@ -40,18 +41,52 @@ def main():
     for entry in src.rglob("*"):
         if entry.is_symlink():
             parser.error(f"source contains a symlink: {entry}")
-    shutil.copytree(src, dest, dirs_exist_ok=True)
-    target = dest / wasm
-    target.parent.mkdir(parents=True, exist_ok=True)
-    cxx = any(unit.suffix in (".cpp", ".cc", ".cxx") for unit in units)
-    compiler = Path(wasi) / "bin" / ("clang++" if cxx else "clang")
-    flags = ["--target=wasm32-wasi", "-O2", "-ffreestanding", "-nostartfiles",
-             "-Wl,--no-entry", "-Wl,--export-memory", "-Wl,--strip-all", "-Wl,--fatal-warnings",
-             "-I", str(sdk / "include")]
-    if cxx:
-        flags += ["-fno-exceptions", "-fno-rtti", "-fno-threadsafe-statics"]
-    subprocess.run([str(compiler), *flags, *(str(unit) for unit in units), "-o", str(target)], check=True)
-    print(f"Built {target}; validate {dest / 'effect.json'} with bin/hyprimate-validate")
+    cxx_suffixes = (".cpp", ".cc", ".cxx")
+    cxx = any(unit.suffix in cxx_suffixes for unit in units)
+    # Stage beside the destination so publishing is a rename on the same
+    # filesystem. Compilation objects live in the staging work directory,
+    # outside the tree that gets published, and the destination is touched
+    # only after every translation unit compiled and linked successfully:
+    # a failed build leaves an absent destination absent and an empty one
+    # empty, so the same path can be retried immediately.
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    work = Path(tempfile.mkdtemp(prefix=f".{dest.name}.", dir=dest.parent))
+    try:
+        staging = work / "package"
+        objects = work / "objects"
+        staging.mkdir()
+        objects.mkdir()
+        shutil.copytree(src, staging, dirs_exist_ok=True)
+        common = ["--target=wasm32-wasi", "-O2", "-ffreestanding",
+                  "-I", str(sdk / "include")]
+        cxx_flags = ["-fno-exceptions", "-fno-rtti", "-fno-threadsafe-statics"] if cxx else []
+        compiled = []
+        for index, unit in enumerate(units):
+            # Compile each translation unit with its own language driver.
+            driver = Path(wasi) / "bin" / ("clang++" if unit.suffix in cxx_suffixes else "clang")
+            obj = objects / f"unit{index}.o"
+            flags = list(common)
+            if unit.suffix in cxx_suffixes:
+                flags += cxx_flags
+            subprocess.run([str(driver), *flags, "-c", str(unit), "-o", str(obj)], check=True)
+            compiled.append(obj)
+        target = staging / wasm
+        target.parent.mkdir(parents=True, exist_ok=True)
+        linker = Path(wasi) / "bin" / ("clang++" if cxx else "clang")
+        linked = objects / "module.wasm"
+        link_flags = [*common, "-nostartfiles", "-Wl,--no-entry", "-Wl,--export-memory",
+                      "-Wl,--strip-all", "-Wl,--fatal-warnings", *cxx_flags]
+        subprocess.run([str(linker), *link_flags, *(str(obj) for obj in compiled),
+                        "-o", str(linked)], check=True)
+        shutil.move(str(linked), str(target))
+        # Single rename: succeeds over an absent or truly empty dest,
+        # atomically fails (leaving both sides untouched) over a dest
+        # that became nonempty after preflight, instead of exposing a
+        # partial tree or overwriting files arriving after preflight.
+        staging.rename(dest)
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+    print(f"Built {dest / wasm}; validate {dest / 'effect.json'} with bin/hyprimate-validate")
 
 
 if __name__ == "__main__":
