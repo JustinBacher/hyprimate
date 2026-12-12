@@ -78,8 +78,8 @@ def runtime_style_violations(source_root):
         patterns.append(rf'(?i:workspace/(?:{workspace_names})/|\b\w*(?:{workspace_names})\w*\b)')
     forbidden = re.compile('|'.join(f'(?:{pattern})' for pattern in patterns))
     violations = []
-    for source in (source_root / 'plugin/PluginRuntime.cpp',
-                   source_root / 'plugin/PluginRuntime.hpp'):
+    for source in (source_root / 'compositors/hyprland/PluginRuntime.cpp',
+                   source_root / 'compositors/hyprland/PluginRuntime.hpp'):
         generated_macro = False
         for line_number, line in enumerate(source.read_text(encoding='utf-8').splitlines(), 1):
             if re.match(r'\s*#\s*define\s+HYPRIMATE_\w+', line):
@@ -101,14 +101,21 @@ def workspace_orchestration_style_violations(source_root):
     # The list is the one composition root where concrete styles must be named.
     forbidden = re.compile(rf'(?i)(?:workspace/(?:{names})/[\w./]*|\b\w*(?:{names})\w*\b)')
     violations = []
-    for source in sorted(workspace.rglob('*')):
-        if (source.relative_to(workspace).parts[0] in {*styles, 'tests'} or
-                source == workspace / 'WorkspaceStyleList.hpp' or
-                not source.is_file() or source.suffix not in SOURCE_EXTENSIONS):
-            continue
-        for line_number, line in enumerate(source.read_text(encoding='utf-8').splitlines(), 1):
-            for match in forbidden.finditer(line):
-                violations.append(f'{source.relative_to(source_root)}:{line_number}: {match.group()}')
+    roots = [workspace]
+    compositors = source_root / 'compositors'
+    if compositors.is_dir():
+        for comp in sorted(compositors.iterdir()):
+            if (comp / 'workspace').is_dir():
+                roots.append(comp / 'workspace')
+    for ws_root in roots:
+        for source in sorted(ws_root.rglob('*')):
+            if (source.relative_to(ws_root).parts[0] in {*styles, 'tests'} or
+                    source == ws_root / 'WorkspaceStyleList.hpp' or
+                    not source.is_file() or source.suffix not in SOURCE_EXTENSIONS):
+                continue
+            for line_number, line in enumerate(source.read_text(encoding='utf-8').splitlines(), 1):
+                for match in forbidden.finditer(line):
+                    violations.append(f'{source.relative_to(source_root)}:{line_number}: {match.group()}')
     return violations
 
 
@@ -121,15 +128,15 @@ class StyleIndependenceTests(unittest.TestCase):
         self.assertFalse(violations, '\n' + '\n'.join(violations))
 
     def test_workspace_capture_scope_is_style_neutral(self):
-        source = (ROOT / 'src/workspace/WorkspaceCaptureScope.hpp').read_text(encoding='utf-8')
+        source = (ROOT / 'src/compositors/hyprland/workspace/WorkspaceCaptureScope.hpp').read_text(encoding='utf-8')
         self.assertNotRegex(source, r'window/(?:bubble|swarm)/|\b[CS]Bubble\w*|\b[CS]Swarm\w*')
 
     def test_legacy_state_and_runtime_friendship_are_absent(self):
         source_root = ROOT / 'src'
-        paths = [source_root / 'plugin/PluginRuntime.cpp',
-                 source_root / 'plugin/PluginRuntime.hpp',
-                 source_root / 'window/hyprland/AnimationTransformer.hpp',
-                 source_root / 'window/hyprland/StyleTypes.hpp']
+        paths = [source_root / 'compositors/hyprland/PluginRuntime.cpp',
+                 source_root / 'compositors/hyprland/PluginRuntime.hpp',
+                 source_root / 'compositors/hyprland/window/AnimationTransformer.hpp',
+                 source_root / 'compositors/hyprland/window/StyleTypes.hpp']
         forbidden = re.compile(
             r'\b(?:SStyleState|SCloseStyleData|built_for|builtFor|cancelOpening|cancelMovement)\b'
             r'|friend\s+struct')

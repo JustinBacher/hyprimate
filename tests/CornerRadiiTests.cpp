@@ -1,5 +1,5 @@
 #include "shared/CornerRadii.hpp"
-#include "window/hyprland/CornerRadiiCompat.hpp"
+#include "compositors/hyprland/window/CornerRadiiCompat.hpp"
 
 #include <cstdio>
 #include <limits>

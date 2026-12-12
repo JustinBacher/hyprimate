@@ -2,7 +2,6 @@ if(BUILD_TESTING)
     add_executable(lava-renderer-tests src/workspace/lava/tests/LavaRendererTests.cpp
         src/workspace/lava/tests/LavaRendererContractTests.cpp
         src/workspace/lava/LavaRenderer.cpp)
-    target_compile_definitions(lava-renderer-tests PRIVATE HYPRIMATE_LAVA_RAW_ONLY)
     target_include_directories(lava-renderer-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
     target_link_libraries(lava-renderer-tests PRIVATE hyprimate-core PkgConfig::TEST_EGL)
     add_test(NAME lava-renderer-tests COMMAND lava-renderer-tests)
@@ -10,7 +9,6 @@ if(BUILD_TESTING)
     add_executable(lava-package-tests src/workspace/lava/tests/LavaPackageTests.cpp
         src/workspace/lava/tests/LavaRendererContractTests.cpp
         src/workspace/lava/LavaRenderer.cpp)
-    target_compile_definitions(lava-package-tests PRIVATE HYPRIMATE_LAVA_RAW_ONLY)
     target_include_directories(lava-package-tests PRIVATE tests)
     target_link_libraries(lava-package-tests PRIVATE hyprimate-core shader-gles PkgConfig::TEST_EGL)
     set(LAVA_MELT_PACKAGE "${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders/lava/melt.json")

@@ -50,61 +50,61 @@ hyprimate_check_continuation_fence()
 hyprimate_check_snapshot_paint()
 
 add_library(hyprimate SHARED
-    src/main.cpp
-    src/plugin/PluginRuntime.cpp
+    src/compositors/hyprland/main.cpp
+    src/compositors/hyprland/PluginRuntime.cpp
     src/perf/GpuTimer.cpp
-    src/perf/RuntimeProfiler.cpp
-    src/window/hyprland/AnimationTransformer.cpp
-    src/window/hyprland/AnimationCloseRenderer.cpp
-    src/window/hyprland/HyprWindowIdentity.cpp
-    src/window/hyprland/AnimationCloseHooks.cpp
-    src/window/hyprland/CloseRenderGuard.cpp
-    src/window/hyprland/HyprContinuationOutput.cpp
-    src/window/hyprland/HyprStockContinuationOutput.cpp
-    src/window/hyprland/HyprContinuationPresentation.cpp
-    src/window/hyprland/AnimationCloseAssociation.cpp
-    src/window/hyprland/HyprWindowPort.cpp
-    src/window/hyprland/HyprWindowVisuals.cpp
-    src/window/hyprland/HyprAnimationCanvas.cpp
-    src/window/hyprland/HyprglassCompat.cpp
-    src/window/hyprland/WindowAnimationPass.cpp
-    src/window/hyprland/StyleContract.cpp
-    src/window/hyprland/NativeFadeoutPass.cpp
-    src/gl/CompositorContext.cpp
+    src/compositors/hyprland/perf/RuntimeProfiler.cpp
+    src/compositors/hyprland/window/AnimationTransformer.cpp
+    src/compositors/hyprland/window/AnimationCloseRenderer.cpp
+    src/compositors/hyprland/window/HyprWindowIdentity.cpp
+    src/compositors/hyprland/window/AnimationCloseHooks.cpp
+    src/compositors/hyprland/window/CloseRenderGuard.cpp
+    src/compositors/hyprland/window/HyprContinuationOutput.cpp
+    src/compositors/hyprland/window/HyprStockContinuationOutput.cpp
+    src/compositors/hyprland/window/HyprContinuationPresentation.cpp
+    src/compositors/hyprland/window/AnimationCloseAssociation.cpp
+    src/compositors/hyprland/window/HyprWindowPort.cpp
+    src/compositors/hyprland/window/HyprWindowVisuals.cpp
+    src/compositors/hyprland/window/HyprAnimationCanvas.cpp
+    src/compositors/hyprland/window/HyprglassCompat.cpp
+    src/compositors/hyprland/window/WindowAnimationPass.cpp
+    src/compositors/hyprland/window/StyleContract.cpp
+    src/compositors/hyprland/window/NativeFadeoutPass.cpp
+    src/compositors/hyprland/gl/CompositorContext.cpp
     src/gl/GlProgram.cpp
-    src/gl/NativeFramebuffer.cpp
-    src/gl/IndexedMesh.cpp
+    src/compositors/hyprland/gl/NativeFramebuffer.cpp
+    src/compositors/hyprland/gl/IndexedMesh.cpp
     src/gl/GotRedirect.cpp
-    src/gl/NativeResource.cpp
-    src/window/shared/SheetRenderer.cpp
-    src/window/shared/SolidFill.cpp
-    src/window/shared/PackageWindowStyle.cpp
-    src/window/bubble/BubbleWallpaper.cpp
-    src/window/smoke/SmokeLiveStyle.cpp
-    src/window/smoke/SmokeRenderer.cpp
+    src/compositors/hyprland/gl/NativeResource.cpp
+    src/compositors/hyprland/window/shared/SheetRenderer.cpp
+    src/compositors/hyprland/window/shared/SolidFill.cpp
+    src/compositors/hyprland/window/shared/PackageWindowStyle.cpp
+    src/compositors/hyprland/window/bubble/BubbleWallpaper.cpp
+    src/compositors/hyprland/window/smoke/SmokeLiveStyle.cpp
+    src/compositors/hyprland/window/smoke/SmokeRenderer.cpp
     src/window/smoke/SmokeMaterial.cpp
-    src/window/swarm/SwarmLiveStyle.cpp
-    src/window/shader/ShaderLiveStyle.cpp
-    src/shader/hyprland/WindowRenderer.cpp
-    src/shader/hyprland/HyprShaderProgram.cpp
-    src/shader/hyprland/HyprShaderTarget.cpp
-    src/shader/hyprland/SceneShader.cpp
-    src/shader/hyprland/HyprEnvironmentInteractions.cpp
-    src/shader/hyprland/HyprWallpaperSource.cpp
-    src/shader/hyprland/ShaderWallpaper.cpp
-    src/workspace/WorkspaceCapture.cpp
-    src/workspace/WorkspaceCaptureViews.cpp
-    src/workspace/WorkspaceAnimation.cpp
-    src/workspace/WorkspaceCaptureBuffers.cpp
-    src/workspace/WorkspacePreviews.cpp
-    src/workspace/WorkspaceStyleDispatch.cpp
-    src/workspace/WorkspaceSpring.cpp
-    src/workspace/cube/CubeRenderer.cpp
-    src/workspace/lava/LavaRenderer.cpp
-    src/workspace/lava/LavaCapture.cpp
-    src/workspace/planet_hop/PlanetRenderer.cpp
-    src/workspace/planet_hop/PlanetCurves.cpp
-    src/workspace/planet_hop/PlanetSpring.cpp
+    src/compositors/hyprland/window/swarm/SwarmLiveStyle.cpp
+    src/compositors/hyprland/window/shader/ShaderLiveStyle.cpp
+    src/compositors/hyprland/shader/WindowRenderer.cpp
+    src/compositors/hyprland/shader/HyprShaderProgram.cpp
+    src/compositors/hyprland/shader/HyprShaderTarget.cpp
+    src/compositors/hyprland/shader/SceneShader.cpp
+    src/compositors/hyprland/shader/HyprEnvironmentInteractions.cpp
+    src/compositors/hyprland/shader/HyprWallpaperSource.cpp
+    src/compositors/hyprland/shader/ShaderWallpaper.cpp
+    src/compositors/hyprland/workspace/WorkspaceCapture.cpp
+    src/compositors/hyprland/workspace/WorkspaceCaptureViews.cpp
+    src/compositors/hyprland/workspace/WorkspaceAnimation.cpp
+    src/compositors/hyprland/workspace/WorkspaceCaptureBuffers.cpp
+    src/compositors/hyprland/workspace/WorkspacePreviews.cpp
+    src/compositors/hyprland/workspace/WorkspaceStyleDispatch.cpp
+    src/compositors/hyprland/workspace/WorkspaceSpring.cpp
+    src/compositors/hyprland/workspace/cube/CubeRenderer.cpp
+    src/compositors/hyprland/workspace/lava/LavaRenderer.cpp
+    src/compositors/hyprland/workspace/lava/LavaCapture.cpp
+    src/compositors/hyprland/workspace/planet_hop/PlanetRenderer.cpp
+    src/compositors/hyprland/workspace/planet_hop/PlanetCurves.cpp
+    src/compositors/hyprland/workspace/planet_hop/PlanetSpring.cpp
 )
 if(BUILD_TESTING AND HYPRIMATE_CONTINUATION_WITNESS)
     target_compile_definitions(hyprimate PRIVATE HYPRIMATE_CONTINUATION_WITNESS=1)
@@ -206,9 +206,9 @@ if(BUILD_TESTING)
 
     pkg_check_modules(BUBBLE_TEST_PIXMAN REQUIRED IMPORTED_TARGET pixman-1)
     add_executable(bubble-vestige-tests
-        src/window/bubble/tests/BubbleVestigeTests.cpp
-        src/window/bubble/BubbleLiveStyle.cpp
-        src/window/bubble/BubbleVestige.cpp)
+        src/compositors/hyprland/window/bubble/tests/BubbleVestigeTests.cpp
+        src/compositors/hyprland/window/bubble/BubbleLiveStyle.cpp
+        src/compositors/hyprland/window/bubble/BubbleVestige.cpp)
     add_dependencies(bubble-vestige-tests generate-config)
     target_include_directories(bubble-vestige-tests PRIVATE ${CONFIG_GENERATED_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/tests)
     target_compile_options(bubble-vestige-tests PRIVATE -ffunction-sections -fdata-sections)
@@ -218,12 +218,12 @@ if(BUILD_TESTING)
 
     # Private compositor pass using the shipped native renderer and package runtime.
     add_library(swarm-native-pass-probe SHARED EXCLUDE_FROM_ALL
-        src/window/swarm/tests/SwarmNativePassProbe.cpp
-        src/window/swarm/tests/NativeSwarmStyle.cpp
-        src/window/swarm/SwarmRenderer.cpp
-        src/window/swarm/SwarmSurface.cpp
+        src/compositors/hyprland/window/swarm/tests/SwarmNativePassProbe.cpp
+        src/compositors/hyprland/window/swarm/tests/NativeSwarmStyle.cpp
+        src/compositors/hyprland/window/swarm/SwarmRenderer.cpp
+        src/compositors/hyprland/window/swarm/SwarmSurface.cpp
         src/window/swarm/tests/SwarmAcceptanceFixture.cpp
-        src/window/swarm/tests/SwarmHostSelectionProbe.cpp)
+        src/compositors/hyprland/window/swarm/tests/SwarmHostSelectionProbe.cpp)
     set_target_properties(swarm-native-pass-probe PROPERTIES PREFIX "")
     add_dependencies(swarm-native-pass-probe generate-config generate-swarm-shaders)
     target_include_directories(swarm-native-pass-probe PRIVATE
@@ -239,16 +239,16 @@ if(BUILD_TESTING)
     target_link_options(swarm-native-pass-probe PRIVATE -Wl,--exclude-libs,ALL)
 
     pkg_check_modules(PLANET_HYPRUTILS REQUIRED IMPORTED_TARGET hyprutils)
-    add_executable(planet-spring-tests src/workspace/planet_hop/tests/PlanetSpringTests.cpp
-        src/workspace/planet_hop/PlanetSpring.cpp)
+    add_executable(planet-spring-tests src/compositors/hyprland/workspace/planet_hop/tests/PlanetSpringTests.cpp
+        src/compositors/hyprland/workspace/planet_hop/PlanetSpring.cpp)
     target_include_directories(planet-spring-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
     target_link_libraries(planet-spring-tests PRIVATE hyprimate-core PkgConfig::PLANET_HYPRUTILS)
     add_test(NAME planet-spring-tests COMMAND planet-spring-tests)
 
     add_executable(planet-curves-tests
-        src/workspace/planet_hop/tests/PlanetCurvesTests.cpp
-        src/workspace/planet_hop/PlanetCurves.cpp
-        src/workspace/planet_hop/PlanetSpring.cpp)
+        src/compositors/hyprland/workspace/planet_hop/tests/PlanetCurvesTests.cpp
+        src/compositors/hyprland/workspace/planet_hop/PlanetCurves.cpp
+        src/compositors/hyprland/workspace/planet_hop/PlanetSpring.cpp)
     target_include_directories(planet-curves-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
     target_compile_options(planet-curves-tests PRIVATE -ffunction-sections -fdata-sections)
     target_link_options(planet-curves-tests PRIVATE "LINKER:--gc-sections"
@@ -262,7 +262,7 @@ if(BUILD_TESTING)
     target_include_directories(window-mesh-abi-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
     target_link_libraries(window-mesh-abi-tests PRIVATE PkgConfig::HYPRLAND)
 
-    add_library(workspace-style-coverage-tests OBJECT src/workspace/tests/WorkspaceStyleCoverageTests.cpp)
+    add_library(workspace-style-coverage-tests OBJECT src/compositors/hyprland/workspace/tests/WorkspaceStyleCoverageTests.cpp)
     add_dependencies(workspace-style-coverage-tests generate-config)
     target_include_directories(workspace-style-coverage-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src ${CONFIG_GENERATED_DIR})
     target_link_libraries(workspace-style-coverage-tests PRIVATE PkgConfig::HYPRLAND)

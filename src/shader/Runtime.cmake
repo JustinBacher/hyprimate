@@ -124,6 +124,7 @@ install(FILES ${swarm_guest_outputs}
 file(GLOB_RECURSE generated_shader_headers CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/src/*.h" "${CMAKE_CURRENT_SOURCE_DIR}/src/*.hpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders/*.h" "${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders/*.hpp")
+list(FILTER generated_shader_headers EXCLUDE REGEX "^${CMAKE_CURRENT_SOURCE_DIR}/src/compositors/")
 set(generated_shader_dir "${CMAKE_CURRENT_BINARY_DIR}/generated-shaders")
 set(generated_shader_checks)
 foreach(package IN LISTS generated_shader_packages)

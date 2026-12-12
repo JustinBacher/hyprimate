@@ -5,62 +5,31 @@
 #include <span>
 #include <utility>
 
+#include "GlHarness.hpp"
+#include "gl/RawGlState.hpp"
 #include "workspace/lava/LavaRenderer.hpp"
 #include "workspace/lava/LavaShaders.hpp"
 
-#ifdef HYPRIMATE_LAVA_RAW_ONLY
-#include "GlHarness.hpp"
-#include "gl/RawGlState.hpp"
-#else
-#include <hyprland/src/render/Framebuffer.hpp>
-#include <hyprland/src/render/OpenGL.hpp>
-#include <hyprland/src/render/Renderer.hpp>
-#include <hyprland/src/render/Shader.hpp>
-#include <hyprland/src/render/gl/GLFramebuffer.hpp>
-
-#include "gl/RawGlBracket.hpp"
-#endif
-
 namespace hyprimate::workspace::lava {
     namespace {
-#ifdef HYPRIMATE_LAVA_RAW_ONLY
         struct RawShadow {
             static void sync(const gl::SRawGlShadowState & /*state*/) {
             }
             static void forget_framebuffer(GLuint /*framebuffer*/) {
             }
         };
-#else
-        bool usable_backend() {
-            return g_pHyprRenderer && Render::GL::g_pHyprOpenGL &&
-                   g_pHyprRenderer->type() == Render::IHyprRenderer::RT_GL &&
-                   g_pHyprRenderer->glBackend() == Render::GL::g_pHyprOpenGL;
-        }
-
-#endif
 
         template <std::size_t Units>
         class DrawState {
           public:
-#ifdef HYPRIMATE_LAVA_RAW_ONLY
             explicit DrawState(const gl::SShadowedState &baseline) : m_state(baseline, m_shadow) {
             }
-#else
-            explicit DrawState(const gl::SShadowedState &baseline) : m_state(baseline) {
-            }
-#endif
 
           private:
-#ifdef HYPRIMATE_LAVA_RAW_ONLY
             RawShadow m_shadow;
             gl::CRawGlState<Units, RawShadow> m_state;
-#else
-            Render::GL::CFramebufferBindingGuard m_bindings{g_pHyprRenderer->glBackend()};
-            gl::CRawGlBracket<Units> m_state;
-#endif
         };
 
-#ifdef HYPRIMATE_LAVA_RAW_ONLY
         bool bound_image_matches(GLuint texture, int width, int height, bool coverage) {
             GLint binding = 0;
             glGetIntegerv(GL_TEXTURE_BINDING_2D, &binding);
@@ -141,13 +110,11 @@ namespace hyprimate::workspace::lava {
             glBindTexture(GL_TEXTURE_2D, output);
             return bound_image_matches(output, width, height, false);
         }
-#endif
 
         bool bind_images(std::span<const GLuint> images,
             GLuint output,
             const gl::SShadowedState &baseline,
             bool coverage) {
-#ifdef HYPRIMATE_LAVA_RAW_ONLY
             // Native captures already supply allocation metadata. External burn textures need
             // GLES 3.1 level queries to establish coverage and matching extents.
             GLint minor = 0;
@@ -156,29 +123,21 @@ namespace hyprimate::workspace::lava {
                     output, baseline.viewport_width, baseline.viewport_height, coverage, minor)) {
                 return false;
             }
-#else
-            (void)baseline;
-            (void)coverage;
-#endif
             GLuint unit = 0;
             for (const GLuint TEXTURE : images) {
                 if (TEXTURE == 0 || TEXTURE == output) {
                     return false;
                 }
-#ifdef HYPRIMATE_LAVA_RAW_ONLY
                 if (glIsTexture(TEXTURE) == GL_FALSE) {
                     return false;
                 }
-#endif
                 glActiveTexture(GL_TEXTURE0 + unit++);
                 glBindTexture(GL_TEXTURE_2D, TEXTURE);
-#ifdef HYPRIMATE_LAVA_RAW_ONLY
                 if (minor >= 1 &&
                     !bound_image_matches(
                         TEXTURE, baseline.viewport_width, baseline.viewport_height, coverage)) {
                     return false;
                 }
-#endif
             }
             return true;
         }
@@ -191,7 +150,6 @@ namespace hyprimate::workspace::lava {
     }
 
     bool Renderer::initialize() {
-#ifdef HYPRIMATE_LAVA_RAW_ONLY
         const gl::EglContextId CURRENT{
             .display = eglGetCurrentDisplay(), .context = eglGetCurrentContext()};
         if (!CURRENT.valid() || eglQueryAPI() != EGL_OPENGL_ES_API ||
@@ -206,29 +164,11 @@ namespace hyprimate::workspace::lava {
             return false;
         }
         m_context = CURRENT;
-#else
-        if (!usable_backend()) {
-            return false;
-        }
-        const gl::ScopedCompositorContext CONTEXT;
-        if (!CONTEXT || !m_context.ensure_current()) {
-            return false;
-        }
-#endif
         if (m_program != 0) {
             return true;
         }
         const DrawState<0> STATE{{}};
-#ifdef HYPRIMATE_LAVA_RAW_ONLY
         m_program = gl_harness::build_program(VERTEX_SHADER, FRAGMENT_SHADER);
-#else
-        auto shader = std::make_unique<CShader>();
-        if (!shader->createProgram(VERTEX_SHADER, FRAGMENT_SHADER, true, true)) {
-            return false;
-        }
-        m_program = shader->program();
-        m_shader = std::move(shader);
-#endif
         if (!initialize_bindings()) {
             release_objects();
             return false;
@@ -280,47 +220,28 @@ namespace hyprimate::workspace::lava {
 
     void Renderer::release() {
         if (m_program != 0 || m_vao != 0) {
-#ifdef HYPRIMATE_LAVA_RAW_ONLY
             const gl::ScopedEglContext CONTEXT{m_context};
-#else
-            const gl::ScopedCompositorContext CONTEXT{m_context};
-#endif
             if (CONTEXT) {
                 const DrawState<0> STATE{{}};
                 release_objects();
             }
-#ifndef HYPRIMATE_LAVA_RAW_ONLY
-            else {
-                // CShader has no detach API. Its destructor must never delete in another context.
-                [[maybe_unused]] const auto *const ABANDONED = m_shader.release();
-            }
-#endif
         }
         m_program = 0;
         m_vao = 0;
         m_bound_material.reset();
-#ifdef HYPRIMATE_LAVA_RAW_ONLY
         m_context = {};
-#else
-        m_context.reset();
-#endif
     }
 
     void Renderer::release_objects() {
         if (m_vao != 0) {
             glDeleteVertexArrays(1, &m_vao);
         }
-#ifdef HYPRIMATE_LAVA_RAW_ONLY
         if (m_program != 0) {
             glDeleteProgram(m_program);
         }
-#else
-        m_shader.reset();
-#endif
         m_program = 0;
         m_vao = 0;
     }
-
 
     // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
     bool Renderer::draw_raw(GLuint source,
@@ -341,16 +262,10 @@ namespace hyprimate::workspace::lava {
             material.variant < 0 || material.variant > 3) {
             return false;
         }
-#ifdef HYPRIMATE_LAVA_RAW_ONLY
         if (!m_context.current() || glIsTexture(output) == GL_FALSE ||
             glIsFramebuffer(framebuffer) == GL_FALSE) {
             return false;
         }
-#else
-        if (!usable_backend() || !m_context.ensure_current()) {
-            return false;
-        }
-#endif
 
         const gl::SShadowedState BASELINE{
             .viewport_width = width, .viewport_height = height, .framebuffer = framebuffer};

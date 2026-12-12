@@ -35,7 +35,7 @@
 #include <hyprland/src/state/MonitorState.hpp>
 #include <hyprland/src/workspace/HLWorkspace.hpp>
 
-#include "../../src/workspace/WorkspaceCaptureScope.hpp"
+#include "compositors/hyprland/workspace/WorkspaceCaptureScope.hpp"
 
 namespace {
     constexpr const char *PASS_NAME = "post-windows-target-probe";

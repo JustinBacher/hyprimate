@@ -2,7 +2,7 @@
 #include "shader/GlesRuntime.hpp"
 #include "window/paper/PaperInteractionHandoff.hpp"
 #include "wasm/WindowWorker.hpp"
-#include "shader/hyprland/WindowReceiptViewport.hpp"
+#include "compositors/hyprland/shader/WindowReceiptViewport.hpp"
 
 #include <EGL/egl.h>
 #include <GLES2/gl2ext.h>

@@ -7,7 +7,7 @@
 #include "SheetShadeEgl.hpp"
 #include "gl/ContextOwnerState.hpp"
 #include "gl/EglContext.hpp"
-#include "gl/NativeRetirement.hpp"
+#include "compositors/hyprland/gl/NativeRetirement.hpp"
 
 namespace {
     struct OwnerCalls {
