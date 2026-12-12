@@ -36,11 +36,10 @@ namespace hyprimate::wasm {
         // Private integration witness: never compiled into ordinary builds.
         std::atomic_flag witnessHeld = ATOMIC_FLAG_INIT;
 
-        bool hold_witness(std::uint64_t token, std::uint64_t serial, std::uint64_t correlation,
-            const std::atomic<bool>& revoked, const std::atomic<bool>& stopping) {
-            const char* prefix = std::getenv("HYPRIMATE_WORKER_WITNESS_HOLD");
-            if (!prefix || !*prefix || !token || !correlation ||
-                witnessHeld.test_and_set(std::memory_order_relaxed)) return true;
+        bool hold_witness_at(const char* prefix, std::uint64_t token, std::uint64_t serial,
+            std::uint64_t correlation, const std::atomic<bool>& revoked,
+            const std::atomic<bool>& stopping) {
+            if (!prefix || !*prefix || witnessHeld.test_and_set(std::memory_order_relaxed)) return true;
             const std::string held = std::string(prefix) + ".held";
             const std::string temporary = held + ".tmp";
             const std::string release = std::string(prefix) + ".release";
@@ -81,6 +80,21 @@ namespace hyprimate::wasm {
                 cancelled ? "cancelled" : "released", static_cast<unsigned long long>(token),
                 static_cast<unsigned long long>(serial), static_cast<unsigned long long>(correlation));
             return !cancelled;
+        }
+
+        bool hold_witness(std::uint64_t token, std::uint64_t serial, std::uint64_t correlation,
+            const std::atomic<bool>& revoked, const std::atomic<bool>& stopping) {
+            if (!token || !correlation) return true;
+            return hold_witness_at(std::getenv("HYPRIMATE_WORKER_WITNESS_HOLD"), token, serial,
+                correlation, revoked, stopping);
+        }
+
+        // A fresh Close packet can legitimately carry source_token=correlation=0;
+        // the shared one-shot flag still admits only the first hold of either kind.
+        bool hold_close_witness(std::uint64_t token, std::uint64_t serial, std::uint64_t correlation,
+            const std::atomic<bool>& revoked, const std::atomic<bool>& stopping) {
+            return hold_witness_at(std::getenv("HYPRIMATE_CLOSE_WORKER_WITNESS_HOLD"), token, serial,
+                correlation, revoked, stopping);
         }
 #endif
 
@@ -435,14 +449,24 @@ namespace hyprimate::wasm {
                                         output->status = *result;
                                         publish = true;
 #ifdef HYPRIMATE_WORKER_WITNESS_HOLD
+                                        bool witness_held = false;
+                                        std::uint64_t first_correlation = 0;
                                         for (std::size_t i = 0; i < item->continuation_count; ++i) {
                                             const auto correlation = output->packet.continuations[i].correlation;
+                                            if (!first_correlation) first_correlation = correlation;
                                             if (output->packet.source_token && correlation) {
                                                 publish = hold_witness(output->packet.source_token, job.serial,
                                                     correlation, item->revoked, stopping);
+                                                const char* witness = std::getenv("HYPRIMATE_WORKER_WITNESS_HOLD");
+                                                witness_held = witness && *witness;
                                                 break;
                                             }
                                         }
+                                        if (!witness_held && *result == WorkerStatus::Pose &&
+                                            job.observation.event == HYPRIMATE_CLOSE &&
+                                            !hold_close_witness(output->packet.source_token, job.serial,
+                                                first_correlation, item->revoked, stopping))
+                                            publish = false;
 #endif
                                         if (item->continuation && open_pose && progress == 1) {
                                             bool indexed = false, nonempty = false;

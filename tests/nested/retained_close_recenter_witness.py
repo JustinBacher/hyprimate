@@ -10,6 +10,14 @@ require a diagnostics plugin and a retained-close lifecycle package for
 receipt assertions; plain GLSL does not emit lifecycle receipts. Deferred
 guard probes alter one value for the authority check and restore it before
 painting. These probes do not establish worker-pending native visibility.
+The pending-native arm instead needs a worker lifecycle package (no
+retained_close_recenter requirement) and a plugin built with the private
+close-worker witness hold fence. It holds the first fresh worker Close
+pose host-side, proves the compositor's own slow native fadeOut is the
+visible content while held, then releases and proves the real worker
+pose confirms the same fadeout. The hold/marker lines never stand alone:
+held screenshot, no-confirm-while-held, and post-release confirm/erasure
+are read independently from the unmodified compositor screenshot and logs.
 """
 import argparse
 import json
@@ -51,6 +59,13 @@ DURATION = 6000
 #     otherwise the draw is silently dropped and no line is emitted. The
 #     probe consumes the draw and, when denied=1, calls physical_failure.
 #   copies:  "shader close source copies=<n> copy_bytes=<n>" (WindowRenderer).
+#   pending: "[hyprimate] close-worker-witness pending-native fadeout=<id>"
+#     (AnimationCloseRenderer, private close-worker witness fence only;
+#     emitted only after an authorized physical pending native texture
+#     submission, never for capture/replay). May repeat per submission;
+#     one fadeout identity is the assertion, not one line. It never stands
+#     alone: the arm also requires the held screenshot, no confirm for
+#     that fadeout while held, and a post-release pose-owner confirm.
 # Log routing (verified on the private sessions): the fprintf confirm/probe
 # lines land on the instance stderr log (hyprland.log), while LOG lines
 # such as the copy count land in private-hyprland.log. Parsing only the
@@ -63,14 +78,21 @@ ROUTE_RE = re.compile(r'\broute=(\S+)')
 PROBE_RE = re.compile(r'\[hyprimate\] close-guard-probe kind=(\S+).*?fadeout=(\d+).*?denied=(\d+)(?: unchanged=(\d+))?(?: restored=(\d+))?')
 COPY_RE = r'shader close source copies=(\d+) copy_bytes=(\d+)'
 CONFIRM_ROUTE = 'lifecycle-pose-owner'
-R5_ARMS = ('positive-once', 'forbidden-capture',
+PENDING_NATIVE_RE = re.compile(r'\[hyprimate\] close-worker-witness pending-native fadeout=(\d+)')
+# Hyprland animation speed: nominal duration is ~1000/speed ms, so 0.5
+# keeps the native fadeOut (and windowsOut popin, held at 100% geometry)
+# visible for ~2s -- comfortably over the ~1s the held screenshot needs.
+PENDING_NATIVE_FADE_SPEED = 0.5
+HOLD_ENV = 'HYPRIMATE_CLOSE_WORKER_WITNESS_HOLD'
+HOLD_FIELDS = ('source_token', 'serial', 'correlation')
+R5_ARMS = ('positive-once', 'forbidden-capture', 'pending-native',
            'stale-probe-transform', 'stale-probe-texture',
            'stale-probe-fakeframe', 'stale-probe-transformed-source',
            'stale-probe-no-swapchain', 'stale-probe-capture')
 
 
 def parse_handshake(text):
-    confirms, probes = [], []
+    confirms, probes, pending_native = [], [], []
     for m in CONFIRM_RE.finditer(text):
         line_end = text.find('\n', m.start())
         route = ROUTE_RE.search(text[m.start():(line_end if line_end >= 0 else len(text))])
@@ -81,7 +103,9 @@ def parse_handshake(text):
                        'denied': int(m.group(3)),
                        'unchanged': int(m.group(4)) if m.group(4) else None,
                        'restored': int(m.group(5)) if m.group(5) else None, 'pos': m.start()})
-    return dict(confirms=confirms, probes=probes,
+    for m in PENDING_NATIVE_RE.finditer(text):
+        pending_native.append({'fadeout': int(m.group(1)), 'pos': m.start()})
+    return dict(confirms=confirms, probes=probes, pending_native=pending_native,
                 copies=[int(n) for n, _ in re.findall(COPY_RE, text)])
 
 
@@ -101,9 +125,11 @@ def parse_arm_logs(arm_out):
     if path.is_file():
         private_text = path.read_text(errors='replace')
     hs = parse_handshake(stderr_text)
-    if not hs['confirms'] and not hs['probes'] and stderr_text != private_text:
+    if not hs['confirms'] and not hs['probes'] and not hs['pending_native'] and stderr_text != private_text:
         fallback = parse_handshake(private_text)
-        hs['confirms'], hs['probes'] = fallback['confirms'], fallback['probes']
+        hs['confirms'] = fallback['confirms']
+        hs['probes'] = fallback['probes']
+        hs['pending_native'] = fallback['pending_native']
     hs['copies'] = [int(n) for n, _ in re.findall(COPY_RE, private_text or stderr_text)]
     return hs
 
@@ -282,6 +308,192 @@ def wait_erased(session, background, name):
     return image
 
 
+def setup_pending_native(session, package):
+    """Like setup_close, but the compositor's own fade is slow and linear:
+    a fresh local curve (0,0)-(1,1) drives fadeOut and windowsOut at
+    speed 0.5 (~2s nominal), windowsOut held at popin 100% so the native
+    box keeps the original 440x300 geometry while it fades."""
+    configure(session, 'workspace={enabled=false},window={enabled=true,style="liquid",'
+              'movement={enabled=false},open={enabled=false,effect=""},'
+              'close={enabled=true,effect=' + json.dumps(str(package)) +
+              ',effect_duration=' + str(DURATION) + '},move={effect=""},resize={effect=""}}')
+    selected = json.loads(session.hc('getoption', '-j', 'plugin:hyprimate:window:close:effect'))
+    require(selected.get('str') == str(package), ('package selection failed', selected))
+    speed = str(PENDING_NATIVE_FADE_SPEED)
+    session.hc('eval', 'hl.curve("r5PendingLinear",{type="bezier",points={{0,0},{1,1}}}); '
+               'hl.animation({leaf="windowsMove",enabled=false}); '
+               'hl.animation({leaf="fadeIn",enabled=false}); '
+               'hl.animation({leaf="fadeOut",enabled=true,speed=' + speed +
+               ',bezier="r5PendingLinear"}); '
+               'hl.animation({leaf="windowsOut",enabled=true,speed=' + speed +
+               ',bezier="r5PendingLinear",style="popin 100%"})')
+    monitor = session.monitor()
+    require((monitor['width'], monitor['height'], monitor['scale'], monitor['transform'])
+            == (1280, 960, 1, 0), ('unexpected monitor', monitor))
+    return stable_wallpaper(session)
+
+
+def pending_mark_counts(image, background):
+    """Classify fiducials after allowing for a compositor fade over the wallpaper."""
+    counts = dict(original=0, swapped_rb=0)
+    for rgb, u, v in MARKS:
+        actual = mean(image, patch(72, 96, 440, 300, u, v))
+        bg = mean(background, patch(72, 96, 440, 300, u, v))
+        sample = [a - b for a, b in zip(actual, bg)]
+
+        def fade_match(expected):
+            mark = [v - b for v, b in zip(expected, bg)]
+            alpha = min(1, max(0, sum(a * b for a, b in zip(sample, mark)) /
+                                   sum(v * v for v in mark)))
+            if alpha < .2:
+                return float('inf')
+            return sum((a - alpha * b) ** 2 for a, b in zip(sample, mark))
+
+        original = fade_match(rgb)
+        swapped = fade_match((rgb[2], rgb[1], rgb[0]))
+        if min(original, swapped) < 12 ** 2 and original != swapped:
+            name = 'original' if original < swapped else 'swapped_rb'
+            counts[name] += 1
+    return counts
+
+
+def read_hold_file(held_path):
+    """Parse the worker hold sentinel; None while absent/incomplete.
+    The publisher renames atomically, so a complete file that does not
+    carry exactly the contracted fields is a hard failure, not a wait."""
+    if not held_path.is_file():
+        return None
+    text = held_path.read_text(errors='replace')
+    if not text.endswith('\n'):
+        return None
+    raw = dict(part.split('=', 1) for part in text.split() if '=' in part)
+    require(all(k in raw for k in HOLD_FIELDS), ('hold sentinel missing fields', raw))
+    fields = {}
+    for key in HOLD_FIELDS:
+        try:
+            fields[key] = int(raw[key])
+        except ValueError:
+            raise RuntimeError(('hold sentinel field not an integer', raw))
+        require(fields[key] >= 0, ('hold sentinel field negative', raw))
+    return fields
+
+
+def wait_held_and_marker(session, held_path, timeout=5):
+    deadline = time.monotonic() + timeout
+    fields, fadeouts = None, []
+    log = session.out / 'hyprland.log'
+    while time.monotonic() < deadline:
+        fields = read_hold_file(held_path) or fields
+        if log.is_file():
+            fadeouts = sorted({int(n) for n in
+                               PENDING_NATIVE_RE.findall(log.read_text(errors='replace'))})
+        if fields and fadeouts:
+            return fields, fadeouts
+        time.sleep(.005)
+    require(fields, ('worker hold sentinel never appeared', str(held_path)))
+    require(fadeouts, ('pending-native marker never appeared in hyprland.log',))
+    return fields, fadeouts
+
+
+def arm_pending_native(session, package):
+    """Genuine fresh worker Close held host-side: the first worker pose is
+    held before publication (HYPRIMATE_CLOSE_WORKER_WITNESS_HOLD=<prefix>;
+    worker publishes <prefix>.held, resumes on <prefix>.release). While
+    held, only the compositor's slow linear native fadeOut may be visible
+    at the original box -- asserted from the unmodified grim screenshot
+    (unpermuted fiducials, zero red/blue-swapped) with no owner confirm
+    for the marker fadeout yet. The release file is created in finally.
+    After release, the real worker pose must confirm the same fadeout
+    (pose-owner route, checked again in check_r5_arm) and its swapped
+    fiducials must appear at the original box before erasure."""
+    prefix_value = session.child_env.get(HOLD_ENV)
+    require(prefix_value, ('missing close-worker hold env', HOLD_ENV))
+    prefix = Path(prefix_value)
+    require(prefix.is_absolute(), ('hold prefix not absolute', prefix_value))
+    require(prefix.resolve() == (session.out / 'close-worker').resolve(),
+            ('hold prefix does not match this arm output', prefix_value, str(session.out)))
+    held_path = Path(str(prefix) + '.held')
+    release_path = Path(str(prefix) + '.release')
+    background = setup_pending_native(session, package)
+    # Meaningful negative precondition: no sentinel or release file may
+    # pre-exist before the Close (no bogus trap for the watcher to trip on).
+    require(not held_path.exists() and not release_path.exists(),
+            ('hold sentinel/release pre-exists before Close', str(held_path)))
+    open_marked(session, 'r5-pending-native', 72)
+    before = session.snap('pending-native-before')
+    before_counts = pending_mark_counts(before, background)
+    require(before_counts['original'] == len(MARKS),
+            ('source fiducials missing before Close', before_counts))
+    fields = held_counts = held_confirms = None
+    fadeout = held_after_close_s = None
+    session.hc('hyprimate:profile', 'start')
+    try:
+        close_started = time.monotonic()
+        session.close('r5-pending-native')
+        fields, marker_fadeouts = wait_held_and_marker(session, held_path)
+        require(len(marker_fadeouts) == 1 and marker_fadeouts[0] > 0,
+                ('pending-native marker fadeouts', marker_fadeouts))
+        fadeout = marker_fadeouts[0]
+        # Fresh-Close negative precondition from the sentinel itself: a
+        # genuine first Close carries no continuation source ownership, so
+        # token and correlation are legitimately 0 while serial advances.
+        require(fields['serial'] > 0 and fields['source_token'] == 0
+                and fields['correlation'] == 0,
+                ('hold sentinel is not the fresh 0-token/0-correlation packet', fields))
+        require(not release_path.exists(), 'release sentinel appeared before witness release')
+        hs_held = parse_arm_logs(session.out)
+        held_confirms = [c for c in hs_held['confirms'] if c['fadeout'] == fadeout]
+        require(not held_confirms, ('owner confirmed while worker held', held_confirms))
+        held_frame = session.snap('pending-native-held')
+        held_after_close_s = time.monotonic() - close_started
+        require(not release_path.exists(), 'release sentinel appeared during held screenshot')
+        require(read_hold_file(held_path) == fields, 'hold sentinel changed while held')
+        held_counts = pending_mark_counts(held_frame, background)
+        require(held_counts['original'] == len(MARKS),
+                ('held frame is not the unpermuted native fiducials', held_counts))
+        require(held_counts['swapped_rb'] == 0,
+                ('held frame already shows worker swapped fiducials', held_counts))
+    finally:
+        release_path.touch(exist_ok=True)
+    # Post-release: same-fadeout confirm paired with the worker's own
+    # red/blue-swapped fiducials at the original box (fixture geometry).
+    deadline = time.monotonic() + DURATION / 1000 + 5
+    confirm_seen, swapped_best = False, 0
+    while time.monotonic() < deadline and not (confirm_seen and swapped_best >= 3):
+        hs = parse_arm_logs(session.out)
+        confirm_seen = confirm_seen or any(c['fadeout'] == fadeout for c in hs['confirms'])
+        if confirm_seen and swapped_best < 3:
+            frame = session.snap('pending-native-worker')
+            swapped_best = max(swapped_best,
+                                pending_mark_counts(frame, background)['swapped_rb'])
+        if not (confirm_seen and swapped_best >= 3):
+            time.sleep(.1)
+    require(confirm_seen, ('no same-fadeout owner confirm after release', fadeout))
+    require(swapped_best >= 3,
+            ('worker swapped fiducials missing after release', swapped_best))
+    report = close_profile(session)
+    evidence.save(session.out / 'pending-native-profile.json', report)
+    require(window_close_draws(report), 'released worker submitted no Close frame')
+    wait_erased(session, background, 'pending-native-erased')
+    trace = (session.out / 'hyprland.log').read_text(errors='replace')
+    release = trace.find(f"[hyprimate] worker-witness released source_token=0 "
+                         f"serial={fields['serial']} correlation=0")
+    first_confirm = min(c['pos'] for c in parse_handshake(trace)['confirms']
+                        if c['fadeout'] == fadeout)
+    require(0 <= release < first_confirm,
+            ('same-fadeout confirmation did not follow the actual worker release', fadeout, fields))
+    return dict(arm='pending-native', fadeout=fadeout, hold_fields=fields,
+                hold_prefix=str(prefix), before_counts=before_counts,
+                held_counts=held_counts, held_confirms_while_held=held_confirms,
+                held_after_close_s=held_after_close_s,
+                post_release_swapped_marks=swapped_best,
+                post_release_confirm_seen=confirm_seen,
+                draws=window_close_draws(report),
+                native_fade_speed=PENDING_NATIVE_FADE_SPEED,
+                scope='Slow linear native fadeOut screenshot while the fresh worker '
+                      'Close pose is held; post-release same-fadeout pose-owner '
+                      'confirm and swapped fiducials at the original box; then erasure.')
+
 def arm_positive_once(session, package):
     """Legacy baseline pixels, plus check_r5_arm: exactly one fadeout
     identity and one source copy among the confirm lines (lifecycle
@@ -404,6 +616,33 @@ def check_r5_arm(arm, lifecycle, hs):
         if not lifecycle:
             unverified.append('forbidden-capture: plain package emits no confirm line; '
                               'capture-no-receipt unverified (copy/pixel checks only)')
+    elif arm == 'pending-native':
+        require(lifecycle, f'{arm}: requires a lifecycle worker package '
+                           '(pose-owner confirm is the post-release receipt)')
+        markers = hs.get('pending_native') or []
+        require(markers, (f'{arm}: no pending-native marker line', hs.get('pending_native')))
+        marker_fadeouts = sorted({m['fadeout'] for m in markers})
+        require(len(marker_fadeouts) == 1 and marker_fadeouts[0] > 0,
+                (f'{arm}: pending-native marker fadeouts', marker_fadeouts))
+        target = marker_fadeouts[0]
+        require(fadeouts == [target],
+                (f'{arm}: confirmations do not match marker fadeout', fadeouts, target))
+        routes = {c.get('route') for c in hs['confirms']}
+        require(routes <= {CONFIRM_ROUTE, None},
+                (f'{arm}: confirmations on unexpected route', routes))
+        if None in routes:
+            unverified.append(f'{arm}: confirm line predates the route tag; '
+                              'exact-route aspect unverified (rebuild diagnostics plugin)')
+        revisions = [c['revision'] for c in hs['confirms']]
+        require(revisions == sorted(set(revisions)) and all(revisions),
+                (f'{arm}: confirm revisions not strictly increasing', revisions))
+        require(min(c['pos'] for c in hs['confirms']) >
+                min(m['pos'] for m in markers),
+                (f'{arm}: owner confirmed before the pending-native marker',))
+        extra['pending_fadeout'] = target
+        extra['pending_marker_count'] = len(markers)
+        extra['confirm_count'] = len(hs['confirms'])
+        extra['confirm_revisions'] = revisions
     elif arm.startswith('stale-probe-'):
         kind = arm[len('stale-probe-'):]
         denied = [pr for pr in hs['probes'] if pr['kind'] == kind and pr['denied'] == 1]
@@ -434,6 +673,7 @@ def check_r5_arm(arm, lifecycle, hs):
 def run_r5_arms(args, out, plugin, node, package, manifest):
     handlers = {'positive-once': arm_positive_once,
                 'forbidden-capture': arm_forbidden_capture,
+                'pending-native': arm_pending_native,
                 'stale-probe-transform': arm_stale_probe_transform,
                 'stale-probe-texture': arm_stale_probe_texture,
                 'stale-probe-fakeframe': lambda s, p: arm_stale_probe_context(s, p, 'fakeframe'),
@@ -451,6 +691,8 @@ def run_r5_arms(args, out, plugin, node, package, manifest):
         arm_out = out / arm
         require(not arm_out.exists(), ('fresh output directory required', str(arm_out)))
         env = dict(DIAG_ENV)
+        if arm == 'pending-native':
+            env[HOLD_ENV] = str((arm_out / 'close-worker').resolve())
         if arm.startswith('stale-probe-'):
             env['HYPRIMATE_CLOSE_GUARD_PROBE'] = arm[len('stale-probe-'):]
         res = evidence.session_run(arm_out, plugin, node, 'native',
@@ -461,6 +703,7 @@ def run_r5_arms(args, out, plugin, node, package, manifest):
         extra, arm_unverified = check_r5_arm(arm, lifecycle, hs)
         entry = dict(result=res, confirm_fadeouts=sorted({c['fadeout'] for c in hs['confirms']}),
                      confirms=hs['confirms'], copies=hs['copies'], probes=hs['probes'],
+                     pending_native=hs.get('pending_native', []),
                      confirm_route_scope=confirm_scope, **extra)
         results[arm] = entry
         unverified.extend(arm_unverified)
@@ -497,9 +740,18 @@ def main():
     package = args.package.resolve(strict=True)
     manifest = json.loads(package.read_text())
     capability = manifest.get('event_capabilities', {}).get('close', {})
-    require('close' in manifest.get('events', []) and
-            'retained_close_recenter' in capability.get('required', []),
-            ('package must require Close recenter', str(package)))
+    require('close' in manifest.get('events', []),
+            ('package must declare Close', str(package)))
+    # pending-native is the sole arm that need not require recenter: it
+    # witnesses a genuine fresh worker Close instead, so it requires the
+    # worker lifecycle declaration. Every other arm (and any mixed run)
+    # keeps the recenter requirement unchanged.
+    if set(args.r5_arm) == {'pending-native'}:
+        require(bool((manifest.get('window_lifecycle') or {}).get('worker')),
+                ('pending-native package must declare a worker lifecycle', str(package)))
+    else:
+        require('retained_close_recenter' in capability.get('required', []),
+                ('package must require Close recenter', str(package)))
     software = args.mesa_es30 or os.environ.get('HYPRIMATE_EVIDENCE_BACKEND') == 'drm-vkms'
     node = args.render_node if software else evidence.resolve_render_node(args.render_node)
     out = args.output.resolve()

@@ -3,6 +3,8 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
+#include <cstdlib>
 #include <string>
 #include <utility>
 #include <vector>
@@ -392,9 +394,20 @@ void CAnimationCloseRenderer::draw_item(
         native_guard.snapshot = framebuffer;
         native_guard.snapshot_texture = framebuffer->getTexture()->m_texID;
         const auto effects = item.fadeout->effects();
-        submit_close([&] { return native_guard.valid(ctx, true); },
+        [[maybe_unused]] const bool QUEUED = submit_close([&] { return native_guard.valid(ctx, true); },
             [&] { return native.prepare_texture(*item.fadeout, framebuffer->getTexture(), effects, native_guard); },
             [&] { native.draw_backdrop(effects, native_guard); }, SUBMIT);
+#if defined(HYPRIMATE_CONTINUATION_WITNESS) || defined(HYPRIMATE_DIAGNOSTICS)
+        if (pending && QUEUED && physical_monitor(ctx, monitor)) {
+            const char* witness = std::getenv("HYPRIMATE_CLOSE_WORKER_WITNESS_HOLD");
+            if (witness && *witness) {
+                const auto FADEOUT_ID =
+                    item.fadeout_id ? item.fadeout_id : m_port.fadeout_identity(item.fadeout);
+                std::fprintf(stderr, "[hyprimate] close-worker-witness pending-native fadeout=%llu\n",
+                    static_cast<unsigned long long>(FADEOUT_ID));
+            }
+        }
+#endif
     };
     if (FOUND && FOUND->owner_pending) {
         if (!FOUND->bridge || !bridge_physical_monitor(ctx, monitor) || !m_animations.allows_draw(canvas)) {
