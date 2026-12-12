@@ -36,6 +36,8 @@ class CHyprContinuationOutput : public IHyprContinuationBinding {
     void revoke_all() noexcept;
     void revoke_handle(hyprimate::animation::Handle) noexcept;
     void interrupt_handle(hyprimate::animation::Handle) noexcept;
+    [[nodiscard]] bool retained_handle_active(hyprimate::animation::Handle,
+        hyprimate::animation::WindowId) const noexcept override;
     void retire_generation(std::uint64_t generation) noexcept;
     virtual void frame(const PHLMONITOR &, const hyprimate::animation::FrameStamp &) noexcept;
     virtual void plan(const PHLMONITOR &, Render::CRenderContext &,

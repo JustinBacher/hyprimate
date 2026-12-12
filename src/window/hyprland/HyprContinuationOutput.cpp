@@ -779,6 +779,16 @@ void CHyprContinuationOutput::shutdown() noexcept {
         entry = {};
     }
 }
+bool CHyprContinuationOutput::retained_handle_active(Handle handle, WindowId window) const noexcept {
+    return std::ranges::any_of(m->pending, [&](const auto &item) {
+        return item.used && item.retained && item.handle == handle && item.window == window;
+    }) || std::ranges::any_of(m->worker_samples, [&](const auto &sample) {
+        return sample.token && sample.retained && sample.handle == handle && sample.window == window;
+    }) || std::ranges::any_of(m->observation_proofs, [&](const auto &proof) {
+        return proof.used && proof.sample.retained && proof.sample.handle == handle && proof.sample.window == window;
+    });
+}
+
 void CHyprContinuationOutput::revoke_handle(Handle handle) noexcept {
     for (auto &proof : m->observation_proofs) if (proof.used && proof.sample.handle == handle) {
         const auto scope = proof.scope;

@@ -163,6 +163,7 @@ class CHyprWindowPort {
     std::vector<std::unique_ptr<PrivacyOwner>> m_privacy_owners;
     CHyprSignalListener m_privacy_rules;
     std::uint64_t m_next_destroy_serial = 0;
+    void sweep_privacy_owners();
     bool track_owner_privacy(hyprimate::animation::WindowId, hyprimate::animation::Handle);
     mutable std::vector<Identity<PHLWINDOWREF>> m_windows;
     mutable std::vector<Identity<PHLMONITORREF>> m_monitors;

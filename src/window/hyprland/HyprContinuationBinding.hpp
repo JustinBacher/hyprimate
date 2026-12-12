@@ -20,6 +20,8 @@ class IHyprContinuationBinding : public hyprimate::shader::ContinuationHost {
     virtual std::optional<hyprimate::animation::FrameStamp> last_stamp(hyprimate::animation::MonitorId) const noexcept = 0;
     virtual void interrupt_handle(hyprimate::animation::Handle) noexcept = 0;
     virtual void revoke_handle(hyprimate::animation::Handle) noexcept = 0;
+    // Privacy records must outlive every retained pending sample and observation proof.
+    virtual bool retained_handle_active(hyprimate::animation::Handle, hyprimate::animation::WindowId) const noexcept = 0;
     virtual void approve_observation(hyprimate::animation::Handle, const hyprimate::animation::Observation &,
         const hyprimate::animation::FrameStamp &, const hyprimate::animation::ContinuationObservationGeometry &) noexcept = 0;
     virtual void approve_close_observation(hyprimate::animation::Handle, const hyprimate::animation::FadeoutFacts &,

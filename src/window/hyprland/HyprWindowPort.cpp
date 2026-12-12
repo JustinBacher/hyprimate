@@ -48,6 +48,9 @@ namespace {
 
 void CHyprWindowPort::bind(HyprWindowAnimations &module) {
     m_module = &module;
+#ifdef HYPRIMATE_DIAGNOSTICS
+    std::fprintf(stderr, "[hyprimate] owner privacy registry size=%zu event=bind\n", m_privacy_owners.size());
+#endif
     m_privacy_rules = Event::bus()->m_events.window.updateRules.listen([this](PHLWINDOW window) {
         if (!window) return;
         for (const auto &owner : m_privacy_owners) {
@@ -95,9 +98,38 @@ void CHyprWindowPort::stage_continuation_owner(Handle handle, const WindowRef &w
 void CHyprWindowPort::continuation_owner_drew(Handle handle, const WindowRef &window, Render::CRenderContext &ctx) {
     if (m_continuation) m_continuation->owner_live_draw(handle, window, ctx);
 }
+void CHyprWindowPort::sweep_privacy_owners() {
+    // Run only at association, outside destroy/updateRules dispatch. A weakly
+    // expired window cannot dispatch its listener; a delivered destroy is also
+    // safe here. Keep entire ID groups: privacy lookup selects the newest one.
+    for (std::size_t i = 0; i < m_privacy_owners.size();) {
+        const auto id = m_privacy_owners[i]->id;
+        const bool busy = std::ranges::any_of(m_privacy_owners, [&](const auto &owner) {
+            return owner->id == id &&
+                ((!owner->destroy_serial && owner->window.lock()) ||
+                 (m_module && m_module->active(owner->handle)) ||
+                 (m_continuation && m_continuation->retained_handle_active(owner->handle, id)));
+        });
+        if (busy) {
+            ++i;
+        } else {
+            std::erase_if(m_privacy_owners, [id](const auto &owner) { return owner->id == id; });
+        }
+    }
+}
+
 bool CHyprWindowPort::track_owner_privacy(WindowId id, Handle handle) {
     for (const auto &owner : m_privacy_owners)
         if (owner->id == id && owner->handle == handle) return !owner->revoked;
+#ifdef HYPRIMATE_DIAGNOSTICS
+    const auto before_sweep = m_privacy_owners.size();
+#endif
+    sweep_privacy_owners();
+#ifdef HYPRIMATE_DIAGNOSTICS
+    std::fprintf(stderr, "[hyprimate] owner privacy registry size=%zu event=pre-track before=%zu reclaimed=%zu owner=%llu\n",
+        m_privacy_owners.size(), before_sweep, before_sweep - m_privacy_owners.size(),
+        static_cast<unsigned long long>(id));
+#endif
     for (const auto &item : m_windows) {
         if (item.id != id) continue;
         const auto window = item.object.lock();
@@ -116,6 +148,8 @@ bool CHyprWindowPort::track_owner_privacy(WindowId id, Handle handle) {
 #ifdef HYPRIMATE_DIAGNOSTICS
             std::fprintf(stderr, "[hyprimate] owner privacy final owner=%llu protected=%u\n",
                 static_cast<unsigned long long>(state->id), unsigned(!state->final_unprotected));
+            std::fprintf(stderr, "[hyprimate] owner privacy registry size=%zu event=destroy-final owner=%llu\n",
+                m_privacy_owners.size(), static_cast<unsigned long long>(state->id));
 #endif
             if (!state->final_unprotected) {
                 state->revoked = true;
@@ -128,6 +162,10 @@ bool CHyprWindowPort::track_owner_privacy(WindowId id, Handle handle) {
             }
         });
         m_privacy_owners.push_back(std::move(owner));
+#ifdef HYPRIMATE_DIAGNOSTICS
+        std::fprintf(stderr, "[hyprimate] owner privacy registry size=%zu event=track owner=%llu\n",
+            m_privacy_owners.size(), static_cast<unsigned long long>(id));
+#endif
         return true;
     }
     return false;
