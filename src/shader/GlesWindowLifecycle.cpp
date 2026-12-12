@@ -1130,6 +1130,17 @@ namespace hyprimate::shader {
             (frame.width != w.committed.frame.width || frame.height != w.committed.frame.height ||
                 frame.scale != w.committed.frame.scale))
             w.has_commit = false;
+        const bool motion = input.event == HYPRIMATE_MOVE || input.event == HYPRIMATE_RESIZE;
+        // The committed pose is a fallback only while its own source frame is
+        // still current for this capture. Open/Close and normalized-worker
+        // geometry are never aged out here, and no handoff evidence is cleared.
+        const bool committed_current = !motion ||
+            self.owner->package.window_lifecycle->normalized_worker() ||
+            motion_pose_current(input.tick,
+                w.committed.frame.tick,
+                w.committed.frame.window_capture,
+                input.capture,
+                input.event == HYPRIMATE_RESIZE);
         const auto cutoff = worker.lease ? worker.lease.sample_ready() : 0;
         auto selected = worker.lease && !worker.closing_requested ? worker.lease.select(cutoff)
                                                                   : wasm::WindowWorkerPool::Pin{};
@@ -1150,15 +1161,14 @@ namespace hyprimate::shader {
                 worker.lease.cancel();
                 return WindowProjectStatus::Complete;
             }
-            const bool motion = input.event == HYPRIMATE_MOVE || input.event == HYPRIMATE_RESIZE;
             if (motion && !self.owner->package.window_lifecycle->normalized_worker() &&
                 !motion_pose_current(input.tick,
                     receipt.frame.tick,
                     receipt.frame.window_capture,
                     input.capture,
                     input.event == HYPRIMATE_RESIZE))
-                return w.has_commit ? WindowProjectStatus::Committed
-                                    : WindowProjectStatus::Awaiting;
+                return w.has_commit && committed_current ? WindowProjectStatus::Committed
+                                                          : WindowProjectStatus::Awaiting;
             if (input.event == HYPRIMATE_OPEN) {
                 if (selected.packet().pose.progress == 0) return WindowProjectStatus::Awaiting;
                 worker.open_ready = true;
@@ -1190,7 +1200,7 @@ namespace hyprimate::shader {
         }
         // Pose bounds, clip, and vertex streams share the same capture-local
         // coordinates. The independently authorized current source places them.
-        if (w.has_commit) return WindowProjectStatus::Committed;
+        if (w.has_commit && committed_current) return WindowProjectStatus::Committed;
         return WindowProjectStatus::Awaiting;
     }
 

@@ -3368,30 +3368,89 @@ namespace {
             }
             CHECK(drawn);
             if (drawn && event == Event::Resize && !handoff) {
-                const auto *committed = instance.window_pose(WindowPoseSelection::Committed);
-                const auto retained_pixel = target.pixel(16, 16);
-                const auto retained_uploads = upload_probe::calls;
-                std::this_thread::sleep_for(std::chrono::milliseconds{16});
-                CHECK(committed && committed->tick == drawn_tick);
-                auto input = observation(drawn_tick + 4, event, ACQUISITION_SEED, EVENT_SEED, 40, 32);
-                input.previous_event = HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT;
-                input.flags |= HYPRIMATE_WINDOW_MOVEMENT_ENABLED;
-                input.screen[2] = input.work_area[2] = 32;
-                input.motion_flags |= HYPRIMATE_WINDOW_RESIZED;
-                input.motion_from_body[2] = input.motion_from_capture[2] = 32;
-                HyprimateWindowStepResultV1 step{};
-                CHECK(instance.observe_window(input, *values, step, error));
-                input.phase = HYPRIMATE_WINDOW_PROJECT;
-                input.delta_s = 0;
-                auto frame = worker_frame(input);
-                frame.event = event;
-                const auto status = instance.project_worker_window(input, frame, error);
-                CHECK(status == WindowProjectStatus::Committed);
-                CHECK(instance.authorize_worker_window(input.tick, *pool, error));
-                CHECK(instance.window_pose(WindowPoseSelection::Staged) == nullptr);
-                CHECK(render(instance, source, target, WindowDrawMode::Replay, drawn_tick, error));
-                CHECK(upload_probe::calls == retained_uploads);
-                CHECK(target.pixel(16, 16) == retained_pixel);
+                const auto *committed_pose =
+                    instance.window_pose(WindowPoseSelection::Committed);
+                CHECK(committed_pose && committed_pose->tick == drawn_tick);
+                if (committed_pose) {
+                    const auto committed_frame_tick = committed_pose->frame.tick;
+                    CHECK(committed_frame_tick <= drawn_tick);
+                    const auto retained_pixel = target.pixel(16, 16);
+                    std::this_thread::sleep_for(std::chrono::milliseconds{16});
+                    auto submit = [&](std::uint64_t tick, double capture_x) {
+                        auto input =
+                            observation(tick, event, ACQUISITION_SEED, EVENT_SEED, 40, 32);
+                        input.previous_event = HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT;
+                        input.flags |= HYPRIMATE_WINDOW_MOVEMENT_ENABLED;
+                        input.screen[2] = input.work_area[2] = 32;
+                        input.motion_flags |= HYPRIMATE_WINDOW_RESIZED;
+                        input.motion_from_body[2] = input.motion_from_capture[2] = 32;
+                        input.body[0] = input.capture[0] = input.goal_body[0] =
+                            input.rest_capture[0] = input.motion_body[0] =
+                            input.motion_capture[0] = capture_x;
+                        HyprimateWindowStepResultV1 step{};
+                        CHECK(instance.observe_window(input, *values, step, error));
+                        input.phase = HYPRIMATE_WINDOW_PROJECT;
+                        input.delta_s = 0;
+                        auto frame = worker_frame(input);
+                        frame.event = event;
+                        return instance.project_worker_window(input, frame, error);
+                    };
+                    // Age three from the committed source frame is still usable:
+                    // a fresh packet stages, or the committed fallback returns.
+                    std::uint64_t tick = drawn_tick;
+                    auto status = WindowProjectStatus::Awaiting;
+                    while (tick < drawn_tick + 3) {
+                        ++tick;
+                        status = submit(tick, 0);
+                        CHECK(status != WindowProjectStatus::Error &&
+                              status != WindowProjectStatus::Complete);
+                        if (status == WindowProjectStatus::Staged) break;
+                        CHECK(instance.authorize_worker_window(tick, *pool, error));
+                        std::this_thread::sleep_for(std::chrono::milliseconds{2});
+                    }
+                    CHECK(status == WindowProjectStatus::Staged ||
+                          status == WindowProjectStatus::Committed);
+                    const auto replay_uploads = upload_probe::calls;
+                    CHECK(render(instance, source, target, WindowDrawMode::Replay, drawn_tick,
+                        error));
+                    CHECK(upload_probe::calls == replay_uploads);
+                    CHECK(target.pixel(16, 16) == retained_pixel);
+                    // Displacing both x edges breaks the resize anchor for the
+                    // selected packet and for the committed pose alike.
+                    ++tick;
+                    status = submit(tick, 8);
+                    CHECK(status == WindowProjectStatus::Awaiting);
+                    CHECK(instance.window_pose(WindowPoseSelection::Staged) == nullptr);
+                    CHECK(instance.authorize_worker_window(tick, *pool, error));
+                    // Age four (past every stable packet origin above, hence
+                    // past the committed frame too) also falls back to native,
+                    // without erasing the committed pose itself.
+                    tick += 4;
+                    status = submit(tick, 0);
+                    CHECK(status == WindowProjectStatus::Awaiting);
+                    CHECK(instance.window_pose(WindowPoseSelection::Staged) == nullptr);
+                    const auto *retained = instance.window_pose(WindowPoseSelection::Committed);
+                    CHECK(retained && retained->tick == drawn_tick &&
+                          retained->frame.tick == committed_frame_tick);
+                    CHECK(instance.authorize_worker_window(tick, *pool, error));
+                    // A fresh packet for the current capture recovers staging
+                    // and owner rendering; the Awaiting arms are not fatal.
+                    bool recovered = false;
+                    for (unsigned attempt = 0; attempt < 40 && !recovered; ++attempt) {
+                        ++tick;
+                        status = submit(tick, 0);
+                        CHECK(status != WindowProjectStatus::Error &&
+                              status != WindowProjectStatus::Complete);
+                        CHECK(instance.authorize_worker_window(tick, *pool, error));
+                        if (status == WindowProjectStatus::Staged) {
+                            CHECK(render(instance, source, target, WindowDrawMode::Owner, tick,
+                                error));
+                            recovered = true;
+                        }
+                        std::this_thread::sleep_for(std::chrono::milliseconds{2});
+                    }
+                    CHECK(recovered);
+                }
             }
         }
     }
