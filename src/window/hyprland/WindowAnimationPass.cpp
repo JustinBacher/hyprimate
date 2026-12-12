@@ -6,10 +6,59 @@
 #include <string_view>
 
 #ifdef HYPRIMATE_DIAGNOSTICS
+#include <hyprland/src/desktop/state/Fadeout.hpp>
 #include <hyprland/src/render/Framebuffer.hpp>
 #include <hyprland/src/render/Texture.hpp>
+#include <hyprland/src/render/scene/SceneSelection.hpp>
 #include <tuple>
+#include <type_traits>
 #include "AnimationCloseRendererPrivate.hpp"
+#include "gl/NativeFramebuffer.hpp"
+
+namespace {
+    // Diagnostics only. Forming &Derived::m_framebuffer inside this derived
+    // helper is legal protected access and yields a pointer-to-member of the
+    // declaring base (Desktop::IFadeout::*), which is then applied to the
+    // original base object. The IFadeout object itself is never cast.
+    struct CProducerFramebufferAccess final : Desktop::IFadeout {
+        static auto framebufferSlot() {
+            return &CProducerFramebufferAccess::m_framebuffer;
+        }
+    };
+    static_assert(std::is_same_v<decltype(CProducerFramebufferAccess::framebufferSlot()),
+                                 SP<Render::IFramebuffer> Desktop::IFadeout::*>);
+
+    struct CProducerFramebufferRestore {
+        SP<Desktop::IFadeout>        native;
+        SP<Render::IFramebuffer>     original;
+        SP<Render::IFramebuffer>     replacement;
+        std::uint64_t                fadeout = 0;
+        bool                         denied  = false;
+        bool                         active  = false;
+        // Non-copyable/non-movable: the holder lives in the optional for the
+        // whole deferred draw. A copied/moved temporary would restore the
+        // producer from its destructor before the real draw ever ran.
+        CProducerFramebufferRestore() = default;
+        CProducerFramebufferRestore(const CProducerFramebufferRestore &)            = delete;
+        CProducerFramebufferRestore(CProducerFramebufferRestore &&)                 = delete;
+        CProducerFramebufferRestore &operator=(const CProducerFramebufferRestore &) = delete;
+        CProducerFramebufferRestore &operator=(CProducerFramebufferRestore &&)      = delete;
+        void restoreProducer() {
+            if (!active) { return; }
+            native.get()->*CProducerFramebufferAccess::framebufferSlot() = original;
+            active = false;
+        }
+        void finish() {
+            if (!active) { return; }
+            restoreProducer();
+            const bool restored = native->framebuffer(Render::eSceneMode::MONITOR) == original;
+            std::fprintf(stderr,
+                "[hyprimate] close-guard-probe kind=producer-framebuffer fadeout=%llu denied=%d restored=%d replacement=1\n",
+                static_cast<unsigned long long>(fadeout), denied ? 1 : 0, restored ? 1 : 0);
+        }
+        ~CProducerFramebufferRestore() { restoreProducer(); }
+    };
+} // namespace
 #endif
 
 #include <hyprland/src/render/OpenGL.hpp>
@@ -47,6 +96,7 @@ std::vector<UP<IPassElement>> CWindowAnimationPass::draw(Render::CRenderContext 
         return {};
     }
 #ifdef HYPRIMATE_DIAGNOSTICS
+    std::optional<CProducerFramebufferRestore> producer_restore;
     // Exercise the actual deferred guard with transient host-state changes in an
     // isolated evidence run. Restore before any lifecycle callback can reenter.
     const char *probe = std::getenv("HYPRIMATE_CLOSE_GUARD_PROBE");
@@ -69,6 +119,55 @@ std::vector<UP<IPassElement>> CWindowAnimationPass::draw(Render::CRenderContext 
             guard.monitor->m_transform = static_cast<decltype(original)>(static_cast<unsigned>(original) ^ 1U);
             denied = !guard.valid(ctx, true);
             guard.monitor->m_transform = original;
+        } else if (kind == "producer-framebuffer" && guard.native) {
+            // Replace the actual IFadeout producer framebuffer with another
+            // real allocated buffer, then fall through: the normal valid(ctx)
+            // in the draw below must deny on native->framebuffer() != snapshot.
+            // Nothing is drawn by this branch.
+            const auto original = guard.native->framebuffer(Render::eSceneMode::MONITOR);
+            SP<Render::IFramebuffer> replacement;
+            bool installed = original && original == guard.snapshot && guard.snapshot->isAllocated() &&
+                guard.snapshot->m_size.x > 0 && guard.snapshot->m_size.y > 0;
+            // Read-only slot self-check before any write: the slot formed in the
+            // derived helper must read back exactly what the public getter returns.
+            if (installed &&
+                !(guard.native.get()->*CProducerFramebufferAccess::framebufferSlot() == original))
+                installed = false;
+            if (installed) {
+                replacement = g_pHyprRenderer->createFB("hyprimate close producer probe replacement");
+                installed = replacement && replacement != original && replacement != guard.snapshot &&
+                    hyprimate::gl::allocate_framebuffer(*replacement,
+                        static_cast<int>(guard.snapshot->m_size.x),
+                        static_cast<int>(guard.snapshot->m_size.y), guard.snapshot->m_drmFormat) &&
+                    replacement->isAllocated() && replacement->getTexture();
+            }
+            if (installed) {
+                guard.native.get()->*CProducerFramebufferAccess::framebufferSlot() = replacement;
+                installed = guard.native->framebuffer(Render::eSceneMode::MONITOR) == replacement &&
+                    replacement != guard.snapshot;
+            }
+            if (!installed) {
+                const auto current = guard.native->framebuffer(Render::eSceneMode::MONITOR);
+                if (replacement && current == replacement)
+                    guard.native.get()->*CProducerFramebufferAccess::framebufferSlot() = original;
+                std::fprintf(stderr,
+                    "[hyprimate] close-guard-probe kind=producer-framebuffer fadeout=%llu denied=0 restored=%d replacement=0\n",
+                    static_cast<unsigned long long>(guard.fadeout),
+                    current == original || current == replacement ? 1 : 0);
+                guard.physical_failure(ctx);
+                return {};
+            }
+            // Construct in place inside the optional (no temporary): marking it
+            // active only now, after the verified swap above, keeps the
+            // replacement producer installed across the normal draw below.
+            auto &restore = producer_restore.emplace();
+            restore.native      = guard.native;
+            restore.original    = original;
+            restore.replacement = replacement;
+            restore.fadeout     = guard.fadeout;
+            restore.denied      = !guard.valid(ctx, true);
+            restore.active      = true;
+            handled = false;
         } else if (kind == "fakeframe" || kind == "transformed-source" || kind == "capture" ||
                    kind == "no-swapchain") {
             // Route denial: only a genuinely physical owner draw can test it.
@@ -297,6 +396,9 @@ std::vector<UP<IPassElement>> CWindowAnimationPass::draw(Render::CRenderContext 
             m_data.close_guard->physical_failure(ctx);
         }
     });
+#ifdef HYPRIMATE_DIAGNOSTICS
+    if (producer_restore) { producer_restore->finish(); }
+#endif
     return {};
 }
 
