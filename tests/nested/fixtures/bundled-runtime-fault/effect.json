@@ -1,0 +1,12 @@
+{
+  "version": 2,
+  "events": ["open", "move", "close"],
+  "wasm": {"path": "simulation.wasm", "abi": 1},
+  "window_lifecycle": {"version": 1, "motion_trigger": "translation", "close_placement": "fixed"},
+  "passes": [
+    {"name": "initialize", "phase": "initialize", "cpu": "initialize"},
+    {"name": "observe", "phase": "update", "cpu": "observe"},
+    {"name": "project", "phase": "update", "cpu": "project"},
+    {"name": "copy", "fragment": "copy.frag", "outputs": ["output"]}
+  ]
+}
