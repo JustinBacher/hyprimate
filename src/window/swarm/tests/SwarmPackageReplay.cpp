@@ -21,7 +21,7 @@
 #include <nlohmann/json.hpp>
 
 #include "GlHarness.hpp"
-#include "../../../../examples/shaders/hyprimate_window_v1.h"
+#include "hyprimate_window_v1.h"
 #include "shader/GlesRuntime.hpp"
 #include "window/swarm/Swarm.hpp"
 #include "window/swarm/SwarmGeometry.hpp"

@@ -214,7 +214,7 @@ bool run(const std::filesystem::path& root, compute::Backend backend,
 } // namespace
 
 int main(int argc, char** argv) {
-    if (argc > 2) { std::fprintf(stderr, "usage: %s [examples/shaders]\n", argv[0]); return 2; }
+    if (argc > 2) { std::fprintf(stderr, "usage: %s [effects]\n", argv[0]); return 2; }
     gl_harness::CContext context{64, 64};
     if (!context.valid()) { std::fprintf(stderr, "SKIP: no GLES context\n"); return 77; }
     EGLContext owner = eglGetCurrentContext();
@@ -225,7 +225,7 @@ int main(int argc, char** argv) {
     const auto capabilities = probe.capabilities();
     std::printf("GLES %s; %s; %s\n", capabilities.version.c_str(), capabilities.vendor.c_str(), capabilities.renderer.c_str());
     if (auto released = probe.release(); !released) { std::fprintf(stderr, "probe release: %s\n", released.error().c_str()); return 1; }
-    const std::filesystem::path root = argc == 2 ? argv[1] : "examples/shaders";
+    const std::filesystem::path root = argc == 2 ? argv[1] : "effects";
     bool ok = true; unsigned tested = 0;
     for (const auto backend : {compute::Backend::Native, compute::Backend::Slibs}) {
         const auto& limits = backend == compute::Backend::Native ? capabilities.native : capabilities.slibs;

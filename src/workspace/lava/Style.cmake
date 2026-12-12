@@ -11,8 +11,8 @@ if(BUILD_TESTING)
         src/workspace/lava/LavaRenderer.cpp)
     target_include_directories(lava-package-tests PRIVATE tests)
     target_link_libraries(lava-package-tests PRIVATE hyprimate-core shader-gles PkgConfig::TEST_EGL)
-    set(LAVA_MELT_PACKAGE "${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders/lava/melt.json")
-    set(LAVA_BURN_PACKAGE "${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders/lava/burn-up.json")
+    set(LAVA_MELT_PACKAGE "${CMAKE_CURRENT_SOURCE_DIR}/effects/lava/melt.json")
+    set(LAVA_BURN_PACKAGE "${CMAKE_CURRENT_SOURCE_DIR}/effects/lava/burn-up.json")
     add_test(NAME lava-package-tests COMMAND lava-package-tests
         "${LAVA_MELT_PACKAGE}" "${LAVA_BURN_PACKAGE}")
     set_tests_properties(lava-package-tests PROPERTIES

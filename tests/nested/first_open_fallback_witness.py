@@ -64,7 +64,7 @@ def make_fixtures(out):
             'lifecycle fixture no longer supports selective trap adaptation')
     (wasm / 'simulation.c').write_text(source.replace('HYPRIMATE_CLOSE', 'HYPRIMATE_OPEN'))
     subprocess.run(['clang', '--target=wasm32', '-O2', '-ffreestanding',
-                    '-I', str(ROOT / 'examples/shaders'), '-c',
+                    '-I', str(ROOT / 'sdk/include'), '-c',
                     str(wasm / 'simulation.c'), '-o', str(wasm / 'simulation.o')], check=True)
     subprocess.run(['wasm-ld', '--no-entry', '--export-memory',
                     str(wasm / 'simulation.o'), '-o', str(wasm / 'simulation.wasm')], check=True)

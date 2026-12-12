@@ -263,7 +263,7 @@ def run(out, plugin, runtime, processes, profile_only=False, size=(1280, 960), p
         plain = '{effect="",enabled=false}'
         intervals = {}
         for name in ('native', 'fade', 'diffusion', 'particles'):
-            package = ROOT / 'examples/shaders' / name / 'effect.json'
+            package = ROOT / 'effects' / name / 'effect.json'
             effect = '{effect=' + json.dumps(str(package)) + ',effect_duration=2200}'
             if previous and name == 'fade':
                 legacy = runtime / 'original-fade'
@@ -474,7 +474,7 @@ void main() {
     reload_with('{effect=""}', '{effect=""}')
 
     for ident, name in enumerate(('fade', 'diffusion', 'particles')):
-        path = str(ROOT / 'examples/shaders' / name / 'effect.json')
+        path = str(ROOT / 'effects' / name / 'effect.json')
         parameters = ({'tint': [.1, 1, .1]}, {'tint': [1, .1, 1]}) if name == 'fade' else ({}, {})
         choices = [
             '{effect=' + json.dumps(path) + ',effect_duration=1800,effect_parameters=' +
@@ -580,7 +580,7 @@ void main() {
 
     native = '{effect="",enabled=false}'
     reload_with(native, native)
-    motion_manifest = ROOT / 'examples/shaders/motion/effect.json'
+    motion_manifest = ROOT / 'effects/motion/effect.json'
     def motion_settings(move, resize):
         hc('eval', 'hl.config({plugin={hyprimate={window={movement={enabled=true},' +
            'move={effect=' + json.dumps(str(move)) + ',effect_duration=650},resize={effect=' +
@@ -706,7 +706,7 @@ void main() {
     workspace_window = client_box(open_client('workspace-one'))
     time.sleep(.7)
     one = stable_scene('workspace-one')
-    workspace_manifest = ROOT / 'examples/shaders/workspace/effect.json'
+    workspace_manifest = ROOT / 'effects/workspace/effect.json'
     hc('eval', 'hl.config({plugin={hyprimate={workspace={enabled=true,style="rotation",effect=' +
        json.dumps(str(workspace_manifest)) + ',effect_duration=1400}}}})')
     time.sleep(.25)

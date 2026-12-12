@@ -4,7 +4,7 @@
 #include <cmath>
 #include <cstring>
 
-#include "../../examples/shaders/hyprimate_wasm_v1.h"
+#include "hyprimate_wasm_v1.h"
 
 namespace hyprimate::shader {
     using namespace gles_detail;

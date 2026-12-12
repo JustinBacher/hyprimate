@@ -28,7 +28,7 @@ from swarm_open_evidence import stable_wallpaper
 IDENT = 'bubble-package-lifecycle'
 DURATION = 1400
 ROOT = Path(__file__).resolve().parents[2]
-BUNDLED_MANIFEST = ROOT / 'examples/shaders/wasm-bubble/effect.json'
+BUNDLED_MANIFEST = ROOT / 'effects/wasm-bubble/effect.json'
 MIRROR_DESTINATION = 'bubble-wake-mirror'
 
 

@@ -27,7 +27,7 @@ import construction_evidence as construction
 from burn_evidence import ROOT, until
 from shader_evidence import client_box, settings
 
-FIXTURES = ROOT / 'examples/shaders'
+FIXTURES = ROOT / 'effects'
 PLUGIN_UNLOADED = re.compile(r'\bPlugin\s+hyprimate\s+unloaded\b', re.IGNORECASE)
 
 

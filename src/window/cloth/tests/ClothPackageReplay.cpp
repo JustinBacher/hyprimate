@@ -27,7 +27,7 @@
 #include <GLES3/gl3.h>
 
 #include "GlHarness.hpp"
-#include "../../../../examples/shaders/hyprimate_window_v1.h"
+#include "hyprimate_window_v1.h"
 #include "shader/GlesRuntime.hpp"
 #include "window/cloth/ClothFlutter.hpp"
 #include "window/shared/SheetFrame.hpp"

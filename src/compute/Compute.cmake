@@ -46,5 +46,5 @@ if(BUILD_TESTING)
     target_link_libraries(compute-bench PRIVATE compute-gles PkgConfig::TEST_EGL)
     target_include_directories(compute-bench PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
     target_compile_definitions(compute-bench PRIVATE
-        HYPRIMATE_SHADER_EXAMPLES="${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders")
+        HYPRIMATE_SHADER_EXAMPLES="${CMAKE_CURRENT_SOURCE_DIR}/effects")
 endif()

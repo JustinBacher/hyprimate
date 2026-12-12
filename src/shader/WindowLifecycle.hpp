@@ -3,7 +3,7 @@
 #include <array>
 #include <cstdint>
 
-#include "../../examples/shaders/hyprimate_window_v1.h"
+#include "hyprimate_window_v1.h"
 
 namespace hyprimate::shader {
     enum class WindowProjectStatus { Staged, Awaiting, Committed, Complete, Error };

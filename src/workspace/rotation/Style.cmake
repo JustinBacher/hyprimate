@@ -14,7 +14,7 @@ if(BUILD_TESTING)
     add_executable(rotation-package-tests src/workspace/rotation/tests/RotationPackageTests.cpp
         src/workspace/rotation/RotationRenderer.cpp)
     target_compile_definitions(rotation-package-tests PRIVATE
-        HYPRIMATE_ROTATION_PACKAGE="${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders/rotation/effect.json")
+        HYPRIMATE_ROTATION_PACKAGE="${CMAKE_CURRENT_SOURCE_DIR}/effects/rotation/effect.json")
     target_include_directories(rotation-package-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
     target_link_libraries(rotation-package-tests PRIVATE hyprimate-core shader-gles PkgConfig::TEST_EGL)
     add_test(NAME rotation-package-tests COMMAND rotation-package-tests)

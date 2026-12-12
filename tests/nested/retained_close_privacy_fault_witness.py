@@ -415,7 +415,7 @@ def main():
     for name in ('effect.json', 'copy.frag'):
         shutil.copyfile(FIXTURE / name, package_dir / name)
     subprocess.run(['clang', '--target=wasm32', '-O2', '-ffreestanding', '-I',
-                    str(ROOT / 'examples/shaders'), '-c', str(FIXTURE / 'fuel_exhaustion.c'),
+                    str(ROOT / 'sdk/include'), '-c', str(FIXTURE / 'fuel_exhaustion.c'),
                     '-o', str(package_dir / 'simulation.o')], check=True)
     subprocess.run(['wasm-ld', '--no-entry', '--export-memory', str(package_dir / 'simulation.o'),
                     '-o', str(package_dir / 'simulation.wasm')], check=True)

@@ -15,7 +15,7 @@ import workspace_live_layers_evidence as live
 import workspace_stack_evidence as stack
 
 DURATION_MS = 2000
-PACKAGE = Path(__file__).resolve().parents[2] / 'examples/shaders/planet-hop/effect.json'
+PACKAGE = Path(__file__).resolve().parents[2] / 'effects/planet-hop/effect.json'
 
 
 def require(condition, detail):

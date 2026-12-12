@@ -399,26 +399,26 @@ def main():
     copy('/usr/lib64/ld-linux-x86-64.so.2', '/usr/lib/ld-linux-x86-64.so.2')
     copy('/usr/share/glvnd/egl_vendor.d/50_mesa.json')
     shutil.copytree('/usr/share/xkeyboard-config-2', stage / 'usr/share/X11/xkb')
-    shutil.copytree(ROOT / 'examples/shaders/diffusion', stage / 'artifacts/diffusion')
+    shutil.copytree(ROOT / 'effects/diffusion', stage / 'artifacts/diffusion')
     if cube:
-        shutil.copytree(ROOT / 'examples/shaders/cube', stage / 'artifacts/cube')
+        shutil.copytree(ROOT / 'effects/cube', stage / 'artifacts/cube')
         (stage / 'cube-mode').write_text('preflight\n' if args.cube_preflight else 'pairs\n')
         (stage / 'cube-variant').write_text(args.cube_variant + '\n')
     if args.cube_coverage:
         copy(HERE / 'private_vkms_cube_guest.py', '/private_vkms_cube_guest.py')
         copy(args.workspace_probe, '/artifacts/workspace-swipe-probe.so')
     if args.lava_cutover:
-        shutil.copytree(ROOT / 'examples/shaders/lava', stage / 'artifacts/lava')
+        shutil.copytree(ROOT / 'effects/lava', stage / 'artifacts/lava')
         (stage / 'lava-mode').write_text('cutover\n')
         copy(HERE / 'private_vkms_lava_guest.py', '/private_vkms_lava_guest.py')
         copy(args.workspace_probe, '/artifacts/workspace-swipe-probe.so')
     if args.rotation_pairs:
-        shutil.copytree(ROOT / 'examples/shaders/rotation', stage / 'artifacts/rotation')
+        shutil.copytree(ROOT / 'effects/rotation', stage / 'artifacts/rotation')
         (stage / 'rotation-pairs').write_text('8\n')
         copy(HERE / 'private_vkms_rotation_guest.py', '/private_vkms_rotation_guest.py')
     if args.rotation_popup:
         rotation = (args.rotation_bundled_root / 'rotation' if args.rotation_bundled_root
-                    else ROOT / 'examples/shaders/rotation')
+                    else ROOT / 'effects/rotation')
         shutil.copytree(rotation, stage / 'artifacts/rotation')
         if args.rotation_bundled_root:
             (stage / 'rotation-bundled-root').write_text(str(args.rotation_bundled_root) + '\n')

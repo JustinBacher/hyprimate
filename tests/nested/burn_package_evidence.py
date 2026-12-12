@@ -40,7 +40,7 @@ class LifecycleDisplaySession(PrivateDisplaySession):
 IDENT = 'burn-package-evidence'
 DURATION = 1800
 ROOT = Path(__file__).resolve().parents[2]
-BUNDLED_MANIFEST = ROOT / 'examples/shaders/wasm-burn/effect.json'
+BUNDLED_MANIFEST = ROOT / 'effects/wasm-burn/effect.json'
 ARMS = ('open', 'move', 'resize', 'close', 'close-variants', 'close-clipped',
         'close-blur', 'close-scale', 'close-seated-tail', 'close-interrupted',
         'lock', 'protected')

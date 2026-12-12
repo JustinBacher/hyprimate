@@ -16,7 +16,7 @@
 #include "hyprimate_continuation_v1.h"
 #include "wasm/WasmRuntime.hpp"
 #include "window/bubble/BubbleScreen.hpp"
-#include "../../../../examples/shaders/wasm-bubble/screen_draw.hpp"
+#include "../../../../effects/wasm-bubble/screen_draw.hpp"
 
 using namespace hyprimate;
 using namespace hyprimate::bubble_screen;

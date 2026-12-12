@@ -240,7 +240,7 @@ def main():
         parser.error('--package is required unless --stock-default is given')
     plugin = args.plugin.resolve(strict=True)
     old_binary = args.old_binary.resolve(strict=True) if args.old_binary is not None else None
-    bundled = Path(__file__).resolve().parents[2] / 'examples/shaders/wasm-burn/effect.json'
+    bundled = Path(__file__).resolve().parents[2] / 'effects/wasm-burn/effect.json'
     manifest = bundled.resolve(strict=True) if args.stock_default else args.package.resolve(strict=True)
     node = evidence.resolve_render_node(args.render_node)
     if not plugin.is_file() or not manifest.is_file():

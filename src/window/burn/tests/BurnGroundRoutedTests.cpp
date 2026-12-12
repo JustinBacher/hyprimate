@@ -2,7 +2,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
-#include "../../../../examples/shaders/wasm-burn/ground_model.hpp"
+#include "../../../../effects/wasm-burn/ground_model.hpp"
 using namespace hyprimate;
 using namespace hyprimate::animation;
 namespace {

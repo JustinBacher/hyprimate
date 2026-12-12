@@ -37,7 +37,7 @@ endif()
 if(HYPRIMATE_WORKER_RECEIPT_MARKER)
     target_compile_definitions(shader-wasm PRIVATE HYPRIMATE_WORKER_RECEIPT_MARKER=1)
 endif()
-target_include_directories(shader-wasm PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
+target_include_directories(shader-wasm PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src ${CMAKE_CURRENT_SOURCE_DIR}/sdk/include)
 target_include_directories(shader-wasm SYSTEM PRIVATE "${WASMTIME_INCLUDE_DIR}")
 target_link_libraries(shader-wasm PRIVATE "${WASMTIME_LIBRARY}" ${CMAKE_DL_LIBS} Threads::Threads)
 target_compile_options(shader-wasm PRIVATE $<$<CXX_COMPILER_ID:GNU>:-fno-gnu-unique>)
@@ -50,7 +50,7 @@ if(BUILD_TESTING)
     function(compile_wasm_guest output source)
         add_custom_command(OUTPUT "${output}"
             BYPRODUCTS "${output}.o"
-            COMMAND "${WASM_CLANG}" --target=wasm32 -O2 -ffreestanding ${ARGN} -I "${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders"
+            COMMAND "${WASM_CLANG}" --target=wasm32 -O2 -ffreestanding ${ARGN} -I "${CMAKE_CURRENT_SOURCE_DIR}/sdk/include"
                 -MMD -MF "${output}.d" -MT "${output}" -c "${source}" -o "${output}.o"
             COMMAND "${WASM_LD}" --no-entry --export-memory "${output}.o" -o "${output}"
             DEPENDS "${source}"
@@ -65,7 +65,7 @@ if(BUILD_TESTING)
     add_dependencies(shader-wasm-runtime-tests shader-wasm-test-guest)
     target_link_libraries(shader-wasm-runtime-tests PRIVATE shader-wasm)
     target_include_directories(shader-wasm-runtime-tests PRIVATE
-        "${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders" "${CMAKE_CURRENT_SOURCE_DIR}/tests")
+        "${CMAKE_CURRENT_SOURCE_DIR}/sdk/include" "${CMAKE_CURRENT_SOURCE_DIR}/tests")
     target_include_directories(shader-wasm-runtime-tests SYSTEM PRIVATE "${WASMTIME_INCLUDE_DIR}")
     add_test(NAME shader-wasm-runtime-tests COMMAND shader-wasm-runtime-tests "${wasm_test_guest}")
 

@@ -18,4 +18,4 @@ static int32_t fault_job(HyprimateWindowWorkerJobV1 *job) {
 }
 
 #define hyprimate_worker_job fault_job
-#include "../../examples/shaders/wasm-cloth-transition/simulation.cpp"
+#include "../../effects/wasm-cloth-transition/simulation.cpp"

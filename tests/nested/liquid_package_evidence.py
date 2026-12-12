@@ -42,7 +42,7 @@ DURATION = 880
 IDENT = 'liquid-authored-proof'
 DENIAL_WARNING = 'recentered Liquid Close is unsupported'
 ROOT = Path(__file__).resolve().parents[2]
-BUNDLED_MANIFEST = ROOT / 'examples/shaders/wasm-liquid/effect.json'
+BUNDLED_MANIFEST = ROOT / 'effects/wasm-liquid/effect.json'
 ARMS = ('open-tiled', 'open', 'move', 'resize-translated', 'resize-same-anchor',
         'edge-open', 'edge-close', 'close-fixed', 'close-recenter',
         'close-fixed-clipped', 'close-recenter-clipped', 'close-interrupted',

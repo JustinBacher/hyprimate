@@ -7,7 +7,7 @@
 #include <string>
 #include <utility>
 
-#include "../../../examples/shaders/hyprimate_window_v1.h"
+#include "hyprimate_window_v1.h"
 #include "Check.hpp"
 #include "GlHarness.hpp"
 

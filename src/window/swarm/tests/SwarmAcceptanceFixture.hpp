@@ -4,7 +4,7 @@
 #include <cstdint>
 #include <string_view>
 
-#include "../../../../examples/shaders/hyprimate_window_v1.h"
+#include "hyprimate_window_v1.h"
 #include "shader/GlesRuntime.hpp"
 #include "window/swarm/Swarm.hpp"
 

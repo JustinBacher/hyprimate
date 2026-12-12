@@ -17,7 +17,7 @@ import compute_evidence as evidence
 from cube_package_evidence import configure
 
 
-PACKAGES = evidence.ROOT / 'examples/shaders'
+PACKAGES = evidence.ROOT / 'effects'
 MATERIALS = {'melt_with_workspace': ('lava', 'melt.json'),
              'burn_up': ('lava', 'burn-up.json'),
              'cube_solid': ('cube', 'effect.json'),

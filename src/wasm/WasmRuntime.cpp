@@ -1,5 +1,5 @@
 #include "WasmRuntime.hpp"
-#include "../../examples/shaders/hyprimate_continuation_v1.h"
+#include "hyprimate_continuation_v1.h"
 #include "../window/ContinuationFacts.hpp"
 
 #include <wasmtime.h>

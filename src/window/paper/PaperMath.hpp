@@ -3,7 +3,7 @@
 #include <cmath>
 
 #ifdef __wasi__
-#include "../../../examples/shaders/hyprimate_math_v1.h"
+#include "hyprimate_math_v1.h"
 #endif
 
 namespace hyprimate::paper::math {

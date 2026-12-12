@@ -24,10 +24,10 @@ from construction_motion_evidence import HeldPointer, peer
 NAMESPACE = 'environment-evidence-pattern'
 PRIMARY_SIZE = (1280, 960)
 SECONDARY = 'ENVIRONMENT-FRACTIONAL'
-REFRACTION = ROOT / 'examples/shaders/refraction/effect.json'
-WATER = ROOT / 'examples/shaders/reactive-water/effect.json'
-BURN = ROOT / 'examples/shaders/reactive-burn/effect.json'
-EMITTER = ROOT / 'examples/shaders/environment-emitter/effect.json'
+REFRACTION = ROOT / 'effects/refraction/effect.json'
+WATER = ROOT / 'effects/reactive-water/effect.json'
+BURN = ROOT / 'effects/reactive-burn/effect.json'
+EMITTER = ROOT / 'effects/environment-emitter/effect.json'
 SETTLE_MS = 1400
 
 SCENE_CONFIG = '''

@@ -182,7 +182,7 @@ add_library(hyprimate-core STATIC
     src/workspace/rotation/RotationGeometry.cpp
     src/workspace/planet_hop/PlanetScene.cpp
 )
-target_include_directories(hyprimate-core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
+target_include_directories(hyprimate-core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src ${CMAKE_CURRENT_SOURCE_DIR}/sdk/include)
 target_compile_options(hyprimate-core PRIVATE -frtti $<$<CXX_COMPILER_ID:GNU>:-fno-gnu-unique>)
 find_package(Threads REQUIRED)
 target_link_libraries(hyprimate-core PRIVATE Threads::Threads)

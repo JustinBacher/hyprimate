@@ -60,12 +60,12 @@ if(BUILD_TESTING)
                     src/window/paper/tests/PaperCrumpleWasiFixture.hpp
                     src/window/paper/PaperCrumple.cpp src/window/paper/PaperCrumple.hpp
                     src/window/paper/PaperTopology.cpp src/window/paper/PaperTopology.hpp
-                    src/window/paper/PaperMath.hpp examples/shaders/hyprimate_math_v1.h
+                    src/window/paper/PaperMath.hpp sdk/include/hyprimate_math_v1.h
                     src/window/paper/PaperContact.cpp src/window/paper/PaperContact.hpp
                     src/window/paper/PaperInteraction.cpp src/window/paper/PaperInteraction.hpp
                     src/window/paper/PaperSurface.hpp src/shared/Core.hpp
-                    examples/shaders/hyprimate_window_v1.h examples/shaders/hyprimate_wasm_v1.h
-                    examples/shaders/wasm-cxx-no-io.cpp
+                    sdk/include/hyprimate_window_v1.h sdk/include/hyprimate_wasm_v1.h
+                    sdk/runtime/wasm-cxx-no-io.cpp
                 VERBATIM)
             add_custom_target(paper-crumple-wasi-guest DEPENDS "${paper_crumple_wasi}")
             add_executable(paper-crumple-wasi-replay src/window/paper/tests/PaperCrumpleWasiReplay.cpp)
@@ -73,7 +73,7 @@ if(BUILD_TESTING)
             target_link_libraries(paper-crumple-wasi-replay PRIVATE
                 shader-wasm hyprimate-core)
             target_include_directories(paper-crumple-wasi-replay PRIVATE
-                "${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders")
+                "${CMAKE_CURRENT_SOURCE_DIR}/sdk/include")
             add_test(NAME paper-crumple-wasi-replay
                 COMMAND paper-crumple-wasi-replay "${paper_crumple_wasi}")
 
@@ -84,26 +84,26 @@ if(BUILD_TESTING)
             add_custom_command(
                 OUTPUT "${paper_open_package}/simulation.wasm" "${paper_open_package}/effect.json"
                 COMMAND "${CMAKE_COMMAND}" -E env "WASI_SDK_PATH=${WASI_SDK_PATH}"
-                    bash "${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders/wasm-paper-crumple/build.sh"
+                    bash "${CMAKE_CURRENT_SOURCE_DIR}/effects/wasm-paper-crumple/build.sh"
                     "${paper_open_package}"
                 DEPENDS
-                    examples/shaders/wasm-paper-crumple/build.sh
-                    examples/shaders/wasm-paper-crumple/simulation.cpp
-                    examples/shaders/wasm-paper-crumple/effect.json
-                    examples/shaders/wasm-paper-crumple/paper-common.glsl
-                    examples/shaders/wasm-paper-crumple/paper.vert
-                    examples/shaders/wasm-paper-crumple/shadow-depth.vert
-                    examples/shaders/wasm-paper-crumple/desktop-shadow.vert
-                    examples/shaders/wasm-paper-worker/paper.frag
-                    examples/shaders/wasm-paper-worker/shadow-depth.frag
-                    examples/shaders/wasm-paper-worker/desktop-shadow.frag
-                    examples/shaders/wasm-paper-worker/present.frag
-                    examples/shaders/hyprimate_window_worker_v1.h examples/shaders/hyprimate_window_worker_v3.h
-                    examples/shaders/hyprimate_window_v1.h examples/shaders/hyprimate_wasm_v1.h
-                    examples/shaders/wasm-cxx-no-io.cpp
+                    effects/wasm-paper-crumple/build.sh
+                    effects/wasm-paper-crumple/simulation.cpp
+                    effects/wasm-paper-crumple/effect.json
+                    effects/wasm-paper-crumple/paper-common.glsl
+                    effects/wasm-paper-crumple/paper.vert
+                    effects/wasm-paper-crumple/shadow-depth.vert
+                    effects/wasm-paper-crumple/desktop-shadow.vert
+                    effects/wasm-paper-worker/paper.frag
+                    effects/wasm-paper-worker/shadow-depth.frag
+                    effects/wasm-paper-worker/desktop-shadow.frag
+                    effects/wasm-paper-worker/present.frag
+                    sdk/include/hyprimate_window_worker_v1.h sdk/include/hyprimate_window_worker_v3.h
+                    sdk/include/hyprimate_window_v1.h sdk/include/hyprimate_wasm_v1.h
+                    sdk/runtime/wasm-cxx-no-io.cpp
                     src/window/paper/PaperCrumple.cpp src/window/paper/PaperCrumple.hpp
                     src/window/paper/PaperTopology.cpp src/window/paper/PaperTopology.hpp
-                    src/window/paper/PaperMath.hpp examples/shaders/hyprimate_math_v1.h
+                    src/window/paper/PaperMath.hpp sdk/include/hyprimate_math_v1.h
                     src/window/paper/PaperContact.cpp src/window/paper/PaperContact.hpp
                     src/window/paper/PaperInteraction.cpp src/window/paper/PaperInteraction.hpp
                     src/window/paper/PaperInteractionHandoff.hpp

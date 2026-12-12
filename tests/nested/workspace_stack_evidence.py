@@ -18,7 +18,7 @@ import compute_evidence as evidence
 from cube_package_evidence import configure
 
 ROOT = Path(__file__).resolve().parents[2]
-PACKAGE = ROOT / 'examples/shaders/workspace-stack/effect.json'
+PACKAGE = ROOT / 'effects/workspace-stack/effect.json'
 PRESENTED = re.compile(
     r'workspace scene_stack presented .*?generation=(\d+) progress=(\S+) direction=(\S+) '
     r'source=(\d+) destination=(\d+) source_receipt=(\d+) destination_receipt=(\d+) '

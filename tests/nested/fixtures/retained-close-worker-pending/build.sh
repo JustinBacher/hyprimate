@@ -26,4 +26,4 @@ mkdir -p "$1"
 cp "$src"/{effect.json,triangle.vert,triangle.frag} "$1/"
 "$WASI_SDK_PATH/bin/clang" --target=wasm32-wasi -O2 -ffreestanding -nostartfiles \
   -Wl,--no-entry -Wl,--export-memory -Wl,--strip-all -Wl,--fatal-warnings \
-  -I "$root/examples/shaders" "$src/simulation.c" -o "$1/simulation.wasm"
+  -I "$root/sdk/include" "$src/simulation.c" -o "$1/simulation.wasm"

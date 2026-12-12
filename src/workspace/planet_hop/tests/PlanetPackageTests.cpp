@@ -37,7 +37,7 @@ namespace {
     bool BENCH = false;
     double bench_native_ms = 0, bench_package_ms = 0;
     long bench_native_frames = 0, bench_package_frames = 0;
-    std::string DEPTH_PNG = "examples/shaders/planet-hop/depth.png";
+    std::string DEPTH_PNG = "effects/planet-hop/depth.png";
 
     shader::GlProc resolver(const char *name) {
         return reinterpret_cast<shader::GlProc>(eglGetProcAddress(name));

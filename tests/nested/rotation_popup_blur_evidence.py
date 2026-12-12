@@ -32,7 +32,7 @@ from cube_package_evidence import configure, difference
 from smoke_native_evidence import scaled_monitor
 
 ROOT = Path(__file__).resolve().parents[2]
-PACKAGE = ROOT / 'examples/shaders/rotation/effect-live-layers.json'
+PACKAGE = ROOT / 'effects/rotation/effect-live-layers.json'
 MODES = ('morph', 'background', 'wallpaper', 'still')
 DURATION = 5000
 BOTTOM_RGBA = (1.0, .04, .04, .65)

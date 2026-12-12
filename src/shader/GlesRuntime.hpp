@@ -18,7 +18,7 @@
 #include "ContinuationHost.hpp"
 #include "WindowLifecycle.hpp"
 #include "PresentationTracker.hpp"
-#include "../../examples/shaders/hyprimate_continuation_v1.h"
+#include "hyprimate_continuation_v1.h"
 
 namespace hyprimate::wasm { class WindowWorkerPool; }
 

@@ -16,7 +16,7 @@ set(bundled_shader_packages
     fade lava motion particles planet-hop private-blend reactive-burn
     reactive-water refraction rotation wallpaper workspace workspace-stack)
 foreach(package IN LISTS bundled_shader_packages)
-    install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders/${package}"
+    install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/effects/${package}"
         DESTINATION "${CMAKE_INSTALL_DATADIR}/hyprimate/shaders"
         FILES_MATCHING PATTERN "*.json" PATTERN "*.frag" PATTERN "*.vert"
         PATTERN "*.glsl" PATTERN "*.u32le" PATTERN "*.png")
@@ -47,7 +47,7 @@ endif()
 
 # Package semantics and GLES execution have no compositor or EGL dependency.
 add_library(shader-package STATIC src/shader/Package.cpp src/shader/PackageSelection.cpp src/shader/ShaderSource.cpp src/shader/PackageValidation.cpp)
-target_include_directories(shader-package PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
+target_include_directories(shader-package PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src ${CMAKE_CURRENT_SOURCE_DIR}/sdk/include)
 target_compile_definitions(shader-package PRIVATE HYPRIMATE_BUNDLED_SHADER_DIR="${HYPRIMATE_BUNDLED_SHADER_DIR}")
 target_link_libraries(shader-package PRIVATE PNG::PNG nlohmann_json::nlohmann_json compute-source)
 
@@ -57,7 +57,7 @@ add_library(shader-gles STATIC
     src/shader/GlesState.cpp
     src/shader/GlesProgram.cpp
     src/shader/GlesInstanceStorage.cpp)
-target_include_directories(shader-gles PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
+target_include_directories(shader-gles PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src ${CMAKE_CURRENT_SOURCE_DIR}/sdk/include)
 target_link_libraries(shader-gles PUBLIC shader-package compute-gles)
 foreach(target shader-package shader-gles)
     target_compile_options(${target} PRIVATE -frtti $<$<CXX_COMPILER_ID:GNU>:-fno-gnu-unique>)
@@ -79,7 +79,7 @@ add_custom_target(hyprimate-packages)
 
 # Swarm is a complete first-party package in every normal install. Build it once
 # with the configured SDK; installed users need only the packaged WASM module.
-set(swarm_guest_dir "${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders/wasm-swarm")
+set(swarm_guest_dir "${CMAKE_CURRENT_SOURCE_DIR}/effects/wasm-swarm")
 set(swarm_guest_output "${CMAKE_CURRENT_BINARY_DIR}/swarm-shaders/wasm-swarm")
 file(GLOB swarm_guest_shader_sources CONFIGURE_DEPENDS
     "${swarm_guest_dir}/*.vert" "${swarm_guest_dir}/*.frag")
@@ -100,15 +100,15 @@ file(GLOB_RECURSE swarm_guest_headers CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/src/window/swarm/*.hpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/shared/*.h"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/shared/*.hpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders/*.h"
-    "${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders/*.hpp")
+    "${CMAKE_CURRENT_SOURCE_DIR}/sdk/include/*.h"
+    "${CMAKE_CURRENT_SOURCE_DIR}/sdk/include/*.hpp")
 add_custom_command(OUTPUT ${swarm_guest_outputs}
     COMMAND ${CMAKE_COMMAND} -E env "WASI_SDK_PATH=$ENV{WASI_SDK_PATH}"
         "HYPRIMATE_SWARM_MATH_MODE=5" bash "${swarm_guest_dir}/build.sh"
         "${swarm_guest_output}" "${CMAKE_CURRENT_SOURCE_DIR}/src/window/swarm/sprites/spider.png"
     DEPENDS ${swarm_guest_package_inputs} ${swarm_guest_headers}
         "${CMAKE_CURRENT_SOURCE_DIR}/src/window/swarm/sprites/spider.png"
-        "${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders/wasm-cxx-no-io.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/sdk/runtime/wasm-cxx-no-io.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/src/window/swarm/Swarm.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/src/window/swarm/SwarmStep.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/src/window/swarm/SwarmSpriteProjection.cpp"
@@ -123,7 +123,7 @@ install(FILES ${swarm_guest_outputs}
 # explicitly staged copy owns its destination; the built copy is skipped then.
 file(GLOB_RECURSE generated_shader_headers CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/src/*.h" "${CMAKE_CURRENT_SOURCE_DIR}/src/*.hpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders/*.h" "${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders/*.hpp")
+    "${CMAKE_CURRENT_SOURCE_DIR}/sdk/include/*.h" "${CMAKE_CURRENT_SOURCE_DIR}/sdk/include/*.hpp")
 list(FILTER generated_shader_headers EXCLUDE REGEX "^${CMAKE_CURRENT_SOURCE_DIR}/src/compositors/")
 set(generated_shader_dir "${CMAKE_CURRENT_BINARY_DIR}/generated-shaders")
 set(generated_shader_checks)
@@ -171,7 +171,7 @@ foreach(package IN LISTS generated_shader_packages)
     list(TRANSFORM model_sources PREPEND "${CMAKE_CURRENT_SOURCE_DIR}/")
     set(package_globs)
     foreach(extension cpp hpp sh py json glsl vert frag)
-        list(APPEND package_globs "${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders/${family}*/*.${extension}")
+        list(APPEND package_globs "${CMAKE_CURRENT_SOURCE_DIR}/effects/${family}*/*.${extension}")
     endforeach()
     file(GLOB package_inputs CONFIGURE_DEPENDS ${package_globs} ${model_sources})
     set(package_output "${generated_shader_dir}/${package}")
@@ -181,9 +181,9 @@ foreach(package IN LISTS generated_shader_packages)
     endforeach()
     add_custom_command(OUTPUT ${package_outputs} ${package_probe_outputs}
         COMMAND ${CMAKE_COMMAND} -E env "WASI_SDK_PATH=$ENV{WASI_SDK_PATH}"
-            bash "${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders/${package}/build.sh" "${package_output}" ${package_extra_args}
+            bash "${CMAKE_CURRENT_SOURCE_DIR}/effects/${package}/build.sh" "${package_output}" ${package_extra_args}
         DEPENDS ${package_inputs} ${generated_shader_headers}
-            "${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders/wasm-cxx-no-io.cpp"
+            "${CMAKE_CURRENT_SOURCE_DIR}/sdk/runtime/wasm-cxx-no-io.cpp"
         VERBATIM)
     add_custom_target(${package}-package DEPENDS ${package_outputs} ${package_probe_outputs})
     add_dependencies(hyprimate-packages ${package}-package)
@@ -210,7 +210,7 @@ if(HYPRIMATE_COMPUTE_BENCH_ADAPTER)
     target_sources(shader-gles PRIVATE src/compute/tests/NestedCpuAdapter.cpp)
     target_compile_definitions(shader-gles PUBLIC HYPRIMATE_COMPUTE_BENCH_ADAPTER)
     target_compile_definitions(shader-gles PRIVATE
-        HYPRIMATE_SHADER_EXAMPLES="${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders")
+        HYPRIMATE_SHADER_EXAMPLES="${CMAKE_CURRENT_SOURCE_DIR}/effects")
 endif()
 
 if(BUILD_TESTING)
@@ -218,7 +218,7 @@ if(BUILD_TESTING)
     target_link_libraries(compute-package-example-tests PRIVATE shader-gles PkgConfig::TEST_EGL)
     target_include_directories(compute-package-example-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
     add_test(NAME compute-package-example-tests COMMAND compute-package-example-tests
-        "${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders")
+        "${CMAKE_CURRENT_SOURCE_DIR}/effects")
     set_tests_properties(compute-package-example-tests PROPERTIES
         ENVIRONMENT "EGL_PLATFORM=surfaceless" SKIP_RETURN_CODE 77)
 
@@ -240,7 +240,7 @@ if(BUILD_TESTING)
     add_dependencies(backend-selection-tests generate-config)
     target_include_directories(backend-selection-tests PRIVATE ${CONFIG_GENERATED_DIR})
     target_compile_definitions(backend-selection-tests PRIVATE
-        HYPRIMATE_SHADER_EXAMPLES="${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders")
+        HYPRIMATE_SHADER_EXAMPLES="${CMAKE_CURRENT_SOURCE_DIR}/effects")
     add_test(NAME backend-selection-tests COMMAND backend-selection-tests)
 
     add_executable(shader-package-selection-tests src/shader/tests/PackageSelectionTests.cpp)
@@ -260,7 +260,7 @@ if(BUILD_TESTING)
     target_link_libraries(shader-gles-tests PRIVATE shader-gles PkgConfig::TEST_EGL)
     target_include_directories(shader-gles-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
     target_compile_definitions(shader-gles-tests PRIVATE
-        HYPRIMATE_SHADER_EXAMPLES="${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders")
+        HYPRIMATE_SHADER_EXAMPLES="${CMAKE_CURRENT_SOURCE_DIR}/effects")
     add_test(NAME shader-gles-tests COMMAND shader-gles-tests)
     set_tests_properties(shader-gles-tests PROPERTIES
         ENVIRONMENT "EGL_PLATFORM=surfaceless" SKIP_RETURN_CODE 77)
@@ -336,7 +336,7 @@ if(BUILD_TESTING)
             set(output "${${guest_variable}}")
             add_custom_command(OUTPUT "${output}"
                 COMMAND "${WASM_CLANG}" --target=wasm32 -O2 -ffreestanding
-                    -I "${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders"
+                    -I "${CMAKE_CURRENT_SOURCE_DIR}/sdk/include"
                     -MMD -MF "${output}.d" -MT "${output}" -c
                     "${CMAKE_CURRENT_SOURCE_DIR}/src/shader/tests/CaptureLifecycleGuest.c" -o "${output}.o"
                 COMMAND "${WASM_LD}" --no-entry --export-memory --max-memory=${memory_limit}
@@ -454,8 +454,8 @@ if(BUILD_TESTING)
                     examples/shaders/wasm-claw/ClawModel.cpp examples/shaders/wasm-claw/ClawModel.hpp
                     examples/shaders/wasm-claw/effect.json examples/shaders/wasm-claw/claw.glsl
                     examples/shaders/wasm-claw/rest.frag examples/shaders/wasm-claw/shreds.vert
-                    examples/shaders/wasm-claw/shreds.frag examples/shaders/hyprimate_window_v1.h
-                    examples/shaders/hyprimate_wasm_v1.h examples/shaders/wasm-cxx-no-io.cpp
+                    examples/shaders/wasm-claw/shreds.frag sdk/include/hyprimate_window_v1.h
+                    sdk/include/hyprimate_wasm_v1.h sdk/runtime/wasm-cxx-no-io.cpp
                 VERBATIM)
             add_custom_target(shader-claw-package DEPENDS "${claw_package}/simulation.wasm" ${claw_assets})
             add_executable(shader-claw-package-replay src/shader/tests/ClawPackageReplay.cpp)
@@ -480,5 +480,5 @@ if(BUILD_TESTING)
     target_link_libraries(shader-runtime-bench PRIVATE shader-gles PkgConfig::TEST_EGL)
     target_include_directories(shader-runtime-bench PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
     target_compile_definitions(shader-runtime-bench PRIVATE
-        HYPRIMATE_SHADER_EXAMPLES="${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders")
+        HYPRIMATE_SHADER_EXAMPLES="${CMAKE_CURRENT_SOURCE_DIR}/effects")
 endif()

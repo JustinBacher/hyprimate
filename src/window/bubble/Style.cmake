@@ -46,7 +46,7 @@ if(BUILD_TESTING)
     add_executable(bubble-producer-tests
         src/window/bubble/tests/BubbleProducerTests.cpp
         src/window/bubble/BubblePackage.cpp)
-    target_include_directories(bubble-producer-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders)
+    target_include_directories(bubble-producer-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/sdk/include)
     target_link_libraries(bubble-producer-tests PRIVATE hyprimate-core)
     add_test(NAME bubble-producer-tests COMMAND bubble-producer-tests)
 
@@ -112,7 +112,7 @@ if(BUILD_TESTING)
             src/window/bubble/tests/BubbleScreenReplay.cpp
             src/window/bubble/BubbleScreen.cpp)
         target_include_directories(shader-bubble-screen-replay PRIVATE
-            ${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders)
+            ${CMAKE_CURRENT_SOURCE_DIR}/sdk/include)
         target_link_libraries(shader-bubble-screen-replay PRIVATE
             shader-wasm hyprimate-core)
         add_executable(shader-bubble-fuel-probe EXCLUDE_FROM_ALL

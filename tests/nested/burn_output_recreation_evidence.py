@@ -169,7 +169,7 @@ def main():
     if args.package is not None:
         parser.error('--package conflicts with the stock-default Burn route; omit it')
     plugin = args.plugin.resolve(strict=True)
-    manifest = Path(__file__).resolve().parents[2] / 'examples/shaders/wasm-burn/effect.json'
+    manifest = Path(__file__).resolve().parents[2] / 'effects/wasm-burn/effect.json'
     if not plugin.is_file() or not manifest.is_file():
         parser.error('expected plugin and bundled package manifest')
     node = evidence.resolve_render_node(args.render_node)

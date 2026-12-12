@@ -19,7 +19,7 @@
 #include "shader/GlesRuntime.hpp"
 #include "window/burn/BurnMaterial.hpp"
 #include "window/burn/BurnShaders.hpp"
-#include "../../../../examples/shaders/wasm-burn/ground_record.hpp"
+#include "../../../../effects/wasm-burn/ground_record.hpp"
 
 namespace s = hyprimate::shader;
 using hyprimate::Box;

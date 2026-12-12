@@ -77,7 +77,7 @@ if(BUILD_TESTING)
                         src/window/swarm/tests/SwarmProbe.hpp src/window/swarm/tests/SwarmSnapshot.hpp
                         src/window/swarm/Swarm.cpp src/window/swarm/SwarmStep.cpp
                         src/window/swarm/Swarm.hpp src/window/swarm/SwarmDetail.hpp
-                        examples/shaders/wasm-swarm/math.cpp examples/shaders/hyprimate_math_v1.h
+                        effects/wasm-swarm/math.cpp sdk/include/hyprimate_math_v1.h
                     VERBATIM)
                 list(APPEND swarm_probe_guests "${guest}")
             endforeach()
@@ -85,11 +85,11 @@ if(BUILD_TESTING)
             add_executable(swarm-cpu-parity src/window/swarm/tests/SwarmCpuParity.cpp)
             add_dependencies(swarm-cpu-parity swarm-cpu-probe-guests)
             target_link_libraries(swarm-cpu-parity PRIVATE shader-wasm hyprimate-core)
-            target_include_directories(swarm-cpu-parity PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders")
+            target_include_directories(swarm-cpu-parity PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/sdk/include")
             add_executable(swarm-cpu-bench EXCLUDE_FROM_ALL src/window/swarm/tests/SwarmCpuBench.cpp)
             add_dependencies(swarm-cpu-bench swarm-cpu-probe-guests)
             target_link_libraries(swarm-cpu-bench PRIVATE shader-wasm hyprimate-core)
-            target_include_directories(swarm-cpu-bench PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders")
+            target_include_directories(swarm-cpu-bench PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/sdk/include")
             add_test(NAME swarm-cpu-parity COMMAND swarm-cpu-parity ${swarm_probe_guests})
         endif()
         add_executable(shader-swarm-package-replay EXCLUDE_FROM_ALL

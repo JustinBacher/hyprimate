@@ -12,7 +12,7 @@
 #include "GlHarness.hpp"
 #include "shader/GlesRuntime.hpp"
 #include "window/burn/BurnGround.hpp"
-#include "../../../../examples/shaders/wasm-burn/ground_model.hpp"
+#include "../../../../effects/wasm-burn/ground_model.hpp"
 
 namespace s = hyprimate::shader;
 using namespace hyprimate;

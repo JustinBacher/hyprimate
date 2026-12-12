@@ -15,7 +15,7 @@ COMMON=(--target=wasm32-wasi --sysroot="$WASI_SDK_PATH/share/wasi-sysroot" -std=
     -fno-exceptions -fno-rtti -fno-threadsafe-statics -fno-use-cxa-atexit -ffreestanding
     -D'_LIBCPP_VERBOSE_ABORT(...)=(__builtin_trap())' -DHYPRIMATE_PAPER_CONTACT_METER
     "-DPAPER_METER_SERIAL=${SERIAL}ULL" "-DPAPER_METER_LIMIT=${LIMIT}ULL"
-    -ffunction-sections -fdata-sections -I"$ROOT/src" -I"$ROOT/examples/shaders")
+    -ffunction-sections -fdata-sections -I"$ROOT/src" -I"$ROOT/sdk/include")
 # Set PAPER_CONTACT_POLICY=standard to compare the original solver.
 case "${PAPER_CONTACT_POLICY:-compact}" in
     compact) COMMON+=(-DHYPRIMATE_PAPER_COMPACT_CLOSE_CONTACT) ;;
@@ -25,7 +25,7 @@ esac
 SOURCES=("$ROOT/src/window/paper/tests/PaperContactMeterGuest.cpp"
     "$ROOT/src/window/paper/PaperCrumple.cpp" "$ROOT/src/window/paper/PaperTopology.cpp"
     "$ROOT/src/window/paper/PaperContact.cpp" "$ROOT/src/window/paper/PaperInteraction.cpp"
-    "$ROOT/examples/shaders/wasm-cxx-no-io.cpp" "$ROOT/src/window/paper/PaperRenderMesh.cpp")
+    "$ROOT/sdk/runtime/wasm-cxx-no-io.cpp" "$ROOT/src/window/paper/PaperRenderMesh.cpp")
 OBJECTS=()
 for i in "${!SOURCES[@]}"; do
     object="$WORK/$i.o"
@@ -35,7 +35,7 @@ done
 "$CXX" "${COMMON[@]}" -nostartfiles "${OBJECTS[@]}" \
     -Wl,--no-entry -Wl,--export-memory -Wl,--strip-all -Wl,--gc-sections -Wl,--fatal-warnings \
     -o "$OUT/simulation.wasm"
-PACKAGE="$ROOT/examples/shaders/wasm-paper-crumple"
+PACKAGE="$ROOT/effects/wasm-paper-crumple"
 cp "$PACKAGE/effect.json" "$PACKAGE/paper-common.glsl" "$PACKAGE/paper.vert" \
     "$PACKAGE/shadow-depth.vert" "$PACKAGE/desktop-shadow.vert" "$OUT/"
-cp "$ROOT/examples/shaders/wasm-paper-worker/"{paper.frag,shadow-depth.frag,desktop-shadow.frag,present.frag} "$OUT/"
+cp "$ROOT/effects/wasm-paper-worker/"{paper.frag,shadow-depth.frag,desktop-shadow.frag,present.frag} "$OUT/"

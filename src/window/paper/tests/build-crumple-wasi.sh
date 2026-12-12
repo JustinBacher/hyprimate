@@ -10,11 +10,11 @@ CXX="$WASI_SDK_PATH/bin/clang++"
 COMMON=(--target=wasm32-wasi --sysroot="$WASI_SDK_PATH/share/wasi-sysroot" -std=c++23 -O2 -DNDEBUG
     -fno-exceptions -fno-rtti -fno-threadsafe-statics -fno-use-cxa-atexit -ffreestanding
     -D'_LIBCPP_VERBOSE_ABORT(...)=(__builtin_trap())'
-    -ffunction-sections -fdata-sections -I"$ROOT/src" -I"$ROOT/examples/shaders")
+    -ffunction-sections -fdata-sections -I"$ROOT/src" -I"$ROOT/sdk/include")
 SOURCES=("$ROOT/src/window/paper/tests/PaperCrumpleWasiGuest.cpp"
     "$ROOT/src/window/paper/PaperCrumple.cpp" "$ROOT/src/window/paper/PaperTopology.cpp"
     "$ROOT/src/window/paper/PaperContact.cpp" "$ROOT/src/window/paper/PaperInteraction.cpp"
-    "$ROOT/examples/shaders/wasm-cxx-no-io.cpp")
+    "$ROOT/sdk/runtime/wasm-cxx-no-io.cpp")
 OBJECTS=()
 for i in "${!SOURCES[@]}"; do
     object="$WORK/$i.o"

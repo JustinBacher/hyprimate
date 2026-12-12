@@ -25,7 +25,7 @@
 #include "window/construction/ConstructionCloseSite.hpp"
 #include "window/construction/ConstructionPublication.hpp"
 #include "window/construction/ConstructionSite.hpp"
-#include "../../../../examples/shaders/hyprimate_window_v1.h"
+#include "hyprimate_window_v1.h"
 
 namespace {
 namespace s = hyprimate::shader;

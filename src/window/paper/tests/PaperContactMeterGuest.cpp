@@ -65,7 +65,7 @@ std::int32_t meter_output(std::uint32_t slot, const void *data, std::uint32_t by
 #define hyprimate_worker_job meter_job
 #define hyprimate_window_stage_output meter_output
 #define simulate paper_meter_model_simulate
-#include "../../../../examples/shaders/wasm-paper-crumple/simulation.cpp"
+#include "../../../../effects/wasm-paper-crumple/simulation.cpp"
 #undef simulate
 #undef hyprimate_window_stage_output
 #undef hyprimate_worker_job

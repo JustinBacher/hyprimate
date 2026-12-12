@@ -1,6 +1,6 @@
 #pragma once
 
-#include "../../examples/shaders/hyprimate_window_worker_v3.h"
+#include "hyprimate_window_worker_v3.h"
 #include "window/ContinuationFacts.hpp"
 
 #include <array>

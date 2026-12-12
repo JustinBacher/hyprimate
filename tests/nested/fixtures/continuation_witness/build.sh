@@ -17,10 +17,10 @@ if (( body )); then
   if (( worker )); then flags+=(-DWORKER_WITNESS=1); fi
   "$WASI_SDK_PATH/bin/clang" --target=wasm32-wasi -O2 -ffreestanding -nostartfiles \
     -Wl,--no-entry -Wl,--export-memory -Wl,--strip-all -Wl,--fatal-warnings \
-    "${flags[@]}" -I "$root/examples/shaders" "$src/witness.c" -o "$1/witness.wasm"
+    "${flags[@]}" -I "$root/sdk/include" "$src/witness.c" -o "$1/witness.wasm"
 else
   cp "$src"/{effect.json,foreground.frag,marker.vert,marker.frag} "$1/"
   "$WASI_SDK_PATH/bin/clang" --target=wasm32-wasi -O2 -ffreestanding -nostartfiles \
     -Wl,--no-entry -Wl,--export-memory -Wl,--strip-all -Wl,--fatal-warnings \
-    -I "$root/examples/shaders" "$src/witness.c" -o "$1/witness.wasm"
+    -I "$root/sdk/include" "$src/witness.c" -o "$1/witness.wasm"
 fi

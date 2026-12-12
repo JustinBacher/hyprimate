@@ -15,7 +15,7 @@ import workspace_revocation_evidence as revocation
 import workspace_stack_evidence as stack
 
 ROOT = Path(__file__).resolve().parents[2]
-ROTATION = ROOT / 'examples/shaders/rotation/effect-live-layers.json'
+ROTATION = ROOT / 'effects/rotation/effect-live-layers.json'
 DURATION = 8000
 BOTTOM = (820, 450, 1040, 562)  # Includes all five existing probe samples.
 TOP = (1056, 848, 1280, 960)

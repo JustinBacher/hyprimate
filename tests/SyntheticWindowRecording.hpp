@@ -12,7 +12,7 @@
 #include <string_view>
 #include <vector>
 #include <nlohmann/json.hpp>
-#include "../examples/shaders/hyprimate_window_v1.h"
+#include "hyprimate_window_v1.h"
 
 namespace hyprimate::test::recording {
 using Json = nlohmann::json;

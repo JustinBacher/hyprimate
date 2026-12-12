@@ -74,7 +74,7 @@ if(BUILD_TESTING)
     add_dependencies(planet-package-tests generate-planet-shaders)
     target_include_directories(planet-package-tests PRIVATE ${CONFIG_GENERATED_DIR} tests)
     target_link_libraries(planet-package-tests PRIVATE planet-gl shader-gles PkgConfig::TEST_EGL PNG::PNG)
-    set(PLANET_PACKAGE "${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders/planet-hop/effect.json")
+    set(PLANET_PACKAGE "${CMAKE_CURRENT_SOURCE_DIR}/effects/planet-hop/effect.json")
     add_test(NAME planet-package-tests COMMAND planet-package-tests "${PLANET_PACKAGE}")
     set_tests_properties(planet-package-tests PROPERTIES
         ENVIRONMENT "EGL_PLATFORM=surfaceless" SKIP_RETURN_CODE 77)

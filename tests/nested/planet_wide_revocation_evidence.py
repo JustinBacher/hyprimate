@@ -19,7 +19,7 @@ import workspace_stack_evidence as stack
 
 ROOT = Path(__file__).resolve().parents[2]
 LAYERS = ROOT / 'tests/nested/workspace_stack_evidence.py'
-PACKAGE = ROOT / 'examples/shaders/planet-hop/effect-wide.json'
+PACKAGE = ROOT / 'effects/planet-hop/effect-wide.json'
 PROBE_PREFIX = 'workspace-revocation-probe '
 SAMPLE = (900, 500)
 TOP_SAMPLE = (1100, 900)

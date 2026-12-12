@@ -2161,7 +2161,7 @@ void main() { shade(color); }
 
     void compute_instances_keep_authorized_state_and_generation() {
         const auto source = std::filesystem::path(__FILE__).parent_path().parent_path().parent_path().parent_path();
-        const auto fixture = source / "examples/shaders/compute-stencil/effect.json";
+        const auto fixture = source / "effects/compute-stencil/effect.json";
         auto loaded = load_package(fixture.string());
         CHECK(loaded.has_value());
         if (!loaded) return;

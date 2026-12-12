@@ -14,7 +14,7 @@ if(BUILD_TESTING)
     endforeach()
     add_executable(burn-ground-routed-tests src/window/burn/tests/BurnGroundRoutedTests.cpp)
     target_include_directories(burn-ground-routed-tests PRIVATE
-        "${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders")
+        "${CMAKE_CURRENT_SOURCE_DIR}/sdk/include")
     target_link_libraries(burn-ground-routed-tests PRIVATE burn-oracle)
     add_test(NAME burn-ground-routed-tests COMMAND burn-ground-routed-tests)
 
@@ -44,6 +44,6 @@ if(BUILD_TESTING)
             shader-gles burn-oracle PkgConfig::TEST_EGL)
         target_include_directories(shader-burn-ground-package-replay PRIVATE
             "${CMAKE_CURRENT_SOURCE_DIR}/tests"
-            "${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders")
+            "${CMAKE_CURRENT_SOURCE_DIR}/sdk/include")
     endif()
 endif()

@@ -18,7 +18,7 @@ import workspace_live_layers_evidence as live
 import workspace_stack_evidence as stack
 
 ROOT = Path(__file__).resolve().parents[2]
-PACKAGE = ROOT / 'examples/shaders/rotation/effect-live-layers.json'
+PACKAGE = ROOT / 'effects/rotation/effect-live-layers.json'
 MODES = ('morph', 'background', 'wallpaper', 'still')
 DURATION = 5000
 
