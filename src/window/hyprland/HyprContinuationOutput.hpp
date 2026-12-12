@@ -47,7 +47,6 @@ class CHyprContinuationOutput : public IHyprContinuationBinding {
     // the equivalent facts from native events and ignores these.
     virtual void render_begin(const PHLMONITOR &, Render::CRenderContext &) noexcept {}
     virtual void render_end(const PHLMONITOR &) noexcept {}
-    virtual void frame_presented(hyprimate::animation::MonitorId) noexcept {}
     // RENDER_PRE_WINDOW for one window: native queues its under-owner wake here, before the
     // window's own elements.
     virtual void before_window(const PHLMONITOR &, Render::CRenderContext &, const PHLWINDOW &) noexcept {}

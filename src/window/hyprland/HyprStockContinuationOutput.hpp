@@ -23,12 +23,10 @@ namespace Screenshare { class CScreenshareManager; }
 // the fence's and is recorded as ContinuationEvidence::Stock:
 //   issued    a PostWallpaper or PostWindows pass element was added for this frame;
 //   executed  that element's draw ran in a live, real, non-capture target on
-//             the intended monitor with the session unlocked;
-//   presented the monitor's output present event arrived after execution.
-// composed is derived from executed, queued/result from presented. A frame
-// whose element did not execute, or whose present never arrives before the next
-// acquisition, fails closed and retires the output's scopes; nothing is rolled
-// back. Stock receipts are never cleanup or exclusion evidence.
+//             the intended monitor with the session unlocked.
+// Stock present events cannot be associated with a witness, so they produce no
+// physical receipts. A composed transaction remains unassociated and is canceled
+// at the next acquisition or invalidation; its scopes are retired, not rolled back.
 //
 // Stock owner draws do not prove contributor privacy across the wake lifetime
 // or capture exclusion of its composited pixels, so owner records are denied.
@@ -46,14 +44,11 @@ class CHyprStockContinuationOutput final : public CHyprContinuationOutput {
     void render_begin(const PHLMONITOR &, Render::CRenderContext &) noexcept override;
     void plan(const PHLMONITOR &, Render::CRenderContext &, hyprimate::shader::ContinuationPlanStage) noexcept override;
     void render_end(const PHLMONITOR &) noexcept override;
-    void frame_presented(hyprimate::animation::MonitorId) noexcept override;
     void invalidate(const PHLMONITORREF & = {}) noexcept override;
     void remove_monitor(const PHLMONITOR &) noexcept override;
     [[nodiscard]] bool needs_frame(hyprimate::animation::MonitorId) const noexcept override;
     [[nodiscard]] std::size_t ready_scopes(const hyprimate::animation::SubmissionWitness &,
         std::span<ReadyScope>) const noexcept override;
-    [[nodiscard]] std::optional<hyprimate::animation::ScreenRevision> committed_revision(
-        const hyprimate::animation::ScopedContinuation &, const hyprimate::animation::CommitReceipt &) const noexcept override;
     void require_clean(const hyprimate::animation::SubmissionWitness &) noexcept override {}
 
     void owner_live_draw(hyprimate::animation::Handle, const PHLWINDOWREF &, Render::CRenderContext &) noexcept override {}
@@ -109,12 +104,11 @@ class CHyprStockContinuationOutput final : public CHyprContinuationOutput {
     CFunctionHook *m_save_hook = nullptr, *m_commit_hook = nullptr;
     bool m_capture_hooks_active = false;
     struct Output {
-        bool used = false, active = false, composed = false, queued = false, issued = false, executed = false;
+        bool used = false, active = false, composed = false, issued = false, executed = false;
         bool ticked = false;
         PHLMONITORREF monitor;
         std::uint64_t wallpaper_token = 0;
         hyprimate::animation::SubmissionWitness witness{};
-        std::uint64_t commit_id = 0;
     };
     Output *find(const PHLMONITOR &) noexcept;
     Output *find(hyprimate::animation::MonitorId) noexcept;
@@ -145,15 +139,9 @@ class CHyprStockContinuationOutput final : public CHyprContinuationOutput {
     [[nodiscard]] const Footprint *footprint(hyprimate::animation::MonitorId) const noexcept;
     std::array<std::uint64_t, 64> m_incarnations{};
     std::array<hyprimate::animation::MonitorId, 64> m_incarnation_monitor{};
-    std::uint64_t m_next_serial = 0, m_next_token = 0, m_next_commit = 0;
-    struct PresentListener {
-        PHLMONITORREF monitor;
-        CHyprSignalListener listener;
-    };
-    std::vector<PresentListener> m_present;
+    std::uint64_t m_next_serial = 0, m_next_token = 0;
     std::shared_ptr<int> m_alive = std::make_shared<int>(0);
     std::uint64_t &incarnation(hyprimate::animation::MonitorId) noexcept;
-    void attach_present(const PHLMONITOR &) noexcept;
     Render::CRenderContext *m_plan_context = nullptr;
     Output *m_plan_output = nullptr;
     bool m_planning = false;
@@ -163,5 +151,4 @@ class CHyprStockContinuationOutput final : public CHyprContinuationOutput {
     const CRegion *m_draw_damage = nullptr;
     std::uint64_t m_draw_token = 0;
     Output *m_draw_output = nullptr;
-    std::optional<hyprimate::animation::CommitReceipt> m_result_authority;
 };

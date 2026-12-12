@@ -6525,9 +6525,80 @@ namespace {
         CHECK(f.paint(*tick, next));
         CHECK(!f.broker.erase_debt(next.output));
         CHECK(f.broker.composed({next, std::nullopt, {}, ContinuationEvidence::Stock}));
-        CHECK(f.broker.commit_queued(next, 9));
-        CHECK(f.broker.commit_result({next, 9, true, ContinuationEvidence::Stock}));
+        // Stock production never queues a broker commit id (see
+        // continuation_stock_delayed_present_cannot_settle_successor):
+        // next stays composed-unassociated, so even a delayed present
+        // translated with a fake backend id cannot settle it.
+        CHECK(!f.broker.commit_result({next, 9, true, ContinuationEvidence::Stock}));
+        CHECK(!f.broker.commit_result({next, 9, false, ContinuationEvidence::Stock}));
+        CHECK(!f.broker.commit_result({next, 0, true, ContinuationEvidence::Stock}));
+        CHECK(f.broker.cancel_unassociated(next));
+        CHECK(!f.broker.cancel_unassociated(next));
+        f.broker.revoke_output(next.output);
+        CHECK(!f.broker.retained_work(f.aggregate));
+    }
+    // Neither a zero nor an unrelated backend commit ID can settle a stock
+    // composition. The host cancels the unassociated transaction on the next
+    // render_begin, without touching an exact submission on another output.
+    void continuation_stock_delayed_present_cannot_settle_successor() {
+        ContinuationFixture f;
+        auto b = f.submission(1, 1);
+        b.evidence = ContinuationEvidence::Stock;
+        b.stock_token = 7;
+        b.exclusion_epoch = b.physical_output = b.swapchain = b.buffer = b.renderbuffer = 0;
+        b.scene_resources = b.context = b.backend = b.egl_owner = 0;
+        b.primary_pass = b.main_fb = b.main_color = b.out_fb = 0;
+        constexpr Admission stock{true, false, false, true};
+        CHECK(f.broker.acquire_submission(b, stock));
+        CHECK(f.broker.reserve_producer(f.producer, 0, PublicationKind::AcceptedOwnerDraw, f.limits, f.lanes));
+        CHECK(f.broker.reserve_scope(f.aggregate, f.limits));
+        const auto staged = f.stage(f.producer, b);
+        CHECK(staged);
+        if (!staged) return;
+        CHECK(f.broker.accept_stock_owner({*staged, b, f.scope, OwnerDrawProof::StockLiveDraw}));
+        CHECK(f.broker.seal_collection(b));
+        CHECK(f.broker.composed({b, std::nullopt, {}, ContinuationEvidence::Stock}));
+
+        // Independent exact/fence work on another output, staged before the
+        // ambiguous events: its producer sample must survive them and B's
+        // fail-closed cancellation untouched.
+        const auto exact = f.submission(2, 1);
+        CHECK(f.broker.acquire_submission(exact, f.PAINT));
+        const ProducerKey exact_producer{2, 10, 1, 1};
+        ScopedContinuation exact_aggregate{{10, 0, {2, 1}}, f.scope};
+        CHECK(f.broker.reserve_producer(exact_producer, 0, PublicationKind::AcceptedOwnerDraw, f.limits, f.lanes));
+        CHECK(f.broker.reserve_scope(exact_aggregate, f.limits));
+        const auto exact_staged = f.stage(exact_producer, exact);
+        CHECK(exact_staged);
+        if (!exact_staged) return;
+        CHECK(f.broker.accept_owner({*exact_staged, exact, f.scope, OwnerDrawProof::FinalMappedBody}));
+        CHECK(f.broker.seal_collection(exact));
+
+        // Delayed A success, delayed A failure and zero-ID presents arrive
+        // while B is composed. Production dispatches nothing for them;
+        // even translated at the broker with a fake backend id (9) or the
+        // unassociated zero id, neither outcome settles B: it never queued
+        // a commit id, so both receipts reject and B remains in flight.
+        CHECK(!f.broker.commit_result({b, 9, true, ContinuationEvidence::Stock}));
+        CHECK(!f.broker.commit_result({b, 9, false, ContinuationEvidence::Stock}));
+        CHECK(!f.broker.commit_result({b, 0, true, ContinuationEvidence::Stock}));
+        CHECK(!f.broker.commit_result({b, 0, false, ContinuationEvidence::Stock}));
         CHECK(f.broker.retained_work(f.aggregate));
+        CHECK(f.broker.retained_work(exact_aggregate));
+
+        // Next render_begin: B's unresolved unassociated transaction is
+        // cancelled closed, once, then its output is revoked. Had a delayed
+        // success settled B or a delayed failure revoked it early, this
+        // cancellation would now reject (no composed transaction left).
+        CHECK(f.broker.cancel_unassociated(b));
+        CHECK(!f.broker.cancel_unassociated(b));
+        CHECK(!f.broker.retained_work(f.aggregate));
+        f.broker.revoke_output(b.output);
+        CHECK(f.broker.retained_work(exact_aggregate));
+
+        // The exact private path still settles its sample normally.
+        CHECK(f.complete(exact));
+        CHECK(!f.complete(exact));
     }
     void continuation_publication_receipts_follow_broker_outcomes() {
         ContinuationFixture f;
@@ -8947,6 +9018,7 @@ int main() try {
     continuation_owner_detach_requires_exact_completed_repair();
     continuation_stock_abandon_requires_no_started_tick();
     continuation_stock_evidence_cannot_claim_fence_receipts();
+    continuation_stock_delayed_present_cannot_settle_successor();
     continuation_publication_receipts_follow_broker_outcomes();
     continuation_fifo_receipts_preserve_terminal_order();
     continuation_unassociated_async_failure_discards_pending_state();

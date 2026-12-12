@@ -202,7 +202,6 @@ CHyprStockContinuationOutput::CHyprStockContinuationOutput(void *plugin, CHyprWi
 CHyprStockContinuationOutput::~CHyprStockContinuationOutput() {
     remove_capture_hooks();
     m_alive.reset();
-    m_present.clear();
 }
 
 bool CHyprStockContinuationOutput::install() noexcept {
@@ -331,36 +330,13 @@ const char *CHyprStockContinuationOutput::live_route_failure(const Output &out, 
 }
 #endif
 
-void CHyprStockContinuationOutput::attach_present(const PHLMONITOR &monitor) noexcept {
-    if (!monitor || !monitor->m_output) return;
-    for (const auto &entry : m_present) if (entry.monitor.lock() == monitor) return;
-    const auto id = m->port.monitor_identity(monitor);
-    const PHLMONITORREF weak{monitor};
-    const std::weak_ptr<int> alive = m_alive;
-    try {
-        auto listener = monitor->m_output->events.present.listen(
-            [this, id, alive](const Aquamarine::IOutput::SPresentEvent &event) {
-                if (!alive.lock()) return;
-                if (!event.presented) {
-                    // A frame the output did not present is not evidence of a committed wake.
-                    if (auto *o = find(id); o && o->composed) fail(*o, "output did not present the frame");
-                    return;
-                }
-                frame_presented(id);
-            });
-        m_present.push_back({weak, std::move(listener)});
-    } catch (...) {}
-}
 
 void CHyprStockContinuationOutput::fail(Output &o, const char *reason) noexcept {
     const auto w = o.witness;
     const auto id = w.output.monitor;
     STOCK_DENY(reason);
-    // Close the broker's in-flight transaction with a failure, never a success.
-    if (o.composed) {
-        if (o.queued) m->broker.commit_result(CommitReceipt{w, o.commit_id, false, ContinuationEvidence::Stock});
-        else m->broker.cancel_unassociated(w);
-    }
+    // Stock has no association between a composed witness and a physical commit.
+    if (o.composed) m->broker.cancel_unassociated(w);
     m->broker.revoke_output(w.output);
     incarnation(id) += 1;
     m->discard_layers(w.output);
@@ -379,7 +355,6 @@ void CHyprStockContinuationOutput::fail(Output &o, const char *reason) noexcept 
         m->broker.revoke_staged(item.staged);
         item = {};
     }
-    if (m_result_authority && m_result_authority->witness == w) m_result_authority.reset();
     if (m_plan_output == &o) { m_plan_output = nullptr; m_plan_context = nullptr; m_planning = false; }
     o = {};
     if (m->callbacks) m->callbacks->on_revoked(w);
@@ -399,7 +374,6 @@ const CHyprStockContinuationOutput::Footprint *CHyprStockContinuationOutput::foo
 void CHyprStockContinuationOutput::frame(const PHLMONITOR &monitor, const FrameStamp &stamp) noexcept {
     CHyprContinuationOutput::frame(monitor, stamp);
     if (!m->installed || !monitor) return;
-    attach_present(monitor);
     if (copying_or_mirrored(monitor)) {
         for (std::size_t i = 0; i < m->scopes.size(); ++i) {
             if (!m->scopes[i] || m->scopes[i]->key.output.monitor != stamp.monitor ||
@@ -461,8 +435,7 @@ void CHyprStockContinuationOutput::render_begin(const PHLMONITOR &monitor, Rende
     const auto id = m->port.monitor_identity(monitor);
     if (!id) return;
     if (auto *previous = find(monitor)) {
-        STOCK_DENY("previous frame unresolved (present missing)");
-        // An unresolved frame (no present before this render) never becomes a success.
+        // A stock present cannot identify this submission, even with a nonzero ID.
         fail(*previous, "previous frame unresolved");
         return;
     }
@@ -794,31 +767,7 @@ void CHyprStockContinuationOutput::render_end(const PHLMONITOR &monitor) noexcep
     out->active = false;
     if (!out->composed) { fail(*out, "composed refused"); return; }
     m->callbacks->on_composed(receipt);
-    out = find(w);
-    if (!out) return;
-    out->commit_id = ++m_next_commit;
-    if (!m->broker.commit_queued(w, out->commit_id)) { fail(*out, "commit_queued refused"); return; }
-    out->queued = true;
-    m->callbacks->on_queued(w, out->commit_id);
-}
-
-void CHyprStockContinuationOutput::frame_presented(MonitorId monitor) noexcept {
-    auto *out = find(monitor);
-    if (!out || !out->composed || !out->queued || !m->callbacks) return;
-    const auto w = out->witness;
-    const auto native_monitor = out->monitor.lock();
-    if (copying_or_mirrored(native_monitor) && std::ranges::any_of(m->scopes, [&](const auto &scope) {
-            return scope && scope->key.output == w.output && observation_scope(*scope);
-        })) { fail(*out, "observation transport changed before present"); return; }
-    if (!m->validate_observations(w)) { fail(*out, "observation revoked before present"); return; }
-    const CommitReceipt receipt{w, out->commit_id, true, ContinuationEvidence::Stock};
-    if (!m->broker.commit_result(receipt)) { fail(*out, "commit_result refused"); return; }
-    m_result_authority = receipt;
-    m->callbacks->on_result(receipt);
-    m_result_authority.reset();
-    for (auto &tick : m->ticks) if (tick && tick->continuation.key.output == w.output && tick->submission == w.serial)
-        tick.reset();
-    if (auto *again = find(w)) *again = {};
+    // Without a witness-to-commit association, leave this transaction unqueued.
 }
 
 void CHyprStockContinuationOutput::invalidate(const PHLMONITORREF &monitor) noexcept {
@@ -852,7 +801,6 @@ void CHyprStockContinuationOutput::remove_monitor(const PHLMONITOR &monitor) noe
         item = {};
     }
     for (auto &frame : m->frames) if (frame.stamp.monitor == id) frame = {};
-    std::erase_if(m_present, [&](const auto &entry) { return entry.monitor.lock() == monitor; });
     m->broker.forget_monitor(id);
 }
 
@@ -885,13 +833,6 @@ std::size_t CHyprStockContinuationOutput::ready_scopes(const SubmissionWitness &
     return count;
 }
 
-std::optional<ScreenRevision> CHyprStockContinuationOutput::committed_revision(
-    const ScopedContinuation &scope, const CommitReceipt &result) const noexcept {
-    if (!m_result_authority || m_result_authority->witness != result.witness ||
-        m_result_authority->commit_id != result.commit_id || !result.success ||
-        result.evidence != ContinuationEvidence::Stock) return std::nullopt;
-    return m->broker.committed_revision(scope, result);
-}
 
 std::optional<hyprimate::shader::ContinuationOutputFacts> CHyprStockContinuationOutput::output_facts(
     const ScopedContinuation &scope, const SubmissionWitness &w) const noexcept {
@@ -1317,17 +1258,11 @@ bool CHyprStockContinuationOutput::with_layer_target_impl(const SubmissionWitnes
 
 bool CHyprStockContinuationOutput::promote_layer(const SubmissionWitness &w,
     const hyprimate::shader::ContinuationLayer &layer) noexcept {
-    if (!m->installed || !m_result_authority || m_result_authority->witness != w || !m_result_authority->success ||
-        m_result_authority->evidence != ContinuationEvidence::Stock ||
-        layer.state != hyprimate::shader::ContinuationLayerState::Candidate) return false;
-    for (auto &slot : m->layers) {
-        if (!slot.image || slot.borrowed || !slot.rendered || slot.output != w.output ||
-            !Impl::same_layer(slot.lease, layer)) continue;
-        const auto revision = m->broker.committed_revision(slot.scope, *m_result_authority);
-        if (!revision || *revision != layer.revision) return false;
-        slot.lease.state = hyprimate::shader::ContinuationLayerState::Committed;
-        return true;
-    }
+    // Stock present events cannot be associated with a witness, so there is
+    // no receipt that could authorize committing a candidate layer.
+    (void)w;
+    (void)layer;
+    STOCK_DENY("promote_layer: stock has no associated receipt");
     return false;
 }
 
