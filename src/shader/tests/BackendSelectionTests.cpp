@@ -431,6 +431,61 @@ namespace {
                 "mapped shading suppressed by escaped explicit key in consumer");
             check(!mapped_parameters_json(selector, mapped, R"({"shading":})"),
                 "malformed explicit JSON fails mapped_parameters_json");
+
+            // Cached mapping: one success per case. An unchanged key hits
+            // without reloading the manifest; a changed key evicts the
+            // case's slot, so returning to the old key remaps it; failures
+            // are not retained and clear() (forced reload) invalidates.
+            {
+                MappedParametersCache cache;
+                const auto first = mapped_parameters_json_cached(cache, Case::Open, selector,
+                    mapped, "{}");
+                check(bool(first) && first->find(R"("shading":5)") != std::string::npos,
+                    "mapped cache computes on miss");
+                check(cache.size() == 1, "mapped cache stores one success");
+                const auto again = mapped_parameters_json_cached(cache, Case::Open, selector,
+                    mapped, "{}");
+                check(again == first && cache.size() == 1, "mapped cache hits unchanged inputs");
+                // A unique key for the same case evicts the prior entry;
+                // the cache stays at one entry for that case.
+                const NamedValues distinct{{"shading", int_value(3)}};
+                const auto remapped = mapped_parameters_json_cached(cache, Case::Open, selector,
+                    distinct, "{}");
+                check(bool(remapped) && remapped->find(R"("shading":3)") != std::string::npos &&
+                        cache.size() == 1,
+                    "changed key evicts the case slot");
+                // Explicit JSON is part of the key; another case keeps its
+                // own slot.
+                const auto explicit_keyed = mapped_parameters_json_cached(cache, Case::Close,
+                    selector, mapped, R"({"shading":1})");
+                check(bool(explicit_keyed) &&
+                        explicit_keyed->find(R"("shading":1)") != std::string::npos &&
+                        cache.size() == 2,
+                    "mapped cache keys on explicit JSON per case");
+                std::error_code remove_error;
+                std::filesystem::remove(fixture.directory / "effect.json", remove_error);
+                check(!remove_error, "mapped cache fixture manifest removed");
+                // The live key still hits with no manifest to open.
+                check(mapped_parameters_json_cached(cache, Case::Open, selector, distinct,
+                        "{}") == remapped,
+                    "mapped cache hit needs no manifest reload");
+                check(!mapped_parameters_json(selector, distinct, "{}"),
+                    "uncached mapping still needs the manifest");
+                // Returning to the evicted key remaps it (and now fails
+                // without the manifest) instead of serving the stale entry.
+                check(!mapped_parameters_json_cached(cache, Case::Open, selector, mapped, "{}"),
+                    "evicted key remaps on return");
+                const NamedValues unseen{{"shading", int_value(2)}};
+                check(!mapped_parameters_json_cached(cache, Case::Open, selector, unseen,
+                        "{}") &&
+                        cache.size() == 2,
+                    "mapped cache does not retain failures");
+                cache.clear();
+                check(cache.empty() &&
+                        !mapped_parameters_json_cached(cache, Case::Open, selector, distinct,
+                            "{}"),
+                    "mapped cache clear invalidates for reload");
+            }
         }
     }
 

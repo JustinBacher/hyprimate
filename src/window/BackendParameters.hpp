@@ -9,9 +9,11 @@
 // over mapped values for the names it sets.
 
 #include <algorithm>
+#include <array>
 #include <charconv>
 #include <cmath>
 #include <optional>
+#include <ranges>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -105,6 +107,74 @@ namespace hyprimate::backend {
                 "\":" + detail::serialize(parsed->values.at(i));
         }
         result += "}";
+        return result;
+    }
+
+    // Cache of successful mapped_parameters_json results: one entry per
+    // window case, keyed on the selector, mapped values, and explicit
+    // JSON. Bundled requests refresh often (every props write); an
+    // unchanged key must not reload the package manifest. Keeping a
+    // single mapping per case (rather than accumulating every distinct
+    // key) bounds the cache as dynamic props change: storing a new key
+    // evicts that case's prior entry, and returning to an evicted key
+    // remaps it. Failures are never stored, so a later refresh retries
+    // and a forced reload (clear()) cannot retain a stale failure;
+    // workspace requests are never cached here.
+    class MappedParametersCache {
+      public:
+        [[nodiscard]] const std::string *find(Case which, std::string_view selector,
+            const NamedValues &mapped, std::string_view explicit_json) const {
+            if (const auto &entry = m_entries[case_index(which)]) {
+                if (entry->selector == selector && entry->explicit_json == explicit_json &&
+                    entry->mapped == mapped)
+                    return &entry->result;
+            }
+            return nullptr;
+        }
+        void store(Case which, std::string selector, NamedValues mapped,
+            std::string explicit_json, std::string result) {
+            m_entries[case_index(which)] = Entry{std::move(selector), std::move(mapped),
+                std::move(explicit_json), std::move(result)};
+        }
+        void clear() {
+            for (auto &entry : m_entries) entry.reset();
+        }
+        [[nodiscard]] bool empty() const noexcept {
+            return std::ranges::none_of(m_entries,
+                [](const auto &entry) { return entry.has_value(); });
+        }
+        [[nodiscard]] std::size_t size() const noexcept {
+            return static_cast<std::size_t>(std::ranges::count_if(m_entries,
+                [](const auto &entry) { return entry.has_value(); }));
+        }
+
+      private:
+        struct Entry {
+            std::string selector;
+            NamedValues mapped;
+            std::string explicit_json;
+            std::string result;
+        };
+
+        [[nodiscard]] static constexpr std::size_t case_index(Case which) noexcept {
+            return static_cast<std::size_t>(which);
+        }
+        std::array<std::optional<Entry>, 4> m_entries;
+        static_assert(static_cast<std::size_t>(Case::Resize) < 4,
+            "Case values must stay within the per-case cache slots");
+    };
+
+    // Cached mapped_parameters_json: a hit returns without resolving or
+    // loading the package; a miss computes once and stores only a success
+    // (evicting the case's prior entry).
+    inline std::optional<std::string> mapped_parameters_json_cached(
+        MappedParametersCache &cache, Case which, std::string_view selector,
+        const NamedValues &mapped, std::string_view explicit_json) {
+        if (const auto *hit = cache.find(which, selector, mapped, explicit_json)) return *hit;
+        auto result = mapped_parameters_json(selector, mapped, explicit_json);
+        if (result)
+            cache.store(which, std::string{selector}, mapped, std::string{explicit_json},
+                *result);
         return result;
     }
 

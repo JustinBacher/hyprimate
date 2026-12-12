@@ -10,6 +10,7 @@
 #include <set>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <aquamarine/output/Output.hpp>
@@ -68,7 +69,7 @@ namespace {
     // Explicit effect paths win. Otherwise package-only styles always use
     // their bundled packages; migration styles retain their per-case switch.
     std::array<SShaderModule::Request, SShaderModule::EVENT_COUNT> backend_shader_requests(
-        const hyprimate::config::SConfig &config) {
+        const hyprimate::config::SConfig &config, hyprimate::backend::MappedParametersCache &cache) {
         using namespace hyprimate::backend;
         auto requests = SShaderModule::requests(config);
         // Liquid cannot authorize recentered retained pixels on stock. Apply
@@ -83,10 +84,13 @@ namespace {
             if (!selector) continue;
             requests[i].path = std::string{*selector};
             requests[i].allow_native_fallback = allows_native_fallback(config.style);
-            requests[i].parameters =
-                mapped_parameters_json(*selector,
-                    window_parameters(config, config.style, CASES[i]), requests[i].parameters)
-                    .value_or(requests[i].parameters);
+            // Bundled cases only: an unchanged selector/mapped/explicit key
+            // reuses the cached JSON instead of reopening the manifest.
+            // A load failure keeps the explicit JSON (native fallback for
+            // migration styles) and is not cached.
+            if (auto mapped_json = mapped_parameters_json_cached(cache, CASES[i], *selector,
+                    window_parameters(config, config.style, CASES[i]), requests[i].parameters))
+                requests[i].parameters = std::move(*mapped_json);
             requests[i].duration =
                 window_backend_duration_ms(config, config.style, CASES[i], requests[i].duration);
         }
@@ -106,6 +110,10 @@ class CPluginRuntime::Impl {
 
   private:
     void configure(bool refresh_effects = false);
+    [[nodiscard]] std::array<std::optional<hyprimate::config::Style>, SShaderModule::EVENT_COUNT>
+        event_styles() const;
+    void apply_animation_policy(
+        const std::array<std::optional<hyprimate::config::Style>, SShaderModule::EVENT_COUNT> &styles);
     void update_inert();
     void warm_style();
     void configure_workspace(bool force = false);
@@ -139,6 +147,13 @@ class CPluginRuntime::Impl {
     std::unique_ptr<CWorkspaceAnimation> m_workspace;
     hyprimate::shader::ShaderWallpaper m_wallpaper{m_port};
     std::optional<hyprimate::config::SWallpaperSettings> m_wallpaper_request;
+    struct BackendRequestKey {
+        decltype(m_config.style) style;
+        std::array<SShaderModule::Request, SShaderModule::EVENT_COUNT> requests;
+        bool operator==(const BackendRequestKey &) const = default;
+    };
+    std::optional<BackendRequestKey> m_backend_request;
+    hyprimate::backend::MappedParametersCache m_mapped_cache;
     std::set<std::string> m_backend_warnings;
     std::array<bool, 4> m_seen_shader_faults{};
     std::unique_ptr<hyprimate::perf::RuntimeProfiler> m_profiler;
@@ -350,12 +365,55 @@ void CPluginRuntime::Impl::notify(const std::string &text) const {
     HyprlandAPI::addNotification(m_handle, text, CHyprColor(1.F, 0.35F, 0.2F, 1.F), 10000.F);
 }
 
+std::array<std::optional<hyprimate::config::Style>, SShaderModule::EVENT_COUNT>
+CPluginRuntime::Impl::event_styles() const {
+    std::array<std::optional<hyprimate::config::Style>, SShaderModule::EVENT_COUNT> styles{};
+    m_resources.for_each([&]<class Style>(const auto &resources) {
+        if constexpr (requires { Style::event_overrides(resources); }) {
+            const auto overrides = Style::event_overrides(resources);
+            for (std::size_t index = 0; index < overrides.size(); ++index) {
+                if (overrides[index]) styles[index] = Style::KIND;
+            }
+        }
+    });
+    return styles;
+}
+
+void CPluginRuntime::Impl::apply_animation_policy(
+    const std::array<std::optional<hyprimate::config::Style>, SShaderModule::EVENT_COUNT> &styles) {
+    m_animations.configure({.style = m_config.style,
+        .open_style = styles[0],
+        .close_style = styles[1],
+        .move_style = styles[2],
+        .resize_style = styles[3],
+        .enabled = m_config.enabled,
+        .inert = m_inert,
+        .opening = m_config.open.enabled,
+        .movement = m_config.movement.enabled,
+        .closing = m_config.close.enabled,
+        .workspace_movement = m_config.movement.workspaceMovement,
+        .during_workspace_switch = m_config.duringWorkspaceSwitch,
+        .close_available = m_close_available});
+}
+
 void CPluginRuntime::Impl::configure(bool refresh_effects) {
     if (m_continuation && (!m_config.enabled || m_inert)) m_continuation->revoke_all();
     m_warm_pending = !m_warmed_style || *m_warmed_style != m_config.style;
     constexpr std::array EVENT_NAMES{"open: ", "close: ", "move: ", "resize: "};
-    std::array<std::optional<hyprimate::config::Style>, EVENT_NAMES.size()> event_styles{};
-    const auto shader_requests = backend_shader_requests(m_config);
+    // A forced reload invalidates cached mapped JSON so manifests are
+    // re-read once; failures were never cached, so nothing stale survives.
+    if (refresh_effects) m_mapped_cache.clear();
+    const auto shader_requests = backend_shader_requests(m_config, m_mapped_cache);
+    // Re-arm warning suppression only on an actual backend request change
+    // (or a forced reload), never on an unchanged props refresh. Compare
+    // in place and copy the key only on a change.
+    const bool request_unchanged = !refresh_effects && m_backend_request &&
+        m_backend_request->style == m_config.style &&
+        m_backend_request->requests == shader_requests;
+    if (!request_unchanged) {
+        m_backend_warnings.clear();
+        m_backend_request = BackendRequestKey{m_config.style, shader_requests};
+    }
     // Warn only for a compatibility opt-in (Smoke) with no bundled package.
     // An unsupported case of a package-only style intentionally draws nothing.
     {
@@ -413,26 +471,11 @@ void CPluginRuntime::Impl::configure(bool refresh_effects) {
         } else {
             m_animations.template update_settings<Style>(Style::settings(m_config));
         }
-        if constexpr (requires { Style::event_overrides(resources); }) {
-            const auto overrides = Style::event_overrides(resources);
-            for (std::size_t index = 0; index < overrides.size(); ++index) {
-                if (overrides[index]) event_styles[index] = Style::KIND;
-            }
-        }
     });
-    m_animations.configure({.style = m_config.style,
-        .open_style = event_styles[0],
-        .close_style = event_styles[1],
-        .move_style = event_styles[2],
-        .resize_style = event_styles[3],
-        .enabled = m_config.enabled,
-        .inert = m_inert,
-        .opening = m_config.open.enabled,
-        .movement = m_config.movement.enabled,
-        .closing = m_config.close.enabled,
-        .workspace_movement = m_config.movement.workspaceMovement,
-        .during_workspace_switch = m_config.duringWorkspaceSwitch,
-        .close_available = m_close_available});
+    // Refresh may have cleared faults (changed/forced request); sync to the
+    // post-refresh state so render_pre does not reconfigure a second time.
+    m_seen_shader_faults = m_resources.template get<SShaderModule>().backend_faulted;
+    apply_animation_policy(event_styles());
 }
 
 void CPluginRuntime::Impl::warm_style() {
@@ -507,12 +550,13 @@ void CPluginRuntime::Impl::render_pre(const PHLMONITOR &monitor) {
             hyprimate::smoke_evidence::prepare(stamp.monitor, stamp.frame);
 #endif
         if (m_continuation) m_continuation->frame(monitor, stamp);
-        // A faulted package backend disables itself for that case; refresh
-        // the policy once so following windows use the native renderer.
-        const auto &shader_faults = m_resources.template get<SShaderModule>().backend_faulted;
-        if (shader_faults != m_seen_shader_faults) {
-            m_seen_shader_faults = shader_faults;
-            configure(false);
+        // A faulted package backend disables itself for that case; update
+        // only the effective event policy once (no refresh/parse on this
+        // frame) so following windows use the native renderer.
+        if (m_resources.template get<SShaderModule>().backend_faulted != m_seen_shader_faults) {
+            apply_animation_policy(event_styles());
+            m_seen_shader_faults =
+                m_resources.template get<SShaderModule>().backend_faulted;
         }
         m_animations.frame(stamp);
     }
