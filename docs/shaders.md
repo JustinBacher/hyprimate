@@ -566,6 +566,8 @@ pre-blur rectangle under the package draw, like `close_blur: "native_unwarped"`.
 adapter prepares both rasters before returning color and supplies the cached
 matching matte. Worker replay keeps the selected packet, dynamic index counts
 and clipping; it never invokes the guest or uploads geometry a second time.
+While the worker is waiting for its first pose, Hyprland keeps both native
+color and blur; there is no package pair to confirm yet.
 Neither pose promotion nor handoff publication occurs before pair completion.
 A late matte failure after mutable GPU writes retires the instance rather than
 exposing those writes as an older pose. Unsupported sources, additional

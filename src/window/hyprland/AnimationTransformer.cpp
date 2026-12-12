@@ -557,6 +557,13 @@ SWindowTransformBuffer CAnimationTransformer::transform(CRenderContext &ctx,
             fail_owned_source();
             return {.framebuffer = input.framebuffer, .box = input.box, .success = false};
         }
+        const auto frame = m_animations.mapped_view(m_handle);
+        if (frame && frame->owner_pending) {
+            // No worker pose exists to produce a matched color/matte yet.
+            // Keep the compositor's native pair without failing the owner or
+            // staging any receipt; the next physical tick can try again.
+            return {.framebuffer = input.framebuffer, .box = input.box, .success = false};
+        }
     }
     m_scene_candidate.reset();
 #ifdef HYPRIMATE_WORKER_RECEIPT_MARKER
