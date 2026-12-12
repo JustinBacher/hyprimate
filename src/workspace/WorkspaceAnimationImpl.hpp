@@ -230,9 +230,7 @@ class CWorkspaceAnimation::Impl : public std::enable_shared_from_this<Impl> {
         }
         void latch_effect() {
             effect_program = port.owner->m_effect_program;
-            effect_required = port.owner->m_last_settings &&
-                !port.owner->m_last_settings->effect.empty() &&
-                port.owner->m_last_settings->effectDuration > 0.0;
+            effect_required = port.owner->m_effect_required;
             base_duration = port.owner->m_turns.duration();
             curve = port.owner->m_turns.curve();
             effect.reset();
@@ -470,8 +468,10 @@ class CWorkspaceAnimation::Impl : public std::enable_shared_from_this<Impl> {
     static bool style_ready(const Resources &resources) {
         if constexpr (requires { resources.renderer.ready(); }) {
             return resources.renderer.ready();
-        } else {
+        } else if constexpr (requires { resources.ready; }) {
             return resources.ready;
+        } else {
+            return false;
         }
     }
 
@@ -604,6 +604,7 @@ class CWorkspaceAnimation::Impl : public std::enable_shared_from_this<Impl> {
     bool m_package_native_timing = false;
     double m_effect_duration = 0.0;
     std::pair<std::string, std::string> m_effect_request;
+    bool m_effect_required = false;
     bool m_admit_turns = false;
     std::optional<std::string> m_invalid_curve;
     CHyprSignalListener m_lock_listener;

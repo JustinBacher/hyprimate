@@ -3,29 +3,6 @@
 #include "window/BackendParameters.hpp"
 #include "workspace/WorkspaceAnimationImpl.hpp"
 
-namespace {
-    hyprimate::backend::Backend workspace_backend(const hyprimate::config::SWorkspaceSettings &settings) {
-        namespace backend = hyprimate::backend;
-        namespace config = hyprimate::config;
-        switch (settings.style) {
-            case config::WorkspaceStyle::Rotation:
-                return settings.rotation.backend == config::RotationBackend::Package
-                    ? backend::Backend::Package : backend::Backend::Native;
-            case config::WorkspaceStyle::PlanetHop:
-                return settings.planetHop.backend == config::PlanetHopBackend::Package
-                    ? backend::Backend::Package : backend::Backend::Native;
-            case config::WorkspaceStyle::Cube:
-                return settings.cube.backend == config::CubeBackend::Package
-                    ? backend::Backend::Package : backend::Backend::Native;
-            case config::WorkspaceStyle::Lava:
-                return settings.lava.backend == config::LavaBackend::Package
-                    ? backend::Backend::Package : backend::Backend::Native;
-        }
-        return backend::Backend::Native;
-    }
-}  // namespace
-
-
 using hyprimate::shader::WorkspaceCaptureProfile;
 using hyprimate::shader::WorkspaceCaptureTiming;
 
@@ -104,13 +81,12 @@ void CWorkspaceAnimation::Impl::configure(
             m_turns.clear();
         }
     }
-    // Explicit selections require their own package; automatic backend selection
-    // retains its compatibility fallback to the configured workspace style.
-    std::string effective_effect = settings.effect;
+    const auto policy = hyprimate::workspace::workspace_backend_policy(settings);
+    const bool EXPLICIT_EFFECT = !settings.effect.empty() && settings.effectDuration > 0.0;
+    std::string effective_effect = policy.native_fallback || EXPLICIT_EFFECT ? settings.effect : std::string{};
     std::string effective_parameters = settings.effectParameters;
     double effective_duration_ms = settings.effectDuration;
-    if (effective_effect.empty() &&
-        workspace_backend(settings) == hyprimate::backend::Backend::Package) {
+    if (effective_effect.empty() && policy.automatic_package) {
         if (const auto selector = hyprimate::backend::bundled_workspace_selector(settings)) {
             effective_effect = *selector;
             effective_parameters = hyprimate::backend::mapped_parameters_json(*selector,
@@ -119,7 +95,7 @@ void CWorkspaceAnimation::Impl::configure(
             effective_duration_ms = hyprimate::backend::workspace_backend_duration_ms(settings);
         }
     }
-    const bool EXPLICIT_EFFECT = !settings.effect.empty() && settings.effectDuration > 0.0;
+    const bool EFFECT_REQUIRED = !policy.native_fallback || EXPLICIT_EFFECT;
     const double EFFECT_DURATION = effective_duration_ms / 1000.0;
     const bool SAME_EFFECT = previous && previous->enabled && previous->effectDuration > 0.0 &&
                              previous->effect == effective_effect &&
@@ -154,7 +130,8 @@ void CWorkspaceAnimation::Impl::configure(
     const auto *capture = m_effect_program
         ? &hyprimate::shader::scene_workspace_capture(*m_effect_program) : nullptr;
     const auto profile = capture ? capture->profile : WorkspaceCaptureProfile::Legacy;
-    const bool LIVE_LAYERS = profile == WorkspaceCaptureProfile::SceneStack && capture->live_layers;
+    const bool LIVE_LAYERS = profile == WorkspaceCaptureProfile::SceneStack &&
+        (capture->live_layers || (!EXPLICIT_EFFECT && policy.automatic_live_layers));
     const bool ITEM_SCENE = capture && capture->scene != hyprimate::shader::WorkspaceScene::None;
     const bool CAPTURE_POLICY_CHANGED = profile != m_capture_profile ||
         LIVE_LAYERS != m_package_live_layers || ITEM_SCENE != m_package_item_scene;
@@ -166,6 +143,7 @@ void CWorkspaceAnimation::Impl::configure(
     if (m_package_native_timing) m_package_timing.update();
     m_settings_changed = m_settings_changed || native_changed || force || CAPTURE_POLICY_CHANGED;
     m_last_settings = settings;
+    m_effect_required = EFFECT_REQUIRED;
     m_styles.for_each([&]<class Style>(auto &resources) {
         if (settings.style != Style::KIND) {
             return;
@@ -182,7 +160,7 @@ void CWorkspaceAnimation::Impl::configure(
             ? settings.enabled && (!m_package_native_timing || m_package_timing.duration > 0.0)
             : hyprimate::workspace::configured_transition_available(settings.enabled,
                 m_effect_program != nullptr && m_effect_duration > 0.0,
-                resources.settings.prepared.duration, EXPLICIT_EFFECT);
+                resources.settings.prepared.duration, EFFECT_REQUIRED);
         const bool PRESERVE_LATCHED_SHADER =
             settings.enabled && !ENABLED &&
             (AUTHORED || ((!Style::needs_individual_windows(resources) || m_window_hook) &&
@@ -366,20 +344,22 @@ bool CWorkspaceAnimation::Impl::initialize_selected_style() {
         if (Style::KIND != m_style_kind) {
             return;
         }
-        if (!style_ready(resources)) {
-            const hyprimate::gl::ScopedCompositorContext CONTEXT{};
-            if (!CONTEXT) {
-                return;
+        if constexpr (requires { resources.renderer.initialize(); }) {
+            if (!style_ready(resources)) {
+                const hyprimate::gl::ScopedCompositorContext CONTEXT{};
+                if (!CONTEXT) return;
+                const hyprimate::workspace::ProfileCpuScope CPU{
+                    {hyprimate::perf::Domain::Workspace, Style::NAME, "transition"},
+                    hyprimate::perf::Phase::Setup};
+                const hyprimate::perf::GpuScope GPU{
+                    {hyprimate::perf::Domain::Workspace, Style::NAME, "transition"}};
+                const bool INITIALIZED = resources.renderer.initialize();
+                if constexpr (requires { resources.ready; }) resources.ready = INITIALIZED;
             }
-            const hyprimate::workspace::ProfileCpuScope CPU{
-                {hyprimate::perf::Domain::Workspace, Style::NAME, "transition"},
-                hyprimate::perf::Phase::Setup};
-            const hyprimate::perf::GpuScope GPU{
-                {hyprimate::perf::Domain::Workspace, Style::NAME, "transition"}};
-            const bool INITIALIZED = resources.renderer.initialize();
-            if constexpr (requires { resources.ready; }) resources.ready = INITIALIZED;
+            ready = style_ready(resources);
+        } else {
+            ready = m_effect_program || has_latched_shader_turn();
         }
-        ready = style_ready(resources);
     });
     return ready;
 }
@@ -388,7 +368,7 @@ void CWorkspaceAnimation::Impl::release_styles() {
     m_styles.for_each([]<class Style>(auto &resources) {
         // Failed initialization and backend loss still need an idempotent
         // release; each renderer verifies its own context before deleting names.
-        resources.renderer.release();
+        if constexpr (requires { resources.renderer.release(); }) resources.renderer.release();
         if constexpr (requires { resources.ready; }) resources.ready = false;
     });
 }

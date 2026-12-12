@@ -1,6 +1,6 @@
 # Unified effect runtime: qualification milestones
 
-The [native capability and migration matrix](unified-native-matrix.md) lists the references to preserve. **[Bubble](#bubble-package-only-cutover), [Cloth](#cloth-package-only-cutover), [Burn](#burn-package-only-cutover), [Liquid](#liquid-package-only-cutover-2026-12-11), [Paper](#paper-package-only-cutover-2026-12-11) and [Construction](#construction-package-only-cutover-2026-12-11) are package-only**; the production native renderers and backend switches are gone. Swarm was already package-only. Cube, Lava, Planet Hop, Rotation and Smoke retain native defaults for the reasons in the [scoped package-default review](#scoped-package-default-review-2026-12-10).
+The [native capability and migration matrix](unified-native-matrix.md) lists the references to preserve. **[Rotation](#rotation-package-only-cutover), [Bubble](#bubble-package-only-cutover), [Cloth](#cloth-package-only-cutover), [Burn](#burn-package-only-cutover), [Liquid](#liquid-package-only-cutover-2026-12-11), [Paper](#paper-package-only-cutover-2026-12-11) and [Construction](#construction-package-only-cutover-2026-12-11) are package-only**; the production native renderers and backend switches are gone. Swarm was already package-only. Cube, Lava, Planet Hop and Smoke retain native defaults for the reasons in the [scoped package-default review](#scoped-package-default-review-2026-12-10).
 
 **Evidence links:** This qualification log references temporary `/tmp` and `/var/tmp` artifacts from the original local runs. Those files are not included in the repository, so the absolute links will not resolve for other readers; this document records the qualification narrative, not checked-in copies of that evidence.
 
@@ -23,6 +23,45 @@ backdrop, blur and final composition. This does not add stock recentered source
 proof, normalized Close, blurred worker-predecessor handoff, capture re-render
 qualification or an exact scene receipt. Historical measurements below retain
 their original build scope.
+
+## Rotation package-only cutover
+
+`workspace.style = "rotation"` now uses `bundled:rotation` for all four gap
+fills. Duration, curve, fill options and `keep_overlays_static` still apply;
+remove `workspace.options.rotation.backend`. A custom `workspace.effect`
+with positive `effect_duration` still takes precedence. There is no
+production native Rotation renderer; the independent GLES reference remains
+in the tests. A missing package or unavailable capture leaves ordinary
+Hyprland motion when declined before admission. If the compositor already
+yielded to the effect, a late decline settles on the ordinary scene instead
+of restarting motion or using another renderer.
+
+In a private NVIDIA session, the [installed default](/var/tmp/hyprimate-rotation-candidate-u419m2n6/final/nvidia-stock/observations.json)
+drew all four fills and returned exactly after a mid-turn reversal. A zero
+custom `effect_duration` still selected Rotation. Protecting a contributor
+stopped draws after revocation and denied the next turn. A missing explicit
+package and a [privately masked bundle](/var/tmp/hyprimate-rotation-candidate-u419m2n6/final/nvidia-missing-bundle/observations.json)
+both drew no replacement and settled exactly on the ordinary scene.
+At [1.25× on NVIDIA](/var/tmp/hyprimate-rotation-candidate-u419m2n6/final/nvidia-wallpaper-hud-125/observations.json),
+the installed Wallpaper fill and the explicit live-layer package held the
+same popover and backdrop blur in place and returned exactly after an
+interrupted turn. A [separate explicit-override witness](/var/tmp/hyprimate-rotation-candidate-u419m2n6/final/explicit-admission/observations.json)
+verified a valid independent package still drew after each invalid or missing
+request.
+
+In the [private Mesa GLES 3.0 VKMS guest](/var/tmp/hyprimate-hypr-vkms-vm-56ewu80d/evidence/rotation-popup/observations.json),
+each installed gap fill drew mid-turn with a visible popup and HUD blur.
+The [same-turn compositor receipts](/var/tmp/hyprimate-hypr-vkms-vm-56ewu80d/evidence/rotation-popup/verified-reversal-trajectories.json)
+show all four interrupted turns retreating to phase zero, with exact
+returned images. This is a functional software-rendering witness, not a
+timing comparison.
+
+The user waived the timing gate for this cutover, not functional or capture
+requirements. The earlier Mesa llvmpipe guest exceeded the 3% cadence margin
+for Still, Morph and Background; Wallpaper remained inconclusive. A fresh
+[spare-output preflight](/tmp/rotation-hardware-preflight-xil6_wbn/native/private-hyprland.log)
+failed the NVIDIA atomic modeset before either arm drew. The cutover does
+not claim physical presentation or software cadence parity.
 
 ## Cloth package-only cutover
 
@@ -261,7 +300,7 @@ against the native raster oracle and exact erasure at completion. Evidence:
 | Construction | **Retired, package-only (2026-12-11).** Open, Move, Resize and Close run through `bundled:wasm-construction/effect-unified` for every transport, with no built-in substitution and no backend switch; see the [cutover record](#construction-package-only-cutover-2026-12-11). Protected sources leave ordinary presentation, as the built-in renderer also declined them. The 104-pixel protected-capture sentinel remains a compositor residual. |
 | Bubble | **Package-only.** Bundled Open, translated Move and Close; no built-in retry. Independent Resize leaves ordinary presentation. Stock detached wakes are denied; see the [cutover record](#bubble-package-only-cutover). |
 | Cloth | **Package-only.** The Open, Close, translated Move and translated Resize workers are installed by default. Missing or denied sources and worker failures leave ordinary presentation. See the [cutover record](#cloth-package-only-cutover) for the stock evidence and receipt limits. |
-| Rotation | Native default retained. Prompt 9 records qualified gap-fill/static-HUD replay and scoped NVIDIA live popup, blur and scale witnesses. NVIDIA hardware presentation timing is still inconclusive; the Mesa guest timing misses the margin for most fills, and its live popup/blur matrix is not witnessed. Brief I does not waive the remaining combinations. See [Rotation evidence](#rotation-package-candidate). |
+| Rotation | **Package-only under a timing waiver.** The default bundle preserves gap fills, curve, timing, and optional stationary HUD. Missing or denied effects leave ordinary Hyprland presentation. [Cutover scope and timing limits](#rotation-package-only-cutover). |
 | Cube | Native default retained. [Prompt 10](#cube-output-evidence-disposition-2026-12-10) records NVIDIA functional coverage and emulated HDR activation, not physical HDR10 or retirement-grade presentation timing. Mesa functional parity is distinct from diagnostic guest timing. The open evidence limits are not waived in Brief I. |
 | Lava | Native default retained. [Prompt 11](migration/workspace-qualification.md#outcome) records the four qualified variants and scoped prerequisite probes on both drivers. Among the limits are untimestamped NVIDIA nested callbacks, gesture cancel/retreat using native, no stock EGL context-loss injection, and no claim beyond the sampled larger/concurrent workloads. Brief G carries the limitations forward, but there is no Lava disposition in Brief I's waiver section. |
 | Burn | **Retired, package-only.** [Prompt 12](migration/liquid-burn-construction-closeouts.md#revised-burn-closeout-gates) previously witnessed live-owner protection revocation and repeated inner-screencopy repair. The [cutover](#burn-package-only-cutover) preserves that scope and denies detached continuation on source and destination mirror outputs. The motion waiver does not grant broader transport or sampling rights. |

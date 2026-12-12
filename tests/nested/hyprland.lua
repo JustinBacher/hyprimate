@@ -54,15 +54,6 @@ hl.window_rule({ name = "suppress-maximize-events", match = { class = ".*" }, su
 --                 effect_parameters = "{}",
 --                 effect_duration = 600,
 --                 options = {
---                     rotation = {
---                         backend = "native",
---                         duration = 600,
---                         curve = "default",
---                         gap_fill_style = "still",
---                         gap_fill_color = 0xff000000,
---                         gap_fill_blur = 0,
---                         keep_overlays_static = false,
---                     },
 --                     planet_hop = {
 --                         backend = "native",
 --                         window_mode = "surface",
@@ -152,6 +143,14 @@ hl.window_rule({ name = "suppress-maximize-events", match = { class = ".*" }, su
 --                             plate_compression = 0.25,
 --                             submelt_visibility = 0.45,
 --                         },
+--                     },
+--                     rotation = {
+--                         duration = 600,
+--                         curve = "default",
+--                         gap_fill_style = "still",
+--                         gap_fill_color = 0xff000000,
+--                         gap_fill_blur = 0,
+--                         keep_overlays_static = false,
 --                     },
 --                 },
 --             },

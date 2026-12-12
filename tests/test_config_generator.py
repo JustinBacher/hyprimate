@@ -90,7 +90,7 @@ class ConfigGeneratorTests(unittest.TestCase):
         paths = {item['path'] for item in SCHEMA}
         self.assertEqual({path.split('.')[0] for path in paths}, {'window', 'workspace', 'wallpaper'})
         self.assertEqual({path for path in paths if path.startswith('workspace.options.rotation.')},
-                         {'workspace.options.rotation.backend', 'workspace.options.rotation.duration',
+                         {'workspace.options.rotation.duration',
                           'workspace.options.rotation.curve', 'workspace.options.rotation.gap_fill_style',
                           'workspace.options.rotation.gap_fill_color', 'workspace.options.rotation.gap_fill_blur',
                           'workspace.options.rotation.keep_overlays_static'})
@@ -111,9 +111,6 @@ class ConfigGeneratorTests(unittest.TestCase):
         gap_blur = items['workspace.options.rotation.gap_fill_blur']
         self.assertEqual((gap_blur['default'], gap_blur['min'], gap_blur['max']), (0, 0, 64))
         self.assertIs(items['workspace.options.rotation.keep_overlays_static']['default'], False)
-        backend = items['workspace.options.rotation.backend']
-        self.assertEqual((backend['type'], backend['choices'], backend['default']),
-                         ('string', ['native', 'package'], 'native'))
         self.assertFalse(any(item.get('optional') or item.get('inherited')
                              for path, item in items.items() if path.startswith('workspace.')))
 

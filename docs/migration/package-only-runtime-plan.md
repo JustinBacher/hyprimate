@@ -254,8 +254,11 @@ Once the public contract passes independently, migrate each bundled effect as an
   evidence; display-only and model tests cannot close those gates.
 - **Renderer retirement.** Use the [effect qualification matrix](../unified-native-matrix.md)
   and the [accepted waivers](retirement-config-migration-docs.md#accepted-relaxations-and-waivers-user-decisions-2026-12-09)
-  for each effect's remaining scope. Construction, Paper, Liquid and Burn
-  are retired package-only. [Burn's cutover](../unified-runtime.md#burn-package-only-cutover)
-  records its scoped detached rendering and capture limits. The
+  for each effect's remaining scope. Construction, Paper, Liquid, Burn,
+  Cloth, Bubble and Rotation are package-only. [Rotation's first workspace
+  cutover](../unified-runtime.md#rotation-package-only-cutover) accepts the
+  timing limits, not capture risks or revival of native motion. The
+  [Burn cutover](../unified-runtime.md#burn-package-only-cutover) records
+  its detached rendering and capture limits. The
   package-only goal also requires eliminating routing that depends on bundled
   origin without changing documented behavior for packages that use it today.

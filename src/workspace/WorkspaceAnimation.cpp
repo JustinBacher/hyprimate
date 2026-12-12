@@ -1203,20 +1203,19 @@ namespace {
                         [&]() noexcept { --owner->m_style_draw_depth; }};
                     try {
                         owner->m_styles.for_each([&]<class Style>(auto &resources) {
-                            if (Style::KIND == owner->m_style_kind && owner->style_ready(resources)) {
-                                style_name = Style::NAME;
-                                const hyprimate::perf::Key KEY{
-                                    hyprimate::perf::Domain::Workspace, Style::NAME, "transition"};
-                                const hyprimate::workspace::ProfileCpuScope CPU{
-                                    KEY, hyprimate::perf::Phase::Draw};
-                                const hyprimate::workspace::ProfileAttribution ATTRIBUTION{KEY};
-                                const hyprimate::perf::GpuScope GPU{KEY};
-                                drawn = Style::draw(resources,
-                                    ctx,
-                                    m_frame,
-                                    progress,
-                                    direction,
-                                    m_matching_wallpaper);
+                            if constexpr (requires { Style::draw(resources, ctx, m_frame, progress,
+                                              direction, m_matching_wallpaper); }) {
+                                if (Style::KIND == owner->m_style_kind && owner->style_ready(resources)) {
+                                    style_name = Style::NAME;
+                                    const hyprimate::perf::Key KEY{
+                                        hyprimate::perf::Domain::Workspace, Style::NAME, "transition"};
+                                    const hyprimate::workspace::ProfileCpuScope CPU{
+                                        KEY, hyprimate::perf::Phase::Draw};
+                                    const hyprimate::workspace::ProfileAttribution ATTRIBUTION{KEY};
+                                    const hyprimate::perf::GpuScope GPU{KEY};
+                                    drawn = Style::draw(resources, ctx, m_frame, progress,
+                                        direction, m_matching_wallpaper);
+                                }
                             }
                         });
                     } catch (const std::exception &error) {

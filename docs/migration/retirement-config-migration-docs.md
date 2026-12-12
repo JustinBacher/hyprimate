@@ -26,7 +26,8 @@ The following relaxations were explicitly accepted during qualification and appl
 - **Liquid:** current performance overhead accepted for practical use (Move tuning is not a release blocker absent observable frame problems or reproducible regression). The stock limitation on legacy recentered snapshot sampling remains: the package-only cutover uses authorized isolated crop placement, not native fallback or unproven exterior pixels. See the [cutover record](../unified-runtime.md#liquid-package-only-cutover-2026-12-11).
 - **Burn:** performance qualification superseded by the completed motion review (user approved Open; Close/Move satisfactory); no further optimization or extensive benchmarking is required absent a regression. The [package-only cutover](../unified-runtime.md#burn-package-only-cutover) leaves unsupported routes to the compositor; the waiver does not qualify capture transports or grant access to unproven pixels.
 - **Bubble:** prompt closed on lifecycle and stock-wake witness passes on both drivers; the production output lease and lower-scene refraction/exclusion are restated as blocked on stock Hyprland (no validateScene checkpoint/exclusion fence) and accepted as documented limitations with native fallback. Bubble remains not qualified overall in the matrix.
-- **Not waived (examples):** Cloth host-call-budget injection and current private lifecycle evidence; Planet Hop end-to-end performance, animated HUD blur/popups, wide layout and minimum-hardware equivalence; Rotation live popups, non-1x scales, live Mesa session and Mesa timing; Cube physical HDR10 scanout and presentation timing. Closing these needs evidence or a further explicit waiver.
+- **Rotation (2026-12-12):** the user waived the timing gate for the [package-only cutover](../unified-runtime.md#rotation-package-only-cutover), with the Mesa llvmpipe cadence misses and unqualified hardware presentation explicitly recorded. Functional and capture requirements were not waived.
+- **Not waived (examples):** Cloth host-call-budget injection and current private lifecycle evidence; Planet Hop end-to-end performance, animated HUD blur/popups, wide layout and minimum-hardware equivalence; Cube physical HDR10 scanout and presentation timing. Closing these needs evidence or a further explicit waiver.
 
 ## Retirement criteria (concrete definition)
 
@@ -83,7 +84,7 @@ For each effect that passes the criteria above (as relaxed by the accepted waive
    - The example should be self-contained and buildable without Hyprimate's native C++ code.
 
 ### 2. Configuration migration contract
-Status: **active**. Construction, Paper, Liquid, Burn, Cloth and Bubble are package-only
+Status: **active**. Construction, Paper, Liquid, Burn, Cloth, Bubble and Rotation are package-only
 without backend switches. Backend selection and parameter mapping are
 implemented in `src/shader/BackendSelection.hpp` (decision + one-time
 `FallbackLatch`) and `src/window/BackendParameters.hpp`,
@@ -94,9 +95,10 @@ Covered by `backend-selection-tests` (`src/shader/tests/BackendSelectionTests.cp
 1. **Define the migration path:** done
    - [x] Per-effect, per-case flag: `window.<open|close|movement>.options.<style>.backend`
      (`native|package`) remains for Smoke. Construction, Paper, Liquid,
-     Burn, Cloth and Bubble backend switches were removed. Workspace flags use
-     `workspace.options.<rotation|planet_hop|cube|lava>.backend` and default to
-     `native`. Cases override shared settings. Smoke has no bundled package;
+     Burn, Cloth and Bubble backend switches were removed. Rotation's
+     workspace backend switch was removed too. The remaining workspace flags
+     (`workspace.options.<planet_hop|cube|lava>.backend`) default to `native`.
+     Cases override shared settings. Smoke has no bundled package;
      Bubble has no independent Resize effect and leaves ordinary presentation.
    - [x] Missing/unloadable package: the event is declined and logged once
      per style/case/package. Compatibility routes still select their built-in

@@ -25,7 +25,6 @@ enum class Direction : std::uint8_t { Inside, Top, Bottom, Left, Right };
 enum class Side : std::uint8_t { Auto, Nearest, Origin, Top, Bottom, Left, Right };
 enum class WorkspaceStyle : std::uint8_t { Rotation, PlanetHop, Cube, Lava };
 inline constexpr std::array WORKSPACE_STYLES{WorkspaceStyle::Rotation, WorkspaceStyle::PlanetHop, WorkspaceStyle::Cube, WorkspaceStyle::Lava};
-enum class RotationBackend : std::uint8_t { Native, Package };
 enum class PlanetHopBackend : std::uint8_t { Native, Package };
 enum class CubeBackend : std::uint8_t { Native, Package };
 enum class LavaBackend : std::uint8_t { Native, Package };
@@ -413,17 +412,6 @@ struct SSwarmSettings {
     bool operator==(const SSwarmSettings &) const = default;
 };
 
-struct SWorkspaceRotation {
-    RotationBackend backend{};
-    double duration{};
-    std::string curve;
-    RotationGapFillStyle gapFillStyle{};
-    std::uint32_t gapFillColor{};
-    double gapFillBlur{};
-    bool keepOverlaysStatic{};
-    bool operator==(const SWorkspaceRotation &) const = default;
-};
-
 struct SWorkspacePlanetHop {
     PlanetHopBackend backend{};
     PlanetHopWindowMode windowMode{};
@@ -538,16 +526,26 @@ struct SWorkspaceLava {
     bool operator==(const SWorkspaceLava &) const = default;
 };
 
+struct SWorkspaceRotation {
+    double duration{};
+    std::string curve;
+    RotationGapFillStyle gapFillStyle{};
+    std::uint32_t gapFillColor{};
+    double gapFillBlur{};
+    bool keepOverlaysStatic{};
+    bool operator==(const SWorkspaceRotation &) const = default;
+};
+
 struct SWorkspaceSettings {
     bool enabled{};
     WorkspaceStyle style{};
     std::string effect;
     std::string effectParameters;
     double effectDuration{};
-    SWorkspaceRotation rotation{};
     SWorkspacePlanetHop planetHop{};
     SWorkspaceCube cube{};
     SWorkspaceLava lava{};
+    SWorkspaceRotation rotation{};
     bool operator==(const SWorkspaceSettings &) const = default;
 };
 

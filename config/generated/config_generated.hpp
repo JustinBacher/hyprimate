@@ -220,16 +220,6 @@ inline WorkspaceStyle parse_workspace_style(const std::string& text) noexcept {
     return WorkspaceStyle::Rotation;
 }
 
-inline RotationBackend parse_rotation_backend(const std::string& text) noexcept {
-    if (text == "native") {
-        return RotationBackend::Native;
-    }
-    if (text == "package") {
-        return RotationBackend::Package;
-    }
-    return RotationBackend::Native;
-}
-
 inline PlanetHopBackend parse_planet_hop_backend(const std::string& text) noexcept {
     if (text == "native") {
         return PlanetHopBackend::Native;
@@ -548,7 +538,6 @@ struct SConfigValues {
     SP<Config::Values::CStringValue> m_workspaceEffect;
     SP<Config::Values::CStringValue> m_workspaceEffectParameters;
     SP<Config::Values::CFloatValue> m_workspaceEffectDuration;
-    SP<Config::Values::CStringValue> m_workspaceRotationBackend;
     SP<Config::Values::CStringValue> m_workspacePlanetHopBackend;
     SP<Config::Values::CStringValue> m_workspaceCubeBackend;
     SP<Config::Values::CStringValue> m_workspaceLavaBackend;
@@ -1148,17 +1137,10 @@ inline void registerConfigValues(HANDLE handle, SConfigValues& values) {
             }
             return std::unexpected(std::string("plugin:hyprimate:workspace:style must be one of: rotation, planet_hop, cube, lava"));
         },});
-    values.m_workspaceEffect = makeShared<Config::Values::CStringValue>("plugin:hyprimate:workspace:effect", "Selects a custom shader transition using the path to its manifest. An empty string uses the selected built-in style.", "");
+    values.m_workspaceEffect = makeShared<Config::Values::CStringValue>("plugin:hyprimate:workspace:effect", "Selects a custom shader transition using the path to its manifest. An empty string uses the selected workspace style. Rotation uses its bundled package by default.", "");
     values.m_workspaceEffectParameters = makeShared<Config::Values::CStringValue>("plugin:hyprimate:workspace:effect_parameters", "Changes the selected custom transition by overriding its declared shader parameters with a JSON object.", "{}");
-    values.m_workspaceEffectDuration = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:workspace:effect_duration", "Sets the custom shader transition length in milliseconds. Zero uses the selected built-in style instead.", 600.0F,
+    values.m_workspaceEffectDuration = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:workspace:effect_duration", "Sets the custom shader transition length in milliseconds. Zero uses the selected workspace style instead.", 600.0F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 60000.0F});
-    values.m_workspaceRotationBackend = makeShared<Config::Values::CStringValue>("plugin:hyprimate:workspace:options:rotation:backend", "Chooses whether the rotation workspace transition uses the native renderer (`native`, the default) or its bundled effect package (`package`). A missing or faulting package falls back to the native transition.", "native",
-        Config::Values::SStringValueOptions{.validator = [](const Config::STRING& value) -> std::expected<void, std::string> {
-            if (value == "native" || value == "package") {
-                return {};
-            }
-            return std::unexpected(std::string("plugin:hyprimate:workspace:options:rotation:backend must be one of: native, package"));
-        },});
     values.m_workspacePlanetHopBackend = makeShared<Config::Values::CStringValue>("plugin:hyprimate:workspace:options:planet_hop:backend", "Chooses whether the planet_hop workspace transition uses the native renderer (`native`, the default) or its bundled effect package (`package`). A missing or faulting package falls back to the native transition.", "native",
         Config::Values::SStringValueOptions{.validator = [](const Config::STRING& value) -> std::expected<void, std::string> {
             if (value == "native" || value == "package") {
@@ -1953,7 +1935,6 @@ inline void registerConfigValues(HANDLE handle, SConfigValues& values) {
      || !HyprlandAPI::addConfigValueV2(handle, values.m_workspaceEffect)
      || !HyprlandAPI::addConfigValueV2(handle, values.m_workspaceEffectParameters)
      || !HyprlandAPI::addConfigValueV2(handle, values.m_workspaceEffectDuration)
-     || !HyprlandAPI::addConfigValueV2(handle, values.m_workspaceRotationBackend)
      || !HyprlandAPI::addConfigValueV2(handle, values.m_workspacePlanetHopBackend)
      || !HyprlandAPI::addConfigValueV2(handle, values.m_workspaceCubeBackend)
      || !HyprlandAPI::addConfigValueV2(handle, values.m_workspaceLavaBackend)
@@ -2490,7 +2471,6 @@ inline SConfig readConfig(const SConfigValues& values) {
     config.workspace.effect = values.m_workspaceEffect->value();
     config.workspace.effectParameters = values.m_workspaceEffectParameters->value();
     config.workspace.effectDuration = detail::clamp_float(values.m_workspaceEffectDuration->value(), 0.0F, 60000.0F);
-    config.workspace.rotation.backend = detail::parse_rotation_backend(values.m_workspaceRotationBackend->value());
     config.workspace.planetHop.backend = detail::parse_planet_hop_backend(values.m_workspacePlanetHopBackend->value());
     config.workspace.cube.backend = detail::parse_cube_backend(values.m_workspaceCubeBackend->value());
     config.workspace.lava.backend = detail::parse_lava_backend(values.m_workspaceLavaBackend->value());

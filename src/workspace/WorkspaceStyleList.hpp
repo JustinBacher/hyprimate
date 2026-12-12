@@ -10,6 +10,28 @@
 #include "workspace/rotation/RotationStyle.hpp"
 
 namespace hyprimate::workspace {
+    struct WorkspaceBackendPolicy {
+        bool automatic_package = false;
+        bool native_fallback = true;
+        bool automatic_live_layers = false;
+    };
+
+    [[nodiscard]] inline WorkspaceBackendPolicy workspace_backend_policy(
+        const config::SWorkspaceSettings &settings) {
+        using namespace config;
+        switch (settings.style) {
+            case WorkspaceStyle::Rotation:
+                return {true, false, settings.rotation.keepOverlaysStatic};
+            case WorkspaceStyle::PlanetHop:
+                return {settings.planetHop.backend == PlanetHopBackend::Package};
+            case WorkspaceStyle::Cube:
+                return {settings.cube.backend == CubeBackend::Package};
+            case WorkspaceStyle::Lava:
+                return {settings.lava.backend == LavaBackend::Package};
+        }
+        return {};
+    }
+
     template <class Style>
     concept WorkspaceStyle = requires(Style::Resources &resources,
         const config::SWorkspaceSettings &settings,
@@ -33,12 +55,13 @@ namespace hyprimate::workspace {
         { Style::prepare(resources, settings) } -> std::same_as<void>;
         { resources.settings.prepared.duration } -> std::convertible_to<double>;
         { resources.settings.prepared.curve } -> std::convertible_to<std::string_view>;
+    } && (Style::KIND == config::WorkspaceStyle::Rotation || requires(
+        typename Style::Resources &resources, Render::CRenderContext &context,
+        const WorkspaceFrame &frame, double progress, Direction direction, bool matching) {
         { resources.renderer.initialize() } -> std::same_as<bool>;
         { resources.renderer.release() } -> std::same_as<void>;
-        {
-            Style::draw(resources, context, frame, progress, direction, matching)
-        } -> std::same_as<bool>;
-    };
+        { Style::draw(resources, context, frame, progress, direction, matching) } -> std::same_as<bool>;
+    });
     // Some styles need pre/post-window capture planes only for selected options.
     template <class Style>
     bool needs_window_planes(const typename Style::Resources &resources) {
