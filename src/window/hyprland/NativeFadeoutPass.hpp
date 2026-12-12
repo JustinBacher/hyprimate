@@ -27,9 +27,6 @@ class CNativeFadeoutPass {
         const SP<Render::ITexture> &tex,
         const Desktop::SFadeoutRenderEffects &effects,
         const CloseRenderGuard &guard);
-    // Hold the captured frame at full opacity while a public Close worker has no drawable pose.
-    [[nodiscard]] UP<IPassElement> prepare_snapshot_hold(
-        const Desktop::IFadeout &fadeout, const SP<Render::ITexture> &tex, const CloseRenderGuard &guard);
 
   private:
     std::reference_wrapper<Render::CRenderContext> m_ctx;

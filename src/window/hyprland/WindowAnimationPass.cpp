@@ -2,6 +2,15 @@
 #include <optional>
 #include <cstdlib>
 #include <cmath>
+#include <cstdio>
+#include <string_view>
+
+#ifdef HYPRIMATE_DIAGNOSTICS
+#include <hyprland/src/render/Framebuffer.hpp>
+#include <hyprland/src/render/Texture.hpp>
+#include <tuple>
+#include "AnimationCloseRendererPrivate.hpp"
+#endif
 
 #include <hyprland/src/render/OpenGL.hpp>
 #include <hyprland/src/render/Renderer.hpp>
@@ -11,6 +20,7 @@
 #include "HyprWindowPort.hpp"
 #include "StyleTypes.hpp"
 #include "WindowAnimationPass.hpp"
+#include "gl/CloseSourceCrop.hpp"
 #include "gl/NativeResource.hpp"
 #include "gl/Storage.hpp"
 #include "window/WindowAnimations.hpp"
@@ -36,6 +46,108 @@ std::vector<UP<IPassElement>> CWindowAnimationPass::draw(Render::CRenderContext 
         if (m_data.close_guard) { m_data.close_guard->physical_failure(ctx); }
         return {};
     }
+#ifdef HYPRIMATE_DIAGNOSTICS
+    // Exercise the actual deferred guard with transient host-state changes in an
+    // isolated evidence run. Restore before any lifecycle callback can reenter.
+    const char *probe = std::getenv("HYPRIMATE_CLOSE_GUARD_PROBE");
+    if (probe && std::getenv("HYPRIMATE_SMOKE_SYNCHRONOUS_EVIDENCE") && m_data.close_guard &&
+        m_data.close_guard->public_close_only && m_data.close_guard->native &&
+        m_data.close_guard->snapshot && m_data.close_guard->snapshot->getTexture()) {
+        auto &guard = *m_data.close_guard;
+        const std::string_view kind{probe};
+        bool denied = false;
+        bool handled = true;
+        int unchanged = -1, restored = -1;
+        if (kind == "texture") {
+            const auto texture = guard.snapshot->getTexture();
+            const auto original = texture->m_texID;
+            texture->m_texID = original ^ 1U;
+            denied = !guard.valid(ctx, true);
+            texture->m_texID = original;
+        } else if (kind == "transform" && guard.monitor) {
+            const auto original = guard.monitor->m_transform;
+            guard.monitor->m_transform = static_cast<decltype(original)>(static_cast<unsigned>(original) ^ 1U);
+            denied = !guard.valid(ctx, true);
+            guard.monitor->m_transform = original;
+        } else if (kind == "fakeframe" || kind == "transformed-source" || kind == "capture" ||
+                   kind == "no-swapchain") {
+            // Route denial: only a genuinely physical owner draw can test it.
+            // Baseline uses the real authority predicate and the read-only
+            // valid(ctx, true) (require_native suppresses physical_failure).
+            // A non-physical draw (capture/replay of a committed pose) falls
+            // through to the normal draw untouched. On a physical draw, flip
+            // just the one ctx route flag, invoke the real physical_presented
+            // callback, and require the dying view (handle, staged/committed
+            // revisions, retained-presented, owner-pending, bridge identity)
+            // to be unchanged; restore the flag before any callback reentry.
+            if (!close_detail::bridge_physical_monitor(ctx, guard.monitor) ||
+                !guard.valid(ctx, true)) {
+                handled = false;
+            } else {
+                const auto view_state = [&] {
+                    const auto view = guard.animations->dying_view_for(guard.fadeout);
+                    return std::tuple{view ? view->handle.index : 0U,
+                        view ? view->handle.generation : 0U,
+                        view && view->staged ? view->staged->revision : 0ULL,
+                        view && view->committed ? view->committed->revision : 0ULL,
+                        view && view->retained_close_presented ? 1ULL : 0ULL,
+                        view && view->owner_pending ? 1ULL : 0ULL,
+                        view && view->bridge ? view->bridge->serial : 0ULL,
+                        view && view->bridge ? view->bridge->frame : 0ULL};
+                };
+                const auto before = view_state();
+                if (kind == "fakeframe") {
+                    const auto original = ctx.m_gl.fakeFrame;
+                    ctx.m_gl.fakeFrame = true;
+                    denied = !close_detail::bridge_physical_monitor(ctx, guard.monitor);
+                    guard.physical_presented(ctx, true);
+                    guard.physical_failure(ctx);
+                    unchanged = view_state() == before ? 1 : 0;
+                    ctx.m_gl.fakeFrame = original;
+                } else if (kind == "transformed-source") {
+                    const auto original = ctx.m_data.renderingTransformedSource;
+                    ctx.m_data.renderingTransformedSource = true;
+                    denied = !close_detail::bridge_physical_monitor(ctx, guard.monitor);
+                    guard.physical_presented(ctx, true);
+                    guard.physical_failure(ctx);
+                    unchanged = view_state() == before ? 1 : 0;
+                    ctx.m_data.renderingTransformedSource = original;
+                } else if (kind == "capture") {
+                    const auto original = ctx.m_renderingCapture;
+                    ctx.m_renderingCapture = true;
+                    denied = !close_detail::bridge_physical_monitor(ctx, guard.monitor);
+                    guard.physical_presented(ctx, true);
+                    guard.physical_failure(ctx);
+                    unchanged = view_state() == before ? 1 : 0;
+                    ctx.m_renderingCapture = original;
+                } else {
+                    const auto original = ctx.m_swapchainAcquired;
+                    ctx.m_swapchainAcquired = false;
+                    denied = !close_detail::bridge_physical_monitor(ctx, guard.monitor);
+                    guard.physical_presented(ctx, true);
+                    guard.physical_failure(ctx);
+                    unchanged = view_state() == before ? 1 : 0;
+                    ctx.m_swapchainAcquired = original;
+                }
+                restored = (close_detail::bridge_physical_monitor(ctx, guard.monitor) &&
+                            guard.valid(ctx, true)) ? 1 : 0;
+            }
+        } else {
+            return {};
+        }
+        if (handled) {
+            if (unchanged >= 0)
+                std::fprintf(stderr, "[hyprimate] close-guard-probe kind=%s fadeout=%llu denied=%d unchanged=%d restored=%d\n",
+                    probe, static_cast<unsigned long long>(guard.fadeout), denied ? 1 : 0, unchanged, restored);
+            else
+                std::fprintf(stderr, "[hyprimate] close-guard-probe kind=%s fadeout=%llu denied=%d\n",
+                    probe, static_cast<unsigned long long>(guard.fadeout), denied ? 1 : 0);
+            if (denied) guard.physical_failure(ctx);
+            return {};
+        }
+
+    }
+#endif
     const auto valid = [&] {
         return (!m_data.retained_tail || !m_data.no_screen_share ||
                    !CHyprAnimationCanvas::exports_output(ctx)) &&
@@ -44,6 +156,19 @@ std::vector<UP<IPassElement>> CWindowAnimationPass::draw(Render::CRenderContext 
     with_guarded_display(valid, [&](const auto &guard_display) {
         if (m_data.animations == nullptr || m_data.resources == nullptr || !m_data.image ||
             !m_data.animations->active(m_data.handle)) { return; }
+        const bool lifecycle_owner = m_data.close_guard &&
+            (m_data.close_guard->centered_close || m_data.close_guard->bridge ||
+                (m_data.close_guard->pose.has_value() && m_data.close_guard->pose_is_owner));
+        // Establish the GL-error baseline before the first owned draw (the
+        // guest draw below), never after it: errors from the guest draw and
+        // the final submission are this operation's own and must be
+        // attributed across both by the post-submission check in composite,
+        // not drained as stale. Only errors queued before this pass began
+        // are discarded here.
+        if (lifecycle_owner && !hyprimate::gl::detail::clear_preexisting_gl_errors()) {
+            m_data.close_guard->physical_failure(ctx);
+            return;
+        }
         const auto PROFILE_KEY =
             profile_key(m_data.handle.style, m_data.retained_tail ? "shared" : "close");
         const bool PROFILE_LIVE = hyprimate::perf::enabled() &&
@@ -80,9 +205,6 @@ std::vector<UP<IPassElement>> CWindowAnimationPass::draw(Render::CRenderContext 
             .close_bridge_serial = m_data.close_guard && m_data.close_guard->bridge ?
                 m_data.close_guard->bridge->serial : 0};
         const auto composite = [&] {
-            const bool lifecycle_owner = m_data.close_guard &&
-                (m_data.close_guard->centered_close || m_data.close_guard->bridge ||
-                    (m_data.close_guard->pose.has_value() && m_data.close_guard->pose_is_owner));
             if (canvas.presented_directly()) {
                 if (lifecycle_owner) {
                     m_data.close_guard->physical_failure(ctx);
@@ -99,7 +221,7 @@ std::vector<UP<IPassElement>> CWindowAnimationPass::draw(Render::CRenderContext 
                 return;
             }
             if (lifecycle_owner && (!ctx.m_data.currentFB || !canvas.layer()->getTexture() ||
-                    m_data.damage.empty() || glGetError() != GL_NO_ERROR)) {
+                    m_data.damage.empty())) {
                 m_data.close_guard->physical_failure(ctx);
                 return;
             }

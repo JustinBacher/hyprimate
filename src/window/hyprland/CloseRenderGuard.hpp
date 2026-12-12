@@ -37,6 +37,8 @@ struct CloseRenderGuard {
     bool no_screen_share = false;
     bool public_close_only = false;
     bool native_workspace_fallback = false;
+    bool native_pending_fallback = false;
+    bool native_denied_fallback = false;
     bool centered_close = false;
     [[nodiscard]] bool bridge_current() const;
     [[nodiscard]] bool valid(Render::CRenderContext &ctx, bool require_native = false) const;

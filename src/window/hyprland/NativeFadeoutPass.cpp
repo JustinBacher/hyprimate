@@ -103,14 +103,3 @@ UP<IPassElement> CNativeFadeoutPass::prepare_texture(const Desktop::IFadeout &fa
     return makeUnique<CGuardedClosePass<CTexPassElement>>(std::move(data), guard, m_ctx.get());
 }
 
-UP<IPassElement> CNativeFadeoutPass::prepare_snapshot_hold(
-    const Desktop::IFadeout &fadeout, const SP<Render::ITexture> &tex, const CloseRenderGuard &guard) {
-    CTexPassElement::SRenderData data;
-    data.tex = tex;
-    data.box = fadeout.renderBox();
-    data.a = 1.F;
-    data.damage = damage();
-
-    return makeUnique<CGuardedClosePass<CTexPassElement>>(
-        std::move(data), guard, m_ctx.get(), false);
-}

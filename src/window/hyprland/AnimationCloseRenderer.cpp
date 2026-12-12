@@ -178,7 +178,7 @@ std::optional<hyprimate::animation::Handle> CAnimationCloseRenderer::pending_for
 }
 
 void CAnimationCloseRenderer::begin_monitor_frame(const PHLMONITOR &monitor, Render::CRenderContext &ctx) {
-    if (!physical_monitor(ctx, monitor)) { return; }
+    if (!bridge_physical_monitor(ctx, monitor)) { return; }
     for (auto &record : m_records) {
         if (record.monitor.lock() != monitor) { continue; }
         const auto VIEW = m_animations.dying_view_for(record.fadeout);
@@ -188,7 +188,7 @@ void CAnimationCloseRenderer::begin_monitor_frame(const PHLMONITOR &monitor, Ren
 }
 
 void CAnimationCloseRenderer::finish_monitor_frame(const PHLMONITOR &monitor, Render::CRenderContext &ctx) {
-    if (!physical_monitor(ctx, monitor)) { return; }
+    if (!bridge_physical_monitor(ctx, monitor)) { return; }
     const auto CALLBACK = callback_ticket();
     const auto MODEL = m_animations.callback_ticket();
     while (CALLBACK.valid() && MODEL.valid()) {
@@ -378,37 +378,31 @@ void CAnimationCloseRenderer::draw_item(
         if (effects.preBlur || effects.dimAroundAlpha > 0.F) native.draw_backdrop(effects, native_guard);
         SUBMIT(native.prepare_texture(*item.fadeout, framebuffer->getTexture(), effects, native_guard));
     };
+    const auto queue_native_fallback = [&](bool pending) {
+        if (!item.fadeout) return;
+        const auto framebuffer = item.fadeout->framebuffer(Render::eSceneMode::MONITOR);
+        if (!framebuffer || !framebuffer->getTexture()) return;
+        auto native_guard = guard;
+        native_guard.public_close_only = false;
+        native_guard.bridge.reset();
+        native_guard.pose.reset();
+        native_guard.centered_close = false;
+        native_guard.native_pending_fallback = pending;
+        native_guard.native_denied_fallback = !pending;
+        native_guard.snapshot = framebuffer;
+        native_guard.snapshot_texture = framebuffer->getTexture()->m_texID;
+        const auto effects = item.fadeout->effects();
+        submit_close([&] { return native_guard.valid(ctx, true); },
+            [&] { return native.prepare_texture(*item.fadeout, framebuffer->getTexture(), effects, native_guard); },
+            [&] { native.draw_backdrop(effects, native_guard); }, SUBMIT);
+    };
     if (FOUND && FOUND->owner_pending) {
-        if (!FOUND->bridge) {
-            // Keep the certified flat snapshot visible until a fresh worker Close publishes.
-            if (!FOUND->public_close_only || !item.fadeout || !bridge_physical_monitor(ctx, monitor) ||
-                !m_animations.allows_draw(canvas)) return;
-            const auto RECORD = std::ranges::find(m_records, item.fadeout_id, &Record::fadeout);
-            const auto IMAGE = m_port.fadeout_image(FOUND->handle);
-            if (RECORD == m_records.end() || RECORD->producer.lock() != IMAGE ||
-                RECORD->transform != static_cast<std::uint32_t>(monitor->m_transform) ||
-                !usable_monitor_image(IMAGE, FOUND->image_size) || !IMAGE->getTexture()) {
-                guard.physical_failure(ctx);
-                return;
-            }
-            guard.snapshot = IMAGE;
-            guard.snapshot_texture = IMAGE->getTexture()->m_texID;
-            guard.snapshot_source = FOUND->source_device;
-            guard.monitor_transform = RECORD->transform;
-            bool queued = false;
-            try {
-                queued = submit_close([&] { return guard.valid(ctx); }, [&] {
-                    return native.prepare_snapshot_hold(*item.fadeout, IMAGE->getTexture(), guard);
-                }, [] {}, SUBMIT);
-            } catch (const std::bad_alloc &) {
-                guard.physical_failure(ctx);
-                return;
-            }
-            if (!queued) guard.physical_failure(ctx);
+        if (!FOUND->bridge || !bridge_physical_monitor(ctx, monitor) || !m_animations.allows_draw(canvas)) {
+            // Native visibility does not authorize a worker receipt.
+            queue_native_fallback(true);
             return;
         }
         // The bridge is a physical-only predecessor, never a replay or native fallback.
-        if (!bridge_physical_monitor(ctx, monitor) || !m_animations.allows_draw(canvas)) return;
         const auto RECORD = std::ranges::find(m_records, item.fadeout_id, &Record::fadeout);
         const auto IMAGE = m_port.fadeout_image(FOUND->handle);
         guard.bridge = FOUND->bridge;
@@ -416,6 +410,7 @@ void CAnimationCloseRenderer::draw_item(
             RECORD->transform != static_cast<std::uint32_t>(monitor->m_transform) ||
             !item.fadeout || !usable_monitor_image(IMAGE, FOUND->image_size)) {
             guard.physical_failure(ctx);
+            queue_native_fallback(false);
             return;
         }
         guard.snapshot = IMAGE;
@@ -496,26 +491,34 @@ void CAnimationCloseRenderer::draw_item(
     if (FOUND) {
         const auto IMAGE = m_port.fadeout_image(FOUND->handle);
         const auto RECORD = std::ranges::find(m_records, item.fadeout_id, &Record::fadeout);
-        if ((FOUND->staged || FOUND->retained_close_recenter) &&
+        if ((FOUND->public_close_only || FOUND->staged || FOUND->retained_close_recenter) &&
             (RECORD == m_records.end() || RECORD->producer.lock() != IMAGE ||
                 RECORD->transform != static_cast<std::uint32_t>(monitor->m_transform))) {
             guard.physical_failure(ctx);
-            queue_centered_native();
+            queue_native_fallback(false);
             return;
         }
         if (FOUND->staged) {
-            guard.pose_is_owner = physical_monitor(ctx, monitor);
+            guard.pose_is_owner = bridge_physical_monitor(ctx, monitor);
             guard.pose = guard.pose_is_owner ? FOUND->staged : FOUND->committed;
             if (!guard.pose) {
-                queue_centered_native();
-                return; // No committed pixels exist for read-only replay yet.
+                // No committed pose on a non-physical (non-owner) route: show the
+                // already-authorized native fadeout, never the private plugin
+                // image and never a receipt. The recenter route is intended to
+                // use queue_centered_native and is unchanged.
+                if (FOUND->retained_close_recenter) {
+                    queue_centered_native();
+                } else {
+                    queue_native_fallback(false);
+                }
+                return;
             }
             guard.snapshot = IMAGE;
             guard.snapshot_texture = IMAGE && IMAGE->getTexture() ? IMAGE->getTexture()->m_texID : 0;
             guard.snapshot_source = FOUND->source_device;
             guard.monitor_transform = RECORD->transform;
         }
-        if (FOUND->retained_close_recenter && !FOUND->staged) {
+        if ((FOUND->public_close_only || FOUND->retained_close_recenter) && !FOUND->staged) {
             guard.snapshot = IMAGE;
             guard.snapshot_texture = IMAGE && IMAGE->getTexture() ? IMAGE->getTexture()->m_texID : 0;
             guard.snapshot_source = FOUND->source_device;
@@ -532,7 +535,7 @@ void CAnimationCloseRenderer::draw_item(
             detail::clip_output_bounds(draw_bounds, FOUND->image_size) : draw_bounds;
         if (FOUND->public_close_only && !usable_monitor_image(IMAGE, FOUND->image_size)) {
             guard.physical_failure(ctx);
-            queue_centered_native();
+            queue_native_fallback(false);
             return;
         }
         if (FOUND->public_close_only && !hyprimate::is_usable(bounds)) {
@@ -544,7 +547,15 @@ void CAnimationCloseRenderer::draw_item(
             // allowed; the committed gate is the physical presentation.
             if (!FOUND->committed || !detail::raster_safe(draw_bounds, 1)) {
                 guard.physical_failure(ctx);
-                queue_centered_native();
+                if (FOUND->retained_close_recenter) {
+                    queue_centered_native();
+                } else {
+                    // Degenerate bounds with no committed pose: the recenter
+                    // helper is a no-op here, so show the authorized native
+                    // fadeout instead (no private image, no receipt granted;
+                    // physical_failure above owns any owner cancellation).
+                    queue_native_fallback(false);
+                }
                 return;
             }
             if (!guard.pose_is_owner) {
@@ -636,7 +647,7 @@ void CAnimationCloseRenderer::draw_item(
             }
 #endif
             if (FOUND->public_close_only && QUEUED && guard.renderer.valid() && guard.model.valid() &&
-                physical_monitor(ctx, monitor)) {
+                bridge_physical_monitor(ctx, monitor)) {
                 const auto RECORD = std::ranges::find(m_records, item.fadeout_id, &Record::fadeout);
                 if (RECORD != m_records.end()) {
                     RECORD->awaiting_physical_queue = false;

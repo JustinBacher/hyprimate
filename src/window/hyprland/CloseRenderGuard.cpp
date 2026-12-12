@@ -27,8 +27,7 @@ bool CloseRenderGuard::bridge_current() const {
 
 void CloseRenderGuard::physical_failure(Render::CRenderContext &ctx) const {
     if (public_close_only && handle && renderer.valid() && model.valid() &&
-        (!bridge || (bridge_physical_monitor(ctx, monitor) && bridge_current())) &&
-        physical_monitor(ctx, monitor)) {
+        bridge_physical_monitor(ctx, monitor) && (!bridge || bridge_current())) {
         animations->interrupt_public_close(*handle);
     }
 }
@@ -41,28 +40,38 @@ void CloseRenderGuard::physical_presented(Render::CRenderContext &ctx, bool subm
             physical_failure(ctx);
         return;
     }
-    if (public_close_only && handle && renderer.valid() && model.valid() && physical_monitor(ctx, monitor)) {
+    if (public_close_only && handle && renderer.valid() && model.valid() && bridge_physical_monitor(ctx, monitor)) {
         if (pose) {
             const bool confirmed = submitted && pose_is_owner && valid(ctx) &&
                 animations->confirm_lifecycle_close_presented(*handle, fadeout, pose->revision, Clock::now());
 #ifdef HYPRIMATE_DIAGNOSTICS
-            if (confirmed && hyprimate::smoke_evidence::enabled() &&
-                hyprimate::smoke_evidence::frame(port->monitor_identity(monitor), &ctx)) {
+            // Diagnostics only: key the receipt to this guard's fadeout and
+            // pose revision, and emit it only after the real lifecycle
+            // confirmation above succeeded. The smoke raster is recorded
+            // only for non-worker draws (WindowRenderer), so a worker pose
+            // must not lose the receipt; with no raster its fields are 0
+            // rather than borrowed from another frame. Plain and bridge
+            // routes emit no line here.
+            if (confirmed && hyprimate::smoke_evidence::enabled()) {
                 const auto *scope = hyprimate::smoke_evidence::current;
-                if (scope && scope->raster.valid) {
-                    const auto &r = scope->raster;
-                    std::fprintf(stderr, "[hyprimate] smoke-evidence close window=%llu handle=%u:%u renderer=%p context=%p monitor=%llu frame=%llu output=%llu event=%u tick=%llu acquisition=%llu fadeout=%llu revision=%llu source=%.17g,%.17g,%.17g,%.17g bounds=%.17g,%.17g,%.17g,%.17g\n",
-                        static_cast<unsigned long long>(r.window), handle->index, handle->generation,
-                        const_cast<void *>(r.renderer), static_cast<void *>(&ctx),
-                        static_cast<unsigned long long>(r.monitor),
-                        static_cast<unsigned long long>(r.model_frame),
-                        static_cast<unsigned long long>(hyprimate::smoke_evidence::frame(r.monitor, &ctx)), r.event,
-                        static_cast<unsigned long long>(r.tick), static_cast<unsigned long long>(r.acquisition),
-                        static_cast<unsigned long long>(fadeout),
-                        static_cast<unsigned long long>(pose->revision),
-                        snapshot_source.x, snapshot_source.y, snapshot_source.w, snapshot_source.h,
-                        pose->bounds_device.x, pose->bounds_device.y, pose->bounds_device.w, pose->bounds_device.h);
-                }
+                const bool have_raster = scope && scope->raster.valid;
+                const auto monitor_id = port->monitor_identity(monitor);
+                const auto output_frame = hyprimate::smoke_evidence::frame(monitor_id, &ctx);
+                std::fprintf(stderr, "[hyprimate] smoke-evidence close window=%llu handle=%u:%u renderer=%p context=%p monitor=%llu frame=%llu output=%llu event=%u tick=%llu acquisition=%llu fadeout=%llu revision=%llu source=%.17g,%.17g,%.17g,%.17g bounds=%.17g,%.17g,%.17g,%.17g route=lifecycle-pose-owner\n",
+                    have_raster ? static_cast<unsigned long long>(scope->raster.window) : 0ULL,
+                    handle->index, handle->generation,
+                    have_raster ? const_cast<void *>(scope->raster.renderer) : nullptr,
+                    static_cast<void *>(&ctx),
+                    static_cast<unsigned long long>(have_raster ? scope->raster.monitor : monitor_id),
+                    have_raster ? static_cast<unsigned long long>(scope->raster.model_frame) : static_cast<unsigned long long>(output_frame),
+                    static_cast<unsigned long long>(output_frame),
+                    have_raster ? scope->raster.event : 0U,
+                    have_raster ? static_cast<unsigned long long>(scope->raster.tick) : 0ULL,
+                    have_raster ? static_cast<unsigned long long>(scope->raster.acquisition) : 0ULL,
+                    static_cast<unsigned long long>(fadeout),
+                    static_cast<unsigned long long>(pose->revision),
+                    snapshot_source.x, snapshot_source.y, snapshot_source.w, snapshot_source.h,
+                    pose->bounds_device.x, pose->bounds_device.y, pose->bounds_device.w, pose->bounds_device.h);
             }
 #endif
             if (!confirmed) {
@@ -75,7 +84,7 @@ void CloseRenderGuard::physical_presented(Render::CRenderContext &ctx, bool subm
             }
 #endif
         } else {
-            animations->confirm_public_close_presented(*handle, Clock::now(), submitted);
+            if (valid(ctx)) animations->confirm_public_close_presented(*handle, Clock::now(), submitted);
         }
     }
 }
@@ -108,7 +117,9 @@ bool CloseRenderGuard::valid(Render::CRenderContext &ctx, bool require_native) c
         if (public_close_only && (WORKSPACE != workspace || !supported_close_effects(native->effects()))) {
             return deny();
         }
-        if ((pose || bridge || centered_close) && native->framebuffer(Render::eSceneMode::MONITOR) != snapshot) {
+        if ((public_close_only || pose || bridge || centered_close || native_pending_fallback ||
+                native_denied_fallback) && snapshot &&
+            native->framebuffer(Render::eSceneMode::MONITOR) != snapshot) {
             return deny();
         }
     }
@@ -122,6 +133,18 @@ bool CloseRenderGuard::valid(Render::CRenderContext &ctx, bool require_native) c
             (!facts || !facts->alive || !facts->image_available || facts->blurred || facts->pre_blur ||
                 facts->monitor != port->monitor_identity(monitor) || facts->scale != monitor->m_scale ||
                 !same_extent(monitor->m_transformedSize, facts->image_size)))) return deny();
+    }
+    if (native_pending_fallback) {
+        const auto view = animations->dying_view_for(fadeout);
+        return NATIVE_LIVE && ID == fadeout && handle && view && view->handle == *handle &&
+            view->owner_pending && snapshot && snapshot->getTexture() &&
+            snapshot->getTexture()->m_texID == snapshot_texture;
+    }
+    if (native_denied_fallback) {
+        const auto view = animations->dying_view_for(fadeout);
+        return NATIVE_LIVE && ID == fadeout && handle &&
+            (view ? view->handle == *handle : !animations->suppresses(fadeout)) &&
+            snapshot && snapshot->getTexture() && snapshot->getTexture()->m_texID == snapshot_texture;
     }
     if (native_workspace_fallback) {
         const CHyprAnimationCanvas canvas{ctx, port->canvas_resources()};
@@ -153,7 +176,7 @@ bool CloseRenderGuard::valid(Render::CRenderContext &ctx, bool require_native) c
                 const auto &expected = pose_is_owner ? view.staged : view.committed;
                 return snapshot && snapshot_texture != 0 && snapshot->getTexture() &&
                     snapshot->getTexture()->m_texID == snapshot_texture &&
-                    physical_monitor(ctx, monitor) == pose_is_owner &&
+                    bridge_physical_monitor(ctx, monitor) == pose_is_owner &&
                     port->fadeout_image(*handle) == snapshot &&
                     static_cast<std::uint32_t>(monitor->m_transform) == monitor_transform &&
                     same_box(view.source_device, snapshot_source) && expected &&
