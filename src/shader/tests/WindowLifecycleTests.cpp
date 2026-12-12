@@ -5463,6 +5463,38 @@ namespace {
         CHECK(pixel_is(owner.pixel(16, 16), {26, 0, 0, 255}, "budget rejection preserves live replay"));
     }
 
+    void textureless_capture_resize_then_initialize(const std::string &wasm) {
+        auto package = make_package(wasm);
+        const auto values = parameter_values(package);
+        Program program;
+        Instance instance;
+        std::string error;
+        const bool ready = values && program.initialize_window(std::move(package), *values, error, eglGetProcAddress) &&
+            instance.initialize(program, 32, 32, error);
+        CHECK(ready);
+        if (!ready) return;
+        SourceImage source;
+        TargetImage owner(32, 32), grown(48, 24);
+        CHECK(owner.valid && grown.valid);
+        if (!owner.valid || !grown.valid) return;
+        CHECK(observe_project(instance, observation(1, Event::Open), *values, error));
+        CHECK(render(instance, source, owner, WindowDrawMode::Owner, 1, error));
+        // No texture scales with the capture, so a mismatched initialize is
+        // rejected until the raster itself resizes to the new extent; the
+        // rejection leaves the current capture untouched.
+        CHECK(!instance.initialize(program, 48, 24, error));
+        CHECK(instance.initialize(program, 32, 32, error));
+        CHECK(observe_project(instance, observation(2, Event::Move, ACQUISITION_SEED, EVENT_SEED, 48, 24),
+                *values, error));
+        CHECK(render(instance, source, grown, WindowDrawMode::Owner, 2, error));
+        // The successful no-texture-change resize commits the new capture:
+        // initialize at the grown extent takes the same-size fast path, and
+        // the old extent is now the rejected mismatch.
+        CHECK(instance.initialize(program, 48, 24, error));
+        CHECK(!instance.initialize(program, 32, 32, error));
+        CHECK(instance.initialize(program, 48, 24, error));
+    }
+
     void capture_resize_peak_budget(SourceImage &source) {
         auto package = make_capture_package(capture_guest(HYPRIMATE_CAPTURE_GUEST));
         for (unsigned i = 0; i < 2; ++i) {
@@ -5630,6 +5662,7 @@ namespace {
         capture_combined_budget_test(source);
         capture_depth_resize_and_alias(source);
         capture_resize_peak_budget(source);
+        textureless_capture_resize_then_initialize(wasm);
         lifecycle_depth_resize(wasm);
         lifecycle_depth_resize_budget(wasm);
         capture_depth_peak_boundary(source);

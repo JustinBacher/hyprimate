@@ -436,7 +436,7 @@ namespace hyprimate::shader {
                 !budget_fits(retained + next_depth + new_bytes, asset_budget_bytes, ancillary))
                 return fail(error, "shader instance exceeds its 128 MiB storage budget");
         }
-        if (!changed) return true;
+        if (!changed) { capture = size; return true; }
 
         // Retiring a caller-bound private object would invalidate restored bindings.
         const auto draw = static_cast<GLuint>(integer(GL_DRAW_FRAMEBUFFER_BINDING));
