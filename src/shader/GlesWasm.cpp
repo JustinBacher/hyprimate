@@ -241,8 +241,9 @@ namespace hyprimate::shader {
             if (op != wasm::Operation::Upload)
                 return reject("upload_indices requires a mesh index stream");
             // Only exclusively instanced buffers with a coherent stride may use
-            // an instance prefix. Preserve the existing vertex-prefix behavior.
-            std::size_t vertex_stride = 0, instance_stride = 0;
+            // an instance prefix. Exclusively vertex buffers may use a byte
+            // prefix; mixed buffers must be uploaded in full.
+            std::size_t instance_stride = 0;
             bool has_vertex = false, has_instance = false, coherent_instances = true;
             if (!is_field && self.continuation_state && self.continuation_state->updating)
                 for (const auto &mesh : self.owner->package.meshes)
@@ -253,18 +254,16 @@ namespace hyprimate::shader {
                                 if (!instance_stride) instance_stride = attribute.stride;
                                 if (!attribute.stride || instance_stride != attribute.stride)
                                     coherent_instances = false;
-                            } else {
-                                has_vertex = true;
-                                if (attribute.buffer == ref) vertex_stride = attribute.stride;
-                            }
+                            } else has_vertex = true;
                         }
-            if (has_instance && has_vertex) vertex_stride = 0;
             const bool instance_prefix = has_instance && !has_vertex && coherent_instances && instance_stride;
-            if (vertex_stride) {
-                if (data.size() > bytes || data.size() % vertex_stride)
-                    return reject("output prefix must be whole vertices within the buffer");
-                self.continuation_state->prefix_vertices = data.size() / vertex_stride;
-                self.continuation_state->prefix_uploaded = true;
+            const bool vertex_prefix = has_vertex && !has_instance;
+            if (vertex_prefix) {
+                if (data.size() > bytes)
+                    return reject("output prefix exceeds the buffer");
+                auto &prefix = self.continuation_state->vertex_prefixes[ref.index];
+                if (data.size() == bytes) prefix.reset();
+                else prefix = data.size();
             } else if (instance_prefix) {
                 if (data.size() > bytes || (data.size() != bytes && data.size() % instance_stride))
                     return reject("output prefix must be whole instances within the buffer");
@@ -274,7 +273,7 @@ namespace hyprimate::shader {
             } else if (data.size() != bytes) {
                 return reject("output must be uploaded in full exactly once");
             }
-            const auto uploaded_bytes = vertex_stride || instance_prefix ? data.size() : bytes;
+            const auto uploaded_bytes = vertex_prefix || instance_prefix ? data.size() : bytes;
             if (is_field) {
                 auto &device = *self.owner->compute_device;
                 const auto before = device.statistics();
@@ -388,12 +387,23 @@ namespace hyprimate::shader {
                         (draw.placement == HYPRIMATE_CONTINUATION_UNDER_OWNER ? !draw.producer_token : draw.producer_token != 0) ||
                         !valid_rect(draw.clip) || draw.clip[2] <= 0 || draw.clip[3] <= 0)
                         return reject("invalid continuation draw");
-                    if (state.prefix_uploaded && std::uint64_t{draw.first} + draw.count > state.prefix_vertices)
-                        return reject("continuation draw exceeds the uploaded vertex prefix");
+                    const auto slice = std::find_if(decl.slices.begin(), decl.slices.end(),
+                        [&](const auto &item) { return static_cast<unsigned>(item.placement) == draw.placement; });
+                    if (slice != decl.slices.end())
+                        for (unsigned p = slice->begin; p < slice->end; ++p) {
+                            const auto &pass = call.self.owner->package.passes[p];
+                            if (pass.mesh < 0) continue;
+                            const auto &mesh = call.self.owner->package.meshes[static_cast<unsigned>(pass.mesh)];
+                            const auto vertices = mesh_vertex_requirement(mesh, draw.first, draw.count);
+                            for (const auto &attribute : mesh.attributes) {
+                                if (attribute.divisor || attribute.buffer.kind != ResourceKind::Buffer) continue;
+                                const auto &prefix = state.vertex_prefixes[attribute.buffer.index];
+                                if (prefix && vertex_attribute_bytes(attribute, vertices) > *prefix)
+                                    return reject("continuation draw exceeds the uploaded vertex prefix");
+                            }
+                        }
                     state.draws[i] = draw;
                 }
-                state.prefix_uploaded = false;
-                state.prefix_vertices = 0;
                 state.result = result;
                 state.result_written = true;
                 return 0;

@@ -107,3 +107,41 @@ HYPRIMATE_ENTRY("mixed_update") int mixed_update(void) {
     result.draw.clip[3] = (float)screen.height;
     return hyprimate_continuation_frame_result(&result.header);
 }
+// Per-buffer vertex-prefix regression: the record selects upload lengths and
+// order for two vertex buffers (0: 48 bytes, 1: 96 bytes) plus an unrelated
+// buffer (2) that no mesh reads, which must be uploaded in full. Buffer 0
+// needs 24 bytes for a 3-vertex draw (stride 8, 2 components); buffer 1
+// needs 40 (offset 4, stride 16, 1 component).
+HYPRIMATE_ENTRY("vertex_prefix_update") int vertex_prefix_update(void) {
+    static const float zeroes[36] = {0};
+    float record = 0;
+    HyprimateContinuationScreenV1 screen = {0};
+    if (hyprimate_continuation_screen(&screen)) return 1;
+    const int count = hyprimate_continuation_record_count();
+    if (count < 0 || (count && hyprimate_continuation_read_records(0, &record, 1))) return 1;
+    unsigned lengths[3] = {0, 0, 0};
+    int order[3] = {0, 1, 2};
+    if (record == 10.0f) { lengths[0] = 24; lengths[1] = 40; lengths[2] = 16; }
+    else if (record == 11.0f) { lengths[0] = 24; lengths[1] = 40; lengths[2] = 16; order[0] = 1; order[1] = 0; }
+    else if (record == 12.0f) { lengths[0] = 16; lengths[1] = 64; lengths[2] = 16; }
+    else if (record == 13.0f) { lengths[0] = 16; lengths[1] = 64; lengths[2] = 16; order[0] = 1; order[1] = 0; }
+    else if (record == 14.0f) { lengths[0] = 24; lengths[1] = 32; lengths[2] = 16; }
+    else if (record == 15.0f) { lengths[0] = 48; lengths[1] = 96; lengths[2] = 16; }
+    else if (record == 16.0f) { lengths[0] = 0; lengths[1] = 40; lengths[2] = 16; }
+    else return 1;
+    const float *data[3] = {zeroes, zeroes + 12, zeroes};
+    for (int i = 0; i < 3; ++i)
+        if (hyprimate_upload((uint32_t)order[i], data[order[i]], lengths[order[i]])) return 1;
+    result.header.version = 1;
+    result.header.status = HYPRIMATE_CONTINUATION_RUNNING;
+    result.header.draw_count = 1;
+    result.header.reserved = 0;
+    result.header.footprint[2] = (float)screen.width;
+    result.header.footprint[3] = (float)screen.height;
+    result.draw.placement = HYPRIMATE_CONTINUATION_POST_WINDOWS;
+    result.draw.first = 0;
+    result.draw.count = 3;
+    result.draw.clip[2] = (float)screen.width;
+    result.draw.clip[3] = (float)screen.height;
+    return hyprimate_continuation_frame_result(&result.header);
+}

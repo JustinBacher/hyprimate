@@ -750,11 +750,18 @@ namespace hyprimate::shader {
                     glUniform4fv(gpu.uniforms[PhysicalSource], 1, target.physical_placement->source.data());
             }
             if (continuation_state && mesh && draw_count && draw_instances) {
+                const auto vertices = mesh_vertex_requirement(*mesh, draw_first, draw_count);
                 for (const auto &attribute : mesh->attributes) {
-                    const auto &prefix = continuation_state->instance_prefixes[attribute.buffer.index];
-                    if (attribute.divisor && prefix &&
-                        (std::uint64_t{draw_instances} + attribute.divisor - 1) / attribute.divisor > *prefix)
-                        return fail(error, "continuation draw exceeds the uploaded instance prefix");
+                    if (attribute.divisor) {
+                        const auto &prefix = continuation_state->instance_prefixes[attribute.buffer.index];
+                        if (prefix &&
+                            (std::uint64_t{draw_instances} + attribute.divisor - 1) / attribute.divisor > *prefix)
+                            return fail(error, "continuation draw exceeds the uploaded instance prefix");
+                    } else if (attribute.buffer.kind == ResourceKind::Buffer) {
+                        const auto &prefix = continuation_state->vertex_prefixes[attribute.buffer.index];
+                        if (prefix && vertex_attribute_bytes(attribute, vertices) > *prefix)
+                            return fail(error, "continuation draw exceeds the uploaded vertex prefix");
+                    }
                 }
             }
             std::uint64_t submitted_draws = 0;
@@ -1584,9 +1591,7 @@ namespace hyprimate::shader {
         state.unread_notices = notices.size();
         state.result = {};
         state.result_written = false;
-        state.instance_prefixes.fill(std::nullopt);
-        state.prefix_uploaded = false;
-        state.prefix_vertices = 0;
+        state.clear_prefixes();
         state.accounted.fill(false);
         state.updating = true;
         struct ClearInput {
@@ -1630,7 +1635,7 @@ namespace hyprimate::shader {
         }
         if (!updated || !state.result_written) {
             self.faulted = true;
-            state.instance_prefixes.fill(std::nullopt);
+            state.clear_prefixes();
             if (error.empty()) error = "continuation update omitted frame result";
             return false;
         }
@@ -1654,7 +1659,7 @@ namespace hyprimate::shader {
             return static_cast<unsigned>(item.placement) == state.draws[draw].placement;
         });
         if (slice == decl.slices.end()) {
-            state.instance_prefixes.fill(std::nullopt);
+            state.clear_prefixes();
             m_impl->faulted = true;
             return fail(error, "undeclared placement");
         }
@@ -1684,7 +1689,7 @@ namespace hyprimate::shader {
         }
         if (!render_impl(source, target, false, error, false, WindowDrawMode::Replay, 0, true)) {
             m_impl->faulted = true;
-            state.instance_prefixes.fill(std::nullopt);
+            state.clear_prefixes();
             return false;
         }
         state.accounted[draw] = true;
@@ -1705,12 +1710,12 @@ namespace hyprimate::shader {
         if (!std::all_of(state.accounted.begin(), state.accounted.begin() + state.result.draw_count,
                 [](bool value) { return value; })) return false;
         state.candidate = false;
-        state.instance_prefixes.fill(std::nullopt);
+        state.clear_prefixes();
         return true;
     }
     void Instance::reject_continuation() noexcept {
         if (m_impl && m_impl->continuation_state && m_impl->continuation_state->candidate) {
-            m_impl->continuation_state->instance_prefixes.fill(std::nullopt);
+            m_impl->continuation_state->clear_prefixes();
             m_impl->faulted = true;
         }
     }

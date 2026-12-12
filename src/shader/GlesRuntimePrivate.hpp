@@ -170,6 +170,41 @@ namespace hyprimate::shader::gles_detail {
         return pass.mesh < 0 ? nullptr : &package.meshes[static_cast<unsigned>(pass.mesh)];
     }
 
+    // Highest vertex referenced by a draw, exclusive. Indexed meshes use the
+    // actual indices in the drawn range; an index stream's values are not
+    // host-readable, so its declared vertex count is the safe bound.
+    inline std::uint64_t mesh_vertex_requirement(const Mesh &mesh, std::uint64_t first,
+        std::uint64_t count) noexcept {
+        if (!count) return 0;
+        if (mesh.index_stream) return mesh.count;
+        if (!mesh.indices.empty()) {
+            std::uint64_t highest = 0;
+            const auto end = std::min<std::uint64_t>(first + count, mesh.indices.size());
+            for (std::uint64_t i = first; i < end; ++i)
+                highest = std::max<std::uint64_t>(highest,
+                    std::uint64_t{mesh.indices[static_cast<std::size_t>(i)]} + 1);
+            return highest;
+        }
+        return first + count;
+    }
+
+    // Bytes an attribute reads through its last drawn vertex, saturating on
+    // overflow. A zero stride is tightly packed, as in GL.
+    inline std::uint64_t vertex_attribute_bytes(const Attribute &attribute,
+        std::uint64_t vertices) noexcept {
+        if (!vertices) return 0;
+        constexpr std::uint64_t limit = ~std::uint64_t{0};
+        const std::uint64_t component_bytes = std::uint64_t{attribute.components} * sizeof(GLfloat);
+        const std::uint64_t stride = attribute.stride ? attribute.stride :
+            std::max<std::uint64_t>(component_bytes, 1);
+        const std::uint64_t rows = vertices - 1;
+        std::uint64_t required = attribute.offset;
+        const std::uint64_t span = stride && rows > (limit - required) / stride ? limit :
+            rows * stride;
+        required = span > limit - required ? limit : required + span;
+        return component_bytes > limit - required ? limit : required + component_bytes;
+    }
+
     enum Uniform : std::size_t {
         Progress,
         Elapsed,
@@ -497,9 +532,15 @@ namespace hyprimate::shader {
             std::array<bool, animation::MAX_CONTINUATION_NOTICES> notice_read{};
             std::size_t unread_records = 0, unread_notices = 0;
             std::uint32_t records = 0, selected = 0;
-            std::uint64_t prefix_vertices = 0;
-            bool prefix_uploaded = false;
+            // Per-buffer uploaded prefixes for this tick; nullopt is a full
+            // (or untouched) upload and imposes no prefix bound.
+            std::array<std::optional<std::size_t>, MAX_BUFFERS> vertex_prefixes{};
             std::array<std::optional<std::size_t>, MAX_BUFFERS> instance_prefixes{};
+
+            void clear_prefixes() noexcept {
+                vertex_prefixes.fill(std::nullopt);
+                instance_prefixes.fill(std::nullopt);
+            }
             bool updating = false, result_written = false, candidate = false, selected_has_mesh_output = false;
         };
         std::unique_ptr<ContinuationState> continuation_state;
