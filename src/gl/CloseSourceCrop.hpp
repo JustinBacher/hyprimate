@@ -79,6 +79,20 @@ namespace hyprimate::gl {
     }
 
     namespace detail {
+        // Establishes the error baseline for one scoped operation: discards
+        // errors queued before the operation begins (by definition not errors
+        // of this operation) so a later glGetError measures only this
+        // operation. Bounded like the diagnostics snapshot drain: a context
+        // that keeps reporting errors never yields a baseline, so the caller
+        // fails closed instead of spinning. This is not a global swallow --
+        // errors raised by the operation itself are queued after this drain
+        // and are still observed by the caller's post-operation check.
+        inline bool clear_preexisting_gl_errors() {
+            int remaining = 16;
+            while (remaining > 0 && glGetError() != GL_NO_ERROR) --remaining;
+            return remaining > 0;
+        }
+
         // The enclosing caller restores the compositor's own bindings itself,
         // so the nested clear must not update any host shadow to the temporary
         // destination.
@@ -115,11 +129,16 @@ namespace hyprimate::gl {
     // when the crop reaches outside the backing snapshot, then blit exactly
     // the planned visible intersection from source_fbo into draw_fbo.
     // Fail closed: an inconsistent plan, a zero or incomplete framebuffer, or
-    // any GL error leaves the destination untouched by any copy and returns
-    // false. Read/draw bindings, the read buffer selection on the source, and
-    // scissor state are restored on every path.
+    // any GL error from the clear/blit itself leaves the destination untouched
+    // by any copy and returns false. Errors queued before entry are drained
+    // as the baseline (see clear_preexisting_gl_errors) so an unrelated
+    // earlier error cannot reject a valid crop, while framebuffer
+    // completeness is still checked explicitly for both targets. Read/draw
+    // bindings, the read buffer selection on the source, and scissor state
+    // are restored on every path.
     [[nodiscard]] inline bool blit_close_crop(
         GLuint source_fbo, GLuint draw_fbo, const CloseCropPlan &plan) {
+        if (!detail::clear_preexisting_gl_errors()) return false;
         const GLint source_width = plan.source_right - plan.source_left;
         const GLint source_height = plan.source_bottom - plan.source_top;
         if (source_fbo == 0 || draw_fbo == 0 || plan.width <= 0 || plan.height <= 0 ||
@@ -127,8 +146,7 @@ namespace hyprimate::gl {
             plan.source_top < 0 || plan.destination_left < 0 || plan.destination_top < 0 ||
             plan.destination_right > plan.width || plan.destination_bottom > plan.height ||
             plan.destination_right - plan.destination_left != source_width ||
-            plan.destination_bottom - plan.destination_top != source_height ||
-            glGetError() != GL_NO_ERROR) {
+            plan.destination_bottom - plan.destination_top != source_height) {
             return false;
         }
         const detail::CloseCropBindings bindings;

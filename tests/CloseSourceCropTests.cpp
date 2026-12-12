@@ -12,6 +12,8 @@ namespace {
     using hyprimate::gl::CloseCropRect;
     using Pixel = std::array<std::uint8_t, 4>;
     constexpr Pixel DIRTY{200, 201, 202, 203};
+    using PixelU = std::array<std::uint32_t, 4>;
+    constexpr PixelU UINT_FILL{200, 201, 202, 203};
     constexpr Pixel TRANSPARENT{0, 0, 0, 0};
     constexpr CloseCropRect BACKING{0, 0, 6, 5};
 
@@ -67,6 +69,32 @@ namespace {
         return std::vector<Pixel>(static_cast<std::size_t>(width * height), pixel);
     }
 
+    std::vector<PixelU> filled_u32(GLint width, GLint height, PixelU pixel) {
+        return std::vector<PixelU>(static_cast<std::size_t>(width * height), pixel);
+    }
+
+    // A GL_RGBA32UI (unsigned-integer) counterpart of make_target, attached
+    // at COLOR_ATTACHMENT0. Such a framebuffer is complete in GLES3, but an
+    // unsigned-normalized source blitted into it crosses component classes.
+    Target make_integer_target(GLint width, GLint height, const std::vector<PixelU> &pixels) {
+        Target target;
+        target.width = width;
+        target.height = height;
+        glGenTextures(1, &target.texture);
+        glGenFramebuffers(1, &target.framebuffer);
+        glBindTexture(GL_TEXTURE_2D, target.texture);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA32UI, width, height, 0, GL_RGBA_INTEGER,
+            GL_UNSIGNED_INT, pixels.data());
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, target.framebuffer);
+        glFramebufferTexture2D(
+            GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, target.texture, 0);
+        return target;
+    }
+
     std::vector<Pixel> source_pixels(GLint width, GLint height) {
         std::vector<Pixel> pixels;
         for (GLint y = 0; y < height; ++y)
@@ -80,6 +108,16 @@ namespace {
         glDisable(GL_SCISSOR_TEST);
         std::vector<Pixel> pixels(static_cast<std::size_t>(target.width * target.height));
         glReadPixels(0, 0, target.width, target.height, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+        return pixels;
+    }
+
+    std::vector<PixelU> read_integer_target(const Target &target) {
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, target.framebuffer);
+        glReadBuffer(GL_COLOR_ATTACHMENT0);
+        glDisable(GL_SCISSOR_TEST);
+        std::vector<PixelU> pixels(static_cast<std::size_t>(target.width * target.height));
+        glReadPixels(
+            0, 0, target.width, target.height, GL_RGBA_INTEGER, GL_UNSIGNED_INT, pixels.data());
         return pixels;
     }
 
@@ -196,11 +234,80 @@ namespace {
         glDeleteFramebuffers(2, sentinels.data());
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
         glDeleteFramebuffers(1, &incomplete);
-        // A pre-existing GL error fails closed instead of being blitted over.
+        // A pre-existing GL error is an unrelated earlier operation's, not
+        // this crop's: it establishes no baseline failure. The blit drains
+        // it at entry, then succeeds exactly -- destination texels are the
+        // source pixels inside the intersection and the dirty fill outside
+        // it (this plan does not clear). Two injections prove the drain
+        // loops rather than popping a single error.
         glEnable(GL_TEXTURE_2D);  // Invalid capability in GLES, independent of object naming.
-        CHECK(!hyprimate::gl::blit_close_crop(backing.framebuffer, destination.framebuffer, *plan));
-        CHECK(glGetError() == GL_NO_ERROR);  // The seam drained and rejected it.
-        CHECK(read_target(destination) == dirty);
+        glEnable(GL_TEXTURE_2D);
+        CHECK(hyprimate::gl::blit_close_crop(backing.framebuffer, destination.framebuffer, *plan));
+        CHECK(glGetError() == GL_NO_ERROR);
+        {
+            const std::vector<Pixel> actual = read_target(destination);
+            CHECK(actual.size() == static_cast<std::size_t>(plan->width * plan->height));
+            for (GLint y = 0; y < plan->height; ++y) {
+                for (GLint x = 0; x < plan->width; ++x) {
+                    const bool inside = x >= plan->destination_left &&
+                                        x < plan->destination_right &&
+                                        y >= plan->destination_top && y < plan->destination_bottom;
+                    const Pixel expected =
+                        inside ? source_pixel(plan->source_left + (x - plan->destination_left),
+                                     plan->source_top + (y - plan->destination_top))
+                               : (plan->clear_first ? TRANSPARENT : DIRTY);
+                    CHECK(actual[static_cast<std::size_t>(y * plan->width + x)] == expected);
+                }
+            }
+        }
+        // Own-operation errors are not stale and must still reject. The
+        // source (RGBA8) and destination (RGBA32UI) are each individually
+        // framebuffer-complete and the plan is valid, so neither the CPU
+        // validation nor the explicit completeness checks can reject this
+        // call: only glBlitFramebuffer itself can, because the two color
+        // attachments are in different component classes (unsigned
+        // normalized vs unsigned integer), which production detects via a
+        // nonzero GL error rather than a specific enum. A source attached
+        // only at COLOR_ATTACHMENT1 cannot prove this (Mesa accepts that
+        // blit), so the invalidity is probed directly first (asserting
+        // only a nonzero error), then through the production wrapper,
+        // which must copy nothing.
+        {
+            Target integer_destination = make_integer_target(plan->width, plan->height,
+                filled_u32(plan->width, plan->height, UINT_FILL));
+            const std::vector<PixelU> integer_dirty =
+                filled_u32(plan->width, plan->height, UINT_FILL);
+            glBindFramebuffer(GL_READ_FRAMEBUFFER, backing.framebuffer);
+            CHECK(glCheckFramebufferStatus(GL_READ_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE);
+            glBindFramebuffer(GL_DRAW_FRAMEBUFFER, integer_destination.framebuffer);
+            CHECK(glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE);
+            glReadBuffer(GL_COLOR_ATTACHMENT0);
+            glBlitFramebuffer(plan->source_left, plan->source_top, plan->source_right,
+                plan->source_bottom, plan->destination_left, plan->destination_top,
+                plan->destination_right, plan->destination_bottom, GL_COLOR_BUFFER_BIT,
+                GL_NEAREST);
+            CHECK(glGetError() != GL_NO_ERROR);
+            CHECK(read_integer_target(integer_destination) == integer_dirty);
+            CHECK(!hyprimate::gl::blit_close_crop(
+                backing.framebuffer, integer_destination.framebuffer, *plan));
+            CHECK(read_integer_target(integer_destination) == integer_dirty);
+            CHECK(glGetError() == GL_NO_ERROR);
+        }
+        // The drain is a baseline, not a global swallow: with a pre-existing
+        // error present an incomplete destination is still rejected by its
+        // explicit framebuffer-status check, and nothing is copied.
+        GLuint incomplete2 = 0;
+        glGenFramebuffers(1, &incomplete2);
+        glEnable(GL_TEXTURE_2D);
+        CHECK(!hyprimate::gl::blit_close_crop(backing.framebuffer, incomplete2, *plan));
+        CHECK(glGetError() == GL_NO_ERROR);
+        glDeleteFramebuffers(1, &incomplete2);
+        // Likewise a tampered plan is still rejected on CPU validation even
+        // with a pre-existing error queued; the entry baseline drains that
+        // injection first, so the queue is clean afterwards.
+        glEnable(GL_TEXTURE_2D);
+        CHECK(!hyprimate::gl::blit_close_crop(backing.framebuffer, destination.framebuffer, tampered));
+        CHECK(glGetError() == GL_NO_ERROR);
     }
 }  // namespace
 

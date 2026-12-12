@@ -562,6 +562,9 @@ void main() { matte = vec4(texelFetch(hypr_color, ivec2(gl_FragCoord.xy), 0).a);
             if (!m_impl->instance.fits_ancillary(m_impl->close_copy_bytes, copy_storage_bytes))
                 return fail(error, "close crop exceeds native shader storage budget");
 
+            if (!gl::detail::clear_preexisting_gl_errors()) {
+                return fail(error, "snapshot framebuffer unavailable for isolation");
+            }
             GLboolean feedback_active = GL_FALSE, feedback_paused = GL_FALSE;
             glGetBooleanv(GL_TRANSFORM_FEEDBACK_ACTIVE, &feedback_active);
             glGetBooleanv(GL_TRANSFORM_FEEDBACK_PAUSED, &feedback_paused);
@@ -574,7 +577,7 @@ void main() { matte = vec4(texelFetch(hypr_color, ivec2(gl_FragCoord.xy), 0).a);
                 {perf::Domain::Window, "shader", "close-isolation"}, perf::Phase::Capture};
             const CopyBindings bindings;
             const auto source_fbo = framebuffer->getFBID();
-            if (!source_fbo || glGetError() != GL_NO_ERROR) {
+            if (!source_fbo) {
                 return fail(error, "snapshot framebuffer unavailable for isolation");
             }
             GLuint copy = 0, copy_fbo = 0;
@@ -596,7 +599,8 @@ void main() { matte = vec4(texelFetch(hypr_color, ivec2(gl_FragCoord.xy), 0).a);
             glBindFramebuffer(GL_DRAW_FRAMEBUFFER, copy_fbo);
             glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, copy, 0);
             bool success = copy && copy_fbo &&
-                glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+                glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE &&
+                glGetError() == GL_NO_ERROR;
             if (success) {
                 success = gl::blit_close_crop(source_fbo, copy_fbo, *plan);
             }
