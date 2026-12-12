@@ -181,6 +181,35 @@ namespace {
         };
         CHECK(std::abs(volume(rising) - volume(surfaced)) < 1e-12);
     }
+    // A neck cancelled after partial transfer must not let surfacing recreate the air that
+    // already crossed; a film that never drained keeps its natural surfacing growth.
+    void foam_cancelled_neck_does_not_regenerate_drained_air() {
+        BubbleFoam foam;
+        foam.reset(23, {.interaction = 0, .damping = 0, .buoyancy = 0}, 3);
+        const int DONOR = foam.spawn({}, {}, .03, 600, 0, 10);
+        const int RECIPIENT = foam.spawn({.x = 1, .y = 0}, {}, .05, 600, 1, 10);
+        const int UNDRAINED = foam.spawn({.x = 2, .y = 0}, {}, .03, 600, 0, 10);
+        CHECK(DONOR == 0 && RECIPIENT == 1 && UNDRAINED == 2);
+        foam.film(DONOR).radius = .02;
+        foam.film(DONOR).target = .03;
+        foam.film(DONOR).surface_rate = 2;
+        foam.film(DONOR).into = RECIPIENT;
+        foam.film(UNDRAINED).surface_rate = 2;
+        for (int i = 0; i < 3; ++i) {
+            foam.step(.01, {}, nullptr);
+        }
+        CHECK(foam.film(DONOR).live && foam.film(DONOR).radius > 0 && foam.film(DONOR).radius < .02);
+        const double DRAINED_RADIUS = foam.film(DONOR).radius;
+        const double UNDRAINED_RADIUS = foam.film(UNDRAINED).radius;
+        (void)foam.take(RECIPIENT);
+        CHECK(foam.film(DONOR).into == -1);
+        for (int i = 0; i < 20; ++i) {
+            foam.step(.05, {}, nullptr);
+        }
+        CHECK(foam.film(DONOR).radius == DRAINED_RADIUS);
+        CHECK(foam.film(UNDRAINED).radius > UNDRAINED_RADIUS && foam.film(UNDRAINED).radius > .02);
+    }
+
     void foam_body_transfer_credits_projected_area() {
         BubbleFoam foam;
         foam.reset(19, {.interaction = 0, .damping = 0, .buoyancy = 0}, 1);
@@ -205,6 +234,7 @@ int main() {
     foam_neck_drain_is_scale_independent();
     foam_retired_recipient_is_not_reused();
     foam_surfacing_does_not_replenish_drained_air();
+    foam_cancelled_neck_does_not_regenerate_drained_air();
     foam_body_transfer_credits_projected_area();
     return g_failures == 0 ? 0 : 1;
 }

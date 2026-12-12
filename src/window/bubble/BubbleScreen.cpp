@@ -41,7 +41,7 @@ namespace hyprimate::bubble_screen {
             releases += r.kind==static_cast<unsigned>(Kind::Release);
             impacts += r.kind==static_cast<unsigned>(Kind::Impact);
         }
-        if (trails>16 || releases>16 || impacts>8 || impacts>MAX_BEADS-bead_count) return false;
+        if (trails>16 || releases>16 || impacts>8) return false;
         const auto update = [&](Store &next) {
             const double delta = std::min(frame.delta, STALL_SECONDS);
             next.wake.advance(delta);
@@ -82,6 +82,7 @@ namespace hyprimate::bubble_screen {
                 } else {
                     const double lifetime = std::clamp(.35 + .07 * record.radius, .35, .7);
                     if (record.delay <= -lifetime) continue;
+                    if (next.bead_count >= MAX_BEADS) return false;
                     next.beads[next.bead_count++] = {
                         .position = {origin.x + record.position[0], origin.y + record.position[1]},
                         .drift = {record.velocity[0], record.velocity[1]}, .radius = record.radius,

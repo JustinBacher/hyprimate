@@ -377,6 +377,9 @@ namespace hyprimate {
                     film.velocity = add(film.velocity, mul(AXIS, -14 * elapsed));
                 }
             }
+            if (moved > 0) {
+                film.drained = true;
+            }
             const double REMAINING = std::max(0.0, VOLUME - moved);
             film.radius = std::cbrt(REMAINING);
             if (REMAINING == 0) {
@@ -407,8 +410,9 @@ namespace hyprimate {
             film.age += elapsed;
             if (film.surfacing < 1) {
                 film.surfacing = std::min(1.0, film.surfacing + (film.surface_rate * elapsed));
-                // The surfacing envelope must not replenish air already draining through a neck.
-                if (film.into == -1) {
+                // The surfacing envelope must not replenish air already draining through a neck,
+                // nor air transferred before that neck was cancelled.
+                if (!film.drained && film.into == -1) {
                     film.radius = std::max(film.radius, film.target * (.3 + (.7 * smoothstep(0, 1, film.surfacing))));
                 }
             }

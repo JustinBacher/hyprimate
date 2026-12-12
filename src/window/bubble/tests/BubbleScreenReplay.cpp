@@ -349,5 +349,20 @@ int main(int argc,char **argv) try {
     full.view(before);
     require(!full.advance({9,0,0,false,false},std::span<const Record>(&impact,1)),"bead overflow accepted");
     full.view(after);compare(before,after);
+    Store expiring(6);
+    Record bead{};bead.kind=unsigned(Kind::Impact);bead.radius=5;
+    std::array<Record,8> fill{};fill.fill(bead);fill[0].radius=1;
+    require(expiring.advance({1,0,0,false,false},fill),"expiring pool first batch rejected");
+    fill.fill(bead);
+    for(unsigned i=2;i<=8;++i)require(expiring.advance({i,0,0,false,false},fill),"expiring pool fill rejected");
+    expiring.view(before);require(before.counts[3]==64,"pool did not fill");
+    require(expiring.advance({9,.25,0,false,false},{}),"pool aging rejected");
+    require(expiring.advance({10,.25,0,false,false},std::span<const Record>(&bead,1)),
+        "impact rejected despite bead expiring in same advance");
+    expiring.view(after);require(after.counts[3]==64,"expiry plus impact did not refill pool");
+    expiring.view(before);
+    require(!expiring.advance({11,0,0,false,false},std::span<const Record>(&bead,1)),"still-full pool accepted impact");
+    expiring.view(after);compare(before,after);
+    require(expiring.advance({11,0,0,false,false},{}),"rejected advance consumed its revision");
     std::puts("Bubble wake native/WASI typed replay passed");return 0;
 } catch(const std::exception &e) {std::fprintf(stderr,"%s\n",e.what());return 1;}

@@ -90,6 +90,7 @@ namespace hyprimate {
             double adhesion = 1;
             Vec2 squash{}, squash_rate{};
             int into = -1;  // while coalescing: slot receiving its air, or INTO_BODY
+            bool drained = false; // air passed through a neck: surfacing must not recreate it
             bool fed = false;  // air enters it: it neither drains nor ruptures
             bool live = false;
         };
