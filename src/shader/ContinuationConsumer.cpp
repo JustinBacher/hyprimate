@@ -393,8 +393,8 @@ namespace hyprimate::shader {
             item.placement = static_cast<ContinuationPlacement>(d.placement);
             item.producer = d.producer_token;
             // Empty intersections require an explicit host skip, not an invented receipt.
-            clipped_geometry(w, d.clip, result.footprint, item.geometry);
-            if (visible) m_placements |= bit(item.placement);
+            const bool nonempty = clipped_geometry(w, d.clip, result.footprint, item.geometry);
+            if (visible && nonempty) m_placements |= bit(item.placement);
         }
         const animation::ScreenMaterial material{m_placements,
             {result.footprint[0], result.footprint[1], result.footprint[2], result.footprint[3]},
@@ -404,6 +404,16 @@ namespace hyprimate::shader {
             for (std::size_t i = 0; i < layers.count; ++i) {
                 if (!m_instance.skip_continuation_draw(i)) { retire(); return false; }
                 layers.draws[i].done = true;
+            }
+        } else {
+            // An empty clip/footprint intersection has no pixels to raster:
+            // account it as skipped once here instead of failing in paint.
+            // Its placement is scheduled only via a nonempty sibling above.
+            for (std::size_t i = 0; i < layers.count; ++i) {
+                auto &draw = layers.draws[i];
+                if (draw.geometry.clip.width && draw.geometry.clip.height) continue;
+                if (!m_instance.skip_continuation_draw(static_cast<unsigned>(i))) { retire(); return false; }
+                draw.done = true;
             }
         }
         if (!account()) { retire(); return false; }
@@ -559,21 +569,28 @@ namespace hyprimate::shader {
                     std::find(producers.begin(), producers.end(), d.producer) == producers.end()) ||
                 (mode == Paint::Replay && !d.layer)) continue;
             found = true;
-            if (d.wallpaper_evidence) {
+            if (mode == Paint::Replay && d.wallpaper_evidence) {
                 if (!d.wallpaper_request) { retire(); return false; }
-                if (mode == Paint::Replay) {
-                    if (!m_host.original_wallpaper_identity_still_authorized(w, *d.wallpaper_request, *d.wallpaper_evidence)) {
-                        retire(); return false;
-                    }
-                    d.done = true;
-                    continue;
-                }
-                if (!m_host.validate_original_wallpaper(w, *d.wallpaper_request, *d.wallpaper_evidence)) {
+                if (!m_host.original_wallpaper_identity_still_authorized(w, *d.wallpaper_request, *d.wallpaper_evidence)) {
                     retire(); return false;
                 }
+                d.done = true;
+                continue;
             }
-            if ((mode == Paint::Candidate && !raster(d, static_cast<unsigned>(i), token)) || m_revoke ||
-                !m_host.begin_paint(w, token, *d.layer) || m_revoke) {
+            if ((mode == Paint::Candidate && !raster(d, static_cast<unsigned>(i), token)) || m_revoke) {
+                retire();
+                return false;
+            }
+            // Raster borrows wallpaper evidence; authority may have changed
+            // since that borrow, so revalidate the newly obtained evidence
+            // before compositing. Replay keeps its independent check above.
+            if (mode == Paint::Candidate && d.wallpaper_evidence &&
+                (!d.wallpaper_request ||
+                    !m_host.validate_original_wallpaper(w, *d.wallpaper_request, *d.wallpaper_evidence))) {
+                retire();
+                return false;
+            }
+            if (!m_host.begin_paint(w, token, *d.layer) || m_revoke) {
                 retire();
                 return false;
             }

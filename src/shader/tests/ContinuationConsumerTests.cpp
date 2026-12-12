@@ -83,6 +83,8 @@ struct Host final : ContinuationHost {
     std::uint64_t wallpaper_identity = 1, wallpaper_owner = 2, wallpaper_revision = 3, wallpaper_privacy = 4;
     unsigned wallpaper_borrows = 0, wallpaper_validations = 0;
     unsigned wallpaper_identity_checks = 0;
+    unsigned mutate_wallpaper_after_borrow = 0;
+    unsigned stream_seed = 0;
     std::optional<OriginalWallpaperEvidence> last_wallpaper_evidence;
     std::uint64_t next = 1, last_painted = 0;
     unsigned updates = 0, composites = 0, promotions = 0;
@@ -137,7 +139,7 @@ struct Host final : ContinuationHost {
     std::optional<ContinuationOutputFacts> output_facts(const ScopedContinuation &s,
         const SubmissionWitness &w) const noexcept override {
         if (s != scope || w != active) return {};
-        return ContinuationOutputFacts{{0, 0, 32, 32}, 1, 1, 0, wallpaper_mode ? 2u : 1u};
+        return ContinuationOutputFacts{{0, 0, 32, 32}, 1, 1, 0, stream_seed ? stream_seed : wallpaper_mode ? 2u : 1u};
     }
     std::optional<ContinuationPacket> packet(const ScreenTick &t, std::size_t i) const noexcept override { return broker.packet(t, i); }
     std::optional<ProducerNotice> notice(const ScreenTick &t, std::size_t i) const noexcept override { return broker.notice(t, i); }
@@ -164,7 +166,10 @@ struct Host final : ContinuationHost {
         evidence.context_owner=w.context; evidence.egl_owner=w.egl_owner; evidence.privacy_epoch=wallpaper_privacy;
         evidence.uv={0,0,1,1}; evidence.width=evidence.height=32; evidence.source_public=true;
         last_wallpaper_evidence = evidence;
-        return render(context,{evidence,wallpaper.texture});
+        const bool rendered = render(context,{evidence,wallpaper.texture});
+        if (mutate_wallpaper_after_borrow == 1) ++wallpaper_identity;
+        else if (mutate_wallpaper_after_borrow == 2) wallpaper_available = false;
+        return rendered;
     }
     bool validate_original_wallpaper(const SubmissionWitness &w, const OriginalWallpaperRequest &,
         const OriginalWallpaperEvidence &e) noexcept override {
@@ -687,6 +692,65 @@ void wallpaper_continuation(std::string wasm) {
         CHECK(pixel[0]<3 && pixel[1]>95 && pixel[1]<110 && pixel[2]>195 && pixel[2]<212 && pixel[3]==255);
         CHECK(protected_host.wallpaper_borrows==1);
     }
+
+    // Authority changing after the raster borrow (identity or availability)
+    // must retire the Candidate without compositing its layer.
+    for (unsigned mutate = 1; mutate <= 2; ++mutate) {
+        Host mutated;
+        mutated.limits.placements = std::uint64_t{1} << static_cast<unsigned>(ContinuationPlacement::PostWallpaper);
+        mutated.wallpaper_mode = true;
+        mutated.wallpaper_available = true;
+        mutated.mutate_wallpaper_after_borrow = mutate;
+        const auto w = mutated.witness(1); CHECK(mutated.acquire(w));
+        CHECK(mutated.reserve_scope(mutated.scope));
+        ContinuationConsumer candidate(mutated, mutated.scope);
+        CHECK(candidate.begin(program, w, true, error));
+        CHECK(candidate.plan(ContinuationConsumer::Paint::Candidate, w, ContinuationPlacement::PostWallpaper, 42));
+        CHECK(!candidate.draw(ContinuationConsumer::Paint::Candidate, w, ContinuationPlacement::PostWallpaper, 42));
+        CHECK(candidate.retired() && mutated.wallpaper_borrows == 1 && mutated.wallpaper_validations >= 1 &&
+            mutated.composites == 0 && mutated.output.pixel()[3] == 0 && mutated.images.empty());
+    }
+}
+
+void disjoint_clip(std::string wasm) {
+    auto spec = package(std::move(wasm));
+    spec.continuations[0].max_draws = 2;
+    CHECK(bool(validate_package(spec)));
+    auto values = parameter_values(spec); Program program; std::string error;
+    if (!values || !program.initialize_window(std::move(spec), *values, error, eglGetProcAddress)) {
+        std::fprintf(stderr, "disjoint clip program: %s\n", error.c_str()); ++g_failures; return;
+    }
+    {
+        Host host;
+        host.stream_seed = 3;
+        const auto w = host.witness(1);
+        CHECK(host.acquire(w)); CHECK(host.reserve_scope(host.scope));
+        ContinuationConsumer consumer(host, host.scope);
+        CHECK(consumer.begin(program, w, true, error));
+        CHECK(!consumer.retired() && consumer.has_candidate_placement(ContinuationPlacement::PostWindows));
+        CHECK(consumer.plan(ContinuationConsumer::Paint::Candidate, w, ContinuationPlacement::PostWindows, 42));
+        CHECK(consumer.draw(ContinuationConsumer::Paint::Candidate, w, ContinuationPlacement::PostWindows, 42));
+        CHECK(host.composites == 1 && host.output.pixel()[0] == 255 && !consumer.retired());
+        CHECK(host.broker.seal_collection(w));
+        CHECK(host.broker.composed({w, 102, {}}));
+        CHECK(consumer.composed({w, 102, {}}));
+        const CommitReceipt receipt{w, 102, true};
+        CHECK(host.broker.commit_result(receipt));
+        CHECK(consumer.result(receipt, host.broker.committed_revision(host.scope, receipt)));
+        CHECK(host.promotions == 1 && !consumer.retired());
+    }
+    {
+        Host host;
+        host.stream_seed = 4;
+        const auto w = host.witness(1);
+        CHECK(host.acquire(w)); CHECK(host.reserve_scope(host.scope));
+        ContinuationConsumer consumer(host, host.scope);
+        CHECK(consumer.begin(program, w, true, error));
+        CHECK(!consumer.retired() && host.composites == 0 &&
+            !consumer.has_candidate_placement(ContinuationPlacement::PostWindows));
+        CHECK(!consumer.plan(ContinuationConsumer::Paint::Candidate, w, ContinuationPlacement::PostWindows, 42));
+        CHECK(!consumer.retired());
+    }
 }
 }
 
@@ -703,6 +767,7 @@ int main(int argc, char **argv) {
     instance_prefix(wasm);
     mixed_prefix(wasm);
     wallpaper_continuation(wasm);
+    disjoint_clip(wasm);
     run(std::move(wasm));
     return g_failures ? 1 : 0;
 }
