@@ -5947,6 +5947,65 @@ namespace {
         }
     }
 
+    void pending_close_defers_native_suppression_until_presented() {
+        for (int outcome = 0; outcome < 3; ++outcome) {
+            LifecycleFixture fixture;
+            fixture.policy.closing = fixture.policy.close_available = true;
+            fixture.module.configure(fixture.policy);
+            fixture.window();
+            fixture.probe().worker_enabled = true;
+            fixture.probe().publish_projected_work = true;
+            fixture.frame();
+            const auto handle = fixture.handle();
+            fixture.probe().close_owner_pending = true;
+            fixture.log().initial_close = {.running = true, .bounds = {10, 12, 40, 30},
+                .owner_pending = true, .publish_projected_work = true};
+            fixture.module.close(1, fixture.port.now);
+            FadeoutFacts fade{.now = fixture.port.now, .fadeout = 89, .monitor = 1, .workspace = 1,
+                .native_box = {95, 95, 110, 90}, .image_size = {800, 600}, .scale = 1,
+                .alpha = 1, .alive = true, .image_available = true};
+            fixture.port.fadeouts.emplace(fade.fadeout, fade);
+            FakeCanvas canvas;
+            FakeCanvas::Image image{.id = 89};
+            fixture.module.bind_fadeout(1, fade, image);
+            CHECK(!fixture.module.suppresses(fade.fadeout));
+            CHECK(!fixture.port.suppressed.contains(fade.fadeout));
+            fixture.frame();
+            const auto pending = fixture.module.dying_view_for(fade.fadeout);
+            CHECK(pending && pending->owner_pending && !pending->bridge);
+            CHECK(!fixture.module.suppresses(fade.fadeout));
+            if (outcome == 1) {
+                fixture.port.fadeouts.at(fade.fadeout).no_screen_share = true;
+                fixture.frame();
+            } else if (outcome == 2) {
+                fixture.probe().authorize = false;
+                fixture.frame();
+            } else {
+                fixture.probe().close_owner_pending = false;
+                fixture.frame();
+                const auto ready = fixture.module.dying_view_for(fade.fadeout);
+                CHECK(ready && ready->staged && !ready->owner_pending);
+                if (!ready || !ready->staged) continue;
+                CHECK(!fixture.module.suppresses(fade.fadeout));
+                Draw<FakeCanvas> draw{.canvas = &canvas, .image = &image,
+                    .source = ready->staged->presentation, .real_pass = true, .monitor = 1,
+                    .frame = fixture.frame_a};
+                CHECK(fixture.module.draw(handle, draw));
+                CHECK(!fixture.module.suppresses(fade.fadeout));
+                CHECK(fixture.module.confirm_lifecycle_close_presented(
+                    handle, fade.fadeout, ready->staged->revision, fixture.port.now));
+                CHECK(fixture.module.suppresses(fade.fadeout));
+                CHECK(fixture.port.suppressed.contains(fade.fadeout));
+                fixture.port.damage_log.clear();
+                fixture.module.interrupt_public_close(handle);
+                CHECK(!fixture.port.damage_log.empty());
+            }
+            CHECK(!fixture.module.active(handle));
+            CHECK(!fixture.module.suppresses(fade.fadeout));
+            CHECK(!fixture.port.suppressed.contains(fade.fadeout));
+        }
+    }
+
     void mapped_worker_close_pending_pose_keeps_public_footprint() {
         LifecycleFixture fixture;
         fixture.policy.closing = true;
@@ -8988,6 +9047,7 @@ namespace {
 
 }  // namespace
 int main() try {
+    pending_close_defers_native_suppression_until_presented();
     required_posed_close_blur_rejects_denial_and_revocation();
     lifecycle_close_clock_interrupts_on_stalls_and_long_gap();
     lifecycle_close_terminal_empty_pose_completes_after_commit();

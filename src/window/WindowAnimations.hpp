@@ -184,6 +184,7 @@ namespace hyprimate::animation {
             bool tracks_mapped_publication = false;
             bool public_close_only = false;
             bool awaiting_close_presentation = false;
+            bool defer_native_suppression = false;
             bool public_mapped_only = false;
             bool allows_mapped_blur = true;
             bool preserve_on_reload = false;

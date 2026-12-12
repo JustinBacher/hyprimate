@@ -1161,10 +1161,9 @@ hyprimate::animation::Frame SPackageWindowBackend::project_mapped(State &state, 
                             return {.running = true, .bounds = bounds, .owner_pending = true,
                                 .publish_projected_work = true, .close_bridge_serial = state.accepted_worker_serial};
                     }
-                    // A claimed Open->Close continuation whose predecessor cannot
-                    // be verified must refuse, never present an unverified pose.
-                    if (state.worker_close_continuation && !recenter_close(state))
-                        return {.interrupted = true};
+                    // Without a compatible accepted predecessor, keep the owner
+                    // pending until the worker publishes a Close pose; never
+                    // submit a draw without an authorized pose.
                     return {.running = true, .bounds = {0, 0, actual.capture.w, actual.capture.h},
                         .owner_pending = true, .publish_projected_work = true};
                 }

@@ -79,8 +79,10 @@ namespace hyprimate::wasm {
             [[nodiscard]] std::uint64_t sample_ready() const noexcept;
             // Choose the newest result at or before the sampled cutoff, retaining it
             // for reselection if not drawn. Older results survive only in existing pins.
-            // At most two live pins per lease; a missed cutoff or pin limit returns empty.
+            // At most three live pins per lease; a missed cutoff or pin limit returns empty.
             [[nodiscard]] Pin select(std::uint64_t cutoff) noexcept;
+            // Retain an exact still-ready packet without changing the selection.
+            [[nodiscard]] Pin pin_serial(std::uint64_t serial) noexcept;
             [[nodiscard]] bool failed() const noexcept;
             // The shared cell outlives the lease while a broker owns a submission.
             [[nodiscard]] std::shared_ptr<animation::PublicationReceipt> publication_receipt(

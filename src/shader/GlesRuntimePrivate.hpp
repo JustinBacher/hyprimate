@@ -450,6 +450,13 @@ namespace hyprimate::shader {
         std::array<Receipt, 64> receipts{};
         wasm::WindowWorkerPool::Lease lease;
         wasm::WindowWorkerPool::Pin pin;
+        struct DrawnRaster {
+            wasm::WindowWorkerPool::Pin pin;
+            WindowPose pose{};
+            Values values;
+            std::array<unsigned, MAX_MESHES> index_counts{};
+        } candidate, checkpoint;
+        bool restore_checkpoint = false;
         HyprimateWindowObservationV1 pending{};
         Frame frame{};
         std::uint64_t serial = 0, committed_serial = 0, accepted_serial = 0, seen_serial = 0, authorized_tick = 0;

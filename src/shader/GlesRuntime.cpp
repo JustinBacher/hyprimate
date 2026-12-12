@@ -2026,6 +2026,19 @@ namespace hyprimate::shader {
                 window.committed_handoff.bytes.size() != *profile.handoff_bytes)) return false;
         try {
             auto &worker = *window.worker;
+            if (profile.continue_open_to_close &&
+                (!worker.checkpoint.pin || worker.checkpoint.pin.serial() != serial) &&
+                (!worker.candidate.pin || worker.candidate.pin.serial() != serial)) {
+                auto pin = worker.lease.pin_serial(serial);
+                if (!pin) return false;
+                WorkerWindowState::DrawnRaster candidate;
+                candidate.pin = std::move(pin);
+                candidate.pose = window.committed;
+                candidate.values = window.committed_values;
+                for (std::size_t i = 0; i < m_impl->owner->package.meshes.size(); ++i)
+                    candidate.index_counts[i] = m_impl->vaos[i].index_count;
+                worker.candidate = std::move(candidate);
+            }
             const bool noted = worker.presentation.note_owner_draw(serial, monitor, frame,
                 window.committed_handoff.bytes, *profile.presentation_checkpoints);
             const auto *confirmed = worker.presentation.select_continuation();
@@ -2044,10 +2057,18 @@ namespace hyprimate::shader {
         if (!m_impl || !m_impl->cpu || !m_impl->cpu->window ||
             !m_impl->owner->package.window_lifecycle ||
             !m_impl->owner->package.window_lifecycle->presentation_checkpoints) return false;
-        auto *worker = m_impl->cpu->window->worker.get();
-        if (!worker || !worker->lease.live() ||
-            !worker->presentation.confirm_presented(serial, monitor, frame, provenance)) return false;
+        auto &window = *m_impl->cpu->window;
+        auto *worker = window.worker.get();
+        if (!worker || !worker->lease.live()) return false;
+        const auto &profile = *m_impl->owner->package.window_lifecycle;
+        if (profile.continue_open_to_close &&
+            (!worker->candidate.pin || worker->candidate.pin.serial() != serial) &&
+            (!worker->checkpoint.pin || worker->checkpoint.pin.serial() != serial)) return false;
+        if (!worker->presentation.confirm_presented(serial, monitor, frame, provenance)) return false;
         const auto *selected = worker->presentation.select_continuation();
+        if (profile.continue_open_to_close && selected && worker->candidate.pin &&
+            worker->candidate.pin.serial() == selected->serial)
+            worker->checkpoint = std::move(worker->candidate);
         worker->lease.set_presentation_serials(selected ? selected->serial : 0, 0,
             worker->presentation.retain_from_serial());
         return true;
@@ -2179,6 +2200,14 @@ namespace hyprimate::shader {
         if (profile->presentation_checkpoints) {
             const auto *checkpoint = worker->presentation.select_continuation();
             if (!checkpoint || checkpoint->serial != serial) return false;
+            if (!worker->checkpoint.pin || worker->checkpoint.pin.serial() != serial) return false;
+            if (worker->committed_serial != serial) {
+                window.committed = worker->checkpoint.pose;
+                window.committed_values = std::move(worker->checkpoint.values);
+                worker->committed_serial = serial;
+                worker->restore_checkpoint = true;
+            }
+            worker->candidate = {};
             worker->accepted_serial = serial;
             worker->lease.set_presentation_serials(serial, serial, worker->presentation.retain_from_serial());
         } else if (worker->committed_serial != serial) return false;
@@ -2780,6 +2809,20 @@ namespace hyprimate::shader {
         }
         if (window) {
             auto &w = *window_state;
+            if (w.worker && w.worker->restore_checkpoint && !promote && !uses_staged_pose) {
+                std::swap(w.worker->pin, w.worker->checkpoint.pin);
+                const bool restored = instance.upload_window(error);
+                std::swap(w.worker->pin, w.worker->checkpoint.pin);
+                if (!restored) {
+                    instance.faulted = true;
+                    instance.cancel_window_worker();
+                    return false;
+                }
+                for (std::size_t i = 0; i < program.package.meshes.size(); ++i)
+                    if (program.package.meshes[i].index_stream)
+                        instance.vaos[i].index_count = w.worker->checkpoint.index_counts[i];
+                w.worker->restore_checkpoint = false;
+            }
             if ((step_window_compute && !gl_ok(error, "preparing window compute update")) ||
                 (promote && !instance.upload_window(error))) {
                 instance.faulted = true;

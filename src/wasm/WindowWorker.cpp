@@ -17,6 +17,7 @@
 
 #ifdef HYPRIMATE_WORKER_TEST_HOOK
 void hyprimate_worker_after_status_load();
+void hyprimate_worker_before_invocation();
 #endif
 
 #ifdef HYPRIMATE_WORKER_WITNESS_HOLD
@@ -390,6 +391,9 @@ namespace hyprimate::wasm {
                                 const bool resumed = item->pending;
                                 timespec cpu_start{};
                                 if (trace_timing) clock_gettime(CLOCK_THREAD_CPUTIME_ID, &cpu_start);
+#ifdef HYPRIMATE_WORKER_TEST_HOOK
+                                if (!resumed) hyprimate_worker_before_invocation();
+#endif
                                 const auto result = item->instance->run_worker(job,
                                     std::span(item->parameters.data(), item->parameter_count),
                                     std::span(item->specs.data(), item->output_count),
@@ -846,8 +850,19 @@ namespace hyprimate::wasm {
         return {result, accepted};
     }
 
+    WindowWorkerPool::Pin WindowWorkerPool::Lease::pin_serial(std::uint64_t serial) noexcept {
+        if (!run_ || !serial || run_->revoked.load(std::memory_order_acquire) || run_->pin_count >= 3)
+            return {};
+        for (std::size_t i = 0; i < OutputCount; ++i) {
+            const auto &slot = run_->slots[i];
+            if (slot.state.load(std::memory_order_acquire) == Run::SlotState::Ready && slot.serial == serial)
+                return Pin(run_, i);
+        }
+        return {};
+    }
+
     WindowWorkerPool::Pin WindowWorkerPool::Lease::select(std::uint64_t cutoff) noexcept {
-        if (!run_ || !cutoff || run_->revoked.load(std::memory_order_acquire) || run_->pin_count >= 2) return {};
+        if (!run_ || !cutoff || run_->revoked.load(std::memory_order_acquire) || run_->pin_count >= 3) return {};
         std::size_t best = OutputCount;
         std::uint64_t sequence = 0;
         for (std::size_t i = 0; i < OutputCount; ++i) {

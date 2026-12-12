@@ -312,7 +312,7 @@ namespace hyprimate::animation {
             });
         }
         if (LIFE == Life::DyingOwned && why == End::Completed && FADEOUT != 0 &&
-            OWNERSHIP == CloseStart::Owned) {
+            OWNERSHIP == CloseStart::Owned && !ITEM.defer_native_suppression) {
             auto facts = m_port.fadeout_facts(FADEOUT);
             if (facts && facts->alive &&
                 (!PUBLIC_OWNED || (!facts->no_screen_share && m_port.session_unlocked()))) {

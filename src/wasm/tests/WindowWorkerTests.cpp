@@ -21,6 +21,8 @@ namespace {
     std::atomic<int> status_load_gate{};
 }
 
+void hyprimate_worker_before_invocation() {}
+
 void hyprimate_worker_after_status_load() {
     int armed = 1;
     if (!status_load_gate.compare_exchange_strong(armed, 2, std::memory_order_acq_rel)) return;
@@ -633,7 +635,6 @@ namespace {
         expect(first_word == 1, "first payload copied from guest");
         auto reuse = run.select(run.sample_ready());
         expect(bool(reuse) && reuse.serial() == 1, "same packet reselected without invocation");
-        expect(!run.select(run.sample_ready()), "only two pins allowed");
         reuse = {};
         const auto cutoff = run.sample_ready();
         expect(run.offer(job(2)) == WindowWorkerPool::Offer::Accepted, "queue first advance separately");
@@ -677,6 +678,40 @@ namespace {
         expect(bool(first) && first.serial() == 1 && first.output(0).size() == 4, "pin remains valid after cancellation");
         ordered = {};
         first = {};
+    }
+
+    void retained_draws_allow_worker_progress(const std::shared_ptr<Module>& program) {
+        WindowWorkerPool pool(1);
+        auto admitted = pool.admit(program, {}, capacities);
+        expect(bool(admitted), "admit retained draw progress test");
+        if (!admitted) return;
+        auto run = std::move(*admitted);
+        expect(run.offer(job(1, true)) == WindowWorkerPool::Offer::Accepted, "offer first retained draw");
+        expect(await([&] { return run.sample_ready() >= 1 || run.failed(); }), "first retained draw ready");
+        auto accepted = run.select(run.sample_ready());
+        expect(bool(accepted) && accepted.serial() == 1, "retain accepted predecessor");
+        expect(run.offer(job(2)) == WindowWorkerPool::Offer::Accepted, "offer newer candidate");
+        expect(await([&] { return run.sample_ready() >= 2 || run.failed(); }), "newer candidate ready");
+        auto candidate = run.select(run.sample_ready());
+        expect(bool(candidate) && candidate.serial() == 2, "retain newest drawn candidate");
+        expect(run.offer(job(3)) == WindowWorkerPool::Offer::Accepted, "offer staged successor");
+        expect(await([&] { return run.sample_ready() >= 3 || run.failed(); }), "staged successor ready");
+        auto staged = run.select(run.sample_ready());
+        expect(bool(staged) && staged.serial() == 3, "select staged successor with both draws retained");
+        expect(run.offer(job(4)) == WindowWorkerPool::Offer::Accepted, "offer work while all three are held");
+        expect(await([&] { return run.sample_ready() >= 4 || run.failed(); }), "remaining slot advances worker");
+        expect(!run.failed(), "retained draws keep worker healthy");
+        staged = {};
+        candidate = {};
+        auto next = run.select(run.sample_ready());
+        expect(bool(next) && next.serial() == 4, "latest work remains selectable after releases");
+        expect(bool(accepted) && accepted.serial() == 1, "accepted predecessor remains intact");
+        accepted = {};
+        next = {};
+        expect(run.offer(job(5)) == WindowWorkerPool::Offer::Accepted, "offer after releasing draws");
+        expect(await([&] { return run.sample_ready() >= 5 || run.failed(); }), "worker advances after release");
+        auto last = run.select(run.sample_ready());
+        expect(bool(last) && last.serial() == 5 && !run.failed(), "released slots deliver healthy successor");
     }
 
     void batch_recycling_and_backpressure(const std::shared_ptr<Module>& program) {
@@ -1370,6 +1405,7 @@ int main() {
         coherent_credit_and_frame_budget(program);
         original_sample_after_idle(program);
         cutoff_pins_and_saturation(program);
+        retained_draws_allow_worker_progress(program);
         batch_recycling_and_backpressure(program);
         batch_credit_and_validation(program);
         batch_terminal_and_validation(program);

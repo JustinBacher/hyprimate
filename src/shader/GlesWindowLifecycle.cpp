@@ -1200,7 +1200,9 @@ namespace hyprimate::shader {
         }
         // Pose bounds, clip, and vertex streams share the same capture-local
         // coordinates. The independently authorized current source places them.
-        if (w.has_commit && committed_current) return WindowProjectStatus::Committed;
+        if (w.has_commit && committed_current &&
+            static_cast<std::uint32_t>(w.committed.frame.event) == input.event)
+            return WindowProjectStatus::Committed;
         return WindowProjectStatus::Awaiting;
     }
 
@@ -1651,6 +1653,11 @@ namespace hyprimate::shader {
         auto &worker = *cpu->window->worker;
         if (!worker.pin) return;
         worker.committed_serial = worker.pin.serial();
+        if (cpu->window->staged.frame.event == Event::Close) {
+            worker.candidate = {};
+            worker.checkpoint = {};
+            worker.restore_checkpoint = false;
+        }
         if (owner->package.window_lifecycle->presentation_checkpoints) {
             // A private owner raster may never qualify for a presentation
             // receipt. Keep every still-selectable checkpoint, but allow the
@@ -1678,6 +1685,8 @@ namespace hyprimate::shader {
         worker.authorized_tick = 0;
         worker.motion_backlog.clear();
         worker.pin = {};
+        worker.candidate = {};
+        worker.checkpoint = {};
         worker.lease.cancel();
     }
 

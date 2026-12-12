@@ -682,7 +682,9 @@ namespace hyprimate::animation {
             end(CURRENT_HANDLE, End::Interrupted);
             return;
         }
-        if (entry->life == Life::DyingOwned && !entry->centered_close) {
+        entry->defer_native_suppression = entry->life == Life::DyingOwned &&
+            entry->window_lifecycle && entry->current.owner_pending && !entry->centered_close;
+        if (entry->life == Life::DyingOwned && !entry->centered_close && !entry->defer_native_suppression) {
             try {
                 m_port.suppress_native(fadeout.fadeout, true);
             } catch (...) {
@@ -1380,6 +1382,10 @@ namespace hyprimate::animation {
         if (!close_bridge_receipt_valid(handle, fadeout, bridge)) return false;
         auto *entry = record(handle);
         if (!entry || entry->close_bridge_presented_frame == bridge.frame) return false;
+        if (entry->defer_native_suppression) {
+            m_port.suppress_native(fadeout, true);
+            entry->defer_native_suppression = false;
+        }
         entry->close_bridge_presented_frame = bridge.frame;
         return true;
     }
@@ -1435,6 +1441,10 @@ namespace hyprimate::animation {
         if (!view.staged || view.staged->revision != revision) {
             return false;
         }
+        if (entry->defer_native_suppression) {
+            m_port.suppress_native(fadeout, true);
+            entry->defer_native_suppression = false;
+        }
         if (!entry->committed_close) {
             visit(handle, []<class Style>(auto &slot, auto &) {
                 if constexpr (requires { Style::release_close_bridge(slot.state); }) {
@@ -1463,6 +1473,7 @@ namespace hyprimate::animation {
         }
         return std::any_of(m_entries.begin(), m_entries.end(), [fadeout](const auto &entry) {
             return entry.fadeout == fadeout && entry.life == Life::DyingOwned &&
+                !entry.defer_native_suppression &&
                 (!entry.centered_close || (entry.centered_close_presented && !entry.ending));
         });
     }

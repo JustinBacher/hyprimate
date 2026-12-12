@@ -34,6 +34,11 @@ namespace {
     // The lifecycle executable links the same test-only lane hook as the pool
     // tests, so queue saturation never depends on guest speed.
     std::atomic<int> worker_lane_gate{};
+    std::atomic<std::uint64_t> worker_invocations{};
+}
+
+void hyprimate_worker_before_invocation() {
+    worker_invocations.fetch_add(1, std::memory_order_relaxed);
 }
 
 void hyprimate_worker_after_status_load() {
@@ -3915,10 +3920,17 @@ namespace {
         auto close_frame = worker_frame(close_input);
         close_frame.event = Event::Close;
         const auto close_status = instance.project_worker_window(close_input, close_frame, error);
-        CHECK(close_status == WindowProjectStatus::Awaiting || close_status == WindowProjectStatus::Committed);
+        CHECK(close_status == WindowProjectStatus::Awaiting);
         CHECK(!render(instance, source, target, WindowDrawMode::Owner, close_tick, error));
         CHECK(instance.window_worker_serial(false) == 1);
         CHECK(instance.authorize_worker_window(close_tick, *pool, error));
+        const auto before_bridge = upload_probe::calls;
+        target.fill(OLD_PIXEL);
+        CHECK(render(instance, source, target, WindowDrawMode::Replay, open_draw_tick, error));
+        CHECK(upload_probe::calls == before_bridge);
+        CHECK(instance.window_worker_serial(false) == 1);
+        CHECK(pixel_is(target.pixel(16, 16), {255, 0, 0, 255},
+            "authorized Close replays the Open predecessor without advancing"));
 
         bool close_drawn = false;
         auto latest_close_tick = close_tick;
@@ -3958,6 +3970,154 @@ namespace {
                 committed->frame.event == Event::Close);
         }
     }
+    void v3_older_confirmed_open_is_replayed(const std::string &wasm) {
+        auto package = make_worker_package(wasm);
+        package.events = {Event::Open, Event::Close};
+        package.window_lifecycle->worker_version = 3;
+        package.window_lifecycle->continue_open_to_close = true;
+        package.window_lifecycle->presentation_checkpoints = 3;
+        const auto values = parameter_values(package);
+        CHECK(values.has_value());
+        if (!values) return;
+        std::string error;
+        Program program;
+        CHECK(program.initialize_window(std::move(package), *values, error, eglGetProcAddress));
+        Instance instance;
+        SourceImage source;
+        TargetImage target(32, 32);
+        auto pool = make_window_worker_pool();
+        CHECK(target.valid && pool && instance.initialize(program, 32, 32, error));
+        if (!target.valid || !pool || g_failures) return;
+        std::uint64_t first = 0, first_tick = 0, last_tick = 0;
+        for (std::uint64_t tick = 1; tick <= 80 && !last_tick; ++tick) {
+            auto input = observation(tick, Event::Open, 0xabcddcba);
+            input.previous_event = HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT;
+            input.flags |= HYPRIMATE_WINDOW_OPEN_ENABLED;
+            HyprimateWindowStepResultV1 step{};
+            CHECK(instance.observe_window(input, *values, step, error));
+            auto frame = worker_frame(input);
+            frame.event = Event::Open;
+            input.phase = HYPRIMATE_WINDOW_PROJECT;
+            input.delta_s = 0;
+            const auto status = instance.project_worker_window(input, frame, error);
+            CHECK(status != WindowProjectStatus::Error && status != WindowProjectStatus::Complete);
+            CHECK(instance.authorize_worker_window(tick, *pool, error));
+            if (status == WindowProjectStatus::Staged) {
+                CHECK(render(instance, source, target, WindowDrawMode::Owner, tick, error));
+                const auto serial = instance.window_worker_serial(false);
+                if (!first) {
+                    first = serial;
+                    first_tick = tick;
+                    CHECK(pixel_is(target.pixel(10, 16), {255, 0, 0, 255}, "first Open checkpoint pixels"));
+                    CHECK(first == 1);
+                    CHECK(instance.note_owner_draw(first, 1, 1));
+                    CHECK(instance.confirm_presented(first, 1, 1, PresentationProvenance::BestEffort));
+                } else if (serial > first) last_tick = tick;
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds{2});
+        }
+        CHECK(first == 1 && last_tick != 0);
+        if (!last_tick) return;
+        CHECK(pixel_is(target.pixel(10, 16), {0, 0, 0, 0}, "newer Open has different geometry"));
+        CHECK(instance.select_continuation() == first);
+        CHECK(instance.suspend_window_worker_for_drawn_close(first));
+        auto input = observation(last_tick + 1, Event::Close, 0xabcddcba);
+        input.previous_event = HYPRIMATE_OPEN;
+        input.flags |= HYPRIMATE_WINDOW_DYING;
+        HyprimateWindowStepResultV1 step{};
+        CHECK(instance.observe_window(input, bank(0.F, 0.F, 1.F), step, error));
+        auto frame = worker_frame(input);
+        frame.event = Event::Close;
+        input.phase = HYPRIMATE_WINDOW_PROJECT;
+        input.delta_s = 0;
+        CHECK(instance.project_worker_window(input, frame, error) == WindowProjectStatus::Awaiting);
+        CHECK(instance.authorize_worker_window(input.tick, *pool, error));
+        target.fill(OLD_PIXEL);
+        const auto uploads = upload_probe::calls;
+        CHECK(render(instance, source, target, WindowDrawMode::Replay, first_tick, error));
+        CHECK(upload_probe::calls == uploads + 2);
+        CHECK(instance.window_worker_serial(false) == first);
+        CHECK(pixel_is(target.pixel(10, 16), {255, 0, 0, 255}, "accepted Open checkpoint geometry is restored"));
+        const auto restored_uploads = upload_probe::calls;
+        CHECK(render(instance, source, target, WindowDrawMode::Replay, first_tick, error));
+        CHECK(upload_probe::calls == restored_uploads);
+        bool close_drawn = false;
+        for (std::uint64_t tick = input.tick + 1; tick <= input.tick + 30 && !close_drawn; ++tick) {
+            std::this_thread::sleep_for(std::chrono::milliseconds{2});
+            auto next = observation(tick, Event::Close, 0xabcddcba);
+            next.previous_event = HYPRIMATE_OPEN;
+            next.flags |= HYPRIMATE_WINDOW_DYING;
+            CHECK(instance.observe_window(next, bank(0.F, 0.F, 1.F), step, error));
+            auto next_frame = worker_frame(next);
+            next_frame.event = Event::Close;
+            next.phase = HYPRIMATE_WINDOW_PROJECT;
+            next.delta_s = 0;
+            const auto status = instance.project_worker_window(next, next_frame, error);
+            CHECK(status != WindowProjectStatus::Error && status != WindowProjectStatus::Complete);
+            CHECK(instance.authorize_worker_window(tick, *pool, error));
+            if (status == WindowProjectStatus::Staged) {
+                // The first Close packet holds the worker fence until its owner
+                // draw, so no queued Close advance can race these replay checks.
+                const auto invocations = worker_invocations.load(std::memory_order_relaxed);
+                CHECK(render(instance, source, target, WindowDrawMode::Replay, first_tick, error));
+                CHECK(render(instance, source, target, WindowDrawMode::Replay, first_tick, error));
+                CHECK(worker_invocations.load(std::memory_order_relaxed) == invocations);
+                CHECK(render(instance, source, target, WindowDrawMode::Owner, tick, error));
+                CHECK(pixel_is(target.pixel(16, 16), {0, 0, 255, 255}, "restored worker continues into Close"));
+                close_drawn = true;
+            }
+        }
+        CHECK(close_drawn);
+    }
+
+    void v3_checkpoint_pins_allow_open_progress(const std::string &wasm) {
+        auto package = make_worker_package(wasm);
+        package.events = {Event::Open, Event::Close};
+        package.window_lifecycle->worker_version = 3;
+        package.window_lifecycle->continue_open_to_close = true;
+        package.window_lifecycle->presentation_checkpoints = 3;
+        const auto values = parameter_values(package);
+        CHECK(values.has_value());
+        if (!values) return;
+        std::string error;
+        Program program;
+        CHECK(program.initialize_window(std::move(package), *values, error, eglGetProcAddress));
+        Instance instance;
+        SourceImage source;
+        TargetImage target(32, 32);
+        auto pool = make_window_worker_pool();
+        CHECK(target.valid && pool && instance.initialize(program, 32, 32, error));
+        if (!target.valid || !pool || g_failures) return;
+        std::uint64_t last_serial = 0, draws = 0;
+        for (std::uint64_t tick = 1; tick <= 40 && draws < 5; ++tick) {
+            auto input = observation(tick, Event::Open, 0xabcddcba);
+            input.previous_event = HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT;
+            input.flags |= HYPRIMATE_WINDOW_OPEN_ENABLED;
+            input.event_elapsed_s = 0;
+            HyprimateWindowStepResultV1 step{};
+            CHECK(instance.observe_window(input, *values, step, error));
+            auto frame = worker_frame(input);
+            frame.event = Event::Open;
+            input.phase = HYPRIMATE_WINDOW_PROJECT;
+            input.delta_s = 0;
+            const auto status = instance.project_worker_window(input, frame, error);
+            CHECK(status != WindowProjectStatus::Error && status != WindowProjectStatus::Complete);
+            CHECK(instance.authorize_worker_window(tick, *pool, error));
+            if (status == WindowProjectStatus::Staged) {
+                CHECK(render(instance, source, target, WindowDrawMode::Owner, tick, error));
+                const auto serial = instance.window_worker_serial(false);
+                CHECK(serial > last_serial);
+                CHECK(instance.note_owner_draw(serial, 1, tick));
+                CHECK(instance.confirm_presented(serial, 1, tick, PresentationProvenance::BestEffort));
+                CHECK(instance.select_continuation() == serial);
+                last_serial = serial;
+                ++draws;
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds{3});
+        }
+        CHECK(draws == 5);
+    }
+
     void lifecycle_blur_replay(const std::string &wasm) {
         SourceImage shape_source;
         shape_source.set({197, 9, 23, 0});
@@ -5985,6 +6145,8 @@ namespace {
         v3_worker_edge_admission(close_wasm);
         v3_worker_obstacle_admission(close_wasm);
         v3_open_close_host_adapter(close_wasm, backend);
+        v3_older_confirmed_open_is_replayed(close_wasm);
+        v3_checkpoint_pins_allow_open_progress(close_wasm);
         window_handoff_host_transfer(handoff_wasm, worker_wasm);
         static_indexed_prefix(wasm);
         worker_indexed_streams(worker_wasm);

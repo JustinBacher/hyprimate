@@ -32,7 +32,9 @@ int32_t worker(void) {
     } else if (job.observation.event == HYPRIMATE_CLOSE) {
         if (job.op != HYPRIMATE_WINDOW_WORKER_ADVANCE ||
             (close_started == 0 && (!publication.open_to_close ||
-                publication.last_drawn_serial != 1 || job.advance_s != 0)) ||
+                (job.observation.acquisition_seed == UINT64_C(0xabcddcba) ?
+                    (publication.last_drawn_serial <= 1 || publication.rollback_serial != 1) :
+                    publication.last_drawn_serial != 1) || job.advance_s != 0)) ||
             (close_started != 0 && publication.open_to_close)) return 1;
         close_started = 1;
         if (!(job.observation.flags & HYPRIMATE_WINDOW_DYING)) return 1;
@@ -82,6 +84,11 @@ int32_t worker(void) {
             pressure_colors[i + 3] = 1;
         }
     }
+    if (job.observation.acquisition_seed == UINT64_C(0xabcddcba) &&
+        job.observation.event == HYPRIMATE_OPEN && job.serial > 1) {
+        for (uint32_t i = 0; i < 12; ++i)
+            pressure_positions[i] = positions[i] + ((i % 2 == 0) ? 0.5f : 0);
+    }
     if (job.observation.acquisition_seed == 0xface1234u &&
         hyprimate_worker_stage_handoff(handoff, sizeof handoff) != 0) return 1;
     HyprimateWindowWorkerResultV1 result = {0};
@@ -89,7 +96,10 @@ int32_t worker(void) {
     if ((job.observation.acquisition_seed == UINT64_C(0x6a09e667f3bcc909) || pressure) &&
         hyprimate_window_stage_output(2, indices, sizeof indices) != 0) return 1;
     if (hyprimate_window_pose_result(&pose) != 0 ||
-        hyprimate_window_stage_output(0, pressure ? pressure_positions : positions, sizeof positions) != 0 ||
+        hyprimate_window_stage_output(0, (pressure ||
+            (job.observation.acquisition_seed == UINT64_C(0xabcddcba) &&
+                job.observation.event == HYPRIMATE_OPEN && job.serial > 1)) ?
+                pressure_positions : positions, sizeof positions) != 0 ||
         hyprimate_window_stage_output(1, pressure ? pressure_colors : colors, sizeof colors) != 0 ||
         hyprimate_worker_result(&result) != 0) return 1;
     return 0;
