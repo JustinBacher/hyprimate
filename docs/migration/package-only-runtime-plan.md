@@ -186,15 +186,44 @@ instance drew another 32 shader frames. These are specific marker/route checks,
 not proof of exact backdrop erase during reload, GL context replacement, or
 capture replay.
 
-An independent checkpointed v3 Open drew visibly but failed to continue into
-Close: one retained crop was copied, then the renderer reported `no authorized
-window lifecycle pose`. It drew zero Close frames, used no built-in renderer,
-and erased exactly. The result reproduced with outer-only observation (no
-inner capture before unmap) and with ordinary native fadeout enabled. Separate
-Move/Resize probes drew worker frames but did not qualify interrupted Close.
-The independent worker handoff remains unqualified; the Open failure alone
-does not establish which admission step rejected the predecessor or prove
-that stock Hyprland cannot support any handoff.
+### Independent worker handoff qualification
+
+**Status (2026-12-12): scoped stock handoff gate closed.** The independent
+[worker witness](../../tests/nested/worker_handoff_witness.py) passes tiled
+Open → Close and floating Move/Resize → Close on unpatched Hyprland 0.57.2
+in an isolated KVM/VKMS guest with Mesa llvmpipe GLES 3.0. At scale 1 and
+normal transform, with blur and native movement/fade disabled, each case
+preserves sampled predecessor state, produces distinct actual Close worker
+owner rasters, visibly progresses, and erases exactly. Owner-raster logs are
+not compositor presentation receipts; screenshot sampling does not identify
+the actual first Close frame.
+
+Focused GLES 3.2 and 3.0 regressions cover restoration of an accepted
+predecessor after a newer GPU commit, followed by replay without guest
+invocation or further re-upload, subsequent Close progression, and continued
+worker progress while predecessor outputs are retained. Pending Close leaves ordinary compositor
+presentation until an authorized bridge or usable Close frame is accepted.
+
+The standalone guest protocol test covers exact and missing rollback, zero
+retention floors and exhausted history, non-eligible publication, result-only
+completion, and handoff payload/source-serial validation. Bounded checkpoint
+eviction is permitted by the ABI; a missing rollback is rejected, never
+substituted. These native guest tests complement the live WASM path, not host
+sandbox or capture-exclusion qualification.
+
+Build the standalone fixture with
+`tests/nested/fixtures/worker-handoff-witness/build.sh NEW_PACKAGE_DIRECTORY`
+(set `WASI_SDK_PATH`), then run
+`tests/nested/private_vkms_hypr_evidence.py --plugin STOCK_MATCHED_PLUGIN
+--worker-handoff NEW_PACKAGE_DIRECTORY --modules KERNEL_MODULE_DIRECTORY
+--timeout 175`. The module directory must contain its matching `vmlinuz`.
+The runner saves per-case results, screenshots, actual Close serials and
+package/plugin hashes.
+
+NVIDIA nested startup remains blocked before plugin load by allocator
+initialization in this environment. This Mesa qualification and offscreen
+replay proof do not qualify physical scanout, exact scene receipts, context
+replacement, or capture/mirror replay.
 
 ## 6. Retire native renderers one at a time
 
@@ -246,12 +275,12 @@ Once the public contract passes independently, migrate each bundled effect as an
   suppression need to be atomic, or the compositor must let the plugin retain
   and requeue ordinary motion. The current stock terminal fallback is settled
   compositor presentation, not resumption of the original transition.
-- **Hyprimate qualification.** Diagnose the independent worker continuation
-  fault and verify accepted predecessor pixels and non-advancing replay.
-  Exact presentation receipts are distinct from the stock best-effort receipt;
-  do not turn an unverified pose into an accepted one to make stock pass.
-  Context replacement, replay, and capture/mirror paths still need scoped
-  evidence; display-only and model tests cannot close those gates.
+- **Hyprimate qualification.** Independent worker handoff and non-advancing
+  GPU replay have the scoped evidence above. Exact presentation receipts
+  remain distinct from the stock best-effort receipt; do not turn an
+  unverified pose into an accepted one. Context replacement and capture/mirror
+  replay still need scoped evidence; display-only and model tests cannot
+  close those gates.
 - **Renderer retirement.** Use the [effect qualification matrix](../unified-native-matrix.md)
   and the [accepted waivers](retirement-config-migration-docs.md#accepted-relaxations-and-waivers-user-decisions-2026-12-09)
   for each effect's remaining scope. Construction, Paper, Liquid, Burn,

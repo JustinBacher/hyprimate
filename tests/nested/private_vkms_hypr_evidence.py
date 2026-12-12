@@ -167,6 +167,8 @@ def main():
                       help='run private patched delayed-owner worker proof and revocation on guest vkms')
     mode.add_argument('--retained-close', type=Path, metavar='WASM_MANIFEST',
                       help='run independent GLSL and built WASM retained Close fixtures on stock guest Mesa')
+    mode.add_argument('--worker-handoff', type=Path, metavar='PACKAGE_DIR',
+                      help='run independent built worker-handoff-witness package dir (Open/Move/Resize->Close) on stock guest Mesa')
     parser.add_argument('--hyprland', type=Path, help='private patched Hyprland executable')
     parser.add_argument('--hyprctl', type=Path, help='matching private hyprctl executable')
     parser.add_argument('--private-libs', type=Path, help='complete matching private runtime library directory')
@@ -279,7 +281,7 @@ def main():
         parser.error('--workspace-probe is required for --workspace-smoke')
     smoke_pairs = args.smoke_resize_pairs or args.smoke_close_pairs or args.smoke_move_concurrency or args.smoke_cold_pairs
     smoke_guest = args.smoke_evidence or args.four_window_smoke or args.workspace_smoke or smoke_pairs
-    guest_evidence = bool(args.cloth or args.retained_close or args.liquid_bench or args.paper or
+    guest_evidence = bool(args.cloth or args.retained_close or args.worker_handoff or args.liquid_bench or args.paper or
                           args.swarm_acceptance or smoke_guest or args.bubble or args.bubble_wake or args.bubble_stock or
                           args.worker_proof or args.cube_coverage or args.lava_cutover or args.rotation_pairs or args.rotation_popup)
     try:
@@ -318,6 +320,12 @@ def main():
     if args.retained_close and (args.retained_close.name != 'effect.json' or
             not args.retained_close.is_file() or not (args.retained_close.parent / 'simulation.wasm').is_file()):
         parser.error('--retained-close requires the built retained-close-lifecycle effect.json')
+    if args.worker_handoff and not (args.worker_handoff.is_dir() and
+            (args.worker_handoff / 'simulation.wasm').is_file() and all(
+                (args.worker_handoff / name).is_file() for name in (
+                    'effect.open-close.json', 'effect.move.json',
+                    'effect.resize.json', 'effect.close.json'))):
+        parser.error('--worker-handoff requires the built worker-handoff-witness package directory')
     if args.timeout <= 0:
         parser.error('--timeout must be positive')
     modules = args.modules.resolve(strict=True)
@@ -495,6 +503,11 @@ def main():
         shutil.copytree(args.retained_close.resolve(strict=True).parent, directory / 'wasm')
         (stage / 'retained-close').touch()
         copy(HERE / 'private_vkms_retained_close_guest.py', '/private_vkms_retained_close_guest.py')
+    if args.worker_handoff:
+        shutil.copytree(args.worker_handoff.resolve(strict=True),
+                        stage / 'artifacts/worker-handoff')
+        (stage / 'worker-handoff').touch()
+        copy(HERE / 'private_vkms_worker_handoff_guest.py', '/private_vkms_worker_handoff_guest.py')
     if smoke_guest:
         package = args.smoke_package.resolve(strict=True)
         shutil.copytree(package.parent, stage / 'artifacts/smoke')
@@ -522,6 +535,7 @@ def main():
         # construction_evidence starts both by filename, not through imports.
         pending = (['cloth_transition_evidence', 'private_vkms_liquid_guest', 'paper_scene', 'burn_evidence'] if args.cloth else
                    ['retained_close_recenter_witness', 'paper_scene', 'burn_evidence'] if args.retained_close else
+                   ['worker_handoff_witness', 'paper_scene', 'burn_evidence'] if args.worker_handoff else
                    ['lava_cutover_evidence', 'paper_scene', 'burn_evidence'] if args.lava_cutover else
                    ['rotation_popup_blur_evidence', 'paper_scene', 'burn_evidence'] if args.rotation_popup else
                    ['workspace_package_bench', 'paper_scene', 'burn_evidence'] if args.rotation_pairs else
@@ -607,6 +621,7 @@ def main():
     if guest_evidence:
         guest_script = ('private_vkms_cloth_guest.py' if args.cloth else
                         'private_vkms_retained_close_guest.py' if args.retained_close else
+                        'private_vkms_worker_handoff_guest.py' if args.worker_handoff else
                         'private_vkms_lava_guest.py' if args.lava_cutover else
                         'private_vkms_rotation_popup_guest.py' if args.rotation_popup else
                         'private_vkms_rotation_guest.py' if args.rotation_pairs else
@@ -655,8 +670,8 @@ def main():
         def sha256(path):
             with path.open('rb') as stream:
                 return hashlib.file_digest(stream, 'sha256').hexdigest()
-        kind = 'cloth' if args.cloth else 'retained-close' if args.retained_close else 'rotation' if args.rotation_pairs or args.rotation_popup else 'lava' if args.lava_cutover else 'cube' if args.cube_coverage else 'liquid' if args.liquid_bench else 'paper' if args.paper else 'worker' if args.worker_proof else 'bubble' if args.bubble or args.bubble_wake or args.bubble_stock else 'swarm' if swarm or args.swarm_acceptance else 'smoke'
-        guest_name = ('bubble_stock' if args.bubble_stock else 'retained_close' if args.retained_close else 'swarm_acceptance' if args.swarm_acceptance
+        kind = 'cloth' if args.cloth else 'retained-close' if args.retained_close else 'worker-handoff' if args.worker_handoff else 'rotation' if args.rotation_pairs or args.rotation_popup else 'lava' if args.lava_cutover else 'cube' if args.cube_coverage else 'liquid' if args.liquid_bench else 'paper' if args.paper else 'worker' if args.worker_proof else 'bubble' if args.bubble or args.bubble_wake or args.bubble_stock else 'swarm' if swarm or args.swarm_acceptance else 'smoke'
+        guest_name = ('bubble_stock' if args.bubble_stock else 'retained_close' if args.retained_close else 'worker_handoff' if args.worker_handoff else 'swarm_acceptance' if args.swarm_acceptance
                       else 'bubble_wake' if args.bubble_wake else 'rotation_popup' if args.rotation_popup else kind)
         sources = [stage / 'artifacts/hyprimate.so', stage / f'private_vkms_{guest_name}_guest.py',
                    stage / 'smoke.sh', *sorted((stage / f'artifacts/{kind}').rglob('*')),
@@ -832,6 +847,13 @@ def main():
         if not all((evidence_output / case / 'observations.json').is_file() for case in ('glsl', 'wasm')):
             raise RuntimeError(f'Retained Close result missing: {evidence_output}')
         print(f'Private retained Close captures: {evidence_output}')
+        return
+    if args.worker_handoff:
+        if proc.returncode or 'HYPR_GUEST_EXIT 0' not in text or 'HYPR_WORKER_HANDOFF_COMPLETE' not in text:
+            raise RuntimeError(f'Worker handoff witness failed; evidence: {evidence_output}; serial log: {log}')
+        if not (evidence_output / 'worker-handoff' / 'observations.json').is_file():
+            raise RuntimeError(f'Worker handoff result missing: {evidence_output}')
+        print(f'Private worker handoff captures: {evidence_output}')
         return
     if args.bubble:
         if proc.returncode or 'HYPR_GUEST_EXIT 0' not in text or 'HYPRPRIMATE_EVIDENCE_COMPLETE' not in text:

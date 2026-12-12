@@ -214,6 +214,12 @@ if(HYPRIMATE_COMPUTE_BENCH_ADAPTER)
 endif()
 
 if(BUILD_TESTING)
+    add_executable(worker-handoff-witness-protocol-tests
+        tests/nested/fixtures/worker-handoff-witness/ProtocolTests.cpp)
+    target_include_directories(worker-handoff-witness-protocol-tests PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/sdk/include)
+    add_test(NAME worker-handoff-witness-protocol-tests COMMAND worker-handoff-witness-protocol-tests)
+
     add_executable(compute-package-example-tests src/compute/tests/PackageExampleProof.cpp)
     target_link_libraries(compute-package-example-tests PRIVATE shader-gles PkgConfig::TEST_EGL)
     target_include_directories(compute-package-example-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
