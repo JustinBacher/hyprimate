@@ -29,7 +29,7 @@ int main(int argc, char **argv) {
                 std::fprintf(stderr, "invalid device option\n"); return 2;
             }
             v = argv[++i];
-        } else if (a == "--package" || a == "--timing-json") {
+        } else if (a == "--package" || a == "--timing-json" || a == "--case" || a == "--size") {
             if (i + 1 >= argc || std::string_view(argv[i + 1]).starts_with("--")) {
                 std::fprintf(stderr, "missing value for %s\n", argv[i]); return 2;
             }

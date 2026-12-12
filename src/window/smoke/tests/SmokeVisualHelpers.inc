@@ -232,6 +232,7 @@ namespace {
                 glDisable(GL_DEPTH_TEST);
                 glDisable(GL_CULL_FACE);
                 glDisable(GL_SCISSOR_TEST);
+                glDisable(GL_DITHER);
                 glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
                 glClearColor(0, 0, 0, 0);
                 glClear(GL_COLOR_BUFFER_BIT);
@@ -263,7 +264,7 @@ namespace {
         struct FrameErrors {
             std::array<std::uint64_t, 256> histogram{};
             std::uint64_t pixels = 0, channel_error = 0, reference_nonzero_pixels = 0;
-            unsigned maximum = 0;
+            unsigned maximum = 0, max_rgb = 0, max_alpha = 0;
 
             [[nodiscard]] double mean() const {
                 return pixels ? static_cast<double>(channel_error) / (4.0 * static_cast<double>(pixels)) : 0;
@@ -341,6 +342,15 @@ namespace {
                 values.fraction_above(2) == 1 && values.fraction_above(5) == .5 &&
                 values.fraction_above(8) == 0 && values.reference_nonzero_pixels == 0,
                 "visual metrics self-test: numeric deltas");
+            require(values.max_rgb == 8 && values.max_alpha == 4,
+                "visual metrics self-test: separate RGB and alpha maxima");
+            const Image alpha_reference(8);
+            Image alpha_only = alpha_reference;
+            alpha_only[0][3] = 1;
+            const auto alpha_error = frame_errors(alpha_reference, alpha_only, 8, 0, 0, 8, 1);
+            require(alpha_error.max_rgb == 0 && alpha_error.max_alpha == 1 && alpha_error.maximum == 1 &&
+                alpha_error.visual_policy_pass(false),
+                "visual metrics self-test: alpha-only error is reported without changing policy");
             const auto equal = frame_errors(zero, zero, 2, 0, 0, 2, 1);
             require(equal.mean() == 0 && equal.pixel_max_mean() == 0 && equal.maximum == 0 &&
                 equal.visual_policy_pass(true), "visual metrics self-test: zero");
@@ -408,6 +418,8 @@ namespace {
                     for (std::size_t channel = 0; channel < 4; ++channel) {
                         const unsigned delta = static_cast<unsigned>(std::abs(int(a[channel]) - int(b[channel])));
                         errors.channel_error += delta;
+                        if (channel == 3) errors.max_alpha = std::max(errors.max_alpha, delta);
+                        else errors.max_rgb = std::max(errors.max_rgb, delta);
                         pixel_max = std::max(pixel_max, delta);
                     }
                     ++errors.histogram[pixel_max];

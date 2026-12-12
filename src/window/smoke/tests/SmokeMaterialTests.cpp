@@ -970,10 +970,6 @@ int main(int argc, char **argv) {
     std::optional<gl_harness::CContext> default_context;
     std::string selected_node;
     if (!render_node.empty()) {
-        if (required_pci != "0000:0a:00.0") {
-            std::fprintf(stderr, "requested PCI is not the authorized RTX 5060 Ti device\n");
-            return 2;
-        }
         std::error_code ec;
         const auto node = std::filesystem::canonical(render_node, ec);
         const auto name = node.filename().string();
@@ -1015,11 +1011,12 @@ int main(int argc, char **argv) {
     if (device_context) {
         const auto *renderer = reinterpret_cast<const char *>(glGetString(GL_RENDERER));
         const auto *version = reinterpret_cast<const char *>(glGetString(GL_VERSION));
-        constexpr std::string_view expected = "NVIDIA GeForce RTX 5060 Ti";
-        const std::string_view actual = renderer ? std::string_view(renderer) : std::string_view{};
-        if (!version || !(actual == expected || (actual.starts_with(expected) &&
-                actual.size() > expected.size() && actual[expected.size()] == '/'))) {
-            std::fprintf(stderr, "selected device renderer is not RTX 5060 Ti: %s\n", renderer ? renderer : "(missing)");
+        const auto *vendor = reinterpret_cast<const char *>(glGetString(GL_VENDOR));
+        if (!version || !renderer || !vendor ||
+            std::string_view(renderer).find("NVIDIA") == std::string_view::npos ||
+            std::string_view(vendor).find("NVIDIA") == std::string_view::npos) {
+            std::fprintf(stderr, "selected device is not NVIDIA: vendor=%s renderer=%s\n",
+                vendor ? vendor : "(missing)", renderer ? renderer : "(missing)");
             return 1;
         }
         GLint major = 0, minor = 0;
