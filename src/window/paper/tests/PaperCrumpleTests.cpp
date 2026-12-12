@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <limits>
+#include <cstring>
 #include <map>
 #include <stop_token>
 
@@ -953,8 +954,11 @@ namespace {
     }
 
     void test_stalled_open_completes() {
-        // These seeds fold paper that contact locks short of flat, and nothing then
-        // moves it. Opening must still end, shortly after its schedule, and flat.
+        // Contact-locked seeds must still finish shortly after schedule, flat,
+        // without the demonstrated one-frame stall snap. Only the post-schedule
+        // settle phase is measured, using the shader projection below.
+        constexpr double SAMPLE = 0.01;
+        constexpr double MAX_ADJACENT_PX = 120;
         struct Scenario {
             std::uint64_t seed;
             double duration;
@@ -979,10 +983,60 @@ namespace {
             PaperCrumple model;
             model.begin(Transition::Open, p, scenario.seed, scenario.size);
             run(model, p.duration);
-            double settle = 0;
-            for (; settle < 1.0 && model.active(); settle += 0.01) run(model, 0.01);
+            const double pixels = std::sqrt(scenario.size.x * scenario.size.y);
+            const auto project = [&](Vec3 position) {
+                const double w = 3.0 - position.z;
+                CHECK(std::isfinite(w) && w >= 0.25);
+                return Vec2{position.x * pixels * 3.0 / w, position.y * pixels * 3.0 / w};
+            };
+            const auto by_uv = [&](const PaperSurface &surface) {
+                std::map<std::pair<double, double>, Vec2> projected;
+                for (const auto &point : surface.points)
+                    projected[{point.uv.x, point.uv.y}] = project(point.position);
+                return projected;
+            };
+            const auto at_schedule = frame(model);
+            valid(at_schedule);
+            double schedule_error = 0;
+            for (const auto &point : at_schedule.points) {
+                const Vec2 projected = project(point.position);
+                const Vec2 flat = project(rest(point, at_schedule.size));
+                schedule_error = std::max(schedule_error,
+                    std::hypot(projected.x - flat.x, projected.y - flat.y));
+            }
+            // Premise guard: completion must visibly move the sheet by more
+            // than the bound, otherwise the adjacency check passes vacuously.
+            CHECK(schedule_error > MAX_ADJACENT_PX);
+            auto previous = by_uv(at_schedule);
+            double settle = 0, worst_adjacent_px = 0;
+            for (; settle < 1.0 && model.active(); settle += SAMPLE) {
+                run(model, SAMPLE);
+                const auto surface = frame(model);
+                valid(surface);
+                CHECK(surface.opacity == 1);
+                auto current = by_uv(surface);
+                double adjacent_px = 0;
+                std::size_t matched = 0;
+                for (const auto &[uv, point] : current) {
+                    const auto old = previous.find(uv);
+                    if (old == previous.end()) continue;
+                    ++matched;
+                    adjacent_px = std::max(adjacent_px,
+                        std::hypot(point.x - old->second.x, point.y - old->second.y));
+                }
+                CHECK(matched * 2 >= current.size());
+                CHECK(std::isfinite(adjacent_px));
+                worst_adjacent_px = std::max(worst_adjacent_px, adjacent_px);
+                previous = std::move(current);
+            }
+            std::printf("[paper] stalled-open seed=%llu schedule-projected-error=%g "
+                        "worst-adjacent-px=%g settle=%g\n",
+                static_cast<unsigned long long>(scenario.seed), schedule_error, worst_adjacent_px,
+                settle);
             CHECK(!model.active() && !model.closed());
             CHECK(settle <= 0.5);
+            CHECK(std::isfinite(worst_adjacent_px));
+            CHECK(worst_adjacent_px <= MAX_ADJACENT_PX);
             identity(frame(model));
         }
     }
@@ -1020,7 +1074,12 @@ namespace {
 
 }  // namespace
 
-int main() {
+int main(int argc, char **argv) {
+    // "stalled-open" runs only that test; no argument runs every test.
+    if (argc > 1 && std::strcmp(argv[1], "stalled-open") == 0) {
+        test_stalled_open_completes();
+        return g_failures == 0 ? 0 : 1;
+    }
     test_aspect_and_endpoints();
     test_force_entropy_and_determinism();
     test_continuity_and_fractional_publication();

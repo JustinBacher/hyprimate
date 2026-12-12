@@ -19,6 +19,12 @@ namespace hyprimate {
         // A fold locked by contact can come to rest short of flat, and nothing
         // then moves it. Rest this long after the opening ends completes it.
         constexpr double OPEN_STALL_REST = 0.25;
+        // Soft scheduling target for a stalled Open (fixture bound 0.5s after the
+        // scheduled end), leaving margin for chunked advance()/emission quantization.
+        // It is not a hard bound for arbitrarily late contact locks: those keep a
+        // minimum blend span below rather than finishing in one tick.
+        constexpr double OPEN_STALL_DEADLINE = 0.48;
+        constexpr double OPEN_STALL_MIN_DURATION = 1.0 / 16;
         constexpr double CLOSE_FADE_START = 0.88;
         // Once a long Close is fading out, each solver step covers two ticks. Whole ticks keep
         // the completion tick unchanged; short Closes are cheap and keep the normal step.
@@ -263,7 +269,8 @@ namespace hyprimate {
     }
 
     void PaperCrumple::start_transition(Transition transition) {
-        m_open_quiet_ticks = m_open_flatten_ticks = m_open_stall_ticks = 0;
+        m_open_quiet_ticks = m_open_flatten_ticks = m_open_stall_ticks = m_open_settle_ticks = 0;
+        m_stall_flatten_ticks = m_stall_total_ticks = 0;
         if (transition == Transition::Open) {
             double height = 0;
             for (auto &node : m_topology.nodes) {
@@ -738,7 +745,8 @@ namespace hyprimate {
     void PaperCrumple::finish_open() {
         flatten();
         m_fraction = 0;
-        m_open_quiet_ticks = m_open_flatten_ticks = m_open_stall_ticks = 0;
+        m_open_quiet_ticks = m_open_flatten_ticks = m_open_stall_ticks = m_open_settle_ticks = 0;
+        m_stall_flatten_ticks = m_stall_total_ticks = 0;
         m_phase = Phase::Flat;
     }
 
@@ -777,6 +785,52 @@ namespace hyprimate {
         ++m_tick;
         m_open_flatten_ticks = next;
         return true;
+    }
+
+    void PaperCrumple::begin_stall_flatten() {
+        auto &nodes = m_topology.nodes;
+        // Reuse the stall anchor storage as the blend's start pose (topology is
+        // frozen for the fallback, so the anchor stays sized for every node).
+        m_open_stall_anchor.resize(nodes.size());
+        for (std::size_t i = 0; i < nodes.size(); ++i) m_open_stall_anchor[i] = nodes[i].x;
+        // Measure already-spent settling since the scheduled end so the bounded
+        // transition fits the remaining budget instead of extending past it.
+        const double remaining = OPEN_STALL_DEADLINE - m_open_settle_ticks * m_step;
+        // Keep a meaningful minimum span even when settling already exhausted the
+        // soft target: a one-tick finish would reintroduce the snap.
+        const double duration =
+            std::min(OPEN_FLATTEN_DURATION, std::max(remaining, OPEN_STALL_MIN_DURATION));
+        m_stall_total_ticks = static_cast<unsigned>(std::ceil(duration / m_step));
+        m_stall_flatten_ticks = 0;
+    }
+
+    void PaperCrumple::step_stall_flatten() {
+        const unsigned next = m_stall_flatten_ticks + 1;
+        if (next >= m_stall_total_ticks) {
+            finish_open();
+            return;
+        }
+        const double t = static_cast<double>(next) / m_stall_total_ticks;
+        const double s = t * t * (3 - 2 * t);
+        for (std::size_t i = 0; i < m_topology.nodes.size(); ++i) {
+            auto &node = m_topology.nodes[i];
+            const Vec3 start = m_open_stall_anchor[i];
+            const Vec3 target = rest(node.uv);
+            // Weight the 3D segment so the shader projection (eye z=3, w=3-z)
+            // moves exactly (1-s)*Q(start)+s*Q(rest): homogeneous weight
+            // u = s*w0/((1-s)*w1+s*w0) with w1=3 at rest. Fractional frame blends
+            // stay on this segment, hence on the same projected segment. A start
+            // already at/inside the near plane (w0<0.25) uses the uniform segment
+            // weight instead: depth reaches legal monotonically under ordinary
+            // clipping, without inventing a reprojected start.
+            const double w0 = 3 - start.z;
+            const double u = std::isfinite(w0) && w0 >= 0.25 ? s * w0 / ((1 - s) * 3 + s * w0) : s;
+            node.prev = node.x;
+            node.x = add(start, mul(sub(target, start), u));
+            node.velocity = mul(sub(node.x, node.prev), 1 / m_step);
+        }
+        ++m_tick;
+        m_stall_flatten_ticks = next;
     }
 
     bool PaperCrumple::flat_projection_safe(bool previous, const Vec3 *candidate) const {
@@ -869,7 +923,8 @@ namespace hyprimate {
         if (!active()) return false;
         if (!std::isfinite(seconds) || seconds < 0 || seconds > STALL_WINDOW_SECONDS) {
             if (m_phase == Phase::Opening) {
-                if (!m_open_flatten_ticks && open_rest() == OpenRest::Flat) finish_open();
+                if (!m_open_flatten_ticks && m_stall_total_ticks == 0 && open_rest() == OpenRest::Flat)
+                    finish_open();
             } else {
                 m_fraction = 1;
                 m_phase = Phase::Closed;
@@ -882,12 +937,17 @@ namespace hyprimate {
         m_accumulator += std::min(seconds, 1.0 / 30.0);
         while (active() && m_accumulator + 1e-12 >= m_step) {
             m_accumulator = std::max(0.0, m_accumulator - m_step);
+            if (m_stall_total_ticks != 0) {
+                step_stall_flatten();
+                continue;
+            }
             if (m_open_flatten_ticks && step_open_flatten()) continue;
             const bool closing = m_phase == Phase::Closing;
             m_previous_fraction = m_fraction;
             m_fraction =
                 std::clamp(m_fraction + (closing ? m_step : -m_step) / m_params.duration, 0.0, 1.0);
             step(closing);
+            if (!closing && m_fraction <= 1e-12) ++m_open_settle_ticks;
 #ifdef HYPRIMATE_PAPER_COMPACT_CLOSE_CONTACT
             // Past the fade start the sheet is mostly gone; double steps shift folds by a few
             // pixels. The accumulator keeps its seconds, so only the interpolation weight changes.
@@ -910,7 +970,7 @@ namespace hyprimate {
                     if (++m_open_quiet_ticks * m_step >= OPEN_FLATTEN_DWELL) step_open_flatten();
                 } else {
                     m_open_quiet_ticks = 0;
-                    if (open_stalled()) finish_open();
+                    if (open_stalled()) begin_stall_flatten();
                 }
             }
         }
@@ -996,7 +1056,8 @@ namespace hyprimate {
         m_contacts.reset();
         m_fraction = m_previous_fraction = m_accumulator = 0;
         m_open_steps_left = 0;
-        m_open_quiet_ticks = m_open_flatten_ticks = m_open_stall_ticks = 0;
+        m_open_quiet_ticks = m_open_flatten_ticks = m_open_stall_ticks = m_open_settle_ticks = 0;
+        m_stall_flatten_ticks = m_stall_total_ticks = 0;
         m_phase = Phase::Flat;
     }
 

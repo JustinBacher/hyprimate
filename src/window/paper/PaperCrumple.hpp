@@ -90,6 +90,8 @@ namespace hyprimate {
         void flatten();
         void finish_open();
         bool step_open_flatten();
+        void begin_stall_flatten();
+        void step_stall_flatten();
         bool flat_projection_safe(bool previous = false, const Vec3 *candidate = nullptr) const;
         double flat_error_pixels(bool previous = false) const;
         OpenRest open_rest() const;
@@ -108,6 +110,7 @@ namespace hyprimate {
         Phase m_phase = Phase::Flat;
         unsigned m_open_steps_left = 0;
         unsigned m_open_quiet_ticks = 0, m_open_flatten_ticks = 0, m_open_stall_ticks = 0;
+        unsigned m_open_settle_ticks = 0, m_stall_flatten_ticks = 0, m_stall_total_ticks = 0;
         std::vector<Vec3> m_open_stall_anchor;
         double m_fraction = 0, m_previous_fraction = 0, m_accumulator = 0;
         // Strain sweeps per contact solve, read by the elasticity callback.
