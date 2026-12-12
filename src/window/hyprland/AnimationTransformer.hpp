@@ -77,7 +77,7 @@ class CAnimationTransformer final : public Render::IWindowTransformer {
     class CContentSourcePass;
     struct BlurShape {
         CBox box;
-        int rounding = 0;
+        hyprimate::CornerRadii rounding{};
         float rounding_power = 2;
         double scale = 0;
         PHLWINDOWREF owner;

@@ -12,6 +12,7 @@
 #include <GLES3/gl3.h>
 
 #include "../compute/Compute.hpp"
+#include "../shared/CornerRadii.hpp"
 #include "../wasm/WasmRuntime.hpp"
 #include "Package.hpp"
 #include "ContinuationHost.hpp"
@@ -160,7 +161,7 @@ namespace hyprimate::shader {
         // Trusted-host placement for final physical-coordinate shader helpers.
         std::optional<PhysicalPlacement> physical_placement{};
         // Native presentation rounding, in device pixels, retained-material coverage only.
-        float window_rounding = 0;
+        CornerRadii window_rounding{};
         float window_rounding_power = 2;
     };
     struct WindowMatteTarget {

@@ -38,9 +38,12 @@ uniform sampler2D hypr_lower_scene;
 uniform bool hypr_lower_scene_available;
 uniform vec4 hypr_lower_scene_uv;
 uniform float hypr_window_rounding;
+uniform vec4 hypr_window_radii;
 uniform float hypr_window_rounding_power;
 float hypr_window_rounding_coverage(vec2 uv) {
-    float radius = hypr_window_rounding;
+    float radius = uv.y < 0.5
+        ? (uv.x < 0.5 ? hypr_window_radii.x : hypr_window_radii.y)
+        : (uv.x < 0.5 ? hypr_window_radii.w : hypr_window_radii.z);
     if (radius <= 0.0) return 1.0;
     vec2 fullSize = hypr_size;
     vec2 p = abs(uv * fullSize - fullSize * 0.5) - (fullSize * 0.5 - radius) + 1.0 / fullSize;

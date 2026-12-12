@@ -249,6 +249,10 @@ if(BUILD_TESTING)
     target_include_directories(output-timing-pair-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
     add_test(NAME output-timing-pair-tests COMMAND output-timing-pair-tests)
 
+    add_executable(corner-radii-tests tests/CornerRadiiTests.cpp)
+    target_include_directories(corner-radii-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+    add_test(NAME corner-radii-tests COMMAND corner-radii-tests)
+
     add_test(NAME config-generated-check
         COMMAND ${Python3_EXECUTABLE} ${CONFIG_GENERATOR} ${CONFIG_GENERATOR_ARGS} --check)
     add_test(NAME config-generator-tests COMMAND ${Python3_EXECUTABLE} -m unittest discover -s ${CMAKE_CURRENT_SOURCE_DIR}/tests -p test_config_generator.py)

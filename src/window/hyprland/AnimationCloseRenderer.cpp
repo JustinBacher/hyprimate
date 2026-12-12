@@ -32,6 +32,7 @@
 #include "AnimationCloseRenderer.hpp"
 #include "AnimationCloseRendererPrivate.hpp"
 #include "CloseRenderGuard.hpp"
+#include "CornerRadiiCompat.hpp"
 
 #include "HyprAnimationCanvas.hpp"
 #include "HyprWindowPort.hpp"
@@ -593,7 +594,8 @@ void CAnimationCloseRenderer::draw_item(
                 const auto &blur = *guard.pose->pre_blur;
                 EFFECTS.preBlur = Desktop::SFadeoutPreBlur{
                     .box = {blur.box.x, blur.box.y, blur.box.w, blur.box.h},
-                    .round = blur.round, .roundingPower = blur.rounding_power,
+                    .round = hyprimate::hyprland::native_corner_radii<decltype(Desktop::SFadeoutPreBlur::round)>(blur.round),
+                    .roundingPower = blur.rounding_power,
                     .xray = blur.xray, .alpha = blur.alpha};
             }
             // A posed Close prepares color and coverage together in its guarded

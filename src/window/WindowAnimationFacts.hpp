@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "shared/Core.hpp"
+#include "shared/CornerRadii.hpp"
 namespace hyprimate::config {
     enum class Style : std::uint8_t;
 }
@@ -176,7 +177,8 @@ namespace hyprimate::animation {
         Box source, output, canvas_box;
         Vec2 image_origin, image_size;
         double scale = 1;
-        float window_rounding = 0, window_rounding_power = 2;
+        CornerRadii window_rounding{};
+        float window_rounding_power = 2;
         float alpha = 1;
         bool real_pass = false;
         MonitorId monitor = 0;

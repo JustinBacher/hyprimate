@@ -22,6 +22,7 @@
 
 #include "AnimationCloseRendererPrivate.hpp"
 #include "AnimationTransformer.hpp"
+#include "CornerRadiiCompat.hpp"
 #include "HyprAnimationCanvas.hpp"
 #include "HyprContinuationOutput.hpp"
 #include "HyprWindowPort.hpp"
@@ -400,7 +401,8 @@ void CAnimationTransformer::preWindowRender(CRenderContext &ctx, CSurfacePassEle
                 data->h};
             box.scale(monitor->m_scale).round();
             shape = BlurShape{.box = box,
-                .rounding = data->dontRound ? 0 : std::max(data->rounding - 1, 0),
+                .rounding = data->dontRound ? hyprimate::CornerRadii{} :
+                    hyprimate::hyprland::corner_radii(data->rounding).inset(1),
                 .rounding_power = data->roundingPower,
                 .scale = monitor->m_scale,
                 .owner = owner,
@@ -764,9 +766,9 @@ SWindowTransformBuffer CAnimationTransformer::transform(CRenderContext &ctx,
     HYPRIMATE_GPU_STOPWATCH("style.outer");
     MappedWorkerRaster worker_raster;
     const auto rounding_window = m_window.lock();
-    const float window_rounding =
-        rounding_window ? rounding_window->presentation().rounding() * context.monitor->m_scale
-                        : 0.F;
+    const hyprimate::CornerRadii window_rounding = rounding_window ?
+        hyprimate::hyprland::corner_radii(rounding_window->presentation().rounding()) * context.monitor->m_scale :
+        hyprimate::CornerRadii{};
     const float window_rounding_power =
         rounding_window ? rounding_window->presentation().roundingPower() : 2.F;
     const Draw<CHyprAnimationCanvas> DRAW{.canvas = &canvas,

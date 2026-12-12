@@ -5363,9 +5363,9 @@ namespace {
     }
 
     void required_posed_close_blur_rejects_denial_and_revocation() {
-        enum class Route { Missing, ZeroAlpha, InvalidShape, Disabled, Expired, Lost };
+        enum class Route { Missing, ZeroAlpha, InvalidShape, InvalidRadius, Disabled, Expired, Lost };
         for (const auto route : {Route::Missing, Route::ZeroAlpha, Route::InvalidShape,
-                Route::Disabled, Route::Expired, Route::Lost}) {
+                Route::InvalidRadius, Route::Disabled, Route::Expired, Route::Lost}) {
             LifecycleFixture fixture;
             fixture.policy.closing = fixture.policy.close_available = true;
             fixture.module.configure(fixture.policy);
@@ -5377,12 +5377,14 @@ namespace {
                 .native_box = {95, 95, 110, 90}, .image_size = {800, 600}, .scale = 1,
                 .alpha = 1, .alive = true, .image_available = true, .pre_blur = route != Route::Missing};
             if (fade.pre_blur) fade.pre_blur_info = ClosePreBlur{.box = fade.native_box,
+                .round = route == Route::InvalidRadius ? hyprimate::CornerRadii{1, 2, -1, 3} : hyprimate::CornerRadii{},
                 .rounding_power = route == Route::InvalidShape ? .5F : 2.F,
                 .alpha = route == Route::ZeroAlpha ? 0.F : .8F};
             fixture.port.fadeouts.emplace(fade.fadeout, fade);
             fixture.module.bind_fadeout(1, fade, {.id = 88});
             const auto view = fixture.module.dying_view_for(fade.fadeout);
-            if (route == Route::Missing || route == Route::ZeroAlpha || route == Route::InvalidShape) {
+            if (route == Route::Missing || route == Route::ZeroAlpha || route == Route::InvalidShape ||
+                route == Route::InvalidRadius) {
                 CHECK(!view && !fixture.module.suppresses(fade.fadeout));
                 continue;
             }
@@ -5412,7 +5414,7 @@ namespace {
             fixture.window(1, 1, false);
             fixture.module.close(1, fixture.port.now);
             const ClosePreBlur initial_pre_blur{.box = {500, 400, 40, 30},
-                .round = 8, .rounding_power = 2.25F, .xray = false, .alpha = .8F};
+                .round = {8, 3, 6, 1}, .rounding_power = 2.25F, .xray = false, .alpha = .8F};
             FadeoutFacts fade{.now = fixture.port.now,
                 .fadeout = 86,
                 .monitor = 1,
@@ -5420,7 +5422,7 @@ namespace {
                 .native_box = {.x = 95, .y = 95, .w = 110, .h = 90},
                 .image_size = {.x = 800, .y = 600},
                 .scale = 1,
-                .window_rounding = 6,
+                .window_rounding = {6, 2, 4, 0},
                 .window_rounding_power = 1.75F,
                 .alpha = 1,
                 .alive = true,
@@ -5432,6 +5434,7 @@ namespace {
             CHECK(fixture.module.suppresses(fade.fadeout));
             auto view = fixture.module.dying_view_for(fade.fadeout);
             CHECK(view && view->native_close_blur == native_blur);
+            CHECK(view && view->window_rounding == fade.window_rounding);
             CHECK(damaged(fixture, initial_pre_blur.box) == native_blur);
             if (!view || !view->staged) continue;
             const auto handle = view->handle;
@@ -5463,9 +5466,9 @@ namespace {
             const Box old_box = initial_pre_blur.box;
             const Box moved_box{550, 420, 30, 20};
             const ClosePreBlur moved_pre_blur{.box = moved_box,
-                .round = 3, .rounding_power = 1.5F, .xray = true, .alpha = .35F};
+                .round = {3, 7, 1, 4}, .rounding_power = 1.5F, .xray = true, .alpha = .35F};
             const ClosePreBlur reenabled_pre_blur{.box = {580, 440, 24, 18},
-                .round = 2, .rounding_power = 3.0F, .xray = false, .alpha = .25F};
+                .round = {2, 0, 5, 1}, .rounding_power = 3.0F, .xray = false, .alpha = .25F};
             auto &live_fadeout = fixture.port.fadeouts.at(fade.fadeout);
             live_fadeout.native_box = {.x = 105, .y = 105, .w = 70, .h = 60};
             live_fadeout.pre_blur_info = moved_pre_blur;

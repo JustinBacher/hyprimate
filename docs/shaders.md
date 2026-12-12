@@ -710,12 +710,18 @@ Window lifecycle renders also expose:
 | `hypr_window_cursor_valid` | bool | Whether the local cursor is available; unavailable is zero |
 | `hypr_drag_velocity` | vec2 | Raw body position delta over the motion sample interval, right/down in logical pixels per second; unavailable is zero |
 | `hypr_drag_velocity_valid` | bool | Whether the motion sample and interval are available |
+| `hypr_window_radii` | vec4 | Native presentation corner radii in device pixels, ordered top-left, top-right, bottom-right, bottom-left |
+| `hypr_window_rounding` | float | Maximum native corner radius in device pixels; retained for existing shaders |
+| `hypr_window_rounding_power` | float | Native corner shaping exponent |
 
 These uniforms follow the selected Project frame, including on read-only
 replay. The linker reports which are active: unused inputs are not derived
 or uploaded. Reading a validity flag alone still checks the corresponding
 input. These uniforms do not alter the older `hypr_pointer` or `hypr_velocity`.
 See the [window coordinate contract](wasm-effects.md#window-coordinate-and-input-contract).
+`hypr_window_rounding_coverage(uv)` returns the native rounded-window coverage
+at top-first window-normalized coordinates, using the corresponding corner radius.
+
 
 `hypr_uv` spans [0,1] across the current target, with texture row zero treated as the top. `hypr_window_uv()` maps it through `hypr_domain`; it can be negative or exceed one for expanded final bounds. Intermediate texture passes use a [0,0,1,1] domain.
 

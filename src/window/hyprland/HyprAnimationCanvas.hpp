@@ -66,9 +66,9 @@ class CHyprAnimationCanvas {
     }
     [[nodiscard]] Backdrop capture_wallpaper(const CBox &source, const CBox &bounds);
     [[nodiscard]] Image mapped_shape(const CBox &source_box, const CBox &shape_box,
-        Vector2D backing_size, int rounding, float rounding_power);
+        Vector2D backing_size, hyprimate::CornerRadii rounding, float rounding_power);
     void request_mapped_blur(const CBox &source, const CBox &shape, Vector2D backing,
-        int rounding, float power) {
+        hyprimate::CornerRadii rounding, float power) {
         m_blur_request = {source, shape, backing, rounding, power};
         m_pair_requested = true;
     }
@@ -110,7 +110,7 @@ class CHyprAnimationCanvas {
     struct MappedBlurRequest {
         CBox source, shape;
         Vector2D backing;
-        int rounding = 0;
+        hyprimate::CornerRadii rounding{};
         float power = 2;
     };
     MappedBlurRequest m_blur_request;

@@ -28,6 +28,7 @@
 
 #include "AnimationCloseRendererPrivate.hpp"
 #include "AnimationTransformer.hpp"
+#include "CornerRadiiCompat.hpp"
 #include "HyprContinuationBinding.hpp"
 #include "HyprWindowPort.hpp"
 #include "HyprWindowPortGeometry.hpp"
@@ -379,7 +380,7 @@ std::optional<Observation> CHyprWindowPort::observe(const WindowRef &ref) const 
     result.workspace_offset = vec_of(PRESENTATION.workspaceOffset);
     result.floating_offset = vec_of(PRESENTATION.floatingOffset);
     result.scale = MONITOR->m_scale;
-    result.window_rounding = WINDOW->presentation().rounding() * MONITOR->m_scale;
+    result.window_rounding = hyprimate::hyprland::corner_radii(WINDOW->presentation().rounding()) * MONITOR->m_scale;
     result.window_rounding_power = WINDOW->presentation().roundingPower();
     result.output_transform = static_cast<std::uint32_t>(MONITOR->m_transform);
     result.mapped = WINDOW->mapped();
@@ -646,7 +647,7 @@ std::optional<FadeoutFacts> CHyprWindowPort::fadeout_facts(std::uint64_t fadeout
         if (EFFECTS.preBlur) {
             const auto &blur = *EFFECTS.preBlur;
             facts.pre_blur_info = ClosePreBlur{.box = box_of(blur.box),
-                .round = blur.round,
+                .round = hyprimate::hyprland::corner_radii(blur.round),
                 .rounding_power = blur.roundingPower,
                 .xray = blur.xray,
                 .alpha = blur.alpha};

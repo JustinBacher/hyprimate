@@ -27,9 +27,10 @@ body = body.replace('void main() {', '''void main() {
         vec2 bodyUV=(windowUV-body_capture.xy)/body_capture.zw;
         if(any(lessThan(bodyUV,vec2(0.0))) || any(greaterThanEqual(bodyUV,vec2(1.0)))) discard;
         vec2 bodySize=hypr_size*body_capture.zw;
-        float radius=hypr_window_rounding;
+        float radius=bodyUV.y<0.5 ? (bodyUV.x<0.5 ? hypr_window_radii.x : hypr_window_radii.y)
+                                  : (bodyUV.x<0.5 ? hypr_window_radii.w : hypr_window_radii.z);
         vec2 p=abs(bodyUV*bodySize-bodySize*0.5)-(bodySize*0.5-radius)+1.0/bodySize;
-        if(p.x+p.y>radius) {
+        if(radius>0.0 && p.x+p.y>radius) {
             float power=hypr_window_rounding_power;
             float distance=pow(pow(p.x,power)+pow(p.y,power),1.0/power);
             const float smoothing=3.14159265/5.34665793;

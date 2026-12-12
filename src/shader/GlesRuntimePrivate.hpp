@@ -247,7 +247,7 @@ namespace hyprimate::shader::gles_detail {
         SnapshotCropOrigin,
         SnapshotRect,
         WindowBody, WindowGoalBody, WindowCursor, WindowCursorValid, DragVelocity, DragVelocityValid,
-        LowerSceneAvailable, LowerSceneUV, WindowRounding, WindowRoundingPower,
+        LowerSceneAvailable, LowerSceneUV, WindowRounding, WindowRadii, WindowRoundingPower,
         SceneProjection, SceneInverse, SceneFrom, SceneTo, SceneCamera, SceneOrigin, SceneOptions,
         ItemTransform, ItemGeometry, ItemMaterial, ItemTint,
         UniformCount

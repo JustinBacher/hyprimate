@@ -2428,6 +2428,100 @@ namespace {
     }
 
 
+    void independent_rounding(const std::string &wasm, SourceImage &image) {
+        auto package = make_package(wasm);
+        package.blur_mask = true;
+        package.window_lifecycle->blur_source = WindowBlurSource::Shape;
+        package.passes.back().vertex = R"(
+            layout(location = 0) in highp vec2 position;
+            layout(location = 1) in highp vec4 vertex_color;
+            out highp vec2 hypr_uv;
+            out highp vec4 vertex_tint;
+            void main() {
+                // The guest's Open and Move poses have x offsets -0.5 and 0.
+                hypr_uv = vec2((position.x + (hypr_event == 0 ? 0.9 : 0.4)) / 0.8,
+                               (position.y + 0.6) / 1.2);
+                vertex_tint = vertex_color;
+                gl_Position = vec4(hypr_uv * 2.0 - 1.0, 0.0, 1.0);
+            }
+        )";
+        package.passes.back().fragment = R"(
+            in highp vec4 vertex_tint;
+            layout(location = 0) out highp vec4 color;
+            void main() {
+                color = vertex_tint * vec4(hypr_window_rounding_coverage(hypr_uv),
+                             hypr_window_rounding / 32.0, hypr_blur_mask ? 1.0 : 0.0, 1.0);
+            }
+        )";
+        const auto values = parameter_values(package);
+        CHECK(values.has_value());
+        if (!values) return;
+        Program program;
+        std::string error;
+        const bool prepared = program.initialize_window(std::move(package), *values, error, eglGetProcAddress);
+        CHECK(prepared);
+        if (!prepared) return;
+        Instance instance;
+        CHECK(instance.initialize(program, 32, 32, error));
+        if (!observe_project(instance, observation(1, Event::Open), *values, error)) return;
+        TargetImage color(32, 32), matte(32, 32);
+        SourceImage shape;
+        const WindowMatteTarget pair{matte.target.framebuffer, matte.target.texture, &shape.source};
+        const auto coverage = [](int x, int y, float radius) {
+            if (radius <= 0) return 1.F;
+            const float px = std::abs(x + 0.5F - 16.F) - (16.F - radius) + 1.F / 32.F;
+            const float py = std::abs(y + 0.5F - 16.F) - (16.F - radius) + 1.F / 32.F;
+            if (px + py <= radius) return 1.F;
+            constexpr float smoothing = 3.14159265F / 5.34665793F;
+            const float t = std::clamp((std::sqrt(px * px + py * py) - radius + smoothing) /
+                (2.F * smoothing), 0.F, 1.F);
+            return 1.F - t * t * (3.F - 2.F * t);
+        };
+        const std::array<hyprimate::CornerRadii, 3> cases{{{0, 4, 8, 12}, {0, 0, 0, 0}, {8, 8, 8, 8}}};
+        for (std::size_t c = 0; c < cases.size(); ++c) {
+            color.target.window_rounding = cases[c];
+            const auto mode = c == 0 ? WindowDrawMode::Owner : WindowDrawMode::Replay;
+            CHECK(instance.render_window_pair(image.source, color.target, mode, 1, &pair, error));
+            const float radii[] = {cases[c].topLeft, cases[c].topRight,
+                cases[c].bottomRight, cases[c].bottomLeft};
+            for (int corner = 0; corner < 4; ++corner) {
+                for (int offset : {1, 3, 5, 8}) {
+                    const int x = (corner == 1 || corner == 2) ? 31 - offset : offset;
+                    const int y = corner >= 2 ? 31 - offset : offset;
+                    const auto red = static_cast<std::uint8_t>(std::lround(coverage(x, y, radii[corner]) * 255.F));
+                    const auto green = static_cast<std::uint8_t>(std::lround(cases[c].max() * 255.F / 32.F));
+                    CHECK(pixel_is(color.pixel(x, y), {red, green, 0, 255}, "color corner coverage"));
+                    CHECK(pixel_is(matte.pixel(x, y), {red, green, 255, 255}, "blur corner coverage"));
+                }
+            }
+        }
+        auto scaled = observation(2, Event::Move);
+        scaled.scale = 2.0;
+        if (!observe_project(instance, scaled, *values, error)) return;
+        color.target.window_rounding = cases[0] * 2.0;
+        CHECK(instance.render_window_pair(image.source, color.target, WindowDrawMode::Owner, 2, &pair, error));
+        const float scaled_radii[] = {0, 8, 16, 24};
+        for (int corner = 0; corner < 4; ++corner) {
+            const int x = (corner == 1 || corner == 2) ? 28 : 3;
+            const int y = corner >= 2 ? 28 : 3;
+            const auto red = static_cast<std::uint8_t>(std::lround(coverage(x, y, scaled_radii[corner]) * 255.F));
+            CHECK(pixel_is(color.pixel(x, y), {red, 191, 0, 255}, "scaled color corner"));
+            CHECK(pixel_is(matte.pixel(x, y), {red, 191, 255, 255}, "scaled blur corner"));
+        }
+        for (int corner = 0; corner < 4; ++corner) {
+            for (float invalid : {-1.F, std::numeric_limits<float>::infinity(),
+                    std::numeric_limits<float>::quiet_NaN()}) {
+                color.target.window_rounding = {};
+                auto &r = color.target.window_rounding;
+                if (corner == 0) r.topLeft = invalid;
+                else if (corner == 1) r.topRight = invalid;
+                else if (corner == 2) r.bottomRight = invalid;
+                else r.bottomLeft = invalid;
+                CHECK(!instance.render_window(image.source, color.target, WindowDrawMode::Replay, 2, error));
+            }
+        }
+    }
+
     void lower_scene_input(const std::string &wasm, SourceImage &image, TargetImage &target) {
         auto package = make_package(wasm);
         package.blur_mask = true;
@@ -5868,6 +5962,7 @@ namespace {
         lifecycle_final_depth_shared(wasm, source);
         lifecycle_block_destination_over(wasm);
         snapshot_affine(wasm, source, healthy_target);
+        independent_rounding(wasm, source);
         lower_scene_input(wasm, source, healthy_target);
         canonical_receipt_policy();
         cropped_receipt_viewport(wasm, source);

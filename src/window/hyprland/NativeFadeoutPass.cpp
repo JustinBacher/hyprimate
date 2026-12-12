@@ -11,6 +11,7 @@
 #include <hyprutils/memory/UniquePtr.hpp>
 
 #include "CloseRenderGuard.hpp"
+#include "CornerRadiiCompat.hpp"
 #include "NativeFadeoutPass.hpp"
 
 namespace {
@@ -76,7 +77,8 @@ void CNativeFadeoutPass::draw_backdrop(
         data.color = CHyprColor(0, 0, 0, 0);
         data.blur = true;
         data.blurA = effects.preBlur->alpha;
-        data.round = effects.preBlur->round;
+        data.round = hyprimate::hyprland::native_corner_radii<decltype(data.round)>(
+            hyprimate::hyprland::corner_radii(effects.preBlur->round));
         data.roundingPower = effects.preBlur->roundingPower;
         data.xray = effects.preBlur->xray;
         Render::IHyprRenderer::addPassElement(

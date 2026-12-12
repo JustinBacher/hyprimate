@@ -18,6 +18,7 @@
 
 #include "AnimationCloseRenderer.hpp"
 #include "AnimationCloseRendererPrivate.hpp"
+#include "CornerRadiiCompat.hpp"
 #include "HyprWindowPort.hpp"
 #include "StyleTypes.hpp"
 #include "window/WindowAnimations.hpp"
@@ -141,7 +142,7 @@ void CAnimationCloseRenderer::on_fadeout_created(
         FADEOUT != 0 ? m_port.fadeout_facts(FADEOUT).value_or(FadeoutFacts{}) : FadeoutFacts{};
     facts.now = Clock::now();
     const auto FADEOUT_MONITOR = created ? created->monitor().lock() : PHLMONITOR{};
-    facts.window_rounding = window->presentation().rounding() *
+    facts.window_rounding = hyprimate::hyprland::corner_radii(window->presentation().rounding()) *
         (FADEOUT_MONITOR ? FADEOUT_MONITOR->m_scale : 1.0);
     facts.window_rounding_power = window->presentation().roundingPower();
     const auto IMAGE = created ? created->framebuffer(Render::eSceneMode::MONITOR) : nullptr;

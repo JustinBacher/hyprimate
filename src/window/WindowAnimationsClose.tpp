@@ -903,7 +903,7 @@ namespace hyprimate::animation {
                     ((!entry.public_close_only || !entry.window_lifecycle) || (fadeout.pre_blur_info &&
                         (!entry.fadeout || entry.native_close_blur || entry.close_blur_source) &&
                         detail::raster_safe(fadeout.pre_blur_info->box, 1) &&
-                        fadeout.pre_blur_info->round >= 0 &&
+                        fadeout.pre_blur_info->round.valid() &&
                         std::isfinite(fadeout.pre_blur_info->rounding_power) &&
                         fadeout.pre_blur_info->rounding_power >= 1 &&
                         std::isfinite(fadeout.pre_blur_info->alpha) && fadeout.pre_blur_info->alpha >= 0))));

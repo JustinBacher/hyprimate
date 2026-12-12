@@ -6,6 +6,7 @@
 #include <hyprland/src/render/pass/ClearPassElement.hpp>
 
 #include "HyprAnimationCanvas.hpp"
+#include "CornerRadiiCompat.hpp"
 #include "gl/IndexedMesh.hpp"
 #include "gl/NativeFramebuffer.hpp"
 #include "gl/Storage.hpp"
@@ -69,9 +70,9 @@ CHyprAnimationCanvas::Backdrop CHyprAnimationCanvas::capture_wallpaper(
     return backdrop;
 }
 CHyprAnimationCanvas::Image CHyprAnimationCanvas::mapped_shape(const CBox &source_box,
-    const CBox &shape_box, Vector2D backing_size, int rounding, float rounding_power) {
+    const CBox &shape_box, Vector2D backing_size, hyprimate::CornerRadii rounding, float rounding_power) {
     if (source_box.empty() || shape_box.empty() || backing_size.x <= 0 || backing_size.y <= 0 ||
-        !std::isfinite(rounding_power) || rounding_power < 1 || rounding < 0) return nullptr;
+        !std::isfinite(rounding_power) || rounding_power < 1 || !rounding.valid()) return nullptr;
     auto image = hyprimate::gl::get_work_buffer(context(), backing_size);
     if (!image || image == context().m_data.currentFB) return nullptr;
     const Render::GL::CFramebufferBindingGuard bindings{g_pHyprRenderer->glBackend()};
@@ -86,7 +87,9 @@ CHyprAnimationCanvas::Image CHyprAnimationCanvas::mapped_shape(const CBox &sourc
     g_pHyprRenderer->setProjectionType(context(), Render::RPT_EXPORT);
     g_pHyprRenderer->draw(context(), CClearPassElement::SClearData{CHyprColor(0, 0, 0, 1)});
     g_pHyprRenderer->draw(context(), CRectPassElement::SRectData{.box = shape_box,
-        .color = CHyprColor(1, 1, 1, 1), .round = rounding, .roundingPower = rounding_power},
+        .color = CHyprColor(1, 1, 1, 1),
+        .round = hyprimate::hyprland::native_corner_radii<decltype(CRectPassElement::SRectData::round)>(rounding),
+        .roundingPower = rounding_power},
         CRegion{0, 0, backing_size.x, backing_size.y});
     return image;
 }
