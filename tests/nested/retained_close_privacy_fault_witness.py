@@ -434,7 +434,7 @@ def main():
     package = package_dir / 'effect.json'
     fuel = evidence.session_run(out / 'fuel', plugin, node, 'native',
                                 lambda session: fuel_case(session, package), runtime_root=runtime)
-    log = (out / 'fuel/hyprland.log').read_text(errors='replace')
+    log = (out / 'fuel/private-hyprland.log').read_text(errors='replace')
     require('shader close instance fault:' in log and 'all fuel consumed by WebAssembly' in log,
             'missing guest fuel exhaustion diagnostic')
     require(log.count('shader close instance fault:') == 1,
