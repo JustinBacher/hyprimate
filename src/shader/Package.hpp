@@ -257,6 +257,7 @@ namespace hyprimate::shader {
         unsigned version = 1;
         std::string id;
         bool diagnostic_only = false;
+        bool optional = false; // Screen-layer shorthand does not require screen paint for the window to draw.
         animation::PublicationKind ingress = animation::PublicationKind::AcceptedOwnerDraw;
         std::optional<ContinuationObservationScope> observation_scope;
         animation::ContinuationLimits limits;

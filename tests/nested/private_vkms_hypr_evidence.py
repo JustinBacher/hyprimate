@@ -155,6 +155,8 @@ def main():
                       help='run the Bubble package lifecycle witness in the private guest')
     mode.add_argument('--bubble-wake', action='store_true',
                       help='run the Bubble wake and retirement witness on the private patched host')
+    mode.add_argument('--bubble-stock', action='store_true',
+                      help='run stock-default bundled Bubble lifecycle evidence on guest Mesa (not the patched --bubble-wake host)')
     mode.add_argument('--worker-proof', action='store_true',
                       help='run private patched delayed-owner worker proof and revocation on guest vkms')
     mode.add_argument('--retained-close', type=Path, metavar='WASM_MANIFEST',
@@ -195,6 +197,7 @@ def main():
                         help='prebuilt native Swarm acceptance probe DSO')
     parser.add_argument('--smoke-package', type=Path, help='ordinary Smoke package effect.json')
     parser.add_argument('--bubble-package', type=Path, help='built Bubble package effect.json')
+    parser.add_argument('--bubble-bundled-root', type=Path, help='absolute bundled shader root compiled into plugin, beneath /var/tmp')
     args = parser.parse_args()
     if args.liquid_visual_only and not args.liquid_bench:
         parser.error('--liquid-visual-only requires --liquid-bench')
@@ -222,7 +225,7 @@ def main():
             args.smoke_resize_pairs or args.smoke_move_concurrency or args.smoke_cold_pairs
             or args.smoke_evidence or args.four_window_smoke or args.workspace_smoke
             or args.cube_pairs or args.cube_preflight or args.cube_coverage or args.swarm or args.swarm_case
-            or args.swarm_acceptance or args.bubble or args.bubble_wake or args.worker_proof):
+            or args.swarm_acceptance or args.bubble or args.bubble_wake or args.bubble_stock or args.worker_proof):
         parser.error('--smoke-private-diagnostics requires regular paired Close only')
     if args.private_capture_timing and not (args.smoke_resize_pairs or args.smoke_close_pairs or args.smoke_move_concurrency or args.smoke_cold_pairs):
         parser.error('--private-capture-timing requires a paired Smoke mode')
@@ -243,6 +246,12 @@ def main():
         root = args.cloth_bundled_root
         if not root.is_absolute() or root.parts[:3] != ('/', 'var', 'tmp') or '..' in root.parts or len(root.parts) < 5:
             parser.error('--cloth-bundled-root must be an absolute path beneath /var/tmp')
+    if args.bubble_stock:
+        if not args.bubble_bundled_root:
+            parser.error('--bubble-stock requires --bubble-bundled-root (the compile-time bundled shader root, as for --cloth)')
+        root = args.bubble_bundled_root
+        if not root.is_absolute() or root.parts[:3] != ('/', 'var', 'tmp') or '..' in root.parts or len(root.parts) < 5:
+            parser.error('--bubble-bundled-root must be an absolute path beneath /var/tmp')
     if args.paper:
         if not (args.paper_close and args.paper_move and args.paper_resize):
             parser.error('--paper requires --paper-close, --paper-move and --paper-resize')
@@ -256,7 +265,7 @@ def main():
     smoke_pairs = args.smoke_resize_pairs or args.smoke_close_pairs or args.smoke_move_concurrency or args.smoke_cold_pairs
     smoke_guest = args.smoke_evidence or args.four_window_smoke or args.workspace_smoke or smoke_pairs
     guest_evidence = bool(args.cloth or args.retained_close or args.liquid_bench or args.paper or
-                          args.swarm_acceptance or smoke_guest or args.bubble or args.bubble_wake or
+                          args.swarm_acceptance or smoke_guest or args.bubble or args.bubble_wake or args.bubble_stock or
                           args.worker_proof or args.cube_coverage or args.lava_cutover or args.rotation_pairs)
     try:
         resume_source = validate_smoke_resume(args)
@@ -281,12 +290,14 @@ def main():
         parser.error('--swarm-acceptance-probe requires --swarm-acceptance')
     if smoke_guest and not args.smoke_package:
         parser.error('--smoke-package is required for Smoke evidence')
-    if (args.bubble or args.bubble_wake) and not args.bubble_package:
+    if (args.bubble or args.bubble_wake or args.bubble_stock) and not args.bubble_package:
         parser.error('--bubble-package is required for Bubble evidence')
     if args.bubble and (args.four_window_smoke or args.workspace_smoke):
         parser.error('--bubble cannot be combined with Smoke witnesses')
     if args.bubble_wake and (args.four_window_smoke or args.workspace_smoke or args.close_diagnostics):
         parser.error('--bubble-wake cannot be combined with other witnesses')
+    if args.bubble_stock and (args.four_window_smoke or args.workspace_smoke or args.close_diagnostics):
+        parser.error('--bubble-stock cannot be combined with other witnesses; it is stock-host evidence, not --bubble-wake or --bubble close diagnostics')
     if args.close_diagnostics and not args.bubble:
         parser.error('--close-diagnostics requires --bubble')
     if args.retained_close and (args.retained_close.name != 'effect.json' or
@@ -427,6 +438,17 @@ def main():
         (stage / 'swarm-mode').write_text('acceptance\n')
         shutil.copytree(args.swarm_package.resolve(strict=True).parent, stage / 'artifacts/swarm')
         copy(HERE / 'private_vkms_swarm_acceptance_guest.py', '/private_vkms_swarm_acceptance_guest.py')
+    if args.bubble_stock:
+        # Stock-default route: stage the built package as wasm-bubble beneath
+        # artifacts/bubble so the guest can symlink the plugin's compile-time
+        # bundled root (like Cloth) to it. No bubble-manifest: nothing here
+        # selects this package explicitly, and this is not --bubble-wake.
+        package = args.bubble_package.resolve(strict=True)
+        if package.name != 'effect.json' or not (package.parent / 'simulation.wasm').is_file():
+            parser.error('--bubble-stock requires the built wasm-bubble effect.json with simulation.wasm')
+        shutil.copytree(package.parent, stage / 'artifacts/bubble/wasm-bubble')
+        (stage / 'bubble-stock-mode').write_text(str(args.bubble_bundled_root) + '\n')
+        copy(HERE / 'private_vkms_bubble_stock_guest.py', '/private_vkms_bubble_stock_guest.py')
     if args.bubble:
         package = args.bubble_package.resolve(strict=True)
         shutil.copytree(package.parent, stage / 'artifacts/bubble')
@@ -478,6 +500,7 @@ def main():
                    ['workspace_package_bench', 'paper_scene', 'burn_evidence'] if args.rotation_pairs else
                    ['window_package_bench', 'paper_scene', 'burn_evidence'] if args.liquid_bench else
                    ['paper_close_package_evidence', 'paper_scene', 'burn_evidence'] if args.paper else
+                   ['private_vkms_bubble_stock_guest', 'paper_scene', 'burn_evidence'] if args.bubble_stock else
                    ['first_export_continuation_evidence', 'paper_scene', 'burn_evidence'] if args.worker_proof or args.bubble_wake else
                    ['bubble_package_evidence', 'paper_scene', 'burn_evidence'] if args.bubble else
                    ['cube_coverage_evidence', 'workspace_swipe_evidence', 'paper_scene',
@@ -564,6 +587,7 @@ def main():
                         'private_vkms_paper_guest.py' if args.paper else
                         'private_vkms_swarm_acceptance_guest.py' if args.swarm_acceptance else
                         'private_vkms_worker_guest.py' if args.worker_proof else
+                        'private_vkms_bubble_stock_guest.py' if args.bubble_stock else
                         'private_vkms_bubble_wake_guest.py' if args.bubble_wake else
                         'private_vkms_bubble_guest.py' if args.bubble else 'private_vkms_smoke_guest.py')
         (stage / 'smoke.sh').write_text(
@@ -603,8 +627,8 @@ def main():
         def sha256(path):
             with path.open('rb') as stream:
                 return hashlib.file_digest(stream, 'sha256').hexdigest()
-        kind = 'cloth' if args.cloth else 'retained-close' if args.retained_close else 'rotation' if args.rotation_pairs else 'lava' if args.lava_cutover else 'cube' if args.cube_coverage else 'liquid' if args.liquid_bench else 'paper' if args.paper else 'worker' if args.worker_proof else 'bubble' if args.bubble or args.bubble_wake else 'swarm' if swarm or args.swarm_acceptance else 'smoke'
-        guest_name = ('retained_close' if args.retained_close else 'swarm_acceptance' if args.swarm_acceptance
+        kind = 'cloth' if args.cloth else 'retained-close' if args.retained_close else 'rotation' if args.rotation_pairs else 'lava' if args.lava_cutover else 'cube' if args.cube_coverage else 'liquid' if args.liquid_bench else 'paper' if args.paper else 'worker' if args.worker_proof else 'bubble' if args.bubble or args.bubble_wake or args.bubble_stock else 'swarm' if swarm or args.swarm_acceptance else 'smoke'
+        guest_name = ('bubble_stock' if args.bubble_stock else 'retained_close' if args.retained_close else 'swarm_acceptance' if args.swarm_acceptance
                       else 'bubble_wake' if args.bubble_wake else kind)
         sources = [stage / 'artifacts/hyprimate.so', stage / f'private_vkms_{guest_name}_guest.py',
                    stage / 'smoke.sh', *sorted((stage / f'artifacts/{kind}').rglob('*')),
@@ -615,6 +639,8 @@ def main():
             sources.append(stage / 'artifacts/workspace-swipe-probe.so')
         if args.cloth:
             sources.append(stage / 'cloth-mode')
+        if args.bubble_stock:
+            sources.append(stage / 'bubble-stock-mode')
         if args.liquid_bench:
             sources.append(stage / 'liquid-mode')
         if args.rotation_pairs:
@@ -698,6 +724,13 @@ def main():
         if proc.returncode or 'HYPR_GUEST_EXIT 0' not in text or 'HYPR_WORKER_PROOF_COMPLETE' not in text:
             raise RuntimeError(f'worker proof failed; evidence: {evidence_output}; serial log: {log}')
         print(f'Private worker proof receipts: {evidence_output}')
+        return
+    if args.bubble_stock:
+        if proc.returncode or 'HYPR_GUEST_EXIT 0' not in text or 'HYPR_BUBBLE_STOCK_COMPLETE' not in text:
+            raise RuntimeError(f'stock Bubble workload failed (stock host, not patched --bubble-wake); evidence: {evidence_output}; serial log: {log}')
+        if not (evidence_output / 'bubble-stock' / 'observations.json').is_file():
+            raise RuntimeError(f'stock Bubble result missing: {evidence_output}')
+        print(f'Private stock Bubble evidence: {evidence_output / "bubble-stock"}')
         return
     if args.bubble_wake:
         if proc.returncode or 'HYPR_GUEST_EXIT 0' not in text or 'HYPRPRIMATE_WAKE_COMPLETE' not in text:

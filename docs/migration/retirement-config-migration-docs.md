@@ -83,7 +83,7 @@ For each effect that passes the criteria above (as relaxed by the accepted waive
    - The example should be self-contained and buildable without Hyprimate's native C++ code.
 
 ### 2. Configuration migration contract
-Status: **active**. Construction, Paper, Liquid, Burn and Cloth are package-only
+Status: **active**. Construction, Paper, Liquid, Burn, Cloth and Bubble are package-only
 without backend switches. Backend selection and parameter mapping are
 implemented in `src/shader/BackendSelection.hpp` (decision + one-time
 `FallbackLatch`) and `src/window/BackendParameters.hpp`,
@@ -93,18 +93,16 @@ Covered by `backend-selection-tests` (`src/shader/tests/BackendSelectionTests.cp
 
 1. **Define the migration path:** done
    - [x] Per-effect, per-case flag: `window.<open|close|movement>.options.<style>.backend`
-     (`native|package`) for Bubble and Smoke. Construction, Paper, Liquid,
-     Burn and Cloth backend switches were removed. Remaining settings
-     default to `native`. Workspace flags use
-     `workspace.options.<rotation|planet_hop|cube|lava>.backend`.
-     Case keys win over the shared style key; a case without a bundled package (e.g. bubble
-     resize, smoke) stays native even when `package` is selected.
+     (`native|package`) remains for Smoke. Construction, Paper, Liquid,
+     Burn, Cloth and Bubble backend switches were removed. Workspace flags use
+     `workspace.options.<rotation|planet_hop|cube|lava>.backend` and default to
+     `native`. Cases override shared settings. Smoke has no bundled package;
+     Bubble has no independent Resize effect and leaves ordinary presentation.
    - [x] Missing/unloadable package: the event is declined and logged once
      per style/case/package. Compatibility routes still select their built-in
      renderer; package-only and explicit paths leave ordinary presentation.
    - [x] Runtime fault: compatibility routes latch the failing style/case/package
      with a one-time warning. A changed request or reload clears the latch.
-     An unpresented Bubble Open can retry built-in Bubble on the same window.
      Package-only routes retire the failing instance without substituting another
      renderer or blocking later eligible instances.
    - [x] Parameter mapping: existing `window.*.options.<style>.*` values map onto the bundled

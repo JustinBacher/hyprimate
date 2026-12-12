@@ -42,53 +42,6 @@ enum class DebrisDirection : std::uint8_t { Natural, Fall, Rise, Wind };
 enum class PaperMoveStyle : std::uint8_t { Flutter, Glide };
 enum class Variant : std::uint8_t { Native, CrewCarry, Crane, PieceByPiece };
 
-struct SBubbleShared {
-    Backend backend{};
-    double strength{};
-    double microbubbles{};
-    double trail{};
-    Shape shape{};
-    double roundness{};
-    double shapeSpeed{};
-    double transparency{};
-    double duration{};
-    bool operator==(const SBubbleShared &) const = default;
-};
-
-struct SBubbleTransition {
-    Backend backend{};
-    double duration{};
-    int count{};
-    double birthRate{};
-    double sizeVariation{};
-    double growthVariation{};
-    double interaction{};
-    double damping{};
-    double buoyancy{};
-    double linger{};
-    bool operator==(const SBubbleTransition &) const = default;
-};
-
-struct SBubbleMovement {
-    Backend backend{};
-    double strength{};
-    double microbubbles{};
-    double trail{};
-    Shape shape{};
-    double roundness{};
-    double shapeSpeed{};
-    double transparency{};
-    bool operator==(const SBubbleMovement &) const = default;
-};
-
-struct SBubbleSettings {
-    SBubbleShared shared{};
-    SBubbleTransition open{};
-    SBubbleTransition close{};
-    SBubbleMovement movement{};
-    bool operator==(const SBubbleSettings &) const = default;
-};
-
 struct SSmokeShared {
     Backend backend{};
     double strength{};
@@ -283,6 +236,50 @@ struct SClothSettings {
     SClothTransition open{};
     SClothTransition close{};
     bool operator==(const SClothSettings &) const = default;
+};
+
+struct SBubbleShared {
+    double strength{};
+    double microbubbles{};
+    double trail{};
+    Shape shape{};
+    double roundness{};
+    double shapeSpeed{};
+    double transparency{};
+    double duration{};
+    bool operator==(const SBubbleShared &) const = default;
+};
+
+struct SBubbleMovement {
+    double strength{};
+    double microbubbles{};
+    double trail{};
+    Shape shape{};
+    double roundness{};
+    double shapeSpeed{};
+    double transparency{};
+    bool operator==(const SBubbleMovement &) const = default;
+};
+
+struct SBubbleTransition {
+    double duration{};
+    int count{};
+    double birthRate{};
+    double sizeVariation{};
+    double growthVariation{};
+    double interaction{};
+    double damping{};
+    double buoyancy{};
+    double linger{};
+    bool operator==(const SBubbleTransition &) const = default;
+};
+
+struct SBubbleSettings {
+    SBubbleShared shared{};
+    SBubbleMovement movement{};
+    SBubbleTransition open{};
+    SBubbleTransition close{};
+    bool operator==(const SBubbleSettings &) const = default;
 };
 
 struct SPaperShared {
@@ -601,12 +598,12 @@ struct SMovement {
 };
 
 struct SConfig {
-    SBubbleSettings bubble{};
     SSmokeSettings smoke{};
     SConstructionSettings construction{};
     SBurnSettings burn{};
     SLiquidSettings liquid{};
     SClothSettings cloth{};
+    SBubbleSettings bubble{};
     SPaperSettings paper{};
     SSwarmSettings swarm{};
     SWorkspaceSettings workspace{};

@@ -94,14 +94,8 @@ bool CHyprContinuationPresentation::supports(const ContinuationDeclaration &d) c
             d.observation_scope == ContinuationObservationScope::CurrentOutput &&
             d.limits.placements == post && d.slices.size() == 1 &&
             d.slices.front().placement == ContinuationPlacement::PostWindows;
-    if (d.ingress != PublicationKind::AcceptedOwnerDraw) return false;
-    // Stock: PostWallpaper and PostWindows are drawn; UnderOwner is declared but always skipped.
-    if (!body && m_output.stock_profile())
-        return (d.limits.placements == post && d.slices.size() == 1 &&
-                d.slices.front().placement == ContinuationPlacement::PostWindows) ||
-            (d.limits.placements == (under | post) && d.slices.size() == 2 &&
-             d.slices[0].placement == ContinuationPlacement::UnderOwner &&
-             d.slices[1].placement == ContinuationPlacement::PostWindows);
+    // Stock owner draws lack lifetime privacy and capture-exclusion proof.
+    if (d.ingress != PublicationKind::AcceptedOwnerDraw || m_output.stock_profile()) return false;
     if (!body) return d.limits.placements == post && d.slices.size() == 1 &&
         d.slices.front().placement == ContinuationPlacement::PostWindows;
     return (d.limits.placements == under && d.slices.size() == 1 &&
@@ -267,18 +261,7 @@ void CHyprContinuationPresentation::on_plan(const SubmissionWitness &w, Continua
 #endif
                 retire(*scope); submission->clean = true; return;
             }
-            if (!body && m_output.stock_profile() &&
-                scope->consumer.has_candidate_placement(ContinuationPlacement::UnderOwner)) {
-                // Stock: each owner's under-owner element was queued ahead of its window at
-                // RENDER_PRE_WINDOW. Its draw dispatches to on_body; leftovers are skipped in on_end.
-                if (m_next_token == std::numeric_limits<std::uint64_t>::max()) {
-                    retire(*scope); submission->clean = true; return;
-                }
-                scope->token = ++m_next_token;
-                if (!m_output.plan_body(w, scope->id, scope->token)) {
-                    retire(*scope); submission->clean = true; return;
-                }
-            } else if (body && scope->consumer.has_candidate_placement(ContinuationPlacement::UnderOwner) &&
+            if (body && scope->consumer.has_candidate_placement(ContinuationPlacement::UnderOwner) &&
                 m_output.detached_scope(scope->id)) {
                 if (!scope->consumer.skip(w, ContinuationPlacement::UnderOwner)) {
                     retire(*scope); submission->clean = true; return;
@@ -312,14 +295,11 @@ void CHyprContinuationPresentation::on_plan(const SubmissionWitness &w, Continua
 void CHyprContinuationPresentation::on_body(const SubmissionWitness &w, WindowId owner) noexcept {
     Dispatch dispatch{*this};
     auto *submission = find_submission(w);
-    const bool stock = m_output.stock_profile();
-    if ((!m_output.body_witness() && !stock) || !submission || submission->phase != Phase::Planned) return;
-    // The fence dispatches its one authorized physical BODY opportunity. The stock host
-    // dispatches one element per owner window; each paints only that owner's draws.
+    if (!m_output.body_witness() || !submission || submission->phase != Phase::Planned) return;
+    // The fence dispatches its one authorized physical BODY opportunity.
     for (auto &s : m_scopes) {
-        if (!s || s->drop || !s->attempted || s->witness != w || !s->token || (!stock && s->drawn)) continue;
+        if (!s || s->drop || !s->attempted || s->witness != w || !s->token || s->drawn) continue;
         const gl::CurrentCompositorContext context;
-        if (stock && !s->consumer.under_pending(w, owner)) continue;
         bool painted = false;
         if (context && s->program->owner->ensure_current(context)) try {
             painted = s->consumer.body(ContinuationConsumer::Paint::Candidate, w, owner, s->token);
@@ -332,24 +312,10 @@ void CHyprContinuationPresentation::on_body(const SubmissionWitness &w, WindowId
             static_cast<unsigned long long>(s->id.key.prepared_generation), unsigned(s->id.key.declaration));
 #endif
         s->drawn = true;
-        if (!stock) return;
+        return;
     }
 }
 
-void CHyprContinuationPresentation::on_end(const SubmissionWitness &w) noexcept {
-    Dispatch dispatch{*this};
-    auto *submission = find_submission(w);
-    if (!m_output.stock_profile() || !submission || submission->phase != Phase::Planned) return;
-    // Under-owner draws whose owner element did not run (the owner was not drawn this frame)
-    // are positively skipped, never retimed; the host detaches that owner next.
-    for (auto &s : m_scopes) {
-        if (!s || s->drop || !s->attempted || s->witness != w || !s->token) continue;
-        const gl::ScopedCompositorContext context{*s->program->owner};
-        if (!context) { retire(*s); submission->clean = true; return; }
-        try { (void)s->consumer.skip(w, ContinuationPlacement::UnderOwner); } catch (...) { retire(*s); }
-        if (s->drop || s->consumer.retired()) { retire(*s); submission->clean = true; return; }
-    }
-}
 
 void CHyprContinuationPresentation::on_draw(const SubmissionWitness &w, std::uint64_t token,
     std::span<const Box>) noexcept {

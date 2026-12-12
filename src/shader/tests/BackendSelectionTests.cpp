@@ -39,10 +39,9 @@ namespace {
         // This deliberately tests the unpopulated struct, not the defaults
         // applied by the generated configuration reader.
         const config::SConfig config{};
-        for (const auto style : {config::Style::Bubble, config::Style::Smoke})
-            for (const auto which : {Case::Open, Case::Close, Case::Move, Case::Resize})
-                check(window_backend(config, style, which) == Backend::Native,
-                    "unpopulated switch selects native");
+        for (const auto which : {Case::Open, Case::Close, Case::Move, Case::Resize})
+            check(window_backend(config, config::Style::Smoke, which) == Backend::Native,
+                "unpopulated Smoke switch selects native");
         check(resolve_backend(Backend::Native, std::nullopt) == Backend::Native, "default shared");
         const auto decision = decide(Backend::Native, true, false);
         check(decision.effective == Backend::Native && !decision.fell_back, "native stays native");
@@ -66,8 +65,8 @@ namespace {
 
     void faulting_package_fallback() {
         FallbackLatch latch;
-        const auto open_key = FallbackLatch::key("cloth", Case::Open, "bundled:wasm-cloth-transition");
-        const auto close_key = FallbackLatch::key("cloth", Case::Close, "bundled:wasm-cloth-transition");
+        const auto open_key = FallbackLatch::key("compat", Case::Open, "example");
+        const auto close_key = FallbackLatch::key("compat", Case::Close, "example");
         check(latch.record_failure(open_key), "first fault warns");
         check(!latch.record_failure(open_key), "second fault does not warn again");
         check(latch.faulted(open_key) && latch.warned(open_key), "fault latched");
@@ -103,8 +102,10 @@ namespace {
         for (const auto which : {Case::Open, Case::Close, Case::Move, Case::Resize})
             check(bundled_package_selector(config::Style::Liquid, which) == std::optional{"bundled:wasm-liquid"},
                 "liquid uses a unified bundle");
-        check(bundled_package_selector(config::Style::Bubble, Case::Open).has_value(), "bubble open");
-        check(!bundled_package_selector(config::Style::Bubble, Case::Resize), "bubble resize native");
+        for (const auto which : {Case::Open, Case::Move, Case::Close})
+            check(bundled_package_selector(config::Style::Bubble, which) == std::optional{"bundled:wasm-bubble"},
+                "bubble uses one package through Open, Move and Close");
+        check(!bundled_package_selector(config::Style::Bubble, Case::Resize), "bubble does not animate size-only Resize");
         for (const auto which : {Case::Open, Case::Close, Case::Move, Case::Resize})
             check(bundled_package_selector(config::Style::Construction, which) ==
                       std::optional{"bundled:wasm-construction/effect-unified"},
@@ -144,7 +145,8 @@ namespace {
         check(!allows_native_fallback(config::Style::Paper), "paper has no native fallback");
         check(!allows_native_fallback(config::Style::Burn), "burn has no native fallback");
         check(!allows_native_fallback(config::Style::Cloth), "cloth has no native fallback");
-        for (const auto style : {config::Style::Bubble, config::Style::Smoke, config::Style::Shader})
+        check(!allows_native_fallback(config::Style::Bubble), "bubble has no native fallback");
+        for (const auto style : {config::Style::Smoke, config::Style::Shader})
             check(allows_native_fallback(style), "other styles keep native fallback");
 
         config::SConfig config{};
@@ -160,6 +162,8 @@ namespace {
                 "burn uses one package across the lifecycle");
             check(window_backend(config, config::Style::Cloth, which) == Backend::Package,
                 "cloth always selects its package");
+            check(window_backend(config, config::Style::Bubble, which) == Backend::Package,
+                "bubble has no built-in route even for unbundled Resize");
         }
         // The movement variant maps onto the package transport parameter on
         // every event, because the unified guest keeps one transport across

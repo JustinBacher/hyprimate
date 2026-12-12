@@ -82,7 +82,6 @@ namespace {
         bool m_enabled = false;
     };
 
-    constexpr auto UNDER = std::uint64_t{1} << static_cast<unsigned>(hyprimate::shader::ContinuationPlacement::UnderOwner);
     constexpr auto POST = std::uint64_t{1} << static_cast<unsigned>(hyprimate::shader::ContinuationPlacement::PostWindows);
     constexpr auto POST_WALLPAPER = std::uint64_t{1} << static_cast<unsigned>(hyprimate::shader::ContinuationPlacement::PostWallpaper);
 
@@ -91,12 +90,12 @@ namespace {
     class CStockPassElement final : public IPassElement {
       public:
         CStockPassElement(CHyprStockContinuationOutput *host, std::weak_ptr<int> alive, SubmissionWitness witness,
-            std::uint64_t token, CBox box, double scale, WindowId owner = 0)
+            std::uint64_t token, CBox box, double scale)
             : m_host(host), m_alive(std::move(alive)), m_witness(witness), m_token(token),
-              m_box(box), m_scale(scale), m_owner(owner) {}
+              m_box(box), m_scale(scale) {}
         std::vector<UP<IPassElement>> draw(Render::CRenderContext &ctx) override {
             if (!m_alive.lock() || !m_host) return {};
-            m_host->execute_element(m_witness, m_token, ctx, CRegion{m_box}, m_owner);
+            m_host->execute_element(m_witness, m_token, ctx, CRegion{m_box});
             return {};
         }
         bool needsLiveBlur(Render::CRenderContext &) override { return false; }
@@ -115,7 +114,6 @@ namespace {
         std::uint64_t m_token;
         CBox m_box;
         double m_scale;
-        WindowId m_owner;
     };
 }
 
@@ -289,11 +287,11 @@ Render::CRenderContext *CHyprStockContinuationOutput::context_for(const Output &
     return nullptr;
 }
 
-bool CHyprStockContinuationOutput::live_route(const Output &out, Render::CRenderContext &ctx, bool owner_draw) const noexcept {
+bool CHyprStockContinuationOutput::live_route(const Output &out, Render::CRenderContext &ctx) const noexcept {
     const auto monitor = out.monitor.lock();
     return monitor && m->port.session_unlocked() && ctx.active() && ctx.m_mode == Render::RENDER_MODE_NORMAL &&
         ctx.m_swapchainAcquired && !ctx.readOnlyEffects() && !ctx.m_renderingSnapshot && !ctx.m_renderingCapture &&
-        !ctx.m_gl.fakeFrame && !ctx.m_gl.applyFinalShader && (owner_draw || !ctx.m_data.renderingTransformedSource) &&
+        !ctx.m_gl.fakeFrame && !ctx.m_gl.applyFinalShader && !ctx.m_data.renderingTransformedSource &&
         ctx.m_data.mouseZoomFactor == 1.F && ctx.m_data.pMonitor.lock() == monitor &&
         &Render::IHyprRenderer::currentPass(ctx) == &ctx.m_pass && !monitor->isMirror() &&
         WorkspaceCaptureScope::for_context(ctx) == nullptr && !WorkspaceCaptureScope::is_destination_live(ctx) &&
@@ -468,8 +466,7 @@ void CHyprStockContinuationOutput::render_begin(const PHLMONITOR &monitor, Rende
         fail(*previous, "previous frame unresolved");
         return;
     }
-    // Samples are staged during the owner's draw, after this stage: a live owner
-    // binding is enough to need a submission that its draw can be proven against.
+    // Bindings can have observations staged later in the frame.
     const bool work = std::ranges::any_of(m->pending, [](const auto &item) { return item.used; }) ||
         std::ranges::any_of(m->owners, [](const auto &owner) { return owner.used; }) ||
         std::ranges::any_of(m->scopes, [](const auto &scope) { return scope.has_value(); });
@@ -661,86 +658,6 @@ void CHyprStockContinuationOutput::process_observations(Output &out, Render::CRe
     }
 }
 
-void CHyprStockContinuationOutput::process_owner(Output &out, Handle handle, const PHLWINDOWREF &window) noexcept {
-    const auto &w = out.witness;
-    const auto owner = window.lock();
-    const auto id = owner ? m->port.identity(window) : 0;
-    if (!id) return;
-    for (auto &item : m->pending) {
-        if (!item.used || item.handle != handle || item.window != id ||
-            item.staged.kind != PublicationKind::AcceptedOwnerDraw || item.stamp.monitor != w.output.monitor ||
-            item.sample.model_frame != w.model_frame) continue;
-        const auto current = m->port.observe(window);
-        const auto &before = item.observation;
-        if (!item.approved || !item.geometry.owner_requested || !current || !m->port.session_unlocked() ||
-            current->no_screen_share || !current->mapped || current->hidden || !current->workspace_visible ||
-            current->workspace_moving || current->monitor != w.output.monitor || current->workspace != before.workspace ||
-            current->pinned != before.pinned || current->scale != before.scale ||
-            current->capture.x != before.capture.x || current->capture.y != before.capture.y ||
-            current->capture.w != before.capture.w || current->capture.h != before.capture.h ||
-            current->workspace_offset.x != before.workspace_offset.x ||
-            current->workspace_offset.y != before.workspace_offset.y ||
-            current->floating_offset.x != before.floating_offset.x ||
-            current->floating_offset.y != before.floating_offset.y) {
-            STOCK_DENY("owner observation changed or unapproved");
-            if (!m->port.session_unlocked() || (current && current->no_screen_share))
-                m->broker.revoke_producer(item.staged.producer);
-            else m->broker.discard_staged(item.staged);
-            item = {};
-            continue;
-        }
-        const ScopeKey scope = current->pinned ? ScopeKey{ScopeKind::Pinned, 0} :
-            ScopeKey{current->workspace == w.special_workspace ? ScopeKind::Special : ScopeKind::Regular,
-                current->workspace};
-        const ScopedContinuation partition{{item.staged.producer.prepared_generation, item.staged.declaration, w.output}, scope};
-        const bool visible = scope.kind == ScopeKind::Pinned || (scope.workspace &&
-            scope.workspace == (scope.kind == ScopeKind::Special ? w.special_workspace : w.regular_workspace));
-        if (visible && m->reserve_scope(partition) &&
-            m->broker.accept_stock_owner({item.staged, w, scope, OwnerDrawProof::StockLiveDraw,
-                item.progress, item.geometry.event_seed, true})) {
-            if (auto *last = m->accepted(item)) {
-                *last = {item.staged.revision, item.geometry.event_seed, item.progress, true, false};
-                m->remember_scope(item.staged.producer, item.staged.declaration, w.output, scope);
-                // No detach here: the wake stays under its owner while the owner is rendered.
-                for (auto &binding : m->owners)
-                    if (binding.used && binding.handle == handle && binding.producer == item.staged.producer)
-                        binding.monitor = w.output.monitor;
-#ifdef HYPRIMATE_DIAGNOSTICS
-                std::fprintf(stderr, "[hyprimate] continuation accepted owner=%llu producer=%llu revision=%llu generation=%llu declaration=%u\n",
-                    static_cast<unsigned long long>(item.window), static_cast<unsigned long long>(item.native_token),
-                    static_cast<unsigned long long>(item.staged.revision.value),
-                    static_cast<unsigned long long>(item.staged.producer.prepared_generation), unsigned(item.staged.declaration));
-#endif
-            } else {
-                m->broker.revoke_producer(item.staged.producer);
-            }
-        } else {
-            m->broker.discard_staged(item.staged);
-        }
-        item = {};
-    }
-}
-
-void CHyprStockContinuationOutput::owner_live_draw(Handle handle, const PHLWINDOWREF &window, Render::CRenderContext &ctx) noexcept {
-    if (!m->installed || !window) return;
-    const auto monitor = ctx.m_data.pMonitor.lock();
-    auto *out = monitor ? find(monitor) : nullptr;
-    if (!out) { STOCK_DENY("owner draw: no stock output for monitor"); return; }
-    if (!out->active) { STOCK_DENY("owner draw: output not active"); return; }
-    if (!live_route(*out, ctx, true)) {
-#ifdef HYPRIMATE_DIAGNOSTICS
-        const auto mon = out->monitor.lock();
-        std::fprintf(stderr, "[hyprimate] stock continuation denied: owner draw not a live route mode=%d acquired=%d ro=%d snap=%d cap=%d fake=%d final=%d xform=%d zoom=%f mon=%d pass=%d mirror=%d\n",
-            int(ctx.m_mode), int(ctx.m_swapchainAcquired), int(ctx.readOnlyEffects()), int(ctx.m_renderingSnapshot),
-            int(ctx.m_renderingCapture), int(ctx.m_gl.fakeFrame), int(ctx.m_gl.applyFinalShader),
-            int(ctx.m_data.renderingTransformedSource), double(ctx.m_data.mouseZoomFactor),
-            int(ctx.m_data.pMonitor.lock() == mon), int(&Render::IHyprRenderer::currentPass(ctx) == &ctx.m_pass),
-            int(mon && mon->isMirror()));
-#endif
-        return;
-    }
-    process_owner(*out, handle, window);
-}
 
 void CHyprStockContinuationOutput::plan(const PHLMONITOR &monitor, Render::CRenderContext &ctx,
     hyprimate::shader::ContinuationPlanStage stage) noexcept {
@@ -772,59 +689,6 @@ void CHyprStockContinuationOutput::plan(const PHLMONITOR &monitor, Render::CRend
     m_plan_output = nullptr;
 }
 
-void CHyprStockContinuationOutput::before_window(const PHLMONITOR &monitor, Render::CRenderContext &ctx,
-    const PHLWINDOW &window) noexcept {
-    if (!m->installed || !m->callbacks || m_planning || !monitor || !window) return;
-    auto *out = find(monitor);
-    if (!out || !out->active || !live_route(*out, ctx)) return;
-    const auto id = m->port.identity(PHLWINDOWREF{window});
-    if (!id) return;
-    // A window can run this stage once per pass (main and popups); queue its wake once.
-    for (unsigned i = 0; i < out->seen_count && i < out->seen.size(); ++i) if (out->seen[i] == id) return;
-    if (out->seen_count < out->seen.size()) out->seen[out->seen_count] = id;
-    ++out->seen_count;
-    const bool live = std::ranges::any_of(m->owners, [&](const auto &owner) {
-        return owner.used && owner.window == id && !owner.detached && owner.monitor == out->witness.output.monitor &&
-            std::ranges::any_of(owner.accepted, [](const auto &last) { return last.valid; });
-    });
-    if (!live || m->next_lease == std::numeric_limits<std::uint64_t>::max() || m_next_token == UINT64_MAX) return;
-    const auto &w = out->witness;
-    try {
-        // Queued ahead of the window's own elements, exactly as native queue_under does. The
-        // draw is speculative: it paints only draws that exist for this owner when it runs.
-        Render::IHyprRenderer::addPassElement(ctx, makeUnique<CStockPassElement>(this, m_alive, w, ++m_next_token,
-            CBox{0, 0, double(w.width), double(w.height)}, w.scale, id));
-    } catch (...) {}
-}
-
-bool CHyprStockContinuationOutput::plan_body(const SubmissionWitness &w, const ScopedContinuation &scope,
-    std::uint64_t token) noexcept {
-    auto *out = find(w);
-    if (!out || !out->active || !token || !m_planning || m_plan_output != out || scope.key.output != w.output ||
-        out->under_count == out->under_tokens.size()) return false;
-    out->under_tokens[out->under_count++] = token;
-    return true;
-}
-
-std::optional<std::size_t> CHyprStockContinuationOutput::resolve_body_tokens(const SubmissionWitness &w,
-    WindowId window, std::span<std::uint64_t> tokens) const noexcept {
-    if (!window || tokens.empty()) return std::nullopt;
-    bool active = false;
-    for (const auto &o : m_outputs) active |= o.used && o.active && o.witness == w;
-    if (!active) return std::nullopt;
-    std::size_t count = 0;
-    for (const auto &owner : m->owners) {
-        if (!owner.used || owner.window != window || !owner.native_token || owner.monitor != w.output.monitor) continue;
-        if (count == tokens.size()) return std::nullopt;
-        tokens[count++] = owner.native_token;
-    }
-    return count;
-}
-
-bool CHyprStockContinuationOutput::accept_body(const SubmissionWitness &w, WindowId window) noexcept {
-    const auto *out = find(w);
-    return out && out->active && window && m_draw_output == out && m_draw_owner == window;
-}
 
 bool CHyprStockContinuationOutput::queue(const SubmissionWitness &w,
     hyprimate::shader::ContinuationPlanStage stage, std::uint64_t token) noexcept {
@@ -843,7 +707,7 @@ bool CHyprStockContinuationOutput::queue(const SubmissionWitness &w,
 }
 
 bool CHyprStockContinuationOutput::execute_element(const SubmissionWitness &w, std::uint64_t token,
-    Render::CRenderContext &ctx, const CRegion &damage, WindowId owner) noexcept {
+    Render::CRenderContext &ctx, const CRegion &damage) noexcept {
     auto *out = find(w);
     if (!out || !out->active || !m->callbacks || m_draw_output) { STOCK_DENY("element: no active output or nested"); return false; }
     if (!live_route(*out, ctx)) {
@@ -869,7 +733,6 @@ bool CHyprStockContinuationOutput::execute_element(const SubmissionWitness &w, s
     m_draw_context = &ctx;
     m_draw_damage = &damage;
     m_draw_token = token;
-    m_draw_owner = owner;
     m_draw_output = out;
     RasterPoolReceipts *receipts = nullptr;
     if (raster_pool_detail_enabled() && !raster_pool_receipts) {
@@ -877,14 +740,12 @@ bool CHyprStockContinuationOutput::execute_element(const SubmissionWitness &w, s
         storage.count = storage.dropped = 0;
         raster_pool_receipts = receipts = &storage;
     }
-    if (owner) m->callbacks->on_body(w, owner);
-    else m->callbacks->on_draw(w, token, {rectangles.data(), count});
+    m->callbacks->on_draw(w, token, {rectangles.data(), count});
     const auto *after = find(w);
     const bool executed = after && after->executed;
     m_draw_context = nullptr;
     m_draw_damage = nullptr;
     m_draw_token = 0;
-    m_draw_owner = 0;
     m_draw_output = nullptr;
     if (!receipts) return executed;
     raster_pool_receipts = nullptr;
@@ -920,30 +781,10 @@ void CHyprStockContinuationOutput::render_end(const PHLMONITOR &monitor) noexcep
     // ran cannot be rolled back, so the output fails closed. A tick that issued
     // no element (nothing visible to draw) has nothing to execute.
     if (ticked && out->issued && !out->executed) { fail(*out, "tick began but element never executed"); return; }
-    m->callbacks->on_end(w);
-    out = find(w);
-    if (!out) return;
     if (auto *foot = footprint(w.output.monitor, false)) {
         foot->valid = foot->has_current;
         foot->last = foot->current;
         foot->has_current = false;
-    }
-    // An owner that was not rendered this frame has left: the wake goes over the windows. One
-    // OwnerDetached per producer, published with its last accepted revision, never retimed.
-    // (An overflowing window list proves nothing, so it detaches nobody.)
-    if (out->seen_count <= out->seen.size()) for (auto &binding : m->owners) {
-        if (!binding.used || binding.detached || !binding.window || binding.monitor != w.output.monitor ||
-            std::find(out->seen.begin(), out->seen.begin() + out->seen_count, binding.window) !=
-                out->seen.begin() + out->seen_count) continue;
-        bool all = true, any = false;
-        for (std::size_t declaration = 0; declaration < binding.accepted.size(); ++declaration) {
-            const auto &last = binding.accepted[declaration];
-            if (!last.valid) continue; // a finished wake still needs its placement
-            any = true;
-            all &= m->broker.publish_notice({binding.producer, static_cast<std::uint8_t>(declaration), last.revision,
-                ProducerNoticeKind::OwnerDetached, last.progress, last.event_seed});
-        }
-        binding.detached = any && all;
     }
     if (!m->validate_observations(w) || !m->broker.seal_collection(w)) {
         fail(*out, "seal_collection refused"); return;
@@ -1170,7 +1011,7 @@ bool CHyprStockContinuationOutput::original_wallpaper_identity_still_authorized(
 
 
 bool CHyprStockContinuationOutput::stage_screen(const ScreenTick &t, const ScreenMaterial &s) noexcept {
-    if (s.placements & ~(UNDER | POST | POST_WALLPAPER)) { STOCK_DENY("stage_screen: unsupported placement"); return false; }
+    if (s.placements & ~(POST | POST_WALLPAPER)) { STOCK_DENY("stage_screen: unsupported placement"); return false; }
     const auto *out = find(t.continuation.key.output.monitor);
     if (!(m->installed && out && out->active && out->witness.output == t.continuation.key.output &&
           out->witness.serial == t.submission)) { STOCK_DENY("stage_screen: output mismatch"); return false; }
@@ -1503,10 +1344,7 @@ bool CHyprStockContinuationOutput::begin_paint(const SubmissionWitness &w, std::
     TailCost cost("stock_paint", w);
     auto *out = m_draw_output;
     auto *ctx = m_draw_context;
-    const bool under_token = m_draw_owner && out && std::ranges::find(out->under_tokens.begin(),
-        out->under_tokens.begin() + out->under_count, token) != out->under_tokens.begin() + out->under_count;
-    if (!out || !ctx || out->witness != w || !out->active || !m_draw_damage || !token ||
-        (m_draw_owner ? !under_token : token != m_draw_token) ||
+    if (!out || !ctx || out->witness != w || !out->active || !m_draw_damage || !token || token != m_draw_token ||
         w.transform != 0 || m->rendering_layer || !live_route(*out, *ctx)) { STOCK_DENY("begin_paint: identity or route"); return false; }
     if (!m->validate_observations(w)) return false;
     if (ctx->m_data.currentFB != ctx->m_data.mainFB ||

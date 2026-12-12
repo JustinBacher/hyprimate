@@ -21,13 +21,6 @@ struct SShaderModule : SPackageWindowBackend {
     static constexpr auto KIND = hyprimate::config::Style::Shader;
     static constexpr bool SUPPORTS_OUTPUT_GEOMETRY_CHANGES = true;
 
-    static bool retry_native_open(const State &state, hyprimate::config::Style native) noexcept {
-        using hyprimate::config::Style;
-        // Bubble is the only compatibility style that retries a faulted Open.
-        return state.failed && state.event == hyprimate::shader::Event::Open &&
-            state.banks[static_cast<std::size_t>(state.event)].allow_native_fallback &&
-            native == Style::Bubble;
-    }
     static bool strict_open_request(const State &state) noexcept {
         return !state.banks[static_cast<std::size_t>(hyprimate::shader::Event::Open)].allow_native_fallback;
     }

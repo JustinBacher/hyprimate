@@ -7,7 +7,7 @@ if(NOT HYPRIMATE_ENABLE_WASM)
 endif()
 # These packages back default effects, so a normal install builds them from
 # checked-in sources.
-set(generated_shader_packages wasm-burn wasm-cloth wasm-cloth-resize wasm-cloth-transition
+set(generated_shader_packages wasm-bubble wasm-burn wasm-cloth wasm-cloth-resize wasm-cloth-transition
     wasm-construction wasm-liquid wasm-paper-worker wasm-paper-resize wasm-paper-crumple)
 
 # Checked-in packages contain their complete runtime assets. Generated guests are
@@ -30,7 +30,7 @@ if(HYPRIMATE_STAGED_SHADER_DIR)
     if(EXISTS "${HYPRIMATE_STAGED_SHADER_DIR}/wasm-swarm")
         message(FATAL_ERROR "wasm-swarm is built from the checked-in source and cannot be externally staged")
     endif()
-    foreach(package wasm-burn wasm-claw wasm-cloth wasm-cloth-resize wasm-cloth-transition wasm-construction wasm-liquid
+    foreach(package wasm-bubble wasm-burn wasm-claw wasm-cloth wasm-cloth-resize wasm-cloth-transition wasm-construction wasm-liquid
             wasm-paper-crumple wasm-paper-resize wasm-paper-worker wasm-smoke)
         set(staged "${HYPRIMATE_STAGED_SHADER_DIR}/${package}")
         if(EXISTS "${staged}")
@@ -177,10 +177,20 @@ foreach(package IN LISTS generated_shader_packages)
     endif()
     # Packages of one family share guest sources and shader assets.
     string(REGEX REPLACE "^(wasm-[a-z]+).*" "\\1" family "${package}")
+    set(package_probe_outputs)
+    set(package_extra_args)
     if(family STREQUAL "wasm-burn")
         set(model_sources src/window/burn/*.cpp)
         set(package_assets effect.json simulation.wasm sheet-vertices.f32le sheet-flat.u32le
             sheet-grid.u32le debris-indices.u32le burn.vert burn.frag ground.vert ground.frag visual.vert visual.frag)
+    elseif(family STREQUAL "wasm-bubble")
+        set(model_sources src/window/bubble/*.cpp src/window/bubble/shaders/*)
+        set(package_assets effect.json simulation.wasm film.rgba16f membrane.frag curl.vert curl.frag
+            microbubble.vert microbubble.frag particle.vert particle.frag
+            screen.vert screen-film.frag screen-micro.frag screen-bead.frag)
+        set(package_probe_dir "${generated_shader_dir}/bubble-probes")
+        set(package_extra_args "${package_probe_dir}")
+        set(package_probe_outputs "${package_probe_dir}/fuel-probe.wasm" "${package_probe_dir}/screen-oracle.wasm")
     elseif(family STREQUAL "wasm-liquid")
         set(model_sources src/window/liquid/*.cpp src/window/shared/*.cpp)
         set(package_assets effect.json simulation.wasm surface-indices.u32le liquid.vert meniscus.frag surface.frag)
@@ -211,13 +221,13 @@ foreach(package IN LISTS generated_shader_packages)
     foreach(asset IN LISTS package_assets)
         list(APPEND package_outputs "${package_output}/${asset}")
     endforeach()
-    add_custom_command(OUTPUT ${package_outputs}
+    add_custom_command(OUTPUT ${package_outputs} ${package_probe_outputs}
         COMMAND ${CMAKE_COMMAND} -E env "WASI_SDK_PATH=$ENV{WASI_SDK_PATH}"
-            bash "${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders/${package}/build.sh" "${package_output}"
+            bash "${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders/${package}/build.sh" "${package_output}" ${package_extra_args}
         DEPENDS ${package_inputs} ${generated_shader_headers}
             "${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders/wasm-cxx-no-io.cpp"
         VERBATIM)
-    add_custom_target(${package}-package DEPENDS ${package_outputs})
+    add_custom_target(${package}-package DEPENDS ${package_outputs} ${package_probe_outputs})
     add_dependencies(hyprimate ${package}-package)
     install(FILES ${package_outputs} DESTINATION "${CMAKE_INSTALL_DATADIR}/hyprimate/shaders/${package}")
     list(APPEND generated_shader_checks "${package}=${package_output}")

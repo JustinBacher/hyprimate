@@ -48,7 +48,7 @@ selector fails rather than searching other directories. Ordinary absolute,
 relative and `~/` paths retain their existing behavior. Packages are trusted:
 the selector constrains manifest lookup, not arbitrary paths inside a manifest.
 
-Swarm, Liquid, Paper, Cloth, Burn and Construction ship their WASM packages
+Swarm, Liquid, Paper, Cloth, Bubble, Burn and Construction ship their WASM packages
 in a normal Hyprimate build and install. If the bundled effect cannot run,
 the ordinary compositor presentation remains; there is no built-in effect
 renderer to substitute.
@@ -77,8 +77,8 @@ cmake --build build
 cmake --install build
 ```
 
-The optional staging directory may contain `wasm-burn`, `wasm-claw`, `wasm-cloth`,
-`wasm-cloth-resize`, `wasm-cloth-transition`, `wasm-construction`, `wasm-liquid`,
+The optional staging directory may contain `wasm-bubble`, `wasm-burn`, `wasm-claw`,
+`wasm-cloth`, `wasm-cloth-resize`, `wasm-cloth-transition`, `wasm-construction`, `wasm-liquid`,
 `wasm-paper-crumple`, `wasm-paper-resize`, `wasm-paper-worker`, and `wasm-smoke`;
 each present directory must be a complete output of its respective build script,
 including `effect.json`, `simulation.wasm`, and all referenced assets. The

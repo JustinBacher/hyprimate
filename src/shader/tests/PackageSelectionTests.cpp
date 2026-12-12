@@ -159,6 +159,14 @@ namespace {
             check(std::ranges::any_of(package->continuations, [](const auto &c) {
                       return !c.diagnostic_only && c.observation_scope == ContinuationObservationScope::CurrentOutput;
                   }), "installed Burn uses scoped continuation for detached effects");
+        } else if (name == "wasm-bubble") {
+            check(package->supports(Event::Open) && package->supports(Event::Move) &&
+                      package->supports(Event::Close) && !package->supports(Event::Resize),
+                  "installed Bubble supports Open, Move and Close, not independent Resize");
+            check(lifecycle && lifecycle->maps_blur() &&
+                      lifecycle->close_blur == WindowCloseBlur::Posed &&
+                      lifecycle->close_placement == WindowClosePlacement::Fixed,
+                  "installed Bubble preserves mapped and fixed retained Close blur");
         } else {
             // Paper and Cloth sheets: one event each, transitions continue Open into Close.
             const bool transition = name == "wasm-paper-crumple" || name == "wasm-cloth-transition";

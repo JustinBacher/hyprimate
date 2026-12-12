@@ -71,9 +71,8 @@ namespace hyprimate::backend {
     }
 
     // Bundled package selected when `backend = "package"` and no explicit
-    // effect path is given. A missing selector means the effect has no
-    // bundled package for this case; selection then falls back to native
-    // (partial coverage is per-case, never all-or-nothing).
+    // effect path is given. A missing selector leaves ordinary presentation
+    // for package-only styles or native presentation for compatibility paths.
     [[nodiscard]] constexpr std::optional<std::string_view> bundled_package_selector(
         config::Style style, Case which) noexcept {
         using namespace hyprimate::config;
@@ -126,7 +125,8 @@ namespace hyprimate::backend {
     // directly for styles that retain one.
     [[nodiscard]] constexpr bool allows_native_fallback(config::Style style) noexcept {
         return style != config::Style::Liquid && style != config::Style::Construction &&
-            style != config::Style::Paper && style != config::Style::Burn && style != config::Style::Cloth;
+            style != config::Style::Paper && style != config::Style::Burn &&
+            style != config::Style::Cloth && style != config::Style::Bubble;
     }
 
     // Bundled workspace package for a style whose backend is "package".

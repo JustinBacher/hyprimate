@@ -142,7 +142,6 @@ namespace hyprimate::animation {
             std::optional<Edge> opening_edge;
             std::optional<Box> exclusive_open_goal{};
             std::optional<Box> native_open_goal{};
-            std::optional<config::Style> native_open_retry{};
             std::optional<MotionKind> rejected_motion{};
             bool opening_seen = false;
             bool expired = false;
@@ -197,7 +196,6 @@ namespace hyprimate::animation {
             bool open_alpha_settled = false;
             bool open_pending_owned = false;
             bool open_visible_pose = false;
-            std::optional<config::Style> native_open_fallback{};
             bool blank_pending_close = false;
             bool recenter_close = false;
             RetainedCloseRecenter retained_close_recenter = RetainedCloseRecenter::None;

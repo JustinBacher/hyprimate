@@ -787,7 +787,7 @@ void event_capabilities(Package &package, const Json &json) {
     }
     package.event_capabilities = std::move(result);
 }
-void continuations(Package &package, const Json &json) {
+void continuations(Package &package, const Json &json, bool optional) {
     using namespace animation;
     array(json, ContinuationBroker::MAX_DECLARATIONS);
     require(!json.empty(), "continuations must not be empty");
@@ -811,6 +811,7 @@ void continuations(Package &package, const Json &json) {
         ContinuationDeclaration declaration;
         declaration.version = natural(item.at("version"), 1, 1);
         declaration.id = text(item.at("id"));
+        declaration.optional = optional;
         if (item.contains("diagnostic_only"))
             declaration.diagnostic_only = boolean(item.at("diagnostic_only"));
         declaration.ingress = choice<PublicationKind>(item.at("ingress"),
@@ -863,9 +864,9 @@ void continuations(Package &package, const Json &json) {
         package.continuations.push_back(std::move(declaration));
     }
 }
-// `screen_layers` is authoring shorthand for a `continuations` entry. The author declares the
-// draw passes once; the loader duplicates them for each additional placement (a placement slice
-// is a distinct, contiguous pass range) and derives the packet and tick limits from the record.
+// `screen_layers` is shorthand for an optional accepted-owner continuation. The author
+// declares the draw passes once; the loader duplicates them for each additional placement
+// and derives packet and tick limits from the record.
 Json expand_screen_layers(Json root) {
     if (!root.contains("screen_layers")) return root;
     require(!root.contains("continuations"), "screen_layers and continuations are mutually exclusive");
@@ -962,7 +963,9 @@ bool Package::requests_live_lower_scene(Event event) const noexcept {
 std::expected<Package,std::string> load_package(const std::string &path) {
     try {
         Package package; const auto file=std::filesystem::absolute(expand(path)).lexically_normal();package.path=file.string();
-        const auto root=expand_screen_layers(parse(read_file(file,65536)));
+        auto manifest = parse(read_file(file, 65536));
+        const bool has_optional_screen_layers = manifest.contains("screen_layers");
+        const auto root = expand_screen_layers(std::move(manifest));
         fields(root, {"version","events","bounds","blur_mask","helpers","parameters","textures","fields","buffers","meshes","fragment","passes","environment","wasm","workspace_capture","window_lifecycle","continuations","event_capabilities"});
         package.version = natural(root.at("version"),SPEC_VERSION,2);
         if (root.contains("wasm")) {
@@ -1033,7 +1036,7 @@ std::expected<Package,std::string> load_package(const std::string &path) {
         meshes(package, root, file.parent_path());
         passes(package, root, file.parent_path());
         if (root.contains("continuations"))
-            continuations(package, root.at("continuations"));
+            continuations(package, root.at("continuations"), has_optional_screen_layers);
         if (root.contains("environment")) {
             const auto &e = root.at("environment");
             fields(e,{"original","processed","interactions","publish","settle_ms","channel","state","sample_state","emit"});

@@ -45,7 +45,7 @@ int main(void) {
         !access("/mnt/paper-mode", F_OK) || !access("/mnt/liquid-mode", F_OK) ||
         !access("/mnt/lava-mode", F_OK) || !access("/mnt/cube-mode", F_OK) ||
         !access("/mnt/rotation-pairs", F_OK) || !access("/mnt/retained-close", F_OK) ||
-        !access("/mnt/cloth-mode", F_OK)) {
+        !access("/mnt/cloth-mode", F_OK) || !access("/mnt/bubble-stock-mode", F_OK)) {
         int worker = !access("/mnt/worker-proof", F_OK);
         mkdir("/evidence", 0755);
         mkdir("/etc/fonts", 0755);

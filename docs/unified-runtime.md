@@ -1,6 +1,6 @@
 # Unified effect runtime: qualification milestones
 
-The [native capability and migration matrix](unified-native-matrix.md) lists the references to preserve. **[Cloth](#cloth-package-only-cutover), [Burn](#burn-package-only-cutover), [Liquid](#liquid-package-only-cutover-2026-12-11), [Paper](#paper-package-only-cutover-2026-12-11) and [Construction](#construction-package-only-cutover-2026-12-11) are package-only**; the production native renderers and backend switches are gone. Swarm was already package-only. Bubble, Cube, Lava, Planet Hop, Rotation and Smoke retain native defaults for the reasons in the [scoped package-default review](#scoped-package-default-review-2026-12-10).
+The [native capability and migration matrix](unified-native-matrix.md) lists the references to preserve. **[Bubble](#bubble-package-only-cutover), [Cloth](#cloth-package-only-cutover), [Burn](#burn-package-only-cutover), [Liquid](#liquid-package-only-cutover-2026-12-11), [Paper](#paper-package-only-cutover-2026-12-11) and [Construction](#construction-package-only-cutover-2026-12-11) are package-only**; the production native renderers and backend switches are gone. Swarm was already package-only. Cube, Lava, Planet Hop, Rotation and Smoke retain native defaults for the reasons in the [scoped package-default review](#scoped-package-default-review-2026-12-10).
 
 **Evidence links:** This qualification log references temporary `/tmp` and `/var/tmp` artifacts from the original local runs. Those files are not included in the repository, so the absolute links will not resolve for other readers; this document records the qualification narrative, not checked-in copies of that evidence.
 
@@ -71,6 +71,51 @@ a fresh size-only grab, and no effect draws or stale footprint after live
 source protection. The real guest's settlement regression inserts one long
 frame at release: the former guest never completed at 60 Hz afterward, while
 the rebuilt guest completes without waiting for the integration queue to empty.
+
+## Bubble package-only cutover
+
+Keep `window.style = "bubble"` and its effect tuning; remove the former
+`window.{open,close,movement}.options.bubble.backend` switches. The normal
+build installs `bundled:wasm-bubble` for Open, translated Move and Close.
+Independent Resize has no bundled Bubble effect. Explicit per-event packages
+still work; missing, denied and faulted effects leave ordinary presentation.
+
+Mapped refraction samples only an authorized lower scene. Interrupted Close
+uses compositor-owned blur if a fixed Close can be paired with native blur;
+otherwise the film fades without a backdrop. This does not retain refraction.
+On stock Hyprland, accepted owner paint is not proof that a detached wake is
+safe: it neither tracks all contributor protection through retirement nor
+guarantees removal of previously composed wake pixels from captures. Stock
+does not authorize these wakes; patched-host and offscreen placement evidence
+is not an authorization to draw them on stock.
+
+The [Mesa GLES 3.0 VKMS run](/var/tmp/hyprimate-hypr-vkms-vm-mr7hag3c/evidence/bubble-stock/observations.json)
+witnessed the installed default, not an explicit package path: one standalone
+Open draw followed by an exact flat image (32-bubble software fixture), and
+multiple package draws through both interrupted Close routes with exact erase.
+The independent anchored Resize had zero effect draws, and the stock wake
+produced no accepted records, paint, damage, or residue. This is functional
+evidence, not software cadence parity.
+
+The [NVIDIA stock lifecycle run](/var/tmp/hyprimate-bubble-cutover-9i36_jbm/nvidia-closed/live-observations.json)
+verified Open, Move-to-Close, Open-to-Close, independent Resize, and ordinary
+and protected wake denial. Rotated and mirrored output arms both drew the
+window package with no wake draws or damage and erased exactly.
+The [synthetic lower-scene probe](/var/tmp/hyprimate-bubble-cutover-9i36_jbm/backdrop-cutover/observations.json)
+saw an authorized input on Open and displaced a distinct lower-client
+sentinel on Move. Protecting the lower client denied input and removed its
+sentinel from inner screencopy. The mirrored arm kept that protection active
+and received no lower-scene input.
+
+The [NVIDIA Close-blur witness](/var/tmp/hyprimate-bubble-cutover-9i36_jbm/close-blur-release/observations.json)
+recorded posed submissions for interrupted Open and Move, zero with blur off,
+and exact erasure. The [fault witness](/var/tmp/hyprimate-bubble-cutover-9i36_jbm/tiled-first-event-fault/observations.json)
+privately substituted a selective trapping guest at the installed bundle path:
+the first Open stayed visible with zero effect draws; a later Open through
+the same selector drew, and a live sibling survived another fault. A separate
+missing-bundle run drew no effect frames. Matched NVIDIA and Mesa lifecycle
+replays and wake placement replays ran offscreen; the latter do not authorize
+stock wake paint.
 
 ## Contract and ownership
 
@@ -214,7 +259,7 @@ against the native raster oracle and exact erasure at completion. Evidence:
 | Liquid | **Historical scoped package default under waiver (2026-12-10).** Standard-edge Open, fixed Close and translated Move defaulted to packages. Native Liquid was still used for uncovered cases, until the [package-only cutover](#liquid-package-only-cutover-2026-12-11). The legacy explicit recentered package still leaves ordinary presentation instead of sampling an unproven snapshot exterior. |
 | Swarm | Existing trusted package route unchanged. [Device-aligned and fractional-origin evidence](#swarm-full-event-qualification) and the bounded-fringe waiver do not authorize a broader default. Fractional capture extents and a monitor-scale change within the same lifecycle require built-in fallback, but the native adapter is test-only and the production package still allows lifecycle rebind. The missing-package stock Open drew no Swarm frames. |
 | Construction | **Retired, package-only (2026-12-11).** Open, Move, Resize and Close run through `bundled:wasm-construction/effect-unified` for every transport, with no built-in substitution and no backend switch; see the [cutover record](#construction-package-only-cutover-2026-12-11). Protected sources leave ordinary presentation, as the built-in renderer also declined them. The 104-pixel protected-capture sentinel remains a compositor residual. |
-| Bubble | Native default retained. A fault before the first Open draw now retries built-in Bubble. Stock Open, translated Move, interrupted Close and source-free wakes have lifecycle witnesses. Independent Resize has no bundled case; a production output lease, lower-scene refraction and capture exclusion remain outside the stock wake proof. |
+| Bubble | **Package-only.** Bundled Open, translated Move and Close; no built-in retry. Independent Resize leaves ordinary presentation. Stock detached wakes are denied; see the [cutover record](#bubble-package-only-cutover). |
 | Cloth | **Package-only.** The Open, Close, translated Move and translated Resize workers are installed by default. Missing or denied sources and worker failures leave ordinary presentation. See the [cutover record](#cloth-package-only-cutover) for the stock evidence and receipt limits. |
 | Rotation | Native default retained. Prompt 9 records qualified gap-fill/static-HUD replay and scoped NVIDIA live popup, blur and scale witnesses. NVIDIA hardware presentation timing is still inconclusive; the Mesa guest timing misses the margin for most fills, and its live popup/blur matrix is not witnessed. Brief I does not waive the remaining combinations. See [Rotation evidence](#rotation-package-candidate). |
 | Cube | Native default retained. [Prompt 10](#cube-output-evidence-disposition-2026-12-10) records NVIDIA functional coverage and emulated HDR activation, not physical HDR10 or retirement-grade presentation timing. Mesa functional parity is distinct from diagnostic guest timing. The open evidence limits are not waived in Brief I. |
@@ -613,9 +658,9 @@ rendering; a sample is never retimed or published under another owner.
 Offscreen replay on NVIDIA GLES 3.2 and Mesa GLES 3.0 covers the broker-backed
 producer, ingress, receipts and drawable screen.
 
-**Stock Hyprland host.** The shipped plugin draws package wakes on stock 0.57.2
-with no patch ([design and limits](window-continuations.md#stock-hyprland-host)).
-The safety bar is native parity: source-free pass elements, sampling no window
+**Historical stock wake experiment (before package-only).** Bubble wakes were
+drawn on stock 0.57.2 without patches; this route is now disabled. The original
+control was native parity: source-free pass elements sampling no window
 pixels. A pass element queued at `RENDER_PRE_WINDOW` places the wake under its
 owner while the owner draws, as native's `queue_under` does; after the owner is
 gone the wake draws at `RENDER_POST_WINDOWS`. Evidence is the weaker

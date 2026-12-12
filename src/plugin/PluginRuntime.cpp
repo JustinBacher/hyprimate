@@ -323,7 +323,6 @@ CPluginRuntime::Impl::~Impl() {
         for (const auto *name : {"hyprimate-native-close",
                  "hyprimate-window-animation",
                  "hyprimate-burn-ground",
-                 "hyprimate-bubble",
                  "hyprimate-bubble-wallpaper",
                  "hyprimate-workspace-wallpaper",
                  "hyprimate-workspace-native-hud-blur",
@@ -357,14 +356,15 @@ void CPluginRuntime::Impl::configure(bool refresh_effects) {
     constexpr std::array EVENT_NAMES{"open: ", "close: ", "move: ", "resize: "};
     std::array<std::optional<hyprimate::config::Style>, EVENT_NAMES.size()> event_styles{};
     const auto shader_requests = backend_shader_requests(m_config);
-    // A style/case with backend = "package" but no bundled package (for
-    // example Smoke, or a partially covered case) stays native, warned once.
+    // Warn only for a compatibility opt-in (Smoke) with no bundled package.
+    // An unsupported case of a package-only style intentionally draws nothing.
     {
         using namespace hyprimate::backend;
         constexpr std::array CASES{Case::Open, Case::Close, Case::Move, Case::Resize};
         for (std::size_t i = 0; i < CASES.size(); ++i) {
             const auto &explicit_path = shader_requests[i].path;
             if (!explicit_path.empty() ||
+                !allows_native_fallback(m_config.style) ||
                 window_backend(m_config, m_config.style, CASES[i]) != Backend::Package ||
                 bundled_package_selector(m_config.style, CASES[i]))
                 continue;

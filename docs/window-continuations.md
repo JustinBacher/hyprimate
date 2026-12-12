@@ -306,9 +306,12 @@ Close, detached output, or capture. See the
 ## Stock Hyprland host
 
 `CHyprStockContinuationOutput` is the production host on stock Hyprland.
-Native Bubble draws its wakes as ordinary pass elements. Package continuations
-do not sample window pixels; those explicitly requesting original wallpaper
-may borrow a validated source for a post-wallpaper render.
+Stock denies accepted-owner continuation records, including Bubble wakes:
+an owner draw does not revalidate contributors through retirement or protect
+already-composed wake pixels from capture. Window packages using optional
+`screen_layers` continue drawing the window without acquiring screen paint.
+Separately authorized observation scopes may still borrow a validated source
+for a post-wallpaper render.
 
 Evidence is recorded as `ContinuationEvidence::Stock` and is deliberately weaker
 than the fence's:
@@ -325,7 +328,7 @@ acquisition, fails closed and retires the output's scopes; nothing is rolled
 back. Stock receipts are never cleanup or exclusion evidence, and a Stock
 witness cannot satisfy a Fence-only path or the reverse.
 
-Owner proof is the owner's own live, real animation draw in the same frame
+In the historical stock owner-wake experiment, owner proof was the owner's own live, real animation draw in the same frame
 (`CHyprWindowPort::continuation_owner_drew`); a sample whose owner did not draw
 is discarded, never retimed. The host plans each continuation at its declared
 post-wallpaper or post-windows stage and collects approved observations for a
@@ -333,7 +336,7 @@ later eligible tick. It acquires one submission per output per frame whenever
 an owner binding, pending sample or scope exists, and keeps the output damaged
 and scheduled while any retained work exists.
 
-Placement: the wake lies under its owner while the owner draws and over the windows
+Historical placement: the wake lies under its owner while the owner draws and over the windows
 after the owner is gone, as native's `CBubbleVestige::queue_under` does. At
 `RENDER_PRE_WINDOW` the host queues one pass element ahead of each owner window that
 has a live binding. When that element runs, only that owner's under-owner draws paint;
@@ -359,7 +362,7 @@ run intermittently stopped ticking after its owner closed and never delivered it
 terminal notice (about 1 attempt in 3 passed). With replay off, 7 of 8 attempts passed.
 The stock host therefore simulates every frame.
 
-Bubble v1 limits: rotated outputs and capture or mirror contexts draw nothing.
+With a qualified host, rotated outputs and capture or mirror contexts deny Bubble wakes.
 A stalled tick advances the simulation by at most 0.25 s instead of catching
 up. A host that cannot take a sample drops that tick's wake samples and the
 body keeps rendering. Burn's output screencopy behavior is described above.

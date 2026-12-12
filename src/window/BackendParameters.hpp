@@ -394,12 +394,9 @@ namespace hyprimate::backend {
             case Style::Paper:
             case Style::Burn:
             case Style::Cloth:
+            case Style::Bubble:
             case Style::Construction:
                 return Backend::Package;
-            case Style::Bubble:
-                if (which == Case::Open) return to_backend(config.bubble.open.backend);
-                if (which == Case::Close) return to_backend(config.bubble.close.backend);
-                return to_backend(config.bubble.movement.backend);
             case Style::Smoke:
                 if (which == Case::Open) return to_backend(config.smoke.open.backend);
                 if (which == Case::Close) return to_backend(config.smoke.close.backend);

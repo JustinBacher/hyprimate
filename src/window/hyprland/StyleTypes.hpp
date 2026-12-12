@@ -1,7 +1,6 @@
 #pragma once
 
 #include "HyprWindowAnimations.hpp"
-#include "window/bubble/BubbleStyle.hpp"
 #include "window/shader/ShaderStyle.hpp"
 #include "window/smoke/SmokeStyle.hpp"
 #include "window/swarm/SwarmStyle.hpp"

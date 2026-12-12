@@ -753,6 +753,7 @@ void screen_layer_manifest() {
     check(bool(loaded), "valid screen layer");
     if (!loaded) return;
     const auto &layer = loaded->continuations.at(0);
+    check(layer.optional, "screen paint must not be required to draw the window");
     check(loaded->continuations.size() == 1 && layer.id == "marks" && layer.limits.stride == 8 &&
               layer.limits.packet_records == 2 && layer.limits.packet_bytes == 16 &&
               layer.limits.tick_records == 2 && layer.limits.tick_bytes == 16 && layer.max_draws == 4,
@@ -810,6 +811,7 @@ void continuation_manifest() {
     check(bool(loaded), "valid continuation declaration");
     check(loaded->continuations.size() == 1 && loaded->continuations[0].limits.stride == 8,
         "continuation layout retained");
+    check(!loaded->continuations[0].optional, "direct continuation declarations remain required");
     auto diagnostic = manifest;
     diagnostic["continuations"][0]["diagnostic_only"] = true;
     const auto diagnostic_package = f.load(diagnostic);

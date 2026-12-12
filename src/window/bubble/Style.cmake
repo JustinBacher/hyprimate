@@ -14,21 +14,7 @@ add_custom_command(
 )
 add_custom_target(generate-bubble-shaders DEPENDS ${CONFIG_GENERATED_DIR}/bubble_shaders_generated.hpp)
 
-target_sources(hyprimate PRIVATE
-    src/window/bubble/BubbleLiveStyle.cpp
-    src/window/bubble/BubbleRenderer.cpp
-    src/window/bubble/BubbleMaterial.cpp
-    src/window/bubble/BubbleMaterialMembranes.cpp
-    src/window/bubble/BubbleMaterialEffects.cpp
-    src/window/bubble/BubbleVestige.cpp
-    src/window/bubble/BubbleWallpaper.cpp
-)
-
-add_dependencies(hyprimate generate-bubble-shaders)
-if(TARGET clang-tidy-check)
-    add_dependencies(clang-tidy-check generate-bubble-shaders)
-endif()
-
+target_sources(hyprimate PRIVATE src/window/bubble/BubbleWallpaper.cpp)
 if(BUILD_TESTING)
     add_executable(bubble-tests src/window/bubble/tests/BubbleTests.cpp)
     target_link_libraries(bubble-tests PRIVATE hyprimate-core)
@@ -90,6 +76,20 @@ if(BUILD_TESTING)
     target_link_libraries(bubble-material-tests PRIVATE hyprimate-core PkgConfig::TEST_EGL)
     add_test(NAME bubble-material-tests COMMAND bubble-material-tests)
     if(HYPRIMATE_ENABLE_WASM)
+        if(HYPRIMATE_STAGED_SHADER_DIR AND EXISTS "${HYPRIMATE_STAGED_SHADER_DIR}/wasm-bubble")
+            set(bubble_package "${HYPRIMATE_STAGED_SHADER_DIR}/wasm-bubble")
+            set(bubble_probe_dir "${bubble_package}")
+            set(bubble_generated FALSE)
+        else()
+            set(bubble_package "${CMAKE_CURRENT_BINARY_DIR}/generated-shaders/wasm-bubble")
+            set(bubble_probe_dir "${CMAKE_CURRENT_BINARY_DIR}/generated-shaders/bubble-probes")
+            set(bubble_generated TRUE)
+        endif()
+        if(bubble_generated OR EXISTS "${bubble_probe_dir}/screen-oracle.wasm")
+            set(bubble_screen_exclusion)
+        else()
+            set(bubble_screen_exclusion EXCLUDE_FROM_ALL)
+        endif()
         add_executable(shader-bubble-formation-package-replay EXCLUDE_FROM_ALL
             src/window/bubble/tests/BubblePackageReplay.cpp
             src/window/bubble/BubbleMaterial.cpp
@@ -101,7 +101,7 @@ if(BUILD_TESTING)
         # shader-gles is declared by the later shader style.
         cmake_language(DEFER CALL target_link_libraries shader-bubble-formation-package-replay PRIVATE
             shader-gles hyprimate-core PkgConfig::TEST_EGL)
-        add_executable(shader-bubble-lifecycle-replay EXCLUDE_FROM_ALL
+        add_executable(shader-bubble-lifecycle-replay
             src/window/bubble/tests/BubbleLifecycleReplay.cpp
             src/window/bubble/BubblePackage.cpp
             src/window/bubble/BubbleMaterial.cpp
@@ -112,7 +112,7 @@ if(BUILD_TESTING)
             ${CONFIG_GENERATED_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/tests)
         cmake_language(DEFER CALL target_link_libraries shader-bubble-lifecycle-replay PRIVATE
             shader-gles hyprimate-core PkgConfig::TEST_EGL)
-        add_executable(bubble-wake-parity-tests EXCLUDE_FROM_ALL
+        add_executable(bubble-wake-parity-tests
             src/window/bubble/tests/BubbleWakeParity.cpp
             src/window/bubble/BubbleScreen.cpp
             src/window/bubble/BubbleMaterial.cpp
@@ -123,7 +123,7 @@ if(BUILD_TESTING)
             ${CONFIG_GENERATED_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/tests)
         cmake_language(DEFER CALL target_link_libraries bubble-wake-parity-tests PRIVATE
             shader-gles hyprimate-core PkgConfig::TEST_EGL)
-        add_executable(shader-bubble-screen-replay EXCLUDE_FROM_ALL
+        add_executable(shader-bubble-screen-replay ${bubble_screen_exclusion}
             src/window/bubble/tests/BubbleScreenReplay.cpp
             src/window/bubble/BubbleScreen.cpp)
         target_include_directories(shader-bubble-screen-replay PRIVATE
@@ -133,58 +133,19 @@ if(BUILD_TESTING)
         add_executable(shader-bubble-fuel-probe EXCLUDE_FROM_ALL
             src/window/bubble/tests/BubbleFuelProbe.cpp)
         cmake_language(DEFER CALL target_link_libraries shader-bubble-fuel-probe PRIVATE shader-wasm)
-        if(EXISTS "${WASI_SDK_PATH}/bin/clang++" AND EXISTS "${WASI_SDK_PATH}/share/wasi-sysroot")
-            # These targets back registered CTest cases, so a normal test build
-            # must produce them whenever the package can be built.
-            set_target_properties(shader-bubble-lifecycle-replay shader-bubble-screen-replay
-                PROPERTIES EXCLUDE_FROM_ALL FALSE)
-            set(bubble_package "${CMAKE_CURRENT_BINARY_DIR}/wasm-bubble")
-            file(GLOB bubble_package_inputs CONFIGURE_DEPENDS
-                "${CMAKE_CURRENT_SOURCE_DIR}/src/window/bubble/*.hpp"
-                "${CMAKE_CURRENT_SOURCE_DIR}/src/window/bubble/*.cpp"
-                "${CMAKE_CURRENT_SOURCE_DIR}/src/window/bubble/shaders/*"
-                "${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders/wasm-bubble/*.cpp"
-                "${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders/wasm-bubble/*.hpp"
-                "${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders/wasm-bubble/*.vert"
-                "${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders/wasm-bubble/*.py"
-                "${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders/wasm-bubble/*.sh"
-                "${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders/wasm-bubble/*.json")
-            add_custom_command(
-                OUTPUT "${bubble_package}/simulation.wasm" "${bubble_package}/screen-oracle.wasm"
-                    "${bubble_package}/fuel-probe.wasm"
-                    "${bubble_package}/effect.json" "${bubble_package}/film.rgba16f"
-                    "${bubble_package}/membrane.frag" "${bubble_package}/curl.vert" "${bubble_package}/curl.frag"
-                    "${bubble_package}/microbubble.vert" "${bubble_package}/microbubble.frag"
-                    "${bubble_package}/particle.vert" "${bubble_package}/particle.frag"
-                    "${bubble_package}/screen.vert" "${bubble_package}/screen-film.frag"
-                    "${bubble_package}/screen-micro.frag" "${bubble_package}/screen-bead.frag"
-                COMMAND "${CMAKE_COMMAND}" -E env "WASI_SDK_PATH=${WASI_SDK_PATH}"
-                    bash "${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders/wasm-bubble/build.sh" "${bubble_package}"
-                DEPENDS ${bubble_package_inputs}
-                    examples/shaders/hyprimate_window_v1.h examples/shaders/hyprimate_wasm_v1.h
-                    examples/shaders/hyprimate_continuation_v1.h examples/shaders/hyprimate_screen_layer_v1.hpp
-                    examples/shaders/hyprimate_window_worker_v1.h
-                    examples/shaders/wasm-cxx-no-io.cpp examples/shaders/wasm-bubble-formation/film-table.cpp
-                    src/shared/Core.hpp src/shared/NumericDomain.hpp
-                VERBATIM)
-            add_custom_target(shader-bubble-package DEPENDS
-                "${bubble_package}/simulation.wasm" "${bubble_package}/screen-oracle.wasm"
-                "${bubble_package}/fuel-probe.wasm"
-                "${bubble_package}/effect.json" "${bubble_package}/film.rgba16f"
-                "${bubble_package}/membrane.frag" "${bubble_package}/curl.vert" "${bubble_package}/curl.frag"
-                "${bubble_package}/microbubble.vert" "${bubble_package}/microbubble.frag"
-                "${bubble_package}/particle.vert" "${bubble_package}/particle.frag"
-                "${bubble_package}/screen.vert" "${bubble_package}/screen-film.frag"
-                "${bubble_package}/screen-micro.frag" "${bubble_package}/screen-bead.frag")
-            add_dependencies(shader-bubble-lifecycle-replay shader-bubble-package)
-            add_dependencies(shader-bubble-screen-replay shader-bubble-package)
-            add_dependencies(shader-bubble-fuel-probe shader-bubble-package)
+        # Runtime tests work with either the staged package or the generated package.
+        if(NOT bubble_generated OR (EXISTS "$ENV{WASI_SDK_PATH}/bin/clang++" AND EXISTS "$ENV{WASI_SDK_PATH}/share/wasi-sysroot"))
+            if(bubble_generated)
+                add_dependencies(shader-bubble-lifecycle-replay wasm-bubble-package)
+                add_dependencies(bubble-wake-parity-tests wasm-bubble-package)
+                add_dependencies(shader-bubble-screen-replay wasm-bubble-package)
+                add_dependencies(shader-bubble-fuel-probe wasm-bubble-package)
+                add_dependencies(shader-bubble-formation-package-replay wasm-bubble-package)
+            endif()
             add_test(NAME shader-bubble-lifecycle-replay
                 COMMAND shader-bubble-lifecycle-replay "${bubble_package}/effect.json")
             add_test(NAME shader-bubble-lifecycle-es30-replay
                 COMMAND shader-bubble-lifecycle-replay "${bubble_package}/effect.json" --require-es30)
-            set_target_properties(bubble-wake-parity-tests PROPERTIES EXCLUDE_FROM_ALL FALSE)
-            add_dependencies(bubble-wake-parity-tests shader-bubble-package)
             # Visual parity is a test; the timing gate is host-load sensitive and is run by hand.
             add_test(NAME bubble-wake-parity-tests
                 COMMAND bubble-wake-parity-tests "${bubble_package}/effect.json" --skip-timing)
@@ -198,8 +159,10 @@ if(BUILD_TESTING)
                 set_property(TEST bubble-wake-parity-es30-tests APPEND PROPERTY ENVIRONMENT
                     "__EGL_VENDOR_LIBRARY_FILENAMES=${SHADER_MESA_EGL_VENDOR_JSON}")
             endif()
-            add_test(NAME shader-bubble-screen-replay
-                COMMAND shader-bubble-screen-replay "${bubble_package}/screen-oracle.wasm" "${bubble_package}/simulation.wasm")
+            if(bubble_generated OR EXISTS "${bubble_probe_dir}/screen-oracle.wasm")
+                add_test(NAME shader-bubble-screen-replay
+                    COMMAND shader-bubble-screen-replay "${bubble_probe_dir}/screen-oracle.wasm" "${bubble_package}/simulation.wasm")
+            endif()
             set_tests_properties(shader-bubble-lifecycle-replay shader-bubble-lifecycle-es30-replay
                 PROPERTIES ENVIRONMENT "EGL_PLATFORM=surfaceless")
             set_property(TEST shader-bubble-lifecycle-es30-replay APPEND PROPERTY ENVIRONMENT

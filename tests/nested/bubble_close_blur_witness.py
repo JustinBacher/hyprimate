@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
-"""Witness stock Bubble interrupted posed Close blur against a no-blur control.
+"""Witness Bubble interrupted posed Close blur against a no-blur control.
 
-Run only with the matching built plugin and installed Bubble manifest. Captures
-are outer-display observations, not scene-acceptance or capture-exclusion proofs.
+Run only with the matching built plugin and installed Bubble package. With
+the stock-default flag the production arms select the bundled Bubble by
+style defaults alone (no explicit effect path); the zero-matte control
+remains an explicit synthetic copy. Captures are outer-display
+observations, not scene-acceptance or capture-exclusion proofs.
 """
 import argparse
 import json
@@ -17,7 +20,7 @@ from PIL import Image, ImageChops
 import bubble_backdrop_witness as backdrop
 import burn_capture_exclusion as display
 import compute_evidence as evidence
-from cube_package_evidence import configure
+from bubble_package_evidence import configure
 from swarm_close_evidence import count_frames, profile, require
 
 IDENT = 'bubble-close-blur'
@@ -32,22 +35,27 @@ class Session(backdrop.BubbleDisplay):
         self.env['HYPRIMATE_MAPPED_BLUR_TRACE'] = '1'
 
 
-def configure_case(session, manifest, predecessor, blur):
-    effect = json.dumps(str(manifest))
+def configure_case(session, manifest, predecessor, blur, stock_default=False):
+    # Lua configuration merges fields; explicitly clear a previous zero-matte
+    # override so the production arm really uses the installed default.
+    selection = ',effect=""' if stock_default else ',effect=' + json.dumps(str(manifest))
+    expected = '' if stock_default else str(manifest)
+    # Post-cutover Bubble Open/Close duration comes from options.bubble.duration.
+    duration_options = f',options={{bubble={{duration={DURATION}}}}}' if stock_default else ''
     opening = str(predecessor == 'open').lower()
     moving = str(predecessor == 'move').lower()
     parameters = json.dumps(json.dumps({'movement_trail': 0, 'movement_microbubbles': 0}, separators=(',', ':')))
     configure(session, 'workspace={enabled=false},window={enabled=true,style="bubble",'
-              f'open={{enabled={opening},effect={effect},effect_duration={DURATION},effect_parameters={parameters}}},'
-              f'close={{enabled=true,effect={effect},effect_duration={DURATION},effect_parameters={parameters}}},'
-              f'movement={{enabled={moving}}},move={{effect={effect},effect_duration={DURATION},effect_parameters={parameters}}}}}')
+              f'open={{enabled={opening}{selection},effect_duration={DURATION}{duration_options},effect_parameters={parameters}}},'
+              f'close={{enabled=true{selection},effect_duration={DURATION}{duration_options},effect_parameters={parameters}}},'
+              f'movement={{enabled={moving}}},move={{{selection[1:] + "," if selection else ""}effect_duration={DURATION},effect_parameters={parameters}}}}}')
     session.hc('eval', 'hl.config({decoration={active_opacity=0.82,inactive_opacity=0.82,'
                'rounding=0,shadow={enabled=false},blur={enabled=' + str(blur).lower() +
                ',size=8,passes=3}}}); hl.animation({leaf="windowsMove",enabled=false}); '
                'hl.animation({leaf="fade",enabled=false})')
     for event in ('open', 'close', 'move'):
         value = json.loads(session.hc('-j', 'getoption', f'plugin:hyprimate:window:{event}:effect'))
-        require(value.get('str') == str(manifest), ('package selection failed', event, value))
+        require(value.get('str', '') == expected, ('package selection failed', event, value))
     actual = json.loads(session.hc('-j', 'getoption', 'decoration:blur:enabled'))
     require(actual.get('bool', actual.get('int')) == blur, ('blur setting failed', actual))
 
@@ -102,12 +110,15 @@ def delta(frame, background):
     return int(np.count_nonzero(np.max(pixels, axis=2) > 3))
 
 
-def case(session, manifest, background, predecessor, blur, variant='production'):
+def case(session, manifest, background, predecessor, blur, variant='production', stock_default=False):
     label = f'{predecessor}-{variant}-blur-{int(blur)}'
-    configure_case(session, manifest, predecessor, blur)
+    configure_case(session, manifest, predecessor, blur, stock_default)
     session.hc('hyprimate:profile', 'start')
     started = time.monotonic()
     owner = f'{IDENT}-{label}'
+    rule = 'float=false' if predecessor == 'open' else 'float=true,move="180 160"'
+    session.hc('eval', f'hl.window_rule({{name="bubble-close-blur-owner",'
+               f'match={{title="^PaperEvidence-{owner}$"}},{rule},no_blur=false}})')
     session.send('open', owner, width=440, height=300, image=True)
     client = evidence.until(lambda: session.lookup(owner), session.scene)
     if predecessor == 'open':
@@ -156,27 +167,31 @@ def case(session, manifest, background, predecessor, blur, variant='production')
                 exact_background_erase=True)
 
 
-def run(session, manifest, zero_matte):
-    session.hc('eval', 'hl.window_rule({name="bubble-close-blur-owner",'
-               'match={title="^PaperEvidence-bubble-close-blur-.*-blur-[01]$"},'
-               'float=true,move="180 160",no_blur=false})')
+def run(session, manifest, zero_matte, stock_default=False):
+    backdrop.align_open_fixture(session)
     session.hc('eval', 'hl.window_rule({name="bubble-close-blur-lower",'
                'match={title="^PaperEvidence-bubble-close-blur-lower$"},no_blur=true})')
     configure(session, 'workspace={enabled=false},window={enabled=false}')
     session.hc('eval', 'hl.config({general={border_size=0},decoration={active_opacity=0.82,inactive_opacity=0.82,'
                'rounding=0,shadow={enabled=false},blur={enabled=false}}}); '
                'hl.animation({leaf="windowsMove",enabled=false}); hl.animation({leaf="fade",enabled=false})')
-    lower = session.open(LOWER)
-    session.move(lower, *ORIGIN)
     time.sleep(.8)
-    background = session.outer_snap('patterned-underlay')
-    gradient_transfer(background, background)  # Validate underlay edge energy.
+    background = session.outer_snap('patterned-wallpaper')
     results = {}
     # Keep the scene fixed across the blur-off, zero-matte and production arms.
     for predecessor in ('open', 'move', 'fresh'):
-        off = case(session, manifest, background, predecessor, False)
+        if predecessor == 'move':
+            # Tiled Open is underneath floating windows. Its blur arm samples
+            # wallpaper; the floating Move arm can cover a separate lower client.
+            configure(session, 'window={enabled=false}')
+            lower = session.open(LOWER)
+            session.move(lower, *ORIGIN)
+            time.sleep(.8)
+            background = session.outer_snap('patterned-underlay')
+        gradient_transfer(background, background)
+        off = case(session, manifest, background, predecessor, False, stock_default=stock_default)
         control = case(session, zero_matte, background, predecessor, True, 'zero-matte')
-        on = case(session, manifest, background, predecessor, True)
+        on = case(session, manifest, background, predecessor, True, stock_default=stock_default)
         results[predecessor] = {'no_blur': off, 'zero_matte': control, 'blur': on}
         if predecessor != 'fresh':
             early = covered_transfer(
@@ -219,7 +234,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('output', type=Path)
     parser.add_argument('--plugin', required=True, type=Path)
-    parser.add_argument('--package', required=True, type=Path)
+    parser.add_argument('--package', required=True, type=Path,
+                        help='built Bubble package directory (zero-matte control source; not selected in stock-default production arms)')
+    parser.add_argument('--stock-default', '--builtin', action='store_true', dest='stock_default',
+                        help='production arms use installed bundled Bubble selected by style defaults alone')
     parser.add_argument('--render-node', required=True, type=Path)
     parser.add_argument('--runtime-root', type=Path, default=Path('/tmp'))
     parser.add_argument('--private-net-parent', help=argparse.SUPPRESS)
@@ -231,10 +249,11 @@ def main():
     declaration = json.loads(manifest.read_text())
     require(set(('open', 'move', 'close')) <= set(declaration['events']), 'Bubble events missing')
     zero_matte = zero_matte_package(manifest, out / 'zero-matte-package')
+    production = None if args.stock_default else manifest
     require(declaration['window_lifecycle']['close_placement'] == 'fixed', 'Close is not fixed')
     with display.private_session(out, args.plugin.resolve(strict=True), args.render_node.resolve(strict=True),
                                  args.runtime_root.resolve(strict=True), session_type=Session) as session:
-        result = run(session, manifest, zero_matte)
+        result = run(session, production, zero_matte, args.stock_default)
         version = json.loads(session.hc('-j', 'version'))
     validate_receipts(out / 'private-hyprland.log', result)
     evidence.save(out / 'observations.json', dict(cases=result, compositor=version,

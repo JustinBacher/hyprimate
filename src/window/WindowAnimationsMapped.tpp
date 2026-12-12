@@ -278,27 +278,7 @@ namespace hyprimate::animation {
     }
     template <class Port, class... Styles>
     void CWindowAnimations<Port, StyleList<Styles...>>::interrupt_mapped(Handle handle) {
-        const auto *entry = record(handle);
-        std::optional<MonitorId> retry_monitor;
-        if (entry && entry->native_open_fallback && !entry->mapped_motion && !entry->open_visible_pose) {
-            auto *window = tracked(entry->origin);
-            if (window && window->handle == handle && entry->native_open_fallback == m_policy.style) {
-                bool retry = false;
-                visit(handle, [&]<class Style>(const auto &slot, const auto &) {
-                    if constexpr (requires { Style::retry_native_open(slot.state, m_policy.style); })
-                        retry = Style::retry_native_open(slot.state, m_policy.style);
-                });
-                if (retry) {
-                    // Do not restart from package-driven geometry or an old source.
-                    // The next tick sees the restored body and rechecks admission.
-                    window->native_open_retry = entry->native_open_fallback;
-                    retry_monitor = entry->monitor;
-                }
-            }
-        }
-        const auto ticket = callback_ticket();
         end(handle, End::Interrupted);
-        if (retry_monitor && ticket.valid()) m_port.schedule(*retry_monitor);
     }
     template <class Port, class... Styles>
     void CWindowAnimations<Port, StyleList<Styles...>>::begin_mapped(
@@ -313,18 +293,14 @@ namespace hyprimate::animation {
             const auto *current = tracked(WINDOW_ID);
             return current == BORROW && current != nullptr && current->incarnation == INCARNATION;
         };
-        const auto retry = std::exchange(window.native_open_retry, std::nullopt);
-        const bool RETRY_NATIVE = !window.handle && retry == m_policy.style &&
-            public_mapped_source_allowed(window, observation);
-        const bool OPENING = !observation.floating &&
-            (RETRY_NATIVE || (!retry && observation.animating_in && !window.opening_seen));
+        const bool OPENING = !observation.floating && observation.animating_in && !window.opening_seen;
         if (OPENING) {
             window.opening_edge.reset();
             window.native_open_goal = observation.goal_body;
         }
         if (!observation.animating_in) window.native_open_goal.reset();
         window.opening_seen = observation.animating_in;
-        bool open_override = OPENING && !RETRY_NATIVE && m_policy.opening && m_policy.enabled && !m_policy.inert &&
+        bool open_override = OPENING && m_policy.opening && m_policy.enabled && !m_policy.inert &&
                              m_policy.open_style.has_value();
         const auto OPEN_KIND = m_policy.open_style.value_or(m_policy.style);
         const auto mapped_allowed = [&](config::Style kind, const Record *entry,
@@ -527,7 +503,7 @@ namespace hyprimate::animation {
         }
         const auto KIND = open_override ? OPEN_KIND : m_policy.style;
         const bool TRY_OPEN = OPENING && m_policy.opening && m_policy.enabled && !m_policy.inert &&
-                              (open_override || (!motion_style && (RETRY_NATIVE || !m_policy.open_style) &&
+                              (open_override || (!motion_style && !m_policy.open_style &&
                                   mapped_allowed(KIND, nullptr)));
         bool acquired = false;
         if (!window.handle && TRY_OPEN) {
@@ -542,9 +518,6 @@ namespace hyprimate::animation {
                 observation, m_port.neighbourhood(window.window), acquired ? m_seed : next_seed());
             visit(CURRENT_HANDLE, [&]<class Style>(auto &slot, auto &resources) {
                 const perf::CpuScope PROFILE{profile_key(Style::KIND, "open"), perf::Phase::Setup};
-                if constexpr (requires { Style::retry_native_open(slot.state, m_policy.style); }) {
-                    if (open_override) record(CURRENT_HANDLE)->native_open_fallback = m_policy.style;
-                }
                 accepted = Style::open(slot.state, INITIAL, resources, effects);
                 if constexpr (requires { Style::strict_open_request(slot.state); })
                     strict_open = open_override && Style::strict_open_request(slot.state);
@@ -575,7 +548,6 @@ namespace hyprimate::animation {
                 if (!still_borrowed()) return;
                 if (const auto *entry = record(CURRENT_HANDLE);
                     entry != nullptr && entry->life != Life::Mapped) return;
-                if (window.native_open_retry) return;
                 if (strict_open && !(window.native_open_goal && independent_motion(*window.native_open_goal))) return;
             } else if (accepted) {
                 if (auto *entry = record(CURRENT_HANDLE)) entry->continuation_event_seed = INITIAL.seed;
@@ -1033,10 +1005,6 @@ namespace hyprimate::animation {
         if (entry == nullptr || current_window == nullptr ||
             current_window->incarnation != INCARNATION || current_window->handle != CURRENT_HANDLE ||
             entry->life != Life::Mapped) {
-            return;
-        }
-        if (next.interrupted && !entry->window_lifecycle && entry->native_open_fallback) {
-            interrupt_mapped(CURRENT_HANDLE);
             return;
         }
         entry->current = next;

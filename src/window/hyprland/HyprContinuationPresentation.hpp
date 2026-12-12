@@ -21,7 +21,6 @@ class CHyprContinuationPresentation final : public hyprimate::shader::Continuati
     void on_plan(const hyprimate::animation::SubmissionWitness &, hyprimate::shader::ContinuationPlanStage) noexcept override;
     void on_body(const hyprimate::animation::SubmissionWitness &, hyprimate::animation::WindowId) noexcept override;
     void on_draw(const hyprimate::animation::SubmissionWitness &, std::uint64_t, std::span<const hyprimate::Box>) noexcept override;
-    void on_end(const hyprimate::animation::SubmissionWitness &) noexcept override;
     void on_composed(const hyprimate::animation::CompositionReceipt &) noexcept override;
     void on_queued(const hyprimate::animation::SubmissionWitness &, std::uint64_t) noexcept override;
     void on_result(const hyprimate::animation::CommitReceipt &) noexcept override;

@@ -5,7 +5,7 @@
 **Status:** Stock retained Close placement, compositor-owned Close blur, and
 explicit window/workspace no-substitution are implemented. Standalone Close
 passed on stock NVIDIA and stock Mesa/VKMS. Construction, Paper, Liquid,
-Burn and Cloth are package-only. Other effect backends still follow the
+Burn, Cloth and Bubble are package-only. Other effect backends still follow the
 [remaining gates](#remaining-gates-for-a-package-only-cutover).
 
 ### Retained Close qualification
@@ -238,10 +238,10 @@ Once the public contract passes independently, migrate each bundled effect as an
   same composition checkpoint, revoke that authorization before reuse, and
   exclude the resulting display-only draw from every final capture and mirror
   path. Damage tracking and invalidation are useful for repaint, but cannot
-  provide those guarantees. Stock interrupted Bubble Close therefore uses
-  blur, not retained refraction. The [Bubble Wiki warning](https://github.com/JustinBacher/hyprimate/wiki/Bubble)
-  still applies to refracting Bubble output. Keep Bubble's native default and
-  [existing retirement disposition](retirement-config-migration-docs.md#accepted-relaxations-and-waivers-user-decisions-2026-12-09).
+  provide those guarantees. Package-only Bubble on stock uses compositor blur
+  or no backdrop for interrupted Close and denies detached wakes. The
+  [Bubble Wiki warning](https://github.com/JustinBacher/hyprimate/wiki/Bubble)
+  still applies to authorized mapped refraction.
 - **Upstream — workspace late rejection.** Admission and compositor
   suppression need to be atomic, or the compositor must let the plugin retain
   and requeue ordinary motion. The current stock terminal fallback is settled

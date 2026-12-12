@@ -1190,7 +1190,8 @@ hyprimate::animation::Frame SPackageWindowBackend::project_mapped(State &state, 
             hyprimate::animation::PublicationKind::AcceptedOwnerDraw, state.continuation_epoch) : std::nullopt;
     if (advance && advance->host && actual.model_frame && actual.window && !advance->first_close && !reservation &&
         std::ranges::any_of(program->program.package().continuations, [](const auto &decl) {
-            return !decl.diagnostic_only && decl.ingress == hyprimate::animation::PublicationKind::AcceptedOwnerDraw;
+            return !decl.diagnostic_only && !decl.optional &&
+                decl.ingress == hyprimate::animation::PublicationKind::AcceptedOwnerDraw;
         })) {
         trace_failure(state, state.event, "continuation projection reservation unavailable");
         return {.interrupted = true};

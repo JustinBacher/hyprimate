@@ -30,15 +30,9 @@ namespace Screenshare { class CScreenshareManager; }
 // acquisition, fails closed and retires the output's scopes; nothing is rolled
 // back. Stock receipts are never cleanup or exclusion evidence.
 //
-// Owner proof: the owner's own live real animation draw for the same frame
-// (CHyprWindowPort::continuation_owner_drew) authorizes publication of the
-// sample staged for that frame. A sample whose owner did not draw is discarded.
-//
-// Placement follows native: while its owner window is rendered a wake is queued
-// as a pass element ahead of that window (RENDER_PRE_WINDOW); once the owner is
-// not rendered the host publishes OwnerDetached (once per producer, never
-// retimed) and the wake lies over the windows. Wakes persist on the broker's
-// clock, outlive their owner, and keep frames scheduled while retained work exists.
+// Stock owner draws do not prove contributor privacy across the wake lifetime
+// or capture exclusion of its composited pixels, so owner records are denied.
+// Observation continuations use the separate capture and privacy safeguards.
 class CHyprStockContinuationOutput final : public CHyprContinuationOutput {
   public:
     CHyprStockContinuationOutput(void *plugin, CHyprWindowPort &port,
@@ -51,7 +45,6 @@ class CHyprStockContinuationOutput final : public CHyprContinuationOutput {
     void frame(const PHLMONITOR &, const hyprimate::animation::FrameStamp &) noexcept override;
     void render_begin(const PHLMONITOR &, Render::CRenderContext &) noexcept override;
     void plan(const PHLMONITOR &, Render::CRenderContext &, hyprimate::shader::ContinuationPlanStage) noexcept override;
-    void before_window(const PHLMONITOR &, Render::CRenderContext &, const PHLWINDOW &) noexcept override;
     void render_end(const PHLMONITOR &) noexcept override;
     void frame_presented(hyprimate::animation::MonitorId) noexcept override;
     void invalidate(const PHLMONITORREF & = {}) noexcept override;
@@ -63,7 +56,7 @@ class CHyprStockContinuationOutput final : public CHyprContinuationOutput {
         const hyprimate::animation::ScopedContinuation &, const hyprimate::animation::CommitReceipt &) const noexcept override;
     void require_clean(const hyprimate::animation::SubmissionWitness &) noexcept override {}
 
-    void owner_live_draw(hyprimate::animation::Handle, const PHLWINDOWREF &, Render::CRenderContext &) noexcept override;
+    void owner_live_draw(hyprimate::animation::Handle, const PHLWINDOWREF &, Render::CRenderContext &) noexcept override {}
     void stage_owner(hyprimate::animation::Handle, const PHLWINDOWREF &, Render::CRenderContext &) noexcept override {}
     [[nodiscard]] bool tag_transformer(const PHLWINDOWREF &, Render::IWindowTransformer *) noexcept override { return true; }
 
@@ -94,15 +87,15 @@ class CHyprStockContinuationOutput final : public CHyprContinuationOutput {
     void release_layer(const hyprimate::shader::ContinuationLayer &) noexcept override;
     bool begin_paint(const hyprimate::animation::SubmissionWitness &, std::uint64_t,
         const hyprimate::shader::ContinuationLayer &) noexcept override;
-    bool accept_body(const hyprimate::animation::SubmissionWitness &, hyprimate::animation::WindowId) noexcept override;
+    bool accept_body(const hyprimate::animation::SubmissionWitness &, hyprimate::animation::WindowId) noexcept override { return false; }
     [[nodiscard]] std::optional<std::size_t> resolve_body_tokens(const hyprimate::animation::SubmissionWitness &,
-        hyprimate::animation::WindowId, std::span<std::uint64_t>) const noexcept override;
+        hyprimate::animation::WindowId, std::span<std::uint64_t>) const noexcept override { return std::nullopt; }
     [[nodiscard]] bool plan_body(const hyprimate::animation::SubmissionWitness &,
-        const hyprimate::animation::ScopedContinuation &, std::uint64_t) noexcept override;
+        const hyprimate::animation::ScopedContinuation &, std::uint64_t) noexcept override { return false; }
 
     // Entry point of the plugin-owned pass element. Returns whether the draw ran.
     bool execute_element(const hyprimate::animation::SubmissionWitness &, std::uint64_t token,
-        Render::CRenderContext &, const CRegion &damage, hyprimate::animation::WindowId owner = 0) noexcept;
+        Render::CRenderContext &, const CRegion &damage) noexcept;
     [[nodiscard]] std::weak_ptr<int> alive() const noexcept { return m_alive; }
 
   private:
@@ -119,11 +112,6 @@ class CHyprStockContinuationOutput final : public CHyprContinuationOutput {
         bool used = false, active = false, composed = false, queued = false, issued = false, executed = false;
         bool ticked = false;
         PHLMONITORREF monitor;
-        // Windows whose RENDER_PRE_WINDOW ran this frame (an under-owner element is queued once
-        // per window) and the placement tokens the consumer planned for under-owner draws.
-        std::array<hyprimate::animation::WindowId, 32> seen{};
-        std::array<std::uint64_t, 8> under_tokens{};
-        unsigned seen_count = 0, under_count = 0;
         std::uint64_t wallpaper_token = 0;
         hyprimate::animation::SubmissionWitness witness{};
         std::uint64_t commit_id = 0;
@@ -132,12 +120,11 @@ class CHyprStockContinuationOutput final : public CHyprContinuationOutput {
     Output *find(hyprimate::animation::MonitorId) noexcept;
     Output *find(const hyprimate::animation::SubmissionWitness &) noexcept;
     [[nodiscard]] Render::CRenderContext *context_for(const Output &) const noexcept;
-    [[nodiscard]] bool live_route(const Output &, Render::CRenderContext &, bool owner_draw = false) const noexcept;
+    [[nodiscard]] bool live_route(const Output &, Render::CRenderContext &) const noexcept;
 #ifdef HYPRIMATE_DIAGNOSTICS
     [[nodiscard]] const char *live_route_failure(const Output &, Render::CRenderContext &) const noexcept;
 #endif
     void fail(Output &, const char *reason) noexcept;
-    void process_owner(Output &, hyprimate::animation::Handle, const PHLWINDOWREF &) noexcept;
     void process_observations(Output &, Render::CRenderContext &) noexcept;
 
     static constexpr std::size_t MAX_OUTPUTS = hyprimate::animation::ContinuationBroker::MAX_AGGREGATES;
@@ -175,7 +162,6 @@ class CHyprStockContinuationOutput final : public CHyprContinuationOutput {
     Render::CRenderContext *m_draw_context = nullptr;
     const CRegion *m_draw_damage = nullptr;
     std::uint64_t m_draw_token = 0;
-    hyprimate::animation::WindowId m_draw_owner = 0;
     Output *m_draw_output = nullptr;
     std::optional<hyprimate::animation::CommitReceipt> m_result_authority;
 };
