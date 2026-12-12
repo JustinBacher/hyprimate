@@ -415,6 +415,9 @@ void CHyprWindowPort::ensure_transformer(const WindowRef &ref, Handle handle) {
         list->removeInactive();
     }
     auto *transformer = list->emplace<CAnimationTransformer>(ref, *m_module, *this, handle);
+#ifdef HYPRIMATE_DIAGNOSTICS
+    transformer->arm_diagnostics_second_stage();
+#endif
     if (m_continuation && !m_continuation->tag_transformer(ref, transformer)) {
         m_continuation->revoke_handle(handle);
         transformer->mark_detached();

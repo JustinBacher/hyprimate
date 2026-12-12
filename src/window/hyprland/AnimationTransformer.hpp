@@ -3,6 +3,10 @@
 #include <array>
 #include <optional>
 #include <string>
+#ifdef HYPRIMATE_DIAGNOSTICS
+#include <atomic>
+#include <memory>
+#endif
 
 #include <hyprland/src/plugins/PluginAPI.hpp>
 #include <hyprland/src/render/transformer/Transformer.hpp>
@@ -58,7 +62,15 @@ class CAnimationTransformer final : public Render::IWindowTransformer {
     }
     void mark_detached() noexcept {
         m_detached = true;
+#ifdef HYPRIMATE_DIAGNOSTICS
+        // Flip before any caller runs stock removeInactive(), so the inert
+        // diagnostics stage reports inactive and is erased in the same pass.
+        if (m_second_stage_state) m_second_stage_state->store(false);
+#endif
     }
+#ifdef HYPRIMATE_DIAGNOSTICS
+    void arm_diagnostics_second_stage();
+#endif
 
   private:
     class CContentSourcePass;
@@ -127,6 +139,11 @@ class CAnimationTransformer final : public Render::IWindowTransformer {
 #endif
     Render::CRenderContext *m_underlay_context = nullptr;
     std::string m_underlay_pass_name;
+#ifdef HYPRIMATE_DIAGNOSTICS
+    // Shared with the inert diagnostics stage (weakly) so its active()
+    // never borrows this object after detach/destruction.
+    std::shared_ptr<std::atomic<bool>> m_second_stage_state;
+#endif
     PHLWINDOWREF m_window;
     HyprWindowAnimations &m_animations;
     CHyprWindowPort &m_port;

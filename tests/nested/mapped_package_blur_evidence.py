@@ -41,6 +41,13 @@ manifest-declared phases; declared-but-unselected phases are recorded
 as ``excluded_mapped_phases``, not silently dropped. The default is
 not weakened. (Stock Construction evidence exercised Move/Resize pairs
 with no Open callback, hence the filter.)
+
+Second-transformer arm (``--second-transformer``, Open only, independent of
+``--reject-matte``): a diagnostics identity transformer is registered on the
+exact fixture window, so the paired-blur plan has a real second stage. The
+owner must reject at ``stage_count >= 2`` before any draw/pair/receipt, the
+screenshot must equal the plugin-disabled native reference exactly, and a
+later Open handle (one-shot consumed) must matte healthily.
 """
 
 import argparse
@@ -56,6 +63,7 @@ from swarm_close_evidence import count_frames, profile, require
 from swarm_open_evidence import stable_wallpaper
 
 IDENT = 'mapped-package-blur'
+SECOND_TRANSFORMER_TITLE = f'PaperEvidence-{IDENT}'
 STYLE_OPTIONS = ('construction', 'burn', 'liquid', 'cloth', 'paper')
 SIZE = (440, 300)
 ORIGIN = (96, 96)
@@ -340,9 +348,91 @@ def reject_matte_acceptance(logs, phases, worker=False, second_lifecycle=False,
                 serial_collisions_across_lifecycles=sorted(rejected_serials & healthy_serials),
                 unattributed_receipts=unattributed)
 
+_SECOND_STAGE_RE = re.compile(r'\[hyprimate\] mapped-blur phase=second-stage '
+                              r'handle=(\S+) receipt=(\S+) stage_count=(\d+) worker_serial=(\d+)')
+
+
+def second_transformer_acceptance(logs, worker=False, worker_logs=''):
+    # R6 second-stage arm, independent of --reject-matte: a real second
+    # transformer (diagnostics identity stage on this exact window) must be
+    # rejected at the paired-blur guard before any package draw, blur pair,
+    # or receipt staging for that handle. Exact native pixels are asserted
+    # in verify(); here the drained traces must show stage_count >= 2 for
+    # worker_serial=0, no prepared/matte/fallback pair (stale or otherwise)
+    # for the rejected handle, no present/handoff naming that handle, and a
+    # healthy matte from a later handle (one-shot registration consumed).
+    stages = list(_SECOND_STAGE_RE.finditer(logs))
+    require(stages, ('no second-stage mapped-blur rejection trace; the identity '
+                     'transformer was not a real second plan stage for the owner',))
+    for match in stages:
+        require(int(match.group(3)) >= 2,
+                ('second-stage rejection without at least two plan stages', match.group(0)))
+        require(int(match.group(4)) == 0,
+                ('second-stage rejection published a worker raster serial', match.group(0)))
+    rejected_handles = {match.group(1) for match in stages}
+    require(len(rejected_handles) == 1,
+            ('second-stage rejections span multiple handles; registration is one-shot',
+             sorted(rejected_handles)))
+    pending = {}
+    healthy_mattes = []
+    for order, match in enumerate(_BLUR_TRACE_RE.finditer(logs)):
+        outcome, handle, receipt, event, _rest = match.groups()
+        require(handle not in rejected_handles,
+                ('rejected second-stage handle produced a blur pair (stale pair)',
+                 outcome, handle, receipt))
+        key = (handle, receipt, event)
+        if outcome == 'prepared':
+            require(key not in pending, ('reused pending blur receipt', key))
+            pending[key] = match.start()
+        else:
+            require(key in pending, ('matte/fallback without matching prepared color', key))
+            del pending[key]
+            if outcome == 'matte':
+                healthy_mattes.append((match.start(),
+                                       dict(handle=handle, receipt=receipt,
+                                            event=MAPPED_EVENT_NAMES.get(int(event)),
+                                            order=order)))
+    require(not pending, ('healthy prepared pair without a stock callback (stale pair)',
+                          sorted(pending)))
+    require(healthy_mattes, ('no healthy matte pair after the second-stage rejection',))
+    require(any(start > stages[-1].start() for start, _entry in healthy_mattes),
+            ('no healthy matte pair after the last second-stage rejection',
+             [entry for _start, entry in healthy_mattes]))
+    rejected_hits = []
+    unattributed = []
+    present_matches = list(_BEST_EFFORT_PRESENT_RE.finditer(worker_logs))
+    handoff_matches = list(_WORKER_HANDOFF_RE.finditer(worker_logs))
+    if not worker:
+        require(not present_matches and not handoff_matches,
+                ('no-worker second-stage fixture produced worker receipt/handoff lines',
+                 [m.group(0) for m in present_matches + handoff_matches]))
+    for match in present_matches:
+        explicit = _HANDLE_FIELD_RE.search(match.group(4))
+        if explicit is None:
+            unattributed.append(['present', int(match.group(1))])
+        elif explicit.group(1) in rejected_handles:
+            rejected_hits.append(['present', explicit.group(1), int(match.group(1))])
+    for match in handoff_matches:
+        explicit = _HANDLE_FIELD_RE.search(match.group(3))
+        if explicit is None:
+            unattributed.append(['handoff', int(match.group(2))])
+        elif explicit.group(1) in rejected_handles:
+            rejected_hits.append(['handoff', explicit.group(1), int(match.group(2))])
+    require(not rejected_hits,
+            ('rejected second-stage handle was presented/handed off afterwards',
+             rejected_hits))
+    return dict(mode='second-transformer', worker=worker, worker_receipt_signoff=False,
+                rejected_handle=next(iter(rejected_handles)),
+                second_stage_traces=[match.group(0) for match in stages],
+                healthy_matte_pairs=[entry for _start, entry in healthy_mattes],
+                rejected_present_or_handoff_hits=rejected_hits,
+                unattributed_receipts=unattributed,
+                attribution='exact-handle-present')
+
 
 def verify(session, manifest, transport, style='construction', mapped_only=False,
-           reject_matte=False, phases=None, scale=1, transform=0, close_only=False):
+           reject_matte=False, phases=None, scale=1, transform=0, close_only=False,
+           second_transformer=False):
     declared_phases = manifest_phases(manifest, close_only)
     if phases is None:
         phases, excluded_phases = declared_phases, ()
@@ -460,7 +550,7 @@ def verify(session, manifest, transport, style='construction', mapped_only=False
     configure_profile()
     background = stable_wallpaper(session)
     native_reference = None
-    if reject_matte or style == 'burn':
+    if reject_matte or second_transformer or style == 'burn':
         session.hc('eval', 'hl.config({plugin={hyprimate={window={enabled=false}}}})')
         session.open(IDENT, image=True)
         time.sleep(.25)
@@ -536,11 +626,17 @@ def verify(session, manifest, transport, style='construction', mapped_only=False
     counts = {}
     observed = {}
 
-    def finish(label):
+    def finish(label, expect_no_draw=False):
         report = profile(session, 'stop')
         evidence.save(session.out / (label + '-profile.json'), report)
         operations = ('close',) if label == 'close' else ('shared', label)
         drawn = sum(count_frames(report, operation, 'shader') for operation in operations)
+        if expect_no_draw:
+            require(drawn == 0,
+                    (label, 'package published a draw for the second-stage-rejected lifecycle',
+                     report))
+            observed.setdefault(label, {}).update(second_stage_rejected_shader_draws=0)
+            return
         require(drawn > 0, (label, 'missing owning package draw', report))
         counts[label] = counts.get(label, 0) + drawn
         require(not sum(count_frames(report, operation, style) for operation in operations),
@@ -560,8 +656,9 @@ def verify(session, manifest, transport, style='construction', mapped_only=False
     # --reject-matte rejects only the first pair; later pairs are the healthy
     # control. Native restoration is therefore asserted exactly once, at the
     # first exercised mapped phase, not at every phase.
-    rejection_pending = reject_matte
+    rejection_pending = reject_matte or second_transformer
     second_lifecycle = None
+    second_transformer_lifecycle = None
 
     def restore_rejected_once(label):
         nonlocal rejection_pending
@@ -581,9 +678,10 @@ def verify(session, manifest, transport, style='construction', mapped_only=False
             observed['open'] = dict(tiled_worker_open=True, floating=False,
                                     actual_origin=tuple(item['at']),
                                     actual_size=tuple(item['size']))
-        evidence.until(lambda: any(count_frames(profile(session, 'report'), operation, 'shader') > 0
-                                   for operation in open_operations),
-                       session.hypr)
+        if not second_transformer:
+            evidence.until(lambda: any(count_frames(profile(session, 'report'), operation, 'shader') > 0
+                                       for operation in open_operations),
+                           session.hypr)
         opening = None
         # Sample within the configured 1400ms Open interval, not at one instant.
         while time.monotonic() - opened_at < 1.4:
@@ -611,7 +709,7 @@ def verify(session, manifest, transport, style='construction', mapped_only=False
                 lambda: (current := session.lookup(IDENT)) and
                 tuple(current['at']) == origin and tuple(current['size']) == SIZE and current,
                 session.hypr)
-        finish('open')
+        finish('open', expect_no_draw=second_transformer)
     else:
         item = session.open(IDENT, image=True)
         if style == 'liquid':
@@ -725,6 +823,33 @@ def verify(session, manifest, transport, style='construction', mapped_only=False
                                 tiled_worker_open=worker_tiled_open,
                                 actual_origin=tuple(second['at']),
                                 actual_size=tuple(second['size']))
+    if second_transformer:
+        # Healthy arm: one-shot registration was consumed by the rejected
+        # lifecycle, so this later Open handle plans a single stage and must
+        # matte through the ordinary paired-blur path.
+        session.hc('hyprimate:profile', 'start')
+        healthy = session.open(IDENT, image=True)
+        if style != 'liquid' and not worker_tiled_open:
+            require(tuple(healthy['at']) == origin and tuple(healthy['size']) == SIZE,
+                    ('unexpected healthy-arm geometry', healthy, origin))
+        evidence.until(lambda: any(count_frames(profile(session, 'report'), operation, 'shader') > 0
+                                   for operation in open_operations),
+                       session.hypr)
+        time.sleep(1.8)
+        settled = session.snap('open-second-stage-healthy-settled')
+        require(settled.size == background.size,
+                ('healthy-arm screenshot raster changed', settled.size, background.size))
+        require(ImageChops.difference(settled, background).getbbox(),
+                'healthy-arm Open lifecycle has no visible pixels')
+        finish('open')
+        session.close(IDENT)
+        erased('open-second-stage-healthy-closed')
+        second_transformer_lifecycle = dict(after_rejection_close=True,
+                                            settled_screenshot='open-second-stage-healthy-settled.png',
+                                            exact_background_erase=True,
+                                            tiled_worker_open=worker_tiled_open,
+                                            actual_origin=tuple(healthy['at']),
+                                            actual_size=tuple(healthy['size']))
     if not mapped_only:
         finish('close')
     return dict(manifest=str(manifest), manifest_events=declared_events,
@@ -738,6 +863,8 @@ def verify(session, manifest, transport, style='construction', mapped_only=False
                 mapped_only=mapped_only, close_only=close_only, reject_matte=reject_matte,
                 reject_matte_worker=worker_manifest,
                 second_open_lifecycle=second_lifecycle,
+                second_transformer=second_transformer,
+                second_transformer_healthy_lifecycle=second_transformer_lifecycle,
                 _receipt_offset=start_offset,
                 _worker_receipt_offset=worker_receipt_offset,
                 _second_worker_receipt_offset=second_worker_receipt_offset,
@@ -772,6 +899,8 @@ def main():
                         help='exercise a fresh package Close after ordinary compositor Open')
     parser.add_argument('--reject-matte', action='store_true',
                         help='reject only the first mapped matte diagnostically; require native restoration and a later healthy pair (worker manifests: a second healthy Open lifecycle whose (handle, serial) receipts are non-vacuous and rejected (handle, serial) is never presented/handed off; no-worker manifests: worker_serial=0 with no worker receipts expected)')
+    parser.add_argument('--second-transformer', action='store_true',
+                        help='diagnostics arm: register one identity transformer on the exact fixture window so the paired-blur plan has a real second stage; require stage_count>=2 owner rejection, pixel-exact native restoration, no pair/receipt/handoff for the rejected handle, then a healthy matte from a later Open handle. Scoped to --phase open; independent of --reject-matte')
     args = parser.parse_args()
     require(not args.close_only or not (args.mapped_only or args.reject_matte),
             '--close-only cannot be combined with mapped-only or matte rejection')
@@ -780,6 +909,9 @@ def main():
     mapped_only = not args.close_only and (
         args.mapped_only or args.style == 'burn' or args.style in NEW_MAPPED_PROFILES)
     require(not args.reject_matte or mapped_only, '--reject-matte requires --mapped-only')
+    require(not args.second_transformer or mapped_only, '--second-transformer requires --mapped-only')
+    require(not args.second_transformer or not (args.reject_matte or args.close_only),
+            '--second-transformer cannot be combined with --reject-matte or --close-only')
     require(args.render_node is None or args.render_node.is_char_device(), 'expected DRM render node')
     manifest = args.manifest.resolve(strict=True)
     if not manifest.is_file():
@@ -789,17 +921,24 @@ def main():
         phases, excluded_phases = select_phases(declared_phases, args.phase, args.close_only)
     except (OSError, json.JSONDecodeError, RuntimeError) as error:
         parser.error(str(error))
+    require(not args.second_transformer or phases == ('open',),
+            '--second-transformer is scoped to --phase open')
     plugin = args.plugin.resolve(strict=True)
     child_env = {'HYPRIMATE_MAPPED_BLUR_TRACE': '1'}
     if args.reject_matte:
         child_env['HYPRIMATE_MAPPED_BLUR_REJECT_MATTE'] = '1'
         # Worker receipt/handoff serial lines are the R6 late-present oracle.
         child_env['HYPRIMATE_WINDOW_WORKER_RECEIPT_TRACE'] = '1'
+    if args.second_transformer:
+        child_env['HYPRIMATE_MAPPED_BLUR_SECOND_TRANSFORMER'] = SECOND_TRANSFORMER_TITLE
+        # Receipt/handoff lines are the wrongly-staged oracle for this handle.
+        child_env['HYPRIMATE_WINDOW_WORKER_RECEIPT_TRACE'] = '1'
     result = evidence.session_run(
         args.output.resolve(), plugin,
         args.render_node.resolve(strict=True) if args.render_node is not None else None, 'native',
         lambda session: verify(session, manifest, args.transport, args.style, mapped_only,
-                                args.reject_matte, phases, args.scale, args.transform, args.close_only),
+                                args.reject_matte, phases, args.scale, args.transform, args.close_only,
+                                second_transformer=args.second_transformer),
         compute=False, child_env=child_env)
     # Validate complete receipts only after cleanup drains the compositor logger.
     with (args.output / 'private-hyprland.log').open('rb') as stream:
@@ -816,9 +955,20 @@ def main():
         if second_worker_receipt_offset is not None:
             pre_second_worker_logs = raw_worker_logs[
                 worker_receipt_offset:second_worker_receipt_offset].decode(errors='replace')
-    if not args.reject_matte:
+    if not args.reject_matte and not args.second_transformer:
         require('using native fallback' not in logs, 'unexpected package fallback')
-    if args.reject_matte:
+    if args.second_transformer:
+        worker = manifest_has_worker(json.loads(manifest.read_text()))
+        acceptance = second_transformer_acceptance(
+            logs, worker=worker, worker_logs=worker_logs)
+        result['second_transformer_acceptance'] = acceptance
+        result['limitations'].append(
+            'Second-stage rejection is asserted by the drained stage_count trace, '
+            'pixel-exact native restoration in verify(), and handle-keyed absence of '
+            'present/handoff lines; it is not worker-receipt sign-off.')
+        result['paired_mapped_callbacks'] = None
+        result['native_repair_callbacks'] = None
+    elif args.reject_matte:
         # Whole drained log: a rejected serial confirmed by any present after
         # this point (including after Close) fails the acceptance.
         worker = manifest_has_worker(json.loads(manifest.read_text()))

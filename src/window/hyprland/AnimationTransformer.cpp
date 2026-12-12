@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdlib>
 #include <optional>
@@ -153,6 +154,40 @@ class CAnimationTransformer::CContentSourcePass final : public IPassElement {
     const std::optional<BlurShape> m_shape;
 };
 
+#ifdef HYPRIMATE_DIAGNOSTICS
+// Diagnostics-only identity stage for the mapped-blur witness. Registered
+// once, on the exact window whose title matches
+// HYPRIMATE_MAPPED_BLUR_SECOND_TRANSFORMER, so plan() reports a real second
+// stage next to the owning package transformer. It copies nothing and
+// changes no geometry; the paired-blur guard must reject the owner before
+// any draw, pair, or receipt is staged.
+class CDiagnosticsSecondTransformer final : public IWindowTransformer {
+  public:
+    explicit CDiagnosticsSecondTransformer(std::weak_ptr<std::atomic<bool>> state)
+        : m_state(std::move(state)) {}
+    SWindowTransformBuffer transform(CRenderContext &, const SWindowTransformBuffer &input,
+        const SWindowTransformContext &) override {
+        return input;
+    }
+    int priority() const override { return 20; }
+    // Follows the owning container transformer's attach lifetime via weak
+    // shared state: mark_detached()/destruction flips it false before stock
+    // removeInactive() runs, so this vtable never reports active (or is
+    // invoked) after the owner is gone or the plugin unloads.
+    bool active() const override {
+        const auto state = m_state.lock();
+        return state && state->load();
+    }
+    bool blocksDirectScanout() const override { return false; }
+    bool allocatesOutputBuffer() const override { return true; }
+    CBox transformedExtents(const CBox &current_box) const override { return current_box; }
+    CBox sourceBoxForOutput(const CBox &, const CBox &input_box) const override { return input_box; }
+
+  private:
+    std::weak_ptr<std::atomic<bool>> m_state;
+};
+#endif
+
 CAnimationTransformer::CAnimationTransformer(
     PHLWINDOWREF window, HyprWindowAnimations &animations, CHyprWindowPort &port, Handle handle)
     : m_window(std::move(window)), m_animations(animations), m_port(port), m_handle(handle) {
@@ -165,7 +200,29 @@ CAnimationTransformer::CAnimationTransformer(
 #endif
 }
 
+#ifdef HYPRIMATE_DIAGNOSTICS
+void CAnimationTransformer::arm_diagnostics_second_stage() {
+    const char *arm_title = std::getenv("HYPRIMATE_MAPPED_BLUR_SECOND_TRANSFORMER");
+    if (!arm_title) return;
+    const auto window = m_window.lock();
+    if (!window || window->metadata().title() != arm_title) return;
+    static std::atomic<bool> consumed{false};
+    if (consumed.exchange(true)) return;
+    m_second_stage_state = std::make_shared<std::atomic<bool>>(true);
+    // Called from ensure_transformer after this transformer is stored: no
+    // list iteration is active, so the emplace/sort cannot invalidate it.
+    window->effects().transformers()->emplace<CDiagnosticsSecondTransformer>(m_second_stage_state);
+}
+#endif
+
 CAnimationTransformer::~CAnimationTransformer() {
+#ifdef HYPRIMATE_DIAGNOSTICS
+    // Deactivate the inert stage without touching the stock list here:
+    // when stock erase/removeInactive is already walking that list, the
+    // flip alone makes the inert entry erase itself in the same pass (and
+    // on list destruction no plugin vtable outlives this object).
+    if (m_second_stage_state) m_second_stage_state->store(false);
+#endif
     // Nested passes are host-owned and may outlive detachment. Remove their
     // plugin vtables before the transformer (or the plugin library) is destroyed.
     while (m_content_source.passes) { m_content_source.passes->remove(); }
@@ -554,6 +611,14 @@ SWindowTransformBuffer CAnimationTransformer::transform(CRenderContext &ctx,
             !contains_native || input.box.size() != SIZE || !shape ||
             shape->owner.lock() != window || shape->monitor.lock() != context.monitor.lock() ||
             shape->scale != SCALE || m_content_source.includes_underlay) {
+#ifdef HYPRIMATE_DIAGNOSTICS
+            if (plan.stages.size() > 1 && std::getenv("HYPRIMATE_MAPPED_BLUR_TRACE") &&
+                eligibility.pass() == PassKind::Live && !eligibility.captures_pixels() &&
+                !eligibility.workspace_switch())
+                LOG(Log::INFO,
+                    "[hyprimate] mapped-blur phase=second-stage handle={}:{} receipt={} stage_count={} worker_serial=0",
+                    m_handle.index, m_handle.generation, m_content_source.serial, plan.stages.size());
+#endif
             fail_owned_source();
             return {.framebuffer = input.framebuffer, .box = input.box, .success = false};
         }
