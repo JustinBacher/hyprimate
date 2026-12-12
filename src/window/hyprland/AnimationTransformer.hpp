@@ -40,7 +40,8 @@ class CAnimationTransformer final : public Render::IWindowTransformer {
         const Render::SWindowTransformBuffer &input,
         const Render::SWindowTransformContext &context) override;
     // A matching method is virtual only in the private native receipt SDK.
-    void onSceneComposite(Render::CRenderContext &, const Render::SWindowTransformBuffer &) noexcept;
+    void onSceneComposite(
+        Render::CRenderContext &, const Render::SWindowTransformBuffer &) noexcept;
     [[nodiscard]] int priority() const override;
     [[nodiscard]] bool active() const override;
     [[nodiscard]] bool blocksDirectScanout() const override;
@@ -134,8 +135,8 @@ class CAnimationTransformer final : public Render::IWindowTransformer {
     std::array<PendingPresent, 8> m_pending_present{};
     PHLMONITORREF m_present_monitor;
     CHyprSignalListener m_present_listener;
-    void stock_best_effort_draw(const PHLMONITOR &monitor, std::uint64_t serial,
-        std::uint64_t frame);
+    void stock_best_effort_draw(
+        const PHLMONITOR &monitor, std::uint64_t serial, std::uint64_t frame);
 #endif
     Render::CRenderContext *m_underlay_context = nullptr;
     std::string m_underlay_pass_name;

@@ -9,8 +9,8 @@
 #include <hyprland/src/desktop/view/types/Geometric.hpp>
 #include <hyprland/src/desktop/view/window/Window.hpp>
 #include <hyprland/src/desktop/view/window/WindowEffectsController.hpp>
-#include <hyprland/src/event/EventBus.hpp>
 #include <hyprland/src/desktop/view/window/WindowPresentation.hpp>
+#include <hyprland/src/event/EventBus.hpp>
 #include <hyprland/src/layout/LayoutManager.hpp>
 #include <hyprland/src/managers/SessionLockManager.hpp>
 #include <hyprland/src/managers/fullscreen/FullscreenController.hpp>
@@ -26,17 +26,17 @@
 #include <hyprland/src/state/WorkspaceState.hpp>
 #include <hyprland/src/workspace/HLWorkspace.hpp>
 
-#include "AnimationTransformer.hpp"
 #include "AnimationCloseRendererPrivate.hpp"
+#include "AnimationTransformer.hpp"
 #include "HyprContinuationBinding.hpp"
 #include "HyprWindowPort.hpp"
+#include "HyprWindowPortGeometry.hpp"
 #include "StyleTypes.hpp"
 #include "WindowAnimationPass.hpp"
 #include "gl/NativeResource.hpp"
 #include "window/WindowAnimations.hpp"
 #include "window/bubble/BubbleWallpaper.hpp"
 #include "workspace/WorkspaceCapturePolicy.hpp"
-#include "HyprWindowPortGeometry.hpp"
 
 using namespace hyprimate::animation;
 using namespace hyprimate::window_port_detail;
@@ -49,16 +49,20 @@ namespace {
 void CHyprWindowPort::bind(HyprWindowAnimations &module) {
     m_module = &module;
 #ifdef HYPRIMATE_DIAGNOSTICS
-    std::fprintf(stderr, "[hyprimate] owner privacy registry size=%zu event=bind\n", m_privacy_owners.size());
+    std::fprintf(stderr,
+        "[hyprimate] owner privacy registry size=%zu event=bind\n",
+        m_privacy_owners.size());
 #endif
     m_privacy_rules = Event::bus()->m_events.window.updateRules.listen([this](PHLWINDOW window) {
         if (!window) return;
         for (const auto &owner : m_privacy_owners) {
             if (owner->window.lock() != window || owner->revoked || !window->m_ruleApplicator ||
-                !window->m_ruleApplicator->noScreenShare().valueOrDefault()) continue;
+                !window->m_ruleApplicator->noScreenShare().valueOrDefault())
+                continue;
             owner->revoked = true;
 #ifdef HYPRIMATE_DIAGNOSTICS
-            std::fprintf(stderr, "[hyprimate] owner privacy revoked owner=%llu reason=rule\n",
+            std::fprintf(stderr,
+                "[hyprimate] owner privacy revoked owner=%llu reason=rule\n",
                 static_cast<unsigned long long>(owner->id));
 #endif
             revoke_continuation(owner->handle);
@@ -84,18 +88,24 @@ void CHyprWindowPort::interrupt_continuation(Handle handle) noexcept {
 void CHyprWindowPort::revoke_continuation(Handle handle) noexcept {
     if (m_continuation) m_continuation->revoke_handle(handle);
 }
-void CHyprWindowPort::approve_continuation_observation(Handle handle, const Observation &observation,
-    const FrameStamp &stamp, const ContinuationObservationGeometry &geometry) {
+void CHyprWindowPort::approve_continuation_observation(Handle handle,
+    const Observation &observation,
+    const FrameStamp &stamp,
+    const ContinuationObservationGeometry &geometry) {
     if (m_continuation) m_continuation->approve_observation(handle, observation, stamp, geometry);
 }
-void CHyprWindowPort::approve_continuation_close_observation(Handle handle, const FadeoutFacts &facts,
-    const FrameStamp &stamp, const ContinuationObservationGeometry &geometry) {
+void CHyprWindowPort::approve_continuation_close_observation(Handle handle,
+    const FadeoutFacts &facts,
+    const FrameStamp &stamp,
+    const ContinuationObservationGeometry &geometry) {
     if (m_continuation) m_continuation->approve_close_observation(handle, facts, stamp, geometry);
 }
-void CHyprWindowPort::stage_continuation_owner(Handle handle, const WindowRef &window, Render::CRenderContext &ctx) {
+void CHyprWindowPort::stage_continuation_owner(
+    Handle handle, const WindowRef &window, Render::CRenderContext &ctx) {
     if (m_continuation) m_continuation->stage_owner(handle, window, ctx);
 }
-void CHyprWindowPort::continuation_owner_drew(Handle handle, const WindowRef &window, Render::CRenderContext &ctx) {
+void CHyprWindowPort::continuation_owner_drew(
+    Handle handle, const WindowRef &window, Render::CRenderContext &ctx) {
     if (m_continuation) m_continuation->owner_live_draw(handle, window, ctx);
 }
 void CHyprWindowPort::sweep_privacy_owners() {
@@ -105,10 +115,10 @@ void CHyprWindowPort::sweep_privacy_owners() {
     for (std::size_t i = 0; i < m_privacy_owners.size();) {
         const auto id = m_privacy_owners[i]->id;
         const bool busy = std::ranges::any_of(m_privacy_owners, [&](const auto &owner) {
-            return owner->id == id &&
-                ((!owner->destroy_serial && owner->window.lock()) ||
-                 (m_module && m_module->active(owner->handle)) ||
-                 (m_continuation && m_continuation->retained_handle_active(owner->handle, id)));
+            return owner->id == id && ((!owner->destroy_serial && owner->window.lock()) ||
+                                          (m_module && m_module->active(owner->handle)) ||
+                                          (m_continuation && m_continuation->retained_handle_active(
+                                                                 owner->handle, id)));
         });
         if (busy) {
             ++i;
@@ -126,15 +136,20 @@ bool CHyprWindowPort::track_owner_privacy(WindowId id, Handle handle) {
 #endif
     sweep_privacy_owners();
 #ifdef HYPRIMATE_DIAGNOSTICS
-    std::fprintf(stderr, "[hyprimate] owner privacy registry size=%zu event=pre-track before=%zu reclaimed=%zu owner=%llu\n",
-        m_privacy_owners.size(), before_sweep, before_sweep - m_privacy_owners.size(),
+    std::fprintf(stderr,
+        "[hyprimate] owner privacy registry size=%zu event=pre-track before=%zu reclaimed=%zu "
+        "owner=%llu\n",
+        m_privacy_owners.size(),
+        before_sweep,
+        before_sweep - m_privacy_owners.size(),
         static_cast<unsigned long long>(id));
 #endif
     for (const auto &item : m_windows) {
         if (item.id != id) continue;
         const auto window = item.object.lock();
         if (!window || !window->m_ruleApplicator || !session_unlocked() ||
-            window->m_ruleApplicator->noScreenShare().valueOrDefault()) return false;
+            window->m_ruleApplicator->noScreenShare().valueOrDefault())
+            return false;
         auto owner = std::make_unique<PrivacyOwner>();
         owner->id = id;
         owner->handle = handle;
@@ -144,17 +159,23 @@ bool CHyprWindowPort::track_owner_privacy(WindowId id, Handle handle) {
         owner->destroy = window->m_events.destroy.listen([this, state, raw] {
             state->destroy_serial = ++m_next_destroy_serial;
             state->final_unprotected = session_unlocked() && raw->m_ruleApplicator &&
-                !raw->m_ruleApplicator->noScreenShare().valueOrDefault() && !state->revoked;
+                                       !raw->m_ruleApplicator->noScreenShare().valueOrDefault() &&
+                                       !state->revoked;
 #ifdef HYPRIMATE_DIAGNOSTICS
-            std::fprintf(stderr, "[hyprimate] owner privacy final owner=%llu protected=%u\n",
-                static_cast<unsigned long long>(state->id), unsigned(!state->final_unprotected));
-            std::fprintf(stderr, "[hyprimate] owner privacy registry size=%zu event=destroy-final owner=%llu\n",
-                m_privacy_owners.size(), static_cast<unsigned long long>(state->id));
+            std::fprintf(stderr,
+                "[hyprimate] owner privacy final owner=%llu protected=%u\n",
+                static_cast<unsigned long long>(state->id),
+                unsigned(!state->final_unprotected));
+            std::fprintf(stderr,
+                "[hyprimate] owner privacy registry size=%zu event=destroy-final owner=%llu\n",
+                m_privacy_owners.size(),
+                static_cast<unsigned long long>(state->id));
 #endif
             if (!state->final_unprotected) {
                 state->revoked = true;
 #ifdef HYPRIMATE_DIAGNOSTICS
-                std::fprintf(stderr, "[hyprimate] owner privacy revoked owner=%llu reason=destroy_protected\n",
+                std::fprintf(stderr,
+                    "[hyprimate] owner privacy revoked owner=%llu reason=destroy_protected\n",
                     static_cast<unsigned long long>(state->id));
 #endif
                 revoke_continuation(state->handle);
@@ -163,8 +184,10 @@ bool CHyprWindowPort::track_owner_privacy(WindowId id, Handle handle) {
         });
         m_privacy_owners.push_back(std::move(owner));
 #ifdef HYPRIMATE_DIAGNOSTICS
-        std::fprintf(stderr, "[hyprimate] owner privacy registry size=%zu event=track owner=%llu\n",
-            m_privacy_owners.size(), static_cast<unsigned long long>(id));
+        std::fprintf(stderr,
+            "[hyprimate] owner privacy registry size=%zu event=track owner=%llu\n",
+            m_privacy_owners.size(),
+            static_cast<unsigned long long>(id));
 #endif
         return true;
     }
@@ -175,10 +198,14 @@ OwnerPrivacy CHyprWindowPort::owner_privacy(WindowId id) const noexcept {
         const auto &owner = *it;
         if (owner->id != id) continue;
         if (owner->destroy_serial)
-            return {OwnerPrivacyState::Destroyed, !owner->final_unprotected || owner->revoked, owner->destroy_serial};
+            return {OwnerPrivacyState::Destroyed,
+                !owner->final_unprotected || owner->revoked,
+                owner->destroy_serial};
         if (const auto window = owner->window.lock())
-            return {OwnerPrivacyState::Live, owner->revoked || !window->m_ruleApplicator ||
-                window->m_ruleApplicator->noScreenShare().valueOrDefault(), 0};
+            return {OwnerPrivacyState::Live,
+                owner->revoked || !window->m_ruleApplicator ||
+                    window->m_ruleApplicator->noScreenShare().valueOrDefault(),
+                0};
         return {};
     }
     return {};
@@ -191,22 +218,32 @@ std::optional<FadeoutFacts> CHyprWindowPort::continuation_close_facts(std::uint6
     const auto privacy = owner_privacy(owned->continuation_owner->window);
     if (privacy.state == OwnerPrivacyState::Unknown || privacy.protected_owner) {
 #ifdef HYPRIMATE_DIAGNOSTICS
-        std::fprintf(stderr, "[hyprimate] owner privacy revoked owner=%llu reason=%s\n",
+        std::fprintf(stderr,
+            "[hyprimate] owner privacy revoked owner=%llu reason=%s\n",
             static_cast<unsigned long long>(owned->continuation_owner->window),
-            privacy.state == OwnerPrivacyState::Unknown ? "unknown" :
-            privacy.state == OwnerPrivacyState::Destroyed ? "destroy_protected" : "rule");
+            privacy.state == OwnerPrivacyState::Unknown     ? "unknown"
+            : privacy.state == OwnerPrivacyState::Destroyed ? "destroy_protected"
+                                                            : "rule");
 #endif
         return std::nullopt;
     }
     // An owned close draws Hyprimate's retained snapshot at the recorded geometry; the native
-    // fadeout's animated render box is not the observation reference. Its privacy snapshot still is.
-    if (const auto native = fadeout_facts(fadeout); native && native->no_screen_share) owned->no_screen_share = true;
+    // fadeout's animated render box is not the observation reference. Its privacy snapshot still
+    // is.
+    if (const auto native = fadeout_facts(fadeout); native && native->no_screen_share)
+        owned->no_screen_share = true;
     return owned;
 }
 std::optional<ContinuationCloseIdentity> CHyprWindowPort::associate_continuation_fadeout(
-    std::uint64_t fadeout, Handle handle, WindowId window, const Place &place, const RetainedImage &image) {
-    if (!m_continuation || !session_unlocked() || !fadeout || !window || !image) return std::nullopt;
-    auto found = std::ranges::find_if(m_fadeouts, [fadeout](const auto &item) { return item.id == fadeout; });
+    std::uint64_t fadeout,
+    Handle handle,
+    WindowId window,
+    const Place &place,
+    const RetainedImage &image) {
+    if (!m_continuation || !session_unlocked() || !fadeout || !window || !image)
+        return std::nullopt;
+    auto found = std::ranges::find_if(
+        m_fadeouts, [fadeout](const auto &item) { return item.id == fadeout; });
     if (found == m_fadeouts.end()) return std::nullopt;
     const auto native = found->object.lock();
     const auto output = monitor_facts(place.monitor);
@@ -214,22 +251,30 @@ std::optional<ContinuationCloseIdentity> CHyprWindowPort::associate_continuation
         monitor_identity(native->monitor().lock()) != place.monitor ||
         native->framebuffer(Render::eSceneMode::MONITOR) != image ||
         native->source().pinned != place.pinned ||
-        (native->workspace() && workspace_identity(native->workspace().lock()) != place.workspace)) return std::nullopt;
+        (native->workspace() && workspace_identity(native->workspace().lock()) != place.workspace))
+        return std::nullopt;
     ScopeKey scope{};
-    if (place.pinned) scope = {ScopeKind::Pinned, 0};
-    else if (place.workspace && place.workspace == output->special_workspace) scope = {ScopeKind::Special, place.workspace};
-    else if (place.workspace && place.workspace == output->workspace) scope = {ScopeKind::Regular, place.workspace};
-    else return std::nullopt;
+    if (place.pinned)
+        scope = {ScopeKind::Pinned, 0};
+    else if (place.workspace && place.workspace == output->special_workspace)
+        scope = {ScopeKind::Special, place.workspace};
+    else if (place.workspace && place.workspace == output->workspace)
+        scope = {ScopeKind::Regular, place.workspace};
+    else
+        return std::nullopt;
     const auto owner = m_continuation->close_identity(handle, window, scope);
     if (!owner || (found->continuation_owner && *found->continuation_owner != *owner) ||
-        !track_owner_privacy(window, handle)) return std::nullopt;
+        !track_owner_privacy(window, handle))
+        return std::nullopt;
     found->continuation_image = WP<Render::IFramebuffer>{image};
     found->continuation_owner = *owner;
     return owner;
 }
 #ifdef HYPRIMATE_HAS_SNAPSHOT_PAINT
 std::optional<CloseSnapshotPaint> CHyprWindowPort::certify_snapshot_paint(std::uint64_t fadeout,
-    const RetainedImage &image, const CloseSnapshotPaint &proof, const hyprimate::Box &native_paint,
+    const RetainedImage &image,
+    const CloseSnapshotPaint &proof,
+    const hyprimate::Box &native_paint,
     const FadeoutFacts &facts) {
     const auto found = std::ranges::find(m_fadeouts, fadeout, &FadeoutIdentity::id);
     if (found == m_fadeouts.end()) return std::nullopt;
@@ -237,13 +282,21 @@ std::optional<CloseSnapshotPaint> CHyprWindowPort::certify_snapshot_paint(std::u
     const auto monitor = native ? native->monitor().lock() : nullptr;
     const auto texture = image ? image->getTexture() : nullptr;
     if (!monitor || !texture || !texture->m_texID || !facts.alive || facts.no_screen_share ||
-        native->framebuffer(Render::eSceneMode::MONITOR) != image) return std::nullopt;
+        native->framebuffer(Render::eSceneMode::MONITOR) != image)
+        return std::nullopt;
 
-    found->snapshot_paint = SnapshotPaint{.proof = proof, .image = image, .texture = texture,
-        .native_paint = native_paint, .screen = box_of(monitor->logicalBox()),
-        .extent = facts.image_size, .monitor = facts.monitor, .workspace = facts.workspace,
-        .scale = facts.scale, .texture_name = texture->m_texID,
-        .transform = static_cast<std::uint32_t>(monitor->m_transform), .pinned = native->source().pinned};
+    found->snapshot_paint = SnapshotPaint{.proof = proof,
+        .image = image,
+        .texture = texture,
+        .native_paint = native_paint,
+        .screen = box_of(monitor->logicalBox()),
+        .extent = facts.image_size,
+        .monitor = facts.monitor,
+        .workspace = facts.workspace,
+        .scale = facts.scale,
+        .texture_name = texture->m_texID,
+        .transform = static_cast<std::uint32_t>(monitor->m_transform),
+        .pinned = native->source().pinned};
     return proof;
 }
 #endif
@@ -252,7 +305,8 @@ void CHyprWindowPort::update_workspace_switch(const PHLMONITOR &monitor, bool pl
     if (!monitor) {
         return;
     }
-    const bool GESTURE = g_pUnifiedWorkspaceSwipe && g_pUnifiedWorkspaceSwipe->isGestureInProgress();
+    const bool GESTURE =
+        g_pUnifiedWorkspaceSwipe && g_pUnifiedWorkspaceSwipe->isGestureInProgress();
     bool active = plugin_turn;
     for (const auto &workspace : State::Workspace::state()->workspaces()) {
         if (workspace->m_monitor.lock() != monitor) {
@@ -261,10 +315,13 @@ void CHyprWindowPort::update_workspace_switch(const PHLMONITOR &monitor, bool pl
         const auto &offset = workspace->m_renderOffset;
         const auto &alpha = workspace->m_alpha;
         const bool PARTICIPATING = GESTURE && (workspace->visible() || workspace->m_forceRendering);
-        const bool DISPLACED = PARTICIPATING &&
-            ((offset && offset->value() != Vector2D{}) || (alpha && alpha->value() != 1.F));
+        const bool DISPLACED = PARTICIPATING && ((offset && offset->value() != Vector2D{}) ||
+                                                    (alpha && alpha->value() != 1.F));
         if (hyprimate::workspace::native_workspace_switch(offset && offset->isBeingAnimated(),
-                alpha && alpha->isBeingAnimated(), GESTURE, PARTICIPATING, DISPLACED)) {
+                alpha && alpha->isBeingAnimated(),
+                GESTURE,
+                PARTICIPATING,
+                DISPLACED)) {
             active = true;
             break;
         }
@@ -290,8 +347,9 @@ bool CHyprWindowPort::workspace_switch(MonitorId monitor) const {
 }
 
 void CHyprWindowPort::forget_workspace_switch(const PHLMONITOR &monitor) {
-    std::erase_if(m_canvas_resources.workspace_switches,
-        [&](const auto &state) { return state.monitor.expired() || state.monitor.lock() == monitor; });
+    std::erase_if(m_canvas_resources.workspace_switches, [&](const auto &state) {
+        return state.monitor.expired() || state.monitor.lock() == monitor;
+    });
 }
 
 std::optional<Observation> CHyprWindowPort::observe(const WindowRef &ref) const {
@@ -346,7 +404,8 @@ std::optional<Observation> CHyprWindowPort::observe(const WindowRef &ref) const 
 bool CHyprWindowPort::mapped_blur_required(const WindowRef &ref) {
     const auto WINDOW = ref.lock();
     return !WINDOW || !WINDOW->mapped() || !WINDOW->m_ruleApplicator || !WINDOW->wlSurface() ||
-           WINDOW->shouldBlur(WINDOW->presentation().renderPresentation(Render::eSceneMode::MONITOR));
+           WINDOW->shouldBlur(
+               WINDOW->presentation().renderPresentation(Render::eSceneMode::MONITOR));
 }
 bool CHyprWindowPort::session_unlocked() {
     return g_pSessionLockManager && !g_pSessionLockManager->isSessionLocked();
@@ -447,8 +506,9 @@ void CHyprWindowPort::damage_profile(const hyprimate::Box &box) {
         if (monitor->isMirror() || !std::isfinite(scale) || scale <= 0) continue;
         // Intersect before translating/scaling: damageBox converts to Pixman
         // integers for every output, not only the profile's owning monitor.
-        const auto clipped = host_box(box).intersection(monitor->logicalBox().expand(1 / scale))
-            .translate(-monitor->m_position);
+        const auto clipped = host_box(box)
+                                 .intersection(monitor->logicalBox().expand(1 / scale))
+                                 .translate(-monitor->m_position);
         if (detail::raster_safe(box_of(clipped), scale)) {
             monitor->addDamage(clipped.copy().scale(scale).round());
         }
@@ -469,8 +529,11 @@ void CHyprWindowPort::recheck_scanout(MonitorId monitor_id) {
         MONITOR->recheckSolitary();
     }
 }
-void CHyprWindowPort::capture_backdrop(Handle handle, const WindowRef &window, Canvas &canvas,
-    bool stock_lower_scene, FrameId stock_frame) {
+void CHyprWindowPort::capture_backdrop(Handle handle,
+    const WindowRef &window,
+    Canvas &canvas,
+    bool stock_lower_scene,
+    FrameId stock_frame) {
     if (canvas.pass() == PassKind::Inert) {
         return;
     }
@@ -482,7 +545,8 @@ void CHyprWindowPort::capture_backdrop(Handle handle, const WindowRef &window, C
         return;
     }
     if (stock_lower_scene && (canvas.pass() != PassKind::Live || canvas.captures_pixels() ||
-            CHyprAnimationCanvas::exports_output(canvas.context()))) return;
+                                 CHyprAnimationCanvas::exports_output(canvas.context())))
+        return;
     auto &cache = visual_cache(handle);
     auto &slot =
         canvas.pass() == PassKind::WorkspaceSource ? cache.scratch_backdrop : cache.backdrop;
@@ -514,7 +578,14 @@ void CHyprWindowPort::capture_backdrop(Handle handle, const WindowRef &window, C
         const double bottom = std::max(bounds.y + bounds.h, source.y + source.h);
         bounds = {left, top, right - left, bottom - top};
     }
-    queue_bubble_wallpaper(canvas.context(), slot, source, true, bounds, canvas.pass(), stock_lower_scene, stock_frame);
+    queue_bubble_wallpaper(canvas.context(),
+        slot,
+        source,
+        true,
+        bounds,
+        canvas.pass(),
+        stock_lower_scene,
+        stock_frame);
 }
 bool CHyprWindowPort::bind_fadeout(
     Handle handle, std::uint64_t fadeout, RetainedImage image) {
@@ -574,18 +645,23 @@ std::optional<FadeoutFacts> CHyprWindowPort::fadeout_facts(std::uint64_t fadeout
         facts.pre_blur = EFFECTS.preBlur.has_value();
         if (EFFECTS.preBlur) {
             const auto &blur = *EFFECTS.preBlur;
-            facts.pre_blur_info = ClosePreBlur{.box = box_of(blur.box), .round = blur.round,
-                .rounding_power = blur.roundingPower, .xray = blur.xray, .alpha = blur.alpha};
+            facts.pre_blur_info = ClosePreBlur{.box = box_of(blur.box),
+                .round = blur.round,
+                .rounding_power = blur.roundingPower,
+                .xray = blur.xray,
+                .alpha = blur.alpha};
         }
         if (item.continuation_owner && item.continuation_image.lock() == IMAGE && IMAGE &&
-            (item.continuation_owner->scope.kind == ScopeKind::Pinned) == FADEOUT->source().pinned &&
+            (item.continuation_owner->scope.kind == ScopeKind::Pinned) ==
+                FADEOUT->source().pinned &&
             !facts.no_screen_share && facts.alive && facts.image_available)
             facts.continuation_owner = item.continuation_owner;
 #ifdef HYPRIMATE_HAS_SNAPSHOT_PAINT
-        if (const auto &paint = item.snapshot_paint; paint && MONITOR && TEXTURE &&
-            facts.alive && !facts.no_screen_share && session_unlocked() &&
-            facts.monitor == paint->monitor && facts.workspace == paint->workspace &&
-            facts.scale == paint->scale && FADEOUT->source().pinned == paint->pinned &&
+        if (const auto &paint = item.snapshot_paint;
+            paint && MONITOR && TEXTURE && facts.alive && !facts.no_screen_share &&
+            session_unlocked() && facts.monitor == paint->monitor &&
+            facts.workspace == paint->workspace && facts.scale == paint->scale &&
+            FADEOUT->source().pinned == paint->pinned &&
             static_cast<std::uint32_t>(MONITOR->m_transform) == paint->transform &&
             close_detail::same_box(box_of(MONITOR->logicalBox()), paint->screen) &&
             close_detail::same_extent(MONITOR->m_transformedSize, paint->extent) &&
