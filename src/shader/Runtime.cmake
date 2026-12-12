@@ -7,7 +7,7 @@ set(HYPRIMATE_STAGED_SHADER_DIR "" CACHE PATH
 # These packages back default effects, so a normal install builds them from
 # checked-in sources.
 set(generated_shader_packages wasm-bubble wasm-burn wasm-cloth wasm-cloth-resize wasm-cloth-transition
-    wasm-construction wasm-liquid wasm-paper-worker wasm-paper-resize wasm-paper-crumple)
+    wasm-construction wasm-liquid wasm-paper-worker wasm-paper-resize wasm-paper-crumple wasm-smoke)
 
 # Checked-in packages contain their complete runtime assets. Generated guests are
 # built below unless an explicitly staged copy supplies them.
@@ -160,6 +160,11 @@ foreach(package IN LISTS generated_shader_packages)
             src/window/construction/art/*.png)
         set(package_assets effect.json effect-close.json effect-crew-carry.json effect-resize.json
             effect-unified.json simulation.wasm atlas.png close.vert construction.vert construction.frag)
+    elseif(family STREQUAL "wasm-smoke")
+        set(model_sources src/window/smoke/*.cpp src/window/smoke/shaders/*)
+        set(package_assets effect.json simulation.wasm noise.r8 velocity.frag divergence.frag
+            pressure.frag project.frag advect.frag dye.frag smoke.frag)
+        set(package_extra_args --capture-state)
     else()
         set(model_sources src/window/paper/*.cpp src/window/shared/*.cpp)
         set(package_assets effect.json simulation.wasm paper-common.glsl paper.vert paper.frag present.frag

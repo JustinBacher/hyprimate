@@ -51,15 +51,15 @@ namespace {
         // Requested package, but unavailable: native serves the case.
         const auto decision = decide(Backend::Package, false, false);
         check(decision.effective == Backend::Native && decision.fell_back, "missing falls back");
-        // Smoke has no bundled package at all, in any case.
+        // Smoke has no built-in package selector, in any case.
         for (const auto which : {Case::Open, Case::Close, Case::Move, Case::Resize})
-            check(!bundled_package_selector(config::Style::Smoke, which), "smoke has no package");
+            check(!bundled_package_selector(config::Style::Smoke, which), "smoke has no bundled route");
         // A bundled selector naming a package that is not installed fails
         // resolution, which is exactly the missing-package signal.
         const auto examples = std::filesystem::path{HYPRIMATE_SHADER_EXAMPLES};
-        check(!shader::resolve_package_selection("bundled:wasm-smoke", examples),
+        check(!shader::resolve_package_selection("bundled:hyprimate-missing-test-package", examples),
             "uninstalled bundled package does not resolve");
-        check(!mapped_parameters_json("bundled:wasm-smoke", {}, "{}"),
+        check(!mapped_parameters_json("bundled:hyprimate-missing-test-package", {}, "{}"),
             "uninstalled package yields no mapped parameters");
     }
 
@@ -365,6 +365,65 @@ namespace {
                 "explicit simulation_quality maps to package code");
         }
         config.paper.open.simulationQuality = config::SimulationQuality::Adaptive;
+
+        // The unified Smoke guest keeps movement settings through transitions,
+        // while each transition has its own turbulence and direction.
+        config.smoke.shared.color = 0x80402010;
+        config.smoke.shared.density = 1.25;
+        config.smoke.shared.variation = 0.3;
+        config.smoke.movement.strength = 1.1;
+        config.smoke.movement.turbulence = 0.2;
+        config.smoke.movement.trail = 0.4;
+        config.smoke.movement.dragFollow = 0.6;
+        config.smoke.movement.trailLength = 123;
+        config.smoke.movement.trailLifetime = 2345;
+        config.smoke.movement.trailThickness = 1.2;
+        config.smoke.movement.reform = 0.8;
+        config.smoke.movement.settleSpeed = 1.4;
+        config.smoke.movement.mass = 0.7;
+        config.smoke.movement.roundness = 0.9;
+        config.smoke.open.turbulence = 0.35;
+        config.smoke.close.turbulence = 0.75;
+        const NamedValues smoke_expected{{"cfg_color", color_value(0x80402010)},
+            {"cfg_density", real_value(1.25)}, {"cfg_variation", real_value(0.3)},
+            {"cfg_strength", real_value(1.1)}, {"cfg_turbulence", real_value(0.2)},
+            {"cfg_trail", real_value(0.4)}, {"cfg_drag_follow", real_value(0.6)},
+            {"cfg_trail_length", real_value(123)}, {"cfg_trail_lifetime", real_value(2345)},
+            {"cfg_trail_thickness", real_value(1.2)}, {"cfg_reform", real_value(0.8)},
+            {"cfg_settle_speed", real_value(1.4)}, {"cfg_mass", real_value(0.7)},
+            {"cfg_roundness", real_value(0.9)}};
+        for (const auto which : {Case::Open, Case::Close, Case::Move, Case::Resize}) {
+            const auto smoke = window_parameters(config, config::Style::Smoke, which);
+            for (const auto &[name, value] : smoke_expected) {
+                const auto found = std::ranges::find_if(smoke, [&](const auto &param) {
+                    return param.first == name;
+                });
+                check(found != smoke.end() && found->second == value,
+                    "Smoke setting reaches its package parameter on every event");
+            }
+            if (which == Case::Open || which == Case::Close) {
+                const auto transit = std::ranges::find_if(smoke, [](const auto &param) {
+                    return param.first == "cfg_transit_turbulence";
+                });
+                check(transit != smoke.end() && transit->second ==
+                        real_value(which == Case::Open ? 0.35 : 0.75),
+                    "Smoke transition uses event-specific turbulence");
+            }
+        }
+        for (const auto [direction, code] : {std::pair{config::Direction::Inside, 0},
+                 std::pair{config::Direction::Top, 1}, std::pair{config::Direction::Bottom, 2},
+                 std::pair{config::Direction::Left, 3}, std::pair{config::Direction::Right, 4}}) {
+            config.smoke.open.direction = direction;
+            config.smoke.close.direction = direction;
+            for (const auto which : {Case::Open, Case::Close}) {
+                const auto smoke = window_parameters(config, config::Style::Smoke, which);
+                const auto found = std::ranges::find_if(smoke, [](const auto &param) {
+                    return param.first == "direction";
+                });
+                check(found != smoke.end() && found->second == int_value(code),
+                    "Smoke direction maps to lifecycle edge code");
+            }
+        }
 
         // Explicit effect_parameters keys win over mapped values.
         const auto parsed = shader::parameter_values_with_explicit_keys(

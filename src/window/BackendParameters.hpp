@@ -351,7 +351,30 @@ namespace hyprimate::backend {
                 put(out, "transport", enum_value(construction.movement.variant));
                 break;
             }
-            case Style::Smoke:
+            case Style::Smoke: {
+                const auto &smoke = config.smoke;
+                const auto &movement = smoke.movement;
+                put(out, "cfg_color", color_value(smoke.shared.color));
+                put(out, "cfg_density", real_value(smoke.shared.density));
+                put(out, "cfg_variation", real_value(smoke.shared.variation));
+                put(out, "cfg_strength", real_value(movement.strength));
+                put(out, "cfg_turbulence", real_value(movement.turbulence));
+                put(out, "cfg_trail", real_value(movement.trail));
+                put(out, "cfg_drag_follow", real_value(movement.dragFollow));
+                put(out, "cfg_trail_length", real_value(movement.trailLength));
+                put(out, "cfg_trail_lifetime", real_value(movement.trailLifetime));
+                put(out, "cfg_trail_thickness", real_value(movement.trailThickness));
+                put(out, "cfg_reform", real_value(movement.reform));
+                put(out, "cfg_settle_speed", real_value(movement.settleSpeed));
+                put(out, "cfg_mass", real_value(movement.mass));
+                put(out, "cfg_roundness", real_value(movement.roundness));
+                if (which == Case::Open || which == Case::Close) {
+                    const auto &transition = which == Case::Open ? smoke.open : smoke.close;
+                    put(out, "cfg_transit_turbulence", real_value(transition.turbulence));
+                    put(out, "direction", enum_value(transition.direction));
+                }
+                break;
+            }
             case Style::Swarm:
             case Style::Shader:
                 break;

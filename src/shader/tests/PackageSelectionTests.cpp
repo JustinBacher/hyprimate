@@ -126,10 +126,18 @@ namespace {
         if (!resolved) throw std::runtime_error(name + ": not installed");
         auto package = load_package(*resolved);
         if (!package) throw std::runtime_error(name + ": " + package.error());
-        if (!build_dir.empty())
-            for (const auto &asset : fs::directory_iterator(build_dir))
-                check(fs::file_size(asset.path()) > 0 && same_bytes(asset.path(), installed_dir / asset.path().filename()),
-                      "installed generated asset differs from its build output");
+        if (!build_dir.empty()) {
+            for (const auto &asset : fs::directory_iterator(build_dir)) {
+                // Smoke's generated parameter indices are a guest compile input,
+                // not a runtime package asset.
+                if (name == "wasm-smoke" && asset.path().filename() == "parameter_indices.hpp")
+                    continue;
+                if (fs::file_size(asset.path()) == 0 ||
+                    !same_bytes(asset.path(), installed_dir / asset.path().filename()))
+                    throw std::runtime_error(name + ": installed generated asset differs: " +
+                        asset.path().filename().string());
+            }
+        }
 
         const auto &lifecycle = package->window_lifecycle;
         if (name == "wasm-liquid") {
@@ -167,6 +175,13 @@ namespace {
                       lifecycle->close_blur == WindowCloseBlur::Posed &&
                       lifecycle->close_placement == WindowClosePlacement::Fixed,
                   "installed Bubble preserves mapped and fixed retained Close blur");
+        } else if (name == "wasm-smoke") {
+            check(package->supports(Event::Open) && package->supports(Event::Close) &&
+                      package->supports(Event::Move) && package->supports(Event::Resize),
+                  "installed Smoke supports all window events");
+            if (!build_dir.empty())
+                check(lifecycle && lifecycle->capture_projection,
+                      "built Smoke provides capture projection");
         } else {
             // Paper and Cloth sheets: one event each, transitions continue Open into Close.
             const bool transition = name == "wasm-paper-crumple" || name == "wasm-cloth-transition";
