@@ -11,6 +11,8 @@ path, duration or former burn backend key is configured.
 Only the session's synthetic boot frame may be captured; the active effect is
 observed through diagnostics, not inner screencopy. Unsupported output layouts,
 missing diagnostics and ambiguous attribution are reported as unverified.
+The stock plugin is then unloaded and reloaded in the same session: teardown
+must retire the owner/callbacks and the new host must track a fresh close.
 """
 import argparse
 import json
@@ -153,6 +155,56 @@ def observe(session):
                     return routes if any('shader close blur queued: native_unwarped' in line
                                          for line in routes) else None
                 close_blur_receipts = until(blur_routes, session.hypr)
+                # Stock teardown/reload: the unload above must retire the
+                # owner and its callbacks, and a fresh stock load must install
+                # a working host. No private fence unload route is used.
+                def plugin_names():
+                    return [entry.get('name', '').lower() for entry in
+                            json.loads(session.hc('-j', 'plugin', 'list'))]
+
+                def host_installs():
+                    return log.read_text(errors='replace').count(
+                        '[hyprimate] stock continuation host installed')
+
+                installs_before = host_installs()
+                if not installs_before:
+                    raise RuntimeError('stock continuation host was never installed')
+                until(lambda: evidence.PLUGIN_UNLOADED.search(
+                    session.instance_log.read_text(errors='replace')), session.hypr)
+                until(lambda: True if not plugin_names() else None, session.hypr)
+                names_after_unload = plugin_names()
+                monitors_after_unload = json.loads(session.hc('-j', 'monitors'))
+                if not monitors_after_unload:
+                    raise RuntimeError('compositor lost all monitors after plugin unload')
+                session.hc('plugin', 'load', str(session.plugin))
+                session.plugin_loaded = True
+                until(lambda: host_installs() > installs_before and
+                      'hyprimate' in plugin_names(), session.hypr)
+                configure(session, 'workspace={enabled=false},window={enabled=true,style="burn",'
+                          'movement={enabled=false},open={enabled=true},close={enabled=true}}')
+                smoke = session.open('reload-smoke')
+                time.sleep(.5)
+                smoke_offset = log.stat().st_size
+                session.close('reload-smoke')
+
+                def reload_close():
+                    with log.open('rb') as stream:
+                        stream.seek(smoke_offset)
+                        reload_lines = stream.read().decode(errors='replace').splitlines()
+                    for line in reload_lines:
+                        match = re.search(r'\bowner=\d+\s+fadeout=\d+\s+address=0x[0-9a-fA-F]+\s+owner_address=(0x[0-9a-fA-F]+)\b', line)
+                        if ('[hyprimate] native fadeout tracked ' in line and match and
+                                int(match.group(1), 16) == int(smoke['address'], 16)):
+                            return line
+                    return None
+
+                reload_receipt = until(reload_close, session.hypr)
+                teardown = {'stock_host_installs_before_unload': installs_before,
+                            'stock_host_installs_after_reload': host_installs(),
+                            'plugin_unloaded_receipt': True,
+                            'plugins_after_unload': names_after_unload,
+                            'monitors_after_unload': len(monitors_after_unload),
+                            'reload_close_receipt': reload_receipt}
                 return {'status': 'observed', 'owner': window, 'owner_id': owner,
                         'mapping_receipts': [line for _, line in mapped],
                         'monitors': monitors, 'owner_box': box,
@@ -161,6 +213,7 @@ def observe(session):
                         'overlap_denial': lines[i - 1],
                         'retained_denial': lines[i],
                         'close_blur_receipts': close_blur_receipts,
+                        'teardown': teardown,
                         'profile': 'overlap-profile.json',
                         'limitations': 'The identity-free overlap receipt is attributed only by its immediately adjacent retained denial and the sole staged owner in this isolated close interval.'}
         raise RuntimeError('no safely attributable staged close, overlap denial and retained denial before acceptance')

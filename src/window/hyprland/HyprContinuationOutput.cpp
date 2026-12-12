@@ -769,11 +769,11 @@ bool CHyprContinuationOutput::install() noexcept {
 void CHyprContinuationOutput::shutdown() noexcept {
     revoke_all();
 #if defined(HYPRIMATE_HAS_CONTINUATION_FENCE)
-    if (m->installed) {
-        if (m->api) m->api->unsubscribe(m->plugin);
-        m->installed = false;
-    }
+    if (m->installed && m->api) m->api->unsubscribe(m->plugin);
 #endif
+    // Stock installs set this too; clearing it unconditionally lets callers
+    // drop callbacks and destroy the presentation owner next.
+    m->installed = false;
     for (auto &entry : m->pending) {
         if (entry.used) m->broker.discard_staged(entry.staged);
         entry = {};
