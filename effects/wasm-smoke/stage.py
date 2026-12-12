@@ -10,6 +10,8 @@ parser = argparse.ArgumentParser()
 parser.add_argument('output')
 parser.add_argument('--pressure-iterations', type=int, choices=range(1, 23), default=22)
 parser.add_argument('--capture-state', action='store_true')
+parser.add_argument('--private-phase-marker', action='store_true',
+                    help='embed private in-band Smoke phase diagnostics')
 args = parser.parse_args()
 root = Path(__file__).resolve().parents[2]
 out = Path(args.output)
@@ -39,6 +41,11 @@ for name in ('velocity', 'divergence', 'pressure', 'project', 'advect', 'dye', '
     # The host declares parameters; preserve native sampler declarations and shader code.
     text = re.sub(r'^uniform\s+(?:float|vec[234])\s+[^;]+;[^\n]*', '', text, flags=re.M)
     # Match the native shader's default lowp sampler2D even in a highp lifecycle preamble.
+    if name == 'smoke':
+        start = '#ifdef HYPRIMATE_SMOKE_PHASE_MARKER\n'
+        before, marker = text.split(start, 1)
+        marker, after = marker.split('#endif\n', 1)
+        text = before + (marker if args.private_phase_marker else '') + after
     text = text.replace('uniform sampler2D ', 'uniform lowp sampler2D ')
     text = re.sub(r'^out vec4 frag;', 'layout(location = 0) out vec4 frag;', text, flags=re.M)
     if name in ('dye', 'smoke'):

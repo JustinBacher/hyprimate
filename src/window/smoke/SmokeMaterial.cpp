@@ -3,6 +3,10 @@
 #include <cmath>
 #include <cstdint>
 #include <utility>
+#ifdef HYPRIMATE_DIAGNOSTICS
+#include <cstdio>
+#include <cstdlib>
+#endif
 
 #include "gl/RawGlState.hpp"
 #include "gl/Storage.hpp"
@@ -495,5 +499,17 @@ void CSmokeMaterial::draw(const CSmokeField &field,
             F(field.m_centre.y - frame.position.y));
     }
     glUniform1f(u[Fade], F(field.m_primed ? frame.fade : 0.0));
+#ifdef HYPRIMATE_DIAGNOSTICS
+    if (std::getenv("HYPRIMATE_SMOKE_SYNCHRONOUS_EVIDENCE") &&
+        std::getenv("HYPRIMATE_SMOKE_PHASE_MARKER")) {
+        GLfloat actual = 0;
+        const GLint location = u[Time];
+        if (location >= 0) glGetUniformfv(m_programs[Composite], location, &actual);
+        std::fprintf(stderr, "[hyprimate] smoke-evidence native-uniform program=%u location=%d actual_time=%.9g frame_time=%.17g field=%p source=%.17g,%.17g,%.17g,%.17g\n",
+            m_programs[Composite], location, static_cast<double>(actual), frame.time,
+            static_cast<const void *>(&field), target.source_pos.x, target.source_pos.y,
+            target.source_size.x, target.source_size.y);
+    }
+#endif
     glDrawArrays(GL_TRIANGLES, 0, 3);
 }

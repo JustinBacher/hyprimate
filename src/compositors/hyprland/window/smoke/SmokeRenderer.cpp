@@ -1,6 +1,11 @@
 #include <array>
 #include <new>
 #include <utility>
+#ifdef HYPRIMATE_DIAGNOSTICS
+#include <cstdio>
+#include <cstdlib>
+#include <string>
+#endif
 
 #include <GLES3/gl32.h>
 #include <hyprland/src/helpers/DeformableMesh.hpp>
@@ -9,6 +14,9 @@
 
 #include "compositors/hyprland/gl/NativeFramebuffer.hpp"
 #include "compositors/hyprland/gl/RawGlBracket.hpp"
+#ifdef HYPRIMATE_DIAGNOSTICS
+#include "perf/SmokeEvidence.hpp"
+#endif
 #include "smoke_shaders_generated.hpp"
 #include "compositors/hyprland/window/HyprAnimationCanvas.hpp"
 #include "compositors/hyprland/window/smoke/SmokeRenderer.hpp"
@@ -39,7 +47,7 @@ CSmokeRenderer::~CSmokeRenderer() {
 // Both callers have already checked m_owner in the current EGL binding.
 bool CSmokeRenderer::initialize() {
     if (m_ready) return true;
-    const std::array<const char *, SSmokePrograms::ProgramCount> SOURCES{
+    std::array<const char *, SSmokePrograms::ProgramCount> SOURCES{
         smoke_shader::VELOCITY.data(),
         smoke_shader::DIVERGENCE.data(),
         smoke_shader::PRESSURE.data(),
@@ -50,6 +58,16 @@ bool CSmokeRenderer::initialize() {
     // Keep failed shader construction local so neither retries nor rendering can observe
     // a partially compiled program set.
     try {
+#ifdef HYPRIMATE_DIAGNOSTICS
+        std::string marked_composite;
+        if (std::getenv("HYPRIMATE_SMOKE_PHASE_MARKER")) {
+            marked_composite = smoke_shader::COMPOSITE.data();
+            const auto line = marked_composite.find('\n');
+            if (line == std::string::npos) return false;
+            marked_composite.insert(line + 1, "#define HYPRIMATE_SMOKE_PHASE_MARKER 1\n");
+            SOURCES.back() = marked_composite.c_str();
+        }
+#endif
         decltype(m_shaders) shaders;
         SSmokePrograms programs;
         for (std::size_t i = 0; i < SOURCES.size(); ++i) {
@@ -88,6 +106,12 @@ SP<Render::IFramebuffer> CSmokeRenderer::render(
     if (!m_owner.ensure_current(CURRENT_CONTEXT) ||
         !draw.field->m_owner.ensure_current(CURRENT_CONTEXT))
         return nullptr;
+#ifdef HYPRIMATE_DIAGNOSTICS
+    if (hyprimate::smoke_evidence::enabled())
+        std::fprintf(stderr, "[hyprimate] smoke-evidence native-raster context=%p field=%p time=%.17g simulate=%u dither_enabled=%u\n",
+            static_cast<void *>(&ctx), static_cast<void *>(draw.field.get()), draw.frame.time,
+            static_cast<unsigned>(draw.simulate), static_cast<unsigned>(glIsEnabled(GL_DITHER) == GL_TRUE));
+#endif
     if (!draw.simulate && draw.field->field.framebuffer() == 0) return nullptr;
     const Render::GL::CFramebufferBindingGuard BINDINGS{g_pHyprRenderer->glBackend()};
     const auto state = ctx.saveDrawState();
