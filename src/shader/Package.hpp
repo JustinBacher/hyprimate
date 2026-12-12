@@ -305,10 +305,18 @@ namespace hyprimate::shader {
         bool requests_live_lower_scene(Event event) const noexcept;
     };
     using Values = std::vector<Value>;
+    // Values from one validated parse of the overrides, plus the decoded
+    // top-level keys actually present (even when equal to the default).
+    struct ParameterValues {
+        Values values;
+        std::vector<std::string> explicit_keys;
+    };
     std::expected<Package, std::string> load_package(const std::string &path);
     // Overrides are strictly typed; missing entries retain manifest defaults.
     std::expected<Values, std::string> parameter_values(const Package &package,
         std::string_view overrides = "{}");
+    std::expected<ParameterValues, std::string> parameter_values_with_explicit_keys(
+        const Package &package, std::string_view overrides = "{}");
     std::expected<void, std::string> validate_values(const Package &package, const Values &values);
     // Also validates programmatically constructed packages used by developer tooling.
     std::expected<void, std::string> validate_package(const Package &package);

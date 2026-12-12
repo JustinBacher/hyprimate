@@ -3,9 +3,14 @@
 #include "window/BackendParameters.hpp"
 
 #include <cmath>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
 #include <iostream>
+#include <limits>
 #include <stdexcept>
 #include <string>
+#include <unistd.h>
 
 namespace {
     using namespace hyprimate::backend;
@@ -273,6 +278,7 @@ namespace {
             {"crumpliness", real_value(0.5), 0.0, 1.0},
             {"duration_ms", real_value(600.0), 0.0, 100000.0},
             {"crumple_size", real_value(0.2), 0.0, 0.45},
+            {"shading", int_value(1), 0.0, 7.0},
         };
         auto values = shader::parameter_values(package, "{}");
         check(bool(values), "paper defaults build");
@@ -292,6 +298,33 @@ namespace {
         check(apply_named_parameter(package, *values, "crumple_size", real_value(5.0)),
             "out-of-range applies clamped");
         check(float_param(*values, package, "crumple_size") <= 0.45F, "value clamped to range");
+
+        // Float -> int coercion is guarded before conversion: only finite,
+        // integral, in-int-range values apply, and rejections do not mutate.
+        const auto shading_it = std::ranges::find_if(package.parameters,
+            [](const shader::Parameter &parameter) { return parameter.name == "shading"; });
+        check(shading_it != package.parameters.end(), "shading parameter present");
+        const auto shading_index =
+            static_cast<std::size_t>(shading_it - package.parameters.begin());
+        check(apply_named_parameter(package, *values, "shading", real_value(3.0)),
+            "integral float coerces to int parameter");
+        check((*values)[shading_index] == int_value(3), "coerced int landed");
+        check(apply_named_parameter(package, *values, "shading", real_value(999.0)),
+            "out-of-range integral float applies clamped");
+        check((*values)[shading_index] == int_value(7), "coerced int clamped to range");
+        check(apply_named_parameter(package, *values, "shading", real_value(3.0)),
+            "reset shading for rejection checks");
+        const auto shading_before = (*values)[shading_index];
+        const double rejected[] = {std::numeric_limits<double>::quiet_NaN(),
+            std::numeric_limits<double>::infinity(),
+            -std::numeric_limits<double>::infinity(), 3.0e9, -3.0e9, 2147483648.0, 2.5,
+            -2.5};
+        for (const double bad : rejected) {
+            check(!apply_named_parameter(package, *values, "shading", real_value(bad)),
+                "nonfinite/fractional/overflow float rejected for int parameter");
+            check((*values)[shading_index] == shading_before,
+                "rejected float->int conversion leaves value unchanged");
+        }
 
         // Builder: existing paper options reach package parameter names,
         // including enum-valued options as their package integer codes.
@@ -330,9 +363,71 @@ namespace {
         config.paper.open.simulationQuality = config::SimulationQuality::Adaptive;
 
         // Explicit effect_parameters keys win over mapped values.
-        const auto keys = detail::json_keys(R"({"crumpliness":0.1,"nested":{"x":1}})");
-        check(keys.size() == 2 && keys[0] == "crumpliness" && keys[1] == "nested",
-            "explicit keys are top-level only");
+        const auto parsed = shader::parameter_values_with_explicit_keys(
+            package, R"({"shad\u0069ng":1})");
+        check(bool(parsed), "escaped explicit key parses");
+        check(parsed->explicit_keys.size() == 1 && parsed->explicit_keys[0] == "shading",
+            "escaped key decodes to shading");
+        check(parsed->values[shading_index] == int_value(1),
+            "explicit default-equal value retained in values");
+        check(std::ranges::contains(parsed->explicit_keys, std::string{"shading"}),
+            "explicit shading beats mapped value even at package default");
+        const auto unexplicit = shader::parameter_values_with_explicit_keys(package, "{}");
+        check(bool(unexplicit) && unexplicit->explicit_keys.empty(),
+            "absent keys are not explicit");
+        check(!shader::parameter_values_with_explicit_keys(package, R"({"shading":})"),
+            "malformed overrides rejected");
+        check(!shader::parameter_values(package, R"({"shading":)"),
+            "malformed overrides rejected by parameter_values");
+
+        // End-to-end through the actual mapped_parameters_json consumer:
+        // a disposable loadable manifest whose shading default (1) equals
+        // the escaped explicit value, while the mapped value differs (5).
+        // If explicit-key precedence regresses in the consumer, the mapped
+        // value lands and this fails; the no-explicit control proves the
+        // mapped path itself reaches the output.
+        {
+            struct DisposableDirectory {
+                std::filesystem::path directory;
+                ~DisposableDirectory() {
+                    std::error_code error;
+                    std::filesystem::remove_all(directory, error);
+                }
+            };
+            auto pattern =
+                (std::filesystem::temp_directory_path() / "hyprimate-backend-selection-XXXXXX")
+                    .string();
+            char *created = mkdtemp(pattern.data());
+            check(created != nullptr, "mapped consumer fixture directory");
+            DisposableDirectory fixture{std::filesystem::path{created}};
+            const auto write_file = [&fixture](const char *name, const char *contents) {
+                std::ofstream stream(fixture.directory / name, std::ios::binary);
+                stream << contents;
+                check(bool(stream), "mapped consumer fixture write");
+            };
+            write_file("simple.frag",
+                "layout(location=0) out vec4 color; void main() { color=hypr_sample_source(hypr_uv); }\n");
+            write_file("effect.json",
+                R"({"version":1,"events":["open"],"fragment":"simple.frag",)"
+                R"("parameters":{"shading":{"type":"int","default":1,"min":0,"max":7}}})");
+            const std::string selector = (fixture.directory / "effect.json").string();
+            const NamedValues mapped{{"shading", int_value(5)}};
+
+            const auto controlled = mapped_parameters_json(selector, mapped, "{}");
+            check(bool(controlled), "mapped consumer loads disposable manifest");
+            check(controlled->find(R"("shading":5)") != std::string::npos,
+                "mapped shading reaches mapped_parameters_json output");
+
+            const auto explicit_wins = mapped_parameters_json(
+                selector, mapped, R"({"shad\u0069ng":1})");
+            check(bool(explicit_wins), "escaped explicit shading parses in consumer");
+            check(explicit_wins->find(R"("shading":1)") != std::string::npos,
+                "escaped explicit shading beats mapped value in consumer output");
+            check(explicit_wins->find(R"("shading":5)") == std::string::npos,
+                "mapped shading suppressed by escaped explicit key in consumer");
+            check(!mapped_parameters_json(selector, mapped, R"({"shading":})"),
+                "malformed explicit JSON fails mapped_parameters_json");
+        }
     }
 
     void workspace_selection() {

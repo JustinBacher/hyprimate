@@ -78,47 +78,6 @@ namespace hyprimate::backend {
             }
             return "0";
         }
-        // Top-level keys of a JSON object text, for explicit-wins merging.
-        // Malformed text yields the keys seen so far; parameter_values()
-        // remains the authority that rejects malformed overrides.
-        inline std::vector<std::string> json_keys(std::string_view text) {
-            std::vector<std::string> keys;
-            int depth = 0;
-            std::size_t start = 0;
-            bool in_string = false;
-            bool escaped = false;
-            for (std::size_t i = 0; i < text.size(); ++i) {
-                const char ch = text[i];
-                if (in_string) {
-                    if (escaped) {
-                        escaped = false;
-                    } else if (ch == '\\') {
-                        escaped = true;
-                    } else if (ch == '"') {
-                        in_string = false;
-                        if (depth == 1) {
-                            std::size_t colon = i + 1;
-                            while (colon < text.size() &&
-                                   (text[colon] == ' ' || text[colon] == '\t' ||
-                                       text[colon] == '\n' || text[colon] == '\r'))
-                                ++colon;
-                            if (colon < text.size() && text[colon] == ':')
-                                keys.emplace_back(text.substr(start + 1, i - start - 1));
-                        }
-                    }
-                    continue;
-                }
-                if (ch == '"') {
-                    in_string = true;
-                    start = i;
-                } else if (ch == '{' || ch == '[') {
-                    ++depth;
-                } else if (ch == '}' || ch == ']') {
-                    --depth;
-                }
-            }
-            return keys;
-        }
     }  // namespace detail
 
     // Builds the final parameter JSON for a backend-driven package request:
@@ -133,20 +92,17 @@ namespace hyprimate::backend {
         if (!resolved) return std::nullopt;
         const auto package = shader::load_package(*resolved);
         if (!package) return std::nullopt;
-        auto values = shader::parameter_values(*package, explicit_json);
-        if (!values) return std::nullopt;
-        const auto explicit_keys = detail::json_keys(explicit_json);
-        const auto explicit_set = [&](const std::string &name) {
-            return std::ranges::contains(explicit_keys, name);
-        };
+        auto parsed = shader::parameter_values_with_explicit_keys(*package, explicit_json);
+        if (!parsed) return std::nullopt;
         for (const auto &[name, value] : mapped) {
-            if (!explicit_set(name)) apply_named_parameter(*package, *values, name, value);
+            if (!std::ranges::contains(parsed->explicit_keys, name))
+                apply_named_parameter(*package, parsed->values, name, value);
         }
         std::string result = "{";
         for (std::size_t i = 0; i < package->parameters.size(); ++i) {
             if (i != 0) result += ",";
             result += "\"" + package->parameters[i].name +
-                "\":" + detail::serialize(values->at(i));
+                "\":" + detail::serialize(parsed->values.at(i));
         }
         result += "}";
         return result;

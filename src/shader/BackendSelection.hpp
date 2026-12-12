@@ -10,7 +10,10 @@
 // allows_native_fallback() says a style has no native substitution.
 
 #include <array>
+#include <algorithm>
+#include <cmath>
 #include <cstdint>
+#include <limits>
 #include <optional>
 #include <set>
 #include <string>
@@ -222,8 +225,12 @@ namespace hyprimate::backend {
                     if (number < parameter.minimum) number = static_cast<float>(parameter.minimum);
                     if (number > parameter.maximum) number = static_cast<float>(parameter.maximum);
                 } else if (candidate.type == shader::ValueType::Int) {
-                    if (candidate.integer < parameter.minimum) candidate.integer = static_cast<int>(parameter.minimum);
-                    if (candidate.integer > parameter.maximum) candidate.integer = static_cast<int>(parameter.maximum);
+                    const auto lo = std::max(parameter.minimum,
+                        static_cast<double>(std::numeric_limits<int>::min()));
+                    const auto hi = std::min(parameter.maximum,
+                        static_cast<double>(std::numeric_limits<int>::max()));
+                    if (candidate.integer < lo) candidate.integer = static_cast<int>(lo);
+                    if (candidate.integer > hi) candidate.integer = static_cast<int>(hi);
                 }
                 return candidate;
             };
@@ -237,8 +244,10 @@ namespace hyprimate::backend {
             }
             if (declared == shader::ValueType::Int && value.type == shader::ValueType::Float) {
                 const auto number = static_cast<double>(value.numbers[0]);
-                const auto rounded = static_cast<double>(static_cast<int>(number));
-                if (number != rounded) return false;
+                if (!std::isfinite(number) || std::trunc(number) != number ||
+                    number < static_cast<double>(std::numeric_limits<int>::min()) ||
+                    number > static_cast<double>(std::numeric_limits<int>::max()))
+                    return false;
                 values[i] = clamp(int_value(static_cast<int>(number)));
                 return true;
             }

@@ -1052,14 +1052,19 @@ std::expected<Package,std::string> load_package(const std::string &path) {
         return package;
     } catch(const std::exception &error) {return std::unexpected("package "+path+": "+error.what());}
 }
-std::expected<Values,std::string> parameter_values(const Package &package,std::string_view overrides) {
+std::expected<ParameterValues,std::string> parameter_values_with_explicit_keys(const Package &package,std::string_view overrides) {
     try {
         const auto json=parse(overrides);require(json.is_object(),"parameter overrides must be an object");
-        Values result;result.reserve(package.parameters.size());
-        for(const auto &[key,unused]:json.items()) {(void)unused;require(std::any_of(package.parameters.begin(),package.parameters.end(),[&](const Parameter &p){return p.name==key;}),"unknown parameter: "+key);}
-        for(const auto &p:package.parameters) {auto v=json.contains(p.name)?value(json.at(p.name),p.initial.type):p.initial;range(p,v);result.push_back(v);}
+        ParameterValues result;result.values.reserve(package.parameters.size());
+        for(const auto &[key,unused]:json.items()) {(void)unused;require(std::any_of(package.parameters.begin(),package.parameters.end(),[&](const Parameter &p){return p.name==key;}),"unknown parameter: "+key);result.explicit_keys.push_back(key);}
+        for(const auto &p:package.parameters) {auto v=json.contains(p.name)?value(json.at(p.name),p.initial.type):p.initial;range(p,v);result.values.push_back(v);}
         return result;
     }catch(const std::exception &error){return std::unexpected(error.what());}
+}
+std::expected<Values,std::string> parameter_values(const Package &package,std::string_view overrides) {
+    auto result=parameter_values_with_explicit_keys(package,overrides);
+    if(!result) return std::unexpected(result.error());
+    return std::move(result->values);
 }
 compute::KernelDesc kernel_descriptor(const Package &package, const Pass &pass) {
     compute::KernelDesc descriptor;
