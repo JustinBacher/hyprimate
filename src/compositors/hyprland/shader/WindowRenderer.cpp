@@ -31,7 +31,7 @@
 #include "compositors/hyprland/shader/HyprEnvironment.hpp"
 #include "compositors/hyprland/window/HyprContinuationOutput.hpp"
 #include "compositors/hyprland/window/bubble/BubbleWallpaper.hpp"
-#include "compositors/hyprland/shader/WindowReceiptViewport.hpp"
+#include "shader/WindowReceiptViewport.hpp"
 #include "perf/SmokeEvidence.hpp"
 #include "window/construction/ConstructionOwnershipDiagnostics.hpp"
 #include "window/construction/ConstructionGpuDiagnostics.hpp"
