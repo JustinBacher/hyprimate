@@ -194,6 +194,7 @@ namespace hyprimate::construction::studies {
         bool departing = false;
         const bool reeling =
             !work && crane.lift == 0 && crane.payout > 0 && (!crane.attached || crane.slack == 1);
+        const double previous_payout = crane.payout;
         if (work) {
             if (crane.extend < 1) {
                 const Vec2 gap = crane.base - station;
@@ -283,10 +284,20 @@ namespace hyprimate::construction::studies {
         }
         if (crane.payout > 0) {
             const double clearance = std::min(crane.anchor[0].y, crane.anchor[1].y) - 38;
-            // An abruptly raised load can overtake the sheave. Raise it at a
-            // bounded rate rather than teleporting the boom to the new clearance.
-            crane.aim.y = std::max(previous_aim_y - 180 * dt, std::min(crane.aim.y, clearance));
-            crane.aim_v.y = std::max(-180.0, crane.aim_v.y);
+            // An abruptly raised load can overtake the sheave. Raise it at a bounded rate
+            // rather than teleporting the boom to the new clearance. That recovery cap is
+            // owed on any step that begins with payout incomplete or changes it (including
+            // the step that completes payout), and whenever the aim actually breaches the
+            // clearance line. A settled drag (payout already complete and unchanged on this
+            // step) that the aim already clears is normal following and must keep pace with
+            // the load at any speed.
+            const bool recovering = previous_payout < 1 || crane.payout != previous_payout ||
+                                    previous_aim_y > clearance || crane.aim.y > clearance;
+            if (recovering) {
+                crane.aim.y =
+                    std::max(previous_aim_y - 180 * dt, std::min(crane.aim.y, clearance));
+                crane.aim_v.y = std::max(-180.0, crane.aim_v.y);
+            }
         }
         const Vec2 stowed = stowed_pin(crane.base, side);
         crane.pin = stowed + (crane.aim - stowed) * ease(crane.extend);

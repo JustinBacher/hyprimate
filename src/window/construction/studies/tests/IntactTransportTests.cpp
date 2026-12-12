@@ -524,12 +524,76 @@ namespace {
         }
         CHECK(false);
     }
+    struct UpwardDragResult {
+        double min_clearance = 0;
+        double sheave_ratio = 0;
+        bool settled = false;
+    };
+
+    UpwardDragResult upward_drag(double upward_speed, int ticks) {
+        IntactTransport model{IntactTransportKind::Crane, 1307};
+        for (int k = 0; k < 240; ++k) model.step(input(START, true));
+        UpwardDragResult result;
+        if (!model.crane() || model.crane()->wire_count != 2) {
+            CHECK(false);
+            return result;
+        }
+        const auto &settled_rig = *model.crane();
+        result.settled = settled_rig.wires[0].attached && settled_rig.wires[0].taut;
+        CHECK(result.settled);
+        if (!result.settled) return result;
+        const double start_sheave_y = settled_rig.sheave.y;
+        const double start_clearance =
+            std::min(settled_rig.wires[0].end.y, settled_rig.wires[1].end.y) - settled_rig.sheave.y;
+        // Precondition for isolating #35: the sheave starts already clear of the 38 px
+        // clearance line in advance_crane, so the 180 px/s recovery cap should not engage.
+        CHECK(start_clearance >= 38);
+        result.min_clearance = start_clearance;
+        const double body_rise = upward_speed * ticks * TICK;
+        double end_sheave_y = start_sheave_y;
+        for (int k = 0; k < ticks; ++k) {
+            const Box body{START.x, START.y - upward_speed * (k + 1) * TICK, START.w, START.h};
+            model.step(input(body, true));
+            if (!model.crane() || model.crane()->wire_count != 2) {
+                CHECK(false);
+                return result;
+            }
+            const auto &rig = *model.crane();
+            check_wires(rig, model.face());
+            CHECK(rig.wires[0].attached && rig.wires[0].taut);
+            const double clearance =
+                std::min(rig.wires[0].end.y, rig.wires[1].end.y) - rig.sheave.y;
+            result.min_clearance = std::min(result.min_clearance, clearance);
+            end_sheave_y = rig.sheave.y;
+        }
+        result.sheave_ratio = body_rise > 0 ? (start_sheave_y - end_sheave_y) / body_rise : 0;
+        return result;
+    }
+
+    // #35 reproducer: a continuous upward drag that starts already clear is normal following,
+    // not the abrupt clearance recovery in payout_clearance_does_not_snap_the_sheave. The slow
+    // drag (120 px/s, below the 180 px/s recovery cap) is the control and passes today; the
+    // fast drag (720 px/s in 6 px/tick steps, no teleport) currently has its sheave held to
+    // the recovery cap, so it lags the load, breaches the 38 px clearance and can cross the
+    // wire ends. A fix must keep the fast case clear and tracking while the abrupt case above
+    // still does not snap.
+    void fast_upward_drag_keeps_already_clear_sheave_tracking() {
+        const UpwardDragResult slow = upward_drag(120, 60);
+        CHECK(slow.settled);
+        CHECK(slow.min_clearance >= 38);
+        CHECK(slow.sheave_ratio > .6);
+        const UpwardDragResult fast = upward_drag(720, 42);
+        CHECK(fast.settled);
+        CHECK(fast.min_clearance >= 38);
+        CHECK(fast.sheave_ratio > .6);
+    }
 
 
 }  // namespace
 
 int main() {
     payout_clearance_does_not_snap_the_sheave();
+    fast_upward_drag_keeps_already_clear_sheave_tracking();
     resize_grab_does_not_resume_a_settling_carry();
     worker_scale_and_hidden_simulation();
     for (double hz : {60., 120., 144.}) crew_gathers_lifts_plants_and_disperses(hz);
