@@ -82,18 +82,6 @@ class CAnimationTransformer final : public Render::IWindowTransformer {
         std::uint64_t serial = 0;
     };
     ContentSource m_content_source;
-    struct MappedBlurPair {
-        Render::CRenderContext *context = nullptr;
-        CContentSourcePass *receipt = nullptr;
-        std::uint64_t serial = 0, tick = 0;
-        unsigned event = 0;
-        Render::SWindowTransformContext placement;
-        CBox input_box, output_box;
-        SP<Render::IFramebuffer> native_color, native_shape, color, matte;
-        double scale = 0;
-        std::uint32_t transform = 0;
-    };
-    std::optional<MappedBlurPair> m_blur_pair;
     struct MappedSceneCandidate {
         WP<Render::IFramebuffer> input, output;
         Render::CRenderContext *context = nullptr;
@@ -110,6 +98,20 @@ class CAnimationTransformer final : public Render::IWindowTransformer {
 #endif
     };
     std::optional<MappedSceneCandidate> m_scene_candidate;
+    struct MappedBlurPair {
+        Render::CRenderContext *context = nullptr;
+        CContentSourcePass *receipt = nullptr;
+        std::uint64_t serial = 0, tick = 0, worker_serial = 0;
+        unsigned event = 0;
+        Render::SWindowTransformContext placement;
+        CBox input_box, output_box;
+        SP<Render::IFramebuffer> native_color, native_shape, color, matte;
+        double scale = 0;
+        std::uint32_t transform = 0;
+        std::optional<MappedSceneCandidate> candidate;
+        bool drawn_eligible = false, owner_drew = false;
+    };
+    std::optional<MappedBlurPair> m_blur_pair;
 #ifndef HYPRLAND_TRANSFORM_SCENE_RECEIPT_ABI
     struct PendingPresent {
         std::uint64_t serial = 0, monitor = 0, frame = 0;

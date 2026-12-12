@@ -193,10 +193,10 @@ void CAnimationTransformer::stock_best_effort_draw(
                                 m_handle, draw.serial, draw.monitor, draw.frame);
 #ifdef HYPRIMATE_WORKER_RECEIPT_MARKER
                         if (confirmed && hyprimate::perf::worker_receipt::enabled()) {
-                            std::fprintf(stderr, "[hyprimate] window worker best-effort-present serial=%llu monitor=%llu frame=%llu\n",
+                            std::fprintf(stderr, "[hyprimate] window worker best-effort-present serial=%llu monitor=%llu frame=%llu handle=%u:%u\n",
                                 static_cast<unsigned long long>(draw.serial),
                                 static_cast<unsigned long long>(draw.monitor),
-                                static_cast<unsigned long long>(draw.frame));
+                                static_cast<unsigned long long>(draw.frame), m_handle.index, m_handle.generation);
                             if (draw.marker.valid) {
                                 hyprimate::perf::worker_receipt::staged = draw.marker;
                                 hyprimate::perf::worker_receipt::accept(
@@ -417,25 +417,69 @@ SWindowTransformBuffer CAnimationTransformer::transform(CRenderContext &ctx,
             m_port.session_unlocked() && window && window->mapped() && window->m_ruleApplicator &&
             !window->m_ruleApplicator->noScreenShare().valueOrDefault();
 #ifdef HYPRIMATE_DIAGNOSTICS
-        if (std::getenv("HYPRIMATE_MAPPED_BLUR_REJECT_MATTE")) matched = false;
+        static bool rejected = false;
+        if (matched && !rejected && std::getenv("HYPRIMATE_MAPPED_BLUR_REJECT_MATTE")) {
+            rejected = true;
+            matched = false;
+        }
 #endif
         if (!matched) {
+            if (pair.candidate)
+                m_animations.discard_mapped_worker_presentation(m_handle, pair.worker_serial,
+                    pair.candidate->monitor, pair.candidate->raster.frame);
             CHyprAnimationCanvas fallback{ctx, m_port.canvas_resources()};
             fallback.copy_native_layer(pair.color, pair.native_color, pair.input_box, pair.output_box);
             fallback.copy_native_layer(pair.matte, pair.native_shape, pair.input_box, pair.output_box);
             m_animations.fail_mapped_lifecycle(m_handle, m_port.monitor_identity(pair.placement.monitor.lock()));
+        } else {
+            if (pair.owner_drew) m_port.continuation_owner_drew(m_handle, m_window, ctx);
+            if (pair.candidate) {
+                const auto &c = *pair.candidate;
+                if (pair.drawn_eligible) {
+                    CHyprAnimationCanvas canvas{ctx, m_port.canvas_resources()};
+                    const Draw<CHyprAnimationCanvas> draw{.canvas = &canvas, .image = &pair.native_color,
+                        .source = c.source, .output = c.output_box, .canvas_box = c.canvas_box,
+                        .image_origin = c.image_origin, .image_size = c.image_size, .scale = c.scale,
+                        .real_pass = true, .monitor = c.monitor, .window = c.raster.window,
+                        .frame = c.raster.frame, .worker_raster_serial = c.raster.serial,
+                        .output_transform = c.transform};
+                    try {
+                        if (m_animations.confirm_mapped_worker_drawn(m_handle, draw)) {
+#ifndef HYPRLAND_TRANSFORM_SCENE_RECEIPT_ABI
+#ifdef HYPRIMATE_WORKER_RECEIPT_MARKER
+                            hyprimate::perf::worker_receipt::staged = c.marker;
+#endif
+                            stock_best_effort_draw(monitor, c.raster.serial, c.raster.frame);
+#endif
+                        }
+                    } catch (...) {}
+                }
+                m_scene_candidate = std::move(pair.candidate);
+            }
         }
 #ifdef HYPRIMATE_DIAGNOSTICS
         if (std::getenv("HYPRIMATE_MAPPED_BLUR_TRACE"))
-            LOG(Log::INFO, "[hyprimate] mapped-blur phase={} handle={}:{} receipt={} event={} tick={}",
+            LOG(Log::INFO, "[hyprimate] mapped-blur phase={} handle={}:{} receipt={} event={} tick={} worker_serial={}",
                 matched ? "matte" : "fallback", m_handle.index, m_handle.generation,
-                pair.serial, pair.event, pair.tick);
+                pair.serial, pair.event, pair.tick, pair.worker_serial);
 #endif
         return {.framebuffer = pair.matte, .box = pair.output_box};
     }
     if (shader_matte)
         return {.framebuffer = input.framebuffer, .box = input.box, .success = false};
-    m_blur_pair.reset();
+    if (m_blur_pair) {
+        auto pair = std::move(*m_blur_pair);
+        m_blur_pair.reset();
+        if (pair.candidate)
+            m_animations.discard_mapped_worker_presentation(m_handle, pair.worker_serial,
+                pair.candidate->monitor, pair.candidate->raster.frame);
+        if (pair.context == &ctx) {
+            CHyprAnimationCanvas fallback{ctx, m_port.canvas_resources()};
+            fallback.copy_native_layer(pair.color, pair.native_color, pair.input_box, pair.output_box);
+            fallback.copy_native_layer(pair.matte, pair.native_shape, pair.input_box, pair.output_box);
+            m_animations.fail_mapped_lifecycle(m_handle, m_port.monitor_identity(pair.placement.monitor.lock()));
+        }
+    }
     if (!active() || context.standalone || context.renderingSnapshot || !context.monitor) {
         return input;
     }
@@ -447,7 +491,9 @@ SWindowTransformBuffer CAnimationTransformer::transform(CRenderContext &ctx,
         // A missing or replaced physical color source retires only the
         // owning instance, never a mirror, capture, or matte attempt.
         if (SHADER && eligibility.pass() == PassKind::Live && !eligibility.captures_pixels() &&
-            ctx.m_data.currentFB && m_content_source.context == &ctx &&
+            !eligibility.workspace_switch() &&
+            ctx.m_data.currentFB && m_content_source.context == &ctx && m_content_source.receipt &&
+            m_content_source.receipt->matches_owner(m_window.lock()) &&
             m_content_source.framebuffer.lock() == ctx.m_data.currentFB) {
             m_animations.fail_mapped_lifecycle(m_handle, m_port.monitor_identity(context.monitor.lock()));
         }
@@ -508,6 +554,7 @@ SWindowTransformBuffer CAnimationTransformer::transform(CRenderContext &ctx,
             !contains_native || input.box.size() != SIZE || !shape ||
             shape->owner.lock() != window || shape->monitor.lock() != context.monitor.lock() ||
             shape->scale != SCALE || m_content_source.includes_underlay) {
+            fail_owned_source();
             return {.framebuffer = input.framebuffer, .box = input.box, .success = false};
         }
     }
@@ -578,8 +625,9 @@ SWindowTransformBuffer CAnimationTransformer::transform(CRenderContext &ctx,
         return {.framebuffer = input.framebuffer, .box = input.box, .success = false};
     }
     // Stock continuation owner proof: the live real draw just succeeded.
-    if (SHADER && input.success && !BLUR_MASK && !canvas.captures_pixels() && !DRAW.includes_desktop_pixels)
-        m_port.continuation_owner_drew(m_handle, m_window, ctx);
+    const bool owner_drew = SHADER && input.success && !BLUR_MASK && !canvas.captures_pixels() &&
+        !DRAW.includes_desktop_pixels;
+    if (owner_drew && !PAIRED_BLUR) m_port.continuation_owner_drew(m_handle, m_window, ctx);
 #ifdef HYPRIMATE_WORKER_RECEIPT_MARKER
     const auto worker_marker = hyprimate::perf::worker_receipt::staged;
 #endif
@@ -602,7 +650,7 @@ SWindowTransformBuffer CAnimationTransformer::transform(CRenderContext &ctx,
     // is intentionally true here. The private draw neither proves the later scene
     // composite/output commit nor pixel parity with the eventual close snapshot.
     const auto monitor = context.monitor.lock();
-    if (SHADER && TRANSFORMED && input.success && !BLUR_MASK && !DRAW.includes_desktop_pixels &&
+    const bool drawn_eligible = SHADER && TRANSFORMED && input.success && !BLUR_MASK && !DRAW.includes_desktop_pixels &&
         worker_raster.serial && m_content_source.receipt && m_content_source.context == &ctx &&
         m_content_source.receipt->matches_owner(m_window.lock()) &&
         m_content_source.framebuffer.lock() == ctx.m_data.currentFB &&
@@ -614,7 +662,8 @@ SWindowTransformBuffer CAnimationTransformer::transform(CRenderContext &ctx,
         !(ctx.m_data.renderModif.enabled && !ctx.m_data.renderModif.modifs.empty()) &&
         hyprimate::shader::PresentationTracker::monitor_draw_eligible(
             canvas.captures_pixels(), CHyprAnimationCanvas::exports_output(ctx)) &&
-        !canvas.workspace_switch() && m_port.session_unlocked()) {
+        !canvas.workspace_switch() && m_port.session_unlocked();
+    if (drawn_eligible && !PAIRED_BLUR) {
         auto drawn = DRAW;
         drawn.window = worker_raster.window;
         drawn.frame = worker_raster.frame;
@@ -629,10 +678,11 @@ SWindowTransformBuffer CAnimationTransformer::transform(CRenderContext &ctx,
     }
     // This is only a candidate. Native Hyprland must report the final color
     // composite; a successful transformed work buffer is not scene acceptance.
+    std::optional<MappedSceneCandidate> candidate;
     if (SHADER && TRANSFORMED && !BLUR_MASK && !DRAW.includes_desktop_pixels && worker_raster.serial &&
         hyprimate::animation::close_detail::physical_monitor(ctx, context.monitor.lock()) &&
         m_port.session_unlocked()) {
-        m_scene_candidate = MappedSceneCandidate{.input = input.framebuffer, .output = canvas.layer(),
+        candidate = MappedSceneCandidate{.input = input.framebuffer, .output = canvas.layer(),
             .context = &ctx, .source = DRAW.source, .output_box = DRAW.output,
             .canvas_box = DRAW.canvas_box, .image_origin = DRAW.image_origin,
             .image_size = DRAW.image_size, .monitor = DRAW.monitor, .scale = DRAW.scale, .raster = worker_raster,
@@ -645,6 +695,7 @@ SWindowTransformBuffer CAnimationTransformer::transform(CRenderContext &ctx,
 #endif
         };
     }
+    if (!PAIRED_BLUR) m_scene_candidate = candidate;
     if (TRANSFORMED && !BLUR_MASK && !canvas.captures_pixels()) {
         m_animations.profile_transformed(m_handle, DRAW.monitor);
 #ifdef HYPRIMATE_DIAGNOSTICS
@@ -668,19 +719,23 @@ SWindowTransformBuffer CAnimationTransformer::transform(CRenderContext &ctx,
         LOG(Log::INFO, "[hyprimate] cloth resize outer handle={}:{} source={},{},{},{}",
             m_handle.index, m_handle.generation, SOURCE.x, SOURCE.y, SOURCE.w, SOURCE.h);
     if (PAIRED_BLUR) {
-        if (!TRANSFORMED || !canvas.matte_layer())
+        if (!TRANSFORMED || !canvas.matte_layer()) {
+            fail_owned_source();
             return {.framebuffer = input.framebuffer, .box = input.box, .success = false};
+        }
         m_blur_pair = MappedBlurPair{.context = &ctx, .receipt = m_content_source.receipt,
-            .serial = m_content_source.serial, .tick = canvas.paired_tick(), .event = canvas.paired_event(),
+            .serial = m_content_source.serial, .tick = canvas.paired_tick(), .worker_serial = worker_raster.serial,
+            .event = canvas.paired_event(),
             .placement = context, .input_box = input.box, .output_box = CANVAS,
             .native_color = input.framebuffer, .native_shape = canvas.mapped_blur_shape(),
             .color = canvas.layer(), .matte = canvas.matte_layer(), .scale = SCALE,
-            .transform = static_cast<std::uint32_t>(context.monitor->m_transform)};
+            .transform = static_cast<std::uint32_t>(context.monitor->m_transform),
+            .candidate = std::move(candidate), .drawn_eligible = drawn_eligible, .owner_drew = owner_drew};
 #ifdef HYPRIMATE_DIAGNOSTICS
         if (std::getenv("HYPRIMATE_MAPPED_BLUR_TRACE"))
-            LOG(Log::INFO, "[hyprimate] mapped-blur phase=prepared handle={}:{} receipt={} event={} tick={}",
+            LOG(Log::INFO, "[hyprimate] mapped-blur phase=prepared handle={}:{} receipt={} event={} tick={} worker_serial={}",
                 m_handle.index, m_handle.generation, m_content_source.serial,
-                canvas.paired_event(), canvas.paired_tick());
+                canvas.paired_event(), canvas.paired_tick(), worker_raster.serial);
 #endif
     }
     return {.framebuffer = canvas.layer(), .box = CANVAS};
