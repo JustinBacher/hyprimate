@@ -75,7 +75,7 @@ DIAG_ENV = {'HYPRIMATE_SMOKE_SYNCHRONOUS_EVIDENCE': '1',
             'HYPRIMATE_SMOKE_PRIVATE_DIAGNOSTICS': 'lifecycle'}
 CONFIRM_RE = re.compile(r'\[hyprimate\] smoke-evidence close .*?fadeout=(\d+) revision=(\d+)')
 ROUTE_RE = re.compile(r'\broute=(\S+)')
-PROBE_RE = re.compile(r'\[hyprimate\] close-guard-probe kind=(\S+).*?fadeout=(\d+).*?denied=(\d+)(?: unchanged=(\d+))?(?: restored=(\d+))?')
+PROBE_RE = re.compile(r'\[hyprimate\] close-guard-probe kind=(\S+).*?fadeout=(\d+).*?denied=(\d+)(?: unchanged=(\d+))?(?: restored=(\d+))?(?: replacement=(\d+))?')
 COPY_RE = r'shader close source copies=(\d+) copy_bytes=(\d+)'
 CONFIRM_ROUTE = 'lifecycle-pose-owner'
 PENDING_NATIVE_RE = re.compile(r'\[hyprimate\] close-worker-witness pending-native fadeout=(\d+)')
@@ -88,7 +88,8 @@ HOLD_FIELDS = ('source_token', 'serial', 'correlation')
 R5_ARMS = ('positive-once', 'forbidden-capture', 'pending-native',
            'stale-probe-transform', 'stale-probe-texture',
            'stale-probe-fakeframe', 'stale-probe-transformed-source',
-           'stale-probe-no-swapchain', 'stale-probe-capture')
+           'stale-probe-no-swapchain', 'stale-probe-capture',
+           'stale-probe-producer-framebuffer')
 
 
 def parse_handshake(text):
@@ -102,7 +103,9 @@ def parse_handshake(text):
         probes.append({'kind': m.group(1), 'fadeout': int(m.group(2)),
                        'denied': int(m.group(3)),
                        'unchanged': int(m.group(4)) if m.group(4) else None,
-                       'restored': int(m.group(5)) if m.group(5) else None, 'pos': m.start()})
+                       'restored': int(m.group(5)) if m.group(5) else None,
+                       'replacement': int(m.group(6)) if m.group(6) else None,
+                       'pos': m.start()})
     for m in PENDING_NATIVE_RE.finditer(text):
         pending_native.append({'fadeout': int(m.group(1)), 'pos': m.start()})
     return dict(confirms=confirms, probes=probes, pending_native=pending_native,
@@ -544,27 +547,52 @@ def arm_stale_probe(session, package, kind):
     also needs guard.monitor); otherwise no line is emitted. denied=1
     calls physical_failure (interrupting the owner); denied=0 means the
     guard accepted tampered state and fails the arm. No altered pixels
-    are drawn. Harness-side: native-visible-or-erased polling + erasure;
+    are drawn. The producer-framebuffer kind first swaps the actual IFadeout
+    producer framebuffer (native->framebuffer(MONITOR), reached via a legally
+    formed protected member pointer applied to the base object) for a
+    different real allocated buffer, then falls through to the normal draw,
+    whose own valid() must deny. The fixture presents palette-permuted marks
+    around the output center, distinct from the native original box, so this
+    arm additionally requires zero recentered package marks in every captured
+    frame and (in check_r5_arm) no lifecycle confirm for the probed fadeout.
+    Harness-side: native-visible-or-erased polling + erasure;
     probe-token and confirm-ordering checks are in check_r5_arm."""
     background = setup_close(session, package)
     open_marked(session, 'r5-probe-' + kind, 72)
     session.hc('hyprimate:profile', 'start')
     session.close('r5-probe-' + kind)
     native_seen = 0
+    recentered_seen = 0
+    # setup_close pins 1280x960 scale 1 transform 0; the package presents the
+    # 440x300 specimen centered, i.e. at ((1280-440)/2, (960-300)/2).
+    centered = ((1280 - 440) // 2, (960 - 300) // 2)
     deadline = time.monotonic() + 2.0
     while time.monotonic() < deadline:
         frame = session.snap('probe-' + kind)
         native_seen = max(native_seen, marks_matching(frame, 72, 96, background, tol=70))
+        if kind == 'producer-framebuffer':
+            recentered_seen = max(recentered_seen, marks_matching(
+                frame, centered[0], centered[1], background, permuted=True, tol=45))
         if ImageChops.difference(frame, background).getbbox() is None:
             break
         time.sleep(.1)
+    if kind == 'producer-framebuffer':
+        require(recentered_seen == 0,
+                ('recentered package marks presented after producer swap', recentered_seen))
     report = close_profile(session)
     evidence.save(session.out / f'probe-{kind}-profile.json', report)
     wait_erased(session, background, f'probe-{kind}-erased')
     return dict(arm='stale-probe-' + kind, probe_kind=kind,
-                native_marks_seen=native_seen, draws=window_close_draws(report),
-                scope='Diagnostic probe only; altered values never drawn. '
-                      'Pixels: native-or-erased, never old owner frame asserted.')
+                native_marks_seen=native_seen,
+                recentered_package_marks_seen=recentered_seen,
+                draws=window_close_draws(report),
+                scope=('Producer framebuffer replaced with a real allocated buffer before the '
+                      'deferred draw\'s own valid() denied it; zero recentered package marks, '
+                      'no lifecycle receipt for the fadeout (check_r5_arm), pixels '
+                      'native-or-erased. Ordinary control: positive-once arm.'
+                      if kind == 'producer-framebuffer' else
+                      'Diagnostic probe only; altered values never drawn. '
+                      'Pixels: native-or-erased, never old owner frame asserted.'))
 
 
 def arm_stale_probe_transform(session, package):
@@ -652,6 +680,9 @@ def check_r5_arm(arm, lifecycle, hs):
                              if pr['kind'] == kind and pr['denied'] == 0]
         require(not tampered_accepted,
                 (f'{arm}: guard accepted tampered state (denied=0)', tampered_accepted))
+        if kind == 'producer-framebuffer':
+            require(all(pr.get('replacement') == 1 and pr.get('restored') == 1 for pr in denied),
+                    (f'{arm}: producer buffer not installed/restored on denied probes', denied))
         if kind in ('fakeframe', 'transformed-source', 'no-swapchain', 'capture'):
             require(all(pr.get('unchanged') == 1 and pr.get('restored') == 1 for pr in denied),
                     (f'{arm}: tampered callback mutated owner or flag not restored', denied))
@@ -679,6 +710,7 @@ def run_r5_arms(args, out, plugin, node, package, manifest):
                 'stale-probe-fakeframe': lambda s, p: arm_stale_probe_context(s, p, 'fakeframe'),
                 'stale-probe-transformed-source': lambda s, p: arm_stale_probe_context(s, p, 'transformed-source'),
                 'stale-probe-no-swapchain': lambda s, p: arm_stale_probe_context(s, p, 'no-swapchain'),
+                'stale-probe-producer-framebuffer': lambda s, p: arm_stale_probe(s, p, 'producer-framebuffer'),
                 'stale-probe-capture': lambda s, p: arm_stale_probe_context(s, p, 'capture')}
     lifecycle = 'window_lifecycle' in manifest
     worker = bool((manifest.get('window_lifecycle') or {}).get('worker'))
