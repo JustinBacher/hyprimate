@@ -313,20 +313,15 @@ already-composed wake pixels from capture. Window packages using optional
 Separately authorized observation scopes may still borrow a validated source
 for a post-wallpaper render.
 
-Evidence is recorded as `ContinuationEvidence::Stock` and is deliberately weaker
-than the fence's:
-
-| Class | Meaning |
-| --- | --- |
-| issued | a PostWallpaper or PostWindows pass element was added for this frame |
-| executed | its draw ran in a live, real, non-capture, non-snapshot, non-read-only target on the intended monitor with the session unlocked |
-| presented | the monitor's output present event arrived for that frame |
-
-`composed` derives from `executed` and `queued`/`result` from `presented`. A
-frame whose element did not run, or whose present did not arrive before the next
-acquisition, fails closed and retires the output's scopes; nothing is rolled
-back. Stock receipts are never cleanup or exclusion evidence, and a Stock
-witness cannot satisfy a Fence-only path or the reverse.
+Stock can record that an element was **issued** (added to the output pass)
+or **executed** (drawn on the intended live output while the session was
+unlocked). Neither proves that the output presented those pixels. The stock
+present event does not identify which continuation composition it belongs to,
+so stock compositions are not promoted to committed layers. Unassociated
+compositions are canceled at the next render boundary; their scopes retire.
+An unrelated present cannot confirm or cancel a newer composition. The
+private fence's associated receipts and the separate best-effort mapped
+worker acknowledgements are unchanged.
 
 In the historical stock owner-wake experiment, owner proof was the owner's own live, real animation draw in the same frame
 (`CHyprWindowPort::continuation_owner_drew`); a sample whose owner did not draw
