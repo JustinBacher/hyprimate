@@ -120,6 +120,9 @@ namespace hyprimate::wasm {
         }
         return true;
     }
+    // All spans/pointers below are borrowed through the worker invocation
+    // (see Instance::run_worker): they must survive unmutated until completion,
+    // fault, or cancellation.
     struct WorkerExchange {
         std::span<const std::byte> handoff;
         std::uint32_t handoff_bytes{};
@@ -189,8 +192,17 @@ namespace hyprimate::wasm {
         [[nodiscard]] std::expected<void, std::string> initialize_continuation(const Module& module);
         [[nodiscard]] std::expected<void, std::string> initialize_worker(const Module& module, StoreReservation&& reservation);
         // Exclusively owned by one lane. Pending retains the same invocation;
-        // poll it again on that lane. No borrowed guest memory escapes. Errors
-        // fault the worker; explicit cancellation discards output without faulting it.
+        // poll it again on that lane with the same borrowed objects. No borrowed
+        // guest memory escapes. Errors fault the worker; explicit cancellation
+        // discards output without faulting it.
+        // Borrowed until Pose/Complete, a faulting error, or cancel_worker()
+        // after Pending (the first call's objects govern resumed polls): job is
+        // copied in; parameters (its elements), output_specs, packet, storage,
+        // profile and exchange are borrowed. Through exchange, handoff,
+        // continuation_specs, each continuation_buffers span, the
+        // publication_receipts elements and the obstacles pointee are borrowed
+        // too and must not be mutated, resized or destroyed meanwhile. The
+        // owning lane caller retains all of them for that whole span.
         [[nodiscard]] std::expected<WorkerStatus, std::string> run_worker(
             const HyprimateWindowWorkerJobV1& job, std::span<const HyprimateParameterV1> parameters,
             std::span<const WorkerOutputSpec> output_specs, WorkerPacket& packet,

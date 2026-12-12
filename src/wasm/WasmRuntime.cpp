@@ -563,7 +563,6 @@ namespace hyprimate::wasm {
             std::chrono::steady_clock::time_point deadline{};
             std::uint64_t fuel_limit{};
             ExecutionStatistics* profile{};
-            std::size_t calls_before{}, transferred_before{};
             std::chrono::steady_clock::time_point started{};
         };
 
@@ -1012,8 +1011,11 @@ namespace hyprimate::wasm {
         if (worker_profile(profile) && !continuations && exports.size() != 1)
             return std::unexpected("Worker modules require exactly one entry point");
 #ifndef WASMTIME_FEATURE_ASYNC
-        if (profile == ImportProfile::PaperOpenFiberProbe)
-            return std::unexpected("Wasmtime async support is unavailable");
+        // Worker quanta require async yields; no supported non-async v51 SDK is
+        // known locally, so this branch is inactive on supported routes. Legacy
+        // and lifecycle synchronous profiles remain available without async.
+        if (worker_profile(profile) || profile == ImportProfile::PaperOpenFiberProbe)
+            return std::unexpected("Worker profiles require Wasmtime async support");
 #endif
         const auto scan_error = scan_module(bytes);
         if (!scan_error.empty()) return std::unexpected(std::string(scan_error));
@@ -1786,8 +1788,6 @@ namespace hyprimate::wasm {
             pending->storage = storage;
             pending->fuel_limit = fuel_per_quantum * MaxWorkerQuanta;
             pending->profile = profile;
-            pending->calls_before = state.calls;
-            pending->transferred_before = state.transferred;
             pending->started = profile ? SteadyClock::now() : SteadyClock::time_point{};
             if (exchange && !exchange->continuation_specs.empty()) {
                 if (!v3 || !state.continuation_enabled ||
@@ -1808,10 +1808,14 @@ namespace hyprimate::wasm {
                 {pending->continuation_strides.data(), exchange ? exchange->continuation_specs.size() : 0}};
             impl_->worker = std::move(pending);
             state.continuation = impl_->worker->continuation.strides.empty() ? nullptr : &impl_->worker->continuation;
+#ifdef WASMTIME_FEATURE_ASYNC
             if (auto* error = wasmtime_context_fuel_async_yield_interval(state.context, fuel_per_quantum))
                 return fault(error_message(error));
+#endif
             if (auto* error = wasmtime_context_set_fuel(state.context, impl_->worker->fuel_limit))
                 return fault(error_message(error));
+            // Counters describe this invocation only: reset here, then accumulate
+            // state.* directly at completion (never subtract a prior invocation).
             state.calls = 0;
             state.math_calls = 0;
             state.math_host_calls = 0;
@@ -1831,7 +1835,7 @@ namespace hyprimate::wasm {
                 &impl_->fiber_result, 1, &impl_->fiber_trap, &impl_->fiber_error);
             if (!impl_->future) return fault("Wasmtime async worker call allocation failed");
 #else
-            executed = invoke(state, 0, nullptr, worker_callback, &impl_->worker->call, profile, true);
+            return fault("Worker profiles require Wasmtime async support");
 #endif
         }
 #ifdef WASMTIME_FEATURE_ASYNC
@@ -1849,10 +1853,10 @@ namespace hyprimate::wasm {
         if (impl_->worker->profile) {
             auto* stats = impl_->worker->profile;
             stats->entry_calls += 1;
-            stats->host_calls += static_cast<std::uint64_t>(state.calls - impl_->worker->calls_before);
+            stats->host_calls += static_cast<std::uint64_t>(state.calls);
             stats->math_calls += static_cast<std::uint64_t>(state.math_calls);
             stats->math_host_calls += static_cast<std::uint64_t>(state.math_host_calls);
-            stats->transfer_bytes += static_cast<std::uint64_t>(state.transferred - impl_->worker->transferred_before);
+            stats->transfer_bytes += static_cast<std::uint64_t>(state.transferred);
             stats->inclusive_ns += elapsed_ns(impl_->worker->started, SteadyClock::now());
         }
         if (impl_->fiber_error) {
@@ -1875,12 +1879,12 @@ namespace hyprimate::wasm {
         const auto active_specs = call.specs;
         const auto active_storage = impl_->worker->storage;
         auto& active_packet = *impl_->worker->packet;
-        if (profile) {
+        if (impl_->worker->profile) {
             std::uint64_t remaining{};
             if (auto* error = wasmtime_context_get_fuel(state.context, &remaining))
                 return fault(error_message(error));
             if (remaining > impl_->worker->fuel_limit) return fault("Invalid worker fuel balance");
-            profile->worker_fuel += impl_->worker->fuel_limit - remaining;
+            impl_->worker->profile->worker_fuel += impl_->worker->fuel_limit - remaining;
         }
         if (!executed) return fault(executed.error());
         state.tick_active = false;

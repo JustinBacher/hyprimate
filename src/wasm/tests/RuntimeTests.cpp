@@ -923,6 +923,17 @@ namespace {
             admission_as({"hyprimate_window_worker_v1", field, 1}, ImportProfile::WindowWorkerResizeV2, true);
             admission_as({"hyprimate_window_worker_v1", field, 1}, ImportProfile::WindowWorkerV3, true);
         }
+#ifndef WASMTIME_FEATURE_ASYNC
+        {
+            const auto plain = fixture({}, noop);
+            Module legacy;
+            expect(legacy.prepare(std::as_bytes(std::span(plain)), exports).has_value(),
+                   "non-async SDK keeps legacy synchronous profile");
+            Module worker;
+            expect(!worker.prepare(std::as_bytes(std::span(plain)), exports, ImportProfile::WindowWorkerV1),
+                   "non-async SDK rejects worker profile at preparation");
+        }
+#endif
 
         // Scalar math is available to lifecycle and worker profiles and the private Paper probe, with exact f64 signatures.
         for (const auto field : {"sin", "cos", "exp", "expm1", "atan2", "hypot", "hypot3", "pow"}) {
@@ -1170,6 +1181,72 @@ namespace {
         run_case(2, true, WorkerStatus::Complete);
         run_case(11, true);
         for (int mode : {3, 4, 5, 6, 7, 8, 9, 10, 12, 13, 14, 15}) run_case(mode, false);
+        // Two profiled jobs on one instance: counters reset per invocation, so
+        // the second (smaller) job adds only its own counts and never subtracts
+        // the first job's totals. Serial 1 stages two 8-byte outputs, serial 2
+        // stages one 4-byte output.
+        {
+            Bytes body;
+            call(body, 0, {8}); // job copied to guest 8; serial word at 16
+            literal(body, 16);
+            body.insert(body.end(), {0x28, 2, 0}); // i32.load
+            literal(body, 1);
+            body.push_back(0x46); // i32.eq
+            body.insert(body.end(), {0x04, 0x40}); // if (void)
+            call(body, 3, {0, 712, 8});
+            call(body, 3, {1, 716, 8});
+            body.push_back(0x05); // else
+            call(body, 3, {0, 712, 4});
+            body.push_back(0x0b); // end if
+            store(body, 620, 0x3ff00000); store(body, 628, 0x3ff00000);
+            call(body, 2, {600});
+            store(body, 704, HYPRIMATE_WINDOW_WORKER_POSE);
+            call(body, 1, {704});
+            success(body);
+            const std::array functions{body};
+            const auto bytes = fixture(imports, functions);
+            Module module;
+            Instance instance;
+            auto reservation = StoreReservation::try_acquire();
+            const bool ready = module.prepare(std::as_bytes(std::span(bytes)), exports,
+                                              ImportProfile::WindowWorkerV1).has_value() &&
+                               instance.initialize_worker(module, std::move(reservation)).has_value();
+            expect(ready, "two-job profile fixture prepares and initializes");
+            if (ready) {
+                WorkerPacket packet{};
+                std::array<std::byte, 16> storage{};
+                ExecutionStatistics stats{};
+                const auto poll = [&](HyprimateWindowWorkerJobV1 input,
+                                      std::span<const WorkerOutputSpec> specs) {
+                    auto result = instance.run_worker(input, {}, specs, packet, storage, &stats);
+                    while (result && *result == WorkerStatus::Pending)
+                        result = instance.run_worker(input, {}, specs, packet, storage, &stats);
+                    return result;
+                };
+                constexpr std::array two_specs{WorkerOutputSpec{WorkerOutputFormat::F32, 8, 0},
+                                               WorkerOutputSpec{WorkerOutputFormat::F32, 8, 0}};
+                constexpr std::array one_spec{WorkerOutputSpec{WorkerOutputFormat::F32, 8, 0}};
+                constexpr std::uint64_t job_bytes = sizeof(HyprimateWindowWorkerJobV1);
+                constexpr std::uint64_t pose_bytes = WindowPoseResultBytes;
+                constexpr std::uint64_t result_bytes = sizeof(HyprimateWindowWorkerResultV1);
+                const auto first = poll(job, two_specs);
+                expect(first && *first == WorkerStatus::Pose, "first profiled worker job poses");
+                expect(stats.entry_calls == 1 && stats.host_calls == 5 &&
+                           stats.transfer_bytes == job_bytes + 8 + 8 + pose_bytes + result_bytes,
+                       "first profiled job counts its own host calls and bytes");
+                const auto after_first = stats;
+                auto advance = job;
+                advance.op = HYPRIMATE_WINDOW_WORKER_ADVANCE;
+                ++advance.serial;
+                const auto second = poll(advance, one_spec);
+                expect(second && *second == WorkerStatus::Pose, "second profiled worker job poses");
+                expect(stats.entry_calls == after_first.entry_calls + 1 &&
+                           stats.host_calls == after_first.host_calls + 4 &&
+                           stats.transfer_bytes ==
+                               after_first.transfer_bytes + job_bytes + 4 + pose_bytes + result_bytes,
+                       "second profiled job adds only its own smaller counts");
+            }
+        }
 
         // v2 retains the v1 import surface, but has a distinct Resize identity.
         for (int mode = 0; mode < 8; ++mode) {
